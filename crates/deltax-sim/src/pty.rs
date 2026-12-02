@@ -23,25 +23,7 @@ pub(crate) struct Pty {
 
 impl Pty {
     pub fn open() -> Result<Pty> {
-        let mut master: libc::c_int = -1;
-        let mut slave: libc::c_int = -1;
-        // SAFETY: `openpty` writes two descriptors into the provided integers; the optional
-        // name/termios/winsize pointers may be null.
-        let rc = unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
-        if rc != 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        // SAFETY: both descriptors were just returned by `openpty` and are owned by nobody else.
-        let (master, slave) =
-            unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+        let (master, slave, path) = open_pair()?;
 
         // Raw mode: no echo, no line editing, no CR/LF translation; bytes pass unchanged.
         // SAFETY: `termios` is plain data; the calls only read/write that struct for a
@@ -57,8 +39,6 @@ impl Pty {
                 return Err(std::io::Error::last_os_error().into());
             }
         }
-
-        let path = slave_path(&slave)?;
 
         for fd in [master.as_raw_fd(), slave.as_raw_fd()] {
             // SAFETY: plain flag manipulation on descriptors we own.
@@ -83,30 +63,89 @@ impl Pty {
     }
 }
 
-/// The device path of the slave end.
+/// Open a master/slave pair and name the slave's device path.
 ///
-/// `ttyname_r` is the thread-safe form (plain `ttyname` returns a shared static buffer and is
-/// never used). On macOS it fails now and then with `ERANGE` while other threads create
-/// pseudo-terminals, however large the buffer is; one retry is enough in practice, so a few
-/// are made before giving up.
-fn slave_path(slave: &OwnedFd) -> Result<String> {
-    const ATTEMPTS: u32 = 5;
-    let mut name: [libc::c_char; 1024] = [0; 1024];
-    let mut attempt = 1;
-    loop {
-        // SAFETY: the buffer is valid for `name.len()` bytes and is NUL-terminated on success.
-        let rc = unsafe { libc::ttyname_r(slave.as_raw_fd(), name.as_mut_ptr(), name.len()) };
-        if rc == 0 {
-            // SAFETY: `ttyname_r` succeeded, so the buffer holds a NUL-terminated string.
-            let path = unsafe { CStr::from_ptr(name.as_ptr()) };
-            return Ok(path.to_string_lossy().into_owned());
-        }
-        if rc != libc::ERANGE || attempt == ATTEMPTS {
-            return Err(std::io::Error::from_raw_os_error(rc).into());
+/// macOS: `openpty` there names the slave with `ptsname`, whose buffer is shared by every
+/// thread, and `ttyname_r` failed on CI under load. The pair is opened with kernel calls
+/// only: `posix_openpt`, then the `TIOCPTYGRANT`, `TIOCPTYUNLK` and `TIOCPTYGNAME` ioctls
+/// (what Apple's own `grantpt`, `unlockpt` and `ptsname_r` do), all thread-safe.
+#[cfg(target_os = "macos")]
+fn open_pair() -> Result<(OwnedFd, OwnedFd, String)> {
+    let os_error = || -> Error { std::io::Error::last_os_error().into() };
+    // `posix_openpt` sometimes fails with errno -6 when several threads ask for a terminal at
+    // the same moment (seen 5 times in 100 runs of the concurrency test). Opening them one
+    // at a time within the process, and retrying a few times for other processes, avoids it.
+    static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut attempt = 0;
+    let fd = loop {
+        // SAFETY: `posix_openpt` returns a new descriptor or -1.
+        let fd = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY) };
+        if fd >= 0 {
+            break fd;
         }
         attempt += 1;
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        if attempt == 5 {
+            return Err(os_error());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10 * attempt));
+    };
+    // SAFETY: the descriptor was just returned and is owned by nobody else.
+    let master = unsafe { OwnedFd::from_raw_fd(fd) };
+    let mut name: [libc::c_char; 128] = [0; 128];
+    // SAFETY: plain ioctls on a descriptor we own; `TIOCPTYGNAME` writes a NUL-terminated name
+    // of at most 128 bytes into the buffer.
+    let failed = unsafe {
+        libc::ioctl(fd, libc::TIOCPTYGRANT as libc::c_ulong) != 0
+            || libc::ioctl(fd, libc::TIOCPTYUNLK as libc::c_ulong) != 0
+            || libc::ioctl(fd, libc::TIOCPTYGNAME as libc::c_ulong, name.as_mut_ptr()) != 0
+    };
+    if failed {
+        return Err(os_error());
     }
+    // SAFETY: the ioctl succeeded, so the buffer holds a NUL-terminated string.
+    let path = unsafe { CStr::from_ptr(name.as_ptr()) };
+    // SAFETY: `open` with a NUL-terminated path returns a new descriptor or -1.
+    let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_NOCTTY) };
+    if fd < 0 {
+        return Err(os_error());
+    }
+    // SAFETY: the descriptor was just returned and is owned by nobody else.
+    let slave = unsafe { OwnedFd::from_raw_fd(fd) };
+    Ok((master, slave, path.to_string_lossy().into_owned()))
+}
+
+/// Open a master/slave pair and name the slave's device path. glibc's `openpty` and
+/// `ptsname_r` are thread-safe (`ttyname` is not, and is never used).
+#[cfg(not(target_os = "macos"))]
+fn open_pair() -> Result<(OwnedFd, OwnedFd, String)> {
+    let mut master: libc::c_int = -1;
+    let mut slave: libc::c_int = -1;
+    // SAFETY: `openpty` writes two descriptors into the provided integers; the optional
+    // name/termios/winsize pointers may be null.
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    // SAFETY: both descriptors were just returned by `openpty` and are owned by nobody else.
+    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+    let mut name: [libc::c_char; 1024] = [0; 1024];
+    // SAFETY: the buffer is valid for `name.len()` bytes and is NUL-terminated on success.
+    let rc = unsafe { libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()) };
+    if rc != 0 {
+        return Err(std::io::Error::from_raw_os_error(rc).into());
+    }
+    // SAFETY: `ptsname_r` succeeded, so the buffer holds a NUL-terminated string.
+    let path = unsafe { CStr::from_ptr(name.as_ptr()) };
+    Ok((master, slave, path.to_string_lossy().into_owned()))
 }
 
 /// Run the two I/O threads of one pseudo-terminal link. They end when the engine drops the
@@ -199,8 +238,8 @@ mod tests {
     use std::collections::HashSet;
     use std::os::unix::fs::MetadataExt;
 
-    /// `ttyname_r` on macOS fails now and then with `ERANGE` while other threads create
-    /// pseudo-terminals; `Pty::open` must still return the right, distinct path every time.
+    /// Many threads creating pseudo-terminals at once must each get the right, distinct
+    /// path (macOS `openpty`/`ttyname_r` failed under exactly this load on CI).
     #[test]
     fn concurrent_ptys_get_correct_unique_paths() {
         const THREADS: usize = 16;

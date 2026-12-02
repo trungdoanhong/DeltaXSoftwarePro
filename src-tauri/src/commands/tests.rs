@@ -21,6 +21,13 @@ use tauri::{Manager, WebviewWindow, WebviewWindowBuilder};
 
 const COMMANDS_TS: &str = include_str!("../../../src/api/commands.ts");
 
+/// Where the app's own page lives: Tauri allows app commands only from there, and the address
+/// differs on Windows (WebView2 serves custom schemes over http).
+#[cfg(windows)]
+const APP_URL: &str = "http://tauri.localhost";
+#[cfg(not(windows))]
+const APP_URL: &str = "tauri://localhost";
+
 // ───────────────────────────── reading commands.ts ─────────────────────────────
 
 /// One `invoke("name", { key, other: value })` call.
@@ -255,7 +262,7 @@ impl Shell {
                 cmd: cmd.to_string(),
                 callback: CallbackFn(0),
                 error: CallbackFn(1),
-                url: "tauri://localhost".parse().expect("url"),
+                url: APP_URL.parse().expect("url"),
                 body: InvokeBody::Json(args),
                 headers: Default::default(),
                 invoke_key: INVOKE_KEY.to_string(),
@@ -709,7 +716,7 @@ fn a_failed_start_is_reported_to_the_waiting_ui() {
             cmd: "wait_until_ready".into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
-            url: "tauri://localhost".parse().expect("url"),
+            url: APP_URL.parse().expect("url"),
             body: InvokeBody::Json(json!({})),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
