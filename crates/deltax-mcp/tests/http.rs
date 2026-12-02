@@ -274,7 +274,7 @@ async fn ai_drives_a_simulated_robot_only_as_far_as_the_operator_allows() {
     assert!(unknown.is_err());
 
     // ── every call was shown to the operator ──
-    let activity = app.activity();
+    let activity = app.activity_through("reset_fault").await;
     let find = |tool: &str| {
         activity
             .iter()

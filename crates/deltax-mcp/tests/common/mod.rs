@@ -80,6 +80,24 @@ impl App {
     pub fn activity(&self) -> Vec<McpActivity> {
         self.activity.lock().unwrap().clone()
     }
+
+    /// The activity list once a call of `tool` is in it. Events reach the list through a
+    /// task of their own, which a slow machine may run after the test's next line; events
+    /// arrive in order, so waiting for the last call means every earlier one is there too.
+    pub async fn activity_through(&self, tool: &str) -> Vec<McpActivity> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let activity = self.activity();
+            if activity.iter().any(|a| a.tool == tool) {
+                return activity;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no {tool} call in the activity list: {activity:?}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
 }
 
 /// A port nothing listens on right now.
