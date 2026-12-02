@@ -47,8 +47,8 @@ const ARMS: [Arm; 2] = [
             re: 340.5,
             z_offset: 0.0,
         },
-        // Covers both documented home poses (open conflict 10), as the profile does.
-        theta_min: -39.0,
+        // The home angle, confirmed on a real robot (conflict 10).
+        theta_min: -33.472,
         theta_max: 90.0,
         home: "0,0,-237.99",
     },

@@ -1029,24 +1029,21 @@ fn a_raw_homing_command_is_followed_by_the_position_query() {
     }
 }
 
-/// The two sources disagree on where a Delta X 2 homes (open conflict 10). Whichever pose
-/// the robot reports after homing, the first jog down from it is not refused by the app.
+/// A real Delta X 2 reports `0.00,0.00,-238.00` right after `G28` (conflict 10, 2026-12-03).
+/// The first jog down from there is not refused; a point above the home pose is, as the
+/// firmware itself refuses it.
 #[test]
-fn a_delta_x_2_can_jog_from_either_documented_home_pose() {
-    for position in [
-        "X0 Y0 Z-232.51 W0",
-        "0.00,0.00,-232.51",
-        "X0 Y0 Z-238.00 W0",
-    ] {
-        let mut rig = Rig::connected_robot("delta-x-2", "X0 Y0 Z-250.5");
+fn a_delta_x_2_jogs_from_its_home_pose_and_not_above_it() {
+    for position in ["0.00,0.00,-238.00", "X0 Y0 Z-238.00 W0"] {
+        let mut rig = Rig::connected_robot("delta-x-2", "0.00,0.00,-238.00");
         rig.home(position);
         let lines = rig.encode(&jog(Z, -5.0));
         assert!(lines.is_ok(), "{position}: {lines:?}");
     }
-    // A point well above the home pose is still refused.
-    let mut rig = Rig::connected_robot("delta-x-2", "X0 Y0 Z-250.5");
-    rig.home("X0 Y0 Z-232.51 W0");
-    let high = rig.encode(&move_to(&[(X, 0.0), (Y, 0.0), (Z, -200.0)]));
+    let mut rig = Rig::connected_robot("delta-x-2", "0.00,0.00,-238.00");
+    rig.home("0.00,0.00,-238.00");
+    // The site's home pose needs arm angles of -38.5 degrees: below the firmware's limit.
+    let high = rig.encode(&move_to(&[(X, 0.0), (Y, 0.0), (Z, -232.51)]));
     assert_eq!(high.map_err(|e| e.code), Err(OutOfWorkspace));
 }
 

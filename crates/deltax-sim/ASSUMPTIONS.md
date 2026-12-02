@@ -18,7 +18,7 @@ option appended to the model id, for example `delta-x-2?position=comma&m501=fact
 
 | Option | Default | Other value | What it changes |
 |---|---|---|---|
-| `position` (Delta X 2) | `lettered` — `X0 Y0 Z-232.51 W0` (site) | `comma` — `0.00,0.00,-232.51` (firmware review) | Reply form of `Position`, `PositionOffset`, `Angle` |
+| `position` (Delta X 2) | `lettered` — `X0 Y0 Z-238 W0` (site's form) | `comma` — `0.00,0.00,-238.00` (firmware review; a real robot, 2026-12-03) | Reply form of `Position`, `PositionOffset`, `Angle` |
 | `m501` | Delta X 2: `load` (site); Delta X 3: `factory` (site) | the other one | Whether `M501` loads the saved settings or restores factory settings; `M502` does the opposite |
 | `ok` (Delta X 2) | `early` — `Ok` 50 ms before the move ends (timing review) | `end` | Same effect as sending `M504 E0` |
 | `g2` (Delta X 2) | `cw` — `G2` clockwise (site) | `ccw` (firmware review) | Arc direction; `G3` is the opposite |
@@ -59,7 +59,7 @@ to the port that asked). The simulator follows the site.
 | # | Assumption | Why |
 |---|---|---|
 | X1 | Default speed 600 mm/s. (Acceleration 7000 mm/s², begin/end speed 40 mm/s, the 900 mm/s and 30000 mm/s² limits and the 0.2 mm minimum move are from the timing review.) | The default speed is in no document. |
-| X2 | Geometry of the simulated arm: home angle −38.5° (home pose X0 Y0 Z-232.51), 402 mm of Z travel below the base, 170 mm working radius, homing at 50°/s. | Not documented. (That the robot takes its power-on pose for the home pose, so `Position` is answered before `G28`, is from the timing review.) |
+| X2 | Geometry of the simulated arm: 402 mm of Z travel below the base, 170 mm working radius, homing at 50°/s. (The home angle −33.472°, home pose Z-238.00, is the firmware review's, confirmed on a real robot.) | Not documented. (That the robot takes its power-on pose for the home pose, so `Position` is answered before `G28`, is from the timing review.) |
 | X3 | Every G/M line the robot cannot use is answered `Unknown:Gcode!`; an unreachable target is answered `Unknown:DesiredPoint is outside the moving area!`; `M360` with an unknown tool is answered `Unknown:There is no End_Effector!`. | The site gives no error text for this robot; these are the reviewed firmware's strings. |
 | X4 | `Emergency:Stop`, `Pause`, `Resume` and `Reset` answer `Delta:Stop`, `Delta:Pause`, `Delta:Resume` and `Delta:Reset`; while stopped or paused, G-code is answered with `Delta:Stop` / `Delta:Pause` and is not queued. | The site documents the commands but no replies for this robot. |
 | X5 | `Infor` answers four lines in the Delta X 3 layout with `Main_board_version: V1.0`, `Firmware_version: 1.0`, `Model: DELTA_X_2`. | The site tags the command as supported and shows no sample. |

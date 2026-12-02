@@ -44,7 +44,7 @@ async fn arduino_tutorial_sequence() {
     let (simulator, mut host) = start(SITE, false);
     host.exchange("IsDelta", "YesDelta").await;
     let home_z = number(&simulator.snapshot(), "/position/z");
-    assert_close(home_z, -232.51, 0.01);
+    assert_close(home_z, -238.0, 0.01);
 
     // Initialisation list of the tutorial.
     assert_secs(host.timed("G28", "Ok").await, 0.6, TICK);
@@ -89,10 +89,10 @@ async fn arduino_tutorial_sequence() {
 async fn queries_use_the_lettered_form() {
     let (simulator, mut host) = start(SITE, false);
     // No homing is needed: the robot takes its power-on pose for the home pose.
-    host.exchange("Position", "X0 Y0 Z-232.51 W0").await;
-    host.exchange("PositionOffset", "X0 Y0 Z-232.51").await;
-    host.exchange("Angle", "X-38.5 Y-38.5 Z-38.5").await;
-    host.exchange("G93", "0.00,0.00,-232.51").await;
+    host.exchange("Position", "X0 Y0 Z-238 W0").await;
+    host.exchange("PositionOffset", "X0 Y0 Z-238").await;
+    host.exchange("Angle", "X-33.47 Y-33.47 Z-33.47").await;
+    host.exchange("G93", "0.00,0.00,-238.00").await;
     host.exchange("IMEI", "0004-0000-0000-0012").await;
     host.exchange("HTs", "000").await;
     host.exchange("DeltaState", "Free").await;
@@ -371,7 +371,7 @@ async fn errors_are_reported_in_the_unknown_style() {
         host.exchange(target, OUTSIDE).await;
     }
     // Rejected targets change nothing.
-    host.exchange("Position", "X0 Y0 Z-232.51 W0").await;
+    host.exchange("Position", "X0 Y0 Z-238 W0").await;
     host.exchange("M360 E9", "Unknown:There is no End_Effector!")
         .await;
     host.exchange("M360 E2", "Ok").await;
@@ -420,15 +420,15 @@ async fn what_a_real_delta_x_2_answers() {
     let (_simulator, mut host) = start("delta-x-2", false);
     host.exchange("IsDelta", "YesDelta").await;
     host.expect_no_reply("Infor", ms(1000)).await;
-    host.exchange("Position", "0.00,0.00,-232.51").await;
+    host.exchange("Position", "0.00,0.00,-238.00").await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn open_conflicts_are_selectable() {
     // README conflict: `Position` lettered, as the site shows it.
     let (_simulator, mut host) = start("delta-x-2?position=lettered", false);
-    host.exchange("Position", "X0 Y0 Z-232.51 W0").await;
-    host.exchange("Angle", "X-38.5 Y-38.5 Z-38.5").await;
+    host.exchange("Position", "X0 Y0 Z-238 W0").await;
+    host.exchange("Angle", "X-33.47 Y-33.47 Z-33.47").await;
     // README conflict 8: an X2 firmware that answers `Infor`.
     let (_simulator, mut host) = start("delta-x-2?infor=reply", false);
     host.exchange("IsDelta", "YesDelta").await;

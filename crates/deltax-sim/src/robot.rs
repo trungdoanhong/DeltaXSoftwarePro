@@ -425,7 +425,8 @@ impl Robot {
                 ),
                 // Product brief §6.3: rf 120, re 340.5, f 290, e 106.7; speed limited to
                 // 900 mm/s; minimum move 0.2 mm (timing review).
-                // ASSUMPTION: home angle −38.5°, Z span 402 mm, XY radius 170 mm and homing
+                // Home angle −33.472° (firmware review; a real robot reports Z−238.00 after
+                // `G28`, 2026-12-03). ASSUMPTION: Z span 402 mm, XY radius 170 mm and homing
                 // speed 50°/s (not in the documents).
                 Model::X2 => (
                     Delta {
@@ -435,7 +436,7 @@ impl Robot {
                         re: 340.5,
                     },
                     0.0,
-                    [-38.5; 3],
+                    [-33.472; 3],
                     170.0,
                     402.0,
                     50.0,

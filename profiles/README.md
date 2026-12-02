@@ -387,10 +387,10 @@ Delta X 2
 | `Position` answers before homing, in either shape (`X.. Y.. Z..` or `x,y,z`) | [review]. |
 | `DeltaState` and `Position` are answered in the software stop; `DeltaState` then answers `Stop` or `Pause`; the firmware writes `AlmostDone` | [review] the site lists `Free`, `Running`, `Wait`, `Almostdone`, `Done` and says nothing about a stopped robot. |
 | Workspace radius 160 | [site] the drawn safe area. The firmware allows 190. |
-| Z −450 to −235, home near Z −238 | [review]; the site's `Position` example says Z −232.51 (open conflict 10). |
+| Z −450 to −235, home Z −238 | [review], confirmed on a real robot 2026-12-03 (`Position` after `G28`: `0.00,0.00,-238.00`); the site's example Z −232.51 is wrong (conflict 10). |
 | `min_step` 0.2, start speed at least 1 | [review]. |
 | Motion defaults F600 A7000, begin/end speed 40 | [review]. |
-| Geometry f 290, e 106.7, rf 120, re 340.5, home angle −33.472° | [review]. The joint limit is −39° so that the site's home pose (−38.5°, Z −232.51) is reachable; open conflict 10. |
+| Geometry f 290, e 106.7, rf 120, re 340.5, home angle −33.472° | [review], confirmed on a real robot (conflict 10). The lower joint limit is the home angle, as in the firmware. |
 | Line length 79 | [review]. |
 | No command switches the motors back on | The site documents `M84` only. |
 

@@ -53,8 +53,9 @@ motion_margin_ms = 3000
 motion_min_ms = 5000
 
 # [site] working space D 320 mm x H 200 mm; the safe working area is drawn as a 160 mm circle.
-# [review] the firmware itself allows a larger radius. Home is near Z-238 by the firmware
-# review and Z-232.51 by the site's Position example (open conflict 10).
+# [review] the firmware itself allows a larger radius. Home is Z-238.00: [observed 2026-12-03]
+# a real robot reports 0.00,0.00,-238.00 right after G28, as the firmware review says (the
+# site's Position example, Z-232.51, is wrong; conflict 10).
 [workspace]
 radius = 160.0
 z_min = -450.0
@@ -152,10 +153,10 @@ e = 106.7
 rf = 120.0
 re = 340.5
 z_offset = 0.0
-# Home angle: -33.472 by the firmware review (Z-238.00), -38.5 by the site's Position example
-# (Z-232.51). The app's check must never be stricter than the pose the robot reports after
-# homing, so the lower limit covers both; the firmware still enforces its own (open conflict 10).
-theta_min = -39.0
+# Home angle -33.472 (Z-238.00): firmware review, confirmed on a real robot 2026-12-03 (conflict
+# 10). The firmware refuses any arm angle below it; the app's check is the same limit (with its
+# small tolerance, so it is never stricter than the robot).
+theta_min = -33.472
 theta_max = 90.0
 
 # ───────────────────────────── G codes ─────────────────────────────
