@@ -728,23 +728,23 @@ fn decode_program_bytes(bytes: Vec<u8>) -> (Vec<u8>, Option<String>) {
 
 /// UTF-16 with a byte order mark (what older Windows editors call "Unicode").
 fn decode_utf16(bytes: &[u8]) -> Option<String> {
-    let (little_endian, body) = if let Some(body) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        (true, body)
-    } else if let Some(body) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        (false, body)
-    } else {
-        return None;
+    let (little_endian, body) = match bytes {
+        [0xFF, 0xFE, body @ ..] => (true, body),
+        [0xFE, 0xFF, body @ ..] => (false, body),
+        _ => return None,
     };
     if body.len() % 2 != 0 {
         return None;
     }
     let units: Vec<u16> = body
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             if little_endian {
-                u16::from_le_bytes([pair[0], pair[1]])
+                u16::from_le_bytes(*pair)
             } else {
-                u16::from_be_bytes([pair[0], pair[1]])
+                u16::from_be_bytes(*pair)
             }
         })
         .collect();

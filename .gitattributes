@@ -1,0 +1,7 @@
+# Text files are LF on every OS: tests compare saved examples, profiles and fixtures byte for
+# byte, and a Windows checkout with autocrlf would turn them into CRLF.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
