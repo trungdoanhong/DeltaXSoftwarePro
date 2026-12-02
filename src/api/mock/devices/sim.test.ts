@@ -74,7 +74,7 @@ describe("RobotSim (Delta X 3)", () => {
     expect(homing.motion).toBe(true);
     expect(homing.finish().replies).toEqual(["Ok"]);
     expect(sim.state().robot).toMatchObject({ homed: "homed", positionTrusted: true, motorsEnabled: true });
-    expect(run(sim, "Position").replies).toEqual(["0.00,0.00,-291.00"]);
+    expect(run(sim, "Position").replies).toEqual(["0.00,0.00,-300.00"]);
 
     const move = sim.exec("G01 X30 Y40 Z-320 F200");
     expect(sim.state().robot?.moving).toBe(true);
@@ -82,7 +82,7 @@ describe("RobotSim (Delta X 3)", () => {
     move.finish();
     const robot = sim.state().robot!;
     expect(robot.moving).toBe(false);
-    expect(robot.position).toMatchObject({ x: 30, y: 40, z: -320, w: 90, u: 90 });
+    expect(robot.position).toMatchObject({ x: 30, y: 40, z: -320, w: 180, u: 180 });
     expect(robot.motion.feed).toBe(200);
   });
 
@@ -112,8 +112,8 @@ describe("RobotSim (Delta X 3)", () => {
     expect(sim.precheck("G01 X10", true)).toBeNull();
     expect(sim.precheck("G01 X171", true)?.code).toBe("outOfWorkspace");
     expect(sim.precheck("G01 X121 Y121", true)?.code).toBe("outOfWorkspace");
-    expect(sim.precheck("G01 Z-451", true)?.code).toBe("outOfWorkspace");
-    expect(sim.precheck("G01 W181", true)?.code).toBe("outOfWorkspace");
+    expect(sim.precheck("G01 Z-519", true)?.code).toBe("outOfWorkspace");
+    expect(sim.precheck("G01 W361", true)?.code).toBe("outOfWorkspace");
     expect(sim.precheck("M03", true)).toBeNull();
   });
 
@@ -185,7 +185,7 @@ describe("RobotSim (Delta X 3)", () => {
       "Position",
     ]);
     expect(sim.lines({ type: "jog", axis: "x", distance: 5, feed: null }, ctx)).toEqual(["G01 X5 F100"]);
-    expect(sim.lines({ type: "jog", axis: "z", distance: -10, feed: 50 }, ctx)).toEqual(["G01 Z-301 F50"]);
+    expect(sim.lines({ type: "jog", axis: "z", distance: -10, feed: 50 }, ctx)).toEqual(["G01 Z-310 F50"]);
     expect(
       sim.lines({ type: "moveTo", target: { x: 10, z: -300 }, relative: false, motion: { feed: 300 } }, ctx),
     ).toEqual(["G01 X10 Z-300 F300"]);
@@ -215,14 +215,14 @@ describe("RobotSim (Delta X 2)", () => {
   it("speaks the X2 dialect", () => {
     const sim = new RobotSim(x2);
     run(sim, "G28");
-    expect(run(sim, "Position").replies).toEqual(["X0 Y0 Z-230 W0"]);
+    expect(run(sim, "Position").replies).toEqual(["X0 Y0 Z-235 W0"]);
     expect(sim.handshake()).toEqual(["IsDelta", "Infor", "DeltaState"]);
     expect(sim.lines({ type: "home" }, { jogFeed: 50, cautious: true })).toEqual([
       "Emergency:Resume",
       "G28",
       "G90",
       "G01 F100",
-      "M204 A500",
+      "M204 A1000",
       "M205 S20",
       "Position",
     ]);

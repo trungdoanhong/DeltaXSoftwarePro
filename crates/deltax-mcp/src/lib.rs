@@ -36,7 +36,7 @@ mod render;
 mod server;
 mod stdio;
 
-use deltax_core::{Engine, Error, McpSettings, McpStatus, Result};
+use deltax_core::{CommandOrigin, Engine, Error, McpSettings, McpStatus, Result};
 use outputs::OutputTap;
 use server::{access_of, Access, DeltaXMcp, Mode};
 use std::path::PathBuf;
@@ -141,7 +141,7 @@ impl McpController {
         let mut state = self.state.lock().await;
         let mut mcp = self.engine.get_settings().mcp;
         edit(&mut mcp);
-        self.engine.set_mcp_settings(mcp)?;
+        self.engine.set_mcp_settings(mcp, CommandOrigin::Manual)?;
         Ok(self.apply_locked(&mut state, false).await)
     }
 

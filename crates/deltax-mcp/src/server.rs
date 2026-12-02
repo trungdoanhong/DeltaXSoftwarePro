@@ -278,10 +278,6 @@ pub(crate) struct DeltaXMcp {
     tool_router: Arc<ToolRouter<DeltaXMcp>>,
 }
 
-/// Raw lines no AI may send: they rewrite the robot's stored settings. The device reference
-/// ("Dangerous commands") leaves them to the operator's console.
-const OPERATOR_ONLY_COMMANDS: [&str; 3] = ["M500", "M501", "M502"];
-
 const DEFAULT_WAIT_MS: u64 = 30_000;
 const MAX_WAIT_MS: u64 = 600_000;
 const DEFAULT_OUTPUT_LINES: u32 = 50;
@@ -660,7 +656,7 @@ impl DeltaXMcp {
             let cell = engine.cell_state();
             let workers = engine.list_workers();
             let settings = engine.get_settings();
-            let allowed = settings.mcp.allow_control;
+            let allowed = self.engine.control_allowed();
             let (running, ended): (Vec<&WorkerInfo>, Vec<&WorkerInfo>) =
                 workers.iter().partition(|w| w.state.is_active());
             let ended: Vec<Value> = ended
@@ -992,7 +988,7 @@ impl DeltaXMcp {
                 kind: profile.kind,
                 profile: profile.id,
                 link,
-            })?;
+            }, CommandOrigin::Mcp)?;
             ok(
                 format!(
                     "added {} ({}, {}); connect it with connect_device",
@@ -1040,7 +1036,7 @@ impl DeltaXMcp {
             if config == before {
                 return Err(Error::invalid("nothing to change: pass at least one field").into());
             }
-            let info = self.engine.update_device(config)?;
+            let info = self.engine.update_device(config, CommandOrigin::Mcp)?;
             ok(
                 format!("updated {}", device_line(&info)),
                 device_full(&info),
@@ -1056,7 +1052,9 @@ impl DeltaXMcp {
         let label = format!("remove_device {}", p.device.trim());
         self.run("remove_device", label, async {
             let info = self.device(&p.device)?;
-            self.engine.remove_device(&info.config.id).await?;
+            self.engine
+                .remove_device(&info.config.id, CommandOrigin::Mcp)
+                .await?;
             ok(
                 format!("removed {} ({})", info.config.id, info.config.name),
                 json!({"removed": info.config.id}),
@@ -1072,7 +1070,7 @@ impl DeltaXMcp {
         let label = format!("connect_device {}", p.device.trim());
         self.run("connect_device", label, async {
             let id = self.device(&p.device)?.config.id;
-            let info = match self.engine.connect_device(&id).await {
+            let info = match self.engine.connect_device(&id, CommandOrigin::Mcp).await {
                 Ok(info) => info,
                 // Asking twice is not a failure.
                 Err(e) if e.is(ErrorCode::AlreadyConnected) => self.device(&id)?,
@@ -1093,7 +1091,10 @@ impl DeltaXMcp {
         let label = format!("disconnect_device {}", p.device.trim());
         self.run("disconnect_device", label, async {
             let id = self.device(&p.device)?.config.id;
-            let info = self.engine.disconnect_device(&id).await?;
+            let info = self
+                .engine
+                .disconnect_device(&id, CommandOrigin::Mcp)
+                .await?;
             ok(device_line(&info), device_full(&info))
         })
         .await
@@ -1119,7 +1120,7 @@ impl DeltaXMcp {
                 Some(profile) => Some(self.profile(profile.trim())?.id),
                 None => None,
             };
-            let info = self.engine.quick_connect(link, profile).await?;
+            let info = self.engine.quick_connect(link, profile, CommandOrigin::Mcp).await?;
             ok(
                 format!("{}.{}", device_line(&info), connected_note(&info)),
                 device_full(&info),
@@ -1151,7 +1152,7 @@ impl DeltaXMcp {
                 }
                 None => None,
             };
-            let info = self.engine.start_demo(model).await?;
+            let info = self.engine.start_demo(model, CommandOrigin::Mcp).await?;
             ok(
                 format!(
                     "simulated device ready: {}.{}",
@@ -1167,7 +1168,7 @@ impl DeltaXMcp {
     // ───────────── raw commands ─────────────
 
     #[tool(
-        description = "Send one raw line to a device (a G-code such as \"G01 X10 Z-300\", or a text command such as \"Position\") and wait until the device has finished it. Returns the command record with every reply line. gscript_reference with the device's profile lists the commands the firmware understands. Prefer the typed tools (home, jog, move_to…) when one fits."
+        description = "Send one raw line to a device (a G-code such as \"G01 X10 Z-300\", or a text command such as \"Position\") and wait until the device has finished it. Returns the command record with every reply line. gscript_reference with the device's profile lists the commands the firmware understands. Prefer the typed tools (home, jog, move_to…) when one fits. Lines that change what the device stores or how it is reached (M500, network and Wi-Fi setup, FEEDBACK:…) are the operator's and fail with confirmRequired."
     )]
     async fn send_command(&self, Parameters(p): Parameters<SendCommandArgs>) -> CallToolResult {
         let text = p.command.trim().to_string();
@@ -1183,16 +1184,8 @@ impl DeltaXMcp {
                 )
                 .into());
             }
-            let word = text.split_whitespace().next().unwrap_or_default();
-            if OPERATOR_ONLY_COMMANDS
-                .iter()
-                .any(|blocked| word.eq_ignore_ascii_case(blocked))
-            {
-                return Err(Error::unsupported(format!(
-                    "{word} rewrites the settings stored in the device. Only the operator sends it, from the console in the app."
-                ))
-                .into());
-            }
+            // Lines that rewrite stored settings or networking are refused by the device's
+            // profile (`operator_only`) with confirmRequired, for programs too.
             // Listen before sending: the record of a command that fails is only on the bus.
             let mut events = self.engine.subscribe();
             let sent = self
@@ -2052,9 +2045,13 @@ impl DeltaXMcp {
             let check = self
                 .engine
                 .gscript_validate(p.source.as_deref().unwrap_or_default());
-            let mut meta = self.engine.create_program(p.name.trim(), p.source)?;
+            let mut meta =
+                self.engine
+                    .create_program(p.name.trim(), p.source, CommandOrigin::Mcp)?;
             if device.is_some() {
-                meta = self.engine.set_program_device(&meta.id, device)?;
+                meta = self
+                    .engine
+                    .set_program_device(&meta.id, device, CommandOrigin::Mcp)?;
             }
             let mut data = program_json(&meta, None);
             data["valid"] = json!(check.ok);
@@ -2078,9 +2075,12 @@ impl DeltaXMcp {
         let label = format!("save_program {}", p.program.trim());
         self.run("save_program", label, async {
             let check = self.engine.gscript_validate(&p.source);
-            let meta =
-                self.engine
-                    .save_program(p.program.trim(), &p.source, p.expected_revision)?;
+            let meta = self.engine.save_program(
+                p.program.trim(),
+                &p.source,
+                p.expected_revision,
+                CommandOrigin::Mcp,
+            )?;
             let mut data = program_json(&meta, self.worker(&meta.id).as_ref());
             data["valid"] = json!(check.ok);
             ok(
@@ -2110,7 +2110,9 @@ impl DeltaXMcp {
                 return Err(Error::invalid("name is empty").into());
             }
             let old = p.program.trim();
-            let meta = self.engine.rename_program(old, p.name.trim())?;
+            let meta = self
+                .engine
+                .rename_program(old, p.name.trim(), CommandOrigin::Mcp)?;
             ok(
                 format!("renamed {old} to {} (\"{}\")", meta.id, meta.name),
                 program_json(&meta, None),
@@ -2126,7 +2128,7 @@ impl DeltaXMcp {
         let label = format!("delete_program {}", p.program.trim());
         self.run("delete_program", label, async {
             let id = p.program.trim();
-            self.engine.delete_program(id)?;
+            self.engine.delete_program(id, CommandOrigin::Mcp)?;
             ok(format!("deleted program {id}"), json!({"deleted": id}))
         })
         .await
@@ -2149,9 +2151,11 @@ impl DeltaXMcp {
                 Some(device) => Some(self.device(device)?.config.id),
                 None => None,
             };
-            let meta = self
-                .engine
-                .set_program_device(p.program.trim(), device.clone())?;
+            let meta = self.engine.set_program_device(
+                p.program.trim(),
+                device.clone(),
+                CommandOrigin::Mcp,
+            )?;
             ok(
                 format!(
                     "{} now uses {}",
@@ -2180,6 +2184,7 @@ impl DeltaXMcp {
                     default_device: device,
                     from_line: p.from_line,
                 },
+                CommandOrigin::Mcp,
             )?;
             ok(
                 format!(
@@ -2248,6 +2253,7 @@ impl DeltaXMcp {
                     default_device: device,
                     from_line: p.from_line,
                 },
+                CommandOrigin::Mcp,
             );
             let id = match started {
                 Ok(worker) => worker.program,
@@ -2345,7 +2351,8 @@ impl DeltaXMcp {
                     .map(|existing| existing.persistent)
                     .unwrap_or(true),
             };
-            self.engine.set_var(&name, value, persistent)?;
+            self.engine
+                .set_var(&name, value, persistent, CommandOrigin::Mcp)?;
             let entry = self.engine.get_var(&name)?;
             ok(
                 format!(
@@ -2369,7 +2376,7 @@ impl DeltaXMcp {
         let label = format!("delete_variable {}", p.name.trim());
         self.run("delete_variable", label, async {
             let name = var_name(&p.name)?;
-            self.engine.delete_var(&name)?;
+            self.engine.delete_var(&name, CommandOrigin::Mcp)?;
             ok(format!("deleted variable {name}"), json!({"deleted": name}))
         })
         .await

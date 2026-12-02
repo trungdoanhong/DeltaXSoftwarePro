@@ -109,15 +109,15 @@ describe("profile helpers", () => {
   it("derives axis limits from the workspace", () => {
     const x3 = profile("delta-x-3");
     expect(axisRange(x3, "x")).toEqual({ min: -170, max: 170 });
-    expect(axisRange(x3, "z")).toEqual({ min: -450, max: -291 });
-    expect(axisRange(x3, "w")).toEqual({ min: 0, max: 180 });
+    expect(axisRange(x3, "z")).toEqual({ min: -518, max: -300 });
+    expect(axisRange(x3, "w")).toEqual({ min: 0, max: 360 });
     expect(axisRange(x3, "v")).toBeNull();
     expect(axisRange(profile("generic"), "x")).toBeNull();
   });
 
   it("lists only the motion parameters a model has", () => {
     expect(supportedMotion(profile("delta-x-3"))).toEqual(["feed", "accel", "jerk", "startSpeed", "endSpeed"]);
-    expect(supportedMotion(profile("delta-x-2"))).toEqual(["feed", "accel", "startSpeed"]);
+    expect(supportedMotion(profile("delta-x-2"))).toEqual(["feed", "accel", "startSpeed", "endSpeed"]);
     expect(supportedMotion(profile("x-encoder"))).toEqual([]);
   });
 

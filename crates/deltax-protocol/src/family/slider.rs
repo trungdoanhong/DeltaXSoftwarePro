@@ -174,6 +174,7 @@ impl Protocol for Slider {
     }
 
     fn prepare_raw(&self, line: &str, ctx: &EncodeCtx<'_>) -> Result<Outgoing> {
+        self.base.gate_operator_only(line, ctx.origin)?;
         let plan = self.base.plan(line)?;
         if plan.entry.and_then(|e| e.effect) != Some(Sx::Move) {
             return Ok(self.base.outgoing(&plan, ctx.safety, None, None));

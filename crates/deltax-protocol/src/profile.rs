@@ -495,6 +495,10 @@ pub(crate) struct CommandDef {
     /// `start_end`).
     #[serde(default)]
     pub params: BTreeMap<String, String>,
+    /// Only the operator may send it: it rewrites what the device stores or how it is
+    /// reached. AI clients and programs are refused.
+    #[serde(default)]
+    pub operator_only: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]

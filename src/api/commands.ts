@@ -52,6 +52,9 @@ export interface PickFileOptions {
 }
 
 export interface Api {
+  /** Resolves once the core has started (the window opens before it); rejects with the
+   * reason when it could not. Call it before anything else. */
+  waitUntilReady(): Promise<void>;
   /** Start receiving core events (batched). Resolves to an unsubscribe function. */
   subscribeEvents(onBatch: (batch: CoreEvent[]) => void): Promise<() => void>;
 
@@ -178,6 +181,8 @@ async function pickFolder(title?: string): Promise<string | null> {
 }
 
 export const api: Api = {
+  waitUntilReady: () => invoke("wait_until_ready"),
+
   async subscribeEvents(onBatch) {
     const channel = new Channel<CoreEvent[]>();
     channel.onmessage = onBatch;

@@ -380,6 +380,7 @@ impl Protocol for Conveyor {
     }
 
     fn prepare_raw(&self, line: &str, ctx: &EncodeCtx<'_>) -> Result<Outgoing> {
+        self.base.gate_operator_only(line, ctx.origin)?;
         let plan = self.base.plan(line)?;
         let effect = plan.entry.and_then(|e| e.effect);
         if effect != Some(Cx::Move) {

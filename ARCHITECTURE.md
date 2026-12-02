@@ -112,6 +112,14 @@ session. `recover` reconnects it; `cellResetFault(confirmSafe)` returns to `read
 refused for AI/remote callers (`confirmRequired`). `stopAll` works in every mode for every
 caller.
 
+**Who may change things is checked by the engine.** Every `Engine` method that changes a
+device, a program, a variable, the settings or the project takes the caller's
+`CommandOrigin`; AI and remote callers get `controlDisabled` until the operator turns on
+"Allow AI control", and only the operator (`Manual`) may change AI access itself. Lines a
+profile marks `operator_only` (stored settings, network setup) are refused by the protocol
+for AI clients and programs alike. The MCP server adds nothing to these rules; it only
+reports them.
+
 **After a stop, only Home.** `Emergency:Stop` latches in the robot's firmware: it queues or
 refuses every later command and would run the queue when resumed. `RobotState.stopped`
 mirrors that latch. While it is set the protocol admits only questions and `Emergency:…`

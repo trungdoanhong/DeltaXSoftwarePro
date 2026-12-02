@@ -338,24 +338,23 @@ hay `delta-x-cli` không.
 ### 9.1 Trạng thái kiểm chứng của bản viết lại (2026-12-02, cuối ngày)
 
 Đã kiểm chứng (trên macOS, **chỉ với bộ giả lập**, chưa chạy máy thật):
-- Lõi Rust (8 crate): `cargo fmt --check`, `cargo clippy -D warnings`, 584 test đều qua.
-- 17 kịch bản đầu-cuối (`crates/deltax-core/tests/e2e.rs`): engine thật nói chuyện với bộ giả lập qua TCP —
+- Rust cả workspace: `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, 646 test.
+- 19 kịch bản đầu-cuối (`crates/deltax-core/tests/e2e.rs`): engine thật nói chuyện với bộ giả lập qua TCP —
   kết nối, về gốc, jog, chạy chương trình, dừng và chốt dừng (X2, X3), mất phản hồi → tạm giữ thiết bị và báo
-  lỗi cell, khôi phục, khởi động lại, AI chỉ đọc khi chưa cho phép, ví dụ trong app chạy được.
-- Giao diện: `tsc`, 355 test, build production; xem bằng trình duyệt với backend giả: bảng điều khiển,
-  STOP → Home, Settings (4 mục), tiếng Việt, giao diện sáng, bảng Biến, trình nhập từ bản cũ, cửa sổ hẹp
-  ~820 px; không có lỗi console.
-
-- Máy chủ MCP: 38 test; chạy thật qua stdio bằng chính file của bản phát hành (`deltax-pro mcp`):
-  chỉ đọc khi chưa cho phép, có quyền thì về gốc/di chuyển robot giả lập, STOP luôn được, sau STOP
-  bị từ chối `stopped`; khi app tắt trả lời `appUnavailable` và không tự mở engine thứ hai.
-- Vỏ Tauri: 17 test (mọi lệnh qua IPC thật, khớp tên với `commands.ts`); bản phát hành macOS
-  (`bundles/`, 14 MB, 3.0.0) mở được cửa sổ, log sạch, thoát gọn.
+  lỗi cell, khôi phục, khởi động lại, AI chỉ đọc khi chưa cho phép (kiểm ngay trong engine, cho mọi hàm thay
+  đổi thiết bị / chương trình / biến / dự án / cài đặt), AI không tự đổi quyền của mình, chương trình và AI
+  không gửi được lệnh ghi bộ nhớ thiết bị hay cài mạng (`operator_only` trong hồ sơ), ví dụ trong app chạy được.
+- Giao diện: `tsc`, 355 test, build production; bản giả lập trong trình duyệt dùng đúng danh sách hồ sơ thật
+  (`src/api/mock/devices/profiles.json`, có test báo khi lệch).
+- Máy chủ MCP: 38 test; chạy thật qua stdio bằng file của bản phát hành (lần trước).
+- Vỏ Tauri: 18 test. Bản phát hành macOS (`bundles/`, 3.0.0): cửa sổ mở ngay với vòng chờ, engine khởi động
+  sau; lần mở đầu tiên macOS hỏi quyền vào Documents và hộp thoại hiện **trên** cửa sổ (đã chụp màn hình).
+  Đó chính là nguyên nhân 16 giây lần trước. Nếu người dùng từ chối, dự án nằm trong thư mục dữ liệu của app.
 
 Chưa kiểm chứng:
-- Trình AI thật (Claude) nối vào app đang mở qua HTTP; bấm thử trong cửa sổ của bản phát hành.
-- Lúc mở bản phát hành, engine sẵn sàng sau ~16 giây — nghi do macOS hỏi quyền vào thư mục
-  Documents (thư mục dự án mặc định); cần xem lại thư mục mặc định / thông báo.
+- Bấm thử trong cửa sổ bản phát hành; trình AI thật nối vào app đang mở qua HTTP.
+- Chọn "Don't Allow" ở hộp thoại Documents trên bản phát hành (chỉ có test đơn vị cho đường dự phòng).
 - Windows, Linux; cổng serial thật; mọi thứ trên phần cứng thật.
-- Hai điểm cần bản ghi từ máy thật mới thêm: tư thế Home của Delta X 2 (xung đột 10) và `DeltaState` của
-  Delta X 3 sau khi dừng (xung đột 11) — xem `docs/reference/devices/README.md`.
+- Các điểm cần bản ghi từ máy thật (xung đột 1–11), nhất là tư thế Home của Delta X 2 (10) và `DeltaState`
+  của Delta X 3 sau khi dừng (11) — xem `docs/reference/devices/README.md`.
+- Hành trình của Slider X vẫn là hằng số 300 mm trong giao diện (hợp đồng `ProfileInfo` chưa có trường này).

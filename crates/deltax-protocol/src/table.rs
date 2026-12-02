@@ -92,6 +92,8 @@ pub(crate) struct CommandEntry<E> {
     pub reply_end: Option<Pattern>,
     pub effect: Option<E>,
     pub params: Vec<(char, MotionField)>,
+    /// Refused unless the operator (or the app itself) sends it.
+    pub operator_only: bool,
 }
 
 /// How a received line relates to the answer the command in flight expects.
@@ -227,6 +229,7 @@ impl<E: Effect> CommandTable<E> {
                 reply_end,
                 effect,
                 params,
+                operator_only: def.operator_only,
             });
         }
         Ok(Self { entries, reference })

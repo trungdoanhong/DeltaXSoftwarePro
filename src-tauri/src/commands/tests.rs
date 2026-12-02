@@ -206,9 +206,11 @@ impl Shell {
         // Never touch a real serial port from a test: list them, do not probe them.
         let mut settings = engine.get_settings();
         settings.safety.auto_probe_ports = false;
-        engine.set_settings(settings).expect("settings");
+        engine.set_settings(settings, MANUAL).expect("settings");
 
+        let (_, ready) = tokio::sync::watch::channel(Some(Ok(())));
         let app = mock_builder()
+            .manage(Startup(ready))
             .manage(engine.clone())
             .manage(EventHub::default())
             .manage(mcp(&engine))
@@ -314,6 +316,7 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     let sim = json!({ "type": "simulated", "model": deltax_core::DEFAULT_DEMO_MODEL });
 
     // ── app & settings ──
+    shell.ok("wait_until_ready", json!({}));
     let info = shell.ok("app_info", json!({}));
     assert_eq!(info["name"], deltax_core::APP_NAME);
     assert!(info["dataDir"].is_string() && info["projectsDir"].is_string());
@@ -687,4 +690,40 @@ fn the_capabilities_allow_what_commands_ts_uses_from_plugins() {
         extra.is_empty(),
         "permissions nothing in commands.ts uses: {extra:?}"
     );
+}
+
+#[test]
+fn a_failed_start_is_reported_to_the_waiting_ui() {
+    let (_, failed) = tokio::sync::watch::channel(Some(Err("no data folder".to_string())));
+    let app = mock_builder()
+        .manage(Startup(failed))
+        .invoke_handler(handler())
+        .build(mock_context(noop_assets()))
+        .expect("the mock app builds");
+    let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("the mock window opens");
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    webview.as_ref().clone().on_message(
+        InvokeRequest {
+            cmd: "wait_until_ready".into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("url"),
+            body: InvokeBody::Json(json!({})),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+        Box::new(move |_webview, _cmd, response, _callback, _error| {
+            let _ = tx.send(response);
+        }),
+    );
+    match rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(InvokeResponse::Err(InvokeError(error))) => {
+            assert_eq!(error["code"], "internal");
+            assert_eq!(error["message"], "no data folder");
+        }
+        Ok(InvokeResponse::Ok(_)) => panic!("a failed start was reported as ready"),
+        Err(_) => panic!("wait_until_ready did not answer"),
+    }
 }

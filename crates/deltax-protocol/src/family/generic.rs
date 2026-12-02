@@ -65,6 +65,9 @@ impl Protocol for Generic {
         let text = check_verbatim_line(line, self.base.wire.max_line_len)?;
         if let Some(parsed) = parse(text) {
             if let Some(entry) = self.base.table.lookup(&parsed) {
+                if entry.operator_only {
+                    self.base.gate_operator_only(text, ctx.origin)?;
+                }
                 let plan = Plan {
                     text,
                     parsed,

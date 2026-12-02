@@ -15,7 +15,7 @@ use crate::outputs::OutputTap;
 use crate::server::{
     access_of, error_result, server_config, tool_list, Access, DeltaXMcp, Mode, VERSION,
 };
-use deltax_core::{Engine, APP_NAME};
+use deltax_core::{CommandOrigin, Engine, APP_NAME};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, ClientCapabilities, ClientConfig, ClientRequest,
     Implementation, ListToolsResult, PaginatedRequestParams, PingRequest, ServerConfig,
@@ -64,13 +64,12 @@ pub(crate) async fn run_headless(options: HeadlessOptions) -> Result<(), BoxErro
     } else {
         Engine::new(dir.clone()).await?
     };
-    let previous = engine.get_settings().mcp;
-    if options.allow_control && !previous.allow_control {
-        let mut mcp = previous.clone();
-        mcp.allow_control = true;
-        engine.set_mcp_settings(mcp)?;
+    if options.allow_control {
+        // For this run only: nothing is saved, so the app's own setting is untouched even
+        // if this process is killed.
+        engine.allow_control_for_this_run(CommandOrigin::Manual)?;
     }
-    tracing::info!(data_dir = %dir.display(), allow_control = engine.get_settings().mcp.allow_control, "headless MCP server on stdio");
+    tracing::info!(data_dir = %dir.display(), allow_control = engine.control_allowed(), "headless MCP server on stdio");
 
     let tools = DeltaXMcp::new(
         engine.clone(),
@@ -84,13 +83,6 @@ pub(crate) async fn run_headless(options: HeadlessOptions) -> Result<(), BoxErro
     }
     .await;
 
-    if engine.get_settings().mcp.allow_control != previous.allow_control {
-        let mut mcp = engine.get_settings().mcp;
-        mcp.allow_control = previous.allow_control;
-        if let Err(e) = engine.set_mcp_settings(mcp) {
-            tracing::warn!("could not restore \"Allow AI control\": {e}");
-        }
-    }
     if tokio::time::timeout(Duration::from_secs(5), engine.shutdown())
         .await
         .is_err()

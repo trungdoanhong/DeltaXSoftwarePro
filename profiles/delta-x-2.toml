@@ -395,6 +395,7 @@ signature = "M500"
 summary = "Save all settings to permanent memory."
 example = "M500"
 class = "change"
+operator_only = true
 completion = "ack"
 
 # Sources disagree on which of M501 and M502 loads and which resets (open conflict 1). The
@@ -405,6 +406,7 @@ signature = "M501"
 summary = "Stored settings: the site says it loads the saved settings, the firmware review says it resets to factory defaults. Check on your robot before using it."
 example = "M501"
 class = "change"
+operator_only = true
 completion = "ack"
 effect = "unhome"
 
@@ -414,6 +416,7 @@ signature = "M502"
 summary = "Stored settings: the site says it resets to factory defaults, the firmware review says it loads the saved settings. Check on your robot before using it."
 example = "M502"
 class = "change"
+operator_only = true
 completion = "ack"
 effect = "unhome"
 
@@ -507,6 +510,7 @@ signature = "FEEDBACK:<text>"
 summary = "Change the text the robot sends when a command completes. The app expects the text set in the profile, so changing it makes commands time out."
 example = "FEEDBACK:Ok"
 class = "change"
+operator_only = true
 completion = "reply"
 
 [[commands]]
@@ -569,6 +573,7 @@ signature = "SSID:<wifi name>"
 summary = "Wi-Fi set-up: give the network name, then the password with PSWD:."
 example = "SSID:workshop"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]
@@ -577,6 +582,7 @@ signature = "PSWD:<wifi password>"
 summary = "Wi-Fi set-up: give the password; the robot reports IP:<address> once it has joined."
 example = "PSWD:secret"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]

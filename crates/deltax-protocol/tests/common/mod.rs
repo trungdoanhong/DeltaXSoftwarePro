@@ -87,13 +87,18 @@ impl Rig {
     }
 
     pub fn raw(&self, line: &str) -> Result<Outgoing> {
+        self.raw_from(line, &CommandOrigin::Manual)
+    }
+
+    /// Prepare a raw line as `origin` sends it.
+    pub fn raw_from(&self, line: &str, origin: &CommandOrigin) -> Result<Outgoing> {
         self.protocol.prepare_raw(
             line,
             &EncodeCtx {
                 state: &self.state,
                 safety: &self.safety,
                 options: &self.options,
-                origin: &CommandOrigin::Manual,
+                origin,
             },
         )
     }

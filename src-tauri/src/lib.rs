@@ -5,8 +5,10 @@
 //! - the in-app MCP server for AI assistants, through [`McpController`] (off by default),
 //! - plugins: single-instance, window-state, dialog, opener, process,
 //! - the macOS menu bar ([`menu`]),
-//! - startup: logging first, then the engine, then the window; a failed start is shown in a
-//!   native dialog instead of a silent exit,
+//! - startup: logging first, then the window (showing "starting"), then the engine in the
+//!   background, so a slow start (macOS asking for access to Documents) happens in front of
+//!   a window and not in its place; a failed start is shown in a native dialog instead of a
+//!   silent exit,
 //! - shutdown: AI control and the engine stop within [`SHUTDOWN_TIMEOUT`], and the project is
 //!   saved even when a device does not answer.
 
@@ -16,7 +18,7 @@ mod logging;
 #[cfg(target_os = "macos")]
 mod menu;
 
-use commands::Mcp;
+use commands::{Mcp, Startup};
 use deltax_core::Engine;
 use deltax_mcp::McpController;
 use events::EventHub;
@@ -110,7 +112,8 @@ pub fn run() {
     });
 }
 
-/// Engine, AI control, window, auto-connect. An error here is shown to the operator.
+/// Window, then engine, AI control and auto-connect in the background. An error here is
+/// shown to the operator.
 fn start(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = app.path().app_config_dir()?;
     check_data_dir(&data_dir);
@@ -123,15 +126,10 @@ fn start(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // The engine spawns tokio tasks, so it is created inside the runtime.
-    let engine = tauri::async_runtime::block_on(Engine::new(data_dir.clone()))?;
-    tracing::info!(data_dir = %data_dir.display(), "engine ready");
-    app.manage(engine.clone());
-
-    let mcp = start_mcp(&engine);
-    app.manage(mcp);
-
-    // The window opens only once the engine runs: its first calls need it.
+    // The window opens at once and shows "starting" until `wait_until_ready` answers: the
+    // UI calls nothing else before.
+    let (ready, startup) = tokio::sync::watch::channel(None);
+    app.manage(Startup(startup));
     let config = app
         .config()
         .app
@@ -142,8 +140,24 @@ fn start(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .clone();
     WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
 
-    // Devices marked auto-connect connect in the background; failures stay on the device.
-    tauri::async_runtime::spawn(async move { engine.auto_connect().await });
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let engine = match Engine::new(data_dir.clone()).await {
+            Ok(engine) => engine,
+            Err(e) => {
+                let _ = ready.send(Some(Err(e.to_string())));
+                startup_failed(&handle, &e.to_string());
+                return;
+            }
+        };
+        tracing::info!(data_dir = %data_dir.display(), "engine ready");
+        handle.manage(engine.clone());
+        handle.manage(start_mcp(&engine));
+        let _ = ready.send(Some(Ok(())));
+        // Devices marked auto-connect connect in the background; failures stay on the
+        // device.
+        engine.auto_connect().await;
+    });
     Ok(())
 }
 
@@ -280,7 +294,7 @@ mod tests {
 
     #[test]
     fn the_main_window_is_created_by_the_shell() {
-        // `start` opens it after the engine runs; Tauri must not open it earlier.
+        // `start` opens it once the `Startup` state it waits on exists.
         let config: Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
         let windows = config["app"]["windows"].as_array().expect("windows");

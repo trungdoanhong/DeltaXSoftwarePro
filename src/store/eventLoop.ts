@@ -70,6 +70,9 @@ function onBatch(batch: CoreEvent[]) {
 }
 
 export async function bootstrap() {
+  // The window opens while the core is still starting (macOS may be asking for access to
+  // Documents): the loading screen stays until it is up.
+  await api.waitUntilReady();
   await api.subscribeEvents(onBatch);
   const [appInfo, settings, profiles, ports, mcp] = await Promise.all([
     api.appInfo(),

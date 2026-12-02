@@ -1,0 +1,328 @@
+[
+  {
+    "analogInputs": 2,
+    "axes": [
+      "x",
+      "y",
+      "z",
+      "w",
+      "u"
+    ],
+    "baud": 115200,
+    "conveyorModes": [],
+    "description": "Delta X 3 robot (firmware below 2.0.0): three arms plus the W and U servo axes, vacuum, gripper or pen.",
+    "digitalInputs": 4,
+    "digitalOutputs": 4,
+    "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_x3/",
+    "endEffectors": [
+      "vacuum",
+      "gripper",
+      "pen"
+    ],
+    "family": "delta-x3",
+    "id": "delta-x-3",
+    "kind": "robot",
+    "motion": {
+      "cautious": {
+        "accel": 1000.0,
+        "endSpeed": 0.0,
+        "feed": 100.0,
+        "jerk": 10000.0,
+        "startSpeed": 0.0
+      },
+      "default": {
+        "accel": 10000.0,
+        "endSpeed": 100.0,
+        "feed": 1000.0,
+        "jerk": 350000.0,
+        "startSpeed": 100.0
+      },
+      "max": {
+        "accel": 50000.0,
+        "endSpeed": 20000.0,
+        "feed": 20000.0,
+        "jerk": 10000000.0,
+        "startSpeed": 20000.0
+      },
+      "minStep": 0.1
+    },
+    "name": "Delta X 3",
+    "pwmOutputs": 2,
+    "simulated": true,
+    "tcp": {
+      "host": "",
+      "port": 8844
+    },
+    "tools": [
+      {
+        "kind": "vacuum",
+        "level": null,
+        "off": "M05",
+        "on": "M03 D4",
+        "onValue": null
+      },
+      {
+        "kind": "gripper",
+        "level": {
+          "max": 100.0,
+          "min": 0.0
+        },
+        "off": "M05",
+        "on": null,
+        "onValue": "M03 S{value}"
+      },
+      {
+        "kind": "pen",
+        "level": null,
+        "off": null,
+        "on": null,
+        "onValue": null
+      }
+    ],
+    "workspace": {
+      "radius": 170.0,
+      "u": {
+        "max": 360.0,
+        "min": 0.0
+      },
+      "v": null,
+      "w": {
+        "max": 360.0,
+        "min": 0.0
+      },
+      "zMax": -300.0,
+      "zMin": -518.0
+    }
+  },
+  {
+    "analogInputs": 0,
+    "axes": [
+      "x",
+      "y",
+      "z",
+      "w"
+    ],
+    "baud": 115200,
+    "conveyorModes": [],
+    "description": "Delta X 2 robot: three arms and an optional fourth axis, vacuum, gripper, pen, laser or custom tool.",
+    "digitalInputs": 0,
+    "digitalOutputs": 0,
+    "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_x2/",
+    "endEffectors": [
+      "vacuum",
+      "gripper",
+      "pen",
+      "laser",
+      "custom"
+    ],
+    "family": "delta-x2",
+    "id": "delta-x-2",
+    "kind": "robot",
+    "motion": {
+      "cautious": {
+        "accel": 1000.0,
+        "endSpeed": 20.0,
+        "feed": 100.0,
+        "jerk": null,
+        "startSpeed": 20.0
+      },
+      "default": {
+        "accel": 7000.0,
+        "endSpeed": 40.0,
+        "feed": 600.0,
+        "jerk": null,
+        "startSpeed": 40.0
+      },
+      "max": {
+        "accel": 20000.0,
+        "endSpeed": 800.0,
+        "feed": 800.0,
+        "jerk": null,
+        "startSpeed": 800.0
+      },
+      "minStep": 0.2
+    },
+    "name": "Delta X 2",
+    "pwmOutputs": 0,
+    "simulated": true,
+    "tcp": null,
+    "tools": [
+      {
+        "kind": "vacuum",
+        "level": null,
+        "off": "M05",
+        "on": "M03",
+        "onValue": null
+      },
+      {
+        "kind": "gripper",
+        "level": {
+          "max": 100.0,
+          "min": 0.0
+        },
+        "off": "M05",
+        "on": "M03",
+        "onValue": "M03 S{value}"
+      },
+      {
+        "kind": "pen",
+        "level": null,
+        "off": null,
+        "on": null,
+        "onValue": null
+      },
+      {
+        "kind": "laser",
+        "level": {
+          "max": 255.0,
+          "min": 0.0
+        },
+        "off": "M05",
+        "on": null,
+        "onValue": "M03 S{value}"
+      },
+      {
+        "kind": "custom",
+        "level": {
+          "max": 255.0,
+          "min": 0.0
+        },
+        "off": "M05",
+        "on": "M03",
+        "onValue": "M03 S{value}"
+      }
+    ],
+    "workspace": {
+      "radius": 160.0,
+      "u": null,
+      "v": null,
+      "w": null,
+      "zMax": -235.0,
+      "zMin": -450.0
+    }
+  },
+  {
+    "analogInputs": 0,
+    "axes": [],
+    "baud": 115200,
+    "conveyorModes": [
+      "output",
+      "position",
+      "velocity",
+      "input"
+    ],
+    "description": "X Conveyor controller board (firmware 2.x): belt in velocity or position mode, four inputs, four outputs, built-in encoder input.",
+    "digitalInputs": 4,
+    "digitalOutputs": 4,
+    "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_industrial_conveyor/",
+    "endEffectors": [],
+    "family": "x-conveyor",
+    "id": "x-conveyor",
+    "kind": "conveyor",
+    "motion": null,
+    "name": "X Conveyor",
+    "pwmOutputs": 0,
+    "simulated": true,
+    "tcp": {
+      "host": "",
+      "port": 8844
+    },
+    "tools": [],
+    "workspace": null
+  },
+  {
+    "analogInputs": 0,
+    "axes": [],
+    "baud": 115200,
+    "conveyorModes": [
+      "output",
+      "position",
+      "velocity",
+      "manual"
+    ],
+    "description": "Desktop Conveyor (firmware 1.x): belt in velocity or position mode, or driven by its own speed knob.",
+    "digitalInputs": 0,
+    "digitalOutputs": 0,
+    "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_conveyor/",
+    "endEffectors": [],
+    "family": "x-conveyor",
+    "id": "desktop-conveyor",
+    "kind": "conveyor",
+    "motion": null,
+    "name": "Desktop Conveyor",
+    "pwmOutputs": 0,
+    "simulated": false,
+    "tcp": {
+      "host": "",
+      "port": 8844
+    },
+    "tools": [],
+    "workspace": null
+  },
+  {
+    "analogInputs": 0,
+    "axes": [],
+    "baud": 115200,
+    "conveyorModes": [],
+    "description": "X Encoder: belt position from the encoder input of the X Conveyor controller board, read on request or reported on a timer.",
+    "digitalInputs": 0,
+    "digitalOutputs": 0,
+    "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_industrial_conveyor/#encoder-commands",
+    "endEffectors": [],
+    "family": "x-conveyor",
+    "id": "x-encoder",
+    "kind": "encoder",
+    "motion": null,
+    "name": "X Encoder",
+    "pwmOutputs": 0,
+    "simulated": true,
+    "tcp": {
+      "host": "",
+      "port": 8844
+    },
+    "tools": [],
+    "workspace": null
+  },
+  {
+    "analogInputs": 0,
+    "axes": [],
+    "baud": 115200,
+    "conveyorModes": [],
+    "description": "Slider X linear axis: 300 mm travel, up to 80 mm/s. It cannot be detected; add it by choosing its port.",
+    "digitalInputs": 0,
+    "digitalOutputs": 0,
+    "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_slider/",
+    "endEffectors": [],
+    "family": "slider-x",
+    "id": "slider-x",
+    "kind": "slider",
+    "motion": null,
+    "name": "Slider X",
+    "pwmOutputs": 0,
+    "simulated": true,
+    "tcp": null,
+    "tools": [],
+    "workspace": null
+  },
+  {
+    "analogInputs": 0,
+    "axes": [],
+    "baud": 115200,
+    "conveyorModes": [],
+    "description": "Any device that talks in text lines. Commands are sent as typed; the first line that comes back ends a command.",
+    "digitalInputs": 0,
+    "digitalOutputs": 0,
+    "docsUrl": null,
+    "endEffectors": [],
+    "family": "generic",
+    "id": "generic",
+    "kind": "generic",
+    "motion": null,
+    "name": "Generic device",
+    "pwmOutputs": 0,
+    "simulated": false,
+    "tcp": null,
+    "tools": [],
+    "workspace": null
+  }
+]

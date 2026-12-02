@@ -6,6 +6,7 @@ import { projectMock } from "./project";
 import { subscribe } from "./state";
 
 export const mockApi: Api = {
+  waitUntilReady: async () => {},
   subscribeEvents: async (onBatch) => subscribe(onBatch),
   ...projectMock,
   ...devicesMock,

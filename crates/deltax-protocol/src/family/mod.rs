@@ -15,8 +15,9 @@ use crate::table::{
     TimeoutKind, Wire,
 };
 use deltax_contract::{
-    CommandClass, Completion, DeviceAction, DeviceIdentity, DeviceKind, EncodeCtx, Error,
-    LineClass, Outgoing, ProbeStep, ProfileInfo, Protocol, ReferenceItem, Result, SafetySettings,
+    CommandClass, CommandOrigin, Completion, DeviceAction, DeviceIdentity, DeviceKind, EncodeCtx,
+    Error, ErrorCode, LineClass, Outgoing, ProbeStep, ProfileInfo, Protocol, ReferenceItem, Result,
+    SafetySettings,
 };
 use std::sync::Arc;
 
@@ -193,6 +194,29 @@ impl<E: Effect, N: Effect> Base<E, N> {
             parsed,
             entry,
         })
+    }
+
+    /// Refuse a line the profile marks `operator_only` unless the operator (or the app
+    /// itself) sends it. Such lines rewrite what the device stores or how it is reached;
+    /// AI clients and programs never send them. A line that does not plan is left to the
+    /// caller, which reports why.
+    pub fn gate_operator_only(&self, line: &str, origin: &CommandOrigin) -> Result<()> {
+        if matches!(origin, CommandOrigin::Manual | CommandOrigin::System) {
+            return Ok(());
+        }
+        let Ok(plan) = self.plan(line) else {
+            return Ok(());
+        };
+        match plan.entry {
+            Some(entry) if entry.operator_only => Err(Error::new(
+                ErrorCode::ConfirmRequired,
+                format!(
+                    "`{}` changes the settings stored in the device or how it is reached. Only the operator sends it, from the console in the app.",
+                    plan.parsed.head
+                ),
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// The outgoing line with the table's rules; unlisted commands are a state change that

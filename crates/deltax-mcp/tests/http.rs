@@ -157,7 +157,7 @@ async fn ai_drives_a_simulated_robot_only_as_far_as_the_operator_allows() {
         &client,
         "send_command",
         json!({"device": robot, "command": "M500"}),
-        "unsupported",
+        "confirmRequired",
     )
     .await;
 

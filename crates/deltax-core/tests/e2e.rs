@@ -29,7 +29,9 @@ impl Bench {
         let mut settings = self.engine.get_settings();
         settings.safety.command_timeout_ms = 400;
         settings.safety.motion_timeout_ms = 1_500;
-        self.engine.set_settings(settings).expect("settings");
+        self.engine
+            .set_settings(settings, CommandOrigin::Manual)
+            .expect("settings");
     }
 }
 
@@ -59,7 +61,7 @@ async fn serve(model: &str) -> (Simulator, LinkConfig) {
 
 async fn connect_robot(engine: &Engine, link: LinkConfig) -> DeviceInfo {
     let info = engine
-        .quick_connect(link, None)
+        .quick_connect(link, None, CommandOrigin::Manual)
         .await
         .expect("robot connects");
     assert_eq!(info.connection, ConnectionState::Connected);
@@ -160,7 +162,10 @@ async fn detects_connects_homes_and_moves_a_delta_x_3() {
     assert_eq!(engine.list_devices().len(), 1);
 
     // Connecting the same endpoint again reuses the device instead of adding a twin.
-    let again = engine.quick_connect(link, None).await.expect("reconnect");
+    let again = engine
+        .quick_connect(link, None, CommandOrigin::Manual)
+        .await
+        .expect("reconnect");
     assert_eq!(again.config.id, id);
     assert_eq!(engine.list_devices().len(), 1);
 
@@ -262,7 +267,10 @@ async fn detects_connects_homes_and_moves_a_delta_x_3() {
         .iter()
         .any(|l| l.dir == LogDir::Tx && l.text.starts_with("G28")));
 
-    let off = engine.disconnect_device(&id).await.expect("disconnect");
+    let off = engine
+        .disconnect_device(&id, CommandOrigin::Manual)
+        .await
+        .expect("disconnect");
     assert_eq!(off.connection, ConnectionState::Disconnected);
     engine.shutdown().await;
 }
@@ -271,7 +279,10 @@ async fn detects_connects_homes_and_moves_a_delta_x_3() {
 async fn try_the_simulator_needs_no_setup() {
     let bench = Bench::new().await;
     let engine = &bench.engine;
-    let demo = engine.start_demo(None).await.expect("demo starts");
+    let demo = engine
+        .start_demo(None, CommandOrigin::Manual)
+        .await
+        .expect("demo starts");
     assert_eq!(demo.connection, ConnectionState::Connected);
     assert_eq!(demo.config.profile, DEFAULT_DEMO_MODEL);
     assert!(matches!(demo.config.link, LinkConfig::Simulated { .. }));
@@ -279,7 +290,7 @@ async fn try_the_simulator_needs_no_setup() {
     // Every profile the app ships can be simulated, or says so.
     for profile in engine.list_profiles().into_iter().filter(|p| p.simulated) {
         let info = engine
-            .start_demo(Some(profile.id.clone()))
+            .start_demo(Some(profile.id.clone()), CommandOrigin::Manual)
             .await
             .unwrap_or_else(|e| panic!("demo of {} failed: {e}", profile.id));
         assert_eq!(
@@ -326,10 +337,14 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
 
     // The counting loop needs no device.
     let count = engine
-        .create_program("Count", Some(app_example("count.en.gscript")))
+        .create_program(
+            "Count",
+            Some(app_example("count.en.gscript")),
+            CommandOrigin::Manual,
+        )
         .expect("program saved");
     engine
-        .run_program(&count.id, RunOptions::default())
+        .run_program(&count.id, RunOptions::default(), CommandOrigin::Manual)
         .expect("count starts");
     let ended = worker_finished(engine, &count.id).await;
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
@@ -340,14 +355,14 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
     let id = connect_robot(engine, link).await.config.id;
     let source = app_example("pick.en.gscript");
     let pick = engine
-        .create_program("Pick", Some(source.clone()))
+        .create_program("Pick", Some(source.clone()), CommandOrigin::Manual)
         .expect("program saved");
     let on_robot = RunOptions {
         default_device: Some(id.clone()),
         from_line: None,
     };
     engine
-        .run_program(&pick.id, on_robot.clone())
+        .run_program(&pick.id, on_robot.clone(), CommandOrigin::Manual)
         .expect("pick starts");
     let ended = worker_finished(engine, &pick.id).await;
     assert_eq!(ended.state, WorkerState::Failed, "{:?}", ended.error);
@@ -361,10 +376,11 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
             &pick.id,
             &source.replace("#Checked = 0", "#Checked = 1"),
             None,
+            CommandOrigin::Manual,
         )
         .expect("program saved");
     engine
-        .run_program(&pick.id, on_robot)
+        .run_program(&pick.id, on_robot, CommandOrigin::Manual)
         .expect("pick starts again");
     let ended = worker_finished(engine, &pick.id).await;
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
@@ -493,7 +509,10 @@ async fn an_unplugged_device_is_noticed_and_can_be_reconnected() {
     ));
 
     sim.inject(Fault::Clear);
-    let back = engine.connect_device(&id).await.expect("reconnect");
+    let back = engine
+        .connect_device(&id, CommandOrigin::Manual)
+        .await
+        .expect("reconnect");
     assert_eq!(back.connection, ConnectionState::Connected);
     assert!(!back.queue.quarantined);
     engine.shutdown().await;
@@ -517,21 +536,64 @@ async fn ai_is_read_only_until_the_operator_allows_control() {
         .device_action(&id, DeviceAction::Home, CommandOrigin::Mcp)
         .await;
     assert_eq!(code(refused), ErrorCode::ControlDisabled);
+    // Every engine call that changes something checks the caller, not only the MCP server.
+    let ai = || CommandOrigin::Mcp;
+    assert_eq!(
+        code(engine.start_demo(None, ai()).await),
+        ErrorCode::ControlDisabled
+    );
+    assert_eq!(
+        code(engine.disconnect_device(&id, ai()).await),
+        ErrorCode::ControlDisabled
+    );
+    assert_eq!(
+        code(engine.create_program("ai", Some("G28".into()), ai())),
+        ErrorCode::ControlDisabled
+    );
+    assert_eq!(
+        code(engine.set_var("#Ai", VarValue::Number(1.0), false, ai())),
+        ErrorCode::ControlDisabled
+    );
+    assert_eq!(
+        code(engine.new_project("ai", None, ai()).await),
+        ErrorCode::ControlDisabled
+    );
+    assert_eq!(
+        code(engine.set_settings(engine.get_settings(), ai())),
+        ErrorCode::ControlDisabled
+    );
+    assert_eq!(engine.list_devices().len(), 1, "nothing was added");
+    assert!(engine.list_programs().iter().all(|p| p.name != "ai"));
     // Reading and stopping are always possible.
     assert!(engine.get_device(&id).is_ok());
     engine.stop_all(CommandOrigin::Mcp).await;
 
+    // AI can never change its own access.
+    let mut grab = engine.get_settings().mcp;
+    grab.allow_control = true;
+    assert_eq!(
+        code(engine.set_mcp_settings(grab.clone(), ai())),
+        ErrorCode::ConfirmRequired
+    );
+    assert_eq!(
+        code(engine.allow_control_for_this_run(ai())),
+        ErrorCode::ConfirmRequired
+    );
+    assert!(!engine.control_allowed());
+
     // Saving settings can never widen AI access…
     let mut sneaky = engine.get_settings();
     sneaky.mcp.allow_control = true;
-    let saved = engine.set_settings(sneaky).expect("settings");
+    let saved = engine
+        .set_settings(sneaky, CommandOrigin::Manual)
+        .expect("settings");
     assert!(!saved.mcp.allow_control);
 
     // …only the operator's dedicated switch can.
     let mut mcp = engine.get_settings().mcp;
     mcp.allow_control = true;
     engine
-        .set_mcp_settings(mcp)
+        .set_mcp_settings(mcp, CommandOrigin::Manual)
         .expect("operator allows control");
     let outcome = engine
         .device_action(&id, DeviceAction::Home, CommandOrigin::Mcp)
@@ -539,11 +601,83 @@ async fn ai_is_read_only_until_the_operator_allows_control() {
         .expect("AI may home now");
     assert!(is_homed(&outcome.device));
 
-    // Even then AI cannot reset a fault.
+    // Even then AI cannot reset a fault, nor rewrite what the robot stores, nor take
+    // its own access away from the operator.
     assert_eq!(
         code(engine.cell_reset_fault(true, CommandOrigin::Mcp)),
         ErrorCode::ConfirmRequired
     );
+    assert_eq!(
+        code(engine.send_command(&id, "M500", CommandOrigin::Mcp)),
+        ErrorCode::ConfirmRequired
+    );
+    assert_eq!(
+        code(
+            engine
+                .send_command_wait(&id, "M53 10 0 0 1", CommandOrigin::Mcp, None)
+                .await
+        ),
+        ErrorCode::ConfirmRequired
+    );
+    assert_eq!(
+        code(engine.set_mcp_settings(grab, ai())),
+        ErrorCode::ConfirmRequired
+    );
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_cannot_rewrite_what_the_robot_stores() {
+    let bench = Bench::new().await;
+    let engine = &bench.engine;
+    let (_sim, link) = serve("delta-x-3").await;
+    let id = connect_robot(engine, link).await.config.id;
+    let program = engine
+        .create_program("store", Some("M500\n".into()), CommandOrigin::Manual)
+        .expect("program");
+    engine
+        .set_program_device(&program.id, Some(id.clone()), CommandOrigin::Manual)
+        .expect("device");
+    engine
+        .run_program(&program.id, RunOptions::default(), CommandOrigin::Manual)
+        .expect("starts");
+    let ended = worker_finished(engine, &program.id).await;
+    assert_eq!(ended.state, WorkerState::Failed, "{ended:?}");
+    let sent = engine.log_query(LogQuery {
+        device: Some(id.clone()),
+        contains: Some("M500".into()),
+        ..LogQuery::default()
+    });
+    assert!(
+        !sent.lines.iter().any(|line| line.dir == LogDir::Tx),
+        "M500 reached the robot: {sent:?}"
+    );
+    // The operator's console still can.
+    engine
+        .send_command_wait(&id, "M500", CommandOrigin::Manual, None)
+        .await
+        .expect("the operator may save settings");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn allowing_control_for_one_run_is_never_saved() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    {
+        let engine = open_engine(&dir).await;
+        engine
+            .allow_control_for_this_run(CommandOrigin::Manual)
+            .expect("operator");
+        assert!(engine.control_allowed());
+        assert!(!engine.get_settings().mcp.allow_control);
+        engine
+            .start_demo(None, CommandOrigin::Mcp)
+            .await
+            .expect("AI may act during this run");
+        engine.shutdown().await;
+    }
+    let engine = open_engine(&dir).await;
+    assert!(!engine.control_allowed(), "a new run starts read-only");
     engine.shutdown().await;
 }
 
@@ -573,13 +707,22 @@ async fn a_program_drives_the_robot_and_locks_out_manual_motion() {
     let (_sim, link) = serve("delta-x-3").await;
     let id = connect_robot(engine, link).await.config.id;
     engine
-        .set_var("Test.Go", VarValue::Number(0.0), false)
+        .set_var(
+            "Test.Go",
+            VarValue::Number(0.0),
+            false,
+            CommandOrigin::Manual,
+        )
         .expect("variable");
 
     let check = engine.gscript_validate(PICK_PROGRAM);
     assert!(check.ok, "program is valid: {:?}", check.diagnostics);
     let program = engine
-        .create_program("Pick test", Some(PICK_PROGRAM.to_string()))
+        .create_program(
+            "Pick test",
+            Some(PICK_PROGRAM.to_string()),
+            CommandOrigin::Manual,
+        )
         .expect("program saved");
     engine
         .run_program(
@@ -588,6 +731,7 @@ async fn a_program_drives_the_robot_and_locks_out_manual_motion() {
                 default_device: Some(id.clone()),
                 from_line: None,
             },
+            CommandOrigin::Manual,
         )
         .expect("program starts");
 
@@ -618,18 +762,23 @@ async fn a_program_drives_the_robot_and_locks_out_manual_motion() {
         .await
         .expect("queries are allowed in Auto");
     assert_eq!(
-        code(engine.run_program(&program.id, RunOptions::default())),
+        code(engine.run_program(&program.id, RunOptions::default(), CommandOrigin::Manual)),
         ErrorCode::Busy
     );
     assert_eq!(
-        code(engine.delete_program(&program.id)),
+        code(engine.delete_program(&program.id, CommandOrigin::Manual)),
         ErrorCode::Busy,
         "a running program cannot be deleted"
     );
 
     // Release it.
     engine
-        .set_var("Test.Go", VarValue::Number(1.0), false)
+        .set_var(
+            "Test.Go",
+            VarValue::Number(1.0),
+            false,
+            CommandOrigin::Manual,
+        )
         .expect("variable");
     let done = worker_finished(engine, &program.id).await;
     assert_eq!(done.state, WorkerState::Completed, "{:?}", done.error);
@@ -680,7 +829,11 @@ async fn stop_ends_programs_without_a_fault() {
     let (_sim, link) = serve("delta-x-3").await;
     let id = connect_robot(engine, link).await.config.id;
     let program = engine
-        .create_program("Endless", Some(ENDLESS_PROGRAM.to_string()))
+        .create_program(
+            "Endless",
+            Some(ENDLESS_PROGRAM.to_string()),
+            CommandOrigin::Manual,
+        )
         .expect("program saved");
     engine
         .run_program(
@@ -689,6 +842,7 @@ async fn stop_ends_programs_without_a_fault() {
                 default_device: Some(id.clone()),
                 from_line: None,
             },
+            CommandOrigin::Manual,
         )
         .expect("program starts");
     eventually("the loop to be running", 30, || {
@@ -779,7 +933,7 @@ async fn after_a_stop_the_robot_takes_only_questions_until_it_is_homed() {
 
         // A program does not get past its first device line either, and that is not a fault.
         let program = engine
-            .create_program("Move", Some("G01 X5\n".to_string()))
+            .create_program("Move", Some("G01 X5\n".to_string()), CommandOrigin::Manual)
             .expect("program saved");
         engine
             .run_program(
@@ -788,6 +942,7 @@ async fn after_a_stop_the_robot_takes_only_questions_until_it_is_homed() {
                     default_device: Some(id.clone()),
                     from_line: None,
                 },
+                CommandOrigin::Manual,
             )
             .expect("program starts");
         let ended = worker_finished(engine, &program.id).await;
@@ -848,8 +1003,14 @@ async fn connecting_never_resumes_a_stopped_robot() {
         stopped_robot(engine, &id).await;
 
         // Unplug the app, not the robot: the robot keeps its stop.
-        engine.disconnect_device(&id).await.expect("disconnect");
-        let back = engine.connect_device(&id).await.expect("reconnect");
+        engine
+            .disconnect_device(&id, CommandOrigin::Manual)
+            .await
+            .expect("disconnect");
+        let back = engine
+            .connect_device(&id, CommandOrigin::Manual)
+            .await
+            .expect("reconnect");
         assert_eq!(back.connection, ConnectionState::Connected, "{model}");
         assert!(
             device_is_stopped(&sim),
@@ -880,7 +1041,11 @@ async fn a_device_fault_ends_the_program_as_faulted() {
     let (sim, link) = serve("delta-x-3").await;
     let id = connect_robot(engine, link).await.config.id;
     let program = engine
-        .create_program("Endless", Some(ENDLESS_PROGRAM.to_string()))
+        .create_program(
+            "Endless",
+            Some(ENDLESS_PROGRAM.to_string()),
+            CommandOrigin::Manual,
+        )
         .expect("program saved");
     engine
         .run_program(
@@ -889,6 +1054,7 @@ async fn a_device_fault_ends_the_program_as_faulted() {
                 default_device: Some(id.clone()),
                 from_line: None,
             },
+            CommandOrigin::Manual,
         )
         .expect("program starts");
     eventually("the loop to be running", 30, || {
@@ -906,7 +1072,7 @@ async fn a_device_fault_ends_the_program_as_faulted() {
     assert!(cell.running.is_empty());
     // A faulted cell starts nothing.
     assert_eq!(
-        code(engine.run_program(&program.id, RunOptions::default())),
+        code(engine.run_program(&program.id, RunOptions::default(), CommandOrigin::Manual)),
         ErrorCode::CellFaulted
     );
     engine.shutdown().await;
@@ -924,10 +1090,10 @@ async fn an_invalid_program_never_starts() {
         .iter()
         .any(|d| d.severity == Severity::Error && d.code.starts_with("GS1")));
     let program = engine
-        .create_program("Broken", Some(source.to_string()))
+        .create_program("Broken", Some(source.to_string()), CommandOrigin::Manual)
         .expect("saved anyway: it is the user's text");
     assert_eq!(
-        code(engine.run_program(&program.id, RunOptions::default())),
+        code(engine.run_program(&program.id, RunOptions::default(), CommandOrigin::Manual)),
         ErrorCode::ScriptInvalid
     );
     assert_eq!(engine.cell_state().mode, CellMode::Ready);
@@ -943,20 +1109,27 @@ async fn conveyor_and_encoder_share_one_board() {
     let (_sim, link) = serve("x-conveyor").await;
 
     let conveyor = engine
-        .quick_connect(link.clone(), Some("x-conveyor".into()))
+        .quick_connect(
+            link.clone(),
+            Some("x-conveyor".into()),
+            CommandOrigin::Manual,
+        )
         .await
         .expect("conveyor connects");
     assert_eq!(conveyor.config.kind, DeviceKind::Conveyor);
     let encoder = engine
-        .add_device(NewDevice {
-            name: None,
-            kind: DeviceKind::Encoder,
-            profile: "x-encoder".into(),
-            link,
-        })
+        .add_device(
+            NewDevice {
+                name: None,
+                kind: DeviceKind::Encoder,
+                profile: "x-encoder".into(),
+                link,
+            },
+            CommandOrigin::Manual,
+        )
         .expect("encoder added");
     let encoder = engine
-        .connect_device(&encoder.config.id)
+        .connect_device(&encoder.config.id, CommandOrigin::Manual)
         .await
         .expect("encoder connects");
     assert_eq!(encoder.connection, ConnectionState::Connected);
@@ -1021,13 +1194,17 @@ async fn a_slider_is_added_by_hand_and_moves() {
 
     // No documented handshake: probing finds nothing, the user picks the model.
     assert_eq!(
-        code(engine.quick_connect(link.clone(), None).await),
+        code(
+            engine
+                .quick_connect(link.clone(), None, CommandOrigin::Manual)
+                .await
+        ),
         ErrorCode::NotRecognized
     );
     assert!(engine.list_devices().is_empty(), "nothing was left behind");
 
     let slider = engine
-        .quick_connect(link, Some("slider-x".into()))
+        .quick_connect(link, Some("slider-x".into()), CommandOrigin::Manual)
         .await
         .expect("slider connects");
     let id = slider.config.id;
@@ -1065,36 +1242,61 @@ async fn everything_the_user_made_survives_a_restart() {
     let (program_id, device_id, layout) = {
         let engine = &bench.engine;
         let program = engine
-            .create_program("Sorting", Some("G28\n".into()))
+            .create_program("Sorting", Some("G28\n".into()), CommandOrigin::Manual)
             .expect("program");
         let saved = engine
-            .save_program(&program.id, "G28\nG01 Z-300\n", Some(program.revision))
+            .save_program(
+                &program.id,
+                "G28\nG01 Z-300\n",
+                Some(program.revision),
+                CommandOrigin::Manual,
+            )
             .expect("save");
         assert_eq!(saved.revision, program.revision + 1);
         // A stale editor cannot overwrite newer text.
         assert_eq!(
-            code(engine.save_program(&program.id, "old", Some(program.revision))),
+            code(engine.save_program(
+                &program.id,
+                "old",
+                Some(program.revision),
+                CommandOrigin::Manual
+            )),
             ErrorCode::Conflict
         );
         engine
-            .set_var("Pick.Height", VarValue::Number(-310.5), true)
+            .set_var(
+                "Pick.Height",
+                VarValue::Number(-310.5),
+                true,
+                CommandOrigin::Manual,
+            )
             .expect("persistent variable");
         engine
-            .set_var("Run.Counter", VarValue::Number(7.0), false)
+            .set_var(
+                "Run.Counter",
+                VarValue::Number(7.0),
+                false,
+                CommandOrigin::Manual,
+            )
             .expect("runtime variable");
         let device = engine
-            .add_device(NewDevice {
-                name: Some("Line robot".into()),
-                kind: DeviceKind::Robot,
-                profile: "delta-x-3".into(),
-                link: link.clone(),
-            })
+            .add_device(
+                NewDevice {
+                    name: Some("Line robot".into()),
+                    kind: DeviceKind::Robot,
+                    profile: "delta-x-3".into(),
+                    link: link.clone(),
+                },
+                CommandOrigin::Manual,
+            )
             .expect("device");
         let layout = serde_json::json!({ "panels": ["control", "program"], "v": 1 });
         engine.set_layout(layout.clone()).expect("layout");
         let mut settings = engine.get_settings();
         settings.language = Language::Vi;
-        engine.set_settings(settings).expect("settings");
+        engine
+            .set_settings(settings, CommandOrigin::Manual)
+            .expect("settings");
         // No explicit save anywhere: closing the app is enough.
         engine.shutdown().await;
         (program.id, device.config.id, layout)
@@ -1126,13 +1328,16 @@ async fn projects_keep_their_own_devices_and_programs() {
     let engine = &bench.engine;
     let first = engine.project_info();
     engine
-        .create_program("In first", Some("G28\n".into()))
+        .create_program("In first", Some("G28\n".into()), CommandOrigin::Manual)
         .expect("program");
-    engine.start_demo(None).await.expect("demo device");
+    engine
+        .start_demo(None, CommandOrigin::Manual)
+        .await
+        .expect("demo device");
     assert_eq!(engine.list_devices().len(), 1);
 
     let second = engine
-        .new_project("Second cell", None)
+        .new_project("Second cell", None, CommandOrigin::Manual)
         .await
         .expect("new project");
     assert_ne!(second.path, first.path);
@@ -1143,7 +1348,7 @@ async fn projects_keep_their_own_devices_and_programs() {
     );
 
     let reopened = engine
-        .open_project(&first.path)
+        .open_project(&first.path, CommandOrigin::Manual)
         .await
         .expect("open the first again");
     assert_eq!(reopened.path, first.path);

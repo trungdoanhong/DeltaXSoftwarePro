@@ -7,7 +7,6 @@ export const program: Dicts = {
   en: {
     "panel.program.title": "Program",
     "panel.variables.title": "Variables",
-    "palette.group.program": "Program",
 
     "program.action.run": "Run the open program",
     "program.action.stop": "Stop the open program",
@@ -203,7 +202,6 @@ export const program: Dicts = {
   vi: {
     "panel.program.title": "Chương trình",
     "panel.variables.title": "Biến",
-    "palette.group.program": "Chương trình",
 
     "program.action.run": "Chạy chương trình đang mở",
     "program.action.stop": "Dừng chương trình đang mở",

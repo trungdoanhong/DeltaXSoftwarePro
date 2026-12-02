@@ -25,6 +25,7 @@ use deltax_protocol::ProfileRegistry;
 use links::EngineLinks;
 use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
@@ -55,6 +56,9 @@ pub struct Engine {
     devices: Arc<DeviceManager>,
     workers: Arc<WorkerPool>,
     mcp_status: Mutex<McpStatus>,
+    /// "Allow AI control" for this run only, never saved (`deltax-pro mcp --headless
+    /// --allow-control`).
+    control_this_run: AtomicBool,
     _ports: deltax_link::PortWatcher,
 }
 
@@ -62,7 +66,7 @@ impl Engine {
     /// Start the engine with user data in `data_dir`. New projects go to
     /// `Documents/Delta X Software Pro`. Must run inside a tokio runtime.
     pub async fn new(data_dir: PathBuf) -> Result<Arc<Self>> {
-        let projects_dir = dirs_projects(&data_dir);
+        let projects_dir = usable_projects_dir(dirs_projects(&data_dir), &data_dir);
         Self::with_dirs(data_dir, projects_dir).await
     }
 
@@ -102,6 +106,7 @@ impl Engine {
                 port: mcp.port,
                 ..McpStatus::default()
             }),
+            control_this_run: AtomicBool::new(false),
         }))
     }
 
@@ -137,7 +142,8 @@ impl Engine {
 
     /// Save settings. The `mcp` part is ignored here: AI access changes only through
     /// [`Engine::set_mcp_settings`], which no MCP tool calls.
-    pub fn set_settings(&self, settings: Settings) -> Result<Settings> {
+    pub fn set_settings(&self, settings: Settings, origin: CommandOrigin) -> Result<Settings> {
+        self.ensure_control_allowed(&origin)?;
         let saved = self.settings.set(settings)?;
         self.devices.set_safety(saved.safety.clone());
         Ok(saved)
@@ -145,8 +151,15 @@ impl Engine {
 
     // ───────────────────────────── AI control (MCP) ─────────────────────────────
 
-    /// Change the AI-control settings. For the operator's UI only.
-    pub fn set_mcp_settings(&self, mcp: McpSettings) -> Result<Settings> {
+    /// Change the AI-control settings. Only the operator can: an AI or remote client never
+    /// changes its own access, whatever "Allow AI control" says.
+    pub fn set_mcp_settings(&self, mcp: McpSettings, origin: CommandOrigin) -> Result<Settings> {
+        if !matches!(origin, CommandOrigin::Manual) {
+            return Err(Error::new(
+                ErrorCode::ConfirmRequired,
+                "Only the operator can change AI access, in the app under Settings → AI control.",
+            ));
+        }
         self.settings.set_mcp(mcp)
     }
 
@@ -166,17 +179,37 @@ impl Engine {
     }
 
     /// `Ok` when `origin` may change things. AI and remote clients are read-only until the
-    /// operator turns on "Allow AI control".
+    /// operator turns on "Allow AI control". Every engine method that changes a device, a
+    /// program, a variable, the settings or the project takes the caller's origin and checks
+    /// this first, so the rule holds for every front end, not only the MCP server. Stopping
+    /// (`stop_device`, `stop_all`, `stop_program`) is always allowed.
     pub fn ensure_control_allowed(&self, origin: &CommandOrigin) -> Result<()> {
         match origin {
-            CommandOrigin::Mcp | CommandOrigin::Api if !self.settings.get().mcp.allow_control => {
-                Err(Error::new(
-                    ErrorCode::ControlDisabled,
-                    "AI control is off. The operator can turn on \"Allow AI control\" in Settings.",
-                ))
-            }
+            CommandOrigin::Mcp | CommandOrigin::Api if !self.control_allowed() => Err(Error::new(
+                ErrorCode::ControlDisabled,
+                "AI control is off. The operator can turn on \"Allow AI control\" in Settings.",
+            )),
             _ => Ok(()),
         }
+    }
+
+    /// Whether AI and remote clients may change things now: the saved "Allow AI control",
+    /// or [`Engine::allow_control_for_this_run`].
+    pub fn control_allowed(&self) -> bool {
+        self.settings.get().mcp.allow_control || self.control_this_run.load(Ordering::Relaxed)
+    }
+
+    /// Allow AI control until this engine ends, without saving it. Only the operator can (the
+    /// person who started a headless run with `--allow-control`).
+    pub fn allow_control_for_this_run(&self, origin: CommandOrigin) -> Result<()> {
+        if !matches!(origin, CommandOrigin::Manual) {
+            return Err(Error::new(
+                ErrorCode::ConfirmRequired,
+                "Only the operator can change AI access.",
+            ));
+        }
+        self.control_this_run.store(true, Ordering::Relaxed);
+        Ok(())
     }
 
     // ───────────────────────────── ports & discovery ─────────────────────────────
@@ -260,28 +293,33 @@ impl Engine {
         self.devices.device(id)
     }
 
-    pub fn add_device(&self, new: NewDevice) -> Result<DeviceInfo> {
+    pub fn add_device(&self, new: NewDevice, origin: CommandOrigin) -> Result<DeviceInfo> {
+        self.ensure_control_allowed(&origin)?;
         let info = self.devices.add(new)?;
         self.persist_devices()?;
         Ok(info)
     }
 
-    pub fn update_device(&self, config: DeviceConfig) -> Result<DeviceInfo> {
+    pub fn update_device(&self, config: DeviceConfig, origin: CommandOrigin) -> Result<DeviceInfo> {
+        self.ensure_control_allowed(&origin)?;
         let info = self.devices.update(config)?;
         self.persist_devices()?;
         Ok(info)
     }
 
-    pub async fn remove_device(&self, id: &str) -> Result<()> {
+    pub async fn remove_device(&self, id: &str, origin: CommandOrigin) -> Result<()> {
+        self.ensure_control_allowed(&origin)?;
         self.devices.remove(id).await?;
         self.persist_devices()
     }
 
-    pub async fn connect_device(&self, id: &str) -> Result<DeviceInfo> {
+    pub async fn connect_device(&self, id: &str, origin: CommandOrigin) -> Result<DeviceInfo> {
+        self.ensure_control_allowed(&origin)?;
         self.devices.connect(id).await
     }
 
-    pub async fn disconnect_device(&self, id: &str) -> Result<DeviceInfo> {
+    pub async fn disconnect_device(&self, id: &str, origin: CommandOrigin) -> Result<DeviceInfo> {
+        self.ensure_control_allowed(&origin)?;
         self.devices.disconnect(id).await
     }
 
@@ -292,7 +330,9 @@ impl Engine {
         &self,
         link: LinkConfig,
         profile: Option<String>,
+        origin: CommandOrigin,
     ) -> Result<DeviceInfo> {
+        self.ensure_control_allowed(&origin)?;
         if let Some(existing) = self
             .devices
             .devices()
@@ -320,25 +360,32 @@ impl Engine {
             .ok_or_else(|| Error::not_found(format!("profile {profile_id}")))?
             .info()
             .kind;
-        let added = self.add_device(NewDevice {
-            name: None,
-            kind,
-            profile: profile_id,
-            link,
-        })?;
+        let added = self.add_device(
+            NewDevice {
+                name: None,
+                kind,
+                profile: profile_id,
+                link,
+            },
+            origin.clone(),
+        )?;
         match self.devices.connect(&added.config.id).await {
             Ok(info) => Ok(info),
             Err(e) => {
-                let _ = self.remove_device(&added.config.id).await;
+                let _ = self.remove_device(&added.config.id, origin).await;
                 Err(e)
             }
         }
     }
 
     /// "Try the simulator": add and connect a simulated device.
-    pub async fn start_demo(&self, model: Option<String>) -> Result<DeviceInfo> {
+    pub async fn start_demo(
+        &self,
+        model: Option<String>,
+        origin: CommandOrigin,
+    ) -> Result<DeviceInfo> {
         let model = model.unwrap_or_else(|| DEFAULT_DEMO_MODEL.to_string());
-        self.quick_connect(LinkConfig::Simulated { model }, None)
+        self.quick_connect(LinkConfig::Simulated { model }, None, origin)
             .await
     }
 
@@ -496,12 +543,19 @@ impl Engine {
         self.project.program(id)
     }
 
-    pub fn create_program(&self, name: &str, source: Option<String>) -> Result<ProgramMeta> {
+    pub fn create_program(
+        &self,
+        name: &str,
+        source: Option<String>,
+        origin: CommandOrigin,
+    ) -> Result<ProgramMeta> {
+        self.ensure_control_allowed(&origin)?;
         self.project.create_program(name, source.as_deref())
     }
 
     /// Copy an existing program file into the project.
-    pub fn import_program(&self, path: &str) -> Result<ProgramMeta> {
+    pub fn import_program(&self, path: &str, origin: CommandOrigin) -> Result<ProgramMeta> {
+        self.ensure_control_allowed(&origin)?;
         self.project.import_program(Path::new(path))
     }
 
@@ -510,22 +564,37 @@ impl Engine {
         id: &str,
         source: &str,
         expected_revision: Option<u64>,
+        origin: CommandOrigin,
     ) -> Result<ProgramMeta> {
+        self.ensure_control_allowed(&origin)?;
         self.project.save_program(id, source, expected_revision)
     }
 
-    pub fn set_program_device(&self, id: &str, device: Option<DeviceId>) -> Result<ProgramMeta> {
+    pub fn set_program_device(
+        &self,
+        id: &str,
+        device: Option<DeviceId>,
+        origin: CommandOrigin,
+    ) -> Result<ProgramMeta> {
+        self.ensure_control_allowed(&origin)?;
         self.project.set_program_device(id, device)
     }
 
-    pub fn rename_program(&self, id: &str, name: &str) -> Result<ProgramMeta> {
+    pub fn rename_program(
+        &self,
+        id: &str,
+        name: &str,
+        origin: CommandOrigin,
+    ) -> Result<ProgramMeta> {
+        self.ensure_control_allowed(&origin)?;
         self.ensure_program_idle(id)?;
         let meta = self.project.rename_program(id, name)?;
         self.workers.forget(id);
         Ok(meta)
     }
 
-    pub fn delete_program(&self, id: &str) -> Result<()> {
+    pub fn delete_program(&self, id: &str, origin: CommandOrigin) -> Result<()> {
+        self.ensure_control_allowed(&origin)?;
         self.ensure_program_idle(id)?;
         self.project.delete_program(id)?;
         self.workers.forget(id);
@@ -548,7 +617,13 @@ impl Engine {
 
     /// Run the saved text of a program. Lines without a device prefix go to
     /// `options.defaultDevice`, else the program's device, else the project's first robot.
-    pub fn run_program(&self, id: &str, options: RunOptions) -> Result<WorkerInfo> {
+    pub fn run_program(
+        &self,
+        id: &str,
+        options: RunOptions,
+        origin: CommandOrigin,
+    ) -> Result<WorkerInfo> {
+        self.ensure_control_allowed(&origin)?;
         let doc = self.project.program(id)?;
         let default_device = options
             .default_device
@@ -594,7 +669,14 @@ impl Engine {
             .ok_or_else(|| Error::not_found(format!("variable {name}")))
     }
 
-    pub fn set_var(&self, name: &str, value: VarValue, persistent: bool) -> Result<()> {
+    pub fn set_var(
+        &self,
+        name: &str,
+        value: VarValue,
+        persistent: bool,
+        origin: CommandOrigin,
+    ) -> Result<()> {
+        self.ensure_control_allowed(&origin)?;
         self.project.set(name, value, persistent)
     }
 
@@ -605,12 +687,15 @@ impl Engine {
         expected: Option<VarValue>,
         value: VarValue,
         persistent: bool,
+        origin: CommandOrigin,
     ) -> Result<()> {
+        self.ensure_control_allowed(&origin)?;
         self.project
             .compare_and_set(name, expected.as_ref(), value, persistent)
     }
 
-    pub fn delete_var(&self, name: &str) -> Result<()> {
+    pub fn delete_var(&self, name: &str, origin: CommandOrigin) -> Result<()> {
+        self.ensure_control_allowed(&origin)?;
         if self.project.remove(name) {
             Ok(())
         } else {
@@ -630,7 +715,13 @@ impl Engine {
 
     /// Create a project and switch to it: programs stop, devices of the old project
     /// disconnect.
-    pub async fn new_project(&self, name: &str, parent_dir: Option<String>) -> Result<ProjectInfo> {
+    pub async fn new_project(
+        &self,
+        name: &str,
+        parent_dir: Option<String>,
+        origin: CommandOrigin,
+    ) -> Result<ProjectInfo> {
+        self.ensure_control_allowed(&origin)?;
         self.workers.stop_all().await;
         let info = self
             .project
@@ -639,14 +730,16 @@ impl Engine {
         Ok(info)
     }
 
-    pub async fn open_project(&self, path: &str) -> Result<ProjectInfo> {
+    pub async fn open_project(&self, path: &str, origin: CommandOrigin) -> Result<ProjectInfo> {
+        self.ensure_control_allowed(&origin)?;
         self.workers.stop_all().await;
         let info = self.project.open(Path::new(path))?;
         self.devices.replace_all(self.project.devices()).await;
         Ok(info)
     }
 
-    pub fn rename_project(&self, name: &str) -> Result<ProjectInfo> {
+    pub fn rename_project(&self, name: &str, origin: CommandOrigin) -> Result<ProjectInfo> {
+        self.ensure_control_allowed(&origin)?;
         self.project.rename(name)
     }
 
@@ -666,7 +759,12 @@ impl Engine {
     }
 
     /// Import one legacy project into a new project and switch to it.
-    pub async fn import_legacy(&self, request: LegacyImportRequest) -> Result<LegacyImportReport> {
+    pub async fn import_legacy(
+        &self,
+        request: LegacyImportRequest,
+        origin: CommandOrigin,
+    ) -> Result<LegacyImportReport> {
+        self.ensure_control_allowed(&origin)?;
         self.workers.stop_all().await;
         let report = legacy::import(&self.project, &request)?;
         self.devices.replace_all(self.project.devices()).await;
@@ -699,6 +797,24 @@ fn same_endpoint(a: &LinkConfig, b: &LinkConfig) -> bool {
     }
 }
 
+/// `wanted`, or the app's own `projects` folder when `wanted` cannot be created. macOS asks
+/// the user before an app may use Documents; refused, the app still starts.
+fn usable_projects_dir(wanted: PathBuf, data_dir: &Path) -> PathBuf {
+    match std::fs::create_dir_all(&wanted) {
+        Ok(()) => wanted,
+        Err(e) => {
+            let fallback = data_dir.join("projects");
+            tracing::warn!(
+                wanted = %wanted.display(),
+                used = %fallback.display(),
+                error = %e,
+                "cannot use the projects folder in Documents; using the app's own folder"
+            );
+            fallback
+        }
+    }
+}
+
 fn dirs_projects(data_dir: &Path) -> PathBuf {
     links::documents_dir()
         .map(|d| d.join(APP_NAME))
@@ -708,6 +824,19 @@ fn dirs_projects(data_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_projects_folder_falls_back_to_the_apps_own() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let data = dir.path().join("data");
+        let blocked = dir.path().join("not-a-folder");
+        std::fs::write(&blocked, "").expect("a file");
+        let wanted = blocked.join("Delta X Software Pro");
+        assert_eq!(usable_projects_dir(wanted, &data), data.join("projects"));
+        let fine = dir.path().join("Documents").join("Delta X Software Pro");
+        assert_eq!(usable_projects_dir(fine.clone(), &data), fine);
+        assert!(fine.is_dir());
+    }
 
     #[test]
     fn same_endpoint_ignores_baud_and_never_merges_simulators() {

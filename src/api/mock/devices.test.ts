@@ -59,7 +59,7 @@ afterEach(async () => {
 describe("discovery", () => {
   it("offers the profiles the UI builds its panels from", async () => {
     const ids = (await api.listProfiles()).map((p) => p.id);
-    expect(ids).toEqual(["delta-x-3", "delta-x-2", "x-conveyor", "x-encoder", "slider-x", "generic"]);
+    expect(ids).toEqual(["delta-x-3", "delta-x-2", "x-conveyor", "desktop-conveyor", "x-encoder", "slider-x", "generic"]);
   });
 
   it("lists two ports, one recognised as a Delta X 3", async () => {
@@ -189,7 +189,7 @@ describe("manual control", () => {
     const robot = await homedRobot();
     const id = robot.config.id;
     expect(robot.state.robot).toMatchObject({ homed: "homed", positionTrusted: true });
-    expect(robot.state.robot?.position).toMatchObject({ x: 0, y: 0, z: -291 });
+    expect(robot.state.robot?.position).toMatchObject({ x: 0, y: 0, z: -300 });
 
     const outcome = await settle(api.deviceAction(id, { type: "jog", axis: "x", distance: 10, feed: 50 }));
     expect(outcome.commands.map((c) => [c.text, c.state])).toEqual([["G01 X10 F50", "done"]]);
@@ -303,7 +303,7 @@ describe("manual control", () => {
     await vi.advanceTimersByTimeAsync(300);
     await api.jogStop(down.id);
     const z = db.devices.get(config.id)!.state.robot!.position!.z;
-    expect(z).toBeLessThan(-291);
+    expect(z).toBeLessThan(-300);
     await vi.advanceTimersByTimeAsync(500);
     expect(db.devices.get(config.id)!.state.robot!.position!.z).toBe(z);
   });

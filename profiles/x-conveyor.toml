@@ -215,6 +215,7 @@ signature = "M389 <0|1>"
 summary = "Enable Ethernet at start-up and initialise it now (1), or disable it at the next start-up (0). Saved."
 example = "M389 1"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]
@@ -223,6 +224,7 @@ signature = "M390 <port>"
 summary = "Set the TCP server port (reset value 8844). Saved by M396."
 example = "M390 8844"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]
@@ -231,6 +233,7 @@ signature = "M391 <o1> <o2> <o3> <o4>"
 summary = "Set the IP address; 0 0 0 0 means DHCP. Saved by M396."
 example = "M391 192 168 0 2"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]
@@ -239,6 +242,7 @@ signature = "M392 <o1> <o2> <o3> <o4>"
 summary = "Set the DNS address. Saved by M396."
 example = "M392 192 168 0 1"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]
@@ -247,6 +251,7 @@ signature = "M393 <o1> <o2> <o3> <o4>"
 summary = "Set the gateway address. Saved by M396."
 example = "M393 192 168 0 1"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]
@@ -255,6 +260,7 @@ signature = "M394 <o1> <o2> <o3> <o4>"
 summary = "Set the subnet mask. Saved by M396."
 example = "M394 255 255 255 0"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]
@@ -263,6 +269,7 @@ signature = "M395 <b1> <b2> <b3> <b4> <b5> <b6>"
 summary = "Set the MAC address as six decimal bytes. Saved by M396."
 example = "M395 18 52 86 120 171 5"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]
@@ -271,6 +278,7 @@ signature = "M396"
 summary = "Save the Ethernet settings and initialise the port. Use the serial link: the TCP link can drop."
 example = "M396"
 class = "change"
+operator_only = true
 completion = "ack"
 
 [[commands]]
@@ -299,6 +307,7 @@ signature = "M399"
 summary = "Reset the Ethernet settings (port 8844, DHCP), save them and restart Ethernet. Replies with the six reset values."
 example = "M399"
 class = "change"
+operator_only = true
 completion = "reply"
 reply = '^E_'
 reply_end = '^E_mac:'

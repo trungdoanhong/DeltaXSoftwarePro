@@ -62,6 +62,28 @@ where
         .map_err(task_failed)?
 }
 
+// ───────────────────────────── startup ─────────────────────────────
+
+/// Whether the engine has started: `None` while it starts, then `Ok` or the reason it could
+/// not. The window opens first; every other command needs the engine, so the UI calls
+/// [`wait_until_ready`] before anything else.
+pub type StartupState = tokio::sync::watch::Receiver<Option<Result<(), String>>>;
+
+pub struct Startup(pub StartupState);
+
+#[tauri::command]
+pub async fn wait_until_ready(startup: State<'_, Startup>) -> Cmd<()> {
+    let mut state = startup.0.clone();
+    let outcome = state
+        .wait_for(Option::is_some)
+        .await
+        .map_err(|_| Error::internal("the app stopped while starting"))?
+        .clone();
+    outcome
+        .unwrap_or_else(|| Err("the app did not finish starting".into()))
+        .map_err(Error::internal)
+}
+
 // ───────────────────────────── events ─────────────────────────────
 
 /// Start streaming core events to `channel`. Returns the id for `unsubscribe_events`.
@@ -104,7 +126,7 @@ pub async fn get_settings(engine: Eng<'_>) -> Cmd<Settings> {
 /// Saves everything except `settings.mcp` (the engine keeps that part as stored).
 #[tauri::command]
 pub async fn set_settings(engine: Eng<'_>, settings: Settings) -> Cmd<Settings> {
-    blocking(&engine, move |e| e.set_settings(settings)).await
+    blocking(&engine, move |e| e.set_settings(settings, MANUAL)).await
 }
 
 // ───────────────────────────── AI control (MCP) ─────────────────────────────
@@ -201,27 +223,27 @@ pub async fn list_devices(engine: Eng<'_>) -> Cmd<Vec<DeviceInfo>> {
 
 #[tauri::command]
 pub async fn add_device(engine: Eng<'_>, device: NewDevice) -> Cmd<DeviceInfo> {
-    blocking(&engine, move |e| e.add_device(device)).await
+    blocking(&engine, move |e| e.add_device(device, MANUAL)).await
 }
 
 #[tauri::command]
 pub async fn update_device(engine: Eng<'_>, config: DeviceConfig) -> Cmd<DeviceInfo> {
-    blocking(&engine, move |e| e.update_device(config)).await
+    blocking(&engine, move |e| e.update_device(config, MANUAL)).await
 }
 
 #[tauri::command]
 pub async fn remove_device(engine: Eng<'_>, id: DeviceId) -> Cmd<()> {
-    engine.remove_device(&id).await
+    engine.remove_device(&id, MANUAL).await
 }
 
 #[tauri::command]
 pub async fn connect_device(engine: Eng<'_>, id: DeviceId) -> Cmd<DeviceInfo> {
-    engine.connect_device(&id).await
+    engine.connect_device(&id, MANUAL).await
 }
 
 #[tauri::command]
 pub async fn disconnect_device(engine: Eng<'_>, id: DeviceId) -> Cmd<DeviceInfo> {
-    engine.disconnect_device(&id).await
+    engine.disconnect_device(&id, MANUAL).await
 }
 
 #[tauri::command]
@@ -230,12 +252,12 @@ pub async fn quick_connect(
     link: LinkConfig,
     profile: Option<String>,
 ) -> Cmd<DeviceInfo> {
-    engine.quick_connect(link, profile).await
+    engine.quick_connect(link, profile, MANUAL).await
 }
 
 #[tauri::command]
 pub async fn start_demo(engine: Eng<'_>, model: Option<String>) -> Cmd<DeviceInfo> {
-    engine.start_demo(model).await
+    engine.start_demo(model, MANUAL).await
 }
 
 // ───────────────────────────── commands ─────────────────────────────
@@ -358,12 +380,12 @@ pub async fn create_program(
     name: String,
     source: Option<String>,
 ) -> Cmd<ProgramMeta> {
-    blocking(&engine, move |e| e.create_program(&name, source)).await
+    blocking(&engine, move |e| e.create_program(&name, source, MANUAL)).await
 }
 
 #[tauri::command]
 pub async fn import_program(engine: Eng<'_>, path: String) -> Cmd<ProgramMeta> {
-    blocking(&engine, move |e| e.import_program(&path)).await
+    blocking(&engine, move |e| e.import_program(&path, MANUAL)).await
 }
 
 #[tauri::command]
@@ -374,7 +396,7 @@ pub async fn save_program(
     expected_revision: Option<u64>,
 ) -> Cmd<ProgramMeta> {
     blocking(&engine, move |e| {
-        e.save_program(&id, &source, expected_revision)
+        e.save_program(&id, &source, expected_revision, MANUAL)
     })
     .await
 }
@@ -385,17 +407,17 @@ pub async fn set_program_device(
     id: ProgramId,
     device: Option<DeviceId>,
 ) -> Cmd<ProgramMeta> {
-    blocking(&engine, move |e| e.set_program_device(&id, device)).await
+    blocking(&engine, move |e| e.set_program_device(&id, device, MANUAL)).await
 }
 
 #[tauri::command]
 pub async fn rename_program(engine: Eng<'_>, id: ProgramId, name: String) -> Cmd<ProgramMeta> {
-    blocking(&engine, move |e| e.rename_program(&id, &name)).await
+    blocking(&engine, move |e| e.rename_program(&id, &name, MANUAL)).await
 }
 
 #[tauri::command]
 pub async fn delete_program(engine: Eng<'_>, id: ProgramId) -> Cmd<()> {
-    blocking(&engine, move |e| e.delete_program(&id)).await
+    blocking(&engine, move |e| e.delete_program(&id, MANUAL)).await
 }
 
 #[tauri::command]
@@ -410,7 +432,7 @@ pub async fn run_program(
     options: Option<RunOptions>,
 ) -> Cmd<WorkerInfo> {
     blocking(&engine, move |e| {
-        e.run_program(&id, options.unwrap_or_default())
+        e.run_program(&id, options.unwrap_or_default(), MANUAL)
     })
     .await
 }
@@ -435,12 +457,15 @@ pub async fn list_vars(engine: Eng<'_>, prefix: Option<String>) -> Cmd<Vec<VarEn
 
 #[tauri::command]
 pub async fn set_var(engine: Eng<'_>, name: String, value: VarValue, persistent: bool) -> Cmd<()> {
-    blocking(&engine, move |e| e.set_var(&name, value, persistent)).await
+    blocking(&engine, move |e| {
+        e.set_var(&name, value, persistent, MANUAL)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn delete_var(engine: Eng<'_>, name: String) -> Cmd<()> {
-    blocking(&engine, move |e| e.delete_var(&name)).await
+    blocking(&engine, move |e| e.delete_var(&name, MANUAL)).await
 }
 
 // ───────────────────────────── project ─────────────────────────────
@@ -462,19 +487,22 @@ pub async fn new_project(
     parent_dir: Option<String>,
 ) -> Cmd<ProjectInfo> {
     offload(&engine, move |e| async move {
-        e.new_project(&name, parent_dir).await
+        e.new_project(&name, parent_dir, MANUAL).await
     })
     .await
 }
 
 #[tauri::command]
 pub async fn open_project(engine: Eng<'_>, path: String) -> Cmd<ProjectInfo> {
-    offload(&engine, move |e| async move { e.open_project(&path).await }).await
+    offload(&engine, move |e| async move {
+        e.open_project(&path, MANUAL).await
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn rename_project(engine: Eng<'_>, name: String) -> Cmd<ProjectInfo> {
-    blocking(&engine, move |e| e.rename_project(&name)).await
+    blocking(&engine, move |e| e.rename_project(&name, MANUAL)).await
 }
 
 #[tauri::command]
@@ -499,10 +527,9 @@ pub async fn import_legacy(
     engine: Eng<'_>,
     request: LegacyImportRequest,
 ) -> Cmd<LegacyImportReport> {
-    offload(
-        &engine,
-        move |e| async move { e.import_legacy(request).await },
-    )
+    offload(&engine, move |e| async move {
+        e.import_legacy(request, MANUAL).await
+    })
     .await
 }
 
@@ -523,6 +550,7 @@ macro_rules! registered {
 }
 
 registered![
+    wait_until_ready,
     subscribe_events,
     unsubscribe_events,
     app_info,

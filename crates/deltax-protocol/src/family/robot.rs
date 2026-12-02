@@ -1471,6 +1471,7 @@ impl Protocol for Robot {
     }
 
     fn prepare_raw(&self, line: &str, ctx: &EncodeCtx<'_>) -> Result<Outgoing> {
+        self.base.gate_operator_only(line, ctx.origin)?;
         self.prepare(line, ctx.state.robot.as_ref(), ctx.safety, ctx.options)
     }
 

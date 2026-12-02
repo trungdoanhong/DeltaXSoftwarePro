@@ -285,11 +285,13 @@ matches a line wins, so the special forms come before the general one.
 | `reply_end` | no | Regular expression of the last line of an answer of several lines. |
 | `effect` | no | What the command does to the state the application tracks. The names belong to the family (below). |
 | `params` | no | Which words set motion parameters: `{ F = "feed", A = "accel" }`. Fields: `feed`, `accel`, `jerk`, `start`, `end`, `start_end`. |
+| `operator_only` | no | `true` for a line that rewrites what the device stores or how it is reached (saved settings, factory reset, network and Wi-Fi setup, the completion text). Only the operator's console sends it; AI clients and programs get `confirmRequired`. |
 | `title`, `signature`, `summary`, `example` | no | The entry of the command reference. An entry without a `summary` is not listed. The `example` must be a line this profile accepts. |
 
 A command that is not in the table can still be sent: it counts as a change, is finished by
 the acknowledgement and gets the command time limit. Settings, including the ones that can
-harm a calibration, are never held back.
+harm a calibration, are never held back from the operator; only the lines marked
+`operator_only` are held back from AI clients and programs.
 
 Effects of the robot families:
 
