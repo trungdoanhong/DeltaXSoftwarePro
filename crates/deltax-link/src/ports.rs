@@ -25,11 +25,24 @@ fn build_port_list(raw: Vec<SerialPortInfo>, macos: bool) -> Vec<PortInfo> {
         // macOS shows every device twice: `/dev/tty.X` (dial-in, blocks until carrier detect)
         // and `/dev/cu.X` (call-out). Only the call-out name is useful to talk to a device.
         .filter(|p| !macos || p.port_name.starts_with("/dev/cu."))
+        .filter(|p| !macos || !is_mac_system_port(&p.port_name))
         .filter(|p| !p.port_name.is_empty() && seen.insert(p.port_name.clone()))
         .map(to_port_info)
         .collect();
     ports.sort_by(compare_ports);
     ports
+}
+
+/// Ports every Mac has whatever is plugged in: the Bluetooth service port and the
+/// diagnostic consoles. No device can be on them, so they are left out of every list (and
+/// so never probed). Paired Bluetooth devices (`cu.JBLFlip5`) stay.
+fn is_mac_system_port(name: &str) -> bool {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    let base = base
+        .strip_prefix("cu.")
+        .unwrap_or(base)
+        .to_ascii_lowercase();
+    base == "bluetooth-incoming-port" || base == "debug-console" || base.starts_with("wlan-debug")
 }
 
 fn to_port_info(p: SerialPortInfo) -> PortInfo {
@@ -265,6 +278,7 @@ mod tests {
             plain("/dev/cu.Bluetooth-Incoming-Port", SerialPortType::PciPort),
             plain("/dev/tty.debug-console", SerialPortType::PciPort),
             plain("/dev/cu.debug-console", SerialPortType::PciPort),
+            plain("/dev/cu.wlan-debug", SerialPortType::PciPort),
             usb("/dev/tty.usbserial-10", 0x1A86, 0x7523, None, None),
             usb("/dev/cu.usbserial-10", 0x1A86, 0x7523, None, None),
             usb(
@@ -283,8 +297,6 @@ mod tests {
             [
                 "/dev/cu.usbmodem1101",
                 "/dev/cu.usbserial-10",
-                "/dev/cu.Bluetooth-Incoming-Port",
-                "/dev/cu.debug-console",
                 "/dev/cu.JBLFlip5",
             ]
         );
@@ -304,12 +316,31 @@ mod tests {
         assert_eq!(ports[1].label, "USB Serial (CH340) (usbserial-10)");
         assert_eq!(ports[1].product, None);
 
+        // The Mac's own ports are gone; a paired Bluetooth device stays.
         assert_eq!(ports[2].kind, PortKind::Bluetooth);
-        assert_eq!(ports[2].label, "Bluetooth-Incoming-Port");
-        assert_eq!(ports[3].kind, PortKind::Builtin);
-        assert_eq!(ports[3].label, "debug-console");
-        assert_eq!(ports[4].kind, PortKind::Bluetooth);
-        assert_eq!(ports[4].label, "Bluetooth (JBLFlip5)");
+        assert_eq!(ports[2].label, "Bluetooth (JBLFlip5)");
+    }
+
+    #[test]
+    fn mac_system_ports_are_named_exactly() {
+        for name in [
+            "/dev/cu.Bluetooth-Incoming-Port",
+            "/dev/cu.debug-console",
+            "/dev/cu.wlan-debug",
+        ] {
+            assert!(is_mac_system_port(name), "{name}");
+        }
+        for name in [
+            "/dev/cu.usbserial-3130",
+            "/dev/cu.JBLFlip5",
+            "/dev/cu.HC-05-DevB",
+            "/dev/cu.debug-console-robot",
+        ] {
+            assert!(!is_mac_system_port(name), "{name}");
+        }
+        // Other systems keep every port, whatever its name.
+        let raw = vec![plain("/dev/debug-console", SerialPortType::PciPort)];
+        assert_eq!(build_port_list(raw, false).len(), 1);
     }
 
     #[test]

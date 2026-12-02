@@ -823,7 +823,14 @@ fn handshake_and_identity_queries_per_profile() {
         for out in &identify {
             assert_eq!(out.completion, Completion::Reply, "{id} {}", out.line);
             assert_eq!(out.class, CommandClass::Query, "{id} {}", out.line);
-            assert_eq!(out.timeout_ms, 1000, "{id} {}", out.line);
+            // Robots answer `Infor` at once; a silent Delta X 2 (observed) costs the whole
+            // wait on every scan, so theirs is short. The boards keep a second.
+            let wait = if id.starts_with("delta-x-") {
+                400
+            } else {
+                1000
+            };
+            assert_eq!(out.timeout_ms, wait, "{id} {}", out.line);
         }
     }
 }

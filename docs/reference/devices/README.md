@@ -60,9 +60,15 @@ conflicts" below so the project owner can settle it with a recording.
 | 5 | Robot error prefix | X3: `Error:…`; XS: `Unknown:…`; X1/X2: nothing | `Unknown:` | Accept both |
 | 6 | X3 Ethernet default | Example `192.168.1.100:8844`; no default stated | `192.168.0.100:8844` | Port 8844 prefilled, IP typed by the user |
 | 7 | Slider X replies | No reply documented for any command | Legacy expects `Ok` after `M323` | Expect `Ok` with a timeout; simulator answers `Ok` |
-| 8 | X2 identity | `Infor` shown only for X3 / XS | `ROBOTMODEL` | Try `Infor`; if silent, the user picks the model |
+| 8 | X2 identity — **answered 2026-12-03** | `Infor` shown only for X3 / XS | `ROBOTMODEL` | A real Delta X 2 stays silent on `Infor`. The app waits 400 ms for it, then asks the user to pick the model; it never guesses X2 from `YesDelta` alone (X3 says the same). The simulator's X2 is silent too (`?infor=reply` for one that answers) |
 | 9 | Line length / queue depth on robots | Not stated | 80 characters, 50 commands | Keep lines ≤ 79 characters, one command in flight |
-| 10 | Delta X 2 home pose (what `Position` says right after `G28`) | The `Position` example reads `X0 Y0 Z-232.51 W0` (home angle −38.5° with the reviewed geometry) | X2 firmware review: home angle −33.472°, which is Z−238.00 | The app's joint check is never stricter than the pose the robot reports after homing; the simulator homes at Z−232.51 |
+| 10 | Delta X 2 home pose (what `Position` says right after `G28`) | The `Position` example reads `X0 Y0 Z-232.51 W0` (home angle −38.5° with the reviewed geometry) | X2 firmware review: home angle −33.472°, which is Z−238.00 | The app's joint check is never stricter than the pose the robot reports after homing; the simulator homes at Z−232.51. Evidence so far: a real X2 reports `0.00,0.00,-238.00` **before** homing (2026-12-03), which matches the firmware review; still to record: `Position` right after `G28` |
 | 11 | Delta X 3 `DeltaState` after a stop | Not stated | Simulator answers `Stop`; the `delta-x3-official` firmware branch answers only `Free/Running/Wait/Executed/Done` (so a stop latched before the app connected would go unnoticed) and does not answer at all while the E-stop button holds it (connecting would then fail with a timeout) | Trust what `DeltaState` says; a connect whose query times out fails and can be retried. Needs a recording: `DeltaState` after `Emergency:Stop`, and with the E-stop button pressed |
 
 A capture checklist for the project owner is in `docs/product-brief.md` §7.
+
+### Observed on real hardware
+
+| Date | Device | Link | What it showed |
+|---|---|---|---|
+| 2026-12-03 | Delta X 2 | USB, `/dev/cu.usbserial-…` at 115200 | `IsDelta` → `YesDelta`; `Infor` → no reply (conflict 8); `DeltaState` → `Free`; `Position` → `0.00,0.00,-238.00` before homing — comma form, not the site's lettered form, and the firmware-review home pose (conflict 10). Connect only: no Home, no motion. The simulator's X2 now answers the same (`?position=lettered` for the site's form) |

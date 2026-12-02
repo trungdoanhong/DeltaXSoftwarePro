@@ -215,7 +215,7 @@ Recovery order given by the guide: fix the cause → release the physical E-stop
 | `IsDelta` → `YesDelta` | Confirmed for X1, X2, X3, X S. X2 Plus not named. |
 | Success reply is `Ok` | Shown for `SSID:` / `PSWD:` (X1 / X2) and called the normal completion reply for X3 / X S. The reply is configurable (feedback string) on X2, X3 and X S. G-code pages for X1 / X2 / X2 Plus give no reply text. |
 | Errors start with `Unknown:` | Silent. The only error text on any page read is the X3 line starting `Error:`. |
-| `Position` replies comma-separated numbers | Contradicted for X1 / X2 / X S (`X30.4 Y90 Z-800 W50 U90`). Comma form is X3 only and always three values. |
+| `Position` replies comma-separated numbers | Contradicted for X1 / X2 / X S (`X30.4 Y90 Z-800 W50 U90`). Comma form is X3 only and always three values. Note: a Delta X 2 tested on 2026-12-03 answered in the comma form (`0.00,0.00,-238.00`), so the app accepts both forms on every robot. |
 
 ## 7. Not stated / unclear
 

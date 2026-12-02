@@ -34,11 +34,13 @@ send = "IsDelta"
 expect = "YesDelta"
 timeout_ms = 800
 
-# The site tags Infor for this model but shows no sample (open conflict 8). When the robot
-# stays silent the user picks the model.
+# The site tags Infor for this model but shows no sample. [observed 2026-12-03] a Delta X 2
+# on USB stays silent (conflict 8): it answers IsDelta, DeltaState and Position only. The
+# query stays for firmware that does answer (instantly), with a short wait: a silent robot
+# costs this much on every scan and connect. When nothing answers, the user picks the model.
 [[identify]]
 send = "Infor"
-timeout_ms = 1000
+timeout_ms = 400
 
 # [assumed] by analogy with DELTA_X_3; no page states this model's string.
 [match]

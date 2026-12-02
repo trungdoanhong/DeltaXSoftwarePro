@@ -11,6 +11,15 @@ use tokio::time::Instant;
 
 const OUTSIDE: &str = "Unknown:DesiredPoint is outside the moving area!";
 
+/// The sessions below are scripted from the maker's site, which shows `Position` lettered
+/// and an `Infor` answer. A real Delta X 2 on USB does neither (the simulator's defaults
+/// follow it; see `what_a_real_delta_x_2_answers`).
+const SITE: &str = "delta-x-2?position=lettered&infor=reply";
+
+fn site(options: &str) -> String {
+    format!("{SITE}&{options}")
+}
+
 fn ms(millis: u64) -> Duration {
     Duration::from_millis(millis)
 }
@@ -32,7 +41,7 @@ const EARLY: f64 = 0.05;
 
 #[tokio::test(start_paused = true)]
 async fn arduino_tutorial_sequence() {
-    let (simulator, mut host) = start("delta-x-2", false);
+    let (simulator, mut host) = start(SITE, false);
     host.exchange("IsDelta", "YesDelta").await;
     let home_z = number(&simulator.snapshot(), "/position/z");
     assert_close(home_z, -232.51, 0.01);
@@ -78,7 +87,7 @@ async fn arduino_tutorial_sequence() {
 
 #[tokio::test(start_paused = true)]
 async fn queries_use_the_lettered_form() {
-    let (simulator, mut host) = start("delta-x-2", false);
+    let (simulator, mut host) = start(SITE, false);
     // No homing is needed: the robot takes its power-on pose for the home pose.
     host.exchange("Position", "X0 Y0 Z-232.51 W0").await;
     host.exchange("PositionOffset", "X0 Y0 Z-232.51").await;
@@ -120,7 +129,7 @@ async fn queries_use_the_lettered_form() {
 
 #[tokio::test(start_paused = true)]
 async fn ok_comes_early_unless_m504_e0() {
-    let (simulator, mut host) = start("delta-x-2", false);
+    let (simulator, mut host) = start(SITE, false);
     let home_z = number(&simulator.snapshot(), "/position/z");
     let down = move_secs(-300.0 - home_z, 600.0, 7000.0, 40.0);
     let begin = Instant::now();
@@ -162,7 +171,7 @@ async fn ok_comes_early_unless_m504_e0() {
 
 #[tokio::test(start_paused = true)]
 async fn only_f_belongs_to_a_move() {
-    let (simulator, mut host) = start("delta-x-2", true);
+    let (simulator, mut host) = start(SITE, true);
     let motion = |simulator: &Simulator| simulator.snapshot()["motion"].clone();
     // Timing review: defaults A7000 and begin/end speed 40.
     assert_eq!(motion(&simulator)["a"], 7000.0);
@@ -208,7 +217,7 @@ async fn only_f_belongs_to_a_move() {
 
 #[tokio::test(start_paused = true)]
 async fn queueing_relative_moves_and_dwell() {
-    let (simulator, mut host) = start("delta-x-2?ok=end", true);
+    let (simulator, mut host) = start(&site("ok=end"), true);
     host.exchange("M203 S100", "Ok").await;
     host.exchange("M204 A1000", "Ok").await;
     host.exchange("M205 S0", "Ok").await;
@@ -248,7 +257,7 @@ async fn queueing_relative_moves_and_dwell() {
 
 #[tokio::test(start_paused = true)]
 async fn arcs_and_splines() {
-    let (_simulator, mut host) = start("delta-x-2?ok=end", true);
+    let (_simulator, mut host) = start(&site("ok=end"), true);
     host.exchange("M203 S100", "Ok").await;
     host.exchange("M204 A1000", "Ok").await;
     host.exchange("M205 S0", "Ok").await;
@@ -288,7 +297,7 @@ async fn arcs_and_splines() {
     host.exchange("G5 X5 Y5", "Unknown:Gcode!").await;
 
     // The legacy reading of the direction can be selected.
-    let (_simulator, mut host) = start("delta-x-2?ok=end&g2=ccw", true);
+    let (_simulator, mut host) = start(&site("ok=end&g2=ccw"), true);
     host.exchange("M203 S100", "Ok").await;
     host.exchange("M204 A1000", "Ok").await;
     host.exchange("M205 S0", "Ok").await;
@@ -302,7 +311,7 @@ async fn arcs_and_splines() {
 
 #[tokio::test(start_paused = true)]
 async fn emergency_commands() {
-    let (simulator, mut host) = start("delta-x-2", true);
+    let (simulator, mut host) = start(SITE, true);
     host.exchange("M203 S100", "Ok").await;
     host.exchange("G01 Z-300", "Ok").await;
     tokio::time::sleep(ms(100)).await;
@@ -354,7 +363,7 @@ async fn emergency_commands() {
 
 #[tokio::test(start_paused = true)]
 async fn errors_are_reported_in_the_unknown_style() {
-    let (simulator, mut host) = start("delta-x-2", true);
+    let (simulator, mut host) = start(SITE, true);
     for unknown in ["G99", "M999", "G01 X1e3", "G01 x10", "G01 X10 ;comment"] {
         host.exchange(unknown, "Unknown:Gcode!").await;
     }
@@ -389,7 +398,7 @@ async fn errors_are_reported_in_the_unknown_style() {
 
 #[tokio::test(start_paused = true)]
 async fn temperature_and_wifi() {
-    let (_simulator, mut host) = start("delta-x-2", false);
+    let (_simulator, mut host) = start(SITE, false);
     host.exchange("M105", "T:25").await;
     host.exchange("M104 S195", "Ok").await;
     // Site example.
@@ -405,15 +414,25 @@ async fn temperature_and_wifi() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn open_conflicts_are_selectable() {
-    // README conflict: `Position` as comma-separated numbers (legacy reading).
-    let (_simulator, mut host) = start("delta-x-2?position=comma", false);
-    host.exchange("Position", "0.00,0.00,-232.51").await;
-    host.exchange("Angle", "-38.50,-38.50,-38.50").await;
-    // README conflict 8: an X2 that does not answer `Infor`.
-    let (_simulator, mut host) = start("delta-x-2?infor=silent", false);
-    host.expect_no_reply("Infor", ms(1000)).await;
+async fn what_a_real_delta_x_2_answers() {
+    // Observed on a Delta X 2 on USB (2026-12-03), before homing: `Position` as plain
+    // numbers, no answer to `Infor`. These are the simulator's defaults.
+    let (_simulator, mut host) = start("delta-x-2", false);
     host.exchange("IsDelta", "YesDelta").await;
+    host.expect_no_reply("Infor", ms(1000)).await;
+    host.exchange("Position", "0.00,0.00,-232.51").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn open_conflicts_are_selectable() {
+    // README conflict: `Position` lettered, as the site shows it.
+    let (_simulator, mut host) = start("delta-x-2?position=lettered", false);
+    host.exchange("Position", "X0 Y0 Z-232.51 W0").await;
+    host.exchange("Angle", "X-38.5 Y-38.5 Z-38.5").await;
+    // README conflict 8: an X2 firmware that answers `Infor`.
+    let (_simulator, mut host) = start("delta-x-2?infor=reply", false);
+    host.exchange("IsDelta", "YesDelta").await;
+    assert_eq!(host.ask_lines("Infor", 4).await.len(), 4);
     // README conflict 1: M501 = factory reset, M502 = load (firmware review).
     let (simulator, mut host) = start("delta-x-2?m501=factory", false);
     host.exchange("M204 A5000", "Ok").await;

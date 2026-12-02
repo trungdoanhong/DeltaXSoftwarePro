@@ -36,9 +36,11 @@ send = "IsDelta"
 expect = "YesDelta"
 timeout_ms = 800
 
+# Answered at once by the robot; the wait only runs out on a Delta X 2, which shares the
+# handshake and stays silent (observed 2026-12-03), so it is kept short.
 [[identify]]
 send = "Infor"
-timeout_ms = 1000
+timeout_ms = 400
 
 [match]
 models = ['^DELTA_X_3$']

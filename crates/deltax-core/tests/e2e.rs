@@ -68,6 +68,17 @@ async fn connect_robot(engine: &Engine, link: LinkConfig) -> DeviceInfo {
     info
 }
 
+/// Connect with the model picked, as the operator does for a robot that cannot be told
+/// apart by its answers (a Delta X 2 stays silent on `Infor`).
+async fn connect_model(engine: &Engine, link: LinkConfig, model: &str) -> DeviceInfo {
+    let info = engine
+        .quick_connect(link, Some(model.to_string()), CommandOrigin::Manual)
+        .await
+        .expect("robot connects");
+    assert_eq!(info.connection, ConnectionState::Connected);
+    info
+}
+
 async fn home(engine: &Engine, device: &str) -> DeviceInfo {
     engine
         .device_action(device, DeviceAction::Home, CommandOrigin::Manual)
@@ -892,7 +903,7 @@ async fn after_a_stop_the_robot_takes_only_questions_until_it_is_homed() {
         let engine = &bench.engine;
         bench.short_timeouts();
         let (sim, link) = serve(model).await;
-        let id = connect_robot(engine, link).await.config.id;
+        let id = connect_model(engine, link, model).await.config.id;
         assert!(!robot(&engine.get_device(&id).expect("device")).stopped);
         home(engine, &id).await;
 
@@ -994,7 +1005,7 @@ async fn connecting_never_resumes_a_stopped_robot() {
         let engine = &bench.engine;
         bench.short_timeouts();
         let (sim, link) = serve(model).await;
-        let id = connect_robot(engine, link).await.config.id;
+        let id = connect_model(engine, link, model).await.config.id;
         home(engine, &id).await;
         engine
             .stop_device(&id, CommandOrigin::Manual)
@@ -1358,4 +1369,20 @@ async fn projects_keep_their_own_devices_and_programs() {
     assert_eq!(devices[0].connection, ConnectionState::Disconnected);
     assert!(engine.recent_projects().len() >= 2);
     engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_robot_that_does_not_say_its_model_is_never_guessed() {
+    // A real Delta X 2 answers `YesDelta` like a Delta X 3 but stays silent on `Infor`.
+    // Another model could do the same, and a wrong guess means wrong workspace limits.
+    let bench = Bench::new().await;
+    let engine = &bench.engine;
+    let (_sim, link) = serve("delta-x-2").await;
+    let error = engine
+        .quick_connect(link.clone(), None, CommandOrigin::Manual)
+        .await
+        .expect_err("the operator picks the model");
+    assert_eq!(error.code, ErrorCode::NotRecognized);
+    let info = connect_model(engine, link, "delta-x-2").await;
+    assert_eq!(info.config.profile, "delta-x-2");
 }

@@ -109,17 +109,18 @@ impl Simulator {
     /// Start a simulated device. `notFound` for an unknown model. Needs a tokio runtime.
     ///
     /// The documentation leaves a few behaviours open ("Open conflicts" in
-    /// `docs/reference/devices/README.md`). The simulator follows the maker's site by default;
-    /// the other reading can be chosen per device by appending options to the model id, for
-    /// example `delta-x-2?position=comma&m501=factory`:
+    /// `docs/reference/devices/README.md`). The simulator follows what a real robot did where
+    /// one was observed, and the maker's site elsewhere; the other reading can be chosen per
+    /// device by appending options to the model id, for example
+    /// `delta-x-2?position=lettered&m501=factory`:
     ///
     /// | Option | Values (default first for Delta X 2 / Delta X 3) | Meaning |
     /// |---|---|---|
-    /// | `position` | `lettered` / `comma` | `Position` as `X.. Y.. Z.. W..` or `x,y,z` (Delta X 2 only) |
+    /// | `position` | `comma` / `lettered` | `Position` as `x,y,z` (a real Delta X 2) or `X.. Y.. Z.. W..` (Delta X 2 only) |
     /// | `m501` | X2: `load`, X3: `factory` | what `M501` does; `M502` does the other |
     /// | `ok` | X2: `early`, X3: `end` | `Ok` about 50 ms before a move ends, or at its end (Delta X 2 only) |
     /// | `g2` | X2: `cw`, X3: `ccw` | direction of `G2`; `G3` is the other (Delta X 2 only) |
-    /// | `infor` | `reply` / `silent` | whether `Infor` is answered (Delta X 2 only) |
+    /// | `infor` | `silent` / `reply` | whether `Infor` is answered; a real Delta X 2 stays silent (Delta X 2 only) |
     ///
     /// `invalidArgument` for an unknown option or a `time_scale` that is not a positive number.
     pub fn spawn(model: &str, options: SimOptions) -> Result<Simulator> {

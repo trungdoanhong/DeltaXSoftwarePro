@@ -70,12 +70,14 @@ impl Quirks {
                 g2_clockwise: false,
                 infor: true,
             },
+            // `position` and `infor` follow a real Delta X 2 on USB (2026-12-03): `Position`
+            // answered `0.00,0.00,-238.00`, `Infor` got no answer.
             Model::X2 => Quirks {
-                position_lettered: true,
+                position_lettered: false,
                 m501_factory: false,
                 ok_early: true,
                 g2_clockwise: true,
-                infor: true,
+                infor: false,
             },
         }
     }

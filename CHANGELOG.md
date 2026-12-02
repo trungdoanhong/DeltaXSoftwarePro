@@ -8,7 +8,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 ## [Unreleased]
 
 First version of the rewrite of Delta X Software (C++/Qt) on Tauri 2, Rust and React. It is
-tested against the built-in device simulators; **it has not been run on real hardware yet**.
+tested against the built-in device simulators. On real hardware only connecting has been
+tried (a Delta X 2 over USB); **homing, jogging and programs have not been run on a real
+robot yet**.
 
 ### Added
 
