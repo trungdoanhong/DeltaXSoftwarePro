@@ -1,0 +1,58 @@
+[package]
+name = "deltax-mcp"
+description = "MCP server for AI control (stdio and loopback HTTP) on top of the Engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "deltax_mcp"
+path = "src/lib.rs"
+
+# Development binary: the stdio server without the Tauri shell (`deltax-mcp [--headless] …`).
+# The shipped entry point is `<app> mcp`, which calls the same `cli_main`.
+[[bin]]
+name = "deltax-mcp"
+path = "src/main.rs"
+
+[dependencies]
+deltax-contract.workspace = true
+deltax-core.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+# Official Rust MCP SDK. The HTTP client only ever talks to 127.0.0.1, so no TLS backend is
+# compiled in (no OpenSSL, no rustls).
+rmcp = { version = "3.12", default-features = false, features = [
+    "base64",
+    "macros",
+    "server",
+    "schemars",
+    "client",
+    "transport-io",
+    "transport-streamable-http-server",
+    "transport-streamable-http-client-reqwest",
+] }
+schemars = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio-util = "0.7"
+getrandom = "0.3"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+# Once the app ships an updater, tauri-plugin-updater turns on reqwest's `rustls-no-provider`
+# for the whole workspace; reqwest then panics when a client is built unless a rustls crypto
+# provider is installed. Same provider (ring) as the updater, so no extra code in the app.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+reqwest = { version = "0.13", default-features = false }

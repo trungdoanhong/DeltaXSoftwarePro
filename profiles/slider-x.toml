@@ -1,0 +1,86 @@
+# Slider X.
+#
+# Source: docs/reference/devices/slider-x.md. The maker's page gives five commands and
+# nothing else: no reply text, no serial settings, no detection command, no stop command.
+# Everything here beyond the five commands and the specification limits is [assumed] and
+# listed in profiles/README.md.
+
+id = "slider-x"
+name = "Slider X"
+kind = "slider"
+family = "slider-x"
+description = "Slider X linear axis: 300 mm travel, up to 80 mm/s. It cannot be detected; add it by choosing its port."
+docs_url = "https://docs.deltaxrobot.com/reference/gcodes/gc_slider/"
+# [assumed] the baud rate is not documented; 115200 is what every other Delta X device uses.
+baud = 115200
+simulated = true
+
+# No [handshake]: the only candidate, M323, releases the motor, so the slider is never probed.
+
+[wire]
+# [assumed] no reply is documented; the legacy app expects Ok (open conflict 7).
+ack = "Ok"
+error_prefixes = ["Unknown:", "Error:"]
+max_line_len = 79
+
+[timeouts]
+stop_ms = 1000
+motion_margin_factor = 2.0
+motion_margin_ms = 3000
+motion_min_ms = 5000
+
+[slider]
+# [site] specification: 300 mm travel, 80 mm/s, 900 mm/s2.
+position_min = 0.0
+position_max = 300.0
+speed_max = 80.0
+accel_max = 900.0
+# No stop command is documented.
+stop = []
+
+[[commands]]
+name = "M320"
+signature = "M320"
+summary = "Home the slider: it returns to its home point at the default speed."
+example = "M320"
+class = "motion"
+completion = "ack"
+timeout = "long"
+effect = "home"
+
+[[commands]]
+name = "M321"
+signature = "M321 <mm/s>"
+summary = "Set the moving speed (the slider is rated for up to 80 mm/s)."
+example = "M321 60"
+class = "change"
+completion = "ack"
+effect = "speed"
+
+[[commands]]
+name = "M322"
+signature = "M322 <mm>"
+summary = "Move to a position measured from the home point (0 to 300 mm)."
+example = "M322 150"
+class = "motion"
+completion = "ack"
+timeout = "motion"
+effect = "move"
+
+[[commands]]
+name = "M323"
+signature = "M323"
+summary = "Release the motor so the slider can be moved by hand. Home it again before the next move."
+example = "M323"
+class = "change"
+completion = "ack"
+effect = "release"
+
+[[commands]]
+name = "M324"
+signature = "M324 <mm/s2>"
+summary = "Set the acceleration (the slider is rated for up to 900 mm/s2)."
+example = "M324 500"
+class = "change"
+completion = "ack"
+effect = "accel"

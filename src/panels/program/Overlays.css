@@ -1,0 +1,94 @@
+/* Confirm dialog and popup menu of the Program and Variables panels. Tokens only.
+   OWNER: ui-program. */
+
+.ov-confirm {
+  width: min(92vw, 420px);
+  padding: var(--gap-lg);
+  gap: var(--gap-md);
+}
+.ov-confirm-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+.ov-confirm-body {
+  color: var(--text-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ov-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--gap-sm);
+  margin-top: var(--gap-xs);
+}
+
+.ov-menu {
+  position: fixed;
+  z-index: 120;
+  min-width: 190px;
+  max-width: min(320px, 92vw);
+  max-height: 80vh;
+  overflow: auto;
+  padding: var(--gap-xs);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow);
+}
+.ov-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  width: 100%;
+  min-height: var(--h-control);
+  padding: 0 var(--gap-sm);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+}
+.ov-menu-item:hover:not(:disabled),
+.ov-menu-item:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+.ov-menu-item:disabled {
+  opacity: 0.45;
+}
+.ov-menu-item.danger {
+  color: var(--danger);
+}
+.ov-menu-item.separated {
+  margin-top: var(--gap-xs);
+  position: relative;
+}
+.ov-menu-item.separated::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--gap-xs) / -2 - 0.5px);
+  border-top: 1px solid var(--border);
+}
+.ov-menu-icon {
+  display: inline-flex;
+  width: 16px;
+  flex: none;
+  color: var(--text-2);
+}
+.ov-menu-item.danger .ov-menu-icon {
+  color: inherit;
+}
+.ov-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-menu-hint {
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  flex: none;
+}

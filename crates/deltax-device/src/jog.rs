@@ -1,0 +1,310 @@
+//! Hold-to-jog (safety rule 10): the machine moves only while the caller keeps pulsing.
+//!
+//! A hold is a task that queues one short relative move at a time (`DeviceAction::Jog`,
+//! through the normal broker and its admission) and queues the next one only when the
+//! previous one completed. It stops queuing as soon as
+//! - the heartbeat is late (more than 450 ms since the last pulse),
+//! - the button is released (`jog_stop`),
+//! - the hold is 30 s old,
+//! - a move is refused, rejected, times out or is cancelled,
+//! - anything about the cell changes (a program starts, a stop, a fault).
+//!
+//! No stop command is needed: a segment lasts about 0.15 s at the jog feed, and at most one
+//! segment is on the wire, so the machine comes to rest right after the last one.
+
+use crate::broker::{Dev, Ticket, Work};
+use crate::shared::Shared;
+use crate::tuning::{
+    JOG_FALLBACK_FEED, JOG_HEARTBEAT_MS, JOG_MAX_MS, JOG_SEGMENT_MAX_MM, JOG_SEGMENT_SECONDS,
+};
+use deltax_contract::{
+    CommandOrigin, CommandState, DeviceAction, DeviceId, Error, JogHoldRequest, JogLease, LogDir,
+    Result,
+};
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{watch, Notify};
+use tokio::time::{timeout, Instant};
+
+/// One active hold.
+pub(crate) struct JogHold {
+    id: u64,
+    device: DeviceId,
+    last_pulse: Mutex<Instant>,
+    /// Set once: no further move is queued.
+    ended: AtomicBool,
+    stop: Notify,
+    /// `true` when the task is gone.
+    finished: watch::Sender<bool>,
+}
+
+#[derive(Default)]
+pub(crate) struct JogTable {
+    next_id: u64,
+    holds: HashMap<u64, Arc<JogHold>>,
+}
+
+impl JogHold {
+    fn end(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        self.stop.notify_one();
+    }
+
+    fn expired(&self, now: Instant) -> bool {
+        now.duration_since(*self.last_pulse.lock()) > Duration::from_millis(JOG_HEARTBEAT_MS)
+    }
+
+    /// Resolves when the heartbeat is late.
+    async fn heartbeat_lost(&self) {
+        loop {
+            let deadline = *self.last_pulse.lock() + Duration::from_millis(JOG_HEARTBEAT_MS);
+            if Instant::now() > deadline {
+                return;
+            }
+            // One tick past the deadline: a pulse exactly on time still counts.
+            tokio::time::sleep_until(deadline + Duration::from_millis(1)).await;
+        }
+    }
+}
+
+/// Wait for every line of one segment. `false` when one did not complete.
+async fn segment_done(tickets: &mut Vec<Ticket>) -> bool {
+    while let Some(ticket) = tickets.first_mut() {
+        let done = match ticket.done.as_mut() {
+            Some(done) => matches!(done.await, Ok(record) if record.state == CommandState::Done),
+            None => false,
+        };
+        tickets.remove(0);
+        if !done {
+            return false;
+        }
+    }
+    true
+}
+
+impl Shared {
+    pub(crate) fn jog_start(
+        &self,
+        request: JogHoldRequest,
+        origin: CommandOrigin,
+    ) -> Result<JogLease> {
+        if request.direction != 1 && request.direction != -1 {
+            return Err(Error::invalid("jog direction must be +1 or -1"));
+        }
+        if let Some(feed) = request.feed {
+            if !feed.is_finite() || feed <= 0.0 {
+                return Err(Error::invalid("jog feed must be a positive number"));
+            }
+        }
+        let shared = self
+            .arc()
+            .ok_or_else(|| Error::internal("the device manager is gone"))?;
+        let dev = self.find(&request.device)?;
+        // One hold per device: a new one replaces the old one.
+        self.end_holds(Some(&request.device));
+
+        // Subscribe before the first move is admitted, so that no cell change is missed.
+        let mut cell_changes = self.cell_epoch.subscribe();
+        cell_changes.borrow_and_update();
+
+        let distance = self.jog_segment(&dev, &request) * f64::from(request.direction);
+        let action = DeviceAction::Jog {
+            axis: request.axis,
+            distance,
+            feed: request.feed,
+        };
+        // Admitted like any motion of this origin: `cellAuto`, `notHomed`, `quarantined`…
+        let group = self.new_group();
+        let (_, tickets) = self.enqueue(
+            &request.device,
+            Work::Action(&action),
+            &origin,
+            true,
+            Some(group),
+        )?;
+        if tickets.is_empty() {
+            return Err(Error::unsupported(format!(
+                "{} has no jog move for this axis",
+                request.device
+            )));
+        }
+
+        let (finished, _) = watch::channel(false);
+        let hold = {
+            let mut table = self.jogs.lock();
+            table.next_id += 1;
+            let hold = Arc::new(JogHold {
+                id: table.next_id,
+                device: request.device.clone(),
+                last_pulse: Mutex::new(Instant::now()),
+                ended: AtomicBool::new(false),
+                stop: Notify::new(),
+                finished,
+            });
+            table.holds.insert(hold.id, hold.clone());
+            hold
+        };
+        let lease = JogLease {
+            id: hold.id,
+            device: request.device.clone(),
+            heartbeat_ms: JOG_HEARTBEAT_MS,
+            max_ms: JOG_MAX_MS,
+        };
+        self.log(
+            Some(&request.device),
+            LogDir::Info,
+            &format!(
+                "hold-to-jog started: {:?}{} in steps of {} mm",
+                request.axis,
+                if request.direction > 0 { "+" } else { "-" },
+                distance.abs()
+            ),
+            Some(&origin),
+            None,
+        );
+        self.rt.spawn(run_hold(
+            shared,
+            dev,
+            hold,
+            action,
+            origin,
+            tickets,
+            group,
+            cell_changes,
+        ));
+        Ok(lease)
+    }
+
+    /// Length of one jog segment (mm): about [`JOG_SEGMENT_SECONDS`] of travel at the jog
+    /// feed, never below the smallest move the firmware executes.
+    fn jog_segment(&self, dev: &Arc<Dev>, request: &JogHoldRequest) -> f64 {
+        let usable = |v: &f64| v.is_finite() && *v > 0.0;
+        let core = dev.core.lock();
+        let caps = core
+            .live
+            .as_ref()
+            .and_then(|live| live.protocol.info().motion.clone());
+        let known = core.state.robot.as_ref().and_then(|r| r.motion.feed);
+        let feed = request
+            .feed
+            .or(known)
+            .or(caps.as_ref().and_then(|c| c.cautious.feed))
+            .or(caps.as_ref().and_then(|c| c.default.feed))
+            .filter(usable)
+            .unwrap_or(JOG_FALLBACK_FEED);
+        let min_step = caps
+            .as_ref()
+            .map(|c| c.min_step)
+            .filter(usable)
+            .unwrap_or(0.1);
+        let segment = (feed * JOG_SEGMENT_SECONDS)
+            .min(JOG_SEGMENT_MAX_MM)
+            .max(min_step);
+        (segment * 1000.0).round() / 1000.0
+    }
+
+    pub(crate) fn jog_pulse(&self, lease: u64) -> Result<()> {
+        let hold = self.jogs.lock().holds.get(&lease).cloned();
+        let now = Instant::now();
+        match hold {
+            Some(hold) if !hold.ended.load(Ordering::SeqCst) && !hold.expired(now) => {
+                *hold.last_pulse.lock() = now;
+                Ok(())
+            }
+            Some(hold) => {
+                // Too late: an expired hold is never resumed.
+                hold.end();
+                Err(Error::not_found(format!("jog lease {lease}")))
+            }
+            None => Err(Error::not_found(format!("jog lease {lease}"))),
+        }
+    }
+
+    /// Stop a hold and wait (briefly) until its task has let go. Unknown and expired leases
+    /// are fine: releasing a button twice is not an error.
+    pub(crate) async fn jog_stop(&self, lease: u64) {
+        let hold = self.jogs.lock().holds.remove(&lease);
+        let Some(hold) = hold else {
+            return;
+        };
+        hold.end();
+        let mut finished = hold.finished.subscribe();
+        let _ = timeout(Duration::from_millis(500), finished.wait_for(|done| *done)).await;
+    }
+
+    /// End the holds of one device, or all of them. Does not wait.
+    pub(crate) fn end_holds(&self, device: Option<&str>) {
+        let holds: Vec<Arc<JogHold>> = self
+            .jogs
+            .lock()
+            .holds
+            .values()
+            .filter(|hold| device.is_none_or(|d| hold.device == d))
+            .cloned()
+            .collect();
+        for hold in holds {
+            hold.end();
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_hold(
+    shared: Arc<Shared>,
+    dev: Arc<Dev>,
+    hold: Arc<JogHold>,
+    action: DeviceAction,
+    origin: CommandOrigin,
+    mut tickets: Vec<Ticket>,
+    mut group: u64,
+    mut cell_changes: watch::Receiver<u64>,
+) {
+    let max_at = Instant::now() + Duration::from_millis(JOG_MAX_MS);
+    let reason: String = loop {
+        // `Ok` = the segment completed; `Err` = stop queuing, with the reason.
+        let step: std::result::Result<(), &str> = tokio::select! {
+            biased;
+            _ = hold.stop.notified() => Err("released"),
+            _ = cell_changes.changed() => Err("the cell changed"),
+            _ = tokio::time::sleep_until(max_at) => Err("the 30 s limit of one hold was reached"),
+            _ = hold.heartbeat_lost() => Err("the heartbeat was late"),
+            done = segment_done(&mut tickets) => {
+                if done { Ok(()) } else { Err("a move did not complete") }
+            }
+        };
+        if let Err(reason) = step {
+            // A segment that is still waiting in the queue is taken back; one that is on
+            // the wire finishes (it is short).
+            shared.cancel_group_if_unstarted(&dev, group, "cancelled: the jog ended");
+            break reason.to_string();
+        }
+        if hold.ended.load(Ordering::SeqCst) {
+            break "released".to_string();
+        }
+        group = shared.new_group();
+        match shared.enqueue(
+            &hold.device,
+            Work::Action(&action),
+            &origin,
+            true,
+            Some(group),
+        ) {
+            Ok((_, next)) if !next.is_empty() => tickets = next,
+            Ok(_) => break "the device has no jog move".to_string(),
+            Err(e) => break e.message,
+        }
+    };
+    hold.ended.store(true, Ordering::SeqCst);
+    shared.jogs.lock().holds.remove(&hold.id);
+    shared.log(
+        Some(&hold.device),
+        LogDir::Info,
+        &format!("hold-to-jog ended: {reason}"),
+        Some(&origin),
+        None,
+    );
+    hold.finished.send_replace(true);
+}

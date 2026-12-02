@@ -1,0 +1,403 @@
+// Device console: everything sent to and received from the devices, plus a command line.
+// The log is virtualised (only the visible rows exist) and follows the newest line until
+// the user scrolls up. OWNER: ui-core.
+import {
+  IconArrowBarToDown,
+  IconClock,
+  IconCopy,
+  IconRobot,
+  IconSearch,
+  IconSend,
+  IconTrash,
+  IconX,
+} from "@tabler/icons-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
+import { api } from "../../api";
+import type { CommandOrigin, DeviceId, LogLine } from "../../api/types";
+import { formatTime } from "../../components/format";
+import { updateSettings } from "../../components/settings";
+import { useT } from "../../i18n";
+import { useApp, useDevices } from "../../store/app";
+import { logBuffer, useRing } from "../../store/buffers";
+import { ui, useUi } from "../../store/ui";
+import type { PanelProps } from "../../workspace/panels";
+import "./ConsolePanel.css";
+import {
+  CommandHistory,
+  DIR_MARK,
+  NO_SELECTION,
+  filterLog,
+  formatLines,
+  selectRow,
+  selectedLines,
+  type RowSelection,
+} from "./logView";
+
+/** Who the console shows: the device selected in the app, every device, or one by id. */
+type Scope = "active" | "all" | DeviceId;
+
+const HISTORY_KEY = "deltax.console.history";
+
+function loadHistory(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** One history for the app, so it survives closing and reopening the panel. */
+const commands = new CommandHistory(loadHistory());
+
+function saveHistory() {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(commands.list().slice(-100)));
+  } catch {
+    // Private mode or a full disk: the history just lasts for this session.
+  }
+}
+
+/** Lines sent by something other than the person at the keyboard get a small tag. */
+function originTag(origin: CommandOrigin | null): string | null {
+  if (!origin || origin.type === "manual") return null;
+  return `console.origin.${origin.type}`;
+}
+
+export function ConsolePanel(_props: PanelProps) {
+  const t = useT();
+  const settings = useApp((s) => s.settings);
+  const timestamps = settings?.console.timestamps ?? true;
+  const showSystem = settings?.console.showSystem ?? false;
+  const devices = useDevices();
+  const activeId = useUi((s) => s.activeDevice);
+  const active = devices.find((d) => d.config.id === activeId) ?? devices[0];
+
+  const [scope, setScope] = useState<Scope>("active");
+  const picked = scope !== "active" && scope !== "all" ? devices.find((d) => d.config.id === scope) : undefined;
+  // A device that was removed falls back to following the active one.
+  const effective: Scope = scope === "all" || picked ? scope : "active";
+  const shownDevice = effective === "all" ? null : (picked ?? active)?.config.id ?? null;
+  const target = picked ?? active;
+
+  const [filter, setFilter] = useState("");
+  const needle = useDeferredValue(filter);
+  const version = useRing(logBuffer);
+  const lines = useMemo(
+    () => filterLog(logBuffer.all(), { device: shownDevice, showSystem, text: needle }),
+    // `version` stands for the buffer's contents.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [version, shownDevice, showSystem, needle],
+  );
+
+  const nameOf = useCallback(
+    (id: DeviceId) => devices.find((d) => d.config.id === id)?.config.name ?? id,
+    [devices],
+  );
+  const showDevice = effective === "all" && devices.length > 1;
+  // One column for the device names, as wide as the longest of them.
+  const deviceWidth = Math.min(16, Math.max(0, ...devices.map((d) => d.config.name.length)));
+
+  // ── scrolling: follow the newest line until the user scrolls up ──
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [following, setFollowing] = useState(true);
+  const virtualizer = useVirtualizer({
+    count: lines.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 20,
+    getItemKey: (index) => lines[index].seq,
+    overscan: 24,
+  });
+  const totalSize = virtualizer.getTotalSize();
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (following && el) el.scrollTop = el.scrollHeight;
+  }, [following, lines.length, totalSize]);
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    if (atBottom !== following) setFollowing(atBottom);
+  };
+
+  // ── selection and copy ──
+  const [selection, setSelection] = useState<RowSelection>(NO_SELECTION);
+  const [copied, setCopied] = useState(false);
+  const chosen = useMemo(() => selectedLines(lines, selection), [lines, selection]);
+
+  // Shift-click picks a range of rows; without this the browser would stretch its own text
+  // selection to the clicked row instead.
+  const onRowMouseDown = (e: MouseEvent) => {
+    if (e.shiftKey) e.preventDefault();
+  };
+
+  const onRowClick = (e: MouseEvent, line: LogLine) => {
+    // Dragging over text selects text; only a plain click selects the row.
+    if (!window.getSelection()?.isCollapsed) return;
+    const mode = e.shiftKey ? "range" : e.metaKey || e.ctrlKey ? "toggle" : "single";
+    setSelection((current) => selectRow(current, lines, line.seq, mode));
+  };
+
+  const copy = async () => {
+    const marked = window.getSelection();
+    const inLog = marked && !marked.isCollapsed && scrollRef.current?.contains(marked.anchorNode);
+    const text = inLog
+      ? marked.toString()
+      : formatLines(chosen.length ? chosen : lines, { timestamps, deviceName: showDevice ? nameOf : null });
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      ui.toast("error", t("console.copyFailed"));
+    }
+  };
+
+  const onLogKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && chosen.length && window.getSelection()?.isCollapsed) {
+      e.preventDefault();
+      void copy();
+    }
+  };
+
+  const clear = () => {
+    setSelection(NO_SELECTION);
+    api
+      .logClear(shownDevice ?? undefined)
+      .then(() => {
+        if (shownDevice == null) logBuffer.clear();
+        else logBuffer.reset(logBuffer.all().filter((line) => line.device !== shownDevice));
+      })
+      .catch(ui.toastError);
+  };
+
+  // ── command line ──
+  const [command, setCommand] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const canSend = target?.connection === "connected";
+
+  const send = () => {
+    const text = command.trim();
+    if (!text || !target || !canSend) return;
+    commands.add(text);
+    saveHistory();
+    setCommand("");
+    setFollowing(true);
+    api.sendCommand(target.config.id, text).catch(ui.toastError);
+  };
+
+  const onCommandKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      send();
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const next = e.key === "ArrowUp" ? commands.previous(command) : commands.next();
+      e.preventDefault();
+      if (next != null) setCommand(next);
+    }
+  };
+
+  // Keep the caret at the end after ↑/↓ replaced the text.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (el && document.activeElement === el) el.setSelectionRange(command.length, command.length);
+  }, [command]);
+
+  const items = virtualizer.getVirtualItems();
+  const copyTitle = chosen.length ? t("console.copySelected", { n: chosen.length }) : t("console.copyAll");
+
+  return (
+    <div className="con">
+      <div className="con-bar">
+        <select
+          className="select con-scope"
+          aria-label={t("console.scope")}
+          value={effective}
+          onChange={(e) => {
+            setScope(e.target.value);
+            setSelection(NO_SELECTION);
+          }}
+        >
+          <option value="active">
+            {active ? t("console.scope.active", { name: active.config.name }) : t("console.scope.none")}
+          </option>
+          <option value="all">{t("console.scope.all")}</option>
+          {devices.length > 1
+            ? devices.map((d) => (
+                <option key={d.config.id} value={d.config.id}>
+                  {d.config.name}
+                </option>
+              ))
+            : null}
+        </select>
+        <label className="con-filter">
+          <IconSearch size={14} aria-hidden />
+          <input
+            type="text"
+            value={filter}
+            placeholder={t("console.filter")}
+            aria-label={t("console.filter")}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => setFilter(e.target.value)}
+          />
+          {filter ? (
+            <button
+              type="button"
+              className="con-filter-clear"
+              aria-label={t("console.filterClear")}
+              title={t("console.filterClear")}
+              onClick={() => setFilter("")}
+            >
+              <IconX size={13} aria-hidden />
+            </button>
+          ) : null}
+        </label>
+        <button
+          type="button"
+          className="btn ghost sm con-toggle"
+          aria-pressed={timestamps}
+          title={t("console.timestampsHint")}
+          onClick={() => updateSettings((s) => ({ ...s, console: { ...s.console, timestamps: !timestamps } }))}
+        >
+          <IconClock size={14} aria-hidden />
+          <span className="con-label">{t("console.timestamps")}</span>
+        </button>
+        <button
+          type="button"
+          className="btn ghost sm con-toggle"
+          aria-pressed={showSystem}
+          title={t("console.systemHint")}
+          onClick={() => updateSettings((s) => ({ ...s, console: { ...s.console, showSystem: !showSystem } }))}
+        >
+          <IconRobot size={14} aria-hidden />
+          <span className="con-label">{t("console.system")}</span>
+        </button>
+        <span className="con-bar-end">
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={lines.length === 0}
+            title={copyTitle}
+            aria-label={copyTitle}
+            onClick={() => void copy()}
+          >
+            <IconCopy size={14} aria-hidden />
+            <span className="con-label">{copied ? t("common.copied") : t("common.copy")}</span>
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={lines.length === 0 && !filter}
+            title={t("console.clearHint")}
+            aria-label={t("console.clear")}
+            onClick={clear}
+          >
+            <IconTrash size={14} aria-hidden />
+            <span className="con-label">{t("console.clear")}</span>
+          </button>
+        </span>
+      </div>
+
+      <div className="con-log-wrap">
+        <div
+          className="con-log scroll"
+          ref={scrollRef}
+          tabIndex={0}
+          role="log"
+          aria-label={t("console.log")}
+          style={showDevice ? ({ "--con-dev-width": `${deviceWidth}ch` } as CSSProperties) : undefined}
+          onScroll={onScroll}
+          onKeyDown={onLogKeyDown}
+        >
+          {lines.length === 0 ? (
+            <div className="con-empty">{filter.trim() ? t("console.noMatch") : t("console.empty")}</div>
+          ) : (
+            <div className="con-size" style={{ height: totalSize }}>
+              <div className="con-rows" style={{ transform: `translateY(${items[0]?.start ?? 0}px)` }}>
+                {items.map((item) => {
+                  const line = lines[item.index];
+                  const tag = originTag(line.origin);
+                  return (
+                    <div
+                      key={item.key}
+                      ref={virtualizer.measureElement}
+                      data-index={item.index}
+                      className="con-row"
+                      data-dir={line.dir}
+                      data-selected={selection.seqs.has(line.seq)}
+                      onMouseDown={onRowMouseDown}
+                      onClick={(e) => onRowClick(e, line)}
+                    >
+                      {timestamps ? <span className="con-ts">{formatTime(line.ts)}</span> : null}
+                      {showDevice && line.device != null ? <span className="con-dev">{nameOf(line.device)}</span> : null}
+                      <span className="con-mark" aria-hidden>
+                        {DIR_MARK[line.dir]}
+                      </span>
+                      <span className="con-text">{line.text}</span>
+                      {tag ? <span className="con-origin">{t(tag)}</span> : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+        {!following && lines.length ? (
+          <button type="button" className="btn sm con-latest" onClick={() => setFollowing(true)}>
+            <IconArrowBarToDown size={14} aria-hidden />
+            {t("console.latest")}
+          </button>
+        ) : null}
+      </div>
+
+      <div className="con-cmd" data-disabled={!canSend}>
+        <span className="con-prompt" title={target?.config.name}>
+          {target ? target.config.name : t("console.scope.none")}
+          <span aria-hidden> ›</span>
+        </span>
+        <input
+          ref={inputRef}
+          type="text"
+          className="input con-input"
+          value={command}
+          disabled={!canSend}
+          placeholder={canSend ? t("console.commandPlaceholder") : t("console.commandDisabled")}
+          aria-label={t("console.command")}
+          spellCheck={false}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(e) => {
+            commands.resetCursor();
+            setCommand(e.target.value);
+          }}
+          onKeyDown={onCommandKey}
+        />
+        <button
+          type="button"
+          className="btn sm primary"
+          disabled={!canSend || !command.trim()}
+          title={t("console.sendHint")}
+          onClick={send}
+        >
+          <IconSend size={14} aria-hidden />
+          <span className="con-label">{t("console.send")}</span>
+        </button>
+      </div>
+    </div>
+  );
+}

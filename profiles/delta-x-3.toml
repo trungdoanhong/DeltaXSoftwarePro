@@ -1,0 +1,724 @@
+# Delta X 3, firmware below 2.0.0.
+#
+# Sources (see docs/reference/devices/README.md for which one wins):
+#   [site]   docs/reference/devices/robot-x3.md and robot-useful-commands.md
+#   [review] the firmware review kept with the legacy app (used where the site is silent)
+# Every value marked [review] or [assumed] is listed in profiles/README.md.
+
+id = "delta-x-3"
+name = "Delta X 3"
+kind = "robot"
+family = "delta-x3"
+description = "Delta X 3 robot (firmware below 2.0.0): three arms plus the W and U servo axes, vacuum, gripper or pen."
+docs_url = "https://docs.deltaxrobot.com/reference/gcodes/gc_x3/"
+baud = 115200
+simulated = true
+axes = ["x", "y", "z", "w", "u"]
+end_effectors = ["vacuum", "gripper", "pen"]
+digital_inputs = 4
+digital_outputs = 4
+analog_inputs = 2
+pwm_outputs = 2
+
+# The site gives no default address (open conflict 6): the port is prefilled, the address typed.
+[tcp]
+host = ""
+port = 8844
+
+[wire]
+ack = "Ok"
+error_prefixes = ["Unknown:", "Error:"]
+# [review] 80 characters; the app keeps lines to 79 (open conflict 9).
+max_line_len = 79
+
+[handshake]
+send = "IsDelta"
+expect = "YesDelta"
+timeout_ms = 800
+
+[[identify]]
+send = "Infor"
+timeout_ms = 1000
+
+[match]
+models = ['^DELTA_X_3$']
+firmware_below = "2.0.0"
+
+[timeouts]
+stop_ms = 1000
+motion_margin_factor = 2.0
+motion_margin_ms = 3000
+motion_min_ms = 5000
+
+# [review] compiled defaults: XY limit 170 mm (a radius), moving Z span 450 mm. The site has
+# no specification page for this model.
+[workspace]
+radius = 170.0
+z_min = -518.0
+z_max = -300.0
+w = { min = 0.0, max = 360.0 }
+u = { min = 0.0, max = 360.0 }
+
+[motion]
+# [site] M361 default and minimum.
+min_step = 0.1
+
+[motion.max]
+feed = 20000.0
+accel = 50000.0
+jerk = 10000000.0
+start_speed = 20000.0
+end_speed = 20000.0
+
+# [review] compiled defaults; the site states none.
+[motion.default]
+feed = 1000.0
+accel = 10000.0
+jerk = 350000.0
+start_speed = 100.0
+end_speed = 100.0
+
+# [site] the first-move test of the Termite guide: F100 A1000 J10000 S0 E0.
+[motion.cautious]
+feed = 100.0
+accel = 1000.0
+jerk = 10000.0
+start_speed = 0.0
+end_speed = 0.0
+
+[robot]
+# Home is the operator's way out of a software stop and the place where a session is set up:
+# the recovery order of the Termite guide (Emergency:Resume, G28, G90, Position) with the
+# motion setup before the position is read. {motion} is the cautious motion (M210 with the
+# values above) when that setting is on, otherwise motion_query. The app never sends
+# Emergency:Resume on its own.
+home = ["Emergency:Resume", "G28", "G90", "{motion}", "Position"]
+motion_query = "M220 I0"
+# Connecting only asks: a robot in its software stop queues every G and M code without
+# answering, and nothing sent on connect may resume it. DeltaState tells whether it is
+# stopped. Position answers with an error until the robot is homed, so it is not asked here.
+connect_queries = ["DeltaState"]
+# DeltaState answers that mean the software stop is on. The other words leave what the app
+# knows as it is.
+stopped_states = ["Stop"]
+position_query = "Position"
+stop = ["Emergency:Stop"]
+motors_on = "M85"
+motors_off = "M84"
+motors_off_unhomes = true
+integer_motion = true
+start_speed_min = 0.0
+edge_speed_margin = 2.0
+tool_output = 4
+default_tool = "vacuum"
+
+[[robot.tools]]
+kind = "vacuum"
+select = "M360 E0"
+on = "M03 D4"
+off = "M05"
+
+[[robot.tools]]
+kind = "gripper"
+select = "M360 E1"
+on_value = "M03 S{value}"
+off = "M05"
+value_min = 0.0
+value_max = 100.0
+value_default = 100.0
+
+# Pen mode has no on/off action.
+[[robot.tools]]
+kind = "pen"
+select = "M360 E2"
+
+[robot.io]
+digital_on = "M03 D{index}"
+digital_off = "M05 D{index}"
+pwm_set = "M03 P{index} W{value}"
+pwm_max = 255.0
+read_inputs = "M07"
+
+# [review] compiled geometry; z_offset is chosen so that the site's data points hold
+# (all joints 0 deg -> Z-360.46, 10 deg -> Z-382.37). Home angles are about -34.4 to -35.1 deg.
+[robot.geometry]
+f = 290.0
+e = 105.0
+rf = 120.0
+re = 340.0
+z_offset = 68.0
+theta_min = -35.5
+theta_max = 90.0
+
+# ───────────────────────────── G codes ─────────────────────────────
+
+[[commands]]
+name = "G01"
+aliases = ["G00"]
+signature = "G01 [X<mm>] [Y<mm>] [Z<mm>] [W<deg>] [U<deg>] [F<mm/s>] [A<mm/s2>] [J<mm/s3>] [S<mm/s>] [E<mm/s>]"
+summary = "Linear move. F, A, J, S and E stay in effect for later moves; a line with only those words sets them without moving. G00 is the same command."
+example = "G01 X0 Y0 Z-360 F100 A1000 J10000 S0 E0"
+class = "motion"
+completion = "ack"
+timeout = "motion"
+effect = "move"
+params = { F = "feed", A = "accel", J = "jerk", S = "start", E = "end" }
+
+[[commands]]
+name = "G02"
+aliases = ["G03"]
+signature = "G02 I<mm> J<mm> [X<mm>] [Y<mm>] [W<deg>] [U<deg>] [F<mm/s>] [A<mm/s2>] [S<mm/s>] [E<mm/s>]"
+summary = "Arc in the XY plane; I and J are the offsets from the start to the centre and are both required. On this firmware G02 turns counter-clockwise and G03 clockwise."
+example = "G02 X0 Y50 I-50 J0"
+class = "motion"
+completion = "ack"
+timeout = "long"
+effect = "arc"
+params = { F = "feed", A = "accel", S = "start", E = "end" }
+
+[[commands]]
+name = "G04"
+signature = "G04 P<ms>"
+summary = "Wait for P milliseconds."
+example = "G04 P500"
+class = "change"
+completion = "ack"
+timeout = "dwell"
+
+[[commands]]
+name = "G06"
+signature = "G06 [X<deg>] [Y<deg>] [Z<deg>] [F<mm/s>] [A<mm/s2>] [J<mm/s3>] [S<mm/s>] [E<mm/s>]"
+summary = "Joint move: X, Y and Z are the angles of arm 1, 2 and 3 in degrees."
+example = "G06 X10 Y10 Z10"
+class = "motion"
+completion = "ack"
+timeout = "long"
+effect = "joint"
+params = { F = "feed", A = "accel", J = "jerk", S = "start", E = "end" }
+
+[[commands]]
+name = "G28"
+signature = "G28"
+summary = "Home the three arms on their sensors; W and U go to their home angles. Needed before the first XYZ move."
+example = "G28"
+class = "motion"
+completion = "ack"
+timeout = "long"
+effect = "home"
+
+[[commands]]
+name = "G90"
+signature = "G90"
+summary = "Absolute coordinates."
+example = "G90"
+class = "change"
+completion = "ack"
+effect = "absolute"
+
+[[commands]]
+name = "G91"
+signature = "G91"
+summary = "Relative coordinates: each move is an offset from the last position."
+example = "G91"
+class = "change"
+completion = "ack"
+effect = "relative"
+
+[[commands]]
+name = "G93"
+signature = "G93"
+summary = "Report the tool position as x,y,z in base coordinates. Needs G28 first."
+example = "G93"
+class = "query"
+completion = "reply"
+effect = "position"
+
+# ───────────────────────────── Outputs, tool, inputs ─────────────────────────────
+
+[[commands]]
+name = "M03"
+signature = "M03 D<0-4> | M03 P<0-1> W<0-255> | M03 S<0-100>"
+summary = "Switch on a digital output (D4 is the selected end effector), set a PWM output on the 8-bit scale, or drive the end effector (gripper: S0 open to S100 closed)."
+example = "M03 D0"
+class = "change"
+completion = "ack"
+effect = "io_on"
+
+[[commands]]
+name = "M04"
+signature = "M04 D<0-4> | M04 P<0-1> W<0-65535> | M04 S<0-100>"
+summary = "Same as M03, with the PWM value on the 16-bit scale."
+example = "M04 P1 W32768"
+class = "change"
+completion = "ack"
+effect = "io_on16"
+
+[[commands]]
+name = "M05"
+signature = "M05 | M05 D<0-4> | M05 P<0-1>"
+summary = "Switch off the selected end effector (no word), a digital output or a PWM output."
+example = "M05 D0"
+class = "change"
+completion = "ack"
+effect = "io_off"
+
+[[commands]]
+name = "M07"
+signature = "M07 I<0-3>... | M07 A<0-1>..."
+summary = "Read inputs: one reply line per input, I<n> V<0|1> for digital and A<n> V<0-1023> for analog."
+example = "M07 I0 I3"
+class = "query"
+completion = "reply"
+effect = "inputs"
+
+[[commands]]
+name = "M08"
+signature = "M08 I<0-3> B<0|1> | M08 A<0-1> C<period>"
+summary = "Automatic input reports: digital inputs on change (B1 on, B0 off), analog inputs every C/10 ms (C above 50; C0 off)."
+example = "M08 I3 B1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M9"
+aliases = ["M09"]
+signature = "M9 A<0-1>"
+summary = "Stop the automatic reports of an analog input."
+example = "M9 A1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M360"
+signature = "M360 E<0-2>"
+summary = "Select the end effector that M03 S, M03 D4 and M05 act on: 0 vacuum, 1 gripper, 2 pen."
+example = "M360 E1"
+class = "change"
+completion = "ack"
+effect = "tool_select"
+
+# ───────────────────────────── Ports and network ─────────────────────────────
+
+[[commands]]
+name = "M43"
+signature = "M43 A<0|1> B<baud>"
+summary = "Enable or disable UART2 and set its baud rate (both words required). Saved at once; send it over USB."
+example = "M43 A1 B115200"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M44"
+signature = "M44 A<0|1> B<baud>"
+summary = "Enable or disable UART3 and set its baud rate (both words required). Saved at once; send it over USB."
+example = "M44 A1 B115200"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M50"
+signature = "M50 A<0|1>"
+summary = "Enable or disable the Ethernet port. Saved at once."
+example = "M50 A1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M51"
+signature = "M51 B<port>"
+summary = "Set the TCP server port; the server restarts on it. Saved at once."
+example = "M51 B8844"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M52"
+signature = "M52 A<n> B<n> C<n> D<n> E<n> F<n>"
+summary = "Set the MAC address as six decimal bytes. Saved at once."
+example = "M52 A2 B23 C34 D45 E56 F67"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M53"
+signature = "M53 A<n> B<n> C<n> D<n>"
+summary = "Set the IP address as four decimal octets. Saved at once."
+example = "M53 A192 B168 C1 D100"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M54"
+signature = "M54 A<n> B<n> C<n> D<n>"
+summary = "Set the DNS address. Saved at once."
+example = "M54 A192 B168 C1 D1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M55"
+signature = "M55 A<n> B<n> C<n> D<n>"
+summary = "Set the gateway address. Saved at once."
+example = "M55 A192 B168 C1 D1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M56"
+signature = "M56 A<n> B<n> C<n> D<n>"
+summary = "Set the subnet mask. Saved at once."
+example = "M56 A255 B255 C255 D0"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M57"
+signature = "M57"
+summary = "Report the configured IP address (Ethernet must be enabled)."
+example = "M57"
+class = "query"
+completion = "reply"
+reply = '^IP:'
+
+[[commands]]
+name = "M58"
+signature = "M58"
+summary = "Report all Ethernet settings on one line."
+example = "M58"
+class = "query"
+completion = "reply"
+reply = '^Ethernet:'
+
+# ───────────────────────────── Axes and calibration ─────────────────────────────
+
+[[commands]]
+name = "M60"
+signature = "M60 [P<max deg>] [Q<min deg>] [H<home deg>] [A<min pulse us>] [B<max pulse us>]"
+summary = "Configure the W axis: angle limits, home angle and servo pulse widths. Saved at once."
+example = "M60 P180 Q0 H90 A500 B2500"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M61"
+signature = "M61 [P<max deg>] [Q<min deg>] [H<home deg>] [A<min pulse us>] [B<max pulse us>]"
+summary = "Configure the U axis: angle limits, home angle and servo pulse widths. Saved at once."
+example = "M61 P180 Q0 H90 A500 B2500"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M62"
+signature = "M62 [P<max deg>] [Q<min deg>] [H<home deg>]"
+summary = "Configure the gripper range used by M03 S0 to S100. Saved at once."
+example = "M62 P100 Q0 H50"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M84"
+signature = "M84"
+summary = "Motors off. The XYZ reference is lost: home with G28 before the next move."
+example = "M84"
+class = "change"
+completion = "ack"
+effect = "motors_off"
+
+[[commands]]
+name = "M85"
+signature = "M85"
+summary = "Motors on. After M84 the robot still needs G28."
+example = "M85"
+class = "change"
+completion = "ack"
+effect = "motors_on"
+
+# ───────────────────────────── Motion settings ─────────────────────────────
+
+[[commands]]
+name = "M203"
+signature = "M203 S<mm/s3>"
+summary = "Set the jerk for later moves (1 to 10000000)."
+example = "M203 S550000"
+class = "change"
+completion = "ack"
+params = { S = "jerk" }
+
+[[commands]]
+name = "M204"
+signature = "M204 A<mm/s2>"
+summary = "Set the acceleration for later moves (1 to 50000)."
+example = "M204 A15000"
+class = "change"
+completion = "ack"
+params = { A = "accel" }
+
+[[commands]]
+name = "M205"
+signature = "M205 S<mm/s>"
+summary = "Set both the start and the end speed (0 to 20000; the planner keeps them 2 mm/s below the feed)."
+example = "M205 S50"
+class = "change"
+completion = "ack"
+params = { S = "start_end" }
+
+[[commands]]
+name = "M206"
+signature = "M206 [X<mm>] [Y<mm>] [Z<mm>]"
+summary = "Set the working origin in base coordinates; later absolute targets are relative to it. M206 X0 Y0 Z0 returns to base coordinates. Not saved."
+example = "M206 X20 Y-10 Z-360"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M207"
+signature = "M207 Z<mm>"
+summary = "Set the lowest permitted Z in base coordinates."
+example = "M207 Z-420"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M210"
+signature = "M210 [F<mm/s>] [A<mm/s2>] [J<mm/s3>] [S<mm/s>] [E<mm/s>]"
+summary = "Set the motion parameters for later moves without moving."
+example = "M210 F1500 A15000 J550000 S50 E50"
+class = "change"
+completion = "ack"
+params = { F = "feed", A = "accel", J = "jerk", S = "start", E = "end" }
+
+[[commands]]
+name = "M220"
+rest = '^(I0)?$'
+signature = "M220 [I<0-3>]"
+summary = "Report settings: I0 (default) motion as F: A: J: S: E:, I1 the W axis, I2 the U axis, I3 the gripper."
+example = "M220 I0"
+class = "query"
+completion = "reply"
+reply = '^F:'
+effect = "motion_report"
+
+[[commands]]
+name = "M220"
+class = "query"
+completion = "reply"
+reply = '^(WP|UP|GP):'
+
+[[commands]]
+name = "M361"
+signature = "M361 P<mm>"
+summary = "Set the shortest distance the robot moves (default and minimum 0.1 mm)."
+example = "M361 P0.1"
+class = "change"
+completion = "ack"
+
+# ───────────────────────────── Stored settings ─────────────────────────────
+
+[[commands]]
+name = "M500"
+signature = "M500"
+summary = "Save the current settings (motion, calibration, geometry, communication) to permanent memory."
+example = "M500"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M501"
+signature = "M501"
+summary = "Reset every setting to the factory defaults and save them. Clears the working origin and the XYZ reference. On this firmware M501 and M502 are the other way round from most G-code machines."
+example = "M501"
+class = "change"
+completion = "ack"
+effect = "unhome"
+
+[[commands]]
+name = "M502"
+signature = "M502"
+summary = "Reload the saved settings. Clears the working origin and the XYZ reference."
+example = "M502"
+class = "change"
+completion = "ack"
+effect = "unhome"
+
+# ───────────────────────────── Text commands ─────────────────────────────
+
+[[commands]]
+name = "IsDelta"
+signature = "IsDelta"
+summary = "Ask whether a Delta robot is on this port; it answers YesDelta."
+example = "IsDelta"
+class = "query"
+completion = "reply"
+reply = '^YesDelta$'
+
+[[commands]]
+name = "Disconnect"
+signature = "Disconnect"
+summary = "Tell the robot that the control session ends (it updates its indicator). No reply is documented."
+example = "Disconnect"
+class = "change"
+completion = "immediate"
+
+[[commands]]
+name = "Position"
+signature = "Position"
+summary = "Report the tool position as x,y,z in base coordinates. Needs G28 first."
+example = "Position"
+class = "query"
+completion = "reply"
+effect = "position"
+
+[[commands]]
+name = "PositionOffset"
+signature = "PositionOffset"
+summary = "Report the tool position relative to the working origin set with M206."
+example = "PositionOffset"
+class = "query"
+completion = "reply"
+effect = "triple"
+
+[[commands]]
+name = "Angle"
+signature = "Angle"
+summary = "Report the angles of the three arms in degrees."
+example = "Angle"
+class = "query"
+completion = "reply"
+effect = "triple"
+
+[[commands]]
+name = "HTs"
+signature = "HTs"
+summary = "Report the three home sensors as three digits."
+example = "HTs"
+class = "query"
+completion = "reply"
+reply = '^[01]{3}$'
+
+[[commands]]
+name = "IMEI"
+signature = "IMEI"
+summary = "Report the robot's serial identity."
+example = "IMEI"
+class = "query"
+completion = "reply"
+reply = '^IMEI:'
+
+[[commands]]
+name = "Infor"
+signature = "Infor"
+summary = "Report the maker, main board version, firmware version and model on four lines."
+example = "Infor"
+class = "query"
+completion = "reply"
+reply_end = '^Model:'
+
+[[commands]]
+name = "DeltaState"
+signature = "DeltaState"
+summary = "Report the activity state in one word: Free, Running, Wait, Executed, Done, Stop or SendConfirm."
+example = "DeltaState"
+class = "query"
+completion = "reply"
+reply = '^(Free|Running|Wait|Executed|Done|Stop|SendConfirm)$'
+effect = "state"
+
+[[commands]]
+name = "FEEDBACK:"
+signature = "FEEDBACK:<text>"
+summary = "Change the text the robot sends when a command completes (1 to 24 characters, saved at once). The app expects the text set in the profile, so changing it makes commands time out."
+example = "FEEDBACK:Ok"
+class = "change"
+completion = "reply"
+
+[[commands]]
+name = "Emergency:Stop"
+signature = "Emergency:Stop"
+summary = "Interrupt the current move at once. Commands already queued in the robot are not cleared. Home the robot afterwards."
+example = "Emergency:Stop"
+class = "change"
+completion = "reply"
+reply = '^Delta:Stop$'
+timeout = 1000
+effect = "stop"
+
+[[commands]]
+name = "Emergency:Pause"
+signature = "Emergency:Pause"
+summary = "Interrupt the active path; on this firmware it cannot be continued."
+example = "Emergency:Pause"
+class = "change"
+completion = "reply"
+reply = '^Delta:Pause$'
+timeout = 1000
+effect = "stop"
+
+[[commands]]
+name = "Emergency:Resume"
+signature = "Emergency:Resume"
+summary = "Leave the software stop or pause state so commands run again. It does not continue the interrupted path, and commands still queued in the robot may run."
+example = "Emergency:Resume"
+class = "change"
+# The documented answer is the completion text (Ok). Delta:Resume, the answer of the other
+# robots, ends it as well.
+completion = "reply"
+reply = '^Delta:Resume$'
+effect = "resume"
+
+[[commands]]
+name = "Emergency:Reset"
+signature = "Emergency:Reset"
+summary = "Restart the controller. The link may drop; reconnect and home afterwards."
+example = "Emergency:Reset"
+class = "change"
+completion = "reply"
+reply = '^Delta:Reset$'
+effect = "restart"
+
+# Legacy queries found in the firmware review, not on the site.
+[[commands]]
+name = "ROBOTMODEL"
+signature = "ROBOTMODEL"
+summary = "Legacy query: report the model as MODEL:<name>."
+example = "ROBOTMODEL"
+class = "query"
+completion = "reply"
+reply = '^MODEL:'
+
+[[commands]]
+name = "FirmwareVersion"
+signature = "FirmwareVersion"
+summary = "Legacy query: report the firmware version as FirmwareVersion:<version>."
+example = "FirmwareVersion"
+class = "query"
+completion = "reply"
+reply = '^FirmwareVersion:'
+
+# ───────────────────────────── Lines the robot sends on its own ─────────────────────────────
+
+# The software stop state. While it lasts the robot refuses motion; it fails the command in
+# flight and the robot has to be homed again.
+[[unsolicited]]
+pattern = '^Delta:(Stop|Pause)$'
+role = "reject"
+effect = "stopped"
+
+[[unsolicited]]
+pattern = '^Delta:Reset$'
+effect = "restarted"
+
+[[unsolicited]]
+pattern = '^Delta:Resume$'
+
+# Planner notice sent before the Ok of a move whose parameters were lowered.
+[[unsolicited]]
+pattern = '^Replace F'
+role = "data"
+
+# Input reports enabled with M08.
+[[unsolicited]]
+pattern = '^[IA]\d+ V-?\d+(\.\d+)?$'
+effect = "input"
+
+[[unsolicited]]
+pattern = '^YesDelta$'

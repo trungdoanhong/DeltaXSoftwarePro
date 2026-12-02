@@ -1,0 +1,21 @@
+[package]
+name = "deltax-project"
+description = "Autosaved project folders, settings, variables and the legacy importer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+deltax-contract.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+# Only to prove the stores work when created inside a runtime, as the engine does.
+tokio.workspace = true

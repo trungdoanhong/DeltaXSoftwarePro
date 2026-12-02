@@ -1,0 +1,724 @@
+//! The command broker: per device a FIFO of commands with an owner and exactly one command
+//! in flight (safety rule 1), admission (rules 5 and 7), completion, cancellation and the
+//! priority stop (rule 4).
+//!
+//! Everything here is synchronous and runs under the device's lock. The session task
+//! (`session.rs`) is the only writer to the link: it takes the next command with
+//! [`Shared::begin_flight`], feeds received lines to [`Shared::on_line`] and enforces the
+//! deadlines.
+
+use crate::shared::Shared;
+use crate::tuning::{QUEUE_LIMIT, SETTLE_QUIET};
+use deltax_contract::{
+    now_ms, CommandClass, CommandId, CommandOrigin, CommandRecord, CommandState, Completion,
+    ConnectionState, DeviceAction, DeviceConfig, DeviceId, DeviceIdentity, DeviceInfo, DeviceState,
+    EncodeCtx, Error, ErrorCode, LineClass, LogDir, Outgoing, Protocol, QueueInfo, Result,
+    SafetySettings,
+};
+use parking_lot::Mutex;
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{oneshot, watch, Notify};
+use tokio::task::AbortHandle;
+use tokio::time::Instant;
+
+/// One device of the project.
+pub(crate) struct Dev {
+    pub(crate) id: DeviceId,
+    pub(crate) core: Mutex<Core>,
+    /// Wakes the session task: the queue, a stop request or a close request changed.
+    pub(crate) wake: Notify,
+}
+
+impl Dev {
+    pub(crate) fn new(config: DeviceConfig) -> Arc<Self> {
+        Arc::new(Self {
+            id: config.id.clone(),
+            core: Mutex::new(Core::new(config)),
+            wake: Notify::new(),
+        })
+    }
+}
+
+/// Everything known about a device. The session task is the only one that changes
+/// `state`, `in_flight` and the connection while a session lives; the API reads snapshots,
+/// appends to `queue` and raises the request flags in `live`.
+pub(crate) struct Core {
+    pub(crate) config: DeviceConfig,
+    pub(crate) connection: ConnectionState,
+    pub(crate) last_error: Option<Error>,
+    pub(crate) identity: Option<DeviceIdentity>,
+    pub(crate) state: DeviceState,
+    /// `Some(reason)` = isolated until a new session reaches Connected (rule 2).
+    pub(crate) quarantine: Option<String>,
+    pub(crate) queue: VecDeque<Pending>,
+    pub(crate) in_flight: Option<InFlight>,
+    /// Present while a session task exists (from Connecting until the link is closed).
+    pub(crate) live: Option<Live>,
+    /// The device was removed from the project: no more events.
+    pub(crate) removed: bool,
+    // -- `device` event coalescing
+    pub(crate) last_emitted: Option<DeviceInfo>,
+    pub(crate) last_emit_at: Option<Instant>,
+    pub(crate) flush_scheduled: bool,
+}
+
+impl Core {
+    fn new(config: DeviceConfig) -> Self {
+        Self {
+            config,
+            connection: ConnectionState::Disconnected,
+            last_error: None,
+            identity: None,
+            state: DeviceState::default(),
+            quarantine: None,
+            queue: VecDeque::new(),
+            in_flight: None,
+            live: None,
+            removed: false,
+            last_emitted: None,
+            last_emit_at: None,
+            flush_scheduled: false,
+        }
+    }
+
+    pub(crate) fn snapshot(&self) -> DeviceInfo {
+        DeviceInfo {
+            config: self.config.clone(),
+            connection: self.connection,
+            last_error: self.last_error.clone(),
+            identity: self.identity.clone(),
+            queue: QueueInfo {
+                pending: self.queue.len() as u32,
+                in_flight: self.in_flight.as_ref().map(|f| f.pending.record.id),
+                quarantined: self.quarantine.is_some(),
+                quarantine_reason: self.quarantine.clone(),
+            },
+            state: self.state.clone(),
+        }
+    }
+}
+
+/// A command waiting in the queue (or, inside [`InFlight`], on the wire).
+pub(crate) struct Pending {
+    pub(crate) record: CommandRecord,
+    pub(crate) out: Outgoing,
+    /// Resolved with the final record (`execute`, `act`, hold-to-jog).
+    pub(crate) waiter: Option<oneshot::Sender<CommandRecord>>,
+    /// `(group, index)`: the lines of one typed action. When a line does not complete, the
+    /// later lines of its group are cancelled with it.
+    pub(crate) group: Option<(u64, u32)>,
+}
+
+pub(crate) struct InFlight {
+    pub(crate) pending: Pending,
+    pub(crate) deadline: Instant,
+    /// The data lines received so far (without the final acknowledgement).
+    pub(crate) data: Vec<String>,
+}
+
+/// A command that just became final.
+pub(crate) struct Finished {
+    pub(crate) record: CommandRecord,
+    pub(crate) data: Vec<String>,
+}
+
+/// The session side of a device: request flags raised by the API, progress reported back.
+pub(crate) struct Live {
+    pub(crate) epoch: u64,
+    pub(crate) protocol: Arc<dyn Protocol>,
+    pub(crate) close_requested: bool,
+    /// Number of stops asked for / picked up by the session / completely settled.
+    pub(crate) stop_requested: u64,
+    pub(crate) stop_taken: u64,
+    pub(crate) stop_settled: u64,
+    pub(crate) stop_origin: CommandOrigin,
+    /// A command was on the wire when the stop came: its reply may still arrive.
+    pub(crate) stop_needs_settle: bool,
+    pub(crate) settle: Option<Settle>,
+    pub(crate) progress: watch::Sender<Progress>,
+    pub(crate) abort: Option<AbortHandle>,
+}
+
+impl Live {
+    pub(crate) fn new(epoch: u64, protocol: Arc<dyn Protocol>) -> Self {
+        let (progress, _) = watch::channel(Progress::default());
+        Self {
+            epoch,
+            protocol,
+            close_requested: false,
+            stop_requested: 0,
+            stop_taken: 0,
+            stop_settled: 0,
+            stop_origin: CommandOrigin::System,
+            stop_needs_settle: false,
+            settle: None,
+            progress,
+            abort: None,
+        }
+    }
+
+    /// A stop was requested and its settle window is not over: nothing new is accepted.
+    pub(crate) fn stopping(&self) -> bool {
+        self.stop_requested > self.stop_settled
+    }
+}
+
+/// The quiet time after a stop during which received lines belong to nobody.
+pub(crate) struct Settle {
+    pub(crate) seq: u64,
+    pub(crate) quiet_until: Instant,
+    pub(crate) hard_until: Instant,
+}
+
+/// What a session reports to whoever waits for it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Progress {
+    pub(crate) stop_written: u64,
+    pub(crate) stop_settled: u64,
+    pub(crate) ended: bool,
+}
+
+/// Waits for one stop request to take effect.
+pub(crate) struct StopWait {
+    seq: u64,
+    progress: watch::Receiver<Progress>,
+}
+
+impl StopWait {
+    /// The stop lines are on the wire (or the session ended).
+    pub(crate) async fn written(mut self) {
+        let seq = self.seq;
+        let _ = self
+            .progress
+            .wait_for(|p| p.ended || p.stop_written >= seq)
+            .await;
+    }
+
+    /// The settle window is over: the device accepts commands again (or the session ended).
+    pub(crate) async fn settled(mut self) {
+        let seq = self.seq;
+        let _ = self
+            .progress
+            .wait_for(|p| p.ended || p.stop_settled >= seq)
+            .await;
+    }
+}
+
+/// What to queue.
+pub(crate) enum Work<'a> {
+    Raw {
+        text: &'a str,
+        timeout_ms: Option<u64>,
+    },
+    Action(&'a DeviceAction),
+}
+
+/// A queued command as its submitter sees it.
+pub(crate) struct Ticket {
+    pub(crate) id: CommandId,
+    pub(crate) done: Option<oneshot::Receiver<CommandRecord>>,
+}
+
+impl Ticket {
+    /// The final record. A lost waiter cannot happen (every path finalizes the command),
+    /// but it must not hang or panic if it does.
+    pub(crate) async fn wait(self) -> Result<CommandRecord> {
+        match self.done {
+            Some(done) => done
+                .await
+                .map_err(|_| Error::internal("the command was dropped by the broker")),
+            None => Err(Error::internal("the command was queued without a waiter")),
+        }
+    }
+}
+
+pub(crate) fn cancelled(reason: &str) -> Error {
+    Error::new(ErrorCode::Cancelled, reason)
+}
+
+pub(crate) fn origin_name(origin: &CommandOrigin) -> String {
+    match origin {
+        CommandOrigin::Manual => "the operator".to_string(),
+        CommandOrigin::Script { program } => format!("program {program}"),
+        CommandOrigin::Mcp => "an AI client".to_string(),
+        CommandOrigin::Api => "a remote client".to_string(),
+        CommandOrigin::System => "the app".to_string(),
+    }
+}
+
+/// Time limit for a line whose protocol did not give one.
+fn default_timeout(safety: &SafetySettings, class: CommandClass) -> u64 {
+    match class {
+        CommandClass::Motion => safety.motion_timeout_ms,
+        CommandClass::Query | CommandClass::Change => safety.command_timeout_ms,
+    }
+    .max(1)
+}
+
+impl Shared {
+    // ── admission ──
+
+    /// Check and queue one raw line or the lines of one typed action, atomically.
+    ///
+    /// Order of the checks: the device exists (`notFound`), is connected (`notConnected`),
+    /// is not quarantined (`quarantined`), is not inside a stop's settle window (`busy`,
+    /// `cancelled` for a program), the protocol accepts the line (`invalidArgument`,
+    /// `unsupported`, `notHomed`, `outOfWorkspace`), the cell allows this origin and class
+    /// (`cellAuto`, `cellFaulted`, `busy`, `cancelled`), the queue has room (`busy`).
+    ///
+    /// The cell lock is held until the lines are queued: a fault raised concurrently either
+    /// refuses them here or finds them in the queue and cancels them.
+    pub(crate) fn enqueue(
+        &self,
+        device: &str,
+        work: Work<'_>,
+        origin: &CommandOrigin,
+        wait: bool,
+        group: Option<u64>,
+    ) -> Result<(Arc<Dev>, Vec<Ticket>)> {
+        let dev = self.find(device)?;
+        let safety = self.safety.read().clone();
+        let tickets = {
+            let cell = self.cell.lock();
+            let mut guard = dev.core.lock();
+            let core = &mut *guard;
+
+            let protocol = match (&core.live, core.connection) {
+                (Some(live), ConnectionState::Connected) if !live.close_requested => {
+                    if let Some(reason) = &core.quarantine {
+                        return Err(Error::new(
+                            ErrorCode::Quarantined,
+                            format!("{device} is quarantined ({reason}): reconnect it first"),
+                        ));
+                    }
+                    if live.stopping() {
+                        return Err(match origin {
+                            CommandOrigin::Script { .. } => {
+                                cancelled("cancelled: the device was stopped")
+                            }
+                            _ => Error::new(
+                                ErrorCode::Busy,
+                                format!("{device} is stopping; try again in a moment"),
+                            ),
+                        });
+                    }
+                    live.protocol.clone()
+                }
+                _ => {
+                    return Err(Error::new(
+                        ErrorCode::NotConnected,
+                        format!("{device} is not connected"),
+                    ));
+                }
+            };
+
+            let ctx = EncodeCtx {
+                state: &core.state,
+                safety: &safety,
+                options: &core.config.options,
+                origin,
+            };
+            let encoded = match &work {
+                Work::Raw { text, .. } => {
+                    let text = text.trim();
+                    if text.is_empty() {
+                        Err(Error::invalid("the command is empty"))
+                    } else if text.contains(['\n', '\r']) {
+                        Err(Error::invalid("a command is one line"))
+                    } else {
+                        protocol.prepare_raw(text, &ctx).map(|out| vec![out])
+                    }
+                }
+                Work::Action(action) => protocol.encode(action, &ctx),
+            };
+            let mut outs = match encoded {
+                Ok(outs) => outs,
+                Err(e) => {
+                    // A move the protocol refuses is still a move: when the cell would not
+                    // have allowed it anyway, say that (it is the reason that matters).
+                    if matches!(e.code, ErrorCode::NotHomed | ErrorCode::OutOfWorkspace) {
+                        cell.admit(origin, CommandClass::Motion)?;
+                    }
+                    return Err(e);
+                }
+            };
+            for out in &outs {
+                cell.admit(origin, out.class)?;
+            }
+            if core.queue.len() + outs.len() > QUEUE_LIMIT {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    format!("{device} already has {QUEUE_LIMIT} commands waiting"),
+                ));
+            }
+
+            let mut tickets = Vec::with_capacity(outs.len());
+            for (index, mut out) in outs.drain(..).enumerate() {
+                if let Work::Raw {
+                    timeout_ms: Some(limit),
+                    ..
+                } = &work
+                {
+                    if *limit > 0 {
+                        out.timeout_ms = *limit;
+                    }
+                }
+                if out.timeout_ms == 0 {
+                    out.timeout_ms = default_timeout(&safety, out.class);
+                }
+                let record = self
+                    .history
+                    .lock()
+                    .create(&dev.id, &out.line, origin.clone());
+                self.publish(&record);
+                let (waiter, done) = if wait {
+                    let (tx, rx) = oneshot::channel();
+                    (Some(tx), Some(rx))
+                } else {
+                    (None, None)
+                };
+                tickets.push(Ticket {
+                    id: record.id,
+                    done,
+                });
+                core.queue.push_back(Pending {
+                    record,
+                    out,
+                    waiter,
+                    group: group.map(|g| (g, index as u32)),
+                });
+            }
+            self.touch(&dev, core, false);
+            tickets
+        };
+        dev.wake.notify_one();
+        Ok((dev, tickets))
+    }
+
+    // ── one command on the wire ──
+
+    /// `pending` goes on the wire now: it becomes the command in flight. The caller writes
+    /// the line right after releasing the device lock.
+    pub(crate) fn begin_flight(&self, dev: &Arc<Dev>, core: &mut Core, mut pending: Pending) {
+        let now = Instant::now();
+        pending.record.state = CommandState::Sent;
+        pending.record.sent_at = Some(now_ms());
+        self.log(
+            Some(&dev.id),
+            LogDir::Tx,
+            &pending.out.line,
+            Some(&pending.record.origin),
+            Some(pending.record.id),
+        );
+        if let Some(live) = core.live.as_ref() {
+            live.protocol.on_sent(&mut core.state, &pending.out.line);
+        }
+        self.publish(&pending.record);
+        let deadline = now + Duration::from_millis(pending.out.timeout_ms.max(1));
+        core.in_flight = Some(InFlight {
+            pending,
+            deadline,
+            data: Vec::new(),
+        });
+        self.touch(dev, core, false);
+    }
+
+    /// A line arrived. Classifies it against the command in flight, updates the device
+    /// state and returns the command when this line completed it.
+    ///
+    /// Inside a stop's settle window, or when nothing is in flight, the line belongs to
+    /// nobody: it only updates state and the log. That is what keeps a late reply from being
+    /// credited to a later command. (A quarantined device has nothing in flight and is sent
+    /// nothing, until the connect lines of its next session.)
+    pub(crate) fn on_line(
+        &self,
+        dev: &Arc<Dev>,
+        core: &mut Core,
+        text: &str,
+        at: u64,
+    ) -> Option<Finished> {
+        let Some(live) = core.live.as_mut() else {
+            self.log_at(at, Some(&dev.id), LogDir::Rx, text, None, None);
+            return None;
+        };
+        let protocol = live.protocol.clone();
+        if let Some(settle) = live.settle.as_mut() {
+            settle.quiet_until = (Instant::now() + SETTLE_QUIET).min(settle.hard_until);
+        }
+        let owned = live.settle.is_none();
+        let flight = match core.in_flight.as_ref() {
+            Some(flight) if owned => Some((
+                flight.pending.out.line.clone(),
+                flight.pending.record.id,
+                flight.pending.record.origin.clone(),
+            )),
+            _ => None,
+        };
+        let Some((command, id, origin)) = flight else {
+            self.log_at(at, Some(&dev.id), LogDir::Rx, text, None, None);
+            let _ = protocol.on_line(&mut core.state, None, text);
+            self.touch(dev, core, false);
+            return None;
+        };
+
+        let class = protocol.on_line(&mut core.state, Some(&command), text);
+        let finished = match class {
+            LineClass::Unsolicited => {
+                self.log_at(at, Some(&dev.id), LogDir::Rx, text, None, None);
+                None
+            }
+            LineClass::Ack => {
+                self.log_at(at, Some(&dev.id), LogDir::Rx, text, Some(&origin), Some(id));
+                self.add_reply(core, text, false);
+                self.finish_flight(core, CommandState::Done, None, Some(true))
+            }
+            LineClass::Data { done } => {
+                self.log_at(at, Some(&dev.id), LogDir::Rx, text, Some(&origin), Some(id));
+                self.add_reply(core, text, true);
+                if done {
+                    self.finish_flight(core, CommandState::Done, None, Some(true))
+                } else {
+                    None
+                }
+            }
+            LineClass::Error { message } => {
+                self.log_at(at, Some(&dev.id), LogDir::Rx, text, Some(&origin), Some(id));
+                self.add_reply(core, text, false);
+                let detail = if message.trim().is_empty() {
+                    text
+                } else {
+                    message.as_str()
+                };
+                let error = Error::new(
+                    ErrorCode::DeviceRejected,
+                    format!("{} rejected `{command}`: {detail}", dev.id),
+                );
+                self.finish_flight(core, CommandState::Failed, Some(error), Some(false))
+            }
+        };
+        self.touch(dev, core, false);
+        finished
+    }
+
+    fn add_reply(&self, core: &mut Core, text: &str, data: bool) {
+        if let Some(flight) = core.in_flight.as_mut() {
+            flight.pending.record.replies.push(text.to_string());
+            if data {
+                flight.data.push(text.to_string());
+            }
+        }
+    }
+
+    /// The command in flight is final. `protocol_ok`: tell the protocol it completed
+    /// (`Some(true)`), was rejected (`Some(false)`), or nothing because the outcome is
+    /// unknown (`None`; the caller follows up with `on_uncertain`).
+    pub(crate) fn finish_flight(
+        &self,
+        core: &mut Core,
+        state: CommandState,
+        error: Option<Error>,
+        protocol_ok: Option<bool>,
+    ) -> Option<Finished> {
+        let flight = core.in_flight.take()?;
+        let mut follow_up = Vec::new();
+        if let (Some(ok), Some(live)) = (protocol_ok, core.live.as_ref()) {
+            live.protocol
+                .on_complete(&mut core.state, &flight.pending.out.line, ok);
+            // A raw line can leave the app not knowing something only a query tells (the
+            // position after a program's own homing line). Typed actions carry their own
+            // queries, and the app's own lines are never followed up (no loops).
+            let raw = flight.pending.group.is_none();
+            let own = flight.pending.record.origin == CommandOrigin::System;
+            if ok && raw && !own && !live.stopping() && !live.close_requested {
+                let safety = self.safety.read().clone();
+                follow_up = live
+                    .protocol
+                    .follow_up(&core.state, &flight.pending.out.line, &safety);
+            }
+        }
+        self.queue_follow_up(core, follow_up);
+        let group = flight.pending.group;
+        let record = self.finalize(flight.pending, state, error);
+        if state != CommandState::Done {
+            if let Some((group, _)) = group {
+                self.cancel_where(
+                    core,
+                    |p| p.group.is_some_and(|(g, _)| g == group),
+                    "cancelled: an earlier line of the same action did not complete",
+                );
+            }
+        }
+        Some(Finished {
+            record,
+            data: flight.data,
+        })
+    }
+
+    /// Put the protocol's follow-up lines at the head of the queue, in order, as the app's
+    /// own commands: they go out before whatever was already waiting, so the next line of
+    /// a program finds the state they establish. A follow-up never moves the machine.
+    fn queue_follow_up(&self, core: &mut Core, lines: Vec<Outgoing>) {
+        if lines.is_empty() {
+            return;
+        }
+        let safety = self.safety.read().clone();
+        let device = core.config.id.clone();
+        for mut out in lines.into_iter().rev() {
+            if out.class == CommandClass::Motion {
+                tracing::warn!(device = %device, line = %out.line, "follow-up dropped: it would move the machine");
+                continue;
+            }
+            if out.timeout_ms == 0 {
+                out.timeout_ms = default_timeout(&safety, out.class);
+            }
+            let record = self
+                .history
+                .lock()
+                .create(&device, &out.line, CommandOrigin::System);
+            self.publish(&record);
+            core.queue.push_front(Pending {
+                record,
+                out,
+                waiter: None,
+                group: None,
+            });
+        }
+    }
+
+    /// Give a command its final state: history, `command` event, the waiter.
+    pub(crate) fn finalize(
+        &self,
+        mut pending: Pending,
+        state: CommandState,
+        error: Option<Error>,
+    ) -> CommandRecord {
+        pending.record.state = state;
+        pending.record.error = error;
+        pending.record.finished_at = Some(now_ms());
+        self.publish(&pending.record);
+        if let Some(waiter) = pending.waiter.take() {
+            // The submitter may have gone away; the record is in the history either way.
+            let _ = waiter.send(pending.record.clone());
+        }
+        pending.record
+    }
+
+    // ── cancellation ──
+
+    /// Cancel every queued command. Returns how many there were.
+    pub(crate) fn cancel_queue(&self, core: &mut Core, reason: &str) -> usize {
+        self.cancel_where(core, |_| true, reason)
+    }
+
+    fn cancel_where(
+        &self,
+        core: &mut Core,
+        matches: impl Fn(&Pending) -> bool,
+        reason: &str,
+    ) -> usize {
+        let (cancel, keep): (VecDeque<Pending>, VecDeque<Pending>) =
+            core.queue.drain(..).partition(|p| matches(p));
+        core.queue = keep;
+        let count = cancel.len();
+        for pending in cancel {
+            self.finalize(pending, CommandState::Cancelled, Some(cancelled(reason)));
+        }
+        count
+    }
+
+    /// Cancel one command if it is still waiting (its submitter went away).
+    pub(crate) fn cancel_queued(&self, dev: &Arc<Dev>, id: CommandId, reason: &str) {
+        let mut core = dev.core.lock();
+        if self.cancel_where(&mut core, |p| p.record.id == id, reason) > 0 {
+            self.touch(dev, &mut core, false);
+        }
+    }
+
+    /// Cancel the lines of an action if none of them was written yet. A started action is
+    /// left to finish: cutting it in the middle could leave the device in another modal
+    /// state (relative mode, a changed feed) than the protocol believes.
+    pub(crate) fn cancel_group_if_unstarted(&self, dev: &Arc<Dev>, group: u64, reason: &str) {
+        let mut core = dev.core.lock();
+        let unstarted = core.queue.iter().any(|p| p.group == Some((group, 0)));
+        if unstarted
+            && self.cancel_where(
+                &mut core,
+                |p| p.group.is_some_and(|(g, _)| g == group),
+                reason,
+            ) > 0
+        {
+            self.touch(dev, &mut core, false);
+        }
+    }
+
+    // ── stop (rule 4) ──
+
+    /// The synchronous half of a stop: when this returns, the device's queue is empty, the
+    /// command in flight is final (`cancelled`) and the session task has been told to write
+    /// the stop lines before anything else. `None` when the device has no connected
+    /// session (nothing to stop).
+    pub(crate) fn request_stop(
+        &self,
+        dev: &Arc<Dev>,
+        origin: &CommandOrigin,
+        reason: &str,
+    ) -> Option<StopWait> {
+        let wait = {
+            let mut guard = dev.core.lock();
+            let core = &mut *guard;
+            if core.connection != ConnectionState::Connected {
+                return None;
+            }
+            let protocol = match core.live.as_ref() {
+                Some(live) if !live.close_requested => live.protocol.clone(),
+                _ => return None,
+            };
+            let had_flight = core.in_flight.is_some();
+            let mut count = self.cancel_queue(core, reason);
+            if self
+                .finish_flight(core, CommandState::Cancelled, Some(cancelled(reason)), None)
+                .is_some()
+            {
+                count += 1;
+            }
+            protocol.on_uncertain(&mut core.state);
+            let live = core.live.as_mut()?;
+            live.stop_requested += 1;
+            live.stop_origin = origin.clone();
+            live.stop_needs_settle |= had_flight;
+            let wait = StopWait {
+                seq: live.stop_requested,
+                progress: live.progress.subscribe(),
+            };
+            self.log(
+                Some(&dev.id),
+                LogDir::Info,
+                &format!(
+                    "stop requested by {}: {count} command(s) cancelled",
+                    origin_name(origin)
+                ),
+                Some(origin),
+                None,
+            );
+            self.touch(dev, core, true);
+            wait
+        };
+        dev.wake.notify_one();
+        Some(wait)
+    }
+
+    /// Request a stop of every connected device. Synchronous (see [`Self::request_stop`]).
+    pub(crate) fn stop_every_device(&self, origin: &CommandOrigin, reason: &str) -> Vec<StopWait> {
+        self.all()
+            .iter()
+            .filter_map(|dev| self.request_stop(dev, origin, reason))
+            .collect()
+    }
+}
+
+/// How a line that needs no reply is treated by the session task.
+pub(crate) fn is_immediate(out: &Outgoing) -> bool {
+    out.completion == Completion::Immediate
+}

@@ -1,0 +1,144 @@
+<div align="center">
+
+# Delta X Software Pro
+
+**Connect, control and program Delta X robots — plug in, press Connect, and the deeper tools are there when you need them.**
+
+macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **English**
+
+</div>
+
+> **Status: pre-release.** This is a from-scratch rewrite of Delta X Software (C++/Qt) on
+> Tauri 2 + Rust + React. Everything described here is tested against the built-in device
+> simulators. **It has not been run on real hardware yet** — until the hardware checks in
+> [docs/product-brief.md](docs/product-brief.md) §7 are done, keep a hand on the robot's
+> power switch and treat every motion as untested.
+
+## What it does
+
+**Works in two clicks**
+- The start screen lists what is plugged in and what it is (Delta X robot, conveyor, encoder);
+  pick one and press **Connect**. No device at hand? **Try the simulator**.
+- Home, jog (step or hold), go to a position, switch the tool, read and set I/O, from one
+  control panel that is built from the device's profile.
+- Plain-language errors with what to do next.
+
+**Programs**
+- A GScript / G-code editor with checking as you type, autocomplete from the device's own
+  command reference, a Problems list, Run / Stop, live output and a variables table.
+- Several programs can run at once (one per robot); existing Delta X Software scripts are the
+  conformance set (`fixtures/gscript/legacy-examples`).
+
+**Safety rules are code**
+- One command in flight per device; a motion command is never sent twice.
+- A lost reply holds the device ("quarantine") and faults the cell: everything stops, and
+  only the operator can reset the fault after confirming it is safe.
+- **STOP** (button or `Esc`) always works. After a stop the robot takes nothing but questions
+  until the operator presses **Home**.
+- Manual control is blocked while a program runs.
+
+**Your work saves itself**
+- A project is a folder of plain text files (devices, programs, variables, layout), written
+  as you change things. Settings from Delta X Software 2 can be imported.
+
+**AI control (MCP)**
+- An optional built-in MCP server lets AI assistants see devices, programs and logs.
+  They are read-only until you turn on *Allow AI control*, they can never reset a fault or
+  change their own access, and every call is shown in the app.
+
+**Languages**: English and Vietnamese.
+
+### Devices in this version
+
+| Device | Notes |
+|---|---|
+| Delta X 2 | serial |
+| Delta X 3 (firmware below 2.0) | serial or Ethernet |
+| X Conveyor / X Encoder board (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
+| Slider X | serial, added by hand (it has no handshake) |
+| Anything else that talks in text lines | "Generic device": console only |
+
+Each model is a data file in [`profiles/`](profiles/), written from
+<https://docs.deltaxrobot.com>; the extracted reference and the open questions that need a
+recording from real hardware are in [`docs/reference/devices/`](docs/reference/devices/README.md).
+
+**Not in this version yet**: vision, picking from a moving conveyor, drawing, the 3D cell view.
+
+## Try it without hardware
+
+- In the app: **Try the simulator** on the start screen adds a simulated Delta X 3.
+- From a terminal, serve a simulated device on TCP or a virtual serial port and connect to it
+  like a real one:
+
+```bash
+cargo run -p deltax-sim --bin dxsim -- --list
+```
+
+```bash
+cargo run -p deltax-sim --bin dxsim -- --model delta-x-3 --tcp 127.0.0.1:8844
+```
+
+The simulators are written from the device documents independently of the app's protocol code
+(their assumptions are listed in [`crates/deltax-sim/ASSUMPTIONS.md`](crates/deltax-sim/ASSUMPTIONS.md)).
+
+## Build from source
+
+You need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22 or newer and the
+[Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your system.
+
+```bash
+npm ci
+```
+
+```bash
+npm run tauri dev
+```
+
+```bash
+npm run tauri build
+```
+
+To work on the UI alone, `npm run dev` opens it in a browser against a mock backend
+(`http://localhost:1420`; add `?demo=1` to start with a connected simulated robot). A debug
+build of the app loads its UI from that same dev server, so `cargo run -p deltax-pro` alone
+shows an empty window; use `npm run tauri dev`, which starts both.
+
+### Tests
+
+```bash
+cargo test --workspace
+```
+
+```bash
+npm test
+```
+
+`crates/deltax-core/tests/e2e.rs` drives the real engine against the simulators over loopback
+TCP: connect, home, move, run programs, stop, faults and recovery, restart.
+
+## AI control
+
+Turn it on in **Settings → AI control** (off by default). The server listens on this computer
+only and needs a token; AI assistants can look until you also turn on *Allow AI control*, and
+STOP is always allowed. The settings page shows the configuration to paste. With Claude Code
+(macOS path shown; use the app's executable on Windows and Linux):
+
+```bash
+claude mcp add delta-x -- "/Applications/Delta X Software Pro.app/Contents/MacOS/deltax-pro" mcp
+```
+
+`deltax-pro mcp` forwards to the running app; it never starts a second copy of the engine.
+While the app is closed or its AI control server is off, every tool answers with what to turn
+on, and the AI client does not need a restart once you do.
+
+## How it is organised
+
+A Rust core (`crates/`) that does not know the UI, a thin Tauri shell (`src-tauri/`) and a
+React UI (`src/`). [ARCHITECTURE.md](ARCHITECTURE.md) explains the crates, the contract
+between core and UI, the safety supervisor and the rules for contributing;
+[docs/product-brief.md](docs/product-brief.md) (Vietnamese) is who the app is for and what
+it must get exactly right.
+
+## License
+
+[Apache-2.0](LICENSE).

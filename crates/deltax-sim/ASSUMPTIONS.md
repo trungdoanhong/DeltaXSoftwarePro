@@ -1,0 +1,124 @@
+# deltax-sim — assumptions
+
+The simulators are written from `docs/reference/devices/` (the maker's site as read on
+2026-12-02), then the firmware review in the legacy repository, then product brief §6.1–6.2 —
+in that order, as `docs/reference/devices/README.md` prescribes. No recorded transcript of
+real hardware exists yet.
+
+This file lists every behaviour that **none of those sources states**. Each one is the most
+conservative plausible choice, is marked `// ASSUMPTION:` at the place in the code that
+implements it, and should be replaced by a measurement on real hardware when one is
+available. "Firmware review" below means the behaviour of the reviewed firmware build, which
+the site does not confirm.
+
+## Open conflicts between sources (selectable, not assumptions)
+
+Where two sources disagree the simulator follows the site and offers the other reading as an
+option appended to the model id, for example `delta-x-2?position=comma&m501=factory`.
+
+| Option | Default | Other value | What it changes |
+|---|---|---|---|
+| `position` (Delta X 2) | `lettered` — `X0 Y0 Z-232.51 W0` (site) | `comma` — `0.00,0.00,-232.51` (firmware review) | Reply form of `Position`, `PositionOffset`, `Angle` |
+| `m501` | Delta X 2: `load` (site); Delta X 3: `factory` (site) | the other one | Whether `M501` loads the saved settings or restores factory settings; `M502` does the opposite |
+| `ok` (Delta X 2) | `early` — `Ok` 50 ms before the move ends (timing review) | `end` | Same effect as sending `M504 E0` |
+| `g2` (Delta X 2) | `cw` — `G2` clockwise (site) | `ccw` (firmware review) | Arc direction; `G3` is the opposite |
+| `infor` (Delta X 2) | `reply` (site tags it as supported) | `silent` (firmware review has no such command) | Whether `Infor` is answered |
+
+Also worth knowing: the site's Delta X 3 page describes a stricter firmware than the reviewed
+build although both call themselves 1.08 (`Error:` lines, the `Replace …` notice, replies only
+to the port that asked). The simulator follows the site.
+
+## All devices
+
+| # | Assumption | Why |
+|---|---|---|
+| A1 | Replies end with CR-LF on TCP and on the pseudo-terminal. | No page states the terminator of replies. In-memory links carry lines without a terminator. |
+| A2 | Robots do not accept `;` comments: a line with a comment is malformed. | The site shows comments only in listings; the firmware review says they are not supported. |
+| A3 | A reply goes to the connection that sent the command. If that serial-class connection is gone, the reply goes to the newest serial-class connection (it is still the same port); a TCP client that left gets nothing. | Stated per port by the Delta X 3 page; nothing is stated about reconnects. |
+
+## Delta X 3 (`delta-x-3`)
+
+| # | Assumption | Why |
+|---|---|---|
+| R1 | After `Emergency:Reset` the controller restarts 100 ms later and needs 1.5 s to boot; lines sent meanwhile are lost. `Init Success!` is printed on the serial side when it is ready. | The banner is documented, the boot time is not. |
+| R2 | A move whose peak speed would exceed 3000 mm/s is slowed down, and reports `Replace F… A… J… S… E…` before its `Ok`. | The site documents the notice; the real limit is the motor step rate, which is not documented. |
+| R3 | Before homing, the arm rests with all three upper arms horizontal (the pose the site gives as X0 Y0 Z-360.46). | The power-on pose is not documented; XYZ queries are refused until `G28` anyway. |
+| R4 | Error texts the site does not give are those of the reviewed firmware: `Error:XYZ position is unknown; home with G28 before moving.`, `Error:Invalid G-code parameter.`, `Error:Invalid XYZ target kinematics.`, `Unknown:DesiredPoint.Z is lower than the moving area!`, `Unknown:DesiredPoint.Z is upper than the moving area!`, `Unknown:DesiredPoint.XY is outside the moving area!`, `Unknown:DesiredPoint is outside the moving area!` followed by `Unknown:DesiredAngle is outside the moving area!`, `Unknown:Incorrect move point!`, `Unknown:ETHERNET not open!`, `Unknown:LostGcode!`. | The site gives only `Unknown:Gcode!` and the not-homed text of the queries. |
+| R5 | A line longer than 80 characters is lost as a whole, without a reply. | The limit is from the firmware review; what the tail of such a line does on real hardware depends on timing. |
+| R6 | `HTs` answers `111` while the arm rests on its home sensors (straight after `G28`) and `000` otherwise. | The polarity is not documented. |
+| R7 | Text that is not a known command is ignored without a reply; an unknown `Key:value` line is answered `Unknown:Gcode!`. | Not documented. |
+| R8 | `Address:<0–255>` answers in the form of the `Address` query (`Address: <n>`). | The setter's reply is not documented. |
+| R9 | An arc is rejected when its end point is more than 0.5 mm off the circle given by start and centre; an arc without `I` or `J` is answered `Unknown:Gcode!`. | Tolerance and error are not documented. |
+| R10 | A move shorter than the minimum distance (0.1 mm) is not executed and is answered at once. | The sources say such moves are skipped, not how they are answered. |
+| R11 | `M06 D<n>` switches a digital output off, like `M05 D<n>`. | Firmware review only. |
+| R12 | With Ethernet disabled, `M58` answers `Ethernet:Off` and `M57` answers `Unknown:ETHERNET not open!`. | The site shows only the enabled form. |
+| R13 | A joint move (`G6`) is timed as a straight Cartesian move to the same pose. | The site only says its motion settings use Cartesian units. |
+
+## Delta X 2 (`delta-x-2`)
+
+| # | Assumption | Why |
+|---|---|---|
+| X1 | Default speed 600 mm/s. (Acceleration 7000 mm/s², begin/end speed 40 mm/s, the 900 mm/s and 30000 mm/s² limits and the 0.2 mm minimum move are from the timing review.) | The default speed is in no document. |
+| X2 | Geometry of the simulated arm: home angle −38.5° (home pose X0 Y0 Z-232.51), 402 mm of Z travel below the base, 170 mm working radius, homing at 50°/s. | Not documented. (That the robot takes its power-on pose for the home pose, so `Position` is answered before `G28`, is from the timing review.) |
+| X3 | Every G/M line the robot cannot use is answered `Unknown:Gcode!`; an unreachable target is answered `Unknown:DesiredPoint is outside the moving area!`; `M360` with an unknown tool is answered `Unknown:There is no End_Effector!`. | The site gives no error text for this robot; these are the reviewed firmware's strings. |
+| X4 | `Emergency:Stop`, `Pause`, `Resume` and `Reset` answer `Delta:Stop`, `Delta:Pause`, `Delta:Resume` and `Delta:Reset`; while stopped or paused, G-code is answered with `Delta:Stop` / `Delta:Pause` and is not queued. | The site documents the commands but no replies for this robot. |
+| X5 | `Infor` answers four lines in the Delta X 3 layout with `Main_board_version: V1.0`, `Firmware_version: 1.0`, `Model: DELTA_X_2`. | The site tags the command as supported and shows no sample. |
+| X6 | `FEEDBACK:<text>` is stored and used from the next restart; the reply is the completion text in use now. | The site documents the command for the Delta X 3 only in detail. |
+| X7 | A factory reset does not rewrite the saved settings. | Not documented. |
+| X8 | The hot end reads 25 °C until a target is set and then reaches it at once; `M109` therefore does not wait. | No thermal behaviour is documented. |
+| X9 | `G4` without a time does nothing and is not answered. | Not documented. |
+| X10 | `G5` is run as a straight line to its end point; `G6` is timed as a straight move and ignores `P`. | Shape and timing are not documented. |
+| X11 | The end point of an arc is not checked against the circle; the arc keeps its start radius and the robot ends on the requested point. | Not documented. |
+| X12 | `G93` answers `x,y,z` with two decimals and no completion text. | The site gives the form `<xpos>,<ypos>,<zpos>` without a sample. |
+| X13 | `M7 I<n>` reads a digital input and answers `I<n> V<0|1>` without completion text. | Used by the legacy app; not on the site. |
+| X14 | Same as R1 (boot time), R5 (80 characters), R6 (`HTs`) and R10 (minimum move, here 0.2 mm). Unknown text, with or without a colon, is ignored. | See there. |
+
+## X Conveyor / X Encoder board 2.1.1 (`x-conveyor`, `x-encoder`)
+
+The two ids are one board. `x-conveyor`: the encoder sits on the belt this board drives.
+`x-encoder`: the encoder sits on a belt moved by something else (`set_input("belt", mm/s)`).
+
+| # | Assumption | Why |
+|---|---|---|
+| C1 | Factory settings: mode 0, 31.83 motor pulses/mm, acceleration 500 mm/s², position speed 50 mm/s, encoder mode 0 with scale 2 and 10.24 pulses/mm, no reversal, Ethernet disabled, address 1. | The site states only the 50 mm/s fallback; the other numbers are its example values. |
+| C2 | `Reset`: the motor stops and the board stops listening as soon as the command is accepted; it answers again 600 ms later (100 ms until the restart, 500 ms to boot). Lines sent meanwhile are lost. | The site says "restart after about 100 ms" and nothing else. |
+| C3 | After a restart, periodic position reports and every change report are off. | Stated only for `M331 T`. |
+| C4 | Text that is not a known command (including G-code that is not an M-code) is ignored without a reply. | Only `Unknown:Gcode!` for unknown M-codes is documented. |
+| C5 | A known M-code with a missing, malformed or out-of-range argument is ignored without a reply. | No error text is documented. |
+| C6 | The 128-character limit of the serial port also applies to TCP. | "Limit for TCP: not stated". |
+| C7 | `M315 P` answers `Ok`; the `M312` it interrupts never sends its own `Ok`. | "Not explicitly stated". |
+| C8 | The `Ok` of an `M312` move that is cut short by a mode change, an `F4` input or a reset is never sent. | Not stated. |
+| C9 | `M313 0` is ignored. | A zero speed could never finish a move. |
+| C10 | `M319 V` is ignored unless the encoder is in mode 2. | The site says it "needs `M316 2`". |
+| C11 | `M332` / `M333` with a function and no value store the value 0. | `V` is optional; its default is not stated. |
+| C12 | The encoder is perfectly calibrated: `P0:` is the belt travel in mm whatever `M318 S` and `C` say. In encoder modes 2 and 3 the position reads 0. | Pulse-level behaviour and the reply in those modes are not stated. |
+| C13 | In encoder mode 1 a one-shot `M317` counts as a report: the next value is the change since it. | Not stated. |
+| C14 | The encoder counts up when the belt moves in the motor's positive direction with `M315 R0` and `M318 R0`. | The sign convention is not stated. |
+| C15 | No DHCP server exists on the simulated network: with the address 0.0.0.0 the live address stays 0.0.0.0. The status text printed while Ethernet initialises is not sent. | The text is not given on the page. |
+| C16 | Automatic reports go to the connection that enabled them. | "Which port receives reports: not stated". |
+
+## Slider X (`slider-x`)
+
+The page documents five commands and no reply, timing or start-up state at all.
+`docs/reference/devices/README.md` decides that the simulator answers `Ok`.
+
+| # | Assumption | Why |
+|---|---|---|
+| S1 | Speed 50 mm/s and acceleration 500 mm/s² at power-up; `M320` always homes at 50 mm/s. | "Default speed" is not defined. |
+| S2 | The slider takes its power-up position for 0 and accepts `M322` without homing first. | Not stated. |
+| S3 | Commands run in the order received. A move (`M320`, `M322`) is answered `Ok` when the slider arrives, everything else at once. Up to 50 commands wait behind a move; more are lost. | Not stated. |
+| S4 | A target outside 0–300 mm is limited to the travel; a speed above 80 mm/s or an acceleration above 900 mm/s² is limited to the specification; a missing or non-positive value changes nothing. The command is answered `Ok` either way. | Ranges come from the specification page; the behaviour beyond them is not stated. |
+| S5 | After `M323` the position is kept, and the next move switches the motor on again. | Not stated. |
+| S6 | Anything but `M320`–`M324` is ignored without a reply (there is no handshake). | Not stated. |
+
+## Not simulated
+
+- Delta X 3: factory/calibration commands (`M400`…, `M420`/`M421`, `M600`/`M601`), the
+  `IMEI:<text>` setter, real jerk-limited profiles (moves use a trapezoid with the planner's
+  limits), servo axes beyond storing their settings.
+- Delta X 2: `M08`, the shape of `G5`, heating over time, devices on the external port
+  (`M310`–`M313`, `M320`–`M323`, `M330` are accepted and not answered, as when nothing is
+  attached).
+- X Conveyor / X Encoder: the Desktop Conveyor firmware 1.1.3, hold-to-repeat of `F1`/`F2`
+  inputs, encoder button mode (`M316 3`), pulse quantisation, Ethernet status text.
+- Slider X: nothing beyond the five documented commands exists to simulate.

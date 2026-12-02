@@ -1,0 +1,592 @@
+//! One `#[tauri::command]` per `invoke("…")` in `src/api/commands.ts`, each delegating to one
+//! [`Engine`] method (or to the MCP controller for the AI-control settings).
+//!
+//! - Names and argument names are the contract: the UI sends camelCase keys (`timeoutMs`),
+//!   Tauri maps them to the snake_case parameters here (`timeout_ms`). The tests at the end
+//!   of this file read `commands.ts` and call every command through Tauri's IPC layer with
+//!   exactly the keys the UI sends, so the two sides cannot drift apart silently.
+//! - Every command is `async`: none runs on the main (UI) thread.
+//! - Calls that read or write files, list serial ports or analyse a whole program run on the
+//!   blocking pool ([`blocking`], [`offload`]), so they never stall the runtime workers that
+//!   keep device sessions and the jog heartbeat on time.
+//! - The operator's UI is the caller, so the origin is always [`CommandOrigin::Manual`].
+//! - Failures are [`Error`], which reaches the UI as `{ code, message }`.
+
+use crate::events::{self, EventHub};
+use deltax_core::{
+    ActionOutcome, AppInfo, CellState, CommandId, CommandOrigin, CommandRecord, CoreEvent,
+    DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, Engine, Error,
+    JogHoldRequest, JogLease, LegacyImportReport, LegacyImportRequest, LegacyScan, LinkConfig,
+    LogPage, LogQuery, McpStatus, NewDevice, PortInfo, ProbeResult, ProfileInfo, ProgramDoc,
+    ProgramId, ProgramMeta, ProjectInfo, RecentProject, ReferenceItem, RunOptions, Settings,
+    ValidateResult, VarEntry, VarValue, WorkerInfo,
+};
+use deltax_mcp::{McpController, ToolSummary};
+use std::future::Future;
+use std::sync::Arc;
+use tauri::ipc::{Channel, Invoke};
+use tauri::{Runtime, State, Webview};
+
+type Eng<'a> = State<'a, Arc<Engine>>;
+type Cmd<T> = Result<T, Error>;
+
+const MANUAL: CommandOrigin = CommandOrigin::Manual;
+
+fn task_failed(e: tauri::Error) -> Error {
+    Error::internal(format!("the operation stopped unexpectedly: {e}"))
+}
+
+/// Run a synchronous engine call on the blocking pool.
+async fn blocking<T, F>(engine: &Arc<Engine>, call: F) -> Cmd<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&Engine) -> Cmd<T> + Send + 'static,
+{
+    let engine = Arc::clone(engine);
+    tauri::async_runtime::spawn_blocking(move || call(&engine))
+        .await
+        .map_err(task_failed)?
+}
+
+/// Drive an engine future on a blocking-pool thread: for calls that are `async` but also
+/// read and write many files (switching projects, importing).
+async fn offload<T, F, Fut>(engine: &Arc<Engine>, call: F) -> Cmd<T>
+where
+    T: Send + 'static,
+    F: FnOnce(Arc<Engine>) -> Fut + Send + 'static,
+    Fut: Future<Output = Cmd<T>>,
+{
+    let engine = Arc::clone(engine);
+    tauri::async_runtime::spawn_blocking(move || tauri::async_runtime::block_on(call(engine)))
+        .await
+        .map_err(task_failed)?
+}
+
+// ───────────────────────────── events ─────────────────────────────
+
+/// Start streaming core events to `channel`. Returns the id for `unsubscribe_events`.
+#[tauri::command]
+pub async fn subscribe_events<R: Runtime>(
+    webview: Webview<R>,
+    engine: Eng<'_>,
+    hub: State<'_, EventHub>,
+    channel: Channel<Vec<CoreEvent>>,
+) -> Cmd<u32> {
+    let engine = Arc::clone(&engine);
+    Ok(hub.subscribe(webview.label(), |id| {
+        // Subscribed before the command returns: the UI loads its first snapshot afterwards
+        // and misses nothing in between.
+        let rx = engine.subscribe();
+        tauri::async_runtime::spawn(events::forward(id, rx, channel, engine))
+            .inner()
+            .abort_handle()
+    }))
+}
+
+#[tauri::command]
+pub async fn unsubscribe_events(hub: State<'_, EventHub>, id: u32) -> Cmd<()> {
+    hub.unsubscribe(id);
+    Ok(())
+}
+
+// ───────────────────────────── app & settings ─────────────────────────────
+
+#[tauri::command]
+pub async fn app_info(engine: Eng<'_>) -> Cmd<AppInfo> {
+    Ok(engine.app_info())
+}
+
+#[tauri::command]
+pub async fn get_settings(engine: Eng<'_>) -> Cmd<Settings> {
+    Ok(engine.get_settings())
+}
+
+/// Saves everything except `settings.mcp` (the engine keeps that part as stored).
+#[tauri::command]
+pub async fn set_settings(engine: Eng<'_>, settings: Settings) -> Cmd<Settings> {
+    blocking(&engine, move |e| e.set_settings(settings)).await
+}
+
+// ───────────────────────────── AI control (MCP) ─────────────────────────────
+
+/// The MCP controller of this session. These commands are the only way AI access changes;
+/// no MCP tool reaches them.
+pub struct Mcp(Option<Arc<McpController>>);
+
+impl Mcp {
+    pub fn new(controller: Arc<McpController>) -> Self {
+        Self(Some(controller))
+    }
+
+    /// AI control could not be created: the app works, the AI-control switches report why.
+    pub fn unavailable() -> Self {
+        Self(None)
+    }
+
+    pub fn controller(&self) -> Option<Arc<McpController>> {
+        self.0.clone()
+    }
+
+    fn require(&self) -> Cmd<Arc<McpController>> {
+        self.controller().ok_or_else(|| {
+            Error::internal(
+                "AI control could not start in this session. Restart the app; details are in the log.",
+            )
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn mcp_status(engine: Eng<'_>) -> Cmd<McpStatus> {
+    Ok(engine.mcp_status())
+}
+
+#[tauri::command]
+pub async fn mcp_set_enabled(mcp: State<'_, Mcp>, enabled: bool) -> Cmd<McpStatus> {
+    mcp.require()?.set_enabled(enabled).await
+}
+
+#[tauri::command]
+pub async fn mcp_set_allow_control(mcp: State<'_, Mcp>, allow: bool) -> Cmd<McpStatus> {
+    mcp.require()?.set_allow_control(allow).await
+}
+
+#[tauri::command]
+pub async fn mcp_set_port(mcp: State<'_, Mcp>, port: u32) -> Cmd<McpStatus> {
+    // Wider than `u16` on purpose: 70000 is answered with `invalidArgument`, not with a
+    // deserialization error the UI cannot translate.
+    let port = u16::try_from(port)
+        .map_err(|_| Error::invalid(format!("The port must be at most 65535, got {port}.")))?;
+    mcp.require()?.set_port(port).await
+}
+
+#[tauri::command]
+pub async fn mcp_regenerate_token(mcp: State<'_, Mcp>) -> Cmd<McpStatus> {
+    mcp.require()?.regenerate_token().await
+}
+
+#[tauri::command]
+pub async fn mcp_tools() -> Cmd<Vec<ToolSummary>> {
+    Ok(deltax_mcp::tools())
+}
+
+// ───────────────────────────── ports & discovery ─────────────────────────────
+
+#[tauri::command]
+pub async fn list_ports(engine: Eng<'_>) -> Cmd<Vec<PortInfo>> {
+    blocking(&engine, |e| e.list_ports()).await
+}
+
+#[tauri::command]
+pub async fn list_profiles(engine: Eng<'_>) -> Cmd<Vec<ProfileInfo>> {
+    Ok(engine.list_profiles())
+}
+
+#[tauri::command]
+pub async fn probe(engine: Eng<'_>, link: LinkConfig) -> Cmd<ProbeResult> {
+    engine.probe(link).await
+}
+
+#[tauri::command]
+pub async fn scan_devices(engine: Eng<'_>) -> Cmd<Vec<DetectedDevice>> {
+    engine.scan_devices().await
+}
+
+// ───────────────────────────── devices ─────────────────────────────
+
+#[tauri::command]
+pub async fn list_devices(engine: Eng<'_>) -> Cmd<Vec<DeviceInfo>> {
+    Ok(engine.list_devices())
+}
+
+#[tauri::command]
+pub async fn add_device(engine: Eng<'_>, device: NewDevice) -> Cmd<DeviceInfo> {
+    blocking(&engine, move |e| e.add_device(device)).await
+}
+
+#[tauri::command]
+pub async fn update_device(engine: Eng<'_>, config: DeviceConfig) -> Cmd<DeviceInfo> {
+    blocking(&engine, move |e| e.update_device(config)).await
+}
+
+#[tauri::command]
+pub async fn remove_device(engine: Eng<'_>, id: DeviceId) -> Cmd<()> {
+    engine.remove_device(&id).await
+}
+
+#[tauri::command]
+pub async fn connect_device(engine: Eng<'_>, id: DeviceId) -> Cmd<DeviceInfo> {
+    engine.connect_device(&id).await
+}
+
+#[tauri::command]
+pub async fn disconnect_device(engine: Eng<'_>, id: DeviceId) -> Cmd<DeviceInfo> {
+    engine.disconnect_device(&id).await
+}
+
+#[tauri::command]
+pub async fn quick_connect(
+    engine: Eng<'_>,
+    link: LinkConfig,
+    profile: Option<String>,
+) -> Cmd<DeviceInfo> {
+    engine.quick_connect(link, profile).await
+}
+
+#[tauri::command]
+pub async fn start_demo(engine: Eng<'_>, model: Option<String>) -> Cmd<DeviceInfo> {
+    engine.start_demo(model).await
+}
+
+// ───────────────────────────── commands ─────────────────────────────
+
+#[tauri::command]
+pub async fn send_command(engine: Eng<'_>, device: DeviceId, text: String) -> Cmd<CommandId> {
+    engine.send_command(&device, &text, MANUAL)
+}
+
+#[tauri::command]
+pub async fn send_command_wait(
+    engine: Eng<'_>,
+    device: DeviceId,
+    text: String,
+    timeout_ms: Option<u64>,
+) -> Cmd<CommandRecord> {
+    engine
+        .send_command_wait(&device, &text, MANUAL, timeout_ms)
+        .await
+}
+
+#[tauri::command]
+pub async fn command_status(engine: Eng<'_>, id: CommandId) -> Cmd<CommandRecord> {
+    engine.command_status(id)
+}
+
+#[tauri::command]
+pub async fn device_action(
+    engine: Eng<'_>,
+    device: DeviceId,
+    action: DeviceAction,
+) -> Cmd<ActionOutcome> {
+    engine.device_action(&device, action, MANUAL).await
+}
+
+#[tauri::command]
+pub async fn jog_start(engine: Eng<'_>, request: JogHoldRequest) -> Cmd<JogLease> {
+    engine.jog_start(request, MANUAL).await
+}
+
+#[tauri::command]
+pub async fn jog_pulse(engine: Eng<'_>, lease: u64) -> Cmd<()> {
+    engine.jog_pulse(lease)
+}
+
+#[tauri::command]
+pub async fn jog_stop(engine: Eng<'_>, lease: u64) -> Cmd<()> {
+    engine.jog_stop(lease).await
+}
+
+#[tauri::command]
+pub async fn stop_device(engine: Eng<'_>, device: DeviceId) -> Cmd<()> {
+    engine.stop_device(&device, MANUAL).await
+}
+
+/// The STOP button: every device and every program.
+#[tauri::command]
+pub async fn stop_all(engine: Eng<'_>) -> Cmd<()> {
+    engine.stop_all(MANUAL).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn log_query(engine: Eng<'_>, query: LogQuery) -> Cmd<LogPage> {
+    Ok(engine.log_query(query))
+}
+
+#[tauri::command]
+pub async fn log_clear(engine: Eng<'_>, device: Option<DeviceId>) -> Cmd<()> {
+    engine.log_clear(device);
+    Ok(())
+}
+
+// ───────────────────────────── cell ─────────────────────────────
+
+#[tauri::command]
+pub async fn cell_state(engine: Eng<'_>) -> Cmd<CellState> {
+    Ok(engine.cell_state())
+}
+
+/// `confirm_safe` is the operator's own confirmation, passed through unchanged.
+#[tauri::command]
+pub async fn cell_reset_fault(engine: Eng<'_>, confirm_safe: bool) -> Cmd<CellState> {
+    engine.cell_reset_fault(confirm_safe, MANUAL)
+}
+
+#[tauri::command]
+pub async fn cell_recover_device(engine: Eng<'_>, id: DeviceId) -> Cmd<DeviceInfo> {
+    engine.cell_recover_device(&id, MANUAL).await
+}
+
+// ───────────────────────────── GScript & programs ─────────────────────────────
+
+#[tauri::command]
+pub async fn gscript_validate(engine: Eng<'_>, source: String) -> Cmd<ValidateResult> {
+    blocking(&engine, move |e| Ok(e.gscript_validate(&source))).await
+}
+
+#[tauri::command]
+pub async fn gscript_reference(
+    engine: Eng<'_>,
+    profile: Option<String>,
+) -> Cmd<Vec<ReferenceItem>> {
+    Ok(engine.gscript_reference(profile))
+}
+
+#[tauri::command]
+pub async fn list_programs(engine: Eng<'_>) -> Cmd<Vec<ProgramMeta>> {
+    Ok(engine.list_programs())
+}
+
+#[tauri::command]
+pub async fn get_program(engine: Eng<'_>, id: ProgramId) -> Cmd<ProgramDoc> {
+    blocking(&engine, move |e| e.get_program(&id)).await
+}
+
+#[tauri::command]
+pub async fn create_program(
+    engine: Eng<'_>,
+    name: String,
+    source: Option<String>,
+) -> Cmd<ProgramMeta> {
+    blocking(&engine, move |e| e.create_program(&name, source)).await
+}
+
+#[tauri::command]
+pub async fn import_program(engine: Eng<'_>, path: String) -> Cmd<ProgramMeta> {
+    blocking(&engine, move |e| e.import_program(&path)).await
+}
+
+#[tauri::command]
+pub async fn save_program(
+    engine: Eng<'_>,
+    id: ProgramId,
+    source: String,
+    expected_revision: Option<u64>,
+) -> Cmd<ProgramMeta> {
+    blocking(&engine, move |e| {
+        e.save_program(&id, &source, expected_revision)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_program_device(
+    engine: Eng<'_>,
+    id: ProgramId,
+    device: Option<DeviceId>,
+) -> Cmd<ProgramMeta> {
+    blocking(&engine, move |e| e.set_program_device(&id, device)).await
+}
+
+#[tauri::command]
+pub async fn rename_program(engine: Eng<'_>, id: ProgramId, name: String) -> Cmd<ProgramMeta> {
+    blocking(&engine, move |e| e.rename_program(&id, &name)).await
+}
+
+#[tauri::command]
+pub async fn delete_program(engine: Eng<'_>, id: ProgramId) -> Cmd<()> {
+    blocking(&engine, move |e| e.delete_program(&id)).await
+}
+
+#[tauri::command]
+pub async fn list_workers(engine: Eng<'_>) -> Cmd<Vec<WorkerInfo>> {
+    Ok(engine.list_workers())
+}
+
+#[tauri::command]
+pub async fn run_program(
+    engine: Eng<'_>,
+    id: ProgramId,
+    options: Option<RunOptions>,
+) -> Cmd<WorkerInfo> {
+    blocking(&engine, move |e| {
+        e.run_program(&id, options.unwrap_or_default())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn stop_program(engine: Eng<'_>, id: ProgramId) -> Cmd<WorkerInfo> {
+    engine.stop_program(&id).await
+}
+
+#[tauri::command]
+pub async fn stop_all_programs(engine: Eng<'_>) -> Cmd<()> {
+    engine.stop_all_programs().await;
+    Ok(())
+}
+
+// ───────────────────────────── variables ─────────────────────────────
+
+#[tauri::command]
+pub async fn list_vars(engine: Eng<'_>, prefix: Option<String>) -> Cmd<Vec<VarEntry>> {
+    Ok(engine.list_vars(prefix))
+}
+
+#[tauri::command]
+pub async fn set_var(engine: Eng<'_>, name: String, value: VarValue, persistent: bool) -> Cmd<()> {
+    blocking(&engine, move |e| e.set_var(&name, value, persistent)).await
+}
+
+#[tauri::command]
+pub async fn delete_var(engine: Eng<'_>, name: String) -> Cmd<()> {
+    blocking(&engine, move |e| e.delete_var(&name)).await
+}
+
+// ───────────────────────────── project ─────────────────────────────
+
+#[tauri::command]
+pub async fn project_info(engine: Eng<'_>) -> Cmd<ProjectInfo> {
+    Ok(engine.project_info())
+}
+
+#[tauri::command]
+pub async fn recent_projects(engine: Eng<'_>) -> Cmd<Vec<RecentProject>> {
+    Ok(engine.recent_projects())
+}
+
+#[tauri::command]
+pub async fn new_project(
+    engine: Eng<'_>,
+    name: String,
+    parent_dir: Option<String>,
+) -> Cmd<ProjectInfo> {
+    offload(&engine, move |e| async move {
+        e.new_project(&name, parent_dir).await
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn open_project(engine: Eng<'_>, path: String) -> Cmd<ProjectInfo> {
+    offload(&engine, move |e| async move { e.open_project(&path).await }).await
+}
+
+#[tauri::command]
+pub async fn rename_project(engine: Eng<'_>, name: String) -> Cmd<ProjectInfo> {
+    blocking(&engine, move |e| e.rename_project(&name)).await
+}
+
+#[tauri::command]
+pub async fn get_layout(engine: Eng<'_>) -> Cmd<Option<serde_json::Value>> {
+    Ok(engine.get_layout())
+}
+
+#[tauri::command]
+pub async fn set_layout(engine: Eng<'_>, layout: serde_json::Value) -> Cmd<()> {
+    blocking(&engine, move |e| e.set_layout(layout)).await
+}
+
+// ───────────────────────────── legacy import ─────────────────────────────
+
+#[tauri::command]
+pub async fn import_legacy_scan(engine: Eng<'_>, path: Option<String>) -> Cmd<LegacyScan> {
+    blocking(&engine, move |e| e.import_legacy_scan(path)).await
+}
+
+#[tauri::command]
+pub async fn import_legacy(
+    engine: Eng<'_>,
+    request: LegacyImportRequest,
+) -> Cmd<LegacyImportReport> {
+    offload(
+        &engine,
+        move |e| async move { e.import_legacy(request).await },
+    )
+    .await
+}
+
+// ───────────────────────────── registration ─────────────────────────────
+
+/// Declares the command list once: the invoke handler and [`NAMES`] cannot disagree.
+macro_rules! registered {
+    ($($name:ident),* $(,)?) => {
+        /// Every registered command. A test compares this with `src/api/commands.ts`.
+        #[cfg(test)]
+        pub const NAMES: &[&str] = &[$(stringify!($name)),*];
+
+        /// The invoke handler for [`tauri::Builder::invoke_handler`].
+        pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+            tauri::generate_handler![$($name),*]
+        }
+    };
+}
+
+registered![
+    subscribe_events,
+    unsubscribe_events,
+    app_info,
+    get_settings,
+    set_settings,
+    mcp_status,
+    mcp_set_enabled,
+    mcp_set_allow_control,
+    mcp_set_port,
+    mcp_regenerate_token,
+    mcp_tools,
+    list_ports,
+    list_profiles,
+    probe,
+    scan_devices,
+    list_devices,
+    add_device,
+    update_device,
+    remove_device,
+    connect_device,
+    disconnect_device,
+    quick_connect,
+    start_demo,
+    send_command,
+    send_command_wait,
+    command_status,
+    device_action,
+    jog_start,
+    jog_pulse,
+    jog_stop,
+    stop_device,
+    stop_all,
+    log_query,
+    log_clear,
+    cell_state,
+    cell_reset_fault,
+    cell_recover_device,
+    gscript_validate,
+    gscript_reference,
+    list_programs,
+    get_program,
+    create_program,
+    import_program,
+    save_program,
+    set_program_device,
+    rename_program,
+    delete_program,
+    list_workers,
+    run_program,
+    stop_program,
+    stop_all_programs,
+    list_vars,
+    set_var,
+    delete_var,
+    project_info,
+    recent_projects,
+    new_project,
+    open_project,
+    rename_project,
+    get_layout,
+    set_layout,
+    import_legacy_scan,
+    import_legacy,
+];
+
+#[cfg(test)]
+mod tests;

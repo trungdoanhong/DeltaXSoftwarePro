@@ -1,0 +1,47 @@
+# X Encoder: the XConveyor / XEncoder controller board in its encoder role.
+#
+# Source: docs/reference/devices/conveyor-encoder-x.md. It is the same board and the same
+# firmware as profiles/x-conveyor.toml, answering IsXEncoder; the command table comes from
+# that file. The older Desktop Conveyor board answers IsXEncoder too and documents the same
+# encoder commands, so no firmware rule is set here.
+
+id = "x-encoder"
+name = "X Encoder"
+kind = "encoder"
+family = "x-conveyor"
+description = "X Encoder: belt position from the encoder input of the X Conveyor controller board, read on request or reported on a timer."
+docs_url = "https://docs.deltaxrobot.com/reference/gcodes/gc_industrial_conveyor/#encoder-commands"
+baud = 115200
+simulated = true
+inherit = "x-conveyor"
+
+[tcp]
+host = ""
+port = 8844
+
+[wire]
+ack = "Ok"
+error_prefixes = ["Unknown:", "Error:"]
+max_line_len = 128
+
+[handshake]
+send = "IsXEncoder"
+expect = "YesXEncoder"
+timeout_ms = 800
+
+[[identify]]
+send = "FirmwareVersion"
+timeout_ms = 1000
+
+# Not documented for the older Desktop Conveyor board: it may stay silent there.
+[[identify]]
+send = "MainboardVersion"
+timeout_ms = 1000
+
+[encoder]
+# Group 1 is the position. Only channel P0 is documented.
+report = '^P0:(-?\d+(?:\.\d+)?)$'
+period_min_ms = 50
+period_max_ms = 65535
+# Read the report period and the position once after connecting.
+connect_queries = ["M318", "M317"]

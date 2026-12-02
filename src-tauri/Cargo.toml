@@ -1,0 +1,46 @@
+[package]
+name = "deltax-pro"
+description = "Delta X Software Pro — control and program Delta X robots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+default-run = "deltax-pro"
+
+[lib]
+# `_lib` suffix avoids a name clash with the bin target on Windows (cargo#8519).
+name = "deltax_pro_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "deltax-pro"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+deltax-core.workspace = true
+deltax-mcp.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-process = "2"
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+# Only to find the log folder before Tauri starts (same rule as Tauri's `app_log_dir`).
+dirs.workspace = true
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+
+[dev-dependencies]
+# Mock runtime: the contract tests call every command through Tauri's real IPC layer.
+tauri = { version = "2", features = ["test"] }
+tempfile.workspace = true

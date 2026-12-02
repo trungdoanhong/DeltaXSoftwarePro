@@ -1,0 +1,417 @@
+// "+ Add device": three ways in — a port the app detected, a network address, or a
+// simulator. Each one connects and selects the device; the dialog closes on success.
+// OWNER: ui-workspace.
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { IconAlertTriangle, IconLoader2, IconPlugConnected, IconRefresh, IconUsb } from "@tabler/icons-react";
+import { api } from "../../api";
+import { toApiError } from "../../api/errors";
+import type { ApiError, DetectedDevice, DeviceInfo, LinkConfig, ProfileInfo } from "../../api/types";
+import { Segmented } from "../../features/ui/controls";
+import { Dialog } from "../../features/ui/Dialog";
+import { useT } from "../../i18n";
+import { useApp } from "../../store/app";
+import { ui } from "../../store/ui";
+import { hostProblem, parseTcpPort } from "./deviceForm";
+import { KIND_ICON } from "./deviceText";
+
+type Way = "detected" | "network" | "simulator";
+
+function errorText(t: (key: string) => string, error: ApiError): string {
+  const key = `error.${error.code}`;
+  const text = t(key);
+  return text === key ? error.message : text;
+}
+
+export function AddDeviceDialog({ onClose }: { onClose(): void }) {
+  const t = useT();
+  const [way, setWay] = useState<Way>("detected");
+  /** Key of the connection attempt that is running ("" = none). One at a time. */
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState<{ key: string; error: ApiError } | null>(null);
+
+  /** Run one connection attempt; on success select the device and close. */
+  const connect = async (key: string, attempt: () => Promise<DeviceInfo>) => {
+    if (busy) return;
+    setBusy(key);
+    setError(null);
+    try {
+      const device = await attempt();
+      ui.setActiveDevice(device.config.id);
+      ui.toast("success", t("device.add.done", { name: device.config.name }));
+      onClose();
+    } catch (e) {
+      setError({ key, error: toApiError(e) });
+      setBusy("");
+    }
+  };
+
+  const failure = (key: string) =>
+    error?.key === key ? (
+      <div className="ws-field-error" role="alert">
+        {errorText(t, error.error)}
+      </div>
+    ) : null;
+
+  return (
+    <Dialog open title={t("device.add.title")} onClose={onClose} busy={busy !== ""} width={620} className="wb-add">
+      <div className="wb-add-ways">
+        <Segmented<Way>
+          label={t("device.add.way")}
+          value={way}
+          options={[
+            { value: "detected", label: t("device.add.detected") },
+            { value: "network", label: t("device.add.network") },
+            { value: "simulator", label: t("device.add.simulator") },
+          ]}
+          onChange={(value) => {
+            if (busy) return;
+            setWay(value);
+            setError(null);
+          }}
+        />
+      </div>
+      {way === "detected" && <Detected busy={busy} connect={connect} failure={failure} onShow={onClose} />}
+      {way === "network" && <Network busy={busy} connect={connect} failure={failure} />}
+      {way === "simulator" && <Simulator busy={busy} connect={connect} failure={failure} />}
+    </Dialog>
+  );
+}
+
+interface WayProps {
+  busy: string;
+  connect(key: string, attempt: () => Promise<DeviceInfo>): Promise<void>;
+  failure(key: string): ReactNode;
+}
+
+// ── detected ports ──
+
+function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): void }) {
+  const t = useT();
+  const profiles = useApp((s) => s.profiles);
+  const devices = useApp((s) => s.devices);
+  const autoProbe = useApp((s) => s.settings?.safety.autoProbePorts ?? true);
+  const [found, setFound] = useState<DetectedDevice[] | null>(null);
+  const [scanError, setScanError] = useState<ApiError | null>(null);
+  const [scanning, setScanning] = useState(false);
+  /** Model chosen by hand for ports that did not identify themselves. */
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const seq = useRef(0);
+
+  const scan = useCallback(async () => {
+    const mine = ++seq.current;
+    setScanning(true);
+    setScanError(null);
+    try {
+      const list = await api.scanDevices();
+      if (mine === seq.current) setFound(list);
+    } catch (e) {
+      if (mine === seq.current) setScanError(toApiError(e));
+    } finally {
+      if (mine === seq.current) setScanning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void scan();
+    return () => {
+      seq.current++;
+    };
+  }, [scan]);
+
+  const profileName = (id: string | null) => profiles.find((p) => p.id === id)?.name ?? id ?? "";
+
+  return (
+    <div className="wb-add-pane">
+      <div className="wb-add-head">
+        <div className="wb-add-intro">{t(autoProbe ? "device.add.detected.intro" : "device.add.detected.introManual")}</div>
+        <button type="button" className="btn sm" onClick={() => void scan()} disabled={scanning || busy !== ""}>
+          {scanning ? <IconLoader2 size={13} className="ws-spin" aria-hidden /> : <IconRefresh size={13} aria-hidden />}
+          {t("device.add.scan")}
+        </button>
+      </div>
+      {scanError && (
+        <div className="ws-note bad">
+          <IconAlertTriangle size={16} aria-hidden />
+          <div>{errorText(t, scanError)}</div>
+        </div>
+      )}
+      {found === null && !scanError && (
+        <div className="wb-add-empty">
+          <IconLoader2 size={18} className="ws-spin" aria-hidden />
+          {t("device.add.scanning")}
+        </div>
+      )}
+      {found !== null && found.length === 0 && (
+        <div className="wb-add-empty">
+          <IconUsb size={22} stroke={1.5} aria-hidden />
+          <div className="wb-add-empty-title">{t("device.add.none.title")}</div>
+          <div>{t("device.add.none.hint")}</div>
+        </div>
+      )}
+      {found !== null && found.length > 0 && (
+        <ul className="wb-add-list">
+          {found.map((item) => {
+            const key = `port:${item.port.name}`;
+            const bound = item.device ? devices[item.device] : undefined;
+            const probe = item.probe;
+            const Icon = probe ? KIND_ICON[probe.kind] : bound ? KIND_ICON[bound.config.kind] : IconUsb;
+            const model = chosen[item.port.name] ?? "";
+            const manual = profiles.find((p) => p.id === model);
+            const link: LinkConfig = probe?.link ?? { type: "serial", port: item.port.name, baud: manual?.baud ?? 115200 };
+            const label = item.port.label && item.port.label !== item.port.name ? item.port.label : (item.port.product ?? "");
+            return (
+              <li key={item.port.name} className="wb-add-item">
+                <span className="wb-add-item-icon" aria-hidden>
+                  <Icon size={18} stroke={1.7} />
+                </span>
+                <div className="wb-add-item-text">
+                  <div className="wb-add-item-title">
+                    <span className="mono">{item.port.name}</span>
+                    {label && <span className="wb-add-item-sub">{label}</span>}
+                  </div>
+                  {bound ? (
+                    <div className="wb-add-item-note">
+                      {t("device.add.inProject", { name: bound.config.name })} · {t(`connection.${bound.connection}`)}
+                    </div>
+                  ) : probe ? (
+                    <div className="wb-add-item-note is-ok">
+                      {profileName(probe.profile) || t(`kind.${probe.kind}`)}
+                      {probe.identity.firmware ? ` · ${t("device.add.firmware", { version: probe.identity.firmware })}` : ""}
+                    </div>
+                  ) : item.error ? (
+                    <div className="wb-add-item-note is-bad">{errorText(t, item.error)}</div>
+                  ) : (
+                    <div className="wb-add-item-note">{t("device.add.notChecked")}</div>
+                  )}
+                  {failure(key)}
+                </div>
+                <div className="wb-add-item-actions">
+                  {bound ? (
+                    bound.connection === "disconnected" || bound.connection === "lost" ? (
+                      <ConnectButton
+                        busy={busy === key}
+                        disabled={busy !== ""}
+                        onClick={() => void connect(key, () => api.connectDevice(bound.config.id))}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => {
+                          ui.setActiveDevice(bound.config.id);
+                          onShow();
+                        }}
+                      >
+                        {t("device.add.show")}
+                      </button>
+                    )
+                  ) : probe ? (
+                    <ConnectButton
+                      primary
+                      busy={busy === key}
+                      disabled={busy !== ""}
+                      onClick={() => void connect(key, () => api.quickConnect(link, probe.profile ?? undefined))}
+                    />
+                  ) : (
+                    <>
+                      <select
+                        className="select wb-add-model"
+                        value={model}
+                        aria-label={t("device.add.model")}
+                        disabled={busy !== ""}
+                        onChange={(e) => setChosen((c) => ({ ...c, [item.port.name]: e.target.value }))}
+                      >
+                        <option value="">{t("device.add.model.choose")}</option>
+                        {profiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ConnectButton
+                        busy={busy === key}
+                        disabled={busy !== "" || !model}
+                        onClick={() => void connect(key, () => api.quickConnect(link, model))}
+                      />
+                    </>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ConnectButton({
+  busy,
+  disabled,
+  primary,
+  onClick,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  primary?: boolean;
+  onClick(): void;
+}) {
+  const t = useT();
+  return (
+    <button type="button" className={`btn sm${primary ? " primary" : ""}`} disabled={disabled} onClick={onClick}>
+      {busy ? <IconLoader2 size={13} className="ws-spin" aria-hidden /> : <IconPlugConnected size={13} aria-hidden />}
+      {t(busy ? "connection.connecting" : "common.connect")}
+    </button>
+  );
+}
+
+// ── network ──
+
+function Network({ busy, connect, failure }: WayProps) {
+  const t = useT();
+  const ids = { host: useId(), port: useId(), model: useId() };
+  const profiles = useApp((s) => s.profiles);
+  const networked = profiles.filter((p) => p.tcp !== null);
+  const models = networked.length > 0 ? networked : profiles;
+  const [model, setModel] = useState(models[0]?.id ?? "");
+  const profile = profiles.find((p) => p.id === model);
+  const [host, setHost] = useState(profile?.tcp?.host ?? "");
+  const [port, setPort] = useState(String(profile?.tcp?.port ?? 8844));
+  const [portEdited, setPortEdited] = useState(false);
+  const [touched, setTouched] = useState(false);
+
+  const hostError = hostProblem(host);
+  const portValue = parseTcpPort(port);
+  const ready = hostError === null && portValue !== null;
+  const key = "network";
+
+  const submit = () => {
+    setTouched(true);
+    if (!ready || portValue === null) return;
+    const link: LinkConfig = { type: "tcp", host: host.trim(), port: portValue };
+    void connect(key, () => api.quickConnect(link, model || undefined));
+  };
+
+  return (
+    <div className="wb-add-pane">
+      <div className="wb-add-intro">{t("device.add.network.intro")}</div>
+      <div className="wb-form">
+        <div className="wb-form-row">
+          <div className="field grow">
+            <label htmlFor={ids.host}>{t("device.link.host")}</label>
+            <input
+              id={ids.host}
+              className="input"
+              data-autofocus
+              value={host}
+              placeholder="192.168.1.20"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy !== ""}
+              onChange={(e) => setHost(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submit();
+              }}
+            />
+          </div>
+          <div className="field wb-field-port">
+            <label htmlFor={ids.port}>{t("device.link.tcpPort")}</label>
+            <input
+              id={ids.port}
+              className="input"
+              inputMode="numeric"
+              value={port}
+              autoComplete="off"
+              disabled={busy !== ""}
+              onChange={(e) => {
+                setPort(e.target.value);
+                setPortEdited(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submit();
+              }}
+            />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor={ids.model}>{t("device.add.model")}</label>
+          <select
+            id={ids.model}
+            className="select"
+            value={model}
+            disabled={busy !== ""}
+            onChange={(e) => {
+              const next = profiles.find((p) => p.id === e.target.value);
+              setModel(e.target.value);
+              // Follow the model's usual port until the operator types one.
+              if (!portEdited && next?.tcp) setPort(String(next.tcp.port));
+            }}
+          >
+            <option value="">{t("device.add.model.auto")}</option>
+            {models.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {touched && hostError && <div className="ws-field-error">{t(hostError)}</div>}
+        {(touched || port.trim() !== "") && portValue === null && <div className="ws-field-error">{t("device.error.port")}</div>}
+        {failure(key)}
+        <div className="wb-form-actions">
+          <button type="button" className="btn primary" disabled={busy !== ""} onClick={submit}>
+            {busy === key ? <IconLoader2 size={15} className="ws-spin" aria-hidden /> : <IconPlugConnected size={15} aria-hidden />}
+            {t(busy === key ? "connection.connecting" : "common.connect")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── simulator ──
+
+function Simulator({ busy, connect, failure }: WayProps) {
+  const t = useT();
+  const profiles = useApp((s) => s.profiles);
+  const simulated = profiles.filter((p) => p.simulated);
+
+  return (
+    <div className="wb-add-pane">
+      <div className="wb-add-intro">{t("device.add.simulator.intro")}</div>
+      {simulated.length === 0 ? (
+        <div className="wb-add-empty">{t("device.add.simulator.none")}</div>
+      ) : (
+        <ul className="wb-add-sims">
+          {simulated.map((profile: ProfileInfo, index) => {
+            const Icon = KIND_ICON[profile.kind];
+            const key = `sim:${profile.id}`;
+            return (
+              <li key={profile.id}>
+                <button
+                  type="button"
+                  className="wb-add-sim"
+                  data-autofocus={index === 0 ? "" : undefined}
+                  disabled={busy !== ""}
+                  onClick={() => void connect(key, () => api.startDemo(profile.id))}
+                >
+                  <span className="wb-add-item-icon" aria-hidden>
+                    {busy === key ? <IconLoader2 size={18} className="ws-spin" /> : <Icon size={18} stroke={1.7} />}
+                  </span>
+                  <span className="wb-add-item-text">
+                    <span className="wb-add-item-title">
+                      {profile.name}
+                      <span className="chip">{t(`kind.${profile.kind}`)}</span>
+                    </span>
+                    <span className="wb-add-item-note">{profile.description}</span>
+                  </span>
+                </button>
+                {failure(key)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

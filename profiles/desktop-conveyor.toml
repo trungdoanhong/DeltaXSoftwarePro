@@ -1,0 +1,63 @@
+# Desktop Conveyor, firmware 1.1.3.
+#
+# Source: docs/reference/devices/conveyor-encoder-x.md (variant "DC 1.1.3"). It answers the
+# same handshake as the X Conveyor board and shares most commands, so the command table
+# comes from profiles/x-conveyor.toml minus what this firmware does not document.
+
+id = "desktop-conveyor"
+name = "Desktop Conveyor"
+kind = "conveyor"
+family = "x-conveyor"
+description = "Desktop Conveyor (firmware 1.x): belt in velocity or position mode, or driven by its own speed knob."
+docs_url = "https://docs.deltaxrobot.com/reference/gcodes/gc_conveyor/"
+baud = 115200
+simulated = false
+inherit = "x-conveyor"
+# No dedicated inputs or outputs, no Ethernet reset, no restart command, no main board query.
+exclude = ["M330", "M331", "M332", "M333", "M399", "Reset", "MainboardVersion", "IP"]
+
+[tcp]
+host = ""
+port = 8844
+
+[wire]
+ack = "Ok"
+error_prefixes = ["Unknown:", "Error:"]
+max_line_len = 128
+
+[handshake]
+send = "IsXConveyor"
+expect = "YesXConveyor"
+timeout_ms = 800
+
+[[identify]]
+send = "FirmwareVersion"
+timeout_ms = 1000
+
+[match]
+firmware_below = "2.0.0"
+
+[conveyor]
+# Mode 3 is the speed knob here, not input control.
+modes = { output = 0, position = 1, velocity = 2, manual = 3 }
+stop = ["M311 0", "M315 P"]
+connect_queries = ["M315"]
+# After M315 P this firmware accepts the next position move only once the mode has changed
+# and changed back (which also zeroes the position).
+recycle_mode_after_stop = true
+
+[encoder]
+report = '^P0:(-?\d+(?:\.\d+)?)$'
+period_min_ms = 50
+period_max_ms = 65535
+
+# Over TCP this firmware echoes a line "IP" before the six setting lines.
+[[commands]]
+name = "IP"
+signature = "IP"
+summary = "Report the Ethernet settings in use, like M398."
+example = "IP"
+class = "query"
+completion = "reply"
+reply = '^(IP$|E_)'
+reply_end = '^E_mac:'

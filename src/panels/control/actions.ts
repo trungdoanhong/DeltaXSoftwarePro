@@ -1,0 +1,99 @@
+// Command palette actions for the active device. Registered once at import (main.tsx).
+// The palette's own "open panel" actions (console, control…) come from the workbench.
+// OWNER: ui-core.
+import { api } from "../../api";
+import type { DeviceInfo } from "../../api/types";
+import { useApp } from "../../store/app";
+import { ui, useUi } from "../../store/ui";
+import { registerAction } from "../../workspace/actions";
+
+const GROUP = "palette.group.device";
+
+/** The device the control panel shows: the selected one, else the first. */
+function activeDevice(): DeviceInfo | undefined {
+  const { devices, deviceOrder } = useApp.getState();
+  const id = useUi.getState().activeDevice;
+  return (id ? devices[id] : undefined) ?? devices[deviceOrder[0]];
+}
+
+const connected = () => activeDevice()?.connection === "connected";
+/** Manual control is only offered while no program runs and there is no fault. */
+const manual = () => connected() && useApp.getState().cell.mode === "ready";
+const robot = () => (manual() ? (activeDevice()?.state.robot ?? null) : null);
+
+function run(task: (device: DeviceInfo) => Promise<unknown>) {
+  const device = activeDevice();
+  if (device) task(device).catch(ui.toastError);
+}
+
+registerAction({
+  id: "device.stop",
+  titleKey: "palette.device.stop",
+  groupKey: GROUP,
+  keywords: ["stop", "halt", "dừng"],
+  when: connected,
+  run: () => run((d) => api.stopDevice(d.config.id)),
+});
+registerAction({
+  id: "device.home",
+  titleKey: "palette.device.home",
+  groupKey: GROUP,
+  keywords: ["home", "homing", "g28", "về gốc"],
+  when: () => manual() && (activeDevice()?.state.robot != null || activeDevice()?.state.slider != null),
+  run: () => run((d) => api.deviceAction(d.config.id, { type: d.state.slider ? "sliderHome" : "home" })),
+});
+registerAction({
+  id: "device.readPosition",
+  titleKey: "palette.device.readPosition",
+  groupKey: GROUP,
+  keywords: ["position", "where", "vị trí"],
+  when: () => connected() && activeDevice()?.state.robot != null,
+  run: () => run((d) => api.deviceAction(d.config.id, { type: "queryPosition" })),
+});
+registerAction({
+  id: "device.toolOn",
+  titleKey: "palette.device.toolOn",
+  groupKey: GROUP,
+  keywords: ["tool", "vacuum", "gripper", "pick", "m03", "hút", "kẹp", "bật"],
+  when: () => robot()?.endEffector.on === false,
+  run: () => run((d) => api.deviceAction(d.config.id, { type: "setEndEffector", on: true, value: null })),
+});
+registerAction({
+  id: "device.toolOff",
+  titleKey: "palette.device.toolOff",
+  groupKey: GROUP,
+  keywords: ["tool", "vacuum", "gripper", "release", "m05", "nhả", "tắt"],
+  when: () => robot()?.endEffector.on === true,
+  run: () => run((d) => api.deviceAction(d.config.id, { type: "setEndEffector", on: false, value: null })),
+});
+registerAction({
+  id: "device.connect",
+  titleKey: "palette.device.connect",
+  groupKey: GROUP,
+  keywords: ["connect", "reconnect", "kết nối"],
+  when: () => {
+    const state = activeDevice()?.connection;
+    return state === "disconnected" || state === "lost";
+  },
+  run: () => run((d) => api.connectDevice(d.config.id)),
+});
+registerAction({
+  id: "device.disconnect",
+  titleKey: "palette.device.disconnect",
+  groupKey: GROUP,
+  keywords: ["disconnect", "ngắt"],
+  when: connected,
+  run: () => run((d) => api.disconnectDevice(d.config.id)),
+});
+registerAction({
+  id: "device.simulator",
+  titleKey: "palette.device.simulator",
+  groupKey: GROUP,
+  keywords: ["simulator", "demo", "try", "giả lập", "thử"],
+  run: () => {
+    api
+      .startDemo()
+      .then((device) => ui.showWorkbench(device.config.id))
+      .catch(ui.toastError);
+  },
+});

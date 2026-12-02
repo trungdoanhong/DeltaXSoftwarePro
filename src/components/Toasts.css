@@ -1,0 +1,90 @@
+/* Toast stack (ui-core): bottom right, above dialogs. */
+.toasts {
+  position: fixed;
+  right: var(--gap-lg);
+  bottom: var(--gap-lg);
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  width: min(380px, calc(100vw - 2 * var(--gap-lg)));
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-sm) var(--gap-sm) var(--gap-md);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--text-3);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow);
+  animation: toast-in var(--dur) ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+.toast-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-3);
+}
+.toast[data-kind="info"] {
+  border-left-color: var(--accent);
+}
+.toast[data-kind="info"] .toast-icon {
+  color: var(--accent);
+}
+.toast[data-kind="success"] {
+  border-left-color: var(--success);
+}
+.toast[data-kind="success"] .toast-icon {
+  color: var(--success);
+}
+.toast[data-kind="warning"] {
+  border-left-color: var(--warning);
+}
+.toast[data-kind="warning"] .toast-icon {
+  color: var(--warning);
+}
+.toast[data-kind="error"] {
+  border-left-color: var(--danger);
+}
+.toast[data-kind="error"] .toast-icon {
+  color: var(--danger);
+}
+.toast-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-top: 2px;
+}
+.toast-text {
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.toast-detail {
+  margin-top: var(--gap-xs);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.toast-close {
+  flex: none;
+  color: var(--text-2);
+}

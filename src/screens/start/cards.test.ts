@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import type { ConnectionState, DetectedDevice, DeviceInfo, LinkConfig, PortInfo } from "../../api/types";
+import { mockProfiles } from "../../api/mock/devices/profiles";
+import { buildCards, defaultProfileChoice, defaultSimulatorChoice } from "./cards";
+
+function port(name: string): PortInfo {
+  return { name, label: "USB Serial", kind: "usb", vid: null, pid: null, serialNumber: null, manufacturer: null, product: null };
+}
+
+function device(id: string, link: LinkConfig, connection: ConnectionState = "disconnected"): DeviceInfo {
+  return {
+    config: {
+      id,
+      name: id,
+      kind: "robot",
+      profile: "delta-x-3",
+      link,
+      autoConnect: false,
+      options: { workspace: null, safeZ: null, endEffector: "vacuum" },
+    },
+    connection,
+    lastError: null,
+    identity: null,
+    queue: { pending: 0, inFlight: null, quarantined: false, quarantineReason: null },
+    state: { robot: null, conveyor: null, encoder: null, slider: null },
+  };
+}
+
+function found(name: string, profile: string | null, extra: Partial<DetectedDevice> = {}): DetectedDevice {
+  return {
+    port: port(name),
+    probe: profile
+      ? {
+          link: { type: "serial", port: name, baud: 115200 },
+          kind: "robot",
+          profile,
+          identity: { handshake: "YesDelta", model: null, firmware: null, extra: {} },
+        }
+      : null,
+    error: profile ? null : { code: "notRecognized", message: "nothing answered" },
+    device: null,
+    ...extra,
+  };
+}
+
+describe("buildCards", () => {
+  it("offers a recognised port and keeps quiet about a silent one", () => {
+    const cards = buildCards([found("COM3", "delta-x-3"), found("COM4", null)], [], mockProfiles);
+    expect(cards.map((c) => [c.type, c.key])).toEqual([
+      ["detected", "port:COM3"],
+      ["unknown", "port:COM4"],
+    ]);
+    const unknown = cards[1];
+    expect(unknown.type === "unknown" && unknown.error).toBeNull();
+  });
+
+  it("keeps a real scan error on the card", () => {
+    const busy = found("COM4", null, { error: { code: "portBusy", message: "COM4 is in use" } });
+    const [card] = buildCards([busy], [], mockProfiles);
+    expect(card.type === "unknown" && card.error?.code).toBe("portBusy");
+  });
+
+  it("treats an answer from an unknown model as not recognised", () => {
+    const [card] = buildCards([found("COM3", "delta-x-9")], [], mockProfiles);
+    expect(card.type).toBe("unknown");
+  });
+
+  it("shows a project device on its port instead of a second card", () => {
+    const robot = device("robot0", { type: "serial", port: "COM3", baud: 115200 }, "connected");
+    const cards = buildCards([found("COM3", "delta-x-3")], [robot], mockProfiles);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ type: "device", key: "port:COM3", unplugged: false });
+  });
+
+  it("binds by the device id the scan reports, whatever the link says", () => {
+    const robot = device("robot0", { type: "serial", port: "COM9", baud: 115200 }, "connected");
+    const cards = buildCards([found("COM3", "delta-x-3", { device: "robot0" })], [robot], mockProfiles);
+    expect(cards.map((c) => c.type)).toEqual(["device"]);
+  });
+
+  it("lists project devices that are not on a scanned port, marking unplugged serial ones", () => {
+    const usb = device("robot0", { type: "serial", port: "COM7", baud: 115200 });
+    const sim = device("robot1", { type: "simulated", model: "delta-x-3" }, "connected");
+    const net = device("robot2", { type: "tcp", host: "192.168.1.50", port: 8844 });
+    const cards = buildCards([], [usb, sim, net], mockProfiles);
+    expect(cards.map((c) => c.key)).toEqual(["device:robot1", "device:robot0", "device:robot2"]);
+    const flags = Object.fromEntries(cards.map((c) => [c.key, c.type === "device" && c.unplugged]));
+    expect(flags).toEqual({ "device:robot1": false, "device:robot0": true, "device:robot2": false });
+  });
+
+  it("orders cards: connected, other devices, recognised ports, unknown ports", () => {
+    const live = device("robot0", { type: "simulated", model: "delta-x-3" }, "connected");
+    const idle = device("robot1", { type: "serial", port: "COM5", baud: 115200 });
+    const cards = buildCards(
+      [found("COM4", null), found("COM3", "delta-x-3"), found("COM5", "delta-x-3")],
+      [idle, live],
+      mockProfiles,
+    );
+    expect(cards.map((c) => c.key)).toEqual(["device:robot0", "port:COM5", "port:COM3", "port:COM4"]);
+  });
+});
+
+describe("default choices", () => {
+  it("offers a robot first when the model has to be picked by hand", () => {
+    expect(defaultProfileChoice(mockProfiles)).toBe("delta-x-3");
+    expect(defaultProfileChoice([])).toBe("");
+  });
+
+  it("starts the simulator with Delta X 3 when the core offers it", () => {
+    expect(defaultSimulatorChoice(mockProfiles)).toBe("delta-x-3");
+    const others = mockProfiles.filter((p) => p.id !== "delta-x-3");
+    expect(defaultSimulatorChoice(others)).toBe(others.find((p) => p.simulated)?.id);
+    expect(defaultSimulatorChoice(mockProfiles.filter((p) => !p.simulated))).toBe("");
+  });
+});

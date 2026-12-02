@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/deltax-contract",
+    "crates/deltax-link",
+    "crates/deltax-protocol",
+    "crates/deltax-device",
+    "crates/deltax-gscript",
+    "crates/deltax-project",
+    "crates/deltax-sim",
+    "crates/deltax-core",
+    "crates/deltax-mcp",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Delta X Software Pro contributors"]
+
+[workspace.dependencies]
+deltax-contract = { path = "crates/deltax-contract" }
+deltax-link = { path = "crates/deltax-link" }
+deltax-protocol = { path = "crates/deltax-protocol" }
+deltax-device = { path = "crates/deltax-device" }
+deltax-gscript = { path = "crates/deltax-gscript" }
+deltax-project = { path = "crates/deltax-project" }
+deltax-sim = { path = "crates/deltax-sim" }
+deltax-core = { path = "crates/deltax-core" }
+deltax-mcp = { path = "crates/deltax-mcp" }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+async-trait = "0.1"
+parking_lot = "0.12"
+serialport = "4.10"
+regex = "1"
+toml = "0.9"
+dirs = "6"
+tempfile = "3"
+
+[profile.dev]
+# Smaller target dirs: line tables are enough for backtraces.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "unwind"

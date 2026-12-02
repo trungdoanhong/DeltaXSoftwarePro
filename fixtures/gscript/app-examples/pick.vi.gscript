@@ -1,0 +1,33 @@
+; Gắp và đặt: chuyển một vật từ chỗ gắp sang chỗ đặt.
+; Các vị trí dưới đây chỉ là gợi ý ban đầu. Hãy kiểm tra từng vị trí cho robot và mặt bàn CỦA BẠN,
+; rồi sửa dòng kế tiếp thành #Checked = 1.
+#Checked = 0
+
+#Pick.X = -60
+#Pick.Y = 0
+#Place.X = 60
+#Place.Y = 0
+#SafeZ = -344        ; độ cao di chuyển, mm
+#PartZ = -387        ; độ cao của vật, mm
+#Speed = 100         ; mm/s
+
+assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đặt #Checked = 1")
+
+G28                  ; về gốc trước
+G01 Z[#SafeZ] F[#Speed]
+
+; gắp
+G01 X[#Pick.X] Y[#Pick.Y]
+G01 Z[#PartZ]
+M03 D4               ; bật hút
+G04 P300
+G01 Z[#SafeZ]
+
+; đặt
+G01 X[#Place.X] Y[#Place.Y]
+G01 Z[#PartZ]
+M05                  ; tắt hút
+G04 P300
+G01 Z[#SafeZ]
+
+logMessage("Đã gắp và đặt xong")

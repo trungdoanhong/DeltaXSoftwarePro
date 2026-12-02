@@ -1,0 +1,472 @@
+# X Conveyor: the XConveyor / XEncoder controller board, firmware 2.1.1, in its conveyor role.
+#
+# Source: docs/reference/devices/conveyor-encoder-x.md (variant "XC 2.1.1").
+# The same board also answers IsXEncoder; profiles/x-encoder.toml is its encoder role and
+# takes its command table from this file.
+
+id = "x-conveyor"
+name = "X Conveyor"
+kind = "conveyor"
+family = "x-conveyor"
+description = "X Conveyor controller board (firmware 2.x): belt in velocity or position mode, four inputs, four outputs, built-in encoder input."
+docs_url = "https://docs.deltaxrobot.com/reference/gcodes/gc_industrial_conveyor/"
+baud = 115200
+simulated = true
+digital_inputs = 4
+digital_outputs = 4
+
+# Reset value of the board; the address is typed by the user (0.0.0.0 means DHCP).
+[tcp]
+host = ""
+port = 8844
+
+[wire]
+ack = "Ok"
+error_prefixes = ["Unknown:", "Error:"]
+# Longer serial lines are discarded with "Unknown:UART line too long!".
+max_line_len = 128
+
+[handshake]
+send = "IsXConveyor"
+expect = "YesXConveyor"
+timeout_ms = 800
+
+[[identify]]
+send = "FirmwareVersion"
+timeout_ms = 1000
+
+[[identify]]
+send = "MainboardVersion"
+timeout_ms = 1000
+
+# The Desktop Conveyor (1.1.3) answers the same handshake; the firmware version tells them
+# apart.
+[match]
+firmware_min = "2.0.0"
+
+[timeouts]
+stop_ms = 1000
+motion_margin_factor = 2.0
+motion_margin_ms = 3000
+motion_min_ms = 5000
+
+[conveyor]
+modes = { output = 0, position = 1, velocity = 2, input = 3 }
+# The limit is 20000 / pulses-per-mm and so depends on the calibration: none is enforced here.
+# A stop has to work in every mode: M311 0 ends a velocity run, M315 P a position move.
+stop = ["M311 0", "M315 P"]
+connect_queries = ["M315"]
+
+# The board's own encoder input. Encoder actions work on this profile too; the reported
+# position is tracked only on a device of kind encoder.
+[encoder]
+report = '^P0:(-?\d+(?:\.\d+)?)$'
+period_min_ms = 50
+period_max_ms = 65535
+
+# ───────────────────────────── Motion ─────────────────────────────
+
+[[commands]]
+name = "M310"
+signature = "M310 <0-3>"
+summary = "Set the motion mode: 0 output pins (M314), 1 position (M312, M313), 2 velocity (M311), 3 input control (M332). A real change stops the belt and zeroes the motor position. Saved."
+example = "M310 1"
+class = "change"
+completion = "ack"
+effect = "mode"
+
+[[commands]]
+name = "M311"
+signature = "M311 <mm/s>"
+summary = "Run at a signed speed in velocity or input mode; 0 stops. Ok comes at once, before the speed is reached. Ignored in the other modes and during a position move."
+example = "M311 200"
+class = "change"
+completion = "ack"
+effect = "run"
+
+[[commands]]
+name = "M312"
+signature = "M312 <mm>"
+summary = "Move to an absolute position in position mode. Ok comes when the move ends. Outside position mode, or during another position move, the board ignores it without a reply."
+example = "M312 123"
+class = "motion"
+completion = "ack"
+timeout = "motion"
+effect = "move"
+
+[[commands]]
+name = "M313"
+signature = "M313 <mm/s>"
+summary = "Set the speed of position moves (50 mm/s when nothing is stored). Saved."
+example = "M313 300"
+class = "change"
+completion = "ack"
+effect = "move_speed"
+
+[[commands]]
+name = "M314"
+signature = "M314 P<0-2> V<0|1>"
+summary = "Output-pin mode only: set the PUL (0), DIR (1) or EN (2) pin low or high."
+example = "M314 P2 V1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M315"
+rest = '^$'
+signature = "M315 | M315 S<pulses/mm> | M315 R<0|1> | M315 E<0|1> | M315 P | M315 A<mm/s2> | M315 B<speed>"
+summary = "Without a word: report the mode, motor pulses per mm and direction as M:<mode> S:<n> R:<n>. With one word: S pulses per mm, R reverse, E run-with-encoder flag, A acceleration, B button start speed, P stop a position move now."
+example = "M315"
+class = "query"
+completion = "reply"
+reply = '^M:-?\d+ S:'
+effect = "config"
+
+# Whether the board acknowledges M315 P is not stated; Ok is expected as for every setting.
+[[commands]]
+name = "M315"
+rest = '^P$'
+class = "change"
+completion = "ack"
+timeout = 1000
+effect = "stop_move"
+
+[[commands]]
+name = "M315"
+class = "change"
+completion = "ack"
+
+# ───────────────────────────── Inputs and outputs ─────────────────────────────
+
+[[commands]]
+name = "M330"
+signature = "M330 P<0-3> V<0|1>"
+summary = "Switch output 1-4 off or on. Refused with Unknown:Output has function! while the output has a function (M333)."
+example = "M330 P0 V1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M331"
+rest = '^V'
+signature = "M331 V<0-3> | M331 T<0-3> | M331 S<0-3>"
+summary = "Inputs 1-4: V reads one now (reply I<n> V<0|1>), T starts reports on every change, S stops them."
+example = "M331 V0"
+class = "query"
+completion = "reply"
+reply = '^I{n} V[01]$'
+
+[[commands]]
+name = "M331"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M332"
+rest = '^$'
+signature = "M332 | M332 I<0-3> | M332 I<0-3> F<0-4> [V<value>]"
+summary = "Input functions used in input mode: read all, read one, or set one (F0 none, F1 speed up by V mm/s, F2 speed down, F3 relative move of V mm, F4 stop). Saved."
+example = "M332 I0 F1 V50"
+class = "query"
+completion = "reply"
+reply = '^I\d+ F'
+reply_end = '^I3 F'
+
+[[commands]]
+name = "M332"
+rest = '^I\d+$'
+class = "query"
+completion = "reply"
+reply = '^I{n} F'
+
+[[commands]]
+name = "M332"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M333"
+rest = '^$'
+signature = "M333 | M333 P<0-3> | M333 P<0-3> F<0-2> [V<value>]"
+summary = "Output functions: read all, read one, or set one (F0 manual with M330, F1 on while the position is reached, F2 on at a speed threshold). Saved."
+example = "M333 P1 F2 V50"
+class = "query"
+completion = "reply"
+reply = '^O\d+ F'
+reply_end = '^O3 F'
+
+[[commands]]
+name = "M333"
+rest = '^P\d+$'
+class = "query"
+completion = "reply"
+reply = '^O{n} F'
+
+[[commands]]
+name = "M333"
+class = "change"
+completion = "ack"
+
+# ───────────────────────────── Ethernet ─────────────────────────────
+
+[[commands]]
+name = "M389"
+signature = "M389 <0|1>"
+summary = "Enable Ethernet at start-up and initialise it now (1), or disable it at the next start-up (0). Saved."
+example = "M389 1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M390"
+signature = "M390 <port>"
+summary = "Set the TCP server port (reset value 8844). Saved by M396."
+example = "M390 8844"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M391"
+signature = "M391 <o1> <o2> <o3> <o4>"
+summary = "Set the IP address; 0 0 0 0 means DHCP. Saved by M396."
+example = "M391 192 168 0 2"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M392"
+signature = "M392 <o1> <o2> <o3> <o4>"
+summary = "Set the DNS address. Saved by M396."
+example = "M392 192 168 0 1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M393"
+signature = "M393 <o1> <o2> <o3> <o4>"
+summary = "Set the gateway address. Saved by M396."
+example = "M393 192 168 0 1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M394"
+signature = "M394 <o1> <o2> <o3> <o4>"
+summary = "Set the subnet mask. Saved by M396."
+example = "M394 255 255 255 0"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M395"
+signature = "M395 <b1> <b2> <b3> <b4> <b5> <b6>"
+summary = "Set the MAC address as six decimal bytes. Saved by M396."
+example = "M395 18 52 86 120 171 5"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M396"
+signature = "M396"
+summary = "Save the Ethernet settings and initialise the port. Use the serial link: the TCP link can drop."
+example = "M396"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M397"
+signature = "M397"
+summary = "Report the configured Ethernet settings on six lines (E_port: ... E_mac:)."
+example = "M397"
+class = "query"
+completion = "reply"
+reply = '^E_'
+reply_end = '^E_mac:'
+
+[[commands]]
+name = "M398"
+signature = "M398"
+summary = "Report the Ethernet settings in use (the address assigned by DHCP, for example) on six lines."
+example = "M398"
+class = "query"
+completion = "reply"
+reply = '^E_'
+reply_end = '^E_mac:'
+
+[[commands]]
+name = "M399"
+signature = "M399"
+summary = "Reset the Ethernet settings (port 8844, DHCP), save them and restart Ethernet. Replies with the six reset values."
+example = "M399"
+class = "change"
+completion = "reply"
+reply = '^E_'
+reply_end = '^E_mac:'
+
+# ───────────────────────────── Encoder ─────────────────────────────
+
+[[commands]]
+name = "M316"
+signature = "M316 <0-3>"
+summary = "Set the encoder mode: 0 position since the last reset, 1 change since the last report, 2 channels as inputs (M319), 3 channels as buttons. Clears the counters. Saved."
+example = "M316 0"
+class = "change"
+completion = "ack"
+effect = "encoder_clear"
+
+[[commands]]
+name = "M317"
+rest = '^$'
+signature = "M317 | M317 T<ms> | M317 R"
+summary = "Encoder position: read it now (reply P0:<position>), report it every T ms (50 to 65535; below 50 stops the reports), or zero it with R."
+example = "M317 T500"
+class = "query"
+completion = "reply"
+reply = '^P0:'
+effect = "encoder_read"
+
+[[commands]]
+name = "M317"
+rest = '^T'
+class = "change"
+completion = "ack"
+effect = "encoder_period"
+
+[[commands]]
+name = "M317"
+rest = '^R$'
+class = "change"
+completion = "ack"
+effect = "encoder_reset"
+
+[[commands]]
+name = "M318"
+rest = '^$'
+signature = "M318 | M318 S<pulses/mm> | M318 R<0|1> | M318 C<1|2|4>"
+summary = "Encoder settings: read them (M:<mode> C:<scale> S:<pulses/mm> R:<reverse> T:<period>) or set one: S pulses per mm, R reverse, C counting scale. Setting one clears the counters. Saved."
+example = "M318"
+class = "query"
+completion = "reply"
+reply = '^M:-?\d+ C:'
+effect = "encoder_config"
+
+[[commands]]
+name = "M318"
+class = "change"
+completion = "ack"
+effect = "encoder_clear"
+
+[[commands]]
+name = "M319"
+rest = '^V'
+signature = "M319 V<0|1> | M319 T<0|1> | M319 S<0|1>"
+summary = "Encoder channels as inputs (needs M316 2): V reads channel A (0) or B (1), T starts reports on change, S stops them."
+example = "M319 V1"
+class = "query"
+completion = "reply"
+reply = '^I{n} V[01]$'
+
+[[commands]]
+name = "M319"
+class = "change"
+completion = "ack"
+
+# ───────────────────────────── Text commands ─────────────────────────────
+
+[[commands]]
+name = "IsXConveyor"
+signature = "IsXConveyor"
+summary = "Ask whether this board is on the port; it answers YesXConveyor."
+example = "IsXConveyor"
+class = "query"
+completion = "reply"
+reply = '^YesXConveyor$'
+
+[[commands]]
+name = "IsXEncoder"
+signature = "IsXEncoder"
+summary = "The same board in its encoder role; it answers YesXEncoder."
+example = "IsXEncoder"
+class = "query"
+completion = "reply"
+reply = '^YesXEncoder$'
+
+[[commands]]
+name = "FirmwareVersion"
+signature = "FirmwareVersion"
+summary = "Report the firmware version as FirmwareVersion:<version>."
+example = "FirmwareVersion"
+class = "query"
+completion = "reply"
+reply = '^FirmwareVersion:'
+
+[[commands]]
+name = "Date"
+signature = "Date"
+summary = "Report the firmware date as FirmwareDate:<date>."
+example = "Date"
+class = "query"
+completion = "reply"
+reply = '^FirmwareDate:'
+
+[[commands]]
+name = "MainboardVersion"
+signature = "MainboardVersion"
+summary = "Report the main board version as MainboardVersion:<version>."
+example = "MainboardVersion"
+class = "query"
+completion = "reply"
+reply = '^MainboardVersion:'
+
+[[commands]]
+name = "Address"
+signature = "Address | Address:<0-65535>"
+summary = "Read the device address, or store a new one with Address:<value>. It is an identifier only, not a network address."
+example = "Address"
+class = "query"
+completion = "reply"
+reply = '^Address:'
+
+[[commands]]
+name = "Address:"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "IP"
+signature = "IP"
+summary = "Report the Ethernet settings in use, like M398."
+example = "IP"
+class = "query"
+completion = "reply"
+reply = '^E_'
+reply_end = '^E_mac:'
+
+# The notice "XConveyor Reset" goes to the serial port only, even when the command came over
+# TCP, and no Ok follows: nothing is awaited.
+[[commands]]
+name = "Reset"
+signature = "Reset"
+summary = "Restart the controller (settings are kept). Reconnect afterwards."
+example = "Reset"
+class = "change"
+completion = "immediate"
+effect = "restart"
+
+# ───────────────────────────── Lines the board sends on its own ─────────────────────────────
+
+# Periodic encoder reports started with M317 T.
+[[unsolicited]]
+pattern = '^P0:-?\d+(\.\d+)?$'
+effect = "encoder"
+
+# Input and encoder-channel change reports (M331 T, M319 T).
+[[unsolicited]]
+pattern = '^I\d+ V[01]$'
+
+[[unsolicited]]
+pattern = '^XConveyor Reset$'
+effect = "restarted"
+
+[[unsolicited]]
+pattern = '^Yes(XConveyor|XEncoder)$'

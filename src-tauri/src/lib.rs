@@ -1,0 +1,303 @@
+//! Delta X Software Pro — Tauri shell: wires the `deltax-core` [`Engine`] to the webview.
+//!
+//! - one command per `src/api/commands.ts` entry ([`commands`]),
+//! - batched event streaming over Tauri channels ([`events`]),
+//! - the in-app MCP server for AI assistants, through [`McpController`] (off by default),
+//! - plugins: single-instance, window-state, dialog, opener, process,
+//! - the macOS menu bar ([`menu`]),
+//! - startup: logging first, then the engine, then the window; a failed start is shown in a
+//!   native dialog instead of a silent exit,
+//! - shutdown: AI control and the engine stop within [`SHUTDOWN_TIMEOUT`], and the project is
+//!   saved even when a device does not answer.
+
+mod commands;
+mod events;
+mod logging;
+#[cfg(target_os = "macos")]
+mod menu;
+
+use commands::Mcp;
+use deltax_core::Engine;
+use deltax_mcp::McpController;
+use events::EventHub;
+use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::webview::PageLoadEvent;
+use tauri::{App, AppHandle, Manager, RunEvent, WebviewWindowBuilder};
+
+/// Label of the main window (`tauri.conf.json`, `capabilities/default.json`).
+const MAIN_WINDOW: &str = "main";
+/// Upper bound for everything that runs on exit.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+/// Part of [`SHUTDOWN_TIMEOUT`] that stopping the MCP server may take.
+const MCP_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
+pub fn run() {
+    logging::init();
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        os = std::env::consts::OS,
+        arch = std::env::consts::ARCH,
+        "Delta X Software Pro starting"
+    );
+
+    let mut builder = tauri::Builder::default();
+
+    #[cfg(desktop)]
+    {
+        // Registered first: a second launch focuses the running window and exits.
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+                focus_main_window(app)
+            }))
+            .plugin(tauri_plugin_window_state::Builder::default().build());
+    }
+
+    builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init());
+
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.menu(menu::build).on_menu_event(menu::handle);
+    }
+
+    let app = builder
+        .manage(EventHub::default())
+        .setup(|app| {
+            if let Err(e) = start(app) {
+                startup_failed(app.handle(), &e.to_string());
+            }
+            Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            // A reload or navigation replaces the document: the channels the old one
+            // subscribed with have nobody listening any more, and it cannot unsubscribe.
+            if payload.event() == PageLoadEvent::Started {
+                let stopped = webview.state::<EventHub>().drop_webview(webview.label());
+                if stopped > 0 {
+                    tracing::debug!(
+                        webview = webview.label(),
+                        stopped,
+                        "page reloaded; its event subscribers were stopped"
+                    );
+                }
+            }
+        })
+        .invoke_handler(commands::handler())
+        .build(tauri::generate_context!());
+
+    let app = match app {
+        Ok(app) => app,
+        Err(e) => {
+            tracing::error!(error = %e, "the app could not start");
+            show_fatal_error_without_app(&e.to_string());
+            std::process::exit(1);
+        }
+    };
+
+    let shut_down = AtomicBool::new(false);
+    app.run(move |handle, event| {
+        if let RunEvent::Exit = event {
+            if !shut_down.swap(true, Ordering::SeqCst) {
+                shutdown(handle);
+            }
+        }
+    });
+}
+
+/// Engine, AI control, window, auto-connect. An error here is shown to the operator.
+fn start(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
+    let data_dir = app.path().app_config_dir()?;
+    check_data_dir(&data_dir);
+    if let Ok(log_dir) = app.path().app_log_dir() {
+        if Some(&log_dir) != logging::log_dir().as_ref() {
+            tracing::warn!(
+                tauri = %log_dir.display(),
+                "the log folder differs from the app's log folder"
+            );
+        }
+    }
+
+    // The engine spawns tokio tasks, so it is created inside the runtime.
+    let engine = tauri::async_runtime::block_on(Engine::new(data_dir.clone()))?;
+    tracing::info!(data_dir = %data_dir.display(), "engine ready");
+    app.manage(engine.clone());
+
+    let mcp = start_mcp(&engine);
+    app.manage(mcp);
+
+    // The window opens only once the engine runs: its first calls need it.
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == MAIN_WINDOW)
+        .ok_or("tauri.conf.json has no main window")?
+        .clone();
+    WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
+
+    // Devices marked auto-connect connect in the background; failures stay on the device.
+    tauri::async_runtime::spawn(async move { engine.auto_connect().await });
+    Ok(())
+}
+
+/// `Engine::new` must use the folder command-line modes (`deltax-pro mcp`) look in.
+fn check_data_dir(data_dir: &Path) {
+    let core = deltax_core::default_data_dir();
+    if core.as_deref() != Some(data_dir) {
+        tracing::warn!(
+            tauri = %data_dir.display(),
+            core = ?core,
+            "the app's data folder differs from deltax_core::default_data_dir(); \
+             `deltax-pro mcp` will not find this app's settings"
+        );
+    }
+}
+
+/// Create the MCP controller and bring the server in line with the saved settings, in the
+/// background. A failure here must not stop the app: AI control then reports it is
+/// unavailable and the rest works.
+fn start_mcp(engine: &Arc<Engine>) -> Mcp {
+    let exe = std::env::current_exe().unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "cannot locate the app binary for the MCP client config");
+        PathBuf::from("deltax-pro")
+    });
+    let engine = engine.clone();
+    match std::panic::catch_unwind(AssertUnwindSafe(|| McpController::new(engine, exe))) {
+        Ok(controller) => {
+            let starting = controller.clone();
+            tauri::async_runtime::spawn(async move {
+                let status = starting.apply().await;
+                tracing::info!(
+                    enabled = status.enabled,
+                    running = status.running,
+                    port = status.port,
+                    "AI control (MCP) applied"
+                );
+            });
+            Mcp::new(controller)
+        }
+        Err(_) => {
+            tracing::error!("AI control (MCP) could not be created; it is unavailable");
+            Mcp::unavailable()
+        }
+    }
+}
+
+#[cfg(desktop)]
+fn focus_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The engine did not start: tell the operator where the details are, then quit.
+fn startup_failed(app: &AppHandle, error: &str) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    tracing::error!(error, "startup failed");
+    let log = logging::log_dir()
+        .map(|dir| format!("\n\nDetails are in the log folder:\n{}", dir.display()))
+        .unwrap_or_default();
+    let handle = app.clone();
+    app.dialog()
+        .message(format!(
+            "Delta X Software Pro could not start.\n\n{error}{log}"
+        ))
+        .title("Delta X Software Pro")
+        .kind(MessageDialogKind::Error)
+        .show(move |_| handle.exit(1));
+}
+
+/// Tauri itself could not start (no webview runtime, broken config): there is no app to
+/// show a dialog with. The error is in the log and on stderr.
+fn show_fatal_error_without_app(error: &str) {
+    eprintln!("Delta X Software Pro could not start: {error}");
+}
+
+/// Stop event streams, AI control and the engine, bounded by [`SHUTDOWN_TIMEOUT`]. The
+/// project is saved even when devices do not stop in time.
+fn shutdown(app: &AppHandle) {
+    tracing::info!("shutting down");
+    app.state::<EventHub>().stop_all();
+    let controller = app.try_state::<Mcp>().and_then(|mcp| mcp.controller());
+    let engine = app.try_state::<Arc<Engine>>().map(|e| e.inner().clone());
+
+    let finished = tauri::async_runtime::block_on(async move {
+        // Each part runs as its own task: a panic there is reported, not carried into the
+        // event loop.
+        if let Some(controller) = controller {
+            let stop = tauri::async_runtime::spawn(async move { controller.shutdown().await });
+            match tokio::time::timeout(MCP_SHUTDOWN_TIMEOUT, stop).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::error!(error = %e, "stopping AI control failed"),
+                Err(_) => tracing::warn!("AI control did not stop in {MCP_SHUTDOWN_TIMEOUT:?}"),
+            }
+        }
+        let Some(engine) = engine else {
+            return true;
+        };
+        let stopping = engine.clone();
+        let stop = tauri::async_runtime::spawn(async move { stopping.shutdown().await });
+        let left = SHUTDOWN_TIMEOUT.saturating_sub(MCP_SHUTDOWN_TIMEOUT);
+        match tokio::time::timeout(left, stop).await {
+            Ok(Ok(())) => true,
+            outcome => {
+                match outcome {
+                    Ok(Err(e)) => tracing::error!(error = %e, "engine shutdown failed"),
+                    _ => tracing::warn!("the engine did not stop in {left:?}"),
+                }
+                // Devices may still be busy; the operator's work is saved regardless.
+                if let Err(e) = engine.flush() {
+                    tracing::error!(error = %e, "saving the project on exit failed");
+                }
+                false
+            }
+        }
+    });
+    if finished {
+        tracing::info!("shutdown complete");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    #[test]
+    fn the_bundle_identifier_is_the_core_app_identifier() {
+        let config: Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        assert_eq!(config["identifier"], deltax_core::APP_IDENTIFIER);
+    }
+
+    #[test]
+    fn the_main_window_is_created_by_the_shell() {
+        // `start` opens it after the engine runs; Tauri must not open it earlier.
+        let config: Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        let windows = config["app"]["windows"].as_array().expect("windows");
+        let main = windows
+            .iter()
+            .find(|w| w["label"] == super::MAIN_WINDOW)
+            .expect("a main window");
+        assert_eq!(main["create"], false);
+    }
+
+    #[test]
+    fn the_core_data_dir_is_named_after_the_app() {
+        let dir = deltax_core::default_data_dir().expect("a config folder");
+        assert!(
+            dir.ends_with(deltax_core::APP_IDENTIFIER),
+            "{}",
+            dir.display()
+        );
+    }
+}

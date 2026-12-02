@@ -1,0 +1,271 @@
+// The frontend contract: every call the UI can make to the core.
+// OWNER: lead (contract). The Tauri command name is the snake_case of the method name
+// (`quickConnect` → `quick_connect`), arguments are passed by the names used below.
+// Import `api` from "./index" — never from this file — so the browser mock can stand in.
+
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type {
+  ActionOutcome,
+  AppInfo,
+  CellState,
+  CommandId,
+  CommandRecord,
+  CoreEvent,
+  DetectedDevice,
+  DeviceAction,
+  DeviceConfig,
+  DeviceId,
+  DeviceInfo,
+  JogHoldRequest,
+  JogLease,
+  LegacyImportReport,
+  LegacyImportRequest,
+  LegacyScan,
+  LinkConfig,
+  LogPage,
+  LogQuery,
+  McpStatus,
+  McpToolSummary,
+  NewDevice,
+  PortInfo,
+  ProbeResult,
+  ProfileInfo,
+  ProgramDoc,
+  ProgramId,
+  ProgramMeta,
+  ProjectInfo,
+  RecentProject,
+  ReferenceItem,
+  RunOptions,
+  Settings,
+  ValidateResult,
+  VarEntry,
+  VarValue,
+  WorkerInfo,
+} from "./types";
+
+export interface PickFileOptions {
+  title?: string;
+  /** Extensions without dot, e.g. ["gscript", "gcode"]. */
+  extensions?: string[];
+  multiple?: boolean;
+}
+
+export interface Api {
+  /** Start receiving core events (batched). Resolves to an unsubscribe function. */
+  subscribeEvents(onBatch: (batch: CoreEvent[]) => void): Promise<() => void>;
+
+  // ── app & settings ──
+  appInfo(): Promise<AppInfo>;
+  getSettings(): Promise<Settings>;
+  /** Saves everything except `settings.mcp` (use the mcp* calls). */
+  setSettings(settings: Settings): Promise<Settings>;
+
+  // ── AI control (MCP) — operator UI only ──
+  mcpStatus(): Promise<McpStatus>;
+  mcpSetEnabled(enabled: boolean): Promise<McpStatus>;
+  mcpSetAllowControl(allow: boolean): Promise<McpStatus>;
+  mcpSetPort(port: number): Promise<McpStatus>;
+  mcpRegenerateToken(): Promise<McpStatus>;
+  mcpTools(): Promise<McpToolSummary[]>;
+
+  // ── ports & discovery ──
+  listPorts(): Promise<PortInfo[]>;
+  listProfiles(): Promise<ProfileInfo[]>;
+  /** Ask whatever is on the link what it is (handshake + identity only). */
+  probe(link: LinkConfig): Promise<ProbeResult>;
+  /** Start screen list: every serial port with what was found on it. */
+  scanDevices(): Promise<DetectedDevice[]>;
+
+  // ── devices ──
+  listDevices(): Promise<DeviceInfo[]>;
+  addDevice(device: NewDevice): Promise<DeviceInfo>;
+  updateDevice(config: DeviceConfig): Promise<DeviceInfo>;
+  removeDevice(id: DeviceId): Promise<void>;
+  connectDevice(id: DeviceId): Promise<DeviceInfo>;
+  disconnectDevice(id: DeviceId): Promise<DeviceInfo>;
+  /** Two-click path: probe (unless `profile` is given), add and connect. */
+  quickConnect(link: LinkConfig, profile?: string): Promise<DeviceInfo>;
+  /** "Try the simulator": add and connect a simulated device (default model: Delta X 3). */
+  startDemo(model?: string): Promise<DeviceInfo>;
+
+  // ── commands ──
+  /** Queue a raw line; follow it with `command` events. */
+  sendCommand(device: DeviceId, text: string): Promise<CommandId>;
+  /** Queue a raw line and wait until it is final. Rejects unless it ended `done`. */
+  sendCommandWait(device: DeviceId, text: string, timeoutMs?: number): Promise<CommandRecord>;
+  commandStatus(id: CommandId): Promise<CommandRecord>;
+  deviceAction(device: DeviceId, action: DeviceAction): Promise<ActionOutcome>;
+  /** Hold-to-jog: start, then call `jogPulse` at least every `lease.heartbeatMs`. */
+  jogStart(request: JogHoldRequest): Promise<JogLease>;
+  jogPulse(lease: number): Promise<void>;
+  jogStop(lease: number): Promise<void>;
+  stopDevice(device: DeviceId): Promise<void>;
+  /** The STOP button: every device and every program. */
+  stopAll(): Promise<void>;
+  logQuery(query: LogQuery): Promise<LogPage>;
+  logClear(device?: DeviceId): Promise<void>;
+
+  // ── cell ──
+  cellState(): Promise<CellState>;
+  /** Operator confirms the cell is safe. Rejects with `confirmRequired` when false. */
+  cellResetFault(confirmSafe: boolean): Promise<CellState>;
+  cellRecoverDevice(id: DeviceId): Promise<DeviceInfo>;
+
+  // ── GScript & programs ──
+  gscriptValidate(source: string): Promise<ValidateResult>;
+  gscriptReference(profile?: string): Promise<ReferenceItem[]>;
+  listPrograms(): Promise<ProgramMeta[]>;
+  getProgram(id: ProgramId): Promise<ProgramDoc>;
+  createProgram(name: string, source?: string): Promise<ProgramMeta>;
+  /** Copy an existing .gcode/.gscript/.nc/.dtgc/.txt file into the project. */
+  importProgram(path: string): Promise<ProgramMeta>;
+  /** Rejects with `conflict` when `expectedRevision` is stale. */
+  saveProgram(id: ProgramId, source: string, expectedRevision?: number): Promise<ProgramMeta>;
+  setProgramDevice(id: ProgramId, device: DeviceId | null): Promise<ProgramMeta>;
+  renameProgram(id: ProgramId, name: string): Promise<ProgramMeta>;
+  deleteProgram(id: ProgramId): Promise<void>;
+  listWorkers(): Promise<WorkerInfo[]>;
+  /** Runs the saved text. Rejects with `scriptInvalid` when it has blocking diagnostics. */
+  runProgram(id: ProgramId, options?: RunOptions): Promise<WorkerInfo>;
+  stopProgram(id: ProgramId): Promise<WorkerInfo>;
+  stopAllPrograms(): Promise<void>;
+
+  // ── variables ──
+  listVars(prefix?: string): Promise<VarEntry[]>;
+  setVar(name: string, value: VarValue, persistent: boolean): Promise<void>;
+  deleteVar(name: string): Promise<void>;
+
+  // ── project ──
+  projectInfo(): Promise<ProjectInfo>;
+  recentProjects(): Promise<RecentProject[]>;
+  newProject(name: string, parentDir?: string): Promise<ProjectInfo>;
+  openProject(path: string): Promise<ProjectInfo>;
+  renameProject(name: string): Promise<ProjectInfo>;
+  /** Opaque UI layout blob of the open project. */
+  getLayout(): Promise<unknown | null>;
+  setLayout(layout: unknown): Promise<void>;
+
+  // ── legacy import ──
+  importLegacyScan(path?: string): Promise<LegacyScan>;
+  importLegacy(request: LegacyImportRequest): Promise<LegacyImportReport>;
+
+  // ── native helpers ──
+  /** Native open dialog. Resolves to [] when cancelled. */
+  pickFiles(options?: PickFileOptions): Promise<string[]>;
+  pickFolder(title?: string): Promise<string | null>;
+  revealPath(path: string): Promise<void>;
+  openExternal(url: string): Promise<void>;
+}
+
+async function pickFiles(options?: PickFileOptions): Promise<string[]> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const picked = await open({
+    title: options?.title,
+    multiple: options?.multiple ?? false,
+    filters: options?.extensions?.length
+      ? [{ name: options.extensions.join(", "), extensions: options.extensions }]
+      : undefined,
+  });
+  if (picked == null) return [];
+  return Array.isArray(picked) ? picked : [picked];
+}
+
+async function pickFolder(title?: string): Promise<string | null> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const picked = await open({ title, directory: true, multiple: false });
+  return typeof picked === "string" ? picked : null;
+}
+
+export const api: Api = {
+  async subscribeEvents(onBatch) {
+    const channel = new Channel<CoreEvent[]>();
+    channel.onmessage = onBatch;
+    const id = await invoke<number>("subscribe_events", { channel });
+    return () => void invoke("unsubscribe_events", { id });
+  },
+
+  appInfo: () => invoke("app_info"),
+  getSettings: () => invoke("get_settings"),
+  setSettings: (settings) => invoke("set_settings", { settings }),
+
+  mcpStatus: () => invoke("mcp_status"),
+  mcpSetEnabled: (enabled) => invoke("mcp_set_enabled", { enabled }),
+  mcpSetAllowControl: (allow) => invoke("mcp_set_allow_control", { allow }),
+  mcpSetPort: (port) => invoke("mcp_set_port", { port }),
+  mcpRegenerateToken: () => invoke("mcp_regenerate_token"),
+  mcpTools: () => invoke("mcp_tools"),
+
+  listPorts: () => invoke("list_ports"),
+  listProfiles: () => invoke("list_profiles"),
+  probe: (link) => invoke("probe", { link }),
+  scanDevices: () => invoke("scan_devices"),
+
+  listDevices: () => invoke("list_devices"),
+  addDevice: (device) => invoke("add_device", { device }),
+  updateDevice: (config) => invoke("update_device", { config }),
+  removeDevice: (id) => invoke("remove_device", { id }),
+  connectDevice: (id) => invoke("connect_device", { id }),
+  disconnectDevice: (id) => invoke("disconnect_device", { id }),
+  quickConnect: (link, profile) => invoke("quick_connect", { link, profile: profile ?? null }),
+  startDemo: (model) => invoke("start_demo", { model: model ?? null }),
+
+  sendCommand: (device, text) => invoke("send_command", { device, text }),
+  sendCommandWait: (device, text, timeoutMs) =>
+    invoke("send_command_wait", { device, text, timeoutMs: timeoutMs ?? null }),
+  commandStatus: (id) => invoke("command_status", { id }),
+  deviceAction: (device, action) => invoke("device_action", { device, action }),
+  jogStart: (request) => invoke("jog_start", { request }),
+  jogPulse: (lease) => invoke("jog_pulse", { lease }),
+  jogStop: (lease) => invoke("jog_stop", { lease }),
+  stopDevice: (device) => invoke("stop_device", { device }),
+  stopAll: () => invoke("stop_all"),
+  logQuery: (query) => invoke("log_query", { query }),
+  logClear: (device) => invoke("log_clear", { device: device ?? null }),
+
+  cellState: () => invoke("cell_state"),
+  cellResetFault: (confirmSafe) => invoke("cell_reset_fault", { confirmSafe }),
+  cellRecoverDevice: (id) => invoke("cell_recover_device", { id }),
+
+  gscriptValidate: (source) => invoke("gscript_validate", { source }),
+  gscriptReference: (profile) => invoke("gscript_reference", { profile: profile ?? null }),
+  listPrograms: () => invoke("list_programs"),
+  getProgram: (id) => invoke("get_program", { id }),
+  createProgram: (name, source) => invoke("create_program", { name, source: source ?? null }),
+  importProgram: (path) => invoke("import_program", { path }),
+  saveProgram: (id, source, expectedRevision) =>
+    invoke("save_program", { id, source, expectedRevision: expectedRevision ?? null }),
+  setProgramDevice: (id, device) => invoke("set_program_device", { id, device }),
+  renameProgram: (id, name) => invoke("rename_program", { id, name }),
+  deleteProgram: (id) => invoke("delete_program", { id }),
+  listWorkers: () => invoke("list_workers"),
+  runProgram: (id, options) => invoke("run_program", { id, options: options ?? {} }),
+  stopProgram: (id) => invoke("stop_program", { id }),
+  stopAllPrograms: () => invoke("stop_all_programs"),
+
+  listVars: (prefix) => invoke("list_vars", { prefix: prefix ?? null }),
+  setVar: (name, value, persistent) => invoke("set_var", { name, value, persistent }),
+  deleteVar: (name) => invoke("delete_var", { name }),
+
+  projectInfo: () => invoke("project_info"),
+  recentProjects: () => invoke("recent_projects"),
+  newProject: (name, parentDir) => invoke("new_project", { name, parentDir: parentDir ?? null }),
+  openProject: (path) => invoke("open_project", { path }),
+  renameProject: (name) => invoke("rename_project", { name }),
+  getLayout: () => invoke("get_layout"),
+  setLayout: (layout) => invoke("set_layout", { layout }),
+
+  importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
+  importLegacy: (request) => invoke("import_legacy", { request }),
+
+  pickFiles,
+  pickFolder,
+  revealPath: async (path) => {
+    const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+    await revealItemInDir(path);
+  },
+  openExternal: async (url) => {
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(url);
+  },
+};

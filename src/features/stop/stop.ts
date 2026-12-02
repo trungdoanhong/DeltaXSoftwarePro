@@ -1,0 +1,44 @@
+// STOP: every device and every program, from the top-bar button, the Esc shortcut and the
+// palette. Always allowed, never debounced, never asks.
+// OWNER: ui-workspace.
+
+import { create } from "zustand";
+import { api } from "../../api";
+import { t } from "../../i18n";
+import { useApp } from "../../store/app";
+import { ui } from "../../store/ui";
+
+/** Shown on the button and in the palette. */
+export const STOP_SHORTCUT = "Esc";
+
+interface StopState {
+  /** Calls to `stopAll` that have not answered yet. */
+  sending: number;
+  /** When STOP was last pressed (ms since epoch); 0 = never. Drives the button flash. */
+  lastAt: number;
+}
+
+export const useStop = create<StopState>(() => ({ sending: 0, lastAt: 0 }));
+
+function somethingToStop(): boolean {
+  const app = useApp.getState();
+  return (
+    app.cell.mode === "autoRunning" ||
+    app.cell.running.length > 0 ||
+    Object.values(app.devices).some((d) => d.connection === "connected")
+  );
+}
+
+export async function stopEverything(): Promise<void> {
+  const active = somethingToStop();
+  useStop.setState((s) => ({ sending: s.sending + 1, lastAt: Date.now() }));
+  try {
+    await api.stopAll();
+    // Say that it went out; stay quiet when nothing was connected or running.
+    if (active) ui.toast("info", t("stop.sent"));
+  } catch (e) {
+    ui.toastError(e);
+  } finally {
+    useStop.setState((s) => ({ sending: Math.max(0, s.sending - 1) }));
+  }
+}

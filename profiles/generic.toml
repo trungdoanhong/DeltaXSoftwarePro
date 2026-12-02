@@ -1,0 +1,22 @@
+# Generic device: any line-based device without a profile of its own. Raw console and
+# scripts only; no typed actions, no tracked state, no handshake.
+
+id = "generic"
+name = "Generic device"
+kind = "generic"
+family = "generic"
+description = "Any device that talks in text lines. Commands are sent as typed; the first line that comes back ends a command."
+baud = 115200
+simulated = false
+
+[wire]
+# Used when `generic.completion` is "ack".
+ack = "Ok"
+# A reply that starts with one of these fails the command.
+error_prefixes = ["Unknown:", "Error:"]
+max_line_len = 1024
+
+[generic]
+# "reply": the first received line ends a command. "ack": the acknowledgement text ends it.
+# "immediate": nothing is awaited.
+completion = "reply"

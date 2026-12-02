@@ -1,0 +1,516 @@
+//! The language reference shown in the editor and given to AI assistants.
+
+use crate::syntax::{PrimitiveKind, PRIMITIVES};
+use deltax_contract::{ReferenceCategory, ReferenceItem};
+
+/// name, signature, summary, example
+const KEYWORDS: [(&str, &str, &str, &str); 30] = [
+    (
+        "IF",
+        "IF condition [THEN statement]",
+        "Run the following block when the condition is true (not 0). With THEN, run one statement on the same line.",
+        "IF #Count > 0\n    logMessage(\"Part found\")\nENDIF",
+    ),
+    (
+        "THEN",
+        "IF condition THEN statement",
+        "Separates the condition of an IF or ELIF from a statement on the same line.",
+        "IF #Count >= 10 THEN #Done = 1",
+    ),
+    (
+        "ELIF",
+        "ELIF condition [THEN statement]",
+        "Another condition, checked only when the IF and earlier ELIF conditions were false.",
+        "IF #Type == 0\n    #Bin = 1\nELIF #Type == 1\n    #Bin = 2\nENDIF",
+    ),
+    (
+        "ELSE",
+        "ELSE [statement]",
+        "The block that runs when no IF or ELIF condition was true.",
+        "IF #Ready == 1\n    G01 Z-300\nELSE\n    logMessage(\"Not ready\")\nENDIF",
+    ),
+    (
+        "ENDIF",
+        "ENDIF",
+        "Ends an IF block.",
+        "IF #A > #B\n    #Max = #A\nENDIF",
+    ),
+    (
+        "FOR",
+        "FOR #counter = start TO limit [STEP step]",
+        "Repeat a block while the counter goes from start to limit (both included).",
+        "FOR #Index = 1 TO 3\n    logMessage(#Index)\nENDFOR",
+    ),
+    (
+        "EACH",
+        "FOR EACH #item IN #List",
+        "Repeat a block for every element of a list (#List.0, #List.1, …) that has an X value.",
+        "FOR EACH #Part IN #Parts\n    logMessage(#Part_current_X)\nENDFOR",
+    ),
+    (
+        "IN",
+        "FOR EACH #item IN #List",
+        "Names the list of a FOR EACH loop.",
+        "FOR EACH #Part IN #Parts\n    #Sum = #Sum + #Part_current_X\nENDFOR",
+    ),
+    (
+        "TO",
+        "FOR #counter = start TO limit",
+        "Gives the last value of a FOR counter.",
+        "FOR #Row = 0 TO (#Rows - 1)\n    #Total = #Total + #Row\nENDFOR",
+    ),
+    (
+        "STEP",
+        "FOR #counter = start TO limit STEP step",
+        "The amount added to a FOR counter after each pass. May be negative, never 0.",
+        "FOR #Z = -300 TO -340 STEP -10\n    G01 Z[#Z]\nENDFOR",
+    ),
+    (
+        "ENDFOR",
+        "ENDFOR",
+        "Ends a FOR block.",
+        "FOR #I = 1 TO 3\n    #Sum = #Sum + #I\nENDFOR",
+    ),
+    (
+        "WHILE",
+        "WHILE condition",
+        "Repeat a block as long as the condition is true.",
+        "#Count = 0\nWHILE #Count < 3\n    #Count = #Count + 1\nENDWHILE",
+    ),
+    (
+        "ENDWHILE",
+        "ENDWHILE",
+        "Ends a WHILE block.",
+        "WHILE #Busy == 1\n    delay(50)\nENDWHILE",
+    ),
+    (
+        "BREAK",
+        "BREAK",
+        "Leave the innermost FOR or WHILE loop.",
+        "WHILE 1 == 1\n    IF #Stop == 1 THEN BREAK\n    delay(100)\nENDWHILE",
+    ),
+    (
+        "CONTINUE",
+        "CONTINUE",
+        "Skip the rest of this pass of the innermost FOR or WHILE loop.",
+        "FOR #I = 1 TO 5\n    IF #I == 3 THEN CONTINUE\n    logMessage(#I)\nENDFOR",
+    ),
+    (
+        "SWITCH",
+        "SWITCH value",
+        "Run the CASE whose value equals the given value, or DEFAULT. Cases do not fall through.",
+        "SWITCH #Type\nCASE 1\n    #Bin = 10\nCASE 2\n    #Bin = 20\nDEFAULT\n    #Bin = 0\nENDSWITCH",
+    ),
+    (
+        "CASE",
+        "CASE value",
+        "One branch of a SWITCH.",
+        "SWITCH #Color\nCASE \"red\"\n    #Bin = 1\nENDSWITCH",
+    ),
+    (
+        "DEFAULT",
+        "DEFAULT",
+        "The SWITCH branch that runs when no CASE matches.",
+        "SWITCH #Type\nCASE 1\n    #Bin = 10\nDEFAULT\n    #Bin = 0\nENDSWITCH",
+    ),
+    (
+        "ENDSWITCH",
+        "ENDSWITCH",
+        "Ends a SWITCH block.",
+        "SWITCH #Type\nCASE 1\n    #Bin = 10\nENDSWITCH",
+    ),
+    (
+        "FUNCTION",
+        "FUNCTION Name(parameter, ...)",
+        "Define a function. Call it as Name(arguments) or #Result = #Name(arguments).",
+        "FUNCTION Sum(limit)\n    LOCAL #total = 0\n    FOR #i = 1 TO #limit\n        #total = #total + #i\n    ENDFOR\n    RETURN #total\nENDFUNCTION",
+    ),
+    (
+        "ENDFUNCTION",
+        "ENDFUNCTION",
+        "Ends a FUNCTION definition.",
+        "FUNCTION Open()\n    M03\nENDFUNCTION",
+    ),
+    (
+        "RETURN",
+        "RETURN [value]",
+        "Leave the running function, optionally giving a value back to the caller.",
+        "FUNCTION Double(value)\n    RETURN #value * 2\nENDFUNCTION",
+    ),
+    (
+        "LOCAL",
+        "LOCAL #name [= value]",
+        "Declare a variable that exists only inside the running function.",
+        "FUNCTION Area(w, h)\n    LOCAL #result = #w * #h\n    RETURN #result\nENDFUNCTION",
+    ),
+    (
+        "LABEL",
+        "LABEL name",
+        "Mark a line as the target of JUMP.",
+        "LABEL LOOP\nG01 X10\nG01 X0\nJUMP LOOP",
+    ),
+    (
+        "JUMP",
+        "JUMP name",
+        "Continue at the line after a LABEL in the same block.",
+        "LABEL RETRY\n#Tries = #Tries + 1\nIF #Tries < 3 THEN JUMP RETRY",
+    ),
+    (
+        "GOTO",
+        "GOTO lineNumber",
+        "Continue at the line numbered N<lineNumber> in the same block.",
+        "N100 #Counter = #Counter + 1\nIF [#Counter < 9] THEN GOTO 100",
+    ),
+    (
+        "SELECT",
+        "SELECT deviceId",
+        "Choose the device that lines without a device prefix are sent to.",
+        "SELECT robot1\nG28",
+    ),
+    (
+        "SYNC",
+        "SYNC robotId (vx, vy, vz)",
+        "Make a robot follow a conveyor moving with the given velocity vector.",
+        "SYNC robot0 (0, 200, 0)",
+    ),
+    (
+        "M98",
+        "M98 P<name>[(arguments)]",
+        "Call a built-in primitive or a subprogram defined by an O<name> line.",
+        "M98 P2000\nM98 Pdelay(500)\nO2000\nG01 Z-300\nM99",
+    ),
+    (
+        "M99",
+        "M99",
+        "Return from a subprogram. The last top-level M99 after O<name> ends its definition.",
+        "O2000\nG01 Z-320\nG01 Z-300\nM99",
+    ),
+];
+
+/// name, signature, summary, example
+const MATH: [(&str, &str, &str, &str); 16] = [
+    (
+        "sin",
+        "#sin(degrees)",
+        "Sine of an angle in degrees.",
+        "#Y = 50 * #sin(30)",
+    ),
+    (
+        "cos",
+        "#cos(degrees)",
+        "Cosine of an angle in degrees.",
+        "#X = 50 * #cos(30)",
+    ),
+    (
+        "tan",
+        "#tan(degrees)",
+        "Tangent of an angle in degrees.",
+        "#Slope = #tan(45)",
+    ),
+    (
+        "atan",
+        "#atan(value)",
+        "Arc tangent, in degrees.",
+        "#Angle = #atan(1)",
+    ),
+    (
+        "atan2",
+        "#atan2(y, x)",
+        "Angle of the point (x, y), in degrees.",
+        "#Angle = #atan2(#DY, #DX)",
+    ),
+    (
+        "sqrt",
+        "#sqrt(value)",
+        "Square root.",
+        "#Length = #sqrt(#DX * #DX + #DY * #DY)",
+    ),
+    (
+        "abs",
+        "#abs(value)",
+        "Absolute value.",
+        "#Error = #abs(#Target - #Actual)",
+    ),
+    (
+        "round",
+        "#round(value)",
+        "Nearest whole number (halves away from zero).",
+        "#Count = #round(#Length / 25)",
+    ),
+    (
+        "floor",
+        "#floor(value)",
+        "Largest whole number not above the value.",
+        "#Row = #floor(#Index / 4)",
+    ),
+    (
+        "ceil",
+        "#ceil(value)",
+        "Smallest whole number not below the value.",
+        "#Trips = #ceil(#Parts / 6)",
+    ),
+    (
+        "min",
+        "#min(a, b)",
+        "The smaller of two values.",
+        "#Z = #min(-300, #TaughtZ)",
+    ),
+    (
+        "max",
+        "#max(a, b)",
+        "The larger of two values.",
+        "#Y = #max(-100, #min(100, #Target))",
+    ),
+    (
+        "pow",
+        "#pow(base, exponent)",
+        "Base raised to a power.",
+        "#Area = #pow(#Side, 2)",
+    ),
+    (
+        "log",
+        "#log(value)",
+        "Natural logarithm.",
+        "#L = #log(#Ratio)",
+    ),
+    (
+        "log10",
+        "#log10(value)",
+        "Base-10 logarithm.",
+        "#Digits = #floor(#log10(#Value)) + 1",
+    ),
+    (
+        "exp",
+        "#exp(value)",
+        "e raised to a power.",
+        "#Gain = #exp(-#T / 10)",
+    ),
+];
+
+/// name, signature, summary
+const CLOUD: [(&str, &str, &str); 25] = [
+    (
+        "cloudPointAddCalibration",
+        "#cloudPointAddCalibration(imageX, imageY, imageZ, realX, realY, realZ[, confidence[, label]])",
+        "Add a calibration point that pairs a camera position with a robot position.",
+    ),
+    (
+        "cloudPointTransformX",
+        "#cloudPointTransformX(imageX, imageY, imageZ[, method])",
+        "Robot X for a camera position.",
+    ),
+    (
+        "cloudPointTransformY",
+        "#cloudPointTransformY(imageX, imageY, imageZ[, method])",
+        "Robot Y for a camera position.",
+    ),
+    (
+        "cloudPointTransformZ",
+        "#cloudPointTransformZ(imageX, imageY, imageZ[, method])",
+        "Robot Z for a camera position.",
+    ),
+    (
+        "cloudPointGetConfidence",
+        "#cloudPointGetConfidence(imageX, imageY, imageZ[, method])",
+        "Confidence (0 to 1) of the mapping at a camera position.",
+    ),
+    (
+        "cloudPointGetError",
+        "#cloudPointGetError(imageX, imageY, imageZ[, method])",
+        "Estimated mapping error at a camera position.",
+    ),
+    ("cloudPointGetCount", "#cloudPointGetCount()", "Number of calibration points."),
+    ("cloudPointIsValid", "#cloudPointIsValid()", "1 when the mapping can be used, else 0."),
+    ("cloudPointClear", "#cloudPointClear()", "Remove all calibration points."),
+    (
+        "cloudPointBuildGrid",
+        "#cloudPointBuildGrid([resolution])",
+        "Build the interpolation grid from the calibration points.",
+    ),
+    (
+        "cloudPointValidate",
+        "#cloudPointValidate([validationRatio])",
+        "Check the mapping against a share of its own points; returns the error.",
+    ),
+    ("cloudPointSave", "#cloudPointSave([fileName])", "Save the calibration points to a file."),
+    ("cloudPointLoad", "#cloudPointLoad([fileName])", "Load calibration points from a file."),
+    (
+        "cloudPointExport",
+        "#cloudPointExport([variableName])",
+        "Copy the calibration points into variables.",
+    ),
+    (
+        "cloudPointImport",
+        "#cloudPointImport([variableName])",
+        "Read calibration points from variables.",
+    ),
+    ("cloudPointRemove", "#cloudPointRemove(index)", "Remove one calibration point."),
+    (
+        "cloudPointUpdate",
+        "#cloudPointUpdate(index, imageX, imageY, imageZ, realX, realY, realZ[, confidence])",
+        "Replace one calibration point.",
+    ),
+    ("cloudPointGetImageX", "#cloudPointGetImageX(index)", "Camera X of a calibration point."),
+    ("cloudPointGetImageY", "#cloudPointGetImageY(index)", "Camera Y of a calibration point."),
+    ("cloudPointGetImageZ", "#cloudPointGetImageZ(index)", "Camera Z of a calibration point."),
+    ("cloudPointGetRealX", "#cloudPointGetRealX(index)", "Robot X of a calibration point."),
+    ("cloudPointGetRealY", "#cloudPointGetRealY(index)", "Robot Y of a calibration point."),
+    ("cloudPointGetRealZ", "#cloudPointGetRealZ(index)", "Robot Z of a calibration point."),
+    (
+        "cloudPointGetPointConfidence",
+        "#cloudPointGetPointConfidence(index)",
+        "Confidence of a calibration point.",
+    ),
+    (
+        "cloudPointGetPointError",
+        "#cloudPointGetPointError(index)",
+        "Error of a calibration point.",
+    ),
+];
+
+const NEEDS_FEATURE: &str = " Needs a feature that is not part of this version.";
+
+fn item(
+    name: &str,
+    category: ReferenceCategory,
+    signature: &str,
+    summary: String,
+    example: Option<String>,
+) -> ReferenceItem {
+    ReferenceItem {
+        name: name.to_string(),
+        category,
+        signature: signature.to_string(),
+        summary,
+        example,
+        profile: None,
+    }
+}
+
+pub fn items() -> Vec<ReferenceItem> {
+    let mut items =
+        Vec::with_capacity(KEYWORDS.len() + PRIMITIVES.len() + MATH.len() + CLOUD.len() + 2);
+    for (name, signature, summary, example) in KEYWORDS {
+        items.push(item(
+            name,
+            ReferenceCategory::Keyword,
+            signature,
+            summary.to_string(),
+            Some(example.to_string()),
+        ));
+    }
+    for primitive in &PRIMITIVES {
+        let mut summary = primitive.summary.to_string();
+        if primitive.kind == PrimitiveKind::Extension {
+            summary.push_str(NEEDS_FEATURE);
+        }
+        items.push(item(
+            primitive.display,
+            ReferenceCategory::Primitive,
+            primitive.signature,
+            summary,
+            Some(primitive.example.to_string()),
+        ));
+    }
+    for (name, signature, summary, example) in MATH {
+        items.push(item(
+            name,
+            ReferenceCategory::Function,
+            signature,
+            summary.to_string(),
+            Some(example.to_string()),
+        ));
+    }
+    items.push(item(
+        "Map",
+        ReferenceCategory::Function,
+        "#Matrix.Map(x, y)",
+        "Transform a point with a matrix variable (\"m11,m12,m21,m22,dx,dy\" or a 3x3 matrix). The result is a point with .X and .Y.".to_string(),
+        Some("#Pick = #CameraToRobot.Map(#Target.X, #Target.Y)".to_string()),
+    ));
+    for (name, signature, summary) in CLOUD {
+        let example = format!("#Value = {}", example_call(signature));
+        items.push(item(
+            name,
+            ReferenceCategory::Function,
+            signature,
+            format!("{summary}{NEEDS_FEATURE}"),
+            Some(example),
+        ));
+    }
+    items.push(item(
+        "GetObjectInArea",
+        ReferenceCategory::Function,
+        "#GetObjectInArea(trackingId, X_MIN=minimum, X_MAX=maximum)",
+        format!(
+            "Legacy area query: the first tracked object between two X (or Y) limits.{NEEDS_FEATURE}"
+        ),
+        Some("#Object = #GetObjectInArea(0, X_MIN=-100, X_MAX=100)".to_string()),
+    ));
+    items
+}
+
+/// A call with the required arguments filled in, from a signature.
+fn example_call(signature: &str) -> String {
+    let Some((name, parameters)) = signature.split_once('(') else {
+        return signature.to_string();
+    };
+    let required = parameters.split('[').next().unwrap_or("");
+    let arguments: Vec<String> = required
+        .trim_end_matches(')')
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|parameter| match parameter {
+            "index" => "0".to_string(),
+            "imageX" => "#Camera.X".to_string(),
+            "imageY" => "#Camera.Y".to_string(),
+            "imageZ" => "0".to_string(),
+            "realX" => "#robot0.X".to_string(),
+            "realY" => "#robot0.Y".to_string(),
+            "realZ" => "#robot0.Z".to_string(),
+            other => other.to_string(),
+        })
+        .collect();
+    format!("{name}({})", arguments.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn lists_the_whole_language() {
+        let items = items();
+        let count =
+            |category: ReferenceCategory| items.iter().filter(|i| i.category == category).count();
+        assert_eq!(count(ReferenceCategory::Keyword), 30);
+        assert_eq!(count(ReferenceCategory::Primitive), 24);
+        assert_eq!(count(ReferenceCategory::Function), 16 + 25 + 2);
+        let mut names = HashSet::new();
+        for item in &items {
+            assert!(
+                names.insert(format!("{}:{:?}", item.name, item.category)),
+                "{}",
+                item.name
+            );
+            assert!(!item.signature.is_empty() && !item.summary.is_empty());
+            assert!(item.example.as_deref().is_some_and(|e| !e.is_empty()));
+        }
+    }
+
+    #[test]
+    fn examples_pass_the_analyzer() {
+        for item in items() {
+            let example = item.example.unwrap_or_default();
+            let analysis = crate::analyzer::analyze_with(&example, &[]);
+            let errors: Vec<_> = analysis
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity == deltax_contract::Severity::Error)
+                .collect();
+            assert!(errors.is_empty(), "{}: {errors:?}\n{example}", item.name);
+        }
+    }
+}

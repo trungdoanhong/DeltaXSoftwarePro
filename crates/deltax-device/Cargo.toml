@@ -1,0 +1,20 @@
+[package]
+name = "deltax-device"
+description = "Device runtime: sessions, command broker, cell supervisor, device log"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+deltax-contract.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+
+[dev-dependencies]
+# Paused, auto-advancing time: the timeout, settle-window and hold-to-jog tests run in
+# virtual time, so they are instant and deterministic.
+tokio = { workspace = true, features = ["test-util"] }

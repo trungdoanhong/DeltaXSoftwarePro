@@ -1,0 +1,235 @@
+/* Dock chrome and the dockview theme mapped onto the design tokens: light and dark follow
+   automatically because every value is a token. OWNER: ui-workspace. */
+
+.wb-dock {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+.wb-dock > * {
+  height: 100%;
+}
+
+/* panel content */
+.wb-panel {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.wb-panel-problem {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-lg);
+  text-align: center;
+  color: var(--danger);
+}
+.wb-panel-problem-title {
+  color: var(--text);
+  font-weight: 600;
+}
+.wb-panel-problem-detail {
+  max-width: 420px;
+  margin-bottom: var(--gap-xs);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* empty dock */
+.wb-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-xl);
+  text-align: center;
+  color: var(--text-3);
+  background: var(--bg);
+}
+.wb-empty-title {
+  color: var(--text);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+.wb-empty-hint {
+  max-width: 380px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.wb-empty-panels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--gap-sm);
+  margin: var(--gap-sm) 0;
+  color: var(--text);
+}
+
+/* tabs */
+.wb-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  max-width: 220px;
+  font-size: var(--font-size-sm);
+}
+.wb-tab-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+}
+.dv-active-tab .wb-tab-icon {
+  color: var(--accent);
+}
+.wb-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-right: -4px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  transition: opacity var(--dur), background var(--dur);
+}
+.dv-tab:hover .wb-tab-close,
+.dv-active-tab .wb-tab-close,
+.wb-tab-close:focus-visible {
+  opacity: 1;
+}
+.wb-tab-close:hover {
+  background: var(--bg-hover);
+}
+
+/* dockview theme */
+.dockview-theme-deltax {
+  --dv-paneview-active-outline-color: var(--accent);
+  --dv-tabs-and-actions-container-font-size: var(--font-size-sm);
+  --dv-tabs-and-actions-container-height: 32px;
+  --dv-drag-over-background-color: var(--accent-bg);
+  --dv-drag-over-border-color: var(--accent);
+  --dv-drag-over-border: 1px solid var(--accent);
+  --dv-edge-dock-indicator-color: var(--accent);
+  --dv-edge-drop-strip-size: 8px;
+  --dv-tabs-container-scrollbar-color: var(--border-strong);
+  --dv-icon-hover-background-color: var(--bg-hover);
+  --dv-floating-box-shadow: var(--shadow);
+  --dv-floating-border: 1px solid var(--border);
+  --dv-overlay-z-index: 20;
+  --dv-tab-font-size: inherit;
+  --dv-border-radius: 0px;
+  --dv-tab-margin: 0;
+  --dv-tab-margin-block: 0px;
+  --dv-tab-margin-inline: 0px;
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--accent);
+  --dv-active-sash-transition-duration: 0.1s;
+  --dv-active-sash-transition-delay: 0.35s;
+  --dv-spacing-padding: 0px;
+  --dv-tab-border-radius: 0px;
+  --dv-sash-border-radius: 0px;
+  --dv-dropdown-border-radius: var(--radius);
+  --dv-tab-close-icon-size: inherit;
+  --dv-floating-group-border: none;
+  --dv-floating-group-dragging-opacity: 0.5;
+  --dv-floating-titlebar-height: 22px;
+  --dv-floating-titlebar-background-color: var(--bg-sunken);
+  --dv-floating-titlebar-border-bottom: 1px solid var(--border);
+  --dv-tab-group-color-grey: var(--text-3);
+  --dv-tab-group-color-blue: var(--accent);
+  --dv-tab-group-color-red: var(--danger);
+  --dv-tab-group-color-yellow: var(--warning);
+  --dv-tab-group-color-green: var(--success);
+  --dv-tab-group-color-pink: var(--pink);
+  --dv-tab-group-color-purple: var(--purple);
+  --dv-tab-group-color-cyan: var(--teal);
+  --dv-tab-group-color-orange: var(--warning);
+  --dv-tab-group-chip-padding: 2px 6px;
+  --dv-tab-group-chip-border-radius: var(--radius);
+  --dv-tab-group-chip-font-size: var(--font-size-xs);
+  --dv-tab-group-line-height: 2px;
+  --dv-tab-group-line-opacity: 0.6;
+
+  --dv-group-view-background-color: var(--bg);
+  --dv-tabs-and-actions-container-background-color: var(--bg-sunken);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--bg);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--bg);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-tab-divider-color: var(--border);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-2);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text-2);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-3);
+  --dv-separator-border: var(--border);
+  --dv-paneview-header-border-color: var(--border);
+  --dv-scrollbar-background-color: var(--border-strong);
+  --dv-dnd-compass-color: var(--accent);
+  --dv-dnd-compass-cell-color: var(--accent-bg);
+  --dv-dnd-compass-edge-cell-color: var(--accent-bg);
+  --dv-dnd-compass-active-cell-color: var(--accent-bg);
+
+  font-family: var(--font-ui);
+  color: var(--text);
+}
+
+.dockview-theme-deltax .dv-tabs-and-actions-container {
+  border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
+}
+.dockview-theme-deltax .dv-tab {
+  padding: 0 10px;
+  border-right: 1px solid var(--border);
+  transition: color var(--dur), background var(--dur);
+}
+.dockview-theme-deltax .dv-tab.dv-inactive-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+/* active tab of the focused group: a thin accent line on top, like native IDE tabs */
+.dockview-theme-deltax .dv-groupview.dv-active-group > .dv-tabs-and-actions-container .dv-tab.dv-active-tab::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--accent);
+}
+.dockview-theme-deltax .dv-split-view-container > .dv-sash-container > .dv-sash {
+  transition: background-color var(--dur);
+}
+.dockview-theme-deltax .dv-tabs-overflow-dropdown-default,
+.dockview-theme-deltax .dv-tabs-overflow-container {
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.dockview-theme-deltax .dv-watermark,
+.dockview-theme-deltax .dv-groupview {
+  background: var(--bg);
+}

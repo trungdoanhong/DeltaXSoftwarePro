@@ -1,0 +1,195 @@
+/* Small shared components (ui-core). Tokens only; correct in light and dark. */
+
+/* ── spinner ── */
+.ui-spin {
+  animation: ui-spin 0.9s linear infinite;
+  flex: none;
+}
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-spin {
+    animation-duration: 3s;
+  }
+}
+
+/* ── state chip ── */
+.ui-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+/* ── collapsible section ── */
+.ui-collapsible {
+  border-top: 1px solid var(--border);
+}
+.ui-collapsible-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  width: 100%;
+  height: var(--h-tabbar);
+  padding: 0 var(--gap-xs);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.ui-collapsible-head:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.ui-collapsible-head .ui-chevron {
+  transition: transform var(--dur);
+  flex: none;
+}
+.ui-collapsible-head[aria-expanded="true"] .ui-chevron {
+  transform: rotate(90deg);
+}
+.ui-collapsible-head .ui-collapsible-hint {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-collapsible-body {
+  padding: var(--gap-xs) var(--gap-xs) var(--gap-md);
+}
+
+/* ── number field ── */
+.ui-number {
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-control);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  min-width: 0;
+}
+.ui-number:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ui-number input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--gap-sm);
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  text-align: right;
+}
+.ui-number input::placeholder {
+  color: var(--text-3);
+}
+.ui-number .ui-unit {
+  padding-right: var(--gap-sm);
+  font-size: var(--font-size-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.ui-number[data-invalid="true"] {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+.ui-number[data-disabled="true"] {
+  opacity: 0.5;
+}
+
+/* ── segmented choice ── */
+.ui-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+}
+.ui-segmented button {
+  height: var(--h-control-sm);
+  min-width: 34px;
+  padding: 0 var(--gap-sm);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+.ui-segmented button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.ui-segmented button[aria-pressed="true"] {
+  background: var(--bg-elev);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.ui-segmented button:disabled {
+  opacity: 0.5;
+}
+
+/* ── inline error ── */
+.ui-error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  padding: var(--gap-sm) var(--gap-md);
+  border-radius: var(--radius);
+  background: var(--danger-bg);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}
+.ui-error-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+}
+.ui-error-main > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--danger);
+}
+.ui-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ui-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.ui-link:hover {
+  color: var(--text);
+}
+.ui-error-detail {
+  margin: 0;
+  padding-left: calc(16px + var(--gap-sm));
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

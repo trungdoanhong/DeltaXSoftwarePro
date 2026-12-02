@@ -1,0 +1,90 @@
+// Settings → Safety. Every switch says what happens when it is on and what you give up
+// when it is off; the page ends with what this app is not.
+// OWNER: ui-workspace.
+import { IconShieldExclamation } from "@tabler/icons-react";
+import type { SafetySettings, Settings } from "../../api/types";
+import { useT } from "../../i18n";
+import { Switch } from "../ui/controls";
+import { Group, NumberField, Row } from "./parts";
+import { patchSettings } from "./settingsStore";
+import { checkCommandTimeout, checkMotionTimeout, formatDuration } from "./validate";
+
+export function SafetySection({ settings }: { settings: Settings }) {
+  const t = useT();
+  const safety = settings.safety;
+  const set = (patch: Partial<SafetySettings>) => void patchSettings((s) => ({ ...s, safety: { ...s.safety, ...patch } }));
+
+  return (
+    <>
+      <h3 className="set-h">{t("settings.safety")}</h3>
+
+      <Group title={t("settings.safety.motion")}>
+        <Row
+          label={t("settings.safety.requireHome")}
+          hint={t(safety.requireHome ? "settings.safety.requireHome.on" : "settings.safety.requireHome.off")}
+        >
+          <Switch label={t("settings.safety.requireHome")} checked={safety.requireHome} onChange={(requireHome) => set({ requireHome })} />
+        </Row>
+        <Row
+          label={t("settings.safety.cautious")}
+          hint={t(safety.cautiousMotion ? "settings.safety.cautious.on" : "settings.safety.cautious.off")}
+        >
+          <Switch
+            label={t("settings.safety.cautious")}
+            checked={safety.cautiousMotion}
+            onChange={(cautiousMotion) => set({ cautiousMotion })}
+          />
+        </Row>
+      </Group>
+
+      <Group title={t("settings.safety.timeouts")}>
+        <Row
+          label={t("settings.safety.commandTimeout")}
+          hint={t("settings.safety.commandTimeout.hint", { time: formatDuration(safety.commandTimeoutMs) })}
+          htmlFor="set-command-timeout"
+        >
+          <NumberField
+            id="set-command-timeout"
+            value={safety.commandTimeoutMs}
+            check={checkCommandTimeout}
+            unit="ms"
+            onCommit={(commandTimeoutMs) => set({ commandTimeoutMs })}
+          />
+        </Row>
+        <Row
+          label={t("settings.safety.motionTimeout")}
+          hint={t("settings.safety.motionTimeout.hint", { time: formatDuration(safety.motionTimeoutMs) })}
+          htmlFor="set-motion-timeout"
+        >
+          <NumberField
+            id="set-motion-timeout"
+            value={safety.motionTimeoutMs}
+            check={checkMotionTimeout}
+            unit="ms"
+            onCommit={(motionTimeoutMs) => set({ motionTimeoutMs })}
+          />
+        </Row>
+      </Group>
+
+      <Group title={t("settings.safety.ports")}>
+        <Row
+          label={t("settings.safety.autoProbe")}
+          hint={t(safety.autoProbePorts ? "settings.safety.autoProbe.on" : "settings.safety.autoProbe.off")}
+        >
+          <Switch
+            label={t("settings.safety.autoProbe")}
+            checked={safety.autoProbePorts}
+            onChange={(autoProbePorts) => set({ autoProbePorts })}
+          />
+        </Row>
+      </Group>
+
+      <div className="ws-note warn set-note">
+        <IconShieldExclamation size={16} aria-hidden />
+        <div>
+          <strong>{t("settings.safety.notSafety.title")}</strong> {t("settings.safety.notSafety.body")}
+        </div>
+      </div>
+    </>
+  );
+}

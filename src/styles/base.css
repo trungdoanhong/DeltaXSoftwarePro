@@ -1,0 +1,239 @@
+/* Base styles and small utility classes shared by every UI module, built only from the
+   design tokens. Feature CSS lives next to its component and uses these + tokens.
+   OWNER: lead (contract). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: var(--font-size);
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+.selectable,
+input,
+textarea {
+  user-select: text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.app-loading,
+.placeholder {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+/* layout */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.grow {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.muted {
+  color: var(--text-2);
+}
+.faint {
+  color: var(--text-3);
+}
+.mono {
+  font-family: var(--font-mono);
+}
+.small {
+  font-size: var(--font-size-sm);
+}
+
+/* buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-xs);
+  height: var(--h-control);
+  padding: 0 var(--gap-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  white-space: nowrap;
+  transition: background var(--dur);
+}
+.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.btn:disabled {
+  opacity: 0.5;
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+.btn.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  font-weight: 600;
+}
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(1.1);
+}
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+.btn.icon {
+  width: var(--h-control);
+  padding: 0;
+}
+.btn.lg {
+  height: var(--h-control-lg);
+  padding: 0 var(--gap-lg);
+  font-size: var(--font-size-lg);
+}
+.btn.sm {
+  height: var(--h-control-sm);
+  padding: 0 var(--gap-sm);
+  font-size: var(--font-size-sm);
+}
+
+/* inputs */
+.input,
+.select {
+  height: var(--h-control);
+  padding: 0 var(--gap-sm);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  min-width: 0;
+}
+.input:disabled,
+.select:disabled {
+  opacity: 0.5;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+}
+.field > label,
+.label {
+  font-size: var(--font-size-sm);
+  color: var(--text-2);
+}
+
+/* surfaces */
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  padding: var(--gap-md);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  padding: 1px var(--gap-sm);
+  border-radius: 999px;
+  font-size: var(--font-size-sm);
+  background: var(--bg-selected);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.chip.ok {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.chip.warn {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.chip.bad {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.chip.accent {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.kbd {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  padding: 0 var(--gap-xs);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text-2);
+}
+
+/* dialogs */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+.modal {
+  max-width: min(92vw, 880px);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow);
+}
+
+/* scrollbars */
+.scroll {
+  overflow: auto;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}

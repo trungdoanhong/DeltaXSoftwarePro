@@ -1,0 +1,22 @@
+; Visit every place of a tray, row by row. Nothing moves: safe to run without a robot.
+; Watch the values change in the Variables panel.
+#Tray.Rows = 3
+#Tray.Columns = 4
+#Tray.Spacing = 25   ; mm between places
+#Tray.Count = 0
+
+FOR #Tray.Row = 0 TO (#Tray.Rows - 1)
+    FOR #Tray.Column = 0 TO (#Tray.Columns - 1)
+        #Tray.X = #Tray.Column * #Tray.Spacing
+        #Tray.Y = #Tray.Row * #Tray.Spacing
+        #Tray.Count = #Tray.Count + 1
+        delay(150)
+    ENDFOR
+    logMessage("Row finished")
+ENDFOR
+
+IF #Tray.Count == #Tray.Rows * #Tray.Columns
+    logMessage("Every place was visited")
+ELSE
+    logMessage("Some places were skipped")
+ENDIF

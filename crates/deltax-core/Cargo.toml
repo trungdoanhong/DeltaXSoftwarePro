@@ -1,0 +1,27 @@
+[package]
+name = "deltax-core"
+description = "The Engine facade: the one API the desktop shell and the MCP server call"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+deltax-contract.workspace = true
+deltax-link.workspace = true
+deltax-protocol.workspace = true
+deltax-device.workspace = true
+deltax-gscript.workspace = true
+deltax-project.workspace = true
+deltax-sim.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

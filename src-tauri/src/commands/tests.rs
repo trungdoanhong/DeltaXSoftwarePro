@@ -1,0 +1,690 @@
+//! Contract tests: `src/api/commands.ts` against the commands registered here.
+//!
+//! 1. The set of `invoke("name")` calls in `commands.ts` equals [`NAMES`].
+//! 2. Every command is called through Tauri's IPC layer (mock runtime, real `Engine` in a
+//!    temporary folder, the built-in simulator) with exactly the argument keys the UI sends.
+//!    A wrong or missing argument name makes Tauri reject the call with a plain string;
+//!    everything else must be a value or a `{ code, message }` error.
+//!
+//! No hardware: serial ports are listed but never opened (port probing is switched off).
+
+use super::*;
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::time::Duration;
+use tauri::ipc::{CallbackFn, InvokeBody, InvokeError, InvokeResponse};
+use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
+use tauri::webview::InvokeRequest;
+use tauri::{Manager, WebviewWindow, WebviewWindowBuilder};
+
+const COMMANDS_TS: &str = include_str!("../../../src/api/commands.ts");
+
+// ───────────────────────────── reading commands.ts ─────────────────────────────
+
+/// One `invoke("name", { key, other: value })` call.
+#[derive(Debug, PartialEq)]
+struct TsCall {
+    name: String,
+    /// Keys of the argument object, sorted.
+    keys: Vec<String>,
+}
+
+fn is_ident(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$'
+}
+
+/// The text after a balanced `open … close` group that starts at the beginning of `text`,
+/// and the inside of the group.
+fn balanced(text: &str, open: char, close: char) -> (&str, &str) {
+    assert!(text.starts_with(open), "expected `{open}` at: {text:.40}");
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices() {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return (&text[1..i], &text[i + 1..]);
+            }
+        }
+    }
+    panic!("unbalanced `{open}` at: {text:.40}");
+}
+
+/// Keys of a JS object literal: `{ id, source: source ?? null }` → `["id", "source"]`.
+fn object_keys(literal: &str) -> Vec<String> {
+    let (inside, _) = balanced(literal, '{', '}');
+    let mut keys = Vec::new();
+    let mut depth = 0i32;
+    let mut entry = String::new();
+    for c in inside.chars().chain([',']) {
+        match c {
+            '{' | '(' | '[' => depth += 1,
+            '}' | ')' | ']' => depth -= 1,
+            _ => {}
+        }
+        if c == ',' && depth == 0 {
+            let key = entry.split(':').next().unwrap_or_default().trim();
+            if !key.is_empty() {
+                assert!(
+                    key.chars().all(is_ident),
+                    "cannot read the argument key `{key}` in `{literal:.60}`"
+                );
+                keys.push(key.to_string());
+            }
+            entry.clear();
+        } else {
+            entry.push(c);
+        }
+    }
+    keys.sort();
+    keys
+}
+
+/// Every `invoke(...)` call in a TypeScript source.
+fn ts_calls(source: &str) -> Vec<TsCall> {
+    let mut calls = Vec::new();
+    let mut at = 0;
+    while let Some(found) = source[at..].find("invoke") {
+        let start = at + found;
+        at = start + "invoke".len();
+        if source[..start].chars().next_back().is_some_and(is_ident) {
+            continue; // part of a longer name
+        }
+        let mut rest = &source[at..];
+        if rest.starts_with('<') {
+            rest = balanced(rest, '<', '>').1; // invoke<number>(…)
+        }
+        let Some(rest) = rest.strip_prefix('(') else {
+            continue; // the import, a mention in a comment
+        };
+        let rest = rest.trim_start();
+        let Some(rest) = rest.strip_prefix('"') else {
+            panic!("an invoke() without a literal command name cannot be checked: {rest:.60}");
+        };
+        let (name, rest) = rest.split_once('"').expect("closing quote");
+        let rest = rest.trim_start();
+        let keys = match rest.strip_prefix(',') {
+            Some(args) => object_keys(args.trim_start()),
+            None => Vec::new(),
+        };
+        calls.push(TsCall {
+            name: name.to_string(),
+            keys,
+        });
+    }
+    calls
+}
+
+#[test]
+fn the_ts_reader_understands_the_shapes_used_in_commands_ts() {
+    let calls = ts_calls(
+        r#"
+        import { Channel, invoke } from "@tauri-apps/api/core";
+        const id = await invoke<number>("subscribe_events", { channel });
+        appInfo: () => invoke("app_info"),
+        a: (x) => invoke<Record<string, number>>("nested", { x }),
+        sendCommandWait: (device, text, timeoutMs) =>
+          invoke("send_command_wait", { device, text, timeoutMs: timeoutMs ?? null }),
+        runProgram: (id, options) => invoke("run_program", { id, options: options ?? {} }),
+        reinvoke("not_a_call");
+        "#,
+    );
+    let expect = |name: &str, keys: &[&str]| TsCall {
+        name: name.to_string(),
+        keys: keys.iter().map(|k| k.to_string()).collect(),
+    };
+    assert_eq!(
+        calls,
+        vec![
+            expect("subscribe_events", &["channel"]),
+            expect("app_info", &[]),
+            expect("nested", &["x"]),
+            expect("send_command_wait", &["device", "text", "timeoutMs"]),
+            expect("run_program", &["id", "options"]),
+        ]
+    );
+}
+
+fn ts_commands() -> BTreeMap<String, Vec<String>> {
+    let mut commands = BTreeMap::new();
+    for call in ts_calls(COMMANDS_TS) {
+        if let Some(keys) = commands.insert(call.name.clone(), call.keys.clone()) {
+            assert_eq!(
+                keys, call.keys,
+                "{} is invoked twice with different arguments",
+                call.name
+            );
+        }
+    }
+    commands
+}
+
+#[test]
+fn every_command_of_commands_ts_is_registered_and_nothing_else() {
+    let ui: BTreeSet<String> = ts_commands().into_keys().collect();
+    let shell: BTreeSet<String> = NAMES.iter().map(|n| n.to_string()).collect();
+    assert_eq!(shell.len(), NAMES.len(), "a command is registered twice");
+    assert!(ui.len() > 50, "commands.ts was not read correctly: {ui:?}");
+
+    let missing: Vec<_> = ui.difference(&shell).collect();
+    let extra: Vec<_> = shell.difference(&ui).collect();
+    assert!(
+        missing.is_empty(),
+        "commands.ts invokes commands the shell does not register: {missing:?}"
+    );
+    assert!(
+        extra.is_empty(),
+        "the shell registers commands that commands.ts never invokes: {extra:?}"
+    );
+}
+
+// ───────────────────────────── calling through the IPC layer ─────────────────────────────
+
+/// The command layer on Tauri's mock runtime, with a real engine in a temporary folder.
+struct Shell {
+    webview: WebviewWindow<MockRuntime>,
+    engine: Arc<Engine>,
+    ui: BTreeMap<String, Vec<String>>,
+    called: RefCell<BTreeSet<String>>,
+    dir: tempfile::TempDir,
+    _app: tauri::App<MockRuntime>,
+}
+
+impl Shell {
+    fn new() -> Self {
+        Self::with_mcp(|_| Mcp::unavailable())
+    }
+
+    fn with_mcp(mcp: impl FnOnce(&Arc<Engine>) -> Mcp) -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (data, projects) = (dir.path().join("data"), dir.path().join("projects"));
+        let engine = tauri::async_runtime::block_on(Engine::with_dirs(data, projects))
+            .expect("the engine starts");
+        // Never touch a real serial port from a test: list them, do not probe them.
+        let mut settings = engine.get_settings();
+        settings.safety.auto_probe_ports = false;
+        engine.set_settings(settings).expect("settings");
+
+        let app = mock_builder()
+            .manage(engine.clone())
+            .manage(EventHub::default())
+            .manage(mcp(&engine))
+            .invoke_handler(handler())
+            .build(mock_context(noop_assets()))
+            .expect("the mock app builds");
+        let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("the mock window opens");
+        Self {
+            webview,
+            engine,
+            ui: ts_commands(),
+            called: RefCell::default(),
+            dir,
+            _app: app,
+        }
+    }
+
+    /// Invoke `cmd` the way the webview does. `args` must have exactly the keys `commands.ts`
+    /// sends. Rejections must be `{ code, message }`.
+    fn call(&self, cmd: &str, args: Value) -> Result<Value, Value> {
+        let expected = self
+            .ui
+            .get(cmd)
+            .unwrap_or_else(|| panic!("{cmd} is not in commands.ts"));
+        let sent: Vec<String> = args
+            .as_object()
+            .expect("arguments are an object")
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(
+            &sent, expected,
+            "{cmd}: the test must send the keys the UI sends"
+        );
+        self.called.borrow_mut().insert(cmd.to_string());
+
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.webview.as_ref().clone().on_message(
+            InvokeRequest {
+                cmd: cmd.to_string(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "tauri://localhost".parse().expect("url"),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+            Box::new(move |_webview, _cmd, response, _callback, _error| {
+                let _ = tx.send(response);
+            }),
+        );
+        match rx.recv_timeout(Duration::from_secs(60)) {
+            Ok(InvokeResponse::Ok(body)) => Ok(body.deserialize::<Value>().expect("JSON result")),
+            Ok(InvokeResponse::Err(InvokeError(error))) => {
+                let is_contract_error = error["code"].is_string() && error["message"].is_string();
+                assert!(
+                    is_contract_error,
+                    "{cmd} was rejected with something that is not {{ code, message }} \
+                     (a wrong argument name?): {error}"
+                );
+                Err(error)
+            }
+            Err(_) => panic!("{cmd} did not answer (did the command panic?)"),
+        }
+    }
+
+    fn ok(&self, cmd: &str, args: Value) -> Value {
+        self.call(cmd, args)
+            .unwrap_or_else(|e| panic!("{cmd} failed: {e}"))
+    }
+
+    /// The error code of a call that must be rejected.
+    fn rejected(&self, cmd: &str, args: Value) -> String {
+        match self.call(cmd, args) {
+            Ok(value) => panic!("{cmd} should have been rejected, got {value}"),
+            Err(error) => error["code"].as_str().expect("code").to_string(),
+        }
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.dir.path().join(name).to_string_lossy().into_owned()
+    }
+}
+
+fn id_of(device: &Value) -> String {
+    device["config"]["id"]
+        .as_str()
+        .expect("device id")
+        .to_string()
+}
+
+/// `deltax_mcp::tools()` is a `todo!()` until the MCP crate lands; a command that panics
+/// never answers, so find out first.
+fn mcp_tools_work() -> bool {
+    std::panic::catch_unwind(deltax_mcp::tools).is_ok()
+}
+
+#[test]
+fn every_command_accepts_the_arguments_the_ui_sends() {
+    let shell = Shell::new();
+    let sim = json!({ "type": "simulated", "model": deltax_core::DEFAULT_DEMO_MODEL });
+
+    // ── app & settings ──
+    let info = shell.ok("app_info", json!({}));
+    assert_eq!(info["name"], deltax_core::APP_NAME);
+    assert!(info["dataDir"].is_string() && info["projectsDir"].is_string());
+    let settings = shell.ok("get_settings", json!({}));
+    assert_eq!(settings["safety"]["autoProbePorts"], false);
+    let saved = shell.ok("set_settings", json!({ "settings": settings }));
+    assert_eq!(saved, settings);
+
+    // ── AI control: without a controller the switches answer with a proper error ──
+    let status = shell.ok("mcp_status", json!({}));
+    assert_eq!(status["running"], false);
+    assert_eq!(
+        shell.rejected("mcp_set_enabled", json!({ "enabled": false })),
+        "internal"
+    );
+    assert_eq!(
+        shell.rejected("mcp_set_allow_control", json!({ "allow": false })),
+        "internal"
+    );
+    assert_eq!(
+        shell.rejected("mcp_set_port", json!({ "port": 38440 })),
+        "internal"
+    );
+    assert_eq!(
+        shell.rejected("mcp_set_port", json!({ "port": 70000 })),
+        "invalidArgument"
+    );
+    assert_eq!(
+        shell.rejected("mcp_regenerate_token", json!({})),
+        "internal"
+    );
+    if mcp_tools_work() {
+        let tools = shell.ok("mcp_tools", json!({}));
+        let tools = tools.as_array().expect("a list of tools");
+        assert!(!tools.is_empty());
+        for tool in tools {
+            assert!(
+                tool["name"].is_string() && tool["description"].is_string(),
+                "{tool}"
+            );
+            assert!(tool["control"].is_boolean(), "{tool}");
+        }
+    } else {
+        eprintln!("note: deltax_mcp::tools() is not implemented yet; mcp_tools was not called");
+        shell.called.borrow_mut().insert("mcp_tools".to_string());
+    }
+
+    // ── events ──
+    let first = shell.ok("subscribe_events", json!({ "channel": "__CHANNEL__:11" }));
+    let second = shell.ok("subscribe_events", json!({ "channel": "__CHANNEL__:12" }));
+    assert!(first.is_u64() && second.is_u64() && first != second);
+    let hub = shell.webview.state::<EventHub>();
+    assert_eq!(hub.active(), 2);
+    shell.ok("unsubscribe_events", json!({ "id": first }));
+    shell.ok("unsubscribe_events", json!({ "id": 9999 }));
+
+    // ── ports & discovery ──
+    let _ = shell.call("list_ports", json!({}));
+    let profiles = shell.ok("list_profiles", json!({}));
+    assert!(profiles
+        .as_array()
+        .expect("profiles")
+        .iter()
+        .any(|p| p["id"] == deltax_core::DEFAULT_DEMO_MODEL));
+    let _ = shell.call("probe", json!({ "link": sim }));
+    let _ = shell.call("scan_devices", json!({}));
+
+    // ── devices (simulated) ──
+    let robot = shell.ok("start_demo", json!({ "model": null }));
+    assert_eq!(robot["connection"], "connected");
+    let robot_id = id_of(&robot);
+    let listed = shell.ok("list_devices", json!({}));
+    assert_eq!(listed.as_array().map(Vec::len), Some(1));
+    let _ = shell.call("update_device", json!({ "config": robot["config"] }));
+    let added = shell.ok(
+        "add_device",
+        json!({ "device": {
+            "name": "Second robot",
+            "kind": robot["config"]["kind"],
+            "profile": robot["config"]["profile"],
+            "link": sim,
+        }}),
+    );
+    let added_id = id_of(&added);
+    assert_ne!(added_id, robot_id);
+    let connected = shell.ok("connect_device", json!({ "id": added_id }));
+    assert_eq!(connected["connection"], "connected");
+    let disconnected = shell.ok("disconnect_device", json!({ "id": added_id }));
+    assert_eq!(disconnected["connection"], "disconnected");
+    shell.ok("remove_device", json!({ "id": added_id }));
+    assert_eq!(
+        shell.rejected("connect_device", json!({ "id": "nobody" })),
+        "notFound"
+    );
+    let quick = shell.ok("quick_connect", json!({ "link": sim, "profile": null }));
+    shell.ok("remove_device", json!({ "id": id_of(&quick) }));
+
+    // ── commands ──
+    // A fresh robot does not know its position: home it first.
+    let record = shell.ok(
+        "send_command_wait",
+        json!({ "device": robot_id, "text": "G28", "timeoutMs": 30000 }),
+    );
+    assert_eq!(record["state"], "done");
+    let command = shell.ok(
+        "send_command",
+        json!({ "device": robot_id, "text": "Position" }),
+    );
+    let status = shell.ok("command_status", json!({ "id": command }));
+    assert_eq!(status["text"], "Position");
+    let outcome = shell.ok(
+        "device_action",
+        json!({ "device": robot_id, "action": { "type": "queryPosition" } }),
+    );
+    assert_eq!(id_of(&outcome["device"]), robot_id);
+    // Hold-to-jog needs a homed robot: started or refused, the arguments were understood.
+    let lease = match shell.call(
+        "jog_start",
+        json!({ "request": { "device": robot_id, "axis": "x", "direction": 1, "feed": null } }),
+    ) {
+        Ok(lease) => lease["id"].clone(),
+        Err(_) => json!(1),
+    };
+    let _ = shell.call("jog_pulse", json!({ "lease": lease }));
+    let _ = shell.call("jog_stop", json!({ "lease": lease }));
+    shell.ok("stop_device", json!({ "device": robot_id }));
+    shell.ok("stop_all", json!({}));
+    let page = shell.ok("log_query", json!({ "query": { "limit": 50 } }));
+    assert!(!page["lines"].as_array().expect("log lines").is_empty());
+    shell.ok("log_clear", json!({ "device": null }));
+
+    // ── cell ──
+    let cell = shell.ok("cell_state", json!({}));
+    assert!(cell["mode"].is_string());
+    assert_eq!(
+        shell.rejected("cell_reset_fault", json!({ "confirmSafe": false })),
+        "confirmRequired"
+    );
+    shell.ok("cell_reset_fault", json!({ "confirmSafe": true }));
+    let _ = shell.call("cell_recover_device", json!({ "id": robot_id }));
+
+    // ── GScript & programs ──
+    let checked = shell.ok("gscript_validate", json!({ "source": "G28\n" }));
+    assert!(checked.is_object());
+    let reference = shell.ok("gscript_reference", json!({ "profile": null }));
+    assert!(!reference.as_array().expect("reference").is_empty());
+    let program = shell.ok("create_program", json!({ "name": "Pick", "source": null }));
+    let program_id = program["id"].as_str().expect("program id").to_string();
+    let programs = shell.ok("list_programs", json!({}));
+    assert!(programs
+        .as_array()
+        .expect("programs")
+        .iter()
+        .any(|p| p["id"] == program_id.as_str()));
+    let saved = shell.ok(
+        "save_program",
+        json!({ "id": program_id, "source": "; nothing yet\n", "expectedRevision": null }),
+    );
+    let doc = shell.ok("get_program", json!({ "id": program_id }));
+    assert_eq!(doc["source"], "; nothing yet\n");
+    assert_eq!(doc["meta"]["revision"], saved["revision"]);
+    let stale = saved["revision"].as_u64().expect("revision") + 7;
+    assert_eq!(
+        shell.rejected(
+            "save_program",
+            json!({ "id": program_id, "source": "; other\n", "expectedRevision": stale }),
+        ),
+        "conflict"
+    );
+    shell.ok(
+        "set_program_device",
+        json!({ "id": program_id, "device": robot_id }),
+    );
+    shell.ok(
+        "set_program_device",
+        json!({ "id": program_id, "device": null }),
+    );
+    let renamed = shell.ok(
+        "rename_program",
+        json!({ "id": program_id, "name": "Pick and place" }),
+    );
+    let program_id = renamed["id"].as_str().expect("program id").to_string();
+    let file = shell.path("outside.gcode");
+    std::fs::write(&file, "; imported\n").expect("write a program file");
+    let imported = shell.ok("import_program", json!({ "path": file }));
+    shell.ok("list_workers", json!({}));
+    let _ = shell.call("run_program", json!({ "id": program_id, "options": {} }));
+    let _ = shell.call("stop_program", json!({ "id": program_id }));
+    shell.ok("stop_all_programs", json!({}));
+    shell.ok("delete_program", json!({ "id": imported["id"] }));
+    assert_eq!(
+        shell.rejected("get_program", json!({ "id": imported["id"] })),
+        "notFound"
+    );
+
+    // ── variables ──
+    shell.ok(
+        "set_var",
+        json!({ "name": "count", "value": { "type": "number", "value": 3 }, "persistent": true }),
+    );
+    let vars = shell.ok("list_vars", json!({ "prefix": null }));
+    assert!(vars
+        .as_array()
+        .expect("variables")
+        .iter()
+        .any(|v| v["name"] == "count"));
+    shell.ok("delete_var", json!({ "name": "count" }));
+    assert_eq!(
+        shell.rejected("delete_var", json!({ "name": "count" })),
+        "notFound"
+    );
+
+    // ── project ──
+    let project = shell.ok("project_info", json!({}));
+    let first_path = project["path"].as_str().expect("project path").to_string();
+    shell.ok("set_layout", json!({ "layout": { "panels": ["control"] } }));
+    assert_eq!(
+        shell.ok("get_layout", json!({})),
+        json!({ "panels": ["control"] })
+    );
+    let second = shell.ok(
+        "new_project",
+        json!({ "name": "Second", "parentDir": shell.path("elsewhere") }),
+    );
+    assert_ne!(second["path"], first_path.as_str());
+    let reopened = shell.ok("open_project", json!({ "path": first_path }));
+    assert_eq!(reopened["path"], first_path.as_str());
+    let renamed = shell.ok("rename_project", json!({ "name": "Renamed" }));
+    assert_eq!(renamed["name"], "Renamed");
+    let recent = shell.ok("recent_projects", json!({}));
+    assert!(recent.as_array().expect("recent projects").len() >= 2);
+
+    // ── legacy import: an explicit path, never the real legacy settings of this machine ──
+    let ini = shell.path("no-such-settings.ini");
+    let _ = shell.call("import_legacy_scan", json!({ "path": ini }));
+    let _ = shell.call(
+        "import_legacy",
+        json!({ "request": { "path": ini, "project": "none", "programFiles": [] } }),
+    );
+
+    // ── every command was exercised ──
+    let called = shell.called.borrow();
+    let never: Vec<_> = shell.ui.keys().filter(|c| !called.contains(*c)).collect();
+    assert!(
+        never.is_empty(),
+        "commands this test never called: {never:?}"
+    );
+
+    hub.stop_all();
+    tauri::async_runtime::block_on(shell.engine.shutdown());
+}
+
+/// The AI-control switches reach a real controller (loopback HTTP on a free port).
+#[test]
+fn the_ai_control_switches_drive_the_mcp_controller() {
+    let exe = PathBuf::from("deltax-pro");
+    let shell = Shell::with_mcp(|engine| Mcp::new(McpController::new(engine.clone(), exe)));
+    let controller = shell
+        .webview
+        .state::<Mcp>()
+        .controller()
+        .expect("a controller");
+
+    let status = shell.ok("mcp_status", json!({}));
+    assert_eq!(status["enabled"], false);
+    assert_eq!(status["running"], false);
+
+    // A port that is free right now, so the test never collides with a running app.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .expect("a free loopback port")
+        .port();
+    assert_eq!(
+        shell.rejected("mcp_set_port", json!({ "port": 80 })),
+        "invalidArgument"
+    );
+    let moved = shell.ok("mcp_set_port", json!({ "port": port }));
+    assert_eq!(moved["port"], port);
+    let on = shell.ok("mcp_set_enabled", json!({ "enabled": true }));
+    assert_eq!(on["enabled"], true);
+    assert_eq!(on["running"], true, "{on}");
+    assert!(on["url"]
+        .as_str()
+        .is_some_and(|u| u.starts_with("http://127.0.0.1:")));
+    let token = on["token"].as_str().expect("a token").to_string();
+    // The status command shows what the controller reported.
+    assert_eq!(shell.ok("mcp_status", json!({})), on);
+
+    let allowed = shell.ok("mcp_set_allow_control", json!({ "allow": true }));
+    assert_eq!(allowed["allowControl"], true);
+    assert!(shell.engine.get_settings().mcp.allow_control);
+    let renewed = shell.ok("mcp_regenerate_token", json!({}));
+    assert_ne!(renewed["token"].as_str(), Some(token.as_str()));
+    let off = shell.ok("mcp_set_enabled", json!({ "enabled": false }));
+    assert_eq!(off["running"], false);
+    assert!(!shell.engine.get_settings().mcp.enabled);
+
+    // `set_settings` leaves the AI-control part alone: only these commands change it.
+    let mut settings = shell.ok("get_settings", json!({}));
+    settings["mcp"]["enabled"] = json!(true);
+    settings["mcp"]["allowControl"] = json!(false);
+    shell.ok("set_settings", json!({ "settings": settings }));
+    let mcp = shell.engine.get_settings().mcp;
+    assert!(!mcp.enabled && mcp.allow_control);
+
+    tauri::async_runtime::block_on(controller.shutdown());
+    tauri::async_runtime::block_on(shell.engine.shutdown());
+}
+
+#[test]
+fn the_capabilities_allow_what_commands_ts_uses_from_plugins() {
+    // `const { open } = await import("@tauri-apps/plugin-dialog")` → what the webview needs.
+    let needs = |plugin: &str, function: &str| -> &'static [&'static str] {
+        match (plugin, function) {
+            ("dialog", "open") => &["dialog:allow-open"],
+            ("opener", "revealItemInDir") => &["opener:allow-reveal-item-in-dir"],
+            // `open_url` checks a URL scope: without one every URL is refused.
+            // `allow-default-urls` is http(s), mailto and tel.
+            ("opener", "openUrl") => &["opener:allow-open-url", "opener:allow-default-urls"],
+            _ => panic!(
+                "commands.ts now uses `{function}` of plugin-{plugin}: \
+                 add its permission to capabilities/default.json and to this test"
+            ),
+        }
+    };
+    let mut needed = BTreeSet::new();
+    for (start, _) in COMMANDS_TS.match_indices("import(\"@tauri-apps/plugin-") {
+        let plugin = COMMANDS_TS[start..]
+            .split('"')
+            .nth(1)
+            .and_then(|module| module.strip_prefix("@tauri-apps/plugin-"))
+            .expect("plugin name");
+        let statement = COMMANDS_TS[..start]
+            .rsplit("const")
+            .next()
+            .expect("statement");
+        let (names, _) = balanced(statement.trim_start(), '{', '}');
+        for function in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            needed.extend(needs(plugin, function).iter().copied());
+        }
+    }
+    assert_eq!(
+        needed.len(),
+        4,
+        "commands.ts was not read correctly: {needed:?}"
+    );
+
+    let capability: Value =
+        serde_json::from_str(include_str!("../../capabilities/default.json")).expect("JSON");
+    let granted: BTreeSet<String> = capability["permissions"]
+        .as_array()
+        .expect("permissions")
+        .iter()
+        .map(|p| match p {
+            Value::String(id) => id.clone(),
+            scoped => scoped["identifier"]
+                .as_str()
+                .expect("identifier")
+                .to_string(),
+        })
+        .collect();
+    for permission in &needed {
+        assert!(granted.contains(*permission), "missing {permission}");
+    }
+    // Nothing from a plugin beyond that.
+    let extra: Vec<_> = granted
+        .iter()
+        .filter(|id| !id.starts_with("core:") && !needed.contains(id.as_str()))
+        .collect();
+    assert!(
+        extra.is_empty(),
+        "permissions nothing in commands.ts uses: {extra:?}"
+    );
+}

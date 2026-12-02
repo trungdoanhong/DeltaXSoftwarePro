@@ -1,0 +1,661 @@
+// Mirror of crates/deltax-contract/src/{types,error,events}.rs — keep 1:1.
+// OWNER: lead (contract). Do not edit from a feature module; report a "contract issue".
+//
+// Rules: camelCase; tagged unions use `type` (events use `kind`); timestamps are
+// milliseconds since the Unix epoch; lengths mm, speeds mm/s, accelerations mm/s².
+
+export type DeviceId = string;
+export type ProgramId = string;
+export type CommandId = number;
+
+// ───────────── errors ─────────────
+
+export type ErrorCode =
+  | "portBusy"
+  | "permissionDenied"
+  | "notFound"
+  | "timeout"
+  | "disconnected"
+  | "notConnected"
+  | "alreadyConnected"
+  | "notRecognized"
+  | "invalidArgument"
+  | "unsupported"
+  | "conflict"
+  | "busy"
+  | "cancelled"
+  | "deviceRejected"
+  | "quarantined"
+  | "cellFaulted"
+  | "cellAuto"
+  | "notHomed"
+  | "stopped"
+  | "outOfWorkspace"
+  | "scriptInvalid"
+  | "scriptFault"
+  | "controlDisabled"
+  | "confirmRequired"
+  | "io"
+  | "internal";
+
+/** Every rejected API call rejects with this shape. */
+export interface ApiError {
+  code: ErrorCode;
+  message: string;
+}
+
+// ───────────── app & settings ─────────────
+
+export interface AppInfo {
+  name: string;
+  version: string;
+  os: string;
+  arch: string;
+  dataDir: string;
+  projectsDir: string;
+  debugBuild: boolean;
+}
+
+export type Language = "en" | "vi";
+export type Theme = "system" | "light" | "dark";
+
+export interface Settings {
+  language: Language;
+  theme: Theme;
+  safety: SafetySettings;
+  jog: JogSettings;
+  console: ConsoleSettings;
+  /** Read-only here: changed through the `mcp*` calls, `setSettings` ignores it. */
+  mcp: McpSettings;
+  updates: UpdateSettings;
+  legacyImportOffered: boolean;
+}
+
+export interface SafetySettings {
+  requireHome: boolean;
+  cautiousMotion: boolean;
+  commandTimeoutMs: number;
+  motionTimeoutMs: number;
+  autoProbePorts: boolean;
+}
+
+export interface JogSettings {
+  steps: number[];
+  step: number;
+  feed: number;
+}
+
+export interface ConsoleSettings {
+  timestamps: boolean;
+  showSystem: boolean;
+}
+
+export interface McpSettings {
+  enabled: boolean;
+  allowControl: boolean;
+  port: number;
+}
+
+export interface UpdateSettings {
+  autoCheck: boolean;
+}
+
+export interface McpStatus {
+  enabled: boolean;
+  running: boolean;
+  allowControl: boolean;
+  port: number;
+  url: string | null;
+  token: string | null;
+  clientConfig: string | null;
+  lastError: string | null;
+}
+
+export interface McpActivity {
+  ts: number;
+  tool: string;
+  summary: string;
+  ok: boolean;
+  control: boolean;
+}
+
+export interface McpToolSummary {
+  name: string;
+  description: string;
+  control: boolean;
+}
+
+// ───────────── links & ports ─────────────
+
+export type LinkConfig =
+  | { type: "serial"; port: string; baud: number }
+  | { type: "tcp"; host: string; port: number }
+  | { type: "simulated"; model: string };
+
+export type PortKind = "usb" | "bluetooth" | "builtin" | "virtual" | "unknown";
+
+export interface PortInfo {
+  name: string;
+  label: string;
+  kind: PortKind;
+  vid: number | null;
+  pid: number | null;
+  serialNumber: string | null;
+  manufacturer: string | null;
+  product: string | null;
+}
+
+export type DeviceKind = "robot" | "conveyor" | "encoder" | "slider" | "generic";
+
+export interface DeviceIdentity {
+  handshake: string;
+  model: string | null;
+  firmware: string | null;
+  extra: Record<string, string>;
+}
+
+export interface ProbeResult {
+  link: LinkConfig;
+  kind: DeviceKind;
+  profile: string | null;
+  identity: DeviceIdentity;
+}
+
+export interface DetectedDevice {
+  port: PortInfo;
+  probe: ProbeResult | null;
+  error: ApiError | null;
+  device: DeviceId | null;
+}
+
+// ───────────── profiles ─────────────
+
+export type Axis = "x" | "y" | "z" | "w" | "u" | "v";
+
+export interface AxisRange {
+  min: number;
+  max: number;
+}
+
+export interface Workspace {
+  radius: number;
+  zMin: number;
+  zMax: number;
+  w: AxisRange | null;
+  u: AxisRange | null;
+  v: AxisRange | null;
+}
+
+export interface MotionParams {
+  feed?: number | null;
+  accel?: number | null;
+  jerk?: number | null;
+  startSpeed?: number | null;
+  endSpeed?: number | null;
+}
+
+export interface MotionCaps {
+  max: MotionParams;
+  default: MotionParams;
+  cautious: MotionParams;
+  minStep: number;
+}
+
+export type EndEffectorKind = "none" | "vacuum" | "gripper" | "pen" | "laser" | "custom";
+
+export interface TcpEndpoint {
+  host: string;
+  port: number;
+}
+
+/** One end effector a robot model can carry, and how a program switches it. */
+export interface ToolInfo {
+  kind: EndEffectorKind;
+  /** Line that switches it on without a level (`M03 D4`); null when it needs a level or has no on/off. */
+  on: string | null;
+  /** Line that switches it on at a level, `{value}` standing for the number (`M03 S{value}`). */
+  onValue: string | null;
+  off: string | null;
+  /** Range of the level (gripper opening, laser power); null when the tool is just on/off. */
+  level: AxisRange | null;
+}
+
+export interface ProfileInfo {
+  id: string;
+  name: string;
+  kind: DeviceKind;
+  family: string;
+  description: string;
+  docsUrl: string | null;
+  baud: number;
+  tcp: TcpEndpoint | null;
+  axes: Axis[];
+  workspace: Workspace | null;
+  motion: MotionCaps | null;
+  endEffectors: EndEffectorKind[];
+  /** Details of each entry of `endEffectors`, in the same order. */
+  tools: ToolInfo[];
+  digitalInputs: number;
+  digitalOutputs: number;
+  analogInputs: number;
+  pwmOutputs: number;
+  conveyorModes: ConveyorMode[];
+  simulated: boolean;
+}
+
+// ───────────── devices ─────────────
+
+export interface DeviceOptions {
+  workspace: Workspace | null;
+  safeZ: number | null;
+  endEffector: EndEffectorKind;
+}
+
+export interface DeviceConfig {
+  id: DeviceId;
+  name: string;
+  kind: DeviceKind;
+  profile: string;
+  link: LinkConfig;
+  autoConnect: boolean;
+  options: DeviceOptions;
+}
+
+export interface NewDevice {
+  name: string | null;
+  kind: DeviceKind;
+  profile: string;
+  link: LinkConfig;
+}
+
+export type ConnectionState = "disconnected" | "connecting" | "identifying" | "connected" | "lost";
+
+export interface QueueInfo {
+  pending: number;
+  inFlight: CommandId | null;
+  quarantined: boolean;
+  quarantineReason: string | null;
+}
+
+export type HomeState = "unknown" | "homing" | "homed";
+
+export interface Position {
+  x: number;
+  y: number;
+  z: number;
+  w: number | null;
+  u: number | null;
+  v: number | null;
+}
+
+export interface PositionTarget {
+  x?: number | null;
+  y?: number | null;
+  z?: number | null;
+  w?: number | null;
+  u?: number | null;
+  v?: number | null;
+}
+
+export interface EndEffectorState {
+  kind: EndEffectorKind;
+  on: boolean;
+  value: number | null;
+}
+
+export interface IoPoint {
+  index: number;
+  analog: boolean;
+  value: number | null;
+}
+
+export interface RobotState {
+  homed: HomeState;
+  position: Position | null;
+  positionTrusted: boolean;
+  /** The firmware's stop is latched: only queries go out until the operator homes it. */
+  stopped: boolean;
+  moving: boolean;
+  motorsEnabled: boolean | null;
+  absolute: boolean;
+  motion: MotionParams;
+  endEffector: EndEffectorState;
+  inputs: IoPoint[];
+  outputs: IoPoint[];
+}
+
+export type ConveyorMode = "unknown" | "output" | "position" | "velocity" | "input" | "manual";
+
+export interface ConveyorState {
+  mode: ConveyorMode;
+  speed: number | null;
+  position: number | null;
+  running: boolean;
+}
+
+export interface EncoderState {
+  position: number | null;
+  updatedAt: number | null;
+  autoReportMs: number | null;
+}
+
+export interface SliderState {
+  homed: HomeState;
+  position: number | null;
+  speed: number | null;
+  accel: number | null;
+  moving: boolean;
+}
+
+/** Exactly the part matching the device kind is non-null. */
+export interface DeviceState {
+  robot: RobotState | null;
+  conveyor: ConveyorState | null;
+  encoder: EncoderState | null;
+  slider: SliderState | null;
+}
+
+export interface DeviceInfo {
+  config: DeviceConfig;
+  connection: ConnectionState;
+  lastError: ApiError | null;
+  identity: DeviceIdentity | null;
+  queue: QueueInfo;
+  state: DeviceState;
+}
+
+// ───────────── commands & log ─────────────
+
+export type CommandOrigin =
+  | { type: "manual" }
+  | { type: "script"; program: ProgramId }
+  | { type: "mcp" }
+  | { type: "api" }
+  | { type: "system" };
+
+export type CommandState = "queued" | "sent" | "done" | "failed" | "timedOut" | "cancelled";
+
+export interface CommandRecord {
+  id: CommandId;
+  device: DeviceId;
+  text: string;
+  origin: CommandOrigin;
+  state: CommandState;
+  replies: string[];
+  error: ApiError | null;
+  queuedAt: number;
+  sentAt: number | null;
+  finishedAt: number | null;
+}
+
+export type LogDir = "tx" | "rx" | "info" | "error";
+
+export interface LogLine {
+  seq: number;
+  ts: number;
+  device: DeviceId | null;
+  dir: LogDir;
+  text: string;
+  origin: CommandOrigin | null;
+  command: CommandId | null;
+}
+
+export interface LogQuery {
+  device?: DeviceId | null;
+  afterSeq?: number | null;
+  beforeSeq?: number | null;
+  /** 0 or omitted = default (500). */
+  limit?: number;
+  contains?: string | null;
+}
+
+export interface LogPage {
+  lines: LogLine[];
+  hasMore: boolean;
+}
+
+// ───────────── typed device actions ─────────────
+
+export type DeviceAction =
+  | { type: "home" }
+  | { type: "jog"; axis: Axis; distance: number; feed: number | null }
+  | { type: "moveTo"; target: PositionTarget; relative: boolean; motion: MotionParams | null }
+  | { type: "setMotion"; motion: MotionParams }
+  | { type: "setEndEffector"; on: boolean; value: number | null }
+  | { type: "selectEndEffector"; kind: EndEffectorKind }
+  | { type: "setOutput"; index: number; analog: boolean; value: number }
+  | { type: "readInputs" }
+  | { type: "setMotors"; enabled: boolean }
+  | { type: "queryPosition" }
+  | { type: "conveyorSetMode"; mode: ConveyorMode }
+  | { type: "conveyorRun"; speed: number }
+  | { type: "conveyorMoveTo"; position: number; speed: number | null }
+  | { type: "encoderRead" }
+  | { type: "encoderReset" }
+  | { type: "encoderAutoReport"; intervalMs: number }
+  | { type: "sliderHome" }
+  | { type: "sliderMoveTo"; position: number; speed: number | null; accel: number | null }
+  | { type: "sliderRelease" };
+
+export interface ActionOutcome {
+  commands: CommandRecord[];
+  device: DeviceInfo;
+}
+
+export interface JogHoldRequest {
+  device: DeviceId;
+  axis: Axis;
+  /** +1 or -1 */
+  direction: number;
+  feed: number | null;
+}
+
+export interface JogLease {
+  id: number;
+  device: DeviceId;
+  heartbeatMs: number;
+  maxMs: number;
+}
+
+// ───────────── cell ─────────────
+
+export type CellMode = "ready" | "autoRunning" | "stopping" | "faulted" | "recovering";
+
+export interface CellFault {
+  code: ErrorCode;
+  message: string;
+  device: DeviceId | null;
+  program: ProgramId | null;
+  at: number;
+}
+
+export interface CellState {
+  mode: CellMode;
+  fault: CellFault | null;
+  quarantined: DeviceId[];
+  running: ProgramId[];
+}
+
+// ───────────── GScript ─────────────
+
+export type Severity = "error" | "warning" | "info";
+
+export interface Diagnostic {
+  code: string;
+  severity: Severity;
+  /** 1-based */
+  line: number;
+  /** 1-based */
+  column: number;
+  endColumn: number | null;
+  message: string;
+}
+
+export interface ValidateResult {
+  ok: boolean;
+  diagnostics: Diagnostic[];
+}
+
+export type ReferenceCategory = "keyword" | "primitive" | "function" | "deviceCommand";
+
+export interface ReferenceItem {
+  name: string;
+  category: ReferenceCategory;
+  signature: string;
+  summary: string;
+  example: string | null;
+  profile: string | null;
+}
+
+export type WorkerState =
+  | "idle"
+  | "validating"
+  | "running"
+  | "waitingForDevice"
+  | "waitingForTimer"
+  | "waitingForCondition"
+  | "stopping"
+  | "completed"
+  | "failed"
+  | "faulted";
+
+export interface WorkerInfo {
+  program: ProgramId;
+  state: WorkerState;
+  line: number | null;
+  revision: number | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+  error: Diagnostic | null;
+}
+
+export interface RunOptions {
+  defaultDevice?: DeviceId | null;
+  fromLine?: number | null;
+}
+
+export type OutputLevel = "print" | "info" | "warning" | "error";
+
+export interface WorkerOutput {
+  program: ProgramId;
+  ts: number;
+  level: OutputLevel;
+  line: number | null;
+  text: string;
+}
+
+export interface ProgramMeta {
+  /** File-safe slug, unique in the project and stable: `pick-place`. */
+  id: ProgramId;
+  /** The name as the user typed it, in any language: `Pick & Place`, `Gắp thả`. */
+  name: string;
+  file: string;
+  defaultDevice: DeviceId | null;
+  revision: number;
+  updatedAt: number;
+}
+
+export interface ProgramDoc {
+  meta: ProgramMeta;
+  source: string;
+}
+
+// ───────────── variables ─────────────
+
+export interface Point2 {
+  x: number;
+  y: number;
+}
+
+export interface Point3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type VarValue =
+  | { type: "null" }
+  | { type: "number"; value: number }
+  | { type: "text"; value: string }
+  | { type: "bool"; value: boolean }
+  | { type: "point2"; value: Point2 }
+  | { type: "point3"; value: Point3 }
+  | { type: "matrix"; value: number[][] }
+  | { type: "list"; value: VarValue[] }
+  | { type: "map"; value: Record<string, VarValue> };
+
+export interface VarEntry {
+  name: string;
+  value: VarValue;
+  persistent: boolean;
+  updatedAt: number;
+}
+
+// ───────────── project ─────────────
+
+export interface ProjectInfo {
+  name: string;
+  path: string;
+  isDefault: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RecentProject {
+  name: string;
+  path: string;
+  openedAt: number;
+  missing: boolean;
+}
+
+// ───────────── legacy import ─────────────
+
+export interface LegacyProject {
+  name: string;
+  devices: string[];
+  variableCount: number;
+}
+
+export interface LegacyScan {
+  found: boolean;
+  path: string | null;
+  projects: LegacyProject[];
+  notes: string[];
+}
+
+export interface LegacyImportRequest {
+  path: string | null;
+  project: string;
+  programFiles: string[];
+}
+
+export interface ImportItem {
+  kind: string;
+  name: string;
+  detail: string;
+}
+
+export interface LegacyImportReport {
+  project: ProjectInfo;
+  imported: ImportItem[];
+  skipped: ImportItem[];
+}
+
+// ───────────── events ─────────────
+
+export type CoreEvent =
+  | { kind: "ports"; ports: PortInfo[] }
+  | { kind: "device"; device: DeviceInfo }
+  | { kind: "deviceRemoved"; id: DeviceId }
+  | { kind: "log"; line: LogLine }
+  | { kind: "command"; command: CommandRecord }
+  | { kind: "cell"; cell: CellState }
+  | { kind: "worker"; worker: WorkerInfo }
+  | { kind: "workerOutput"; output: WorkerOutput }
+  | { kind: "program"; program: ProgramMeta }
+  | { kind: "programRemoved"; id: ProgramId }
+  | { kind: "vars"; changed: VarEntry[]; removed: string[] }
+  | { kind: "project"; project: ProjectInfo }
+  | { kind: "settings"; settings: Settings }
+  | { kind: "mcpStatus"; status: McpStatus }
+  | { kind: "mcpActivity"; activity: McpActivity };

@@ -1,0 +1,68 @@
+# Device reference
+
+Wire protocols of the Delta X devices, extracted on 2026-12-02 from
+<https://docs.deltaxrobot.com> (the project owner's designated source for G-code and device
+configuration). One file per device; every file has the same sections (identity, transport,
+handshake, completion and errors, command table, modal state, unsolicited messages,
+differences, not stated).
+
+| File | Device | In v1 |
+|---|---|---|
+| [robot-x2.md](robot-x2.md) | Delta X 2 | **yes** |
+| [robot-x3.md](robot-x3.md) | Delta X 3, firmware < 2.0.0 | **yes** |
+| [conveyor-encoder-x.md](conveyor-encoder-x.md) | X Conveyor / X Encoder board (firmware 2.1.1) **and** the older Desktop Conveyor (firmware 1.1.3) | **yes** (2.1.1 first) |
+| [slider-x.md](slider-x.md) | Slider X | **yes** |
+| [robot-useful-commands.md](robot-useful-commands.md) | Text commands shared by the robots (`IsDelta`, `Position`, `Infor`, `Emergency:…`) | **yes** |
+| [robot-x1.md](robot-x1.md), [robot-x2-plus.md](robot-x2-plus.md), [robot-x3-v2.md](robot-x3-v2.md), [robot-xs-v4.md](robot-xs-v4.md), [robot-xs-v5.md](robot-xs-v5.md) | Other robots | later (profiles are data) |
+| [conveyor-industrial.md](conveyor-industrial.md), [conveyor-short.md](conveyor-short.md) | Other conveyors | later |
+| [macro-programming.md](macro-programming.md) | The PC software's macro language as documented on the site | background for GScript |
+
+## Which source wins
+
+1. **A recorded wire session from a real device** (`fixtures/transcripts/`, captured with
+   PortLab Monitor) — when one exists.
+2. **These files** (docs.deltaxrobot.com).
+3. **The firmware review** kept with the legacy app
+   (`Delta-X-Software/docs/robot-firmware-delta-x-3.md`, `docs/delta-x2-motion-timing.md`) —
+   use it where the site is silent; it was written from firmware source.
+4. `docs/product-brief.md` §6.1–6.2 — a summary of what the legacy app believed; superseded
+   by the above where they differ.
+
+Where sources disagree and no recording exists, **code the cautious reading and make the
+choice a profile setting**, never a constant buried in code, and list it under "Open
+conflicts" below so the project owner can settle it with a recording.
+
+## Decisions taken for v1
+
+| Topic | Decision |
+|---|---|
+| Line terminator | The app sends `\n` and accepts `\n` or `\r\n` (every source accepts that; the site only documents CR-LF for X3/XS terminals). |
+| Completion text | Robots let the user change it (`FEEDBACK:<text>`), so the acknowledgement text is a **profile/device setting** (default `Ok`), compared case-insensitively and trimmed. |
+| Error lines | A line starting with `Unknown:` or `Error:` fails the command in flight. |
+| `Position` reply | Parse **both** shapes: `x,y,z[,w[,u[,v]]]` (X3) and lettered `X.. Y.. Z.. [W..] [U..]` (X1/X2/XS). |
+| Identity | Send `Infor` (multi-line: maker, main board, firmware, `Model: …`) on robots; fall back to nothing. `ROBOTMODEL` / `FirmwareVersion` on robots are legacy-only and optional. Conveyors/encoders: `FirmwareVersion`, `MainboardVersion`. |
+| Conveyor variants | Both the X Conveyor board (2.1.1) and the Desktop Conveyor (1.1.3) answer `IsXConveyor`; tell them apart by `FirmwareVersion`. Mode 3 means *input control* on 2.1.1 and *potentiometer* on 1.1.3. |
+| Slider probe | Do **not** use `M323` to detect a slider: it releases the motor. The slider has no documented handshake; it is added by hand (pick "Slider X" for a port). |
+| Dangerous commands | `M500`/`M501`/`M502`, factory groups and network setup never appear in typed actions; raw sends of them work only from the console and show in the log. |
+| Stop | `Emergency:Stop` does not clear the firmware queue and `Emergency:Resume` may run what is left. The app's Stop therefore also cancels its own queue and never sends Resume on its own. |
+| After a stop (the stop latch) | A stopped robot stays stopped: X3 queues every G/M code without answering, X2 answers `Delta:Stop`. The app remembers this (`RobotState.stopped`, also set when the robot reports `Delta:Stop`/`Delta:Pause` or `DeltaState` answers `Stop`) and, while it is set, sends the robot **only questions and `Emergency:…`**; everything else is refused at once with the error `stopped` — no timeout, no fault, nothing left in the robot's queue. "Questions" means the text queries (`Position`, `DeltaState`, `Infor`…): G/M-code queries such as `M220 I0` or `M105` would wait in the X3 queue or get `Delta:Stop` on X2, so they are refused too. Only the operator's **Home** clears it: Home is `Emergency:Resume`, `G28`, `G90`, the motion setup, `Position`. |
+| A program's own `G28` | After a raw homing line completes, the app asks `Position` (as the Home button does) so the next line is checked against a known position. It does **not** send `G90` for the program: the coordinate mode stays the program's business, as in the legacy app. |
+| Connecting | Connecting **only asks questions** (`IsDelta`, `Infor`, `DeltaState`, on X2 also `Position`). It never sends `G90`, motion parameters or `Emergency:Resume`: a robot that was stopped before the app connected stays stopped until the operator homes it. Absolute mode and the cautious motion parameters are set by Home. |
+
+## Open conflicts (need a recording from real hardware)
+
+| # | Topic | Site says | Legacy app / firmware review says | v1 behaviour |
+|---|---|---|---|---|
+| 1 | `M501` / `M502` on X1, X2, X2 Plus | `M501` = load saved settings, `M502` = factory reset | X2 firmware review: swapped (`M501` = factory reset) | Not used by the app; console only |
+| 2 | `G2` / `G3` direction | X1/X2/X2 Plus: G2 clockwise. X3 and XS V4: G2 counter-clockwise. XS V5: G2 clockwise | X2 firmware review: G2 sweeps +X→+Y | Passed through untouched; simulator follows the site per model |
+| 3 | When `Ok` arrives for a move | Not stated (implied: on completion) | X3: on completion. X2: about 50 ms early unless `M504 E0` | Treat as "motion finished"; X2 simulator sends it early |
+| 4 | Replies without a trailing `Ok` (`Position`, `G93`, `M7`…) | Examples show the data line only | Legacy lists them as no-`Ok` | Per-command completion rule in the profile data |
+| 5 | Robot error prefix | X3: `Error:…`; XS: `Unknown:…`; X1/X2: nothing | `Unknown:` | Accept both |
+| 6 | X3 Ethernet default | Example `192.168.1.100:8844`; no default stated | `192.168.0.100:8844` | Port 8844 prefilled, IP typed by the user |
+| 7 | Slider X replies | No reply documented for any command | Legacy expects `Ok` after `M323` | Expect `Ok` with a timeout; simulator answers `Ok` |
+| 8 | X2 identity | `Infor` shown only for X3 / XS | `ROBOTMODEL` | Try `Infor`; if silent, the user picks the model |
+| 9 | Line length / queue depth on robots | Not stated | 80 characters, 50 commands | Keep lines ≤ 79 characters, one command in flight |
+| 10 | Delta X 2 home pose (what `Position` says right after `G28`) | The `Position` example reads `X0 Y0 Z-232.51 W0` (home angle −38.5° with the reviewed geometry) | X2 firmware review: home angle −33.472°, which is Z−238.00 | The app's joint check is never stricter than the pose the robot reports after homing; the simulator homes at Z−232.51 |
+| 11 | Delta X 3 `DeltaState` after a stop | Not stated | Simulator answers `Stop`; the `delta-x3-official` firmware branch answers only `Free/Running/Wait/Executed/Done` (so a stop latched before the app connected would go unnoticed) and does not answer at all while the E-stop button holds it (connecting would then fail with a timeout) | Trust what `DeltaState` says; a connect whose query times out fails and can be retried. Needs a recording: `DeltaState` after `Emergency:Stop`, and with the E-stop button pressed |
+
+A capture checklist for the project owner is in `docs/product-brief.md` §7.

@@ -1,0 +1,43 @@
+//! Link opener used by the engine: real links from `deltax-link`, simulated ones from
+//! `deltax-sim`.
+//!
+//! OWNER: lead (contract).
+
+use async_trait::async_trait;
+use deltax_contract::{LinkConfig, LinkOpener, OpenLink, Result};
+use deltax_link::SystemLinks;
+use deltax_sim::SimOptions;
+use std::path::PathBuf;
+
+pub(crate) struct EngineLinks {
+    system: SystemLinks,
+}
+
+impl EngineLinks {
+    pub(crate) fn new() -> Self {
+        Self {
+            system: SystemLinks::new(),
+        }
+    }
+}
+
+#[async_trait]
+impl LinkOpener for EngineLinks {
+    async fn open(&self, config: &LinkConfig) -> Result<OpenLink> {
+        match config {
+            // Every connect gets a fresh simulated device, as if it had just been powered on.
+            LinkConfig::Simulated { model } => deltax_sim::open_link(model, SimOptions::default()),
+            real => self.system.open(real).await,
+        }
+    }
+}
+
+/// The user's Documents folder, when the OS has one.
+pub(crate) fn documents_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE");
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME");
+    let documents = PathBuf::from(home?).join("Documents");
+    documents.is_dir().then_some(documents)
+}

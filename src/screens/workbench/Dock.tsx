@@ -1,0 +1,421 @@
+// The dock: registered panels as movable tabs (dockview). Shows the layout read by
+// layoutStore, falls back to the default when a stored layout cannot be used, and reports
+// every change so the layout saves itself.
+// OWNER: ui-workspace.
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type FunctionComponent,
+  type ReactNode,
+} from "react";
+import {
+  DockviewReact,
+  type DockviewApi,
+  type DockviewReadyEvent,
+  type DockviewTheme,
+  type IDockviewPanelHeaderProps,
+  type IDockviewPanelProps,
+  type IWatermarkPanelProps,
+  type SerializedDockview,
+} from "dockview-react";
+import "dockview-react/dist/styles/dockview.css";
+import { IconAlertTriangle, IconLayoutBoardSplit, IconX } from "@tabler/icons-react";
+import { useT } from "../../i18n";
+import { getPanel, listPanels, type PanelDef } from "../../workspace/panels";
+import { openPanel, resetDockLayout, setDockHost, useDock, type OpenPanelOptions } from "./dockHost";
+import { defaultPlan, makePanelId, panelKindOf } from "./layout";
+import { flushLayoutSave, markDockReset, markLayoutShown, noteDockChange, setLiveDock, useLayout } from "./layoutStore";
+import { panelTitle } from "./panelTitle";
+import "./dock.css";
+
+const THEME: DockviewTheme = {
+  name: "deltax",
+  className: "dockview-theme-deltax",
+  colorScheme: undefined,
+  gap: 0,
+  dndOverlayMounting: "absolute",
+  dndPanelOverlay: "group",
+  dndTabIndicator: "line",
+  tabGroupIndicator: "none",
+};
+
+const MIN_WIDTH = 220;
+const MIN_HEIGHT = 120;
+
+// ── panel content ──
+
+class PanelBoundary extends Component<{ children: ReactNode; onClose(): void }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[workbench] a panel stopped working", error, info.componentStack);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <PanelProblem
+        message={this.state.error.message}
+        onRetry={() => this.setState({ error: null })}
+        onClose={this.props.onClose}
+      />
+    );
+  }
+}
+
+function PanelProblem({ message, onRetry, onClose }: { message: string; onRetry?: () => void; onClose(): void }) {
+  const t = useT();
+  return (
+    <div className="wb-panel-problem" role="alert">
+      <IconAlertTriangle size={22} aria-hidden />
+      <div className="wb-panel-problem-title">{t("dock.crash.title")}</div>
+      <div className="wb-panel-problem-detail selectable">{message}</div>
+      <div className="row">
+        {onRetry && (
+          <button type="button" className="btn sm" onClick={onRetry}>
+            {t("common.retry")}
+          </button>
+        )}
+        <button type="button" className="btn sm" onClick={onClose}>
+          {t("dock.closePanel")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function makePanelComponent(kind: string): FunctionComponent<IDockviewPanelProps> {
+  function DockPanel({ api, params }: IDockviewPanelProps) {
+    const t = useT();
+    const def = getPanel(kind);
+    if (!def) return <PanelProblem message={t("dock.missing", { id: kind })} onClose={() => api.close()} />;
+    const Panel = def.component;
+    return (
+      <div className="wb-panel">
+        <PanelBoundary onClose={() => api.close()}>
+          <Panel panelId={api.id} params={params as Record<string, unknown> | undefined} />
+        </PanelBoundary>
+      </div>
+    );
+  }
+  DockPanel.displayName = `DockPanel(${kind})`;
+  return DockPanel;
+}
+
+/** Shared, growing component map: a panel registered later gets its renderer on demand. */
+const COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = {};
+function ensureComponent(kind: string) {
+  if (!COMPONENTS[kind]) COMPONENTS[kind] = makePanelComponent(kind);
+}
+
+function PanelTab({ api, params }: IDockviewPanelHeaderProps) {
+  const t = useT();
+  const def = getPanel(panelKindOf(api.id));
+  const Icon = def?.icon;
+  const custom = (params as { title?: unknown } | undefined)?.title;
+  const title = typeof custom === "string" && custom ? custom : def ? panelTitle(def) : api.id;
+  return (
+    <div
+      className="wb-tab"
+      title={title}
+      onMouseDown={(e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          api.close();
+        }
+      }}
+    >
+      {Icon && (
+        <span className="wb-tab-icon" aria-hidden>
+          <Icon size={14} stroke={1.8} />
+        </span>
+      )}
+      <span className="wb-tab-title">{title}</span>
+      <button
+        type="button"
+        className="wb-tab-close"
+        aria-label={t("dock.closePanelNamed", { name: title })}
+        title={t("dock.closePanel")}
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          api.close();
+        }}
+      >
+        <IconX size={12} />
+      </button>
+    </div>
+  );
+}
+
+/** Shown when every panel is closed: the way back in one click. */
+function EmptyDock(_props: IWatermarkPanelProps) {
+  const t = useT();
+  return (
+    <div className="wb-empty">
+      <IconLayoutBoardSplit size={28} stroke={1.5} aria-hidden />
+      <div className="wb-empty-title">{t("dock.empty.title")}</div>
+      <div className="wb-empty-hint">{t("dock.empty.hint")}</div>
+      <div className="wb-empty-panels">
+        {listPanels().map((def) => {
+          const Icon = def.icon;
+          return (
+            <button key={def.id} type="button" className="btn" onClick={() => openPanel(def.id)}>
+              <Icon size={15} stroke={1.8} />
+              {panelTitle(def)}
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" className="btn ghost sm" onClick={resetDockLayout}>
+        {t("dock.reset")}
+      </button>
+    </div>
+  );
+}
+
+// ── layout operations ──
+
+function kindPosition(panelId: string): PanelDef["defaultPosition"] | undefined {
+  return getPanel(panelKindOf(panelId))?.defaultPosition;
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(value, max));
+}
+
+function buildDefault(dv: DockviewApi) {
+  const plan = defaultPlan(listPanels());
+  const width = dv.width || 1000;
+  const height = dv.height || 640;
+  const base = { minimumWidth: MIN_WIDTH, minimumHeight: MIN_HEIGHT };
+  const anchor = plan.center[0];
+  plan.center.forEach((id, i) => {
+    ensureComponent(id);
+    dv.addPanel({ id, component: id, ...base, inactive: i > 0, ...(i > 0 ? { position: { referencePanel: anchor } } : {}) });
+  });
+  plan.bottom.forEach((id, i) => {
+    ensureComponent(id);
+    dv.addPanel({
+      id,
+      component: id,
+      ...base,
+      inactive: true,
+      ...(i === 0
+        ? { position: { referencePanel: anchor, direction: "below" as const }, initialHeight: clamp(Math.round(height * 0.34), 140, 320) }
+        : { position: { referencePanel: plan.bottom[0] } }),
+    });
+  });
+  plan.right.forEach((id, i) => {
+    ensureComponent(id);
+    dv.addPanel({
+      id,
+      component: id,
+      ...base,
+      inactive: true,
+      ...(i === 0
+        ? { position: { direction: "right" as const }, initialWidth: clamp(Math.round(width * 0.3), 260, 380) }
+        : { position: { referencePanel: plan.right[0] } }),
+    });
+  });
+  if (anchor) dv.getPanel(anchor)?.api.setActive();
+}
+
+/**
+ * Show a stored layout, or the default when there is none or it cannot be restored.
+ * Returns what is on screen now: the stored layout, or null for the default.
+ */
+function showLayout(dv: DockviewApi, stored: SerializedDockview | null): SerializedDockview | null {
+  dv.clear();
+  if (stored) {
+    try {
+      const copy = JSON.parse(JSON.stringify(stored)) as SerializedDockview;
+      Object.keys(copy.panels).forEach((id) => ensureComponent(panelKindOf(id)));
+      dv.fromJSON(copy);
+      if (dv.panels.length > 0) return stored;
+    } catch (e) {
+      console.warn("[workbench] the stored layout could not be restored; using the default", e);
+    }
+    dv.clear();
+  }
+  buildDefault(dv);
+  return null;
+}
+
+/**
+ * A group that already works as the side column ("right") or the bottom strip ("bottom"):
+ * it lies on that edge, spans most of it, and is not the whole dock. Panels that belong
+ * there join it, so adding a panel after rearranging does not squeeze in yet another column.
+ */
+function edgeGroup(dv: DockviewApi, edge: "right" | "bottom") {
+  const boxes = dv.groups.map((group) => ({ group, box: group.element.getBoundingClientRect() }));
+  if (boxes.length < 2) return undefined;
+  const left = Math.min(...boxes.map((b) => b.box.left));
+  const right = Math.max(...boxes.map((b) => b.box.right));
+  const top = Math.min(...boxes.map((b) => b.box.top));
+  const bottom = Math.max(...boxes.map((b) => b.box.bottom));
+  const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+  return boxes.find(({ box }) =>
+    edge === "right"
+      ? near(box.right, right) && !near(box.left, left) && box.height >= (bottom - top) * 0.8
+      : near(box.bottom, bottom) && !near(box.top, top) && box.width >= (right - left) * 0.5,
+  )?.group;
+}
+
+function addPanel(dv: DockviewApi, kind: string, options?: OpenPanelOptions) {
+  const def = getPanel(kind);
+  if (!def) return;
+  const id = makePanelId(kind, options?.instance);
+  const existing = dv.getPanel(id);
+  if (existing) {
+    if (options?.params) existing.api.updateParameters(options.params);
+    existing.api.setActive();
+    return;
+  }
+  ensureComponent(kind);
+  const base = { id, component: kind, params: options?.params, minimumWidth: MIN_WIDTH, minimumHeight: MIN_HEIGHT };
+  if (dv.panels.length === 0) {
+    dv.addPanel(base);
+    return;
+  }
+  // Join the panels that share its default area; otherwise use or open that area.
+  const sibling = dv.panels.find((p) => kindPosition(p.id) === def.defaultPosition);
+  if (sibling) {
+    dv.addPanel({ ...base, position: { referenceGroup: sibling.group } });
+    return;
+  }
+  const main = dv.panels.find((p) => kindPosition(p.id) === "center") ?? dv.panels[0];
+  if (def.defaultPosition === "center") {
+    dv.addPanel({ ...base, position: { referenceGroup: main.group } });
+    return;
+  }
+  const area = edgeGroup(dv, def.defaultPosition);
+  if (area) {
+    dv.addPanel({ ...base, position: { referenceGroup: area } });
+  } else if (def.defaultPosition === "right") {
+    dv.addPanel({
+      ...base,
+      position: { direction: "right" },
+      initialWidth: clamp(Math.round((dv.width || 1000) * 0.3), 260, 380),
+    });
+  } else {
+    dv.addPanel({
+      ...base,
+      position: { referencePanel: main.id, direction: "below" },
+      initialHeight: clamp(Math.round((dv.height || 640) * 0.34), 140, 320),
+    });
+  }
+}
+
+function syncOpenKinds(dv: DockviewApi) {
+  const kinds = [...new Set(dv.panels.map((p) => panelKindOf(p.id)))];
+  const prev = useDock.getState().openKinds;
+  if (prev.length === kinds.length && prev.every((k, i) => k === kinds[i])) return;
+  useDock.setState({ openKinds: kinds });
+}
+
+// ── component ──
+
+listPanels().forEach((def) => ensureComponent(def.id));
+
+export function Dock() {
+  const [dv, setDv] = useState<DockviewApi | null>(null);
+  const [shown, setShown] = useState(false);
+  const loaded = useLayout((s) => s.loaded);
+  const revision = useLayout((s) => s.revision);
+  const restoring = useRef(false);
+  /** True once a layout is on screen; before that there is nothing worth saving. */
+  const showing = useRef(false);
+  /** The dock's size at the last layout report: tells a re-layout from a rearrangement. */
+  const size = useRef({ width: 0, height: 0 });
+
+  const onReady = useCallback((e: DockviewReadyEvent) => setDv(e.api), []);
+
+  // Report the live layout and save (debounced) every change the operator makes. Declared
+  // before the effect that shows a layout: that one needs the live layout to be readable.
+  useEffect(() => {
+    if (!dv) return;
+    setLiveDock(() => {
+      if (!showing.current) return undefined;
+      try {
+        return dv.panels.length ? dv.toJSON() : null;
+      } catch {
+        return undefined;
+      }
+    });
+    const subs = [
+      dv.onDidLayoutChange(() => {
+        syncOpenKinds(dv);
+        if (restoring.current) return;
+        const resized = dv.width !== size.current.width || dv.height !== size.current.height;
+        size.current = { width: dv.width, height: dv.height };
+        noteDockChange(resized);
+      }),
+      dv.onDidAddPanel(() => syncOpenKinds(dv)),
+      dv.onDidRemovePanel(() => syncOpenKinds(dv)),
+    ];
+    return () => {
+      subs.forEach((s) => s.dispose());
+      flushLayoutSave();
+      setLiveDock(null);
+      showing.current = false;
+    };
+  }, [dv]);
+
+  /** Put a layout on screen (null = the default) and tell the store that nothing changed yet. */
+  const show = useCallback((dock: DockviewApi, stored: SerializedDockview | null) => {
+    restoring.current = true;
+    let source: SerializedDockview | null = null;
+    try {
+      source = showLayout(dock, stored);
+    } finally {
+      restoring.current = false;
+    }
+    showing.current = true;
+    size.current = { width: dock.width, height: dock.height };
+    markLayoutShown(source);
+    syncOpenKinds(dock);
+  }, []);
+
+  // Show the layout that was read: on mount and whenever another project's layout arrives.
+  useEffect(() => {
+    if (!dv || !loaded) return;
+    show(dv, useLayout.getState().dock);
+    setShown(true);
+  }, [dv, loaded, revision, show]);
+
+  // Let menus, the palette and other modules open panels once a layout is on screen.
+  useEffect(() => {
+    if (!dv || !shown) return;
+    setDockHost({
+      openPanel: (kind, options) => addPanel(dv, kind, options),
+      closePanel: (id) => dv.getPanel(id)?.api.close(),
+      resetLayout: () => {
+        show(dv, null);
+        markDockReset();
+      },
+    });
+    return () => setDockHost(null);
+  }, [dv, shown, show]);
+
+  return (
+    <div className="wb-dock">
+      <DockviewReact
+        theme={THEME}
+        components={COMPONENTS}
+        defaultTabComponent={PanelTab}
+        watermarkComponent={EmptyDock}
+        onReady={onReady}
+        disableFloatingGroups
+        singleTabMode="default"
+        scrollbars="native"
+      />
+    </div>
+  );
+}

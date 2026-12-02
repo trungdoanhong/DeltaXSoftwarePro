@@ -1,0 +1,172 @@
+//! The seam between device *protocols* (what to say to a model and how to read its replies)
+//! and the device *runtime* (sessions, queue, timeouts). `deltax-protocol` implements these
+//! traits; `deltax-device` drives them. Everything here is pure and synchronous.
+//!
+//! ```text
+//! action / raw line ──encode / prepare_raw──▶ Outgoing ──(written)──▶ on_sent
+//! received line ─────on_line──▶ LineClass (ack / data / error / unsolicited) + state update
+//! ```
+
+use crate::error::Result;
+use crate::types::{
+    CommandOrigin, DeviceAction, DeviceIdentity, DeviceKind, DeviceOptions, DeviceState,
+    ProfileInfo, ReferenceItem, SafetySettings,
+};
+use std::sync::Arc;
+
+/// What ends a command on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Completion {
+    /// The acknowledgement line (`Ok`, or the device's configured completion text) or an
+    /// error line ends it. Data lines may come first.
+    Ack,
+    /// A data line answers it and no acknowledgement follows (`Position`, `M317`, …).
+    Reply,
+    /// The device sends nothing back: complete as soon as the line is written.
+    Immediate,
+}
+
+/// One line ready for the wire, with everything the broker needs to supervise it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outgoing {
+    /// Without terminator. Never longer than the model's line limit.
+    pub line: String,
+    pub completion: Completion,
+    pub timeout_ms: u64,
+    pub class: CommandClass,
+}
+
+/// What a line does to the device — decides who may send it in which cell mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandClass {
+    /// Only reads state (`Position`, `M317`, identity). Allowed for every origin while a
+    /// program runs.
+    Query,
+    /// Changes device state without moving an axis (tool on/off, outputs, motion settings,
+    /// modes). Refused for manual / AI / remote origins while a program runs.
+    Change,
+    /// Makes the machine move. Same restriction as `Change`; in addition a motion command
+    /// that times out is never resent and leaves the position untrusted.
+    Motion,
+}
+
+/// How a received line relates to the command in flight.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LineClass {
+    /// Completes the in-flight command successfully.
+    Ack,
+    /// Data for the in-flight command; `done` = it also completes it ([`Completion::Reply`]).
+    Data { done: bool },
+    /// Fails the in-flight command (`Unknown:…`, `Error:…`).
+    Error { message: String },
+    /// Not tied to a command: automatic report, boot banner, emergency state…
+    Unsolicited,
+}
+
+/// One handshake to try on an unknown link.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProbeStep {
+    /// `IsDelta`, `IsXConveyor`, …
+    pub send: String,
+    /// Exact expected reply, trimmed (`YesDelta`).
+    pub expect: String,
+    pub kind: DeviceKind,
+    /// Profile to use for the identity queries after this handshake matched.
+    pub profile: String,
+    pub timeout_ms: u64,
+}
+
+/// Everything `encode` / `prepare_raw` may look at.
+pub struct EncodeCtx<'a> {
+    pub state: &'a DeviceState,
+    pub safety: &'a SafetySettings,
+    pub options: &'a DeviceOptions,
+    pub origin: &'a CommandOrigin,
+}
+
+/// One device model's wire dialect. Pure and synchronous; all state lives in [`DeviceState`]
+/// owned by the caller.
+pub trait Protocol: Send + Sync {
+    fn info(&self) -> &ProfileInfo;
+
+    /// State of a freshly connected device (nothing known, not homed, position untrusted).
+    fn initial_state(&self) -> DeviceState;
+
+    /// The handshake for this profile (used when connecting a configured device).
+    fn handshake(&self) -> ProbeStep;
+
+    /// Identity queries to send right after the handshake (`Infor`, `FirmwareVersion`, …).
+    fn identify(&self) -> Vec<Outgoing>;
+
+    /// Fold the replies of one identity query into `identity`.
+    fn on_identity(&self, identity: &mut DeviceIdentity, query: &str, replies: &[String]);
+
+    /// Lines to send once identified, before the device is reported Connected: read the
+    /// position and settings, apply cautious motion parameters when asked.
+    fn on_connect(&self, safety: &SafetySettings, options: &DeviceOptions) -> Vec<Outgoing>;
+
+    /// Turn a typed action into wire lines. Validates against the profile and the state:
+    /// `unsupported`, `invalidArgument`, `notHomed`, `outOfWorkspace`.
+    fn encode(&self, action: &DeviceAction, ctx: &EncodeCtx<'_>) -> Result<Vec<Outgoing>>;
+
+    /// Check a raw line typed by the operator or sent by a script, and decide how it
+    /// completes. Same safety checks as `encode` where the line can be understood
+    /// (motion before homing, target outside the workspace, line too long).
+    fn prepare_raw(&self, line: &str, ctx: &EncodeCtx<'_>) -> Result<Outgoing>;
+
+    /// The line was written: track modal state (absolute/relative, feed, motion target,
+    /// `moving`, homing in progress…).
+    fn on_sent(&self, state: &mut DeviceState, line: &str);
+
+    /// A line arrived. `in_flight` is the text of the command awaiting completion, if any.
+    /// Updates `state` from data and unsolicited reports.
+    fn on_line(&self, state: &mut DeviceState, in_flight: Option<&str>, line: &str) -> LineClass;
+
+    /// The in-flight command finished (`ok` = acknowledged, not rejected): commit what it
+    /// implied (position reached, homed, tool state).
+    fn on_complete(&self, state: &mut DeviceState, line: &str, ok: bool);
+
+    /// Lines worth sending right after the **raw** line `line` completed, to bring the app
+    /// and the device to the same known state: what the line implied but its reply did not
+    /// say (the position after a `G28` sent by a script or typed in the console), and the
+    /// mode a homed robot is expected to be in (`G90`). `state` is the state after
+    /// [`Protocol::on_complete`]. The broker sends them next, ahead of anything already
+    /// queued, as the app's own commands (`CommandOrigin::System`). Typed actions carry
+    /// their own lines and are not followed up. Only [`CommandClass::Query`] and
+    /// [`CommandClass::Change`] lines are sent, never a motion; return nothing when
+    /// nothing is missing.
+    fn follow_up(
+        &self,
+        _state: &DeviceState,
+        _line: &str,
+        _safety: &SafetySettings,
+    ) -> Vec<Outgoing> {
+        Vec::new()
+    }
+
+    /// A timeout, a stop or a dropped link: nothing about the motion state can be trusted.
+    fn on_uncertain(&self, state: &mut DeviceState);
+
+    /// Lines for an immediate stop, sent out of band by the broker (may be empty when the
+    /// firmware has no stop command).
+    fn stop_lines(&self) -> Vec<Outgoing>;
+
+    /// The profile's firmware commands for the in-app reference and autocomplete.
+    fn reference(&self) -> Vec<ReferenceItem>;
+}
+
+/// The set of device profiles a build knows. Implemented by `deltax-protocol`
+/// (`ProfileRegistry`); tests may provide their own.
+pub trait ProfileSource: Send + Sync {
+    fn list(&self) -> Vec<ProfileInfo>;
+
+    fn get(&self, profile_id: &str) -> Option<Arc<dyn Protocol>>;
+
+    /// Distinct handshakes to try on an unknown link, most common device first.
+    fn probe_steps(&self) -> Vec<ProbeStep>;
+
+    /// Pick the profile for a device that answered the handshake of `kind` with `identity`
+    /// (e.g. Delta X 2 vs Delta X 3 by model string, conveyor variants by firmware version).
+    /// `None` when the identity is not enough to tell.
+    fn match_profile(&self, kind: DeviceKind, identity: &DeviceIdentity) -> Option<String>;
+}

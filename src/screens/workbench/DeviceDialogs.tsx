@@ -1,0 +1,324 @@
+// Dialogs opened from a device's menu in the rail: rename, edit link, remove.
+// OWNER: ui-workspace.
+import { useId, useState } from "react";
+import { IconAlertTriangle, IconInfoCircle } from "@tabler/icons-react";
+import { api } from "../../api";
+import { toApiError } from "../../api/errors";
+import type { ApiError, DeviceInfo, LinkConfig } from "../../api/types";
+import { Segmented } from "../../features/ui/controls";
+import { Dialog } from "../../features/ui/Dialog";
+import { useT } from "../../i18n";
+import { useApp, useProfile } from "../../store/app";
+import { ui } from "../../store/ui";
+import { BAUD_RATES, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, parseTcpPort } from "./deviceForm";
+
+function errorText(t: (key: string) => string, error: ApiError): string {
+  const key = `error.${error.code}`;
+  const text = t(key);
+  return text === key ? error.message : text;
+}
+
+// ── rename ──
+
+export function RenameDeviceDialog({ device, onClose }: { device: DeviceInfo; onClose(): void }) {
+  const t = useT();
+  const inputId = useId();
+  const devices = useApp((s) => s.devices);
+  const others = Object.values(devices)
+    .filter((d) => d.config.id !== device.config.id)
+    .map((d) => d.config.name);
+  const [name, setName] = useState(device.config.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const problem = deviceNameProblem(name, others);
+  const unchanged = name.trim() === device.config.name;
+
+  const save = async () => {
+    if (busy || problem) return;
+    if (unchanged) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.updateDevice({ ...device.config, name: name.trim() });
+      onClose();
+    } catch (e) {
+      setError(toApiError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      title={t("device.rename.title")}
+      onClose={onClose}
+      busy={busy}
+      width={400}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </button>
+          <button type="button" className="btn primary" onClick={() => void save()} disabled={busy || problem !== null}>
+            {t("common.rename")}
+          </button>
+        </>
+      }
+    >
+      <div className="field">
+        <label htmlFor={inputId}>{t("device.name")}</label>
+        <input
+          id={inputId}
+          className="input"
+          value={name}
+          maxLength={MAX_DEVICE_NAME + 10}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError(null);
+          }}
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void save();
+          }}
+        />
+        {problem && name.trim() !== "" && <div className="ws-field-error">{t(problem, { max: MAX_DEVICE_NAME })}</div>}
+        {error && (
+          <div className="ws-field-error" role="alert">
+            {errorText(t, error)}
+          </div>
+        )}
+      </div>
+      <div className="ws-hint">{t("device.rename.hint", { id: device.config.id })}</div>
+    </Dialog>
+  );
+}
+
+// ── edit link ──
+
+type LinkType = "serial" | "tcp";
+
+export function EditLinkDialog({ device, onClose }: { device: DeviceInfo; onClose(): void }) {
+  const t = useT();
+  const ids = { port: useId(), baud: useId(), host: useId(), tcpPort: useId() };
+  const ports = useApp((s) => s.ports);
+  const profile = useProfile(device.config.profile);
+  const link = device.config.link;
+  const simulated = link.type === "simulated";
+  const live = device.connection !== "disconnected";
+
+  const [type, setType] = useState<LinkType>(link.type === "tcp" ? "tcp" : "serial");
+  const [port, setPort] = useState(link.type === "serial" ? link.port : (ports[0]?.name ?? ""));
+  const [baud, setBaud] = useState(link.type === "serial" ? link.baud : (profile?.baud ?? 115200));
+  const [host, setHost] = useState(link.type === "tcp" ? link.host : (profile?.tcp?.host ?? ""));
+  const [tcpPort, setTcpPort] = useState(String(link.type === "tcp" ? link.port : (profile?.tcp?.port ?? 8844)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  const hostError = type === "tcp" ? hostProblem(host) : null;
+  const tcpPortValue = parseTcpPort(tcpPort);
+  const next: LinkConfig | null =
+    type === "serial"
+      ? port
+        ? { type: "serial", port, baud }
+        : null
+      : hostError === null && tcpPortValue !== null
+        ? { type: "tcp", host: host.trim(), port: tcpPortValue }
+        : null;
+  const unchanged = next !== null && JSON.stringify(next) === JSON.stringify(link);
+  const bauds = BAUD_RATES.includes(baud) ? BAUD_RATES : [...BAUD_RATES, baud].sort((a, b) => a - b);
+  const portKnown = ports.some((p) => p.name === port);
+
+  const save = async () => {
+    if (busy || !next) return;
+    if (unchanged) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      // The core refuses to rewire a live device: close the session first, as announced.
+      if (live) await api.disconnectDevice(device.config.id);
+      await api.updateDevice({ ...device.config, link: next });
+      ui.toast("success", t("device.link.saved", { name: device.config.name }));
+      onClose();
+    } catch (e) {
+      setError(toApiError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (simulated) {
+    return (
+      <Dialog
+        open
+        title={t("device.link.title", { name: device.config.name })}
+        onClose={onClose}
+        width={420}
+        footer={
+          <button type="button" className="btn" onClick={onClose}>
+            {t("common.close")}
+          </button>
+        }
+      >
+        <div className="ws-note">
+          <IconInfoCircle size={16} aria-hidden />
+          <div>{t("device.link.simulated")}</div>
+        </div>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      title={t("device.link.title", { name: device.config.name })}
+      onClose={onClose}
+      busy={busy}
+      width={440}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </button>
+          <button type="button" className="btn primary" onClick={() => void save()} disabled={busy || !next}>
+            {t(live && !unchanged ? "device.link.saveLive" : "common.save")}
+          </button>
+        </>
+      }
+    >
+      <div className="wb-form">
+        <Segmented<LinkType>
+          label={t("device.link.type")}
+          value={type}
+          options={[
+            { value: "serial", label: t("device.link.serial") },
+            { value: "tcp", label: t("device.link.tcp") },
+          ]}
+          onChange={(value) => {
+            setType(value);
+            setError(null);
+          }}
+        />
+        {type === "serial" ? (
+          <div className="wb-form-row">
+            <div className="field grow">
+              <label htmlFor={ids.port}>{t("device.link.port")}</label>
+              <select id={ids.port} className="select" value={port} onChange={(e) => setPort(e.target.value)}>
+                {!port && <option value="">{t("device.link.port.none")}</option>}
+                {port && !portKnown && <option value={port}>{t("device.link.port.missing", { port })}</option>}
+                {ports.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.label && p.label !== p.name ? `${p.name} — ${p.label}` : p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={ids.baud}>{t("device.link.baud")}</label>
+              <select id={ids.baud} className="select" value={String(baud)} onChange={(e) => setBaud(Number(e.target.value))}>
+                {bauds.map((b) => (
+                  <option key={b} value={String(b)}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        ) : (
+          <div className="wb-form-row">
+            <div className="field grow">
+              <label htmlFor={ids.host}>{t("device.link.host")}</label>
+              <input
+                id={ids.host}
+                className="input"
+                value={host}
+                placeholder="192.168.1.20"
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => setHost(e.target.value)}
+              />
+            </div>
+            <div className="field wb-field-port">
+              <label htmlFor={ids.tcpPort}>{t("device.link.tcpPort")}</label>
+              <input
+                id={ids.tcpPort}
+                className="input"
+                inputMode="numeric"
+                value={tcpPort}
+                autoComplete="off"
+                onChange={(e) => setTcpPort(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+        {type === "tcp" && host.trim() !== "" && hostError && <div className="ws-field-error">{t(hostError)}</div>}
+        {type === "tcp" && tcpPort.trim() !== "" && tcpPortValue === null && (
+          <div className="ws-field-error">{t("device.error.port")}</div>
+        )}
+        {live && !unchanged && (
+          <div className="ws-note warn">
+            <IconAlertTriangle size={16} aria-hidden />
+            <div>{t("device.link.liveNote")}</div>
+          </div>
+        )}
+        {error && (
+          <div className="ws-field-error" role="alert">
+            {errorText(t, error)}
+          </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+// ── remove ──
+
+export function RemoveDeviceDialog({ device, onClose }: { device: DeviceInfo; onClose(): void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const usedBy = useApp((s) => Object.values(s.programs).filter((p) => p.defaultDevice === device.config.id).length);
+
+  const remove = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.removeDevice(device.config.id);
+      onClose();
+    } catch (e) {
+      ui.toastError(e);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      title={t("device.remove.title", { name: device.config.name })}
+      onClose={onClose}
+      strict
+      busy={busy}
+      width={420}
+      footer={
+        <>
+          <button type="button" className="btn" data-autofocus onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </button>
+          <button type="button" className="btn danger" onClick={() => void remove()} disabled={busy}>
+            {t("device.remove.yes")}
+          </button>
+        </>
+      }
+    >
+      <p>{t(device.connection === "disconnected" ? "device.remove.body" : "device.remove.bodyLive")}</p>
+      {usedBy > 0 && <p className="muted">{t("device.remove.programs", { n: usedBy })}</p>}
+    </Dialog>
+  );
+}

@@ -1,0 +1,20 @@
+[package]
+name = "deltax-link"
+description = "Serial and TCP line links, port listing and hot-plug watching"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+deltax-contract.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+serialport.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+# openpty / termios for the serial tests on pseudo terminals.
+libc = "0.2"

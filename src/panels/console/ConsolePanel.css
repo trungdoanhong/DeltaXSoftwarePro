@@ -1,0 +1,237 @@
+/* Console panel (ui-core). Tokens only. Labels fold away when the panel is narrow. */
+.con {
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  container-type: inline-size;
+  container-name: con;
+}
+
+/* ── toolbar ── */
+.con-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  min-height: var(--h-tabbar);
+  padding: var(--gap-xs) var(--gap-sm);
+  border-bottom: 1px solid var(--border);
+}
+.con-scope {
+  flex: 0 1 190px;
+  min-width: 96px;
+  height: var(--h-control-sm);
+  font-size: var(--font-size-sm);
+}
+.con-filter {
+  flex: 1 1 120px;
+  min-width: 72px;
+  max-width: 280px;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  height: var(--h-control-sm);
+  padding: 0 var(--gap-sm);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-3);
+}
+.con-filter:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.con-filter svg {
+  flex: none;
+}
+.con-filter input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: var(--font-size-sm);
+  color: var(--text);
+}
+.con-filter input::placeholder {
+  color: var(--text-3);
+}
+.con-filter-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+}
+.con-filter-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.con-bar .btn {
+  flex: none;
+  color: var(--text-2);
+}
+.con-toggle[aria-pressed="true"] {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+.con-bar-end {
+  flex: none;
+  display: flex;
+  gap: var(--gap-xs);
+  margin-left: auto;
+}
+@container con (max-width: 640px) {
+  .con-label {
+    display: none;
+  }
+  .con-bar .btn.sm,
+  .con-cmd .btn.sm {
+    width: var(--h-control-sm);
+    padding: 0;
+  }
+}
+
+/* ── log ── */
+.con-log-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.con-log {
+  height: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-log);
+  line-height: 20px;
+  outline-offset: -2px;
+}
+.con-size {
+  position: relative;
+  width: 100%;
+}
+.con-rows {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.con-row {
+  display: flex;
+  gap: 1ch;
+  min-height: 20px;
+  padding: 0 var(--gap-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.con-row:hover {
+  background: var(--bg-hover);
+}
+.con-row[data-selected="true"] {
+  background: var(--accent-bg);
+}
+.con-ts,
+.con-dev {
+  flex: none;
+  color: var(--meta);
+}
+.con-dev {
+  /* As wide as the longest device name (set by the panel), so the lines stay aligned. */
+  width: var(--con-dev-width, auto);
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.con-mark {
+  flex: none;
+  width: 1ch;
+  text-align: center;
+  color: var(--meta);
+  user-select: none;
+}
+.con-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.con-row[data-dir="tx"] .con-mark,
+.con-row[data-dir="tx"] .con-text {
+  color: var(--tx);
+}
+.con-row[data-dir="rx"] .con-mark,
+.con-row[data-dir="rx"] .con-text {
+  color: var(--rx);
+}
+.con-row[data-dir="info"] .con-text {
+  color: var(--meta);
+}
+.con-row[data-dir="error"] .con-mark,
+.con-row[data-dir="error"] .con-text {
+  color: var(--danger);
+}
+.con-origin {
+  flex: none;
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  color: var(--meta);
+  user-select: none;
+}
+.con-empty {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: var(--gap-lg);
+  font-family: var(--font-ui);
+  font-size: var(--font-size);
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-3);
+}
+.con-latest {
+  position: absolute;
+  right: var(--gap-lg);
+  bottom: var(--gap-sm);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow);
+}
+
+/* ── command line ── */
+.con-cmd {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-xs) var(--gap-sm);
+  border-top: 1px solid var(--border);
+}
+.con-prompt {
+  flex: 0 1 auto;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}
+.con-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-log);
+}
+.con-input::placeholder {
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}
+.con-cmd .btn {
+  flex: none;
+}

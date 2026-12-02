@@ -1,0 +1,19 @@
+/* App root (ui-core). */
+
+/* `?panel=<id>`: one panel filling the window (dev aid). */
+.app-solo {
+  height: 100%;
+}
+
+/* First paint, before the core's snapshot has arrived: stay quiet, then show a spinner. */
+.app-loading .ui-spin {
+  opacity: 0;
+  animation:
+    ui-spin 0.9s linear infinite,
+    app-loading-in 0.2s ease-out 0.4s forwards;
+}
+@keyframes app-loading-in {
+  to {
+    opacity: 1;
+  }
+}

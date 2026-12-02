@@ -1,0 +1,1192 @@
+//! Data shapes shared by every crate and mirrored 1:1 in `src/api/types.ts`.
+//!
+//! Rules: serde camelCase; tagged enums use `"type"`; timestamps are `u64` milliseconds since
+//! the Unix epoch; lengths are millimetres, speeds mm/s, accelerations mm/s².
+
+use crate::error::{Error, ErrorCode};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Project-unique device id chosen by the app: `robot0`, `conveyor0`, `encoder0`, `slider0`,
+/// `device0`. It is also the device prefix in GScript (`robot0 G01 X10`).
+pub type DeviceId = String;
+/// Program id = file stem inside the project's `programs/` folder. One worker per program.
+pub type ProgramId = String;
+pub type CommandId = u64;
+
+/// Milliseconds since the Unix epoch.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+// ───────────────────────────── App & settings ─────────────────────────────
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+    pub os: String,
+    pub arch: String,
+    pub data_dir: String,
+    /// Default parent folder for new projects.
+    pub projects_dir: String,
+    pub debug_build: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    En,
+    Vi,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// App-wide settings (not per project). Stored in `<data_dir>/settings.json`.
+/// Every field has a default so old files keep loading.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub language: Language,
+    pub theme: Theme,
+    pub safety: SafetySettings,
+    pub jog: JogSettings,
+    pub console: ConsoleSettings,
+    /// Changed only through the dedicated `mcp_*` calls, never through `set_settings`.
+    pub mcp: McpSettings,
+    pub updates: UpdateSettings,
+    /// The first-run "import from Delta X Software" offer was answered.
+    pub legacy_import_offered: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SafetySettings {
+    /// Block motion until the device is homed (safety rule 7).
+    pub require_home: bool,
+    /// Apply the profile's cautious motion parameters each time a robot is homed (rule 13).
+    pub cautious_motion: bool,
+    /// Reply time limit for non-motion commands.
+    pub command_timeout_ms: u64,
+    /// Upper bound for one motion command (homing, long moves).
+    pub motion_timeout_ms: u64,
+    /// Send the handshake to serial ports automatically to recognise devices.
+    pub auto_probe_ports: bool,
+}
+
+impl Default for SafetySettings {
+    fn default() -> Self {
+        Self {
+            require_home: true,
+            cautious_motion: true,
+            command_timeout_ms: 5_000,
+            motion_timeout_ms: 60_000,
+            auto_probe_ports: true,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct JogSettings {
+    /// Step sizes offered by the control panel (mm).
+    pub steps: Vec<f64>,
+    pub step: f64,
+    /// Feed used for jog moves (mm/s).
+    pub feed: f64,
+}
+
+impl Default for JogSettings {
+    fn default() -> Self {
+        Self {
+            steps: vec![0.1, 1.0, 5.0, 10.0, 50.0],
+            step: 5.0,
+            feed: 100.0,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ConsoleSettings {
+    pub timestamps: bool,
+    /// Show lines the app sends on its own (status polls, handshake).
+    pub show_system: bool,
+}
+
+impl Default for ConsoleSettings {
+    fn default() -> Self {
+        Self {
+            timestamps: true,
+            show_system: false,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct McpSettings {
+    /// Built-in MCP server (loopback only). Off by default.
+    pub enabled: bool,
+    /// AI may move devices / run programs. Off = read-only tools only.
+    pub allow_control: bool,
+    pub port: u16,
+}
+
+impl Default for McpSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            allow_control: false,
+            port: 38440,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpdateSettings {
+    pub auto_check: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self { auto_check: true }
+    }
+}
+
+/// Live state of the built-in MCP server. `token` is shown to the user so they can paste the
+/// client config; it is never exposed through MCP itself.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStatus {
+    pub enabled: bool,
+    pub running: bool,
+    pub allow_control: bool,
+    pub port: u16,
+    /// `http://127.0.0.1:<port>/mcp` while running.
+    pub url: Option<String>,
+    pub token: Option<String>,
+    /// Ready-to-paste client config (JSON) for stdio clients such as Claude Desktop.
+    pub client_config: Option<String>,
+    pub last_error: Option<String>,
+}
+
+/// One AI tool call, shown in the UI activity chip.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpActivity {
+    pub ts: u64,
+    pub tool: String,
+    /// Short human summary, e.g. `send_device_command robot0 "G28"`.
+    pub summary: String,
+    pub ok: bool,
+    /// The tool can change device/program state (needs "Allow AI control").
+    pub control: bool,
+}
+
+// ───────────────────────────── Links & ports ─────────────────────────────
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum LinkConfig {
+    /// 8N1, no flow control. `port` is the OS name (`COM5`, `/dev/cu.usbserial-10`).
+    Serial {
+        port: String,
+        baud: u32,
+    },
+    Tcp {
+        host: String,
+        port: u16,
+    },
+    /// Built-in simulator; `model` is a profile id (`delta-x-3`, `x-conveyor`, …).
+    Simulated {
+        model: String,
+    },
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PortKind {
+    Usb,
+    Bluetooth,
+    Builtin,
+    Virtual,
+    #[default]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PortInfo {
+    /// OS port name, the value to put in [`LinkConfig::Serial`].
+    pub name: String,
+    /// Friendly label: USB product name when known, else the port name.
+    pub label: String,
+    pub kind: PortKind,
+    pub vid: Option<u16>,
+    pub pid: Option<u16>,
+    pub serial_number: Option<String>,
+    pub manufacturer: Option<String>,
+    pub product: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceKind {
+    Robot,
+    Conveyor,
+    Encoder,
+    Slider,
+    /// Any line-based device without a profile (raw console + scripts only).
+    Generic,
+}
+
+impl DeviceKind {
+    /// Id prefix for new devices of this kind (`robot` → `robot0`, `robot1`, …).
+    pub fn id_prefix(self) -> &'static str {
+        match self {
+            DeviceKind::Robot => "robot",
+            DeviceKind::Conveyor => "conveyor",
+            DeviceKind::Encoder => "encoder",
+            DeviceKind::Slider => "slider",
+            DeviceKind::Generic => "device",
+        }
+    }
+}
+
+/// What the device said about itself during the handshake.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceIdentity {
+    /// Raw handshake reply (`YesDelta`, `YesXConveyor`, …).
+    pub handshake: String,
+    pub model: Option<String>,
+    pub firmware: Option<String>,
+    /// Other identification replies, keyed by the query (`IMEI`, `MainboardVersion`, …).
+    pub extra: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeResult {
+    pub link: LinkConfig,
+    pub kind: DeviceKind,
+    /// Best matching profile id, when the identity is enough to tell.
+    pub profile: Option<String>,
+    pub identity: DeviceIdentity,
+}
+
+/// One row of the start screen: a port and what was found on it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedDevice {
+    pub port: PortInfo,
+    /// `None` when the port was not probed (busy, skipped) or nothing answered.
+    pub probe: Option<ProbeResult>,
+    pub error: Option<Error>,
+    /// A device of the open project already bound to this port.
+    pub device: Option<DeviceId>,
+}
+
+// ───────────────────────────── Profiles ─────────────────────────────
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+    W,
+    U,
+    V,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AxisRange {
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Reachable volume of a delta robot: a cylinder (XY radius, Z range) plus extra-axis ranges.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Workspace {
+    pub radius: f64,
+    pub z_min: f64,
+    pub z_max: f64,
+    pub w: Option<AxisRange>,
+    pub u: Option<AxisRange>,
+    pub v: Option<AxisRange>,
+}
+
+/// Motion parameters. `None` = leave unchanged / not supported by the model.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MotionParams {
+    /// Feed (mm/s).
+    pub feed: Option<f64>,
+    /// Acceleration (mm/s²).
+    pub accel: Option<f64>,
+    /// Jerk (mm/s³).
+    pub jerk: Option<f64>,
+    /// Start speed (mm/s).
+    pub start_speed: Option<f64>,
+    /// End speed (mm/s).
+    pub end_speed: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionCaps {
+    /// Upper limits accepted by the firmware.
+    pub max: MotionParams,
+    /// Firmware defaults after power-on.
+    pub default: MotionParams,
+    /// Conservative values applied by Home when `safety.cautiousMotion` is on.
+    pub cautious: MotionParams,
+    /// Smallest move the firmware executes (mm).
+    pub min_step: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum EndEffectorKind {
+    #[default]
+    None,
+    Vacuum,
+    Gripper,
+    Pen,
+    Laser,
+    Custom,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TcpEndpoint {
+    pub host: String,
+    pub port: u16,
+}
+
+/// One end effector a robot model can carry, and how a program switches it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolInfo {
+    pub kind: EndEffectorKind,
+    /// Line that switches it on without a level (`M03 D4`); `None` when it needs a level
+    /// or has no on/off action (a pen).
+    pub on: Option<String>,
+    /// Line that switches it on at a level, `{value}` standing for the number
+    /// (`M03 S{value}`).
+    pub on_value: Option<String>,
+    pub off: Option<String>,
+    /// Range of the level (gripper opening, laser power); `None` when the tool is just
+    /// on/off.
+    pub level: Option<AxisRange>,
+}
+
+/// Public summary of a device profile (a declarative data file in `profiles/` plus the
+/// protocol family that implements it). The UI builds the control panel from this.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileInfo {
+    /// `delta-x-2`, `delta-x-3`, `x-conveyor`, `x-encoder`, `slider-x`, `generic`.
+    pub id: String,
+    pub name: String,
+    pub kind: DeviceKind,
+    /// Protocol family implementing this profile (`delta-x2`, `delta-x3`, `x-conveyor`, …).
+    pub family: String,
+    pub description: String,
+    pub docs_url: Option<String>,
+    pub baud: u32,
+    pub tcp: Option<TcpEndpoint>,
+    /// Axes the model has, in display order.
+    pub axes: Vec<Axis>,
+    pub workspace: Option<Workspace>,
+    pub motion: Option<MotionCaps>,
+    pub end_effectors: Vec<EndEffectorKind>,
+    /// Details of each entry of `end_effectors`, in the same order.
+    #[serde(default)]
+    pub tools: Vec<ToolInfo>,
+    pub digital_inputs: u8,
+    pub digital_outputs: u8,
+    pub analog_inputs: u8,
+    pub pwm_outputs: u8,
+    /// Conveyor modes the model supports (empty for other kinds).
+    pub conveyor_modes: Vec<ConveyorMode>,
+    /// The built-in simulator can play this profile.
+    pub simulated: bool,
+}
+
+// ───────────────────────────── Devices ─────────────────────────────
+
+/// Per-device user options stored with the project.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DeviceOptions {
+    /// Tighter workspace than the profile's (never wider).
+    pub workspace: Option<Workspace>,
+    /// Z the robot retracts to before long travels started by the app.
+    pub safe_z: Option<f64>,
+    pub end_effector: EndEffectorKind,
+}
+
+/// A device of the project (persisted).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceConfig {
+    pub id: DeviceId,
+    /// User-facing name, defaults to the profile name.
+    pub name: String,
+    pub kind: DeviceKind,
+    pub profile: String,
+    pub link: LinkConfig,
+    /// Reconnect when the project opens.
+    pub auto_connect: bool,
+    #[serde(default)]
+    pub options: DeviceOptions,
+}
+
+/// Request to add a device; the app assigns the id (`robot0`, …).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDevice {
+    pub name: Option<String>,
+    pub kind: DeviceKind,
+    pub profile: String,
+    pub link: LinkConfig,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionState {
+    #[default]
+    Disconnected,
+    /// Opening the link.
+    Connecting,
+    /// Link open, handshake in progress.
+    Identifying,
+    Connected,
+    /// The link dropped unexpectedly; the device stays quarantined until reconnected.
+    Lost,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueInfo {
+    /// Commands waiting behind the one in flight.
+    pub pending: u32,
+    pub in_flight: Option<CommandId>,
+    /// Isolated after a timeout/disconnect: every command is refused until a new session.
+    pub quarantined: bool,
+    pub quarantine_reason: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum HomeState {
+    #[default]
+    Unknown,
+    Homing,
+    Homed,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub w: Option<f64>,
+    pub u: Option<f64>,
+    pub v: Option<f64>,
+}
+
+/// Move target: omitted axes keep their value.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PositionTarget {
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub z: Option<f64>,
+    pub w: Option<f64>,
+    pub u: Option<f64>,
+    pub v: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EndEffectorState {
+    pub kind: EndEffectorKind,
+    pub on: bool,
+    /// Analog level when the tool has one (gripper opening, laser power), else `None`.
+    pub value: Option<f64>,
+}
+
+/// One input or output point. `value` is `None` until read; digital points use 0/1.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IoPoint {
+    pub index: u8,
+    pub analog: bool,
+    pub value: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RobotState {
+    pub homed: HomeState,
+    /// Last known position (reported by the robot, or the target of the last finished move).
+    pub position: Option<Position>,
+    /// False after connect, a stop, a timeout or a failed home: the real position is unknown.
+    pub position_trusted: bool,
+    /// The firmware's software stop is latched (`Emergency:Stop` was sent, or the robot
+    /// reported `Delta:Stop`). A stopped robot queues or refuses every command, so the app
+    /// sends it nothing but queries until the operator homes it: Home resumes the firmware
+    /// first. Connecting never clears it.
+    #[serde(default)]
+    pub stopped: bool,
+    pub moving: bool,
+    pub motors_enabled: Option<bool>,
+    /// `true` = absolute (G90), `false` = relative (G91).
+    pub absolute: bool,
+    /// Last motion parameters the app knows the robot uses.
+    pub motion: MotionParams,
+    pub end_effector: EndEffectorState,
+    pub inputs: Vec<IoPoint>,
+    pub outputs: Vec<IoPoint>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ConveyorMode {
+    #[default]
+    Unknown,
+    /// Output-pin mode.
+    Output,
+    Position,
+    Velocity,
+    /// The conveyor's own inputs control it.
+    Input,
+    /// A knob / potentiometer on the device controls it (Desktop and Short conveyors).
+    Manual,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ConveyorState {
+    pub mode: ConveyorMode,
+    /// Commanded speed, signed (mm/s).
+    pub speed: Option<f64>,
+    /// Last commanded/known position in position mode (mm).
+    pub position: Option<f64>,
+    pub running: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EncoderState {
+    /// Last reported position (mm or counts, as the encoder is configured).
+    pub position: Option<f64>,
+    pub updated_at: Option<u64>,
+    /// Automatic report period, `None`/0 = off.
+    pub auto_report_ms: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SliderState {
+    pub homed: HomeState,
+    pub position: Option<f64>,
+    pub speed: Option<f64>,
+    pub accel: Option<f64>,
+    pub moving: bool,
+}
+
+/// Kind-specific live state. Exactly the part matching the device kind is `Some`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DeviceState {
+    pub robot: Option<RobotState>,
+    pub conveyor: Option<ConveyorState>,
+    pub encoder: Option<EncoderState>,
+    pub slider: Option<SliderState>,
+}
+
+/// Live snapshot of a device, sent whole in every `device` event.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    pub config: DeviceConfig,
+    pub connection: ConnectionState,
+    /// Why the last connect attempt or session ended, if it failed.
+    pub last_error: Option<Error>,
+    pub identity: Option<DeviceIdentity>,
+    pub queue: QueueInfo,
+    pub state: DeviceState,
+}
+
+// ───────────────────────────── Commands & log ─────────────────────────────
+
+/// Who asked for a command. Replies go back only to the owner (safety rule 1).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CommandOrigin {
+    /// The operator, from the control panel or the console.
+    Manual,
+    Script {
+        program: ProgramId,
+    },
+    /// An AI client through MCP.
+    Mcp,
+    /// Reserved for the remote Control API.
+    Api,
+    /// The app itself (handshake, status queries, cautious-motion setup).
+    System,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CommandState {
+    Queued,
+    /// Written to the wire, waiting for completion.
+    Sent,
+    Done,
+    /// The device answered with an error.
+    Failed,
+    /// No completion in time: outcome unknown, the device is quarantined.
+    TimedOut,
+    /// Called off by a stop, a disconnect or a fault: either removed from the queue before
+    /// it was sent, or abandoned while in flight (the device may still have executed it).
+    Cancelled,
+}
+
+impl CommandState {
+    pub fn is_final(self) -> bool {
+        !matches!(self, CommandState::Queued | CommandState::Sent)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandRequest {
+    pub device: DeviceId,
+    /// One wire line without the terminator.
+    pub text: String,
+    pub origin: CommandOrigin,
+    /// Overrides the protocol's time limit for this command.
+    pub timeout_ms: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandRecord {
+    pub id: CommandId,
+    pub device: DeviceId,
+    pub text: String,
+    pub origin: CommandOrigin,
+    pub state: CommandState,
+    /// Lines received while this command was in flight (data lines and the final ack).
+    pub replies: Vec<String>,
+    pub error: Option<Error>,
+    pub queued_at: u64,
+    pub sent_at: Option<u64>,
+    pub finished_at: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum LogDir {
+    /// Sent to the device.
+    Tx,
+    /// Received from the device.
+    Rx,
+    /// App note (connected, quarantined, …).
+    Info,
+    Error,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LogLine {
+    /// Monotonic across all devices.
+    pub seq: u64,
+    pub ts: u64,
+    pub device: Option<DeviceId>,
+    pub dir: LogDir,
+    pub text: String,
+    pub origin: Option<CommandOrigin>,
+    pub command: Option<CommandId>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LogQuery {
+    pub device: Option<DeviceId>,
+    /// Return lines with `seq` greater than this (forward paging).
+    pub after_seq: Option<u64>,
+    /// Return lines with `seq` lower than this (backward paging).
+    pub before_seq: Option<u64>,
+    /// Max lines; 0 = default (500).
+    pub limit: u32,
+    pub contains: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LogPage {
+    /// Oldest first.
+    pub lines: Vec<LogLine>,
+    pub has_more: bool,
+}
+
+// ───────────────────────────── Typed device actions ─────────────────────────────
+
+/// What the control panel (and MCP) asks a device to do. The protocol layer turns an action
+/// into wire lines for the device's model; raw lines go through `send_command` instead.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum DeviceAction {
+    // -- robot
+    Home,
+    /// Relative step along one axis (mm, signed).
+    Jog {
+        axis: Axis,
+        distance: f64,
+        feed: Option<f64>,
+    },
+    /// Linear move. `relative` = offsets from the current position.
+    MoveTo {
+        target: PositionTarget,
+        relative: bool,
+        motion: Option<MotionParams>,
+    },
+    /// Set default motion parameters for the following moves.
+    SetMotion {
+        motion: MotionParams,
+    },
+    SetEndEffector {
+        on: bool,
+        value: Option<f64>,
+    },
+    SelectEndEffector {
+        kind: EndEffectorKind,
+    },
+    SetOutput {
+        index: u8,
+        analog: bool,
+        value: f64,
+    },
+    /// Read every input the profile declares.
+    ReadInputs,
+    SetMotors {
+        enabled: bool,
+    },
+    QueryPosition,
+    // -- conveyor
+    ConveyorSetMode {
+        mode: ConveyorMode,
+    },
+    /// Velocity mode: signed mm/s, 0 stops the belt.
+    ConveyorRun {
+        speed: f64,
+    },
+    /// Position mode: absolute target (mm) at an optional speed.
+    ConveyorMoveTo {
+        position: f64,
+        speed: Option<f64>,
+    },
+    // -- encoder
+    EncoderRead,
+    EncoderReset,
+    /// Automatic position reports every `intervalMs`; 0 turns them off.
+    EncoderAutoReport {
+        interval_ms: u32,
+    },
+    // -- slider
+    SliderHome,
+    SliderMoveTo {
+        position: f64,
+        speed: Option<f64>,
+        accel: Option<f64>,
+    },
+    SliderRelease,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionOutcome {
+    /// The commands the action expanded to, in order, all final.
+    pub commands: Vec<CommandRecord>,
+    pub device: DeviceInfo,
+}
+
+/// Start a hold-to-jog (the robot moves while the button is held).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JogHoldRequest {
+    pub device: DeviceId,
+    pub axis: Axis,
+    /// `+1` or `-1`.
+    pub direction: i8,
+    pub feed: Option<f64>,
+}
+
+/// Lease for a hold-to-jog: call `jog_pulse` at least every `heartbeat_ms`, else it stops.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JogLease {
+    pub id: u64,
+    pub device: DeviceId,
+    /// 450 ms (safety rule 10).
+    pub heartbeat_ms: u64,
+    /// One hold lasts at most this long (30 s).
+    pub max_ms: u64,
+}
+
+// ───────────────────────────── Cell (safety supervisor) ─────────────────────────────
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum CellMode {
+    /// Manual control allowed.
+    #[default]
+    Ready,
+    /// At least one program is running: manual / remote motion is blocked.
+    AutoRunning,
+    Stopping,
+    /// A timeout, disconnect or runtime fault happened: everything is stopped until an
+    /// operator resets the fault.
+    Faulted,
+    /// A quarantined device is being reconnected.
+    Recovering,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CellFault {
+    pub code: ErrorCode,
+    pub message: String,
+    pub device: Option<DeviceId>,
+    pub program: Option<ProgramId>,
+    pub at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CellState {
+    pub mode: CellMode,
+    pub fault: Option<CellFault>,
+    /// Devices that must be reconnected before the fault can be reset.
+    pub quarantined: Vec<DeviceId>,
+    /// Programs currently holding the cell in Auto.
+    pub running: Vec<ProgramId>,
+}
+
+// ───────────────────────────── GScript ─────────────────────────────
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Severity {
+    /// Blocks running (GS1xxx) or stopped the run (GSR1xxx).
+    Error,
+    /// GS2xxx.
+    Warning,
+    Info,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostic {
+    /// `GS1004`, `GS2001`, `GSR1002`, …
+    pub code: String,
+    pub severity: Severity,
+    /// 1-based.
+    pub line: u32,
+    /// 1-based.
+    pub column: u32,
+    /// Exclusive end column on the same line, when known.
+    pub end_column: Option<u32>,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ValidateResult {
+    /// No diagnostic of severity `error`.
+    pub ok: bool,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ReferenceCategory {
+    Keyword,
+    /// Built-in primitive (`M98 P…` or called by name).
+    Primitive,
+    Function,
+    /// A firmware command of a device profile.
+    DeviceCommand,
+}
+
+/// One entry of the in-app reference / autocomplete list (English; UI may translate by name).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceItem {
+    pub name: String,
+    pub category: ReferenceCategory,
+    pub signature: String,
+    pub summary: String,
+    pub example: Option<String>,
+    /// For device commands: the profile id it belongs to.
+    pub profile: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkerState {
+    #[default]
+    Idle,
+    Validating,
+    Running,
+    WaitingForDevice,
+    WaitingForTimer,
+    WaitingForCondition,
+    Stopping,
+    Completed,
+    /// Stopped by a script error (GSR1xxx) that is not a device fault.
+    Failed,
+    /// Stopped by a device fault (timeout, disconnect): the cell is Faulted.
+    Faulted,
+}
+
+impl WorkerState {
+    pub fn is_active(self) -> bool {
+        !matches!(
+            self,
+            WorkerState::Idle | WorkerState::Completed | WorkerState::Failed | WorkerState::Faulted
+        )
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerInfo {
+    pub program: ProgramId,
+    pub state: WorkerState,
+    /// 1-based line being executed (or where it stopped).
+    pub line: Option<u32>,
+    /// Program revision that is running / last ran.
+    pub revision: Option<u64>,
+    pub started_at: Option<u64>,
+    pub finished_at: Option<u64>,
+    /// Why it ended in `failed`/`faulted`.
+    pub error: Option<Diagnostic>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RunOptions {
+    /// Device used by lines without a device prefix; overrides the program's default.
+    pub default_device: Option<DeviceId>,
+    /// Start at this 1-based line instead of the top.
+    pub from_line: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputLevel {
+    /// `PRINT` / `ECHO` output of the script.
+    Print,
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerOutput {
+    pub program: ProgramId,
+    pub ts: u64,
+    pub level: OutputLevel,
+    pub line: Option<u32>,
+    pub text: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramMeta {
+    /// File-safe slug, unique in the project and stable: `pick-place`.
+    pub id: ProgramId,
+    /// The name as the user typed it, in any language: `Pick & Place`, `Gắp thả`.
+    #[serde(default)]
+    pub name: String,
+    /// File name inside the project's `programs/` folder, e.g. `pick-place.gscript`.
+    pub file: String,
+    /// Device used by lines without a device prefix.
+    pub default_device: Option<DeviceId>,
+    /// Incremented on every saved change.
+    pub revision: u64,
+    pub updated_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramDoc {
+    pub meta: ProgramMeta,
+    pub source: String,
+}
+
+// ───────────────────────────── Variables ─────────────────────────────
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct Point2 {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct Point3 {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+/// A GScript / project variable value. JSON: `{ "type": "number", "value": 12.5 }`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum VarValue {
+    #[default]
+    Null,
+    Number(f64),
+    Text(String),
+    Bool(bool),
+    Point2(Point2),
+    Point3(Point3),
+    /// Row-major matrix (calibration transforms).
+    Matrix(Vec<Vec<f64>>),
+    List(Vec<VarValue>),
+    Map(BTreeMap<String, VarValue>),
+}
+
+impl VarValue {
+    pub fn as_number(&self) -> Option<f64> {
+        match self {
+            VarValue::Number(n) => Some(*n),
+            VarValue::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VarEntry {
+    /// Dotted name without the `#` sigil: `count`, `robot0.x`, `pick.offset`.
+    pub name: String,
+    pub value: VarValue,
+    /// Saved with the project (`true`) or kept only until the app closes (`false`).
+    pub persistent: bool,
+    pub updated_at: u64,
+}
+
+// ───────────────────────────── Project ─────────────────────────────
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInfo {
+    pub name: String,
+    /// Absolute folder path.
+    pub path: String,
+    /// The implicit project created on first launch.
+    pub is_default: bool,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentProject {
+    pub name: String,
+    pub path: String,
+    pub opened_at: u64,
+    /// The folder no longer exists.
+    pub missing: bool,
+}
+
+// ───────────────────────────── Legacy import ─────────────────────────────
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyProject {
+    pub name: String,
+    /// Human summaries of the devices found (`robot0 — COM5 @115200`).
+    pub devices: Vec<String>,
+    pub variable_count: u32,
+}
+
+/// What the importer found in a legacy Delta X Software data folder.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyScan {
+    pub found: bool,
+    /// The `settings.ini` that was read.
+    pub path: Option<String>,
+    pub projects: Vec<LegacyProject>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyImportRequest {
+    /// `settings.ini` to read; `None` = the default legacy location.
+    pub path: Option<String>,
+    /// Legacy project name to import.
+    pub project: String,
+    /// Extra program files (`.gcode`, `.gscript`, `.nc`, `.dtgc`, `.txt`) to copy in.
+    pub program_files: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportItem {
+    /// `device`, `variable`, `program`, `setting`.
+    pub kind: String,
+    pub name: String,
+    /// What it became, or why it was skipped.
+    pub detail: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyImportReport {
+    /// The new project that was created and opened.
+    pub project: ProjectInfo,
+    pub imported: Vec<ImportItem>,
+    pub skipped: Vec<ImportItem>,
+}

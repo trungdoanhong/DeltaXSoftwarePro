@@ -1,0 +1,207 @@
+# Architecture
+
+Delta X Software Pro is a desktop app (Tauri 2) with a Rust core and a React/TypeScript UI.
+It connects to Delta X robots, conveyors, encoders and sliders, lets the operator control
+them, and runs GScript programs. An MCP server lets AI assistants see and (when allowed)
+control the same core.
+
+Read `docs/product-brief.md` (Vietnamese, to be translated) for who the app is for, the v1
+scope and the "hard truths" the app must match. This file is how the code is organised.
+
+## Principles
+
+1. **The core does not know the UI.** Everything works headless: tests, the MCP stdio mode
+   and the desktop shell call the same `Engine`.
+2. **Contract first.** Shared types, errors, events and port traits live in
+   `deltax-contract`; the UI mirrors them 1:1. Crates talk through traits, not each other.
+3. **Simple first screen, depth on demand.** Detected device → Connect → control in two
+   clicks. Everything else opens when asked for (panels, palette, settings).
+4. **User data saves itself.** Projects are folders of plain text files, written on change.
+5. **Safety rules are code, not conventions** (`docs/product-brief.md` §6.4): one command in
+   flight per device, quarantine after a timeout, never resend motion, Stop always works,
+   manual motion blocked while a program runs, faults reset only by the operator.
+6. **Hardware truth comes from documents and recordings**, not from the legacy code's
+   structure: `docs/reference/devices/` and `fixtures/`.
+
+## Layout
+
+```
+Cargo.toml                    workspace (version 3.0.0, Apache-2.0)
+crates/
+  deltax-contract/   ★ types.rs, error.rs, events.rs (Bus), ports.rs (traits, memory_link)
+  deltax-link/         serial + TCP line links, port list, hot-plug watcher
+  deltax-protocol/     sans-IO device dialects: profiles (data) + families (code), kinematics
+  deltax-device/       sessions, command broker, cell supervisor, device log, hold-to-jog
+  deltax-gscript/      GScript analyzer, reference, multi-worker runtime
+  deltax-project/      settings, autosaved project folder, variables, legacy importer
+  deltax-sim/          device simulators (independent of deltax-protocol) + `dxsim` binary
+  deltax-core/       ★ Engine facade: the only API the shell and MCP call
+  deltax-mcp/          MCP server (stdio + loopback HTTP) and its controller
+src-tauri/             desktop shell: commands, event streaming, plugins, packaging
+profiles/              device profiles (*.toml), embedded in deltax-protocol
+fixtures/              conformance programs, recorded wire sessions
+docs/                  product brief, device reference
+src/                   React UI
+  api/               ★ types.ts, commands.ts (Api), index.ts, errors.ts, mock/ (browser backend)
+  store/             ★ app.ts (reactive snapshot), buffers.ts (log/output rings), ui.ts,
+                       events.ts (fan-out), eventLoop.ts (bootstrap)
+  i18n/              ★ index.ts, shared.ts + one dictionary per UI owner
+  styles/            ★ tokens.css (design tokens, light/dark), base.css (utility classes)
+  workspace/         ★ panels.ts (panel registry), actions.ts (palette actions)
+  panels/            ★ index.ts registers panels; one folder per panel
+  screens/, features/, components/
+```
+
+★ = contract, owned by the lead. Everything else has exactly one owner (table below).
+
+## Dependencies between crates
+
+```
+deltax-contract ◀── deltax-link
+                ◀── deltax-protocol
+                ◀── deltax-device
+                ◀── deltax-gscript
+                ◀── deltax-project
+                ◀── deltax-sim
+all of the above ◀── deltax-core ◀── deltax-mcp ◀── src-tauri
+```
+
+Feature crates never depend on each other. They meet through the traits in
+`deltax-contract` (`ports.rs`, `protocol.rs`):
+
+| Trait | Implemented by | Used by |
+|---|---|---|
+| `LinkOpener` / `LineSink` / `OpenLink` | `deltax-link` (serial, TCP), `deltax-sim` (in-memory), engine wrapper | `deltax-device` |
+| `Protocol` / `ProfileSource` | `deltax-protocol` (`ProfileRegistry`) | `deltax-device`, engine |
+| `DeviceGateway` | `deltax-device` (`DeviceManager`) | `deltax-gscript`, engine, MCP |
+| `CellGate` | `deltax-device` | `deltax-gscript` |
+| `VarStore` | `deltax-project` (`ProjectStore`) | `deltax-gscript`, engine |
+| `ScriptExtension` | later features (vision, tracking) | `deltax-gscript` |
+
+`deltax-sim` must not use `deltax-protocol`: the simulator is written from the device
+documents so that it cannot share a misunderstanding with the app's protocol code.
+
+## Data flow
+
+```
+operator ─▶ React ─invoke─▶ src-tauri command ─▶ Engine ─▶ DeviceManager ─▶ session task ─▶ link ─▶ device
+AI ─▶ MCP tool ───────────────────────────────▶ Engine        │  broker: FIFO, one in flight,
+script worker ─▶ DeviceGateway ───────────────────────────────┘  owner, timeout, quarantine
+                                                                  ▼
+UI stores ◀─ batched Channel ◀─ src-tauri ◀─ Bus (CoreEvent) ◀─ every module
+```
+
+- **Commands** are raw lines (`send_command`) or typed `DeviceAction`s (`device_action`).
+  `deltax-protocol` turns an action into lines for the device's model, classifies every
+  received line (ack / data / error / unsolicited) and keeps the device's `DeviceState`.
+- **What a reply does not say, the app asks.** After a raw line completes, the protocol may
+  name follow-up queries (`Protocol::follow_up`: the position after a program's own `G28`);
+  the broker sends them next, ahead of the queue, as the app's own commands.
+- **Events** carry whole snapshots (`DeviceInfo`, `WorkerInfo`, `CellState`…); the UI never
+  merges partial updates. High-volume streams (`log`, `workerOutput`) go to ring buffers,
+  not the reactive store.
+- **Timing-critical paths** (hold-to-jog heartbeat, script waits, timeouts) run in Rust
+  tasks. The UI sends intents and renders.
+
+## The cell (safety supervisor)
+
+`CellMode`: `ready` → `autoRunning` (a program holds it) → `ready`; any device timeout,
+dropped link mid-command or runtime fault → `faulted`: all devices are stopped, all workers
+end, the faulty device is **quarantined** (every command refused) until a new connection
+session. `recover` reconnects it; `cellResetFault(confirmSafe)` returns to `ready` and is
+refused for AI/remote callers (`confirmRequired`). `stopAll` works in every mode for every
+caller.
+
+**After a stop, only Home.** `Emergency:Stop` latches in the robot's firmware: it queues or
+refuses every later command and would run the queue when resumed. `RobotState.stopped`
+mirrors that latch. While it is set the protocol admits only questions and `Emergency:…`
+(anything else fails at once with `ErrorCode::Stopped`, without a timeout or a fault), and
+only the typed Home action clears it, by sending `Emergency:Resume` as its first line.
+Connecting sends questions only, so it never resumes a robot behind the operator's back;
+absolute mode and the cautious motion setup are part of Home.
+
+## Frontend contract
+
+- `src/api/types.ts` mirrors `deltax-contract` (camelCase, tagged unions on `type`, events on
+  `kind`). `src/api/commands.ts` declares `Api`: one method per Tauri command, the command
+  name is the snake_case of the method name, arguments are passed by the names shown there.
+- `src/api/index.ts` exports `api`: the Tauri implementation inside the app, the **mock
+  backend** (`src/api/mock/`) in a plain browser (`npm run dev`). The mock is three slices
+  over one in-memory `db` and must behave like the core closely enough to develop and
+  screenshot every screen without hardware.
+- Every rejected call rejects with `{ code, message }`. Show errors with `ui.toastError(e)`
+  or inline using `t("error." + code)`; `message` is English detail for logs and AI.
+- State: `useApp` (settings, project, profiles, devices, cell, programs, workers, vars,
+  mcp), `useUi` + `ui.*` actions (view, selection, modals, toasts), `logBuffer` /
+  `outputBuffer(program)` with `useRing`, `onCoreEvent(kind, cb)` for anything else.
+- Text: `useT()` / `t(key, vars)`; English and Vietnamese for every key, in the owner's
+  dictionary. No hard-coded user-facing strings.
+- Style: only tokens from `styles/tokens.css` and classes from `styles/base.css`; component
+  CSS sits next to the component. Must look right in light and dark.
+- Panels register in `src/panels/index.ts`; palette actions with `registerAction`.
+
+## Ownership
+
+One owner per path. Nobody edits another owner's files; ask the lead instead.
+
+| Owner | Paths |
+|---|---|
+| **lead** | `crates/deltax-contract/**`, `crates/deltax-core/**`, root `Cargo.toml`, `package.json`, `ARCHITECTURE.md`, `docs/**`, `fixtures/**`, `src/api/{types,commands,index,errors}.ts`, `src/api/mock/{state,index}.ts`, `src/store/**`, `src/i18n/{index,shared}.ts`, `src/styles/**`, `src/workspace/**`, `src/panels/index.ts` |
+| **core-link** | `crates/deltax-link/**` |
+| **core-protocol** | `crates/deltax-protocol/**`, `profiles/**` |
+| **core-device** | `crates/deltax-device/**` |
+| **core-gscript** | `crates/deltax-gscript/**` |
+| **core-project** | `crates/deltax-project/**` |
+| **sim** | `crates/deltax-sim/**` |
+| **mcp** | `crates/deltax-mcp/**` |
+| **shell** | `src-tauri/**` |
+| **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
+| **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
+| **ui-workspace** | `src/screens/workbench/**`, `src/features/**`, `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+
+## Rules for parallel work
+
+1. **Stay in your paths.** Need a change elsewhere (a type, an `Api` method, a dependency, a
+   shared CSS class)? Do not make it. Work around it locally and report it under
+   "Contract issues" in your final report.
+2. **Public signatures in the scaffold are the contract.** Keep every `pub` item's name and
+   signature. Add private modules and helpers freely inside your crate/folder.
+3. **Never touch** `~/Developer/Delta-X-Software` (the legacy app): read-only reference.
+   Never open a real serial port that has a device on it, never send anything to real
+   hardware. Tests use `memory_link`, PTYs, loopback TCP and the simulators.
+4. **No git commands** that change anything (no add/commit/stash/checkout/reset). No
+   `npm install`, no new dependencies without them being listed in your brief — report the
+   need instead. Rust crates may add dependencies to **their own** `Cargo.toml` only.
+5. **Disk is tight** (the machine has ~30 GB free). Rust: build with the `CARGO_TARGET_DIR`
+   given in your brief, only your own package (`cargo check -p <crate>`, `cargo test -p
+   <crate>`); never build the whole workspace or a release build. Do not create other
+   target dirs.
+6. **Another crate does not compile?** It is being written by someone else. Wait a minute
+   and retry; never fix it.
+7. **Done means verified**: `cargo fmt -p <crate>`, `cargo clippy -p <crate> --all-targets
+   -- -D warnings`, `cargo test -p <crate>` all pass; for UI `npx tsc -b --noEmit` and
+   `npx vitest run <your folder>` pass. Remove the scaffold's `#![allow(unused_variables,
+   dead_code)]` when your crate is implemented.
+8. **Report honestly**: what works, what was tested and how, what was not, open questions,
+   and "Contract issues".
+9. Code, comments, identifiers and docs are **English**. UI strings exist in English and
+   Vietnamese.
+
+## Testing
+
+- Unit tests next to the code; protocol and language tests are table-driven from
+  `docs/reference/devices/` and `fixtures/`.
+- Device behaviour without hardware: `deltax_contract::memory_link()` (scripted fake
+  device), `deltax-sim` (full simulators, also over TCP and PTY), fault injection
+  (`Fault::DropAcks`, `Disconnect`, …).
+- End to end (lead, at integration): `Engine` + simulators — connect, home, jog, run the
+  conformance programs, fault and recover; then the same through the MCP stdio server.
+- UI: `npm run dev` in a browser with the mock backend, light and dark. Dev URLs:
+  `?view=workbench` opens the workbench directly, `?panel=<id>` shows one registered panel
+  full-window, `?demo=1` asks the mock to start with a connected simulated robot.
+- Real hardware is tested only by the project owner.
+
+## Not in the scaffold yet
+
+Vision, conveyor tracking, drawing, 3D cell view (v1.1–v1.3, see the brief); auto-update
+and release CI (added when the public repository exists).

@@ -1,0 +1,22 @@
+; Đi qua từng ô của khay, hết hàng này đến hàng khác. Không có gì chuyển động: chạy thử không cần robot.
+; Hãy xem các giá trị thay đổi trong bảng Biến.
+#Tray.Rows = 3
+#Tray.Columns = 4
+#Tray.Spacing = 25   ; mm giữa hai ô
+#Tray.Count = 0
+
+FOR #Tray.Row = 0 TO (#Tray.Rows - 1)
+    FOR #Tray.Column = 0 TO (#Tray.Columns - 1)
+        #Tray.X = #Tray.Column * #Tray.Spacing
+        #Tray.Y = #Tray.Row * #Tray.Spacing
+        #Tray.Count = #Tray.Count + 1
+        delay(150)
+    ENDFOR
+    logMessage("Xong một hàng")
+ENDFOR
+
+IF #Tray.Count == #Tray.Rows * #Tray.Columns
+    logMessage("Đã đi qua mọi ô")
+ELSE
+    logMessage("Còn ô bị bỏ sót")
+ENDIF

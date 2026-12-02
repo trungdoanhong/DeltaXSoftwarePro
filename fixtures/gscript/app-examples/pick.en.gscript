@@ -1,0 +1,33 @@
+; Pick and place: move one part from the pick spot to the place spot.
+; These positions are only a starting point. Check every one for YOUR robot and table,
+; then change the next line to #Checked = 1.
+#Checked = 0
+
+#Pick.X = -60
+#Pick.Y = 0
+#Place.X = 60
+#Place.Y = 0
+#SafeZ = -344        ; travel height, mm
+#PartZ = -387        ; height of the part, mm
+#Speed = 100         ; mm/s
+
+assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
+
+G28                  ; home first
+G01 Z[#SafeZ] F[#Speed]
+
+; pick
+G01 X[#Pick.X] Y[#Pick.Y]
+G01 Z[#PartZ]
+M03 D4               ; vacuum on
+G04 P300
+G01 Z[#SafeZ]
+
+; place
+G01 X[#Place.X] Y[#Place.Y]
+G01 Z[#PartZ]
+M05                  ; vacuum off
+G04 P300
+G01 Z[#SafeZ]
+
+logMessage("Pick and place finished")

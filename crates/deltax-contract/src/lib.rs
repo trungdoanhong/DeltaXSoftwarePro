@@ -1,0 +1,22 @@
+//! The contract of Delta X Software Pro.
+//!
+//! Everything that crosses a crate boundary or the Rust ⇄ UI boundary is declared here:
+//! - [`types`]  — data shapes, mirrored 1:1 in `src/api/types.ts` (serde camelCase),
+//! - [`error`]  — the single [`Error`] `{ code, message }` every API returns,
+//! - [`events`] — [`CoreEvent`] and the broadcast [`Bus`],
+//! - [`ports`]  — traits that let crates talk without depending on each other,
+//! - [`protocol`] — the protocol ⇄ runtime seam ([`Protocol`], [`ProfileSource`]).
+//!
+//! OWNER: lead (contract). Do not edit from a feature crate; report a "contract issue" instead.
+
+pub mod error;
+pub mod events;
+pub mod ports;
+pub mod protocol;
+pub mod types;
+
+pub use error::{Error, ErrorCode, Result};
+pub use events::{Bus, CoreEvent};
+pub use ports::*;
+pub use protocol::*;
+pub use types::*;
