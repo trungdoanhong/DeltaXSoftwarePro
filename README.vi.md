@@ -104,6 +104,11 @@ Chỉ làm giao diện: `npm run dev` mở giao diện trong trình duyệt vớ
 của app lấy giao diện từ chính máy chủ dev đó, nên chạy riêng `cargo run -p deltax-pro` sẽ ra
 cửa sổ trắng; hãy dùng `npm run tauri dev` để chạy cả hai.
 
+### Phát hành
+
+Các phiên bản có tag được GitHub Actions build cho cả ba hệ điều hành, và ứng dụng đã cài tự
+cập nhật; xem [docs/release.md](docs/release.md) và [CHANGELOG.md](CHANGELOG.md).
+
 ### Test
 
 ```bash

@@ -38,7 +38,7 @@ export type ProgramKeys =
   | "listVars" | "setVar" | "deleteVar";
 
 export type ProjectKeys =
-  | "appInfo" | "getSettings" | "setSettings"
+  | "appInfo" | "checkUpdate" | "installUpdate" | "getSettings" | "setSettings"
   | "mcpStatus" | "mcpSetEnabled" | "mcpSetAllowControl" | "mcpSetPort" | "mcpRegenerateToken" | "mcpTools"
   | "projectInfo" | "recentProjects" | "newProject" | "openProject" | "renameProject"
   | "getLayout" | "setLayout" | "importLegacyScan" | "importLegacy"

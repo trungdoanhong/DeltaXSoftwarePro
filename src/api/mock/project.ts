@@ -99,6 +99,11 @@ export const projectMock: ProjectApi = {
     projectsDir: PROJECTS_DIR,
     debugBuild: true,
   }),
+  // The browser preview has no releases to install.
+  checkUpdate: async () => ({ status: "notConfigured" }),
+  installUpdate: async () => {
+    fail("unsupported", "updates are not set up in this build");
+  },
 
   getSettings: async () => db.settings,
   setSettings: async (settings: Settings) => {

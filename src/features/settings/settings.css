@@ -446,3 +446,25 @@
     width: 130px;
   }
 }
+
+/* about → updates */
+.set-update {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.set-update-new {
+  font-weight: 600;
+  color: var(--accent);
+}
+.set-update-notes summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.set-update-notes > div {
+  margin-top: var(--gap-xs);
+  white-space: pre-wrap;
+  color: var(--text-2);
+  max-height: 160px;
+  overflow: auto;
+}

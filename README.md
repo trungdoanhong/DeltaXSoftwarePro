@@ -103,6 +103,11 @@ To work on the UI alone, `npm run dev` opens it in a browser against a mock back
 build of the app loads its UI from that same dev server, so `cargo run -p deltax-pro` alone
 shows an empty window; use `npm run tauri dev`, which starts both.
 
+### Releases
+
+Tagged versions are built for all three systems by GitHub Actions and installed apps update
+themselves; see [docs/release.md](docs/release.md) and [CHANGELOG.md](CHANGELOG.md).
+
 ### Tests
 
 ```bash

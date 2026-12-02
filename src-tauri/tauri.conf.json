@@ -75,5 +75,14 @@
       },
       "wix": { "language": ["en-US"] }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/latest/download/latest.json"
+      ],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

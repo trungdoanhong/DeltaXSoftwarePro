@@ -1,11 +1,13 @@
 // App root: start screen or workbench, plus the global overlays.
 // OWNER: ui-core.
 import "./App.css";
+import { useEffect } from "react";
 import { Spinner } from "./components/Spinner";
 import { Toasts } from "./components/Toasts";
 import { ImportWizard } from "./features/import/ImportWizard";
 import { CommandPalette } from "./features/palette/CommandPalette";
 import { SettingsModal } from "./features/settings/SettingsModal";
+import { checkForUpdate } from "./features/settings/updates";
 import { StartScreen } from "./screens/start/StartScreen";
 import { Workbench } from "./screens/workbench/Workbench";
 import { useApp } from "./store/app";
@@ -29,8 +31,17 @@ function Main() {
   return view === "start" ? <StartScreen /> : <Workbench />;
 }
 
+/** Seconds after start before release builds look for a newer version (quietly if offline). */
+const UPDATE_CHECK_DELAY_MS = 5000;
+
 export function App() {
   const ready = useApp((s) => s.ready);
+  const releaseBuild = useApp((s) => s.appInfo?.debugBuild === false);
+  useEffect(() => {
+    if (!ready || !releaseBuild) return;
+    const timer = setTimeout(() => void checkForUpdate(true), UPDATE_CHECK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [ready, releaseBuild]);
   if (!ready) {
     // Toasts are up already: if the core cannot be reached, the reason is shown here.
     return (

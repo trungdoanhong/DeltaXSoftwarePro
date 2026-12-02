@@ -13,6 +13,7 @@
 //! - Failures are [`Error`], which reaches the UI as `{ code, message }`.
 
 use crate::events::{self, EventHub};
+use crate::updater::{self, UpdateCheck};
 use deltax_core::{
     ActionOutcome, AppInfo, CellState, CommandId, CommandOrigin, CommandRecord, CoreEvent,
     DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, Engine, Error,
@@ -25,7 +26,7 @@ use deltax_mcp::{McpController, ToolSummary};
 use std::future::Future;
 use std::sync::Arc;
 use tauri::ipc::{Channel, Invoke};
-use tauri::{Runtime, State, Webview};
+use tauri::{AppHandle, Runtime, State, Webview};
 
 type Eng<'a> = State<'a, Arc<Engine>>;
 type Cmd<T> = Result<T, Error>;
@@ -116,6 +117,19 @@ pub async fn unsubscribe_events(hub: State<'_, EventHub>, id: u32) -> Cmd<()> {
 #[tauri::command]
 pub async fn app_info(engine: Eng<'_>) -> Cmd<AppInfo> {
     Ok(engine.app_info())
+}
+
+/// Is there a newer version? `notConfigured` in builds without an update key.
+#[tauri::command]
+pub async fn check_update<R: Runtime>(app: AppHandle<R>) -> Cmd<UpdateCheck> {
+    updater::check(&app).await
+}
+
+/// Download, install and restart. Refused (`busy`) while a device is connected or a program
+/// runs; returns only on failure.
+#[tauri::command]
+pub async fn install_update<R: Runtime>(app: AppHandle<R>, engine: Eng<'_>) -> Cmd<()> {
+    updater::install(&app, &engine).await
 }
 
 #[tauri::command]
@@ -554,6 +568,8 @@ registered![
     subscribe_events,
     unsubscribe_events,
     app_info,
+    check_update,
+    install_update,
     get_settings,
     set_settings,
     mcp_status,

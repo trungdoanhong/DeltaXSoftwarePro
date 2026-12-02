@@ -20,6 +20,7 @@ logMessage(\"sum computed\")
 ";
 
 async fn post(url: &str, headers: &[(&str, &str)]) -> u16 {
+    tls_provider();
     let mut request = reqwest::Client::new()
         .post(url)
         .header("content-type", "application/json")

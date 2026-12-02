@@ -332,6 +332,13 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     let saved = shell.ok("set_settings", json!({ "settings": settings }));
     assert_eq!(saved, settings);
 
+    // ── updates: this test app has no update key ──
+    assert_eq!(
+        shell.ok("check_update", json!({})),
+        json!({ "status": "notConfigured" })
+    );
+    assert_eq!(shell.rejected("install_update", json!({})), "unsupported");
+
     // ── AI control: without a controller the switches answer with a proper error ──
     let status = shell.ok("mcp_status", json!({}));
     assert_eq!(status["running"], false);
@@ -394,6 +401,8 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // ── devices (simulated) ──
     let robot = shell.ok("start_demo", json!({ "model": null }));
     assert_eq!(robot["connection"], "connected");
+    // Installing restarts the app: never while a device is connected.
+    assert_eq!(shell.rejected("install_update", json!({})), "busy");
     let robot_id = id_of(&robot);
     let listed = shell.ok("list_devices", json!({}));
     assert_eq!(listed.as_array().map(Vec::len), Some(1));

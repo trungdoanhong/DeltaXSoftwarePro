@@ -53,6 +53,10 @@ jobs:
       - name: npm ci
         run: npm ci
 
+      - name: Same version in every file
+        if: runner.os == 'Linux'
+        run: node scripts/bump-version.mjs --check
+
       - name: Typecheck
         run: npm run typecheck
 

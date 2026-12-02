@@ -24,8 +24,17 @@ pub struct App {
     pub activity: Arc<Mutex<Vec<McpActivity>>>,
 }
 
+/// The test clients are built with reqwest, which panics without a rustls crypto provider
+/// once the app's updater is in the workspace (`deltax-pro mcp` installs one the same way).
+pub fn tls_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
 impl App {
     pub async fn new() -> Self {
+        tls_provider();
         Self::in_dir(tempfile::tempdir().expect("temp dir")).await
     }
 
@@ -82,6 +91,7 @@ pub fn free_port() -> u16 {
 }
 
 pub async fn connect(url: &str, token: &str) -> Client {
+    tls_provider();
     let transport = StreamableHttpClientTransport::from_config(
         StreamableHttpClientTransportConfig::with_uri(url.to_string())
             .auth_header(token.to_string()),

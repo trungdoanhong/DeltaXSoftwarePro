@@ -3,7 +3,8 @@
 //! - one command per `src/api/commands.ts` entry ([`commands`]),
 //! - batched event streaming over Tauri channels ([`events`]),
 //! - the in-app MCP server for AI assistants, through [`McpController`] (off by default),
-//! - plugins: single-instance, window-state, dialog, opener, process,
+//! - plugins: single-instance, window-state, updater, dialog, opener, process,
+//! - in-app updates from GitHub releases ([`updater`]), never while a device is connected,
 //! - the macOS menu bar ([`menu`]),
 //! - startup: logging first, then the window (showing "starting"), then the engine in the
 //!   background, so a slow start (macOS asking for access to Documents) happens in front of
@@ -17,6 +18,7 @@ mod events;
 mod logging;
 #[cfg(target_os = "macos")]
 mod menu;
+mod updater;
 
 use commands::{Mcp, Startup};
 use deltax_core::Engine;
@@ -55,7 +57,8 @@ pub fn run() {
             .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
                 focus_main_window(app)
             }))
-            .plugin(tauri_plugin_window_state::Builder::default().build());
+            .plugin(tauri_plugin_window_state::Builder::default().build())
+            .plugin(tauri_plugin_updater::Builder::new().build());
     }
 
     builder = builder

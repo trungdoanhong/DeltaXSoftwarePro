@@ -38,6 +38,7 @@ import type {
   ReferenceItem,
   RunOptions,
   Settings,
+  UpdateCheck,
   ValidateResult,
   VarEntry,
   VarValue,
@@ -60,6 +61,11 @@ export interface Api {
 
   // ── app & settings ──
   appInfo(): Promise<AppInfo>;
+  /** Is there a newer release? */
+  checkUpdate(): Promise<UpdateCheck>;
+  /** Download, install and restart the app. Rejected with `busy` while a device is connected
+   * or a program runs; resolves never (the app restarts), rejects on failure. */
+  installUpdate(): Promise<void>;
   getSettings(): Promise<Settings>;
   /** Saves everything except `settings.mcp` (use the mcp* calls). */
   setSettings(settings: Settings): Promise<Settings>;
@@ -191,6 +197,8 @@ export const api: Api = {
   },
 
   appInfo: () => invoke("app_info"),
+  checkUpdate: () => invoke("check_update"),
+  installUpdate: () => invoke("install_update"),
   getSettings: () => invoke("get_settings"),
   setSettings: (settings) => invoke("set_settings", { settings }),
 

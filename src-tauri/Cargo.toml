@@ -39,6 +39,7 @@ dirs.workspace = true
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
+tauri-plugin-updater = "2"
 
 [dev-dependencies]
 # Mock runtime: the contract tests call every command through Tauri's real IPC layer.

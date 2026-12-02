@@ -56,6 +56,12 @@ export interface AppInfo {
   debugBuild: boolean;
 }
 
+/** `checkUpdate()`: `notConfigured` in builds without an update key (development, forks). */
+export type UpdateCheck =
+  | { status: "notConfigured" }
+  | { status: "upToDate"; currentVersion: string }
+  | { status: "available"; version: string; currentVersion: string; notes: string | null };
+
 export type Language = "en" | "vi";
 export type Theme = "system" | "light" | "dark";
 

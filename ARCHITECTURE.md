@@ -120,6 +120,12 @@ profile marks `operator_only` (stored settings, network setup) are refused by th
 for AI clients and programs alike. The MCP server adds nothing to these rules; it only
 reports them.
 
+**Updates never restart a working cell.** Installing an update restarts the app, so the
+shell (`src-tauri/src/updater.rs`) refuses it (`busy`) while any device is connected or any
+program runs. Only the operator's UI can ask: the updater plugin's own commands are not
+allowed in the webview and the MCP server has no update tool. See
+[docs/release.md](docs/release.md).
+
 **After a stop, only Home.** `Emergency:Stop` latches in the robot's firmware: it queues or
 refuses every later command and would run the queue when resumed. `RobotState.stopped`
 mirrors that latch. While it is set the protocol admits only questions and `Emergency:…`
