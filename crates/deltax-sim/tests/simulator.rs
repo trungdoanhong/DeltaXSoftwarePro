@@ -684,10 +684,13 @@ mod pty {
         read_lines(port, count)
     }
 
+    /// Reads one byte at a time so it stops right after the `count`-th line: a later line
+    /// that arrived in the same burst (an automatic report on a slow machine) stays in the
+    /// port for the next read.
     fn read_lines(port: &mut File, count: usize) -> Vec<String> {
         let deadline = std::time::Instant::now() + REAL_PATIENCE;
         let mut received = Vec::new();
-        let mut buf = [0u8; 256];
+        let mut buf = [0u8; 1];
         while received.iter().filter(|b| **b == b'\n').count() < count {
             assert!(
                 std::time::Instant::now() < deadline,
