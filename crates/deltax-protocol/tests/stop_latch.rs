@@ -566,3 +566,39 @@ fn connecting_only_asks() {
     }
     assert_eq!(robots, 2, "every robot profile is covered");
 }
+
+/// Delta X 2 firmware before February 2024 has no software stop and ignores every
+/// `Emergency:` line (a real robot, 2026-12-03). Home still starts with `Emergency:Resume`,
+/// so on a Delta X 2 that line may go unanswered: the runtime then calls `on_unanswered`.
+#[test]
+fn a_delta_x_2_that_ignores_resume_is_marked_and_unlatched() {
+    let mut rig = stopped("delta-x-2", "X0 Y0 Z-300");
+    let home = rig.encode(&DeviceAction::Home).expect("home");
+    assert_eq!(home[0].line, "Emergency:Resume");
+    assert_eq!(home[0].completion, Completion::Optional);
+    assert_eq!(home[0].timeout_ms, 500);
+    assert!(home[1..]
+        .iter()
+        .all(|out| out.completion != Completion::Optional));
+
+    let (_, end) = rig.exchange(&home[0], &[]);
+    assert_eq!(end, End::Pending);
+    rig.protocol.on_unanswered(&mut rig.state, &home[0].line);
+    assert!(rig.robot().stop_ignored);
+    assert!(!rig.robot().stopped);
+
+    // Updated firmware answers, and the mark goes away.
+    let (classes, end) = rig.exchange(&home[0], &["Delta:Resume"]);
+    assert_eq!(classes, [LineClass::Data { done: true }]);
+    assert_eq!(end, End::Ok);
+    assert!(!rig.robot().stop_ignored);
+
+    // Silence means nothing for any other line, and the Delta X 3 always answers.
+    rig.protocol.on_unanswered(&mut rig.state, "Position");
+    assert!(!rig.robot().stop_ignored);
+    let x3 = Rig::connected_robot("delta-x-3", "0.00,0.00,-360.00");
+    let home = x3.encode(&DeviceAction::Home).expect("home");
+    assert!(home
+        .iter()
+        .all(|out| out.completion != Completion::Optional));
+}

@@ -355,6 +355,16 @@ mod tests {
                 )],
                 "unknown effect",
             ),
+            (
+                vec![(
+                    "generic.toml",
+                    format!(
+                        "{GENERIC}\n[[commands]]\nname = \"G1\"\nclass = \"motion\"\n\
+                         completion = \"optional\""
+                    ),
+                )],
+                "cannot have an optional reply",
+            ),
         ];
         for (sources, expected) in cases {
             let borrowed: Vec<(&str, &str)> =

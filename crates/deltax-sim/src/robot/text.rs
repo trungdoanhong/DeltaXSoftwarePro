@@ -124,6 +124,8 @@ impl Robot {
         out: &mut Outbox,
     ) {
         match (key, self.model) {
+            // Older Delta X 2 firmware has no Emergency commands and says nothing.
+            ("Emergency", _) if !self.quirks.emergency => {}
             ("Emergency", _) => self.emergency(now, cmd, value, out),
             ("FEEDBACK", _) => self.set_feedback(cmd, value, out),
             // Firmware review (not on the site): change and save the logical address.

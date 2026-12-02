@@ -538,13 +538,18 @@ timeout = 1000
 effect = "stop"
 
 # [review] this firmware answers Delta:Resume; an Ok completes the command as well.
+# [observed 2026-12-03] firmware from before February 2024 has no Emergency commands at all
+# and ignores this line (its software stop, Emergency:Stop, likewise). Home starts with it,
+# so silence is not a fault: after a short wait Home goes on, and the robot is marked as one
+# whose STOP the app cannot enforce (RobotState.stop_ignored). Newer firmware answers at once.
 [[commands]]
 name = "Emergency:Resume"
 signature = "Emergency:Resume"
 summary = "Leave the stop or pause state so commands run again."
 example = "Emergency:Resume"
 class = "change"
-completion = "reply"
+completion = "optional"
+timeout = 500
 reply = '^Delta:Resume$'
 effect = "resume"
 

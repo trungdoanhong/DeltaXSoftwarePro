@@ -24,6 +24,11 @@ pub enum Completion {
     Reply,
     /// The device sends nothing back: complete as soon as the line is written.
     Immediate,
+    /// Like [`Completion::Reply`], but a firmware that does not know the command stays
+    /// silent: when the wait runs out the command still completes, without a reply, and
+    /// [`Protocol::on_unanswered`] records what that silence says about the device. Nothing
+    /// is faulted. Only for lines whose silence is harmless (never a motion).
+    Optional,
 }
 
 /// One line ready for the wire, with everything the broker needs to supervise it.
@@ -146,6 +151,10 @@ pub trait Protocol: Send + Sync {
 
     /// A timeout, a stop or a dropped link: nothing about the motion state can be trusted.
     fn on_uncertain(&self, state: &mut DeviceState);
+
+    /// A [`Completion::Optional`] line got no answer in time: the device does not know the
+    /// command. It counts as done; record what that says about the device.
+    fn on_unanswered(&self, _state: &mut DeviceState, _line: &str) {}
 
     /// Lines for an immediate stop, sent out of band by the broker (may be empty when the
     /// firmware has no stop command).

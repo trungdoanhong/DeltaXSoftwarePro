@@ -183,6 +183,10 @@ impl<E: Effect> CommandTable<E> {
                     other => return Err(context(&format!("unknown timeout `{other}`"))),
                 },
             };
+            // A move that may go unanswered would leave the app guessing where the machine is.
+            if def.completion == CompletionDef::Optional && def.class == ClassDef::Motion {
+                return Err(context("a motion command cannot have an optional reply"));
+            }
             let mut params = Vec::new();
             for (letter, field) in &def.params {
                 let mut chars = letter.chars();
@@ -223,6 +227,7 @@ impl<E: Effect> CommandTable<E> {
                     CompletionDef::Ack => Completion::Ack,
                     CompletionDef::Reply => Completion::Reply,
                     CompletionDef::Immediate => Completion::Immediate,
+                    CompletionDef::Optional => Completion::Optional,
                 },
                 timeout,
                 reply,
@@ -387,7 +392,7 @@ pub(crate) fn classify(
             }
         }
         InFlight::Listed {
-            completion: Completion::Reply,
+            completion: Completion::Reply | Completion::Optional,
             reply,
         } => {
             if wire.is_error(text) {

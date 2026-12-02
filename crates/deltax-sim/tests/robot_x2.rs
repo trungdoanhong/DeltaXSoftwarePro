@@ -433,6 +433,13 @@ async fn open_conflicts_are_selectable() {
     let (_simulator, mut host) = start("delta-x-2?infor=reply", false);
     host.exchange("IsDelta", "YesDelta").await;
     assert_eq!(host.ask_lines("Infor", 4).await.len(), 4);
+    // Firmware before February 2024 (a real robot, 2026-12-03): no Emergency commands, no
+    // answer to them, and so no software stop; G-codes still run.
+    let (_simulator, mut host) = start("delta-x-2?emergency=ignore", false);
+    host.expect_no_reply("Emergency:Resume", ms(500)).await;
+    host.expect_no_reply("Emergency:Stop", ms(500)).await;
+    host.exchange("DeltaState", "Free").await;
+    host.exchange("G90", "Ok").await;
     // README conflict 1: M501 = factory reset, M502 = load (firmware review).
     let (simulator, mut host) = start("delta-x-2?m501=factory", false);
     host.exchange("M204 A5000", "Ok").await;
@@ -446,6 +453,7 @@ async fn open_conflicts_are_selectable() {
         ("delta-x-2?speed=fast", ErrorCode::InvalidArgument),
         ("delta-x-2?position", ErrorCode::InvalidArgument),
         ("delta-x-2?position=maybe", ErrorCode::InvalidArgument),
+        ("delta-x-2?emergency=maybe", ErrorCode::InvalidArgument),
         ("x-conveyor?position=comma", ErrorCode::InvalidArgument),
         ("slider-x?ok=end", ErrorCode::InvalidArgument),
         ("delta-x-9", ErrorCode::NotFound),

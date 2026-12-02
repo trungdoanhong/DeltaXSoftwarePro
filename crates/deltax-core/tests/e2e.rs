@@ -1386,3 +1386,65 @@ async fn a_robot_that_does_not_say_its_model_is_never_guessed() {
     let info = connect_model(engine, link, "delta-x-2").await;
     assert_eq!(info.config.profile, "delta-x-2");
 }
+
+#[tokio::test]
+async fn an_older_delta_x_2_homes_although_it_ignores_emergency_lines() {
+    // Delta X 2 firmware before February 2024 has no `Emergency:…` commands and says nothing
+    // to them (a real robot, 2026-12-03). Home starts with `Emergency:Resume`: the silence
+    // must not fault the cell, and the robot is marked as one the app's STOP cannot halt.
+    let bench = Bench::new().await;
+    let engine = &bench.engine;
+    let (_sim, link) = serve("delta-x-2?emergency=ignore").await;
+    let id = connect_model(engine, link, "delta-x-2").await.config.id;
+    assert!(!robot(&engine.get_device(&id).expect("device")).stop_ignored);
+
+    let homed = engine
+        .device_action(&id, DeviceAction::Home, CommandOrigin::Manual)
+        .await
+        .expect("homing works");
+    assert!(homed.commands.iter().all(|c| c.state == CommandState::Done));
+    let resume = &homed.commands[0];
+    assert_eq!(resume.text, "Emergency:Resume");
+    assert!(resume.replies.is_empty(), "{:?}", resume.replies);
+    let info = homed.device;
+    assert!(is_homed(&info));
+    assert!(robot(&info).stop_ignored);
+    assert!(!robot(&info).stopped);
+    assert_eq!(engine.cell_state().mode, CellMode::Ready);
+
+    // The robot works as usual afterwards.
+    let moved = engine
+        .device_action(
+            &id,
+            DeviceAction::MoveTo {
+                target: PositionTarget {
+                    x: Some(10.0),
+                    z: Some(-300.0),
+                    ..PositionTarget::default()
+                },
+                relative: false,
+                motion: None,
+            },
+            CommandOrigin::Manual,
+        )
+        .await
+        .expect("move works");
+    assert!(moved.commands.iter().all(|c| c.state == CommandState::Done));
+    assert!(near(position(&moved.device).x, 10.0));
+    assert!(near(position(&moved.device).z, -300.0));
+}
+
+#[tokio::test]
+async fn a_current_delta_x_2_answers_emergency_resume_and_keeps_its_stop() {
+    let bench = Bench::new().await;
+    let engine = &bench.engine;
+    let (_sim, link) = serve("delta-x-2").await;
+    let id = connect_model(engine, link, "delta-x-2").await.config.id;
+    let homed = engine
+        .device_action(&id, DeviceAction::Home, CommandOrigin::Manual)
+        .await
+        .expect("homing works");
+    assert_eq!(homed.commands[0].replies, ["Delta:Resume"]);
+    assert!(is_homed(&homed.device));
+    assert!(!robot(&homed.device).stop_ignored);
+}

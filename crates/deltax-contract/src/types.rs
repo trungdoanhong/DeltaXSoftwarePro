@@ -563,6 +563,13 @@ pub struct RobotState {
     /// first. Connecting never clears it.
     #[serde(default)]
     pub stopped: bool,
+    /// The robot ignored the line that leaves the software stop (`Emergency:Resume`) when it
+    /// was last homed: its firmware has no software stop, so it ignores `Emergency:Stop`
+    /// too and the app's STOP only stops what the app sends next, not a move already
+    /// running. Delta X 2 firmware before February 2024 is like this. Known from the first
+    /// Home of a session; `false` until then.
+    #[serde(default)]
+    pub stop_ignored: bool,
     pub moving: bool,
     pub motors_enabled: Option<bool>,
     /// `true` = absolute (G90), `false` = relative (G91).

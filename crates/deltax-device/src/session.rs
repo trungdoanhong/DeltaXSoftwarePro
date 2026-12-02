@@ -25,9 +25,9 @@ use crate::tuning::{
     SETTLE_QUIET, WRITE_TIMEOUT,
 };
 use deltax_contract::{
-    now_ms, CellFault, CommandClass, CommandId, CommandOrigin, CommandState, ConnectionState,
-    DeviceIdentity, DeviceInfo, Error, ErrorCode, LineClass, LinkConfig, LinkEvent, LogDir,
-    OpenLink, Outgoing, ProbeResult, ProbeStep, Protocol, Result,
+    now_ms, CellFault, CommandClass, CommandId, CommandOrigin, CommandState, Completion,
+    ConnectionState, DeviceIdentity, DeviceInfo, Error, ErrorCode, LineClass, LinkConfig,
+    LinkEvent, LogDir, OpenLink, Outgoing, ProbeResult, ProbeStep, Protocol, Result,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -415,6 +415,7 @@ impl Session {
         let line = out.line.clone();
         let limit = out.timeout_ms;
         let immediate = is_immediate(&out);
+        let optional = out.completion == Completion::Optional;
         let deadline = self
             .locked(|core| {
                 let record = self.shared.history.lock().create(
@@ -469,6 +470,12 @@ impl Session {
                     let e = lost_reason(reason);
                     finish(CommandState::Failed, Some(e.clone()), None)?;
                     return Err(e);
+                }
+                Ev::Deadline if optional => {
+                    return self
+                        .locked(|core| self.unanswered(core))
+                        .flatten()
+                        .ok_or_else(superseded);
                 }
                 Ev::Deadline => {
                     let e = Error::timeout(format!(
@@ -700,6 +707,16 @@ impl Session {
             if now < flight.deadline {
                 return;
             }
+            if flight.pending.out.completion == Completion::Optional {
+                // Silence is an answer here: the firmware does not know the line.
+                let waiter = core
+                    .in_flight
+                    .as_mut()
+                    .and_then(|flight| flight.pending.waiter.take());
+                let finished = self.unanswered(core);
+                waiting = waiter.zip(finished.map(|finished| finished.record));
+                return;
+            }
             // Rules 2 and 3: the outcome is unknown. Nothing is resent; the queue is
             // cancelled; the device is isolated so that a late reply cannot be credited to
             // another command; the cell is faulted.
@@ -752,6 +769,26 @@ impl Session {
             // The submitter may have gone away; the record is in the history either way.
             let _ = waiter.send(record);
         }
+    }
+
+    /// Complete the [`Completion::Optional`] line in flight that got no answer in time.
+    fn unanswered(&self, core: &mut Core) -> Option<Finished> {
+        let flight = core.in_flight.as_ref()?;
+        let line = flight.pending.out.line.clone();
+        let limit = flight.pending.out.timeout_ms;
+        self.protocol.on_unanswered(&mut core.state, &line);
+        self.note(
+            LogDir::Info,
+            &format!(
+                "{} did not answer `{line}` within {limit} ms: its firmware does not know it; going on",
+                self.dev.id
+            ),
+        );
+        let finished = self
+            .shared
+            .finish_flight(core, CommandState::Done, None, None);
+        self.shared.touch(&self.dev, core, true);
+        finished
     }
 
     // ── the end ──

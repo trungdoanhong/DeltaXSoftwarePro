@@ -449,6 +449,8 @@ pub(crate) enum CompletionDef {
     Ack,
     Reply,
     Immediate,
+    /// A reply, unless the firmware does not know the command (see `Completion::Optional`).
+    Optional,
 }
 
 /// `"command"`, `"motion"`, `"long"`, `"dwell"`, or a fixed number of milliseconds.

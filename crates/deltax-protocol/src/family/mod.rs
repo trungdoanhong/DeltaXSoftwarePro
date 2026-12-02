@@ -370,7 +370,7 @@ impl<E: Effect, N: Effect> Base<E, N> {
                     if entry.any_reply() {
                         // No pattern: the first line that is not a known report, an error or
                         // the acknowledgement is the answer.
-                        if entry.completion == Completion::Reply
+                        if matches!(entry.completion, Completion::Reply | Completion::Optional)
                             && note.is_none()
                             && !self.wire.is_ack(text)
                         {

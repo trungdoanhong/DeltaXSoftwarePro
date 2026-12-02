@@ -490,6 +490,7 @@ impl Robot {
             position: None,
             position_trusted: false,
             stopped: false,
+            stop_ignored: false,
             moving: false,
             motors_enabled: None,
             absolute: true,
@@ -1560,10 +1561,12 @@ impl Protocol for Robot {
         match note.and_then(|n| n.effect) {
             Some(Nx::Stopped) => latch(robot),
             Some(Nx::Restarted) => {
-                // Only Home, or a reset this app sent, takes the stop latch off.
-                let stopped = robot.stopped;
+                // Only Home, or a reset this app sent, takes the stop latch off. A restart
+                // does not change what the firmware can do.
+                let (stopped, stop_ignored) = (robot.stopped, robot.stop_ignored);
                 *robot = self.fresh();
                 robot.stopped = stopped;
+                robot.stop_ignored = stop_ignored;
             }
             _ => {}
         }
@@ -1637,8 +1640,25 @@ impl Protocol for Robot {
                 robot.homed = HomeState::Unknown;
                 robot.position_trusted = false;
             }
-            Some(Fx::Resume) if ok => robot.stopped = false,
+            Some(Fx::Resume) if ok => {
+                robot.stopped = false;
+                robot.stop_ignored = false;
+            }
             _ => {}
+        }
+    }
+
+    /// A firmware without a software stop says nothing to `Emergency:Resume`: there is no
+    /// stop to leave, and `Emergency:Stop` will be ignored as well.
+    fn on_unanswered(&self, state: &mut DeviceState, line: &str) {
+        let Some(robot) = state.robot.as_mut() else {
+            return;
+        };
+        if let Some((_, Some(entry))) = self.base.in_flight(Some(line)) {
+            if entry.effect == Some(Fx::Resume) {
+                robot.stopped = false;
+                robot.stop_ignored = true;
+            }
         }
     }
 

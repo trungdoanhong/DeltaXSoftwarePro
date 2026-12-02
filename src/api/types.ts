@@ -321,6 +321,11 @@ export interface RobotState {
   positionTrusted: boolean;
   /** The firmware's stop is latched: only queries go out until the operator homes it. */
   stopped: boolean;
+  /**
+   * The robot ignored `Emergency:Resume` at its last Home: its firmware has no software stop,
+   * so the app's STOP cannot halt a move already running (Delta X 2 firmware before 2024).
+   */
+  stopIgnored: boolean;
   moving: boolean;
   motorsEnabled: boolean | null;
   absolute: boolean;

@@ -279,7 +279,7 @@ matches a line wins, so the special forms come before the general one.
 | `aliases` | no | Other names for the same command (`G00` for `G01`). |
 | `rest` | no | Regular expression on the words after the name. The entry applies only when it matches. |
 | `class` | yes | `query` (changes nothing), `change` (changes the device's state) or `motion` (something moves). |
-| `completion` | yes | `ack`: finished by the acknowledgement. `reply`: finished by a data line. `immediate`: nothing comes back. |
+| `completion` | yes | `ack`: finished by the acknowledgement. `reply`: finished by a data line. `immediate`: nothing comes back. `optional`: like `reply`, but older firmware that does not know the command stays silent, so when `timeout` runs out the command finishes without an answer instead of faulting the cell (never for a motion command). Delta X 2 uses it for `Emergency:Resume`. |
 | `timeout` | no | `command` (default), `motion` (estimated from distance and speed), `long` (the motion time limit), `dwell` (the `P` word plus the command limit), or a number of milliseconds. |
 | `reply` | no | Regular expression of the data line that answers the command. `{n}` stands for the number of the command's first word. Without it, any line answers a `reply` command. |
 | `reply_end` | no | Regular expression of the last line of an answer of several lines. |

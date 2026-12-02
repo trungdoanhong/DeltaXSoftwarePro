@@ -58,6 +58,9 @@ pub(crate) struct Quirks {
     pub g2_clockwise: bool,
     /// `Infor` is answered.
     pub infor: bool,
+    /// `Emergency:Stop/Pause/Resume/Reset` are understood. Delta X 2 firmware before
+    /// February 2024 ignores them without a word, and so has no software stop.
+    pub emergency: bool,
 }
 
 impl Quirks {
@@ -69,6 +72,7 @@ impl Quirks {
                 ok_early: false,
                 g2_clockwise: false,
                 infor: true,
+                emergency: true,
             },
             // `position` and `infor` follow a real Delta X 2 on USB (2026-12-03): `Position`
             // answered `0.00,0.00,-238.00`, `Infor` got no answer.
@@ -78,6 +82,9 @@ impl Quirks {
                 ok_early: true,
                 g2_clockwise: true,
                 infor: false,
+                // The current firmware; `?emergency=ignore` is the one before February 2024
+                // (observed on a real robot, 2026-12-03).
+                emergency: true,
             },
         }
     }
@@ -101,6 +108,7 @@ impl Quirks {
             "ok" => self.ok_early = flag("early", "end")?,
             "g2" => self.g2_clockwise = flag("cw", "ccw")?,
             "infor" => self.infor = flag("reply", "silent")?,
+            "emergency" => self.emergency = flag("reply", "ignore")?,
             _ => return Err(Error::invalid(format!("unknown simulator option {key}"))),
         }
         Ok(())

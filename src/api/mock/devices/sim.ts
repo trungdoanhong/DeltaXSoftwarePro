@@ -745,6 +745,7 @@ export class RobotSim implements Sim {
       robot: {
         homed: this.homing ? "homing" : this.homed ? "homed" : "unknown",
         stopped: this.stopped,
+        stopIgnored: false,
         position: this.known ? { ...this.known } : null,
         positionTrusted: this.trusted && this.homed,
         moving: this.moving,
@@ -1276,6 +1277,7 @@ export function unknownState(profile: ProfileInfo, tool: EndEffectorKind): Devic
       state.robot = {
         homed: "unknown",
         stopped: false,
+        stopIgnored: false,
         position: null,
         positionTrusted: false,
         moving: false,

@@ -121,6 +121,7 @@ impl Simulator {
     /// | `ok` | X2: `early`, X3: `end` | `Ok` about 50 ms before a move ends, or at its end (Delta X 2 only) |
     /// | `g2` | X2: `cw`, X3: `ccw` | direction of `G2`; `G3` is the other (Delta X 2 only) |
     /// | `infor` | `silent` / `reply` | whether `Infor` is answered; a real Delta X 2 stays silent (Delta X 2 only) |
+    /// | `emergency` | `reply` / `reply` | `ignore`: `Emergency:…` lines get no answer and do nothing, like Delta X 2 firmware before February 2024 (a real one, observed) |
     ///
     /// `invalidArgument` for an unknown option or a `time_scale` that is not a positive number.
     pub fn spawn(model: &str, options: SimOptions) -> Result<Simulator> {

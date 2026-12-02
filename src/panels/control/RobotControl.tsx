@@ -107,6 +107,14 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
 
   return (
     <div className="ctl-robot" ref={rootRef}>
+      {robot.stopIgnored ? (
+        <div className="ctl-banner" data-tone="warn" role="alert">
+          <div className="ctl-banner-text">
+            <strong>{t("control.stopIgnored.title")}</strong>
+            <span>{t("control.stopIgnored.detail")}</span>
+          </div>
+        </div>
+      ) : null}
       <section className="ctl-position" aria-label={t("control.position")}>
         <div className="ctl-coords">
           {profile.axes.map((axis) => {

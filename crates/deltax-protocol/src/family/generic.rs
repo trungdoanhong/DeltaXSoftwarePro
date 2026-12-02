@@ -21,6 +21,7 @@ impl Generic {
         let completion = match file.generic.as_ref().map(|g| g.completion) {
             Some(CompletionDef::Ack) => Completion::Ack,
             Some(CompletionDef::Immediate) => Completion::Immediate,
+            Some(CompletionDef::Optional) => Completion::Optional,
             Some(CompletionDef::Reply) | None => Completion::Reply,
         };
         Ok(Self {

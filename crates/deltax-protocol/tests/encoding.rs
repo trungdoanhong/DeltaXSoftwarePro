@@ -11,7 +11,7 @@ use deltax_contract::{
 };
 use Axis::{U, V, W, X, Y, Z};
 use CommandClass::{Change, Motion, Query};
-use Completion::{Ack, Immediate, Reply};
+use Completion::{Ack, Immediate, Optional, Reply};
 use ErrorCode::{InvalidArgument, NotHomed, OutOfWorkspace, Unsupported};
 
 /// A Delta X 3 after connect and home, standing at the centre of its working height.
@@ -1396,8 +1396,8 @@ fn raw_lines_are_classified_from_the_command_table() {
             "Emergency:Resume",
             "Emergency:Resume",
             Change,
-            Reply,
-            5000,
+            Optional,
+            500,
         ),
         (
             "delta-x-2",

@@ -62,6 +62,9 @@ export const core: Dicts = {
     "control.homeHint": "Go to the home position, so the robot knows where it is",
     "control.homeFirst": "Home the robot before moving it.",
     "control.stoppedNote": "The robot is stopped. Home it to continue.",
+    "control.stopIgnored.title": "The STOP button cannot halt this robot",
+    "control.stopIgnored.detail":
+      "Its firmware ignores Emergency:Stop, so STOP only keeps the app from sending more; a move already running finishes. Keep the robot's emergency stop or power switch within reach, and update the firmware.",
     "control.stopHint": "Stop this device now",
     "control.reconnect": "Reconnect",
     "control.apply": "Apply",
@@ -307,6 +310,9 @@ export const core: Dicts = {
     "control.homeHint": "Đưa robot về vị trí gốc để robot biết mình đang ở đâu",
     "control.homeFirst": "Hãy cho robot về gốc trước khi di chuyển.",
     "control.stoppedNote": "Robot đang dừng. Hãy cho robot về gốc để tiếp tục.",
+    "control.stopIgnored.title": "Nút STOP không dừng được robot này",
+    "control.stopIgnored.detail":
+      "Firmware của robot bỏ qua lệnh Emergency:Stop, nên STOP chỉ ngăn phần mềm gửi thêm lệnh; chuyển động đang chạy vẫn chạy hết. Hãy để sẵn nút dừng khẩn hoặc công tắc nguồn của robot trong tầm tay, và cập nhật firmware.",
     "control.stopHint": "Dừng thiết bị này ngay",
     "control.reconnect": "Kết nối lại",
     "control.apply": "Áp dụng",
