@@ -621,6 +621,11 @@ pub struct Tracking {
     /// When the object frame was fixed (the moment the `SYNC` line was accepted).
     #[serde(skip)]
     pub anchor_s: f64,
+    /// The program said that moment itself (`SYNC … AT t`): moves marked with `SYNC` at
+    /// their end keep it. Without it, each run of marked moves fixes the frame anew, at the
+    /// moment its first move is accepted.
+    #[serde(skip)]
+    pub anchor_given: bool,
     /// When the last move the app planned ends: a later move starts there.
     #[serde(skip)]
     pub busy_until_s: f64,
@@ -633,10 +638,15 @@ pub struct Tracking {
     /// Robot position where the last planned move ends.
     #[serde(skip)]
     pub last_target: Option<[f64; 3]>,
-    /// The program marks the moves that follow with `SYNC` at their end (the older form);
-    /// its other moves stay where they say.
+    /// The program marks moves with `SYNC` at their end (the older form): each marked move
+    /// is one ordinary move that ends where the object will be at that moment. Its other
+    /// moves stay where they say.
     #[serde(skip)]
     pub per_move: bool,
+    /// Lines that go out before the next planned move and are not one (the robot's own
+    /// start and end speed put back).
+    #[serde(skip)]
+    pub setup_lines: u8,
     /// No move has been planned since `SYNC`: the first one starts softly.
     #[serde(skip)]
     pub fresh: bool,
@@ -666,6 +676,8 @@ pub struct TrackedLeg {
     pub to: [f64; 3],
     pub seconds: f64,
     pub end_velocity: [f64; 3],
+    /// Words of the line that go out with the move as they are (` W30`): the tool's angle.
+    pub extra: String,
 }
 
 /// The end of the last move written for a robot following a conveyor.

@@ -1507,7 +1507,7 @@ async fn multi_robot_sorting_runs_three_workers() {
         of("robot0"),
         vec![
             "M05",
-            "SYNC (0, 200, 0)",
+            "SYNC (0, 200, 0) MARKED",
             "G01 X110 Y50 Z-260 W15 F1200 SYNC",
             "G01 X110 Y50 Z-335 W15 F500 SYNC",
             "M03",
@@ -1518,7 +1518,7 @@ async fn multi_robot_sorting_runs_three_workers() {
             "G01 Z-260 F700",
         ]
     );
-    assert_eq!(of("robot1"), vec!["M05", "SYNC (0, 200, 0)"]);
+    assert_eq!(of("robot1"), vec!["M05", "SYNC (0, 200, 0) MARKED"]);
     assert_eq!(sent.len(), 12, "{sent:?}");
     assert!(!rig.gateway.overlapped());
     let parts = tracking.parts.lock().clone();

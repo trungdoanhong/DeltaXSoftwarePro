@@ -28,6 +28,6 @@ pub mod teach;
 pub use frame::Frame;
 pub use scene::Scene;
 pub use service::{
-    is_practice_camera, BeltDrive, VisionService, BELT_PRACTICE_JOB, PRACTICE_JOB, SIM_BELT_CAMERA,
-    SIM_CAMERA,
+    is_practice_camera, BeltDrive, Sighting, VisionService, BELT_PRACTICE_JOB, PRACTICE_JOB,
+    SIM_BELT_CAMERA, SIM_CAMERA,
 };

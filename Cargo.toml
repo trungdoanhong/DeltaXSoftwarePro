@@ -53,6 +53,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# Vision looks at whole pictures: unoptimised, every one takes a third of a second, and the
+# tests that pick from a belt take hundreds.
+[profile.dev.package.deltax-vision]
+opt-level = 2
+
 [profile.release]
 lto = true
 codegen-units = 1

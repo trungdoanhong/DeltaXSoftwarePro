@@ -826,7 +826,7 @@ export class ToyRunner {
         return;
       }
       default:
-        throw new ScriptError("GSR1402", `${name} needs the vision and tracking features, which this version does not have.`);
+        throw new ScriptError("GSR1402", `${name} works with a camera or a belt, which this browser preview does not have. It runs in the desktop app.`);
     }
   }
 

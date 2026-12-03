@@ -43,8 +43,8 @@ been run on real hardware yet.**
   the part as if it stood still and `F` is the speed along it; the app adds the belt's travel to each move, cuts arcs into
   1 mm pieces, keeps `G04` on the part, starts the first move softly, checks reach and speed,
   and plans every move again for the moment it is written to the robot. Home and STOP end it;
-  the program's end sends `SYNC OFF`. The older `G01 … SYNC` word works line by line. A
-  "Following … mm/s" badge in the control panel and a **Glue on a moving belt** example.
+  the program's end sends `SYNC OFF`. A `W` or `U` word on a followed move goes out as
+  written. A "Following … mm/s" badge in the control panel and a **Glue on a moving belt** example.
   Measured on the Delta X 2 and Delta X 3 simulators only.
 - Vision, first stage: pick parts that lie still, seen by a camera. A **Vision** panel
   (under *+ Add panel*) sets a job up in five steps — Image, Parts, Calibration, Output,
@@ -79,6 +79,18 @@ been run on real hardware yet.**
   picture of a real 4 × 4 sheet from a USB camera** (7 of 8 codes read, all 9 corners found)
   and on modelled 4 × 4 and 8 × 8 sheets (8 × 8, tilted, bent lens: within 0.06 mm over the
   picture); calibrating with it in the app has not been tried yet.
+- Several robots on one belt, and the tracking commands of Delta X Software 2. Each vision
+  job has one table of parts shared by all programs: `captureAndDetect` brings it up to
+  date, `claimObject` gives a part to one owner only, `completeObject` / `releaseObject` /
+  `removeObject` settle it, and `objectsInArea`, `setObjectOffset`, `updateTracking`,
+  `addObject`, `clearObjects`, `deleteObject`, `deleteFirstObject`, `captureCamera` and
+  `#GetObjectInArea` work as well (`pauseCamera` and `resumeCamera` are accepted and do
+  nothing). Nothing is claimed while the pictures or the encoder have stopped
+  (`#result.Status`). The older `G01 … SYNC` form now meets the part: one ordinary move to
+  where the part will be when the robot gets there, and `G04 P… SYNC` rides along. A guide
+  section, and the checks to do when bringing a program over. **Measured on simulators
+  only**: two Delta X 3 sharing one belt picked 6 parts, no part twice, within 0.09 mm; two
+  Delta X 2 ran the *multi-robot sorting* example of Delta X Software 2 within 0.06 mm.
 - Vision on a belt with an encoder. A belt job can name an encoder (an X Encoder, or the X
   Conveyor's encoder input) with a scale; every picture is then stamped with the belt's
   position and `waitForPart` / `SYNC … AT` follow how far the belt really went, also when it

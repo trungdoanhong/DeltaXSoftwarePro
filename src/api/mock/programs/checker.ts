@@ -339,7 +339,7 @@ export function validateGScript(source: string): ValidateResult {
           const expected = spec.min === spec.max ? `${spec.min}` : `${spec.min} to ${spec.max}`;
           eError(spec.code, `${spec.name} expects ${expected} argument${spec.max === 1 ? "" : "s"}; found ${call.args.length}. Use ${spec.signature}.`);
         } else if (!spec.available) {
-          add("warning", "GS2920", line, effectiveColumn, eEnd, `${spec.name} needs the vision and tracking features, which are not part of this version. The program will stop here.`);
+          add("warning", "GS2920", line, effectiveColumn, eEnd, `${spec.name} works with a camera or a belt, which this browser preview does not have: it runs in the desktop app. Here the program will stop at this line.`);
         }
       } else if (!functions.has(call.name.toUpperCase())) {
         const guess = suggestCall(call.key);

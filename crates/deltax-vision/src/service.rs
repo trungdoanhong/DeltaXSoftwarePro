@@ -66,6 +66,19 @@ struct Shot {
     at: tokio::time::Instant,
 }
 
+/// One picture taken for a program.
+#[derive(Clone, Debug)]
+pub struct Sighting {
+    /// The parts that may be picked, in pick order, in robot coordinates.
+    pub detection: Detection,
+    /// When the picture was taken, on tokio's clock (the devices' clock).
+    pub at: tokio::time::Instant,
+    /// The four corners of the area looked at, in robot coordinates, in order around it.
+    pub view: [[f64; 2]; 4],
+    /// The job as it was when the picture was taken.
+    pub job: VisionJob,
+}
+
 pub struct VisionService {
     inner: Mutex<Inner>,
     scene: Scene,
@@ -335,6 +348,11 @@ impl VisionService {
         Ok(calibration)
     }
 
+    /// Every job, in the order the Vision panel lists them.
+    pub fn jobs(&self) -> Vec<VisionJob> {
+        self.inner.lock().stored.jobs.clone()
+    }
+
     /// A job by id, or by name (how programs call it), whatever the case.
     pub fn job(&self, job: &str) -> Result<VisionJob> {
         let inner = self.inner.lock();
@@ -473,6 +491,14 @@ impl VisionService {
         job: &str,
         tool: Option<[f64; 2]>,
     ) -> Result<(Detection, tokio::time::Instant)> {
+        self.sight(job, tool)
+            .map(|sighting| (sighting.detection, sighting.at))
+    }
+
+    /// One picture for a program: the parts that may be picked, when it was taken, and the
+    /// area it covers in robot coordinates (so a part that is not on it can be told from a
+    /// part that has left it).
+    pub fn sight(&self, job: &str, tool: Option<[f64; 2]>) -> Result<Sighting> {
         let (job, camera, shot) = self.shoot(job, tool)?;
         let fit = self.fit_for(&camera, &shot.frame).ok_or_else(|| {
             Error::invalid(format!(
@@ -504,15 +530,32 @@ impl VisionService {
         if let (Some(max), None) = (job.output.max_parts, &job.belt) {
             parts.truncate(max as usize);
         }
+        let window = detect::Window::of(
+            &shot.frame,
+            job.region.as_ref(),
+            detect::job_scale(&shot.frame, &job),
+        );
+        let corner = |u: u32, v: u32| fit.apply([u as f64, v as f64]);
+        let view = [
+            corner(window.x0, window.y0),
+            corner(window.x1, window.y0),
+            corner(window.x1, window.y1),
+            corner(window.x0, window.y1),
+        ];
         let detection = Detection {
             list: job.output.list.clone(),
-            job: job.id,
+            job: job.id.clone(),
             frame_id: shot.frame_id,
             captured_ms: shot.captured_ms,
             parts,
             unclear,
         };
-        Ok((detection, shot.at))
+        Ok(Sighting {
+            detection,
+            at: shot.at,
+            view,
+            job,
+        })
     }
 
     /// Measure how fast the belt under the job's camera runs: pictures one after the other

@@ -60,14 +60,14 @@ const ENCODER_SETTLE_S: f64 = 0.3;
 
 /// How a belt is followed: its direction, and how far it has run.
 #[derive(Clone, Debug)]
-struct BeltRide {
+pub(crate) struct BeltRide {
     /// Unit vector in robot X, Y.
-    direction: [f64; 2],
-    ride: Ride,
+    pub direction: [f64; 2],
+    pub ride: Ride,
 }
 
-#[derive(Clone, Debug)]
-enum Ride {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Ride {
     /// No encoder: the belt runs steadily at this speed, mm/s.
     Steady { speed: f64 },
     /// An encoder reports the belt position: belt mm = `scale` × its value.
@@ -75,7 +75,7 @@ enum Ride {
 }
 
 impl BeltRide {
-    fn of(job: &str, belt: &Belt) -> Result<Self> {
+    pub(crate) fn of(job: &str, belt: &Belt) -> Result<Self> {
         let speed = belt.velocity[0].hypot(belt.velocity[1]);
         if !(speed.is_finite() && speed > 1e-9) {
             return Err(Error::invalid(format!(
@@ -147,6 +147,8 @@ pub(crate) struct VisionExtension {
     pub vars: Arc<dyn VarStore>,
     /// Belt lists: the parts given already, by list (and job).
     seen: Mutex<HashMap<String, Vec<Seen>>>,
+    /// The parts on each belt that programs share (`captureAndDetect`, `claimObject` …).
+    pub(crate) tracking: Mutex<crate::tracking_ext::Trackings>,
 }
 
 impl VisionExtension {
@@ -160,12 +162,22 @@ impl VisionExtension {
             devices,
             vars,
             seen: Mutex::new(HashMap::new()),
+            tracking: Mutex::new(crate::tracking_ext::Trackings::default()),
         }
     }
 }
 
 /// Names programs call, lower-case.
-pub(crate) const NAMES: [&str; 3] = ["detect", "readdetection", "waitforpart"];
+const VISION_NAMES: [&str; 3] = ["detect", "readdetection", "waitforpart"];
+
+/// Every name the vision extension handles: its own and the tracking commands.
+pub(crate) fn names() -> Vec<String> {
+    VISION_NAMES
+        .iter()
+        .chain(crate::tracking_ext::NAMES.iter())
+        .map(|n| n.to_string())
+        .collect()
+}
 
 pub(crate) fn reference() -> Vec<ReferenceItem> {
     vec![
@@ -196,7 +208,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
     ]
 }
 
-fn text(value: Option<&VarValue>) -> Option<String> {
+pub(crate) fn text(value: Option<&VarValue>) -> Option<String> {
     match value? {
         VarValue::Text(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
         VarValue::Number(n) => Some(format!("{n}")),
@@ -204,13 +216,13 @@ fn text(value: Option<&VarValue>) -> Option<String> {
     }
 }
 
-fn number(v: f64) -> VarValue {
+pub(crate) fn number(v: f64) -> VarValue {
     // Three decimals: a micrometre is beyond any camera, and the numbers stay readable.
     VarValue::Number((v * 1000.0).round() / 1000.0)
 }
 
 /// A belt velocity as a program uses it: `SYNC #…Belt`.
-fn belt_value(velocity: [f64; 2]) -> VarValue {
+pub(crate) fn belt_value(velocity: [f64; 2]) -> VarValue {
     VarValue::Point3(Point3 {
         x: velocity[0],
         y: velocity[1],
@@ -219,11 +231,11 @@ fn belt_value(velocity: [f64; 2]) -> VarValue {
 }
 
 /// A device-clock moment, to the tenth of a millisecond.
-fn moment(seconds: f64) -> VarValue {
+pub(crate) fn moment(seconds: f64) -> VarValue {
     VarValue::Number((seconds * 1e4).round() / 1e4)
 }
 
-fn number_of(value: Option<&VarValue>) -> Option<f64> {
+pub(crate) fn number_of(value: Option<&VarValue>) -> Option<f64> {
     match value? {
         VarValue::Number(n) if n.is_finite() => Some(*n),
         VarValue::Text(s) => s.trim().parse::<f64>().ok().filter(|n| n.is_finite()),
@@ -317,7 +329,7 @@ fn row(part: &FoundPart) -> VarValue {
 
 impl VisionExtension {
     /// Replace a whole variable tree (fields stored one by one earlier must not show through).
-    fn put(&self, name: &str, value: VarValue) -> Result<()> {
+    pub(crate) fn put(&self, name: &str, value: VarValue) -> Result<()> {
         for stale in self.vars.list(Some(&format!("{name}."))) {
             self.vars.remove(&stale.name);
         }
@@ -325,7 +337,7 @@ impl VisionExtension {
     }
 
     /// How far the belt had run at device-clock moment `at`, mm.
-    fn travel(&self, belt: &BeltRide, at: f64) -> Result<f64> {
+    pub(crate) fn travel(&self, belt: &BeltRide, at: f64) -> Result<f64> {
         match &belt.ride {
             Ride::Steady { speed } => Ok(speed * at),
             Ride::Encoder { device, scale } => self
@@ -341,7 +353,7 @@ impl VisionExtension {
     }
 
     /// Belt velocity around device-clock moment `at`, robot mm/s.
-    fn velocity(&self, belt: &BeltRide, at: f64) -> [f64; 2] {
+    pub(crate) fn velocity(&self, belt: &BeltRide, at: f64) -> [f64; 2] {
         let speed = match &belt.ride {
             Ride::Steady { speed } => *speed,
             Ride::Encoder { device, scale } => {
@@ -404,7 +416,7 @@ impl VisionExtension {
     }
 
     /// The belt of a job, ready to be followed.
-    async fn belt_of(&self, job: &str, program: &str) -> Result<Option<BeltRide>> {
+    pub(crate) async fn belt_of(&self, job: &str, program: &str) -> Result<Option<BeltRide>> {
         let Ok(found) = self.vision.job(job) else {
             // `detect` itself says the job does not exist.
             return Ok(None);
@@ -645,7 +657,7 @@ impl VisionExtension {
 #[async_trait]
 impl ScriptExtension for VisionExtension {
     fn names(&self) -> Vec<String> {
-        NAMES.iter().map(|n| n.to_string()).collect()
+        names()
     }
 
     async fn call(&self, program: &str, name: &str, args: &[VarValue]) -> Result<VarValue> {
@@ -653,6 +665,9 @@ impl ScriptExtension for VisionExtension {
             "detect" => self.detect(program, args).await,
             "readdetection" => self.read_detection(args),
             "waitforpart" => self.wait_for_part(args).await,
+            other if crate::tracking_ext::NAMES.contains(&other) => {
+                self.tracking_call(program, other, args).await
+            }
             other => Err(Error::unsupported(format!(
                 "{other} is not a vision command"
             ))),

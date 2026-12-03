@@ -28,6 +28,20 @@ pub struct Program {
     pub extensions: Vec<String>,
 }
 
+impl Program {
+    /// The program marks moves with the word `SYNC` at their end (`G01 X… Y… SYNC`), the
+    /// way programs of Delta X Software 2 pick from a belt: its `SYNC` statements then only
+    /// say the belt velocity.
+    pub fn marks_moves(&self) -> bool {
+        self.lines.iter().any(|line| {
+            let mut words = line.text.split_whitespace();
+            let first = words.next().unwrap_or("");
+            let last = words.next_back().unwrap_or("");
+            last.eq_ignore_ascii_case("SYNC") && !first.eq_ignore_ascii_case("SYNC")
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct FunctionDef {
     pub parameters: Vec<String>,

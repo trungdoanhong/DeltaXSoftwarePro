@@ -51,6 +51,10 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 - A vision job on a belt lists each part once, with the moment of its picture;
   `waitForPart` and `SYNC … AT` then pick it as it rides by. The belt is followed at a steady
   known speed or by an encoder, and the camera can measure the belt velocity.
+- Several robots share the parts of one belt: one table of parts per vision job, and a robot
+  claims a part before it goes for it (`captureAndDetect`, `claimObject`, `completeObject`,
+  `objectsInArea`…). Programs of Delta X Software 2 that use these commands and the
+  `G01 … SYNC` form run; see the user guide for what to check when bringing one over.
 
 **Safety rules are code**
 - One command in flight per device; a motion command is never sent twice.
@@ -88,10 +92,8 @@ recording from real hardware are in [`docs/reference/devices/`](docs/reference/d
 
 **Not in this version yet**
 
-- Several robots sharing the parts of one belt, and the tracking commands of Delta X
-  Software 2 (`captureAndDetect`, `claimObject`, `completeObject`, `objectsInArea`…): the
-  editor warns about them and a program stops when it reaches one. Programs that use them
-  must be rewritten with `detect` / `readDetection` / `waitForPart` for now.
+- A helper to calibrate a second robot over the same belt (its positions are worked out in
+  the program for now).
 - External detectors (Python, YOLO), the multi-point "cloud point" calibration functions.
 - Drawing (SVG / DXF / pictures to paths), the 3D cell view, control from a phone.
 - Other models: Delta X 1, Delta X 2 Plus, Delta X 3 with firmware 2.0 or newer, Delta X S.

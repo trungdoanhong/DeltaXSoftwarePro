@@ -1,0 +1,932 @@
+//! Tracking in programs: the parts on a belt, shared by every program that runs.
+//!
+//! ```text
+//! captureAndDetect(t)                     takes a picture with vision job t and brings the
+//!                                          table of its parts up to date
+//! claimObject(t, #P, "owner", x0, x1, y0, y1[, type[, leaseMs]])
+//!                                          gives one part inside the area to "owner":
+//!                                          #P.Found, .UID, .X, .Y, .A, .Time, .Belt …
+//! completeObject(t, #P.UID, "owner")      it was picked
+//! releaseObject(t, #P.UID, "owner")       it was not: someone else may take it
+//! ```
+//!
+//! `t` is a vision job: its name in quotes, or its number (0 is the first job in the Vision
+//! panel), which is how programs of Delta X Software 2 say it. One program takes the
+//! pictures; any number of programs (one per robot) claim parts from the same table, and no
+//! two of them ever get the same part. The table also shows as variables, as in the old
+//! app: `#<list>.Count`, `#<list>.0.X` … (the job's list name) and `#Tracking.<n>.State` ….
+//!
+//! Positions are where the part is at the moment of the command (`.Time`, device clock), in
+//! the coordinates of the job's calibration: `SYNC #P.Belt AT #P.Time` follows it from
+//! there. The camera takes no pictures by itself: `pauseCamera` and `resumeCamera` are
+//! accepted and do nothing.
+
+use crate::tracks::{Area, Sighted, Table, Track, View};
+use crate::vision_ext::{
+    belt_value, blocking, moment, number, number_of, sim_tool, text, BeltRide, Ride,
+    VisionExtension,
+};
+use deltax_contract::*;
+use std::collections::{BTreeMap, HashMap};
+
+/// Names programs call, lower-case.
+pub(crate) const NAMES: [&str; 16] = [
+    "captureanddetect",
+    "updatetracking",
+    "claimobject",
+    "releaseobject",
+    "completeobject",
+    "removeobject",
+    "objectsinarea",
+    "getobjectinarea",
+    "setobjectoffset",
+    "addobject",
+    "clearobjects",
+    "deletefirstobject",
+    "deleteobject",
+    "pausecamera",
+    "capturecamera",
+    "resumecamera",
+];
+
+/// A claim is refused when the last picture is older than this, s: a camera that stopped
+/// must stop the picking too.
+const MAX_VISION_AGE_S: f64 = 2.0;
+/// How long a claim lasts when the program does not say, ms.
+const DEFAULT_LEASE_MS: f64 = 30_000.0;
+
+/// Which table a command means.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Source {
+    /// The parts of a vision job.
+    Job {
+        id: String,
+        name: String,
+        /// Its place in the Vision panel's list, from 0: its tracking number.
+        index: usize,
+        /// The job's list name: the table shows as `#<list>`.
+        list: String,
+    },
+    /// A list a program filled by hand (`addObject`) that belongs to no job.
+    Hand { list: String },
+}
+
+impl Source {
+    fn key(&self) -> String {
+        match self {
+            Source::Job { id, .. } => format!("job\u{1f}{id}"),
+            Source::Hand { list } => format!("list\u{1f}{}", list.to_ascii_lowercase()),
+        }
+    }
+
+    fn list(&self) -> &str {
+        match self {
+            Source::Job { list, .. } | Source::Hand { list } => list,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Entry {
+    table: Table,
+    /// How its belt was followed when the table was last used: another belt empties it.
+    belt: String,
+    /// The encoder has said how far the belt has run at least once.
+    encoder_seen: bool,
+    /// When the newest picture taken in was taken, device clock, s.
+    newest: Option<f64>,
+    /// The name of a list made by hand, as the program wrote it.
+    list: String,
+}
+
+/// Every table, and the one each program used last.
+#[derive(Default)]
+pub(crate) struct Trackings {
+    tables: HashMap<String, Entry>,
+    /// `deleteObject` and `captureCamera` name no table: they mean the program's last one.
+    current: HashMap<String, Source>,
+}
+
+fn entry<'a>(all: &'a mut Trackings, source: &Source, ride: &Option<BeltRide>) -> &'a mut Entry {
+    let entry = all.tables.entry(source.key()).or_default();
+    let belt = match ride {
+        Some(ride) => format!("{:.6?} {:?}", ride.direction, ride.ride),
+        None => String::new(),
+    };
+    if entry.belt != belt {
+        // Positions on another belt (or at another speed) mean nothing on this one.
+        if !entry.belt.is_empty() || ride.is_some() {
+            entry.table.reset();
+            entry.newest = None;
+        }
+        entry.belt = belt;
+        entry.encoder_seen = false;
+    }
+    entry
+        .table
+        .set_direction(ride.as_ref().map_or([0.0; 2], |r| r.direction));
+    if let Source::Hand { list } = source {
+        entry.list = list.clone();
+    }
+    entry
+}
+
+fn sighted(part: &FoundPart) -> Option<Sighted> {
+    Some(Sighted {
+        kind: part.part,
+        label: part.name.clone(),
+        x: part.x?,
+        y: part.y?,
+        width: part.width_mm.unwrap_or(0.0),
+        length: part.length_mm.unwrap_or(0.0),
+        angle: part.angle_robot,
+        confidence: part.score,
+    })
+}
+
+fn flag(value: bool) -> VarValue {
+    VarValue::Bool(value)
+}
+
+fn count(value: usize) -> VarValue {
+    VarValue::Number(value as f64)
+}
+
+fn wall_ms() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64)
+}
+
+/// `-1` (or nothing) means any kind.
+fn kind_of(value: Option<&VarValue>) -> Option<u32> {
+    number_of(value)
+        .filter(|n| *n >= 0.0)
+        .map(|n| n.round() as u32)
+}
+
+fn uid_of(value: Option<&VarValue>) -> Option<u64> {
+    number_of(value)
+        .filter(|n| *n >= 0.0)
+        .map(|n| n.round() as u64)
+}
+
+/// One part as programs read it. `travel`: how far the belt has run now (`None`: not known,
+/// the part is given where it was last seen).
+fn fields(
+    table: &Table,
+    track: &Track,
+    travel: Option<f64>,
+    now: f64,
+) -> BTreeMap<String, VarValue> {
+    let [x, y, z] = table.pick_point(track, travel);
+    let wall = wall_ms();
+    let mut map = BTreeMap::new();
+    let mut put = |name: &str, value: VarValue| {
+        map.insert(name.to_string(), value);
+    };
+    put("UID", VarValue::Number(track.uid as f64));
+    put("Type", VarValue::Number(track.kind as f64));
+    put("Label", VarValue::Text(track.label.clone()));
+    put("Confidence", number(track.confidence));
+    put("ExternalId", VarValue::Text(String::new()));
+    put("X", number(x));
+    put("Y", number(y));
+    put("Z", number(z));
+    put("W", number(track.width));
+    put("L", number(track.length));
+    put("A", number(track.pick_angle()));
+    put("AngleKnown", flag(track.angle_known));
+    put("IsPicked", flag(track.picked));
+    put("IsClaimed", flag(track.owner.is_some()));
+    put(
+        "ClaimOwner",
+        VarValue::Text(track.owner.clone().unwrap_or_default()),
+    );
+    put(
+        "ClaimExpiresAt",
+        VarValue::Number(match track.owner {
+            Some(_) => (wall + (track.lease_until - now) * 1000.0).round(),
+            None => 0.0,
+        }),
+    );
+    put("State", VarValue::Text(track.state().to_string()));
+    put("Confirmed", flag(track.confirmed));
+    put("HitCount", VarValue::Number(track.hits as f64));
+    put("MissedFrames", VarValue::Number(track.misses as f64));
+    put(
+        "LastSeenAt",
+        VarValue::Number((wall - (now - track.seen_at) * 1000.0).round()),
+    );
+    map
+}
+
+/// What a claim that found nothing gives: every field a program may read, empty.
+fn nothing(status: &str, frame_id: u64) -> BTreeMap<String, VarValue> {
+    let mut map = BTreeMap::new();
+    let mut put = |name: &str, value: VarValue| {
+        map.insert(name.to_string(), value);
+    };
+    put("Found", flag(false));
+    put("UID", VarValue::Number(-1.0));
+    put("Type", VarValue::Number(-1.0));
+    put("Label", VarValue::Text(String::new()));
+    put("Confidence", VarValue::Number(0.0));
+    put("ExternalId", VarValue::Text(String::new()));
+    for name in ["X", "Y", "Z", "W", "L", "A", "ClaimExpiresAt"] {
+        put(name, VarValue::Number(0.0));
+    }
+    put("ClaimOwner", VarValue::Text(String::new()));
+    put("Status", VarValue::Text(status.to_string()));
+    put("TrackState", VarValue::Text(String::new()));
+    put("FrameId", VarValue::Number(frame_id as f64));
+    map
+}
+
+impl VisionExtension {
+    /// The table a program means by `id`: a job's number or name, or a list made by hand.
+    fn tracking_source(&self, id: Option<&VarValue>) -> Result<Source> {
+        let jobs = self.vision.jobs();
+        let of_job = |index: usize, job: &VisionJob| Source::Job {
+            id: job.id.clone(),
+            name: job.name.clone(),
+            index,
+            list: job.output.list.clone(),
+        };
+        match id {
+            Some(VarValue::Number(n)) if n.is_finite() && *n >= 0.0 => {
+                let index = n.round() as usize;
+                jobs.get(index).map(|job| of_job(index, job)).ok_or_else(|| {
+                    Error::invalid(match jobs.len() {
+                        0 => format!(
+                            "There is no tracking {index}: this project has no vision job yet. Make one in the Vision panel (tracking 0 is the first job in its list)."
+                        ),
+                        n => format!(
+                            "There is no tracking {index}: this project has {n} vision job(s), numbered from 0 in the order of the Vision panel. A job can also be called by its name in quotes."
+                        ),
+                    })
+                })
+            }
+            Some(VarValue::Text(name)) if !name.trim().is_empty() => {
+                let name = name.trim();
+                let job = jobs
+                    .iter()
+                    .position(|j| j.id == name)
+                    .or_else(|| jobs.iter().position(|j| j.name.eq_ignore_ascii_case(name)));
+                if let Some(index) = job {
+                    return Ok(of_job(index, &jobs[index]));
+                }
+                let hand = Source::Hand {
+                    list: name.to_string(),
+                };
+                match self.tracking.lock().tables.get(&hand.key()) {
+                    Some(entry) => Ok(Source::Hand {
+                        list: entry.list.clone(),
+                    }),
+                    None => Err(Error::invalid(format!(
+                        "There is no vision job called \"{name}\", and no list of that name made with addObject."
+                    ))),
+                }
+            }
+            _ => Err(Error::invalid(
+                "A tracking command needs a vision job: its name in quotes, or its number (0 is the first job in the Vision panel).",
+            )),
+        }
+    }
+
+    /// The table a list name means (`addObject`, `clearObjects`): the job that publishes
+    /// that list, else a list made by hand.
+    fn list_source(&self, list: &str) -> Source {
+        let jobs = self.vision.jobs();
+        match jobs
+            .iter()
+            .position(|j| j.output.list.eq_ignore_ascii_case(list))
+        {
+            Some(index) => Source::Job {
+                id: jobs[index].id.clone(),
+                name: jobs[index].name.clone(),
+                index,
+                list: jobs[index].output.list.clone(),
+            },
+            None => Source::Hand {
+                list: list.to_string(),
+            },
+        }
+    }
+
+    /// The table a command without one means: the program's last, else tracking 0.
+    fn current_source(&self, program: &str) -> Result<Source> {
+        let last = self.tracking.lock().current.get(program).cloned();
+        match last {
+            Some(source) => Ok(source),
+            None => self.tracking_source(Some(&VarValue::Number(0.0))),
+        }
+    }
+
+    /// How the belt of a table is followed, without touching a device.
+    fn ride_of(&self, source: &Source) -> Result<Option<BeltRide>> {
+        match source {
+            Source::Job { id, name, .. } => match self.vision.job(id)?.belt {
+                Some(belt) => BeltRide::of(name, &belt).map(Some),
+                None => Ok(None),
+            },
+            Source::Hand { .. } => Ok(None),
+        }
+    }
+
+    /// Whether parts may be handed out now (`READY`, or why not), and how far the belt has
+    /// run (`None`: its encoder does not say).
+    fn health(
+        &self,
+        entry: &mut Entry,
+        ride: &Option<BeltRide>,
+        now: f64,
+    ) -> (&'static str, Option<f64>) {
+        let travel = match ride {
+            Some(ride) => self.travel(ride, now).ok(),
+            None => Some(0.0),
+        };
+        let by_encoder = matches!(
+            ride,
+            Some(BeltRide {
+                ride: Ride::Encoder { .. },
+                ..
+            })
+        );
+        entry.encoder_seen |= by_encoder && travel.is_some();
+        let table = &entry.table;
+        let status = match table.pictured_at {
+            None if !table.by_hand => "VISION_NOT_READY",
+            Some(at) if now - at > MAX_VISION_AGE_S => "VISION_STALE",
+            _ if travel.is_none() && entry.encoder_seen => "ENCODER_STALE",
+            _ if travel.is_none() => "ENCODER_NOT_READY",
+            _ => "READY",
+        };
+        (status, travel)
+    }
+
+    fn belt_velocity(&self, ride: &Option<BeltRide>, now: f64) -> [f64; 2] {
+        ride.as_ref().map_or([0.0; 2], |r| self.velocity(r, now))
+    }
+
+    /// Show a table as variables: `#<list>` and, for a job, `#Tracking.<n>`.
+    fn publish(
+        &self,
+        source: &Source,
+        entry: &Entry,
+        status: &str,
+        travel: Option<f64>,
+        velocity: [f64; 2],
+        now: f64,
+    ) -> Result<()> {
+        let table = &entry.table;
+        let mut list = BTreeMap::new();
+        let mut shown = 0usize;
+        for (index, track) in table.visible().enumerate() {
+            let mut row = fields(table, track, travel, now);
+            row.insert("Time".to_string(), moment(now));
+            list.insert(index.to_string(), VarValue::Map(row));
+            shown = index + 1;
+        }
+        list.insert("Count".to_string(), count(shown));
+        list.insert("Status".to_string(), VarValue::Text(status.to_string()));
+        list.insert("Time".to_string(), moment(now));
+        list.insert("Belt".to_string(), belt_value(velocity));
+        self.put(source.list(), VarValue::Map(list))?;
+
+        let Source::Job {
+            index, name, list, ..
+        } = source
+        else {
+            return Ok(());
+        };
+        let direction = table.direction();
+        let belt = BTreeMap::from([
+            ("DirectionX".to_string(), number(direction[0])),
+            ("DirectionY".to_string(), number(direction[1])),
+            ("DirectionZ".to_string(), VarValue::Number(0.0)),
+            ("VelocityX".to_string(), number(velocity[0])),
+            ("VelocityY".to_string(), number(velocity[1])),
+            (
+                "SpeedMmPerSec".to_string(),
+                number(velocity[0].hypot(velocity[1])),
+            ),
+        ]);
+        let age = |at: Option<f64>| match at {
+            Some(at) => ((now - at) * 1000.0).round().max(0.0),
+            None => -1.0,
+        };
+        let state = BTreeMap::from([
+            ("State".to_string(), VarValue::Text(status.to_string())),
+            ("LastFault".to_string(), VarValue::Text(table.fault.clone())),
+            ("ObjectCount".to_string(), count(shown)),
+            (
+                "LastCommittedFrameId".to_string(),
+                VarValue::Number(table.frame_id as f64),
+            ),
+            (
+                "FramesCommitted".to_string(),
+                VarValue::Number(table.frames as f64),
+            ),
+            (
+                "LastCommitLatencyMs".to_string(),
+                VarValue::Number(table.latency_ms.round().max(0.0)),
+            ),
+            (
+                "VisionAgeMs".to_string(),
+                VarValue::Number(age(table.pictured_at)),
+            ),
+            (
+                "EncoderAgeMs".to_string(),
+                VarValue::Number(if travel.is_some() { 0.0 } else { -1.0 }),
+            ),
+            ("Belt".to_string(), VarValue::Map(belt)),
+            ("Job".to_string(), VarValue::Text(name.clone())),
+            ("List".to_string(), VarValue::Text(list.clone())),
+        ]);
+        self.put(&format!("Tracking.{index}"), VarValue::Map(state))
+    }
+
+    /// Do something to a table that takes no picture, then show it. `work` gets the table,
+    /// whether parts may be handed out, and how far the belt has run.
+    fn with_table<T>(
+        &self,
+        program: &str,
+        source: &Source,
+        work: impl FnOnce(&mut Table, &'static str, Option<f64>, [f64; 2], f64) -> T,
+    ) -> Result<T> {
+        let ride = self.ride_of(source)?;
+        let now = self.devices.clock_s();
+        let velocity = self.belt_velocity(&ride, now);
+        let mut all = self.tracking.lock();
+        if !program.is_empty() {
+            all.current.insert(program.to_string(), source.clone());
+        }
+        let entry = entry(&mut all, source, &ride);
+        let (status, travel) = self.health(entry, &ride, now);
+        if let Some(travel) = travel {
+            entry.table.leave(travel);
+        }
+        entry.table.expire(now);
+        let result = work(&mut entry.table, status, travel, velocity, now);
+        self.publish(source, entry, status, travel, velocity, now)?;
+        Ok(result)
+    }
+
+    /// Write the variables of every vision job's table (`#Tracking.<n>`, `#<list>`) as they
+    /// stand now. Called when a program starts, so that it can read them before its first
+    /// tracking command.
+    pub(crate) fn show_trackings(&self) {
+        for (index, job) in self.vision.jobs().into_iter().enumerate() {
+            let source = Source::Job {
+                id: job.id,
+                name: job.name,
+                index,
+                list: job.output.list,
+            };
+            // A job whose belt is not set up yet says so when a program uses it.
+            let _ = self.with_table("", &source, |_, _, _, _, _| ());
+        }
+    }
+
+    /// Forget every table: another project is open, with other jobs.
+    pub(crate) fn forget_trackings(&self) {
+        *self.tracking.lock() = Trackings::default();
+    }
+
+    /// `captureAndDetect(t)`: one picture, and the table of the job's parts brought up to
+    /// date with it.
+    async fn capture(&self, program: &str, source: &Source) -> Result<VarValue> {
+        let Source::Job { id, .. } = source else {
+            return Err(Error::invalid(format!(
+                "\"{}\" is a list made by hand (addObject): it has no camera to take a picture with.",
+                source.list()
+            )));
+        };
+        self.tracking
+            .lock()
+            .current
+            .insert(program.to_string(), source.clone());
+        match self.capture_into(program, source, id).await {
+            Ok(()) => Ok(VarValue::Null),
+            Err(error) => {
+                // The table says why it is no longer fed; the program stops.
+                if let Ok(ride) = self.ride_of(source) {
+                    let now = self.devices.clock_s();
+                    let velocity = self.belt_velocity(&ride, now);
+                    let mut all = self.tracking.lock();
+                    let entry = entry(&mut all, source, &ride);
+                    entry.table.fault = error.message.clone();
+                    let (status, travel) = self.health(entry, &ride, now);
+                    let _ = self.publish(source, entry, status, travel, velocity, now);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn capture_into(&self, program: &str, source: &Source, job: &str) -> Result<()> {
+        // Turns the encoder's reports on when the belt has one.
+        let ride = self.belt_of(job, program).await?;
+        let (vision, tool) = (self.vision.clone(), sim_tool(&self.devices));
+        let asked = job.to_string();
+        let sighting = blocking(move || vision.sight(&asked, tool)).await?;
+        let taken = self.devices.clock_at(sighting.at);
+        let travel = match &ride {
+            Some(ride) => self.travel(ride, taken)?,
+            None => 0.0,
+        };
+        let seen: Vec<Sighted> = sighting
+            .detection
+            .parts
+            .iter()
+            .filter_map(sighted)
+            .collect();
+        let now = self.devices.clock_s();
+        let velocity = self.belt_velocity(&ride, now);
+        let mut all = self.tracking.lock();
+        let entry = entry(&mut all, source, &ride);
+        // Two programs taking pictures of one belt: an older picture that comes late would
+        // move the parts back.
+        if entry.newest.is_none_or(|newest| taken >= newest) {
+            entry.newest = Some(taken);
+            let table = &mut entry.table;
+            table.observe(&seen, travel, now, Some(&View(sighting.view)));
+            table.frame_id = sighting.detection.frame_id;
+            table.frames += 1;
+            table.pictured_at = Some(now);
+            table.latency_ms = (now - taken) * 1000.0;
+            table.fault.clear();
+        }
+        let (status, travel) = self.health(entry, &ride, now);
+        self.publish(source, entry, status, travel, velocity, now)
+    }
+
+    /// `claimObject(t, #result, owner, minX, maxX, minY, maxY[, type[, leaseMs]])`.
+    fn claim(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
+        let usage = "claimObject needs a vision job, a result, an owner and an area: claimObject(0, #P, \"robot0\", -100, 100, -60, 60)";
+        let source = self.tracking_source(args.first())?;
+        let owner = text(args.get(2)).ok_or_else(|| Error::invalid(usage))?;
+        let mut bounds = [0.0f64; 4];
+        for (slot, value) in bounds.iter_mut().zip(args.iter().skip(3)) {
+            *slot = number_of(Some(value)).ok_or_else(|| Error::invalid(usage))?;
+        }
+        if args.len() < 7 {
+            return Err(Error::invalid(usage));
+        }
+        let area = Area {
+            x: [bounds[0], bounds[1]],
+            y: [bounds[2], bounds[3]],
+        };
+        let kind = kind_of(args.get(7));
+        let lease_s = number_of(args.get(8)).unwrap_or(DEFAULT_LEASE_MS) / 1000.0;
+        let job = match &source {
+            Source::Job { name, .. } => name.clone(),
+            Source::Hand { .. } => String::new(),
+        };
+        self.with_table(program, &source, |table, status, travel, velocity, now| {
+            let claimed = match travel {
+                Some(travel) if status == "READY" => {
+                    table.claim(&owner, &area, kind, lease_s, travel, now)
+                }
+                _ => None,
+            };
+            let Some(track) = claimed else {
+                return VarValue::Map(nothing(status, table.frame_id));
+            };
+            let mut map = fields(table, &track, travel, now);
+            map.insert("Found".to_string(), flag(true));
+            map.insert("Status".to_string(), VarValue::Text(status.to_string()));
+            map.insert(
+                "TrackState".to_string(),
+                VarValue::Text(track.state().to_string()),
+            );
+            map.insert(
+                "FrameId".to_string(),
+                VarValue::Number(table.frame_id as f64),
+            );
+            map.insert("Time".to_string(), moment(now));
+            map.insert("Belt".to_string(), belt_value(velocity));
+            map.insert("Travel".to_string(), number(travel.unwrap_or(0.0)));
+            map.insert("Job".to_string(), VarValue::Text(job.clone()));
+            VarValue::Map(map)
+        })
+    }
+
+    /// `releaseObject`, `completeObject`, `removeObject`, `setObjectOffset`: only the
+    /// holder may; anyone else stops with an error, so a robot never carries on with a part
+    /// that is no longer its own.
+    fn settle(&self, program: &str, name: &str, args: &[VarValue]) -> Result<VarValue> {
+        let display = match name {
+            "releaseobject" => "releaseObject",
+            "completeobject" => "completeObject",
+            "removeobject" => "removeObject",
+            _ => "setObjectOffset",
+        };
+        let usage = || {
+            Error::invalid(format!(
+                "{display} needs a vision job, the part's UID and its owner: {display}(0, #P.UID, \"robot0\")"
+            ))
+        };
+        let source = self.tracking_source(args.first())?;
+        let uid = uid_of(args.get(1)).ok_or_else(usage)?;
+        let owner = text(args.get(2)).ok_or_else(usage)?;
+        let mut shift = [0.0f64; 4];
+        for (slot, value) in shift.iter_mut().zip(args.iter().skip(3)) {
+            *slot = number_of(Some(value)).ok_or_else(usage)?;
+        }
+        let done = self.with_table(program, &source, |table, _, _, _, now| match name {
+            "releaseobject" => table.release(uid, &owner, now),
+            "completeobject" => table.complete(uid, &owner, false, now),
+            "removeobject" => table.complete(uid, &owner, true, now),
+            _ => table.set_offset(uid, &owner, [shift[0], shift[1], shift[2]], shift[3], now),
+        })?;
+        if done {
+            Ok(VarValue::Null)
+        } else {
+            Err(Error::invalid(format!(
+                "{display}: part {uid} is not held by \"{owner}\". It was never claimed by that owner, was given back or picked already, or its claim ran out."
+            )))
+        }
+    }
+
+    /// `objectsInArea(t, #result, minX, maxX, minY, maxY[, type])` and the older
+    /// `#GetObjectInArea(t, X_MIN=…, X_MAX=…)`: the parts a program could claim there. It
+    /// reserves nothing.
+    fn in_area(&self, program: &str, name: &str, args: &[VarValue]) -> Result<VarValue> {
+        let source = self.tracking_source(args.first())?;
+        let older = name == "getobjectinarea";
+        let (area, kind) = if older {
+            let usage = || {
+                Error::invalid("GetObjectInArea needs a tracking and a range: #GetObjectInArea(0, X_MIN=-100, X_MAX=100)")
+            };
+            let from = number_of(args.get(2)).ok_or_else(usage)?;
+            let to = number_of(args.get(3)).ok_or_else(usage)?;
+            let mut area = Area::everywhere();
+            match text(args.get(1)).map(|a| a.to_ascii_uppercase()).as_deref() {
+                Some("X") => area.x = [from, to],
+                Some("Y") => area.y = [from, to],
+                _ => return Err(usage()),
+            }
+            (area, None)
+        } else {
+            let usage = || {
+                Error::invalid("objectsInArea needs a vision job, a result and an area: objectsInArea(0, #Zone, -100, 100, -60, 60)")
+            };
+            let mut bounds = [0.0f64; 4];
+            if args.len() < 6 {
+                return Err(usage());
+            }
+            for (slot, value) in bounds.iter_mut().zip(args.iter().skip(2)) {
+                *slot = number_of(Some(value)).ok_or_else(usage)?;
+            }
+            let area = Area {
+                x: [bounds[0], bounds[1]],
+                y: [bounds[2], bounds[3]],
+            };
+            (area, kind_of(args.get(6)))
+        };
+        self.with_table(program, &source, |table, status, travel, _, now| {
+            // The older query answers whatever the state of the camera, as it always did.
+            let parts = match travel {
+                Some(travel) if status == "READY" || older => {
+                    table.in_area(&area, kind, travel, now)
+                }
+                _ => Vec::new(),
+            };
+            let mut map = BTreeMap::new();
+            for (index, track) in parts.iter().enumerate() {
+                let mut row = fields(table, track, travel, now);
+                row.insert("Time".to_string(), moment(now));
+                map.insert(index.to_string(), VarValue::Map(row));
+            }
+            map.insert("Status".to_string(), VarValue::Text(status.to_string()));
+            map.insert("Found".to_string(), flag(!parts.is_empty()));
+            map.insert("Count".to_string(), count(parts.len()));
+            map.insert("Time".to_string(), moment(now));
+            VarValue::Map(map)
+        })
+    }
+
+    /// `addObject(list, type, x, y, z, width, length, angle)`: a part put in by hand, into
+    /// the job that publishes `list` or into a list of its own.
+    fn add(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
+        let usage = || {
+            Error::invalid("addObject needs a list and seven numbers: addObject(\"Parts\", type, x, y, z, width, length, angle)")
+        };
+        let list = text(args.first()).ok_or_else(usage)?;
+        let numbers: Vec<f64> = args
+            .iter()
+            .skip(1)
+            .map(|value| number_of(Some(value)).ok_or_else(usage))
+            .collect::<Result<_>>()?;
+        // The old app also took six numbers, without the height.
+        let (kind, x, y, z, width, length, angle) = match numbers.as_slice() {
+            [kind, x, y, z, w, l, a] => (*kind, *x, *y, *z, *w, *l, *a),
+            [kind, x, y, w, l, a] => (*kind, *x, *y, 0.0, *w, *l, *a),
+            _ => return Err(usage()),
+        };
+        if kind < 0.0 {
+            return Err(usage());
+        }
+        let source = self.list_source(&list);
+        let part = Sighted {
+            kind: kind.round() as u32,
+            label: String::new(),
+            x,
+            y,
+            width: width.abs().min(length.abs()),
+            length: width.abs().max(length.abs()),
+            angle: Some(angle),
+            confidence: 1.0,
+        };
+        let added = self.with_table(program, &source, |table, _, travel, _, now| {
+            travel.map(|travel| table.add(&part, z, travel, now))
+        })?;
+        match added {
+            Some(_) => Ok(VarValue::Null),
+            None => Err(Error::invalid(format!(
+                "addObject: the encoder of the belt of list \"{list}\" does not say where the belt is, so the part cannot be placed on it."
+            ))),
+        }
+    }
+
+    /// `clearObjects(list)`: empty one list; without a name, every list.
+    fn clear(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
+        match text(args.first()) {
+            Some(list) => {
+                let source = self.list_source(&list);
+                self.with_table(program, &source, |table, _, _, _, _| table.clear())?;
+            }
+            None => {
+                for entry in self.tracking.lock().tables.values_mut() {
+                    entry.table.clear();
+                }
+            }
+        }
+        Ok(VarValue::Null)
+    }
+
+    pub(crate) async fn tracking_call(
+        &self,
+        program: &str,
+        name: &str,
+        args: &[VarValue],
+    ) -> Result<VarValue> {
+        match name {
+            "captureanddetect" => {
+                let source = self.tracking_source(args.first())?;
+                self.capture(program, &source).await
+            }
+            "capturecamera" => {
+                let source = self.current_source(program)?;
+                self.capture(program, &source).await
+            }
+            "updatetracking" => {
+                let source = self.tracking_source(args.first())?;
+                self.with_table(program, &source, |_, _, _, _, _| VarValue::Null)
+            }
+            "claimobject" => self.claim(program, args),
+            "releaseobject" | "completeobject" | "removeobject" | "setobjectoffset" => {
+                self.settle(program, name, args)
+            }
+            "objectsinarea" | "getobjectinarea" => self.in_area(program, name, args),
+            "addobject" => self.add(program, args),
+            "clearobjects" => self.clear(program, args),
+            "deletefirstobject" | "deleteobject" => {
+                let index = match name {
+                    "deleteobject" => uid_of(args.first()).ok_or_else(|| {
+                        Error::invalid("deleteObject needs the number of a part in the list, from 0: deleteObject(0)")
+                    })? as usize,
+                    _ => 0,
+                };
+                let source = self.current_source(program)?;
+                // Nothing at that place is not an error: the list may have emptied meanwhile.
+                self.with_table(program, &source, |table, _, _, _, _| table.delete(index))?;
+                Ok(VarValue::Null)
+            }
+            // The camera takes no pictures by itself here, so there is nothing to pause.
+            "pausecamera" | "resumecamera" => Ok(VarValue::Null),
+            other => Err(Error::unsupported(format!(
+                "{other} is not a tracking command"
+            ))),
+        }
+    }
+}
+
+fn item(name: &str, signature: &str, summary: &str, example: &str) -> ReferenceItem {
+    ReferenceItem {
+        name: name.into(),
+        category: ReferenceCategory::Primitive,
+        signature: signature.into(),
+        summary: summary.into(),
+        example: Some(example.into()),
+        profile: None,
+    }
+}
+
+/// The tracking commands as this app runs them (they replace the language's own entries,
+/// which only say that a feature is needed).
+pub(crate) fn reference() -> Vec<ReferenceItem> {
+    const T: &str = "t is a vision job: its name in quotes, or its number (0 is the first job in the Vision panel).";
+    vec![
+        item(
+            "captureAndDetect",
+            "captureAndDetect(t)",
+            &format!("Take a picture with a vision job and bring the table of its parts up to date: each part gets a number (UID) it keeps while the belt carries it, and may be claimed once two pictures in a row have shown it. The table shows as #<list>.Count, #<list>.0.X, .Y, .A, .UID, .Type, .State … (the job's list name) and #Tracking.<n>.State, .LastCommittedFrameId …. Run it in a loop, in one program only. {T}"),
+            "LABEL LOOK\ncaptureAndDetect(\"Belt practice\")\ndelay(20)\nJUMP LOOK",
+        ),
+        item(
+            "claimObject",
+            "claimObject(t, #result, \"owner\", minX, maxX, minY, maxY[, type[, leaseMs]])",
+            &format!("Give one part inside the area to an owner (one name per robot): the part furthest along the belt that nobody holds. #result.Found is 1 when there is one, with .UID, .X, .Y, .A, .Type, .Time (now) and .Belt (the belt velocity): SYNC #result.Belt AT #result.Time follows it. Two programs never get the same part. The claim lasts leaseMs (30 s when not given); asking again renews it. #result.Status says why nothing is given (VISION_STALE: no picture for 2 s). type -1 or left out: any kind. {T}"),
+            "claimObject(\"Belt practice\", #P, \"robot0\", -60, 40, -70, 70)\nIF #P.Found == 1\n    SYNC #P.Belt AT #P.Time\n    G01 X[#P.X] Y[#P.Y] Z-300\n    SYNC OFF\n    completeObject(\"Belt practice\", #P.UID, \"robot0\")\nENDIF",
+        ),
+        item(
+            "completeObject",
+            "completeObject(t, uid, \"owner\")",
+            "The claimed part was picked: nobody is given it again. On a belt it stays in the list as PICKED until it has ridden away. The program stops with an error when the owner does not hold the part (its claim ran out).",
+            "completeObject(0, #P.UID, \"robot0\")",
+        ),
+        item(
+            "releaseObject",
+            "releaseObject(t, uid, \"owner\")",
+            "Give a claimed part back, not picked: another owner may take it. The program stops with an error when the owner does not hold the part.",
+            "releaseObject(0, #P.UID, \"robot0\")",
+        ),
+        item(
+            "removeObject",
+            "removeObject(t, uid, \"owner\")",
+            "Like completeObject, and the part also leaves the list programs see.",
+            "removeObject(0, #P.UID, \"robot0\")",
+        ),
+        item(
+            "objectsInArea",
+            "objectsInArea(t, #result, minX, maxX, minY, maxY[, type])",
+            "List the parts inside an area that could be claimed now: #result.Count, #result.0.UID, .X, .Y …. It reserves nothing; use claimObject to take one.",
+            "objectsInArea(0, #Zone, -100, 100, -60, 60)\nlogMessage(#Zone.Count)",
+        ),
+        item(
+            "setObjectOffset",
+            "setObjectOffset(t, uid, \"owner\", dx, dy, dz[, angle])",
+            "Shift where a claimed part is picked (mm, and degrees): every later position of that part has the shift added. Only its holder may.",
+            "setObjectOffset(0, #P.UID, \"robot0\", 0, 5, 0)",
+        ),
+        item(
+            "updateTracking",
+            "updateTracking(t)",
+            "Write the list variables again with where the parts are now (#<list>.0.X … and #<list>.Time). The parts ride with the belt between pictures whether this is called or not.",
+            "updateTracking(0)\n#x = #BeltParts.0.X",
+        ),
+        item(
+            "addObject",
+            "addObject(list, type, x, y, z, width, length, angle)",
+            "Put a part into a list by hand, ready to be claimed: into the vision job that publishes that list (it then rides with the job's belt), or into a list of its own, which claimObject(\"list\", …) reads. For trying a program without a camera, or for parts another program found.",
+            "addObject(\"Bin\", 0, 10, 20, -300, 20, 20, 0)\nclaimObject(\"Bin\", #P, \"robot0\", -100, 100, -100, 100)",
+        ),
+        item(
+            "clearObjects",
+            "clearObjects(list)",
+            "Take every part out of a list.",
+            "clearObjects(\"Bin\")",
+        ),
+        item(
+            "deleteObject",
+            "deleteObject(index)",
+            "Take one part out of the list this program used last, by its place in the list (from 0).",
+            "deleteObject(0)",
+        ),
+        item(
+            "deleteFirstObject",
+            "deleteFirstObject",
+            "Take the first part out of the list this program used last.",
+            "deleteFirstObject",
+        ),
+        item(
+            "captureCamera",
+            "captureCamera",
+            "Take one picture for the tracking this program used last (tracking 0 when none yet): the same as captureAndDetect.",
+            "captureCamera",
+        ),
+        item(
+            "pauseCamera",
+            "pauseCamera",
+            "Kept so that programs of Delta X Software 2 run: it does nothing. Here the camera only takes a picture when a program asks (captureAndDetect).",
+            "pauseCamera",
+        ),
+        item(
+            "resumeCamera",
+            "resumeCamera",
+            "Kept so that programs of Delta X Software 2 run: it does nothing. Take pictures with captureAndDetect in a loop.",
+            "resumeCamera",
+        ),
+        ReferenceItem {
+            name: "GetObjectInArea".into(),
+            category: ReferenceCategory::Function,
+            signature: "#GetObjectInArea(t, X_MIN=minimum, X_MAX=maximum)".into(),
+            summary: format!("The older way to ask which parts lie between two X (or Y_MIN, Y_MAX) limits: the answer has .Count and .0.UID, .0.X, .0.Y … like objectsInArea, which new programs use. It reserves nothing. {T}"),
+            example: Some("#Zone = #GetObjectInArea(0, X_MIN=-100, X_MAX=100)\nlogMessage(#Zone.Count)".into()),
+            profile: None,
+        },
+    ]
+}

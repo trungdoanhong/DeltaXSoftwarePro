@@ -120,6 +120,11 @@ Làm sau khi B và C đều đạt.
 | D5 | Hạ Z, bật đầu hút | Ghi số vật gắp được / tổng số | |
 | D6 | Có encoder: đang chạy, đổi tốc độ băng tải (20 → 30 mm/s), rồi dừng hẳn băng tải vài giây | Robot vẫn xuống đúng vật | |
 | D7 | Không encoder: lặp lại D4 với vận tốc nhập tay lệch 5 % | Robot lệch dần theo quãng đường từ camera tới điểm gắp (đây là giới hạn đã biết, ghi lại mức lệch) | |
+| D8 | Lệnh tracking, một robot: chạy chương trình "Look" (`captureAndDetect` lặp lại, không chọn thiết bị) rồi chương trình gắp dùng `claimObject` trong hướng dẫn sử dụng, mục *Several robots on one belt*. Z cao hơn vật 20 mm, đầu hút tắt, băng tải 20 mm/s | Bảng Variables hiện `#<list>.Count` đổi theo vật trên băng tải, `#Tracking.0.State` là `READY`; robot xuống đúng từng vật, mỗi vật một lần. Ghi độ lệch | |
+| D9 | Đang chạy D8, bấm **Stop** chương trình "Look" | Sau khoảng 2 s `#P0.Status` thành `VISION_STALE` và robot không đi gắp nữa; chạy lại "Look" thì gắp tiếp | |
+| D10 | Dạng cũ `G01 … SYNC` (ví dụ trong mục *The older `G01 … SYNC` form*, hoặc chương trình cũ của bạn), một robot, Z cao hơn vật 20 mm, đầu hút tắt, `F` thấp. Trên Delta X 2 phần mềm tự gửi `M204 A1000`, `M205 S20` khi bắt đầu bám | Cuối mỗi lệnh có `SYNC` đầu công tác nằm trên vật. **Ghi độ lệch: bao nhiêu mm, tới sớm hay trễ**, ở hai giá trị `F` khác nhau (đây là số chưa đo trên máy thật: thời gian robot thật đi một đoạn có khớp với cách phần mềm tính hay không) | |
+| D11 | Nếu robot có trục xoay: thêm `W` vào một lệnh đang bám (`G01 X… Y… W90` giữa `SYNC (…)` và `SYNC OFF`) | Đầu công tác xoay trong lúc vẫn bám theo vật | |
+| D12 | Khi có hai robot trên cùng băng tải: mỗi robot một chương trình gắp (`"robot0"`, `"robot1"`), cùng hỏi một vùng; robot thứ hai trừ khoảng cách giữa hai gốc toạ độ | Không vật nào bị hai robot cùng đi gắp; ghi độ lệch của từng robot | |
 
 ## E. Delta X 3 (khi có máy)
 

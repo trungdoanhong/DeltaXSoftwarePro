@@ -184,7 +184,8 @@ ENDFOR
 - While a program runs, manual control of its devices is blocked, so a jog cannot collide
   with the program.
 - Several programs can run at the same time, one per robot. Programs can coordinate through
-  project variables.
+  project variables. Robots that share the parts of one belt: see *Several robots on one
+  belt* in section 9.
 
 ### Moving smoothly through many points
 
@@ -256,8 +257,11 @@ SYNC OFF                        ; back to normal moves
 - **Measure the belt velocity in robot coordinates**: run the belt at a known speed and see
   which way a part moves under the robot. A wrong direction makes the robot draw a stretched
   shape beside the part.
-- The older form `G01 X… Y… SYNC` (a `SYNC` word at the end of a move) still works: it
-  follows the belt for that line only, with the velocity of the last `SYNC (vx, vy, vz)`.
+- **A tool that turns:** a `W` (or `U`) word on a move goes to the robot as written while it
+  follows the belt.
+- The older form `G01 X… Y… SYNC` (a `SYNC` word at the end of a move), which programs of
+  Delta X Software 2 use, still works, in its own way: see *The older `G01 … SYNC` form* in
+  section 9.
 - **`SYNC (vx, vy, vz) AT t`** follows the part from an earlier moment `t` (seconds on the
   app's clock) instead of from the SYNC line: the coordinates are where the part lay at `t`.
   This is how a program follows a part a camera saw a moment ago (see *Parts on a running
@@ -531,6 +535,141 @@ gives the **direction** of the belt; how far parts have gone comes from the enco
   in a row, within 0.07 mm of each; with the belt running at 24 mm/s instead of the 30 mm/s
   typed and the X Conveyor's encoder chosen, still within 0.06 mm. **Try it on the simulator first, then on the real
   robot at a low belt speed with the vacuum off.**
+
+### Several robots on one belt
+
+When two or more robots pick from the same belt, each part must go to one robot only. For
+that the app keeps **one table of parts for each vision job**, shared by every program that
+runs. A part gets a number (its `UID`) when the camera first sees it and keeps it while the
+belt carries it, and a robot **claims** a part before it goes for it: a claimed part is given
+to nobody else.
+
+One program takes the pictures and each robot runs its own program. Start them one after the
+other with **Run**, each robot's program with its own device chosen.
+
+```
+; program "Look": takes the pictures, needs no device
+LABEL LOOK
+captureAndDetect("Belt practice")
+delay(50)
+JUMP LOOK
+```
+
+```
+; program of the first robot. The second robot runs the same with "robot1", #P1, #Picked1
+#Picked0 = 0
+WHILE #Picked0 < 100
+    claimObject("Belt practice", #P0, "robot0", -50, 40, -70, 70)
+    IF #P0.Found == 1
+        SYNC #P0.Belt AT #P0.Time                ; follow the part from where it is now
+        G01 X[#P0.X] Y[#P0.Y] Z-344 F200
+        G01 Z-387                                ; down onto the part, still following it
+        M03 D4
+        G04 P100
+        G01 Z-344
+        SYNC OFF
+        completeObject("Belt practice", #P0.UID, "robot0")
+        ; … place it …
+        #Picked0 = #Picked0 + 1
+    ELSE
+        delay(20)                                ; nothing in reach yet: ask again
+    ENDIF
+ENDWHILE
+```
+
+- **Variables are shared by all programs**, so each robot's program uses its own names
+  (`#P0`, `#P1`).
+- **`t`, the first argument**, says which vision job: its name in quotes, or its number (0 is
+  the first job in the Vision panel).
+- **`claimObject(t, #result, "owner", minX, maxX, minY, maxY[, type[, leaseMs]])`** gives the
+  owner one part inside the area: the one furthest along the belt that nobody holds.
+  `#result.Found` is 1 when there is one, with `.UID`, `.X`, `.Y`, `.A`, `.Type`, `.Time`
+  (now) and `.Belt` (the belt velocity). A part can be claimed once two pictures in a row
+  have shown it. The claim lasts 30 seconds (or `leaseMs`); asking again renews it.
+- **`completeObject(t, uid, "owner")`** says the part was picked. **`releaseObject`** gives it
+  back for another robot to take; **`removeObject`** also takes it out of the list. The
+  program stops with an error if the owner does not hold the part any more (its claim ran
+  out).
+- **`#result.Status`** says why nothing was given: `READY` (there is simply no part in the
+  area), `VISION_NOT_READY` (no picture yet), `VISION_STALE` (no picture for 2 seconds: is
+  the Look program still running?), `ENCODER_NOT_READY` or `ENCODER_STALE` (the belt's
+  encoder is not reporting). **Nothing is given unless the status is `READY`**, so a robot
+  never goes for a part whose place is only guessed.
+- **The area and the positions are in the coordinates the job was calibrated in**, those of
+  one robot. A second robot that stands 300 mm further along the belt, turned the same way,
+  subtracts that: `G01 X[#P1.X - 300] Y[#P1.Y]`, with its area chosen 300 mm further too.
+  Positions for a robot that is turned differently have to be worked out in the program; the
+  app has no helper for that yet.
+- **To look without claiming:** `objectsInArea(t, #Zone, minX, maxX, minY, maxY[, type])`
+  gives `#Zone.Count` and `#Zone.0.UID`, `.X`, `.Y` …. The whole table shows in the Variables
+  list as `#<list>.Count`, `#<list>.0.X` … (the job's list name), and its health as
+  `#Tracking.<n>.State`.
+- **`setObjectOffset(t, uid, "owner", dx, dy, dz[, angle])`** shifts where a claimed part is
+  picked. **`updateTracking(t)`** writes the list variables again with where the parts are
+  now.
+- **Parts given by hand:** `addObject("Bin", type, x, y, z, width, length, angle)` puts a part
+  into a list, ready to claim with `claimObject("Bin", …)`; `clearObjects("Bin")` empties it.
+  Useful to try a program without a camera, or for parts another program found.
+
+So far measured on simulators and the practice belt only: two Delta X 3 over one belt
+(30 mm/s), asking for the same area, picked 6 parts in a row, three each, no part twice, each
+within 0.09 mm. **Try it with one real robot first, at a low belt speed with the vacuum
+off, then with two.**
+
+### Programs from Delta X Software 2
+
+Programs that use the tracking commands of Delta X Software 2 run here. Besides the commands
+above these are accepted: `deleteObject(index)`, `deleteFirstObject`, `captureCamera` (one
+picture for the tracking the program used last) and
+`#Zone = #GetObjectInArea(0, X_MIN=-100, X_MAX=100)`. `pauseCamera` and `resumeCamera` do
+nothing: here the camera only takes a picture when a program asks.
+
+What to check when you bring such a program over:
+
+- **Tracking number N is the N-th job in the Vision panel**, counted from 0. Give the job
+  the list name the program reads (step 4, *Output*).
+- **Positions, heights, speeds and the belt velocity** are those of your cell, as before.
+- A few things are done differently on purpose. A part counts as missing only where the
+  picture should have shown it. A part seen in one picture only that then leaves the view is
+  dropped. Where the parts lie still (no conveyor), `completeObject` takes the part out of
+  the list at once. A part is forgotten after it has ridden 3 metres.
+
+#### The older `G01 … SYNC` form
+
+Those programs give the belt velocity once and then mark the moves that go to a part with a
+`SYNC` word at the end:
+
+```
+SYNC (30, 0, 0)                           ; only tells the belt velocity
+G01 X[#T.X] Y[#T.Y] Z-300 F600 SYNC       ; go to where the part will be
+G01 Z-330 SYNC                            ; down onto it
+; … vacuum on …
+G04 P100 SYNC                             ; ride along with it for 0.1 s
+G01 Z-300 SYNC
+G01 X0 Y-100 F600                         ; a move without SYNC goes where it says
+```
+
+- In a program that has such lines, `SYNC (vx, vy, vz)` only tells the belt velocity; the
+  robot moves as usual until a move ends in `SYNC`.
+- **A move that ends in `SYNC`** is one ordinary move, with the robot's own speeding up and
+  slowing down, to where the part will be when the robot gets there. Its coordinates are
+  where the part lies when the first such move of a row is sent (or at `t` after
+  `SYNC … AT t`); the moves that follow it directly keep talking about the same part.
+- **`G04 P… SYNC`** rides along with the belt for that time. A move without `SYNC` ends the
+  row.
+- The tool is over the part **at the end** of each such move, not all the way along it. To
+  stay on a part along a path (glue, drawing), use `SYNC (…)` … `SYNC OFF` as in section 6.
+- A move the robot cannot finish in time ("cannot catch the part") stops the program; so
+  does an arc (`G02`/`G03`) ending in `SYNC`.
+- **When the robot gets there depends on its acceleration.** A Delta X 2 cannot be asked for
+  it, so the app sets a cautious one when the following starts (`M204 A1000`, `M205 S20`),
+  and it stays until the program or the robot's restart changes it. To use your own, put
+  `M204 A…` and `M205 S…` before the first `SYNC` line.
+
+So far measured on simulators only: two Delta X 2 running the *multi-robot sorting* example
+of Delta X Software 2 on one belt (30 mm/s) reached each part within 0.06 mm, no part
+twice. How closely a real robot follows the timing the app counts with has not been
+measured: **try it on the real robot at a low belt speed with the vacuum off.**
 
 ---
 

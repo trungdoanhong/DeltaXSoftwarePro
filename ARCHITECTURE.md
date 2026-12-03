@@ -78,7 +78,7 @@ Feature crates never depend on each other. They meet through the traits in
 | `DeviceGateway` | `deltax-device` (`DeviceManager`) | `deltax-gscript`, engine, MCP |
 | `CellGate` | `deltax-device` | `deltax-gscript` |
 | `VarStore` | `deltax-project` (`ProjectStore`) | `deltax-gscript`, engine |
-| `ScriptExtension` | engine (`vision_ext`: `detect`, `readDetection`) | `deltax-gscript` |
+| `ScriptExtension` | engine (`vision_ext`: `detect`, `readDetection`, `waitForPart`; `tracking_ext`: `captureAndDetect`, `claimObject`…) | `deltax-gscript` |
 
 `deltax-sim` must not use `deltax-protocol`: the simulator is written from the device
 documents so that it cannot share a misunderstanding with the app's protocol code.
@@ -223,11 +223,11 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 
 Drawing, 3D cell view (see the brief). Vision finds parts lying still and parts on a belt
 (steady or followed by an encoder), with touched-point or chessboard calibration; several
-robots sharing one camera's list, shape matching and vision tools for AI clients are still
-to come. So are the legacy tracking primitives (`captureAndDetect`, `claimObject`,
-`completeObject`, `objectsInArea`… — the `Extension` entries of `deltax-gscript/src/syntax.rs`
-that no extension handles yet: warning `GS2903`, and a run stops at the line), the `cloudPoint`
-functions, external detectors over the legacy DXV1 protocol, and industrial cameras.
+shape matching, a calibration helper for a second robot over the same belt and vision tools
+for AI clients are still to come. So are the `cloudPoint` functions (an `Extension` entry of
+`deltax-gscript/src/syntax.rs` that no extension handles yet: warning `GS2903`, and a run
+stops at the line), external detectors over the legacy DXV1 protocol, and industrial
+cameras.
 
 ## Vision
 
@@ -267,6 +267,31 @@ the encoder position × `encoder_scale`. `detect` turns on 50 ms reports
 (`DeviceAction::EncoderAutoReport`) and waits until the track has a speed. The practice belt
 is driven by distance (`parts_after(run_mm)`), from the practice job's encoder when it has
 one, so `vision_belt.rs` also runs a belt slower than the job says.
+
+**Shared tracking tables.** The legacy tracking primitives (`captureAndDetect`,
+`claimObject`, `completeObject`, `objectsInArea`…) are handled by the same extension
+(`deltax-core/src/tracking_ext.rs`), on one table per vision job that every program shares
+(`tracks.rs`, a pure table: no clock, no devices, unit-tested alone). A picture is matched
+to the table by type and predicted position; a part is confirmed by two pictures in a row,
+claimed by one owner at a time with a lease, and its position at any moment is its
+position in its last picture plus the belt's travel since (the same `BeltRide` as above).
+Claims and area queries give nothing unless the table is `READY` (a picture within 2 s,
+and a live encoder when the job names one). `addObject` into a list no job publishes makes
+a hand list with the same rules. The tracking id of a program is the job's place in the
+Vision panel (a number) or its name; the table shows as the `#<list>` and `#Tracking.<n>`
+variables. `crates/deltax-core/tests/tracking_belt.rs` runs two simulated robots on the
+practice belt, and the legacy sorting, moving-pick and list examples with only the cell's
+values replaced in a copy.
+
+**The older `G01 … SYNC` form.** A program whose text has a move ending in the word `SYNC`
+(`Program::marks_moves`) sends `SYNC (v) MARKED`: the robot then keeps moving as usual and
+only a marked move is planned against the belt, as a *meeting*: one ordinary move, timed
+with the robot's own acceleration and start/end speed, to where the object will be when the
+move ends (`meeting_leg` in `deltax-protocol/src/family/robot/tracking.rs`, a bisection on
+the move's duration). Where the app does not know the robot's acceleration (Delta X 2
+cannot be asked) it sets the cautious one first, so the timing counts with a known value.
+`G04 P… SYNC` is one move along the belt at its speed. The newer `SYNC (v)` … `SYNC OFF`
+keeps the constant-speed follower.
 
 **Measuring a belt.** `VisionService::measure_belt` takes pictures for a few seconds (about
 20 a second), and `deltax-vision/src/belt_speed.rs` follows the clear parts: the median step

@@ -16,6 +16,12 @@
 //! dwell (`G04`) keeps the tool over the same point of the object. The first move after
 //! `SYNC` speeds up in small steps, and `SYNC OFF` slows a moving robot down the same way,
 //! so the robot never jumps from rest to the belt speed or back.
+//!
+//! The older form, of Delta X Software 2: `SYNC` only says the belt velocity, and a move
+//! with the word `SYNC` at its end is a meeting. It is one ordinary move, with the robot's
+//! own speeding up and slowing down, to where the object will be when the robot gets
+//! there; the coordinates are where the object lies as the move is sent. The robot does not
+//! ride along afterwards, and the moves without the mark go where they say.
 
 use super::{has_axis_word, Fx, Robot};
 use crate::line::{command_text, fmt, round3, Parsed};
@@ -41,14 +47,17 @@ const FUTURE_SLACK_S: f64 = 0.05;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Sync {
     /// The belt velocity, and when the object lay where the coordinates say (device clock,
-    /// seconds): `None` for the moment the line is accepted.
-    On([f64; 3], Option<f64>),
+    /// seconds): `None` for the moment the line is accepted. `true`: the older form, only
+    /// the moves marked with `SYNC` at their end meet the object.
+    On([f64; 3], Option<f64>, bool),
     Off,
 }
 
 /// `Some` when `line` is a `SYNC` line: `SYNC (vx, vy, vz)`, `SYNC (vx vy vz)`, the older
 /// `SYNC (speed, angle)` (degrees from +X in the XY plane) or `SYNC OFF`. `… AT t` gives the
 /// moment the coordinates are for, on the device clock (a picture's capture time).
+/// `… MARKED` is what the app sends for a program of the older form (it marks moves with
+/// `SYNC` at their end).
 pub(super) fn parse_sync(line: &str) -> Option<Result<Sync>> {
     let text = command_text(line).trim();
     let head = text.get(..4)?;
@@ -67,7 +76,14 @@ pub(super) fn parse_sync(line: &str) -> Option<Result<Sync>> {
             "SYNC takes the belt velocity as (vx, vy, vz) in mm/s, or OFF to stop following",
         )
     };
-    // `… AT t`: after the closing parenthesis.
+    // `… AT t` or `… MARKED`: after the closing parenthesis.
+    let marked = rest
+        .rfind(')')
+        .is_some_and(|close| rest[close + 1..].trim().eq_ignore_ascii_case("MARKED"));
+    let rest = match rest.rfind(')') {
+        Some(close) if marked => &rest[..=close],
+        _ => rest,
+    };
     let (rest, at) = match rest.rfind(')') {
         Some(close) if !rest[close + 1..].trim().is_empty() => {
             let tail = rest[close + 1..].trim();
@@ -107,7 +123,7 @@ pub(super) fn parse_sync(line: &str) -> Option<Result<Sync>> {
         }
         _ => return Some(Err(usage())),
     };
-    Some(Ok(Sync::On(vector, at)))
+    Some(Ok(Sync::On(vector, at, marked)))
 }
 
 /// `G01 X10 SYNC` → `G01 X10`: the line without a last word `SYNC` (comment dropped), or
@@ -172,6 +188,12 @@ struct Leg {
     /// The point on the object and the speed along it, for a move planned again when it is
     /// written; `None` for a move in robot coordinates.
     goal: Option<([f64; 3], f64)>,
+    /// Words that go out with the move as they are (` W30`): the angle of the tool. The
+    /// robot turns it while the arm moves; it does not change how long the move takes.
+    extra: String,
+    /// The robot speeds up and slows down by itself on this move (a meeting): the line
+    /// carries no start or end speed.
+    own_ramps: bool,
 }
 
 /// Where the planning stands while one line turns into moves.
@@ -195,7 +217,7 @@ impl Robot {
         if let Some(sync) = parse_sync(line) {
             self.base.gate_operator_only(line, ctx.origin)?;
             return match sync? {
-                Sync::On(velocity, at) => self.sync_on(velocity, at, ctx, state),
+                Sync::On(velocity, at, marked) => self.sync_on(velocity, at, marked, ctx, state),
                 Sync::Off => self.sync_off(ctx, state),
             };
         }
@@ -219,9 +241,21 @@ impl Robot {
             .as_mut()
             .and_then(|r| r.tracking.as_mut())
             .expect("following");
+        // A marked move while every move followed (typed by hand, or built by the program
+        // as text): from here on only the marked moves meet the object.
+        let switched = tagged && !tracking.per_move;
         tracking.per_move |= tagged;
         if tracking.per_move && !tagged {
             return self.still_line(line, ctx, state);
+        }
+        if tagged && tracking.fresh && !tracking.anchor_given {
+            // The coordinates of a marked move are where the object lies as the move is sent
+            // (the program read them a moment ago). The marked moves right after it are for
+            // the same object, so they keep this moment.
+            tracking.anchor_s = ctx.now_s;
+        }
+        if tracking.per_move {
+            return self.meeting_line(line, switched, ctx, state);
         }
         self.tracked_line(line, ctx, state)
     }
@@ -275,10 +309,34 @@ impl Robot {
         self.base.info.motion.as_ref().and_then(|m| m.max.feed)
     }
 
+    /// The robot's own start and end speed, as before `SYNC` raised them.
+    fn own_edges(&self, tracking: &Tracking) -> (f64, f64) {
+        (
+            tracking.saved_start.unwrap_or_else(|| self.cautious_edge()),
+            tracking.saved_end.unwrap_or_else(|| self.cautious_edge()),
+        )
+    }
+
+    /// Lines that give the robot its own start and end speed back. A move that meets a
+    /// part is timed from the robot's acceleration too: where the app does not know it (a
+    /// robot that cannot be asked, and nothing set it in this session), it is set to the
+    /// cautious value here, the one the timing then counts with.
+    fn own_edge_lines(&self, tracking: &Tracking, robot: &RobotState) -> Result<Vec<String>> {
+        let (start, end) = self.own_edges(tracking);
+        let back = MotionParams {
+            accel: robot.motion.accel.is_none().then(|| self.accel_of(robot)),
+            start_speed: Some(start),
+            end_speed: Some(end),
+            ..MotionParams::default()
+        };
+        self.dialect.set_motion_lines(self, &back, robot)
+    }
+
     fn sync_on(
         &self,
         velocity: [f64; 3],
         at: Option<f64>,
+        marked: bool,
         ctx: &EncodeCtx<'_>,
         state: &mut DeviceState,
     ) -> Result<Vec<Outgoing>> {
@@ -318,31 +376,43 @@ impl Robot {
             }
         }
         let previous = robot.tracking.clone();
-        let lines = self.constant_speed_lines(robot)?;
-        let outs = self.prepare_all(&lines, robot, ctx)?;
-        let robot = state.robot.as_mut().expect("checked above");
-        robot.tracking = Some(match previous {
+        let tracking = match previous {
             // Following already: a new object, same robot motion.
             Some(old) => Tracking {
                 velocity,
                 anchor_s,
+                anchor_given: at.is_some(),
+                per_move: marked,
+                // A change of form starts anew.
+                fresh: old.fresh || old.per_move != marked,
                 ..old
             },
             None => Tracking {
                 velocity,
                 anchor_s,
+                anchor_given: at.is_some(),
                 busy_until_s: ctx.now_s,
                 feed: robot.motion.feed,
                 last_velocity: [0.0; 3],
                 last_target: None,
-                per_move: false,
+                per_move: marked,
+                setup_lines: 0,
                 queue: Vec::new(),
                 written: None,
                 fresh: true,
                 saved_start: robot.motion.start_speed,
                 saved_end: robot.motion.end_speed,
             },
-        });
+        };
+        let lines = if marked {
+            // Only the marked moves meet the object, each with the robot's own speeding up
+            // and slowing down: its start and end speed stay (or come back) as they were.
+            self.own_edge_lines(&tracking, robot)?
+        } else {
+            self.constant_speed_lines(robot)?
+        };
+        let outs = self.prepare_all(&lines, robot, ctx)?;
+        state.robot.as_mut().expect("checked above").tracking = Some(tracking);
         Ok(outs)
     }
 
@@ -377,11 +447,13 @@ impl Robot {
                 }
             }
         }
+        let (start, end) = self.own_edges(&tracking);
         let back = MotionParams {
-            // The speed along the object becomes the robot's speed again.
-            feed: tracking.feed,
-            start_speed: Some(tracking.saved_start.unwrap_or_else(|| self.cautious_edge())),
-            end_speed: Some(tracking.saved_end.unwrap_or_else(|| self.cautious_edge())),
+            // The speed along the object becomes the robot's speed again (a robot whose
+            // marked moves only met the object kept its own).
+            feed: tracking.feed.filter(|_| !tracking.per_move),
+            start_speed: Some(start),
+            end_speed: Some(end),
             ..MotionParams::default()
         };
         let lines = self.dialect.set_motion_lines(self, &back, robot)?;
@@ -494,6 +566,8 @@ impl Robot {
                 end_velocity: velocity,
                 wait: false,
                 goal: None,
+                extra: String::new(),
+                own_ramps: false,
             });
         }
         Ok(legs)
@@ -596,6 +670,8 @@ impl Robot {
                 end_velocity: scale(dir, end_speed),
                 wait: false,
                 goal: Some((goal, speed)),
+                extra: String::new(),
+                own_ramps: false,
             },
         ))
     }
@@ -615,6 +691,8 @@ impl Robot {
             end_velocity: [0.0; 3],
             wait: true,
             goal: leg.goal,
+            extra: String::new(),
+            own_ramps: false,
         })
     }
 
@@ -647,12 +725,14 @@ impl Robot {
             return Ok(format!("G04 P{}", fmt(leg.seconds * 1000.0)));
         }
         let coords = format!(
-            "X{} Y{} Z{}",
+            "X{} Y{} Z{}{}",
             fmt(leg.to[0]),
             fmt(leg.to[1]),
-            fmt(leg.to[2])
+            fmt(leg.to[2]),
+            leg.extra
         );
-        let edges = self.dialect.edges_on_move_line().then_some(self.edge_max());
+        let edges =
+            (self.dialect.edges_on_move_line() && !leg.own_ramps).then_some(self.edge_max());
         let motion = MotionParams {
             feed: Some(leg.feed),
             start_speed: edges,
@@ -701,6 +781,7 @@ impl Robot {
     /// from an earlier line never went out (their group was cancelled): forget them.
     fn queue_legs(tracking: &mut Tracking, legs: &[Leg], outs: &[Outgoing]) {
         tracking.queue.clear();
+        tracking.setup_lines = 0;
         for (leg, out) in legs.iter().zip(outs) {
             tracking.queue.push(TrackedLeg {
                 line: out.line.clone(),
@@ -708,6 +789,7 @@ impl Robot {
                 to: leg.to,
                 seconds: leg.seconds,
                 end_velocity: leg.end_velocity,
+                extra: leg.extra.clone(),
             });
         }
     }
@@ -727,6 +809,11 @@ impl Robot {
             return;
         };
         if tracking.queue.first().map(|leg| leg.line.as_str()) != Some(out.line.as_str()) {
+            if tracking.setup_lines > 0 {
+                // A line that sets the robot up for the planned move behind it.
+                tracking.setup_lines -= 1;
+                return;
+            }
             // Not a planned move: the firmware finishes its move first, then runs it.
             tracking.queue.clear();
             if let Some(end) = tracking.written.as_mut() {
@@ -749,11 +836,16 @@ impl Robot {
         };
         let mut end = (leg.to, leg.seconds, leg.end_velocity);
         if let (Some((goal, speed)), Some(plan)) = (leg.goal, before.tracking.as_ref()) {
-            let again = self
-                .leg_to(&cursor, goal, speed, plan, before, ctx)
-                .ok()
-                .flatten();
-            if let Some(again) = again {
+            let again = if plan.per_move {
+                self.meeting_leg(&cursor, goal, speed, plan, before, ctx)
+            } else {
+                self.leg_to(&cursor, goal, speed, plan, before, ctx)
+            };
+            let again = again.ok().flatten();
+            if let Some(mut again) = again {
+                if !again.wait {
+                    again.extra = leg.extra.clone();
+                }
                 let mut from = before.clone();
                 let mut position = from.position.unwrap_or_default();
                 [position.x, position.y, position.z] = cursor.at;
@@ -778,6 +870,233 @@ impl Robot {
             tracking.last_target = Some(written.at);
             tracking.last_velocity = written.velocity;
         }
+    }
+
+    /// One ordinary move from `cursor` that ends on the object point `goal` when the robot
+    /// gets there, at the robot's speed `feed`, speeding up and slowing down by itself.
+    fn meeting_leg(
+        &self,
+        cursor: &Cursor,
+        goal: [f64; 3],
+        feed: f64,
+        tracking: &Tracking,
+        robot: &RobotState,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Option<Leg>> {
+        let v = tracking.velocity;
+        let here = sub(cursor.at, scale(v, cursor.start - tracking.anchor_s));
+        let along = sub(goal, here);
+        let feed = self
+            .quantize(feed)
+            .max(if self.def.integer_motion { 1.0 } else { 0.001 });
+        self.check_feed(feed, ctx)?;
+        let (vs, ve) = self.own_edges(tracking);
+        let accel = self.accel_of(robot);
+        // The longer the move takes, the further the object has gone: the duration `t` at
+        // which the move to where the object is then takes exactly `t`.
+        let late = |t: f64| move_time(norm(add(along, scale(v, t))), feed, accel, vs, ve).0 - t;
+        let mut low = 0.0f64;
+        let mut high = late(0.0).max(0.001);
+        while late(high) > 0.0 {
+            low = high;
+            high *= 2.0;
+            if high > 60.0 {
+                return Err(Error::invalid(format!(
+                    "{} cannot catch the part at F{}: the belt carries it away faster. Give the move a higher speed.",
+                    self.base.info.name,
+                    fmt(feed)
+                )));
+            }
+        }
+        for _ in 0..80 {
+            let middle = 0.5 * (low + high);
+            if late(middle) > 0.0 {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        let seconds = high;
+        let travel = add(along, scale(v, seconds));
+        if norm(travel) < TINY_MM {
+            return Ok(None);
+        }
+        Ok(Some(Leg {
+            to: add(cursor.at, travel).map(round3),
+            feed,
+            seconds,
+            // It slows down to its end speed and stops.
+            end_velocity: [0.0; 3],
+            wait: false,
+            goal: Some((goal, feed)),
+            extra: String::new(),
+            own_ramps: true,
+        }))
+    }
+
+    /// `G04 P<ms> SYNC`: one ordinary move along the belt, as far as the belt goes in that
+    /// time, at the belt's speed. `None` when the belt stands still or the time is none.
+    fn riding_leg(
+        &self,
+        cursor: &Cursor,
+        parsed: &Parsed,
+        tracking: &Tracking,
+        robot: &RobotState,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Option<Leg>> {
+        let belt = norm(tracking.velocity);
+        let Some(millis) = parsed.value('P').filter(|p| *p > 0.0 && belt > 0.0) else {
+            return Ok(None);
+        };
+        let feed = self
+            .quantize(belt)
+            .max(if self.def.integer_motion { 1.0 } else { 0.001 });
+        self.check_feed(feed, ctx)?;
+        let travel = scale(tracking.velocity, millis / 1000.0);
+        let (vs, ve) = self.own_edges(tracking);
+        let seconds = move_time(norm(travel), feed, self.accel_of(robot), vs, ve).0;
+        Ok(self.short_as_wait(
+            cursor.at,
+            Leg {
+                to: add(cursor.at, travel).map(round3),
+                feed,
+                seconds,
+                end_velocity: [0.0; 3],
+                wait: false,
+                goal: None,
+                extra: String::new(),
+                own_ramps: true,
+            },
+        ))
+    }
+
+    /// A move with `SYNC` at its end (the older form): one ordinary move to where the
+    /// object will be when the robot gets there. `switched`: until now every move followed
+    /// the object, so the robot's own start and end speed come back first.
+    fn meeting_line(
+        &self,
+        line: &str,
+        switched: bool,
+        ctx: &EncodeCtx<'_>,
+        state: &mut DeviceState,
+    ) -> Result<Vec<Outgoing>> {
+        let name = self.base.info.name.clone();
+        let robot = state.robot.clone().expect("following implies a robot");
+        let mut tracking = robot.tracking.clone().expect("checked by the caller");
+        let plan = self.base.plan(line)?;
+        let parsed = &plan.parsed;
+        let effect = plan.entry.and_then(|e| e.effect);
+        let curve = matches!(parsed.head.as_str(), "G2" | "G3") || effect == Some(Fx::Arc);
+        if curve {
+            return Err(Error::invalid(format!(
+                "{} (a curve) cannot end in SYNC: only a straight move (G01) meets a part. To draw on a moving part, use SYNC (vx, vy, vz) … SYNC OFF without the word at the end of the moves.",
+                parsed.head
+            )));
+        }
+        let mut outs = Vec::new();
+        if switched {
+            let lines = self.own_edge_lines(&tracking, &robot)?;
+            outs.extend(self.prepare_all(&lines, &robot, ctx)?);
+        } else {
+            // Its own speeds as the robot has them now (a program may have changed them).
+            tracking.saved_start = robot.motion.start_speed.or(tracking.saved_start);
+            tracking.saved_end = robot.motion.end_speed.or(tracking.saved_end);
+        }
+        let setup = outs.len() as u8;
+        let start_at = self.ready_at(ctx, line).max(tracking.busy_until_s);
+        let cursor = Cursor {
+            at: tracking
+                .last_target
+                .unwrap_or_else(|| self.position_of(&robot)),
+            start: start_at,
+            velocity: [0.0; 3],
+        };
+        let has_point = ['X', 'Y', 'Z'].into_iter().any(|l| parsed.has(l));
+        let leg = if parsed.head == "G4" {
+            // A marked wait: the robot rides along with the belt for that long.
+            self.riding_leg(&cursor, parsed, &tracking, &robot, ctx)?
+        } else if effect == Some(Fx::Move) && has_point {
+            None
+        } else {
+            // Nothing that goes to a place on the object: it runs as it says.
+            outs.extend(self.still_line(line, ctx, state)?);
+            return Ok(outs);
+        };
+        if let Some(leg) = leg {
+            let legs = [leg];
+            let prepared = self.prepare_legs(&legs, &robot, ctx)?;
+            Self::queue_legs(&mut tracking, &legs, &prepared);
+            tracking.setup_lines = setup;
+            outs.extend(prepared);
+            tracking.busy_until_s = cursor.start + legs[0].seconds;
+            tracking.last_velocity = [0.0; 3];
+            tracking.last_target = Some(legs[0].to);
+            tracking.fresh = false;
+            state.robot.as_mut().expect("robot").tracking = Some(tracking);
+            return Ok(outs);
+        }
+        if parsed.head == "G4" {
+            // A belt that stands still, or no time: an ordinary wait.
+            outs.extend(self.still_line(line, ctx, state)?);
+            return Ok(outs);
+        }
+        if !robot.absolute {
+            return Err(Error::invalid(format!(
+                "{name} must use absolute coordinates (G90) for a move ending in SYNC"
+            )));
+        }
+        Self::check_words(parsed)?;
+        for letter in ['V', 'S', 'E', 'A', 'J'] {
+            if parsed.has(letter) {
+                return Err(Error::invalid(format!(
+                    "a {letter} word is not possible on a move ending in SYNC: set it on a line of its own before the move"
+                )));
+            }
+        }
+        let feed = parsed
+            .value('F')
+            .or(robot.motion.feed)
+            .or(tracking.feed)
+            .ok_or_else(|| {
+                Error::invalid("give the speed with F (mm/s) on the first move ending in SYNC")
+            })?;
+        if feed <= 0.0 {
+            return Err(Error::invalid("F must be above 0"));
+        }
+        // The angle of the tool goes out as written.
+        let extra: String = ['W', 'U']
+            .into_iter()
+            .filter_map(|letter| Some(format!(" {letter}{}", fmt(parsed.value(letter)?))))
+            .collect();
+        let here = sub(
+            cursor.at,
+            scale(tracking.velocity, cursor.start - tracking.anchor_s),
+        );
+        let goal = [
+            parsed.value('X').unwrap_or(here[0]),
+            parsed.value('Y').unwrap_or(here[1]),
+            parsed.value('Z').unwrap_or(here[2]),
+        ];
+        let Some(mut leg) = self.meeting_leg(&cursor, goal, feed, &tracking, &robot, ctx)? else {
+            // Already there: only the speed is set (and the tool turned).
+            tracking.fresh = false;
+            state.robot.as_mut().expect("robot").tracking = Some(tracking);
+            let only = format!("G01{extra} F{}", self.number(feed));
+            outs.push(self.prepare(&only, Some(&robot), ctx.safety, ctx.options)?);
+            return Ok(outs);
+        };
+        leg.extra = extra;
+        let legs = [leg];
+        let prepared = self.prepare_legs(&legs, &robot, ctx)?;
+        Self::queue_legs(&mut tracking, &legs, &prepared);
+        tracking.setup_lines = setup;
+        outs.extend(prepared);
+        tracking.busy_until_s = cursor.start + legs[0].seconds;
+        tracking.last_velocity = [0.0; 3];
+        tracking.last_target = Some(legs[0].to);
+        tracking.fresh = false;
+        state.robot.as_mut().expect("robot").tracking = Some(tracking);
+        Ok(outs)
     }
 
     /// A line while the robot follows a conveyor.
@@ -835,11 +1154,21 @@ impl Robot {
             tracking.feed = Some(feed);
         }
         let arc = matches!(parsed.head.as_str(), "G2" | "G3");
-        for letter in ['W', 'U', 'V', 'S', 'E', 'A', 'J'] {
+        for letter in ['V', 'S', 'E', 'A', 'J'] {
             // On an arc, J is the centre.
             if parsed.has(letter) && !(arc && letter == 'J') {
                 return not_now(&format!("a {letter} word on a move"));
             }
+        }
+        // The angle of the tool goes out as written: the robot turns it while the arm moves.
+        let extra: String = ['W', 'U']
+            .into_iter()
+            .filter_map(|letter| Some(format!(" {letter}{}", fmt(parsed.value(letter)?))))
+            .collect();
+        let has_point = ['X', 'Y', 'Z', 'I'].into_iter().any(|l| parsed.has(l));
+        if !has_point && !extra.is_empty() {
+            // Only the tool turns: nothing to follow.
+            return Ok(vec![self.prepare_raw(line, ctx)?]);
         }
         if !has_axis_word(parsed) {
             // Only the speed: remembered as the speed along the object.
@@ -905,9 +1234,9 @@ impl Robot {
             }
         }
         if legs.is_empty() {
-            // Already there: only the speed is set.
+            // Already there: only the speed is set (and the tool turned).
             state.robot.as_mut().expect("robot").tracking = Some(tracking);
-            let feed = format!("G01 F{}", self.number(speed));
+            let feed = format!("G01{extra} F{}", self.number(speed));
             return Ok(vec![self.prepare(
                 &feed,
                 Some(&robot),
@@ -915,8 +1244,18 @@ impl Robot {
                 ctx.options,
             )?]);
         }
-        let outs = self.prepare_legs(&legs, &robot, ctx)?;
+        let mut turned = extra.is_empty();
+        for leg in legs.iter_mut().filter(|leg| !leg.wait) {
+            leg.extra = extra.clone();
+            turned = true;
+        }
+        let mut outs = self.prepare_legs(&legs, &robot, ctx)?;
         Self::queue_legs(&mut tracking, &legs, &outs);
+        if !turned {
+            // Every piece was too short to send: the tool still turns.
+            let turn = format!("G01{extra}");
+            outs.push(self.prepare(&turn, Some(&robot), ctx.safety, ctx.options)?);
+        }
         tracking.busy_until_s = cursor.start;
         tracking.last_velocity = cursor.velocity;
         tracking.last_target = Some(cursor.at);
@@ -975,6 +1314,8 @@ impl Robot {
                     end_velocity: tracking.velocity,
                     wait: false,
                     goal: None,
+                    extra: String::new(),
+                    own_ramps: false,
                 },
             );
             if let Some(leg) = leg {
@@ -1062,24 +1403,28 @@ mod tests {
     fn sync_lines_are_read() {
         assert_eq!(
             parse_sync("SYNC (0, 120, 0)").unwrap().unwrap(),
-            Sync::On([0.0, 120.0, 0.0], None)
+            Sync::On([0.0, 120.0, 0.0], None, false)
         );
         assert_eq!(
             parse_sync("sync (10 0 0)").unwrap().unwrap(),
-            Sync::On([10.0, 0.0, 0.0], None)
+            Sync::On([10.0, 0.0, 0.0], None, false)
         );
         assert_eq!(
             parse_sync("SYNC (0, 30, 0) AT 12.25").unwrap().unwrap(),
-            Sync::On([0.0, 30.0, 0.0], Some(12.25))
+            Sync::On([0.0, 30.0, 0.0], Some(12.25), false)
         );
         assert_eq!(
             parse_sync("SYNC (0 30 0) at -1").unwrap().unwrap(),
-            Sync::On([0.0, 30.0, 0.0], Some(-1.0))
+            Sync::On([0.0, 30.0, 0.0], Some(-1.0), false)
         );
         assert!(parse_sync("SYNC (0, 30, 0) AT").unwrap().is_err());
         assert!(parse_sync("SYNC (0, 30, 0) NOW").unwrap().is_err());
         assert_eq!(parse_sync("SYNC OFF").unwrap().unwrap(), Sync::Off);
-        let Sync::On(v, _) = parse_sync("SYNC (100, 90)").unwrap().unwrap() else {
+        assert_eq!(
+            parse_sync("SYNC (0, 200, 0) marked").unwrap().unwrap(),
+            Sync::On([0.0, 200.0, 0.0], None, true)
+        );
+        let Sync::On(v, _, _) = parse_sync("SYNC (100, 90)").unwrap().unwrap() else {
             panic!()
         };
         assert!(v[0].abs() < 1e-9 && (v[1] - 100.0).abs() < 1e-9);

@@ -53,6 +53,10 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 - Việc vision trên băng tải liệt kê mỗi vật một lần, kèm thời điểm chụp; `waitForPart` và
   `SYNC … AT` gắp vật khi nó đi qua. Băng tải được bám theo tốc độ đều đã biết hoặc theo
   encoder, và camera đo được vận tốc băng tải.
+- Nhiều robot chia vật trên cùng một băng tải: mỗi việc vision có một bảng vật dùng chung, và
+  robot giữ chỗ một vật trước khi đi gắp (`captureAndDetect`, `claimObject`,
+  `completeObject`, `objectsInArea`…). Chương trình của Delta X Software 2 dùng các lệnh này
+  và dạng `G01 … SYNC` chạy được; hướng dẫn sử dụng nêu những điều cần kiểm tra khi mang sang.
 
 **Quy tắc an toàn nằm trong code**
 - Mỗi thiết bị chỉ có một lệnh đang chờ trả lời; lệnh chuyển động không bao giờ bị gửi lại.
@@ -90,10 +94,8 @@ Mỗi dòng máy là một file dữ liệu trong [`profiles/`](profiles/), vi�
 
 **Chưa có trong bản này**
 
-- Nhiều robot chia vật trên cùng một băng tải, và các lệnh tracking của Delta X Software 2
-  (`captureAndDetect`, `claimObject`, `completeObject`, `objectsInArea`…): trình soạn cảnh
-  báo, và chương trình dừng khi chạy tới lệnh đó. Tạm thời phải viết lại các chương trình
-  này bằng `detect` / `readDetection` / `waitForPart`.
+- Công cụ hiệu chuẩn cho robot thứ hai trên cùng băng tải (hiện phải tự tính vị trí trong
+  chương trình).
 - Detector ngoài (Python, YOLO), nhóm hàm hiệu chuẩn nhiều điểm "cloud point".
 - Vẽ (SVG / DXF / ảnh thành đường đi), bố trí cell 3D, điều khiển từ điện thoại.
 - Các model khác: Delta X 1, Delta X 2 Plus, Delta X 3 firmware 2.0 trở lên, Delta X S.

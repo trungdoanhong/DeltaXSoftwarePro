@@ -182,21 +182,126 @@ fn delta_x3_carries_the_edge_speeds_on_each_move() {
     assert!(lines.len() > 20, "{lines:?}");
 }
 
+/// Seconds an ordinary move of `dist` mm takes on a robot that speeds up from `edge` to
+/// `feed` at `accel` and slows down to `edge` again.
+fn ordinary_seconds(dist: f64, feed: f64, accel: f64, edge: f64) -> f64 {
+    let edge = edge.min(feed);
+    let ramps = (feed * feed - edge * edge) / accel;
+    if ramps <= dist {
+        2.0 * (feed - edge) / accel + (dist - ramps) / feed
+    } else {
+        let peak = (accel * dist + edge * edge).sqrt();
+        2.0 * (peak - edge) / accel
+    }
+}
+
 #[test]
-fn the_older_form_marks_the_moves_that_follow() {
+fn the_older_form_marks_the_moves_that_meet_the_object() {
+    // Typed after a plain SYNC: the first marked move gives the robot its own start and end
+    // speed back, then goes to where the object will be.
     let mut rig = tracking_x2();
-    let lines = rig.run("G01 X10 Y0 Z-300 F50 SYNC");
+    let lines = rig.run("G01 X10 Y0 Z-300 F400 SYNC");
+    // This robot cannot say how fast it speeds up, and nothing set it here: the cautious
+    // value is set, so that the app knows when the move ends.
+    assert_eq!(lines[..2], ["M204 A1000", "M205 S20"], "{lines:?}");
+    assert_eq!(lines.len(), 3, "{lines:?}");
     assert!(
-        lines.len() > 2 && lines.iter().all(|l| !l.contains("SYNC")),
+        lines[2].starts_with("G01") && !lines[2].contains("SYNC"),
         "{lines:?}"
     );
     // A move without the mark stays where it says.
     assert_eq!(rig.run("G01 X0 Y0 Z-280 F100"), ["G01 X0 Y0 Z-280 F100"]);
-    let tracked = rig.run("G04 P100 SYNC");
-    assert!(tracked.iter().all(|l| l.starts_with("G01")), "{tracked:?}");
+    // A marked wait rides along with the belt: 100 mm/s for 100 ms.
+    assert_eq!(rig.run("G04 P100 SYNC"), ["G01 X0 Y10 Z-280 F100"]);
+    // A part the belt carries away faster than the move goes is never met.
+    let error = rig.admit("G01 X10 Y0 Z-280 F50 SYNC").unwrap_err();
+    assert!(error.message.contains("cannot catch"), "{}", error.message);
+    // Only straight moves meet a part.
+    assert!(rig.admit("G02 X10 Y0 I5 J0 SYNC").is_err());
     // Without a belt velocity the mark is refused.
     let mut still = Rig::homed_robot("delta-x-2", HOME);
     assert!(still.admit("G01 X10 SYNC").is_err());
+}
+
+#[test]
+fn a_marked_move_ends_where_the_object_is_when_the_robot_gets_there() {
+    // The way programs of Delta X Software 2 pick: the belt velocity once, and much later a
+    // part's place as it is now, with two marked moves to it.
+    let mut rig = Rig::homed_robot("delta-x-2", HOME);
+    // The robot's own acceleration, and start and end speed.
+    let (accel, edge) = (1200.0, 30.0);
+    rig.run("M204 A1200");
+    rig.run("M205 S30");
+    assert_eq!(rig.robot().motion.accel, Some(accel));
+    assert_eq!(rig.robot().motion.start_speed, Some(edge));
+    // Said for a program of the older form, SYNC leaves the robot its own start and end
+    // speed: the marked moves speed up and slow down as every move does.
+    let said = rig.run("SYNC (0, 30, 0) MARKED");
+    assert_eq!(said, ["M205 S30"]);
+    rig.now_s = 7.0;
+    let above = rig.run("G01 X10 Y-60 Z-290 W30 F200 SYNC");
+    // One ordinary move, the angle of the tool with it.
+    assert_eq!(above.len(), 1, "{above:?}");
+    assert!(
+        above[0].contains(" W30") && above[0].contains("F200") && !above[0].contains("SYNC"),
+        "{above:?}"
+    );
+    let over = words(&above[0]).0.expect("a full move");
+    let t = 7.0 + ordinary_seconds(distance([0.0, 0.0, -300.0], over), 200.0, accel, edge);
+    let object = [10.0, -60.0 + 30.0 * (t - 7.0), -290.0];
+    assert!(distance(over, object) < 0.002, "{over:?} vs {object:?}");
+
+    // The marked move right after it is for the same part: still counted from 7.0.
+    rig.now_s = t;
+    let onto = rig.run("G01 X10 Y-60 Z-300 F100 SYNC");
+    assert_eq!(onto.len(), 1, "{onto:?}");
+    let down = words(&onto[0]).0.expect("a full move");
+    let t = t + ordinary_seconds(distance(over, down), 100.0, accel, edge);
+    let object = [10.0, -60.0 + 30.0 * (t - 7.0), -300.0];
+    assert!(distance(down, object) < 0.002, "{down:?} vs {object:?}");
+    assert_eq!(rig.robot().tracking.clone().unwrap().anchor_s, 7.0);
+
+    // A line without the mark goes where it says and ends the run; the next marked move
+    // is for a place read then.
+    assert_eq!(rig.run("G01 X0 Y0 Z-290 F200"), ["G01 X0 Y0 Z-290 F200"]);
+    rig.now_s = 12.0;
+    let next = rig.run("G01 X0 Y-50 Z-290 SYNC");
+    assert_eq!(rig.robot().tracking.clone().unwrap().anchor_s, 12.0);
+    let to = words(&next[0]).0.expect("a full move");
+    let t = 12.0 + ordinary_seconds(distance([0.0, 0.0, -290.0], to), 200.0, accel, edge);
+    let object = [0.0, -50.0 + 30.0 * (t - 12.0), -290.0];
+    assert!(distance(to, object) < 0.002, "{to:?} vs {object:?}");
+
+    // A moment the program gave itself stays, however late the marked move comes.
+    rig.run("G01 X0 Y0 Z-290 F200");
+    rig.now_s = 20.0;
+    rig.run("SYNC (0, 30, 0) AT 19.5");
+    rig.now_s = 20.2;
+    let given = rig.run("G01 X0 Y-40 Z-290 F200 SYNC");
+    assert_eq!(rig.robot().tracking.clone().unwrap().anchor_s, 19.5);
+    let to = words(given.last().expect("a move")).0.expect("a full move");
+    let t = 20.2 + ordinary_seconds(distance([0.0, 0.0, -290.0], to), 200.0, accel, edge);
+    let object = [0.0, -40.0 + 30.0 * (t - 19.5), -290.0];
+    assert!(distance(to, object) < 0.002, "{to:?} vs {object:?}");
+
+    // SYNC OFF leaves the robot with the speeds it had.
+    assert_eq!(rig.run("SYNC OFF"), ["M205 S30"]);
+    assert!(rig.robot().tracking.is_none());
+}
+
+#[test]
+fn the_tool_may_turn_while_the_robot_follows() {
+    let mut rig = tracking_x2();
+    // The angle rides on the planned moves; the time they take is that of the arm.
+    let lines = rig.run("G01 X10 Y0 Z-300 W45 F50");
+    assert!(lines.iter().any(|l| l.contains(" W45")), "{lines:?}");
+    let (end, t) = walk_x2(&lines, [0.0, 0.0, -300.0], 0.0);
+    let object = [10.0, 100.0 * t, -300.0];
+    assert!(distance(end, object) < 0.002, "{end:?} vs {object:?}");
+    // Turning only is sent as it is.
+    assert_eq!(rig.run("G01 W10"), ["G01 W10"]);
+    // What would change how the move runs is still refused.
+    assert!(rig.admit("G01 X0 Y0 A2000").is_err());
 }
 
 #[test]

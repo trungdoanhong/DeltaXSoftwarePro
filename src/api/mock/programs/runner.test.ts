@@ -219,7 +219,7 @@ describe("toy runner", () => {
     expect(vars.get("c")).toEqual({ type: "number", value: 3 });
   });
 
-  it("reports commands that need features this version does not have", async () => {
+  it("reports commands that need the desktop app", async () => {
     const { result } = await run("captureAndDetect(0)");
     expect(result).toMatchObject({ outcome: "failed", error: { code: "GSR1402", line: 1 } });
     const unknown = await run("asert(1)");

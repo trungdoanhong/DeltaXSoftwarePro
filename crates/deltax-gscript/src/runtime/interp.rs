@@ -927,6 +927,11 @@ impl Interp {
                         let seconds = self.number_argument(&Argument::new(at)).await?;
                         format!("SYNC {vector} AT {seconds:.4}")
                     }
+                    // A program that marks moves with SYNC at their end (the older form)
+                    // only says the belt velocity here: the marked moves meet the part.
+                    None if !off && self.program.marks_moves() => {
+                        format!("SYNC {vector} MARKED")
+                    }
                     None => format!("SYNC {vector}"),
                 };
                 self.send(&device, &line, None).await?;
@@ -1747,6 +1752,30 @@ impl Interp {
         Ok(raw.to_string())
     }
 
+    /// Which tracking a command means: a number (0 is the first one), or a name in quotes
+    /// or in a variable.
+    async fn tracking_argument(&mut self, argument: &Argument) -> Res<VarValue> {
+        let raw = argument.raw.trim();
+        if let Some(inner) = quoted(raw) {
+            return Ok(VarValue::Text(inner.trim().to_string()));
+        }
+        let value = self.calc(&argument.expr).await?;
+        match parse_number(&value) {
+            Some(number) => {
+                Ok(VarValue::Number(
+                    bounded_integer(number, 0, i32::MAX as i64, "Tracking ID")? as f64,
+                ))
+            }
+            None if raw.starts_with('#') && !value.trim().is_empty() => {
+                Ok(VarValue::Text(value.trim().to_string()))
+            }
+            None => Err(Halt::Error(format!(
+                "Tracking ID requires a number or a name in quotes; received '{}'.",
+                value.trim()
+            ))),
+        }
+    }
+
     async fn number_argument(&mut self, argument: &Argument) -> Res<f64> {
         let value = self.calc(&argument.expr).await?;
         Ok(finite_number(&value, "Primitive argument")?)
@@ -1937,23 +1966,22 @@ impl Interp {
             "updatetracking" | "captureanddetect" => {
                 let id = match arguments.first() {
                     Some(argument) if call.parenthesized => {
-                        self.integer_argument(argument, 0, int_max, "Tracking ID")
-                            .await?
+                        self.tracking_argument(argument).await?
                     }
-                    _ => primitive_suffix(&call.target)
-                        .or_else(|| primitive_suffix(&call.name))
-                        .and_then(|suffix| suffix.parse::<i64>().ok())
-                        .unwrap_or(0),
+                    _ => number(
+                        primitive_suffix(&call.target)
+                            .or_else(|| primitive_suffix(&call.name))
+                            .and_then(|suffix| suffix.parse::<i64>().ok())
+                            .unwrap_or(0) as f64,
+                    ),
                 };
                 if primitive.name == "captureanddetect" {
-                    self.store("Camera.TrackingID", number(id as f64), false)?;
+                    self.store("Camera.TrackingID", id.clone(), false)?;
                 }
-                values.push(number(id as f64));
+                values.push(id);
             }
             "claimobject" => {
-                let id = self
-                    .integer_argument(&arguments[0], 0, int_max, "Tracking ID")
-                    .await?;
+                let id = self.tracking_argument(&arguments[0]).await?;
                 let name = identifier(&arguments[1].raw);
                 let owner = self.text_argument(&arguments[2]).await?;
                 let mut bounds = [0.0f64; 4];
@@ -1982,7 +2010,7 @@ impl Interp {
                 if invalid {
                     return Err("Invalid claim bounds, result variable, or owner.".into());
                 }
-                values.push(number(id as f64));
+                values.push(id);
                 values.push(VarValue::Text(name.clone()));
                 values.push(VarValue::Text(owner));
                 values.extend(bounds.iter().map(|b| number(*b)));
@@ -1991,9 +2019,7 @@ impl Interp {
                 result = Some(name);
             }
             "releaseobject" | "completeobject" | "removeobject" => {
-                let id = self
-                    .integer_argument(&arguments[0], 0, int_max, "Tracking ID")
-                    .await?;
+                let id = self.tracking_argument(&arguments[0]).await?;
                 let uid = self
                     .integer_argument(&arguments[1], 0, int_max, "Object UID")
                     .await?;
@@ -2001,14 +2027,12 @@ impl Interp {
                 if owner.trim().is_empty() {
                     return Err("A claim owner is required.".into());
                 }
-                values.push(number(id as f64));
+                values.push(id);
                 values.push(number(uid as f64));
                 values.push(VarValue::Text(owner));
             }
             "objectsinarea" => {
-                let id = self
-                    .integer_argument(&arguments[0], 0, int_max, "Tracking ID")
-                    .await?;
+                let id = self.tracking_argument(&arguments[0]).await?;
                 let name = identifier(&arguments[1].raw);
                 let mut bounds = [0.0f64; 4];
                 for (slot, argument) in bounds.iter_mut().zip(&arguments[2..6]) {
@@ -2028,16 +2052,14 @@ impl Interp {
                 if invalid {
                     return Err("Invalid area bounds or result variable.".into());
                 }
-                values.push(number(id as f64));
+                values.push(id);
                 values.push(VarValue::Text(name.clone()));
                 values.extend(bounds.iter().map(|b| number(*b)));
                 values.push(number(filter as f64));
                 result = Some(name);
             }
             "setobjectoffset" => {
-                let id = self
-                    .integer_argument(&arguments[0], 0, int_max, "Tracking ID")
-                    .await?;
+                let id = self.tracking_argument(&arguments[0]).await?;
                 let uid = self
                     .integer_argument(&arguments[1], 0, int_max, "Object UID")
                     .await?;
@@ -2045,7 +2067,7 @@ impl Interp {
                 if owner.trim().is_empty() {
                     return Err("A claim owner is required.".into());
                 }
-                values.push(number(id as f64));
+                values.push(id);
                 values.push(number(uid as f64));
                 values.push(VarValue::Text(owner));
                 for argument in &arguments[3..] {
