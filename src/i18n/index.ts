@@ -4,6 +4,7 @@
 //   core.ts      (ui-core)      — start screen, control panel, console
 //   program.ts   (ui-program)   — program editor, runtime, variables
 //   workspace.ts (ui-workspace) — workbench shell, palette, settings, import, AI control
+//   vision.ts    (ui-vision)    — the Vision panel
 // Keys are dotted: "start.title". Vars: t("x", { n: 3 }) with "{n}" in the text.
 // Adding a language = one more key in every dictionary + `Language` in the contract.
 // OWNER: lead (contract).
@@ -13,14 +14,15 @@ import type { Language } from "../api/types";
 import { core } from "./core";
 import { program } from "./program";
 import { shared } from "./shared";
+import { vision } from "./vision";
 import { workspace } from "./workspace";
 
 export type Dict = Record<string, string>;
 export type Dicts = Record<Language, Dict>;
 
 const dicts: Dicts = {
-  en: { ...shared.en, ...core.en, ...program.en, ...workspace.en },
-  vi: { ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi },
+  en: { ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en },
+  vi: { ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi },
 };
 
 let current: Language = "en";

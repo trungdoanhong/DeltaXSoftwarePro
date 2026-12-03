@@ -15,6 +15,7 @@ deltax-device.workspace = true
 deltax-gscript.workspace = true
 deltax-project.workspace = true
 deltax-sim.workspace = true
+deltax-vision.workspace = true
 tokio.workspace = true
 async-trait.workspace = true
 tracing.workspace = true

@@ -565,6 +565,43 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     let recent = shell.ok("recent_projects", json!({}));
     assert!(recent.as_array().expect("recent projects").len() >= 2);
 
+    // ── vision: the practice camera needs no hardware ──
+    let practice = shell.ok("vision_practice", json!({}));
+    let job_id = practice["id"].as_str().expect("job id").to_string();
+    let state = shell.ok("vision_state", json!({}));
+    assert_eq!(state["cameras"][0]["kind"], "simulated");
+    assert_eq!(state["jobs"][0]["parts"][0]["finder"]["kind"], "color");
+    let frame = shell.ok(
+        "vision_frame",
+        json!({ "job": job_id, "options": { "detect": true, "image": true, "maxWidth": 320 } }),
+    );
+    assert_eq!(frame["width"], 800);
+    assert!(frame["jpeg"].as_str().is_some_and(|j| !j.is_empty()));
+    assert!(frame["found"][0]["x"].is_number(), "calibrated: robot mm");
+    shell.ok("vision_frame", json!({ "job": job_id, "options": null }));
+    let proposal = shell.ok(
+        "vision_teach",
+        json!({ "job": job_id, "sample": { "x": 95, "y": 100, "width": 110, "height": 110 } }),
+    );
+    assert!(proposal["part"]["id"].is_number());
+    let detection = shell.ok("vision_detect", json!({ "job": "Practice" }));
+    assert_eq!(detection["list"], "Parts");
+    let calibration = state["setups"][0]["calibration"].clone();
+    let stored = shell.ok(
+        "vision_set_calibration",
+        json!({ "camera": "sim", "calibration": calibration }),
+    );
+    assert_eq!(stored["fit"]["kind"], "homography");
+    let mut copy = practice.clone();
+    copy["id"] = json!("");
+    copy["name"] = json!("Copy");
+    let saved = shell.ok("vision_save_job", json!({ "job": copy }));
+    shell.ok("vision_delete_job", json!({ "id": saved["id"] }));
+    assert_eq!(
+        shell.rejected("vision_delete_job", json!({ "id": "nothing" })),
+        "notFound"
+    );
+
     // ── legacy import: an explicit path, never the real legacy settings of this machine ──
     let ini = shell.path("no-such-settings.ini");
     let _ = shell.call("import_legacy_scan", json!({ "path": ini }));

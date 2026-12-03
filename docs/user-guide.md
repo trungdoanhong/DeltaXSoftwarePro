@@ -2,7 +2,7 @@
 
 This guide is for people who run Delta X robots, conveyors and sliders with Delta X Software
 Pro. It covers connecting, moving the robot by hand, teaching points, writing and running
-programs, and what to do when something stops.
+programs, picking parts a camera sees, and what to do when something stops.
 
 > **Before anything else:** a robot moves fast and hard enough to hurt. Keep the robot's own
 > emergency stop or power switch within reach whenever it is powered. The app's STOP button
@@ -317,7 +317,113 @@ little less than the drawing shows.
 
 ---
 
-## 9. Projects
+## 9. Vision: picking what a camera sees
+
+The **Vision** panel (under **+ Add panel**) lets a camera find parts lying still on the
+table and gives their positions, in robot coordinates, to a program. The first version finds
+parts by **colour or brightness** and by **size**; it is meant for parts that do not touch
+each other, on a plain background, under steady light.
+
+A **job** holds everything for one task. You set it up in five steps, left to right; each
+step shows a tick when it is done.
+
+**To try it without a camera**, press **Try with the practice camera**: you get a job named
+*Practice* on a drawn table with discs, bars and blocks, already taught and calibrated.
+
+### 1. Image
+
+Choose the camera (a USB or built-in camera, the practice camera, or a picture file). The
+first time, the system asks whether the app may use the camera: allow it. Check the picture:
+
+- **Sharpness**: turn the lens until edges are crisp.
+- **Burnt-out**: if parts of the picture are pure white, lower the light or the exposure.
+- **Where to look**: press **Draw the area** and drag a box to leave out everything that is
+  not the table.
+
+Fix the camera firmly, looking straight down at the table. If it moves afterwards, calibrate
+again.
+
+### 2. Parts
+
+Drag a box around **one** part in the picture. The app proposes how to tell it from the
+background and shows how many like it are in the picture. Give it a name and press **Add
+part**. Repeat for each kind of part. In the picture, found parts are outlined in their
+colour; a dashed outline marks something that must not be picked:
+
+- **Too big**: probably two parts that touch.
+- **Cut off**: the part lies on the edge of the picture or of the search area.
+
+Under **Fine-tune** you can change how much the size may differ, ask for round parts only,
+and adjust the colour or brightness limits.
+
+### 3. Calibration
+
+Calibration tells the camera where the robot is. It belongs to the **camera**: every job on
+the same camera shares it.
+
+1. Home the robot. Put something pointed in the tool, or use the nozzle.
+2. Jog the tool down onto a mark on the table (a cross on paper works well), at the height
+   of the top of the parts.
+3. Click that spot in the picture. The app fills in the robot's X and Y; press **Add point**.
+   Without a robot connected you can type the numbers.
+4. Do this at **four or more** spots spread over the picture, near the corners. Two points
+   are the minimum and only work with a camera looking straight down.
+
+The list shows the **error** of every point in mm. A point that stands out was probably
+clicked or typed wrong: delete it and take it again. Tick **Check only** on one extra point
+to see the real error at a spot the calculation did not use. As a guide, below 1 mm is good
+for picking with a vacuum cup.
+
+The app never moves the robot here: you move it, the app reads where it is.
+
+### 4. Output
+
+Choose the **list name** programs will read, the **order** of the parts (nearest to the
+robot's centre, by X, by Y, or largest first) and, if you want, the most parts to return.
+**Take a picture and list the parts** shows exactly what a program would get.
+
+### 5. Run
+
+When every step has its tick, the job is ready. In a program:
+
+```
+detect("Practice", "Parts")          ; take one picture, fill the list
+#Count = #VisionLists.Parts.Count    ; how many parts
+FOR #I = 0 TO (#Count - 1)
+    readDetection("Parts", #I, "P")  ; part number #I, nearest first
+    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]
+    ; … go down, pick, lift, place …
+ENDFOR
+```
+
+- `detect("job", "list")` takes one picture and stores the clear parts it finds. Unclear
+  parts are left out; `#VisionLists.Parts.Ambiguous` says how many.
+- `readDetection("list", index, "P")` copies one part into `#VisionItems.P`: `X`, `Y` (mm),
+  `A` (direction of the long side, degrees; `AngleKnown` is 0 for round parts), `Type` (the
+  part's number), `Label` (its name), `W` and `L` (short and long side, mm). `Found` is 0
+  when there is no part with that index.
+- If the job does not exist, the camera gives no picture or is not calibrated, the program
+  stops there with the reason.
+
+**Create a pick program** writes a complete program for the job: it picks every part and
+puts it at one place. Like the other examples that move a robot, it stops at its first
+line until you have checked the heights and the place spot for your robot and set
+`#Checked = 1`. The same program is offered with the examples as **Pick what the camera
+sees**.
+
+Good to know:
+
+- The camera must not see the robot's arm when the picture is taken: move the robot out of
+  the picture before `detect`.
+- X and Y come from the camera; the height (Z) is yours to set in the program.
+- Parts that move (on a running conveyor) are not handled yet.
+- So far this has been measured on the practice camera only (parts found within 0.1 mm
+  there). **Try it on a simulator first, then on the real robot at a low speed with nothing
+  that can break under the tool.**
+
+---
+
+## 10. Projects
 
 - **Project menu** (top left): new project, open, recent projects, rename, show the folder,
   import from Delta X Software.
@@ -328,7 +434,7 @@ little less than the drawing shows.
 
 ---
 
-## 10. Settings
+## 11. Settings
 
 Open **Settings** with the gear at the top right.
 
@@ -345,7 +451,7 @@ or a program runs, because the app restarts.
 
 ---
 
-## 11. AI control
+## 12. AI control
 
 The app can let an AI assistant (such as Claude) look at your devices, programs and logs,
 and, if you allow it, act.
@@ -361,7 +467,7 @@ never change its own access. The speed limit applies to it too.
 
 ---
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 | What you see | What to try |
 |---|---|
@@ -373,6 +479,10 @@ never change its own access. The speed limit applies to it too.
 | The robot moves slower than the program says | The speed limit is on (chip **≤ … mm/s** in the control panel). |
 | STOP did not stop the move at once | Some older firmware finishes the current move after a software stop. Use the robot's emergency stop when it matters. |
 | A program fails with a message from `assert` | That is the program's own check: read the message and fix the value it names. |
+| Vision: the camera is not in the list | Plug it in and press the refresh button next to the camera list. Close other programs that use the camera. |
+| Vision: "not allowed to use the camera" | Allow Delta X Software Pro under the system's privacy settings for the camera (macOS: System Settings → Privacy & Security → Camera), then press **Try again**. |
+| Vision finds nothing, or finds too much | Step **Parts**: teach the part again with a tighter box, or open **Fine-tune**. Even light and a plain background of another colour help most. |
+| The robot goes beside the part | Step **Calibration**: look at the error of each point and take the worst one again; add a check point. If the camera was moved, calibrate again. |
 
 For anything else, open **+ Add panel → Console** and look at the last lines: they show every
 command sent and every answer received.

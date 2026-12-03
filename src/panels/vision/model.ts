@@ -1,0 +1,189 @@
+// What the Vision panel works out from a job, a camera's calibration and a picture. No React,
+// no API calls: everything here is tested on its own. OWNER: ui-vision.
+import type {
+  Calibration,
+  CalibrationFit,
+  CameraSetup,
+  FoundPart,
+  TeachBox,
+  VisionJob,
+  VisionPart,
+} from "../../api/types";
+
+export type StepId = "image" | "parts" | "calibration" | "output" | "run";
+export const STEPS: StepId[] = ["image", "parts", "calibration", "output", "run"];
+export type StepState = "done" | "todo" | "warn";
+
+/** What a list may be called: programs read it as `#VisionLists.<name>`. */
+export const LIST_NAME = /^[A-Za-z0-9_]+$/;
+
+export type Quality = "good" | "fair" | "poor";
+
+/** How far a calibration can be trusted: its worst error, check points included. */
+export function fitQuality(fit: CalibrationFit): Quality {
+  const worst = Math.max(fit.maxMm, fit.checkMaxMm ?? 0);
+  if (worst <= 1) return "good";
+  return worst <= 2.5 ? "fair" : "poor";
+}
+
+export function fitPointCount(calibration: Calibration | null | undefined): number {
+  return calibration ? calibration.points.filter((p) => !p.check).length : 0;
+}
+
+/** How many more fit points a calibration needs before it gives robot positions. */
+export function pointsNeeded(calibration: Calibration | null | undefined): number {
+  return Math.max(0, 2 - fitPointCount(calibration));
+}
+
+export function setupOf(job: VisionJob | null | undefined, setups: readonly CameraSetup[]): CameraSetup | undefined {
+  return job?.camera ? setups.find((s) => s.camera === job.camera) : undefined;
+}
+
+/**
+ * The state of the five steps. `pictureFailed` is true while the camera gives no picture.
+ * "Run" is done when a program can use the job: a doubtful calibration only warns.
+ */
+export function stepStates(
+  job: VisionJob,
+  setup: CameraSetup | undefined,
+  pictureFailed: boolean,
+): Record<StepId, StepState> {
+  const image: StepState = !job.camera ? "todo" : pictureFailed ? "warn" : "done";
+  const parts: StepState = job.parts.some((p) => p.enabled) ? "done" : "todo";
+  const fit = setup?.calibration.fit ?? null;
+  const calibration: StepState = !fit ? "todo" : fitQuality(fit) === "poor" ? "warn" : "done";
+  const output: StepState = LIST_NAME.test(job.output.list) ? "done" : "warn";
+  const usable = image === "done" && parts === "done" && fit !== null && output === "done";
+  const run: StepState = !usable ? "todo" : calibration === "warn" ? "warn" : "done";
+  return { image, parts, calibration, output, run };
+}
+
+/** The first step that still needs work: where the panel opens a job. */
+export function firstOpenStep(states: Record<StepId, StepState>): StepId {
+  return STEPS.find((step) => states[step] !== "done") ?? "run";
+}
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+/** A point of the shown picture, in frame pixels (kept inside the frame). */
+export function toFramePoint(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number; width: number; height: number },
+  frame: Size,
+): [number, number] {
+  if (!(rect.width > 0 && rect.height > 0)) return [0, 0];
+  const u = ((clientX - rect.left) / rect.width) * frame.width;
+  const v = ((clientY - rect.top) / rect.height) * frame.height;
+  return [Math.min(frame.width, Math.max(0, u)), Math.min(frame.height, Math.max(0, v))];
+}
+
+/** The box two corners span, whichever way it was dragged. */
+export function boxOf(a: [number, number], b: [number, number]): TeachBox {
+  return {
+    x: Math.round(Math.min(a[0], b[0])),
+    y: Math.round(Math.min(a[1], b[1])),
+    width: Math.round(Math.abs(a[0] - b[0])),
+    height: Math.round(Math.abs(a[1] - b[1])),
+  };
+}
+
+/** A drag shorter than this (frame pixels) is a click, not a box. */
+export const MIN_BOX = 8;
+
+export const isBox = (box: TeachBox) => box.width >= MIN_BOX && box.height >= MIN_BOX;
+
+/** "Job 1", "Job 2", …: a name no job has yet. */
+export function freeJobName(base: string, jobs: readonly VisionJob[]): string {
+  const used = new Set(jobs.map((j) => j.name.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const name = `${base} ${n}`;
+    if (!used.has(name.toLowerCase())) return name;
+  }
+}
+
+export function emptyJob(name: string): VisionJob {
+  return {
+    id: "",
+    name,
+    camera: null,
+    imageSize: null,
+    region: null,
+    parts: [],
+    output: { list: "Parts", order: "nearestRobot", maxParts: null },
+  };
+}
+
+export function emptyCalibration(): Calibration {
+  return { points: [], mirrored: false, robot: null, imageSize: null, fit: null, updatedMs: null };
+}
+
+/**
+ * Millimetres per pixel of the picture a job was taught on, or null before calibration.
+ * The calibration may have been made on a picture of another size.
+ */
+export function jobScale(job: VisionJob, calibration: Calibration | null | undefined): number | null {
+  const fit = calibration?.fit;
+  if (!fit) return null;
+  const taught = job.imageSize?.[0];
+  const calibrated = calibration?.imageSize?.[0];
+  return taught && calibrated ? (fit.mmPerPx * calibrated) / taught : fit.mmPerPx;
+}
+
+/** A part's short and long side, in mm when the camera is calibrated, else in pixels. */
+export function partSize(part: VisionPart, scale: number | null): { width: number; length: number; unit: "mm" | "px" } {
+  if (scale === null) return { width: Math.round(part.width), length: Math.round(part.length), unit: "px" };
+  const mm = (px: number) => Math.round(px * scale * 10) / 10;
+  return { width: mm(part.width), length: mm(part.length), unit: "mm" };
+}
+
+/** How many clear parts of each kind a picture shows, and how many unclear blobs. */
+export function countFound(found: readonly FoundPart[]): { byPart: Map<number, number>; clear: number; unclear: number } {
+  const byPart = new Map<number, number>();
+  let unclear = 0;
+  for (const f of found) {
+    if (f.unclear) unclear++;
+    else byPart.set(f.part, (byPart.get(f.part) ?? 0) + 1);
+  }
+  return { byPart, clear: found.length - unclear, unclear };
+}
+
+/** The line a program writes to use a job. */
+export function detectLine(job: VisionJob): string {
+  return `detect("${job.name}", "${job.output.list}")`;
+}
+
+/** The lines that read the first part of a job's list. */
+export function usageLines(job: VisionJob): string[] {
+  const list = job.output.list;
+  return [
+    detectLine(job),
+    `#Count = #VisionLists.${list}.Count`,
+    `readDetection("${list}", 0, "P")`,
+    "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+  ];
+}
+
+/** The four corners of a found part's box, as an SVG `points` value in frame pixels. */
+export function outline(found: FoundPart): string {
+  // On screen v grows downwards, the angle is counter-clockwise.
+  const a = ((found.angle ?? 0) * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), -Math.sin(a)];
+  const [hl, hw] = [found.length / 2, found.width / 2];
+  return (
+    [
+      [hl, hw],
+      [-hl, hw],
+      [-hl, -hw],
+      [hl, -hw],
+    ] as const
+  )
+    .map(([x, y]) => `${(found.u + x * c - y * s).toFixed(1)},${(found.v + x * s + y * c).toFixed(1)}`)
+    .join(" ");
+}
+
+/** True when a found part is drawn as a circle: round parts have no direction. */
+export const isRound = (found: FoundPart) => found.angle === null;

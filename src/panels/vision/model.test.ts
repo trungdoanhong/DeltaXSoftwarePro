@@ -1,0 +1,198 @@
+import { describe, expect, it } from "vitest";
+import type { Calibration, CalibrationFit, CameraSetup, FoundPart, VisionJob, VisionPart } from "../../api/types";
+import {
+  boxOf,
+  countFound,
+  detectLine,
+  emptyCalibration,
+  emptyJob,
+  firstOpenStep,
+  fitQuality,
+  freeJobName,
+  isBox,
+  isRound,
+  jobScale,
+  outline,
+  partSize,
+  pointsNeeded,
+  stepStates,
+  toFramePoint,
+  usageLines,
+} from "./model";
+
+const fit = (maxMm: number, checkMaxMm: number | null = null): CalibrationFit => ({
+  kind: "homography",
+  matrix: [
+    [0.25, 0, 0],
+    [0, -0.25, 0],
+    [0, 0, 1],
+  ],
+  rmsMm: maxMm / 2,
+  maxMm,
+  residualsMm: [],
+  checkMaxMm,
+  mmPerPx: 0.25,
+});
+
+const part = (patch: Partial<VisionPart> = {}): VisionPart => ({
+  id: 1,
+  name: "Disc",
+  color: "#22c55e",
+  finder: { kind: "brightness", brighter: true, threshold: 0.5 },
+  shape: "any",
+  width: 40,
+  length: 80,
+  tolerance: 0.25,
+  enabled: true,
+  ...patch,
+});
+
+const calibrated = (f: CalibrationFit | null, imageSize: [number, number] | null = [800, 600]): Calibration => ({
+  ...emptyCalibration(),
+  points: [
+    { image: [0, 0], robot: [0, 0], check: false },
+    { image: [100, 0], robot: [25, 0], check: false },
+  ],
+  imageSize,
+  fit: f,
+});
+
+const found = (patch: Partial<FoundPart> = {}): FoundPart => ({
+  part: 1,
+  name: "Disc",
+  u: 100,
+  v: 50,
+  width: 20,
+  length: 40,
+  angle: 0,
+  score: 1,
+  unclear: null,
+  x: null,
+  y: null,
+  widthMm: null,
+  lengthMm: null,
+  angleRobot: null,
+  ...patch,
+});
+
+describe("vision steps", () => {
+  const job: VisionJob = { ...emptyJob("Job 1"), camera: "sim", parts: [part()] };
+  const setup = (f: CalibrationFit | null): CameraSetup => ({ camera: "sim", calibration: calibrated(f) });
+
+  it("a new job has everything to do except its list name", () => {
+    const states = stepStates(emptyJob("Job 1"), undefined, false);
+    expect(states).toEqual({ image: "todo", parts: "todo", calibration: "todo", output: "done", run: "todo" });
+    expect(firstOpenStep(states)).toBe("image");
+  });
+
+  it("is ready once it has a camera, a part and a calibration", () => {
+    const states = stepStates(job, setup(fit(0.4)), false);
+    expect(states.run).toBe("done");
+    expect(firstOpenStep(states)).toBe("run");
+  });
+
+  it("opens at calibration while the camera has none", () => {
+    const states = stepStates(job, undefined, false);
+    expect(states.calibration).toBe("todo");
+    expect(states.run).toBe("todo");
+    expect(firstOpenStep(states)).toBe("calibration");
+  });
+
+  it("warns, but still runs, with a doubtful calibration", () => {
+    const states = stepStates(job, setup(fit(0.4, 6)), false);
+    expect(states.calibration).toBe("warn");
+    expect(states.run).toBe("warn");
+  });
+
+  it("is not ready without a picture, a part switched on or a usable list name", () => {
+    expect(stepStates(job, setup(fit(0.4)), true)).toMatchObject({ image: "warn", run: "todo" });
+    const off = { ...job, parts: [part({ enabled: false })] };
+    expect(stepStates(off, setup(fit(0.4)), false)).toMatchObject({ parts: "todo", run: "todo" });
+    const named = { ...job, output: { ...job.output, list: "my list" } };
+    expect(stepStates(named, setup(fit(0.4)), false)).toMatchObject({ output: "warn", run: "todo" });
+  });
+
+  it("judges a calibration by its worst error, check points included", () => {
+    expect(fitQuality(fit(0.8))).toBe("good");
+    expect(fitQuality(fit(0.8, 2))).toBe("fair");
+    expect(fitQuality(fit(3))).toBe("poor");
+  });
+
+  it("asks for two fit points; check points do not count", () => {
+    expect(pointsNeeded(undefined)).toBe(2);
+    const one = { ...emptyCalibration(), points: [{ image: [1, 1] as [number, number], robot: [0, 0] as [number, number], check: false }] };
+    expect(pointsNeeded(one)).toBe(1);
+    const checked = { ...one, points: [...one.points, { ...one.points[0], check: true }] };
+    expect(pointsNeeded(checked)).toBe(1);
+  });
+});
+
+describe("vision picture geometry", () => {
+  const rect = { left: 10, top: 20, width: 400, height: 300 };
+  const frame = { width: 800, height: 600 };
+
+  it("turns a screen position into frame pixels, kept inside the frame", () => {
+    expect(toFramePoint(210, 170, rect, frame)).toEqual([400, 300]);
+    expect(toFramePoint(0, 0, rect, frame)).toEqual([0, 0]);
+    expect(toFramePoint(999, 999, rect, frame)).toEqual([800, 600]);
+    expect(toFramePoint(5, 5, { ...rect, width: 0 }, frame)).toEqual([0, 0]);
+  });
+
+  it("makes the same box whichever way it is dragged", () => {
+    const box = { x: 10, y: 20, width: 30, height: 40 };
+    expect(boxOf([10, 20], [40, 60])).toEqual(box);
+    expect(boxOf([40, 60], [10, 20])).toEqual(box);
+    expect(isBox(box)).toBe(true);
+    expect(isBox(boxOf([10, 20], [12, 21]))).toBe(false);
+  });
+
+  it("outlines a part along its direction on screen", () => {
+    // Flat: 40 long, 20 wide around (100, 50).
+    expect(outline(found())).toBe("120.0,60.0 80.0,60.0 80.0,40.0 120.0,40.0");
+    // Turned a quarter counter-clockwise the long side stands up.
+    const xs = outline(found({ angle: 90 }))
+      .split(" ")
+      .map((p) => Number(p.split(",")[0]));
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(20, 5);
+    expect(isRound(found({ angle: null }))).toBe(true);
+    expect(isRound(found())).toBe(false);
+  });
+
+  it("counts clear parts by kind and unclear blobs apart", () => {
+    const counts = countFound([found(), found(), found({ part: 2 }), found({ unclear: "tooBig" })]);
+    expect(counts.clear).toBe(3);
+    expect(counts.unclear).toBe(1);
+    expect(counts.byPart.get(1)).toBe(2);
+    expect(counts.byPart.get(2)).toBe(1);
+  });
+});
+
+describe("vision job helpers", () => {
+  it("names a new job with the first free number", () => {
+    const jobs = [emptyJob("Job 1"), emptyJob("job 2")];
+    expect(freeJobName("Job", jobs)).toBe("Job 3");
+    expect(freeJobName("Job", [])).toBe("Job 1");
+  });
+
+  it("gives sizes in mm once the camera is calibrated", () => {
+    const job = { ...emptyJob("J"), imageSize: [800, 600] as [number, number] };
+    expect(jobScale(job, undefined)).toBeNull();
+    expect(partSize(part(), null)).toEqual({ width: 40, length: 80, unit: "px" });
+    const scale = jobScale(job, calibrated(fit(0.2)));
+    expect(scale).toBeCloseTo(0.25, 9);
+    expect(partSize(part(), scale)).toEqual({ width: 10, length: 20, unit: "mm" });
+    // The calibration was made on a picture twice as wide: one job pixel is two of its.
+    expect(jobScale(job, calibrated(fit(0.2), [1600, 1200]))).toBeCloseTo(0.5, 9);
+  });
+
+  it("writes the lines a program uses", () => {
+    const job = { ...emptyJob("Bolts"), output: { list: "Found", order: "byX" as const, maxParts: null } };
+    expect(detectLine(job)).toBe('detect("Bolts", "Found")');
+    expect(usageLines(job)).toEqual([
+      'detect("Bolts", "Found")',
+      "#Count = #VisionLists.Found.Count",
+      'readDetection("Found", 0, "P")',
+      "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+    ]);
+  });
+});

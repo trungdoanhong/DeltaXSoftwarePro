@@ -1,0 +1,202 @@
+// The Vision panel's link to the core: the jobs and calibrations of the open project, and
+// the picture of one job, taken again and again while "Live" is on. OWNER: ui-vision.
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { api } from "../../api";
+import { toApiError } from "../../api/errors";
+import type { ApiError, Calibration, VisionFrame, VisionJob, VisionState } from "../../api/types";
+import { useApp } from "../../store/app";
+import { ui } from "../../store/ui";
+
+/** Width the core scales pictures down to before sending them to the panel. */
+const PICTURE_WIDTH = 960;
+/** Pause between two live pictures, ms. */
+const LIVE_PAUSE = 120;
+
+export interface Vision {
+  state: VisionState | null;
+  error: ApiError | null;
+  /** Bumped whenever something the picture depends on was saved. */
+  revision: number;
+  reload: () => Promise<void>;
+  /** Save a job (create it when its id is empty). Resolves with the saved job, or null. */
+  saveJob: (job: VisionJob) => Promise<VisionJob | null>;
+  deleteJob: (id: string) => Promise<void>;
+  setCalibration: (camera: string, calibration: Calibration) => Promise<void>;
+  practice: () => Promise<VisionJob | null>;
+}
+
+export function useVision(): Vision {
+  const project = useApp((s) => s.project?.path ?? null);
+  const [state, setState] = useState<VisionState | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [revision, setRevision] = useState(0);
+  // Saves go to the core one after the other; only the newest answer is taken over.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const newest = useRef(0);
+
+  const reload = useCallback(async () => {
+    try {
+      setState(await api.visionState());
+      setError(null);
+    } catch (e) {
+      setError(toApiError(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    setState(null);
+    void reload();
+  }, [project, reload]);
+
+  const saveJob = useCallback(
+    (job: VisionJob) => {
+      const turn = ++newest.current;
+      // Show the change at once; the core's answer follows.
+      if (job.id) setState((s) => (s ? { ...s, jobs: s.jobs.map((j) => (j.id === job.id ? job : j)) } : s));
+      const done = queue.current.then(async () => {
+        try {
+          const saved = await api.visionSaveJob(job);
+          if (turn === newest.current || !job.id) {
+            setState((s) => {
+              if (!s) return s;
+              const known = s.jobs.some((j) => j.id === saved.id);
+              return { ...s, jobs: known ? s.jobs.map((j) => (j.id === saved.id ? saved : j)) : [...s.jobs, saved] };
+            });
+          }
+          setRevision((n) => n + 1);
+          return saved;
+        } catch (e) {
+          ui.toastError(e);
+          await reload();
+          return null;
+        }
+      });
+      queue.current = done;
+      return done;
+    },
+    [reload],
+  );
+
+  const deleteJob = useCallback(
+    async (id: string) => {
+      try {
+        await api.visionDeleteJob(id);
+      } catch (e) {
+        ui.toastError(e);
+      }
+      await reload();
+    },
+    [reload],
+  );
+
+  const setCalibration = useCallback(
+    async (camera: string, calibration: Calibration) => {
+      try {
+        const saved = await api.visionSetCalibration(camera, calibration);
+        setState((s) => {
+          if (!s) return s;
+          const rest = s.setups.filter((x) => x.camera !== camera);
+          return { ...s, setups: saved.points.length ? [...rest, { camera, calibration: saved }] : rest };
+        });
+        setRevision((n) => n + 1);
+      } catch (e) {
+        ui.toastError(e);
+        await reload();
+      }
+    },
+    [reload],
+  );
+
+  const practice = useCallback(async () => {
+    try {
+      const job = await api.visionPractice();
+      await reload();
+      setRevision((n) => n + 1);
+      return job;
+    } catch (e) {
+      ui.toastError(e);
+      return null;
+    }
+  }, [reload]);
+
+  return { state, error, revision, reload, saveJob, deleteJob, setCalibration, practice };
+}
+
+export interface Picture {
+  frame: VisionFrame | null;
+  error: ApiError | null;
+  /** True until the first picture (or error) of this job arrived. */
+  waiting: boolean;
+  /** Take one more picture now (also the way to try again after an error). */
+  shoot: () => void;
+}
+
+/**
+ * The picture of a job. Live: one picture after the other, paused while the panel is not
+ * on screen. Not live: one picture whenever `revision` changes or `shoot` is called.
+ */
+export function usePicture(
+  job: VisionJob | null,
+  live: boolean,
+  revision: number,
+  root: RefObject<HTMLElement | null>,
+): Picture {
+  const [frame, setFrame] = useState<VisionFrame | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const visible = useRef(true);
+  const id = job?.id ?? null;
+  const camera = job?.camera ?? null;
+
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      visible.current = entry.isIntersecting;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [root]);
+
+  // Another job or camera: the old picture says nothing about it.
+  useEffect(() => {
+    setFrame(null);
+    setError(null);
+    setWaiting(Boolean(id && camera));
+  }, [id, camera]);
+
+  useEffect(() => {
+    if (!id || !camera) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      if (stopped) return;
+      if (document.hidden || !visible.current) {
+        timer = setTimeout(tick, 400);
+        return;
+      }
+      try {
+        const next = await api.visionFrame(id, { maxWidth: PICTURE_WIDTH });
+        if (stopped) return;
+        setFrame(next);
+        setError(null);
+        setWaiting(false);
+        if (live) timer = setTimeout(tick, LIVE_PAUSE);
+      } catch (e) {
+        if (stopped) return;
+        // No retry on its own: a camera that fails keeps failing until something changes.
+        setError(toApiError(e));
+        setWaiting(false);
+      }
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [id, camera, live, revision, nonce]);
+
+  const shoot = useCallback(() => setNonce((n) => n + 1), []);
+  return { frame, error, waiting, shoot };
+}

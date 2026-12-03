@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Vision takes pictures with the cameras of this computer. macOS shows this text the
+	     first time, and refuses the camera to an app that has none. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Delta X Software Pro uses the camera to find parts for the robot (Vision).</string>
+</dict>
+</plist>

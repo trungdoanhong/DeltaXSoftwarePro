@@ -1,0 +1,26 @@
+[package]
+name = "deltax-vision"
+description = "Vision of Delta X Software Pro: finding parts in a picture, camera to robot calibration, cameras and the practice scene"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = ["camera"]
+# Cameras of the operating system (AVFoundation, Media Foundation, V4L2).
+camera = ["dep:nokhwa"]
+
+[dependencies]
+deltax-contract.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+nokhwa = { version = "0.10", default-features = false, features = ["input-native"], optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -46,6 +46,17 @@ been run on real hardware yet.**
   the program's end sends `SYNC OFF`. The older `G01 … SYNC` word works line by line. A
   "Following … mm/s" badge in the control panel and a **Glue on a moving belt** example.
   Measured on the Delta X 2 and Delta X 3 simulators only.
+- Vision, first stage: pick parts that lie still, seen by a camera. A **Vision** panel
+  (under *+ Add panel*) sets a job up in five steps — Image, Parts, Calibration, Output,
+  Run. Cameras: USB or built-in, a picture file, and a practice camera that needs no
+  hardware. Parts are taught by dragging a box around one sample and found by colour or
+  brightness and size; parts that touch or are cut off by the edge are marked and left out.
+  Calibration by touching points with the robot (two or more, four or more recommended),
+  with the error of every point and separate check points. Programs read the parts in robot
+  coordinates with `detect("job", "list")` and `readDetection("list", index, "P")`. A *Pick
+  what the camera sees* example and a guide section. The image processing is written in
+  Rust, without OpenCV. **Measured on the practice camera only** (0.1 mm there); real
+  cameras, lighting and a real robot have not been tried yet.
 - The console is no longer open by default (it is under *+ Add panel*).
 - A user guide ([docs/user-guide.md](docs/user-guide.md)), with a section on moving
   smoothly through many points, and a *Smooth path* example program that runs a wave of

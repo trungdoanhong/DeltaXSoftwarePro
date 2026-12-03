@@ -1,0 +1,349 @@
+// Vision: let a camera find parts and hand their robot positions to a program. One job is
+// set up in five steps — Image, Parts, Calibration, Output, Run — next to the live picture.
+// The panel never moves a robot: for calibration the user brings the tool to a mark
+// themselves and the panel only reads where it is. OWNER: ui-vision.
+import { IconAlertTriangle, IconCamera, IconCheck, IconEye, IconPlus, IconTrash } from "@tabler/icons-react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../../api";
+import type { CalibrationPoint, TeachBox, TeachProposal, VisionJob, VisionRegion } from "../../api/types";
+import { ErrorNote } from "../../components/ErrorNote";
+import { Spinner } from "../../components/Spinner";
+import { useT } from "../../i18n";
+import { ui } from "../../store/ui";
+import type { PanelProps } from "../../workspace/panels";
+import { CalibrationStep } from "./CalibrationStep";
+import { CommitText } from "./fields";
+import { ImageStep } from "./ImageStep";
+import {
+  countFound,
+  emptyJob,
+  firstOpenStep,
+  freeJobName,
+  jobScale,
+  setupOf,
+  STEPS,
+  stepStates,
+  type StepId,
+} from "./model";
+import { OutputStep } from "./OutputStep";
+import { PartsStep } from "./PartsStep";
+import { Picture } from "./Picture";
+import { RunStep } from "./RunStep";
+import { usePicture, useVision } from "./useVision";
+import "./VisionPanel.css";
+
+/** From this width on the picture and the step stand side by side. */
+const WIDE = 720;
+
+export function VisionPanel(_props: PanelProps) {
+  const t = useT();
+  const root = useRef<HTMLDivElement>(null);
+  const view = useRef<HTMLDivElement>(null);
+  const vision = useVision();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [step, setStep] = useState<StepId>("image");
+  const [live, setLive] = useState(true);
+  const [drawing, setDrawing] = useState(false);
+  const [proposal, setProposal] = useState<TeachProposal | null>(null);
+  const [teaching, setTeaching] = useState(false);
+  const [pending, setPending] = useState<[number, number] | null>(null);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [room, setRoom] = useState({ width: 0, height: 0 });
+
+  const jobs = vision.state?.jobs ?? [];
+  const job = jobs.find((j) => j.id === selected) ?? jobs[0] ?? null;
+  const jobId = job?.id ?? null;
+  const setup = setupOf(job, vision.state?.setups ?? []);
+  // A proposal talks about the picture it was taught on: hold that picture.
+  const picture = usePicture(job, live && !proposal, vision.revision, root);
+  const frame = picture.frame;
+
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= WIDE));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const el = view.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setRoom({ width: Math.floor(entry.contentRect.width), height: Math.floor(entry.contentRect.height) }),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [jobId]);
+
+  // Another job: open it at the first step that still needs work.
+  useEffect(() => {
+    setDrawing(false);
+    setProposal(null);
+    setPending(null);
+    setSure(false);
+    const current = vision.state?.jobs.find((j) => j.id === jobId);
+    if (current) setStep(firstOpenStep(stepStates(current, setupOf(current, vision.state?.setups ?? []), false)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId]);
+
+  const goTo = (next: StepId) => {
+    setStep(next);
+    setDrawing(false);
+    setPending(null);
+  };
+
+  const create = async () => {
+    setBusy(true);
+    const saved = await vision.saveJob(emptyJob(freeJobName(t("vision.job.default"), jobs)));
+    setBusy(false);
+    if (saved) setSelected(saved.id);
+  };
+  const practice = async () => {
+    setBusy(true);
+    const made = await vision.practice();
+    setBusy(false);
+    if (made) setSelected(made.id);
+  };
+
+  if (!vision.state) {
+    return (
+      <div className="vis vis-empty" ref={root}>
+        {vision.error ? <ErrorNote error={vision.error} actions={<Retry onClick={() => void vision.reload()} />} /> : <Spinner size={18} />}
+      </div>
+    );
+  }
+
+  if (!job) {
+    return (
+      <div className="vis vis-empty" ref={root}>
+        <IconEye size={30} stroke={1.4} aria-hidden />
+        <h2>{t("vision.empty.title")}</h2>
+        <p>{t("vision.empty.text")}</p>
+        <div className="row vis-wrap">
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void practice()}>
+            {t("vision.empty.practice")}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void create()}>
+            <IconPlus size={15} aria-hidden />
+            {t("vision.empty.new")}
+          </button>
+        </div>
+        <p className="vis-note">{t("vision.empty.practiceHint")}</p>
+      </div>
+    );
+  }
+
+  const saveJob = (next: VisionJob) => void vision.saveJob(next);
+  const states = stepStates(job, setup, picture.error !== null);
+  const calibration = setup?.calibration;
+  const found = frame && step !== "calibration" ? frame.found : [];
+  const counts = countFound(frame?.found ?? []);
+
+  // The job and the calibration keep pixels of the picture they were made on.
+  const jobZoom = frame && job.imageSize ? frame.width / job.imageSize[0] : 1;
+  const calZoom = frame && calibration?.imageSize ? frame.width / calibration.imageSize[0] : 1;
+  const region: VisionRegion | null = job.region
+    ? { x: job.region.x * jobZoom, y: job.region.y * jobZoom, width: job.region.width * jobZoom, height: job.region.height * jobZoom }
+    : null;
+  const markers: CalibrationPoint[] =
+    step === "calibration"
+      ? (calibration?.points ?? []).map((p) => ({ ...p, image: [p.image[0] * calZoom, p.image[1] * calZoom] }))
+      : [];
+  const mode = step === "parts" || (step === "image" && drawing) ? "box" : step === "calibration" ? "point" : "none";
+
+  const onBox = async (box: TeachBox) => {
+    if (step === "image") {
+      setDrawing(false);
+      saveJob({
+        ...job,
+        region: { x: box.x / jobZoom, y: box.y / jobZoom, width: box.width / jobZoom, height: box.height / jobZoom },
+      });
+      return;
+    }
+    setTeaching(true);
+    try {
+      setProposal(await api.visionTeach(job.id, box));
+    } catch (e) {
+      ui.toastError(e);
+    } finally {
+      setTeaching(false);
+    }
+  };
+
+  // As large as the room allows; in the narrow layout the width alone decides.
+  const size = (() => {
+    if (!frame || room.width <= 0) return { width: 0, height: 0 };
+    const ratio = frame.height / frame.width;
+    let width = room.width;
+    if (wide && room.height > 0) width = Math.min(width, room.height / ratio);
+    else width = Math.min(width, (window.innerHeight * 0.55) / ratio);
+    return { width: Math.floor(width), height: Math.floor(width * ratio) };
+  })();
+
+  return (
+    <div className="vis" ref={root} data-wide={wide}>
+      <header className="vis-bar">
+        {jobs.length > 1 ? (
+          <select className="select" aria-label={t("vision.job")} value={job.id} onChange={(e) => setSelected(e.target.value)}>
+            {jobs.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <CommitText
+          key={job.id}
+          className="input vis-name"
+          value={job.name}
+          label={t("vision.job.name")}
+          valid={(name) => !jobs.some((j) => j.id !== job.id && j.name.toLowerCase() === name.toLowerCase())}
+          onCommit={(name) => saveJob({ ...job, name })}
+        />
+        <button type="button" className="btn icon" title={t("vision.empty.new")} aria-label={t("vision.empty.new")} disabled={busy} onClick={() => void create()}>
+          <IconPlus size={16} aria-hidden />
+        </button>
+        <button
+          type="button"
+          className={sure ? "btn sm danger" : "btn icon ghost"}
+          title={t("vision.job.delete")}
+          aria-label={t("vision.job.delete")}
+          onBlur={() => setSure(false)}
+          onClick={() => {
+            if (!sure) return setSure(true);
+            setSure(false);
+            void vision.deleteJob(job.id);
+          }}
+        >
+          {sure ? t("vision.job.deleteSure") : <IconTrash size={16} aria-hidden />}
+        </button>
+        <span className="grow" />
+        <label className="row small" title={t("vision.live.hint")}>
+          <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
+          {t("vision.live")}
+        </label>
+        {live ? null : (
+          <button type="button" className="btn sm" disabled={!job.camera} onClick={picture.shoot}>
+            <IconCamera size={15} aria-hidden />
+            {t("vision.shot")}
+          </button>
+        )}
+      </header>
+
+      <nav className="vis-steps" role="tablist" aria-label={t("panel.vision.title")}>
+        {STEPS.map((id, index) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={step === id}
+            data-state={states[id]}
+            title={t(`vision.state.${states[id]}`)}
+            onClick={() => goTo(id)}
+          >
+            <span className="vis-step-mark" aria-hidden>
+              {states[id] === "done" ? <IconCheck size={12} stroke={3} /> : states[id] === "warn" ? <IconAlertTriangle size={12} /> : index + 1}
+            </span>
+            {t(`vision.step.${id}`)}
+          </button>
+        ))}
+      </nav>
+
+      <div className="vis-body">
+        <section className="vis-view">
+          {frame ? (
+            <div className="row vis-wrap vis-status">
+              <span className={counts.clear ? "chip ok" : "chip"}>{t("vision.picture.found", { n: counts.clear })}</span>
+              {counts.unclear ? <span className="chip warn">{t("vision.picture.unclear", { n: counts.unclear })}</span> : null}
+              <span className="small faint mono">{t("vision.picture.took", { ms: Math.round(frame.tookMs) })}</span>
+            </div>
+          ) : null}
+          <div className="vis-room" ref={view}>
+            {frame && size.width > 0 ? (
+              <Picture
+                frame={frame}
+                parts={job.parts}
+                found={found}
+                region={region}
+                markers={markers}
+                pending={step === "calibration" ? pending : null}
+                mode={mode}
+                size={size}
+                onBox={(box) => void onBox(box)}
+                onPoint={setPending}
+              />
+            ) : (
+              <div className="vis-blank">
+                {picture.error ? null : picture.waiting ? (
+                  <>
+                    <Spinner size={18} />
+                    <span>{t("vision.picture.waiting")}</span>
+                  </>
+                ) : (
+                  <span>{t("vision.picture.none")}</span>
+                )}
+              </div>
+            )}
+          </div>
+          {picture.error ? (
+            <>
+              <ErrorNote error={picture.error} actions={<Retry onClick={picture.shoot} />} />
+              {picture.error.code === "permissionDenied" ? <p className="vis-note warn">{t("vision.picture.permission")}</p> : null}
+            </>
+          ) : null}
+        </section>
+
+        <aside className="vis-side" role="tabpanel">
+          {step === "image" ? (
+            <ImageStep
+              job={job}
+              cameras={vision.state.cameras}
+              frame={frame}
+              drawing={drawing}
+              setDrawing={setDrawing}
+              saveJob={saveJob}
+              refresh={() => void vision.reload()}
+            />
+          ) : step === "parts" ? (
+            <PartsStep
+              job={job}
+              scale={jobScale(job, calibration)}
+              counts={counts.byPart}
+              proposal={proposal}
+              teaching={teaching}
+              setProposal={setProposal}
+              saveJob={saveJob}
+            />
+          ) : step === "calibration" ? (
+            job.camera ? (
+              <CalibrationStep
+                calibration={calibration}
+                frame={frame}
+                pending={pending}
+                setPending={setPending}
+                save={(next) => void vision.setCalibration(job.camera!, next)}
+              />
+            ) : (
+              <p className="vis-note">{t("vision.picture.none")}</p>
+            )
+          ) : step === "output" ? (
+            <OutputStep job={job} revision={vision.revision} saveJob={saveJob} />
+          ) : (
+            <RunStep job={job} states={states} goTo={goTo} />
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Retry({ onClick }: { onClick: () => void }) {
+  const t = useT();
+  return (
+    <button type="button" className="btn sm" onClick={onClick}>
+      {t("common.retry")}
+    </button>
+  );
+}

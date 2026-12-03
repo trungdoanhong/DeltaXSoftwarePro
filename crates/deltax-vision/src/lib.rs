@@ -1,0 +1,26 @@
+//! Vision: finding parts in a picture and telling the robot where they are.
+//!
+//! ```text
+//!  camera / picture file / practice scene ──▶ Frame ──▶ detect (per part: mask → blobs)
+//!                                                          │
+//!                         calibration (pixels → robot mm) ─┴─▶ parts in robot coordinates
+//! ```
+//!
+//! Pure Rust, no OpenCV: the pictures a pick-and-place cell needs (parts that stand out by
+//! colour or brightness on a table) do not need more, and the app stays one small binary on
+//! every system.
+//!
+//! OWNER: vision.
+
+pub mod calib;
+#[cfg(feature = "camera")]
+mod camera;
+pub mod detect;
+pub mod frame;
+pub mod scene;
+mod service;
+pub mod teach;
+
+pub use frame::Frame;
+pub use scene::Scene;
+pub use service::{VisionService, SIM_CAMERA};

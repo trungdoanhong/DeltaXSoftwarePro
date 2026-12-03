@@ -1,0 +1,538 @@
+//! Finding parts in a picture: a mask per part (colour or brightness), the connected blobs
+//! of that mask, and the blobs whose size fits the part.
+//!
+//! Everything here is in pixels of the frame. Robot coordinates are added by the service
+//! from the camera's calibration.
+
+use crate::frame::{hsv, hue_distance, luma, Frame};
+use deltax_contract::{Finder, FoundPart, PartShape, Unclear, VisionJob, VisionPart, VisionRegion};
+
+/// One connected area of a mask.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Blob {
+    /// Number of pixels.
+    pub area: f64,
+    pub cx: f64,
+    pub cy: f64,
+    /// Short and long side of the box along its main direction.
+    pub width: f64,
+    pub length: f64,
+    /// Direction of the long side, degrees (−90, 90], counter-clockwise as seen on screen.
+    pub angle: f64,
+    /// Looks like a disc.
+    pub round: bool,
+    pub min_x: u32,
+    pub min_y: u32,
+    pub max_x: u32,
+    pub max_y: u32,
+}
+
+/// The rectangle of the frame that is looked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub x0: u32,
+    pub y0: u32,
+    /// Exclusive.
+    pub x1: u32,
+    pub y1: u32,
+}
+
+impl Window {
+    pub fn whole(frame: &Frame) -> Self {
+        Self {
+            x0: 0,
+            y0: 0,
+            x1: frame.width,
+            y1: frame.height,
+        }
+    }
+
+    /// `region` (in pixels of an image `scale` times smaller than the frame) cut to the frame.
+    pub fn of(frame: &Frame, region: Option<&VisionRegion>, scale: f64) -> Self {
+        let Some(r) = region else {
+            return Self::whole(frame);
+        };
+        let clamp = |v: f64, max: u32| v.round().clamp(0.0, max as f64) as u32;
+        let x0 = clamp(r.x * scale, frame.width);
+        let y0 = clamp(r.y * scale, frame.height);
+        let x1 = clamp((r.x + r.width) * scale, frame.width);
+        let y1 = clamp((r.y + r.height) * scale, frame.height);
+        if x1 <= x0 + 1 || y1 <= y0 + 1 {
+            return Self::whole(frame);
+        }
+        Self { x0, y0, x1, y1 }
+    }
+
+    pub fn width(&self) -> usize {
+        (self.x1 - self.x0) as usize
+    }
+
+    pub fn height(&self) -> usize {
+        (self.y1 - self.y0) as usize
+    }
+}
+
+/// How much bigger the frame is than the image the job was taught on.
+pub fn job_scale(frame: &Frame, job: &VisionJob) -> f64 {
+    match job.image_size {
+        Some([w, _]) if w > 0 => frame.width as f64 / w as f64,
+        _ => 1.0,
+    }
+}
+
+#[inline]
+pub fn matches(finder: &Finder, pixel: [u8; 3]) -> bool {
+    match *finder {
+        Finder::Color {
+            hue,
+            hue_tolerance,
+            saturation_min,
+            value_min,
+        } => {
+            let (h, s, v) = hsv(pixel);
+            s >= saturation_min && v >= value_min && hue_distance(h, hue) <= hue_tolerance
+        }
+        Finder::Brightness {
+            brighter,
+            threshold,
+        } => {
+            let level = luma(pixel) / 255.0;
+            if brighter {
+                level >= threshold
+            } else {
+                level <= threshold
+            }
+        }
+    }
+}
+
+/// The pixels of `window` that `finder` accepts, with single-pixel noise smoothed away.
+pub fn mask(frame: &Frame, finder: &Finder, window: Window) -> Vec<u8> {
+    let (w, h) = (window.width(), window.height());
+    let mut raw = vec![0u8; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let pixel = frame.pixel(window.x0 + x as u32, window.y0 + y as u32);
+            raw[y * w + x] = matches(finder, pixel) as u8;
+        }
+    }
+    if w < 3 || h < 3 {
+        return raw;
+    }
+    // A pixel stays (or joins) when most of its 3×3 neighbourhood agrees: removes specks
+    // and closes pinholes without moving edges.
+    let mut out = raw.clone();
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let mut n = 0u8;
+            for dy in 0..3 {
+                let row = (y + dy - 1) * w + x - 1;
+                n += raw[row] + raw[row + 1] + raw[row + 2];
+            }
+            out[y * w + x] = (n >= 5) as u8;
+        }
+    }
+    out
+}
+
+/// The connected areas (8 neighbours) of a mask of `w × h` pixels with at least `min_area`
+/// pixels. Coordinates are relative to the mask.
+pub fn blobs(mask: &[u8], w: usize, h: usize, min_area: usize) -> Vec<Blob> {
+    let mut seen = vec![false; mask.len()];
+    let mut out = Vec::new();
+    let mut stack: Vec<u32> = Vec::new();
+    let mut pixels: Vec<u32> = Vec::new();
+    for start in 0..mask.len() {
+        if mask[start] == 0 || seen[start] {
+            continue;
+        }
+        pixels.clear();
+        stack.push(start as u32);
+        seen[start] = true;
+        while let Some(i) = stack.pop() {
+            pixels.push(i);
+            let (x, y) = ((i as usize % w) as i64, (i as usize / w) as i64);
+            for dy in -1..=1i64 {
+                for dx in -1..=1i64 {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                        continue;
+                    }
+                    let n = ny as usize * w + nx as usize;
+                    if mask[n] != 0 && !seen[n] {
+                        seen[n] = true;
+                        stack.push(n as u32);
+                    }
+                }
+            }
+        }
+        if pixels.len() >= min_area.max(1) {
+            out.push(measure(&pixels, w));
+        }
+    }
+    out
+}
+
+fn measure(pixels: &[u32], w: usize) -> Blob {
+    let n = pixels.len() as f64;
+    let (mut sx, mut sy) = (0.0f64, 0.0f64);
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (u32::MAX, u32::MAX, 0u32, 0u32);
+    for &i in pixels {
+        let (x, y) = ((i as usize % w) as u32, (i as usize / w) as u32);
+        sx += x as f64;
+        sy += y as f64;
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_y = min_y.min(y);
+        max_y = max_y.max(y);
+    }
+    let (cx, cy) = (sx / n, sy / n);
+    let (mut uu, mut vv, mut uv) = (0.0f64, 0.0f64, 0.0f64);
+    for &i in pixels {
+        let (dx, dy) = ((i as usize % w) as f64 - cx, (i as usize / w) as f64 - cy);
+        uu += dx * dx;
+        vv += dy * dy;
+        uv += dx * dy;
+    }
+    // Main direction, in image axes (v points down). A long shape shows it in its second
+    // moments, to a fraction of a degree. A square or a disc has none there: for those the
+    // tightest box around the outline decides.
+    let stretch = ((uu - vv).powi(2) + 4.0 * uv * uv).sqrt() / (uu + vv).max(1e-9);
+    let theta = if stretch > 0.15 {
+        0.5 * (2.0 * uv).atan2(uu - vv)
+    } else {
+        tightest_box(pixels, w, min_y, max_y)
+    };
+    let (c, s) = (theta.cos(), theta.sin());
+    let (mut a0, mut a1, mut b0, mut b1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for &i in pixels {
+        let (dx, dy) = ((i as usize % w) as f64 - cx, (i as usize / w) as f64 - cy);
+        let along = dx * c + dy * s;
+        let across = -dx * s + dy * c;
+        a0 = a0.min(along);
+        a1 = a1.max(along);
+        b0 = b0.min(across);
+        b1 = b1.max(across);
+    }
+    // Pixel centres span one pixel less than the shape itself.
+    let (mut length, mut width) = (a1 - a0 + 1.0, b1 - b0 + 1.0);
+    let mut angle = -theta.to_degrees();
+    if width > length {
+        std::mem::swap(&mut width, &mut length);
+        angle += 90.0;
+    }
+    let fill = n / (width * length);
+    let round = width / length >= 0.82 && (0.68..=0.88).contains(&fill);
+    Blob {
+        area: n,
+        cx,
+        cy,
+        width,
+        length,
+        angle: fold_angle(angle),
+        round,
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+    }
+}
+
+/// The direction (radians, 0–90°) of the smallest box around the blob.
+fn tightest_box(pixels: &[u32], w: usize, min_y: u32, max_y: u32) -> f64 {
+    // The first and last pixel of every row are enough to know the outline.
+    let rows = (max_y - min_y + 1) as usize;
+    let mut ends = vec![(u32::MAX, 0u32); rows];
+    for &i in pixels {
+        let (x, y) = ((i as usize % w) as u32, (i as usize / w) as u32);
+        let row = &mut ends[(y - min_y) as usize];
+        row.0 = row.0.min(x);
+        row.1 = row.1.max(x);
+    }
+    let outline: Vec<(f64, f64)> = ends
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.0 <= e.1)
+        .flat_map(|(row, e)| {
+            let y = (min_y as usize + row) as f64;
+            [(e.0 as f64, y), (e.1 as f64, y)]
+        })
+        .collect();
+    let area = |theta: f64| {
+        let (c, s) = (theta.cos(), theta.sin());
+        let (mut a0, mut a1, mut b0, mut b1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for &(x, y) in &outline {
+            let (along, across) = (x * c + y * s, -x * s + y * c);
+            a0 = a0.min(along);
+            a1 = a1.max(along);
+            b0 = b0.min(across);
+            b1 = b1.max(across);
+        }
+        (a1 - a0 + 1.0) * (b1 - b0 + 1.0)
+    };
+    let best = |candidates: &mut dyn Iterator<Item = f64>| {
+        candidates
+            .map(|degrees| (area(degrees.to_radians()), degrees))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or(0.0, |(_, degrees)| degrees)
+    };
+    let coarse = best(&mut (0..90).map(|k| k as f64));
+    best(&mut (-10..=10).map(|k| coarse + k as f64 * 0.1)).to_radians()
+}
+
+/// An axis direction folded into (−90, 90].
+pub fn fold_angle(degrees: f64) -> f64 {
+    let mut a = degrees.rem_euclid(180.0);
+    if a > 90.0 {
+        a -= 180.0;
+    }
+    a
+}
+
+/// The parts of `job` on `frame`, clear ones and unclear ones, without robot coordinates.
+pub fn find(frame: &Frame, job: &VisionJob) -> Vec<FoundPart> {
+    let scale = job_scale(frame, job);
+    let window = Window::of(frame, job.region.as_ref(), scale);
+    let mut found: Vec<FoundPart> = Vec::new();
+    for part in job.parts.iter().filter(|p| p.enabled) {
+        for candidate in find_part(frame, part, window, scale) {
+            // Two parts may claim the same blob: the better fit keeps it.
+            let near = found.iter().position(|other| {
+                let reach = 0.5 * other.width.min(candidate.width);
+                (other.u - candidate.u).hypot(other.v - candidate.v) < reach
+            });
+            match near {
+                Some(i) if better(&candidate, &found[i]) => found[i] = candidate,
+                Some(_) => {}
+                None => found.push(candidate),
+            }
+        }
+    }
+    found
+}
+
+fn better(a: &FoundPart, b: &FoundPart) -> bool {
+    match (a.unclear.is_some(), b.unclear.is_some()) {
+        (false, true) => true,
+        (true, false) => false,
+        _ => a.score > b.score,
+    }
+}
+
+/// The blobs of one part inside `window`.
+pub fn find_part(frame: &Frame, part: &VisionPart, window: Window, scale: f64) -> Vec<FoundPart> {
+    let (want_w, want_l) = (
+        (part.width * scale).max(1.0),
+        (part.length * scale).max(1.0),
+    );
+    let want_area = want_w * want_l;
+    let tolerance = part.tolerance.clamp(0.02, 0.95);
+    let min_area = ((want_area * 0.05) as usize).max(12);
+    let mask = mask(frame, &part.finder, window);
+    let (w, h) = (window.width(), window.height());
+    let mut out = Vec::new();
+    for blob in blobs(&mask, w, h, min_area) {
+        let size_error =
+            ((blob.width - want_w).abs() / want_w).max((blob.length - want_l).abs() / want_l);
+        let box_area = blob.width * blob.length;
+        let at_edge = blob.min_x == 0
+            || blob.min_y == 0
+            || blob.max_x as usize + 1 >= w
+            || blob.max_y as usize + 1 >= h;
+        let shape_ok = part.shape != PartShape::Circle || blob.round;
+        let too_big_from = want_area * (1.0 + tolerance) * (1.0 + tolerance);
+        let unclear = if size_error <= tolerance && shape_ok {
+            None
+        } else if box_area > too_big_from && box_area <= want_area * 8.0 {
+            Some(Unclear::TooBig)
+        } else if at_edge && box_area >= want_area * 0.3 && box_area <= too_big_from {
+            Some(Unclear::AtEdge)
+        } else {
+            continue;
+        };
+        let round = blob.round && unclear.is_none();
+        out.push(FoundPart {
+            part: part.id,
+            name: part.name.clone(),
+            u: blob.cx + window.x0 as f64,
+            v: blob.cy + window.y0 as f64,
+            width: blob.width,
+            length: blob.length,
+            // Only a round part has no direction. A square keeps the direction of one of
+            // its sides: enough to draw it and to turn a gripper square to it.
+            angle: if round { None } else { Some(blob.angle) },
+            score: (1.0 - size_error).clamp(0.0, 1.0),
+            unclear,
+            ..FoundPart::default()
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use deltax_contract::JobOutput;
+
+    fn disc(frame: &mut Frame, cx: f64, cy: f64, r: f64, color: [u8; 3]) {
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                if (x as f64 - cx).hypot(y as f64 - cy) <= r {
+                    frame.set(x, y, color);
+                }
+            }
+        }
+    }
+
+    fn bar(frame: &mut Frame, cx: f64, cy: f64, l: f64, w: f64, degrees: f64, color: [u8; 3]) {
+        // `degrees` counter-clockwise on screen: v points down, so the sign flips.
+        let (c, s) = ((-degrees).to_radians().cos(), (-degrees).to_radians().sin());
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                let (dx, dy) = (x as f64 - cx, y as f64 - cy);
+                let along = dx * c + dy * s;
+                let across = -dx * s + dy * c;
+                if along.abs() <= l / 2.0 && across.abs() <= w / 2.0 {
+                    frame.set(x, y, color);
+                }
+            }
+        }
+    }
+
+    const RED: Finder = Finder::Color {
+        hue: 0.0,
+        hue_tolerance: 20.0,
+        saturation_min: 0.4,
+        value_min: 0.3,
+    };
+
+    fn part(id: u32, finder: Finder, shape: PartShape, width: f64, length: f64) -> VisionPart {
+        VisionPart {
+            id,
+            name: format!("Part {id}"),
+            color: "#ff0000".into(),
+            finder,
+            shape,
+            width,
+            length,
+            tolerance: 0.3,
+            enabled: true,
+        }
+    }
+
+    fn job(parts: Vec<VisionPart>) -> VisionJob {
+        VisionJob {
+            id: "job".into(),
+            name: "Job".into(),
+            camera: None,
+            image_size: Some([320, 240]),
+            region: None,
+            parts,
+            output: JobOutput::default(),
+        }
+    }
+
+    #[test]
+    fn discs_are_found_at_their_centres() {
+        let mut frame = Frame::filled(320, 240, [40, 40, 40]);
+        disc(&mut frame, 80.0, 60.0, 15.0, [210, 40, 30]);
+        disc(&mut frame, 200.5, 150.5, 15.0, [210, 40, 30]);
+        disc(&mut frame, 260.0, 60.0, 15.0, [40, 60, 200]);
+        let found = find(
+            &frame,
+            &job(vec![part(1, RED, PartShape::Circle, 31.0, 31.0)]),
+        );
+        assert_eq!(found.len(), 2, "{found:?}");
+        let mut centres: Vec<(f64, f64)> = found.iter().map(|f| (f.u, f.v)).collect();
+        centres.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!((centres[0].0 - 80.0).abs() < 0.3 && (centres[0].1 - 60.0).abs() < 0.3);
+        assert!((centres[1].0 - 200.5).abs() < 0.3 && (centres[1].1 - 150.5).abs() < 0.3);
+        assert!(found
+            .iter()
+            .all(|f| f.angle.is_none() && f.unclear.is_none()));
+        // Smoothing the mask takes the one-pixel tips off a drawn disc.
+        assert!(found
+            .iter()
+            .all(|f| (f.width - 30.0).abs() < 1.6 && f.score > 0.9));
+    }
+
+    #[test]
+    fn a_bar_reports_the_direction_of_its_long_side() {
+        for degrees in [0.0, 30.0, -45.0, 80.0] {
+            let mut frame = Frame::filled(320, 240, [230, 230, 230]);
+            bar(&mut frame, 160.0, 120.0, 80.0, 30.0, degrees, [20, 20, 20]);
+            let dark = Finder::Brightness {
+                brighter: false,
+                threshold: 0.4,
+            };
+            let found = find(
+                &frame,
+                &job(vec![part(1, dark, PartShape::Any, 30.0, 80.0)]),
+            );
+            assert_eq!(found.len(), 1, "{degrees}: {found:?}");
+            let angle = found[0].angle.expect("a bar has a direction");
+            assert!(
+                (fold_angle(angle - degrees)).abs() < 2.0,
+                "{degrees}: {angle}"
+            );
+            assert!((found[0].u - 160.0).abs() < 0.6 && (found[0].v - 120.0).abs() < 0.6);
+        }
+    }
+
+    #[test]
+    fn touching_parts_and_cut_parts_are_unclear() {
+        let mut frame = Frame::filled(320, 240, [40, 40, 40]);
+        // Two discs that touch read as one big blob.
+        disc(&mut frame, 100.0, 100.0, 15.0, [210, 40, 30]);
+        disc(&mut frame, 128.0, 100.0, 15.0, [210, 40, 30]);
+        // One disc half out of the picture.
+        disc(&mut frame, 318.0, 200.0, 15.0, [210, 40, 30]);
+        disc(&mut frame, 220.0, 60.0, 15.0, [210, 40, 30]);
+        let found = find(
+            &frame,
+            &job(vec![part(1, RED, PartShape::Circle, 31.0, 31.0)]),
+        );
+        let clear: Vec<_> = found.iter().filter(|f| f.unclear.is_none()).collect();
+        assert_eq!(clear.len(), 1, "{found:?}");
+        assert!(found.iter().any(|f| f.unclear == Some(Unclear::TooBig)));
+        assert!(found.iter().any(|f| f.unclear == Some(Unclear::AtEdge)));
+    }
+
+    #[test]
+    fn the_region_limits_the_search_and_a_bigger_frame_scales_the_job() {
+        let mut frame = Frame::filled(640, 480, [40, 40, 40]);
+        disc(&mut frame, 160.0, 120.0, 30.0, [210, 40, 30]);
+        disc(&mut frame, 500.0, 360.0, 30.0, [210, 40, 30]);
+        // Taught on a 320 × 240 image: sizes and region are in those pixels.
+        let mut job = job(vec![part(1, RED, PartShape::Circle, 31.0, 31.0)]);
+        assert_eq!(find(&frame, &job).len(), 2);
+        job.region = Some(VisionRegion {
+            x: 0.0,
+            y: 0.0,
+            width: 160.0,
+            height: 240.0,
+        });
+        let found = find(&frame, &job);
+        assert_eq!(found.len(), 1);
+        assert!((found[0].u - 160.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn two_parts_do_not_both_claim_one_blob() {
+        let mut frame = Frame::filled(320, 240, [40, 40, 40]);
+        disc(&mut frame, 160.0, 120.0, 15.0, [210, 40, 30]);
+        let bright = Finder::Brightness {
+            brighter: true,
+            threshold: 0.25,
+        };
+        let found = find(
+            &frame,
+            &job(vec![
+                part(1, RED, PartShape::Circle, 31.0, 31.0),
+                part(2, bright, PartShape::Any, 40.0, 40.0),
+            ]),
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].part, 1);
+    }
+}

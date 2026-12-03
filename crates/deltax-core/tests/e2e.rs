@@ -341,6 +341,8 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
         "smooth.vi.gscript",
         "glue.en.gscript",
         "glue.vi.gscript",
+        "vision.en.gscript",
+        "vision.vi.gscript",
     ] {
         let checked = engine.gscript_validate(&app_example(name));
         assert!(
@@ -458,6 +460,34 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
     let end = position(&robot);
     assert!(
         near(end.x, -15.0) && end.y > -60.0 + 20.0 && (end.z + 344.0).abs() < 1.0,
+        "{end:?}"
+    );
+
+    // Pick what the camera sees, once checked: it asks the practice job of Vision and
+    // brings each of the 11 parts on its table to the place spot.
+    engine
+        .vision_practice(CommandOrigin::Manual)
+        .expect("practice job");
+    let source = app_example("vision.en.gscript").replace("#Checked = 0", "#Checked = 1");
+    let vision = engine
+        .create_program("Vision", Some(source), CommandOrigin::Manual)
+        .expect("program saved");
+    engine
+        .run_program(
+            &vision.id,
+            RunOptions {
+                default_device: Some(id.clone()),
+                from_line: None,
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("vision starts");
+    let ended = worker_finished(engine, &vision.id).await;
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    assert_eq!(number(engine, "Count"), 11.0);
+    let end = position(&engine.get_device(&id).expect("device"));
+    assert!(
+        near(end.x, 0.0) && near(end.y, -100.0) && near(end.z, -344.0),
         "{end:?}"
     );
     engine.shutdown().await;

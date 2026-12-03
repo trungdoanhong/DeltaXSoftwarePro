@@ -8,6 +8,7 @@ members = [
     "crates/deltax-gscript",
     "crates/deltax-project",
     "crates/deltax-sim",
+    "crates/deltax-vision",
     "crates/deltax-core",
     "crates/deltax-mcp",
     "src-tauri",
@@ -27,6 +28,7 @@ deltax-device = { path = "crates/deltax-device" }
 deltax-gscript = { path = "crates/deltax-gscript" }
 deltax-project = { path = "crates/deltax-project" }
 deltax-sim = { path = "crates/deltax-sim" }
+deltax-vision = { path = "crates/deltax-vision" }
 deltax-core = { path = "crates/deltax-core" }
 deltax-mcp = { path = "crates/deltax-mcp" }
 tokio = { version = "1", features = ["full"] }

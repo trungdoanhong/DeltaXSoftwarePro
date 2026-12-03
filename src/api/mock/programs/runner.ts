@@ -4,7 +4,7 @@
 // rules for the parts it implements: variables, expressions, IF / FOR / WHILE / SWITCH,
 // functions, labels, subprograms, the guard commands and device lines.
 // OWNER: ui-program.
-import type { Diagnostic, OutputLevel, VarValue, WorkerState } from "../../types";
+import type { Detection, Diagnostic, FoundPart, OutputLevel, VarValue, WorkerState } from "../../types";
 import {
   ScriptError,
   type EvalEnv,
@@ -45,6 +45,8 @@ export interface RunnerHost {
   send(device: string | null, text: string, timeoutMs?: number): Promise<string>;
   /** True when something outside ended the run (the cell faulted). */
   aborted?(): boolean;
+  /** Take a picture with a vision job; reject with `{ code, message }` like the API does. */
+  detect?(job: string): Promise<Detection>;
 }
 
 export interface RunnerOptions {
@@ -718,6 +720,51 @@ export class ToyRunner {
         if (target) this.setVar(target, replyToValue(reply), frame);
         return;
       }
+      case "detect": {
+        const job = formatValue(await this.eval(args[0] ?? "", frame));
+        const asked = args[1] ? formatValue(await this.eval(args[1], frame)) : null;
+        if (!this.host.detect) throw new ScriptError("GSR1402", `${name} is not available here.`);
+        this.setState("waitingForDevice");
+        let detection: Detection;
+        try {
+          detection = await this.untilDone(this.host.detect(job));
+        } catch (e) {
+          const message = (e as { message?: string })?.message;
+          if (typeof message !== "string" || e instanceof ScriptError) throw e;
+          // Never leave the parts of an older picture behind.
+          this.host.setVar(`VisionLists.${asked ?? "Parts"}`, {
+            type: "map",
+            value: { Status: text("Error"), Count: num(0), Message: text(message) },
+          });
+          throw new ScriptError("GSR1502", `${name} failed: ${message}`);
+        }
+        const rows: Record<string, VarValue> = {
+          Status: text("OK"),
+          Count: num(detection.parts.length),
+          FrameId: num(detection.frameId),
+          Frame: num(detection.frameId),
+          CaptureNs: num(detection.capturedMs * 1e6),
+          Revision: num(1),
+          TestMedia: num(1),
+          Ambiguous: num(detection.unclear),
+        };
+        detection.parts.forEach((part, index) => {
+          rows[String(index)] = detectionRow(part);
+        });
+        this.host.setVar(`VisionLists.${asked ?? detection.list}`, { type: "map", value: rows });
+        return;
+      }
+      case "readdetection": {
+        const list = formatValue(await this.eval(args[0] ?? "", frame));
+        const index = Math.round(toNumber(await this.eval(args[1] ?? "", frame)));
+        const item = formatValue(await this.eval(args[2] ?? "", frame));
+        const stored = this.host.getVar(`VisionLists.${list}`);
+        const row = stored?.type === "map" ? stored.value[String(index)] : undefined;
+        const value: Record<string, VarValue> = row?.type === "map" ? { ...row.value, Found: num(1) } : { Found: num(0) };
+        value.Index = num(index);
+        this.host.setVar(`VisionItems.${item}`, { type: "map", value });
+        return;
+      }
       default:
         throw new ScriptError("GSR1402", `${name} needs the vision and tracking features, which this version does not have.`);
     }
@@ -780,6 +827,29 @@ export class ToyRunner {
     }
     this.host.setVar(name, toVarValue(value));
   }
+}
+
+const num = (value: number): VarValue => ({ type: "number", value: Math.round(value * 1000) / 1000 });
+const text = (value: string): VarValue => ({ type: "text", value });
+
+/** One part of a detect list, as programs read it. */
+function detectionRow(part: FoundPart): VarValue {
+  return {
+    type: "map",
+    value: {
+      Type: num(part.part),
+      Label: text(part.name),
+      X: num(part.x ?? 0),
+      Y: num(part.y ?? 0),
+      W: num(part.widthMm ?? 0),
+      L: num(part.lengthMm ?? 0),
+      U: num(part.u),
+      V: num(part.v),
+      AngleKnown: num(part.angleRobot == null ? 0 : 1),
+      A: num(part.angleRobot ?? 0),
+      Ignored: num(0),
+    },
+  };
 }
 
 function diagnostic(code: string, line: number, message: string): Diagnostic {

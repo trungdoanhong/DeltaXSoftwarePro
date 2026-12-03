@@ -27,7 +27,13 @@ use std::sync::Arc;
 /// accepted; because this build has no feature providing them, their first use gets a
 /// warning (`GS2903`).
 pub fn analyze(source: &str) -> ValidateResult {
-    let analysis = analyzer::analyze_with(source, &[]);
+    analyze_with_extensions(source, &[])
+}
+
+/// Like [`analyze`], for an app whose script extensions handle the primitives `extensions`
+/// (lower-case names): those are checked as known and get no warning.
+pub fn analyze_with_extensions(source: &str, extensions: &[String]) -> ValidateResult {
+    let analysis = analyzer::analyze_with(source, extensions);
     ValidateResult {
         ok: !analysis.has_errors(),
         diagnostics: analysis.diagnostics,

@@ -35,6 +35,7 @@ crates/
   deltax-gscript/      GScript analyzer, reference, multi-worker runtime
   deltax-project/      settings, autosaved project folder, variables, legacy importer
   deltax-sim/          device simulators (independent of deltax-protocol) + `dxsim` binary
+  deltax-vision/       cameras, part finding, camera → robot calibration, practice scene
   deltax-core/       ★ Engine facade: the only API the shell and MCP call
   deltax-mcp/          MCP server (stdio + loopback HTTP) and its controller
 src-tauri/             desktop shell: commands, event streaming, plugins, packaging
@@ -63,6 +64,7 @@ deltax-contract ◀── deltax-link
                 ◀── deltax-gscript
                 ◀── deltax-project
                 ◀── deltax-sim
+                ◀── deltax-vision
 all of the above ◀── deltax-core ◀── deltax-mcp ◀── src-tauri
 ```
 
@@ -76,7 +78,7 @@ Feature crates never depend on each other. They meet through the traits in
 | `DeviceGateway` | `deltax-device` (`DeviceManager`) | `deltax-gscript`, engine, MCP |
 | `CellGate` | `deltax-device` | `deltax-gscript` |
 | `VarStore` | `deltax-project` (`ProjectStore`) | `deltax-gscript`, engine |
-| `ScriptExtension` | later features (vision, tracking) | `deltax-gscript` |
+| `ScriptExtension` | engine (`vision_ext`: `detect`, `readDetection`) | `deltax-gscript` |
 
 `deltax-sim` must not use `deltax-protocol`: the simulator is written from the device
 documents so that it cannot share a misunderstanding with the app's protocol code.
@@ -167,11 +169,13 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **core-gscript** | `crates/deltax-gscript/**` |
 | **core-project** | `crates/deltax-project/**` |
 | **sim** | `crates/deltax-sim/**` |
+| **vision** | `crates/deltax-vision/**` |
 | **mcp** | `crates/deltax-mcp/**` |
 | **shell** | `src-tauri/**` |
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
 | **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
 | **ui-workspace** | `src/screens/workbench/**`, `src/features/**`, `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+| **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
 
 ## Rules for parallel work
 
@@ -217,5 +221,18 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 
 ## Not in the scaffold yet
 
-Vision, conveyor tracking, drawing, 3D cell view (v1.1–v1.3, see the brief); auto-update
-and release CI (added when the public repository exists).
+Drawing, 3D cell view (see the brief). Vision has its first stage (parts lying still);
+moving parts on a conveyor, shape matching and vision tools for AI clients are still to come.
+
+## Vision
+
+`deltax-vision` owns the cameras (`usb:<name>` through nokhwa, `file:<path>`, and `sim`, a
+drawn practice table), finds parts on a frame (colour or brightness mask → blobs → size and
+shape), and fits the camera → robot mapping (2 points: turn and scale; 3: affine; 4 or
+more: homography). It has no OpenCV dependency. Jobs and calibrations are stored in
+`<project>/vision.json`; a calibration belongs to a camera and keeps pixels of the raw
+picture. The engine exposes it as `vision_*` methods and as the `detect` / `readDetection`
+GScript extension, which writes `VisionLists.<list>` and `VisionItems.<item>` through the
+`VarStore`. The practice camera shows the tool of a connected simulated robot, so the whole
+path — teach, calibrate, detect, pick — runs in tests without hardware
+(`crates/deltax-vision/tests/accuracy.rs`, `crates/deltax-core/tests/vision.rs`).

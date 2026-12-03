@@ -1,0 +1,419 @@
+// Mock backend slice: Vision. One practice camera (the table of ./vision/scene.ts), jobs and
+// calibrations kept per project in memory. Parts are "found" from what the mock drew, with
+// the same rules the core applies to pixels: the finder must accept the part's colour, the
+// size must fit within the tolerance, parts that touch are unclear. OWNER: ui-vision.
+
+import type {
+  Calibration,
+  CameraInfo,
+  CameraSetup,
+  Detection,
+  Finder,
+  FoundPart,
+  TeachProposal,
+  VisionJob,
+  VisionPart,
+} from "../types";
+import { db, delay, fail, now, type VisionApi } from "./state";
+import { applyMatrix, solved } from "./vision/calib";
+import { angleOnScreen, renderScene, SCENE, SCENE_ITEMS, sizePx, toPixel, type SceneItem } from "./vision/scene";
+
+export const SIM_CAMERA = "sim";
+export const PRACTICE_JOB = "Practice";
+const COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#14b8a6", "#a855f7"];
+
+interface Store {
+  setups: CameraSetup[];
+  jobs: VisionJob[];
+}
+
+const stores = new Map<string, Store>();
+let frames = 0;
+
+function store(): Store {
+  let found = stores.get(db.project.path);
+  if (!found) {
+    found = { setups: [], jobs: [] };
+    stores.set(db.project.path, found);
+  }
+  return found;
+}
+
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+function jobOf(job: string): VisionJob {
+  const jobs = store().jobs;
+  const wanted = job.trim().toLowerCase();
+  const found = jobs.find((j) => j.id === job) ?? jobs.find((j) => j.name.toLowerCase() === wanted);
+  return found ?? fail("notFound", `vision job "${job}" not found`);
+}
+
+// ── colour ──
+
+/** Hue in degrees, saturation and value 0–1. */
+export function hsv([r8, g8, b8]: [number, number, number]): [number, number, number] {
+  const [r, g, b] = [r8 / 255, g8 / 255, b8 / 255];
+  const max = Math.max(r, g, b);
+  const delta = max - Math.min(r, g, b);
+  let hue = 0;
+  if (delta > 1e-9) {
+    if (max === r) hue = 60 * ((((g - b) / delta) % 6) + 6);
+    else if (max === g) hue = 60 * ((b - r) / delta + 2);
+    else hue = 60 * ((r - g) / delta + 4);
+  }
+  return [hue % 360, max <= 1e-9 ? 0 : delta / max, max];
+}
+
+const luma = ([r, g, b]: [number, number, number]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+function accepts(finder: Finder, color: [number, number, number]): boolean {
+  if (finder.kind === "brightness") {
+    return finder.brighter ? luma(color) >= finder.threshold : luma(color) <= finder.threshold;
+  }
+  const [h, s, v] = hsv(color);
+  const d = Math.abs(h - finder.hue) % 360;
+  return s >= finder.saturationMin && v >= finder.valueMin && Math.min(d, 360 - d) <= finder.hueTolerance;
+}
+
+function finderFor(color: [number, number, number]): Finder {
+  const [h, s, v] = hsv(color);
+  if (s < 0.2) {
+    const level = luma(color);
+    const table = luma(SCENE.table);
+    return { kind: "brightness", brighter: level >= table, threshold: Math.round(((level + table) / 2) * 100) / 100 };
+  }
+  return {
+    kind: "color",
+    hue: Math.round(h),
+    hueTolerance: 14,
+    saturationMin: Math.round(Math.max(0.12, s * 0.5) * 100) / 100,
+    valueMin: Math.round(Math.max(0.08, v * 0.4) * 100) / 100,
+  };
+}
+
+// ── finding ──
+
+const fold = (degrees: number) => {
+  const a = ((degrees % 180) + 180) % 180;
+  return a > 90 ? a - 180 : a;
+};
+
+function located(part: FoundPart, calibration: Calibration | undefined): FoundPart {
+  const fit = calibration?.fit;
+  if (!fit) return part;
+  const [x, y] = applyMatrix(fit.matrix, part.u, part.v);
+  const out: FoundPart = {
+    ...part,
+    x,
+    y,
+    widthMm: part.width * fit.mmPerPx,
+    lengthMm: part.length * fit.mmPerPx,
+  };
+  if (part.angle != null) {
+    const a = (part.angle * Math.PI) / 180;
+    const [x2, y2] = applyMatrix(fit.matrix, part.u + Math.cos(a), part.v - Math.sin(a));
+    out.angleRobot = fold((Math.atan2(y2 - y, x2 - x) * 180) / Math.PI);
+  }
+  return out;
+}
+
+function candidate(part: VisionPart, item: SceneItem, scale: number): FoundPart | null {
+  if (!accepts(part.finder, item.color)) return null;
+  const size = sizePx(item);
+  const [wantW, wantL] = [part.width * scale, part.length * scale];
+  const error = Math.max(Math.abs(size.width - wantW) / wantW, Math.abs(size.length - wantL) / wantL);
+  const round = item.shape.kind === "disc";
+  if (error > part.tolerance || (part.shape === "circle" && !round)) return null;
+  const [u, v] = toPixel(item.x, item.y);
+  return {
+    part: part.id,
+    name: part.name,
+    u,
+    v,
+    width: size.width,
+    length: size.length,
+    // Only a round part has no direction; a square keeps the one of its sides.
+    angle: round ? null : fold(angleOnScreen(item.angle)),
+    score: Math.max(0, 1 - error),
+    unclear: null,
+    x: null,
+    y: null,
+    widthMm: null,
+    lengthMm: null,
+    angleRobot: null,
+  };
+}
+
+function find(job: VisionJob): FoundPart[] {
+  const scale = job.imageSize ? SCENE.width / job.imageSize[0] : 1;
+  const region = job.region;
+  const inRegion = (u: number, v: number) =>
+    !region ||
+    (u >= region.x * scale &&
+      u <= (region.x + region.width) * scale &&
+      v >= region.y * scale &&
+      v <= (region.y + region.height) * scale);
+  const calibration = store().setups.find((s) => s.camera === job.camera)?.calibration;
+  const found: FoundPart[] = [];
+  for (const item of SCENE_ITEMS.filter((i) => !i.touching)) {
+    const [u, v] = toPixel(item.x, item.y);
+    if (!inRegion(u, v)) continue;
+    const best = job.parts
+      .filter((p) => p.enabled)
+      .map((p) => candidate(p, item, scale))
+      .filter((c): c is FoundPart => c !== null)
+      .sort((a, b) => b.score - a.score)[0];
+    if (best) found.push(located(best, calibration));
+  }
+  // The pair that touches reads as one blob, twice as long as a part.
+  const pair = SCENE_ITEMS.filter((i) => i.touching);
+  if (pair.length === 2) {
+    const [a, b] = pair;
+    const [u, v] = toPixel((a.x + b.x) / 2, (a.y + b.y) / 2);
+    const size = sizePx(a);
+    const claimed = job.parts.find(
+      (p) => p.enabled && accepts(p.finder, a.color) && Math.abs(size.width - p.width * scale) / (p.width * scale) <= 0.6,
+    );
+    if (claimed && inRegion(u, v)) {
+      const gap = Math.hypot(a.x - b.x, a.y - b.y) / SCENE.mmPerPx;
+      found.push(
+        located(
+          {
+            part: claimed.id,
+            name: claimed.name,
+            u,
+            v,
+            width: size.width,
+            length: size.length + gap,
+            angle: fold(angleOnScreen(0)),
+            score: 0,
+            unclear: "tooBig",
+            x: null,
+            y: null,
+            widthMm: null,
+            lengthMm: null,
+            angleRobot: null,
+          },
+          calibration,
+        ),
+      );
+    }
+  }
+  return found;
+}
+
+/** Where the tool of a connected (simulated) robot is: the practice camera shows it. */
+function tool(): [number, number] | null {
+  for (const device of db.devices.values()) {
+    const position = device.connection === "connected" ? device.state.robot?.position : null;
+    if (device.config.kind === "robot" && position) return [position.x, position.y];
+  }
+  return null;
+}
+
+function cameraOf(job: VisionJob): string {
+  if (!job.camera) fail("invalidArgument", `Vision job "${job.name}" has no camera yet. Open Vision, step Image.`);
+  return job.camera;
+}
+
+/** What a program's `detect` gets (also used by the mock program runner). */
+export function mockDetect(name: string): Detection {
+  const job = jobOf(name);
+  const camera = cameraOf(job);
+  if (!store().setups.find((s) => s.camera === camera)?.calibration.fit) {
+    fail(
+      "invalidArgument",
+      `The camera of vision job "${job.name}" is not calibrated, so it cannot give robot positions. Open Vision, step Calibration.`,
+    );
+  }
+  if (!job.imageSize) job.imageSize = [SCENE.width, SCENE.height];
+  const all = find(job);
+  const key = (f: FoundPart) => {
+    switch (job.output.order) {
+      case "byX":
+        return f.x ?? 0;
+      case "byY":
+        return f.y ?? 0;
+      case "largest":
+        return -(f.width * f.length);
+      default:
+        return Math.hypot(f.x ?? 0, f.y ?? 0);
+    }
+  };
+  let parts = all.filter((f) => !f.unclear).sort((a, b) => key(a) - key(b));
+  if (job.output.maxParts != null) parts = parts.slice(0, job.output.maxParts);
+  return {
+    job: job.id,
+    list: job.output.list,
+    frameId: ++frames,
+    capturedMs: now(),
+    parts,
+    unclear: all.filter((f) => f.unclear).length,
+  };
+}
+
+function saveJob(input: VisionJob): VisionJob {
+  const job = copy(input);
+  job.name = job.name.trim();
+  if (!job.name) fail("invalidArgument", "Give the job a name.");
+  job.output.list = job.output.list.trim();
+  if (!/^[A-Za-z0-9_]+$/.test(job.output.list)) {
+    fail("invalidArgument", "The list name can only have letters, digits and _ (programs read it as #VisionLists.<name>).");
+  }
+  const ids = new Set<number>();
+  for (const part of job.parts) {
+    if (part.id <= 0 || ids.has(part.id)) fail("invalidArgument", "Every part needs its own number above 0.");
+    ids.add(part.id);
+    if (!(part.width > 0 && part.length > 0)) fail("invalidArgument", `Part "${part.name}" has no size.`);
+    if (part.width > part.length) [part.width, part.length] = [part.length, part.width];
+    part.tolerance = Math.min(0.95, Math.max(0.02, part.tolerance));
+  }
+  const jobs = store().jobs;
+  if (jobs.some((j) => j.id !== job.id && j.name.toLowerCase() === job.name.toLowerCase())) {
+    fail("conflict", `There is already a job named "${job.name}".`);
+  }
+  if (!job.id) {
+    let n = 1;
+    while (jobs.some((j) => j.id === `job-${n}`)) n++;
+    job.id = `job-${n}`;
+    jobs.push(job);
+  } else {
+    const index = jobs.findIndex((j) => j.id === job.id);
+    if (index < 0) fail("notFound", `vision job ${job.id} not found`);
+    const before = jobs[index];
+    if (before.camera !== job.camera && JSON.stringify(before.imageSize) === JSON.stringify(job.imageSize)) job.imageSize = null;
+    jobs[index] = job;
+  }
+  return copy(job);
+}
+
+function setCalibration(camera: string, input: Calibration): Calibration {
+  const calibration = solved({
+    ...copy(input),
+    imageSize: input.imageSize ?? [SCENE.width, SCENE.height],
+    updatedMs: now(),
+  });
+  const s = store();
+  s.setups = s.setups.filter((x) => x.camera !== camera);
+  if (calibration.points.length) s.setups.push({ camera, calibration });
+  return copy(calibration);
+}
+
+function teach(job: VisionJob, box: { x: number; y: number; width: number; height: number }): TeachProposal {
+  if (box.width < 6 || box.height < 6) fail("invalidArgument", "Draw a box around one part: this box is too small.");
+  const [cu, cv] = [box.x + box.width / 2, box.y + box.height / 2];
+  const inside = SCENE_ITEMS.map((item) => ({ item, at: toPixel(item.x, item.y) }))
+    .filter(({ at }) => at[0] >= box.x && at[0] <= box.x + box.width && at[1] >= box.y && at[1] <= box.y + box.height)
+    .sort((a, b) => Math.hypot(a.at[0] - cu, a.at[1] - cv) - Math.hypot(b.at[0] - cu, b.at[1] - cv))[0];
+  const id = Math.max(0, ...job.parts.map((p) => p.id)) + 1;
+  const scale = job.imageSize ? SCENE.width / job.imageSize[0] : 1;
+  const base = { id, name: `Part ${id}`, color: COLORS[(id - 1) % COLORS.length], tolerance: 0.25, enabled: true };
+  if (!inside) {
+    const part: VisionPart = {
+      ...base,
+      finder: { kind: "brightness", brighter: true, threshold: 0.5 },
+      shape: "any",
+      width: Math.min(box.width, box.height) / scale,
+      length: Math.max(box.width, box.height) / scale,
+    };
+    return { part, found: 0, quality: "poor" };
+  }
+  const size = sizePx(inside.item);
+  const part: VisionPart = {
+    ...base,
+    finder: finderFor(inside.item.color),
+    shape: inside.item.shape.kind === "disc" ? "circle" : "any",
+    width: size.width / scale,
+    length: size.length / scale,
+  };
+  const found = find({ ...job, parts: [part] }).filter((f) => !f.unclear).length;
+  return { part, found, quality: found > 0 ? "good" : "poor" };
+}
+
+function practice(): VisionJob {
+  const existing = store().jobs.find((j) => j.name === PRACTICE_JOB);
+  const job: VisionJob = {
+    id: existing?.id ?? "",
+    name: PRACTICE_JOB,
+    camera: SIM_CAMERA,
+    imageSize: [SCENE.width, SCENE.height],
+    region: null,
+    parts: [],
+    output: { list: "Parts", order: "nearestRobot", maxParts: null },
+  };
+  const seen = new Set<string>();
+  for (const item of SCENE_ITEMS.filter((i) => !i.touching)) {
+    if (seen.has(item.name)) continue;
+    seen.add(item.name);
+    const [u, v] = toPixel(item.x, item.y);
+    const half = sizePx(item).length / 2 + 12;
+    const proposal = teach(job, { x: u - half, y: v - half, width: 2 * half, height: 2 * half });
+    job.parts.push({ ...proposal.part, name: item.name });
+  }
+  const corners: [number, number][] = [
+    [-60, -40],
+    [60, -40],
+    [60, 40],
+    [-60, 40],
+  ];
+  setCalibration(SIM_CAMERA, {
+    points: corners.map((robot) => ({ image: toPixel(robot[0], robot[1]), robot, check: false })),
+    mirrored: false,
+    robot: null,
+    imageSize: [SCENE.width, SCENE.height],
+    fit: null,
+    updatedMs: null,
+  });
+  return saveJob(job);
+}
+
+export const visionMock: VisionApi = {
+  visionState: async () => {
+    const s = store();
+    const cameras: CameraInfo[] = [{ id: SIM_CAMERA, name: "Practice camera", kind: "simulated" }];
+    for (const job of s.jobs) {
+      if (!job.camera || cameras.some((c) => c.id === job.camera)) continue;
+      const file = job.camera.startsWith("file:");
+      const name = file ? (job.camera.split(/[\\/]/).pop() ?? job.camera) : job.camera.replace(/^usb:/, "");
+      cameras.push({ id: job.camera, name, kind: file ? "file" : "usb" });
+    }
+    return copy({ cameras, setups: s.setups, jobs: s.jobs });
+  },
+  visionSaveJob: async (job) => saveJob(job),
+  visionDeleteJob: async (id) => {
+    const s = store();
+    if (!s.jobs.some((j) => j.id === id)) fail("notFound", `vision job ${id} not found`);
+    s.jobs = s.jobs.filter((j) => j.id !== id);
+  },
+  visionSetCalibration: async (camera, calibration) => setCalibration(camera, calibration),
+  visionFrame: async (name, options) => {
+    await delay(15);
+    const job = jobOf(name);
+    const camera = cameraOf(job);
+    if (!job.imageSize) job.imageSize = [SCENE.width, SCENE.height];
+    const calibrated = Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
+    return {
+      job: job.id,
+      camera,
+      frameId: ++frames,
+      width: SCENE.width,
+      height: SCENE.height,
+      jpeg: options?.image === false ? "" : renderScene(tool(), options?.maxWidth),
+      found: options?.detect === false ? [] : find(job),
+      tookMs: 4,
+      sharpness: 62,
+      clipped: 0,
+      calibrated,
+      capturedMs: now(),
+    };
+  },
+  visionTeach: async (name, sample) => {
+    await delay(30);
+    return teach(jobOf(name), sample);
+  },
+  visionDetect: async (name) => {
+    await delay(30);
+    return copy(mockDetect(name));
+  },
+  visionPractice: async () => practice(),
+};

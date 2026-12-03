@@ -1,0 +1,484 @@
+//! Camera → robot calibration: from pairs "this pixel is this robot position" to a 3×3
+//! matrix that turns pixels into millimetres on the table.
+//!
+//! * 2 points: rotation, one scale and a shift (the `mirrored` flag picks the handedness,
+//!   which two points cannot tell).
+//! * 3 points: adds skew and separate scales.
+//! * 4 points or more: plane to plane, for a camera that looks at the table at an angle.
+//!
+//! Points that are not spread enough for the richer model (all on one line) fall back to
+//! the simpler one instead of producing a wild matrix.
+
+use deltax_contract::{Calibration, CalibrationFit, CalibrationPoint, FitKind};
+
+pub type Matrix = [[f64; 3]; 3];
+
+pub const IDENTITY: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+/// Robot position (mm) of a pixel.
+pub fn apply(m: &Matrix, p: [f64; 2]) -> [f64; 2] {
+    let w = m[2][0] * p[0] + m[2][1] * p[1] + m[2][2];
+    let w = if w.abs() < 1e-12 { 1e-12 } else { w };
+    [
+        (m[0][0] * p[0] + m[0][1] * p[1] + m[0][2]) / w,
+        (m[1][0] * p[0] + m[1][1] * p[1] + m[1][2]) / w,
+    ]
+}
+
+fn mul(a: &Matrix, b: &Matrix) -> Matrix {
+    let mut out = [[0.0; 3]; 3];
+    for (i, row) in out.iter_mut().enumerate() {
+        for (j, cell) in row.iter_mut().enumerate() {
+            *cell = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    out
+}
+
+/// The matrix for a frame `scale` times bigger than the image the points were taken on.
+pub fn for_scale(m: &Matrix, scale: f64) -> Matrix {
+    if scale <= 0.0 || (scale - 1.0).abs() < 1e-12 {
+        return *m;
+    }
+    let shrink = [
+        [1.0 / scale, 0.0, 0.0],
+        [0.0, 1.0 / scale, 0.0],
+        [0.0, 0.0, 1.0],
+    ];
+    mul(m, &shrink)
+}
+
+/// How the mapping stretches around pixel `p`: `[[dx/du, dx/dv], [dy/du, dy/dv]]`, mm per
+/// pixel.
+pub fn jacobian(m: &Matrix, p: [f64; 2]) -> [[f64; 2]; 2] {
+    let h = 0.5;
+    let (a, b) = (apply(m, [p[0] + h, p[1]]), apply(m, [p[0] - h, p[1]]));
+    let (c, d) = (apply(m, [p[0], p[1] + h]), apply(m, [p[0], p[1] - h]));
+    [[a[0] - b[0], c[0] - d[0]], [a[1] - b[1], c[1] - d[1]]]
+}
+
+/// Size of one pixel around `p`, mm.
+pub fn mm_per_px(m: &Matrix, p: [f64; 2]) -> f64 {
+    let j = jacobian(m, p);
+    (j[0][0] * j[1][1] - j[0][1] * j[1][0]).abs().sqrt()
+}
+
+/// Length in mm of `pixels` laid along the image direction `degrees` (counter-clockwise on
+/// screen) at `p`.
+pub fn length_mm(m: &Matrix, p: [f64; 2], degrees: f64, pixels: f64) -> f64 {
+    let (du, dv) = image_direction(degrees);
+    let j = jacobian(m, p);
+    (j[0][0] * du + j[0][1] * dv).hypot(j[1][0] * du + j[1][1] * dv) * pixels
+}
+
+/// The robot direction (degrees from +X towards +Y, folded into (−90, 90]) of the image
+/// direction `degrees` at `p`.
+pub fn angle_robot(m: &Matrix, p: [f64; 2], degrees: f64) -> f64 {
+    let (du, dv) = image_direction(degrees);
+    let j = jacobian(m, p);
+    let (dx, dy) = (j[0][0] * du + j[0][1] * dv, j[1][0] * du + j[1][1] * dv);
+    crate::detect::fold_angle(dy.atan2(dx).to_degrees())
+}
+
+/// Counter-clockwise on screen, where v points down.
+fn image_direction(degrees: f64) -> (f64, f64) {
+    let a = degrees.to_radians();
+    (a.cos(), -a.sin())
+}
+
+/// `calibration` with its fit worked out again from its points.
+pub fn solved(mut calibration: Calibration) -> Calibration {
+    calibration.fit = fit(&calibration.points, calibration.mirrored);
+    calibration
+}
+
+/// The mapping through the points that are not check points. `None` with fewer than two of
+/// them, or when they sit on one pixel.
+pub fn fit(points: &[CalibrationPoint], mirrored: bool) -> Option<CalibrationFit> {
+    let used: Vec<&CalibrationPoint> = points.iter().filter(|p| !p.check).collect();
+    if used.len() < 2 {
+        return None;
+    }
+    let (kind, matrix) = solve(&used, mirrored)?;
+    let error = |p: &CalibrationPoint| {
+        let at = apply(&matrix, p.image);
+        (at[0] - p.robot[0]).hypot(at[1] - p.robot[1])
+    };
+    let residuals_mm: Vec<f64> = points.iter().map(error).collect();
+    let fit_errors: Vec<f64> = used.iter().map(|p| error(p)).collect();
+    let rms_mm = (fit_errors.iter().map(|e| e * e).sum::<f64>() / fit_errors.len() as f64).sqrt();
+    let max_mm = fit_errors.iter().cloned().fold(0.0, f64::max);
+    let check_max_mm = points
+        .iter()
+        .filter(|p| p.check)
+        .map(error)
+        .fold(None, |worst: Option<f64>, e| {
+            Some(worst.map_or(e, |w| w.max(e)))
+        });
+    let n = used.len() as f64;
+    let middle = [
+        used.iter().map(|p| p.image[0]).sum::<f64>() / n,
+        used.iter().map(|p| p.image[1]).sum::<f64>() / n,
+    ];
+    Some(CalibrationFit {
+        kind,
+        matrix,
+        rms_mm,
+        max_mm,
+        residuals_mm,
+        check_max_mm,
+        mm_per_px: mm_per_px(&matrix, middle),
+    })
+}
+
+fn solve(points: &[&CalibrationPoint], mirrored: bool) -> Option<(FitKind, Matrix)> {
+    // Work on centred, unit-sized coordinates: pixels are hundreds, the equations square them.
+    let image = Normalizer::of(points.iter().map(|p| p.image))?;
+    let robot = Normalizer::of(points.iter().map(|p| p.robot))?;
+    let pairs: Vec<([f64; 2], [f64; 2])> = points
+        .iter()
+        .map(|p| (image.to(p.image), robot.to(p.robot)))
+        .collect();
+    let (kind, inner) = if pairs.len() >= 4 {
+        homography(&pairs)
+            .map(|m| (FitKind::Homography, m))
+            .or_else(|| affine(&pairs).map(|m| (FitKind::Affine, m)))
+    } else if pairs.len() == 3 {
+        affine(&pairs).map(|m| (FitKind::Affine, m))
+    } else {
+        None
+    }
+    .or_else(|| similarity(&pairs, mirrored).map(|m| (FitKind::Similarity, m)))?;
+    Some((kind, mul(&robot.back(), &mul(&inner, &image.matrix()))))
+}
+
+/// Shift and scale that bring a set of points around the origin with a mean distance of √2.
+struct Normalizer {
+    cx: f64,
+    cy: f64,
+    scale: f64,
+}
+
+impl Normalizer {
+    fn of(points: impl Iterator<Item = [f64; 2]> + Clone) -> Option<Self> {
+        let n = points.clone().count() as f64;
+        let cx = points.clone().map(|p| p[0]).sum::<f64>() / n;
+        let cy = points.clone().map(|p| p[1]).sum::<f64>() / n;
+        let spread = points.map(|p| (p[0] - cx).hypot(p[1] - cy)).sum::<f64>() / n;
+        if !spread.is_finite() || spread < 1e-9 {
+            return None;
+        }
+        Some(Self {
+            cx,
+            cy,
+            scale: std::f64::consts::SQRT_2 / spread,
+        })
+    }
+
+    fn to(&self, p: [f64; 2]) -> [f64; 2] {
+        [(p[0] - self.cx) * self.scale, (p[1] - self.cy) * self.scale]
+    }
+
+    fn matrix(&self) -> Matrix {
+        [
+            [self.scale, 0.0, -self.cx * self.scale],
+            [0.0, self.scale, -self.cy * self.scale],
+            [0.0, 0.0, 1.0],
+        ]
+    }
+
+    fn back(&self) -> Matrix {
+        [
+            [1.0 / self.scale, 0.0, self.cx],
+            [0.0, 1.0 / self.scale, self.cy],
+            [0.0, 0.0, 1.0],
+        ]
+    }
+}
+
+/// Rotation, one scale, shift — least squares. Not mirrored means the camera looks down at
+/// the table: v points down while robot Y points up, so the mapping flips one axis.
+fn similarity(pairs: &[([f64; 2], [f64; 2])], mirrored: bool) -> Option<Matrix> {
+    // As complex numbers: robot = α · z + β, with z = u + iv (mirrored) or u − iv.
+    let flip = if mirrored { 1.0 } else { -1.0 };
+    let n = pairs.len() as f64;
+    let (mut zx, mut zy, mut wx, mut wy) = (0.0, 0.0, 0.0, 0.0);
+    for (i, r) in pairs {
+        zx += i[0];
+        zy += flip * i[1];
+        wx += r[0];
+        wy += r[1];
+    }
+    let (zx, zy, wx, wy) = (zx / n, zy / n, wx / n, wy / n);
+    let (mut re, mut im, mut den) = (0.0, 0.0, 0.0);
+    for (i, r) in pairs {
+        let (a, b) = (i[0] - zx, flip * i[1] - zy);
+        let (c, d) = (r[0] - wx, r[1] - wy);
+        // (c + id) · conj(a + ib)
+        re += c * a + d * b;
+        im += d * a - c * b;
+        den += a * a + b * b;
+    }
+    if den < 1e-12 {
+        return None;
+    }
+    let (a, b) = (re / den, im / den);
+    if a.hypot(b) < 1e-9 {
+        return None;
+    }
+    // α · (u + i·flip·v) = (a·u − b·flip·v) + i (b·u + a·flip·v)
+    let tx = wx - (a * zx - b * zy);
+    let ty = wy - (b * zx + a * zy);
+    Some([[a, -b * flip, tx], [b, a * flip, ty], [0.0, 0.0, 1.0]])
+}
+
+fn affine(pairs: &[([f64; 2], [f64; 2])]) -> Option<Matrix> {
+    let mut ata = vec![vec![0.0; 3]; 3];
+    let (mut bx, mut by) = (vec![0.0; 3], vec![0.0; 3]);
+    for (i, r) in pairs {
+        let row = [i[0], i[1], 1.0];
+        for a in 0..3 {
+            for b in 0..3 {
+                ata[a][b] += row[a] * row[b];
+            }
+            bx[a] += row[a] * r[0];
+            by[a] += row[a] * r[1];
+        }
+    }
+    let x = linear_solve(ata.clone(), bx)?;
+    let y = linear_solve(ata, by)?;
+    let det = x[0] * y[1] - x[1] * y[0];
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    Some([[x[0], x[1], x[2]], [y[0], y[1], y[2]], [0.0, 0.0, 1.0]])
+}
+
+fn homography(pairs: &[([f64; 2], [f64; 2])]) -> Option<Matrix> {
+    // Two equations per pair in the eight unknowns h11…h32 (h33 = 1), least squares.
+    let mut ata = vec![vec![0.0; 8]; 8];
+    let mut atb = vec![0.0; 8];
+    for (i, r) in pairs {
+        let (u, v, x, y) = (i[0], i[1], r[0], r[1]);
+        let rows = [
+            ([u, v, 1.0, 0.0, 0.0, 0.0, -x * u, -x * v], x),
+            ([0.0, 0.0, 0.0, u, v, 1.0, -y * u, -y * v], y),
+        ];
+        for (row, rhs) in rows {
+            for a in 0..8 {
+                for b in 0..8 {
+                    ata[a][b] += row[a] * row[b];
+                }
+                atb[a] += row[a] * rhs;
+            }
+        }
+    }
+    let h = linear_solve(ata, atb)?;
+    let m = [[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1.0]];
+    // A usable plane-to-plane mapping keeps every point in front of the camera and does not
+    // fold the table over between the points.
+    let mut sign = 0.0f64;
+    for (i, _) in pairs {
+        if m[2][0] * i[0] + m[2][1] * i[1] + m[2][2] < 0.05 {
+            return None;
+        }
+        let j = jacobian_exact(&m, *i);
+        let det = j[0][0] * j[1][1] - j[0][1] * j[1][0];
+        if det.abs() < 1e-9 || (sign != 0.0 && det.signum() != sign) {
+            return None;
+        }
+        sign = det.signum();
+    }
+    Some(m)
+}
+
+fn jacobian_exact(m: &Matrix, p: [f64; 2]) -> [[f64; 2]; 2] {
+    let w = m[2][0] * p[0] + m[2][1] * p[1] + m[2][2];
+    let at = apply(m, p);
+    [
+        [
+            (m[0][0] - at[0] * m[2][0]) / w,
+            (m[0][1] - at[0] * m[2][1]) / w,
+        ],
+        [
+            (m[1][0] - at[1] * m[2][0]) / w,
+            (m[1][1] - at[1] * m[2][1]) / w,
+        ],
+    ]
+}
+
+/// Gaussian elimination with partial pivoting. `None` when the system has no single answer.
+fn linear_solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
+    let n = b.len();
+    for col in 0..n {
+        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
+        if a[pivot][col].abs() < 1e-9 {
+            return None;
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        let (top, below) = a.split_at_mut(col + 1);
+        let pivot_row = &top[col];
+        for (offset, row) in below.iter_mut().enumerate() {
+            let factor = row[col] / pivot_row[col];
+            if factor == 0.0 {
+                continue;
+            }
+            for (cell, above) in row.iter_mut().zip(pivot_row).skip(col) {
+                *cell -= factor * above;
+            }
+            b[col + 1 + offset] -= factor * b[col];
+        }
+    }
+    let mut x = vec![0.0; n];
+    for row in (0..n).rev() {
+        let sum: f64 = (row + 1..n).map(|k| a[row][k] * x[k]).sum();
+        x[row] = (b[row] - sum) / a[row][row];
+    }
+    x.iter().all(|v| v.is_finite()).then_some(x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(image: [f64; 2], robot: [f64; 2]) -> CalibrationPoint {
+        CalibrationPoint {
+            image,
+            robot,
+            check: false,
+        }
+    }
+
+    /// A camera looking straight down: 0.25 mm per pixel, turned 10°, centre at (320, 240).
+    fn down(p: [f64; 2]) -> [f64; 2] {
+        let (c, s) = (10f64.to_radians().cos(), 10f64.to_radians().sin());
+        let (a, b) = ((p[0] - 320.0) * 0.25, -(p[1] - 240.0) * 0.25);
+        [a * c - b * s + 15.0, a * s + b * c - 30.0]
+    }
+
+    fn close(a: [f64; 2], b: [f64; 2], within: f64) -> bool {
+        (a[0] - b[0]).hypot(a[1] - b[1]) < within
+    }
+
+    #[test]
+    fn two_points_give_a_camera_looking_down() {
+        let points = [
+            point([100.0, 100.0], down([100.0, 100.0])),
+            point([500.0, 380.0], down([500.0, 380.0])),
+        ];
+        let fit = fit(&points, false).unwrap();
+        assert_eq!(fit.kind, FitKind::Similarity);
+        assert!(fit.rms_mm < 1e-9 && fit.max_mm < 1e-9);
+        assert!((fit.mm_per_px - 0.25).abs() < 1e-9);
+        for p in [[0.0, 0.0], [640.0, 0.0], [320.0, 480.0], [77.0, 301.0]] {
+            assert!(close(apply(&fit.matrix, p), down(p), 1e-6), "{p:?}");
+        }
+        // The other handedness goes through the same two points but not through a third.
+        let other = super::fit(&points, true).unwrap();
+        assert!(other.rms_mm < 1e-9);
+        assert!(!close(
+            apply(&other.matrix, [500.0, 100.0]),
+            down([500.0, 100.0]),
+            1.0
+        ));
+    }
+
+    #[test]
+    fn three_points_fit_skew_and_check_points_only_measure() {
+        let skew = |p: [f64; 2]| {
+            [
+                0.3 * p[0] + 0.02 * p[1] - 80.0,
+                0.01 * p[0] - 0.27 * p[1] + 60.0,
+            ]
+        };
+        let mut points = vec![
+            point([50.0, 60.0], skew([50.0, 60.0])),
+            point([600.0, 80.0], skew([600.0, 80.0])),
+            point([300.0, 420.0], skew([300.0, 420.0])),
+        ];
+        points.push(CalibrationPoint {
+            image: [400.0, 200.0],
+            robot: {
+                let r = skew([400.0, 200.0]);
+                [r[0] + 0.4, r[1]]
+            },
+            check: true,
+        });
+        let fit = fit(&points, false).unwrap();
+        assert_eq!(fit.kind, FitKind::Affine);
+        assert!(fit.max_mm < 1e-9);
+        assert_eq!(fit.residuals_mm.len(), 4);
+        assert!((fit.residuals_mm[3] - 0.4).abs() < 1e-6);
+        assert!((fit.check_max_mm.unwrap() - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn four_points_fit_a_tilted_camera() {
+        let truth: Matrix = [
+            [0.24, 0.015, -70.0],
+            [0.01, -0.26, 65.0],
+            [0.00012, 0.0002, 1.0],
+        ];
+        let corners = [[40.0, 30.0], [600.0, 50.0], [580.0, 440.0], [60.0, 420.0]];
+        let points: Vec<_> = corners
+            .iter()
+            .map(|&c| point(c, apply(&truth, c)))
+            .collect();
+        let fit = fit(&points, false).unwrap();
+        assert_eq!(fit.kind, FitKind::Homography);
+        assert!(fit.max_mm < 1e-6, "{}", fit.max_mm);
+        for p in [[320.0, 240.0], [100.0, 400.0], [500.0, 100.0]] {
+            assert!(
+                close(apply(&fit.matrix, p), apply(&truth, p), 1e-5),
+                "{p:?}"
+            );
+        }
+        // More points than needed, each a little off: the error is reported, not hidden.
+        let mut noisy = points.clone();
+        noisy.push(point([320.0, 240.0], {
+            let r = apply(&truth, [320.0, 240.0]);
+            [r[0] + 0.5, r[1] - 0.5]
+        }));
+        let fit = super::fit(&noisy, false).unwrap();
+        assert!(fit.max_mm > 0.05 && fit.max_mm < 0.8, "{}", fit.max_mm);
+    }
+
+    #[test]
+    fn points_on_one_line_fall_back_to_the_simple_mapping() {
+        let points: Vec<_> = [100.0, 250.0, 400.0, 550.0]
+            .iter()
+            .map(|&u| point([u, 200.0], down([u, 200.0])))
+            .collect();
+        let fit = fit(&points, false).unwrap();
+        assert_eq!(fit.kind, FitKind::Similarity);
+        assert!(close(
+            apply(&fit.matrix, [320.0, 400.0]),
+            down([320.0, 400.0]),
+            1e-6
+        ));
+        assert!(super::fit(&points[..1], false).is_none());
+        let same = [point([5.0, 5.0], [1.0, 1.0]), point([5.0, 5.0], [2.0, 2.0])];
+        assert!(super::fit(&same, false).is_none());
+    }
+
+    #[test]
+    fn sizes_and_directions_follow_the_mapping() {
+        let points = [
+            point([100.0, 100.0], down([100.0, 100.0])),
+            point([500.0, 380.0], down([500.0, 380.0])),
+        ];
+        let m = fit(&points, false).unwrap().matrix;
+        assert!((length_mm(&m, [300.0, 200.0], 35.0, 80.0) - 20.0).abs() < 1e-6);
+        // On screen the bar leans 20° counter-clockwise; the camera is turned 10° more.
+        assert!((angle_robot(&m, [300.0, 200.0], 20.0) - 30.0).abs() < 1e-6);
+        // A frame twice as big sees the same table.
+        let big = for_scale(&m, 2.0);
+        assert!(close(
+            apply(&big, [600.0, 400.0]),
+            apply(&m, [300.0, 200.0]),
+            1e-9
+        ));
+        assert!((mm_per_px(&big, [600.0, 400.0]) - 0.125).abs() < 1e-9);
+    }
+}

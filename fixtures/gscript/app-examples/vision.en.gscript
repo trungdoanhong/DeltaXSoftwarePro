@@ -1,0 +1,38 @@
+; Pick what the camera sees: one picture, then every part found goes to the place spot.
+; It asks the Vision job Practice. Open the Vision panel to make or change it.
+; The heights and the place spot are only a starting point. Check them for YOUR robot and table,
+; then change the next line to #Checked = 1.
+#Checked = 0
+
+#Place.X = 0         ; where the parts go, outside the picture
+#Place.Y = -100
+#SafeZ = -344        ; travel height, mm
+#PartZ = -387        ; height of the part, mm
+#Speed = 100         ; mm/s
+
+assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
+
+G28                  ; home first
+G01 Z[#SafeZ] F[#Speed]
+
+; take one picture and count the parts
+detect("Practice", "Parts")
+#Count = #VisionLists.Parts.Count
+
+FOR #I = 0 TO (#Count - 1)
+    readDetection("Parts", #I, "P")
+    ; pick
+    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]
+    G01 Z[#PartZ]
+    M03 D4               ; vacuum on
+    G04 P300
+    G01 Z[#SafeZ]
+    ; place
+    G01 X[#Place.X] Y[#Place.Y]
+    G01 Z[#PartZ]
+    M05                  ; vacuum off
+    G04 P300
+    G01 Z[#SafeZ]
+ENDFOR
+
+logMessage("Every part the camera saw was moved")

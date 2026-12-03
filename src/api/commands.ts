@@ -7,15 +7,18 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   ActionOutcome,
   AppInfo,
+  Calibration,
   CellState,
   CommandId,
   CommandRecord,
   CoreEvent,
   DetectedDevice,
+  Detection,
   DeviceAction,
   DeviceConfig,
   DeviceId,
   DeviceInfo,
+  FrameOptions,
   JogHoldRequest,
   JogLease,
   LegacyImportReport,
@@ -38,10 +41,15 @@ import type {
   ReferenceItem,
   RunOptions,
   Settings,
+  TeachBox,
+  TeachProposal,
   UpdateCheck,
   ValidateResult,
   VarEntry,
   VarValue,
+  VisionFrame,
+  VisionJob,
+  VisionState,
   WorkerInfo,
 } from "./types";
 
@@ -155,6 +163,23 @@ export interface Api {
   getLayout(): Promise<unknown | null>;
   setLayout(layout: unknown): Promise<void>;
 
+  // ── vision ──
+  /** Cameras, calibrations and vision jobs of the open project. */
+  visionState(): Promise<VisionState>;
+  /** Create a job (empty `id`) or replace one. */
+  visionSaveJob(job: VisionJob): Promise<VisionJob>;
+  visionDeleteJob(id: string): Promise<void>;
+  /** Store a camera's calibration; the answer carries the fit and every point's error. */
+  visionSetCalibration(camera: string, calibration: Calibration): Promise<Calibration>;
+  /** Take a picture for a job and look for its parts. */
+  visionFrame(job: string, options?: FrameOptions): Promise<VisionFrame>;
+  /** What the sample in the box would be as a part of the job. Saves nothing. */
+  visionTeach(job: string, sample: TeachBox): Promise<TeachProposal>;
+  /** What a program's `detect` gets: parts that may be picked, in pick order, robot mm. */
+  visionDetect(job: string): Promise<Detection>;
+  /** Make the ready-made job on the practice camera. */
+  visionPractice(): Promise<VisionJob>;
+
   // ── legacy import ──
   importLegacyScan(path?: string): Promise<LegacyScan>;
   importLegacy(request: LegacyImportRequest): Promise<LegacyImportReport>;
@@ -267,6 +292,15 @@ export const api: Api = {
   renameProject: (name) => invoke("rename_project", { name }),
   getLayout: () => invoke("get_layout"),
   setLayout: (layout) => invoke("set_layout", { layout }),
+
+  visionState: () => invoke("vision_state"),
+  visionSaveJob: (job) => invoke("vision_save_job", { job }),
+  visionDeleteJob: (id) => invoke("vision_delete_job", { id }),
+  visionSetCalibration: (camera, calibration) => invoke("vision_set_calibration", { camera, calibration }),
+  visionFrame: (job, options) => invoke("vision_frame", { job, options: options ?? null }),
+  visionTeach: (job, sample) => invoke("vision_teach", { job, sample }),
+  visionDetect: (job) => invoke("vision_detect", { job }),
+  visionPractice: () => invoke("vision_practice"),
 
   importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
   importLegacy: (request) => invoke("import_legacy", { request }),

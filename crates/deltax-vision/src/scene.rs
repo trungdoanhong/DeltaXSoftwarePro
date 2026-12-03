@@ -1,0 +1,328 @@
+//! The practice camera: a picture of a table with parts on it, drawn from positions known
+//! in robot millimetres. It lets a user learn Vision — and lets tests measure it — without
+//! a camera: what the app finds can be compared with where the parts really are.
+//!
+//! The camera looks straight down, a little turned and off-centre like a real one. When a
+//! simulated robot is connected its tool shows as a yellow ring, so calibration works the
+//! way it does on a real cell: jog the robot, click its tool on the picture.
+
+use crate::frame::Frame;
+use deltax_contract::{Calibration, CalibrationPoint};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    /// Diameter, mm.
+    Disc(f64),
+    /// Long side and short side, mm.
+    Bar(f64, f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneItem {
+    pub kind: &'static str,
+    pub shape: Shape,
+    /// Centre in robot coordinates, mm.
+    pub x: f64,
+    pub y: f64,
+    /// Direction of the long side, degrees from robot +X towards +Y.
+    pub angle: f64,
+    pub color: [u8; 3],
+    /// Touches a neighbour: one blob for two parts, which must not be picked.
+    pub touching: bool,
+}
+
+pub struct Scene {
+    pub width: u32,
+    pub height: u32,
+    /// Size of one pixel on the table, mm.
+    pub mm_per_px: f64,
+    /// How far the camera is turned, degrees.
+    pub turn: f64,
+    /// Robot position under the middle of the picture, mm.
+    pub centre: [f64; 2],
+    pub items: Vec<SceneItem>,
+    /// The table and the parts, without the tool.
+    base: Frame,
+}
+
+const RED: [u8; 3] = [208, 52, 44];
+const BLUE: [u8; 3] = [44, 96, 206];
+const GREEN: [u8; 3] = [52, 168, 84];
+const WHITE: [u8; 3] = [232, 232, 226];
+const TABLE: [u8; 3] = [58, 60, 64];
+const TOOL: [u8; 3] = [250, 204, 21];
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Scene {
+    pub fn new() -> Self {
+        let item = |kind, shape, x, y, angle, color| SceneItem {
+            kind,
+            shape,
+            x,
+            y,
+            angle,
+            color,
+            touching: false,
+        };
+        let mut items = vec![
+            item("Red disc", Shape::Disc(20.0), -65.0, 40.0, 0.0, RED),
+            item("Red disc", Shape::Disc(20.0), -30.0, 48.0, 0.0, RED),
+            item("Red disc", Shape::Disc(20.0), 10.0, 42.0, 0.0, RED),
+            item("Red disc", Shape::Disc(20.0), 50.0, 45.0, 0.0, RED),
+            item("Blue bar", Shape::Bar(32.0, 12.0), -20.0, 12.0, 25.0, BLUE),
+            item("Blue bar", Shape::Bar(32.0, 12.0), 22.0, 8.0, -40.0, BLUE),
+            item("Blue bar", Shape::Bar(32.0, 12.0), 62.0, 12.0, 80.0, BLUE),
+            item("Green disc", Shape::Disc(14.0), -60.0, -35.0, 0.0, GREEN),
+            item("Green disc", Shape::Disc(14.0), -28.0, -30.0, 0.0, GREEN),
+            item(
+                "White block",
+                Shape::Bar(18.0, 18.0),
+                10.0,
+                -38.0,
+                15.0,
+                WHITE,
+            ),
+            item(
+                "White block",
+                Shape::Bar(18.0, 18.0),
+                45.0,
+                -32.0,
+                0.0,
+                WHITE,
+            ),
+        ];
+        for x in [-75.0, -56.5] {
+            items.push(SceneItem {
+                touching: true,
+                ..item("Red disc", Shape::Disc(20.0), x, 8.0, 0.0, RED)
+            });
+        }
+        let mut scene = Self {
+            width: 800,
+            height: 600,
+            mm_per_px: 0.25,
+            turn: 2.0,
+            centre: [6.0, -4.0],
+            items,
+            base: Frame::filled(1, 1, TABLE),
+        };
+        scene.base = scene.draw_base();
+        scene
+    }
+
+    /// Robot position (mm) of a pixel.
+    pub fn to_robot(&self, u: f64, v: f64) -> [f64; 2] {
+        let a = (u - self.width as f64 / 2.0) * self.mm_per_px;
+        let b = -(v - self.height as f64 / 2.0) * self.mm_per_px;
+        let (c, s) = (self.turn.to_radians().cos(), self.turn.to_radians().sin());
+        [
+            a * c - b * s + self.centre[0],
+            a * s + b * c + self.centre[1],
+        ]
+    }
+
+    /// Pixel of a robot position.
+    pub fn to_pixel(&self, x: f64, y: f64) -> [f64; 2] {
+        let (dx, dy) = (x - self.centre[0], y - self.centre[1]);
+        let (c, s) = (self.turn.to_radians().cos(), self.turn.to_radians().sin());
+        let (a, b) = (dx * c + dy * s, -dx * s + dy * c);
+        [
+            a / self.mm_per_px + self.width as f64 / 2.0,
+            -b / self.mm_per_px + self.height as f64 / 2.0,
+        ]
+    }
+
+    /// The direction on screen (degrees counter-clockwise) of a robot direction.
+    pub fn angle_on_screen(&self, robot_degrees: f64) -> f64 {
+        robot_degrees - self.turn
+    }
+
+    /// The picture, with the robot's tool at `tool` (robot X, Y) when given and in view.
+    pub fn render(&self, tool: Option<[f64; 2]>) -> Frame {
+        let mut frame = self.base.clone();
+        if let Some([x, y]) = tool {
+            // A ring with a dot: the dot is the point to click.
+            let ring = 5.0;
+            self.paint(&mut frame, x, y, ring + 1.0, |dx, dy| {
+                let r = dx.hypot(dy);
+                (r <= 1.0 || (r >= ring - 0.9 && r <= ring)).then_some(TOOL)
+            });
+        }
+        frame
+    }
+
+    /// The calibration a careful user would get: four robot positions and their pixels.
+    pub fn calibration(&self) -> Calibration {
+        let points = [[-60.0, -40.0], [60.0, -40.0], [60.0, 40.0], [-60.0, 40.0]]
+            .iter()
+            .map(|&[x, y]| CalibrationPoint {
+                image: self.to_pixel(x, y),
+                robot: [x, y],
+                check: false,
+            })
+            .collect();
+        crate::calib::solved(Calibration {
+            points,
+            image_size: Some([self.width, self.height]),
+            ..Calibration::default()
+        })
+    }
+
+    fn draw_base(&self) -> Frame {
+        let mut frame = Frame::filled(self.width, self.height, TABLE);
+        let (w, h) = (self.width as f64, self.height as f64);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                frame.set(x, y, lit(TABLE, x, y, w, h));
+            }
+        }
+        for item in &self.items {
+            let (c, s) = (item.angle.to_radians().cos(), item.angle.to_radians().sin());
+            let reach = match item.shape {
+                Shape::Disc(d) => d / 2.0,
+                Shape::Bar(l, wd) => (l / 2.0).hypot(wd / 2.0),
+            };
+            self.paint(&mut frame, item.x, item.y, reach, |dx, dy| {
+                let inside = match item.shape {
+                    Shape::Disc(d) => dx.hypot(dy) <= d / 2.0,
+                    Shape::Bar(l, wd) => {
+                        let along = dx * c + dy * s;
+                        let across = -dx * s + dy * c;
+                        along.abs() <= l / 2.0 && across.abs() <= wd / 2.0
+                    }
+                };
+                inside.then_some(item.color)
+            });
+        }
+        frame
+    }
+
+    /// Paint around robot position (x, y): `color_at` gets the offset from it in mm and says
+    /// what is there. Edges are smoothed by sampling every pixel 3 × 3 times.
+    fn paint(
+        &self,
+        frame: &mut Frame,
+        x: f64,
+        y: f64,
+        reach_mm: f64,
+        color_at: impl Fn(f64, f64) -> Option<[u8; 3]>,
+    ) {
+        let [u, v] = self.to_pixel(x, y);
+        let reach = reach_mm / self.mm_per_px + 2.0;
+        let (x0, x1) = ((u - reach).floor().max(0.0), (u + reach).ceil());
+        let (y0, y1) = ((v - reach).floor().max(0.0), (v + reach).ceil());
+        let (w, h) = (self.width as f64, self.height as f64);
+        for py in y0 as u32..(y1.min(h - 1.0).max(0.0) as u32 + 1).min(self.height) {
+            for px in x0 as u32..(x1.min(w - 1.0).max(0.0) as u32 + 1).min(self.width) {
+                let (mut sum, mut hits) = ([0u32; 3], 0u32);
+                for sy in 0..3 {
+                    for sx in 0..3 {
+                        let p = self.to_robot(
+                            px as f64 + (sx as f64 - 1.0) / 3.0,
+                            py as f64 + (sy as f64 - 1.0) / 3.0,
+                        );
+                        if let Some(color) = color_at(p[0] - x, p[1] - y) {
+                            hits += 1;
+                            for k in 0..3 {
+                                sum[k] += color[k] as u32;
+                            }
+                        }
+                    }
+                }
+                if hits == 0 {
+                    continue;
+                }
+                let over = [
+                    (sum[0] / hits) as u8,
+                    (sum[1] / hits) as u8,
+                    (sum[2] / hits) as u8,
+                ];
+                let over = lit(over, px, py, w, h);
+                let under = frame.pixel(px, py);
+                let mix =
+                    |k: usize| ((over[k] as u32 * hits + under[k] as u32 * (9 - hits)) / 9) as u8;
+                frame.set(px, py, [mix(0), mix(1), mix(2)]);
+            }
+        }
+    }
+}
+
+/// A colour as the camera would see it at pixel (x, y): darker towards the corners, with a
+/// little sensor noise (the same on every picture, so tests repeat).
+fn lit(color: [u8; 3], x: u32, y: u32, w: f64, h: f64) -> [u8; 3] {
+    let (dx, dy) = (
+        (x as f64 - w / 2.0) / (w / 2.0),
+        (y as f64 - h / 2.0) / (h / 2.0),
+    );
+    let light = 1.0 - 0.07 * (dx * dx + dy * dy);
+    let mut n = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77);
+    n ^= n >> 15;
+    n = n.wrapping_mul(0x2C1B_3C6D);
+    n ^= n >> 12;
+    let noise = (n % 9) as f64 - 4.0;
+    let channel = |c: u8| (c as f64 * light + noise).round().clamp(0.0, 255.0) as u8;
+    [channel(color[0]), channel(color[1]), channel(color[2])]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pixels_and_robot_positions_convert_both_ways() {
+        let scene = Scene::new();
+        for p in [[0.0, 0.0], [-65.0, 40.0], [62.0, 12.0], [6.0, -4.0]] {
+            let [u, v] = scene.to_pixel(p[0], p[1]);
+            let back = scene.to_robot(u, v);
+            assert!((back[0] - p[0]).abs() < 1e-9 && (back[1] - p[1]).abs() < 1e-9);
+        }
+        assert_eq!(scene.to_pixel(6.0, -4.0), [400.0, 300.0]);
+        // Robot +Y is up on the picture.
+        assert!(scene.to_pixel(6.0, 20.0)[1] < 300.0);
+    }
+
+    #[test]
+    fn parts_are_drawn_where_they_are_and_everything_is_in_view() {
+        let scene = Scene::new();
+        let frame = scene.render(None);
+        assert_eq!((frame.width, frame.height), (800, 600));
+        for item in &scene.items {
+            let [u, v] = scene.to_pixel(item.x, item.y);
+            assert!(u > 40.0 && u < 760.0 && v > 40.0 && v < 560.0, "{item:?}");
+            let p = frame.pixel(u.round() as u32, v.round() as u32);
+            let off = (0..3)
+                .map(|k| (p[k] as i32 - item.color[k] as i32).abs())
+                .max()
+                .unwrap();
+            assert!(off < 28, "{item:?} drawn as {p:?}");
+        }
+        let corner = frame.pixel(5, 5);
+        assert!(corner[0] < 75, "{corner:?}");
+    }
+
+    #[test]
+    fn the_tool_shows_only_when_given() {
+        let scene = Scene::new();
+        let [u, v] = scene.to_pixel(30.0, -15.0);
+        let (u, v) = (u.round() as u32, v.round() as u32);
+        assert!(scene.render(None).pixel(u, v)[0] < 90);
+        let with = scene.render(Some([30.0, -15.0]));
+        let p = with.pixel(u, v);
+        assert!(p[0] > 200 && p[1] > 160 && p[2] < 90, "{p:?}");
+        // Out of view: nothing to draw, nothing breaks.
+        assert_eq!(scene.render(Some([900.0, 900.0])), scene.render(None));
+    }
+
+    #[test]
+    fn the_built_in_calibration_is_exact() {
+        let scene = Scene::new();
+        let fit = scene.calibration().fit.expect("fit");
+        assert!(fit.max_mm < 1e-6);
+        assert!((fit.mm_per_px - 0.25).abs() < 1e-6);
+    }
+}

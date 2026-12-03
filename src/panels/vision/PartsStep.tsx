@@ -1,0 +1,213 @@
+// Step 2 — Parts: teach a part by dragging a box around one sample, then name it and, when
+// needed, fine-tune how it is told apart. OWNER: ui-vision.
+import { IconTrash } from "@tabler/icons-react";
+import { useState } from "react";
+import type { Finder, TeachProposal, VisionJob, VisionPart } from "../../api/types";
+import { Collapsible } from "../../components/Collapsible";
+import { Segmented } from "../../components/Segmented";
+import { Spinner } from "../../components/Spinner";
+import { useT } from "../../i18n";
+import { CommitNumber, CommitText } from "./fields";
+import { partSize } from "./model";
+
+interface Props {
+  job: VisionJob;
+  /** mm per pixel of the picture the job was taught on; null before calibration. */
+  scale: number | null;
+  /** How many clear parts of each kind the current picture shows. */
+  counts: Map<number, number>;
+  proposal: TeachProposal | null;
+  teaching: boolean;
+  setProposal: (proposal: TeachProposal | null) => void;
+  saveJob: (job: VisionJob) => void;
+}
+
+const QUALITY = { good: "ok", fair: "warn", poor: "bad" } as const;
+const percent = (share: number) => Math.round(share * 100);
+
+export function PartsStep({ job, scale, counts, proposal, teaching, setProposal, saveJob }: Props) {
+  const t = useT();
+  const change = (id: number, patch: Partial<VisionPart>) =>
+    saveJob({ ...job, parts: job.parts.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+
+  return (
+    <div className="vis-step">
+      <p className="vis-note lead">{t("vision.parts.teach")}</p>
+      {teaching ? <Spinner /> : null}
+
+      {proposal ? (
+        <ProposalCard
+          proposal={proposal}
+          onAdd={(name) => {
+            saveJob({ ...job, parts: [...job.parts, { ...proposal.part, name }] });
+            setProposal(null);
+          }}
+          onDiscard={() => setProposal(null)}
+        />
+      ) : null}
+
+      {job.parts.length === 0 && !proposal ? <p className="vis-note">{t("vision.parts.none")}</p> : null}
+
+      <ul className="vis-list">
+        {job.parts.map((part) => {
+          const size = partSize(part, scale);
+          return (
+            <li key={part.id} className="vis-part" data-off={!part.enabled}>
+              <div className="row">
+                <input
+                  type="checkbox"
+                  checked={part.enabled}
+                  title={t("vision.parts.on")}
+                  aria-label={t("vision.parts.on")}
+                  onChange={(e) => change(part.id, { enabled: e.target.checked })}
+                />
+                <input
+                  type="color"
+                  className="vis-swatch"
+                  value={part.color}
+                  title={t("vision.parts.color")}
+                  aria-label={t("vision.parts.color")}
+                  onChange={(e) => change(part.id, { color: e.target.value })}
+                />
+                <CommitText className="input grow" value={part.name} label={t("vision.parts.name")} onCommit={(name) => change(part.id, { name })} />
+                <button
+                  type="button"
+                  className="btn icon ghost"
+                  title={t("vision.parts.delete")}
+                  aria-label={t("vision.parts.delete")}
+                  onClick={() => saveJob({ ...job, parts: job.parts.filter((p) => p.id !== part.id) })}
+                >
+                  <IconTrash size={15} aria-hidden />
+                </button>
+              </div>
+              <div className="row vis-part-facts">
+                <span className="chip">{t("vision.parts.type", { id: part.id })}</span>
+                <span className="mono small">{t("vision.parts.size", { w: size.width, l: size.length, unit: size.unit })}</span>
+                {part.enabled ? (
+                  <span className={counts.get(part.id) ? "chip ok" : "chip"}>{t("vision.parts.count", { n: counts.get(part.id) ?? 0 })}</span>
+                ) : null}
+              </div>
+              <Collapsible id={`vision.part.${job.id}.${part.id}`} title={t("vision.parts.advanced")}>
+                <Tuning part={part} onChange={(patch) => change(part.id, patch)} />
+              </Collapsible>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function ProposalCard(props: { proposal: TeachProposal; onAdd: (name: string) => void; onDiscard: () => void }) {
+  const t = useT();
+  const { proposal, onAdd, onDiscard } = props;
+  const [name, setName] = useState(proposal.part.name);
+  return (
+    <form
+      className="card vis-proposal"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name.trim()) onAdd(name.trim());
+      }}
+    >
+      <div className="row">
+        <span className="vis-dot" style={{ background: proposal.part.color }} aria-hidden />
+        <strong>{t("vision.parts.proposal")}</strong>
+        <span className={`chip ${QUALITY[proposal.quality]}`}>{t(`vision.parts.quality.${proposal.quality}`)}</span>
+      </div>
+      <span className="small muted">{t("vision.parts.proposal.found", { n: proposal.found })}</span>
+      {proposal.quality === "poor" ? <p className="vis-note warn">{t("vision.parts.proposal.poorHint")}</p> : null}
+      <input
+        className="input"
+        type="text"
+        autoFocus
+        autoComplete="off"
+        spellCheck={false}
+        value={name}
+        aria-label={t("vision.parts.name")}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <div className="row">
+        <button type="submit" className="btn primary sm" disabled={!name.trim()}>
+          {t("vision.parts.add")}
+        </button>
+        <button type="button" className="btn ghost sm" onClick={onDiscard}>
+          {t("vision.parts.discard")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const COLOR: Finder = { kind: "color", hue: 0, hueTolerance: 15, saturationMin: 0.3, valueMin: 0.2 };
+const BRIGHT: Finder = { kind: "brightness", brighter: true, threshold: 0.5 };
+
+function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partial<VisionPart>) => void }) {
+  const t = useT();
+  const finder = part.finder;
+  const set = (patch: Partial<Finder>) => onChange({ finder: { ...finder, ...patch } as Finder });
+  return (
+    <div className="vis-tune">
+      <span className="label">{t("vision.parts.tolerance")}</span>
+      <CommitNumber
+        value={percent(part.tolerance)}
+        min={2}
+        max={95}
+        unit="± %"
+        width="96px"
+        label={t("vision.parts.tolerance")}
+        onCommit={(v) => v !== null && onChange({ tolerance: v / 100 })}
+      />
+      <span className="label">{t("vision.parts.shape")}</span>
+      <Segmented
+        label={t("vision.parts.shape")}
+        value={part.shape}
+        options={[
+          { value: "any", label: t("vision.parts.shape.any") },
+          { value: "circle", label: t("vision.parts.shape.circle") },
+        ]}
+        onChange={(shape) => onChange({ shape })}
+      />
+      <span className="label">{t("vision.parts.finder")}</span>
+      <Segmented
+        label={t("vision.parts.finder")}
+        value={finder.kind}
+        options={[
+          { value: "color", label: t("vision.parts.finder.color") },
+          { value: "brightness", label: t("vision.parts.finder.brightness") },
+        ]}
+        onChange={(kind) => onChange({ finder: kind === "color" ? COLOR : BRIGHT })}
+      />
+      {finder.kind === "color" ? (
+        <>
+          <span className="label">{t("vision.parts.hue")}</span>
+          <div className="row">
+            <CommitNumber value={Math.round(finder.hue)} min={0} max={360} unit="°" width="80px" label={t("vision.parts.hue")} onCommit={(v) => v !== null && set({ hue: v % 360 })} />
+            <span className="vis-dot" style={{ background: `hsl(${finder.hue} 85% 50%)` }} aria-hidden />
+          </div>
+          <span className="label">{t("vision.parts.hueTolerance")}</span>
+          <CommitNumber value={Math.round(finder.hueTolerance)} min={1} max={90} unit="°" width="80px" label={t("vision.parts.hueTolerance")} onCommit={(v) => v !== null && set({ hueTolerance: v })} />
+          <span className="label">{t("vision.parts.saturation")}</span>
+          <CommitNumber value={percent(finder.saturationMin)} min={0} max={100} unit="%" width="80px" label={t("vision.parts.saturation")} onCommit={(v) => v !== null && set({ saturationMin: v / 100 })} />
+          <span className="label">{t("vision.parts.value")}</span>
+          <CommitNumber value={percent(finder.valueMin)} min={0} max={100} unit="%" width="80px" label={t("vision.parts.value")} onCommit={(v) => v !== null && set({ valueMin: v / 100 })} />
+        </>
+      ) : (
+        <>
+          <span className="label">{t("vision.parts.brighter")}</span>
+          <Segmented
+            label={t("vision.parts.brighter")}
+            value={finder.brighter ? "yes" : "no"}
+            options={[
+              { value: "yes", label: t("vision.parts.brighter.yes") },
+              { value: "no", label: t("vision.parts.brighter.no") },
+            ]}
+            onChange={(v) => set({ brighter: v === "yes" })}
+          />
+          <span className="label">{t("vision.parts.threshold")}</span>
+          <CommitNumber value={percent(finder.threshold)} min={0} max={100} unit="%" width="80px" label={t("vision.parts.threshold")} onCommit={(v) => v !== null && set({ threshold: v / 100 })} />
+        </>
+      )}
+    </div>
+  );
+}

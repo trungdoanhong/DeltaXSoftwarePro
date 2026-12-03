@@ -1,0 +1,428 @@
+/* Vision panel. OWNER: ui-vision. */
+.vis {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+.vis[data-wide="true"] {
+  overflow: hidden;
+}
+.vis-empty {
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-xl);
+  text-align: center;
+  color: var(--text-2);
+}
+.vis-empty h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  color: var(--text);
+}
+.vis-empty p {
+  margin: 0;
+  max-width: 44ch;
+}
+.vis-wrap {
+  flex-wrap: wrap;
+}
+
+/* ── job bar ── */
+.vis-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  border-bottom: 1px solid var(--border);
+}
+.vis-bar .select {
+  max-width: 180px;
+}
+.vis-name {
+  width: 160px;
+  font-weight: 600;
+}
+
+/* ── steps ── */
+.vis-steps {
+  flex: none;
+  display: flex;
+  gap: var(--gap-xs);
+  padding: var(--gap-sm) var(--gap-md);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-sunken);
+  overflow-x: auto;
+}
+.vis-steps button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  height: var(--h-control);
+  padding: 0 var(--gap-md) 0 var(--gap-sm);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.vis-steps button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.vis-steps button[aria-selected="true"] {
+  border-color: var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+}
+.vis-step-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg-selected);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.vis-steps button[data-state="done"] .vis-step-mark {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.vis-steps button[data-state="warn"] .vis-step-mark {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+/* ── body: picture + step ── */
+/* Narrow: the picture, then the step below it, and the whole panel scrolls. */
+.vis-body {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+}
+.vis-view {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--gap-sm);
+  min-width: 0;
+  padding: var(--gap-md);
+}
+.vis-room {
+  display: grid;
+  place-items: start center;
+  min-height: 120px;
+}
+/* Wide: side by side; the picture takes the room there is, the step scrolls on its own. */
+.vis[data-wide="true"] .vis-body {
+  flex: 1 1 auto;
+  flex-direction: row;
+  min-height: 0;
+}
+.vis[data-wide="true"] .vis-view {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.vis[data-wide="true"] .vis-room {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.vis-blank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-sm);
+  width: 100%;
+  min-height: 160px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-3);
+}
+.vis-status {
+  min-height: 20px;
+}
+.vis-side {
+  padding: var(--gap-md);
+  border-top: 1px solid var(--border);
+}
+.vis[data-wide="true"] .vis-side {
+  flex: 0 0 340px;
+  border-top: 0;
+  border-left: 1px solid var(--border);
+  overflow: auto;
+}
+
+/* ── picture ── */
+.vis-pic {
+  position: relative;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  overflow: hidden;
+  user-select: none;
+}
+.vis-pic img,
+.vis-pic svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.vis-pic svg {
+  touch-action: none;
+}
+.vis-pic[data-mode="box"] svg,
+.vis-pic[data-mode="point"] svg {
+  cursor: crosshair;
+}
+.vis-pic svg * {
+  vector-effect: non-scaling-stroke;
+}
+.vis-shade {
+  fill: rgba(0, 0, 0, 0.45);
+  stroke: none;
+}
+.vis-region {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+/* A dark edge keeps an outline readable on a part of its own colour. */
+.vis-found {
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+.vis-found polygon,
+.vis-found > circle:first-child {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.vis-found.unclear polygon,
+.vis-found.unclear > circle:first-child {
+  stroke-dasharray: 5 4;
+}
+.vis-found .vis-centre {
+  fill: currentColor;
+  stroke: rgba(0, 0, 0, 0.6);
+  stroke-width: 1;
+}
+.vis-marker circle {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.vis-marker path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+.vis-marker text {
+  fill: #ffffff;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.75);
+  stroke-width: 3px;
+}
+.vis-marker.check circle,
+.vis-marker.check path {
+  stroke: var(--purple);
+}
+.vis-marker.pending circle,
+.vis-marker.pending path {
+  stroke: var(--warning);
+}
+.vis-draft {
+  fill: var(--accent-bg);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.vis-pic-note {
+  position: absolute;
+  inset: auto var(--gap-sm) var(--gap-sm);
+}
+
+/* ── step content ── */
+.vis-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+}
+.vis-note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}
+.vis-note.lead {
+  color: var(--text-2);
+}
+.vis-note.warn {
+  color: var(--warning);
+}
+.vis-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--gap-xs) var(--gap-md);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.vis-facts dt {
+  color: var(--text-2);
+}
+.vis-facts dd {
+  margin: 0;
+  text-align: right;
+}
+.vis-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vis-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  padding: var(--gap-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.vis-part[data-off="true"] {
+  opacity: 0.6;
+}
+.vis-part-facts {
+  flex-wrap: wrap;
+  padding-left: var(--gap-xl);
+}
+.vis-swatch {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: none;
+}
+.vis-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+}
+.vis-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  border-color: var(--accent);
+}
+.vis-tune {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.vis-tune > :nth-child(even) {
+  justify-self: end;
+}
+.vis-point {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-xs) var(--gap-sm);
+  padding: var(--gap-xs) 0;
+  border-bottom: 1px solid var(--border);
+}
+.vis-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+.vis-badge.check {
+  background: var(--purple-bg);
+  color: var(--purple);
+}
+.vis-error {
+  min-width: 62px;
+  text-align: right;
+  color: var(--text-2);
+}
+.vis-fit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-table-wrap {
+  overflow-x: auto;
+}
+.vis-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+.vis-table th,
+.vis-table td {
+  padding: 2px var(--gap-sm);
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+.vis-table th {
+  font-family: var(--font-ui);
+  font-weight: 500;
+  color: var(--text-3);
+}
+.vis-table .vis-table-name,
+.vis-table th:nth-child(2) {
+  font-family: var(--font-ui);
+  text-align: left;
+}
+.vis-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vis-checks li {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  color: var(--text-3);
+}
+.vis-checks li[data-state="done"] {
+  color: var(--success);
+}
+.vis-checks li[data-state="warn"] {
+  color: var(--warning);
+}
+.vis-code {
+  margin: 0;
+  padding: var(--gap-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

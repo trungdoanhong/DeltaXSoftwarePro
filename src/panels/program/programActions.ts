@@ -169,6 +169,25 @@ export async function newProgram(example?: ExampleId): Promise<ProgramMeta | nul
 }
 
 /**
+ * Create a program from text another panel wrote for the active robot (Vision's pick
+ * program), and open it. `write` gets the robot examples are written for.
+ */
+export async function newProgramWith(
+  baseName: string,
+  write: (robot: ExampleRobot | null) => string,
+): Promise<ProgramMeta | null> {
+  try {
+    const meta = await api.createProgram(freeName(baseName, takenNames()), write(exampleRobot()));
+    adopt(meta);
+    ui.setActiveProgram(meta.id);
+    return meta;
+  } catch (e) {
+    ui.toastError(e);
+    return null;
+  }
+}
+
+/**
  * Rename a program. The core makes the id from the name, so the program can come back
  * under another id: the open tab, the editor and its unsaved text follow it there.
  * Resolves with the id the program has afterwards, or null when it was not renamed.

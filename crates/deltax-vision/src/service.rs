@@ -1,0 +1,718 @@
+//! The Vision service: the jobs and calibrations of the open project, pictures on request,
+//! and the parts found on them in robot coordinates.
+//!
+//! Everything is saved in `vision.json` in the project folder as soon as it changes.
+//! Pictures are taken when asked for (the panel asks a few times a second while it shows
+//! one; a program asks once per `detect`), so nothing runs when nobody looks.
+
+use crate::calib;
+use crate::detect;
+use crate::frame::Frame;
+use crate::scene::Scene;
+use crate::teach;
+use base64::Engine as _;
+use deltax_contract::*;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Instant, SystemTime};
+
+/// Id of the practice camera.
+pub const SIM_CAMERA: &str = "sim";
+const FILE: &str = "vision.json";
+/// Name of the job [`VisionService::practice`] makes.
+pub const PRACTICE_JOB: &str = "Practice";
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+struct Stored {
+    version: u32,
+    setups: Vec<CameraSetup>,
+    jobs: Vec<VisionJob>,
+}
+
+#[derive(Default)]
+struct Inner {
+    dir: Option<PathBuf>,
+    stored: Stored,
+}
+
+/// A decoded picture file and when the file was last changed.
+type PictureFile = (Option<SystemTime>, Arc<Frame>);
+
+/// One picture taken.
+struct Shot {
+    frame: Frame,
+    frame_id: u64,
+    captured_ms: u64,
+}
+
+pub struct VisionService {
+    inner: Mutex<Inner>,
+    scene: Scene,
+    frames: AtomicU64,
+    /// The last picture of every camera: what the user is looking at when they teach.
+    last: Mutex<HashMap<String, Arc<Shot>>>,
+    /// Decoded picture files, until the file changes.
+    files: Mutex<HashMap<String, PictureFile>>,
+    #[cfg(feature = "camera")]
+    cameras: crate::camera::Cameras,
+}
+
+impl Default for VisionService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl VisionService {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(Inner::default()),
+            scene: Scene::new(),
+            frames: AtomicU64::new(0),
+            last: Mutex::new(HashMap::new()),
+            files: Mutex::new(HashMap::new()),
+            #[cfg(feature = "camera")]
+            cameras: crate::camera::Cameras::default(),
+        }
+    }
+
+    /// The practice scene (tests compare what is found with where its parts are).
+    pub fn scene(&self) -> &Scene {
+        &self.scene
+    }
+
+    /// Switch to the project in `dir`: read its `vision.json`, or start empty.
+    pub fn open(&self, dir: &Path) {
+        let path = dir.join(FILE);
+        let stored = match std::fs::read(&path) {
+            Ok(bytes) => match serde_json::from_slice::<Stored>(&bytes) {
+                Ok(stored) => stored,
+                Err(e) => {
+                    // Keep what was there for a person to look at; never overwrite it blindly.
+                    let bad = dir.join(format!("{FILE}.bad"));
+                    let _ = std::fs::copy(&path, &bad);
+                    tracing::error!(path = %path.display(), error = %e, "vision.json is damaged; a copy was kept as vision.json.bad");
+                    Stored::default()
+                }
+            },
+            Err(_) => Stored::default(),
+        };
+        let mut inner = self.inner.lock();
+        inner.dir = Some(dir.to_path_buf());
+        inner.stored = stored;
+        // Fits are worked out, never trusted from the file.
+        for setup in &mut inner.stored.setups {
+            setup.calibration = calib::solved(setup.calibration.clone());
+        }
+        self.last.lock().clear();
+    }
+
+    pub fn state(&self) -> VisionState {
+        let inner = self.inner.lock();
+        let mut cameras = vec![CameraInfo {
+            id: SIM_CAMERA.to_string(),
+            name: "Practice camera".to_string(),
+            kind: CameraKind::Simulated,
+        }];
+        #[cfg(feature = "camera")]
+        cameras.extend(crate::camera::Cameras::list());
+        // Picture files and cameras that are unplugged stay listed while a job uses them.
+        for id in inner.stored.jobs.iter().filter_map(|j| j.camera.as_ref()) {
+            if cameras.iter().any(|c| &c.id == id) {
+                continue;
+            }
+            let (name, kind) = match id.strip_prefix("file:") {
+                Some(path) => (
+                    Path::new(path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| path.to_string()),
+                    CameraKind::File,
+                ),
+                None => (
+                    id.strip_prefix("usb:").unwrap_or(id).to_string(),
+                    CameraKind::Usb,
+                ),
+            };
+            cameras.push(CameraInfo {
+                id: id.clone(),
+                name,
+                kind,
+            });
+        }
+        VisionState {
+            cameras,
+            setups: inner.stored.setups.clone(),
+            jobs: inner.stored.jobs.clone(),
+        }
+    }
+
+    /// Create a job (empty `id`) or replace one.
+    pub fn save_job(&self, mut job: VisionJob) -> Result<VisionJob> {
+        job.name = job.name.trim().to_string();
+        if job.name.is_empty() {
+            return Err(Error::invalid("Give the job a name."));
+        }
+        job.output.list = job.output.list.trim().to_string();
+        let list_ok = !job.output.list.is_empty()
+            && job
+                .output
+                .list
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !list_ok {
+            return Err(Error::invalid(
+                "The list name can only have letters, digits and _ (programs read it as #VisionLists.<name>).",
+            ));
+        }
+        let mut seen = Vec::new();
+        for part in &mut job.parts {
+            if part.id == 0 || seen.contains(&part.id) {
+                return Err(Error::invalid("Every part needs its own number above 0."));
+            }
+            seen.push(part.id);
+            if !(part.width > 0.0 && part.length > 0.0) {
+                return Err(Error::invalid(format!(
+                    "Part \"{}\" has no size.",
+                    part.name
+                )));
+            }
+            if part.width > part.length {
+                std::mem::swap(&mut part.width, &mut part.length);
+            }
+            part.tolerance = part.tolerance.clamp(0.02, 0.95);
+        }
+        let mut inner = self.inner.lock();
+        let clash = inner
+            .stored
+            .jobs
+            .iter()
+            .any(|other| other.id != job.id && other.name.eq_ignore_ascii_case(&job.name));
+        if clash {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                format!("There is already a job named \"{}\".", job.name),
+            ));
+        }
+        if job.id.is_empty() {
+            let mut n = 1;
+            while inner.stored.jobs.iter().any(|j| j.id == format!("job-{n}")) {
+                n += 1;
+            }
+            job.id = format!("job-{n}");
+            inner.stored.jobs.push(job.clone());
+        } else {
+            let slot = inner
+                .stored
+                .jobs
+                .iter_mut()
+                .find(|j| j.id == job.id)
+                .ok_or_else(|| Error::not_found(format!("vision job {}", job.id)))?;
+            // Another camera means another picture: sizes start again from its first one.
+            if slot.camera != job.camera && slot.image_size == job.image_size {
+                job.image_size = None;
+            }
+            *slot = job.clone();
+        }
+        save(&inner)?;
+        Ok(job)
+    }
+
+    pub fn delete_job(&self, id: &str) -> Result<()> {
+        let mut inner = self.inner.lock();
+        let before = inner.stored.jobs.len();
+        inner.stored.jobs.retain(|j| j.id != id);
+        if inner.stored.jobs.len() == before {
+            return Err(Error::not_found(format!("vision job {id}")));
+        }
+        save(&inner)
+    }
+
+    /// Store the calibration of a camera and return it with its fit. No points: forget it.
+    pub fn set_calibration(
+        &self,
+        camera: &str,
+        mut calibration: Calibration,
+    ) -> Result<Calibration> {
+        for p in &calibration.points {
+            let all = [p.image[0], p.image[1], p.robot[0], p.robot[1]];
+            if all.iter().any(|v| !v.is_finite()) {
+                return Err(Error::invalid("A calibration point has no position."));
+            }
+        }
+        if calibration.image_size.is_none() {
+            calibration.image_size = self
+                .last
+                .lock()
+                .get(camera)
+                .map(|shot| [shot.frame.width, shot.frame.height]);
+        }
+        calibration.updated_ms = Some(now_ms());
+        let calibration = calib::solved(calibration);
+        let mut inner = self.inner.lock();
+        inner.stored.setups.retain(|s| s.camera != camera);
+        if !calibration.points.is_empty() {
+            inner.stored.setups.push(CameraSetup {
+                camera: camera.to_string(),
+                calibration: calibration.clone(),
+            });
+        }
+        save(&inner)?;
+        Ok(calibration)
+    }
+
+    /// A job by id, or by name (how programs call it), whatever the case.
+    pub fn job(&self, job: &str) -> Result<VisionJob> {
+        let inner = self.inner.lock();
+        inner
+            .stored
+            .jobs
+            .iter()
+            .find(|j| j.id == job)
+            .or_else(|| {
+                inner
+                    .stored
+                    .jobs
+                    .iter()
+                    .find(|j| j.name.eq_ignore_ascii_case(job.trim()))
+            })
+            .cloned()
+            .ok_or_else(|| Error::not_found(format!("vision job \"{job}\"")))
+    }
+
+    /// Take a picture for `job` and look for its parts. `tool` is where a simulated robot's
+    /// tool is (robot X, Y): the practice camera shows it.
+    pub fn frame(
+        &self,
+        job: &str,
+        options: FrameOptions,
+        tool: Option<[f64; 2]>,
+    ) -> Result<VisionFrame> {
+        let (job, camera, shot) = self.shoot(job, tool)?;
+        let started = Instant::now();
+        let fit = self.fit_for(&camera, &shot.frame);
+        let found = if options.detect {
+            locate(&shot.frame, &job, fit.as_ref())
+        } else {
+            Vec::new()
+        };
+        let took_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let jpeg = if options.image {
+            let small = match options.max_width {
+                Some(max) => shot.frame.scaled_down(max),
+                None => shot.frame.clone(),
+            };
+            base64::engine::general_purpose::STANDARD.encode(small.to_jpeg(82)?)
+        } else {
+            String::new()
+        };
+        Ok(VisionFrame {
+            job: job.id,
+            camera,
+            frame_id: shot.frame_id,
+            width: shot.frame.width,
+            height: shot.frame.height,
+            jpeg,
+            found,
+            took_ms,
+            sharpness: shot.frame.sharpness(),
+            clipped: shot.frame.clipped(),
+            calibrated: fit.is_some(),
+            captured_ms: shot.captured_ms,
+        })
+    }
+
+    /// What the sample inside `sample` would be as a part of `job`, on the picture the user
+    /// is looking at (the last one of the job's camera).
+    pub fn teach(
+        &self,
+        job: &str,
+        sample: TeachBox,
+        tool: Option<[f64; 2]>,
+    ) -> Result<TeachProposal> {
+        let found = self.job(job)?;
+        let seen = found
+            .camera
+            .as_ref()
+            .and_then(|camera| self.last.lock().get(camera).cloned());
+        let (job, shot) = match seen {
+            Some(shot) => (found, shot),
+            None => {
+                let (job, _, shot) = self.shoot(job, tool)?;
+                (job, shot)
+            }
+        };
+        teach::propose(&shot.frame, &job, sample)
+    }
+
+    /// What a program gets: a new picture, the parts that may be picked, in pick order, in
+    /// robot coordinates. Fails when the camera has no calibration.
+    pub fn detect(&self, job: &str, tool: Option<[f64; 2]>) -> Result<Detection> {
+        let (job, camera, shot) = self.shoot(job, tool)?;
+        let fit = self.fit_for(&camera, &shot.frame).ok_or_else(|| {
+            Error::invalid(format!(
+                "The camera of vision job \"{}\" is not calibrated, so it cannot give robot positions. Open Vision, step Calibration.",
+                job.name
+            ))
+        })?;
+        let all = locate(&shot.frame, &job, Some(&fit));
+        let unclear = all.iter().filter(|f| f.unclear.is_some()).count() as u32;
+        let mut parts: Vec<FoundPart> = all.into_iter().filter(|f| f.unclear.is_none()).collect();
+        let key = |f: &FoundPart| -> f64 {
+            let (x, y) = (f.x.unwrap_or(0.0), f.y.unwrap_or(0.0));
+            match job.output.order {
+                PickOrder::NearestRobot => x.hypot(y),
+                PickOrder::ByX => x,
+                PickOrder::ByY => y,
+                PickOrder::Largest => -(f.width * f.length),
+            }
+        };
+        parts.sort_by(|a, b| key(a).total_cmp(&key(b)));
+        if let Some(max) = job.output.max_parts {
+            parts.truncate(max as usize);
+        }
+        Ok(Detection {
+            list: job.output.list.clone(),
+            job: job.id,
+            frame_id: shot.frame_id,
+            captured_ms: shot.captured_ms,
+            parts,
+            unclear,
+        })
+    }
+
+    /// Make (or put back) the ready-made job on the practice camera: its parts taught from
+    /// the scene and the camera calibrated, so the example program runs at once.
+    pub fn practice(&self) -> Result<VisionJob> {
+        let frame = self.scene.render(None);
+        let mut job = VisionJob {
+            id: self.job(PRACTICE_JOB).map(|j| j.id).unwrap_or_default(),
+            name: PRACTICE_JOB.to_string(),
+            camera: Some(SIM_CAMERA.to_string()),
+            image_size: Some([frame.width, frame.height]),
+            region: None,
+            parts: Vec::new(),
+            output: JobOutput::default(),
+        };
+        let mut kinds: Vec<&str> = Vec::new();
+        for item in self.scene.items.iter().filter(|i| !i.touching) {
+            if kinds.contains(&item.kind) {
+                continue;
+            }
+            kinds.push(item.kind);
+            let reach = match item.shape {
+                crate::scene::Shape::Disc(d) => d / 2.0,
+                crate::scene::Shape::Bar(l, w) => (l / 2.0).hypot(w / 2.0),
+            } / self.scene.mm_per_px
+                + 6.0;
+            let [u, v] = self.scene.to_pixel(item.x, item.y);
+            let sample = TeachBox {
+                x: u - reach,
+                y: v - reach,
+                width: 2.0 * reach,
+                height: 2.0 * reach,
+            };
+            let mut part = teach::propose(&frame, &job, sample)?.part;
+            part.name = item.kind.to_string();
+            job.parts.push(part);
+        }
+        let mut calibration = self.scene.calibration();
+        calibration.updated_ms = Some(now_ms());
+        self.set_calibration(SIM_CAMERA, calibration)?;
+        self.save_job(job)
+    }
+
+    fn shoot(&self, job: &str, tool: Option<[f64; 2]>) -> Result<(VisionJob, String, Arc<Shot>)> {
+        let mut job = self.job(job)?;
+        let camera = job
+            .camera
+            .clone()
+            .filter(|c| !c.is_empty())
+            .ok_or_else(|| {
+                Error::invalid(format!(
+                    "Vision job \"{}\" has no camera yet. Open Vision, step Image.",
+                    job.name
+                ))
+            })?;
+        let frame = self.capture(&camera, tool)?;
+        let shot = Arc::new(Shot {
+            frame_id: self.frames.fetch_add(1, Ordering::Relaxed) + 1,
+            captured_ms: now_ms(),
+            frame,
+        });
+        self.last.lock().insert(camera.clone(), shot.clone());
+        if job.image_size.is_none() {
+            // The first picture sets the size the job's region and part sizes are in.
+            job.image_size = Some([shot.frame.width, shot.frame.height]);
+            let mut inner = self.inner.lock();
+            if let Some(slot) = inner.stored.jobs.iter_mut().find(|j| j.id == job.id) {
+                slot.image_size = job.image_size;
+                save(&inner)?;
+            }
+        }
+        Ok((job, camera, shot))
+    }
+
+    fn capture(&self, camera: &str, tool: Option<[f64; 2]>) -> Result<Frame> {
+        if camera == SIM_CAMERA {
+            return Ok(self.scene.render(tool));
+        }
+        if let Some(path) = camera.strip_prefix("file:") {
+            return self.picture_file(path);
+        }
+        #[cfg(feature = "camera")]
+        {
+            self.cameras.grab(camera)
+        }
+        #[cfg(not(feature = "camera"))]
+        {
+            Err(Error::unsupported("cameras are not part of this build"))
+        }
+    }
+
+    fn picture_file(&self, path: &str) -> Result<Frame> {
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        if let Some((stamp, frame)) = self.files.lock().get(path) {
+            if *stamp == modified && modified.is_some() {
+                return Ok(frame.as_ref().clone());
+            }
+        }
+        let bytes = std::fs::read(path).map_err(|e| {
+            Error::new(
+                ErrorCode::NotFound,
+                format!("The picture {path} cannot be read ({e})."),
+            )
+        })?;
+        let frame = Frame::decode(&bytes)?;
+        let mut files = self.files.lock();
+        files.clear();
+        files.insert(path.to_string(), (modified, Arc::new(frame.clone())));
+        Ok(frame)
+    }
+
+    /// Pixels of `frame` → robot mm, when the camera is calibrated.
+    fn fit_for(&self, camera: &str, frame: &Frame) -> Option<calib::Matrix> {
+        let inner = self.inner.lock();
+        let calibration = &inner
+            .stored
+            .setups
+            .iter()
+            .find(|s| s.camera == camera)?
+            .calibration;
+        let fit = calibration.fit.as_ref()?;
+        let scale = match calibration.image_size {
+            Some([w, _]) if w > 0 => frame.width as f64 / w as f64,
+            _ => 1.0,
+        };
+        Some(calib::for_scale(&fit.matrix, scale))
+    }
+}
+
+/// The parts of `job` on `frame`, with robot coordinates when there is a calibration.
+fn locate(frame: &Frame, job: &VisionJob, fit: Option<&calib::Matrix>) -> Vec<FoundPart> {
+    let mut found = detect::find(frame, job);
+    let Some(m) = fit else {
+        return found;
+    };
+    for part in &mut found {
+        let at = [part.u, part.v];
+        let [x, y] = calib::apply(m, at);
+        part.x = Some(x);
+        part.y = Some(y);
+        match part.angle {
+            Some(angle) => {
+                part.length_mm = Some(calib::length_mm(m, at, angle, part.length));
+                part.width_mm = Some(calib::length_mm(m, at, angle + 90.0, part.width));
+                part.angle_robot = Some(calib::angle_robot(m, at, angle));
+            }
+            None => {
+                let size = calib::mm_per_px(m, at);
+                part.length_mm = Some(part.length * size);
+                part.width_mm = Some(part.width * size);
+            }
+        }
+    }
+    found
+}
+
+fn save(inner: &Inner) -> Result<()> {
+    let Some(dir) = &inner.dir else {
+        return Ok(());
+    };
+    let stored = Stored {
+        version: 1,
+        ..inner.stored.clone()
+    };
+    let bytes = serde_json::to_vec_pretty(&stored)
+        .map_err(|e| Error::internal(format!("cannot write vision.json ({e})")))?;
+    // Write beside, then swap: a crash never leaves half a file.
+    let tmp = dir.join(format!("{FILE}.tmp"));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, dir.join(FILE))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(name: &str) -> VisionJob {
+        VisionJob {
+            name: name.to_string(),
+            camera: Some(SIM_CAMERA.to_string()),
+            ..VisionJob::default()
+        }
+    }
+
+    #[test]
+    fn jobs_are_created_checked_and_saved_with_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let vision = VisionService::new();
+        vision.open(dir.path());
+        let a = vision.save_job(job("  Sorting ")).unwrap();
+        assert_eq!((a.id.as_str(), a.name.as_str()), ("job-1", "Sorting"));
+        let b = vision.save_job(job("Boxes")).unwrap();
+        assert_eq!(b.id, "job-2");
+        assert_eq!(
+            vision.save_job(job("sorting")).unwrap_err().code,
+            ErrorCode::Conflict
+        );
+        assert!(vision.save_job(job("")).is_err());
+        let mut bad = job("List");
+        bad.output.list = "my list".into();
+        assert!(vision.save_job(bad).is_err());
+        assert_eq!(vision.job("BOXES").unwrap().id, "job-2");
+        vision.delete_job("job-1").unwrap();
+        assert!(vision.delete_job("job-1").is_err());
+
+        let again = VisionService::new();
+        again.open(dir.path());
+        let state = again.state();
+        assert_eq!(state.jobs.len(), 1);
+        assert_eq!(state.jobs[0].name, "Boxes");
+        assert_eq!(state.cameras[0].id, SIM_CAMERA);
+        // Another project folder starts empty.
+        let other = tempfile::tempdir().unwrap();
+        again.open(other.path());
+        assert!(again.state().jobs.is_empty());
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE), b"{ not json").unwrap();
+        let vision = VisionService::new();
+        vision.open(dir.path());
+        assert!(vision.state().jobs.is_empty());
+        assert!(dir.path().join("vision.json.bad").exists());
+    }
+
+    #[test]
+    fn a_picture_shows_parts_and_gets_robot_positions_once_calibrated() {
+        let dir = tempfile::tempdir().unwrap();
+        let vision = VisionService::new();
+        vision.open(dir.path());
+        let made = vision.save_job(job("Table")).unwrap();
+        let first = vision
+            .frame(&made.id, FrameOptions::default(), None)
+            .unwrap();
+        assert_eq!((first.width, first.height), (800, 600));
+        assert!(!first.jpeg.is_empty() && first.found.is_empty() && !first.calibrated);
+        assert_eq!(vision.job(&made.id).unwrap().image_size, Some([800, 600]));
+
+        // Teach the red disc at the top left from a box around it.
+        let scene = vision.scene();
+        let [u, v] = scene.to_pixel(-65.0, 40.0);
+        let sample = TeachBox {
+            x: u - 50.0,
+            y: v - 50.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        let proposal = vision.teach(&made.id, sample, None).unwrap();
+        assert_eq!(proposal.found, 4, "{proposal:?}");
+        assert_eq!(proposal.quality, TeachQuality::Good);
+        let mut with_part = vision.job(&made.id).unwrap();
+        with_part.parts.push(proposal.part);
+        vision.save_job(with_part).unwrap();
+
+        let options = FrameOptions {
+            image: false,
+            ..FrameOptions::default()
+        };
+        let seen = vision.frame(&made.id, options, None).unwrap();
+        assert!(seen.jpeg.is_empty());
+        assert_eq!(seen.found.iter().filter(|f| f.unclear.is_none()).count(), 4);
+        assert!(seen.found.iter().all(|f| f.x.is_none()));
+        assert!(vision.detect(&made.id, None).is_err(), "no calibration yet");
+
+        let calibration = vision
+            .set_calibration(SIM_CAMERA, scene.calibration())
+            .unwrap();
+        assert!(calibration.fit.is_some() && calibration.updated_ms.is_some());
+        let detection = vision.detect("table", None).unwrap();
+        assert_eq!(detection.list, "Parts");
+        assert_eq!(detection.parts.len(), 4);
+        assert_eq!(detection.unclear, 1, "the two discs that touch");
+        // Nearest to the robot's centre first.
+        let reach: Vec<f64> = detection
+            .parts
+            .iter()
+            .map(|p| p.x.unwrap().hypot(p.y.unwrap()))
+            .collect();
+        assert!(reach.windows(2).all(|w| w[0] <= w[1]), "{reach:?}");
+        assert!((detection.parts[0].width_mm.unwrap() - 20.0).abs() < 0.6);
+
+        // Forgetting the calibration takes the robot positions away again.
+        vision
+            .set_calibration(SIM_CAMERA, Calibration::default())
+            .unwrap();
+        assert!(vision.state().setups.is_empty());
+    }
+
+    #[test]
+    fn a_picture_file_is_a_camera_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let vision = VisionService::new();
+        vision.open(dir.path());
+        let path = dir.path().join("table.jpg");
+        std::fs::write(&path, vision.scene().render(None).to_jpeg(92).unwrap()).unwrap();
+        let mut from_file = job("File");
+        from_file.camera = Some(format!("file:{}", path.display()));
+        let made = vision.save_job(from_file).unwrap();
+        let frame = vision
+            .frame(&made.id, FrameOptions::default(), None)
+            .unwrap();
+        assert_eq!((frame.width, frame.height), (800, 600));
+        assert!(vision
+            .state()
+            .cameras
+            .iter()
+            .any(|c| c.kind == CameraKind::File && c.name == "table.jpg"));
+        let mut missing = vision.job(&made.id).unwrap();
+        missing.camera = Some("file:/nowhere/at/all.png".into());
+        vision.save_job(missing).unwrap();
+        assert!(vision
+            .frame(&made.id, FrameOptions::default(), None)
+            .is_err());
+    }
+
+    #[test]
+    fn the_practice_job_is_ready_to_run() {
+        let vision = VisionService::new();
+        let made = vision.practice().unwrap();
+        assert_eq!(made.parts.len(), 4);
+        let detection = vision.detect(PRACTICE_JOB, None).unwrap();
+        assert_eq!(detection.parts.len(), 11, "{:?}", detection.parts);
+        assert_eq!(detection.unclear, 1);
+        // Asking again keeps one job, not two.
+        let again = vision.practice().unwrap();
+        assert_eq!(again.id, made.id);
+        assert_eq!(vision.state().jobs.len(), 1);
+    }
+}

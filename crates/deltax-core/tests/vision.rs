@@ -1,0 +1,280 @@
+//! Vision through the engine: a program takes a picture with `detect`, reads the parts and
+//! moves a simulated robot to each of them. The camera is the practice scene, whose parts
+//! have known robot positions.
+
+use deltax_core::*;
+use deltax_sim::{SimOptions, Simulator};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Simulated time runs this much faster than real time.
+const FAST: f64 = 40.0;
+
+async fn open_engine(dir: &tempfile::TempDir) -> Arc<Engine> {
+    Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+        .await
+        .expect("engine starts")
+}
+
+async fn fast_robot(engine: &Engine, model: &str) -> (Simulator, String) {
+    let sim = Simulator::spawn(
+        model,
+        SimOptions {
+            time_scale: FAST,
+            start_homed: false,
+        },
+    )
+    .expect("simulator starts");
+    let addr = sim.serve_tcp("127.0.0.1:0").await.expect("tcp served");
+    let link = LinkConfig::Tcp {
+        host: addr.ip().to_string(),
+        port: addr.port(),
+    };
+    let info = engine
+        .quick_connect(link, Some(model.to_string()), CommandOrigin::Manual)
+        .await
+        .expect("robot connects");
+    (sim, info.config.id)
+}
+
+async fn finished(engine: &Engine, program: &str) -> WorkerInfo {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let done = engine
+            .list_workers()
+            .into_iter()
+            .find(|w| w.program == program && !w.state.is_active() && w.finished_at.is_some());
+        if let Some(worker) = done {
+            return worker;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "program never ended"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn number(engine: &Engine, name: &str) -> f64 {
+    engine
+        .get_var(name)
+        .unwrap_or_else(|_| panic!("variable {name} exists"))
+        .value
+        .as_number()
+        .unwrap_or_else(|| panic!("variable {name} is a number"))
+}
+
+/// A field of the list a `detect` left behind (one structured variable).
+fn list_field(engine: &Engine, list: &str, field: &str) -> f64 {
+    match engine
+        .get_var(&format!("VisionLists.{list}"))
+        .expect("the list exists")
+        .value
+    {
+        VarValue::Map(map) => map
+            .get(field)
+            .and_then(|v| v.as_number())
+            .unwrap_or_else(|| panic!("{list}.{field} is a number")),
+        other => panic!("VisionLists.{list} is {other:?}"),
+    }
+}
+
+const PICK_ALL: &str = r#"
+#SafeZ = -340
+#PartZ = -380
+G28
+G01 Z[#SafeZ] F400
+detect("Practice", "Parts")
+#Count = #VisionLists.Parts.Count
+#Picked = 0
+FOR #i = 0 TO (#Count - 1)
+    readDetection("Parts", #i, "P")
+    IF #VisionItems.P.Found == 1
+        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]
+        G01 Z[#PartZ]
+        G01 Z[#SafeZ]
+        #Picked = #Picked + 1
+        #Last.X = #VisionItems.P.X
+        #Last.Y = #VisionItems.P.Y
+    ENDIF
+ENDFOR
+readDetection("Parts", 99, "None")
+#Beyond = #VisionItems.None.Found
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_goes_to_every_part_the_camera_sees() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    let checked = engine.gscript_validate(PICK_ALL);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    assert!(engine
+        .gscript_reference(None)
+        .iter()
+        .any(|item| item.name == "detect"));
+
+    let job = engine
+        .vision_practice(CommandOrigin::Manual)
+        .expect("practice job");
+    assert_eq!(job.name, "Practice");
+    let seen = engine.vision_detect("Practice").await.expect("a detection");
+    assert_eq!(seen.parts.len(), 11);
+
+    for model in ["delta-x-3", "delta-x-2"] {
+        let (_sim, id) = fast_robot(&engine, model).await;
+        let program = engine
+            .create_program(model, Some(PICK_ALL.to_string()), CommandOrigin::Manual)
+            .expect("program saved");
+        let mut source = PICK_ALL.to_string();
+        if model == "delta-x-2" {
+            source = source
+                .replace("#SafeZ = -340", "#SafeZ = -270")
+                .replace("#PartZ = -380", "#PartZ = -295");
+            engine
+                .save_program(&program.id, &source, None, CommandOrigin::Manual)
+                .expect("program changed");
+        }
+        engine
+            .run_program(
+                &program.id,
+                RunOptions {
+                    default_device: Some(id.clone()),
+                    from_line: None,
+                },
+                CommandOrigin::Manual,
+            )
+            .expect("program starts");
+        let ended = finished(&engine, &program.id).await;
+        assert_eq!(
+            ended.state,
+            WorkerState::Completed,
+            "{model}: {:?}",
+            ended.error
+        );
+        assert_eq!(number(&engine, "Count"), 11.0, "{model}");
+        assert_eq!(number(&engine, "Picked"), 11.0, "{model}");
+        assert_eq!(number(&engine, "Beyond"), 0.0, "{model}");
+        assert_eq!(list_field(&engine, "Parts", "Ambiguous"), 1.0);
+        // The robot stands over the last part, at the safe height.
+        let robot = engine.get_device(&id).expect("device");
+        let at = robot
+            .state
+            .robot
+            .expect("robot")
+            .position
+            .expect("position");
+        let (x, y) = (number(&engine, "Last.X"), number(&engine, "Last.Y"));
+        assert!(
+            (at.x - x).abs() < 0.02 && (at.y - y).abs() < 0.02,
+            "{model}: at {at:?}, last part {x}, {y}"
+        );
+        // That last part is the farthest one, and it is a real part of the scene.
+        assert!(x.hypot(y) > 70.0, "{model}: {x}, {y}");
+        engine
+            .remove_device(&id, CommandOrigin::Manual)
+            .await
+            .expect("robot removed");
+    }
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn detect_stops_the_program_when_it_has_no_robot_positions() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    // A job on the practice camera that nobody calibrated.
+    engine
+        .vision_save_job(
+            VisionJob {
+                name: "Raw".into(),
+                camera: Some("sim".into()),
+                ..VisionJob::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("job saved");
+    let source = "#Before = 1\ndetect(\"Raw\", \"Parts\")\n#After = 1\n";
+    let program = engine
+        .create_program("Raw", Some(source.to_string()), CommandOrigin::Manual)
+        .expect("program saved");
+    engine
+        .run_program(&program.id, RunOptions::default(), CommandOrigin::Manual)
+        .expect("program starts");
+    let ended = finished(&engine, &program.id).await;
+    assert_eq!(ended.state, WorkerState::Failed, "{ended:?}");
+    let message = ended.error.expect("an error").message;
+    assert!(message.contains("not calibrated"), "{message}");
+    assert!(engine.get_var("After").is_err(), "the program went on");
+    assert_eq!(list_field(&engine, "Parts", "Count"), 0.0);
+    // A job that does not exist stops it too.
+    let missing = engine
+        .create_program(
+            "Missing",
+            Some("detect(\"Nowhere\")\n".to_string()),
+            CommandOrigin::Manual,
+        )
+        .expect("program saved");
+    engine
+        .run_program(&missing.id, RunOptions::default(), CommandOrigin::Manual)
+        .expect("program starts");
+    let ended = finished(&engine, &missing.id).await;
+    assert_eq!(ended.state, WorkerState::Failed);
+    assert_eq!(engine.cell_state().mode, CellMode::Ready, "no cell fault");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vision_follows_the_project_and_ai_needs_permission_to_change_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    engine
+        .vision_practice(CommandOrigin::Manual)
+        .expect("practice job");
+    assert_eq!(engine.vision_state().jobs.len(), 1);
+    assert_eq!(engine.vision_state().setups.len(), 1);
+    let first = engine.project_info().path;
+
+    // An AI client may look, not change.
+    let ai = CommandOrigin::Mcp;
+    let refused = engine.vision_delete_job("job-1", ai).expect_err("refused");
+    assert_eq!(refused.code, ErrorCode::ControlDisabled);
+
+    engine
+        .new_project("Second", None, CommandOrigin::Manual)
+        .await
+        .expect("second project");
+    assert!(
+        engine.vision_state().jobs.is_empty(),
+        "a new project has no jobs"
+    );
+    engine
+        .open_project(&first, CommandOrigin::Manual)
+        .await
+        .expect("first project again");
+    let state = engine.vision_state();
+    assert_eq!(state.jobs.len(), 1);
+    assert!(state.setups[0].calibration.fit.is_some());
+
+    // The picture of a job, and a sample taught on it.
+    let frame = engine
+        .vision_frame("job-1", FrameOptions::default())
+        .await
+        .expect("a picture");
+    assert_eq!((frame.width, frame.height), (800, 600));
+    assert!(frame.calibrated && frame.found.len() >= 11);
+    let disc = &frame.found[0];
+    let proposal = engine
+        .vision_teach(
+            "job-1",
+            TeachBox {
+                x: disc.u - 55.0,
+                y: disc.v - 55.0,
+                width: 110.0,
+                height: 110.0,
+            },
+        )
+        .await
+        .expect("a proposal");
+    assert!(proposal.found >= 1);
+    engine.shutdown().await;
+}

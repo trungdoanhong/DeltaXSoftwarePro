@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { OutputLevel, VarValue } from "../../api/types";
 import { validateGScript } from "../../api/mock/programs/checker";
 import { ToyRunner, type RunnerHost } from "../../api/mock/programs/runner";
+import { mockDetect, visionMock } from "../../api/mock/vision";
+import { SCENE_ITEMS } from "../../api/mock/vision/scene";
 import { program } from "../../i18n/program";
-import { EXAMPLES, exampleSource, pickPositions, vacuumLines, type ExampleRobot } from "./examples";
+import { EXAMPLES, exampleSource, pickPositions, vacuumLines, visionExample, type ExampleRobot } from "./examples";
 import { deviceUse } from "./runGate";
 
 const languages = ["en", "vi"] as const;
@@ -31,7 +33,7 @@ const savedExamples = import.meta.glob<string>("../../../fixtures/gscript/app-ex
   eager: true,
 });
 
-async function run(source: string) {
+async function run(source: string, extra: Partial<RunnerHost> = {}) {
   const vars = new Map<string, VarValue>();
   const output: { level: OutputLevel; text: string }[] = [];
   const sent: string[] = [];
@@ -45,6 +47,7 @@ async function run(source: string) {
       sent.push(text);
       return "Ok";
     },
+    ...extra,
   };
   const result = await new ToyRunner(source, host, { stepDelayMs: 0 }).run();
   return { result, vars, output, sent };
@@ -264,5 +267,60 @@ describe("dictionary", () => {
       expect(program[lang]["panel.program.title"]).toBeTruthy();
       expect(program[lang]["panel.variables.title"]).toBeTruthy();
     }
+  });
+});
+
+describe("the pick-what-the-camera-sees example", () => {
+  const camera: Partial<RunnerHost> = { detect: async (job) => mockDetect(job) };
+
+  it("stops before it takes a picture or sends anything until the positions are checked", async () => {
+    await visionMock.visionPractice();
+    for (const lang of languages) {
+      const { result, sent, vars } = await run(exampleSource("vision", translator(lang), robot), camera);
+      expect(result.outcome).toBe("failed");
+      expect(sent).toEqual([]);
+      expect(vars.has("VisionLists.Parts")).toBe(false);
+    }
+  });
+
+  it("goes to every part the practice camera shows, then to the place spot", async () => {
+    await visionMock.visionPractice();
+    // Without the pauses that let the vacuum grip: 22 of them would take seconds.
+    const source = exampleSource("vision", translator("en"), robot)
+      .replace("#Checked = 0", "#Checked = 1")
+      .replaceAll("G04 P300", "G04 P0");
+    const { result, sent, vars } = await run(source, camera);
+    expect(result).toEqual({ outcome: "completed" });
+    expect(vars.get("Count")).toEqual({ type: "number", value: 11 });
+    expect(sent.every((text) => !/[#[\]]/.test(text))).toBe(true);
+    expect(sent.filter((text) => text === "M03")).toHaveLength(11);
+    expect(sent.filter((text) => text === "M05")).toHaveLength(11);
+
+    // Each pick is over a part that is really on the table, and no part is picked twice.
+    const place = "G01 X0 Y-100";
+    const picks = sent
+      .filter((text) => /^G01 X\S+ Y\S+$/.test(text) && text !== place)
+      .map((text) => [Number(/X(-?[\d.]+)/.exec(text)![1]), Number(/Y(-?[\d.]+)/.exec(text)![1])]);
+    expect(picks).toHaveLength(11);
+    const clear = SCENE_ITEMS.filter((item) => !item.touching);
+    const hit = new Set(picks.map(([x, y]) => clear.findIndex((item) => Math.hypot(item.x - x, item.y - y) < 0.05)));
+    expect(hit.has(-1)).toBe(false);
+    expect(hit.size).toBe(11);
+    expect(sent.filter((text) => text === place)).toHaveLength(11);
+  });
+
+  it("asks the job and list it was written for", () => {
+    const source = visionExample(translator("en"), robot, { job: "Bolts", list: "Found" });
+    expect(source).toContain('detect("Bolts", "Found")');
+    expect(source).toContain("#Count = #VisionLists.Found.Count");
+    expect(source).toContain('readDetection("Found", #I, "P")');
+    expect(validateGScript(source).diagnostics).toEqual([]);
+  });
+
+  it("fails with the reason when the job does not exist", async () => {
+    const source = visionExample(translator("en"), robot, { job: "Nowhere", list: "Parts" }).replace("#Checked = 0", "#Checked = 1");
+    const { result, sent } = await run(source, camera);
+    expect(result.outcome).toBe("failed");
+    expect(sent).not.toContain("M03");
   });
 });

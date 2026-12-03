@@ -14,9 +14,11 @@ pub mod events;
 pub mod ports;
 pub mod protocol;
 pub mod types;
+pub mod vision;
 
 pub use error::{Error, ErrorCode, Result};
 pub use events::{Bus, CoreEvent};
 pub use ports::*;
 pub use protocol::*;
 pub use types::*;
+pub use vision::*;

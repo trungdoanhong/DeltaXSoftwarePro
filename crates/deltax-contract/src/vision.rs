@@ -1,0 +1,387 @@
+//! Vision: cameras, jobs, parts and the camera → robot calibration.
+//!
+//! Mirrored 1:1 in `src/api/types.ts` (camelCase). All image coordinates are pixels of the
+//! **raw camera image** (origin top-left, u right, v down). A job or a calibration records
+//! the image size it was made at; a frame of another size is scaled to it, so changing the
+//! region or the resolution never invalidates a calibration.
+//!
+//! OWNER: lead (contract).
+
+use crate::DeviceId;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum CameraKind {
+    /// A camera the operating system lists (USB, built-in).
+    #[default]
+    Usb,
+    /// The built-in practice scene: parts on a table, no hardware.
+    Simulated,
+    /// A saved picture (`file:<path>`).
+    File,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraInfo {
+    /// Stable id: `usb:<name>`, `sim`, `file:<path>`.
+    pub id: String,
+    pub name: String,
+    pub kind: CameraKind,
+}
+
+/// One pair "this pixel is this robot position".
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibrationPoint {
+    /// Pixel in the raw image.
+    pub image: [f64; 2],
+    /// Robot X, Y in mm.
+    pub robot: [f64; 2],
+    /// A check point is not used for the fit: it only measures the error.
+    #[serde(default)]
+    pub check: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum FitKind {
+    /// 2 points: rotation, one scale, shift.
+    #[default]
+    Similarity,
+    /// 3 points: adds skew and separate scales.
+    Affine,
+    /// 4 points or more: a tilted camera (plane to plane).
+    Homography,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibrationFit {
+    pub kind: FitKind,
+    /// Row-major 3×3: `[x, y, 1]ᵀ ∝ M · [u, v, 1]ᵀ`, pixels to mm.
+    pub matrix: [[f64; 3]; 3],
+    /// Root mean square error of the points used for the fit, mm.
+    pub rms_mm: f64,
+    /// Largest error among the points used for the fit, mm.
+    pub max_mm: f64,
+    /// Error of every point (same order as `Calibration::points`), mm.
+    pub residuals_mm: Vec<f64>,
+    /// Largest error among the check points; `None` without check points.
+    pub check_max_mm: Option<f64>,
+    /// Size of one pixel in the middle of the points, mm.
+    pub mm_per_px: f64,
+}
+
+/// The camera → robot mapping of one camera. Belongs to the camera, shared by every job.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Calibration {
+    #[serde(default)]
+    pub points: Vec<CalibrationPoint>,
+    /// Only matters with exactly 2 points, which cannot tell a mirror image apart. `false`:
+    /// the camera looks down at the table (the usual case).
+    #[serde(default)]
+    pub mirrored: bool,
+    /// The robot whose coordinates the points are in.
+    #[serde(default)]
+    pub robot: Option<DeviceId>,
+    /// Size of the raw image the points were taken on.
+    #[serde(default)]
+    pub image_size: Option<[u32; 2]>,
+    /// Worked out by the core from `points`; `None` with fewer than 2 fit points.
+    #[serde(default)]
+    pub fit: Option<CalibrationFit>,
+    #[serde(default)]
+    pub updated_ms: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraSetup {
+    /// `CameraInfo::id`.
+    pub camera: String,
+    pub calibration: Calibration,
+}
+
+/// How a part is told apart from the background.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Finder {
+    /// By colour. Hue in degrees (0–360), the rest 0–1.
+    #[serde(rename_all = "camelCase")]
+    Color {
+        hue: f64,
+        hue_tolerance: f64,
+        saturation_min: f64,
+        value_min: f64,
+    },
+    /// By brightness (0–1): brighter, or darker, than the threshold.
+    #[serde(rename_all = "camelCase")]
+    Brightness { brighter: bool, threshold: f64 },
+}
+
+impl Default for Finder {
+    fn default() -> Self {
+        Finder::Brightness {
+            brighter: true,
+            threshold: 0.5,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PartShape {
+    #[default]
+    Any,
+    /// Only round blobs count.
+    Circle,
+}
+
+/// One thing to find.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionPart {
+    /// Number programs see as `Type`. Unique in a job, never reused for another part.
+    pub id: u32,
+    pub name: String,
+    /// Colour of its outline on the image, `#rrggbb`.
+    pub color: String,
+    pub finder: Finder,
+    #[serde(default)]
+    pub shape: PartShape,
+    /// Short side, pixels of the image the job was taught on (`VisionJob::image_size`).
+    pub width: f64,
+    /// Long side, pixels.
+    pub length: f64,
+    /// Allowed difference in size, 0.3 = ±30 %.
+    pub tolerance: f64,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The part of the image that is looked at, pixels of `VisionJob::image_size`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionRegion {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PickOrder {
+    /// Closest to the robot's centre (X0 Y0) first.
+    #[default]
+    NearestRobot,
+    /// Smallest robot X first.
+    ByX,
+    /// Smallest robot Y first.
+    ByY,
+    /// Biggest first.
+    Largest,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobOutput {
+    /// Name of the list programs read: `#VisionLists.<list>.Count`, `.0.X`…
+    pub list: String,
+    #[serde(default)]
+    pub order: PickOrder,
+    /// At most this many parts per picture.
+    #[serde(default)]
+    pub max_parts: Option<u32>,
+}
+
+impl Default for JobOutput {
+    fn default() -> Self {
+        Self {
+            list: "Parts".to_string(),
+            order: PickOrder::default(),
+            max_parts: None,
+        }
+    }
+}
+
+/// One complete piece of vision work: which picture, what to find, where the result goes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionJob {
+    /// Empty when asking the core to create it.
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    /// `CameraInfo::id`.
+    #[serde(default)]
+    pub camera: Option<String>,
+    /// Size of the raw image the region and the part sizes are in.
+    #[serde(default)]
+    pub image_size: Option<[u32; 2]>,
+    #[serde(default)]
+    pub region: Option<VisionRegion>,
+    #[serde(default)]
+    pub parts: Vec<VisionPart>,
+    #[serde(default)]
+    pub output: JobOutput,
+}
+
+/// Why a blob that looks like a part is not given to programs.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Unclear {
+    /// Much bigger than the part: probably parts that touch.
+    TooBig,
+    /// Cut by the edge of the image or of the region.
+    AtEdge,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundPart {
+    /// `VisionPart::id`.
+    pub part: u32,
+    pub name: String,
+    /// Centre, pixels of the frame.
+    pub u: f64,
+    pub v: f64,
+    /// Short and long side, pixels of the frame.
+    pub width: f64,
+    pub length: f64,
+    /// Direction of the long side in the image, degrees (−90, 90], counter-clockwise as
+    /// seen on screen. `None` for round parts. An axis, not a front/back direction; for a
+    /// square, the direction of one of its sides.
+    #[serde(default)]
+    pub angle: Option<f64>,
+    /// 0–1: how well the size fits.
+    pub score: f64,
+    /// Set when it must not be picked.
+    #[serde(default)]
+    pub unclear: Option<Unclear>,
+    /// Robot coordinates, mm; `None` while the camera is not calibrated.
+    #[serde(default)]
+    pub x: Option<f64>,
+    #[serde(default)]
+    pub y: Option<f64>,
+    #[serde(default)]
+    pub width_mm: Option<f64>,
+    #[serde(default)]
+    pub length_mm: Option<f64>,
+    /// Direction of the long side in robot coordinates, degrees from +X towards +Y.
+    #[serde(default)]
+    pub angle_robot: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameOptions {
+    /// Look for the job's parts.
+    #[serde(default = "yes")]
+    pub detect: bool,
+    /// Return the picture (`VisionFrame::jpeg`).
+    #[serde(default = "yes")]
+    pub image: bool,
+    /// Scale the returned picture down to this width; coordinates stay in frame pixels.
+    #[serde(default)]
+    pub max_width: Option<u32>,
+}
+
+impl Default for FrameOptions {
+    fn default() -> Self {
+        Self {
+            detect: true,
+            image: true,
+            max_width: None,
+        }
+    }
+}
+
+/// One picture and what was found on it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionFrame {
+    pub job: String,
+    pub camera: String,
+    /// Counts up with every picture taken by the core.
+    pub frame_id: u64,
+    /// Size of the raw frame: the unit of every coordinate here.
+    pub width: u32,
+    pub height: u32,
+    /// The picture as base64 JPEG (maybe scaled down); empty when not asked for.
+    #[serde(default)]
+    pub jpeg: String,
+    #[serde(default)]
+    pub found: Vec<FoundPart>,
+    /// Time the search took, ms.
+    pub took_ms: f64,
+    /// 0–100: how sharp the picture is (higher is sharper).
+    pub sharpness: f64,
+    /// Share of burnt-out (pure white) pixels, percent.
+    pub clipped: f64,
+    /// The camera has a calibration, so `found` carries robot coordinates.
+    pub calibrated: bool,
+    pub captured_ms: u64,
+}
+
+/// A box drawn around one sample part, frame pixels.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TeachBox {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum TeachQuality {
+    /// Stands out clearly from the background.
+    Good,
+    /// Usable; check what is found.
+    #[default]
+    Fair,
+    /// Hard to tell from the background: better light or another sample.
+    Poor,
+}
+
+/// What the core proposes for a sample. Nothing is saved until the job is saved with it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TeachProposal {
+    pub part: VisionPart,
+    /// How many parts like the sample are on the picture.
+    pub found: u32,
+    pub quality: TeachQuality,
+}
+
+/// What a program gets from one `detect`: the parts that may be picked, in pick order.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Detection {
+    pub job: String,
+    pub list: String,
+    pub frame_id: u64,
+    pub captured_ms: u64,
+    pub parts: Vec<FoundPart>,
+    /// Blobs left out because they are unclear.
+    pub unclear: u32,
+}
+
+/// Everything the Vision panel shows that is not a picture.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionState {
+    pub cameras: Vec<CameraInfo>,
+    /// Calibrations, one per camera that has one.
+    pub setups: Vec<CameraSetup>,
+    pub jobs: Vec<VisionJob>,
+}

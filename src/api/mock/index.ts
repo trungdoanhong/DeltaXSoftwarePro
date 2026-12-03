@@ -1,9 +1,10 @@
-// In-browser mock backend, assembled from three slices. OWNER: lead (contract).
+// In-browser mock backend, assembled from its slices. OWNER: lead (contract).
 import type { Api } from "../commands";
 import { devicesMock } from "./devices";
 import { programsMock } from "./programs";
 import { projectMock } from "./project";
 import { subscribe } from "./state";
+import { visionMock } from "./vision";
 
 export const mockApi: Api = {
   waitUntilReady: async () => {},
@@ -11,4 +12,5 @@ export const mockApi: Api = {
   ...projectMock,
   ...devicesMock,
   ...programsMock,
+  ...visionMock,
 };

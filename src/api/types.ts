@@ -665,6 +665,192 @@ export interface LegacyImportReport {
   skipped: ImportItem[];
 }
 
+// ───────────── vision ─────────────
+// All image coordinates are pixels of the raw camera image (origin top-left, u right,
+// v down). A job and a calibration record the image size they were made at.
+
+export type CameraKind = "usb" | "simulated" | "file";
+
+export interface CameraInfo {
+  /** `usb:<name>`, `sim`, `file:<path>`. */
+  id: string;
+  name: string;
+  kind: CameraKind;
+}
+
+/** One pair "this pixel is this robot position". */
+export interface CalibrationPoint {
+  image: [number, number];
+  /** Robot X, Y in mm. */
+  robot: [number, number];
+  /** A check point is not used for the fit: it only measures the error. */
+  check: boolean;
+}
+
+export type FitKind = "similarity" | "affine" | "homography";
+
+export interface CalibrationFit {
+  kind: FitKind;
+  /** Row-major 3×3, pixels to mm. */
+  matrix: number[][];
+  rmsMm: number;
+  maxMm: number;
+  /** Error of every point, same order as the points, mm. */
+  residualsMm: number[];
+  /** Largest error among the check points; null without check points. */
+  checkMaxMm: number | null;
+  mmPerPx: number;
+}
+
+/** The camera → robot mapping of one camera, shared by every job on it. */
+export interface Calibration {
+  points: CalibrationPoint[];
+  /** Only matters with exactly 2 points. False: the camera looks down at the table. */
+  mirrored: boolean;
+  robot: DeviceId | null;
+  imageSize: [number, number] | null;
+  /** Worked out by the core; null with fewer than 2 fit points. */
+  fit: CalibrationFit | null;
+  updatedMs: number | null;
+}
+
+export interface CameraSetup {
+  camera: string;
+  calibration: Calibration;
+}
+
+/** How a part is told apart from the background. Hue in degrees, the rest 0–1. */
+export type Finder =
+  | { kind: "color"; hue: number; hueTolerance: number; saturationMin: number; valueMin: number }
+  | { kind: "brightness"; brighter: boolean; threshold: number };
+
+export type PartShape = "any" | "circle";
+
+export interface VisionPart {
+  /** Number programs see as `Type`. */
+  id: number;
+  name: string;
+  /** Outline colour, `#rrggbb`. */
+  color: string;
+  finder: Finder;
+  shape: PartShape;
+  /** Short and long side, pixels of the image the job was taught on. */
+  width: number;
+  length: number;
+  /** Allowed difference in size, 0.3 = ±30 %. */
+  tolerance: number;
+  enabled: boolean;
+}
+
+export interface VisionRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type PickOrder = "nearestRobot" | "byX" | "byY" | "largest";
+
+export interface JobOutput {
+  /** Programs read `#VisionLists.<list>`. */
+  list: string;
+  order: PickOrder;
+  maxParts: number | null;
+}
+
+export interface VisionJob {
+  /** Empty when asking the core to create it. */
+  id: string;
+  name: string;
+  camera: string | null;
+  imageSize: [number, number] | null;
+  region: VisionRegion | null;
+  parts: VisionPart[];
+  output: JobOutput;
+}
+
+export type Unclear = "tooBig" | "atEdge";
+
+export interface FoundPart {
+  part: number;
+  name: string;
+  /** Centre and sides, pixels of the frame. */
+  u: number;
+  v: number;
+  width: number;
+  length: number;
+  /** Direction of the long side on screen, degrees counter-clockwise; null when round.
+   * For a square, the direction of one of its sides. */
+  angle: number | null;
+  score: number;
+  /** Set when it must not be picked. */
+  unclear: Unclear | null;
+  /** Robot coordinates, mm; null while the camera is not calibrated. */
+  x: number | null;
+  y: number | null;
+  widthMm: number | null;
+  lengthMm: number | null;
+  angleRobot: number | null;
+}
+
+export interface FrameOptions {
+  detect?: boolean;
+  image?: boolean;
+  /** Scale the returned picture down to this width; coordinates stay in frame pixels. */
+  maxWidth?: number | null;
+}
+
+export interface VisionFrame {
+  job: string;
+  camera: string;
+  frameId: number;
+  /** Size of the raw frame: the unit of every coordinate. */
+  width: number;
+  height: number;
+  /** Base64 JPEG, maybe scaled down; empty when not asked for. */
+  jpeg: string;
+  found: FoundPart[];
+  tookMs: number;
+  /** 0–100, higher is sharper. */
+  sharpness: number;
+  /** Share of burnt-out pixels, percent. */
+  clipped: number;
+  calibrated: boolean;
+  capturedMs: number;
+}
+
+export interface TeachBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type TeachQuality = "good" | "fair" | "poor";
+
+export interface TeachProposal {
+  part: VisionPart;
+  /** How many parts like the sample are on the picture. */
+  found: number;
+  quality: TeachQuality;
+}
+
+export interface Detection {
+  job: string;
+  list: string;
+  frameId: number;
+  capturedMs: number;
+  parts: FoundPart[];
+  /** Blobs left out because they are unclear. */
+  unclear: number;
+}
+
+export interface VisionState {
+  cameras: CameraInfo[];
+  setups: CameraSetup[];
+  jobs: VisionJob[];
+}
+
 // ───────────── events ─────────────
 
 export type CoreEvent =

@@ -22,6 +22,10 @@ use deltax_core::{
     ProgramId, ProgramMeta, ProjectInfo, RecentProject, ReferenceItem, RunOptions, Settings,
     ValidateResult, VarEntry, VarValue, WorkerInfo,
 };
+use deltax_core::{
+    Calibration, Detection, FrameOptions, TeachBox, TeachProposal, VisionFrame, VisionJob,
+    VisionState,
+};
 use deltax_mcp::{McpController, ToolSummary};
 use std::future::Future;
 use std::sync::Arc;
@@ -529,6 +533,60 @@ pub async fn set_layout(engine: Eng<'_>, layout: serde_json::Value) -> Cmd<()> {
     blocking(&engine, move |e| e.set_layout(layout)).await
 }
 
+// ───────────────────────────── vision ─────────────────────────────
+
+#[tauri::command]
+pub async fn vision_state(engine: Eng<'_>) -> Cmd<VisionState> {
+    // Listing cameras asks the operating system: not on a runtime worker.
+    blocking(&engine, |e| Ok(e.vision_state())).await
+}
+
+#[tauri::command]
+pub async fn vision_save_job(engine: Eng<'_>, job: VisionJob) -> Cmd<VisionJob> {
+    blocking(&engine, move |e| e.vision_save_job(job, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn vision_delete_job(engine: Eng<'_>, id: String) -> Cmd<()> {
+    blocking(&engine, move |e| e.vision_delete_job(&id, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn vision_set_calibration(
+    engine: Eng<'_>,
+    camera: String,
+    calibration: Calibration,
+) -> Cmd<Calibration> {
+    blocking(&engine, move |e| {
+        e.vision_set_calibration(&camera, calibration, MANUAL)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn vision_frame(
+    engine: Eng<'_>,
+    job: String,
+    options: Option<FrameOptions>,
+) -> Cmd<VisionFrame> {
+    engine.vision_frame(&job, options.unwrap_or_default()).await
+}
+
+#[tauri::command]
+pub async fn vision_teach(engine: Eng<'_>, job: String, sample: TeachBox) -> Cmd<TeachProposal> {
+    engine.vision_teach(&job, sample).await
+}
+
+#[tauri::command]
+pub async fn vision_detect(engine: Eng<'_>, job: String) -> Cmd<Detection> {
+    engine.vision_detect(&job).await
+}
+
+#[tauri::command]
+pub async fn vision_practice(engine: Eng<'_>) -> Cmd<VisionJob> {
+    blocking(&engine, |e| e.vision_practice(MANUAL)).await
+}
+
 // ───────────────────────────── legacy import ─────────────────────────────
 
 #[tauri::command]
@@ -628,6 +686,14 @@ registered![
     rename_project,
     get_layout,
     set_layout,
+    vision_state,
+    vision_save_job,
+    vision_delete_job,
+    vision_set_calibration,
+    vision_frame,
+    vision_teach,
+    vision_detect,
+    vision_practice,
     import_legacy_scan,
     import_legacy,
 ];

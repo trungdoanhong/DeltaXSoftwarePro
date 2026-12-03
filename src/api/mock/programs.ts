@@ -27,6 +27,7 @@ import { referenceItems } from "./programs/reference";
 import { ToyRunner, type RunOutcome } from "./programs/runner";
 import { SEED_PROGRAMS, SEED_VARS } from "./programs/seed";
 import { db, delay, emit, fail, now, type DevicesApi, type ProgramsApi } from "./state";
+import { mockDetect } from "./vision";
 
 /** Pause before each statement so the running line is visible in the editor. */
 const STEP_DELAY_MS = 70;
@@ -235,6 +236,7 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
     doc.source,
     {
       getVar: (name) => db.vars.get(name)?.value,
+      detect: async (job) => mockDetect(job),
       setVar: (name, value) => writeVar(name, value),
       varNames: () => db.vars.keys(),
       output: (level, line, text) => output(id, level, line, text),

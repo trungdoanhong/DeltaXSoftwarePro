@@ -1,5 +1,5 @@
-// Shared state of the in-browser mock backend. The three slices (devices.ts, programs.ts,
-// project.ts) read and write `db` and call `emit` — exactly like the real core's modules
+// Shared state of the in-browser mock backend. The slices (devices.ts, programs.ts,
+// project.ts, vision.ts) read and write `db` and call `emit` — exactly like the real core's modules
 // share the bus. OWNER: lead (contract). Slices are owned by the UI agents.
 
 import type { Api } from "../commands";
@@ -44,7 +44,12 @@ export type ProjectKeys =
   | "getLayout" | "setLayout" | "importLegacyScan" | "importLegacy"
   | "pickFiles" | "pickFolder" | "revealPath" | "openExternal";
 
+export type VisionKeys =
+  | "visionState" | "visionSaveJob" | "visionDeleteJob" | "visionSetCalibration"
+  | "visionFrame" | "visionTeach" | "visionDetect" | "visionPractice";
+
 export type DevicesApi = Pick<Api, DeviceKeys>;
+export type VisionApi = Pick<Api, VisionKeys>;
 export type ProgramsApi = Pick<Api, ProgramKeys>;
 export type ProjectApi = Pick<Api, ProjectKeys>;
 

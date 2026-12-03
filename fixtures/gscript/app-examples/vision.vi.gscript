@@ -1,0 +1,38 @@
+; Gắp vật camera thấy: chụp một ảnh, rồi đưa từng vật tìm được tới chỗ đặt.
+; Chương trình hỏi job Vision Practice. Mở panel Vision để tạo hoặc sửa job.
+; Các độ cao và chỗ đặt chỉ là điểm khởi đầu. Hãy kiểm tra cho robot và mặt bàn CỦA BẠN,
+; rồi sửa dòng kế tiếp thành #Checked = 1.
+#Checked = 0
+
+#Place.X = 0         ; chỗ đặt vật, nằm ngoài ảnh
+#Place.Y = -100
+#SafeZ = -344        ; độ cao di chuyển, mm
+#PartZ = -387        ; độ cao của vật, mm
+#Speed = 100         ; mm/s
+
+assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đặt #Checked = 1")
+
+G28                  ; về gốc trước
+G01 Z[#SafeZ] F[#Speed]
+
+; chụp một ảnh và đếm số vật
+detect("Practice", "Parts")
+#Count = #VisionLists.Parts.Count
+
+FOR #I = 0 TO (#Count - 1)
+    readDetection("Parts", #I, "P")
+    ; gắp
+    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]
+    G01 Z[#PartZ]
+    M03 D4               ; bật hút
+    G04 P300
+    G01 Z[#SafeZ]
+    ; đặt
+    G01 X[#Place.X] Y[#Place.Y]
+    G01 Z[#PartZ]
+    M05                  ; tắt hút
+    G04 P300
+    G01 Z[#SafeZ]
+ENDFOR
+
+logMessage("Đã chuyển mọi vật camera thấy")

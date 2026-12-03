@@ -6,7 +6,7 @@ import type { ToolInfo, Workspace } from "../../api/types";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-export type ExampleId = "count" | "pick" | "smooth" | "glue";
+export type ExampleId = "count" | "pick" | "smooth" | "glue" | "vision";
 
 export interface Example {
   id: ExampleId;
@@ -31,6 +31,7 @@ export const EXAMPLES: Example[] = [
   { id: "pick", titleKey: "program.example.pick.title", hintKey: "program.example.pick.hint", nameKey: "program.example.pick.name", moves: true },
   { id: "smooth", titleKey: "program.example.smooth.title", hintKey: "program.example.smooth.hint", nameKey: "program.example.smooth.name", moves: true },
   { id: "glue", titleKey: "program.example.glue.title", hintKey: "program.example.glue.hint", nameKey: "program.example.glue.name", moves: true },
+  { id: "vision", titleKey: "program.example.vision.title", hintKey: "program.example.vision.hint", nameKey: "program.example.vision.name", moves: true },
 ];
 
 /** Pad code so the comments line up in a column. */
@@ -228,9 +229,71 @@ function glueExample(t: Translate, robot: ExampleRobot | null): string {
   ].join("\n");
 }
 
+/** Which Vision job a pick program asks, and the list it reads. */
+export interface VisionSource {
+  job: string;
+  list: string;
+}
+
+/** The job Vision makes with "Try with the practice camera". */
+export const PRACTICE_VISION: VisionSource = { job: "Practice", list: "Parts" };
+
+/**
+ * Pick every part a Vision job sees and put it at one place spot. `detect` takes the
+ * picture; each part is then read with `readDetection` into `#VisionItems.P`.
+ */
+export function visionExample(t: Translate, robot: ExampleRobot | null, source: VisionSource = PRACTICE_VISION): string {
+  const p = pickPositions(robot?.workspace ?? null);
+  const vacuum = vacuumLines(robot?.tools ?? []);
+  const radius = robot?.workspace?.radius ?? 0;
+  const list = source.list;
+  return [
+    `; ${t("program.example.vision.c1")}`,
+    `; ${t("program.example.vision.c2", { job: source.job })}`,
+    `; ${t("program.example.vision.c3")}`,
+    `; ${t("program.example.vision.c4")}`,
+    "#Checked = 0",
+    "",
+    line("#Place.X = 0", t("program.example.vision.place")),
+    `#Place.Y = ${-Math.round((radius * 0.6) / 5) * 5}`,
+    line(`#SafeZ = ${p.safeZ}`, t("program.example.pick.safeZ")),
+    line(`#PartZ = ${p.partZ}`, t("program.example.pick.partZ")),
+    line("#Speed = 100", t("program.example.pick.speed")),
+    "",
+    `assert(#Checked == 1, "${t("program.example.pick.assert")}")`,
+    "",
+    line("G28", t("program.example.pick.home")),
+    "G01 Z[#SafeZ] F[#Speed]",
+    "",
+    `; ${t("program.example.vision.look")}`,
+    `detect("${source.job}", "${list}")`,
+    `#Count = #VisionLists.${list}.Count`,
+    "",
+    "FOR #I = 0 TO (#Count - 1)",
+    `    readDetection("${list}", #I, "P")`,
+    `    ; ${t("program.example.pick.pick")}`,
+    "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+    "    G01 Z[#PartZ]",
+    `    ${line(vacuum.on, t("program.example.pick.on"))}`,
+    "    G04 P300",
+    "    G01 Z[#SafeZ]",
+    `    ; ${t("program.example.pick.place")}`,
+    "    G01 X[#Place.X] Y[#Place.Y]",
+    "    G01 Z[#PartZ]",
+    `    ${line(vacuum.off, t("program.example.pick.off"))}`,
+    "    G04 P300",
+    "    G01 Z[#SafeZ]",
+    "ENDFOR",
+    "",
+    `logMessage("${t("program.example.vision.done")}")`,
+    "",
+  ].join("\n");
+}
+
 /** The text of an example, with comments in the current language, written for `robot`. */
 export function exampleSource(id: ExampleId, t: Translate, robot: ExampleRobot | null = null): string {
   if (id === "count") return countExample(t);
   if (id === "glue") return glueExample(t, robot);
+  if (id === "vision") return visionExample(t, robot);
   return id === "pick" ? pickExample(t, robot) : smoothExample(t, robot);
 }
