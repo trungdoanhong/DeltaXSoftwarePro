@@ -59,6 +59,11 @@ been run on real hardware yet.**
   camera has only been seen to give a live picture (an iPhone used as a camera on macOS,
   1280 × 720); finding parts under real light, calibrating and picking with a real robot
   have not been tried yet, and neither have cameras on Windows and Linux.
+- *Measure with the camera* (Vision, step Output, belt jobs): the camera follows the parts
+  on the running belt for 3 seconds and gives the belt velocity in robot coordinates, with
+  how many parts it followed and how much they disagree; one click puts it in the job. For
+  belts without an encoder, whose speed must be known. **Measured on the practice belt
+  only**: a belt running at 24 mm/s measured 23.996 mm/s.
 - Vision calibration with a printed chessboard. One picture of the board measures how the
   camera looks at the table (tilt, perspective) and the bend of its lens; two marks touched
   with the robot then place the table in robot coordinates. Parts taught on such a camera

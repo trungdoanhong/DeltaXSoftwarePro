@@ -264,6 +264,12 @@ the encoder position × `encoder_scale`. `detect` turns on 50 ms reports
 is driven by distance (`parts_after(run_mm)`), from the practice job's encoder when it has
 one, so `vision_belt.rs` also runs a belt slower than the job says.
 
+**Measuring a belt.** `VisionService::measure_belt` takes pictures for a few seconds (about
+20 a second), and `deltax-vision/src/belt_speed.rs` follows the clear parts: the median step
+between nearest parts of the same kind gives a rough velocity, then each part is followed
+with that prediction and fitted by least squares; the answer is the mean weighted by how
+long each was followed, with the spread between parts.
+
 **Chessboard calibration.** `deltax-vision/src/board.rs` finds the inner corners (sub-pixel)
 and fits, by Levenberg–Marquardt, a plane-to-plane matrix plus a radial lens model (k1, k2
 about the picture centre; k1 only when the board spans > 35 % of the diagonal, k2 > 60 %).

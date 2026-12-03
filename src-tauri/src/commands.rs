@@ -23,8 +23,8 @@ use deltax_core::{
     ValidateResult, VarEntry, VarValue, WorkerInfo,
 };
 use deltax_core::{
-    BoardCalibration, BoardSpec, Calibration, Detection, FrameOptions, TeachBox, TeachProposal,
-    VisionFrame, VisionJob, VisionState,
+    BeltMeasurement, BoardCalibration, BoardSpec, Calibration, Detection, FrameOptions, TeachBox,
+    TeachProposal, VisionFrame, VisionJob, VisionState,
 };
 use deltax_mcp::{McpController, ToolSummary};
 use std::future::Future;
@@ -598,6 +598,17 @@ pub async fn vision_find_board(
 }
 
 #[tauri::command]
+pub async fn vision_measure_belt(
+    engine: Eng<'_>,
+    job: String,
+    seconds: Option<f64>,
+) -> Cmd<BeltMeasurement> {
+    engine
+        .vision_measure_belt(&job, seconds.unwrap_or(3.0))
+        .await
+}
+
+#[tauri::command]
 pub async fn vision_practice_board(engine: Eng<'_>, on: bool) -> Cmd<VisionState> {
     blocking(&engine, move |e| e.vision_practice_board(on, MANUAL)).await
 }
@@ -711,6 +722,7 @@ registered![
     vision_practice,
     vision_find_board,
     vision_practice_board,
+    vision_measure_belt,
     import_legacy_scan,
     import_legacy,
 ];

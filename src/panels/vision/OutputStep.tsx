@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, Belt, Detection, PickOrder, VisionJob } from "../../api/types";
+import type { ApiError, Belt, BeltMeasurement, Detection, PickOrder, VisionJob } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord } from "../../components/format";
 import { useT } from "../../i18n";
@@ -103,6 +103,7 @@ export function OutputStep({ job, revision, saveJob }: Props) {
             <p className={beltMoves(job.belt) ? "vis-note" : "vis-note warn"}>
               {beltMoves(job.belt) ? t("vision.output.belt.hint") : t("vision.output.belt.still")}
             </p>
+            <MeasureBelt job={job} onUse={(velocity) => saveBelt({ ...job.belt!, velocity })} />
             <div className="row vis-wrap">
               <label className="small" htmlFor="vis-encoder">
                 {t("vision.output.encoder")}
@@ -215,6 +216,78 @@ export function OutputStep({ job, revision, saveJob }: Props) {
               </table>
             </div>
           )}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** How long the camera watches the belt, s. */
+const MEASURE_S = 3;
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Measure the belt velocity with the camera, then take it with one click. */
+function MeasureBelt({ job, onUse }: { job: VisionJob; onUse: (velocity: [number, number]) => void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [measured, setMeasured] = useState<BeltMeasurement | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  useEffect(() => {
+    setMeasured(null);
+    setError(null);
+  }, [job.id]);
+
+  const measure = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setMeasured(await api.visionMeasureBelt(job.id, MEASURE_S));
+    } catch (e) {
+      setMeasured(null);
+      setError(toApiError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const still = measured !== null && measured.speed < 0.5;
+  const uneven = measured !== null && !still && measured.spread > Math.max(0.3, measured.speed * 0.02);
+  const velocity: [number, number] | null = measured ? [round2(measured.velocity[0]), round2(measured.velocity[1])] : null;
+  const same = velocity !== null && job.belt !== null && velocity[0] === job.belt.velocity[0] && velocity[1] === job.belt.velocity[1];
+
+  return (
+    <div className="card vis-measure">
+      <div className="row vis-wrap">
+        <button type="button" className="btn sm" disabled={busy} onClick={() => void measure()}>
+          {busy ? t("vision.output.measure.busy", { s: MEASURE_S }) : t("vision.output.measure", { s: MEASURE_S })}
+        </button>
+        {velocity && !still ? (
+          <button type="button" className="btn primary sm" disabled={same} onClick={() => onUse(velocity)}>
+            {same ? t("vision.output.measure.used") : t("vision.output.measure.use")}
+          </button>
+        ) : null}
+      </div>
+      {!measured && !error ? <span className="small muted">{t("vision.output.measure.hint")}</span> : null}
+      {error ? <ErrorNote error={error} /> : null}
+      {measured && velocity ? (
+        <>
+          <span className="mono small selectable">
+            {t("vision.output.measure.result", {
+              x: velocity[0].toFixed(2),
+              y: velocity[1].toFixed(2),
+              speed: measured.speed.toFixed(2),
+            })}
+          </span>
+          <span className="small muted">
+            {t("vision.output.measure.facts", {
+              n: measured.tracks,
+              spread: measured.spread.toFixed(2),
+              pictures: measured.pictures,
+              s: measured.seconds.toFixed(1),
+            })}
+          </span>
+          {still ? <p className="vis-note warn">{t("vision.output.measure.still")}</p> : null}
+          {uneven ? <p className="vis-note warn">{t("vision.output.measure.uneven")}</p> : null}
         </>
       ) : null}
     </div>

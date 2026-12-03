@@ -542,6 +542,27 @@ export const visionMock: VisionApi = {
     if (!found) fail("invalidArgument", "The corners found do not fit a flat board.");
     return found;
   },
+  visionMeasureBelt: async (name, seconds) => {
+    const job = jobOf(name);
+    const camera = cameraOf(job);
+    const s = Math.min(10, Math.max(0.5, seconds ?? 3));
+    if (!job.parts.some((p) => p.enabled)) fail("invalidArgument", `Vision job "${job.name}" has no parts to follow yet. Open Vision, step Parts.`);
+    if (!calibrated(camera))
+      fail("invalidArgument", `The camera of vision job "${job.name}" is not calibrated: the belt speed is measured in robot mm. Open Vision, step Calibration.`);
+    if (!practiceCamera(camera) || practiceBoard) fail("invalidArgument", "Too few pictures showed a part: put parts on the running belt, in the picture.");
+    await delay(s * 1000);
+    // The mock knows its belt; a real measurement differs a little from part to part.
+    const moving = camera === SIM_BELT_CAMERA;
+    const velocity: [number, number] = moving ? [BELT_VELOCITY[0] - 0.03, BELT_VELOCITY[1] + 0.01] : [0, 0];
+    return {
+      velocity,
+      speed: Math.hypot(...velocity),
+      spread: moving ? 0.04 : 0,
+      tracks: moving ? 3 : 7,
+      pictures: Math.round(s * 20),
+      seconds: s,
+    };
+  },
   visionPracticeBoard: async (on) => {
     practiceBoard = on;
     return visionMock.visionState();

@@ -13,6 +13,7 @@
 //! OWNER: vision.
 
 pub mod belt;
+pub mod belt_speed;
 pub mod board;
 pub mod calib;
 #[cfg(feature = "camera")]

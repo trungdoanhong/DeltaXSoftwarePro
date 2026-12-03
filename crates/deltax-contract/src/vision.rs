@@ -453,6 +453,23 @@ pub struct Detection {
     pub unclear: u32,
 }
 
+/// The belt velocity measured with the camera: parts followed over pictures in a row.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BeltMeasurement {
+    /// Along robot X and Y, mm/s.
+    pub velocity: [f64; 2],
+    /// Length of `velocity`, mm/s.
+    pub speed: f64,
+    /// How much the parts followed disagree, mm/s (root mean square).
+    pub spread: f64,
+    /// Parts followed long enough to count.
+    pub tracks: u32,
+    pub pictures: u32,
+    /// From the first picture to the last, s.
+    pub seconds: f64,
+}
+
 /// Everything the Vision panel shows that is not a picture.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]

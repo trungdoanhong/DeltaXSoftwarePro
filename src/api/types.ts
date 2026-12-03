@@ -891,6 +891,18 @@ export interface Detection {
   unclear: number;
 }
 
+/** The belt velocity measured with the camera: parts followed over pictures in a row. */
+export interface BeltMeasurement {
+  /** Along robot X and Y, mm/s. */
+  velocity: [number, number];
+  speed: number;
+  /** How much the parts followed disagree, mm/s. */
+  spread: number;
+  tracks: number;
+  pictures: number;
+  seconds: number;
+}
+
 export interface VisionState {
   cameras: CameraInfo[];
   setups: CameraSetup[];

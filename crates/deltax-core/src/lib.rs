@@ -787,6 +787,17 @@ impl Engine {
         vision_ext::blocking(move || vision.detect(&job, tool)).await
     }
 
+    /// Measure the belt velocity under a job's camera (robot mm/s) by following its parts
+    /// over pictures for `seconds`. Saves nothing.
+    pub async fn vision_measure_belt(&self, job: &str, seconds: f64) -> Result<BeltMeasurement> {
+        let (vision, job, tool) = (
+            self.vision.clone(),
+            job.to_string(),
+            vision_ext::sim_tool(&self.devices),
+        );
+        vision_ext::blocking(move || vision.measure_belt(&job, seconds, tool)).await
+    }
+
     /// Find a printed chessboard in a picture of `camera`: the camera → table mapping and its
     /// lens. Saves nothing; the calibration carries it once stored.
     pub async fn vision_find_board(

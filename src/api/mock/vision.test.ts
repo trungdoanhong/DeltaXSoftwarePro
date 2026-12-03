@@ -199,4 +199,13 @@ describe("mock vision slice", () => {
     expect((await api.visionState()).setups.find((s) => s.camera === SIM_CAMERA)?.calibration.board).not.toBeNull();
     await api.visionPracticeBoard(false);
   });
+
+  it("the camera measures the practice belt's velocity", async () => {
+    const belt = await api.visionPractice(true);
+    const m = await api.visionMeasureBelt(belt.id, 0.5);
+    expect(m.velocity[0]).toBeCloseTo(30, 0);
+    expect(m.tracks).toBeGreaterThan(0);
+    const still = await api.visionMeasureBelt((await api.visionPractice()).id, 0.5);
+    expect(still.speed).toBe(0);
+  });
 });

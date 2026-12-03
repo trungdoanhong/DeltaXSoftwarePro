@@ -7,6 +7,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   ActionOutcome,
   AppInfo,
+  BeltMeasurement,
   BoardCalibration,
   BoardSpec,
   Calibration,
@@ -185,6 +186,8 @@ export interface Api {
   visionFindBoard(camera: string, spec: BoardSpec): Promise<BoardCalibration>;
   /** Show a chessboard on the practice cameras instead of parts. */
   visionPracticeBoard(on: boolean): Promise<VisionState>;
+  /** Measure the belt velocity under the job's camera by following its parts. Saves nothing. */
+  visionMeasureBelt(job: string, seconds?: number): Promise<BeltMeasurement>;
 
   // ── legacy import ──
   importLegacyScan(path?: string): Promise<LegacyScan>;
@@ -309,6 +312,7 @@ export const api: Api = {
   visionPractice: (belt) => invoke("vision_practice", { belt: belt ?? false }),
   visionFindBoard: (camera, spec) => invoke("vision_find_board", { camera, spec }),
   visionPracticeBoard: (on) => invoke("vision_practice_board", { on }),
+  visionMeasureBelt: (job, seconds) => invoke("vision_measure_belt", { job, seconds: seconds ?? null }),
 
   importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
   importLegacy: (request) => invoke("import_legacy", { request }),

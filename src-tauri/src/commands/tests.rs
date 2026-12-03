@@ -573,6 +573,16 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     );
     let belt = shell.ok("vision_practice", json!({ "belt": true }));
     assert_eq!(belt["belt"]["velocity"][0], 30.0);
+    // Half a second of a debug build's slow practice pictures may not follow a part long
+    // enough: a measurement, or a plain "invalid" saying why (the measuring is tested in
+    // deltax-vision).
+    match shell.call(
+        "vision_measure_belt",
+        json!({ "job": belt["id"], "seconds": 0.5 }),
+    ) {
+        Ok(measured) => assert!(measured["velocity"][0].is_number(), "{measured}"),
+        Err(error) => assert_eq!(error["code"], "invalidArgument", "{error}"),
+    }
     let job_id = practice["id"].as_str().expect("job id").to_string();
     let state = shell.ok("vision_state", json!({}));
     assert_eq!(state["cameras"][0]["kind"], "simulated");

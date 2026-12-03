@@ -6,6 +6,7 @@
 //! one; a program asks once per `detect`), so nothing runs when nobody looks.
 
 use crate::belt;
+use crate::belt_speed;
 use crate::calib;
 use crate::detect;
 use crate::frame::Frame;
@@ -514,6 +515,57 @@ impl VisionService {
         Ok((detection, shot.at))
     }
 
+    /// Measure how fast the belt under the job's camera runs: pictures one after the other
+    /// for `seconds`, the job's parts followed from picture to picture (robot mm). Nothing is
+    /// saved; the job's belt velocity is the caller's to set.
+    pub fn measure_belt(
+        &self,
+        job: &str,
+        seconds: f64,
+        tool: Option<[f64; 2]>,
+    ) -> Result<BeltMeasurement> {
+        let seconds = if seconds.is_finite() {
+            seconds.clamp(0.5, 10.0)
+        } else {
+            3.0
+        };
+        let wanted = self.job(job)?;
+        if !wanted.parts.iter().any(|p| p.enabled) {
+            return Err(Error::invalid(format!(
+                "Vision job \"{}\" has no parts to follow yet. Open Vision, step Parts.",
+                wanted.name
+            )));
+        }
+        let start = tokio::time::Instant::now();
+        // Also by the wall clock: a paused tokio clock (tests) never runs out.
+        let wall = Instant::now();
+        let mut sightings = Vec::new();
+        loop {
+            let (job, camera, shot) = self.shoot(job, tool)?;
+            let fit = self.fit_for(&camera, &shot.frame).ok_or_else(|| {
+                Error::invalid(format!(
+                    "The camera of vision job \"{}\" is not calibrated: the belt speed is measured in robot mm. Open Vision, step Calibration.",
+                    job.name
+                ))
+            })?;
+            let parts = locate(&shot.frame, &job, Some(&fit))
+                .into_iter()
+                .filter(|f| f.unclear.is_none())
+                .filter_map(|f| Some((f.part, [f.x?, f.y?])))
+                .collect();
+            sightings.push(belt_speed::Sighting {
+                at: shot.at.saturating_duration_since(start).as_secs_f64(),
+                parts,
+            });
+            if start.elapsed().as_secs_f64() >= seconds || wall.elapsed().as_secs_f64() >= seconds {
+                break;
+            }
+            // About 20 pictures a second: enough to follow parts, gentle on the camera.
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        belt_speed::measure(&sightings).map_err(Error::invalid)
+    }
+
     /// Make (or put back) the ready-made job on the practice camera: its parts taught from
     /// the scene and the camera calibrated, so the example program runs at once. With `belt`
     /// the job is on the practice belt: the same parts, riding past.
@@ -888,6 +940,27 @@ mod tests {
         let again = vision.practice(false).unwrap();
         assert_eq!(again.id, made.id);
         assert_eq!(vision.state().jobs.len(), 1);
+    }
+
+    #[test]
+    fn the_camera_measures_how_fast_the_practice_belt_really_runs() {
+        let vision = VisionService::new();
+        vision.practice(true).unwrap();
+        // The belt runs at 24 mm/s, not the 30 the job says, already full of parts.
+        let start = tokio::time::Instant::now();
+        vision.drive_practice_belt(Arc::new(move |at: tokio::time::Instant| {
+            Some(270.0 + 24.0 * at.saturating_duration_since(start).as_secs_f64())
+        }));
+        let m = vision.measure_belt(BELT_PRACTICE_JOB, 2.0, None).unwrap();
+        println!("{m:?}");
+        assert!((m.velocity[0] - 24.0).abs() < 0.3, "{m:?}");
+        assert!(m.velocity[1].abs() < 0.3, "{m:?}");
+        // Debug builds draw the practice picture slowly: a handful of pictures is enough.
+        assert!(m.tracks >= 2 && m.pictures >= 4, "{m:?}");
+        // A still table: nothing moves.
+        vision.practice(false).unwrap();
+        let still = vision.measure_belt(PRACTICE_JOB, 1.0, None).unwrap();
+        assert!(still.speed < 0.1, "{still:?}");
     }
 
     #[tokio::test(start_paused = true)]

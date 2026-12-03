@@ -496,7 +496,13 @@ example **Pick from a moving belt**, also made by **Create a pick program** for 
 does exactly this; start it on the practice belt.
 
 - **Measure the belt velocity in robot coordinates**, as for `SYNC`. A wrong speed makes the
-  robot miss parts more the longer it waits.
+  robot miss parts more the longer it waits: the error at the pick is about the distance
+  from the camera to the pick spot times how far off the speed is (1 % off over 400 mm is
+  4 mm). The easiest way is **Measure with the camera** in step 4: run the belt at its
+  working speed with a few parts on it and the robot out of the picture. The camera follows
+  the parts for 3 seconds and shows the velocity along robot X and Y, how many parts it
+  followed and how much they disagree; **Use this velocity** puts it in the job. Measure
+  again whenever the belt speed is changed.
 - **Choose the pick window** (`from` … `to`) inside the robot's reach and leave room: the
   robot needs time to get down to the part.
 - Without an encoder the belt must run steadily at the speed given: a belt that speeds up
