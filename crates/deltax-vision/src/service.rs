@@ -735,7 +735,7 @@ impl VisionService {
         tool: Option<[f64; 2]>,
     ) -> Result<BoardCalibration> {
         let frame = self.capture(camera, tool, tokio::time::Instant::now())?;
-        calib::board_calibration(&frame, spec).map_err(Error::invalid)
+        calib::board_calibration(&frame, spec).map_err(|e| Error::new(ErrorCode::NotFound, e))
     }
 }
 

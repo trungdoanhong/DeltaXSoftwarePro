@@ -730,6 +730,8 @@ export interface BoardCalibration {
   mmPerPx: number;
   /** Share of the picture diagonal the board spans. */
   coverage: number;
+  /** Markers read on a Delta X calibration sheet (ChArUco); 0 on a plain chessboard. */
+  markers?: number;
 }
 
 /** The camera → robot mapping of one camera, shared by every job on it. */

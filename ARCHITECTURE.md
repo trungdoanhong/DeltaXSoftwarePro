@@ -280,3 +280,11 @@ is right). Everything that maps pixels goes through `calib::Mapping` (matrix, le
 size), which undistorts first; detection measures blobs in mm through its local Jacobian
 when a part has `size_mm`. `deltax-vision/tests/board_calibration.rs` checks it against an
 exact model of a tilted camera with a bent lens.
+
+**Delta X ChArUco sheet.** `deltax-vision/src/charuco.rs` is tried before the plain chessboard
+search: adaptive threshold, dark four-sided blobs, a 6 × 6 cell read of each (DICT_4X4_50,
+any turn, 1 bit corrected), then each layout of Delta X Software 2 (4 × 4 squares and ≥ 5
+codes, 8 × 8 and ≥ 12; codes on the squares where (x + y) % 2 is 0 or 1) is fitted and the
+inner corners are predicted from the nearest codes and refined with `board::subpixel`. A
+sheet sets the spec's corner count itself; `BoardCalibration.markers` says how many codes
+were read (0 for a plain chessboard). Only a "no marker" result falls back to the plain search.

@@ -114,6 +114,10 @@ pub struct BoardCalibration {
     pub mm_per_px: f64,
     /// Share of the picture diagonal the board spans (small boards cannot measure the lens).
     pub coverage: f64,
+    /// Markers read on a Delta X calibration sheet (a ChArUco board); 0 on a plain
+    /// chessboard.
+    #[serde(default)]
+    pub markers: u32,
 }
 
 /// The camera → robot mapping of one camera. Belongs to the camera, shared by every job.

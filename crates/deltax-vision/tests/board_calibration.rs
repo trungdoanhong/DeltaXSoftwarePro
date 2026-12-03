@@ -289,3 +289,49 @@ fn parts_far_from_a_tilted_camera_keep_their_size_in_mm() {
         assert!(truth < 0.4, "disc at {at:?} is {truth:.3} mm off");
     }
 }
+
+#[test]
+fn a_delta_x_sheet_calibrates_without_counting_its_corners() {
+    let cam = camera();
+    // An 8 × 8 sheet of 30 mm squares, codes on the even squares.
+    let picture = deltax_vision::charuco::render(
+        8,
+        0,
+        30.0,
+        0.75,
+        &|b| cam.ideal(board_to_table([b[0] - 20.0, b[1] - 60.0])),
+        cam.lens,
+        SIZE,
+    );
+    // The corner count given is wrong on purpose: the sheet tells its own.
+    let spec = BoardSpec {
+        cols: 9,
+        rows: 6,
+        square_mm: 30.0,
+    };
+    let found = calib::board_calibration(&picture, spec).expect("sheet found");
+    println!(
+        "sheet: {} × {}, {} codes, lens {:?}, rms {:.3} mm, coverage {:.2}",
+        found.spec.cols, found.spec.rows, found.markers, found.lens, found.rms_mm, found.coverage
+    );
+    assert_eq!((found.spec.cols, found.spec.rows), (7, 7));
+    assert!(found.markers >= 28, "{}", found.markers);
+    assert!(
+        (found.lens[0] - cam.lens.k1).abs() < 0.03,
+        "{:?}",
+        found.lens
+    );
+    let calibration = calib::solved(Calibration {
+        points: vec![
+            point(&cam, [-140.0, -70.0], false),
+            point(&cam, [130.0, 75.0], false),
+        ],
+        image_size: Some(SIZE),
+        board: Some(found),
+        ..Calibration::default()
+    });
+    let mapping = calib::mapping(&calibration).unwrap().for_width(SIZE[0]);
+    let worst = worst_over_picture(&cam, &|p| mapping.apply(p));
+    println!("sheet + 2 marks: worst over the picture {worst:.3} mm");
+    assert!(worst < 0.5, "{worst}");
+}

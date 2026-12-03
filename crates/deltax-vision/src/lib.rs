@@ -18,6 +18,7 @@ pub mod board;
 pub mod calib;
 #[cfg(feature = "camera")]
 mod camera;
+pub mod charuco;
 pub mod detect;
 pub mod frame;
 pub mod scene;

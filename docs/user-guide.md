@@ -400,6 +400,13 @@ a wide lens bends straight lines, and between the points the error grows. Choose
 4. Take the board away if you like, then touch **two marks** far apart with the robot, as
    above (two board corners are fine). Add a third as a check point.
 
+**The Delta X calibration sheet** (squares with small black-and-white codes printed in the
+light ones, 4 × 4 or 8 × 8 squares) is recognised by itself: the app reads the codes, works
+out the board size and its corners, and sets the inner corners for you (3 × 3 or 7 × 7). Only
+the square size needs typing. The codes also let the sheet be found when part of it is cut
+off or in shadow. The 4 × 4 sheet is small: it places the table well but usually covers too
+little of the picture to measure the lens bend; use the 8 × 8 sheet for that.
+
 The result also shows the **board scale**: robot mm per board mm. It should be 1.000; far from
 it means the square size typed is wrong or the print was scaled. Parts taught after this
 calibration keep their size in mm, so a part far from a tilted camera (which looks smaller) is

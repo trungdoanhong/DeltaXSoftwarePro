@@ -291,8 +291,25 @@ pub fn board_calibration(
             "Give the board's inner corners (2 or more each way) and its square size.".into(),
         );
     }
-    let corners =
-        crate::board::find_corners(frame, spec.cols, spec.rows).map_err(|e| e.to_string())?;
+    // A Delta X calibration sheet tells its own size; then the corner count given is not
+    // needed. Without markers it is a plain chessboard of the size given.
+    let (spec, corners, markers) = match crate::charuco::find(frame) {
+        Ok(sheet) => {
+            let n = sheet.squares - 1;
+            let spec = deltax_contract::BoardSpec {
+                cols: n,
+                rows: n,
+                ..spec
+            };
+            (spec, sheet.corners, sheet.markers)
+        }
+        Err(sheet) if !sheet.starts_with("no marker") => return Err(sheet),
+        Err(_) => {
+            let corners = crate::board::find_corners(frame, spec.cols, spec.rows)
+                .map_err(|e| e.to_string())?;
+            (spec, corners, 0)
+        }
+    };
     let size = [frame.width, frame.height];
     let fit = crate::board::fit(&corners, spec.cols, spec.rows, spec.square_mm, size, true)
         .ok_or("The corners found do not fit a flat board.")?;
@@ -306,6 +323,7 @@ pub fn board_calibration(
         max_mm: fit.max_mm,
         mm_per_px: fit.mm_per_px,
         coverage: fit.coverage,
+        markers,
     })
 }
 

@@ -196,14 +196,14 @@ fn find_with_radius(
 // ---------------------------------------------------------------------------------------
 // The picture as grey levels.
 
-struct Grey {
-    w: usize,
-    h: usize,
-    px: Vec<f32>,
+pub(crate) struct Grey {
+    pub(crate) w: usize,
+    pub(crate) h: usize,
+    pub(crate) px: Vec<f32>,
 }
 
 impl Grey {
-    fn of(frame: &Frame) -> Self {
+    pub(crate) fn of(frame: &Frame) -> Self {
         let px = frame
             .rgb
             .chunks_exact(3)
@@ -217,7 +217,7 @@ impl Grey {
     }
 
     /// A light Gaussian blur (σ ≈ 1 px, binomial 1-4-6-4-1): takes sensor noise off.
-    fn blurred(&self) -> Self {
+    pub(crate) fn blurred(&self) -> Self {
         const K: [f32; 5] = [1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 1.0 / 16.0];
         let (w, h) = (self.w, self.h);
         let along = |get: &dyn Fn(usize) -> f32, i: usize, n: usize| -> f32 {
@@ -243,7 +243,7 @@ impl Grey {
     }
 
     /// Grey level at a point between pixels (bilinear), clamped to the picture.
-    fn at(&self, x: f64, y: f64) -> f64 {
+    pub(crate) fn at(&self, x: f64, y: f64) -> f64 {
         let x = x.clamp(0.0, (self.w - 1) as f64);
         let y = y.clamp(0.0, (self.h - 1) as f64);
         let (x0, y0) = (x.floor() as usize, y.floor() as usize);
@@ -488,7 +488,7 @@ fn rectangle(grid: &BTreeMap<Cell, usize>, c: &[[f64; 2]]) -> Option<Vec<Vec<[f6
 }
 
 /// Every square of the grid turns the same way (the grid does not fold over itself).
-fn unfolded(points: &[Vec<[f64; 2]>]) -> bool {
+pub(crate) fn unfolded(points: &[Vec<[f64; 2]>]) -> bool {
     let mut sign = 0.0f64;
     for a in 0..points.len() - 1 {
         for b in 0..points[0].len() - 1 {
@@ -570,7 +570,7 @@ fn sharpen(g: &Grey, points: &mut [Vec<[f64; 2]>]) {
 /// The point q where every image gradient in the window is at right angles to the line
 /// towards q: at a saddle each edge runs through the corner. Minimises
 /// Σ w·(∇I(p)·(q − p))² and repeats on the moved window until it moves < 0.005 px.
-fn subpixel(g: &Grey, start: [f64; 2], half: i32) -> Option<[f64; 2]> {
+pub(crate) fn subpixel(g: &Grey, start: [f64; 2], half: i32) -> Option<[f64; 2]> {
     let sigma = half as f64 * 0.6;
     let mut q = start;
     for _ in 0..30 {
@@ -611,7 +611,7 @@ fn subpixel(g: &Grey, start: [f64; 2], half: i32) -> Option<[f64; 2]> {
 
 /// The grid in the documented order: of the corners where a row of `cols` can start with the
 /// column direction counter-clockwise from it, the one nearest the picture's top-left.
-fn order(points: &[Vec<[f64; 2]>], cols: usize, rows: usize) -> Option<Vec<[f64; 2]>> {
+pub(crate) fn order(points: &[Vec<[f64; 2]>], cols: usize, rows: usize) -> Option<Vec<[f64; 2]>> {
     let (na, nb) = (points.len(), points[0].len());
     let mut best: Option<(f64, Vec<[f64; 2]>)> = None;
     for flip_a in [false, true] {
@@ -853,7 +853,7 @@ fn damped_step(jtj: [[f64; 2]; 2], jte: [f64; 2], lambda: f64, free: usize) -> O
 // Plane to plane mapping (as in calib, which keeps its own helpers private).
 
 /// Least-squares homography taking `from` onto `to` (normalised DLT, h33 = 1).
-fn homography(from: &[[f64; 2]], to: &[[f64; 2]]) -> Option<Matrix> {
+pub(crate) fn homography(from: &[[f64; 2]], to: &[[f64; 2]]) -> Option<Matrix> {
     if from.len() < 4 || from.len() != to.len() {
         return None;
     }
@@ -891,7 +891,7 @@ fn mul(a: &Matrix, b: &Matrix) -> Matrix {
 }
 
 /// `[[dx/du, dx/dv], [dy/du, dy/dv]]` of the mapping at `p`.
-fn jacobian(m: &Matrix, p: [f64; 2]) -> [[f64; 2]; 2] {
+pub(crate) fn jacobian(m: &Matrix, p: [f64; 2]) -> [[f64; 2]; 2] {
     let w = m[2][0] * p[0] + m[2][1] * p[1] + m[2][2];
     let at = calib::apply(m, p);
     [
@@ -1010,25 +1010,46 @@ pub fn render(
     lens: Lens,
     size: [u32; 2],
 ) -> Frame {
-    let (w, h) = (size[0].max(1), size[1].max(1));
-    let size = [w, h];
-    let mut frame = Frame::filled(w, h, [TABLE; 3]);
     if cols == 0 || rows == 0 || square_mm.is_nan() || square_mm <= 0.0 {
-        return frame;
+        return Frame::filled(size[0].max(1), size[1].max(1), [TABLE; 3]);
     }
     let sheet = Sheet {
         cols: cols as f64,
         rows: rows as f64,
         square: square_mm,
     };
-    // Board mm → ideal pixel, sampled over the whole sheet, then turned around.
     let s = square_mm;
+    render_sheet(
+        [-2.0 * s, -2.0 * s],
+        [(cols as f64 + 1.0) * s, (rows as f64 + 1.0) * s],
+        &|mm| sheet.shade(mm),
+        to_pixel,
+        lens,
+        size,
+    )
+}
+
+/// Draw any flat sheet: `shade` gives the grey level at a point of the sheet (mm), the
+/// sheet spans `from`..`to` (outside it the table shows through), seen through `to_pixel`
+/// and `lens` as in [`render`].
+pub(crate) fn render_sheet(
+    from: [f64; 2],
+    to: [f64; 2],
+    shade_at: &dyn Fn([f64; 2]) -> u8,
+    to_pixel: &dyn Fn([f64; 2]) -> [f64; 2],
+    lens: Lens,
+    size: [u32; 2],
+) -> Frame {
+    let (w, h) = (size[0].max(1), size[1].max(1));
+    let size = [w, h];
+    let mut frame = Frame::filled(w, h, [TABLE; 3]);
+    // Sheet mm → ideal pixel, sampled over the whole sheet, then turned around.
     let mut on_board = Vec::new();
     for i in 0..=6 {
         for j in 0..=6 {
             on_board.push([
-                -2.0 * s + (cols as f64 + 3.0) * s * i as f64 / 6.0,
-                -2.0 * s + (rows as f64 + 3.0) * s * j as f64 / 6.0,
+                from[0] + (to[0] - from[0]) * i as f64 / 6.0,
+                from[1] + (to[1] - from[1]) * j as f64 / 6.0,
             ]);
         }
     }
@@ -1051,7 +1072,11 @@ pub fn render(
             mm[0] + j[0][0] * miss[0] + j[0][1] * miss[1],
             mm[1] + j[1][0] * miss[0] + j[1][1] * miss[1],
         ];
-        sheet.shade(mm)
+        if (from[0]..=to[0]).contains(&mm[0]) && (from[1]..=to[1]).contains(&mm[1]) {
+            shade_at(mm)
+        } else {
+            TABLE
+        }
     };
     let (gw, gh) = (w as usize + 1, h as usize + 1);
     let mut corner = vec![0u8; gw * gh];

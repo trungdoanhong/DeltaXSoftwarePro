@@ -73,6 +73,12 @@ been run on real hardware yet.**
   **Measured on a modelled camera only** (25° tilt, a wide-angle lens bend): within 0.01 mm
   over the whole picture, against 11.6 mm for six touched points without the lens. Not yet
   tried with a real camera and a printed board.
+- The Delta X calibration sheet (ChArUco: squares with codes in them, 4 × 4 or 8 × 8, as
+  used by Delta X Software 2) is recognised by itself in the chessboard calibration: only its
+  square size is typed. A board that is not found now says so plainly. **Checked on one
+  picture of a real 4 × 4 sheet from a USB camera** (7 of 8 codes read, all 9 corners found)
+  and on modelled 4 × 4 and 8 × 8 sheets (8 × 8, tilted, bent lens: within 0.06 mm over the
+  picture); calibrating with it in the app has not been tried yet.
 - Vision on a belt with an encoder. A belt job can name an encoder (an X Encoder, or the X
   Conveyor's encoder input) with a scale; every picture is then stamped with the belt's
   position and `waitForPart` / `SYNC … AT` follow how far the belt really went, also when it

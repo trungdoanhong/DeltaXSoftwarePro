@@ -294,7 +294,10 @@ function BoardCard(props: {
     setFinding(true);
     setError(null);
     try {
-      save(await api.visionFindBoard(camera.id, spec));
+      const found = await api.visionFindBoard(camera.id, spec);
+      // A Delta X sheet tells its own size.
+      setSpec(found.spec);
+      save(found);
     } catch (e) {
       setError(toApiError(e));
     } finally {
@@ -332,13 +335,23 @@ function BoardCard(props: {
           </button>
         ) : null}
       </div>
-      {error ? <ErrorNote error={error} /> : null}
+      {error ? (
+        error.code === "notFound" ? (
+          <div className="vis-note warn" role="alert">
+            <strong>{t("vision.calib.board.notFound")}</strong>
+            <span className="small selectable"> {error.message}</span>
+          </div>
+        ) : (
+          <ErrorNote error={error} />
+        )
+      ) : null}
       {board ? (
         <>
           <dl className="vis-facts">
             <dt>{t("vision.calib.board.found")}</dt>
             <dd className="mono">
               {board.spec.cols} × {board.spec.rows} · {board.spec.squareMm} mm
+              {board.markers ? ` · ${t("vision.calib.board.sheet", { n: board.markers })}` : ""}
             </dd>
             <dt>{t("vision.calib.board.rms")}</dt>
             <dd className="mono">{mm(board.rmsMm)}</dd>
