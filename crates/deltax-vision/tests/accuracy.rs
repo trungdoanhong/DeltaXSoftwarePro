@@ -169,7 +169,7 @@ fn a_smaller_picture_of_the_same_camera_keeps_the_calibration() {
     let dir = tempfile::tempdir().unwrap();
     let vision = VisionService::new();
     vision.open(dir.path());
-    let practice = vision.practice().unwrap();
+    let practice = vision.practice(false).unwrap();
     let small = vision.scene().render(None).scaled_down(400);
     let path = dir.path().join("small.png");
     let mut png = Vec::new();

@@ -258,6 +258,11 @@ SYNC OFF                        ; back to normal moves
   shape beside the part.
 - The older form `G01 X… Y… SYNC` (a `SYNC` word at the end of a move) still works: it
   follows the belt for that line only, with the velocity of the last `SYNC (vx, vy, vz)`.
+- **`SYNC (vx, vy, vz) AT t`** follows the part from an earlier moment `t` (seconds on the
+  app's clock) instead of from the SYNC line: the coordinates are where the part lay at `t`.
+  This is how a program follows a part a camera saw a moment ago (see *Parts on a running
+  conveyor* in section 9). A moment more than a few hundredths of a second in the future is
+  refused.
 
 Known limits, so far measured only on the simulators (shape error below 0.06 mm at 40 mm/s
 on a Delta X 2 and a Delta X 3):
@@ -329,6 +334,8 @@ step shows a tick when it is done.
 
 **To try it without a camera**, press **Try with the practice camera**: you get a job named
 *Practice* on a drawn table with discs, bars and blocks, already taught and calibrated.
+**Try with the practice belt** gives a job named *Belt practice* instead: the same parts
+riding across the picture on a conveyor at 30 mm/s.
 
 ### 1. Image
 
@@ -382,6 +389,10 @@ Choose the **list name** programs will read, the **order** of the parts (nearest
 robot's centre, by X, by Y, or largest first) and, if you want, the most parts to return.
 **Take a picture and list the parts** shows exactly what a program would get.
 
+If the parts ride on a conveyor, tick **The parts ride on a conveyor** and give the belt
+speed along robot X and Y in mm/s (see *Parts on a running conveyor* below). The order
+**Soonest to leave the belt first** then puts first the part that will leave first.
+
 ### 5. Run
 
 When every step has its tick, the job is ready. In a program:
@@ -416,11 +427,58 @@ Good to know:
 - The camera must not see the robot's arm when the picture is taken: move the robot out of
   the picture before `detect`.
 - X and Y come from the camera; the height (Z) is yours to set in the program.
-- Parts that move (on a running conveyor) are not handled yet.
 - So far this has been measured on the practice camera only (parts found within 0.1 mm
   there); a real camera has only been checked for giving a live picture, on macOS. **Try
   it on a simulator first, then on the real robot at a low speed with nothing
   that can break under the tool.**
+
+### Parts on a running conveyor
+
+A camera over a running belt sees the same part in several pictures, and by the time the
+robot gets there the part has moved on. A job that knows the belt speed (step 4) handles
+both:
+
+- `detect` lists **only new parts**: a part already listed by an earlier picture of the same
+  job and list is left out. `#VisionLists.<list>.Known` says how many were left out.
+- Every part also gets `Time`, the moment the picture was taken (seconds on the app's clock),
+  and `Belt`, the belt velocity. X and Y are where the part lay **at that moment**.
+- `waitForPart("P", "X", from, to)` waits until part `P` has ridden to `from` along robot X
+  (or `"Y"`). If it is already past `to` when the wait starts, it does not wait and sets
+  `#VisionItems.P.Missed` to 1: too late, skip it.
+- `SYNC #VisionItems.P.Belt AT #VisionItems.P.Time` makes the robot follow the part from the
+  moment of its picture, so the part's X and Y can be used as they are.
+
+```
+detect("Belt practice", "BeltParts")          ; only parts not listed before
+FOR #I = 0 TO (#VisionLists.BeltParts.Count - 1)
+    readDetection("BeltParts", #I, "P")
+    waitForPart("P", "X", -60, 40)            ; until it rides into reach
+    IF #VisionItems.P.Missed == 0
+        SYNC #VisionItems.P.Belt AT #VisionItems.P.Time
+        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z-344 F200
+        G01 Z-387                             ; down onto the part, still following it
+        M03 D4
+        G04 P100
+        G01 Z-344
+        SYNC OFF
+        ; … place it …
+    ENDIF
+ENDFOR
+```
+
+Call `detect` again and again (in a `WHILE` loop) to see the parts that came since. The
+example **Pick from a moving belt**, also made by **Create a pick program** for a belt job,
+does exactly this; start it on the practice belt.
+
+- **Measure the belt velocity in robot coordinates**, as for `SYNC`. A wrong speed makes the
+  robot miss parts more the longer it waits.
+- **Choose the pick window** (`from` … `to`) inside the robot's reach and leave room: the
+  robot needs time to get down to the part.
+- The camera and the belt must run steadily: a belt that speeds up or slows down is not
+  followed. An encoder on the belt is not used yet.
+- So far measured on the simulator and the practice belt only: a Delta X 3 picked 6 parts
+  in a row, within 0.07 mm of each. **Try it on the simulator first, then on the real
+  robot at a low belt speed with the vacuum off.**
 
 ---
 

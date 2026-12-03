@@ -8,9 +8,11 @@ import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord } from "../../components/format";
 import { useT } from "../../i18n";
 import { CommitNumber, CommitText } from "./fields";
-import { LIST_NAME } from "./model";
+import { beltMoves, LIST_NAME } from "./model";
 
 const ORDERS: PickOrder[] = ["nearestRobot", "byX", "byY", "largest"];
+/** A new belt: the user gives its speed. */
+const STILL_BELT = { velocity: [0, 0] as [number, number] };
 
 interface Props {
   job: VisionJob;
@@ -58,6 +60,49 @@ export function OutputStep({ job, revision, saveJob }: Props) {
         <span className="small faint">{t("vision.output.list.hint", { list: output.list })}</span>
       </div>
       <div className="field">
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={job.belt !== null}
+            onChange={(e) =>
+              saveJob(
+                e.target.checked
+                  ? { ...job, belt: job.belt ?? STILL_BELT, output: { ...output, order: "firstToLeave" } }
+                  : { ...job, belt: null, output: { ...output, order: output.order === "firstToLeave" ? "nearestRobot" : output.order } },
+              )
+            }
+          />
+          {t("vision.output.belt")}
+        </label>
+        {job.belt ? (
+          <>
+            <div className="row vis-wrap">
+              {(["X", "Y"] as const).map((axis, i) => (
+                <span key={axis} className="row small">
+                  <span className="mono">{axis}</span>
+                  <CommitNumber
+                    value={job.belt!.velocity[i]}
+                    min={-2000}
+                    max={2000}
+                    unit="mm/s"
+                    width="120px"
+                    label={t("vision.output.belt.speed", { axis })}
+                    onCommit={(v) => {
+                      const velocity: [number, number] = [...job.belt!.velocity];
+                      velocity[i] = v ?? 0;
+                      saveJob({ ...job, belt: { velocity } });
+                    }}
+                  />
+                </span>
+              ))}
+            </div>
+            <p className={beltMoves(job.belt) ? "vis-note" : "vis-note warn"}>
+              {beltMoves(job.belt) ? t("vision.output.belt.hint") : t("vision.output.belt.still")}
+            </p>
+          </>
+        ) : null}
+      </div>
+      <div className="field">
         <label htmlFor="vis-order">{t("vision.output.order")}</label>
         <select
           id="vis-order"
@@ -65,7 +110,7 @@ export function OutputStep({ job, revision, saveJob }: Props) {
           value={output.order}
           onChange={(e) => saveJob({ ...job, output: { ...output, order: e.target.value as PickOrder } })}
         >
-          {ORDERS.map((order) => (
+          {(job.belt ? [...ORDERS, "firstToLeave" as const] : ORDERS).map((order) => (
             <option key={order} value={order}>
               {t(`vision.output.order.${order}`)}
             </option>

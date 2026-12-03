@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, VisionJob } from "../types";
-import { mockDetect, PRACTICE_JOB, SIM_CAMERA, visionMock as api } from "./vision";
+import { BELT_PRACTICE_JOB, beltPartsAt, mockDetect, PRACTICE_JOB, SIM_BELT_CAMERA, SIM_CAMERA, visionMock as api } from "./vision";
 import { fitCalibration } from "./vision/calib";
 import { SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
 
@@ -17,6 +17,7 @@ const blank = (name: string): VisionJob => ({
   id: "",
   name,
   camera: SIM_CAMERA,
+  belt: null,
   imageSize: null,
   region: null,
   parts: [],
@@ -124,5 +125,40 @@ describe("mock vision slice", () => {
     expect(fit!.maxMm).toBeGreaterThan(0.3);
     expect(fit!.checkMaxMm).toBeGreaterThan(0.2);
     expect(fit!.checkMaxMm).toBeLessThan(1.5);
+  });
+
+  describe("the practice belt", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("lists each part riding past once, with the moment of the picture", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const start = Date.now();
+      const job = await api.visionPractice(true);
+      expect(job.name).toBe(BELT_PRACTICE_JOB);
+      expect(job.camera).toBe(SIM_BELT_CAMERA);
+      expect(job.belt?.velocity).toEqual([30, 0]);
+      expect(job.output).toEqual({ list: "BeltParts", order: "firstToLeave", maxParts: null });
+      expect((await api.visionState()).cameras.map((c) => c.id)).toContain(SIM_BELT_CAMERA);
+
+      // Some time after the belt started: a few parts in view, furthest along first.
+      vi.setSystemTime(start + 9000);
+      const first = mockDetect(job.id);
+      expect(first.parts.length).toBeGreaterThanOrEqual(2);
+      expect(first.belt).toEqual([30, 0]);
+      expect(first.time).toBeCloseTo((start + 9000) / 1000, 6);
+      const xs = first.parts.map((p) => p.x!);
+      expect([...xs].sort((a, b) => b - a)).toEqual(xs);
+
+      // Half a second later the same parts are known: only one that came in since is new.
+      vi.setSystemTime(start + 9500);
+      expect(mockDetect(job.id).parts).toEqual([]);
+      vi.setSystemTime(start + 12000);
+      const next = mockDetect(job.id);
+      expect(next.parts.length).toBeLessThanOrEqual(1);
+      for (const part of [...first.parts, ...next.parts]) {
+        const at = start + (part === next.parts[0] ? 12000 : 9000);
+        expect(beltPartsAt(at).some((i) => Math.hypot(i.x - part.x!, i.y - part.y!) < 0.01)).toBe(true);
+      }
+    });
   });
 });

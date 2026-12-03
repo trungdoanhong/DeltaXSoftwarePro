@@ -178,7 +178,8 @@ export interface Api {
   /** What a program's `detect` gets: parts that may be picked, in pick order, robot mm. */
   visionDetect(job: string): Promise<Detection>;
   /** Make the ready-made job on the practice camera. */
-  visionPractice(): Promise<VisionJob>;
+  /** The ready-made practice job; with `belt`, on the practice belt. */
+  visionPractice(belt?: boolean): Promise<VisionJob>;
 
   // ── legacy import ──
   importLegacyScan(path?: string): Promise<LegacyScan>;
@@ -300,7 +301,7 @@ export const api: Api = {
   visionFrame: (job, options) => invoke("vision_frame", { job, options: options ?? null }),
   visionTeach: (job, sample) => invoke("vision_teach", { job, sample }),
   visionDetect: (job) => invoke("vision_detect", { job }),
-  visionPractice: () => invoke("vision_practice"),
+  visionPractice: (belt) => invoke("vision_practice", { belt: belt ?? false }),
 
   importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
   importLegacy: (request) => invoke("import_legacy", { request }),

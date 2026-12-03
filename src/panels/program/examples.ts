@@ -6,7 +6,7 @@ import type { ToolInfo, Workspace } from "../../api/types";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-export type ExampleId = "count" | "pick" | "smooth" | "glue" | "vision";
+export type ExampleId = "count" | "pick" | "smooth" | "glue" | "vision" | "visionBelt";
 
 export interface Example {
   id: ExampleId;
@@ -32,6 +32,7 @@ export const EXAMPLES: Example[] = [
   { id: "smooth", titleKey: "program.example.smooth.title", hintKey: "program.example.smooth.hint", nameKey: "program.example.smooth.name", moves: true },
   { id: "glue", titleKey: "program.example.glue.title", hintKey: "program.example.glue.hint", nameKey: "program.example.glue.name", moves: true },
   { id: "vision", titleKey: "program.example.vision.title", hintKey: "program.example.vision.hint", nameKey: "program.example.vision.name", moves: true },
+  { id: "visionBelt", titleKey: "program.example.visionBelt.title", hintKey: "program.example.visionBelt.hint", nameKey: "program.example.visionBelt.name", moves: true },
 ];
 
 /** Pad code so the comments line up in a column. */
@@ -290,10 +291,96 @@ export function visionExample(t: Translate, robot: ExampleRobot | null, source: 
   ].join("\n");
 }
 
+/** A pick window on a belt: parts are picked from `from` to `to` along robot `axis`. */
+export interface BeltWindow {
+  axis: "X" | "Y";
+  from: number;
+  to: number;
+}
+
+/** The job Vision makes with "Try with the practice belt", and its window. */
+export const PRACTICE_BELT: VisionSource & { window: BeltWindow } = {
+  job: "Belt practice",
+  list: "BeltParts",
+  window: { axis: "X", from: -60, to: 40 },
+};
+
+/**
+ * Pick parts off a moving conveyor that a Vision job watches. Each picture lists only new
+ * parts; the program waits until a part rides into the pick window, then follows it with
+ * `SYNC … AT` the moment of the picture, so the coordinates of the picture are used as they
+ * are.
+ */
+export function visionBeltExample(
+  t: Translate,
+  robot: ExampleRobot | null,
+  source: VisionSource & { window: BeltWindow } = PRACTICE_BELT,
+): string {
+  const p = pickPositions(robot?.workspace ?? null);
+  const vacuum = vacuumLines(robot?.tools ?? []);
+  const radius = robot?.workspace?.radius ?? 0;
+  const { list, window: w } = source;
+  return [
+    `; ${t("program.example.visionBelt.c1")}`,
+    `; ${t("program.example.visionBelt.c2", { job: source.job })}`,
+    `; ${t("program.example.vision.c3")}`,
+    `; ${t("program.example.vision.c4")}`,
+    "#Checked = 0",
+    "",
+    line("#Place.X = 0", t("program.example.vision.place")),
+    `#Place.Y = ${-Math.round((radius * 0.6) / 5) * 5}`,
+    line(`#From = ${w.from}`, t("program.example.visionBelt.from", { axis: w.axis })),
+    line(`#To = ${w.to}`, t("program.example.visionBelt.to")),
+    line(`#SafeZ = ${p.safeZ}`, t("program.example.pick.safeZ")),
+    line(`#PartZ = ${p.partZ}`, t("program.example.pick.partZ")),
+    line("#Speed = 200", t("program.example.visionBelt.speed")),
+    line("#Parts = 6", t("program.example.visionBelt.parts")),
+    "",
+    `assert(#Checked == 1, "${t("program.example.pick.assert")}")`,
+    "",
+    line("G28", t("program.example.pick.home")),
+    "G01 Z[#SafeZ] F[#Speed]",
+    "#Picked = 0",
+    "#Missed = 0",
+    "WHILE #Picked < #Parts",
+    `    ; ${t("program.example.visionBelt.look")}`,
+    `    detect("${source.job}", "${list}")`,
+    `    FOR #I = 0 TO (#VisionLists.${list}.Count - 1)`,
+    `        readDetection("${list}", #I, "P")`,
+    `        ; ${t("program.example.visionBelt.wait")}`,
+    `        waitForPart("P", "${w.axis}", #From, #To)`,
+    "        IF #VisionItems.P.Missed == 1",
+    "            #Missed = #Missed + 1",
+    "        ELSE",
+    `            ; ${t("program.example.visionBelt.follow")}`,
+    "            SYNC #VisionItems.P.Belt AT #VisionItems.P.Time",
+    "            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ] F[#Speed]",
+    "            G01 Z[#PartZ]",
+    `            ${line(vacuum.on, t("program.example.pick.on"))}`,
+    "            G04 P100",
+    "            G01 Z[#SafeZ]",
+    `            ${line("SYNC OFF", t("program.example.visionBelt.release"))}`,
+    `            ; ${t("program.example.pick.place")}`,
+    "            G01 X[#Place.X] Y[#Place.Y] F[#Speed]",
+    `            ${line(vacuum.off, t("program.example.pick.off"))}`,
+    "            #Picked = #Picked + 1",
+    "        ENDIF",
+    "    ENDFOR",
+    `    IF #VisionLists.${list}.Count == 0`,
+    `        ${line("delay(100)", t("program.example.visionBelt.again"))}`,
+    "    ENDIF",
+    "ENDWHILE",
+    "",
+    `logMessage("${t("program.example.visionBelt.done")}")`,
+    "",
+  ].join("\n");
+}
+
 /** The text of an example, with comments in the current language, written for `robot`. */
 export function exampleSource(id: ExampleId, t: Translate, robot: ExampleRobot | null = null): string {
   if (id === "count") return countExample(t);
   if (id === "glue") return glueExample(t, robot);
   if (id === "vision") return visionExample(t, robot);
+  if (id === "visionBelt") return visionBeltExample(t, robot);
   return id === "pick" ? pickExample(t, robot) : smoothExample(t, robot);
 }

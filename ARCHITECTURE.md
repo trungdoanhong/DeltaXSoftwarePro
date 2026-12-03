@@ -221,8 +221,9 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 
 ## Not in the scaffold yet
 
-Drawing, 3D cell view (see the brief). Vision has its first stage (parts lying still);
-moving parts on a conveyor, shape matching and vision tools for AI clients are still to come.
+Drawing, 3D cell view (see the brief). Vision finds parts lying still and parts on a belt
+running at a known speed; encoder-driven belts, shape matching and vision tools for AI
+clients are still to come.
 
 ## Vision
 
@@ -236,3 +237,16 @@ GScript extension, which writes `VisionLists.<list>` and `VisionItems.<item>` th
 `VarStore`. The practice camera shows the tool of a connected simulated robot, so the whole
 path — teach, calibrate, detect, pick — runs in tests without hardware
 (`crates/deltax-vision/tests/accuracy.rs`, `crates/deltax-core/tests/vision.rs`).
+
+**Moving belts.** One clock ties camera and robot together: `DeviceManager::clock_s()`
+(tokio `Instant` seconds since the manager started) is the `now_s` the robot tracking plans
+on, and `clock_at(instant)` converts the moment a picture was taken. A job with
+`belt: Some(Belt { velocity })` makes `detect` stamp every part with that moment (`Time`)
+and the velocity (`Belt`), and remember per job and list what it listed, matched by type and
+predicted position, so each part is listed once (`vision_ext.rs`, forgotten after 3 missed
+pictures). `SYNC (v) AT t` anchors the tracked object frame at `t` instead of the moment the
+line is accepted (`deltax-protocol/src/family/robot/tracking.rs`); `waitForPart` sleeps on
+the same clock. The practice belt (`sim:belt`, `deltax-vision/src/belt.rs`) knows where every
+part is at any moment, so `crates/deltax-core/tests/vision_belt.rs` runs the app's example
+program on a simulator under paused tokio time and measures the tool against the parts every
+millisecond. `Engine::with_links` lets such tests keep the simulators they open.

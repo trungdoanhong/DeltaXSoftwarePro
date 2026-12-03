@@ -236,7 +236,7 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
     doc.source,
     {
       getVar: (name) => db.vars.get(name)?.value,
-      detect: async (job) => mockDetect(job),
+      detect: async (job, list) => mockDetect(job, list),
       setVar: (name, value) => writeVar(name, value),
       varNames: () => db.vars.keys(),
       output: (level, line, text) => output(id, level, line, text),

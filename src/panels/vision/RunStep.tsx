@@ -6,9 +6,9 @@ import { useT } from "../../i18n";
 import { programInsert } from "../../store/programInsert";
 import { ui } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
-import { visionExample } from "../program/examples";
+import { visionBeltExample, visionExample } from "../program/examples";
 import { newProgramWith } from "../program/programActions";
-import { detectLine, usageLines, type StepId, type StepState } from "./model";
+import { beltMoves, beltWindow, detectLine, usageLines, type StepId, type StepState } from "./model";
 
 interface Props {
   job: VisionJob;
@@ -38,9 +38,12 @@ export function RunStep({ job, states, goTo }: Props) {
     else ui.toast("info", t("vision.run.noProgram"));
   };
   const create = async () => {
-    const made = await newProgramWith(t("program.example.vision.name"), (robot) =>
-      visionExample(t, robot, { job: job.name, list: job.output.list }),
-    );
+    const source = { job: job.name, list: job.output.list };
+    const made = beltMoves(job.belt)
+      ? await newProgramWith(t("program.example.visionBelt.name"), (robot) =>
+          visionBeltExample(t, robot, { ...source, window: beltWindow(job.belt!) }),
+        )
+      : await newProgramWith(t("program.example.vision.name"), (robot) => visionExample(t, robot, source));
     if (!made) return;
     openPanel("program");
     ui.toast("success", t("vision.run.created"));
@@ -69,7 +72,7 @@ export function RunStep({ job, states, goTo }: Props) {
       <div className="field">
         <span className="label">{t("vision.run.use")}</span>
         <pre className="vis-code selectable">{lines.join("\n")}</pre>
-        <p className="vis-note">{t("vision.run.use.hint")}</p>
+        <p className="vis-note">{t(beltMoves(job.belt) ? "vision.run.use.beltHint" : "vision.run.use.hint")}</p>
         <div className="row vis-wrap">
           <button type="button" className="btn sm" onClick={() => void copy()}>
             {copied ? t("common.copied") : t("common.copy")}

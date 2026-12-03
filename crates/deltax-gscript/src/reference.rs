@@ -169,8 +169,8 @@ const KEYWORDS: [(&str, &str, &str, &str); 30] = [
     ),
     (
         "SYNC",
-        "SYNC [robotId] (vx, vy, vz) | SYNC [robotId] OFF",
-        "Make a robot follow a conveyor that moves at (vx, vy, vz) mm/s. From this line on, the coordinates of the moves are on the object the belt carries, as it lay when SYNC ran, and F is the speed along the object; G02/G03 and G04 stay on the object too. SYNC OFF ends it (the app does it when the program ends). Without a robot named, SYNC goes to the robot the program's moves go to. Jog, Go to and G91 wait for SYNC OFF; Home and STOP end it.",
+        "SYNC [robotId] (vx, vy, vz) [AT t] | SYNC [robotId] OFF",
+        "Make a robot follow a conveyor that moves at (vx, vy, vz) mm/s. From this line on, the coordinates of the moves are on the object the belt carries, as it lay when SYNC ran, and F is the speed along the object; G02/G03 and G04 stay on the object too. With AT t the coordinates are where the object lay at moment t instead: give a vision part's #VisionItems.P.Time to pick it where the picture saw it. SYNC OFF ends it (the app does it when the program ends). Without a robot named, SYNC goes to the robot the program's moves go to. Jog, Go to and G91 wait for SYNC OFF; Home and STOP end it.",
         "SYNC (0, 120, 0)\nG01 X10 Y0 Z-300 F50\nSYNC OFF",
     ),
     (

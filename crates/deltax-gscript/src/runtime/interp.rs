@@ -893,7 +893,7 @@ impl Interp {
                 arguments,
             } => self.run_primitive(primitive, call, arguments).await?,
             Stmt::Plugin { name, arguments } => self.run_plugin(name, arguments).await?,
-            Stmt::Sync { device, vector } => {
+            Stmt::Sync { device, vector, at } => {
                 let off = vector.eq_ignore_ascii_case("OFF");
                 let vector = if off {
                     "OFF".to_string()
@@ -916,7 +916,20 @@ impl Interp {
                 } else {
                     device.clone()
                 };
-                self.send(&device, &format!("SYNC {vector}"), None).await?;
+                let line = match at {
+                    Some(_) if off => return Err("SYNC OFF takes no AT.".into()),
+                    Some(at) => {
+                        let at = at.trim();
+                        let at = at
+                            .strip_prefix('[')
+                            .and_then(|a| a.strip_suffix(']'))
+                            .unwrap_or(at);
+                        let seconds = self.number_argument(&Argument::new(at)).await?;
+                        format!("SYNC {vector} AT {seconds:.4}")
+                    }
+                    None => format!("SYNC {vector}"),
+                };
+                self.send(&device, &line, None).await?;
                 self.pc += 1;
             }
             Stmt::Select { device } => {

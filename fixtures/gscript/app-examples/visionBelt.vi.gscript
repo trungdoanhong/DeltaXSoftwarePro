@@ -1,0 +1,51 @@
+; Gắp vật trên băng tải đang chạy: mỗi ảnh chỉ liệt kê vật mới, mỗi vật được gắp khi nó chạy vào tầm với.
+; Chương trình hỏi job Vision Belt practice, job này biết tốc độ băng tải. SYNC … AT bám theo vật từ thời điểm chụp ảnh của nó.
+; Các độ cao và chỗ đặt chỉ là điểm khởi đầu. Hãy kiểm tra cho robot và mặt bàn CỦA BẠN,
+; rồi sửa dòng kế tiếp thành #Checked = 1.
+#Checked = 0
+
+#Place.X = 0         ; chỗ đặt vật, nằm ngoài ảnh
+#Place.Y = -100
+#From = -60          ; vật được gắp khi chạy tới X = #From …
+#To = 40             ; … và bỏ qua khi đã quá #To: muộn rồi
+#SafeZ = -344        ; độ cao di chuyển, mm
+#PartZ = -387        ; độ cao của vật, mm
+#Speed = 200         ; tốc độ dọc theo vật, mm/s
+#Parts = 6           ; dừng sau khi gắp chừng này vật
+
+assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đặt #Checked = 1")
+
+G28                  ; về gốc trước
+G01 Z[#SafeZ] F[#Speed]
+#Picked = 0
+#Missed = 0
+WHILE #Picked < #Parts
+    ; chụp một ảnh: chỉ những vật chưa liệt kê trước đó
+    detect("Belt practice", "BeltParts")
+    FOR #I = 0 TO (#VisionLists.BeltParts.Count - 1)
+        readDetection("BeltParts", #I, "P")
+        ; chờ vật chạy vào vùng gắp
+        waitForPart("P", "X", #From, #To)
+        IF #VisionItems.P.Missed == 1
+            #Missed = #Missed + 1
+        ELSE
+            ; bám theo vật từ chỗ ảnh đã thấy nó
+            SYNC #VisionItems.P.Belt AT #VisionItems.P.Time
+            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ] F[#Speed]
+            G01 Z[#PartZ]
+            M03 D4               ; bật hút
+            G04 P100
+            G01 Z[#SafeZ]
+            SYNC OFF             ; thôi bám băng tải
+            ; đặt
+            G01 X[#Place.X] Y[#Place.Y] F[#Speed]
+            M05                  ; tắt hút
+            #Picked = #Picked + 1
+        ENDIF
+    ENDFOR
+    IF #VisionLists.BeltParts.Count == 0
+        delay(100)           ; chưa có vật mới: lát nữa chụp lại
+    ENDIF
+ENDWHILE
+
+logMessage("Đã gắp xong các vật trên băng tải")

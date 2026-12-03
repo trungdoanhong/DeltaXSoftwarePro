@@ -41,14 +41,16 @@ pub struct Scene {
     /// Robot position under the middle of the picture, mm.
     pub centre: [f64; 2],
     pub items: Vec<SceneItem>,
+    /// The empty table.
+    table: Frame,
     /// The table and the parts, without the tool.
     base: Frame,
 }
 
-const RED: [u8; 3] = [208, 52, 44];
-const BLUE: [u8; 3] = [44, 96, 206];
-const GREEN: [u8; 3] = [52, 168, 84];
-const WHITE: [u8; 3] = [232, 232, 226];
+pub(crate) const RED: [u8; 3] = [208, 52, 44];
+pub(crate) const BLUE: [u8; 3] = [44, 96, 206];
+pub(crate) const GREEN: [u8; 3] = [52, 168, 84];
+pub(crate) const WHITE: [u8; 3] = [232, 232, 226];
 const TABLE: [u8; 3] = [58, 60, 64];
 const TOOL: [u8; 3] = [250, 204, 21];
 
@@ -109,9 +111,13 @@ impl Scene {
             turn: 2.0,
             centre: [6.0, -4.0],
             items,
+            table: Frame::filled(1, 1, TABLE),
             base: Frame::filled(1, 1, TABLE),
         };
-        scene.base = scene.draw_base();
+        scene.table = scene.draw_table();
+        let mut base = scene.table.clone();
+        scene.paint_items(&mut base, &scene.items);
+        scene.base = base;
         scene
     }
 
@@ -145,15 +151,27 @@ impl Scene {
     /// The picture, with the robot's tool at `tool` (robot X, Y) when given and in view.
     pub fn render(&self, tool: Option<[f64; 2]>) -> Frame {
         let mut frame = self.base.clone();
+        self.paint_tool(&mut frame, tool);
+        frame
+    }
+
+    /// The same camera over other parts: the table with `items` on it (the practice belt).
+    pub fn render_items(&self, items: &[SceneItem], tool: Option<[f64; 2]>) -> Frame {
+        let mut frame = self.table.clone();
+        self.paint_items(&mut frame, items);
+        self.paint_tool(&mut frame, tool);
+        frame
+    }
+
+    fn paint_tool(&self, frame: &mut Frame, tool: Option<[f64; 2]>) {
         if let Some([x, y]) = tool {
             // A ring with a dot: the dot is the point to click.
             let ring = 5.0;
-            self.paint(&mut frame, x, y, ring + 1.0, |dx, dy| {
+            self.paint(frame, x, y, ring + 1.0, |dx, dy| {
                 let r = dx.hypot(dy);
                 (r <= 1.0 || (r >= ring - 0.9 && r <= ring)).then_some(TOOL)
             });
         }
-        frame
     }
 
     /// The calibration a careful user would get: four robot positions and their pixels.
@@ -173,7 +191,7 @@ impl Scene {
         })
     }
 
-    fn draw_base(&self) -> Frame {
+    fn draw_table(&self) -> Frame {
         let mut frame = Frame::filled(self.width, self.height, TABLE);
         let (w, h) = (self.width as f64, self.height as f64);
         for y in 0..self.height {
@@ -181,13 +199,17 @@ impl Scene {
                 frame.set(x, y, lit(TABLE, x, y, w, h));
             }
         }
-        for item in &self.items {
+        frame
+    }
+
+    fn paint_items(&self, frame: &mut Frame, items: &[SceneItem]) {
+        for item in items {
             let (c, s) = (item.angle.to_radians().cos(), item.angle.to_radians().sin());
             let reach = match item.shape {
                 Shape::Disc(d) => d / 2.0,
                 Shape::Bar(l, wd) => (l / 2.0).hypot(wd / 2.0),
             };
-            self.paint(&mut frame, item.x, item.y, reach, |dx, dy| {
+            self.paint(frame, item.x, item.y, reach, |dx, dy| {
                 let inside = match item.shape {
                     Shape::Disc(d) => dx.hypot(dy) <= d / 2.0,
                     Shape::Bar(l, wd) => {
@@ -199,7 +221,6 @@ impl Scene {
                 inside.then_some(item.color)
             });
         }
-        frame
     }
 
     /// Paint around robot position (x, y): `color_at` gets the offset from it in mm and says

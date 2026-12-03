@@ -76,13 +76,22 @@ impl Engine {
 
     /// Like [`Engine::new`] with an explicit projects folder (tests, headless runs).
     pub async fn with_dirs(data_dir: PathBuf, projects_dir: PathBuf) -> Result<Arc<Self>> {
+        Self::with_links(data_dir, projects_dir, Arc::new(EngineLinks::new())).await
+    }
+
+    /// Like [`Engine::with_dirs`], opening device links with `links` (a test that keeps
+    /// the simulators it connects to, to look at them).
+    pub async fn with_links(
+        data_dir: PathBuf,
+        projects_dir: PathBuf,
+        links: Arc<dyn LinkOpener>,
+    ) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&data_dir)?;
         std::fs::create_dir_all(&projects_dir)?;
         let bus = Bus::new();
         let settings = SettingsStore::load(&data_dir, bus.clone())?;
         let project = ProjectStore::open_last_or_default(&data_dir, &projects_dir, bus.clone())?;
         let profiles = Arc::new(ProfileRegistry::builtin());
-        let links: Arc<dyn LinkOpener> = Arc::new(EngineLinks::new());
         let devices = DeviceManager::new(bus.clone(), links, profiles.clone());
         devices.set_safety(settings.get().safety);
         devices.replace_all(project.devices()).await;
@@ -93,11 +102,11 @@ impl Engine {
             devices: devices.clone(),
             cell: devices.cell(),
             vars: project.clone(),
-            extensions: vec![Arc::new(vision_ext::VisionExtension {
-                vision: vision.clone(),
-                devices: devices.clone(),
-                vars: project.clone(),
-            })],
+            extensions: vec![Arc::new(vision_ext::VisionExtension::new(
+                vision.clone(),
+                devices.clone(),
+                project.clone(),
+            ))],
         });
         let mcp = settings.get().mcp;
         Ok(Arc::new(Self {
@@ -777,10 +786,19 @@ impl Engine {
         vision_ext::blocking(move || vision.detect(&job, tool)).await
     }
 
-    /// Make the ready-made job on the practice camera (parts taught, camera calibrated).
-    pub fn vision_practice(&self, origin: CommandOrigin) -> Result<VisionJob> {
+    /// Where the parts on the practice belt are at `at` (tests compare picks with it).
+    pub fn practice_belt_parts(
+        &self,
+        at: tokio::time::Instant,
+    ) -> Vec<deltax_vision::belt::BeltPart> {
+        self.vision.belt_parts(at)
+    }
+
+    /// Make the ready-made job on the practice camera (parts taught, camera calibrated);
+    /// with `belt`, on the practice belt.
+    pub fn vision_practice(&self, belt: bool, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
-        self.vision.practice()
+        self.vision.practice(belt)
     }
 
     // ───────────────────────────── project ─────────────────────────────

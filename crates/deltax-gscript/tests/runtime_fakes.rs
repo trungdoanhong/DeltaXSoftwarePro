@@ -326,6 +326,28 @@ async fn sync_without_a_robot_follows_with_the_robot_of_the_run() {
     );
 }
 
+/// `SYNC … AT t`: the moment the coordinates are for (a picture's capture time) goes along,
+/// worked out from the program's values.
+#[tokio::test(start_paused = true)]
+async fn sync_at_sends_the_moment_the_object_lay_there() {
+    let rig = Rig::new();
+    let source = "#P.Time = 12.5\n#Belt.Y = 30\n\
+                  SYNC (0, #Belt.Y, 0) AT #P.Time + 0.25\n\
+                  G01 X10 F40\n\
+                  SYNC robot0 (0, 30, 0) at [#P.Time]\n\
+                  SYNC OFF\n";
+    rig.run_ok("at", source).await;
+    assert_eq!(
+        rig.sent(),
+        vec![
+            "robot0:SYNC (0, 30, 0) AT 12.7500",
+            "robot0:G01 X10 F40",
+            "robot0:SYNC (0,30,0) AT 12.5000",
+            "robot0:SYNC OFF",
+        ]
+    );
+}
+
 // ───────────────────────────── Device errors ─────────────────────────────
 
 #[tokio::test(start_paused = true)]

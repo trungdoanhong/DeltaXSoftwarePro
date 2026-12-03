@@ -114,7 +114,7 @@ async fn a_program_goes_to_every_part_the_camera_sees() {
         .any(|item| item.name == "detect"));
 
     let job = engine
-        .vision_practice(CommandOrigin::Manual)
+        .vision_practice(false, CommandOrigin::Manual)
         .expect("practice job");
     assert_eq!(job.name, "Practice");
     let seen = engine.vision_detect("Practice").await.expect("a detection");
@@ -228,7 +228,7 @@ async fn vision_follows_the_project_and_ai_needs_permission_to_change_it() {
     let dir = tempfile::tempdir().expect("temp dir");
     let engine = open_engine(&dir).await;
     engine
-        .vision_practice(CommandOrigin::Manual)
+        .vision_practice(false, CommandOrigin::Manual)
         .expect("practice job");
     assert_eq!(engine.vision_state().jobs.len(), 1);
     assert_eq!(engine.vision_state().setups.len(), 1);

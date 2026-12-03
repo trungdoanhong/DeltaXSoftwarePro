@@ -5,7 +5,7 @@ import { ToyRunner, type RunnerHost } from "../../api/mock/programs/runner";
 import { mockDetect, visionMock } from "../../api/mock/vision";
 import { SCENE_ITEMS } from "../../api/mock/vision/scene";
 import { program } from "../../i18n/program";
-import { EXAMPLES, exampleSource, pickPositions, vacuumLines, visionExample, type ExampleRobot } from "./examples";
+import { EXAMPLES, exampleSource, pickPositions, vacuumLines, visionBeltExample, visionExample, type ExampleRobot } from "./examples";
 import { deviceUse } from "./runGate";
 
 const languages = ["en", "vi"] as const;
@@ -322,5 +322,63 @@ describe("the pick-what-the-camera-sees example", () => {
     const { result, sent } = await run(source, camera);
     expect(result.outcome).toBe("failed");
     expect(sent).not.toContain("M03");
+  });
+});
+
+describe("the pick-from-a-moving-belt example", () => {
+  /** A camera over a belt at 30 mm/s along X that sees two new parts, already in the window, then nothing. */
+  function beltCamera() {
+    let pictures = 0;
+    const camera: Partial<RunnerHost> = {
+      detect: async () => {
+        pictures++;
+        const part = (x: number, y: number) => ({
+          part: 1, name: "Disc", u: 0, v: 0, width: 80, length: 80, angle: null, score: 1, unclear: null,
+          x, y, widthMm: 20, lengthMm: 20, angleRobot: null,
+        });
+        return {
+          job: "job-1", list: "BeltParts", frameId: pictures, capturedMs: Date.now(), unclear: 0,
+          parts: pictures === 1 ? [part(10, 5), part(-20, -15)] : [],
+          time: Date.now() / 1000, belt: [30, 0] as [number, number],
+        };
+      },
+    };
+    return camera;
+  }
+
+  it("stops before it takes a picture or sends anything until the positions are checked", async () => {
+    for (const lang of languages) {
+      const { result, sent } = await run(exampleSource("visionBelt", translator(lang), robot), beltCamera());
+      expect(result.outcome).toBe("failed");
+      expect(sent).toEqual([]);
+    }
+  });
+
+  it("follows each part from the moment of its picture and lets go before placing it", async () => {
+    const source = exampleSource("visionBelt", translator("en"), robot)
+      .replace("#Checked = 0", "#Checked = 1")
+      .replace("#Parts = 6", "#Parts = 2");
+    const { result, sent, vars } = await run(source, beltCamera());
+    expect(result).toEqual({ outcome: "completed" });
+    expect(vars.get("Picked")).toEqual({ type: "number", value: 2 });
+    const syncs = sent.filter((text) => text.startsWith("SYNC"));
+    expect(syncs).toHaveLength(4);
+    expect(syncs[0]).toMatch(/^SYNC \(30, 0, 0\) AT \d+\.\d{4}$/);
+    expect(syncs[1]).toBe("SYNC OFF");
+    // The part is reached at its picture coordinates: the robot adds the belt's travel.
+    const after = sent[sent.indexOf(syncs[0]) + 1];
+    expect(after).toMatch(/^G01 X10 Y5 Z/);
+  });
+
+  it("waits along the axis and window it was written for", () => {
+    const source = visionBeltExample(translator("en"), robot, {
+      job: "Line 2",
+      list: "OnBelt",
+      window: { axis: "Y", from: 80, to: -30 },
+    });
+    expect(source).toContain('detect("Line 2", "OnBelt")');
+    expect(source).toContain("#From = 80");
+    expect(source).toContain('waitForPart("P", "Y", #From, #To)');
+    expect(validateGScript(source).diagnostics).toEqual([]);
   });
 });

@@ -59,6 +59,15 @@ been run on real hardware yet.**
   camera has only been seen to give a live picture (an iPhone used as a camera on macOS,
   1280 × 720); finding parts under real light, calibrating and picking with a real robot
   have not been tried yet, and neither have cameras on Windows and Linux.
+- Vision on a running conveyor. A job can carry the belt velocity; `detect` then lists only
+  parts no earlier picture listed, each with the moment of its picture (`Time`) and the belt
+  velocity (`Belt`). `SYNC (vx, vy, vz) AT t` follows a part from that moment, and
+  `waitForPart("P", "X", from, to)` waits until it rides into the pick window (`Missed` when
+  it is already past). A *Soonest to leave the belt first* order, a practice belt (parts
+  riding across the practice camera at 30 mm/s), a *Pick from a moving belt* example and a
+  guide section. **Measured on the Delta X 3 simulator only**: 6 parts picked in a row, the
+  tool within 0.07 mm of each part at the bottom. No encoder yet: the belt must run at a
+  steady, known speed.
 - The console is no longer open by default (it is under *+ Add panel*).
 - A user guide ([docs/user-guide.md](docs/user-guide.md)), with a section on moving
   smoothly through many points, and a *Smooth path* example program that runs a wave of

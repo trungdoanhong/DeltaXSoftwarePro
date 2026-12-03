@@ -191,11 +191,12 @@ pub enum Stmt {
         target: String,
     },
     SubprogramReturn,
-    /// `SYNC [robotN] (vx, vy, vz)` / `SYNC [robotN] OFF`. An empty `device` means the
-    /// robot the program's plain G-code goes to.
+    /// `SYNC [robotN] (vx, vy, vz) [AT t]` / `SYNC [robotN] OFF`. An empty `device` means
+    /// the robot the program's plain G-code goes to; `at` is the expression after `AT`.
     Sync {
         device: String,
         vector: String,
+        at: Option<String>,
     },
     Select {
         device: String,
@@ -806,19 +807,13 @@ pub fn parse_plain(text: &str, program: &Program) -> Stmt {
         }
         "M99" => Stmt::SubprogramReturn,
         "SYNC" if tokens.len() > 2 && tokens[1].to_ascii_lowercase().contains("robot") => {
-            Stmt::Sync {
-                device: tokens[1].to_ascii_lowercase(),
-                vector: tokens[2..].concat(),
-            }
+            sync_statement(tokens[1].to_ascii_lowercase(), &tokens[2..])
         }
         "SYNC"
             if tokens.len() > 1
-                && (tokens[1].starts_with('(') || tokens[1].eq_ignore_ascii_case("OFF")) =>
+                && (tokens[1].starts_with(['(', '#']) || tokens[1].eq_ignore_ascii_case("OFF")) =>
         {
-            Stmt::Sync {
-                device: String::new(),
-                vector: tokens[1..].concat(),
-            }
+            sync_statement(String::new(), &tokens[1..])
         }
         "SELECT" => match tokens.get(1) {
             Some(device) => Stmt::Select {
@@ -917,6 +912,22 @@ fn parse_local(text: &str) -> Stmt {
     Stmt::Local { name, init }
 }
 
+/// `SYNC` after its robot: the velocity, and the moment after `AT` when there is one.
+fn sync_statement(device: String, words: &[&str]) -> Stmt {
+    match words.iter().position(|w| w.eq_ignore_ascii_case("AT")) {
+        Some(at) => Stmt::Sync {
+            device,
+            vector: words[..at].concat(),
+            at: Some(words[at + 1..].join(" ")),
+        },
+        None => Stmt::Sync {
+            device,
+            vector: words.concat(),
+            at: None,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -975,13 +986,19 @@ mod tests {
             }
         ));
         assert!(
-            matches!(stmt("SYNC robot0 (10, 0, 0)"), Stmt::Sync { vector, .. } if vector == "(10,0,0)")
+            matches!(stmt("SYNC robot0 (10, 0, 0)"), Stmt::Sync { vector, at: None, .. } if vector == "(10,0,0)")
         );
         assert!(
-            matches!(stmt("SYNC (#Belt.X, 0, 0)"), Stmt::Sync { device, vector } if device.is_empty() && vector == "(#Belt.X,0,0)")
+            matches!(stmt("SYNC (#Belt.X, 0, 0)"), Stmt::Sync { device, vector, .. } if device.is_empty() && vector == "(#Belt.X,0,0)")
         );
         assert!(
-            matches!(stmt("SYNC OFF"), Stmt::Sync { device, vector } if device.is_empty() && vector == "OFF")
+            matches!(stmt("SYNC OFF"), Stmt::Sync { device, vector, .. } if device.is_empty() && vector == "OFF")
+        );
+        assert!(
+            matches!(stmt("SYNC #Belt at #P.Time + 1"), Stmt::Sync { vector, at: Some(at), .. } if vector == "#Belt" && at == "#P.Time + 1")
+        );
+        assert!(
+            matches!(stmt("SYNC robot1 (0, 30, 0) AT #t"), Stmt::Sync { device, at: Some(at), .. } if device == "robot1" && at == "#t")
         );
         assert!(matches!(
             stmt("FOR #i = 1 TO 3 STEP 2"),

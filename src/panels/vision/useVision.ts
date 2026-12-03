@@ -22,7 +22,7 @@ export interface Vision {
   saveJob: (job: VisionJob) => Promise<VisionJob | null>;
   deleteJob: (id: string) => Promise<void>;
   setCalibration: (camera: string, calibration: Calibration) => Promise<void>;
-  practice: () => Promise<VisionJob | null>;
+  practice: (belt?: boolean) => Promise<VisionJob | null>;
 }
 
 export function useVision(): Vision {
@@ -107,9 +107,9 @@ export function useVision(): Vision {
     [reload],
   );
 
-  const practice = useCallback(async () => {
+  const practice = useCallback(async (belt?: boolean) => {
     try {
-      const job = await api.visionPractice();
+      const job = await api.visionPractice(belt);
       await reload();
       setRevision((n) => n + 1);
       return job;

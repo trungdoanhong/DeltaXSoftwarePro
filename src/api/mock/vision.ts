@@ -16,10 +16,32 @@ import type {
 } from "../types";
 import { db, delay, fail, now, type VisionApi } from "./state";
 import { applyMatrix, solved } from "./vision/calib";
-import { angleOnScreen, renderScene, SCENE, SCENE_ITEMS, sizePx, toPixel, type SceneItem } from "./vision/scene";
+import {
+  angleOnScreen,
+  BELT_VELOCITY,
+  beltItems,
+  beltPicture,
+  renderItems,
+  renderScene,
+  SCENE,
+  SCENE_ITEMS,
+  sizePx,
+  toPixel,
+  type SceneItem,
+} from "./vision/scene";
 
 export const SIM_CAMERA = "sim";
+export const SIM_BELT_CAMERA = "sim:belt";
 export const PRACTICE_JOB = "Practice";
+export const BELT_PRACTICE_JOB = "Belt practice";
+/** When the practice belt started (mock clock, ms). */
+const beltStart = now();
+const beltTime = (at: number) => (at - beltStart) / 1000;
+/** The parts on the practice belt at `at` (mock clock, ms): tests compare with it. */
+export const beltPartsAt = (at: number): SceneItem[] => beltItems(beltTime(at));
+
+/** A detection as the mock program runner gets it: on a belt, when and how fast. */
+export type MockDetection = Detection & { time: number; belt: [number, number] | null };
 const COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#14b8a6", "#a855f7"];
 
 interface Store {
@@ -144,7 +166,19 @@ function candidate(part: VisionPart, item: SceneItem, scale: number): FoundPart 
   };
 }
 
-function find(job: VisionJob): FoundPart[] {
+/** What the job's camera sees at `at` (mock clock, ms). */
+function itemsOf(job: VisionJob, at: number): readonly SceneItem[] {
+  return job.camera === SIM_BELT_CAMERA ? beltItems(beltTime(at)) : SCENE_ITEMS;
+}
+
+/** True when part of `item` is outside the picture: it rides in or out of view. */
+function cut(item: SceneItem): boolean {
+  const [u, v] = toPixel(item.x, item.y);
+  const half = sizePx(item).length / 2;
+  return u - half < 0 || v - half < 0 || u + half > SCENE.width || v + half > SCENE.height;
+}
+
+function find(job: VisionJob, at: number = now()): FoundPart[] {
   const scale = job.imageSize ? SCENE.width / job.imageSize[0] : 1;
   const region = job.region;
   const inRegion = (u: number, v: number) =>
@@ -155,18 +189,20 @@ function find(job: VisionJob): FoundPart[] {
       v <= (region.y + region.height) * scale);
   const calibration = store().setups.find((s) => s.camera === job.camera)?.calibration;
   const found: FoundPart[] = [];
-  for (const item of SCENE_ITEMS.filter((i) => !i.touching)) {
+  const items = itemsOf(job, at);
+  for (const item of items.filter((i) => !i.touching)) {
     const [u, v] = toPixel(item.x, item.y);
-    if (!inRegion(u, v)) continue;
+    if (!inRegion(u, v) || u < 0 || v < 0 || u > SCENE.width || v > SCENE.height) continue;
     const best = job.parts
       .filter((p) => p.enabled)
       .map((p) => candidate(p, item, scale))
       .filter((c): c is FoundPart => c !== null)
       .sort((a, b) => b.score - a.score)[0];
-    if (best) found.push(located(best, calibration));
+    // A part the edge cuts is never clear: its centre would be off.
+    if (best) found.push(located(cut(item) ? { ...best, unclear: "atEdge" } : best, calibration));
   }
   // The pair that touches reads as one blob, twice as long as a part.
-  const pair = SCENE_ITEMS.filter((i) => i.touching);
+  const pair = items.filter((i) => i.touching);
   if (pair.length === 2) {
     const [a, b] = pair;
     const [u, v] = toPixel((a.x + b.x) / 2, (a.y + b.y) / 2);
@@ -216,8 +252,40 @@ function cameraOf(job: VisionJob): string {
   return job.camera;
 }
 
+/** Belt lists: the parts given already, by job and list. */
+const given = new Map<string, { part: number; x: number; y: number; at: number; misses: number }[]>();
+
+/** Only the parts no earlier picture of a belt list gave (as the core does). */
+function onlyNew(key: string, parts: FoundPart[], velocity: [number, number], t: number): FoundPart[] {
+  const memory = given.get(key) ?? [];
+  const matched = new Set<number>();
+  const fresh: FoundPart[] = [];
+  for (const part of parts) {
+    const reach = Math.max(3, 0.5 * Math.min(part.widthMm ?? 10, part.lengthMm ?? 10));
+    let best = -1;
+    let bestDistance = Infinity;
+    memory.forEach((seen, i) => {
+      if (matched.has(i) || seen.part !== part.part) return;
+      const ride = t - seen.at;
+      const d = Math.hypot(seen.x + velocity[0] * ride - (part.x ?? 0), seen.y + velocity[1] * ride - (part.y ?? 0));
+      if (d <= reach && d < bestDistance) [best, bestDistance] = [i, d];
+    });
+    if (best >= 0) {
+      matched.add(best);
+      Object.assign(memory[best], { x: part.x ?? 0, y: part.y ?? 0, at: t, misses: 0 });
+    } else fresh.push(part);
+  }
+  memory.forEach((seen, i) => {
+    if (!matched.has(i)) seen.misses++;
+  });
+  const kept = memory.filter((s) => s.misses <= 3 && t - s.at <= 120);
+  for (const f of fresh) kept.push({ part: f.part, x: f.x ?? 0, y: f.y ?? 0, at: t, misses: 0 });
+  given.set(key, kept);
+  return fresh;
+}
+
 /** What a program's `detect` gets (also used by the mock program runner). */
-export function mockDetect(name: string): Detection {
+export function mockDetect(name: string, list?: string | null): MockDetection {
   const job = jobOf(name);
   const camera = cameraOf(job);
   if (!store().setups.find((s) => s.camera === camera)?.calibration.fit) {
@@ -227,9 +295,13 @@ export function mockDetect(name: string): Detection {
     );
   }
   if (!job.imageSize) job.imageSize = [SCENE.width, SCENE.height];
-  const all = find(job);
+  const at = now();
+  const all = find(job, at);
+  const velocity = job.belt && Math.hypot(...job.belt.velocity) > 0 ? job.belt.velocity : null;
   const key = (f: FoundPart) => {
     switch (job.output.order) {
+      case "firstToLeave":
+        return velocity ? -((f.x ?? 0) * velocity[0] + (f.y ?? 0) * velocity[1]) : Math.hypot(f.x ?? 0, f.y ?? 0);
       case "byX":
         return f.x ?? 0;
       case "byY":
@@ -241,14 +313,18 @@ export function mockDetect(name: string): Detection {
     }
   };
   let parts = all.filter((f) => !f.unclear).sort((a, b) => key(a) - key(b));
+  const time = at / 1000;
+  if (job.belt) parts = onlyNew(`${job.id}\u001f${(list ?? job.output.list).toLowerCase()}`, parts, job.belt.velocity, time);
   if (job.output.maxParts != null) parts = parts.slice(0, job.output.maxParts);
   return {
     job: job.id,
     list: job.output.list,
     frameId: ++frames,
-    capturedMs: now(),
+    capturedMs: at,
     parts,
     unclear: all.filter((f) => f.unclear).length,
+    time,
+    belt: job.belt ? [...job.belt.velocity] : null,
   };
 }
 
@@ -302,7 +378,8 @@ function setCalibration(camera: string, input: Calibration): Calibration {
 function teach(job: VisionJob, box: { x: number; y: number; width: number; height: number }): TeachProposal {
   if (box.width < 6 || box.height < 6) fail("invalidArgument", "Draw a box around one part: this box is too small.");
   const [cu, cv] = [box.x + box.width / 2, box.y + box.height / 2];
-  const inside = SCENE_ITEMS.map((item) => ({ item, at: toPixel(item.x, item.y) }))
+  const inside = itemsOf(job, now())
+    .map((item) => ({ item, at: toPixel(item.x, item.y) }))
     .filter(({ at }) => at[0] >= box.x && at[0] <= box.x + box.width && at[1] >= box.y && at[1] <= box.y + box.height)
     .sort((a, b) => Math.hypot(a.at[0] - cu, a.at[1] - cv) - Math.hypot(b.at[0] - cu, b.at[1] - cv))[0];
   const id = Math.max(0, ...job.parts.map((p) => p.id)) + 1;
@@ -330,16 +407,20 @@ function teach(job: VisionJob, box: { x: number; y: number; width: number; heigh
   return { part, found, quality: found > 0 ? "good" : "poor" };
 }
 
-function practice(): VisionJob {
-  const existing = store().jobs.find((j) => j.name === PRACTICE_JOB);
+function practice(belt: boolean): VisionJob {
+  const name = belt ? BELT_PRACTICE_JOB : PRACTICE_JOB;
+  const camera = belt ? SIM_BELT_CAMERA : SIM_CAMERA;
+  const existing = store().jobs.find((j) => j.name === name);
+  // Parts are taught on the table: the belt carries the same kinds.
   const job: VisionJob = {
     id: existing?.id ?? "",
-    name: PRACTICE_JOB,
+    name,
     camera: SIM_CAMERA,
     imageSize: [SCENE.width, SCENE.height],
     region: null,
     parts: [],
     output: { list: "Parts", order: "nearestRobot", maxParts: null },
+    belt: null,
   };
   const seen = new Set<string>();
   for (const item of SCENE_ITEMS.filter((i) => !i.touching)) {
@@ -356,7 +437,7 @@ function practice(): VisionJob {
     [60, 40],
     [-60, 40],
   ];
-  setCalibration(SIM_CAMERA, {
+  setCalibration(camera, {
     points: corners.map((robot) => ({ image: toPixel(robot[0], robot[1]), robot, check: false })),
     mirrored: false,
     robot: null,
@@ -364,13 +445,21 @@ function practice(): VisionJob {
     fit: null,
     updatedMs: null,
   });
+  if (belt) {
+    job.camera = camera;
+    job.belt = { velocity: [...BELT_VELOCITY] };
+    job.output = { list: "BeltParts", order: "firstToLeave", maxParts: null };
+  }
   return saveJob(job);
 }
 
 export const visionMock: VisionApi = {
   visionState: async () => {
     const s = store();
-    const cameras: CameraInfo[] = [{ id: SIM_CAMERA, name: "Practice camera", kind: "simulated" }];
+    const cameras: CameraInfo[] = [
+      { id: SIM_CAMERA, name: "Practice camera", kind: "simulated" },
+      { id: SIM_BELT_CAMERA, name: "Practice belt", kind: "simulated" },
+    ];
     for (const job of s.jobs) {
       if (!job.camera || cameras.some((c) => c.id === job.camera)) continue;
       const file = job.camera.startsWith("file:");
@@ -392,19 +481,26 @@ export const visionMock: VisionApi = {
     const camera = cameraOf(job);
     if (!job.imageSize) job.imageSize = [SCENE.width, SCENE.height];
     const calibrated = Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
+    const at = now();
+    const picture =
+      options?.image === false
+        ? ""
+        : camera === SIM_BELT_CAMERA
+          ? renderItems(beltPicture(beltTime(at)), tool(), options?.maxWidth)
+          : renderScene(tool(), options?.maxWidth);
     return {
       job: job.id,
       camera,
       frameId: ++frames,
       width: SCENE.width,
       height: SCENE.height,
-      jpeg: options?.image === false ? "" : renderScene(tool(), options?.maxWidth),
-      found: options?.detect === false ? [] : find(job),
+      jpeg: picture,
+      found: options?.detect === false ? [] : find(job, at),
       tookMs: 4,
       sharpness: 62,
       clipped: 0,
       calibrated,
-      capturedMs: now(),
+      capturedMs: at,
     };
   },
   visionTeach: async (name, sample) => {
@@ -413,7 +509,8 @@ export const visionMock: VisionApi = {
   },
   visionDetect: async (name) => {
     await delay(30);
-    return copy(mockDetect(name));
+    const { time: _time, belt: _belt, ...detection } = mockDetect(name);
+    return copy(detection);
   },
-  visionPractice: async () => practice(),
+  visionPractice: async (belt) => practice(belt ?? false),
 };

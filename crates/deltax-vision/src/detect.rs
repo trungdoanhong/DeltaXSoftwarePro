@@ -341,12 +341,16 @@ pub fn find_part(frame: &Frame, part: &VisionPart, window: Window, scale: f64) -
             || blob.max_y as usize + 1 >= h;
         let shape_ok = part.shape != PartShape::Circle || blob.round;
         let too_big_from = want_area * (1.0 + tolerance) * (1.0 + tolerance);
-        let unclear = if size_error <= tolerance && shape_ok {
-            None
+        // A blob the edge cuts is never a clear part, even when what is left still looks
+        // the right size: its centre is off by what is missing (a part riding into view).
+        let unclear = if at_edge && box_area >= want_area * 0.3 && box_area <= too_big_from {
+            Some(Unclear::AtEdge)
         } else if box_area > too_big_from && box_area <= want_area * 8.0 {
             Some(Unclear::TooBig)
-        } else if at_edge && box_area >= want_area * 0.3 && box_area <= too_big_from {
-            Some(Unclear::AtEdge)
+        } else if at_edge {
+            continue;
+        } else if size_error <= tolerance && shape_ok {
+            None
         } else {
             continue;
         };
@@ -429,6 +433,7 @@ mod tests {
             region: None,
             parts,
             output: JobOutput::default(),
+            belt: None,
         }
     }
 

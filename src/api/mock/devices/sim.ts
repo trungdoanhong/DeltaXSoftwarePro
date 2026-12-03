@@ -517,6 +517,8 @@ export class RobotSim implements Sim {
       return ok();
     }
     if (!this.homed) return reject(NOT_HOMED_REPLY);
+    // `… AT t`: when the object lay there. The demo moves as if it stood still anyway.
+    arg = arg.replace(/\s+AT\s+-?[\d.]+\s*$/i, "");
     const parts = /^\((.*)\)$/.exec(arg)?.[1].split(/[\s,]+/).filter(Boolean).map(Number) ?? [];
     if (parts.length === 3 && parts.every(Number.isFinite)) {
       this.tracking = [parts[0], parts[1], parts[2]];

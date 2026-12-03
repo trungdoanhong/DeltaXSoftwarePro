@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Calibration, CalibrationFit, CameraSetup, FoundPart, VisionJob, VisionPart } from "../../api/types";
 import {
+  beltMoves,
+  beltWindow,
   boxOf,
   countFound,
   detectLine,
@@ -194,5 +196,28 @@ describe("vision job helpers", () => {
       'readDetection("Found", 0, "P")',
       "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
     ]);
+  });
+});
+
+describe("vision on a belt", () => {
+  it("waits along the axis the belt runs, the way it runs", () => {
+    expect(beltMoves(null)).toBe(false);
+    expect(beltMoves({ velocity: [0, 0] })).toBe(false);
+    expect(beltWindow({ velocity: [30, 2] })).toEqual({ axis: "X", from: -60, to: 40 });
+    expect(beltWindow({ velocity: [0, -50] })).toEqual({ axis: "Y", from: 60, to: -40 });
+  });
+
+  it("follows the part from the moment of its picture", () => {
+    const job = { ...emptyJob("Belt"), belt: { velocity: [30, 0] as [number, number] } };
+    expect(usageLines(job)).toEqual([
+      'detect("Belt", "Parts")',
+      'readDetection("Parts", 0, "P")',
+      'waitForPart("P", "X", -60, 40)',
+      "SYNC #VisionItems.P.Belt AT #VisionItems.P.Time",
+      "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "SYNC OFF",
+    ]);
+    // A belt that does not move yet reads like a table.
+    expect(usageLines({ ...job, belt: { velocity: [0, 0] } })[1]).toBe("#Count = #VisionLists.Parts.Count");
   });
 });

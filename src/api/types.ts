@@ -749,7 +749,7 @@ export interface VisionRegion {
   height: number;
 }
 
-export type PickOrder = "nearestRobot" | "byX" | "byY" | "largest";
+export type PickOrder = "nearestRobot" | "byX" | "byY" | "largest" | "firstToLeave";
 
 export interface JobOutput {
   /** Programs read `#VisionLists.<list>`. */
@@ -767,6 +767,14 @@ export interface VisionJob {
   region: VisionRegion | null;
   parts: VisionPart[];
   output: JobOutput;
+  /** The parts ride on a conveyor: each picture lists only parts not listed before. */
+  belt: Belt | null;
+}
+
+/** How the parts of a job move. */
+export interface Belt {
+  /** Belt velocity in robot coordinates, mm/s (X, Y). */
+  velocity: [number, number];
 }
 
 export type Unclear = "tooBig" | "atEdge";

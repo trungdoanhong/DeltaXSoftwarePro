@@ -1,6 +1,7 @@
 // What the Vision panel works out from a job, a camera's calibration and a picture. No React,
 // no API calls: everything here is tested on its own. OWNER: ui-vision.
 import type {
+  Belt,
   Calibration,
   CalibrationFit,
   CameraSetup,
@@ -114,6 +115,7 @@ export function emptyJob(name: string): VisionJob {
     region: null,
     parts: [],
     output: { list: "Parts", order: "nearestRobot", maxParts: null },
+    belt: null,
   };
 }
 
@@ -156,9 +158,36 @@ export function detectLine(job: VisionJob): string {
   return `detect("${job.name}", "${job.output.list}")`;
 }
 
-/** The lines that read the first part of a job's list. */
+/** True when a belt carries the parts at all. */
+export const beltMoves = (belt: Belt | null | undefined): belt is Belt =>
+  !!belt && Math.hypot(belt.velocity[0], belt.velocity[1]) > 0;
+
+/**
+ * The robot axis a belt carries the parts along (the larger part of its velocity), which way,
+ * and a pick window on it: from where a part is waited for, to where it is too late. The
+ * window is a starting point the user changes for their cell.
+ */
+export function beltWindow(belt: Belt): { axis: "X" | "Y"; from: number; to: number } {
+  const [vx, vy] = belt.velocity;
+  const alongX = Math.abs(vx) >= Math.abs(vy);
+  const sign = (alongX ? vx : vy) < 0 ? -1 : 1;
+  return { axis: alongX ? "X" : "Y", from: -60 * sign, to: 40 * sign };
+}
+
+/** The lines that read the first part of a job's list (and follow it, on a belt). */
 export function usageLines(job: VisionJob): string[] {
   const list = job.output.list;
+  if (beltMoves(job.belt)) {
+    const w = beltWindow(job.belt);
+    return [
+      detectLine(job),
+      `readDetection("${list}", 0, "P")`,
+      `waitForPart("P", "${w.axis}", ${w.from}, ${w.to})`,
+      "SYNC #VisionItems.P.Belt AT #VisionItems.P.Time",
+      "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "SYNC OFF",
+    ];
+  }
   return [
     detectLine(job),
     `#Count = #VisionLists.${list}.Count`,

@@ -188,6 +188,8 @@ pub enum PickOrder {
     ByY,
     /// Biggest first.
     Largest,
+    /// On a conveyor: the part furthest along the belt first, the one that leaves soonest.
+    FirstToLeave,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -232,6 +234,18 @@ pub struct VisionJob {
     pub parts: Vec<VisionPart>,
     #[serde(default)]
     pub output: JobOutput,
+    /// The parts ride on a conveyor: each picture lists only parts not listed before, with
+    /// the moment it was taken so a robot can follow them (`SYNC … AT`).
+    #[serde(default)]
+    pub belt: Option<Belt>,
+}
+
+/// How the parts of a job move.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Belt {
+    /// Belt velocity in robot coordinates, mm/s (X, Y).
+    pub velocity: [f64; 2],
 }
 
 /// Why a blob that looks like a part is not given to programs.

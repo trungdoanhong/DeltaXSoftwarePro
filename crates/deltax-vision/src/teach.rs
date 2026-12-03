@@ -247,6 +247,7 @@ mod tests {
             region: None,
             parts: Vec::new(),
             output: JobOutput::default(),
+            belt: None,
         }
     }
 

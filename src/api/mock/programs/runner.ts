@@ -46,7 +46,8 @@ export interface RunnerHost {
   /** True when something outside ended the run (the cell faulted). */
   aborted?(): boolean;
   /** Take a picture with a vision job; reject with `{ code, message }` like the API does. */
-  detect?(job: string): Promise<Detection>;
+  /** A picture of a vision job; on a belt also when it was taken (s) and the belt velocity. */
+  detect?(job: string, list?: string | null): Promise<Detection & { time?: number; belt?: [number, number] | null }>;
 }
 
 export interface RunnerOptions {
@@ -591,27 +592,38 @@ export class ToyRunner {
     return next(pc + 1);
   }
 
-  /** `SYNC [robot0] (vx, vy, vz)` or `SYNC [robot0] OFF`, the parts worked out. */
+  /** `SYNC [robot0] (vx, vy, vz) [AT t]`, `SYNC [robot0] #Point [AT t]` or `SYNC [robot0] OFF`. */
   private async sync(text: string, frame: Frame) {
     const named = /^SYNC\s+(robot\S*)\s+(.+)$/i.exec(text.trim());
-    const plain = named ? null : /^SYNC\s+(\(.*\)|OFF)\s*$/i.exec(text.trim());
+    const plain = named ? null : /^SYNC\s+(\(.*\)(?:\s+AT\s+.+)?|#\S+(?:\s+AT\s+.+)?|OFF)\s*$/i.exec(text.trim());
     if (!named && !plain) {
       await this.deviceLine(text, frame);
       return;
     }
     // Without a robot named: the robot the program's moves go to.
     const device = named ? named[1].toLowerCase() : this.selected;
-    const arg = (named ? named[2] : plain![1]).trim();
+    const full = (named ? named[2] : plain![1]).trim();
+    const split = /^(.*?)\s+AT\s+(.+)$/i.exec(full);
+    const arg = split ? split[1].trim() : full;
     let payload = "SYNC OFF";
     if (!/^off$/i.test(arg)) {
-      const inner = /^\((.*)\)$/.exec(arg);
-      const parts = inner ? splitArguments(inner[1]) : [];
-      if (parts.length < 2 || parts.length > 3) {
-        throw new ScriptError("GSR1001", "SYNC takes the belt velocity as (vx, vy, vz), or OFF.");
+      let values: string[] = [];
+      if (arg.startsWith("#")) {
+        const point = this.getVar(arg.slice(1), frame);
+        if (!point || typeof point !== "object" || point.type !== "point3") {
+          throw new ScriptError("GSR1001", "SYNC requires a three-component velocity vector.");
+        }
+        values = [point.value.x, point.value.y, point.value.z].map((v) => formatValue(v));
+      } else {
+        const inner = /^\((.*)\)$/.exec(arg);
+        const parts = inner ? splitArguments(inner[1]) : [];
+        if (parts.length < 2 || parts.length > 3) {
+          throw new ScriptError("GSR1001", "SYNC takes the belt velocity as (vx, vy, vz), or OFF.");
+        }
+        for (const part of parts) values.push(formatValue(await this.eval(part, frame)));
       }
-      const values: string[] = [];
-      for (const part of parts) values.push(formatValue(await this.eval(part, frame)));
       payload = `SYNC (${values.join(", ")})`;
+      if (split) payload += ` AT ${toNumber(await this.eval(split[2].replace(/^\[(.*)\]$/, "$1"), frame)).toFixed(4)}`;
     }
     this.setState("waitingForDevice");
     await this.untilDone(this.host.send(device, payload));
@@ -725,9 +737,9 @@ export class ToyRunner {
         const asked = args[1] ? formatValue(await this.eval(args[1], frame)) : null;
         if (!this.host.detect) throw new ScriptError("GSR1402", `${name} is not available here.`);
         this.setState("waitingForDevice");
-        let detection: Detection;
+        let detection: Detection & { time?: number; belt?: [number, number] | null };
         try {
-          detection = await this.untilDone(this.host.detect(job));
+          detection = await this.untilDone(this.host.detect(job, asked));
         } catch (e) {
           const message = (e as { message?: string })?.message;
           if (typeof message !== "string" || e instanceof ScriptError) throw e;
@@ -748,8 +760,16 @@ export class ToyRunner {
           TestMedia: num(1),
           Ambiguous: num(detection.unclear),
         };
+        const belt = detection.belt ? point3(detection.belt) : null;
+        if (detection.time !== undefined) rows.Time = moment(detection.time);
+        if (belt) rows.Belt = belt;
         detection.parts.forEach((part, index) => {
-          rows[String(index)] = detectionRow(part);
+          const row = detectionRow(part);
+          if (row.type === "map") {
+            if (detection.time !== undefined) row.value.Time = moment(detection.time);
+            if (belt) row.value.Belt = belt;
+          }
+          rows[String(index)] = row;
         });
         this.host.setVar(`VisionLists.${asked ?? detection.list}`, { type: "map", value: rows });
         return;
@@ -763,6 +783,32 @@ export class ToyRunner {
         const value: Record<string, VarValue> = row?.type === "map" ? { ...row.value, Found: num(1) } : { Found: num(0) };
         value.Index = num(index);
         this.host.setVar(`VisionItems.${item}`, { type: "map", value });
+        return;
+      }
+      case "waitforpart": {
+        const item = formatValue(await this.eval(args[0] ?? "", frame));
+        const axis = formatValue(await this.eval(args[1] ?? "", frame)).toUpperCase();
+        const from = toNumber(await this.eval(args[2] ?? "", frame));
+        const to = args[3] ? toNumber(await this.eval(args[3], frame)) : null;
+        const stored = this.host.getVar(`VisionItems.${item}`);
+        if (stored?.type !== "map") throw new ScriptError("GSR1001", `There is no part #VisionItems.${item}: read one with readDetection first.`);
+        const fields = stored.value;
+        const time = fields.Time?.type === "number" ? fields.Time.value : null;
+        const belt = fields.Belt?.type === "point3" ? fields.Belt.value : null;
+        if (time === null || !belt) throw new ScriptError("GSR1001", `#VisionItems.${item} is not on a conveyor: its vision job has no belt speed.`);
+        if (axis !== "X" && axis !== "Y") throw new ScriptError("GSR1001", 'waitForPart needs the axis "X" or "Y".');
+        const speed = axis === "X" ? belt.x : belt.y;
+        if (Math.abs(speed) < 1e-9) throw new ScriptError("GSR1001", `The belt of #VisionItems.${item} does not move along ${axis}.`);
+        const start = fields[axis]?.type === "number" ? (fields[axis] as { value: number }).value : 0;
+        const at = (seconds: number) => start + speed * (seconds - time);
+        const wait = (from - at(Date.now() / 1000)) / speed;
+        if (wait > 120) throw new ScriptError("GSR1001", `#VisionItems.${item} would take ${Math.round(wait)} s to reach ${from}.`);
+        if (wait > 0) {
+          this.setState("waitingForTimer");
+          await this.wait(wait * 1000);
+        }
+        const missed = to !== null && (at(Date.now() / 1000) - to) * Math.sign(speed) > 0;
+        this.host.setVar(`VisionItems.${item}`, { type: "map", value: { ...fields, Missed: num(missed ? 1 : 0) } });
         return;
       }
       default:
@@ -830,6 +876,9 @@ export class ToyRunner {
 }
 
 const num = (value: number): VarValue => ({ type: "number", value: Math.round(value * 1000) / 1000 });
+/** A clock moment, to the tenth of a millisecond. */
+const moment = (seconds: number): VarValue => ({ type: "number", value: Math.round(seconds * 1e4) / 1e4 });
+const point3 = ([x, y]: [number, number]): VarValue => ({ type: "point3", value: { x, y, z: 0 } });
 const text = (value: string): VarValue => ({ type: "text", value });
 
 /** One part of a detect list, as programs read it. */

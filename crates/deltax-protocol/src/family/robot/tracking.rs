@@ -34,16 +34,21 @@ const RAMP_MAX_STEPS: usize = 30;
 const RAMP_MIN_STEP: f64 = 10.0;
 /// A move this short (mm) is not worth sending.
 const TINY_MM: f64 = 0.0005;
+/// `SYNC … AT t` may be this far ahead of the device clock (s): rounding, not a plan.
+const FUTURE_SLACK_S: f64 = 0.05;
 
 /// A `SYNC` line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Sync {
-    On([f64; 3]),
+    /// The belt velocity, and when the object lay where the coordinates say (device clock,
+    /// seconds): `None` for the moment the line is accepted.
+    On([f64; 3], Option<f64>),
     Off,
 }
 
 /// `Some` when `line` is a `SYNC` line: `SYNC (vx, vy, vz)`, `SYNC (vx vy vz)`, the older
-/// `SYNC (speed, angle)` (degrees from +X in the XY plane) or `SYNC OFF`.
+/// `SYNC (speed, angle)` (degrees from +X in the XY plane) or `SYNC OFF`. `… AT t` gives the
+/// moment the coordinates are for, on the device clock (a picture's capture time).
 pub(super) fn parse_sync(line: &str) -> Option<Result<Sync>> {
     let text = command_text(line).trim();
     let head = text.get(..4)?;
@@ -61,6 +66,26 @@ pub(super) fn parse_sync(line: &str) -> Option<Result<Sync>> {
         Error::invalid(
             "SYNC takes the belt velocity as (vx, vy, vz) in mm/s, or OFF to stop following",
         )
+    };
+    // `… AT t`: after the closing parenthesis.
+    let (rest, at) = match rest.rfind(')') {
+        Some(close) if !rest[close + 1..].trim().is_empty() => {
+            let tail = rest[close + 1..].trim();
+            let time = tail
+                .get(..2)
+                .filter(|w| w.eq_ignore_ascii_case("AT"))
+                .and_then(|_| tail[2..].trim().parse::<f64>().ok())
+                .filter(|t| t.is_finite());
+            match time {
+                Some(t) => (&rest[..=close], Some(t)),
+                None => {
+                    return Some(Err(Error::invalid(
+                        "SYNC (vx, vy, vz) AT t: t is when the object lay there, in seconds of the app's clock",
+                    )))
+                }
+            }
+        }
+        _ => (rest, None),
     };
     let Some(inner) = rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')) else {
         return Some(Err(usage()));
@@ -82,7 +107,7 @@ pub(super) fn parse_sync(line: &str) -> Option<Result<Sync>> {
         }
         _ => return Some(Err(usage())),
     };
-    Some(Ok(Sync::On(vector)))
+    Some(Ok(Sync::On(vector, at)))
 }
 
 /// `G01 X10 SYNC` → `G01 X10`: the line without a last word `SYNC` (comment dropped), or
@@ -170,7 +195,7 @@ impl Robot {
         if let Some(sync) = parse_sync(line) {
             self.base.gate_operator_only(line, ctx.origin)?;
             return match sync? {
-                Sync::On(velocity) => self.sync_on(velocity, ctx, state),
+                Sync::On(velocity, at) => self.sync_on(velocity, at, ctx, state),
                 Sync::Off => self.sync_off(ctx, state),
             };
         }
@@ -253,10 +278,20 @@ impl Robot {
     fn sync_on(
         &self,
         velocity: [f64; 3],
+        at: Option<f64>,
         ctx: &EncodeCtx<'_>,
         state: &mut DeviceState,
     ) -> Result<Vec<Outgoing>> {
         let name = &self.base.info.name;
+        // A moment still to come is a mistake: the clock is the one pictures are stamped with.
+        if at.is_some_and(|t| t > ctx.now_s + FUTURE_SLACK_S) {
+            return Err(Error::invalid(format!(
+                "SYNC … AT {}: that moment has not come yet (the app's clock is at {})",
+                fmt(at.unwrap_or_default()),
+                fmt(round3(ctx.now_s))
+            )));
+        }
+        let anchor_s = at.unwrap_or(ctx.now_s).min(ctx.now_s);
         let robot = state
             .robot
             .as_ref()
@@ -290,12 +325,12 @@ impl Robot {
             // Following already: a new object, same robot motion.
             Some(old) => Tracking {
                 velocity,
-                anchor_s: ctx.now_s,
+                anchor_s,
                 ..old
             },
             None => Tracking {
                 velocity,
-                anchor_s: ctx.now_s,
+                anchor_s,
                 busy_until_s: ctx.now_s,
                 feed: robot.motion.feed,
                 last_velocity: [0.0; 3],
@@ -1027,14 +1062,24 @@ mod tests {
     fn sync_lines_are_read() {
         assert_eq!(
             parse_sync("SYNC (0, 120, 0)").unwrap().unwrap(),
-            Sync::On([0.0, 120.0, 0.0])
+            Sync::On([0.0, 120.0, 0.0], None)
         );
         assert_eq!(
             parse_sync("sync (10 0 0)").unwrap().unwrap(),
-            Sync::On([10.0, 0.0, 0.0])
+            Sync::On([10.0, 0.0, 0.0], None)
         );
+        assert_eq!(
+            parse_sync("SYNC (0, 30, 0) AT 12.25").unwrap().unwrap(),
+            Sync::On([0.0, 30.0, 0.0], Some(12.25))
+        );
+        assert_eq!(
+            parse_sync("SYNC (0 30 0) at -1").unwrap().unwrap(),
+            Sync::On([0.0, 30.0, 0.0], Some(-1.0))
+        );
+        assert!(parse_sync("SYNC (0, 30, 0) AT").unwrap().is_err());
+        assert!(parse_sync("SYNC (0, 30, 0) NOW").unwrap().is_err());
         assert_eq!(parse_sync("SYNC OFF").unwrap().unwrap(), Sync::Off);
-        let Sync::On(v) = parse_sync("SYNC (100, 90)").unwrap().unwrap() else {
+        let Sync::On(v, _) = parse_sync("SYNC (100, 90)").unwrap().unwrap() else {
             panic!()
         };
         assert!(v[0].abs() < 1e-9 && (v[1] - 100.0).abs() < 1e-9);

@@ -5,6 +5,7 @@
 //! Pictures are taken when asked for (the panel asks a few times a second while it shows
 //! one; a program asks once per `detect`), so nothing runs when nobody looks.
 
+use crate::belt;
 use crate::calib;
 use crate::detect;
 use crate::frame::Frame;
@@ -22,9 +23,18 @@ use std::time::{Instant, SystemTime};
 
 /// Id of the practice camera.
 pub const SIM_CAMERA: &str = "sim";
+/// Id of the practice camera over the practice belt.
+pub const SIM_BELT_CAMERA: &str = "sim:belt";
 const FILE: &str = "vision.json";
 /// Name of the job [`VisionService::practice`] makes.
 pub const PRACTICE_JOB: &str = "Practice";
+/// Name of the job [`VisionService::practice`] makes for the practice belt.
+pub const BELT_PRACTICE_JOB: &str = "Belt practice";
+
+/// True for the cameras the app draws itself.
+pub fn is_practice_camera(camera: &str) -> bool {
+    camera == SIM_CAMERA || camera == SIM_BELT_CAMERA
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -48,11 +58,15 @@ struct Shot {
     frame: Frame,
     frame_id: u64,
     captured_ms: u64,
+    /// When, on tokio's clock (the devices' clock).
+    at: tokio::time::Instant,
 }
 
 pub struct VisionService {
     inner: Mutex<Inner>,
     scene: Scene,
+    /// When the practice belt started.
+    belt_started: tokio::time::Instant,
     frames: AtomicU64,
     /// The last picture of every camera: what the user is looking at when they teach.
     last: Mutex<HashMap<String, Arc<Shot>>>,
@@ -73,6 +87,7 @@ impl VisionService {
         Self {
             inner: Mutex::new(Inner::default()),
             scene: Scene::new(),
+            belt_started: tokio::time::Instant::now(),
             frames: AtomicU64::new(0),
             last: Mutex::new(HashMap::new()),
             files: Mutex::new(HashMap::new()),
@@ -84,6 +99,19 @@ impl VisionService {
     /// The practice scene (tests compare what is found with where its parts are).
     pub fn scene(&self) -> &Scene {
         &self.scene
+    }
+
+    /// The parts on the practice belt at `at` (tests compare where a robot picks with this).
+    pub fn belt_parts(&self, at: tokio::time::Instant) -> Vec<belt::BeltPart> {
+        belt::parts_at(self.belt_time(at))
+    }
+
+    fn belt_time(&self, at: tokio::time::Instant) -> f64 {
+        if at >= self.belt_started {
+            (at - self.belt_started).as_secs_f64()
+        } else {
+            -(self.belt_started - at).as_secs_f64()
+        }
     }
 
     /// Switch to the project in `dir`: read its `vision.json`, or start empty.
@@ -114,11 +142,18 @@ impl VisionService {
 
     pub fn state(&self) -> VisionState {
         let inner = self.inner.lock();
-        let mut cameras = vec![CameraInfo {
-            id: SIM_CAMERA.to_string(),
-            name: "Practice camera".to_string(),
-            kind: CameraKind::Simulated,
-        }];
+        let mut cameras = vec![
+            CameraInfo {
+                id: SIM_CAMERA.to_string(),
+                name: "Practice camera".to_string(),
+                kind: CameraKind::Simulated,
+            },
+            CameraInfo {
+                id: SIM_BELT_CAMERA.to_string(),
+                name: "Practice belt".to_string(),
+                kind: CameraKind::Simulated,
+            },
+        ];
         #[cfg(feature = "camera")]
         cameras.extend(crate::camera::Cameras::list());
         // Picture files and cameras that are unplugged stay listed while a job uses them.
@@ -353,6 +388,17 @@ impl VisionService {
     /// What a program gets: a new picture, the parts that may be picked, in pick order, in
     /// robot coordinates. Fails when the camera has no calibration.
     pub fn detect(&self, job: &str, tool: Option<[f64; 2]>) -> Result<Detection> {
+        self.detect_stamped(job, tool)
+            .map(|(detection, _)| detection)
+    }
+
+    /// [`Self::detect`], and when the picture was taken on tokio's clock: a program on a
+    /// moving belt follows each part from that moment.
+    pub fn detect_stamped(
+        &self,
+        job: &str,
+        tool: Option<[f64; 2]>,
+    ) -> Result<(Detection, tokio::time::Instant)> {
         let (job, camera, shot) = self.shoot(job, tool)?;
         let fit = self.fit_for(&camera, &shot.frame).ok_or_else(|| {
             Error::invalid(format!(
@@ -370,35 +416,61 @@ impl VisionService {
                 PickOrder::ByX => x,
                 PickOrder::ByY => y,
                 PickOrder::Largest => -(f.width * f.length),
+                PickOrder::FirstToLeave => match job.belt {
+                    // Furthest along the belt first.
+                    Some(belt) if belt.velocity[0].hypot(belt.velocity[1]) > 0.0 => {
+                        -(x * belt.velocity[0] + y * belt.velocity[1])
+                    }
+                    _ => x.hypot(y),
+                },
             }
         };
         parts.sort_by(|a, b| key(a).total_cmp(&key(b)));
-        if let Some(max) = job.output.max_parts {
+        // On a belt the parts listed before are left out first, then the list is cut.
+        if let (Some(max), None) = (job.output.max_parts, job.belt) {
             parts.truncate(max as usize);
         }
-        Ok(Detection {
+        let detection = Detection {
             list: job.output.list.clone(),
             job: job.id,
             frame_id: shot.frame_id,
             captured_ms: shot.captured_ms,
             parts,
             unclear,
-        })
+        };
+        Ok((detection, shot.at))
     }
 
     /// Make (or put back) the ready-made job on the practice camera: its parts taught from
-    /// the scene and the camera calibrated, so the example program runs at once.
-    pub fn practice(&self) -> Result<VisionJob> {
+    /// the scene and the camera calibrated, so the example program runs at once. With `belt`
+    /// the job is on the practice belt: the same parts, riding past.
+    pub fn practice(&self, belt: bool) -> Result<VisionJob> {
         let frame = self.scene.render(None);
+        let (name, camera) = if belt {
+            (BELT_PRACTICE_JOB, SIM_BELT_CAMERA)
+        } else {
+            (PRACTICE_JOB, SIM_CAMERA)
+        };
         let mut job = VisionJob {
-            id: self.job(PRACTICE_JOB).map(|j| j.id).unwrap_or_default(),
-            name: PRACTICE_JOB.to_string(),
-            camera: Some(SIM_CAMERA.to_string()),
+            id: self.job(name).map(|j| j.id).unwrap_or_default(),
+            name: name.to_string(),
+            camera: Some(camera.to_string()),
             image_size: Some([frame.width, frame.height]),
             region: None,
             parts: Vec::new(),
             output: JobOutput::default(),
+            belt: None,
         };
+        if belt {
+            job.belt = Some(Belt {
+                velocity: belt::BELT_VELOCITY,
+            });
+            job.output = JobOutput {
+                list: "BeltParts".to_string(),
+                order: PickOrder::FirstToLeave,
+                max_parts: None,
+            };
+        }
         let mut kinds: Vec<&str> = Vec::new();
         for item in self.scene.items.iter().filter(|i| !i.touching) {
             if kinds.contains(&item.kind) {
@@ -423,7 +495,7 @@ impl VisionService {
         }
         let mut calibration = self.scene.calibration();
         calibration.updated_ms = Some(now_ms());
-        self.set_calibration(SIM_CAMERA, calibration)?;
+        self.set_calibration(camera, calibration)?;
         self.save_job(job)
     }
 
@@ -439,10 +511,19 @@ impl VisionService {
                     job.name
                 ))
             })?;
-        let frame = self.capture(&camera, tool)?;
+        // The practice belt is drawn as it is at one moment; a camera's picture is stamped
+        // when it arrives (the newest frame it has).
+        let before = tokio::time::Instant::now();
+        let frame = self.capture(&camera, tool, before)?;
+        let at = if camera == SIM_BELT_CAMERA {
+            before
+        } else {
+            tokio::time::Instant::now()
+        };
         let shot = Arc::new(Shot {
             frame_id: self.frames.fetch_add(1, Ordering::Relaxed) + 1,
             captured_ms: now_ms(),
+            at,
             frame,
         });
         self.last.lock().insert(camera.clone(), shot.clone());
@@ -458,9 +539,17 @@ impl VisionService {
         Ok((job, camera, shot))
     }
 
-    fn capture(&self, camera: &str, tool: Option<[f64; 2]>) -> Result<Frame> {
+    fn capture(
+        &self,
+        camera: &str,
+        tool: Option<[f64; 2]>,
+        at: tokio::time::Instant,
+    ) -> Result<Frame> {
         if camera == SIM_CAMERA {
             return Ok(self.scene.render(tool));
+        }
+        if camera == SIM_BELT_CAMERA {
+            return Ok(belt::render(&self.scene, self.belt_time(at), tool));
         }
         if let Some(path) = camera.strip_prefix("file:") {
             return self.picture_file(path);
@@ -705,14 +794,40 @@ mod tests {
     #[test]
     fn the_practice_job_is_ready_to_run() {
         let vision = VisionService::new();
-        let made = vision.practice().unwrap();
+        let made = vision.practice(false).unwrap();
         assert_eq!(made.parts.len(), 4);
         let detection = vision.detect(PRACTICE_JOB, None).unwrap();
         assert_eq!(detection.parts.len(), 11, "{:?}", detection.parts);
         assert_eq!(detection.unclear, 1);
         // Asking again keeps one job, not two.
-        let again = vision.practice().unwrap();
+        let again = vision.practice(false).unwrap();
         assert_eq!(again.id, made.id);
+        assert_eq!(vision.state().jobs.len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_belt_practice_job_finds_the_parts_riding_past() {
+        let vision = VisionService::new();
+        // A while after the belt started: a few parts in view.
+        tokio::time::advance(std::time::Duration::from_secs(9)).await;
+        let made = vision.practice(true).unwrap();
+        assert_eq!(made.parts.len(), 4);
+        assert_eq!(made.belt.map(|b| b.velocity), Some(belt::BELT_VELOCITY));
+        let (detection, at) = vision.detect_stamped(BELT_PRACTICE_JOB, None).unwrap();
+        // Parts cut by the edge of the picture are left out; the others are where they are.
+        let truth = vision.belt_parts(at);
+        for found in &detection.parts {
+            let (x, y) = (found.x.unwrap(), found.y.unwrap());
+            let near = truth
+                .iter()
+                .map(|p| (p.item.x - x).hypot(p.item.y - y))
+                .fold(f64::INFINITY, f64::min);
+            assert!(near < 0.5, "{found:?} is {near} mm from every part");
+        }
+        // The part furthest along the belt comes first.
+        let xs: Vec<f64> = detection.parts.iter().map(|p| p.x.unwrap()).collect();
+        assert!(xs.len() >= 2, "{xs:?}");
+        assert!(xs.windows(2).all(|w| w[0] >= w[1]), "{xs:?}");
         assert_eq!(vision.state().jobs.len(), 1);
     }
 }

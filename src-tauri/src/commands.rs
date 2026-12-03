@@ -583,8 +583,9 @@ pub async fn vision_detect(engine: Eng<'_>, job: String) -> Cmd<Detection> {
 }
 
 #[tauri::command]
-pub async fn vision_practice(engine: Eng<'_>) -> Cmd<VisionJob> {
-    blocking(&engine, |e| e.vision_practice(MANUAL)).await
+pub async fn vision_practice(engine: Eng<'_>, belt: Option<bool>) -> Cmd<VisionJob> {
+    let belt = belt.unwrap_or(false);
+    blocking(&engine, move |e| e.vision_practice(belt, MANUAL)).await
 }
 
 // ───────────────────────────── legacy import ─────────────────────────────

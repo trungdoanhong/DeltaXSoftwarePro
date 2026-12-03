@@ -198,3 +198,22 @@ fn the_older_form_marks_the_moves_that_follow() {
     let mut still = Rig::homed_robot("delta-x-2", HOME);
     assert!(still.admit("G01 X10 SYNC").is_err());
 }
+
+#[test]
+fn sync_at_a_past_moment_follows_the_object_from_there() {
+    // The picture was taken half a second before SYNC: the part is 50 mm further along.
+    let mut rig = Rig::homed_robot("delta-x-2", HOME);
+    rig.now_s = 3.0;
+    rig.run("SYNC (0, 100, 0) AT 2.5");
+    assert_eq!(rig.robot().tracking.clone().unwrap().anchor_s, 2.5);
+    let lines = rig.run("G01 X10 Y-60 Z-300 F50");
+    let (end, t) = walk_x2(&lines, [0.0, 0.0, -300.0], 3.0);
+    let object = [10.0, -60.0 + 100.0 * (t - 2.5), -300.0];
+    assert!(distance(end, object) < 0.002, "{end:?} vs {object:?}");
+    // A moment still to come is refused, and so is a missing one.
+    let mut rig = Rig::homed_robot("delta-x-2", HOME);
+    rig.now_s = 3.0;
+    assert!(rig.admit("SYNC (0, 100, 0) AT 4").is_err());
+    assert!(rig.admit("SYNC (0, 100, 0) AT").is_err());
+    assert!(rig.robot().tracking.is_none());
+}

@@ -100,9 +100,9 @@ export function VisionPanel(_props: PanelProps) {
     setBusy(false);
     if (saved) setSelected(saved.id);
   };
-  const practice = async () => {
+  const practice = async (belt?: boolean) => {
     setBusy(true);
-    const made = await vision.practice();
+    const made = await vision.practice(belt);
     setBusy(false);
     if (made) setSelected(made.id);
   };
@@ -124,6 +124,9 @@ export function VisionPanel(_props: PanelProps) {
         <div className="row vis-wrap">
           <button type="button" className="btn primary" disabled={busy} onClick={() => void practice()}>
             {t("vision.empty.practice")}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void practice(true)}>
+            {t("vision.empty.belt")}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => void create()}>
             <IconPlus size={15} aria-hidden />

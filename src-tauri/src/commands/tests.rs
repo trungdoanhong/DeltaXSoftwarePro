@@ -566,7 +566,13 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert!(recent.as_array().expect("recent projects").len() >= 2);
 
     // ── vision: the practice camera needs no hardware ──
-    let practice = shell.ok("vision_practice", json!({}));
+    let practice = shell.ok("vision_practice", json!({ "belt": false }));
+    assert!(
+        practice["belt"].is_null(),
+        "the practice table stands still"
+    );
+    let belt = shell.ok("vision_practice", json!({ "belt": true }));
+    assert_eq!(belt["belt"]["velocity"][0], 30.0);
     let job_id = practice["id"].as_str().expect("job id").to_string();
     let state = shell.ok("vision_state", json!({}));
     assert_eq!(state["cameras"][0]["kind"], "simulated");

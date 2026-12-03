@@ -66,6 +66,23 @@ impl DeviceManager {
         })
     }
 
+    /// The device clock: seconds since the manager started (tokio time). Conveyor tracking
+    /// plans on it, and `SYNC … AT t` takes a moment on it.
+    pub fn clock_s(&self) -> f64 {
+        self.shared.clock_s()
+    }
+
+    /// The device clock at `instant` (seconds; before the start, negative).
+    pub fn clock_at(&self, instant: tokio::time::Instant) -> f64 {
+        let now = tokio::time::Instant::now();
+        let clock = self.shared.clock_s();
+        if instant <= now {
+            clock - (now - instant).as_secs_f64()
+        } else {
+            clock + (instant - now).as_secs_f64()
+        }
+    }
+
     /// Safety settings used for new commands (timeouts, homing gate, cautious motion).
     pub fn set_safety(&self, safety: SafetySettings) {
         *self.shared.safety.write() = safety;

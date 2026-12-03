@@ -466,7 +466,7 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
     // Pick what the camera sees, once checked: it asks the practice job of Vision and
     // brings each of the 11 parts on its table to the place spot.
     engine
-        .vision_practice(CommandOrigin::Manual)
+        .vision_practice(false, CommandOrigin::Manual)
         .expect("practice job");
     let source = app_example("vision.en.gscript").replace("#Checked = 0", "#Checked = 1");
     let vision = engine

@@ -70,6 +70,44 @@ export const SCENE_ITEMS: SceneItem[] = [
   disc("Red disc", 20, -56.5, 8, RED, true),
 ];
 
+// ── the practice belt (crates/deltax-vision/src/belt.rs) ──
+
+/** Belt velocity in robot coordinates, mm/s. */
+export const BELT_VELOCITY: [number, number] = [30, 0];
+/** A new part comes every this many seconds. */
+export const BELT_SPACING_S = 2.5;
+const BELT_START_X = -125;
+const BELT_END_X = 140;
+const BELT_SEQUENCE: SceneItem[] = [
+  disc("Red disc", 20, 0, -30, RED),
+  bar("Blue bar", 32, 12, 0, 25, 30, BLUE),
+  disc("Green disc", 14, 0, -5, GREEN),
+  bar("White block", 18, 18, 0, 40, 15, WHITE),
+  disc("Red disc", 20, 0, 10, RED),
+  bar("Blue bar", 32, 12, 0, -40, -50, BLUE),
+  disc("Green disc", 14, 0, 35, GREEN),
+  bar("White block", 18, 18, 0, -20, 0, WHITE),
+];
+const BELT_EDGES: SceneItem[] = [-62, 62].map((y) => bar("edge", 260, 3, SCENE.centre[0], y, 0, [40, 42, 46]));
+
+/** The parts on the practice belt `t` seconds after it started, first come first. */
+export function beltItems(t: number): SceneItem[] {
+  if (!(t >= 0)) return [];
+  const travel = (BELT_END_X - BELT_START_X) / BELT_VELOCITY[0];
+  const last = Math.floor(t / BELT_SPACING_S);
+  const first = Math.max(0, Math.ceil((t - travel) / BELT_SPACING_S));
+  const items: SceneItem[] = [];
+  for (let k = first; k <= last; k++) {
+    const age = t - k * BELT_SPACING_S;
+    const kind = BELT_SEQUENCE[k % BELT_SEQUENCE.length];
+    items.push({ ...kind, x: BELT_START_X + BELT_VELOCITY[0] * age, y: kind.y + BELT_VELOCITY[1] * age });
+  }
+  return items;
+}
+
+/** What the belt camera draws: its edges and the parts. */
+export const beltPicture = (t: number): SceneItem[] => [...BELT_EDGES, ...beltItems(t)];
+
 const rad = (degrees: number) => (degrees * Math.PI) / 180;
 
 /** Pixel of a robot position. */
@@ -102,6 +140,11 @@ const css = (c: [number, number, number]) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 let base: HTMLCanvasElement | null = null;
 
 function drawBase(): HTMLCanvasElement | null {
+  return drawTable(SCENE_ITEMS);
+}
+
+/** The table with `items` on it, without the tool. */
+function drawTable(items: readonly SceneItem[]): HTMLCanvasElement | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   canvas.width = SCENE.width;
@@ -110,7 +153,7 @@ function drawBase(): HTMLCanvasElement | null {
   if (!g) return null;
   g.fillStyle = css(SCENE.table);
   g.fillRect(0, 0, SCENE.width, SCENE.height);
-  for (const item of SCENE_ITEMS) {
+  for (const item of items) {
     const [u, v] = toPixel(item.x, item.y);
     const size = sizePx(item);
     g.save();
@@ -141,7 +184,16 @@ function drawBase(): HTMLCanvasElement | null {
  */
 export function renderScene(tool: [number, number] | null, maxWidth?: number | null): string {
   base ??= drawBase();
-  if (!base) return "";
+  return base ? finish(base, tool, maxWidth) : "";
+}
+
+/** The same camera over other parts (the practice belt), as base64 JPEG. */
+export function renderItems(items: readonly SceneItem[], tool: [number, number] | null, maxWidth?: number | null): string {
+  const table = drawTable(items);
+  return table ? finish(table, tool, maxWidth) : "";
+}
+
+function finish(base: HTMLCanvasElement, tool: [number, number] | null, maxWidth?: number | null): string {
   const scale = maxWidth && maxWidth > 0 && maxWidth < SCENE.width ? maxWidth / SCENE.width : 1;
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(SCENE.width * scale);
