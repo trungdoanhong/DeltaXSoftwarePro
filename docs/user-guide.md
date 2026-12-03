@@ -418,7 +418,8 @@ Good to know:
 - X and Y come from the camera; the height (Z) is yours to set in the program.
 - Parts that move (on a running conveyor) are not handled yet.
 - So far this has been measured on the practice camera only (parts found within 0.1 mm
-  there). **Try it on a simulator first, then on the real robot at a low speed with nothing
+  there); a real camera has only been checked for giving a live picture, on macOS. **Try
+  it on a simulator first, then on the real robot at a low speed with nothing
   that can break under the tool.**
 
 ---

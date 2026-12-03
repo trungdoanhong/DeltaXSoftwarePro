@@ -55,8 +55,10 @@ been run on real hardware yet.**
   with the error of every point and separate check points. Programs read the parts in robot
   coordinates with `detect("job", "list")` and `readDetection("list", index, "P")`. A *Pick
   what the camera sees* example and a guide section. The image processing is written in
-  Rust, without OpenCV. **Measured on the practice camera only** (0.1 mm there); real
-  cameras, lighting and a real robot have not been tried yet.
+  Rust, without OpenCV. **Measured on the practice camera only** (0.1 mm there). A real
+  camera has only been seen to give a live picture (an iPhone used as a camera on macOS,
+  1280 × 720); finding parts under real light, calibrating and picking with a real robot
+  have not been tried yet, and neither have cameras on Windows and Linux.
 - The console is no longer open by default (it is under *+ Add panel*).
 - A user guide ([docs/user-guide.md](docs/user-guide.md)), with a section on moving
   smoothly through many points, and a *Smooth path* example program that runs a wave of
