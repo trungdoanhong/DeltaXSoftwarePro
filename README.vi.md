@@ -11,9 +11,9 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 > **Trạng thái: bản thử trước phát hành.** Đây là bản viết lại từ đầu của Delta X Software
 > (C++/Qt) bằng Tauri 2 + Rust + React. Mọi thứ mô tả dưới đây đã được kiểm tra với bộ giả
 > lập thiết bị đi kèm. **Trên phần cứng thật mới thử với một Delta X 2** (kết nối, về gốc và
-> một chương trình chạy trên không); cho tới khi làm xong các bước kiểm tra trên máy thật ở
-> [docs/product-brief.md](docs/product-brief.md) mục 7, hãy để tay gần công tắc nguồn của robot
-> và coi mọi chuyển động là chưa được kiểm chứng.
+> một chương trình chạy trên không) và một camera USB (hình trực tiếp); cho tới khi làm xong
+> các bước trong [docs/hardware-checklist.md](docs/hardware-checklist.md), hãy để tay gần công
+> tắc nguồn của robot và coi mọi chuyển động là chưa được kiểm chứng.
 >
 > **Mới dùng?** Đọc [hướng dẫn sử dụng](docs/user-guide.md) (tiếng Anh).
 
@@ -25,6 +25,11 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
   (dùng thử bộ giả lập).
 - Về gốc (Home), jog theo bước hoặc giữ nút, đi tới toạ độ, bật tắt đầu công tác, đọc và đặt
   I/O — tất cả trong một bảng điều khiển dựng từ hồ sơ của chính thiết bị.
+- Dạy điểm: lưu vị trí hiện tại của robot dưới một cái tên, rồi thêm lệnh đi tới điểm đó vào
+  chương trình bằng một lần bấm. Khung Workspace vẽ đầu công tác và các điểm, nhìn từ trên và
+  từ bên cạnh.
+- Bảng kiểm an toàn hiện một lần trước khi nối robot thật đầu tiên, và giới hạn tốc độ tuỳ
+  chọn (mặc định tắt) áp cho mọi chuyển động: jog, chương trình và AI.
 - Thông báo lỗi bằng lời thường, kèm việc cần làm tiếp.
 
 **Chương trình**
@@ -32,6 +37,22 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
   bị, danh sách lỗi, Run / Stop, kết quả chạy và bảng biến.
 - Chạy được nhiều chương trình cùng lúc (mỗi robot một chương trình); các script của Delta X
   Software cũ là bộ kiểm tra tương thích (`fixtures/gscript/legacy-examples`).
+
+**Vision**
+- Khung **Vision** dựng một việc cho camera qua năm bước: Image, Parts, Calibration, Output,
+  Run. Camera: USB hoặc camera của máy, file ảnh, và camera luyện tập không cần phần cứng.
+- Dạy vật bằng cách kéo một khung quanh một vật mẫu; phần mềm tìm vật theo màu hoặc độ sáng
+  và kích thước. Hiệu chuẩn bằng cách cho robot chạm các điểm, hoặc bằng bàn cờ in hay tờ
+  hiệu chuẩn Delta X (camera nghiêng, ống kính góc rộng).
+- Chương trình đọc vị trí vật theo toạ độ robot: `detect("job", "list")`,
+  `readDetection("list", index, "P")`.
+
+**Băng tải đang chạy**
+- `SYNC (vx, vy, vz)` … `SYNC OFF` cho robot bám theo băng tải khi bơm keo, vẽ hoặc gắp; các
+  lệnh di chuyển viết như thể vật đứng yên.
+- Việc vision trên băng tải liệt kê mỗi vật một lần, kèm thời điểm chụp; `waitForPart` và
+  `SYNC … AT` gắp vật khi nó đi qua. Băng tải được bám theo tốc độ đều đã biết hoặc theo
+  encoder, và camera đo được vận tốc băng tải.
 
 **Quy tắc an toàn nằm trong code**
 - Mỗi thiết bị chỉ có một lệnh đang chờ trả lời; lệnh chuyển động không bao giờ bị gửi lại.
@@ -61,12 +82,21 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 | Bo X Conveyor / X Encoder (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
 | Slider X | serial, thêm bằng tay (thiết bị không có lệnh nhận dạng) |
 | Thiết bị khác giao tiếp bằng dòng văn bản | "Generic device": chỉ có console |
+| Camera USB hoặc camera của máy | dùng cho vision; chưa hỗ trợ camera công nghiệp (Hikrobot, Basler) và camera điện thoại |
 
 Mỗi dòng máy là một file dữ liệu trong [`profiles/`](profiles/), viết theo
 <https://docs.deltaxrobot.com>; tài liệu trích ra và các điểm còn cần ghi lại từ máy thật nằm ở
 [`docs/reference/devices/`](docs/reference/devices/README.md).
 
-**Chưa có trong bản này**: vision, gắp trên băng tải đang chạy, vẽ, bố trí cell 3D.
+**Chưa có trong bản này**
+
+- Nhiều robot chia vật trên cùng một băng tải, và các lệnh tracking của Delta X Software 2
+  (`captureAndDetect`, `claimObject`, `completeObject`, `objectsInArea`…): trình soạn cảnh
+  báo, và chương trình dừng khi chạy tới lệnh đó. Tạm thời phải viết lại các chương trình
+  này bằng `detect` / `readDetection` / `waitForPart`.
+- Detector ngoài (Python, YOLO), nhóm hàm hiệu chuẩn nhiều điểm "cloud point".
+- Vẽ (SVG / DXF / ảnh thành đường đi), bố trí cell 3D, điều khiển từ điện thoại.
+- Các model khác: Delta X 1, Delta X 2 Plus, Delta X 3 firmware 2.0 trở lên, Delta X S.
 
 ## Dùng thử không cần phần cứng
 

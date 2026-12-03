@@ -1,0 +1,176 @@
+# Checklist chạy thử trên phần cứng thật
+
+Tài liệu này dành cho người chạy thử Delta X Software Pro trên thiết bị thật. Nó liệt kê từng
+việc cần thử, điều phần mềm mong đợi, và cái cần ghi lại. Phần mềm mới chỉ được kiểm bằng bộ
+giả lập; những gì đã thấy trên máy thật nằm ở bảng ngay dưới đây.
+
+Viết bằng tiếng Việt vì người chạy thử hiện tại dùng tiếng Việt; sẽ dịch khi repo công khai
+(như [product-brief.md](product-brief.md)).
+
+## Đã thấy trên máy thật
+
+| Ngày | Thiết bị | Đã thấy |
+|---|---|---|
+| 2026-12-03 | Delta X 2, USB, firmware trước tháng 2/2024 | Kết nối; Home (`G28` → `Ok` sau khoảng 1,8 s, `Position` → `0.00,0.00,-238.00`); một chương trình vẽ hình trên không ở tốc độ thấp. Robot này không trả lời `Infor` và `Emergency:…` |
+| 2026-12-03 | Camera USB "HD USB Camera", macOS | Hình trực tiếp 1280 × 720 trong bước Image |
+| 2026-12-03 | Tờ hiệu chuẩn Delta X 4 × 4 | Một ảnh chụp từ camera trên: đọc 7/8 mã, tìm đủ 9 góc (chạy bằng code, chưa bấm trong app) |
+
+Mọi mục khác trong tài liệu này **chưa được thử**.
+
+## Trước mỗi buổi thử
+
+**An toàn**
+
+- [ ] Vùng làm việc trống, không có gì dưới đầu công tác. Tay luôn với tới công tắc nguồn
+      hoặc nút dừng khẩn của robot.
+- [ ] **Settings → Safety**: bật **Speed limit** (50 mm/s), để nguyên **Require homing before
+      moving** và **Cautious motion** ở trạng thái bật.
+- [ ] Nhớ rằng nút **STOP** của phần mềm không phải dừng khẩn. Riêng Delta X 2 firmware cũ:
+      STOP **không dừng được** chuyển động đang chạy (bảng điều khiển hiện nhãn "STOP limited").
+- [ ] Slider X không có lệnh dừng: STOP của phần mềm không dừng được slider đang chạy.
+- [ ] Không bật **Allow AI control** trong lúc thử.
+
+**Ghi lại**
+
+1. Mở **+ Add panel → Console**. Bật **Time** và **System**.
+2. Trước mỗi mục bấm **Clear**. Làm xong mục đó bấm **Copy all lines shown** và dán vào một
+   file văn bản: `fixtures/transcripts/<ngày>-<thiết bị>-<mục>.txt`, ví dụ
+   `2026-12-05-delta-x-2-A3.txt`.
+3. Dòng đầu file ghi: hệ điều hành, phiên bản app (Settings → About), model và firmware của
+   thiết bị, cách nối (USB / Ethernet).
+4. Mục nào khác với phần "Mong đợi" thì ghi rõ đã thấy gì. Dừng ở mục đầu tiên có chuyển động
+   sai; đừng làm tiếp các mục sau.
+
+Nhật ký của app (khi app treo hoặc thoát): macOS `~/Library/Logs/com.deltaxrobotics.softwarepro/`.
+
+Chỉ cần ghi bằng PortLab đặt giữa **phần mềm cũ** và thiết bị khi phần mềm mới cư xử khác
+phần mềm cũ và cần biết phần mềm cũ gửi gì; cách làm ở [product-brief.md](product-brief.md)
+mục 7.
+
+**Thứ tự nên làm:** A → B → C → D. Mục E, F, G làm khi có thiết bị tương ứng.
+
+---
+
+## A. Delta X 2 qua USB
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| A1 | Cắm robot, mở app, bấm **Connect** trên thẻ của robot | App hỏi chọn model (robot không trả lời `Infor`); chọn Delta X 2. Console: `IsDelta` → `YesDelta`, `DeltaState` → `Free`, `Position` → ba số. Robot không nhúc nhích | |
+| A2 | Bấm **Home** | `G28` → `Ok`, `G90` → `Ok`, `Position` → `0.00,0.00,-238.00`. Các nút di chuyển sáng lên | |
+| A3 | Jog bước: chọn bước 1 mm, bấm lần lượt Z xuống, X+, X−, Y+, Y− | Mỗi lần bấm robot đi đúng 1 mm, đúng chiều mũi tên; toạ độ trên bảng khớp. Lệnh di chuyển đầu tiên sau Home có kèm các lệnh thông số chậm (`M204`, `M205`, `F` thấp) | |
+| A4 | Lặp lại A3 bằng phím ← → ↑ ↓ và Page Up / Page Down (bấm vào bảng điều khiển trước) | Như A3 | |
+| A5 | Jog giữ: giữ nút X+ khoảng 2 s rồi thả | Robot đi đều, dừng khi thả. Ghi lại nếu robot còn trôi thêm đáng kể sau khi thả | |
+| A6 | **Go to a position**: X0 Y0 Z-300, bấm **Go** | Robot tới đúng điểm | |
+| A7 | **Go to a position**: X200 Y0 Z-300 | App từ chối ("That position is outside the reachable area."). Console **không** có dòng `G01` nào | |
+| A8 | **Motion settings**: đặt tốc độ 20, đi X50; đặt 50, đi X−50 (giới hạn tốc độ vẫn bật) | Lần hai nhanh hơn thấy rõ. Ghi các dòng app gửi | |
+| A9 | **Tool**: bật rồi tắt đầu hút | `M03` → `Ok`, `M05` → `Ok`; bơm chạy rồi tắt. Nếu có kẹp: chọn Gripper (`M360 E1`), bật ở mức 50 | |
+| A10 | **Motors**: tắt động cơ | `M84` → `Ok`, tay robot thả lỏng. App báo cần Home lại; bấm **Home** | |
+| A11 | Robot đứng yên, bấm **STOP**, rồi thử jog | Jog bị từ chối, app bảo bấm Home. Bấm **Home** thì đi lại bình thường. Sau lần Home này bảng điều khiển hiện "STOP limited" nếu firmware không biết `Emergency:` | |
+| A12 | Cho robot đi một đoạn dài và chậm (X−100 → X100, tốc độ 20). Giữa đường bấm **STOP**. **Tay để trên công tắc nguồn** | Ghi lại: robot dừng ngay, hay đi hết đoạn. Với firmware cũ, mong đợi là đi hết đoạn | |
+| A13 | Console, gõ `G01 X50 Y0 Z-300 F30`, rồi `G02 X-50 Y0 I-50 J0` | Nửa vòng tròn bán kính 50. Ghi lại đầu công tác đi vòng qua phía **Y dương** hay **Y âm** (mâu thuẫn số 2 giữa các tài liệu) | |
+| A14 | Console, gõ `G01 X-50 Y0 Z-300 F25` khi robot đang ở X50 (quãng 100 mm, lý thuyết 4 s) | Ghi thời gian giữa dòng gửi và dòng `Ok` trong Console (mâu thuẫn số 3: `Ok` tới sớm hay khi chạy xong) | |
+| A15 | **Taught points**: lưu `P1`, đi chỗ khác, lưu `P2`; bấm → ở `P1`; bấm **Add to program** | Robot về đúng `P1`; chương trình có thêm dòng `G01 X[#P1.X] …` | |
+| A16 | Chương trình: chạy ví dụ *Counting loop* (không chuyển động). Rồi mở *Smooth path*: xem các toạ độ ở đầu ví dụ có hợp với robot không, đặt `#Checked = 1`, chạy với không có gì bên dưới | Dòng đang chạy được tô sáng; chạy hết không lỗi. Khi `#Checked` còn là 0, ví dụ dừng ngay ở dòng `assert`. *Smooth path* lần hai mượt hơn lần một | |
+| A17 | Đang chạy *Smooth path*, bấm **Stop** của chương trình (`Shift+F5`) | Chương trình dừng; không có Fault. Ghi lại robot dừng ở đâu | |
+| A18 | Robot **đứng yên**, không chương trình nào chạy: rút cáp USB | App báo mất kết nối. Cắm lại, **Reconnect**, rồi **Home** | |
+| A19 | Thoát app khi đang kết nối, mở lại | Thiết bị và chương trình còn nguyên; robot phải Home lại mới đi | |
+
+Không thử `M500`, `M501`, `M502` (mâu thuẫn số 1): chúng ghi đè cài đặt lưu trong robot.
+
+## B. Camera và gắp vật nằm yên (camera USB + robot)
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| B1 | **+ Add panel → Vision**, bước **Image**: chọn camera USB | Hình trực tiếp, không giật. Lần đầu hệ điều hành hỏi quyền dùng camera | |
+| B2 | **Draw the area**: kéo một khung quanh mặt bàn | Phần ngoài khung bị loại | |
+| B3 | Bước **Parts**: kéo khung quanh một vật, đặt tên, **Add part** | Số vật đếm được đúng với số vật trên bàn. Hai vật chạm nhau hiện viền đứt "Too big"; vật ở mép hiện "Cut off" | |
+| B4 | Đổi ánh sáng (che bớt đèn, bật thêm đèn) | Ghi lại số vật đếm được còn đúng không | |
+| B5 | Bước **Calibration**, kiểu **Touch points**: cho robot chạm 4 dấu gần 4 góc ảnh, mỗi dấu bấm vào ảnh rồi **Add point**. Thêm dấu thứ 5, tick **Check only** | Sai số từng điểm và điểm kiểm dưới 1 mm. Ghi các con số | |
+| B6 | Kiểu **Chessboard + 2 points**: đặt tờ hiệu chuẩn Delta X, nhập cạnh ô đã đo bằng thước, **Find the board** | Số góc tự đổi thành 3 × 3 (tờ 4 × 4) hoặc 7 × 7 (tờ 8 × 8); dòng kết quả có "Delta X sheet, N codes read"; các chấm nằm đúng góc ô | |
+| B7 | Tiếp B6: cho robot chạm 2 góc xa nhau của tờ, thêm điểm thứ 3 làm điểm kiểm | **Board scale** gần 1.000. Ghi sai số điểm kiểm | |
+| B8 | Bước **Output**: **Take a picture and list the parts**. Jog robot tới đúng tâm 2–3 vật, so toạ độ robot với bảng | Chênh dưới 1 mm. Ghi các cặp số | |
+| B9 | Bước **Run**: **Create a pick program**. Sửa các độ cao cho robot của bạn nhưng để Z gắp **cao hơn vật 20 mm**, đầu hút tắt; đặt `#Checked = 1`; chạy | Đầu công tác dừng đúng phía trên từng vật. Robot phải ra khỏi ảnh trước mỗi lần `detect` | |
+| B10 | Hạ Z gắp xuống mặt vật, bật đầu hút, chạy lại | Gắp và thả được mọi vật. Ghi số vật gắp trượt | |
+
+Nếu dùng lại cell demo vòng tròn hồng: giữ Z khi di chuyển ngang không cao hơn −270, như
+chương trình demo ở phần mềm cũ.
+
+## C. X Conveyor và encoder
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| C1 | Cắm bo băng tải, **Connect** | Thẻ ghi "X Conveyor" (firmware 2.x) hoặc "Desktop Conveyor" (1.x). Ghi firmware và câu trả lời của `M315` | |
+| C2 | **Run the belt**: tốc độ 20, **Forward**. Đánh dấu một điểm trên băng tải, bấm giờ 10 s | Băng tải chạy; quãng đường thật gần 200 mm. Ghi số đo | |
+| C3 | **Reverse**, rồi **STOP** | Đổi chiều; STOP dừng băng tải | |
+| C4 | **Move to a position**: Target 100, tốc độ 20, **Move** | Băng tải đi 100 mm rồi dừng. Ghi số đo thật | |
+| C5 | Encoder: **Read**, **Set to zero**, rồi chạy băng tải đúng 100 mm (đo bằng thước), **Read** lại | Ghi số encoder đọc được. Tỉ lệ = 100 / số đó; dấu âm nếu số giảm. Đây là **scale** dùng ở mục D | |
+| C6 | **Automatic reports**: Every 50 ms, **Start** | Console có các dòng `P0:<số>` đều đặn; bảng điều khiển ghi "Reporting every 50 ms". **Stop reports** thì hết | |
+| C7 | Nếu có bo X Encoder riêng: lặp lại C5 và C6 trên nó | Như trên | |
+
+## D. Gắp trên băng tải đang chạy (camera + băng tải + robot)
+
+Làm sau khi B và C đều đạt.
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| D1 | Vision, bước **Output**: tick **The parts ride on a conveyor**. Cho băng tải chạy tốc độ làm việc với vài vật, robot ngoài ảnh, bấm **Measure with the camera** | Vận tốc đo được khớp với số đo ở C2 (trong khoảng 2 %); dòng kết quả cho biết bám được mấy vật | |
+| D2 | **Use this velocity**; chọn encoder ở **Encoder on the belt**, nhập scale từ C5 | Ghi lại các giá trị | |
+| D3 | Mở ví dụ *Glue on a moving belt*: sửa `#Belt.X`, `#Belt.Y` theo vận tốc đo ở D1, xem các toạ độ và độ cao có hợp với robot không, đặt `#Checked = 1`. Chạy với keo tắt, không có gì trên băng tải, băng tải 20 mm/s | Bảng điều khiển hiện "Following 20 mm/s"; đầu công tác vẽ hình chữ nhật trong lúc trôi theo băng tải; hết chương trình thì thôi bám | |
+| D4 | **Create a pick program** cho việc băng tải. Z gắp cao hơn vật 20 mm, đầu hút tắt, băng tải 20 mm/s | Đầu công tác xuống đúng phía trên từng vật và đi theo nó. Ghi độ lệch nhìn thấy (mm, sớm hay trễ) | |
+| D5 | Hạ Z, bật đầu hút | Ghi số vật gắp được / tổng số | |
+| D6 | Có encoder: đang chạy, đổi tốc độ băng tải (20 → 30 mm/s), rồi dừng hẳn băng tải vài giây | Robot vẫn xuống đúng vật | |
+| D7 | Không encoder: lặp lại D4 với vận tốc nhập tay lệch 5 % | Robot lệch dần theo quãng đường từ camera tới điểm gắp (đây là giới hạn đã biết, ghi lại mức lệch) | |
+
+## E. Delta X 3 (khi có máy)
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| E1 | Kết nối USB | `Infor` trả nhiều dòng có `Model:` và firmware; app tự nhận Delta X 3. Ghi nguyên văn | |
+| E2 | Kết nối Ethernet: gõ địa chỉ IP, cổng 8844 | Như E1. Ghi IP mặc định của robot (mâu thuẫn số 6) | |
+| E3 | **Home** | `Emergency:Resume`, `G28`, `G90`, các lệnh thông số, `Position`, mỗi dòng có trả lời. Ghi toạ độ sau Home | |
+| E4 | Lặp lại A3–A10 và A13–A19 | Như Delta X 2. Thêm: trục W, U; **Motors** bật lại được (`M85`) | |
+| E5 | **Inputs and outputs**: bật tắt từng ngõ ra, đọc ngõ vào | `M03 D<n>` / `M05 D<n>` → `Ok`; `M07` trả một dòng cho mỗi ngõ vào | |
+| E6 | Robot đứng yên: Console gõ `Emergency:Stop`, rồi `DeltaState` | Ghi câu trả lời của `DeltaState` (mâu thuẫn số 11) | |
+| E7 | Nhấn nút dừng khẩn trên robot, rồi thử **Connect** | Ghi lại: kết nối được hay hết thời gian chờ | |
+| E8 | A12 trên Delta X 3 (STOP giữa một chuyển động chậm) | Ghi lại robot dừng ngay hay đi hết đoạn | |
+| E9 | Console gõ một lệnh không có thật, ví dụ `G999` | Ghi câu trả lời (`Error:…` hay `Unknown:…`, mâu thuẫn số 5) | |
+
+## F. Slider X (khi có máy)
+
+**Slider không có lệnh dừng.** Để hành trình trống và tay gần nguồn.
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| F1 | Cắm slider, **Choose device type…** → Slider X, **Connect** | Kết nối không gửi lệnh nào. Slider không nhúc nhích | |
+| F2 | **Home** | `M320`. Ghi lại slider có trả `Ok` không và sau bao lâu (mâu thuẫn số 7). Nếu không có trả lời nào: có thể tốc độ cổng không phải 115200 | |
+| F3 | Tốc độ 20, **Target position** 100, **Move** | Slider tới 100 mm. Ghi số đo thật | |
+| F4 | **Release** | Đẩy tay được; app đòi Home lại | |
+
+## G. Windows và Linux
+
+Cần một bản build cho hệ đó: build từ mã nguồn trên máy đó (`npm ci`, rồi
+`npm run tauri build`), hoặc lấy từ GitHub Actions sau khi code được đẩy lên.
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| G1 | Cài và mở app | Cửa sổ mở, màn hình đầu hiện | |
+| G2 | Cắm robot | Thẻ thiết bị hiện với tên cổng (Windows: `COM…`). Windows có thể cần driver USB-serial của bo mạch; Linux thường cần quyền mở cổng serial (nhóm `dialout`) | |
+| G3 | A1, A2, A3 | Như trên macOS | |
+| G4 | B1 (camera USB) | Hình trực tiếp. **Camera chưa từng được thử trên Windows và Linux** | |
+| G5 | **Try the simulator** → Start, mở ví dụ *Pick and place*, đặt `#Checked = 1`, chạy | Chạy hết không lỗi | |
+
+## H. Bản phát hành trên macOS
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| H1 | Mở bản build mới lần đầu; ở hộp thoại hỏi quyền vào Documents chọn **Don't Allow** | App vẫn mở; dự án nằm trong thư mục dữ liệu của app | |
+| H2 | **Settings → AI control**: bật máy chủ, nối một trình AI theo dòng lệnh hiện trên trang, để **Allow AI control** tắt | AI xem được thiết bị và chương trình; mọi lệnh điều khiển bị từ chối; từng lần gọi hiện trong app | |
+| H3 | **Settings → About → Updates** | Bản build tự làm báo rõ là không kiểm tra cập nhật. Cập nhật thật chỉ thử được sau khi có khoá cập nhật và một bản phát hành công khai | |
+
+## Sau buổi thử
+
+Gửi lại các file trong `fixtures/transcripts/` cùng ghi chú những mục sai. Từ đó sẽ:
+
+- sửa hồ sơ thiết bị (`profiles/`) và bộ giả lập cho khớp máy thật;
+- đóng các mâu thuẫn còn mở trong [reference/devices/README.md](reference/devices/README.md);
+- cập nhật phần "đã thử trên máy thật" trong README và CHANGELOG.

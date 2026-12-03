@@ -224,7 +224,10 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 Drawing, 3D cell view (see the brief). Vision finds parts lying still and parts on a belt
 (steady or followed by an encoder), with touched-point or chessboard calibration; several
 robots sharing one camera's list, shape matching and vision tools for AI clients are still
-to come.
+to come. So are the legacy tracking primitives (`captureAndDetect`, `claimObject`,
+`completeObject`, `objectsInArea`… — the `Extension` entries of `deltax-gscript/src/syntax.rs`
+that no extension handles yet: warning `GS2903`, and a run stops at the line), the `cloudPoint`
+functions, external detectors over the legacy DXV1 protocol, and industrial cameras.
 
 ## Vision
 

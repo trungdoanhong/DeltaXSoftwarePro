@@ -11,9 +11,9 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 > **Status: pre-release.** This is a from-scratch rewrite of Delta X Software (C++/Qt) on
 > Tauri 2 + Rust + React. Everything described here is tested against the built-in device
 > simulators. **On real hardware only a Delta X 2 has been tried so far** (connecting, Home
-> and one program moving in the air); until the hardware checks in
-> [docs/product-brief.md](docs/product-brief.md) §7 are done, keep a hand on the robot's
-> power switch and treat every motion as untested.
+> and one program moving in the air) and one USB camera (a live picture); until the checks
+> in [docs/hardware-checklist.md](docs/hardware-checklist.md) (Vietnamese) are done, keep a
+> hand on the robot's power switch and treat every motion as untested.
 >
 > **New here?** Read the [user guide](docs/user-guide.md).
 
@@ -35,6 +35,22 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
   command reference, a Problems list, Run / Stop, live output and a variables table.
 - Several programs can run at once (one per robot); existing Delta X Software scripts are the
   conformance set (`fixtures/gscript/legacy-examples`).
+
+**Vision**
+- A **Vision** panel sets a camera job up in five steps: Image, Parts, Calibration, Output,
+  Run. Cameras: USB or built-in, a picture file, and a practice camera that needs no hardware.
+- Parts are taught by dragging a box around one sample and found by colour or brightness and
+  size. Calibration by touching points with the robot, or with a printed chessboard or the
+  Delta X calibration sheet (tilted camera, wide lens).
+- Programs read the parts in robot coordinates: `detect("job", "list")`,
+  `readDetection("list", index, "P")`.
+
+**Moving conveyors**
+- `SYNC (vx, vy, vz)` … `SYNC OFF` makes the robot follow the belt while it glues, draws or
+  picks; the moves are written as if the part stood still.
+- A vision job on a belt lists each part once, with the moment of its picture;
+  `waitForPart` and `SYNC … AT` then pick it as it rides by. The belt is followed at a steady
+  known speed or by an encoder, and the camera can measure the belt velocity.
 
 **Safety rules are code**
 - One command in flight per device; a motion command is never sent twice.
@@ -64,12 +80,21 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 | X Conveyor / X Encoder board (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
 | Slider X | serial, added by hand (it has no handshake) |
 | Anything else that talks in text lines | "Generic device": console only |
+| USB or built-in camera | for vision; industrial cameras (Hikrobot, Basler) and phone cameras are not supported yet |
 
 Each model is a data file in [`profiles/`](profiles/), written from
 <https://docs.deltaxrobot.com>; the extracted reference and the open questions that need a
 recording from real hardware are in [`docs/reference/devices/`](docs/reference/devices/README.md).
 
-**Not in this version yet**: vision, picking from a moving conveyor, drawing, the 3D cell view.
+**Not in this version yet**
+
+- Several robots sharing the parts of one belt, and the tracking commands of Delta X
+  Software 2 (`captureAndDetect`, `claimObject`, `completeObject`, `objectsInArea`…): the
+  editor warns about them and a program stops when it reaches one. Programs that use them
+  must be rewritten with `detect` / `readDetection` / `waitForPart` for now.
+- External detectors (Python, YOLO), the multi-point "cloud point" calibration functions.
+- Drawing (SVG / DXF / pictures to paths), the 3D cell view, control from a phone.
+- Other models: Delta X 1, Delta X 2 Plus, Delta X 3 with firmware 2.0 or newer, Delta X S.
 
 ## Try it without hardware
 
