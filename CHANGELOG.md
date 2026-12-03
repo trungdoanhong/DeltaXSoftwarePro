@@ -97,6 +97,10 @@ been run on real hardware yet.**
 
 ### Fixed
 
+- macOS: some USB cameras (for example "HD USB Camera") crashed the camera thread and
+  never showed a picture. The camera library chose a picture format and a frame rate that
+  did not belong together, and the camera refused them. They are now chosen together, and a
+  camera that still refuses gives a plain error instead of a crash.
 - A program error named its line twice ("Stopped at line 16: Line 16: …"), in the program
   banner, the output and the AI tools. The line is now shown once.
 - Delta X 2: setting the speed had no effect on the real robot. The app sent `M203 S`,

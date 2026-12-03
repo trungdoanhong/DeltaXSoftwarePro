@@ -1,5 +1,7 @@
 [workspace]
 resolver = "2"
+# Third-party code kept with a patch: built as a dependency, not linted as ours.
+exclude = ["third_party/nokhwa-bindings-macos"]
 members = [
     "crates/deltax-contract",
     "crates/deltax-link",
@@ -57,3 +59,8 @@ codegen-units = 1
 strip = true
 opt-level = "s"
 panic = "unwind"
+
+# A USB camera made the macOS camera bindings throw while setting its frame rate; see
+# third_party/nokhwa-bindings-macos/README.md.
+[patch.crates-io]
+nokhwa-bindings-macos = { path = "third_party/nokhwa-bindings-macos" }

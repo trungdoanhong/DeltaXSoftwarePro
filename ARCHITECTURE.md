@@ -229,7 +229,8 @@ to come.
 ## Vision
 
 `deltax-vision` owns the cameras (`usb:<name>` through nokhwa, `file:<path>`, and `sim`, a
-drawn practice table), finds parts on a frame (colour or brightness mask → blobs → size and
+drawn practice table; on macOS nokhwa uses a patched copy of `nokhwa-bindings-macos` in
+`third_party/`, wired in with `[patch.crates-io]`, see its README), finds parts on a frame (colour or brightness mask → blobs → size and
 shape), and fits the camera → robot mapping (2 points: turn and scale; 3: affine; 4 or
 more: homography). It has no OpenCV dependency. Jobs and calibrations are stored in
 `<project>/vision.json`; a calibration belongs to a camera and keeps pixels of the raw
