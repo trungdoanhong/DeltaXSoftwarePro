@@ -39,6 +39,8 @@ pub(crate) struct Shared {
     pub(crate) jogs: Mutex<JogTable>,
     next_epoch: AtomicU64,
     next_group: AtomicU64,
+    /// Zero of the device clock that protocols plan in time with (conveyor tracking).
+    started: Instant,
 }
 
 impl Shared {
@@ -63,7 +65,13 @@ impl Shared {
             jogs: Mutex::new(JogTable::default()),
             next_epoch: AtomicU64::new(1),
             next_group: AtomicU64::new(1),
+            started: Instant::now(),
         })
+    }
+
+    /// The device clock: seconds since the manager started.
+    pub(crate) fn clock_s(&self) -> f64 {
+        Instant::now().duration_since(self.started).as_secs_f64()
     }
 
     pub(crate) fn arc(&self) -> Option<Arc<Shared>> {

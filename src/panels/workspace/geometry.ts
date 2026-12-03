@@ -1,0 +1,55 @@
+// Pure geometry for the workspace view: the reach the app checks moves against (the
+// profile's cylinder, narrowed by the device's own limits) and where things land on the
+// drawing. OWNER: ui-core.
+import type { Workspace } from "../../api/types";
+
+/** The reach moves are checked against: the profile's, narrowed by the device options. */
+export function effectiveWorkspace(profile: Workspace | null, device: Workspace | null): Workspace | null {
+  if (!profile) return device;
+  if (!device) return profile;
+  return {
+    ...profile,
+    radius: Math.min(profile.radius, device.radius),
+    zMin: Math.max(profile.zMin, device.zMin),
+    zMax: Math.min(profile.zMax, device.zMax),
+  };
+}
+
+export interface Box {
+  /** Drawing units per millimetre. */
+  scale: number;
+  width: number;
+  height: number;
+  /** Turn robot millimetres into drawing coordinates (y grows downwards on screen). */
+  at(h: number, v: number): [number, number];
+}
+
+const PAD = 14;
+
+/** Top view: X to the right, Y up, the reach circle centred. */
+export function topBox(ws: Workspace, size: number): Box {
+  const scale = (size - 2 * PAD) / (2 * ws.radius);
+  const c = size / 2;
+  return { scale, width: size, height: size, at: (x, y) => [c + x * scale, c - y * scale] };
+}
+
+/** Side view: X to the right, Z up, the reach band between zMin and zMax. */
+export function sideBox(ws: Workspace, width: number): Box {
+  const scale = (width - 2 * PAD) / (2 * ws.radius);
+  const height = Math.round((ws.zMax - ws.zMin) * scale + 2 * PAD);
+  return { scale, width, height, at: (x, z) => [width / 2 + x * scale, PAD + (ws.zMax - z) * scale] };
+}
+
+/** Whether a point is inside the reach the app checks (to 0.01 mm). */
+export function inside(ws: Workspace, x: number, y: number, z: number): boolean {
+  const eps = 0.01;
+  return Math.hypot(x, y) <= ws.radius + eps && z >= ws.zMin - eps && z <= ws.zMax + eps;
+}
+
+/** Grid rings every `step` mm inside the radius (50 mm, or 100 mm for big robots). */
+export function rings(ws: Workspace): number[] {
+  const step = ws.radius > 400 ? 100 : 50;
+  const out: number[] = [];
+  for (let r = step; r < ws.radius - 1; r += step) out.push(r);
+  return out;
+}

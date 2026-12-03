@@ -453,7 +453,10 @@ impl DeviceGateway for DeviceManager {
     }
 
     async fn execute(&self, request: CommandRequest) -> Result<CommandRecord> {
-        let (dev, mut tickets) = self.shared.enqueue(
+        // One raw line may go out as several (a robot following a conveyor cuts an arc into
+        // short moves): they travel as a group, so the first that fails cancels the rest.
+        let group = self.shared.new_group();
+        let (dev, tickets) = self.shared.enqueue(
             &request.device,
             Work::Raw {
                 text: &request.text,
@@ -461,21 +464,35 @@ impl DeviceGateway for DeviceManager {
             },
             &request.origin,
             true,
-            None,
+            Some(group),
         )?;
-        let ticket = tickets
-            .pop()
-            .ok_or_else(|| Error::internal("nothing was queued"))?;
+        if tickets.is_empty() {
+            return Err(Error::internal("nothing was queued"));
+        }
         let mut take_back = TakeBack {
             shared: self.shared.clone(),
             dev,
-            ids: vec![ticket.id],
-            group: None,
+            ids: tickets.iter().map(|ticket| ticket.id).collect(),
+            group: Some(group),
             armed: true,
         };
-        let record = ticket.wait().await?;
+        // The answer is the last line's; the first failure is the command's error.
+        let mut last = None;
+        let mut failure = None;
+        for ticket in tickets {
+            let record = ticket.wait().await?;
+            if failure.is_none() {
+                if let Err(e) = done_or_error(record.clone()) {
+                    failure = Some(e);
+                }
+            }
+            last = Some(record);
+        }
         take_back.armed = false;
-        done_or_error(record)
+        if let Some(e) = failure {
+            return Err(e);
+        }
+        last.ok_or_else(|| Error::internal("nothing was queued"))
     }
 
     fn submit(&self, request: CommandRequest) -> Result<CommandId> {

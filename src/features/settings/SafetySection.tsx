@@ -7,7 +7,7 @@ import { useT } from "../../i18n";
 import { Switch } from "../ui/controls";
 import { Group, NumberField, Row } from "./parts";
 import { patchSettings } from "./settingsStore";
-import { checkCommandTimeout, checkMotionTimeout, formatDuration } from "./validate";
+import { checkCommandTimeout, checkFeed, checkMotionTimeout, formatDuration } from "./validate";
 
 export function SafetySection({ settings }: { settings: Settings }) {
   const t = useT();
@@ -33,6 +33,29 @@ export function SafetySection({ settings }: { settings: Settings }) {
             label={t("settings.safety.cautious")}
             checked={safety.cautiousMotion}
             onChange={(cautiousMotion) => set({ cautiousMotion })}
+          />
+        </Row>
+        <Row
+          label={t("settings.safety.limitSpeed")}
+          hint={
+            safety.limitSpeed
+              ? t("settings.safety.limitSpeed.on", { speed: safety.speedLimit })
+              : t("settings.safety.limitSpeed.off")
+          }
+        >
+          <Switch
+            label={t("settings.safety.limitSpeed")}
+            checked={safety.limitSpeed}
+            onChange={(limitSpeed) => set({ limitSpeed })}
+          />
+        </Row>
+        <Row label={t("settings.safety.speedLimit")} htmlFor="set-speed-limit">
+          <NumberField
+            id="set-speed-limit"
+            value={safety.speedLimit}
+            check={checkFeed}
+            unit="mm/s"
+            onCommit={(speedLimit) => set({ speedLimit })}
           />
         </Row>
       </Group>

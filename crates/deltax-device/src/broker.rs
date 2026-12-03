@@ -12,8 +12,8 @@ use crate::tuning::{QUEUE_LIMIT, SETTLE_QUIET};
 use deltax_contract::{
     now_ms, CommandClass, CommandId, CommandOrigin, CommandRecord, CommandState, Completion,
     ConnectionState, DeviceAction, DeviceConfig, DeviceId, DeviceIdentity, DeviceInfo, DeviceState,
-    EncodeCtx, Error, ErrorCode, LineClass, LogDir, Outgoing, Protocol, QueueInfo, Result,
-    SafetySettings,
+    EncodeCtx, Error, ErrorCode, LineClass, LinkConfig, LogDir, Outgoing, Protocol, QueueInfo,
+    Result, SafetySettings,
 };
 use parking_lot::Mutex;
 use std::collections::VecDeque;
@@ -106,9 +106,12 @@ pub(crate) struct Pending {
     pub(crate) out: Outgoing,
     /// Resolved with the final record (`execute`, `act`, hold-to-jog).
     pub(crate) waiter: Option<oneshot::Sender<CommandRecord>>,
-    /// `(group, index)`: the lines of one typed action. When a line does not complete, the
-    /// later lines of its group are cancelled with it.
+    /// `(group, index)`: the lines of one typed action, or of one raw line the protocol sent
+    /// as several. When a line does not complete, the later lines of its group are cancelled
+    /// with it.
     pub(crate) group: Option<(u64, u32)>,
+    /// Queued from a raw line (a script, the console, AI), not from a typed action.
+    pub(crate) raw: bool,
 }
 
 pub(crate) struct InFlight {
@@ -319,7 +322,15 @@ impl Shared {
                 safety: &safety,
                 options: &core.config.options,
                 origin,
+                now_s: self.clock_s(),
+                baud: match &core.config.link {
+                    LinkConfig::Serial { baud, .. } => Some(*baud),
+                    _ => None,
+                },
             };
+            // The state a raw line leaves behind once it is queued (a robot that starts
+            // following a conveyor, the moves it planned).
+            let mut admitted = None;
             let encoded = match &work {
                 Work::Raw { text, .. } => {
                     let text = text.trim();
@@ -328,7 +339,10 @@ impl Shared {
                     } else if text.contains(['\n', '\r']) {
                         Err(Error::invalid("a command is one line"))
                     } else {
-                        protocol.prepare_raw(text, &ctx).map(|out| vec![out])
+                        let mut next = core.state.clone();
+                        let outs = protocol.admit_raw(text, &ctx, &mut next);
+                        admitted = Some(next);
+                        outs
                     }
                 }
                 Work::Action(action) => protocol.encode(action, &ctx),
@@ -354,6 +368,9 @@ impl Shared {
                 ));
             }
 
+            if let Some(next) = admitted {
+                core.state = next;
+            }
             let mut tickets = Vec::with_capacity(outs.len());
             for (index, mut out) in outs.drain(..).enumerate() {
                 if let Work::Raw {
@@ -388,6 +405,7 @@ impl Shared {
                     out,
                     waiter,
                     group: group.map(|g| (g, index as u32)),
+                    raw: matches!(work, Work::Raw { .. }),
                 });
             }
             self.touch(&dev, core, false);
@@ -403,6 +421,23 @@ impl Shared {
     /// the line right after releasing the device lock.
     pub(crate) fn begin_flight(&self, dev: &Arc<Dev>, core: &mut Core, mut pending: Pending) {
         let now = Instant::now();
+        if let Some(protocol) = core.live.as_ref().map(|live| live.protocol.clone()) {
+            let before = core.state.clone();
+            let safety = self.safety.read().clone();
+            let ctx = EncodeCtx {
+                state: &before,
+                safety: &safety,
+                options: &core.config.options,
+                origin: &pending.record.origin,
+                now_s: self.clock_s(),
+                baud: match &core.config.link {
+                    LinkConfig::Serial { baud, .. } => Some(*baud),
+                    _ => None,
+                },
+            };
+            protocol.on_write(&mut core.state, &mut pending.out, &ctx);
+            pending.record.text = pending.out.line.clone();
+        }
         pending.record.state = CommandState::Sent;
         pending.record.sent_at = Some(now_ms());
         self.log(
@@ -529,7 +564,7 @@ impl Shared {
             // A raw line can leave the app not knowing something only a query tells (the
             // position after a program's own homing line). Typed actions carry their own
             // queries, and the app's own lines are never followed up (no loops).
-            let raw = flight.pending.group.is_none();
+            let raw = flight.pending.raw;
             let own = flight.pending.record.origin == CommandOrigin::System;
             if ok && raw && !own && !live.stopping() && !live.close_requested {
                 let safety = self.safety.read().clone();
@@ -583,6 +618,7 @@ impl Shared {
                 out,
                 waiter: None,
                 group: None,
+                raw: false,
             });
         }
     }

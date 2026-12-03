@@ -26,6 +26,7 @@ import {
   inlineStatement,
   maskStringsAndComments,
   parseCall,
+  splitArguments,
   splitDevicePrefix,
   splitStatement,
 } from "./syntax";
@@ -115,7 +116,8 @@ export class ToyRunner {
   private wake: (() => void) | null = null;
   private stopped: Promise<void>;
   private resolveStopped!: () => void;
-  private warned = new Set<string>();
+  /** Robots this program made follow a conveyor. */
+  private following = new Set<string | null>();
 
   constructor(
     source: string,
@@ -146,8 +148,10 @@ export class ToyRunner {
     if (pc < 0) pc = this.stmts.length;
     try {
       await this.exec(pc, { locals: null, loops: new Map() });
+      await this.release();
       return { outcome: "completed" };
     } catch (e) {
+      if (e !== ABORT) await this.release();
       if (e === STOP) return { outcome: "stopped", line: this.line };
       const line = this.line ?? 1;
       if (e === ABORT) {
@@ -429,11 +433,17 @@ export class ToyRunner {
     }
     const masked = maskStringsAndComments(text);
     const head = /^FOR\s+#([A-Za-z_][\w.]*)\s*=/i.exec(masked);
-    const to = /\bTO\b/i.exec(masked);
-    if (!head || !to) throw new ScriptError("GSR1701", "Use FOR #i = start TO end STEP step.");
-    const stepAt = /\bSTEP\b/i.exec(masked);
-    const first = toNumber(await this.eval(text.slice(head[0].length, to.index), frame));
-    const last = toNumber(await this.eval(text.slice(to.index + 2, stepAt ? stepAt.index : undefined), frame));
+    // The keywords, not a variable that contains them (`#Path.Step`, `#To`).
+    const keyword = (word: string, from: number) => {
+      const found = new RegExp(`(?<![#.\\w])${word}(?![\\w.])`, "i").exec(masked.slice(from));
+      return found ? from + found.index : -1;
+    };
+    const toAt = head ? keyword("TO", head[0].length) : -1;
+    if (!head || toAt < 0) throw new ScriptError("GSR1701", "Use FOR #i = start TO end STEP step.");
+    const stepIndex = keyword("STEP", toAt + 2);
+    const stepAt = stepIndex < 0 ? null : { index: stepIndex };
+    const first = toNumber(await this.eval(text.slice(head[0].length, toAt), frame));
+    const last = toNumber(await this.eval(text.slice(toAt + 2, stepAt ? stepAt.index : undefined), frame));
     const step = stepAt ? toNumber(await this.eval(text.slice(stepAt.index + 4), frame)) : 1;
     if (step === 0) throw new ScriptError("GSR1201", "STEP cannot be 0.");
     this.setVar(head[1], first, frame);
@@ -524,9 +534,10 @@ export class ToyRunner {
       case "SELECT":
         this.selected = text.slice(6).trim().toLowerCase() || null;
         return next(pc + 1);
-      case "SYNC":
-        this.warnOnce("SYNC", "SYNC needs conveyor tracking, which the browser demo does not have. The line was skipped.");
+      case "SYNC": {
+        await this.sync(text, frame);
         return next(pc + 1);
+      }
       case "M99": {
         const back = this.callStack.pop();
         return back === undefined ? { ret: null } : next(back);
@@ -576,6 +587,46 @@ export class ToyRunner {
 
     await this.deviceLine(text, frame);
     return next(pc + 1);
+  }
+
+  /** `SYNC [robot0] (vx, vy, vz)` or `SYNC [robot0] OFF`, the parts worked out. */
+  private async sync(text: string, frame: Frame) {
+    const named = /^SYNC\s+(robot\S*)\s+(.+)$/i.exec(text.trim());
+    const plain = named ? null : /^SYNC\s+(\(.*\)|OFF)\s*$/i.exec(text.trim());
+    if (!named && !plain) {
+      await this.deviceLine(text, frame);
+      return;
+    }
+    // Without a robot named: the robot the program's moves go to.
+    const device = named ? named[1].toLowerCase() : this.selected;
+    const arg = (named ? named[2] : plain![1]).trim();
+    let payload = "SYNC OFF";
+    if (!/^off$/i.test(arg)) {
+      const inner = /^\((.*)\)$/.exec(arg);
+      const parts = inner ? splitArguments(inner[1]) : [];
+      if (parts.length < 2 || parts.length > 3) {
+        throw new ScriptError("GSR1001", "SYNC takes the belt velocity as (vx, vy, vz), or OFF.");
+      }
+      const values: string[] = [];
+      for (const part of parts) values.push(formatValue(await this.eval(part, frame)));
+      payload = `SYNC (${values.join(", ")})`;
+    }
+    this.setState("waitingForDevice");
+    await this.untilDone(this.host.send(device, payload));
+    this.following.delete(device);
+    if (payload !== "SYNC OFF") this.following.add(device);
+  }
+
+  /** A robot left following a conveyor is released when the program ends. */
+  private async release() {
+    for (const device of this.following) {
+      try {
+        await this.host.send(device, "SYNC OFF");
+      } catch {
+        // Stopped or gone: nothing to release.
+      }
+    }
+    this.following.clear();
   }
 
   private async deviceLine(text: string, frame: Frame) {
@@ -728,12 +779,6 @@ export class ToyRunner {
       }
     }
     this.host.setVar(name, toVarValue(value));
-  }
-
-  private warnOnce(key: string, text: string) {
-    if (this.warned.has(key)) return;
-    this.warned.add(key);
-    this.host.output("warning", this.line, text);
   }
 }
 

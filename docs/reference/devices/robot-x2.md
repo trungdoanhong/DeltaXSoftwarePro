@@ -120,7 +120,7 @@ All from the Useful commands page; each row's "Model" tag includes Delta X 2.
 | M104 — set hotend temperature | `M104 [S<temp>]` | S: °C target. Range: not stated | not stated | not stated | Returns without waiting; firmware keeps regulating in the background. |
 | M105 — report temperature | `M105` | none | `T:195` (example) | — | Report is sent "as soon as possible". |
 | M109 — wait for hotend temperature | `M109 [S<temp>]` | S: °C target, optional | not stated | not stated | Optionally sets the target, then waits until it is reached before continuing. |
-| M203 — set feedrate | `M203 S<value>` | S: mm/s. Heading says feedrate, parameter text says max feedrate. Range / default: not stated | not stated | not stated | The Arduino tutorial uses it to set the working feedrate before moves. |
+| M203 — set feedrate | `M203 S<value>` | S: mm/s. Heading says feedrate, parameter text says max feedrate. Range / default: not stated | not stated | not stated | The Arduino tutorial uses it to set the working feedrate before moves. **Firmware check (2026-12-03): the X2 firmware answers it and does nothing** (its handler, `SetMaxVelocity`, is empty). Only F on a move sets the speed; the app uses `G01 F<mm/s>`, as Delta X Software 2 does. |
 | M204 — set acceleration | `M204 A<value>` | A: mm/s², end-effector acceleration. Range / default: not stated (spec max accel 20000 mm/s²) | not stated | not stated | |
 | M205 — set begin/end velocity | `M205 S<value>` | S: segment begin/end velocity. Unit printed as `(mm/s2)`; example comment says mm/s. Range / default: not stated | not stated | not stated | One value for both begin and end. |
 | M206 — set axis offset | `M206 [X<value>] [Y<value>] [Z<value>]` | X, Y, Z: mm, home offset per axis; any subset | not stated | not stated | |
@@ -211,7 +211,7 @@ The numeric values, the line ending and any wait-for-reply logic are not shown o
 | Angle unit | degrees (`G06`, W in examples) |
 | Temperature unit | °C |
 | Positioning mode default | Absolute (`G90`) |
-| Feedrate | Sticky: set once with F, reused by later moves. Default value: not stated. Whether `M203 S` sets this same value or only a ceiling: not stated |
+| Feedrate | Sticky: set once with F, reused by later moves. Default value: not stated. `M203 S` sets neither (it is ignored, see 6.1). Firmware default 600 mm/s, upper limit 900 mm/s (`config.h`) |
 | Acceleration | Set by `M204 A`; no acceleration word on the move line. Default: not stated |
 | Begin/end velocity | Set by `M205 S`. Default: not stated |
 | Default segment lengths, offsets, Z max, linked device | not stated |

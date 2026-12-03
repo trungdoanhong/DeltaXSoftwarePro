@@ -175,7 +175,7 @@ const KEYWORD_ROWS: Row[] = [
   ["JUMP", "JUMP name", "Continue at the LABEL with that name.", "IF #Count < 7 THEN JUMP AGAIN"],
   ["GOTO", "GOTO number", "Continue at the line that starts with N<number>. Kept for older programs; prefer LABEL and JUMP.", "GOTO 100"],
   ["SELECT", "SELECT device", "Lines without a device name go to this device from here on.", "SELECT robot0"],
-  ["SYNC", "SYNC robot (x, y, z)", "Move while following the conveyor.", "SYNC robot0 (10, 0, 0)"],
+  ["SYNC", "SYNC [robot] (vx, vy, vz) | SYNC [robot] OFF", "Follow a conveyor moving at (vx, vy, vz) mm/s: the moves after it are on the object, F is the speed along the object. SYNC OFF ends it. Without a robot named, the robot the program's moves go to.", "SYNC (0, 120, 0)"],
   ["M98", "M98 Pname(arguments)", "Call a built-in command or a subprogram (older style). You can also write name(arguments).", 'M98 PlogMessage("Hello")'],
   ["M99", "M99", "End of a subprogram: go back to the line after its M98.", null],
   ["AND", "a AND b", "True when both sides are true.", "IF #x > 0 AND #y > 0"],

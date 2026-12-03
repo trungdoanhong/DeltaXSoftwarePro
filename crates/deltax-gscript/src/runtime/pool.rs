@@ -69,8 +69,11 @@ fn diagnostic(code: &str, line: u32, message: String) -> Diagnostic {
     }
 }
 
-fn runtime_message(line: u32, detail: &str, device: Option<(&str, &str)>, trace: &str) -> String {
-    let mut message = format!("Line {line}: {detail}");
+/// The text of a runtime error. It does not start with the line: the diagnostic carries the
+/// line on its own and every place that shows it (the program banner, the output, the AI
+/// tools) puts the line in front, so the text would say it twice.
+fn runtime_message(detail: &str, device: Option<(&str, &str)>, trace: &str) -> String {
+    let mut message = detail.to_string();
     if let Some((device, command)) = device {
         message.push_str(&format!(" Device: {device}; command: {command}."));
     }
@@ -353,8 +356,7 @@ async fn await_stop(entry: &Entry, deadline: Instant) {
 
 fn abandoned(line: Option<u32>) -> Diagnostic {
     let message = format!(
-        "Line {}: the program did not stop within {} ms and was abandoned.",
-        line.unwrap_or(1),
+        "The program did not stop within {} ms and was abandoned.",
         STOP_LIMIT.as_millis()
     );
     diagnostic("GSR1006", line.unwrap_or(1), message)
@@ -384,19 +386,20 @@ async fn conclude(
             Some(diagnostic(
                 "GSR1005",
                 line,
-                runtime_message(line, &format!("{detail}{reason}"), None, &outcome.trace),
+                runtime_message(&format!("{detail}{reason}"), None, &outcome.trace),
             )),
         )
     };
     // A fault this worker is the first to see is reported to the cell; one the cell already
     // knows is not raised twice.
+    // A cell fault has no line of its own, so its text names the line.
     let raise = |code: ErrorCode, message: &str, device: Option<&str>| {
         if cell_faulted() {
             return;
         }
         ctx.cell.raise_fault(CellFault {
             code,
-            message: message.to_string(),
+            message: format!("Line {line}: {message}"),
             device: device.map(str::to_string),
             program: Some(program.to_string()),
             at: now_ms(),
@@ -419,7 +422,7 @@ async fn conclude(
             Some(diagnostic(
                 "GSR1002",
                 line,
-                runtime_message(line, &detail, None, &outcome.trace),
+                runtime_message(&detail, None, &outcome.trace),
             )),
         ),
         Halt::Device {
@@ -445,12 +448,8 @@ async fn conclude(
             | ErrorCode::Disconnected
             | ErrorCode::Quarantined
             | ErrorCode::CellFaulted => {
-                let message = runtime_message(
-                    line,
-                    &error.message,
-                    Some((&device, &command)),
-                    &outcome.trace,
-                );
+                let message =
+                    runtime_message(&error.message, Some((&device, &command)), &outcome.trace);
                 if matches!(error.code, ErrorCode::Timeout | ErrorCode::Disconnected) {
                     raise(error.code, &message, Some(&device));
                 }
@@ -466,18 +465,12 @@ async fn conclude(
                 Some(diagnostic(
                     "GSR1003",
                     line,
-                    runtime_message(
-                        line,
-                        &error.message,
-                        Some((&device, &command)),
-                        &outcome.trace,
-                    ),
+                    runtime_message(&error.message, Some((&device, &command)), &outcome.trace),
                 )),
             ),
         },
         Halt::Extension { error, name } => {
             let message = runtime_message(
-                line,
                 &format!("{name} failed: {}", error.message),
                 None,
                 &outcome.trace,

@@ -143,13 +143,14 @@ Where the tool may go. A device's own settings can narrow this, never widen it.
 | `min_step` | Shortest move the firmware executes (mm). A shorter step is refused. |
 | `[motion.max]` | Largest `feed`, `accel`, `jerk`, `start_speed`, `end_speed`. A parameter without a maximum does not exist on this model. |
 | `[motion.default]` | The firmware's values after power-on. |
-| `[motion.cautious]` | The slow values Home applies when cautious motion is on. |
+| `[motion.cautious]` | The slow values applied when cautious motion is on: by Home through `{motion}`, or, for a model whose Home leaves it out, by the first move after Home. |
 
 ## `[robot]`
 
 | Key | Meaning |
 |---|---|
-| `home` | The lines of the Home action, in order. The first must be the command that leaves the software stop (effect `resume`), one must be the homing command, and the entry `{motion}` after it stands for the motion setup: the `[motion.cautious]` values when cautious motion is on, otherwise `motion_query`. |
+| `home` | The lines of the Home action, in order. The first must be the command that leaves the software stop (effect `resume`), one must be the homing command, and the entry `{motion}` after it stands for the motion setup: the `[motion.cautious]` values when cautious motion is on, otherwise `motion_query`. Without `{motion}`, Home forgets the motion values and the first move sends the cautious ones it needs. |
+| `resume_only_when_stopped` | Send the first line of `home` only while the stop latch is set. Default `false`. Delta X 2 uses it so a plain Home is just `G28`, `G90`, `Position`. |
 | `motion_query` | The command that reads the motion parameters. Part of Home when cautious motion is off. |
 | `connect_queries` | Everything sent on connect. Only text questions are accepted here (class `query`, not a G or M code). |
 | `stopped_states` | The answers to the state question (the command with the effect `state`) that mean the software stop is on. |
@@ -182,10 +183,13 @@ every G and M code waiting without an answer (Delta X 3) or answers them with `D
   `stopped`, before the home and workspace checks. A question asked with a G or M code
   (`M220`, `M07`, `G93`) is refused as well: it would wait in the robot's queue like any
   other code.
-- **The latch is cleared** when the command with the effect `resume` is answered, and when
-  a command with the effect `restart` is written. Nothing else clears it.
+- **The latch is cleared** when the command with the effect `resume` is answered, or, for
+  an `optional` resume, when its timeout runs out (the robot is then marked `stop_ignored`:
+  its firmware has no software stop), and when a command with the effect `restart` is
+  written. Nothing else clears it.
 - **Home is the way out and the place where a session is set up.** Its first line resumes
   the firmware, so the rest passes: homing, `G90`, the motion setup, the position question.
+  With `resume_only_when_stopped` the resume is left out while the latch is not set.
   A `G28` typed by hand while the latch is set is refused like everything else.
 - **Before the first Home of a session** nothing has been set up. A typed absolute move
   therefore starts with `G90`, a jog with `G91` and ends with `G90`, and with cautious

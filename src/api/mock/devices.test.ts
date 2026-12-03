@@ -192,7 +192,12 @@ describe("manual control", () => {
     expect(robot.state.robot?.position).toMatchObject({ x: 0, y: 0, z: -300 });
 
     const outcome = await settle(api.deviceAction(id, { type: "jog", axis: "x", distance: 10, feed: 50 }));
-    expect(outcome.commands.map((c) => [c.text, c.state])).toEqual([["G01 X10 F50", "done"]]);
+    // The working speed (100 after Home) goes back after a jog at its own speed.
+    expect(outcome.commands.map((c) => [c.text, c.state])).toEqual([
+      ["G01 X10 F50", "done"],
+      ["M210 F100", "done"],
+    ]);
+    expect(outcome.device.state.robot?.motion.feed).toBe(100);
     expect(outcome.device.state.robot?.position?.x).toBe(10);
 
     const tooFar = await rejection(api.deviceAction(id, { type: "jog", axis: "x", distance: 500, feed: null }));

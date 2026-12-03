@@ -85,6 +85,9 @@ fn validate(settings: &Settings) -> Result<()> {
     if settings.safety.motion_timeout_ms == 0 {
         return invalid("safety.motionTimeoutMs must be greater than 0");
     }
+    if !settings.safety.speed_limit.is_finite() || settings.safety.speed_limit <= 0.0 {
+        return invalid("safety.speedLimit must be a finite number greater than 0");
+    }
     if settings.jog.steps.is_empty() {
         return invalid("jog.steps must list at least one step size");
     }
@@ -117,6 +120,10 @@ fn repaired(mut settings: Settings, path: &Path) -> Settings {
     if settings.safety.motion_timeout_ms == 0 {
         settings.safety.motion_timeout_ms = defaults.safety.motion_timeout_ms;
         fixed.push("safety.motionTimeoutMs");
+    }
+    if !settings.safety.speed_limit.is_finite() || settings.safety.speed_limit <= 0.0 {
+        settings.safety.speed_limit = defaults.safety.speed_limit;
+        fixed.push("safety.speedLimit");
     }
     let steps_ok = !settings.jog.steps.is_empty()
         && settings.jog.steps.iter().all(|s| s.is_finite() && *s > 0.0);
@@ -155,6 +162,7 @@ fn recover(path: &Path, reason: &str) -> Settings {
         reason,
         "settings file is unreadable; using defaults"
     );
+    // Nothing can be trusted: start like a fresh install.
     Settings::default()
 }
 
@@ -177,7 +185,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("not-created-yet");
         let store = SettingsStore::load(&data, Bus::new()).unwrap();
+        // A fresh install moves at the speed each move asks for: the cap is opt-in.
         assert_eq!(store.get(), Settings::default());
+        assert!(!store.get().safety.limit_speed);
         // Loading alone does not write anything.
         assert!(!data.join(SETTINGS_FILE).exists());
         assert!(data.is_dir());
@@ -297,6 +307,11 @@ mod tests {
             ("feed 0", Box::new(|s| s.jog.feed = 0.0)),
             ("feed negative", Box::new(|s| s.jog.feed = -5.0)),
             ("feed infinite", Box::new(|s| s.jog.feed = f64::INFINITY)),
+            ("speed limit 0", Box::new(|s| s.safety.speed_limit = 0.0)),
+            (
+                "speed limit NaN",
+                Box::new(|s| s.safety.speed_limit = f64::NAN),
+            ),
         ];
         for (label, change) in cases {
             let mut bad = base.clone();

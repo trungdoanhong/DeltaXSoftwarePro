@@ -98,12 +98,15 @@ export function defaultSettings(): Settings {
       commandTimeoutMs: 5000,
       motionTimeoutMs: 60000,
       autoProbePorts: true,
+      limitSpeed: false,
+      speedLimit: 50,
     },
     jog: { steps: [0.1, 1, 5, 10, 50], step: 5, feed: 100 },
     console: { timestamps: true, showSystem: false },
     mcp: { enabled: false, allowControl: false, port: 38440 },
     updates: { autoCheck: true },
     legacyImportOffered: false,
+    safetyIntroDone: false,
   };
 }
 

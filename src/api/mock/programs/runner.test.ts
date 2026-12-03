@@ -167,6 +167,14 @@ describe("toy runner", () => {
     expect(vars.get("Z")).toEqual({ type: "number", value: -291 });
   });
 
+  it("reads TO and STEP as keywords only, not inside variable names", async () => {
+    const source = "#Path.Steps = 4\n#Sum = 0\nFOR #Path.Step = 1 TO #Path.Steps\n#Sum = #Sum + #Path.Step\nENDFOR\n#Odd = 0\nFOR #To = 1 TO 5 STEP 2\n#Odd = #Odd + 1\nENDFOR";
+    const { result, ...h } = await run(source);
+    expect(result).toEqual({ outcome: "completed" });
+    expect(number(h, "Sum")).toBe(10);
+    expect(number(h, "Odd")).toBe(3);
+  });
+
   it("handles SWITCH without fall-through and inline IF", async () => {
     const source = "#k = 2\nSWITCH #k\nCASE 1\n#r = 10\nCASE 2\n#r = 20\nDEFAULT\n#r = 30\nENDSWITCH\nIF #r == 20 THEN #ok = 1";
     const { result, vars } = await run(source);

@@ -1,0 +1,51 @@
+/* Safety checklist before the first real connection. OWNER: ui-workspace. */
+.sfi {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+}
+.sfi-lead,
+.sfi-foot {
+  margin: 0;
+}
+.sfi-foot {
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}
+.sfi-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sfi-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+  line-height: 1.45;
+}
+.sfi-list svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warning);
+}
+.sfi-limit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  border-radius: var(--radius);
+  background: var(--accent-bg);
+}
+.sfi-speed {
+  width: 72px;
+}
+.sfi-speed[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.sfi-unit {
+  color: var(--text-2);
+}

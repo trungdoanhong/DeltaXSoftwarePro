@@ -5,7 +5,8 @@
 use super::{fold_identity, sequence, wrong_action, Base, Plan};
 use crate::kinematics::{check_radius, check_range, intersect, inverse, outside, DeltaGeometry};
 use crate::line::{
-    fmt, fmt_int, pair_number, parse_io, parse_pairs, parse_position, round3, Parsed,
+    command_text, fmt, fmt_int, pair_number, parse_io, parse_pairs, parse_position, round3,
+    split_code, Parsed,
 };
 use crate::profile::{ProfileFile, RobotDef, ToolDef};
 use crate::table::{CommandEntry, Effect, MotionField, ReplyMatch};
@@ -127,7 +128,20 @@ pub(crate) trait Dialect: Send + Sync {
         motion: &MotionParams,
         state: &RobotState,
     ) -> Result<Vec<String>>;
+
+    /// The start and end speed travel on every move line (`G01 … S E`), so a move's own
+    /// speeds can be given with it. Otherwise they are a setting of their own.
+    fn edges_on_move_line(&self) -> bool {
+        false
+    }
+
+    /// `G2` turns counter-clockwise (seen from above, +Z up) on this firmware.
+    fn g2_counter_clockwise(&self) -> bool {
+        false
+    }
 }
+
+mod tracking;
 
 const AXES: [char; 6] = ['X', 'Y', 'Z', 'W', 'U', 'V'];
 const AXIS_NAMES: [&str; 6] = ["X", "Y", "Z", "W", "U", "V"];
@@ -214,6 +228,8 @@ fn violation(value: f64, min: f64, max: f64) -> f64 {
 /// and the position and the home reference cannot be relied on.
 fn halt(robot: &mut RobotState) {
     robot.moving = false;
+    // Whatever the robot does now, it no longer follows a conveyor.
+    robot.tracking = None;
     robot.position_trusted = false;
     robot.homed = HomeState::Unknown;
 }
@@ -502,6 +518,7 @@ impl Robot {
             outputs: points(info.digital_outputs, false)
                 .chain(points(info.pwm_outputs, true))
                 .collect(),
+            tracking: None,
         }
     }
 
@@ -825,7 +842,78 @@ impl Robot {
     }
 
     /// Validate one line against the profile and the state, and decide how it completes.
+    /// With the speed cap on, a move too fast for it is rewritten first.
     fn prepare(
+        &self,
+        line: &str,
+        robot: Option<&RobotState>,
+        safety: &SafetySettings,
+        options: &DeviceOptions,
+    ) -> Result<Outgoing> {
+        match self.speed_capped(line, robot, safety) {
+            Some(capped) => self.prepare_line(&capped, robot, safety, options),
+            None => self.prepare_line(line, robot, safety, options),
+        }
+    }
+
+    /// The move line rewritten to respect the speed cap, or `None` when it already does (or
+    /// is no move). A faster `F` word is lowered to the cap. A move without one always gets
+    /// an explicit `F`: the speed the app knows when it is within the cap, else the cap, so
+    /// the limit never rests on the app's idea of the robot's speed. The comment of the line
+    /// is dropped.
+    fn speed_capped(
+        &self,
+        line: &str,
+        robot: Option<&RobotState>,
+        safety: &SafetySettings,
+    ) -> Option<String> {
+        let cap = safety.speed_cap()?;
+        let plan = self.base.plan(line).ok()?;
+        let entry = plan.entry?;
+        if !matches!(entry.effect, Some(Fx::Move | Fx::Arc)) || !has_axis_word(&plan.parsed) {
+            return None;
+        }
+        let parsed = &plan.parsed;
+        if parsed.has('F') && parsed.value('F').is_none() {
+            // A bare or broken F word: leave it for the word check to refuse.
+            return None;
+        }
+        // Round down so the number on the wire never exceeds the cap.
+        let capped = if self.def.integer_motion {
+            cap.floor().max(1.0)
+        } else {
+            (cap * 1000.0).floor() / 1000.0
+        };
+        let value = match parsed.value('F') {
+            Some(feed) if feed > cap => capped,
+            Some(_) => return None,
+            // No F: the robot would reuse its own speed, which the app may not know (a
+            // command it ignores, a reset, another program). Write one the cap allows.
+            None => match robot.and_then(|r| r.motion.feed) {
+                Some(known) if known <= capped => known,
+                _ => capped,
+            },
+        };
+        let feed = format!("F{}", self.number(value));
+        let first = command_text(line).split_whitespace().next()?;
+        let (name, _) = split_code(first);
+        let mut out = vec![name.to_string()];
+        let mut replaced = false;
+        for word in &parsed.words {
+            if word.letter == Some('F') && !replaced {
+                out.push(feed.clone());
+                replaced = true;
+            } else if word.letter != Some('F') {
+                out.push(word.text.clone());
+            }
+        }
+        if !replaced {
+            out.push(feed);
+        }
+        Some(out.join(" "))
+    }
+
+    fn prepare_line(
         &self,
         line: &str,
         robot: Option<&RobotState>,
@@ -1074,10 +1162,15 @@ impl Robot {
 
     /// Home is where a session is set up, because it is the first thing a robot can be
     /// relied on to run: leave the software stop, home, absolute mode, the motion setup,
-    /// then read the position.
-    fn home_lines(&self, safety: &SafetySettings) -> Vec<String> {
+    /// then read the position. With `resume_only_when_stopped`, the first line (validated to
+    /// be the resume) goes out only while the stop latch is on.
+    fn home_lines(&self, robot: &RobotState, safety: &SafetySettings) -> Vec<String> {
+        let skip_resume = self.def.resume_only_when_stopped && !robot.stopped;
         let mut lines = Vec::new();
-        for line in &self.def.home {
+        for (index, line) in self.def.home.iter().enumerate() {
+            if index == 0 && skip_resume {
+                continue;
+            }
             if line == MOTION_SETUP {
                 lines.extend(self.motion_setup(safety));
             } else {
@@ -1128,6 +1221,29 @@ impl Robot {
         }
     }
 
+    /// Lines that put back the robot's working motion values after a jog or a Go to that
+    /// used its own. The firmware keeps the last `F` (and the other values) for the moves
+    /// after it, so without them a program started later would run at the jog speed.
+    /// Nothing is restored that the app does not know.
+    fn restore_lines(&self, used: &MotionParams, robot: &RobotState) -> Result<Vec<String>> {
+        let known = &robot.motion;
+        let differs = |used: Option<f64>, known: Option<f64>| match (used, known) {
+            (Some(used), Some(known)) if (used - known).abs() > 0.0005 => Some(known),
+            _ => None,
+        };
+        let back = MotionParams {
+            feed: differs(used.feed, known.feed),
+            accel: differs(used.accel, known.accel),
+            jerk: differs(used.jerk, known.jerk),
+            start_speed: differs(used.start_speed, known.start_speed),
+            end_speed: differs(used.end_speed, known.end_speed),
+        };
+        if back == MotionParams::default() {
+            return Ok(Vec::new());
+        }
+        self.dialect.set_motion_lines(self, &back, robot)
+    }
+
     /// The raw lines of a typed action. The stop, homing and workspace gates are applied
     /// afterwards, line by line, by the same code that checks raw lines.
     fn action_lines(
@@ -1139,7 +1255,7 @@ impl Robot {
     ) -> Result<Vec<String>> {
         let info = &self.base.info;
         match action {
-            DeviceAction::Home => Ok(self.home_lines(safety)),
+            DeviceAction::Home => Ok(self.home_lines(robot, safety)),
             DeviceAction::Jog {
                 axis,
                 distance,
@@ -1169,7 +1285,9 @@ impl Robot {
                 let motion = self.move_motion(motion, robot, safety);
                 let coords = format!("{}{}", AXES[axis_index(*axis)], fmt(step));
                 let lines = self.dialect.move_lines(self, &coords, &motion, robot)?;
-                Ok(self.relative(robot, lines))
+                let mut lines = self.relative(robot, lines);
+                lines.extend(self.restore_lines(&motion, robot)?);
+                Ok(lines)
             }
             DeviceAction::MoveTo {
                 target,
@@ -1230,16 +1348,19 @@ impl Robot {
                 let mut lines = self
                     .dialect
                     .move_lines(self, &coords.join(" "), &motion, robot)?;
-                if *relative {
-                    Ok(self.relative(robot, lines))
+                let restore = self.restore_lines(&motion, robot)?;
+                let mut lines = if *relative {
+                    self.relative(robot, lines)
                 } else {
                     // Absolute mode is set by Home. Until this session has homed the robot
                     // the mode in its controller is a guess, so the move says it first.
                     if !robot.absolute || robot.homed != HomeState::Homed {
                         lines.insert(0, "G90".to_string());
                     }
-                    Ok(lines)
-                }
+                    lines
+                };
+                lines.extend(restore);
+                Ok(lines)
             }
             DeviceAction::SetMotion { motion } => {
                 self.check_motion(motion)?;
@@ -1467,6 +1588,16 @@ impl Protocol for Robot {
                 &fresh
             }
         };
+        let moves = matches!(
+            action,
+            DeviceAction::Jog { .. } | DeviceAction::MoveTo { .. } | DeviceAction::SetMotion { .. }
+        );
+        if moves && robot.tracking.is_some() {
+            return Err(Error::invalid(format!(
+                "{} is following a conveyor: send SYNC OFF (or press Home) before moving it by hand",
+                self.base.info.name
+            )));
+        }
         let lines = self.action_lines(action, robot, ctx.safety, ctx.options)?;
         sequence(self, &lines, ctx)
     }
@@ -1474,6 +1605,19 @@ impl Protocol for Robot {
     fn prepare_raw(&self, line: &str, ctx: &EncodeCtx<'_>) -> Result<Outgoing> {
         self.base.gate_operator_only(line, ctx.origin)?;
         self.prepare(line, ctx.state.robot.as_ref(), ctx.safety, ctx.options)
+    }
+
+    fn admit_raw(
+        &self,
+        line: &str,
+        ctx: &EncodeCtx<'_>,
+        state: &mut DeviceState,
+    ) -> Result<Vec<Outgoing>> {
+        self.admit_line(line, ctx, state)
+    }
+
+    fn on_write(&self, state: &mut DeviceState, out: &mut Outgoing, ctx: &EncodeCtx<'_>) {
+        self.write_leg(state, out, ctx);
     }
 
     fn on_sent(&self, state: &mut DeviceState, line: &str) {
@@ -1485,6 +1629,7 @@ impl Protocol for Robot {
         };
         match entry.effect {
             Some(Fx::Home) => {
+                robot.tracking = None;
                 robot.homed = HomeState::Homing;
                 robot.moving = true;
                 robot.position_trusted = false;
@@ -1588,6 +1733,10 @@ impl Protocol for Robot {
                 robot.moving = false;
                 robot.position = None;
                 robot.position_trusted = false;
+                // A homed session starts from the cautious motion again. A robot whose Home
+                // sets it ({motion}) is told right after this; any other gets it with its
+                // first move, because the values the app knew are forgotten here.
+                robot.motion = MotionParams::default();
                 robot.homed = if ok {
                     HomeState::Homed
                 } else {

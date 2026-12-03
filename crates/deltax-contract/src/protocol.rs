@@ -87,6 +87,11 @@ pub struct EncodeCtx<'a> {
     pub safety: &'a SafetySettings,
     pub options: &'a DeviceOptions,
     pub origin: &'a CommandOrigin,
+    /// The device clock: seconds since the device manager started. Only what the app plans
+    /// in time (conveyor tracking) reads it.
+    pub now_s: f64,
+    /// Bit rate of a serial link (a line takes time to reach the device), `None` otherwise.
+    pub baud: Option<u32>,
 }
 
 /// One device model's wire dialect. Pure and synchronous; all state lives in [`DeviceState`]
@@ -118,6 +123,26 @@ pub trait Protocol: Send + Sync {
     /// completes. Same safety checks as `encode` where the line can be understood
     /// (motion before homing, target outside the workspace, line too long).
     fn prepare_raw(&self, line: &str, ctx: &EncodeCtx<'_>) -> Result<Outgoing>;
+
+    /// Admit one raw line: what [`Protocol::prepare_raw`] does, for a protocol that may turn
+    /// one line into several or keeps state of its own between lines (a robot following a
+    /// conveyor). `state` is a copy of the device state that becomes the device's state
+    /// only when every line is queued; `ctx.state` is the state before. The default is
+    /// `prepare_raw`.
+    fn admit_raw(
+        &self,
+        line: &str,
+        ctx: &EncodeCtx<'_>,
+        _state: &mut DeviceState,
+    ) -> Result<Vec<Outgoing>> {
+        self.prepare_raw(line, ctx).map(|out| vec![out])
+    }
+
+    /// `out` goes on the wire now (`ctx.now_s`), after it was admitted and queued. A
+    /// protocol that plans in time (a robot following a conveyor) may rewrite the line for
+    /// the moment it really starts; it never makes a line that its own checks would refuse.
+    /// `ctx.state` is a copy of `state` from just before. The default leaves it as it is.
+    fn on_write(&self, _state: &mut DeviceState, _out: &mut Outgoing, _ctx: &EncodeCtx<'_>) {}
 
     /// The line was written: track modal state (absolute/relative, feed, motion target,
     /// `moving`, homing in progress…).

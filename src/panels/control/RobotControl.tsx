@@ -18,6 +18,7 @@ import { formatCoord, formatPlain, inRange } from "../../components/format";
 import { updateSettings } from "../../components/settings";
 import { useT } from "../../i18n";
 import { JogPad } from "./JogPad";
+import { PointsSection } from "./PointsSection";
 import { GoToSection, IoSection, MotionSection, MotorsSection } from "./RobotSections";
 import { controlBlock, deviceBlock, motionBlock, readBlock, stepLabel, toolRange } from "./guard";
 import { isTypingTarget, jogKey } from "./jog";
@@ -107,14 +108,6 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
 
   return (
     <div className="ctl-robot" ref={rootRef}>
-      {robot.stopIgnored ? (
-        <div className="ctl-banner" data-tone="warn" role="alert">
-          <div className="ctl-banner-text">
-            <strong>{t("control.stopIgnored.title")}</strong>
-            <span>{t("control.stopIgnored.detail")}</span>
-          </div>
-        </div>
-      ) : null}
       <section className="ctl-position" aria-label={t("control.position")}>
         <div className="ctl-coords">
           {profile.axes.map((axis) => {
@@ -220,6 +213,9 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         ) : null}
       </div>
 
+      <Collapsible id={`${id}.points`} title={t("control.points.title")} defaultOpen>
+        <PointsSection robot={robot} moveReason={moveReason} actions={actions} />
+      </Collapsible>
       <Collapsible id={`${id}.goto`} title={t("control.goto.title")}>
         <GoToSection profile={profile} robot={robot} reason={moveReason} actions={actions} />
       </Collapsible>

@@ -904,9 +904,8 @@ impl Robot {
                 Ok(Done::Silent)
             }
             ('M', 203) => {
-                if let Some(speed) = g.get('S') {
-                    self.s.motion.f = speed.clamp(1.0, self.speed_cap);
-                }
+                // Answered and ignored: the firmware's handler (`SetMaxVelocity`) is empty.
+                // Only F on a move line sets the speed.
                 Ok(Done::Ok)
             }
             ('M', 204) => {

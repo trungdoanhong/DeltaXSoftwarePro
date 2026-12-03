@@ -84,6 +84,29 @@ function DeviceControl({ device, devices }: { device: DeviceInfo; devices: Devic
         <span className="ctl-chips">
           <ConnectionChip state={device.connection} />
           {homed ? <HomeChip state={homed} /> : null}
+          {connected && device.state.robot?.stopIgnored ? (
+            <span
+              className="chip warn"
+              tabIndex={0}
+              title={`${t("control.stopIgnored.title")}\n${t("control.stopIgnored.detail")}`}
+              aria-label={`${t("control.stopIgnored.title")}. ${t("control.stopIgnored.detail")}`}
+            >
+              {t("control.stopIgnored.chip")}
+            </span>
+          ) : null}
+          {connected && device.state.robot?.tracking ? (
+            <TrackingChip velocity={device.state.robot.tracking.velocity} />
+          ) : null}
+          {device.config.kind === "robot" && settings?.safety.limitSpeed ? (
+            <button
+              type="button"
+              className="chip accent ctl-chip-button"
+              title={t("control.speedCap.title", { speed: settings.safety.speedLimit })}
+              onClick={() => ui.openSettings("safety")}
+            >
+              {t("control.speedCap.chip", { speed: settings.safety.speedLimit })}
+            </button>
+          ) : null}
           {device.config.link.type === "simulated" ? <span className="chip">{t("common.simulated")}</span> : null}
         </span>
         <span className="ctl-head-actions">
@@ -224,5 +247,19 @@ function Banner({ block, device, cell, actions }: BannerProps) {
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** The robot follows a conveyor (`SYNC`): the belt speed, and its direction on hover. */
+function TrackingChip({ velocity }: { velocity: [number, number, number] }) {
+  const t = useT();
+  const round = (v: number) => Math.round(v * 10) / 10;
+  const speed = round(Math.hypot(...velocity));
+  const vector = velocity.map(round).join(", ");
+  const title = t("control.tracking.title", { vector });
+  return (
+    <span className="chip accent" tabIndex={0} title={title} aria-label={title}>
+      {t("control.tracking.chip", { speed })}
+    </span>
   );
 }

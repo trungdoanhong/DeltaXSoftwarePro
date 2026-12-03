@@ -55,6 +55,7 @@ struct Rule {
 }
 
 type CommandHook = Arc<dyn Fn(&CommandRequest) + Send + Sync>;
+type Rewrite = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 #[derive(Default)]
 struct GatewayState {
@@ -68,6 +69,7 @@ struct GatewayState {
     in_flight: HashMap<String, u32>,
     overlap: bool,
     hook: Option<CommandHook>,
+    rewrite: Option<Rewrite>,
 }
 
 /// Records every command as `device:text` and answers from scripted rules (`Ok` by default).
@@ -108,6 +110,12 @@ impl FakeGateway {
     /// Called for every command, before it is answered.
     pub fn hook(&self, hook: impl Fn(&CommandRequest) + Send + Sync + 'static) {
         self.state.lock().hook = Some(Arc::new(hook));
+    }
+
+    /// The line the device layer puts on the wire instead of the one asked for (as the
+    /// speed limit does). The record of the command carries it.
+    pub fn rewrite(&self, rewrite: impl Fn(&str) -> String + Send + Sync + 'static) {
+        self.state.lock().rewrite = Some(Arc::new(rewrite));
     }
 
     pub fn sent(&self) -> Vec<String> {
@@ -168,7 +176,10 @@ impl FakeGateway {
         CommandRecord {
             id,
             device: request.device.clone(),
-            text: request.text.clone(),
+            text: match self.state.lock().rewrite.clone() {
+                Some(rewrite) => rewrite(&request.text),
+                None => request.text.clone(),
+            },
             origin: request.origin.clone(),
             state: CommandState::Done,
             replies,
@@ -711,9 +722,11 @@ impl Rig {
             info.state,
             info.error
         );
-        info.error
-            .expect("a failed worker carries an error")
-            .message
+        let error = info.error.expect("a failed worker carries an error");
+        // The text itself does not name the line (the diagnostic carries it); put it in
+        // front, as the app shows it.
+        assert!(!error.message.starts_with("Line "), "{}", error.message);
+        format!("Line {}: {}", error.line, error.message)
     }
 
     /// Wait (in test time) until the worker is no longer active.

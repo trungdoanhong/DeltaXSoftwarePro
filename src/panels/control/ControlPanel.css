@@ -523,3 +523,62 @@
 .ctl-empty .btn {
   margin-top: var(--gap-sm);
 }
+
+/* ── taught points ── */
+.ctl-points-name {
+  width: 132px;
+  font-family: var(--font-mono);
+}
+.ctl-points-name[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.ctl-points-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.ctl-point {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  min-height: 32px;
+  padding: 2px var(--gap-xs) 2px var(--gap-sm);
+}
+.ctl-point + .ctl-point {
+  border-top: 1px solid var(--border);
+}
+.ctl-point-name {
+  flex: none;
+  min-width: 48px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.ctl-point-xyz {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  color: var(--text-2);
+}
+.ctl-point-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+/* A chip that opens what it reports. */
+.ctl-chip-button {
+  border: none;
+  cursor: pointer;
+  font: inherit;
+}
+.ctl-chip-button:hover {
+  filter: brightness(0.95);
+}

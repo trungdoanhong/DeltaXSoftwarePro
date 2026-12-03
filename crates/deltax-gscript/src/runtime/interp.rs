@@ -182,6 +182,10 @@ pub(crate) struct Interp {
     /// The device this program commanded last, while that device may still be moving.
     active_device: Option<String>,
     block_ends: HashMap<usize, Option<usize>>,
+    /// The output already says that the speed limit slowed a move of this run.
+    speed_noted: bool,
+    /// Robots this program made follow a conveyor (`SYNC`) and has not released yet.
+    following: Vec<String>,
 }
 
 /// The call stack as text. A long one (runaway recursion) keeps its two ends.
@@ -391,11 +395,30 @@ impl Interp {
             routing: Routing::new(default_device),
             active_device: None,
             block_ends: HashMap::new(),
+            speed_noted: false,
+            following: Vec::new(),
         }
     }
 
     pub async fn run(mut self) -> Outcome {
         let halt = self.run_loop().await.err();
+        // A robot left following a conveyor would refuse the next program's moves and every
+        // hand move: release it, whatever ended the program (after a stop it is released
+        // already and says so, which is fine).
+        if !matches!(halt, Some(Halt::CellFaulted)) {
+            for device in std::mem::take(&mut self.following) {
+                let request = CommandRequest {
+                    device: device.clone(),
+                    text: "SYNC OFF".to_string(),
+                    origin: CommandOrigin::Script {
+                        program: self.id.clone(),
+                    },
+                    timeout_ms: None,
+                };
+                let release = self.ctx.devices.execute(request);
+                let _ = tokio::time::timeout(DEVICE_STOP_GRACE, release).await;
+            }
+        }
         // A program that ends early must not leave what it started running: the device it
         // commanded last is stopped, unless that command was a finished point move.
         if matches!(halt, Some(Halt::Stopped | Halt::Error(_))) {
@@ -581,9 +604,12 @@ impl Interp {
                             Part::Bracket(expr) => {
                                 let value = self.calc(expr).await?;
                                 if *device_payload {
-                                    finite_number(&value, "G-code bracket expression")?;
+                                    let number =
+                                        finite_number(&value, "G-code bracket expression")?;
+                                    text.push_str(&device_number(number));
+                                } else {
+                                    text.push_str(&value);
                                 }
-                                text.push_str(&value);
                             }
                         }
                     }
@@ -868,7 +894,10 @@ impl Interp {
             } => self.run_primitive(primitive, call, arguments).await?,
             Stmt::Plugin { name, arguments } => self.run_plugin(name, arguments).await?,
             Stmt::Sync { device, vector } => {
-                let vector = if vector.starts_with('#') {
+                let off = vector.eq_ignore_ascii_case("OFF");
+                let vector = if off {
+                    "OFF".to_string()
+                } else if vector.starts_with('#') {
                     match self.read_variant(vector) {
                         Some(VarValue::Point3(Point3 { x, y, z })) => format!(
                             "({}, {}, {})",
@@ -879,9 +908,15 @@ impl Interp {
                         _ => return Err("SYNC requires a three-component velocity vector.".into()),
                     }
                 } else {
-                    vector.clone()
+                    self.sync_vector(vector).await?
                 };
-                self.send(device, &format!("SYNC {vector}"), None).await?;
+                // Without a robot named: the robot the program's moves go to.
+                let device = if device.is_empty() {
+                    self.routing.route("G01")
+                } else {
+                    device.clone()
+                };
+                self.send(&device, &format!("SYNC {vector}"), None).await?;
                 self.pc += 1;
             }
             Stmt::Select { device } => {
@@ -1528,8 +1563,14 @@ impl Interp {
         self.reporter.set_state(WorkerState::Running);
         match result {
             Ok(record) => {
+                self.note_following(device, command);
                 if is_point_move(device, command) {
                     self.active_device = None;
+                }
+                // A robot that follows a conveyor runs at the speed the belt needs, not the
+                // F of the line (the speed along the object).
+                if !self.following.iter().any(|d| d == device) {
+                    self.note_speed_limit(command, &record.text);
                 }
                 let reply = response_text(&record.replies);
                 self.note_reply(&reply)?;
@@ -1545,6 +1586,77 @@ impl Interp {
                 })
             }
         }
+    }
+
+    /// Keep track of the robots that follow a conveyor, whether the program said `SYNC robot0
+    /// …` or sent a plain `SYNC …` line.
+    fn note_following(&mut self, device: &str, command: &str) {
+        let text = command.trim();
+        if !text
+            .get(..4)
+            .is_some_and(|h| h.eq_ignore_ascii_case("SYNC"))
+        {
+            return;
+        }
+        let rest = &text[4..];
+        if !rest.is_empty() && !rest.starts_with([' ', '\t', '(']) {
+            return;
+        }
+        self.following.retain(|d| d != device);
+        if !rest.trim().eq_ignore_ascii_case("OFF") {
+            self.following.push(device.to_string());
+        }
+    }
+
+    /// `(vx, vy, vz)` with every part worked out: `(#Belt.V, 0, 0)` → `(120, 0, 0)`. Parts
+    /// that are plain numbers stay as written.
+    async fn sync_vector(&mut self, vector: &str) -> Res<String> {
+        let usage = || -> Halt {
+            "SYNC takes the belt velocity as (vx, vy, vz), a point variable, or OFF.".into()
+        };
+        let inner = vector
+            .trim()
+            .strip_prefix('(')
+            .and_then(|v| v.strip_suffix(')'))
+            .ok_or_else(usage)?;
+        let parts = crate::syntax::split_arguments(inner);
+        if !(2..=3).contains(&parts.len()) {
+            return Err(usage());
+        }
+        if parts.iter().all(|p| p.parse::<f64>().is_ok()) {
+            return Ok(vector.to_string());
+        }
+        let mut values = Vec::with_capacity(parts.len());
+        for part in &parts {
+            let value = self.number_argument(&Argument::new(part)).await?;
+            values.push(plain_number(value));
+        }
+        Ok(format!("({})", values.join(", ")))
+    }
+
+    /// Say once per run, in the output, that the speed limit sent a move slower than the
+    /// program asked: the program itself is right, only the line on the wire changed.
+    fn note_speed_limit(&mut self, asked: &str, sent: &str) {
+        if self.speed_noted {
+            return;
+        }
+        let (Some(wanted), Some(used)) = (feed_word(asked), feed_word(sent)) else {
+            return;
+        };
+        if used >= wanted - 0.0005 {
+            return;
+        }
+        self.speed_noted = true;
+        self.reporter.output(
+            OutputLevel::Warning,
+            Some(self.line as u32 + 1),
+            format!(
+                "Speed limit: F{} was sent as F{}. Every move of this run is held to the \
+                 speed limit; change it in Settings → Safety → Speed limit.",
+                plain_number(wanted),
+                plain_number(used)
+            ),
+        );
     }
 
     /// Input reports (`I3 V1`) become variables; other data becomes `Response`.
@@ -2050,4 +2162,24 @@ impl Scope for Interp {
             other => to_text(&other),
         })
     }
+}
+
+/// The value of the `F` word of a G-code line, comments left out.
+fn feed_word(line: &str) -> Option<f64> {
+    let code = line.split(';').next().unwrap_or("");
+    let mut words = code.split_whitespace();
+    let head = words.next()?;
+    if !matches!(head.chars().next(), Some('G' | 'g')) {
+        return None;
+    }
+    words.find_map(|word| {
+        let rest = word.strip_prefix(['F', 'f'])?;
+        rest.parse::<f64>().ok().filter(|value| value.is_finite())
+    })
+}
+
+/// A number as a person would write it: no trailing zeros.
+fn plain_number(value: f64) -> String {
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }

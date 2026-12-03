@@ -191,6 +191,8 @@ pub enum Stmt {
         target: String,
     },
     SubprogramReturn,
+    /// `SYNC [robotN] (vx, vy, vz)` / `SYNC [robotN] OFF`. An empty `device` means the
+    /// robot the program's plain G-code goes to.
     Sync {
         device: String,
         vector: String,
@@ -501,7 +503,7 @@ fn bracket_template(text: &str) -> Result<Option<Vec<Part>>, String> {
 }
 
 /// `#Name = value`: the name (without `#`) and the value text.
-fn split_assignment(text: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_assignment(text: &str) -> Option<(&str, &str)> {
     let body = text.strip_prefix('#')?;
     let mut end = 0usize;
     for (at, ch) in body.char_indices() {
@@ -530,7 +532,7 @@ fn split_assignment(text: &str) -> Option<(&str, &str)> {
 }
 
 /// The whole text is `#?NAME(arguments)`: the name and the argument text.
-fn whole_call(text: &str) -> Option<(&str, &str)> {
+pub(crate) fn whole_call(text: &str) -> Option<(&str, &str)> {
     let body = text.strip_prefix('#').unwrap_or(text);
     let open = body.find('(')?;
     let name = body[..open].trim_end();
@@ -809,6 +811,15 @@ pub fn parse_plain(text: &str, program: &Program) -> Stmt {
                 vector: tokens[2..].concat(),
             }
         }
+        "SYNC"
+            if tokens.len() > 1
+                && (tokens[1].starts_with('(') || tokens[1].eq_ignore_ascii_case("OFF")) =>
+        {
+            Stmt::Sync {
+                device: String::new(),
+                vector: tokens[1..].concat(),
+            }
+        }
         "SELECT" => match tokens.get(1) {
             Some(device) => Stmt::Select {
                 device: device.to_ascii_lowercase(),
@@ -965,6 +976,12 @@ mod tests {
         ));
         assert!(
             matches!(stmt("SYNC robot0 (10, 0, 0)"), Stmt::Sync { vector, .. } if vector == "(10,0,0)")
+        );
+        assert!(
+            matches!(stmt("SYNC (#Belt.X, 0, 0)"), Stmt::Sync { device, vector } if device.is_empty() && vector == "(#Belt.X,0,0)")
+        );
+        assert!(
+            matches!(stmt("SYNC OFF"), Stmt::Sync { device, vector } if device.is_empty() && vector == "OFF")
         );
         assert!(matches!(
             stmt("FOR #i = 1 TO 3 STEP 2"),

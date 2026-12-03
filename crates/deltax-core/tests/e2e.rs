@@ -337,6 +337,10 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
         "count.vi.gscript",
         "pick.en.gscript",
         "pick.vi.gscript",
+        "smooth.en.gscript",
+        "smooth.vi.gscript",
+        "glue.en.gscript",
+        "glue.vi.gscript",
     ] {
         let checked = engine.gscript_validate(&app_example(name));
         assert!(
@@ -398,6 +402,62 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
     let end = position(&engine.get_device(&id).expect("device"));
     assert!(
         near(end.x, 60.0) && near(end.y, 0.0) && near(end.z, -344.0),
+        "{end:?}"
+    );
+
+    // The smooth-path example, once checked, runs its wave there and back and ends where it began.
+    let source = app_example("smooth.en.gscript").replace("#Checked = 0", "#Checked = 1");
+    let smooth = engine
+        .create_program("Smooth", Some(source), CommandOrigin::Manual)
+        .expect("program saved");
+    engine
+        .run_program(
+            &smooth.id,
+            RunOptions {
+                default_device: Some(id.clone()),
+                from_line: None,
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("smooth starts");
+    let ended = worker_finished(engine, &smooth.id).await;
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    let end = position(&engine.get_device(&id).expect("device"));
+    assert!(
+        near(end.x, 60.0) && near(end.y, 0.0) && near(end.z, -344.0),
+        "{end:?}"
+    );
+
+    // Glue on a moving belt, once checked: it follows the belt, glues the rectangle on the
+    // part and lets the robot go again.
+    let source = app_example("glue.en.gscript").replace("#Checked = 0", "#Checked = 1");
+    let glue = engine
+        .create_program("Glue", Some(source), CommandOrigin::Manual)
+        .expect("program saved");
+    engine
+        .run_program(
+            &glue.id,
+            RunOptions {
+                default_device: Some(id.clone()),
+                from_line: None,
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("glue starts");
+    let ended = worker_finished(engine, &glue.id).await;
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    let robot = engine.get_device(&id).expect("device");
+    assert!(robot
+        .state
+        .robot
+        .as_ref()
+        .is_some_and(|r| r.tracking.is_none()));
+    // Where the part's first corner went: down the belt (+Y) from where it was, at the safe
+    // height. SYNC OFF came while the lift was still queued, so the robot slowed down along
+    // its way instead of stopping dead: it ends a little past the last point.
+    let end = position(&robot);
+    assert!(
+        near(end.x, -15.0) && end.y > -60.0 + 20.0 && (end.z + 344.0).abs() < 1.0,
         "{end:?}"
     );
     engine.shutdown().await;
@@ -1387,21 +1447,53 @@ async fn a_robot_that_does_not_say_its_model_is_never_guessed() {
     assert_eq!(info.config.profile, "delta-x-2");
 }
 
-#[tokio::test]
+/// The lines a Home sent, in order.
+fn sent(result: &ActionOutcome) -> Vec<&str> {
+    result.commands.iter().map(|c| c.text.as_str()).collect()
+}
+
+/// Presses STOP and waits until the app holds the robot stopped and the cell is ready.
+async fn press_stop(engine: &Engine, id: &str) {
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        engine.stop_all(CommandOrigin::Manual),
+    )
+    .await
+    .expect("stop is bounded");
+    stopped_robot(engine, id).await;
+    eventually("the cell to be ready again", 3, || {
+        (engine.cell_state().mode == CellMode::Ready).then_some(())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_older_delta_x_2_homes_although_it_ignores_emergency_lines() {
     // Delta X 2 firmware before February 2024 has no `Emergency:…` commands and says nothing
-    // to them (a real robot, 2026-12-03). Home starts with `Emergency:Resume`: the silence
-    // must not fault the cell, and the robot is marked as one the app's STOP cannot halt.
+    // to them (a real robot, 2026-12-03). A plain Home is only `G28`, `G90`, `Position`; Home
+    // after a STOP starts with `Emergency:Resume`, whose silence must not fault the cell and
+    // marks the robot as one the app's STOP cannot halt.
     let bench = Bench::new().await;
     let engine = &bench.engine;
     let (_sim, link) = serve("delta-x-2?emergency=ignore").await;
     let id = connect_model(engine, link, "delta-x-2").await.config.id;
-    assert!(!robot(&engine.get_device(&id).expect("device")).stop_ignored);
 
     let homed = engine
         .device_action(&id, DeviceAction::Home, CommandOrigin::Manual)
         .await
         .expect("homing works");
+    assert_eq!(sent(&homed), ["G28", "G90", "Position"]);
+    assert!(is_homed(&homed.device));
+    assert!(
+        !robot(&homed.device).stop_ignored,
+        "nothing told the app yet"
+    );
+
+    press_stop(engine, &id).await;
+    let homed = engine
+        .device_action(&id, DeviceAction::Home, CommandOrigin::Manual)
+        .await
+        .expect("homing after a stop works");
     assert!(homed.commands.iter().all(|c| c.state == CommandState::Done));
     let resume = &homed.commands[0];
     assert_eq!(resume.text, "Emergency:Resume");
@@ -1411,8 +1503,9 @@ async fn an_older_delta_x_2_homes_although_it_ignores_emergency_lines() {
     assert!(robot(&info).stop_ignored);
     assert!(!robot(&info).stopped);
     assert_eq!(engine.cell_state().mode, CellMode::Ready);
+    assert!(engine.cell_state().fault.is_none());
 
-    // The robot works as usual afterwards.
+    // The robot works as usual afterwards, and the app keeps what it learnt.
     let moved = engine
         .device_action(
             &id,
@@ -1432,10 +1525,16 @@ async fn an_older_delta_x_2_homes_although_it_ignores_emergency_lines() {
     assert!(moved.commands.iter().all(|c| c.state == CommandState::Done));
     assert!(near(position(&moved.device).x, 10.0));
     assert!(near(position(&moved.device).z, -300.0));
+    let again = engine
+        .device_action(&id, DeviceAction::Home, CommandOrigin::Manual)
+        .await
+        .expect("homing again works");
+    assert_eq!(sent(&again), ["G28", "G90", "Position"]);
+    assert!(robot(&again.device).stop_ignored);
 }
 
-#[tokio::test]
-async fn a_current_delta_x_2_answers_emergency_resume_and_keeps_its_stop() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_current_delta_x_2_resumes_only_after_a_stop() {
     let bench = Bench::new().await;
     let engine = &bench.engine;
     let (_sim, link) = serve("delta-x-2").await;
@@ -1444,7 +1543,16 @@ async fn a_current_delta_x_2_answers_emergency_resume_and_keeps_its_stop() {
         .device_action(&id, DeviceAction::Home, CommandOrigin::Manual)
         .await
         .expect("homing works");
+    assert_eq!(sent(&homed), ["G28", "G90", "Position"]);
+
+    press_stop(engine, &id).await;
+    let homed = engine
+        .device_action(&id, DeviceAction::Home, CommandOrigin::Manual)
+        .await
+        .expect("homing after a stop works");
+    assert_eq!(homed.commands[0].text, "Emergency:Resume");
     assert_eq!(homed.commands[0].replies, ["Delta:Resume"]);
     assert!(is_homed(&homed.device));
+    assert!(!robot(&homed.device).stopped);
     assert!(!robot(&homed.device).stop_ignored);
 }

@@ -137,6 +137,19 @@ pub fn number_text(value: f64) -> String {
     }
 }
 
+/// A number written into a device command by `[expression]`: rounded to 3 decimals, without
+/// trailing zeros, never in exponent notation, and `0` rather than `-0`. Firmware reads plain
+/// decimals, and floating-point noise such as `-6.6e-15` from `sin`/`cos` becomes `0`.
+pub fn device_number(value: f64) -> String {
+    let text = format!("{value:.3}");
+    let text = strip_trailing_zeros(&text);
+    if text == "-0" {
+        "0".to_string()
+    } else {
+        text.to_string()
+    }
+}
+
 /// `x,y` or `x,y,z` (optionally in parentheses): a point written as text.
 pub fn parse_point(text: &str) -> Option<VarValue> {
     let trimmed = text.trim();
@@ -315,6 +328,24 @@ pub fn parse_vector_text(text: &str) -> Option<[f64; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_numbers_are_short_plain_decimals() {
+        let rows = [
+            (-6.613083e-15, "0"),
+            (12.34567, "12.346"),
+            (-0.0004, "0"),
+            (-0.0005001, "-0.001"),
+            (1e-20, "0"),
+            (-0.0, "0"),
+            (40.0, "40"),
+            (-300.5, "-300.5"),
+            (1e20, "100000000000000000000"),
+        ];
+        for (value, text) in rows {
+            assert_eq!(device_number(value), text, "{value:e}");
+        }
+    }
 
     #[test]
     fn formats_like_printf_g() {

@@ -299,6 +299,12 @@ pub(crate) struct RobotDef {
     /// motion setup: the cautious motion values when that setting is on, otherwise
     /// `motion_query`.
     pub home: Vec<String>,
+    /// Home sends its first line (the one that leaves the software stop) only while the app
+    /// knows the robot is stopped. For a firmware that answers every G/M code at once while
+    /// stopped (`Delta:Stop`), so a stop the app missed shows up as a refused line instead
+    /// of a hang; the refusal sets the stop latch, and the next Home resumes.
+    #[serde(default)]
+    pub resume_only_when_stopped: bool,
     /// Query that reads the motion parameters; part of Home when cautious motion is off.
     pub motion_query: Option<String>,
     /// Everything sent on connect: text queries only, because a robot in its software stop
@@ -614,6 +620,10 @@ impl ProfileFile {
                 .map(|(mode, _)| mode)
                 .collect(),
             simulated: self.simulated,
+            travel: self.slider.as_ref().map(|s| AxisRange {
+                min: s.position_min,
+                max: s.position_max,
+            }),
         })
     }
 }

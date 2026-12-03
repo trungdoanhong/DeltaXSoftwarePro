@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { IconAlertTriangle, IconLoader2, IconPlugConnected, IconRefresh, IconUsb } from "@tabler/icons-react";
 import { api } from "../../api";
+import { isDeclined } from "../../api/connectGate";
 import { toApiError } from "../../api/errors";
 import type { ApiError, DetectedDevice, DeviceInfo, LinkConfig, ProfileInfo } from "../../api/types";
 import { Segmented } from "../../features/ui/controls";
@@ -40,7 +41,7 @@ export function AddDeviceDialog({ onClose }: { onClose(): void }) {
       ui.toast("success", t("device.add.done", { name: device.config.name }));
       onClose();
     } catch (e) {
-      setError({ key, error: toApiError(e) });
+      if (!isDeclined(e)) setError({ key, error: toApiError(e) });
       setBusy("");
     }
   };

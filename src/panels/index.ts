@@ -1,12 +1,13 @@
 // Registers the built-in panels. Import this once (main.tsx) before rendering.
 // OWNER: lead (contract). Each panel's folder belongs to the agent named below.
 
-import { IconAdjustmentsHorizontal, IconCode, IconTerminal2, IconVariable } from "@tabler/icons-react";
+import { IconAdjustmentsHorizontal, IconCode, IconRadar2, IconTerminal2, IconVariable } from "@tabler/icons-react";
 import { registerPanel } from "../workspace/panels";
 import { ConsolePanel } from "./console/ConsolePanel"; // ui-core
 import { ControlPanel } from "./control/ControlPanel"; // ui-core
 import { ProgramPanel } from "./program/ProgramPanel"; // ui-program
 import { VariablesPanel } from "./variables/VariablesPanel"; // ui-program
+import { WorkspacePanel } from "./workspace/WorkspacePanel"; // ui-core
 
 registerPanel({
   id: "control",
@@ -30,7 +31,8 @@ registerPanel({
   icon: IconTerminal2,
   component: ConsolePanel,
   defaultPosition: "bottom",
-  defaultOpen: true,
+  // Raw command traffic is for troubleshooting: one click away under "+ Add panel".
+  defaultOpen: false,
 });
 registerPanel({
   id: "variables",
@@ -39,4 +41,12 @@ registerPanel({
   component: VariablesPanel,
   defaultPosition: "right",
   defaultOpen: false,
+});
+registerPanel({
+  id: "workspace",
+  titleKey: "panel.workspace.title",
+  icon: IconRadar2,
+  component: WorkspacePanel,
+  defaultPosition: "right",
+  defaultOpen: true,
 });

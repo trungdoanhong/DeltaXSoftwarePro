@@ -60,6 +60,8 @@ export function sanitizeSettings(stored: unknown, defaults: Settings): Settings 
         LIMITS.motionTimeoutMs.max,
       ),
       autoProbePorts: bool(safety.autoProbePorts, defaults.safety.autoProbePorts),
+      limitSpeed: bool(safety.limitSpeed, defaults.safety.limitSpeed),
+      speedLimit: num(safety.speedLimit, defaults.safety.speedLimit, LIMITS.feed.min, LIMITS.feed.max),
     },
     jog: {
       steps: jogSteps,
@@ -73,6 +75,7 @@ export function sanitizeSettings(stored: unknown, defaults: Settings): Settings 
     mcp: defaults.mcp,
     updates: { autoCheck: bool(updates.autoCheck, defaults.updates.autoCheck) },
     legacyImportOffered: bool(stored.legacyImportOffered, defaults.legacyImportOffered),
+    safetyIntroDone: bool(stored.safetyIntroDone, defaults.safetyIntroDone),
   };
 }
 

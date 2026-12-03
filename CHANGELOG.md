@@ -8,9 +8,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 ## [Unreleased]
 
 First version of the rewrite of Delta X Software (C++/Qt) on Tauri 2, Rust and React. It is
-tested against the built-in device simulators. On real hardware only connecting has been
-tried (a Delta X 2 over USB); **homing, jogging and programs have not been run on a real
-robot yet**.
+tested against the built-in device simulators. On real hardware only a Delta X 2 over USB
+(firmware older than February 2024) has been tried: connecting, Home, and one program that
+draws shapes in the air at low speed. **Jogging, tools, I/O and the other devices have not
+been run on real hardware yet.**
 
 ### Added
 
@@ -29,4 +30,39 @@ robot yet**.
 - Device simulators (`dxsim`) speaking the real protocol, for trying the app and for tests.
 - In-app updates from GitHub releases, never installed while a device is connected or a
   program runs.
+- Teach points: save the robot's position under a name, go back to it, re-teach it, and add a
+  move to it to the open program in one click (`G01 X[#P1.X] Y[#P1.Y] Z[#P1.Z]`).
+- Workspace view: the tool and the taught points from above and from the side, inside the
+  reach the app checks moves against.
+- A one-time safety checklist before the first connection to a real device, and an optional
+  speed limit (off by default, 50 mm/s when turned on) that the core applies to every robot
+  move: jog, go to, programs and AI.
+- The Slider X travel comes from its profile.
+- Conveyor tracking for glue, drawing and inspection on a moving part: `SYNC (vx, vy, vz)`
+  … `SYNC OFF` (or `SYNC robot1 …` to name the robot). After SYNC the moves are written on
+  the part as if it stood still and `F` is the speed along it; the app adds the belt's travel to each move, cuts arcs into
+  1 mm pieces, keeps `G04` on the part, starts the first move softly, checks reach and speed,
+  and plans every move again for the moment it is written to the robot. Home and STOP end it;
+  the program's end sends `SYNC OFF`. The older `G01 … SYNC` word works line by line. A
+  "Following … mm/s" badge in the control panel and a **Glue on a moving belt** example.
+  Measured on the Delta X 2 and Delta X 3 simulators only.
+- The console is no longer open by default (it is under *+ Add panel*).
+- A user guide ([docs/user-guide.md](docs/user-guide.md)), with a section on moving
+  smoothly through many points, and a *Smooth path* example program that runs a wave of
+  1 mm steps twice: with the usual values, then with the start/end speed at the path speed
+  and a soft start and stop.
 - English and Vietnamese.
+
+### Fixed
+
+- A program error named its line twice ("Stopped at line 16: Line 16: …"), in the program
+  banner, the output and the AI tools. The line is now shown once.
+- Delta X 2: setting the speed had no effect on the real robot. The app sent `M203 S`,
+  which this firmware accepts and ignores; it now sends `G01 F`, like Delta X Software 2.
+  The simulators no longer treat `M203` as a speed either.
+- Speed limit: every move without its own `F` now gets one within the limit, so the limit
+  holds even when the robot's real speed differs from what the app believed.
+- A jog or Go to at its own speed no longer changes the speed of the programs run after
+  it: the working speed (and the other motion values) is set back right after the move.
+- When the speed limit slows a move of a program, the program output says so once per
+  run (the speed asked, the speed sent, and where to change the limit).

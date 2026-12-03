@@ -10,9 +10,12 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 
 > **Trạng thái: bản thử trước phát hành.** Đây là bản viết lại từ đầu của Delta X Software
 > (C++/Qt) bằng Tauri 2 + Rust + React. Mọi thứ mô tả dưới đây đã được kiểm tra với bộ giả
-> lập thiết bị đi kèm. **Phần mềm chưa được chạy trên phần cứng thật** — cho tới khi làm xong
-> các bước kiểm tra trên máy thật ở [docs/product-brief.md](docs/product-brief.md) mục 7, hãy
-> để tay gần công tắc nguồn của robot và coi mọi chuyển động là chưa được kiểm chứng.
+> lập thiết bị đi kèm. **Trên phần cứng thật mới thử với một Delta X 2** (kết nối, về gốc và
+> một chương trình chạy trên không); cho tới khi làm xong các bước kiểm tra trên máy thật ở
+> [docs/product-brief.md](docs/product-brief.md) mục 7, hãy để tay gần công tắc nguồn của robot
+> và coi mọi chuyển động là chưa được kiểm chứng.
+>
+> **Mới dùng?** Đọc [hướng dẫn sử dụng](docs/user-guide.md) (tiếng Anh).
 
 ## Phần mềm làm được gì
 

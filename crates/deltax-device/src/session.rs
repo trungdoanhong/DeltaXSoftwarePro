@@ -412,11 +412,10 @@ impl Session {
         if out.timeout_ms == 0 {
             out.timeout_ms = self.shared.safety.read().command_timeout_ms.max(1);
         }
-        let line = out.line.clone();
         let limit = out.timeout_ms;
         let immediate = is_immediate(&out);
         let optional = out.completion == Completion::Optional;
-        let deadline = self
+        let (deadline, line) = self
             .locked(|core| {
                 let record = self.shared.history.lock().create(
                     &self.dev.id,
@@ -431,9 +430,13 @@ impl Session {
                         out,
                         waiter: None,
                         group: None,
+                        raw: false,
                     },
                 );
-                core.in_flight.as_ref().map(|f| f.deadline)
+                // The line as the protocol wrote it out (see `Protocol::on_write`).
+                core.in_flight
+                    .as_ref()
+                    .map(|f| (f.deadline, f.pending.out.line.clone()))
             })
             .flatten()
             .ok_or_else(superseded)?;
@@ -667,9 +670,15 @@ impl Session {
             match core.queue.pop_front() {
                 Some(pending) => {
                     let id = pending.record.id;
-                    let line = pending.out.line.clone();
                     let immediate = is_immediate(&pending.out);
                     self.shared.begin_flight(&self.dev, core, pending);
+                    // The protocol may rewrite the line as it goes out (a tracked move is
+                    // planned again for the moment it is written): send what it settled on.
+                    let line = core
+                        .in_flight
+                        .as_ref()
+                        .map(|flight| flight.pending.out.line.clone())
+                        .unwrap_or_default();
                     Step::Send {
                         id,
                         line,

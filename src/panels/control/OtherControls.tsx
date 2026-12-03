@@ -355,9 +355,10 @@ export function SliderControl({
   const [accel, setAccel] = useState<number | null>(null);
 
   const homing = slider.homed === "homing" || actions.isPending("home");
+  const travel = profile.travel;
   const ok =
     position != null &&
-    position >= 0 &&
+    inRange(position, travel?.min ?? 0, travel?.max) &&
     (speed == null || (speed > 0 && inRange(speed, 0, maxSpeed))) &&
     (accel == null || (accel > 0 && inRange(accel, 0, maxAccel)));
   const move = () => {
@@ -406,10 +407,12 @@ export function SliderControl({
               value={position}
               onChange={setPosition}
               onEnter={move}
-              min={0}
+              min={travel?.min ?? 0}
+              max={travel?.max}
               unit="mm"
               width="112px"
               disabled={moveReason != null}
+              title={travel ? `${formatPlain(travel.min)}–${formatPlain(travel.max)} mm` : undefined}
             />
           </div>
           <button

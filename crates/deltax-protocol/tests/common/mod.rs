@@ -42,6 +42,8 @@ pub struct Rig {
     pub options: DeviceOptions,
     /// Every line written so far, in order.
     pub sent: Vec<String>,
+    /// The device clock the next line is admitted at, seconds.
+    pub now_s: f64,
 }
 
 impl Rig {
@@ -55,6 +57,7 @@ impl Rig {
             safety: SafetySettings::default(),
             options: DeviceOptions::default(),
             sent: Vec::new(),
+            now_s: 0.0,
         }
     }
 
@@ -66,6 +69,8 @@ impl Rig {
                 safety: &self.safety,
                 options: &self.options,
                 origin: &CommandOrigin::Manual,
+                now_s: self.now_s,
+                baud: None,
             },
         )
     }
@@ -99,8 +104,60 @@ impl Rig {
                 safety: &self.safety,
                 options: &self.options,
                 origin,
+                now_s: self.now_s,
+                baud: None,
             },
         )
+    }
+
+    /// Admit a raw line the way the device manager does (it may become several lines and
+    /// change the state), at `now_s`.
+    pub fn admit(&mut self, line: &str) -> Result<Vec<Outgoing>> {
+        let mut next = self.state.clone();
+        let out = self.protocol.admit_raw(
+            line,
+            &EncodeCtx {
+                state: &self.state,
+                safety: &self.safety,
+                options: &self.options,
+                origin: &CommandOrigin::Manual,
+                now_s: self.now_s,
+                baud: None,
+            },
+            &mut next,
+        )?;
+        self.state = next;
+        Ok(out)
+    }
+
+    /// Admit a raw line (it must be accepted), write what it became, each answered `Ok`.
+    /// Returns the written lines.
+    pub fn run(&mut self, line: &str) -> Vec<String> {
+        let out = match self.admit(line) {
+            Ok(out) => out,
+            Err(error) => panic!("{line:?} was refused: {error:?}"),
+        };
+        let mut written = Vec::new();
+        for mut one in out {
+            // Planned again for the moment it is written, as the device manager does.
+            let before = self.state.clone();
+            self.protocol.on_write(
+                &mut self.state,
+                &mut one,
+                &EncodeCtx {
+                    state: &before,
+                    safety: &self.safety,
+                    options: &self.options,
+                    origin: &CommandOrigin::Manual,
+                    now_s: self.now_s,
+                    baud: None,
+                },
+            );
+            let (classes, end) = self.exchange(&one, &["Ok"]);
+            assert_eq!(end, End::Ok, "{} answered {classes:?}", one.line);
+            written.push(one.line);
+        }
+        written
     }
 
     /// Write one line and feed the device's replies the way the runtime does.

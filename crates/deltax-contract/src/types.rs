@@ -69,6 +69,9 @@ pub struct Settings {
     pub updates: UpdateSettings,
     /// The first-run "import from Delta X Software" offer was answered.
     pub legacy_import_offered: bool,
+    /// The safety checklist shown before the first connection to a real device was
+    /// confirmed.
+    pub safety_intro_done: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -84,6 +87,12 @@ pub struct SafetySettings {
     pub motion_timeout_ms: u64,
     /// Send the handshake to serial ports automatically to recognise devices.
     pub auto_probe_ports: bool,
+    /// Cap the speed of every robot move (manual, program or AI) at `speed_limit`. Off by
+    /// default: a move runs at the speed it asks for, as in Delta X Software 2. The
+    /// operator opts in (Settings → Safety, or the first-connection checklist).
+    pub limit_speed: bool,
+    /// The cap in mm/s while `limit_speed` is on.
+    pub speed_limit: f64,
 }
 
 impl Default for SafetySettings {
@@ -94,7 +103,17 @@ impl Default for SafetySettings {
             command_timeout_ms: 5_000,
             motion_timeout_ms: 60_000,
             auto_probe_ports: true,
+            limit_speed: false,
+            speed_limit: 50.0,
         }
+    }
+}
+
+impl SafetySettings {
+    /// The speed cap in force, if any.
+    pub fn speed_cap(&self) -> Option<f64> {
+        (self.limit_speed && self.speed_limit.is_finite() && self.speed_limit > 0.0)
+            .then_some(self.speed_limit)
     }
 }
 
@@ -433,6 +452,9 @@ pub struct ProfileInfo {
     pub conveyor_modes: Vec<ConveyorMode>,
     /// The built-in simulator can play this profile.
     pub simulated: bool,
+    /// Travel of a linear axis (Slider X), in mm; `None` for other kinds.
+    #[serde(default)]
+    pub travel: Option<AxisRange>,
 }
 
 // ───────────────────────────── Devices ─────────────────────────────
@@ -579,6 +601,79 @@ pub struct RobotState {
     pub end_effector: EndEffectorState,
     pub inputs: Vec<IoPoint>,
     pub outputs: Vec<IoPoint>,
+    /// The robot follows a conveyor (`SYNC`): the coordinates of the moves are on the moving
+    /// object, and the app turns them into robot coordinates. `None` when it does not.
+    #[serde(default)]
+    pub tracking: Option<Tracking>,
+}
+
+/// Conveyor tracking of one robot. From [`Tracking::anchor_s`] on, the coordinates of a move
+/// are where the point is on an object carried by the belt, given as where that point was at
+/// the anchor; the app adds the distance the belt travels until the robot gets there.
+///
+/// The fields after `velocity` are the app's own bookkeeping, on the device clock (seconds
+/// since the device manager started); they are not sent to the screen.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Tracking {
+    /// Belt velocity in robot coordinates, mm/s.
+    pub velocity: [f64; 3],
+    /// When the object frame was fixed (the moment the `SYNC` line was accepted).
+    #[serde(skip)]
+    pub anchor_s: f64,
+    /// When the last move the app planned ends: a later move starts there.
+    #[serde(skip)]
+    pub busy_until_s: f64,
+    /// Speed along the object of the moves without `F`, mm/s.
+    #[serde(skip)]
+    pub feed: Option<f64>,
+    /// Robot velocity at the end of the last planned move, mm/s (zero when it stops there).
+    #[serde(skip)]
+    pub last_velocity: [f64; 3],
+    /// Robot position where the last planned move ends.
+    #[serde(skip)]
+    pub last_target: Option<[f64; 3]>,
+    /// The program marks the moves that follow with `SYNC` at their end (the older form);
+    /// its other moves stay where they say.
+    #[serde(skip)]
+    pub per_move: bool,
+    /// No move has been planned since `SYNC`: the first one starts softly.
+    #[serde(skip)]
+    pub fresh: bool,
+    /// The start and end speeds before `SYNC` changed them, put back by `SYNC OFF`.
+    #[serde(skip)]
+    pub saved_start: Option<f64>,
+    #[serde(skip)]
+    pub saved_end: Option<f64>,
+    /// Planned moves admitted but not written yet, in order. Each is planned again for the
+    /// moment it goes on the wire, so a reply that comes late does not add up.
+    #[serde(skip)]
+    pub queue: Vec<TrackedLeg>,
+    /// Where and when the last move written ends, and the robot velocity there.
+    #[serde(skip)]
+    pub written: Option<WrittenEnd>,
+}
+
+/// One planned move of a robot following a conveyor, as admitted.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct TrackedLeg {
+    /// The line as admitted.
+    pub line: String,
+    /// The point on the object it goes to and the speed along the object; `None` for a move
+    /// in robot coordinates (speeding up, a wait).
+    pub goal: Option<([f64; 3], f64)>,
+    /// Robot position where it ends, its duration and the robot velocity at its end.
+    pub to: [f64; 3],
+    pub seconds: f64,
+    pub end_velocity: [f64; 3],
+}
+
+/// The end of the last move written for a robot following a conveyor.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct WrittenEnd {
+    pub at: [f64; 3],
+    pub until_s: f64,
+    pub velocity: [f64; 3],
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]

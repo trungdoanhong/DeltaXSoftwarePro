@@ -176,6 +176,8 @@ export class RobotSim implements Sim {
   private stopped = false;
   private pos: Position;
   private absolute = true;
+  /** Belt velocity while following a conveyor (`SYNC`); the demo moves as if it stood still. */
+  private tracking: [number, number, number] | null = null;
   private motion: Record<MotionKey, number>;
   private tool: { kind: EndEffectorKind; on: boolean; value: number | null };
   private digitalOut: number[];
@@ -395,6 +397,7 @@ export class RobotSim implements Sim {
   }
 
   private homeStep(): SimStep {
+    this.tracking = null;
     this.homing = true;
     this.moving = true;
     return {
@@ -420,6 +423,7 @@ export class RobotSim implements Sim {
   }
 
   private loseReference() {
+    this.tracking = null;
     this.homed = false;
     this.trusted = false;
   }
@@ -499,6 +503,32 @@ export class RobotSim implements Sim {
     return `F:${fmt(m.feed)} A:${fmt(m.accel)} J:${fmt(m.jerk)} S:${fmt(m.startSpeed)} E:${fmt(m.endSpeed)}`;
   }
 
+  /** After a jog or a Go to at its own speed, the working speed the app knows goes back. */
+  private restoreLines(used: number | null | undefined): string[] {
+    const known = this.knownMotion.feed;
+    if (used == null || known == null || Math.abs(used - known) <= 0.0005) return [];
+    return [this.x2 ? `G01 F${fmt(known)}` : `M210 F${fmt(known)}`];
+  }
+
+  private sync(arg: string): SimStep {
+    if (/^off$/i.test(arg)) {
+      if (!this.tracking) return reject("Error: not following a conveyor");
+      this.tracking = null;
+      return ok();
+    }
+    if (!this.homed) return reject(NOT_HOMED_REPLY);
+    const parts = /^\((.*)\)$/.exec(arg)?.[1].split(/[\s,]+/).filter(Boolean).map(Number) ?? [];
+    if (parts.length === 3 && parts.every(Number.isFinite)) {
+      this.tracking = [parts[0], parts[1], parts[2]];
+    } else if (parts.length === 2 && parts.every(Number.isFinite)) {
+      const angle = (parts[1] * Math.PI) / 180;
+      this.tracking = [parts[0] * Math.cos(angle), parts[0] * Math.sin(angle), 0];
+    } else {
+      return reject("Error: SYNC takes (vx, vy, vz) or OFF");
+    }
+    return ok();
+  }
+
   private setMotionWord(key: MotionKey, value: number | undefined): SimStep {
     if (value === undefined) return reject("Error:Missing value");
     this.motion[key] = value;
@@ -508,6 +538,8 @@ export class RobotSim implements Sim {
 
   exec(line: string): SimStep {
     const parsed = parseLine(line);
+    const sync = /^SYNC(?:\s+|(?=\())(.*)$/i.exec(parsed.text);
+    if (sync) return this.sync(sync[1].trim());
     switch (parsed.text) {
       case "IsDelta":
         return say(["YesDelta"]);
@@ -533,9 +565,11 @@ export class RobotSim implements Sim {
         return ok();
       case "Emergency:Stop":
         this.stopped = true;
+        this.tracking = null;
         return say(["Delta:Stop"]);
       case "Emergency:Pause":
         this.stopped = true;
+        this.tracking = null;
         return say(["Delta:Pause"]);
       case "Emergency:Resume":
         this.stopped = false;
@@ -574,8 +608,9 @@ export class RobotSim implements Sim {
         this.knownMotors = true;
         return ok();
       case "M203":
-        // X3: jerk. X2: feed rate.
-        return this.setMotionWord(this.x2 ? "feed" : "jerk", word(parsed, "S"));
+        // X3: jerk. X2: answered and ignored, like the real firmware (its handler is empty).
+        if (this.x2) return word(parsed, "S") === undefined ? reject("Error:Missing value") : ok();
+        return this.setMotionWord("jerk", word(parsed, "S"));
       case "M204":
         return this.setMotionWord("accel", word(parsed, "A"));
       case "M205": {
@@ -625,7 +660,8 @@ export class RobotSim implements Sim {
           throw unsupported(`this robot has no ${action.axis.toUpperCase()} axis`);
         }
         const target = (this.pos[action.axis] ?? 0) + action.distance;
-        return [`G01 ${action.axis.toUpperCase()}${fmt(target)} F${fmt(action.feed ?? ctx.jogFeed)}`];
+        const feed = action.feed ?? ctx.jogFeed;
+        return [`G01 ${action.axis.toUpperCase()}${fmt(target)} F${fmt(feed)}`, ...this.restoreLines(feed)];
       }
       case "moveTo": {
         const parts: string[] = [];
@@ -644,7 +680,7 @@ export class RobotSim implements Sim {
           if (m?.startSpeed != null) parts.push(`S${fmt(m.startSpeed)}`);
           if (m?.endSpeed != null) parts.push(`E${fmt(m.endSpeed)}`);
         }
-        return [`G01 ${parts.join(" ")}`];
+        return [`G01 ${parts.join(" ")}`, ...this.restoreLines(m?.feed)];
       }
       case "setMotion": {
         const m = action.motion;
@@ -755,6 +791,7 @@ export class RobotSim implements Sim {
         endEffector: { ...this.tool },
         inputs,
         outputs,
+        tracking: this.tracking ? { velocity: [...this.tracking] } : null,
       },
     };
   }

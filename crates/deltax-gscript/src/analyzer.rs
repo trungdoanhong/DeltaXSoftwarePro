@@ -3,6 +3,8 @@
 //! `GS1xxx` are errors (the program is not run), `GS2xxx` are warnings. The codes and the
 //! mistakes they stand for are the ones Delta X programs have always been checked against.
 
+use crate::expr::is_expression_function;
+use crate::program::{split_assignment, whole_call};
 use crate::syntax::*;
 use deltax_contract::{Diagnostic, Severity};
 use std::collections::{HashMap, HashSet};
@@ -208,6 +210,9 @@ pub fn analyze_with(source: &str, extensions: &[String]) -> Analysis {
     let mut previous_number: i64 = -1;
     let mut labels: HashSet<String> = HashSet::new();
     let mut functions: HashSet<String> = HashSet::new();
+    // Parameter count of each FUNCTION, and the statements that may call one.
+    let mut arities: HashMap<String, usize> = HashMap::new();
+    let mut callers: Vec<(u32, u32, &str)> = Vec::new();
     let mut subprograms: HashSet<String> = HashSet::new();
     let mut references: Vec<Reference> = Vec::new();
     let mut calls: Vec<(u32, u32, MacroCall)> = Vec::new();
@@ -249,6 +254,9 @@ pub fn analyze_with(source: &str, extensions: &[String]) -> Analysis {
 
         let cmd = command(statement);
         let masked = mask(statement);
+        if cmd != "FUNCTION" {
+            callers.push((line, base, statement));
+        }
         match cmd.as_str() {
             "IF" => {
                 if !has_argument(statement) {
@@ -406,6 +414,9 @@ pub fn analyze_with(source: &str, extensions: &[String]) -> Analysis {
                 match named_target(statement, "FUNCTION") {
                     None => sink.error("GS1401", line, start, "FUNCTION requires a valid name."),
                     Some((name, _)) => {
+                        arities
+                            .entry(name.clone())
+                            .or_insert(parameter_count(statement));
                         if !functions.insert(name.clone()) {
                             sink.error(
                                 "GS1402",
@@ -635,6 +646,10 @@ pub fn analyze_with(source: &str, extensions: &[String]) -> Analysis {
         }
     }
 
+    for (line, base, statement) in callers {
+        check_function_calls(statement, line, base, &arities, &mut sink);
+    }
+
     let mut unavailable: HashSet<&'static str> = HashSet::new();
     for (line, column, call) in &calls {
         let (line, column) = (*line, *column);
@@ -779,6 +794,134 @@ pub fn analyze_with(source: &str, extensions: &[String]) -> Analysis {
     Analysis {
         diagnostics,
         executable_lines,
+    }
+}
+
+/// Parameters of a `FUNCTION Name(a, b)` line, counted as the runtime counts them.
+fn parameter_count(statement: &str) -> usize {
+    match (statement.find('('), statement.rfind(')')) {
+        (Some(open), Some(close)) if close > open => split_arguments(&statement[open + 1..close])
+            .iter()
+            .filter(|p| !p.trim_start_matches('#').trim().is_empty())
+            .count(),
+        _ => 0,
+    }
+}
+
+/// `#?name(` in masked text: where the call starts (its `#` included), the name, and the
+/// offset of the opening parenthesis.
+fn call_sites(masked: &str) -> Vec<(usize, &str, usize)> {
+    let bytes = masked.as_bytes();
+    let word = |at: usize| is_word_char(bytes[at] as char);
+    let mut sites = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if !(bytes[at].is_ascii_alphabetic() || bytes[at] == b'_') {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && word(at) {
+            at += 1;
+        }
+        let begin = if start > 0 && bytes[start - 1] == b'#' {
+            start - 1
+        } else {
+            start
+        };
+        // `#a.Map(`, `X10F(` and the like are not calls of a name.
+        let attached = begin > 0 && (word(begin - 1) || matches!(bytes[begin - 1], b'.' | b'#'));
+        let mut open = at;
+        while open < bytes.len() && bytes[open].is_ascii_whitespace() {
+            open += 1;
+        }
+        if !attached && bytes.get(open) == Some(&b'(') {
+            sites.push((begin, &masked[start..at], open));
+        }
+    }
+    sites
+}
+
+/// A device line or plain G-code sends its text as written: only `[...]` is evaluated.
+fn sends_payload(command: &str) -> bool {
+    let code = command.strip_prefix(['G', 'M']).is_some_and(|number| {
+        !number.is_empty() && number.chars().all(|c| c.is_ascii_digit() || c == '.')
+    });
+    is_device_token(command) || (code && command != "M98")
+}
+
+/// A `FUNCTION` runs only as a statement of its own: `Name(arguments)` alone on its line or
+/// after `THEN`, or `#Result = #Name(arguments)`. Anywhere else (a condition, an argument,
+/// part of a sum) the runtime cannot call it, so the checker reports it where it is written.
+fn check_function_calls(
+    statement: &str,
+    line: u32,
+    base: u32,
+    arities: &HashMap<String, usize>,
+    sink: &mut Sink,
+) {
+    if arities.is_empty() {
+        return;
+    }
+    let masked = mask(statement);
+    let executable = effective_statement(statement);
+    let executable_at = offset_in(statement, executable);
+    // The call the line is made of, and how many arguments it passes.
+    let direct = parse_direct_call(executable);
+    let whole = if direct.valid && direct.complete {
+        Some((executable_at, direct.arguments.len()))
+    } else {
+        split_assignment(executable).and_then(|(_, value)| {
+            whole_call(value).map(|(_, arguments)| {
+                (
+                    offset_in(statement, value),
+                    split_arguments(arguments).len(),
+                )
+            })
+        })
+    };
+    let payload = sends_payload(&command(executable));
+    for (at, name, open) in call_sites(&masked) {
+        let upper = name.to_ascii_uppercase();
+        let Some(&expected) = arities.get(&upper) else {
+            continue;
+        };
+        let column = base + column(statement, at);
+        match whole {
+            Some((start, received)) if start == at => {
+                if received != expected {
+                    sink.error(
+                        "GS1413",
+                        line,
+                        column,
+                        format!(
+                            "Function {name} expects {expected} argument(s), received {received}."
+                        ),
+                    );
+                }
+                continue;
+            }
+            _ => {}
+        }
+        // Math and cloud functions keep their meaning inside expressions.
+        if is_expression_function(name) {
+            continue;
+        }
+        if payload && at >= executable_at {
+            let inside = &masked[executable_at..open];
+            if inside.matches('[').count() <= inside.matches(']').count() {
+                continue;
+            }
+        }
+        sink.error(
+            "GS1412",
+            line,
+            column,
+            format!(
+                "Function {name} cannot be called inside an expression. Call it on a line of \
+                 its own, as #Result = #{name}(...), then use #Result."
+            ),
+        );
     }
 }
 
@@ -950,6 +1093,106 @@ mod tests {
             .iter()
             .filter(|d| d.severity == Severity::Error)
             .count()
+    }
+
+    /// The checker accepts a FUNCTION call exactly where the compiled program runs it as a
+    /// call. Anywhere else the runtime evaluates it as an expression, and expressions know
+    /// only math and cloud functions (`GSR1002 Unknown expression function`).
+    #[test]
+    fn function_calls_are_accepted_exactly_where_they_run() {
+        use crate::program::{compile, Stmt, Unit};
+        fn runs_as_call(unit: &Unit) -> bool {
+            match unit {
+                Unit::Static(Stmt::CallFunction { .. }) => true,
+                Unit::Static(
+                    Stmt::If {
+                        inline: Some(unit), ..
+                    }
+                    | Stmt::Elif {
+                        inline: Some(unit), ..
+                    }
+                    | Stmt::Else { inline: Some(unit) },
+                ) => runs_as_call(unit),
+                _ => false,
+            }
+        }
+        #[derive(Debug, PartialEq)]
+        enum Runs {
+            /// Accepted, and run as a call.
+            Call,
+            /// Accepted: device text that is sent as written, never evaluated.
+            Text,
+            /// Refused with this code at this column. The flag: the line itself runs as a
+            /// call (whose argument count or arguments are wrong).
+            Refused(&'static str, u32, bool),
+        }
+        let header = "FUNCTION Reachable(x, y)\nRETURN 1\nENDFUNCTION\n#X = 1\n#Y = 2\n";
+        let rows = [
+            ("Reachable(1, 2)", Runs::Call),
+            ("#Ok = #Reachable(#X, #Y)", Runs::Call),
+            ("#Ok = reachable(1, 2)", Runs::Call),
+            ("IF 1 THEN #Ok = #Reachable(1, 2)", Runs::Call),
+            ("IF #X > 0 THEN Reachable(1, 2)", Runs::Call),
+            ("robot0 Reachable(1, 2)", Runs::Text),
+            ("logMessage(\"Reachable(1, 2)\")", Runs::Text),
+            (
+                "assert(Reachable(#X, #Y), \"out of reach\")",
+                Runs::Refused("GS1412", 8, false),
+            ),
+            (
+                "assert(#Reachable(#X, #Y), \"out of reach\")",
+                Runs::Refused("GS1412", 8, false),
+            ),
+            (
+                "#Ok = #Reachable(1, 2) + 0",
+                Runs::Refused("GS1412", 7, false),
+            ),
+            (
+                "IF Reachable(1, 2) THEN #Ok = 1",
+                Runs::Refused("GS1412", 4, false),
+            ),
+            (
+                "robot0 G01 X[Reachable(1, 2)]",
+                Runs::Refused("GS1412", 14, false),
+            ),
+            (
+                "#Ok = #Reachable(Reachable(1, 2), 2)",
+                Runs::Refused("GS1412", 18, true),
+            ),
+            ("Reachable(1)", Runs::Refused("GS1413", 1, true)),
+            (
+                "#Ok = #Reachable(1, 2, 3)",
+                Runs::Refused("GS1413", 7, true),
+            ),
+        ];
+        for (line, expected) in rows {
+            let source = format!("{header}{line}\n");
+            let errors: Vec<(String, u32, u32)> = analyze_with(&source, &[])
+                .diagnostics
+                .into_iter()
+                .filter(|d| d.severity == Severity::Error)
+                .map(|d| (d.code, d.line, d.column))
+                .collect();
+            let program = compile(&source, &[]);
+            let as_call = runs_as_call(&program.lines[5].unit);
+            match expected {
+                Runs::Call => {
+                    assert!(errors.is_empty(), "{line}: {errors:?}");
+                    assert!(as_call, "{line}");
+                }
+                Runs::Text => {
+                    assert!(errors.is_empty(), "{line}: {errors:?}");
+                    assert!(!as_call, "{line}");
+                }
+                Runs::Refused(code, column, call) => {
+                    assert_eq!(errors, vec![(code.to_string(), 6, column)], "{line}");
+                    assert_eq!(as_call, call, "{line}");
+                }
+            }
+        }
+        // A FUNCTION named like a math function: the expression keeps the math meaning.
+        let shadow = "FUNCTION abs(x)\nRETURN 7\nENDFUNCTION\n#A = abs(-1) + 1\n";
+        assert_eq!(error_count(&analyze_with(shadow, &[])), 0);
     }
 
     /// Legacy case `acceptsStructuredTrackingProgram`: eleven executable lines.

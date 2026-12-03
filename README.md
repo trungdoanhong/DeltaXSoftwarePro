@@ -10,9 +10,12 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 
 > **Status: pre-release.** This is a from-scratch rewrite of Delta X Software (C++/Qt) on
 > Tauri 2 + Rust + React. Everything described here is tested against the built-in device
-> simulators. **It has not been run on real hardware yet** — until the hardware checks in
+> simulators. **On real hardware only a Delta X 2 has been tried so far** (connecting, Home
+> and one program moving in the air); until the hardware checks in
 > [docs/product-brief.md](docs/product-brief.md) §7 are done, keep a hand on the robot's
 > power switch and treat every motion as untested.
+>
+> **New here?** Read the [user guide](docs/user-guide.md).
 
 ## What it does
 
@@ -21,6 +24,10 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
   pick one and press **Connect**. No device at hand? **Try the simulator**.
 - Home, jog (step or hold), go to a position, switch the tool, read and set I/O, from one
   control panel that is built from the device's profile.
+- Teach points: save where the robot is under a name and add a move to it to a program in
+  one click. A workspace view shows the tool and the points from above and from the side.
+- A one-time safety checklist before the first real robot, and an optional speed limit
+  (off by default) that caps every move, manual, program or AI.
 - Plain-language errors with what to do next.
 
 **Programs**

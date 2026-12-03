@@ -12,8 +12,8 @@ export function findProfile(id: string): ProfileInfo | undefined {
   return mockProfiles.find((p) => p.id === id);
 }
 
-/** Travel of the Slider X (mm). The contract's ProfileInfo has no field for it. */
-export const SLIDER_TRAVEL_MM = 300;
+/** Travel of the Slider X (mm), from its profile. */
+export const SLIDER_TRAVEL_MM = findProfile("slider-x")?.travel?.max ?? 300;
 
 /** `M360 E<n>` codes (docs/reference/devices/robot-x2.md, robot-x3.md). */
 export const END_EFFECTOR_CODES: Partial<Record<EndEffectorKind, number>> = {

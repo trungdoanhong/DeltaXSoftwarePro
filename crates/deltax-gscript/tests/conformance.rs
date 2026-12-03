@@ -660,6 +660,8 @@ async fn tour_10_device_routing() {
             "robot0:G04 P200 SYNC",
             "robot0:G01 X20",
             "robot0:G01 X0",
+            // The program ends while robot0 follows the conveyor: the app releases it.
+            "robot0:SYNC OFF",
         ]
     );
     assert_eq!(tour.rig.text("Examples.Reply"), "Ok");

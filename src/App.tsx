@@ -6,6 +6,7 @@ import { Spinner } from "./components/Spinner";
 import { Toasts } from "./components/Toasts";
 import { ImportWizard } from "./features/import/ImportWizard";
 import { CommandPalette } from "./features/palette/CommandPalette";
+import { SafetyIntro } from "./features/safety/SafetyIntro";
 import { SettingsModal } from "./features/settings/SettingsModal";
 import { checkForUpdate } from "./features/settings/updates";
 import { StartScreen } from "./screens/start/StartScreen";
@@ -58,6 +59,7 @@ export function App() {
       <Main />
       <SettingsModal />
       <ImportWizard />
+      <SafetyIntro />
       <CommandPalette />
       <Toasts />
     </>

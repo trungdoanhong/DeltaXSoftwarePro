@@ -1416,7 +1416,13 @@ fn delta_x3_edge_speeds_stay_below_the_feed() {
                 }
             }
         }
-        // Motion words and coordinates that do not fit one line are sent as two.
+        // Motion words and coordinates that do not fit one line are sent as two. A line
+        // after the move puts the working values back.
+        let end = lines
+            .iter()
+            .position(|out| out.line.starts_with("G01 "))
+            .map_or(lines.len(), |i| i + 1);
+        let lines = &lines[..end];
         if lines.len() == 2 {
             assert!(lines[0].line.starts_with("M210 "), "{lines:?}");
             assert!(word_value(&lines[1].line, 'F').is_none(), "{lines:?}");
@@ -1433,7 +1439,11 @@ fn delta_x3_edge_speeds_stay_below_the_feed() {
 #[test]
 fn delta_x2_moves_carry_only_the_feed() {
     let mut dice = Dice::new(202);
-    let rig = Rig::homed_robot("delta-x-2", "0,0,-237.99");
+    // After the first move: the cautious acceleration and edge speed (which this robot's
+    // Home does not send) are known, so only what the action asks for is added.
+    let mut rig = Rig::homed_robot("delta-x-2", "0,0,-237.99");
+    assert_eq!(rig.send("M204 A1000", &["Ok"]).1, End::Ok);
+    assert_eq!(rig.send("M205 S20", &["Ok"]).1, End::Ok);
     let mut accepted = 0;
     for _ in 0..4000 {
         // What this firmware has: a feed, an acceleration and one begin/end speed.

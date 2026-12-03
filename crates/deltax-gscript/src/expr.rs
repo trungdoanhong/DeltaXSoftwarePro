@@ -459,6 +459,16 @@ pub const CLOUD_FUNCTIONS: [(&str, usize, usize); 25] = [
     ("cloudpointgetpointerror", 1, 1),
 ];
 
+/// True for a function an expression knows by itself (math and cloud mapping). In an
+/// expression these come before a `FUNCTION` of the same name.
+pub fn is_expression_function(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    MATH_FUNCTIONS
+        .iter()
+        .chain(CLOUD_FUNCTIONS.iter())
+        .any(|(known, _, _)| *known == lower)
+}
+
 /// True for arguments of cloud functions that are text (file or variable names, labels).
 pub fn cloud_text_argument(function: &str, index: usize) -> bool {
     matches!(

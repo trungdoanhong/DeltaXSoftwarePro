@@ -14,6 +14,7 @@ import {
 } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, toApiError } from "../../api";
+import { isDeclined } from "../../api/connectGate";
 import type { ApiError, DetectedDevice, DeviceInfo, RecentProject } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { NumberField } from "../../components/NumberField";
@@ -56,7 +57,7 @@ function useTasks() {
         const device = await task();
         ui.showWorkbench(device.config.id);
       } catch (e) {
-        if (mounted.current) setErrors((prev) => ({ ...prev, [key]: toApiError(e) }));
+        if (mounted.current && !isDeclined(e)) setErrors((prev) => ({ ...prev, [key]: toApiError(e) }));
       } finally {
         if (mounted.current) setBusy((prev) => ({ ...prev, [key]: false }));
       }

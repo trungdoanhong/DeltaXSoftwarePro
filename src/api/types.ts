@@ -75,6 +75,8 @@ export interface Settings {
   mcp: McpSettings;
   updates: UpdateSettings;
   legacyImportOffered: boolean;
+  /** The safety checklist before the first connection to a real device was confirmed. */
+  safetyIntroDone: boolean;
 }
 
 export interface SafetySettings {
@@ -83,6 +85,9 @@ export interface SafetySettings {
   commandTimeoutMs: number;
   motionTimeoutMs: number;
   autoProbePorts: boolean;
+  /** Cap the speed of every robot move (manual, program, AI) at `speedLimit` mm/s. */
+  limitSpeed: boolean;
+  speedLimit: number;
 }
 
 export interface JogSettings {
@@ -247,6 +252,8 @@ export interface ProfileInfo {
   pwmOutputs: number;
   conveyorModes: ConveyorMode[];
   simulated: boolean;
+  /** Travel of a linear axis (Slider X), in mm; null for other kinds. */
+  travel: AxisRange | null;
 }
 
 // ───────────── devices ─────────────
@@ -333,6 +340,12 @@ export interface RobotState {
   endEffector: EndEffectorState;
   inputs: IoPoint[];
   outputs: IoPoint[];
+  /** Following a conveyor (`SYNC`): the belt velocity in robot coordinates, mm/s. */
+  tracking?: Tracking | null;
+}
+
+export interface Tracking {
+  velocity: [number, number, number];
 }
 
 export type ConveyorMode = "unknown" | "output" | "position" | "velocity" | "input" | "manual";

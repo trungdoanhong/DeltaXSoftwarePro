@@ -50,6 +50,11 @@ export interface EditorHandle {
   jumpToFailure(): void;
   /** Insert text at the cursor (or replace the selection). */
   insert(text: string): void;
+  /**
+   * Put a whole line below the cursor's line (or on it when it is blank), leave the cursor
+   * after it so the next one goes below, and keep focus where it is.
+   */
+  insertLine(line: string): void;
   openSearch(): void;
 }
 
@@ -229,6 +234,20 @@ export function GScriptEditor({ session, readOnly, runLine, failLine, getData, t
         if (!view) return;
         view.dispatch(view.state.replaceSelection(snippet), { scrollIntoView: true, userEvent: "input" });
         view.focus();
+      },
+      insertLine(text) {
+        const view = viewRef.current;
+        if (!view) return;
+        const current = view.state.doc.lineAt(view.state.selection.main.head);
+        const blank = current.text.trim() === "";
+        const from = blank ? current.from : current.to;
+        const insert = blank ? text : `\n${text}`;
+        view.dispatch({
+          changes: { from, to: current.to, insert },
+          selection: { anchor: from + insert.length },
+          scrollIntoView: true,
+          userEvent: "input",
+        });
       },
       openSearch() {
         const view = viewRef.current;

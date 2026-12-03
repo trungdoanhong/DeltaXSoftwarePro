@@ -283,7 +283,8 @@ async fn runtime_fault_includes_call_context() {
     assert_eq!(error.line, 2);
     assert_eq!(error.code, "GSR1002");
     assert_eq!(error.severity, Severity::Error);
-    assert!(error.message.contains("Line 2:"), "{}", error.message);
+    // The line is in `error.line`; the text does not repeat it.
+    assert!(!error.message.starts_with("Line "), "{}", error.message);
     assert!(
         error.message.contains("FAIL") && error.message.contains("P2000"),
         "{}",
@@ -293,7 +294,7 @@ async fn runtime_fault_includes_call_context() {
     assert!(rig
         .outputs("fault_context")
         .iter()
-        .any(|o| o.level == OutputLevel::Error && o.text.contains("Line 2:")));
+        .any(|o| o.level == OutputLevel::Error && o.line == Some(2) && o.text == error.message));
 
     // A clean run afterwards carries no error.
     let info = rig.run_ok("fault_context", "#Clean = 1\n").await;

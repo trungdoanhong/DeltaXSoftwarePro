@@ -1,0 +1,98 @@
+/* Workspace view. OWNER: ui-core. */
+.wsv {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  height: 100%;
+  overflow: auto;
+  padding: var(--gap-md);
+}
+.wsv-empty {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--text-3);
+}
+.wsv-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-sm) var(--gap-md);
+}
+.wsv-name {
+  font-weight: 600;
+}
+.wsv-pos {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  color: var(--text-2);
+}
+.wsv-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  margin: 0;
+}
+.wsv-view figcaption {
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}
+.wsv-view svg {
+  display: block;
+  overflow: visible;
+}
+.wsv-reach {
+  fill: var(--accent-bg);
+  stroke: var(--accent);
+  stroke-width: 1.2;
+}
+.wsv-grid {
+  fill: none;
+  stroke: var(--border);
+}
+.wsv-axis {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+}
+.wsv-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  fill: var(--text-3);
+}
+.wsv-points rect {
+  fill: var(--bg);
+  stroke: var(--purple);
+  stroke-width: 1.5;
+}
+.wsv-points text {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  fill: var(--purple);
+}
+.wsv-tool-dot {
+  fill: var(--accent);
+}
+.wsv-tool-halo {
+  fill: var(--accent-bg);
+  stroke: var(--accent);
+  stroke-opacity: 0.4;
+}
+.wsv-tool[data-trusted="false"] .wsv-tool-dot {
+  fill: var(--warning);
+}
+.wsv-tool[data-trusted="false"] .wsv-tool-halo {
+  fill: var(--warning-bg);
+  stroke: var(--warning);
+}
+.wsv-tool[data-out="true"] .wsv-tool-dot {
+  fill: var(--danger);
+}
+.wsv-tool[data-out="true"] .wsv-tool-halo {
+  fill: var(--danger-bg);
+  stroke: var(--danger);
+}
+.wsv-note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}

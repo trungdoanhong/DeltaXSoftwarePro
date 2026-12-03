@@ -86,10 +86,16 @@ start_speed = 20.0
 end_speed = 20.0
 
 [robot]
-# Home is the operator's way out of a software stop and the place where a session is set up
-# (same order as on Delta X 3). {motion} is the cautious motion (M203, M204, M205 with the
-# values above) when that setting is on; this robot has no query for its motion values.
-home = ["Emergency:Resume", "G28", "G90", "{motion}", "Position"]
+# Home is the operator's way out of a software stop. On this robot it is short: G28, G90
+# (G28 does not leave relative mode on this firmware, and the app's coordinates are
+# absolute), Position. Emergency:Resume goes first only while the app knows the robot is
+# stopped: this firmware answers G/M codes with Delta:Stop while stopped, so a stop the app
+# did not know about shows up as a refused G28, and the next Home resumes. Older firmware
+# ignores Emergency:Resume (conflict 12), which costs its 500 ms wait, only then. The
+# cautious motion values (F on the move line, M204, M205 from [motion.cautious]) are not part
+# of Home: they go with the first move that needs them. This robot has no query for its motion values.
+home = ["Emergency:Resume", "G28", "G90", "Position"]
+resume_only_when_stopped = true
 # Connecting only asks: a robot in its software stop answers every G and M code with
 # Delta:Stop, and nothing sent on connect may resume it.
 # [review] the text commands are answered in every state, the software stop included; the
@@ -326,11 +332,13 @@ timeout = "long"
 [[commands]]
 name = "M203"
 signature = "M203 S<mm/s>"
-summary = "Set the feed rate for later moves."
+summary = "Accepted but ignored by this firmware: it does not change the speed. Set the speed with F on a move, or G01 F<mm/s> alone."
 example = "M203 S500"
 class = "change"
 completion = "ack"
-params = { S = "feed" }
+# The firmware answers Ok and does nothing: its M203 handler is empty (Delta_Firmware,
+# branch deltax2, Planner::SetMaxVelocity). The maker's G-code page calls it "set feedrate",
+# so M203 sets no motion parameter here and the app never uses it to set the speed.
 
 [[commands]]
 name = "M204"

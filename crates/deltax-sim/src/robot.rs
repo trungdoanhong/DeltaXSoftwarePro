@@ -192,7 +192,7 @@ impl Settings {
                     ve: 100.0,
                 },
                 // Timing review: acceleration 7000, begin/end speed 40.
-                // ASSUMPTION: default speed 600 mm/s (not in the documents).
+                // Default speed 600 mm/s: DEFAULT_VELOCITY in the firmware's config.h.
                 Model::X2 => MotionParams {
                     f: 600.0,
                     a: 7000.0,

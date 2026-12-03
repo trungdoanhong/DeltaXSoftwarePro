@@ -143,6 +143,81 @@ describe("example programs", () => {
   });
 });
 
+describe("the smooth-path example", () => {
+  it("stops before it sends anything until the wave is checked", async () => {
+    for (const lang of languages) {
+      const { result, sent } = await run(exampleSource("smooth", translator(lang), robot));
+      expect(result.outcome).toBe("failed");
+      expect(sent).toEqual([]);
+    }
+  });
+
+  it("runs the wave twice through many short steps once checked", async () => {
+    const source = exampleSource("smooth", translator("en"), robot).replace("#Checked = 0", "#Checked = 1");
+    const { result, sent } = await run(source);
+    expect(result).toEqual({ outcome: "completed" });
+    expect(sent.every((text) => !/[#[\]]/.test(text))).toBe(true);
+
+    const point = /^G01 X(-?[\d.]+) Y(-?[\d.]+) F([\d.]+)$/;
+    const steps = sent.map((text) => point.exec(text)).filter((m): m is RegExpExecArray => m !== null);
+    const n = steps.length / 2;
+    expect(n).toBeGreaterThan(50);
+    const first = steps.slice(0, n);
+    const second = steps.slice(n);
+
+    // Every step is short: about 1 mm across, a little more where the wave is steep.
+    const all = [[...sent].reverse().find((text) => text.startsWith("G01 X") && text.includes("Z"))!, ...steps.map((m) => m[0])];
+    const xy = all.map((text) => [Number(/X(-?[\d.]+)/.exec(text)![1]), Number(/Y(-?[\d.]+)/.exec(text)![1])]);
+    for (let i = 1; i < xy.length; i++) {
+      expect(Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1])).toBeLessThan(3);
+    }
+
+    // The usual way: every step at full speed with a low start/end speed.
+    expect(first.every((m) => m[3] === "100")).toBe(true);
+    expect(sent.indexOf("M205 S20")).toBeLessThan(sent.indexOf(first[0][0]));
+
+    // The smooth way: start/end speed at the full speed, then only G01 lines, with F rising from
+    // slow to full speed and back down.
+    const begin = sent.indexOf(second[0][0]);
+    const finish = sent.indexOf(second[n - 1][0]);
+    expect(sent[begin - 1]).toBe("M205 S100");
+    expect(sent.slice(begin, finish + 1).every((text) => text.startsWith("G01 "))).toBe(true);
+    const feeds = second.map((m) => Number(m[3]));
+    expect(feeds[0]).toBe(15);
+    expect(feeds.at(-1)).toBe(10);
+    expect(Math.max(...feeds)).toBe(100);
+    for (let i = 1; i < feeds.length; i++) expect(Math.abs(feeds[i] - feeds[i - 1])).toBeLessThanOrEqual(5);
+    expect(sent.at(-1)).toBe("M205 S20");
+  });
+});
+
+describe("the glue-on-a-belt example", () => {
+  it("stops before it sends anything until the shape is checked", async () => {
+    for (const lang of languages) {
+      const { result, sent } = await run(exampleSource("glue", translator(lang), robot));
+      expect(result.outcome).toBe("failed");
+      expect(sent).toEqual([]);
+    }
+  });
+
+  it("follows the belt while it glues, then lets the robot go", async () => {
+    const source = exampleSource("glue", translator("en"), robot).replace("#Checked = 0", "#Checked = 1");
+    const { result, sent } = await run(source);
+    expect(result).toEqual({ outcome: "completed" });
+    expect(sent.every((text) => !/[#[\]]/.test(text))).toBe(true);
+    const on = sent.indexOf("SYNC (0, 20, 0)");
+    const off = sent.indexOf("SYNC OFF");
+    expect(on).toBeGreaterThan(sent.indexOf("G28"));
+    // Glue on and off, and the whole rectangle, happen while the robot follows the belt.
+    expect(sent.indexOf("M03")).toBeGreaterThan(on);
+    expect(sent.indexOf("M05")).toBeLessThan(off);
+    expect(sent.slice(sent.indexOf("M03") + 1, sent.indexOf("M05"))).toEqual(["G01 X15", "G01 Y-45", "G01 X-15", "G01 Y-60"]);
+    // Released once, by the program itself.
+    expect(sent.filter((text) => text === "SYNC OFF")).toHaveLength(1);
+    expect(sent.at(-1)).toBe("SYNC OFF");
+  });
+});
+
 describe("vacuumLines", () => {
   it("uses the lines of the robot's own vacuum", () => {
     expect(vacuumLines(deltaX3.tools)).toEqual({ on: "M03 D4", off: "M05" });

@@ -142,7 +142,7 @@ pub(crate) fn command_text(line: &str) -> &str {
 /// `G01X10` → (`G01`, `X10`): the name of a G/M code ends where its number ends, whether or
 /// not a space follows. Classifying the glued form like the spaced one keeps the safety
 /// gates on for firmwares that accept it.
-fn split_code(token: &str) -> (&str, Option<&str>) {
+pub(crate) fn split_code(token: &str) -> (&str, Option<&str>) {
     if !is_code(token) {
         return (token, None);
     }

@@ -33,6 +33,15 @@ fn motion_words(robot: &Robot, motion: &MotionParams, state: &RobotState) -> Str
 }
 
 impl Dialect for DeltaX3 {
+    fn edges_on_move_line(&self) -> bool {
+        true
+    }
+
+    /// `G2` turns counter-clockwise seen from +Z (`robot-x3.md` §6.1).
+    fn g2_counter_clockwise(&self) -> bool {
+        true
+    }
+
     fn move_lines(
         &self,
         robot: &Robot,

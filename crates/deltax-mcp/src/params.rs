@@ -539,7 +539,8 @@ pub(crate) struct CreateProgramArgs {
     pub name: String,
     /// GScript text. Default: an empty program.
     pub source: Option<String>,
-    /// Device used by lines without a device prefix, e.g. "robot0".
+    /// Device that lines without a device prefix go to, e.g. "robot0", until a SELECT or a
+    /// line with a device prefix changes it.
     pub device: Option<String>,
 }
 
@@ -569,7 +570,8 @@ pub(crate) struct RenameProgramArgs {
 pub(crate) struct SetProgramDeviceArgs {
     /// Program id, e.g. "pick-place".
     pub program: String,
-    /// Device used by lines without a device prefix. Leave out to clear it.
+    /// Device that lines without a device prefix go to, until a SELECT or a line with a
+    /// device prefix changes it. Leave out to clear it.
     pub device: Option<String>,
 }
 
@@ -578,8 +580,8 @@ pub(crate) struct SetProgramDeviceArgs {
 pub(crate) struct RunProgramArgs {
     /// Program id, e.g. "pick-place".
     pub program: String,
-    /// Device for lines without a device prefix. Default: the program's device, else the
-    /// project's first robot.
+    /// Device for lines without a device prefix, until a SELECT or a line with a device
+    /// prefix changes it. Default: the program's device, else the project's first robot.
     pub device: Option<String>,
     /// Start at this line (1-based) instead of the top.
     pub from_line: Option<u32>,
@@ -602,8 +604,8 @@ pub(crate) struct WaitProgramArgs {
 pub(crate) struct RunAndWaitArgs {
     /// Program id, e.g. "pick-place".
     pub program: String,
-    /// Device for lines without a device prefix. Default: the program's device, else the
-    /// project's first robot.
+    /// Device for lines without a device prefix, until a SELECT or a line with a device
+    /// prefix changes it. Default: the program's device, else the project's first robot.
     pub device: Option<String>,
     /// Start at this line (1-based) instead of the top.
     pub from_line: Option<u32>,

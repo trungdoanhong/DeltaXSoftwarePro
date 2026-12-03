@@ -25,3 +25,5 @@ dirs.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# Paused time for the conveyor tracking measurement.
+tokio = { workspace = true, features = ["test-util"] }

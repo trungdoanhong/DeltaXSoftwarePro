@@ -63,6 +63,7 @@ fn profile_info(id: &str, name: &str, kind: DeviceKind, motion: Option<MotionCap
         pwm_outputs: 0,
         conveyor_modes: Vec::new(),
         simulated: false,
+        travel: None,
     }
 }
 
@@ -686,7 +687,7 @@ pub(crate) struct Rig {
     events: broadcast::Receiver<CoreEvent>,
 }
 
-/// Short limits; homing gate and cautious motion off unless a test turns them on.
+/// Short limits; homing gate, cautious motion and speed cap off unless a test turns them on.
 pub(crate) fn test_safety() -> SafetySettings {
     SafetySettings {
         require_home: false,
@@ -694,6 +695,7 @@ pub(crate) fn test_safety() -> SafetySettings {
         command_timeout_ms: 200,
         motion_timeout_ms: 400,
         auto_probe_ports: false,
+        ..SafetySettings::default()
     }
 }
 

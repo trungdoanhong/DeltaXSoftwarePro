@@ -185,6 +185,99 @@ async fn device_prefixes_and_m_codes_route_commands() {
     );
 }
 
+/// A prefixed line works like `SELECT` followed by the line, as it did in the earlier
+/// Delta X Software: the plain lines after it go to the same device until another prefix or
+/// `SELECT` changes it. M-codes of a family still go to that family's device.
+#[tokio::test(start_paused = true)]
+async fn a_device_prefix_stays_the_target_of_later_plain_lines() {
+    let rig = Rig::new();
+    let request = RunRequest {
+        default_device: Some("robot0".to_string()),
+        ..Rig::request(
+            "prefix",
+            "#Pos = 120\n\
+             conveyor0 M312 [#Pos]\n\
+             G01 X10\n\
+             M311 0\n\
+             SELECT robot0\n\
+             G01 X20\n\
+             conveyor0 M311 50\n\
+             robot0 G01 X30\n\
+             G01 X40\n",
+        )
+    };
+    rig.pool.start(request).expect("start");
+    let info = rig.wait_done("prefix").await;
+    assert_eq!(info.state, WorkerState::Completed, "{:?}", info.error);
+    assert_eq!(
+        rig.sent(),
+        vec![
+            "conveyor0:M312 120",
+            // The prefix above made the conveyor the target of plain G-code.
+            "conveyor0:G01 X10",
+            "conveyor0:M311 0",
+            "robot0:G01 X20",
+            "conveyor0:M311 50",
+            "robot0:G01 X30",
+            "robot0:G01 X40",
+        ]
+    );
+}
+
+/// `[expression]` in a device line is written as a short plain decimal: at most 3
+/// decimals, never an exponent, never `-0`. Stored variables keep their full value.
+#[tokio::test(start_paused = true)]
+async fn sync_works_out_the_belt_velocity_and_releases_the_robot() {
+    let rig = Rig::new();
+    let source = "#Belt.V = 120\n\
+                  #Belt.A = 90\n\
+                  SYNC robot0 (#Belt.V * #cos(#Belt.A), #Belt.V * #sin(#Belt.A), 0)\n\
+                  G01 X10 F50\n\
+                  SYNC robot0 OFF\n\
+                  SYNC robot0 (0, 200, 0)\n\
+                  G01 X0\n";
+    rig.run_ok("sync", source).await;
+    assert_eq!(
+        rig.sent(),
+        vec![
+            "robot0:SYNC (0, 120, 0)",
+            "robot0:G01 X10 F50",
+            "robot0:SYNC OFF",
+            // Plain numbers go as written (spaces dropped, as in Delta X Software 2).
+            "robot0:SYNC (0,200,0)",
+            "robot0:G01 X0",
+            // Still following when the program ends: released.
+            "robot0:SYNC OFF",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn bracket_values_in_device_lines_are_short_decimals() {
+    let rig = Rig::new();
+    let source = "#Noise = 0 - 0.0000000000000066\n\
+                  #Long = 12.34567\n\
+                  #Tiny = 0 - 0.0004\n\
+                  #Small = 0.00000000000000000001\n\
+                  G01 Y[#Noise]\n\
+                  G01 X[#Long] Y[#Tiny] Z[#Small]\n\
+                  #cx = 0\n#cy = 0\n#rr = 27\n#t = 360\n#Draw = 40\n\
+                  G01 X[#cx + #rr * #cos(#t)] Y[#cy + #rr * #sin(#t)] F[#Draw]\n\
+                  conveyor0 M311 [#Long * 2]\n";
+    rig.run_ok("short", source).await;
+    assert_eq!(
+        rig.sent(),
+        vec![
+            "robot0:G01 Y0",
+            "robot0:G01 X12.346 Y0 Z0",
+            "robot0:G01 X27 Y0 F40",
+            "conveyor0:M311 24.691",
+        ]
+    );
+    assert_eq!(rig.num("Long"), 12.34567);
+    assert!(rig.num("Noise") < 0.0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_default_device_of_a_run_receives_plain_lines() {
     let rig = Rig::new();
@@ -202,6 +295,33 @@ async fn the_default_device_of_a_run_receives_plain_lines() {
             "conveyor0:M311 5",
             "robot0:G01 X2",
             "robot0:G01 X3"
+        ]
+    );
+}
+
+/// `SYNC` without a robot goes to the robot the run's moves go to, whatever its number.
+#[tokio::test(start_paused = true)]
+async fn sync_without_a_robot_follows_with_the_robot_of_the_run() {
+    let rig = Rig::new();
+    let request = RunRequest {
+        default_device: Some("robot1".to_string()),
+        ..Rig::request(
+            "plain",
+            "#Belt.Y = 20\nSYNC (0, #Belt.Y, 0)\nG01 X10 F40\nSYNC OFF\nSYNC (5, 0, 0)\nG01 X0\n",
+        )
+    };
+    rig.pool.start(request).expect("start");
+    let info = rig.wait_done("plain").await;
+    assert_eq!(info.state, WorkerState::Completed, "{:?}", info.error);
+    assert_eq!(
+        rig.sent(),
+        vec![
+            "robot1:SYNC (0, 20, 0)",
+            "robot1:G01 X10 F40",
+            "robot1:SYNC OFF",
+            "robot1:SYNC (5,0,0)",
+            "robot1:G01 X0",
+            "robot1:SYNC OFF",
         ]
     );
 }
@@ -233,7 +353,7 @@ async fn a_device_timeout_faults_the_worker_and_the_cell() {
         assert_eq!(error.severity, Severity::Error);
         assert_eq!(error.line, 2);
         assert_eq!(info.line, Some(2));
-        assert!(error.message.contains("Line 2:"), "{}", error.message);
+        assert!(!error.message.starts_with("Line "), "{}", error.message);
         assert!(error.message.contains("no answer from the robot"));
         assert!(error.message.contains("robot0") && error.message.contains("G01 X20"));
         // Nothing after the failing line ran.
@@ -246,6 +366,11 @@ async fn a_device_timeout_faults_the_worker_and_the_cell() {
         assert_eq!(raised[0].code, code);
         assert_eq!(raised[0].device.as_deref(), Some("robot0"));
         assert_eq!(raised[0].program.as_deref(), Some("timeout"));
+        assert!(
+            raised[0].message.starts_with("Line 2: "),
+            "{}",
+            raised[0].message
+        );
         assert!(raised[0].message.contains("no answer from the robot"));
         assert_eq!(rig.cell.state().mode, CellMode::Faulted);
         assert!(rig.cell.balanced());
@@ -339,7 +464,7 @@ async fn a_rejected_command_fails_the_program_without_faulting_the_cell() {
         assert_eq!(error.severity, Severity::Error);
         assert_eq!(error.line, 3);
         assert_eq!(info.line, Some(3));
-        assert!(error.message.contains("Line 3:"), "{}", error.message);
+        assert!(!error.message.starts_with("Line "), "{}", error.message);
         assert!(error.message.contains("not possible"), "{}", error.message);
         assert!(error.message.contains("robot0") && error.message.contains("G01 X20"));
         assert!(!rig.has("After"));
@@ -1334,6 +1459,68 @@ async fn loop_control_does_not_cross_a_function() {
     }
 }
 
+const REACHABLE: &str = "FUNCTION Reachable(x, y)\n\
+                         RETURN #x * #x + #y * #y <= 400 * 400\n\
+                         ENDFUNCTION\n\
+                         #X = 100\n\
+                         #Y = 50\n";
+
+/// The forms the checker accepts run, and give the function's value.
+#[tokio::test(start_paused = true)]
+async fn functions_run_in_every_form_the_checker_accepts() {
+    let rig = Rig::new();
+    let source = format!(
+        "{REACHABLE}\
+         Reachable(#X, #Y)\n\
+         #Ok = #Reachable(#X, #Y)\n\
+         #Far = Reachable(500, 0)\n\
+         IF #Ok THEN #Inline = #Reachable(1, 2)\n\
+         assert(#Ok, \"out of reach\")\n\
+         IF #Ok THEN robot0 G01 X[#X] Y[#Y]\n"
+    );
+    assert!(deltax_gscript::analyze(&source).ok);
+    rig.run_ok("reach", &source).await;
+    assert_eq!(rig.num("Ok"), 1.0);
+    assert_eq!(rig.num("Far"), 0.0);
+    assert_eq!(rig.num("Inline"), 1.0);
+    assert_eq!(rig.sent(), vec!["robot0:G01 X100 Y50"]);
+}
+
+/// A function used inside an expression cannot run, so the program is refused before it
+/// starts, at the line and column of the call: the checker and the start agree.
+#[tokio::test(start_paused = true)]
+async fn a_function_inside_an_expression_is_refused_where_it_is_written() {
+    let rows = [
+        ("assert(Reachable(#X, #Y), \"out of reach\")", 8),
+        ("assert(#Reachable(#X, #Y), \"out of reach\")", 8),
+        ("IF #Reachable(#X, #Y) THEN robot0 G01 X[#X]", 4),
+        ("robot0 G01 X[#X] Z[-300 + Reachable(#X, #Y)]", 27),
+    ];
+    for (line, column) in rows {
+        let rig = Rig::new();
+        let source = format!("{REACHABLE}{line}\n");
+        let analysis = deltax_gscript::analyze(&source);
+        assert!(!analysis.ok, "{line}");
+        let found = analysis
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "GS1412")
+            .unwrap_or_else(|| panic!("{line}: {:?}", analysis.diagnostics));
+        assert_eq!((found.line, found.column), (6, column), "{line}");
+        assert!(
+            found.message.contains("#Result = #Reachable(...)"),
+            "{}",
+            found.message
+        );
+
+        let error = rig.start("reach", &source).expect_err(line);
+        assert_eq!(error.code, ErrorCode::ScriptInvalid, "{line}");
+        assert!(error.message.contains(&found.message), "{}", error.message);
+        assert!(rig.sent().is_empty(), "{line}");
+        assert!(rig.cell.begins().is_empty(), "{line}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn arithmetic_errors_end_the_program_at_their_line() {
     let rows = [
@@ -1922,4 +2109,46 @@ async fn random_valid_programs_never_break_the_interpreter() {
             "{outcomes:?}"
         );
     }
+}
+
+// ───────────────────────────── Speed limit ─────────────────────────────
+
+#[tokio::test(start_paused = true)]
+async fn a_move_slowed_by_the_speed_limit_is_reported_once() {
+    let rig = Rig::new();
+    // The device layer holds every move to 50 mm/s, as the speed limit does.
+    rig.gateway.rewrite(|line| match line.find(" F") {
+        Some(at) if line.starts_with("G01") => format!("{} F50", &line[..at]),
+        _ => line.to_string(),
+    });
+    rig.run_ok(
+        "capped",
+        "#Speed = 800\nrobot0 G01 Z-300 F[#Speed]\nrobot0 G01 X10 F[#Speed]\nrobot0 G01 X0 F20\n",
+    )
+    .await;
+    let warnings: Vec<WorkerOutput> = rig
+        .outputs("capped")
+        .into_iter()
+        .filter(|output| output.level == OutputLevel::Warning)
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].line, Some(2));
+    assert!(
+        warnings[0]
+            .text
+            .starts_with("Speed limit: F800 was sent as F50."),
+        "{}",
+        warnings[0].text
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn moves_sent_as_asked_say_nothing_about_the_speed() {
+    let rig = Rig::new();
+    rig.run_ok("free", "robot0 G01 Z-300 F800\nrobot0 G01 X10\n")
+        .await;
+    assert!(rig
+        .outputs("free")
+        .iter()
+        .all(|output| output.level != OutputLevel::Warning));
 }

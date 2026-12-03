@@ -122,8 +122,8 @@ const KEYWORDS: [(&str, &str, &str, &str); 30] = [
     (
         "FUNCTION",
         "FUNCTION Name(parameter, ...)",
-        "Define a function. Call it as Name(arguments) or #Result = #Name(arguments).",
-        "FUNCTION Sum(limit)\n    LOCAL #total = 0\n    FOR #i = 1 TO #limit\n        #total = #total + #i\n    ENDFOR\n    RETURN #total\nENDFUNCTION",
+        "Define a function. Call it on a line of its own (also after IF ... THEN): Name(arguments), or #Result = #Name(arguments) to keep the value of its RETURN. Then use #Result in conditions and calculations: a function cannot be called inside an expression (IF Name(...), assert(Name(...), ...), #A = #Name(...) + 1, G01 X[Name(...)]), and the checker reports that (GS1412). In an expression, a math function of the same name keeps its math meaning.",
+        "FUNCTION Sum(limit)\n    LOCAL #total = 0\n    FOR #i = 1 TO #limit\n        #total = #total + #i\n    ENDFOR\n    RETURN #total\nENDFUNCTION\n#Total = #Sum(4)\nIF #Total > 5 THEN logMessage(#Total)",
     ),
     (
         "ENDFUNCTION",
@@ -164,14 +164,14 @@ const KEYWORDS: [(&str, &str, &str, &str); 30] = [
     (
         "SELECT",
         "SELECT deviceId",
-        "Choose the device that lines without a device prefix are sent to.",
-        "SELECT robot1\nG28",
+        "Make a device the target of the lines without a device prefix that follow, and the default of its family. A line with a device prefix (conveyor0 M311 50) does the same: plain G-code after it goes to that device until another prefix or SELECT, so write SELECT robot0 (or robot0 G01 ...) to send moves to the robot again. M-codes of a family go to that family's default: M310-M315 conveyor, M316-M319 and M422 encoder, M320-M323 slider.",
+        "conveyor0 M311 50\nSELECT robot0\nG28",
     ),
     (
         "SYNC",
-        "SYNC robotId (vx, vy, vz)",
-        "Make a robot follow a conveyor moving with the given velocity vector.",
-        "SYNC robot0 (0, 200, 0)",
+        "SYNC [robotId] (vx, vy, vz) | SYNC [robotId] OFF",
+        "Make a robot follow a conveyor that moves at (vx, vy, vz) mm/s. From this line on, the coordinates of the moves are on the object the belt carries, as it lay when SYNC ran, and F is the speed along the object; G02/G03 and G04 stay on the object too. SYNC OFF ends it (the app does it when the program ends). Without a robot named, SYNC goes to the robot the program's moves go to. Jog, Go to and G91 wait for SYNC OFF; Home and STOP end it.",
+        "SYNC (0, 120, 0)\nG01 X10 Y0 Z-300 F50\nSYNC OFF",
     ),
     (
         "M98",

@@ -1,5 +1,7 @@
 //! Delta X 2 dialect: a move line carries only the feed. Acceleration is set with `M204 A`
-//! and the single begin/end speed with `M205 S`; there is no jerk setting.
+//! and the single begin/end speed with `M205 S`; there is no jerk setting. The firmware
+//! accepts `M203 S` but ignores it (its handler is empty), so the feed is set with
+//! `G01 F` alone, as Delta X Software 2 does.
 //!
 //! Source: `docs/reference/devices/robot-x2.md` §6.1 (`G00/G01`, `M203`, `M204`, `M205`) and
 //! the Arduino tutorial sequence in `robot-useful-commands.md` §4.2.
@@ -65,8 +67,10 @@ impl Dialect for DeltaX2 {
         _state: &RobotState,
     ) -> Result<Vec<String>> {
         let mut lines = Vec::new();
+        // `F` on a move line is the only thing that sets the speed: this firmware accepts
+        // `M203 S` and does nothing with it. A `G01` without coordinates moves nothing.
         if let Some(feed) = motion.feed {
-            lines.push(format!("M203 S{}", robot.number(feed)));
+            lines.push(format!("G01 F{}", robot.number(feed)));
         }
         lines.extend(setting_lines(robot, motion)?);
         if lines.is_empty() {

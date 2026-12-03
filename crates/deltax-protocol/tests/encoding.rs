@@ -20,8 +20,32 @@ fn x3() -> Rig {
 }
 
 /// A Delta X 2 after connect and home.
+/// A homed Delta X 2 that has made its first move: the cautious acceleration and edge speed
+/// (which its Home does not send) are known, so the lines below show only what each action
+/// adds. `the_first_move_of_a_delta_x_2_carries_the_cautious_motion` covers that first move.
 fn x2() -> Rig {
-    Rig::homed_robot("delta-x-2", "X0 Y0 Z-300")
+    let mut rig = Rig::homed_robot("delta-x-2", "X0 Y0 Z-300");
+    assert_eq!(rig.send("M204 A1000", &["Ok"]).1, End::Ok);
+    assert_eq!(rig.send("M205 S20", &["Ok"]).1, End::Ok);
+    rig
+}
+
+#[test]
+fn the_first_move_of_a_delta_x_2_carries_the_cautious_motion() {
+    let mut rig = Rig::homed_robot("delta-x-2", "X0 Y0 Z-300");
+    let first = move_to(&[(X, 0.0), (Y, 0.0), (Z, -350.0)]);
+    let lines = rig.encode(&first).expect("first move");
+    let text: Vec<&str> = lines.iter().map(|out| out.line.as_str()).collect();
+    assert_eq!(text, ["M204 A1000", "M205 S20", "G01 X0 Y0 Z-350 F100"]);
+    for out in &lines {
+        assert_eq!(rig.exchange(out, &["Ok"]).1, End::Ok, "{}", out.line);
+    }
+    // Known from then on.
+    assert_eq!(rig.lines(&first), ["G01 X0 Y0 Z-350 F100"]);
+    // Without cautious motion nothing is added: the robot keeps its own values.
+    let mut rig = Rig::homed_robot("delta-x-2", "X0 Y0 Z-300");
+    rig.safety.cautious_motion = false;
+    assert_eq!(rig.lines(&first), ["G01 X0 Y0 Z-350"]);
 }
 
 fn feed(value: f64) -> MotionParams {
@@ -141,7 +165,8 @@ fn delta_x3_actions_become_the_documented_lines() {
                 distance: -0.5,
                 feed: Some(50.0),
             },
-            &["G91", "G01 Z-0.5 F50", "G90"],
+            // The working speed goes back after a jog at its own speed.
+            &["G91", "G01 Z-0.5 F50", "G90", "M210 F100"],
         ),
         (jog(W, 10.0), &["G91", "G01 W10", "G90"]),
         (jog(U, -2.5), &["G91", "G01 U-2.5", "G90"]),
@@ -177,7 +202,7 @@ fn delta_x3_actions_become_the_documented_lines() {
                 &[(Z, -350.0)],
                 motion(Some(150.4), Some(1200.6), None, None, None),
             ),
-            &["G01 Z-350 F150 A1201"],
+            &["G01 Z-350 F150 A1201", "M210 F100 A1000"],
         ),
         // Start and end speed stay 2 mm/s below the feed of the line...
         (
@@ -185,12 +210,12 @@ fn delta_x3_actions_become_the_documented_lines() {
                 &[(Z, -350.0)],
                 motion(Some(200.0), None, None, Some(500.0), Some(500.0)),
             ),
-            &["G01 Z-350 F200 S198 E198"],
+            &["G01 Z-350 F200 S198 E198", "M210 F100 S0 E0"],
         ),
         // ...or below the feed in effect (F100 after the cautious connect).
         (
             move_with(&[(Z, -350.0)], motion(None, None, None, Some(500.0), None)),
-            &["G01 Z-350 S98"],
+            &["G01 Z-350 S98", "M210 S0"],
         ),
         // A line that would pass 79 characters is sent as settings plus move.
         (
@@ -213,6 +238,7 @@ fn delta_x3_actions_become_the_documented_lines() {
             &[
                 "M210 F20000 A50000 J10000000 S19998 E19998",
                 "G01 X-100.123 Y-100.123 Z-400.123 W359.999 U359.999",
+                "M210 F100 A1000 J10000 S0 E0",
             ],
         ),
         // The M210 example of the G-code page.
@@ -585,18 +611,9 @@ fn moves_adapt_to_the_coordinate_mode_of_the_robot() {
 fn delta_x2_actions_become_the_documented_lines() {
     let rig = x2();
     let cases: Vec<(DeviceAction, &[&str])> = vec![
-        (
-            DeviceAction::Home,
-            &[
-                "Emergency:Resume",
-                "G28",
-                "G90",
-                "M203 S100",
-                "M204 A1000",
-                "M205 S20",
-                "Position",
-            ],
-        ),
+        // Short on this robot: the resume goes first only while it is stopped, and the
+        // cautious motion values go with the first move that needs them.
+        (DeviceAction::Home, &["G28", "G90", "Position"]),
         // Only F travels with a move; the feed in effect is repeated on every line.
         (
             move_to(&[(X, 0.0), (Y, 0.0), (Z, -350.0)]),
@@ -618,11 +635,18 @@ fn delta_x2_actions_become_the_documented_lines() {
                 &[(X, 0.0), (Y, 0.0), (Z, -350.0)],
                 motion(Some(200.0), Some(5000.0), None, Some(40.0), Some(40.0)),
             ),
-            &["M204 A5000", "M205 S40", "G01 X0 Y0 Z-350 F200"],
+            // The values the app knew go back after the move.
+            &[
+                "M204 A5000",
+                "M205 S40",
+                "G01 X0 Y0 Z-350 F200",
+                "M204 A1000",
+                "M205 S20",
+            ],
         ),
         (
             move_with(&[(Z, -350.0)], motion(None, None, None, None, Some(30.0))),
-            &["M205 S30", "G01 Z-350 F100"],
+            &["M205 S30", "G01 Z-350 F100", "M205 S20"],
         ),
         (jog(X, 5.0), &["G91", "G01 X5 F100", "G90"]),
         (
@@ -633,7 +657,8 @@ fn delta_x2_actions_become_the_documented_lines() {
             },
             &["G91", "G01 Z-1.5 F50", "G90"],
         ),
-        // The settings block of the G-code page: M203 S500, M204 A5000, M205 S40.
+        // The settings block of the G-code page (M203 S500, M204 A5000, M205 S40), with the
+        // speed set by F: the firmware ignores M203.
         (
             set_motion(motion(
                 Some(500.0),
@@ -642,13 +667,13 @@ fn delta_x2_actions_become_the_documented_lines() {
                 Some(40.0),
                 Some(40.0),
             )),
-            &["M203 S500", "M204 A5000", "M205 S40"],
+            &["G01 F500", "M204 A5000", "M205 S40"],
         ),
         (
             set_motion(motion(None, None, None, Some(40.0), None)),
             &["M205 S40"],
         ),
-        (set_motion(feed(250.5)), &["M203 S250.5"]),
+        (set_motion(feed(250.5)), &["G01 F250.5"]),
         (tool(true, None), &["M360 E0", "M03"]),
         (tool(false, None), &["M360 E0", "M05"]),
         (select(EndEffectorKind::Pen), &["M360 E2"]),
@@ -867,24 +892,10 @@ fn home_sets_the_session_up() {
             false,
             &["Emergency:Resume", "G28", "G90", "M220 I0", "Position"],
         ),
-        (
-            "delta-x-2",
-            true,
-            &[
-                "Emergency:Resume",
-                "G28",
-                "G90",
-                "M203 S100",
-                "M204 A1000",
-                "M205 S20",
-                "Position",
-            ],
-        ),
-        (
-            "delta-x-2",
-            false,
-            &["Emergency:Resume", "G28", "G90", "Position"],
-        ),
+        // The Delta X 2 homes with G28, G90, Position whatever the setting: no resume unless
+        // it is stopped, and the cautious values go with the first move.
+        ("delta-x-2", true, &["G28", "G90", "Position"]),
+        ("delta-x-2", false, &["G28", "G90", "Position"]),
     ];
     for (id, cautious, expected) in table {
         let mut rig = Rig::new(id);
@@ -905,7 +916,7 @@ fn home_sets_the_session_up() {
         assert!(robot.absolute && robot.position_trusted, "{id}");
         // Either way the app knows the feed afterwards, where the robot can tell it.
         let feed = match (id, cautious) {
-            (_, true) => Some(100.0),
+            ("delta-x-3", true) => Some(100.0),
             ("delta-x-3", false) => Some(1500.0),
             _ => None,
         };
@@ -1675,4 +1686,90 @@ fn a_position_move_needs_position_mode() {
     }
     rig.act(&mode(Position), &[&["Ok"]]);
     assert_eq!(rig.raw("M312 50").unwrap().class, Motion);
+}
+
+#[test]
+fn the_speed_cap_slows_every_move_and_nothing_else() {
+    let mut rig = x3();
+    rig.safety.limit_speed = true;
+    rig.safety.speed_limit = 50.0;
+    let line = |rig: &Rig, text: &str| rig.raw(text).unwrap().line;
+
+    // A faster F word is lowered; the command keeps the name it was written with.
+    assert_eq!(line(&rig, "G01 X10 F200"), "G01 X10 F50");
+    assert_eq!(line(&rig, "g1 x10 f400 ; fast"), "g1 x10 F50");
+    // A slower one is left alone (the wire never carries comments).
+    assert_eq!(line(&rig, "G01 X10 F20 ; slow"), "G01 X10 F20");
+    // Without an F word a move always gets one: the cap while the robot's own speed is
+    // unknown or faster …
+    rig.state.robot.as_mut().unwrap().motion.feed = None;
+    assert_eq!(line(&rig, "G01 X10"), "G01 X10 F50");
+    rig.state.robot.as_mut().unwrap().motion.feed = Some(300.0);
+    assert_eq!(line(&rig, "G01 X10"), "G01 X10 F50");
+    // … and the known speed when it is slower, so the limit never rests on what the app
+    // believes the robot keeps.
+    rig.state.robot.as_mut().unwrap().motion.feed = Some(40.0);
+    assert_eq!(line(&rig, "G01 X10"), "G01 X10 F40");
+    // Arcs are moves too.
+    assert_eq!(line(&rig, "G02 X10 Y0 I5 J0 F500"), "G02 X10 Y0 I5 J0 F50");
+    // Lines that move nothing are never touched.
+    assert_eq!(line(&rig, "M210 F2000"), "M210 F2000");
+    assert_eq!(line(&rig, "G01 F2000"), "G01 F2000");
+    assert_eq!(line(&rig, "G28"), "G28");
+
+    // Typed moves (jog, go to) obey it as well.
+    rig.state.robot.as_mut().unwrap().motion.feed = Some(100.0);
+    assert!(rig
+        .lines(&move_to(&[(X, 10.0)]))
+        .iter()
+        .any(|l| l.starts_with("G01 X10") && l.ends_with("F50")));
+
+    // A cap that is not a whole number never rounds up on a firmware that wants integers.
+    let mut x2 = x2();
+    x2.safety.limit_speed = true;
+    x2.safety.speed_limit = 12.5;
+    let out = x2.raw("G01 X10 F100").unwrap().line;
+    assert!(out == "G01 X10 F12" || out == "G01 X10 F12.5", "{out}");
+
+    // Off, nothing changes.
+    rig.safety.limit_speed = false;
+    assert_eq!(line(&rig, "G01 X10 F200"), "G01 X10 F200");
+}
+
+#[test]
+fn delta_x2_ignores_m203_and_the_app_knows_it() {
+    // The firmware answers M203 and does nothing with it, so it changes no speed the app
+    // tracks, and a move after it is still held to the cap.
+    let mut rig = x2();
+    rig.safety.limit_speed = true;
+    rig.safety.speed_limit = 50.0;
+    let before = rig.state.robot.as_ref().unwrap().motion.feed;
+    assert_eq!(rig.send("M203 S40", &["Ok"]).1, End::Ok);
+    assert_eq!(rig.state.robot.as_ref().unwrap().motion.feed, before);
+    assert_eq!(rig.raw("G01 X10").unwrap().line, "G01 X10 F50");
+
+    // Setting the speed uses F, which the firmware keeps for the moves after it.
+    assert_eq!(rig.lines(&set_motion(feed(40.0))), ["G01 F40"]);
+    rig.act(&set_motion(feed(40.0)), &[&["Ok"]]);
+    assert_eq!(rig.state.robot.as_ref().unwrap().motion.feed, Some(40.0));
+    assert_eq!(rig.raw("G01 X10").unwrap().line, "G01 X10 F40");
+}
+
+#[test]
+fn a_jog_puts_the_working_speed_back() {
+    let mut rig = x2();
+    rig.act(&set_motion(feed(200.0)), &[&["Ok"]]);
+    let jog = DeviceAction::Jog {
+        axis: X,
+        distance: 5.0,
+        feed: Some(20.0),
+    };
+    assert_eq!(rig.lines(&jog), ["G91", "G01 X5 F20", "G90", "G01 F200"]);
+    // A jog at the working speed needs nothing back.
+    let same = DeviceAction::Jog {
+        axis: X,
+        distance: 5.0,
+        feed: Some(200.0),
+    };
+    assert_eq!(rig.lines(&same), ["G91", "G01 X5 F200", "G90"]);
 }

@@ -48,11 +48,12 @@ async fn arduino_tutorial_sequence() {
 
     // Initialisation list of the tutorial.
     assert_secs(host.timed("G28", "Ok").await, 0.6, TICK);
+    // M203 is ignored by the firmware: the moves keep the default 600 mm/s.
     host.exchange("M203 S500", "Ok").await;
     host.exchange("M204 A5000", "Ok").await;
     host.exchange("M205 S40", "Ok").await;
     host.exchange("M360 E0", "Ok").await;
-    let down = move_secs(-300.0 - home_z, 500.0, 5000.0, 40.0);
+    let down = move_secs(-300.0 - home_z, 600.0, 5000.0, 40.0);
     assert_secs(
         host.timed("G01 X0 Y0 Z-300", "Ok").await,
         down - EARLY,
@@ -63,14 +64,14 @@ async fn arduino_tutorial_sequence() {
     // answered when that move really ends.
     assert_secs(host.timed("M03", "Ok").await, EARLY, TICK);
     assert_eq!(simulator.snapshot()["outputs"]["tool"], true);
-    let approach = move_secs((50f64 * 50.0 + 20.0 * 20.0).sqrt(), 500.0, 5000.0, 40.0);
+    let approach = move_secs((50f64 * 50.0 + 20.0 * 20.0).sqrt(), 600.0, 5000.0, 40.0);
     assert_secs(
         host.timed("G01 X50 Y0 Z-320", "Ok").await,
         approach - EARLY,
         TICK,
     );
     // A half turn of radius 50 mm; it starts 50 ms after it was sent.
-    let half_turn = move_secs(std::f64::consts::PI * 50.0, 500.0, 5000.0, 40.0);
+    let half_turn = move_secs(std::f64::consts::PI * 50.0, 600.0, 5000.0, 40.0);
     assert_secs(
         host.timed("G02 X-50 Y0 I-50 J0", "Ok").await,
         half_turn,
@@ -182,9 +183,10 @@ async fn only_f_belongs_to_a_move() {
     assert_eq!(motion(&simulator)["a"], 7000.0);
     host.exchange("G01 F450", "Ok").await;
     assert_eq!(motion(&simulator)["f"], 450.0);
+    // M203 is answered and changes nothing: the firmware's handler is empty.
+    host.exchange("M203 S100", "Ok").await;
+    assert_eq!(motion(&simulator)["f"], 450.0);
     // The speed is limited to 900 mm/s, the acceleration to 30000 mm/s².
-    host.exchange("M203 S5000", "Ok").await;
-    assert_eq!(motion(&simulator)["f"], 900.0);
     host.exchange("G01 F5000", "Ok").await;
     assert_eq!(motion(&simulator)["f"], 900.0);
     host.exchange("M204 A50000", "Ok").await;
@@ -195,7 +197,7 @@ async fn only_f_belongs_to_a_move() {
 
     // `S` on a move line switches the tool on and is answered at once.
     tokio::time::sleep(ms(100)).await;
-    host.exchange("M203 S100", "Ok").await;
+    host.exchange("G01 F100", "Ok").await;
     let begin = Instant::now();
     host.exchange("G01 X50 S128", "Ok").await;
     assert!(begin.elapsed() < ms(1));
@@ -218,7 +220,7 @@ async fn only_f_belongs_to_a_move() {
 #[tokio::test(start_paused = true)]
 async fn queueing_relative_moves_and_dwell() {
     let (simulator, mut host) = start(&site("ok=end"), true);
-    host.exchange("M203 S100", "Ok").await;
+    host.exchange("G01 F100", "Ok").await;
     host.exchange("M204 A1000", "Ok").await;
     host.exchange("M205 S0", "Ok").await;
     host.exchange("G01 X0 Y0 Z-300", "Ok").await;
@@ -258,7 +260,7 @@ async fn queueing_relative_moves_and_dwell() {
 #[tokio::test(start_paused = true)]
 async fn arcs_and_splines() {
     let (_simulator, mut host) = start(&site("ok=end"), true);
-    host.exchange("M203 S100", "Ok").await;
+    host.exchange("G01 F100", "Ok").await;
     host.exchange("M204 A1000", "Ok").await;
     host.exchange("M205 S0", "Ok").await;
     host.exchange("G01 X50 Y0 Z-320", "Ok").await;
@@ -298,7 +300,7 @@ async fn arcs_and_splines() {
 
     // The legacy reading of the direction can be selected.
     let (_simulator, mut host) = start(&site("ok=end&g2=ccw"), true);
-    host.exchange("M203 S100", "Ok").await;
+    host.exchange("G01 F100", "Ok").await;
     host.exchange("M204 A1000", "Ok").await;
     host.exchange("M205 S0", "Ok").await;
     host.exchange("G01 X50 Y0 Z-320", "Ok").await;
@@ -312,7 +314,7 @@ async fn arcs_and_splines() {
 #[tokio::test(start_paused = true)]
 async fn emergency_commands() {
     let (simulator, mut host) = start(SITE, true);
-    host.exchange("M203 S100", "Ok").await;
+    host.exchange("G01 F100", "Ok").await;
     host.exchange("G01 Z-300", "Ok").await;
     tokio::time::sleep(ms(100)).await;
     host.send("G01 X100").await;

@@ -442,14 +442,17 @@ fn home_is_the_way_out_of_a_stop() {
     for (profile, position) in ROBOTS {
         let free = Rig::new(profile);
         let mut rig = stopped(profile, position);
-        // Home is accepted as a whole, and it is the same Home as on a robot that is not
-        // stopped: its first line resumes the firmware, so the rest passes the gate.
+        // Home is accepted as a whole: its first line resumes the firmware, so the rest
+        // passes the gate. It is the Home of a robot that is not stopped, with the resume
+        // in front where that one leaves it out (Delta X 2: a robot that is not stopped
+        // has nothing to leave, and older firmware does not know the line).
         let lines = rig.encode(&DeviceAction::Home).expect("Home while stopped");
-        assert_eq!(
-            Ok(&lines),
-            free.encode(&DeviceAction::Home).as_ref(),
-            "{profile}"
-        );
+        let mut expected = free.encode(&DeviceAction::Home).expect("Home");
+        if profile == "delta-x-2" {
+            assert_ne!(expected[0].line, "Emergency:Resume");
+            expected.insert(0, lines[0].clone());
+        }
+        assert_eq!(lines, expected, "{profile}");
         assert_eq!(lines[0].line, "Emergency:Resume", "{profile}");
         assert_eq!(lines[1].line, "G28", "{profile}");
         assert_eq!(lines[1].class, CommandClass::Motion, "{profile}");
@@ -465,16 +468,22 @@ fn home_is_the_way_out_of_a_stop() {
         assert!(!robot.stopped, "{profile}");
         assert_eq!(robot.homed, HomeState::Homed, "{profile}");
         assert!(robot.absolute && robot.position_trusted, "{profile}");
-        // The session is set up again: the cautious motion values are in effect.
-        assert_eq!(robot.motion.feed, Some(100.0), "{profile}");
-        assert_eq!(robot.motion.accel, Some(1000.0), "{profile}");
+        // The session is set up again: the cautious motion values are in effect (Delta X 3)
+        // or go with the next move (Delta X 2, whose Home is short).
+        if profile == "delta-x-3" {
+            assert_eq!(robot.motion.feed, Some(100.0), "{profile}");
+            assert_eq!(robot.motion.accel, Some(1000.0), "{profile}");
+        } else {
+            let next = rig.lines(&move_to(&[(Z, -350.0)]));
+            assert_eq!(next[..2], ["M204 A1000", "M205 S20"], "{profile}");
+        }
 
         // And the robot moves again.
         assert_eq!(refusal(&rig, "G01 Z-350"), None, "{profile}");
-        assert_eq!(
-            rig.act(&jog(Z, -5.0), &[&["Ok"], &["Ok"], &["Ok"]]).len(),
-            3
-        );
+        // G91, the move, G90; the Delta X 2 also sends its cautious motion first.
+        let count = if profile == "delta-x-3" { 3 } else { 5 };
+        let oks: Vec<&[&str]> = vec![&["Ok"]; count];
+        assert_eq!(rig.act(&jog(Z, -5.0), &oks).len(), count, "{profile}");
     }
 }
 
@@ -553,6 +562,8 @@ fn connecting_only_asks() {
                             safety: &safety,
                             options: &options,
                             origin: &CommandOrigin::System,
+                            now_s: 0.0,
+                            baud: None,
                         };
                         assert_eq!(
                             protocol.prepare_raw(&out.line, &ctx).as_ref(),

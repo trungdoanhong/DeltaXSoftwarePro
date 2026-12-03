@@ -71,6 +71,8 @@ pub(crate) fn sequence<P: Protocol + ?Sized>(
             safety: ctx.safety,
             options: ctx.options,
             origin: ctx.origin,
+            now_s: ctx.now_s,
+            baud: ctx.baud,
         };
         let outgoing = protocol.prepare_raw(line, &step)?;
         protocol.on_sent(&mut state, &outgoing.line);

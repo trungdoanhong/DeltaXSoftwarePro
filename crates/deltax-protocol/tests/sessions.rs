@@ -610,22 +610,15 @@ fn delta_x2_session() {
     assert_eq!(robot.motion, MotionParams::default());
     assert_eq!(s.rig.refusal(&move_to(&[(Z, -300.0)])), ErrorCode::NotHomed);
 
-    // ── Home: absolute coordinates and the cautious motion values ──
+    // ── Home: home, absolute coordinates, where it is. The robot is not stopped, so
+    // there is nothing to resume; the cautious motion values go with the first move. ──
     assert_eq!(s.act(&DeviceAction::Home), End::Ok);
     assert_eq!(
         s.said(),
         [
-            "> Emergency:Resume",
-            "< Delta:Resume",
             "> G28",
             "< Ok",
             "> G90",
-            "< Ok",
-            "> M203 S100",
-            "< Ok",
-            "> M204 A1000",
-            "< Ok",
-            "> M205 S20",
             "< Ok",
             "> Position",
             "< X0 Y0 Z-237.99",
@@ -635,16 +628,7 @@ fn delta_x2_session() {
     assert_eq!(robot.homed, HomeState::Homed);
     assert_eq!(robot.position, Some(at(0.0, 0.0, -237.99)));
     assert!(robot.position_trusted);
-    assert_eq!(
-        robot.motion,
-        MotionParams {
-            feed: Some(100.0),
-            accel: Some(1000.0),
-            jerk: None,
-            start_speed: Some(20.0),
-            end_speed: Some(20.0),
-        }
-    );
+    assert_eq!(robot.motion, MotionParams::default());
 
     // ── Move: the pick cycle of the G-code page ──
     let steps = [
@@ -677,7 +661,7 @@ fn delta_x2_session() {
     assert_eq!(
         sent,
         [
-            "M203 S500",
+            "G01 F500",
             "M204 A5000",
             "M205 S40",
             "M360 E0",
@@ -750,32 +734,47 @@ fn delta_x2_session() {
     assert_eq!(robot.homed, HomeState::Homed);
     assert!(!robot.stopped);
     assert_eq!(robot.position, Some(at(0.0, 0.0, -237.99)));
-    // Home set the cautious motion again: the feed chosen before the stop is gone.
-    assert_eq!(s.rig.lines(&move_to(&[(Z, -300.0)])), ["G01 Z-300 F100"]);
+    // After Home the cautious motion is back: the feed chosen before the stop is gone, and
+    // the first move carries the cautious values again.
+    assert_eq!(
+        s.rig.lines(&move_to(&[(Z, -300.0)])),
+        ["M204 A1000", "M205 S20", "G01 Z-300 F100"]
+    );
 }
 
 // ───────────────────────────── The stop latch ─────────────────────────────
 
 /// A stop outlives the session that sent it: the next session learns it from the robot,
 /// sends nothing but questions, and Home is what makes the robot move again.
+/// A transcript: `> sent`, `< received`.
+type Transcript = &'static [&'static str];
+
 #[test]
 fn a_stopped_robot_stays_stopped_until_it_is_homed() {
     // (profile, firmware, where homing ends, the connect conversation of a stopped robot,
     // the move after Home)
-    let table: [(&str, Firmware, Position, &[&str], &str); 2] = [
+    let table: [(&str, Firmware, Position, Transcript, Transcript); 2] = [
         (
             "delta-x-3",
             delta_x3_firmware(),
             at(0.0, 0.0, -304.09),
             &["> DeltaState", "< Stop"],
-            "> G01 Z-320",
+            &["> G01 Z-320", "< Ok"],
         ),
         (
             "delta-x-2",
             delta_x2_firmware(),
             at(0.0, 0.0, -237.99),
             &["> DeltaState", "< Stop", "> Position", "< X0 Y0 Z-237.99"],
-            "> G01 Z-320 F100",
+            // Its Home leaves the cautious motion to the first move.
+            &[
+                "> M204 A1000",
+                "< Ok",
+                "> M205 S20",
+                "< Ok",
+                "> G01 Z-320 F100",
+                "< Ok",
+            ],
         ),
     ];
     for (profile, device, home, connect, moved) in table {
@@ -825,11 +824,13 @@ fn a_stopped_robot_stays_stopped_until_it_is_homed() {
         assert_eq!(robot.homed, HomeState::Homed, "{profile}");
         assert_eq!(robot.position, Some(home), "{profile}");
         assert!(robot.position_trusted && robot.absolute, "{profile}");
-        assert_eq!(robot.motion.feed, Some(100.0), "{profile}");
+        // The Delta X 3 sets the cautious motion at Home; the Delta X 2 with the first move.
+        let feed = (profile == "delta-x-3").then_some(100.0);
+        assert_eq!(robot.motion.feed, feed, "{profile}");
 
         // ── And then it moves ──
         assert_eq!(s.act(&move_to(&[(Z, -320.0)])), End::Ok, "{profile}");
-        assert_eq!(s.said(), [moved, "< Ok"], "{profile}");
+        assert_eq!(s.said(), moved, "{profile}");
         assert_eq!(
             s.rig.robot().position,
             Some(Position { z: -320.0, ..home }),

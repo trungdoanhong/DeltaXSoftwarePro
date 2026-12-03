@@ -504,7 +504,7 @@ fn motion_parameters_are_tracked_from_what_was_acknowledged() {
     assert_eq!(
         rig.robot().motion,
         MotionParams {
-            feed: Some(500.0),
+            feed: None,
             accel: Some(5000.0),
             jerk: None,
             start_speed: Some(40.0),

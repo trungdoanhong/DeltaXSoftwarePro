@@ -3,6 +3,7 @@
 // OWNER: lead (contract).
 
 import { create } from "zustand";
+import { isDeclined } from "../api/connectGate";
 import { toApiError } from "../api/errors";
 import type { DeviceId, ProgramId } from "../api/types";
 import { t } from "../i18n";
@@ -68,6 +69,8 @@ export const ui = {
   },
   /** Show a rejected API call: localized by error code, the core's message as detail. */
   toastError(e: unknown): number {
+    // The operator called the connection off themselves: nothing to report.
+    if (isDeclined(e)) return 0;
     const error = toApiError(e);
     const key = `error.${error.code}`;
     const text = t(key);

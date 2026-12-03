@@ -1,0 +1,44 @@
+; Smooth path: a wave made of many short steps, run twice to see the difference.
+; Each G01 starts and ends at the start/end speed (M205 S). With a low value the robot
+; slows down on every short step. Check the wave for YOUR robot, with nothing under
+; the tool, then change the next line to #Checked = 1.
+#Checked = 0
+
+#Path.R = 60         ; half the width of the wave, mm
+#Path.Wave = 15      ; height of the wave, mm
+#Path.Z = -344       ; height of the path, mm
+#Path.Seg = 1        ; length of one short step, mm
+#Path.Speed = 100    ; mm/s
+#Path.Slow = 10      ; speed of the first and last step, mm/s
+#Path.Rise = 5       ; speed added per step near the ends, mm/s
+#Path.N = #round(2 * #Path.R / #Path.Seg) ; number of short steps
+
+assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
+
+G28                  ; home first
+G01 X[#Path.R] Y0 Z[#Path.Z] F[#Path.Speed]
+
+; 1. Usual values (start/end speed 20): it speeds up and slows down on every step.
+M204 A1000
+M205 S20
+FOR #Path.K = 1 TO #Path.N
+    #Path.X = #Path.R - 2 * #Path.R * #Path.K / #Path.N
+    #Path.Y = #Path.Wave * #sin(#Path.K * 720 / #Path.N)
+    G01 X[#Path.X] Y[#Path.Y] F[#Path.Speed]
+ENDFOR
+G04 P500
+
+; 2. Start/end speed at the full speed: the steps join without slowing down.
+;    Only F changes inside the loop: an M command there would stop the robot.
+;    F rises over the first steps and falls over the last, so it starts and stops softly.
+M205 S[#Path.Speed]
+FOR #Path.K = 1 TO #Path.N
+    #Path.X = -#Path.R + 2 * #Path.R * #Path.K / #Path.N
+    #Path.Y = -#Path.Wave * #sin(#Path.K * 720 / #Path.N)
+    #Path.V = #min(#Path.Speed, #Path.Slow + #Path.Rise * #min(#Path.K, #Path.N - #Path.K))
+    G01 X[#Path.X] Y[#Path.Y] F[#Path.V]
+ENDFOR
+
+; Back to the usual start/end speed for whatever runs next.
+M205 S20
+logMessage("Smooth path finished")

@@ -79,6 +79,7 @@
         "onValue": null
       }
     ],
+    "travel": null,
     "workspace": {
       "radius": 170.0,
       "u": {
@@ -192,6 +193,7 @@
         "onValue": "M03 S{value}"
       }
     ],
+    "travel": null,
     "workspace": {
       "radius": 160.0,
       "u": null,
@@ -228,6 +230,7 @@
       "port": 8844
     },
     "tools": [],
+    "travel": null,
     "workspace": null
   },
   {
@@ -257,6 +260,7 @@
       "port": 8844
     },
     "tools": [],
+    "travel": null,
     "workspace": null
   },
   {
@@ -281,6 +285,7 @@
       "port": 8844
     },
     "tools": [],
+    "travel": null,
     "workspace": null
   },
   {
@@ -302,6 +307,10 @@
     "simulated": true,
     "tcp": null,
     "tools": [],
+    "travel": {
+      "max": 300.0,
+      "min": 0.0
+    },
     "workspace": null
   },
   {
@@ -323,6 +332,7 @@
     "simulated": false,
     "tcp": null,
     "tools": [],
+    "travel": null,
     "workspace": null
   }
 ]

@@ -33,6 +33,7 @@ import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { outputBuffer } from "../../store/buffers";
+import { programInsert } from "../../store/programInsert";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
 import { naturalCompare } from "../variables/values";
@@ -284,6 +285,19 @@ function ProgramView({ meta, editor }: ViewProps) {
   const onLineMenu = useCallback((line: number, x: number, y: number) => setLineMenu({ line, x, y }), []);
 
   const jump = useCallback((line: number, column = 1) => editor.current?.jumpTo(line, column), [editor]);
+
+  // Other panels (the control panel's taught points) add lines here, never while it runs.
+  const runningRef = useRef(running);
+  runningRef.current = running;
+  useEffect(
+    () =>
+      programInsert.register((line) => {
+        if (runningRef.current || !editor.current) return false;
+        editor.current.insertLine(line);
+        return true;
+      }),
+    [editor],
+  );
 
   const insertExample = (id: ExampleId) => {
     if (running) return;

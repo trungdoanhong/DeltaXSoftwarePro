@@ -736,6 +736,9 @@ impl DeltaXMcp {
                     "cautiousMotion": settings.safety.cautious_motion,
                     "commandTimeoutMs": settings.safety.command_timeout_ms,
                     "motionTimeoutMs": settings.safety.motion_timeout_ms,
+                    // Every robot move is capped at this speed (mm/s); null when off. Only
+                    // the operator can change it, in the app's settings.
+                    "speedLimit": settings.safety.speed_cap(),
                 },
             });
             if listed.truncated() {
@@ -2029,7 +2032,7 @@ impl DeltaXMcp {
     }
 
     #[tool(
-        description = "Create a program in the project from a name and a GScript text. Returns its id (derived from the name) and whether the text is valid. device sets the device used by lines without a device prefix."
+        description = "Create a program in the project from a name and a GScript text. Returns its id (derived from the name) and whether the text is valid. device sets the device that lines without a device prefix go to until a SELECT or a prefixed line changes it."
     )]
     async fn create_program(&self, Parameters(p): Parameters<CreateProgramArgs>) -> CallToolResult {
         let label = format!("create_program {:?}", short(p.name.trim(), 60));
@@ -2135,7 +2138,7 @@ impl DeltaXMcp {
     }
 
     #[tool(
-        description = "Set the device a program uses for lines without a device prefix (\"G01 X10\" instead of \"robot0 G01 X10\"). Leave device out to clear it."
+        description = "Set the device a program starts with for lines without a device prefix (\"G01 X10\" instead of \"robot0 G01 X10\"). A SELECT line, or a line with a device prefix, changes it for the lines after it. Leave device out to clear it."
     )]
     async fn set_program_device(
         &self,
