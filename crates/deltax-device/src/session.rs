@@ -897,6 +897,7 @@ impl Session {
             }
             // Nothing is known about a device without a session.
             core.state = self.protocol.initial_state();
+            core.encoder_track.clear();
             self.shared.touch(&self.dev, core, true);
         });
         if current.is_some() {
@@ -1003,6 +1004,7 @@ impl Shared {
             core.last_error = None;
             core.identity = None;
             core.state = protocol.initial_state();
+            core.encoder_track.clear();
             self.touch(&dev, &mut core, true);
             let (ready_tx, ready_rx) = oneshot::channel();
             let session = Session {

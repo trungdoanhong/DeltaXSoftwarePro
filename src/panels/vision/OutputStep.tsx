@@ -3,16 +3,17 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, Detection, PickOrder, VisionJob } from "../../api/types";
+import type { ApiError, Belt, Detection, PickOrder, VisionJob } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord } from "../../components/format";
 import { useT } from "../../i18n";
+import { useDevices } from "../../store/app";
 import { CommitNumber, CommitText } from "./fields";
 import { beltMoves, LIST_NAME } from "./model";
 
 const ORDERS: PickOrder[] = ["nearestRobot", "byX", "byY", "largest"];
 /** A new belt: the user gives its speed. */
-const STILL_BELT = { velocity: [0, 0] as [number, number] };
+const STILL_BELT: Belt = { velocity: [0, 0], encoder: null, encoderScale: 1 };
 
 interface Props {
   job: VisionJob;
@@ -27,6 +28,9 @@ export function OutputStep({ job, revision, saveJob }: Props) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Detection | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  // Devices that report an encoder position: an X Encoder, or an X Conveyor's own input.
+  const encoders = useDevices().filter((d) => d.state.encoder || d.config.kind === "encoder");
+  const saveBelt = (belt: Belt) => saveJob({ ...job, belt });
 
   useEffect(() => {
     setResult(null);
@@ -90,7 +94,7 @@ export function OutputStep({ job, revision, saveJob }: Props) {
                     onCommit={(v) => {
                       const velocity: [number, number] = [...job.belt!.velocity];
                       velocity[i] = v ?? 0;
-                      saveJob({ ...job, belt: { velocity } });
+                      saveBelt({ ...job.belt!, velocity });
                     }}
                   />
                 </span>
@@ -98,6 +102,44 @@ export function OutputStep({ job, revision, saveJob }: Props) {
             </div>
             <p className={beltMoves(job.belt) ? "vis-note" : "vis-note warn"}>
               {beltMoves(job.belt) ? t("vision.output.belt.hint") : t("vision.output.belt.still")}
+            </p>
+            <div className="row vis-wrap">
+              <label className="small" htmlFor="vis-encoder">
+                {t("vision.output.encoder")}
+              </label>
+              <select
+                id="vis-encoder"
+                className="select"
+                value={job.belt.encoder ?? ""}
+                onChange={(e) => saveBelt({ ...job.belt!, encoder: e.target.value || null })}
+              >
+                <option value="">{t("vision.output.encoder.none")}</option>
+                {encoders.map((d) => (
+                  <option key={d.config.id} value={d.config.id}>
+                    {d.config.name}
+                  </option>
+                ))}
+                {job.belt.encoder && !encoders.some((d) => d.config.id === job.belt!.encoder) ? (
+                  <option value={job.belt.encoder}>{job.belt.encoder}</option>
+                ) : null}
+              </select>
+              {job.belt.encoder ? (
+                <span className="row small">
+                  <span>{t("vision.output.encoder.scale")}</span>
+                  <CommitNumber
+                    value={job.belt.encoderScale}
+                    min={-1000}
+                    max={1000}
+                    unit={t("vision.output.encoder.scale.unit")}
+                    width="120px"
+                    label={t("vision.output.encoder.scale")}
+                    onCommit={(v) => saveBelt({ ...job.belt!, encoderScale: v === null || v === 0 ? 1 : v })}
+                  />
+                </span>
+              ) : null}
+            </div>
+            <p className="vis-note">
+              {job.belt.encoder ? t("vision.output.encoder.hint") : t("vision.output.encoder.noneHint")}
             </p>
           </>
         ) : null}

@@ -3,16 +3,20 @@
 //! belt — and lets tests measure it — without a conveyor: where every part is at any
 //! moment is known exactly.
 //!
-//! Time is tokio's clock (the one the devices plan on), counted from when the belt started,
-//! so a test that pauses time sees the belt stop too.
+//! The belt is described by how far it has run (mm). By default it runs at
+//! [`BELT_VELOCITY`] on tokio's clock (the one the devices plan on), counted from when the
+//! belt started, so a test that pauses time sees the belt stop too; the service can instead
+//! drive it from an encoder (a simulated conveyor), at whatever speed that one runs.
 
 use crate::frame::Frame;
 use crate::scene::{Scene, SceneItem, Shape, BLUE, GREEN, RED, WHITE};
 
 /// Belt velocity in robot coordinates, mm/s.
 pub const BELT_VELOCITY: [f64; 2] = [30.0, 0.0];
-/// A new part comes every this many seconds.
+/// A new part comes every this many seconds at [`BELT_VELOCITY`].
 pub const BELT_SPACING_S: f64 = 2.5;
+/// Belt run between two parts, mm.
+const SPACING_MM: f64 = BELT_SPACING_S * BELT_VELOCITY[0];
 /// Where a part starts (robot X, mm): just left of the picture.
 const START_X: f64 = -125.0;
 /// Where it is gone (robot X, mm): past the right edge.
@@ -41,25 +45,30 @@ pub struct BeltPart {
     pub item: SceneItem,
 }
 
-/// The parts on the belt `t` seconds after it started, first come first.
+/// The parts on the belt `t` seconds after it started at [`BELT_VELOCITY`], first come first.
 pub fn parts_at(t: f64) -> Vec<BeltPart> {
-    if !t.is_finite() || t < 0.0 {
+    parts_after(t * BELT_VELOCITY[0])
+}
+
+/// The parts on the belt once it has run `run` mm (along +X), first come first.
+pub fn parts_after(run: f64) -> Vec<BeltPart> {
+    if !run.is_finite() || run < 0.0 {
         return Vec::new();
     }
-    let travel = (END_X - START_X) / BELT_VELOCITY[0];
-    let last = (t / BELT_SPACING_S).floor() as u64;
-    let first = ((t - travel) / BELT_SPACING_S).ceil().max(0.0) as u64;
+    let path = END_X - START_X;
+    let last = (run / SPACING_MM).floor() as u64;
+    let first = ((run - path) / SPACING_MM).ceil().max(0.0) as u64;
     (first..=last)
         .map(|index| {
             let (kind, shape, y, angle, color) = SEQUENCE[(index % SEQUENCE.len() as u64) as usize];
-            let age = t - index as f64 * BELT_SPACING_S;
+            let ridden = run - index as f64 * SPACING_MM;
             BeltPart {
                 index,
                 item: SceneItem {
                     kind,
                     shape,
-                    x: START_X + BELT_VELOCITY[0] * age,
-                    y: y + BELT_VELOCITY[1] * age,
+                    x: START_X + ridden,
+                    y,
                     angle,
                     color,
                     touching: false,
@@ -69,8 +78,8 @@ pub fn parts_at(t: f64) -> Vec<BeltPart> {
         .collect()
 }
 
-/// The picture of the belt `t` seconds after it started, with the tool when given.
-pub fn render(scene: &Scene, t: f64, tool: Option<[f64; 2]>) -> Frame {
+/// The picture of the belt once it has run `run` mm, with the tool when given.
+pub fn render(scene: &Scene, run: f64, tool: Option<[f64; 2]>) -> Frame {
     let mut items: Vec<SceneItem> = EDGES_Y
         .iter()
         .map(|&y| SceneItem {
@@ -83,7 +92,7 @@ pub fn render(scene: &Scene, t: f64, tool: Option<[f64; 2]>) -> Frame {
             touching: false,
         })
         .collect();
-    items.extend(parts_at(t).into_iter().map(|p| p.item));
+    items.extend(parts_after(run).into_iter().map(|p| p.item));
     scene.render_items(&items, tool)
 }
 
@@ -112,7 +121,7 @@ mod tests {
     fn the_picture_shows_the_parts_where_they_are() {
         let scene = Scene::new();
         let t = 6.0;
-        let frame = render(&scene, t, None);
+        let frame = render(&scene, t * BELT_VELOCITY[0], None);
         let mut seen = 0;
         for part in parts_at(t) {
             let [u, v] = scene.to_pixel(part.item.x, part.item.y);

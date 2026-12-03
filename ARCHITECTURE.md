@@ -222,8 +222,9 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 ## Not in the scaffold yet
 
 Drawing, 3D cell view (see the brief). Vision finds parts lying still and parts on a belt
-running at a known speed; encoder-driven belts, shape matching and vision tools for AI
-clients are still to come.
+(steady or followed by an encoder), with touched-point or chessboard calibration; several
+robots sharing one camera's list, shape matching and vision tools for AI clients are still
+to come.
 
 ## Vision
 
@@ -250,3 +251,25 @@ the same clock. The practice belt (`sim:belt`, `deltax-vision/src/belt.rs`) know
 part is at any moment, so `crates/deltax-core/tests/vision_belt.rs` runs the app's example
 program on a simulator under paused tokio time and measures the tool against the parts every
 millisecond. `Engine::with_links` lets such tests keep the simulators they open.
+
+**Encoders on belts.** The broker stamps every fresh encoder report (`P0:<mm>`, the protocol
+clears `encoder.updated_at` to mark it) with the device clock into an `EncoderTrack`
+(`deltax-device/src/encoder.rs`: 3 s of reports, interpolated between them, carried up to 1 s
+past them with the speed of the last 0.5 s). `DeviceManager::encoder_at(id, t)` and
+`encoder_speed` answer for any clock moment. A `Belt` with `encoder: Some(id)` makes
+vision_ext use a `BeltRide::Encoder` instead of `Steady`: a part's position is its position
+in the picture plus the belt direction × (travel now − travel at the picture), travel being
+the encoder position × `encoder_scale`. `detect` turns on 50 ms reports
+(`DeviceAction::EncoderAutoReport`) and waits until the track has a speed. The practice belt
+is driven by distance (`parts_after(run_mm)`), from the practice job's encoder when it has
+one, so `vision_belt.rs` also runs a belt slower than the job says.
+
+**Chessboard calibration.** `deltax-vision/src/board.rs` finds the inner corners (sub-pixel)
+and fits, by Levenberg–Marquardt, a plane-to-plane matrix plus a radial lens model (k1, k2
+about the picture centre; k1 only when the board spans > 35 % of the diagonal, k2 > 60 %).
+`Calibration.board` keeps it; with a board, `calib::solved` fits only a similarity from board
+mm to robot mm through the 2+ points (`FitKind::Board`, `board_scale` ≈ 1 when the square size
+is right). Everything that maps pixels goes through `calib::Mapping` (matrix, lens, picture
+size), which undistorts first; detection measures blobs in mm through its local Jacobian
+when a part has `size_mm`. `deltax-vision/tests/board_calibration.rs` checks it against an
+exact model of a tilted camera with a bent lens.

@@ -365,9 +365,12 @@ describe("the pick-from-a-moving-belt example", () => {
     expect(syncs).toHaveLength(4);
     expect(syncs[0]).toMatch(/^SYNC \(30, 0, 0\) AT \d+\.\d{4}$/);
     expect(syncs[1]).toBe("SYNC OFF");
-    // The part is reached at its picture coordinates: the robot adds the belt's travel.
+    // The part is reached where waitForPart last saw it (X 10 at the picture, a few
+    // milliseconds of 30 mm/s later), at the moment SYNC … AT names: the robot adds the rest.
     const after = sent[sent.indexOf(syncs[0]) + 1];
-    expect(after).toMatch(/^G01 X10 Y5 Z/);
+    const x = Number(/^G01 X([\d.]+) Y5 Z/.exec(after)?.[1]);
+    expect(x).toBeGreaterThanOrEqual(10);
+    expect(x).toBeLessThan(13);
   });
 
   it("waits along the axis and window it was written for", () => {

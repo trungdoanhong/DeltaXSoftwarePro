@@ -426,3 +426,19 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Chessboard corners found: small dots, corner 0 larger (where the board's x and y start). */
+.vis-corners circle {
+  fill: #22d3ee;
+  stroke: rgba(0, 0, 0, 0.6);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.vis-corners circle[data-first] {
+  fill: #f472b6;
+}
+.vis-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

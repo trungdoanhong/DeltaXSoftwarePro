@@ -7,6 +7,8 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   ActionOutcome,
   AppInfo,
+  BoardCalibration,
+  BoardSpec,
   Calibration,
   CellState,
   CommandId,
@@ -177,9 +179,12 @@ export interface Api {
   visionTeach(job: string, sample: TeachBox): Promise<TeachProposal>;
   /** What a program's `detect` gets: parts that may be picked, in pick order, robot mm. */
   visionDetect(job: string): Promise<Detection>;
-  /** Make the ready-made job on the practice camera. */
   /** The ready-made practice job; with `belt`, on the practice belt. */
   visionPractice(belt?: boolean): Promise<VisionJob>;
+  /** Find a printed chessboard in a picture of the camera. Saves nothing. */
+  visionFindBoard(camera: string, spec: BoardSpec): Promise<BoardCalibration>;
+  /** Show a chessboard on the practice cameras instead of parts. */
+  visionPracticeBoard(on: boolean): Promise<VisionState>;
 
   // ── legacy import ──
   importLegacyScan(path?: string): Promise<LegacyScan>;
@@ -302,6 +307,8 @@ export const api: Api = {
   visionTeach: (job, sample) => invoke("vision_teach", { job, sample }),
   visionDetect: (job) => invoke("vision_detect", { job }),
   visionPractice: (belt) => invoke("vision_practice", { belt: belt ?? false }),
+  visionFindBoard: (camera, spec) => invoke("vision_find_board", { camera, spec }),
+  visionPracticeBoard: (on) => invoke("vision_practice_board", { on }),
 
   importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
   importLegacy: (request) => invoke("import_legacy", { request }),

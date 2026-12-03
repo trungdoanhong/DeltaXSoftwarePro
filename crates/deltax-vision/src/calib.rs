@@ -9,7 +9,7 @@
 //! Points that are not spread enough for the richer model (all on one line) fall back to
 //! the simpler one instead of producing a wild matrix.
 
-use deltax_contract::{Calibration, CalibrationFit, CalibrationPoint, FitKind};
+use deltax_contract::{BoardCalibration, Calibration, CalibrationFit, CalibrationPoint, FitKind};
 
 pub type Matrix = [[f64; 3]; 3];
 
@@ -86,10 +86,227 @@ fn image_direction(degrees: f64) -> (f64, f64) {
     (a.cos(), -a.sin())
 }
 
-/// `calibration` with its fit worked out again from its points.
+/// Pixels of one frame → robot mm: first the lens (when the calibration has one), then the
+/// matrix. A frame of another size than the calibration picture is scaled to it first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mapping {
+    /// Ideal (undistorted) calibration-picture pixels → robot mm.
+    pub matrix: Matrix,
+    /// Radial distortion `[k1, k2]` of the calibration picture; `None`: none.
+    pub lens: Option<[f64; 2]>,
+    /// Size of the calibration picture (the lens is about its centre).
+    pub size: [u32; 2],
+    /// Frame pixels per calibration-picture pixel.
+    pub scale: f64,
+}
+
+impl Mapping {
+    /// A mapping with no lens, for pictures of `size`.
+    pub fn plain(matrix: Matrix, size: [u32; 2]) -> Self {
+        Self {
+            matrix,
+            lens: None,
+            size,
+            scale: 1.0,
+        }
+    }
+
+    /// The same mapping for a frame `width` pixels wide.
+    pub fn for_width(mut self, width: u32) -> Self {
+        if self.size[0] > 0 && width > 0 {
+            self.scale = width as f64 / self.size[0] as f64;
+        }
+        self
+    }
+
+    /// The ideal calibration-picture pixel of frame pixel `p`.
+    pub fn ideal(&self, p: [f64; 2]) -> [f64; 2] {
+        let s = if self.scale > 0.0 { self.scale } else { 1.0 };
+        let q = [p[0] / s, p[1] / s];
+        match self.lens {
+            Some([k1, k2]) if k1 != 0.0 || k2 != 0.0 => {
+                crate::board::Lens { k1, k2 }.undistort(q, self.size)
+            }
+            _ => q,
+        }
+    }
+
+    /// Robot position (mm) of frame pixel `p`.
+    pub fn apply(&self, p: [f64; 2]) -> [f64; 2] {
+        apply(&self.matrix, self.ideal(p))
+    }
+
+    /// How the mapping stretches around frame pixel `p`, mm per pixel (see [`jacobian`]).
+    pub fn jacobian(&self, p: [f64; 2]) -> [[f64; 2]; 2] {
+        let h = 0.5;
+        let (a, b) = (self.apply([p[0] + h, p[1]]), self.apply([p[0] - h, p[1]]));
+        let (c, d) = (self.apply([p[0], p[1] + h]), self.apply([p[0], p[1] - h]));
+        [[a[0] - b[0], c[0] - d[0]], [a[1] - b[1], c[1] - d[1]]]
+    }
+
+    /// Size of one frame pixel around `p`, mm.
+    pub fn mm_per_px(&self, p: [f64; 2]) -> f64 {
+        let j = self.jacobian(p);
+        (j[0][0] * j[1][1] - j[0][1] * j[1][0]).abs().sqrt()
+    }
+
+    /// Length in mm of `pixels` laid along image direction `degrees` at `p`.
+    pub fn length_mm(&self, p: [f64; 2], degrees: f64, pixels: f64) -> f64 {
+        let (du, dv) = image_direction(degrees);
+        let j = self.jacobian(p);
+        (j[0][0] * du + j[0][1] * dv).hypot(j[1][0] * du + j[1][1] * dv) * pixels
+    }
+
+    /// The robot direction of image direction `degrees` at `p` (see [`angle_robot`]).
+    pub fn angle_robot(&self, p: [f64; 2], degrees: f64) -> f64 {
+        let (du, dv) = image_direction(degrees);
+        let j = self.jacobian(p);
+        let (dx, dy) = (j[0][0] * du + j[0][1] * dv, j[1][0] * du + j[1][1] * dv);
+        crate::detect::fold_angle(dy.atan2(dx).to_degrees())
+    }
+}
+
+/// The mapping of a calibration, when it has a fit.
+pub fn mapping(calibration: &Calibration) -> Option<Mapping> {
+    let fit = calibration.fit.as_ref()?;
+    // A board fit takes pixels of the board's picture; a points fit, of the points' picture.
+    let size = match (&calibration.board, fit.kind) {
+        (Some(board), FitKind::Board) => board.image_size,
+        _ => calibration.image_size.unwrap_or([0, 0]),
+    };
+    Some(Mapping {
+        matrix: fit.matrix,
+        lens: fit.lens,
+        size,
+        scale: 1.0,
+    })
+}
+
+/// `calibration` with its fit worked out again from its points (and its chessboard).
 pub fn solved(mut calibration: Calibration) -> Calibration {
-    calibration.fit = fit(&calibration.points, calibration.mirrored);
+    calibration.fit = match &calibration.board {
+        Some(board) => fit_on_board(
+            board,
+            &calibration.points,
+            calibration.image_size,
+            calibration.mirrored,
+        ),
+        None => fit(&calibration.points, calibration.mirrored),
+    };
     calibration
+}
+
+/// Board mm of a pixel of a picture of `size` (the board's picture, scaled when needed).
+fn on_board(board: &BoardCalibration, size: Option<[u32; 2]>) -> Mapping {
+    let mapping = Mapping {
+        matrix: board.matrix,
+        lens: Some(board.lens),
+        size: board.image_size,
+        scale: 1.0,
+    };
+    match size {
+        Some([w, _]) => mapping.for_width(w),
+        None => mapping,
+    }
+}
+
+/// With a chessboard: the points (pixels of a picture of `size`) are placed on the board,
+/// then the board in robot coordinates — turn, one scale and shift, least squares. The
+/// scale should come out near 1 (robot mm per board mm).
+pub fn fit_on_board(
+    board: &BoardCalibration,
+    points: &[CalibrationPoint],
+    size: Option<[u32; 2]>,
+    mirrored: bool,
+) -> Option<CalibrationFit> {
+    let plane = on_board(board, size);
+    let used: Vec<&CalibrationPoint> = points.iter().filter(|p| !p.check).collect();
+    if used.len() < 2 {
+        return None;
+    }
+    let flat: Vec<[f64; 2]> = used.iter().map(|p| plane.apply(p.image)).collect();
+    let from = Normalizer::of(flat.iter().copied())?;
+    let to = Normalizer::of(used.iter().map(|p| p.robot))?;
+    let pairs: Vec<([f64; 2], [f64; 2])> = flat
+        .iter()
+        .zip(&used)
+        .map(|(b, p)| (from.to(*b), to.to(p.robot)))
+        .collect();
+    // The board frame turns like the robot's seen from above (counter-clockwise from its
+    // x to its y on screen): a plain rotation, unless the camera sees the table mirrored.
+    let inner = similarity(&pairs, !mirrored)?;
+    let place = mul(&to.back(), &mul(&inner, &from.matrix()));
+    let scale = (place[0][0] * place[1][1] - place[0][1] * place[1][0])
+        .abs()
+        .sqrt();
+    // Ideal board-picture pixels → robot mm.
+    let matrix = mul(&place, &board.matrix);
+    let mapping = Mapping {
+        matrix,
+        lens: Some(board.lens),
+        size: board.image_size,
+        scale: plane.scale,
+    };
+    let error = |p: &CalibrationPoint| {
+        let at = mapping.apply(p.image);
+        (at[0] - p.robot[0]).hypot(at[1] - p.robot[1])
+    };
+    let residuals_mm: Vec<f64> = points.iter().map(error).collect();
+    let fit_errors: Vec<f64> = used.iter().map(|p| error(p)).collect();
+    let rms_mm = (fit_errors.iter().map(|e| e * e).sum::<f64>() / fit_errors.len() as f64).sqrt();
+    let max_mm = fit_errors.iter().cloned().fold(0.0, f64::max);
+    let check_max_mm = points
+        .iter()
+        .filter(|p| p.check)
+        .map(error)
+        .fold(None, |worst: Option<f64>, e| {
+            Some(worst.map_or(e, |w| w.max(e)))
+        });
+    let n = used.len() as f64;
+    let middle = [
+        used.iter().map(|p| p.image[0]).sum::<f64>() / n,
+        used.iter().map(|p| p.image[1]).sum::<f64>() / n,
+    ];
+    Some(CalibrationFit {
+        kind: FitKind::Board,
+        // The matrix takes ideal pixels of the board's picture: `mapping` carries the size.
+        matrix,
+        rms_mm,
+        max_mm,
+        residuals_mm,
+        check_max_mm,
+        mm_per_px: mapping.mm_per_px(middle),
+        lens: Some(board.lens),
+        board_scale: Some(scale),
+    })
+}
+
+/// A chessboard found in `frame` and fitted: what [`fit_on_board`] builds on.
+pub fn board_calibration(
+    frame: &crate::Frame,
+    spec: deltax_contract::BoardSpec,
+) -> std::result::Result<BoardCalibration, String> {
+    if spec.cols < 2 || spec.rows < 2 || !(spec.square_mm.is_finite() && spec.square_mm > 0.0) {
+        return Err(
+            "Give the board's inner corners (2 or more each way) and its square size.".into(),
+        );
+    }
+    let corners =
+        crate::board::find_corners(frame, spec.cols, spec.rows).map_err(|e| e.to_string())?;
+    let size = [frame.width, frame.height];
+    let fit = crate::board::fit(&corners, spec.cols, spec.rows, spec.square_mm, size, true)
+        .ok_or("The corners found do not fit a flat board.")?;
+    Ok(BoardCalibration {
+        spec,
+        image_size: size,
+        corners,
+        lens: [fit.lens.k1, fit.lens.k2],
+        matrix: fit.matrix,
+        rms_mm: fit.rms_mm,
+        max_mm: fit.max_mm,
+        mm_per_px: fit.mm_per_px,
+        coverage: fit.coverage,
+    })
 }
 
 /// The mapping through the points that are not check points. `None` with fewer than two of
@@ -128,6 +345,8 @@ pub fn fit(points: &[CalibrationPoint], mirrored: bool) -> Option<CalibrationFit
         residuals_mm,
         check_max_mm,
         mm_per_px: mm_per_px(&matrix, middle),
+        lens: None,
+        board_scale: None,
     })
 }
 

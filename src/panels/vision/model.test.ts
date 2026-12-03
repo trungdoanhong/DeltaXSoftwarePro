@@ -34,6 +34,8 @@ const fit = (maxMm: number, checkMaxMm: number | null = null): CalibrationFit =>
   residualsMm: [],
   checkMaxMm,
   mmPerPx: 0.25,
+  lens: null,
+  boardScale: null,
 });
 
 const part = (patch: Partial<VisionPart> = {}): VisionPart => ({
@@ -45,6 +47,7 @@ const part = (patch: Partial<VisionPart> = {}): VisionPart => ({
   width: 40,
   length: 80,
   tolerance: 0.25,
+  sizeMm: null,
   enabled: true,
   ...patch,
 });
@@ -183,6 +186,8 @@ describe("vision job helpers", () => {
     const scale = jobScale(job, calibrated(fit(0.2)));
     expect(scale).toBeCloseTo(0.25, 9);
     expect(partSize(part(), scale)).toEqual({ width: 10, length: 20, unit: "mm" });
+    // Measured on the table when taught: a tilted camera has no single scale.
+    expect(partSize(part({ sizeMm: [19.96, 20.04] }), scale)).toEqual({ width: 20, length: 20, unit: "mm" });
     // The calibration was made on a picture twice as wide: one job pixel is two of its.
     expect(jobScale(job, calibrated(fit(0.2), [1600, 1200]))).toBeCloseTo(0.5, 9);
   });
@@ -202,13 +207,13 @@ describe("vision job helpers", () => {
 describe("vision on a belt", () => {
   it("waits along the axis the belt runs, the way it runs", () => {
     expect(beltMoves(null)).toBe(false);
-    expect(beltMoves({ velocity: [0, 0] })).toBe(false);
-    expect(beltWindow({ velocity: [30, 2] })).toEqual({ axis: "X", from: -60, to: 40 });
-    expect(beltWindow({ velocity: [0, -50] })).toEqual({ axis: "Y", from: 60, to: -40 });
+    expect(beltMoves({ velocity: [0, 0] as [number, number], encoder: null, encoderScale: 1 })).toBe(false);
+    expect(beltWindow({ velocity: [30, 2] as [number, number], encoder: null, encoderScale: 1 })).toEqual({ axis: "X", from: -60, to: 40 });
+    expect(beltWindow({ velocity: [0, -50] as [number, number], encoder: null, encoderScale: 1 })).toEqual({ axis: "Y", from: 60, to: -40 });
   });
 
   it("follows the part from the moment of its picture", () => {
-    const job = { ...emptyJob("Belt"), belt: { velocity: [30, 0] as [number, number] } };
+    const job = { ...emptyJob("Belt"), belt: { velocity: [30, 0] as [number, number], encoder: null, encoderScale: 1 } };
     expect(usageLines(job)).toEqual([
       'detect("Belt", "Parts")',
       'readDetection("Parts", 0, "P")',
@@ -218,6 +223,6 @@ describe("vision on a belt", () => {
       "SYNC OFF",
     ]);
     // A belt that does not move yet reads like a table.
-    expect(usageLines({ ...job, belt: { velocity: [0, 0] } })[1]).toBe("#Count = #VisionLists.Parts.Count");
+    expect(usageLines({ ...job, belt: { velocity: [0, 0] as [number, number], encoder: null, encoderScale: 1 } })[1]).toBe("#Count = #VisionLists.Parts.Count");
   });
 });

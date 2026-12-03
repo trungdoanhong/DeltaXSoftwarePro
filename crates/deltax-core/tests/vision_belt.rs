@@ -52,50 +52,30 @@ fn number(engine: &Engine, name: &str) -> f64 {
         .unwrap_or_else(|| panic!("variable {name} is a number"))
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_program_picks_parts_off_a_moving_belt() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let sims = Arc::new(KeepSims(Mutex::new(Vec::new())));
-    let engine = Engine::with_links(
-        dir.path().join("data"),
-        dir.path().join("projects"),
-        sims.clone(),
-    )
-    .await
-    .expect("engine starts");
-    for language in ["en", "vi"] {
-        let checked = engine.gscript_validate(&belt_example(language));
-        assert!(
-            checked.diagnostics.is_empty(),
-            "{language}: {:?}",
-            checked.diagnostics
-        );
-    }
+/// Run the app's belt example (English) on `robot` and measure every pick: the parts picked
+/// (each stay at the bottom) and the largest tool-to-part distance there.
+async fn run_example(engine: &Arc<Engine>, robot: &DeviceInfo, sim: Simulator) -> (Vec<u64>, f64) {
     let source = belt_example("en").replace("#Checked = 0", "#Checked = 1");
-
-    let job = engine
-        .vision_practice(true, CommandOrigin::Manual)
-        .expect("belt practice job");
-    assert!(job.belt.is_some());
-    let robot = engine
-        .start_demo(Some("delta-x-3".into()), CommandOrigin::Manual)
-        .await
-        .expect("robot connects");
-    let sim = sims.0.lock().unwrap()[0].clone();
-
-    let samples = Arc::new(Mutex::new(Vec::<(Instant, [f64; 3])>::new()));
+    // Tool height, and the nearest part on the belt at that moment with its distance. The
+    // parts are looked up at once: a belt run by an encoder is known only for a while.
+    let samples = Arc::new(Mutex::new(Vec::<(f64, u64, f64)>::new()));
     let done = Arc::new(AtomicBool::new(false));
     let sampler = {
-        let (samples, done, sim) = (samples.clone(), done.clone(), sim.clone());
+        let (samples, done, engine) = (samples.clone(), done.clone(), engine.clone());
         tokio::spawn(async move {
             while !done.load(Ordering::Relaxed) {
                 let snap = sim.snapshot();
                 let p = &snap["position"];
                 let at = |k: &str| p[k].as_f64().unwrap_or(f64::NAN);
-                samples
-                    .lock()
-                    .unwrap()
-                    .push((Instant::now(), [at("x"), at("y"), at("z")]));
+                let (x, y, z) = (at("x"), at("y"), at("z"));
+                let nearest = engine
+                    .practice_belt_parts(Instant::now())
+                    .iter()
+                    .map(|part| (part.index, (part.item.x - x).hypot(part.item.y - y)))
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((index, distance)) = nearest {
+                    samples.lock().unwrap().push((z, index, distance));
+                }
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
         })
@@ -136,30 +116,30 @@ async fn a_program_picks_parts_off_a_moving_belt() {
     done.store(true, Ordering::Relaxed);
     sampler.await.expect("sampler");
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
-    assert_eq!(number(&engine, "Picked"), 6.0);
-    let part_z = number(&engine, "PartZ");
+    assert_eq!(number(engine, "Picked"), 6.0);
+    let part_z = number(engine, "PartZ");
 
     // Every stay at the bottom is one pick, over one part, never the same part twice.
     let samples = samples.lock().unwrap().clone();
     let mut picks: Vec<u64> = Vec::new();
     let mut worst: f64 = 0.0;
     let mut low = false;
-    for (at, p) in &samples {
-        let bottom = p[2] <= part_z + 0.05;
+    let mut each: Vec<f64> = Vec::new();
+    for &(z, index, distance) in &samples {
+        let bottom = z <= part_z + 0.05;
         if bottom {
-            let (index, distance) = engine
-                .practice_belt_parts(*at)
-                .iter()
-                .map(|part| (part.index, (part.item.x - p[0]).hypot(part.item.y - p[1])))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .expect("parts on the belt");
             worst = worst.max(distance);
             if !low {
                 picks.push(index);
+                each.push(0.0);
+            }
+            if let Some(last) = each.last_mut() {
+                *last = last.max(distance);
             }
         }
         low = bottom;
     }
+    println!("worst at each pick (mm): {each:.3?}");
     assert_eq!(picks.len(), 6, "{picks:?}");
     let mut once = picks.clone();
     once.sort_unstable();
@@ -169,10 +149,92 @@ async fn a_program_picks_parts_off_a_moving_belt() {
         picks.len(),
         "a part was picked twice: {picks:?}"
     );
+    (picks, worst)
+}
+
+async fn engine_with_sims() -> (tempfile::TempDir, Arc<KeepSims>, Arc<Engine>) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sims = Arc::new(KeepSims(Mutex::new(Vec::new())));
+    let engine = Engine::with_links(
+        dir.path().join("data"),
+        dir.path().join("projects"),
+        sims.clone(),
+    )
+    .await
+    .expect("engine starts");
+    (dir, sims, engine)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_program_picks_parts_off_a_moving_belt() {
+    let (_dir, sims, engine) = engine_with_sims().await;
+    for language in ["en", "vi"] {
+        let checked = engine.gscript_validate(&belt_example(language));
+        assert!(
+            checked.diagnostics.is_empty(),
+            "{language}: {:?}",
+            checked.diagnostics
+        );
+    }
+    let job = engine
+        .vision_practice(true, CommandOrigin::Manual)
+        .expect("belt practice job");
+    assert!(job.belt.is_some());
+    let robot = engine
+        .start_demo(Some("delta-x-3".into()), CommandOrigin::Manual)
+        .await
+        .expect("robot connects");
+    let sim = sims.0.lock().unwrap()[0].clone();
+    let (picks, worst) = run_example(&engine, &robot, sim).await;
     assert!(
         worst < TOLERANCE_MM,
         "the tool was {worst:.3} mm from the part at the bottom"
     );
     println!("belt picks {picks:?}, worst {worst:.3} mm");
+    engine.shutdown().await;
+}
+
+/// The belt runs at 24 mm/s while the job still says 30: by the clock every part would be
+/// missed by centimetres, but the encoder on the belt says where each part really is.
+#[tokio::test(start_paused = true)]
+async fn an_encoder_keeps_the_picks_on_a_belt_slower_than_set() {
+    let (_dir, sims, engine) = engine_with_sims().await;
+    let mut job = engine
+        .vision_practice(true, CommandOrigin::Manual)
+        .expect("belt practice job");
+    let robot = engine
+        .start_demo(Some("delta-x-3".into()), CommandOrigin::Manual)
+        .await
+        .expect("robot connects");
+    let conveyor = engine
+        .start_demo(Some("x-conveyor".into()), CommandOrigin::Manual)
+        .await
+        .expect("conveyor connects");
+    let sim = sims.0.lock().unwrap()[0].clone();
+    for action in [
+        DeviceAction::ConveyorSetMode {
+            mode: ConveyorMode::Velocity,
+        },
+        DeviceAction::ConveyorRun { speed: 24.0 },
+    ] {
+        engine
+            .device_action(&conveyor.config.id, action, CommandOrigin::Manual)
+            .await
+            .expect("the belt runs");
+    }
+    job.belt = Some(Belt {
+        velocity: [30.0, 0.0],
+        encoder: Some(conveyor.config.id.clone()),
+        encoder_scale: 1.0,
+    });
+    engine
+        .vision_save_job(job, CommandOrigin::Manual)
+        .expect("job saved");
+    let (picks, worst) = run_example(&engine, &robot, sim).await;
+    assert!(
+        worst < TOLERANCE_MM,
+        "the tool was {worst:.3} mm from the part at the bottom"
+    );
+    println!("encoder belt picks {picks:?}, worst {worst:.3} mm");
     engine.shutdown().await;
 }

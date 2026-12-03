@@ -807,8 +807,22 @@ export class ToyRunner {
           this.setState("waitingForTimer");
           await this.wait(wait * 1000);
         }
-        const missed = to !== null && (at(Date.now() / 1000) - to) * Math.sign(speed) > 0;
-        this.host.setVar(`VisionItems.${item}`, { type: "map", value: { ...fields, Missed: num(missed ? 1 : 0) } });
+        // The part's position now goes into the item, as the core does (the mock belt has no encoder).
+        const now = Date.now() / 1000;
+        const missed = to !== null && (at(now) - to) * Math.sign(speed) > 0;
+        const other = axis === "X" ? "Y" : "X";
+        const otherSpeed = axis === "X" ? belt.y : belt.x;
+        const otherStart = fields[other]?.type === "number" ? (fields[other] as { value: number }).value : 0;
+        this.host.setVar(`VisionItems.${item}`, {
+          type: "map",
+          value: {
+            ...fields,
+            Missed: num(missed ? 1 : 0),
+            [axis]: num(Math.round(at(now) * 1000) / 1000),
+            [other]: num(Math.round((otherStart + otherSpeed * (now - time)) * 1000) / 1000),
+            Time: num(Math.round(now * 1e4) / 1e4),
+          },
+        });
         return;
       }
       default:

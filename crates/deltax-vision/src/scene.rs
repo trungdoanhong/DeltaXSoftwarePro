@@ -17,7 +17,11 @@ pub enum Shape {
     Bar(f64, f64),
 }
 
+/// The practice chessboard: inner corners across, down, and the square side in mm.
+pub const PRACTICE_BOARD: (u32, u32, f64) = (9, 6, 15.0);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
+
 pub struct SceneItem {
     pub kind: &'static str,
     pub shape: Shape,
@@ -159,6 +163,34 @@ impl Scene {
     pub fn render_items(&self, items: &[SceneItem], tool: Option<[f64; 2]>) -> Frame {
         let mut frame = self.table.clone();
         self.paint_items(&mut frame, items);
+        self.paint_tool(&mut frame, tool);
+        frame
+    }
+
+    /// The practice chessboard (9 × 6 inner corners, 15 mm squares) lying on the table, a
+    /// little turned, with the tool when given: to try calibrating with a board.
+    pub fn render_board(&self, tool: Option<[f64; 2]>) -> Frame {
+        let (cols, rows, square) = PRACTICE_BOARD;
+        let (c, s) = (4f64.to_radians().cos(), 4f64.to_radians().sin());
+        let middle = [
+            (cols - 1) as f64 * square / 2.0,
+            (rows - 1) as f64 * square / 2.0,
+        ];
+        let to_pixel = |b: [f64; 2]| {
+            let (dx, dy) = (b[0] - middle[0], b[1] - middle[1]);
+            self.to_pixel(
+                self.centre[0] + dx * c - dy * s,
+                self.centre[1] + dx * s + dy * c,
+            )
+        };
+        let mut frame = crate::board::render(
+            cols,
+            rows,
+            square,
+            &to_pixel,
+            crate::board::Lens::default(),
+            [self.width, self.height],
+        );
         self.paint_tool(&mut frame, tool);
         frame
     }

@@ -598,6 +598,30 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         json!({ "camera": "sim", "calibration": calibration }),
     );
     assert_eq!(stored["fit"]["kind"], "homography");
+    // A chessboard on the practice camera, then the board and two marks.
+    let shown = shell.ok("vision_practice_board", json!({ "on": true }));
+    assert_eq!(shown["practiceBoard"], true);
+    let board = shell.ok(
+        "vision_find_board",
+        json!({ "camera": "sim", "spec": { "cols": 9, "rows": 6, "squareMm": 15.0 } }),
+    );
+    assert_eq!(board["corners"].as_array().map(Vec::len), Some(54));
+    let mut on_board = calibration.clone();
+    on_board["board"] = board;
+    on_board["points"] = json!(calibration["points"].as_array().unwrap()[..2]);
+    let stored = shell.ok(
+        "vision_set_calibration",
+        json!({ "camera": "sim", "calibration": on_board }),
+    );
+    assert_eq!(stored["fit"]["kind"], "board");
+    let scale = stored["fit"]["boardScale"].as_f64().unwrap();
+    assert!((scale - 1.0).abs() < 0.01, "board scale {scale}");
+    shell.ok(
+        "vision_set_calibration",
+        json!({ "camera": "sim", "calibration": calibration }),
+    );
+    let hidden = shell.ok("vision_practice_board", json!({ "on": false }));
+    assert_eq!(hidden["practiceBoard"], false);
     let mut copy = practice.clone();
     copy["id"] = json!("");
     copy["name"] = json!("Copy");

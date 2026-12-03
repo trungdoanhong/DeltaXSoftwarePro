@@ -13,6 +13,7 @@
 //! OWNER: vision.
 
 pub mod belt;
+pub mod board;
 pub mod calib;
 #[cfg(feature = "camera")]
 mod camera;
@@ -25,5 +26,6 @@ pub mod teach;
 pub use frame::Frame;
 pub use scene::Scene;
 pub use service::{
-    is_practice_camera, VisionService, BELT_PRACTICE_JOB, PRACTICE_JOB, SIM_BELT_CAMERA, SIM_CAMERA,
+    is_practice_camera, BeltDrive, VisionService, BELT_PRACTICE_JOB, PRACTICE_JOB, SIM_BELT_CAMERA,
+    SIM_CAMERA,
 };

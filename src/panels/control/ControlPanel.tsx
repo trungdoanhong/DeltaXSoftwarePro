@@ -171,7 +171,15 @@ function KindControl({ device, profile, cell, settings, actions }: KindProps) {
     return <RobotControl device={device} profile={profile} robot={robot} cell={cell} settings={settings} actions={actions} />;
   }
   if (conveyor) {
-    return <ConveyorControl device={device} profile={profile} cell={cell} actions={actions} conveyor={conveyor} />;
+    const belt = <ConveyorControl device={device} profile={profile} cell={cell} actions={actions} conveyor={conveyor} />;
+    // An X Conveyor board also reads the encoder on its belt.
+    if (!encoder) return belt;
+    return (
+      <>
+        {belt}
+        <EncoderControl device={device} profile={profile} cell={cell} actions={actions} encoder={encoder} />
+      </>
+    );
   }
   if (encoder) {
     return <EncoderControl device={device} profile={profile} cell={cell} actions={actions} encoder={encoder} />;

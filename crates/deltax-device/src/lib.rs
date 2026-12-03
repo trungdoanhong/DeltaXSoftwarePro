@@ -31,6 +31,7 @@
 
 mod broker;
 mod cell;
+mod encoder;
 mod history;
 mod jog;
 mod logbook;
@@ -81,6 +82,21 @@ impl DeviceManager {
         } else {
             clock + (instant - now).as_secs_f64()
         }
+    }
+
+    /// Where encoder `id` was at device-clock moment `at` (its own unit, usually mm), from
+    /// its recent reports. `None` when it has not reported near that moment.
+    pub fn encoder_at(&self, id: &str, at: f64) -> Option<f64> {
+        let dev = self.shared.find(id).ok()?;
+        let core = dev.core.lock();
+        core.encoder_track.at(at)
+    }
+
+    /// How fast encoder `id` counted around device-clock moment `at`, units per second.
+    pub fn encoder_speed(&self, id: &str, at: f64) -> Option<f64> {
+        let dev = self.shared.find(id).ok()?;
+        let core = dev.core.lock();
+        core.encoder_track.speed(at)
     }
 
     /// Safety settings used for new commands (timeouts, homing gate, cautious motion).

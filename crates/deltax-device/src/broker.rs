@@ -62,6 +62,8 @@ pub(crate) struct Core {
     pub(crate) last_emitted: Option<DeviceInfo>,
     pub(crate) last_emit_at: Option<Instant>,
     pub(crate) flush_scheduled: bool,
+    /// Recent encoder reports, stamped on the device clock.
+    pub(crate) encoder_track: crate::encoder::EncoderTrack,
 }
 
 impl Core {
@@ -80,6 +82,7 @@ impl Core {
             last_emitted: None,
             last_emit_at: None,
             flush_scheduled: false,
+            encoder_track: Default::default(),
         }
     }
 
@@ -494,11 +497,13 @@ impl Shared {
         let Some((command, id, origin)) = flight else {
             self.log_at(at, Some(&dev.id), LogDir::Rx, text, None, None);
             let _ = protocol.on_line(&mut core.state, None, text);
+            self.stamp_encoder(core);
             self.touch(dev, core, false);
             return None;
         };
 
         let class = protocol.on_line(&mut core.state, Some(&command), text);
+        self.stamp_encoder(core);
         let finished = match class {
             LineClass::Unsolicited => {
                 self.log_at(at, Some(&dev.id), LogDir::Rx, text, None, None);
@@ -535,6 +540,22 @@ impl Shared {
         };
         self.touch(dev, core, false);
         finished
+    }
+
+    /// A protocol marks a fresh encoder report by leaving `updated_at` empty: stamp it and
+    /// keep it in the device's encoder track.
+    fn stamp_encoder(&self, core: &mut Core) {
+        let Some(encoder) = core.state.encoder.as_mut() else {
+            return;
+        };
+        if encoder.updated_at.is_some() {
+            return;
+        }
+        let Some(value) = encoder.position else {
+            return;
+        };
+        encoder.updated_at = Some(now_ms());
+        core.encoder_track.push(self.clock_s(), value);
     }
 
     fn add_reply(&self, core: &mut Core, text: &str, data: bool) {

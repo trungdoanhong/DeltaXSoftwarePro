@@ -178,6 +178,59 @@ function drawTable(items: readonly SceneItem[]): HTMLCanvasElement | null {
   return canvas;
 }
 
+/** The printed chessboard of the practice cameras: inner corners and square size, as in the core. */
+export const PRACTICE_BOARD = { cols: 9, rows: 6, squareMm: 15, turn: 4 };
+
+/** Robot position of a point given in board mm (corner 0 at 0, 0). */
+export function boardToRobot(bx: number, by: number): [number, number] {
+  const { cols, rows, squareMm, turn } = PRACTICE_BOARD;
+  const [dx, dy] = [bx - ((cols - 1) * squareMm) / 2, by - ((rows - 1) * squareMm) / 2];
+  const [c, s] = [Math.cos(rad(turn)), Math.sin(rad(turn))];
+  return [SCENE.centre[0] + dx * c - dy * s, SCENE.centre[1] + dx * s + dy * c];
+}
+
+/** Pixels of the board's inner corners, row by row. */
+export function boardCorners(): [number, number][] {
+  const { cols, rows, squareMm } = PRACTICE_BOARD;
+  const out: [number, number][] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out.push(toPixel(...boardToRobot(c * squareMm, r * squareMm)));
+  return out;
+}
+
+let board: HTMLCanvasElement | null = null;
+
+/** The practice table with the chessboard lying on it, as base64 JPEG. */
+export function renderBoard(tool: [number, number] | null, maxWidth?: number | null): string {
+  board ??= drawBoard();
+  return board ? finish(board, tool, maxWidth) : "";
+}
+
+function drawBoard(): HTMLCanvasElement | null {
+  const canvas = drawTable([]);
+  const g = canvas?.getContext("2d");
+  if (!canvas || !g) return null;
+  const { cols, rows, squareMm: sq } = PRACTICE_BOARD;
+  const quad = (x0: number, y0: number, x1: number, y1: number, color: string) => {
+    g.fillStyle = color;
+    g.beginPath();
+    for (const [x, y] of [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ])
+      g.lineTo(...toPixel(...boardToRobot(x, y)));
+    g.closePath();
+    g.fill();
+  };
+  // White paper with a margin, then the dark squares.
+  quad(-2 * sq, -2 * sq, (cols + 1) * sq, (rows + 1) * sq, "rgb(236, 236, 230)");
+  for (let i = 0; i <= cols; i++)
+    for (let j = 0; j <= rows; j++)
+      if ((i + j) % 2 === 0) quad((i - 1) * sq, (j - 1) * sq, i * sq, j * sq, "rgb(24, 24, 26)");
+  return canvas;
+}
+
 /**
  * The picture as base64 JPEG, at most `maxWidth` wide, with the robot's tool at `tool`
  * (robot X, Y). Empty where there is no canvas (unit tests).

@@ -36,6 +36,8 @@ struct Seen {
     y: f64,
     /// Device clock, s.
     at: f64,
+    /// How far the belt had run then, mm.
+    travel: f64,
     /// Pictures since it was last seen.
     misses: u32,
 }
@@ -47,6 +49,76 @@ const MISSES_TO_FORGET: u32 = 3;
 const SEEN_FOR_AT_MOST_S: f64 = 120.0;
 /// `waitForPart` waits at most this long, s.
 const LONGEST_WAIT_S: f64 = 120.0;
+/// With an encoder, `waitForPart` looks again at least this often, s.
+const ENCODER_LOOK_S: f64 = 0.02;
+/// Automatic encoder reports asked for while vision follows a belt, ms.
+const ENCODER_REPORT_MS: u32 = 50;
+/// How long `detect` waits for the first encoder reports, s.
+const ENCODER_FIRST_REPORT_S: f64 = 1.0;
+/// Reports turned on just now are used once they span this long: the speed comes from them, s.
+const ENCODER_SETTLE_S: f64 = 0.3;
+
+/// How a belt is followed: its direction, and how far it has run.
+#[derive(Clone, Debug)]
+struct BeltRide {
+    /// Unit vector in robot X, Y.
+    direction: [f64; 2],
+    ride: Ride,
+}
+
+#[derive(Clone, Debug)]
+enum Ride {
+    /// No encoder: the belt runs steadily at this speed, mm/s.
+    Steady { speed: f64 },
+    /// An encoder reports the belt position: belt mm = `scale` × its value.
+    Encoder { device: String, scale: f64 },
+}
+
+impl BeltRide {
+    fn of(job: &str, belt: &Belt) -> Result<Self> {
+        let speed = belt.velocity[0].hypot(belt.velocity[1]);
+        if !(speed.is_finite() && speed > 1e-9) {
+            return Err(Error::invalid(format!(
+                "The belt of vision job \"{job}\" has no direction: give its speed along robot X and Y (Vision, step Output)."
+            )));
+        }
+        let direction = [belt.velocity[0] / speed, belt.velocity[1] / speed];
+        let ride = match belt.encoder.as_deref().map(str::trim) {
+            Some(device) if !device.is_empty() => Ride::Encoder {
+                device: device.to_string(),
+                scale: if belt.encoder_scale.is_finite() && belt.encoder_scale != 0.0 {
+                    belt.encoder_scale
+                } else {
+                    1.0
+                },
+            },
+            _ => Ride::Steady { speed },
+        };
+        Ok(Self { direction, ride })
+    }
+}
+
+/// The practice belt rides on the encoder its job names (a simulated X Conveyor run from the
+/// control panel moves it); without one, or before that encoder reports, it runs on the clock.
+pub(crate) fn practice_belt_drive(
+    vision: &Arc<VisionService>,
+    devices: &Arc<DeviceManager>,
+) -> deltax_vision::BeltDrive {
+    let (vision, devices) = (Arc::downgrade(vision), Arc::downgrade(devices));
+    Arc::new(move |at| {
+        let (vision, devices) = (vision.upgrade()?, devices.upgrade()?);
+        let belt = vision.job(deltax_vision::BELT_PRACTICE_JOB).ok()?.belt?;
+        let encoder = belt.encoder.filter(|e| !e.trim().is_empty())?;
+        let scale = if belt.encoder_scale.is_finite() && belt.encoder_scale != 0.0 {
+            belt.encoder_scale
+        } else {
+            1.0
+        };
+        devices
+            .encoder_at(&encoder, devices.clock_at(at))
+            .map(|value| value * scale)
+    })
+}
 
 /// Where the tool of a connected simulated robot is (X, Y): the practice camera shows it.
 pub(crate) fn sim_tool(devices: &DeviceManager) -> Option<[f64; 2]> {
@@ -117,7 +189,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             name: "waitForPart".into(),
             category: ReferenceCategory::Primitive,
             signature: "waitForPart(\"item\", \"X\" | \"Y\", from[, to])".into(),
-            summary: "On a conveyor: wait until part #VisionItems.<item> has ridden to `from` along robot X or Y. #VisionItems.<item>.Missed becomes 1 when it is already past `to`: too late to pick.".into(),
+            summary: "On a conveyor: wait until part #VisionItems.<item> has ridden to `from` along robot X or Y (by the belt encoder when the job has one), then put where it is now into its X, Y and Time. #VisionItems.<item>.Missed becomes 1 when it is already past `to`: too late to pick.".into(),
             example: Some("waitForPart(\"P\", \"X\", -60, 40)\nIF #VisionItems.P.Missed == 0\n  SYNC #VisionItems.P.Belt AT #VisionItems.P.Time\n  G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]\nENDIF".into()),
             profile: None,
         },
@@ -159,14 +231,15 @@ fn number_of(value: Option<&VarValue>) -> Option<f64> {
     }
 }
 
-/// Where a part given before may be by `now`, and how near a new sighting must be to be it.
-fn same_part(seen: &Seen, found: &FoundPart, velocity: [f64; 2], now: f64) -> Option<f64> {
+/// Where a part given before may be once the belt has run to `travel`, and how near a new
+/// sighting must be to be it.
+fn same_part(seen: &Seen, found: &FoundPart, direction: [f64; 2], travel: f64) -> Option<f64> {
     if seen.part != found.part {
         return None;
     }
     let (x, y) = (found.x?, found.y?);
-    let ride = now - seen.at;
-    let distance = (seen.x + velocity[0] * ride - x).hypot(seen.y + velocity[1] * ride - y);
+    let ride = travel - seen.travel;
+    let distance = (seen.x + direction[0] * ride - x).hypot(seen.y + direction[1] * ride - y);
     let size = found
         .width_mm
         .zip(found.length_mm)
@@ -178,7 +251,8 @@ fn same_part(seen: &Seen, found: &FoundPart, velocity: [f64; 2], now: f64) -> Op
 fn only_new(
     memory: &mut Vec<Seen>,
     parts: Vec<FoundPart>,
-    velocity: [f64; 2],
+    direction: [f64; 2],
+    travel: f64,
     now: f64,
 ) -> (Vec<FoundPart>, usize) {
     let mut matched = vec![false; memory.len()];
@@ -189,7 +263,7 @@ fn only_new(
             .iter()
             .enumerate()
             .filter(|(i, _)| !matched[*i])
-            .filter_map(|(i, seen)| same_part(seen, &part, velocity, now).map(|d| (i, d)))
+            .filter_map(|(i, seen)| same_part(seen, &part, direction, travel).map(|d| (i, d)))
             .min_by(|a, b| a.1.total_cmp(&b.1));
         match best {
             Some((i, _)) => {
@@ -197,7 +271,7 @@ fn only_new(
                 known += 1;
                 let seen = &mut memory[i];
                 (seen.x, seen.y) = (part.x.unwrap_or(seen.x), part.y.unwrap_or(seen.y));
-                (seen.at, seen.misses) = (now, 0);
+                (seen.at, seen.travel, seen.misses) = (now, travel, 0);
             }
             None => fresh.push(part),
         }
@@ -214,6 +288,7 @@ fn only_new(
             x: f.x?,
             y: f.y?,
             at: now,
+            travel,
             misses: 0,
         })
     }));
@@ -249,24 +324,134 @@ impl VisionExtension {
         self.vars.set(name, value, false)
     }
 
-    async fn detect(&self, args: &[VarValue]) -> Result<VarValue> {
+    /// How far the belt had run at device-clock moment `at`, mm.
+    fn travel(&self, belt: &BeltRide, at: f64) -> Result<f64> {
+        match &belt.ride {
+            Ride::Steady { speed } => Ok(speed * at),
+            Ride::Encoder { device, scale } => self
+                .devices
+                .encoder_at(device, at)
+                .map(|value| value * scale)
+                .ok_or_else(|| {
+                    Error::invalid(format!(
+                        "The encoder {device} has not reported its position lately: is it connected and its reports on?"
+                    ))
+                }),
+        }
+    }
+
+    /// Belt velocity around device-clock moment `at`, robot mm/s.
+    fn velocity(&self, belt: &BeltRide, at: f64) -> [f64; 2] {
+        let speed = match &belt.ride {
+            Ride::Steady { speed } => *speed,
+            Ride::Encoder { device, scale } => {
+                self.devices.encoder_speed(device, at).unwrap_or(0.0) * scale
+            }
+        };
+        [belt.direction[0] * speed, belt.direction[1] * speed]
+    }
+
+    /// Make sure encoder `device` reports its position often, and has reported lately.
+    async fn ready_encoder(&self, job: &str, device: &str, program: &str) -> Result<()> {
+        let info = self.devices.device(device).map_err(|_| {
+            Error::invalid(format!(
+                "The encoder {device} of vision job \"{job}\" is not in this project."
+            ))
+        })?;
+        if info.connection != ConnectionState::Connected {
+            return Err(Error::invalid(format!(
+                "The encoder {device} of vision job \"{job}\" is not connected."
+            )));
+        }
+        let Some(encoder) = info.state.encoder else {
+            return Err(Error::invalid(format!(
+                "{device}, the encoder of vision job \"{job}\", is not an encoder."
+            )));
+        };
+        let period = encoder.auto_report_ms.unwrap_or(0);
+        let start = self.devices.clock_s();
+        let turned_on = period == 0 || period > 2 * ENCODER_REPORT_MS;
+        if turned_on {
+            self.devices
+                .act(
+                    device,
+                    DeviceAction::EncoderAutoReport {
+                        interval_ms: ENCODER_REPORT_MS,
+                    },
+                    CommandOrigin::Script {
+                        program: program.to_string(),
+                    },
+                )
+                .await?;
+        }
+        let deadline = start + ENCODER_FIRST_REPORT_S;
+        loop {
+            let now = self.devices.clock_s();
+            let settled = !turned_on || now - start >= ENCODER_SETTLE_S;
+            if settled
+                && self.devices.encoder_at(device, now).is_some()
+                && self.devices.encoder_speed(device, now).is_some()
+            {
+                return Ok(());
+            }
+            if now > deadline {
+                return Err(Error::invalid(format!(
+                    "The encoder {device} does not report its position."
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// The belt of a job, ready to be followed.
+    async fn belt_of(&self, job: &str, program: &str) -> Result<Option<BeltRide>> {
+        let Ok(found) = self.vision.job(job) else {
+            // `detect` itself says the job does not exist.
+            return Ok(None);
+        };
+        let Some(belt) = &found.belt else {
+            return Ok(None);
+        };
+        let ride = BeltRide::of(&found.name, belt)?;
+        if let Ride::Encoder { device, .. } = &ride.ride {
+            self.ready_encoder(&found.name, device, program).await?;
+        }
+        Ok(Some(ride))
+    }
+
+    async fn detect(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
         let job = text(args.first()).ok_or_else(|| {
             Error::invalid("detect needs the name of a vision job: detect(\"Job\", \"Parts\")")
         })?;
         let asked_list = text(args.get(1));
         let (vision, tool) = (self.vision.clone(), sim_tool(&self.devices));
         let job_name = job.clone();
-        let result = blocking(move || {
-            let found = vision.job(&job_name)?;
-            let practice = found
-                .camera
-                .as_deref()
-                .is_some_and(|c| is_practice_camera(c) || c.starts_with("file:"));
-            vision
-                .detect_stamped(&job_name, tool)
-                .map(|(d, at)| (d, at, practice, found))
-        })
-        .await;
+        let result = match self.belt_of(&job, program).await {
+            Err(error) => Err(error),
+            Ok(ride) => blocking(move || {
+                let found = vision.job(&job_name)?;
+                let practice = found
+                    .camera
+                    .as_deref()
+                    .is_some_and(|c| is_practice_camera(c) || c.starts_with("file:"));
+                vision
+                    .detect_stamped(&job_name, tool)
+                    .map(|(d, at)| (d, at, practice, found))
+            })
+            .await
+            .and_then(|(detection, at, practice, found)| {
+                let time = self.devices.clock_at(at);
+                let belt = match ride {
+                    Some(ride) => {
+                        let travel = self.travel(&ride, time)?;
+                        let velocity = self.velocity(&ride, time);
+                        Some((ride, travel, velocity))
+                    }
+                    None => None,
+                };
+                Ok((detection, time, practice, found, belt))
+            }),
+        };
         let list = asked_list
             .clone()
             .or_else(|| result.as_ref().ok().map(|(d, ..)| d.list.clone()))
@@ -275,20 +460,20 @@ impl VisionExtension {
         let name = format!("VisionLists.{list}");
         let mut map = BTreeMap::new();
         match result {
-            Ok((mut detection, at, practice, found)) => {
-                let time = self.devices.clock_at(at);
+            Ok((mut detection, time, practice, found, belt)) => {
                 map.insert("Time".to_string(), moment(time));
-                if let Some(belt) = found.belt {
+                if let Some((ride, travel, velocity)) = &belt {
                     let key = format!("{}\u{1f}{}", found.id, list.to_ascii_lowercase());
                     let mut seen = self.seen.lock();
                     let memory = seen.entry(key).or_default();
                     let parts = std::mem::take(&mut detection.parts);
-                    let (mut fresh, known) = only_new(memory, parts, belt.velocity, time);
+                    let (mut fresh, known) = only_new(memory, parts, ride.direction, *travel, time);
                     if let Some(max) = found.output.max_parts {
                         fresh.truncate(max as usize);
                     }
                     detection.parts = fresh;
-                    map.insert("Belt".to_string(), belt_value(belt.velocity));
+                    map.insert("Belt".to_string(), belt_value(*velocity));
+                    map.insert("Travel".to_string(), number(*travel));
                     map.insert("Known".to_string(), VarValue::Number(known as f64));
                 }
                 map.insert("Status".to_string(), VarValue::Text("OK".into()));
@@ -317,8 +502,10 @@ impl VisionExtension {
                         unreachable!("a row is a map")
                     };
                     fields.insert("Time".to_string(), moment(time));
-                    if let Some(belt) = found.belt {
-                        fields.insert("Belt".to_string(), belt_value(belt.velocity));
+                    if let Some((_, travel, velocity)) = &belt {
+                        fields.insert("Belt".to_string(), belt_value(*velocity));
+                        fields.insert("Travel".to_string(), number(*travel));
+                        fields.insert("Job".to_string(), VarValue::Text(found.name.clone()));
                     }
                     map.insert(index.to_string(), VarValue::Map(fields));
                 }
@@ -368,7 +555,8 @@ impl VisionExtension {
         Ok(VarValue::Null)
     }
 
-    /// `waitForPart("P", "X", from[, to])`: wait until the part has ridden to `from`.
+    /// `waitForPart("P", "X", from[, to])`: wait until the part has ridden to `from`, then
+    /// put its position now (and the moment, and the belt velocity) into the item.
     async fn wait_for_part(&self, args: &[VarValue]) -> Result<VarValue> {
         let usage = "waitForPart needs a part, an axis and where to wait for it: waitForPart(\"P\", \"X\", -60, 40)";
         let item = text(args.first()).ok_or_else(|| Error::invalid(usage))?;
@@ -377,6 +565,7 @@ impl VisionExtension {
             Some("Y") => 1,
             _ => return Err(Error::invalid(usage)),
         };
+        let axis_name = if axis == 0 { "X" } else { "Y" };
         let from = number_of(args.get(2)).ok_or_else(|| Error::invalid(usage))?;
         let to = match args.get(3) {
             None | Some(VarValue::Null) => None,
@@ -388,35 +577,66 @@ impl VisionExtension {
                 "there is no part #{name}: read one with readDetection first"
             )));
         };
-        let (Some(time), Some(VarValue::Point3(belt))) =
-            (number_of(fields.get("Time")), fields.get("Belt"))
-        else {
-            return Err(Error::invalid(format!(
+        let not_on_belt = || {
+            Error::invalid(format!(
                 "#{name} is not on a conveyor: its vision job has no belt speed"
-            )));
+            ))
         };
-        let speed = if axis == 0 { belt.x } else { belt.y };
-        let start = number_of(fields.get(if axis == 0 { "X" } else { "Y" })).unwrap_or(0.0);
-        if speed.abs() < 1e-9 {
+        let travel0 = number_of(fields.get("Travel")).ok_or_else(not_on_belt)?;
+        let job = text(fields.get("Job")).ok_or_else(not_on_belt)?;
+        let belt = self.vision.job(&job)?.belt.ok_or_else(not_on_belt)?;
+        let belt = BeltRide::of(&job, &belt)?;
+        let start = [
+            number_of(fields.get("X")).unwrap_or(0.0),
+            number_of(fields.get("Y")).unwrap_or(0.0),
+        ];
+        let along = belt.direction[axis];
+        if along.abs() < 1e-6 {
             return Err(Error::invalid(format!(
-                "the belt of #{name} does not move along {}",
-                if axis == 0 { "X" } else { "Y" }
+                "the belt of #{name} does not move along {axis_name}"
             )));
         }
-        let at = |now: f64| start + speed * (now - time);
-        // Seconds until it gets to `from` (negative: it is past it).
-        let wait = (from - at(self.devices.clock_s())) / speed;
-        if wait > LONGEST_WAIT_S {
-            return Err(Error::invalid(format!(
-                "#{name} would take {wait:.0} s to reach {from}: is the belt speed right?"
-            )));
-        }
-        if wait > 0.0 {
-            tokio::time::sleep(Duration::from_secs_f64(wait)).await;
-        }
-        let now = at(self.devices.clock_s());
-        let missed = to.is_some_and(|to| (now - to) * speed.signum() > 0.0);
+        let sign = along.signum();
+        let at = |travel: f64| {
+            [
+                start[0] + belt.direction[0] * (travel - travel0),
+                start[1] + belt.direction[1] * (travel - travel0),
+            ]
+        };
+        let deadline = self.devices.clock_s() + LONGEST_WAIT_S;
+        let (now, travel) = loop {
+            let now = self.devices.clock_s();
+            let travel = self.travel(&belt, now)?;
+            // mm still to go along the axis (negative: past `from`).
+            let left = (from - at(travel)[axis]) * sign;
+            if left <= 1e-6 {
+                break (now, travel);
+            }
+            let speed = (self.velocity(&belt, now)[axis] * sign).max(0.0);
+            let eta = if speed > 1e-6 {
+                left / speed
+            } else {
+                f64::INFINITY
+            };
+            if now + eta.min(LONGEST_WAIT_S) > deadline {
+                return Err(Error::invalid(format!(
+                    "#{name} would not reach {axis_name} = {from} within {LONGEST_WAIT_S:.0} s: is the belt running, and its speed right?"
+                )));
+            }
+            let nap = match belt.ride {
+                Ride::Steady { .. } => eta,
+                Ride::Encoder { .. } => eta.min(ENCODER_LOOK_S),
+            };
+            tokio::time::sleep(Duration::from_secs_f64(nap.max(0.001))).await;
+        };
+        let position = at(travel);
+        let missed = to.is_some_and(|to| (position[axis] - to) * sign > 0.0);
         fields.insert("Missed".to_string(), VarValue::Number(missed as u8 as f64));
+        fields.insert("X".to_string(), number(position[0]));
+        fields.insert("Y".to_string(), number(position[1]));
+        fields.insert("Time".to_string(), moment(now));
+        fields.insert("Travel".to_string(), number(travel));
+        fields.insert("Belt".to_string(), belt_value(self.velocity(&belt, now)));
         self.put(&name, VarValue::Map(fields))?;
         Ok(VarValue::Null)
     }
@@ -428,9 +648,9 @@ impl ScriptExtension for VisionExtension {
         NAMES.iter().map(|n| n.to_string()).collect()
     }
 
-    async fn call(&self, _program: &str, name: &str, args: &[VarValue]) -> Result<VarValue> {
+    async fn call(&self, program: &str, name: &str, args: &[VarValue]) -> Result<VarValue> {
         match name.to_ascii_lowercase().as_str() {
-            "detect" => self.detect(args).await,
+            "detect" => self.detect(program, args).await,
             "readdetection" => self.read_detection(args),
             "waitforpart" => self.wait_for_part(args).await,
             other => Err(Error::unsupported(format!(
@@ -457,9 +677,10 @@ mod tests {
 
     #[test]
     fn a_belt_list_gives_each_part_once() {
-        let belt = [30.0, 0.0];
+        // Along +X at 30 mm/s: the belt has run 30 mm a second.
+        let belt = [1.0, 0.0];
         let mut memory = Vec::new();
-        let (fresh, known) = only_new(&mut memory, vec![part(1, -50.0, 0.0)], belt, 10.0);
+        let (fresh, known) = only_new(&mut memory, vec![part(1, -50.0, 0.0)], belt, 300.0, 10.0);
         assert_eq!((fresh.len(), known), (1, 0));
         // A second later it rode 30 mm: the same part. A new one came in behind it, and a
         // part of another kind where the first one would be is another part.
@@ -471,6 +692,7 @@ mod tests {
                 part(2, -20.0, 0.0),
             ],
             belt,
+            330.0,
             11.0,
         );
         assert_eq!(known, 1);
@@ -478,10 +700,12 @@ mod tests {
         assert_eq!(xs, [-80.0, -20.0]);
         // Hidden for a few pictures, it is still known; after that it is forgotten.
         for t in [12.0, 13.0, 14.0] {
-            assert!(only_new(&mut memory, Vec::new(), belt, t).0.is_empty());
+            assert!(only_new(&mut memory, Vec::new(), belt, 30.0 * t, t)
+                .0
+                .is_empty());
         }
         assert_eq!(memory.len(), 3);
-        only_new(&mut memory, Vec::new(), belt, 15.0);
+        only_new(&mut memory, Vec::new(), belt, 450.0, 15.0);
         assert!(memory.is_empty());
     }
 }

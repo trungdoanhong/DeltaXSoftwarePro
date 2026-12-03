@@ -18,6 +18,8 @@ interface Props {
   markers: readonly CalibrationPoint[];
   /** A point clicked but not added yet. */
   pending: [number, number] | null;
+  /** Chessboard corners found, frame pixels. */
+  corners?: readonly [number, number][];
   /** What the pointer does: drag a box, click a point, or nothing. */
   mode: "box" | "point" | "none";
   onBox?: (box: TeachBox) => void;
@@ -28,7 +30,7 @@ interface Props {
   children?: ReactNode;
 }
 
-export function Picture({ frame, parts, found, region, markers, pending, mode, onBox, onPoint, size, children }: Props) {
+export function Picture({ frame, parts, found, region, markers, pending, corners = [], mode, onBox, onPoint, size, children }: Props) {
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
   // Frame pixels per screen pixel, to draw text and marks at a steady size.
@@ -96,6 +98,14 @@ export function Picture({ frame, parts, found, region, markers, pending, mode, o
             </g>
           );
         })}
+
+        {corners.length ? (
+          <g className="vis-corners">
+            {corners.map(([u, v], i) => (
+              <circle key={i} cx={u} cy={v} r={(i === 0 ? 5 : 3.5) * zoom} data-first={i === 0 || undefined} />
+            ))}
+          </g>
+        ) : null}
 
         {markers.map((m, i) => (
           <g key={i} className={m.check ? "vis-marker check" : "vis-marker"}>

@@ -80,10 +80,11 @@ pub fn propose(frame: &Frame, job: &VisionJob, sample: TeachBox) -> Result<Teach
         width: width / scale,
         length: length / scale,
         tolerance: 0.25,
+        size_mm: None,
         enabled: true,
     };
     let window = Window::of(frame, job.region.as_ref(), scale);
-    let found = find_part(frame, &part, window, scale)
+    let found = find_part(frame, &part, window, scale, None)
         .iter()
         .filter(|f| f.unclear.is_none())
         .count() as u32;

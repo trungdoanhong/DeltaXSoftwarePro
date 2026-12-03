@@ -15,6 +15,9 @@ use base64::Engine as _;
 use deltax_contract::*;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+
+/// How far the practice belt has run at a moment, mm; `None` when the source does not know.
+pub type BeltDrive = Arc<dyn Fn(tokio::time::Instant) -> Option<f64> + Send + Sync>;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -67,6 +70,9 @@ pub struct VisionService {
     scene: Scene,
     /// When the practice belt started.
     belt_started: tokio::time::Instant,
+    belt_drive: Mutex<Option<BeltDrive>>,
+    /// The practice cameras show the practice chessboard instead of the table.
+    practice_board: std::sync::atomic::AtomicBool,
     frames: AtomicU64,
     /// The last picture of every camera: what the user is looking at when they teach.
     last: Mutex<HashMap<String, Arc<Shot>>>,
@@ -88,6 +94,8 @@ impl VisionService {
             inner: Mutex::new(Inner::default()),
             scene: Scene::new(),
             belt_started: tokio::time::Instant::now(),
+            belt_drive: Mutex::new(None),
+            practice_board: std::sync::atomic::AtomicBool::new(false),
             frames: AtomicU64::new(0),
             last: Mutex::new(HashMap::new()),
             files: Mutex::new(HashMap::new()),
@@ -103,15 +111,38 @@ impl VisionService {
 
     /// The parts on the practice belt at `at` (tests compare where a robot picks with this).
     pub fn belt_parts(&self, at: tokio::time::Instant) -> Vec<belt::BeltPart> {
-        belt::parts_at(self.belt_time(at))
+        belt::parts_after(self.belt_run(at))
     }
 
-    fn belt_time(&self, at: tokio::time::Instant) -> f64 {
-        if at >= self.belt_started {
+    /// Let the practice belt run as `drive` says (mm run at a moment; `None` = it does not
+    /// know, the belt then runs on the clock). The engine drives it from the practice belt
+    /// job's encoder, so a simulated conveyor moves it.
+    pub fn drive_practice_belt(&self, drive: BeltDrive) {
+        *self.belt_drive.lock() = Some(drive);
+    }
+
+    /// Lay the practice chessboard on the practice table (both practice cameras see it), or
+    /// take it away.
+    pub fn show_practice_board(&self, on: bool) {
+        self.practice_board.store(on, Ordering::Relaxed);
+    }
+
+    pub fn practice_board_shown(&self) -> bool {
+        self.practice_board.load(Ordering::Relaxed)
+    }
+
+    /// How far the practice belt has run at `at`, mm.
+    fn belt_run(&self, at: tokio::time::Instant) -> f64 {
+        let drive = self.belt_drive.lock().clone();
+        if let Some(run) = drive.and_then(|drive| drive(at)) {
+            return run;
+        }
+        let t = if at >= self.belt_started {
             (at - self.belt_started).as_secs_f64()
         } else {
             -(self.belt_started - at).as_secs_f64()
-        }
+        };
+        t * belt::BELT_VELOCITY[0]
     }
 
     /// Switch to the project in `dir`: read its `vision.json`, or start empty.
@@ -184,6 +215,7 @@ impl VisionService {
             cameras,
             setups: inner.stored.setups.clone(),
             jobs: inner.stored.jobs.clone(),
+            practice_board: self.practice_board_shown(),
         }
     }
 
@@ -291,7 +323,8 @@ impl VisionService {
         let calibration = calib::solved(calibration);
         let mut inner = self.inner.lock();
         inner.stored.setups.retain(|s| s.camera != camera);
-        if !calibration.points.is_empty() {
+        // A chessboard alone is kept too: the marks that place it come next.
+        if !calibration.points.is_empty() || calibration.board.is_some() {
             inner.stored.setups.push(CameraSetup {
                 camera: camera.to_string(),
                 calibration: calibration.clone(),
@@ -382,7 +415,47 @@ impl VisionService {
                 (job, shot)
             }
         };
-        teach::propose(&shot.frame, &job, sample)
+        let mut proposal = teach::propose(&shot.frame, &job, sample)?;
+        if let Some(camera) = job.camera.as_deref() {
+            proposal.part.size_mm = self.size_mm(camera, &shot.frame, &job, &proposal.part, sample);
+        }
+        Ok(proposal)
+    }
+
+    /// A part's short and long side in mm, measured on the blob in `sample` (job-image
+    /// pixels) through the camera's calibration; `None` without one.
+    fn size_mm(
+        &self,
+        camera: &str,
+        frame: &Frame,
+        job: &VisionJob,
+        part: &VisionPart,
+        sample: TeachBox,
+    ) -> Option<[f64; 2]> {
+        let mapping = self.fit_for(camera, frame)?;
+        let scale = detect::job_scale(frame, job);
+        let region = VisionRegion {
+            x: sample.x,
+            y: sample.y,
+            width: sample.width,
+            height: sample.height,
+        };
+        let window = detect::Window::of(frame, Some(&region), scale);
+        let middle = [
+            (sample.x + sample.width / 2.0) * scale,
+            (sample.y + sample.height / 2.0) * scale,
+        ];
+        let blob = detect::find_part(frame, part, window, scale, None)
+            .into_iter()
+            .min_by(|a, b| {
+                let d = |f: &FoundPart| (f.u - middle[0]).hypot(f.v - middle[1]);
+                d(a).total_cmp(&d(b))
+            })?;
+        let at = [blob.u, blob.v];
+        let angle = blob.angle.unwrap_or(0.0);
+        let a = mapping.length_mm(at, angle, blob.length);
+        let b = mapping.length_mm(at, angle + 90.0, blob.width);
+        Some([a.min(b), a.max(b)])
     }
 
     /// What a program gets: a new picture, the parts that may be picked, in pick order, in
@@ -416,7 +489,7 @@ impl VisionService {
                 PickOrder::ByX => x,
                 PickOrder::ByY => y,
                 PickOrder::Largest => -(f.width * f.length),
-                PickOrder::FirstToLeave => match job.belt {
+                PickOrder::FirstToLeave => match &job.belt {
                     // Furthest along the belt first.
                     Some(belt) if belt.velocity[0].hypot(belt.velocity[1]) > 0.0 => {
                         -(x * belt.velocity[0] + y * belt.velocity[1])
@@ -427,7 +500,7 @@ impl VisionService {
         };
         parts.sort_by(|a, b| key(a).total_cmp(&key(b)));
         // On a belt the parts listed before are left out first, then the list is cut.
-        if let (Some(max), None) = (job.output.max_parts, job.belt) {
+        if let (Some(max), None) = (job.output.max_parts, &job.belt) {
             parts.truncate(max as usize);
         }
         let detection = Detection {
@@ -464,6 +537,8 @@ impl VisionService {
         if belt {
             job.belt = Some(Belt {
                 velocity: belt::BELT_VELOCITY,
+                encoder: None,
+                encoder_scale: 1.0,
             });
             job.output = JobOutput {
                 list: "BeltParts".to_string(),
@@ -545,11 +620,14 @@ impl VisionService {
         tool: Option<[f64; 2]>,
         at: tokio::time::Instant,
     ) -> Result<Frame> {
+        if is_practice_camera(camera) && self.practice_board.load(Ordering::Relaxed) {
+            return Ok(self.scene.render_board(tool));
+        }
         if camera == SIM_CAMERA {
             return Ok(self.scene.render(tool));
         }
         if camera == SIM_BELT_CAMERA {
-            return Ok(belt::render(&self.scene, self.belt_time(at), tool));
+            return Ok(belt::render(&self.scene, self.belt_run(at), tool));
         }
         if let Some(path) = camera.strip_prefix("file:") {
             return self.picture_file(path);
@@ -585,7 +663,7 @@ impl VisionService {
     }
 
     /// Pixels of `frame` → robot mm, when the camera is calibrated.
-    fn fit_for(&self, camera: &str, frame: &Frame) -> Option<calib::Matrix> {
+    fn fit_for(&self, camera: &str, frame: &Frame) -> Option<calib::Mapping> {
         let inner = self.inner.lock();
         let calibration = &inner
             .stored
@@ -593,34 +671,41 @@ impl VisionService {
             .iter()
             .find(|s| s.camera == camera)?
             .calibration;
-        let fit = calibration.fit.as_ref()?;
-        let scale = match calibration.image_size {
-            Some([w, _]) if w > 0 => frame.width as f64 / w as f64,
-            _ => 1.0,
-        };
-        Some(calib::for_scale(&fit.matrix, scale))
+        Some(calib::mapping(calibration)?.for_width(frame.width))
+    }
+
+    /// Find a chessboard in a new picture of `camera` and fit it (lens and plane). Nothing is
+    /// stored: the calibration step saves it with its points.
+    pub fn find_board(
+        &self,
+        camera: &str,
+        spec: BoardSpec,
+        tool: Option<[f64; 2]>,
+    ) -> Result<BoardCalibration> {
+        let frame = self.capture(camera, tool, tokio::time::Instant::now())?;
+        calib::board_calibration(&frame, spec).map_err(Error::invalid)
     }
 }
 
 /// The parts of `job` on `frame`, with robot coordinates when there is a calibration.
-fn locate(frame: &Frame, job: &VisionJob, fit: Option<&calib::Matrix>) -> Vec<FoundPart> {
-    let mut found = detect::find(frame, job);
+fn locate(frame: &Frame, job: &VisionJob, fit: Option<&calib::Mapping>) -> Vec<FoundPart> {
+    let mut found = detect::find(frame, job, fit);
     let Some(m) = fit else {
         return found;
     };
     for part in &mut found {
         let at = [part.u, part.v];
-        let [x, y] = calib::apply(m, at);
+        let [x, y] = m.apply(at);
         part.x = Some(x);
         part.y = Some(y);
         match part.angle {
             Some(angle) => {
-                part.length_mm = Some(calib::length_mm(m, at, angle, part.length));
-                part.width_mm = Some(calib::length_mm(m, at, angle + 90.0, part.width));
-                part.angle_robot = Some(calib::angle_robot(m, at, angle));
+                part.length_mm = Some(m.length_mm(at, angle, part.length));
+                part.width_mm = Some(m.length_mm(at, angle + 90.0, part.width));
+                part.angle_robot = Some(m.angle_robot(at, angle));
             }
             None => {
-                let size = calib::mm_per_px(m, at);
+                let size = m.mm_per_px(at);
                 part.length_mm = Some(part.length * size);
                 part.width_mm = Some(part.width * size);
             }

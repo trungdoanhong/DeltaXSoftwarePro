@@ -469,7 +469,10 @@ fn initial_state_has_exactly_the_part_of_the_kind() {
         let wanted = [
             info.kind == DeviceKind::Robot,
             info.kind == DeviceKind::Conveyor,
-            info.kind == DeviceKind::Encoder,
+            // A conveyor board with an encoder input (its profile has `[encoder]`) also
+            // tracks the encoder on its belt.
+            info.kind == DeviceKind::Encoder
+                || ["x-conveyor", "desktop-conveyor"].contains(&info.id.as_str()),
             info.kind == DeviceKind::Slider,
         ];
         assert_eq!(parts, wanted, "{}", info.id);

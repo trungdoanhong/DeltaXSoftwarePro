@@ -15,9 +15,12 @@ import type {
   VisionPart,
 } from "../types";
 import { db, delay, fail, now, type VisionApi } from "./state";
-import { applyMatrix, solved } from "./vision/calib";
+import { applyMatrix, boardCalibration, solved } from "./vision/calib";
 import {
   angleOnScreen,
+  boardCorners,
+  PRACTICE_BOARD,
+  renderBoard,
   BELT_VELOCITY,
   beltItems,
   beltPicture,
@@ -51,6 +54,9 @@ interface Store {
 
 const stores = new Map<string, Store>();
 let frames = 0;
+/** The practice cameras show the chessboard instead of parts. */
+let practiceBoard = false;
+const practiceCamera = (camera: string) => camera === SIM_CAMERA || camera === SIM_BELT_CAMERA;
 
 function store(): Store {
   let found = stores.get(db.project.path);
@@ -371,9 +377,11 @@ function setCalibration(camera: string, input: Calibration): Calibration {
   });
   const s = store();
   s.setups = s.setups.filter((x) => x.camera !== camera);
-  if (calibration.points.length) s.setups.push({ camera, calibration });
+  if (calibration.points.length || calibration.board) s.setups.push({ camera, calibration });
   return copy(calibration);
 }
+
+const calibrated = (camera: string) => Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
 
 function teach(job: VisionJob, box: { x: number; y: number; width: number; height: number }): TeachProposal {
   if (box.width < 6 || box.height < 6) fail("invalidArgument", "Draw a box around one part: this box is too small.");
@@ -392,6 +400,7 @@ function teach(job: VisionJob, box: { x: number; y: number; width: number; heigh
       shape: "any",
       width: Math.min(box.width, box.height) / scale,
       length: Math.max(box.width, box.height) / scale,
+      sizeMm: null,
     };
     return { part, found: 0, quality: "poor" };
   }
@@ -402,6 +411,8 @@ function teach(job: VisionJob, box: { x: number; y: number; width: number; heigh
     shape: inside.item.shape.kind === "disc" ? "circle" : "any",
     width: size.width / scale,
     length: size.length / scale,
+    // Calibrated: the size on the table too, as the core measures it.
+    sizeMm: calibrated(cameraOf(job)) ? [size.width * SCENE.mmPerPx, size.length * SCENE.mmPerPx] : null,
   };
   const found = find({ ...job, parts: [part] }).filter((f) => !f.unclear).length;
   return { part, found, quality: found > 0 ? "good" : "poor" };
@@ -442,12 +453,13 @@ function practice(belt: boolean): VisionJob {
     mirrored: false,
     robot: null,
     imageSize: [SCENE.width, SCENE.height],
+    board: null,
     fit: null,
     updatedMs: null,
   });
   if (belt) {
     job.camera = camera;
-    job.belt = { velocity: [...BELT_VELOCITY] };
+    job.belt = { velocity: [...BELT_VELOCITY], encoder: null, encoderScale: 1 };
     job.output = { list: "BeltParts", order: "firstToLeave", maxParts: null };
   }
   return saveJob(job);
@@ -466,7 +478,7 @@ export const visionMock: VisionApi = {
       const name = file ? (job.camera.split(/[\\/]/).pop() ?? job.camera) : job.camera.replace(/^usb:/, "");
       cameras.push({ id: job.camera, name, kind: file ? "file" : "usb" });
     }
-    return copy({ cameras, setups: s.setups, jobs: s.jobs });
+    return copy({ cameras, setups: s.setups, jobs: s.jobs, practiceBoard });
   },
   visionSaveJob: async (job) => saveJob(job),
   visionDeleteJob: async (id) => {
@@ -482,10 +494,13 @@ export const visionMock: VisionApi = {
     if (!job.imageSize) job.imageSize = [SCENE.width, SCENE.height];
     const calibrated = Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
     const at = now();
+    const board = practiceBoard && practiceCamera(camera);
     const picture =
       options?.image === false
         ? ""
-        : camera === SIM_BELT_CAMERA
+        : board
+          ? renderBoard(tool(), options?.maxWidth)
+          : camera === SIM_BELT_CAMERA
           ? renderItems(beltPicture(beltTime(at)), tool(), options?.maxWidth)
           : renderScene(tool(), options?.maxWidth);
     return {
@@ -495,7 +510,7 @@ export const visionMock: VisionApi = {
       width: SCENE.width,
       height: SCENE.height,
       jpeg: picture,
-      found: options?.detect === false ? [] : find(job, at),
+      found: options?.detect === false || board ? [] : find(job, at),
       tookMs: 4,
       sharpness: 62,
       clipped: 0,
@@ -513,4 +528,22 @@ export const visionMock: VisionApi = {
     return copy(detection);
   },
   visionPractice: async (belt) => practice(belt ?? false),
+  visionFindBoard: async (camera, spec) => {
+    await delay(40);
+    if (!(spec.cols >= 2 && spec.rows >= 2 && spec.squareMm > 0))
+      fail("invalidArgument", "Give the board's inner corners (2 or more each way) and its square size.");
+    const wanted = spec.cols * spec.rows;
+    if (!practiceBoard || !practiceCamera(camera))
+      fail("invalidArgument", `only 0 of the ${wanted} chessboard corners were found: show the whole board, sharp, without glare`);
+    if (spec.cols !== PRACTICE_BOARD.cols || spec.rows !== PRACTICE_BOARD.rows)
+      fail("invalidArgument", "the corners found do not form the chessboard given: check its number of corners");
+    // The mock measures in the board's own squares: a wrong square size shows as a board scale far from 1.
+    const found = boardCalibration(boardCorners(), spec, [SCENE.width, SCENE.height]);
+    if (!found) fail("invalidArgument", "The corners found do not fit a flat board.");
+    return found;
+  },
+  visionPracticeBoard: async (on) => {
+    practiceBoard = on;
+    return visionMock.visionState();
+  },
 };

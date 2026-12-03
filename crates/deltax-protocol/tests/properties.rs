@@ -1676,9 +1676,11 @@ fn noise_from_the_device_completes_nothing_by_itself() {
                 kind == DeviceKind::Slider,
                 "{profile}"
             );
+            // Conveyor boards with an encoder input track it too.
             assert_eq!(
                 state.encoder.is_some(),
-                kind == DeviceKind::Encoder,
+                kind == DeviceKind::Encoder
+                    || ["x-conveyor", "desktop-conveyor"].contains(&profile),
                 "{profile}"
             );
         }

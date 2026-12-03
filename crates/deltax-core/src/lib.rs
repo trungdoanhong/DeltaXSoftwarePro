@@ -97,6 +97,7 @@ impl Engine {
         devices.replace_all(project.devices()).await;
         let vision = Arc::new(VisionService::new());
         vision.open(Path::new(&project.info().path));
+        vision.drive_practice_belt(vision_ext::practice_belt_drive(&vision, &devices));
         let workers = WorkerPool::new(RuntimeContext {
             bus: bus.clone(),
             devices: devices.clone(),
@@ -784,6 +785,28 @@ impl Engine {
             vision_ext::sim_tool(&self.devices),
         );
         vision_ext::blocking(move || vision.detect(&job, tool)).await
+    }
+
+    /// Find a printed chessboard in a picture of `camera`: the camera → table mapping and its
+    /// lens. Saves nothing; the calibration carries it once stored.
+    pub async fn vision_find_board(
+        &self,
+        camera: &str,
+        spec: BoardSpec,
+    ) -> Result<BoardCalibration> {
+        let (vision, camera, tool) = (
+            self.vision.clone(),
+            camera.to_string(),
+            vision_ext::sim_tool(&self.devices),
+        );
+        vision_ext::blocking(move || vision.find_board(&camera, spec, tool)).await
+    }
+
+    /// Show a chessboard on the practice cameras instead of parts.
+    pub fn vision_practice_board(&self, on: bool, origin: CommandOrigin) -> Result<VisionState> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.show_practice_board(on);
+        Ok(self.vision.state())
     }
 
     /// Where the parts on the practice belt are at `at` (tests compare picks with it).

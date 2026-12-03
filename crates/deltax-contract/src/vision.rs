@@ -54,6 +54,9 @@ pub enum FitKind {
     Affine,
     /// 4 points or more: a tilted camera (plane to plane).
     Homography,
+    /// A chessboard maps the camera onto the table (lens included); 2 points or more place
+    /// the table in robot coordinates (turn, scale, shift).
+    Board,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -72,6 +75,45 @@ pub struct CalibrationFit {
     pub check_max_mm: Option<f64>,
     /// Size of one pixel in the middle of the points, mm.
     pub mm_per_px: f64,
+    /// Lens distortion `[k1, k2]` the matrix expects removed first (from the chessboard).
+    #[serde(default)]
+    pub lens: Option<[f64; 2]>,
+    /// With a chessboard: robot mm per board mm. Far from 1, the square size typed is wrong
+    /// or the printer scaled the board.
+    #[serde(default)]
+    pub board_scale: Option<f64>,
+}
+
+/// A printed chessboard: `cols` × `rows` inner corners (where four squares meet).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardSpec {
+    pub cols: u32,
+    pub rows: u32,
+    /// Side of one square as printed, mm (measure it).
+    pub square_mm: f64,
+}
+
+/// The camera mapped onto the table by one picture of a chessboard lying on it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardCalibration {
+    pub spec: BoardSpec,
+    /// Size of the picture the board was found in.
+    pub image_size: [u32; 2],
+    /// Inner corners in that picture, row by row, pixels.
+    pub corners: Vec<[f64; 2]>,
+    /// Radial lens distortion `[k1, k2]` about the picture centre.
+    pub lens: [f64; 2],
+    /// Ideal (undistorted) pixels → board mm.
+    pub matrix: [[f64; 3]; 3],
+    /// Corner errors after the fit, mm.
+    pub rms_mm: f64,
+    pub max_mm: f64,
+    /// Size of one pixel at the board centre, mm.
+    pub mm_per_px: f64,
+    /// Share of the picture diagonal the board spans (small boards cannot measure the lens).
+    pub coverage: f64,
 }
 
 /// The camera → robot mapping of one camera. Belongs to the camera, shared by every job.
@@ -90,7 +132,11 @@ pub struct Calibration {
     /// Size of the raw image the points were taken on.
     #[serde(default)]
     pub image_size: Option<[u32; 2]>,
-    /// Worked out by the core from `points`; `None` with fewer than 2 fit points.
+    /// The chessboard that maps the camera onto the table. With it, `points` are only the
+    /// 2 or more marks that place the table in robot coordinates.
+    #[serde(default)]
+    pub board: Option<BoardCalibration>,
+    /// Worked out by the core from `points` (and `board`); `None` with fewer than 2 fit points.
     #[serde(default)]
     pub fit: Option<CalibrationFit>,
     #[serde(default)]
@@ -158,6 +204,10 @@ pub struct VisionPart {
     pub length: f64,
     /// Allowed difference in size, 0.3 = ±30 %.
     pub tolerance: f64,
+    /// Short and long side in mm, when it was taught on a calibrated camera: sizes are then
+    /// compared in mm (a tilted camera sees far parts smaller).
+    #[serde(default)]
+    pub size_mm: Option<[f64; 2]>,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
@@ -241,11 +291,24 @@ pub struct VisionJob {
 }
 
 /// How the parts of a job move.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Belt {
-    /// Belt velocity in robot coordinates, mm/s (X, Y).
+    /// Belt velocity in robot coordinates, mm/s (X, Y). With an encoder only its direction
+    /// counts: the encoder says how far and how fast the belt runs.
     pub velocity: [f64; 2],
+    /// The encoder (device id) on this belt, reporting positions in mm. `None`: the belt is
+    /// taken to run steadily at `velocity`.
+    #[serde(default)]
+    pub encoder: Option<DeviceId>,
+    /// Belt mm per encoder unit: 1 when the encoder is set up in mm, −1 when it counts
+    /// down while the belt runs along `velocity`.
+    #[serde(default = "one")]
+    pub encoder_scale: f64,
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 /// Why a blob that looks like a part is not given to programs.
@@ -398,4 +461,8 @@ pub struct VisionState {
     /// Calibrations, one per camera that has one.
     pub setups: Vec<CameraSetup>,
     pub jobs: Vec<VisionJob>,
+    /// The practice cameras show a printed chessboard instead of parts (to practise the
+    /// chessboard calibration).
+    #[serde(default)]
+    pub practice_board: bool,
 }

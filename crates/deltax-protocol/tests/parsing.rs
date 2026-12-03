@@ -883,11 +883,13 @@ fn encoder_position_follows_the_reports() {
     // The time of a report is stamped by the runtime, which has the clock.
     assert_eq!(rig.encoder().updated_at, None);
 
-    // On the conveyor profile the same lines are understood but there is no encoder state.
+    // The conveyor profile tracks the encoder on its own belt too (vision follows it).
     let mut belt = Rig::new(XC);
     assert_eq!(belt.hear("P0:5.32"), LineClass::Unsolicited);
-    assert_eq!(belt.send("M317", &["P0:5.32"]).1, End::Ok);
-    assert!(belt.state.encoder.is_none());
+    assert_eq!(belt.state.encoder.as_ref().unwrap().position, Some(5.32));
+    assert_eq!(belt.send("M317", &["P0:7.5"]).1, End::Ok);
+    assert_eq!(belt.state.encoder.as_ref().unwrap().position, Some(7.5));
+    assert!(belt.state.conveyor.is_some());
 }
 
 #[test]

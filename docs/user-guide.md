@@ -347,8 +347,9 @@ first time, the system asks whether the app may use the camera: allow it. Check 
 - **Where to look**: press **Draw the area** and drag a box to leave out everything that is
   not the table.
 
-Fix the camera firmly, looking straight down at the table. If it moves afterwards, calibrate
-again.
+Fix the camera firmly, ideally looking straight down at the table. A camera that looks at
+an angle, or has a wide lens, works too with the chessboard calibration (step 3). If the
+camera moves afterwards, calibrate again.
 
 ### 2. Parts
 
@@ -383,6 +384,28 @@ for picking with a vacuum cup.
 
 The app never moves the robot here: you move it, the app reads where it is.
 
+**With a chessboard (tilted camera, wide lens).** Touched points alone assume a flat picture:
+a wide lens bends straight lines, and between the points the error grows. Choose **Chessboard
++ 2 points** instead:
+
+1. Print a chessboard (for example 10 × 7 squares of 20–30 mm) and glue it to something
+   rigid. Measure one square with a ruler: printers often scale the page.
+2. Lay it flat where the parts will be, covering as much of the picture as you can. Type its
+   **inner corners** (the points where four squares meet: 9 × 6 for 10 × 7 squares) and the
+   **square size**, then press **Find the board**. Dots mark the corners found; the pink one
+   is where the board starts.
+3. The result shows the corner error, the **lens bend** it measured and how much of the
+   picture the board covers. Below about a third of the picture the lens bend cannot be
+   measured: use a bigger board or bring the camera closer for this step.
+4. Take the board away if you like, then touch **two marks** far apart with the robot, as
+   above (two board corners are fine). Add a third as a check point.
+
+The result also shows the **board scale**: robot mm per board mm. It should be 1.000; far from
+it means the square size typed is wrong or the print was scaled. Parts taught after this
+calibration keep their size in mm, so a part far from a tilted camera (which looks smaller) is
+still recognised. The practice camera can show a chessboard to try this: tick **Show the
+practice chessboard** (9 × 6, 15 mm).
+
 ### 4. Output
 
 Choose the **list name** programs will read, the **order** of the parts (nearest to the
@@ -391,7 +414,8 @@ robot's centre, by X, by Y, or largest first) and, if you want, the most parts t
 
 If the parts ride on a conveyor, tick **The parts ride on a conveyor** and give the belt
 speed along robot X and Y in mm/s (see *Parts on a running conveyor* below). The order
-**Soonest to leave the belt first** then puts first the part that will leave first.
+**Soonest to leave the belt first** then puts first the part that will leave first. If the
+belt has an encoder, choose it under **Encoder on the belt**.
 
 ### 5. Run
 
@@ -444,7 +468,8 @@ both:
   and `Belt`, the belt velocity. X and Y are where the part lay **at that moment**.
 - `waitForPart("P", "X", from, to)` waits until part `P` has ridden to `from` along robot X
   (or `"Y"`). If it is already past `to` when the wait starts, it does not wait and sets
-  `#VisionItems.P.Missed` to 1: too late, skip it.
+  `#VisionItems.P.Missed` to 1: too late, skip it. When it returns, `X`, `Y` and `Time` of
+  the part are updated to where it is at that moment.
 - `SYNC #VisionItems.P.Belt AT #VisionItems.P.Time` makes the robot follow the part from the
   moment of its picture, so the part's X and Y can be used as they are.
 
@@ -474,10 +499,24 @@ does exactly this; start it on the practice belt.
   robot miss parts more the longer it waits.
 - **Choose the pick window** (`from` … `to`) inside the robot's reach and leave room: the
   robot needs time to get down to the part.
-- The camera and the belt must run steadily: a belt that speeds up or slows down is not
-  followed. An encoder on the belt is not used yet.
+- Without an encoder the belt must run steadily at the speed given: a belt that speeds up
+  or slows down is not followed.
+
+**With an encoder on the belt.** An X Encoder on the belt, or the encoder input of the X
+Conveyor that drives it, tells how far the belt has really moved. Choose it in step 4 under
+**Encoder on the belt** and set the **scale**: belt mm per encoder unit (1 when the encoder
+already counts in mm, −1 when it counts the other way). The velocity you typed then only
+gives the **direction** of the belt; how far parts have gone comes from the encoder.
+
+- The encoder must be connected in the app. While the job runs, the app asks it for its
+  position every 50 ms (it turns that on itself if needed).
+- Put the encoder in a mode that reports a position in mm (on the X Conveyor, the encoder's
+  position mode), and do not reset its position while parts are being picked.
+- Each picture is stamped with the encoder position at the moment it was taken; `waitForPart`
+  and `SYNC … AT` then follow the real belt, also when it slows down or stops.
 - So far measured on the simulator and the practice belt only: a Delta X 3 picked 6 parts
-  in a row, within 0.07 mm of each. **Try it on the simulator first, then on the real
+  in a row, within 0.07 mm of each; with the belt running at 24 mm/s instead of the 30 mm/s
+  typed and the X Conveyor's encoder chosen, still within 0.06 mm. **Try it on the simulator first, then on the real
   robot at a low belt speed with the vacuum off.**
 
 ---

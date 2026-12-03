@@ -59,6 +59,21 @@ been run on real hardware yet.**
   camera has only been seen to give a live picture (an iPhone used as a camera on macOS,
   1280 × 720); finding parts under real light, calibrating and picking with a real robot
   have not been tried yet, and neither have cameras on Windows and Linux.
+- Vision calibration with a printed chessboard. One picture of the board measures how the
+  camera looks at the table (tilt, perspective) and the bend of its lens; two marks touched
+  with the robot then place the table in robot coordinates. Parts taught on such a camera
+  keep their size in mm, so they are still recognised far from a tilted camera. The result
+  shows the lens bend, how much of the picture the board covers and the board scale (a wrong
+  square size or a scaled print shows there). The practice cameras can show a chessboard.
+  **Measured on a modelled camera only** (25° tilt, a wide-angle lens bend): within 0.01 mm
+  over the whole picture, against 11.6 mm for six touched points without the lens. Not yet
+  tried with a real camera and a printed board.
+- Vision on a belt with an encoder. A belt job can name an encoder (an X Encoder, or the X
+  Conveyor's encoder input) with a scale; every picture is then stamped with the belt's
+  position and `waitForPart` / `SYNC … AT` follow how far the belt really went, also when it
+  runs at another speed or stops. The app turns on the encoder's 50 ms position reports
+  while waiting. `waitForPart` now also updates the part's `X`, `Y` and `Time`. **Measured
+  on simulators only**: belt at 24 mm/s while the job said 30, 6 parts picked within 0.06 mm.
 - Vision on a running conveyor. A job can carry the belt velocity; `detect` then lists only
   parts no earlier picture listed, each with the moment of its picture (`Time`) and the belt
   velocity (`Belt`). `SYNC (vx, vy, vz) AT t` follows a part from that moment, and
@@ -66,7 +81,7 @@ been run on real hardware yet.**
   it is already past). A *Soonest to leave the belt first* order, a practice belt (parts
   riding across the practice camera at 30 mm/s), a *Pick from a moving belt* example and a
   guide section. **Measured on the Delta X 3 simulator only**: 6 parts picked in a row, the
-  tool within 0.07 mm of each part at the bottom. No encoder yet: the belt must run at a
+  tool within 0.07 mm of each part at the bottom. Without an encoder the belt must run at a
   steady, known speed.
 - The console is no longer open by default (it is under *+ Add panel*).
 - A user guide ([docs/user-guide.md](docs/user-guide.md)), with a section on moving

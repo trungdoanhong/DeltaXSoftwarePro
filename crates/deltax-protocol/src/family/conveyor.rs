@@ -317,8 +317,11 @@ impl Conveyor {
                 encoder: Some(EncoderState::default()),
                 ..DeviceState::default()
             },
+            // A conveyor board with an encoder input tracks it too: vision follows the
+            // belt by it.
             _ => DeviceState {
                 conveyor: Some(ConveyorState::default()),
+                encoder: self.encoder.as_ref().map(|_| EncoderState::default()),
                 ..DeviceState::default()
             },
         }
@@ -483,8 +486,10 @@ impl Protocol for Conveyor {
                     .and_then(|group| group.as_str().parse::<f64>().ok())
                     .filter(|value| value.is_finite());
                 if let (Some(encoder), Some(value)) = (state.encoder.as_mut(), value) {
-                    // The time of the report is stamped by the runtime: this layer has no clock.
+                    // The time of the report is stamped by the runtime (this layer has no
+                    // clock): an empty `updated_at` tells it this is a fresh report.
                     encoder.position = Some(value);
+                    encoder.updated_at = None;
                 }
             }
             Some(Cn::Restarted) => *state = self.fresh(),

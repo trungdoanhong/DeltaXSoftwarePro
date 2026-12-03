@@ -1,9 +1,15 @@
 // Step 3 — Calibration: pairs of "this pixel is this robot position". The user moves the
 // robot themselves (jog, or by hand); this step only reads where it is. The calibration
-// belongs to the camera and is kept in pixels of the raw picture. OWNER: ui-vision.
+// belongs to the camera and is kept in pixels of the raw picture. With a printed
+// chessboard, one picture maps the camera onto the table (tilt and lens included) and two
+// marks are enough to place the table in robot coordinates. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import type { Calibration, CalibrationPoint, VisionFrame } from "../../api/types";
+import { api } from "../../api";
+import { toApiError } from "../../api/errors";
+import type { ApiError, BoardSpec, Calibration, CalibrationPoint, CameraInfo, VisionFrame } from "../../api/types";
+import { ErrorNote } from "../../components/ErrorNote";
+import { Segmented } from "../../components/Segmented";
 import { formatCoord } from "../../components/format";
 import { NumberField } from "../../components/NumberField";
 import { useT } from "../../i18n";
@@ -14,6 +20,10 @@ import { emptyCalibration, fitPointCount, fitQuality, pointsNeeded } from "./mod
 
 interface Props {
   calibration: Calibration | undefined;
+  camera: CameraInfo | undefined;
+  /** The practice cameras show the chessboard instead of parts. */
+  practiceBoard: boolean;
+  setPracticeBoard: (on: boolean) => void;
   frame: VisionFrame | null;
   /** The spot clicked on the picture, frame pixels. */
   pending: [number, number] | null;
@@ -25,9 +35,17 @@ const QUALITY = { good: "ok", fair: "warn", poor: "bad" } as const;
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const mm = (value: number) => `${value.toFixed(2)} mm`;
 
-export function CalibrationStep({ calibration, frame, pending, setPending, save }: Props) {
+/** The board of the practice cameras; a fine first guess for a printed one too. */
+const DEFAULT_BOARD: BoardSpec = { cols: 9, rows: 6, squareMm: 15 };
+
+export function CalibrationStep(props: Props) {
+  const { calibration, camera, practiceBoard, setPracticeBoard, frame, pending, setPending, save } = props;
   const t = useT();
   const cal = calibration ?? emptyCalibration();
+  const [method, setMethod] = useState<"points" | "board">(cal.board ? "board" : "points");
+  useEffect(() => {
+    if (cal.board) setMethod("board");
+  }, [cal.board]);
   const active = useUi((s) => s.activeDevice);
   const robots = useDevices().filter((d) => d.config.kind === "robot" && d.connection === "connected");
   const [picked, setPicked] = useState<string | null>(null);
@@ -75,7 +93,33 @@ export function CalibrationStep({ calibration, frame, pending, setPending, save 
 
   return (
     <div className="vis-step">
-      <p className="vis-note lead">{t("vision.calib.intro")}</p>
+      <Segmented
+        label={t("vision.calib.method")}
+        value={method}
+        options={[
+          { value: "points", label: t("vision.calib.method.points") },
+          { value: "board", label: t("vision.calib.method.board"), title: t("vision.calib.method.board.hint") },
+        ]}
+        onChange={(next) => {
+          setMethod(next);
+          // Back to points alone: the board stops counting (find it again to bring it back).
+          if (next === "points" && cal.board) save({ ...cal, board: null });
+        }}
+      />
+
+      {method === "board" ? (
+        <BoardCard
+          cal={cal}
+          camera={camera}
+          practiceBoard={practiceBoard}
+          setPracticeBoard={setPracticeBoard}
+          save={(board) =>
+            save({ ...cal, board, imageSize: cal.points.length && cal.imageSize ? cal.imageSize : board?.imageSize ?? cal.imageSize })
+          }
+        />
+      ) : null}
+
+      <p className="vis-note lead">{t(method === "board" ? "vision.calib.board.marks" : "vision.calib.intro")}</p>
 
       {robots.length === 0 ? (
         <p className="vis-note">{t("vision.calib.noRobot")}</p>
@@ -179,9 +223,8 @@ export function CalibrationStep({ calibration, frame, pending, setPending, save 
             <strong>{t("vision.calib.fit")}</strong>
             <span className={`chip ${QUALITY[quality]}`}>{t(`vision.calib.quality.${quality}`)}</span>
           </div>
+          <span className="small muted">{t(`vision.calib.fit.${fit.kind}`)}</span>
           <dl className="vis-facts">
-            <dt>{t(`vision.calib.fit.${fit.kind}`)}</dt>
-            <dd />
             <dt>{t("vision.calib.fit.rms")}</dt>
             <dd className="mono">{mm(fit.rmsMm)}</dd>
             <dt>{t("vision.calib.fit.max")}</dt>
@@ -190,7 +233,16 @@ export function CalibrationStep({ calibration, frame, pending, setPending, save 
             <dd className="mono">{fit.checkMaxMm === null ? "—" : mm(fit.checkMaxMm)}</dd>
             <dt>{t("vision.calib.fit.scale")}</dt>
             <dd className="mono">{fit.mmPerPx.toFixed(4)} mm/px</dd>
+            {fit.boardScale !== null ? (
+              <>
+                <dt title={t("vision.calib.fit.boardScale.hint")}>{t("vision.calib.fit.boardScale")}</dt>
+                <dd className="mono">{fit.boardScale.toFixed(4)}</dd>
+              </>
+            ) : null}
           </dl>
+          {fit.boardScale !== null && Math.abs(fit.boardScale - 1) > 0.02 ? (
+            <p className="vis-note warn">{t("vision.calib.fit.boardScale.off", { pct: (Math.abs(fit.boardScale - 1) * 100).toFixed(1) })}</p>
+          ) : null}
           {fit.checkMaxMm === null ? <p className="vis-note">{t("vision.calib.fit.noCheck")}</p> : null}
           {quality === "poor" ? <p className="vis-note warn">{t("vision.calib.poorHint")}</p> : null}
         </div>
@@ -201,7 +253,7 @@ export function CalibrationStep({ calibration, frame, pending, setPending, save 
       ) : null}
       <p className="vis-note">{t("vision.calib.shared")}</p>
 
-      {cal.points.length > 0 ? (
+      {cal.points.length > 0 || cal.board ? (
         <div className="row">
           <button
             type="button"
@@ -210,12 +262,98 @@ export function CalibrationStep({ calibration, frame, pending, setPending, save 
             onClick={() => {
               if (!sure) return setSure(true);
               setSure(false);
-              change([], { mirrored: false });
+              change([], { mirrored: false, board: null });
             }}
           >
-            {sure ? t("vision.calib.clearSure") : t("vision.calib.clear")}
+            {sure ? t("vision.calib.clearSure") : t(cal.board ? "vision.calib.clearAll" : "vision.calib.clear")}
           </button>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The chessboard: its size, finding it in the picture, what it measured. */
+function BoardCard(props: {
+  cal: Calibration;
+  camera: CameraInfo | undefined;
+  practiceBoard: boolean;
+  setPracticeBoard: (on: boolean) => void;
+  save: (board: Calibration["board"]) => void;
+}) {
+  const { cal, camera, practiceBoard, setPracticeBoard, save } = props;
+  const t = useT();
+  const board = cal.board;
+  const [spec, setSpec] = useState<BoardSpec>(board?.spec ?? DEFAULT_BOARD);
+  const [finding, setFinding] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const practice = camera?.kind === "simulated";
+
+  const find = async () => {
+    if (!camera) return;
+    setFinding(true);
+    setError(null);
+    try {
+      save(await api.visionFindBoard(camera.id, spec));
+    } catch (e) {
+      setError(toApiError(e));
+    } finally {
+      setFinding(false);
+    }
+  };
+
+  return (
+    <div className="card vis-board">
+      <p className="vis-note">{t("vision.calib.board.intro")}</p>
+      <div className="row vis-wrap">
+        <span className="label">{t("vision.calib.board.corners")}</span>
+        <CommitNumber value={spec.cols} width="64px" label={t("vision.calib.board.cols")} onCommit={(v) => v !== null && setSpec({ ...spec, cols: Math.round(v) })} />
+        <span aria-hidden>×</span>
+        <CommitNumber value={spec.rows} width="64px" label={t("vision.calib.board.rows")} onCommit={(v) => v !== null && setSpec({ ...spec, rows: Math.round(v) })} />
+      </div>
+      <div className="row">
+        <span className="label">{t("vision.calib.board.square")}</span>
+        <CommitNumber value={spec.squareMm} unit="mm" width="96px" label={t("vision.calib.board.square")} onCommit={(v) => v !== null && setSpec({ ...spec, squareMm: v })} />
+      </div>
+      <p className="small muted">{t("vision.calib.board.cornersHint")}</p>
+      {practice ? (
+        <label className="row small">
+          <input type="checkbox" checked={practiceBoard} onChange={(e) => setPracticeBoard(e.target.checked)} />
+          {t("vision.calib.board.practice")}
+        </label>
+      ) : null}
+      <div className="row">
+        <button type="button" className="btn primary sm" disabled={!camera || finding} onClick={() => void find()}>
+          {finding ? t("vision.calib.board.finding") : t(board ? "vision.calib.board.again" : "vision.calib.board.find")}
+        </button>
+        {board ? (
+          <button type="button" className="btn ghost sm" onClick={() => save(null)}>
+            {t("vision.calib.board.remove")}
+          </button>
+        ) : null}
+      </div>
+      {error ? <ErrorNote error={error} /> : null}
+      {board ? (
+        <>
+          <dl className="vis-facts">
+            <dt>{t("vision.calib.board.found")}</dt>
+            <dd className="mono">
+              {board.spec.cols} × {board.spec.rows} · {board.spec.squareMm} mm
+            </dd>
+            <dt>{t("vision.calib.board.rms")}</dt>
+            <dd className="mono">{mm(board.rmsMm)}</dd>
+            <dt title={t("vision.calib.board.lens.hint")}>{t("vision.calib.board.lens")}</dt>
+            <dd className="mono">
+              k1 {board.lens[0].toFixed(4)} · k2 {board.lens[1].toFixed(4)}
+            </dd>
+            <dt>{t("vision.calib.board.coverage")}</dt>
+            <dd className="mono">{Math.round(board.coverage * 100)}%</dd>
+            <dt>{t("vision.calib.fit.scale")}</dt>
+            <dd className="mono">{board.mmPerPx.toFixed(4)} mm/px</dd>
+          </dl>
+          {board.coverage < 0.35 ? <p className="vis-note warn">{t("vision.calib.board.small")}</p> : null}
+          {board.rmsMm > 0.3 ? <p className="vis-note warn">{t("vision.calib.board.rough")}</p> : null}
+        </>
       ) : null}
     </div>
   );

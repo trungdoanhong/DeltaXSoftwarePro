@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, VisionJob } from "../types";
 import { BELT_PRACTICE_JOB, beltPartsAt, mockDetect, PRACTICE_JOB, SIM_BELT_CAMERA, SIM_CAMERA, visionMock as api } from "./vision";
 import { fitCalibration } from "./vision/calib";
-import { SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
+import { boardToRobot, SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
 
 async function rejection(promise: Promise<unknown>): Promise<ApiError> {
   try {
@@ -160,5 +160,43 @@ describe("mock vision slice", () => {
         expect(beltPartsAt(at).some((i) => Math.hypot(i.x - part.x!, i.y - part.y!) < 0.01)).toBe(true);
       }
     });
+  });
+
+  it("a chessboard and two marks calibrate the practice camera", async () => {
+    const spec = { cols: 9, rows: 6, squareMm: 15 };
+    expect((await rejection(api.visionFindBoard(SIM_CAMERA, spec))).message).toMatch(/corners were found/);
+    expect((await api.visionPracticeBoard(true)).practiceBoard).toBe(true);
+    expect((await rejection(api.visionFindBoard(SIM_CAMERA, { ...spec, cols: 8 }))).message).toMatch(/number of corners/);
+    const board = await api.visionFindBoard(SIM_CAMERA, spec);
+    expect(board.corners).toHaveLength(54);
+    // The picture shows the board, nothing to pick.
+    await api.visionPractice();
+    expect((await api.visionFrame(PRACTICE_JOB, { image: false })).found).toEqual([]);
+
+    const mark = (bx: number, by: number, check = false) => {
+      const robot = boardToRobot(bx, by);
+      return { image: toPixel(robot[0], robot[1]), robot, check };
+    };
+    const calibration = {
+      points: [mark(0, 0), mark(120, 75), mark(120, 0, true)],
+      mirrored: false,
+      robot: null,
+      imageSize: board.imageSize,
+      board,
+      fit: null,
+      updatedMs: null,
+    };
+    const stored = await api.visionSetCalibration(SIM_CAMERA, calibration);
+    expect(stored.fit?.kind).toBe("board");
+    expect(stored.fit?.boardScale).toBeCloseTo(1, 6);
+    expect(stored.fit?.checkMaxMm).toBeLessThan(1e-6);
+    // A square size typed wrong shows as a board scale far from 1.
+    const wrong = await api.visionFindBoard(SIM_CAMERA, { ...spec, squareMm: 20 });
+    const off = await api.visionSetCalibration(SIM_CAMERA, { ...calibration, board: wrong });
+    expect(off.fit?.boardScale).toBeCloseTo(0.75, 6);
+    // A board alone is kept: the marks come next.
+    await api.visionSetCalibration(SIM_CAMERA, { ...calibration, points: [] });
+    expect((await api.visionState()).setups.find((s) => s.camera === SIM_CAMERA)?.calibration.board).not.toBeNull();
+    await api.visionPracticeBoard(false);
   });
 });

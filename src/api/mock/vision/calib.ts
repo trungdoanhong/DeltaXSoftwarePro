@@ -1,7 +1,7 @@
 // Camera → robot fit of the mock backend. The core fits a plane-to-plane mapping from four
 // points; the mock stops at skew and scale (an affine fit by least squares), which is exact
 // for its own camera, and reports the same numbers the core does. OWNER: ui-vision.
-import type { Calibration, CalibrationFit, CalibrationPoint } from "../../types";
+import type { BoardCalibration, BoardSpec, Calibration, CalibrationFit, CalibrationPoint } from "../../types";
 
 type Matrix = number[][];
 
@@ -109,9 +109,69 @@ export function fitCalibration(points: CalibrationPoint[], mirrored: boolean): C
     residualsMm: points.map(error),
     checkMaxMm: checks.length ? Math.max(...checks) : null,
     mmPerPx: Math.sqrt(Math.abs(matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0])),
+    lens: null,
+    boardScale: null,
+  };
+}
+
+const multiply = (a: Matrix, b: Matrix): Matrix => a.map((row) => [0, 1, 2].map((j) => row.reduce((s, v, k) => s + v * b[k][j], 0)));
+
+/** The board found at `corners` (pixels, row by row): its pixel → board mm mapping. The mock camera has no lens. */
+export function boardCalibration(corners: [number, number][], spec: BoardSpec, imageSize: [number, number]): BoardCalibration | null {
+  const points = corners.map((image, i) => ({
+    image,
+    robot: [(i % spec.cols) * spec.squareMm, Math.floor(i / spec.cols) * spec.squareMm] as [number, number],
+    check: false,
+  }));
+  const matrix = affine(points);
+  if (!matrix) return null;
+  const xs = corners.map((c) => c[0]);
+  const ys = corners.map((c) => c[1]);
+  const span = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  return {
+    spec,
+    imageSize,
+    corners,
+    lens: [0, 0],
+    matrix,
+    rmsMm: 0.01,
+    maxMm: 0.02,
+    mmPerPx: Math.sqrt(Math.abs(matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0])),
+    coverage: span / Math.hypot(imageSize[0], imageSize[1]),
+  };
+}
+
+/** The board maps pixels onto the table; the points (2 or more) place the table in robot mm. */
+function fitOnBoard(board: BoardCalibration, points: CalibrationPoint[]): CalibrationFit | null {
+  const onBoard = points.map((p) => ({ ...p, image: applyMatrix(board.matrix, p.image[0], p.image[1]) }));
+  const used = onBoard.filter((p) => !p.check);
+  if (used.length < 2) return null;
+  // Board and robot are both right-handed seen from above: no mirror.
+  const place = similarity(used, true);
+  if (!place) return null;
+  const matrix = multiply(place, board.matrix);
+  const error = (p: CalibrationPoint) => {
+    const [x, y] = applyMatrix(matrix, p.image[0], p.image[1]);
+    return Math.hypot(x - p.robot[0], y - p.robot[1]);
+  };
+  const fitErrors = points.filter((p) => !p.check).map(error);
+  const checks = points.filter((p) => p.check).map(error);
+  return {
+    kind: "board",
+    matrix,
+    rmsMm: Math.sqrt(fitErrors.reduce((s, e) => s + e * e, 0) / fitErrors.length),
+    maxMm: Math.max(...fitErrors),
+    residualsMm: points.map(error),
+    checkMaxMm: checks.length ? Math.max(...checks) : null,
+    mmPerPx: Math.sqrt(Math.abs(matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0])),
+    lens: board.lens,
+    boardScale: Math.hypot(place[0][0], place[1][0]),
   };
 }
 
 export function solved(calibration: Calibration): Calibration {
-  return { ...calibration, fit: fitCalibration(calibration.points, calibration.mirrored) };
+  const fit = calibration.board
+    ? fitOnBoard(calibration.board, calibration.points)
+    : fitCalibration(calibration.points, calibration.mirrored);
+  return { ...calibration, fit };
 }

@@ -1,9 +1,12 @@
 //! Finding parts in a picture: a mask per part (colour or brightness), the connected blobs
 //! of that mask, and the blobs whose size fits the part.
 //!
-//! Everything here is in pixels of the frame. Robot coordinates are added by the service
-//! from the camera's calibration.
+//! Everything here is in pixels of the frame, except the size check of a part taught on a
+//! calibrated camera: that one is in mm, so a part far from a tilted camera, which looks
+//! smaller, is still the right size. Robot coordinates are added by the service from the
+//! camera's calibration.
 
+use crate::calib::Mapping;
 use crate::frame::{hsv, hue_distance, luma, Frame};
 use deltax_contract::{Finder, FoundPart, PartShape, Unclear, VisionJob, VisionPart, VisionRegion};
 
@@ -290,12 +293,12 @@ pub fn fold_angle(degrees: f64) -> f64 {
 }
 
 /// The parts of `job` on `frame`, clear ones and unclear ones, without robot coordinates.
-pub fn find(frame: &Frame, job: &VisionJob) -> Vec<FoundPart> {
+pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<FoundPart> {
     let scale = job_scale(frame, job);
     let window = Window::of(frame, job.region.as_ref(), scale);
     let mut found: Vec<FoundPart> = Vec::new();
     for part in job.parts.iter().filter(|p| p.enabled) {
-        for candidate in find_part(frame, part, window, scale) {
+        for candidate in find_part(frame, part, window, scale, mapping) {
             // Two parts may claim the same blob: the better fit keeps it.
             let near = found.iter().position(|other| {
                 let reach = 0.5 * other.width.min(candidate.width);
@@ -319,27 +322,58 @@ fn better(a: &FoundPart, b: &FoundPart) -> bool {
     }
 }
 
-/// The blobs of one part inside `window`.
-pub fn find_part(frame: &Frame, part: &VisionPart, window: Window, scale: f64) -> Vec<FoundPart> {
-    let (want_w, want_l) = (
+/// Short and long side in mm of `blob` (in `window`) through `mapping`.
+pub fn blob_mm(blob: &Blob, window: Window, mapping: &Mapping) -> (f64, f64) {
+    let at = [blob.cx + window.x0 as f64, blob.cy + window.y0 as f64];
+    let a = mapping.length_mm(at, blob.angle, blob.length);
+    let b = mapping.length_mm(at, blob.angle + 90.0, blob.width);
+    (a.min(b), a.max(b))
+}
+
+/// The blobs of one part inside `window`. With `mapping` and the part's size in mm, sizes
+/// are compared in mm.
+pub fn find_part(
+    frame: &Frame,
+    part: &VisionPart,
+    window: Window,
+    scale: f64,
+    mapping: Option<&Mapping>,
+) -> Vec<FoundPart> {
+    let in_px = (
         (part.width * scale).max(1.0),
         (part.length * scale).max(1.0),
     );
+    let sizing = mapping
+        .zip(part.size_mm)
+        .filter(|(_, [w, l])| *w > 0.0 && *l > 0.0);
+    let (want_w, want_l) = match sizing {
+        Some((_, [w, l])) => (w, l),
+        None => in_px,
+    };
     let want_area = want_w * want_l;
     let tolerance = part.tolerance.clamp(0.02, 0.95);
-    let min_area = ((want_area * 0.05) as usize).max(12);
+    let min_area = ((in_px.0 * in_px.1 * 0.05) as usize).max(12);
     let mask = mask(frame, &part.finder, window);
     let (w, h) = (window.width(), window.height());
     let mut out = Vec::new();
     for blob in blobs(&mask, w, h, min_area) {
-        let size_error =
-            ((blob.width - want_w).abs() / want_w).max((blob.length - want_l).abs() / want_l);
-        let box_area = blob.width * blob.length;
+        let (blob_w, blob_l) = match sizing {
+            Some((mapping, _)) => blob_mm(&blob, window, mapping),
+            None => (blob.width, blob.length),
+        };
+        let size_error = ((blob_w - want_w).abs() / want_w).max((blob_l - want_l).abs() / want_l);
+        let box_area = blob_w * blob_l;
+        // Round as it lies on the table: a disc seen at an angle is an ellipse on screen.
+        let fill = blob.area / (blob.width * blob.length).max(1.0);
+        let round = match sizing {
+            Some(_) => blob_w / blob_l >= 0.82 && (0.68..=0.88).contains(&fill),
+            None => blob.round,
+        };
         let at_edge = blob.min_x == 0
             || blob.min_y == 0
             || blob.max_x as usize + 1 >= w
             || blob.max_y as usize + 1 >= h;
-        let shape_ok = part.shape != PartShape::Circle || blob.round;
+        let shape_ok = part.shape != PartShape::Circle || round;
         let too_big_from = want_area * (1.0 + tolerance) * (1.0 + tolerance);
         // A blob the edge cuts is never a clear part, even when what is left still looks
         // the right size: its centre is off by what is missing (a part riding into view).
@@ -354,7 +388,7 @@ pub fn find_part(frame: &Frame, part: &VisionPart, window: Window, scale: f64) -
         } else {
             continue;
         };
-        let round = blob.round && unclear.is_none();
+        let round = round && unclear.is_none();
         out.push(FoundPart {
             part: part.id,
             name: part.name.clone(),
@@ -420,6 +454,7 @@ mod tests {
             width,
             length,
             tolerance: 0.3,
+            size_mm: None,
             enabled: true,
         }
     }
@@ -446,6 +481,7 @@ mod tests {
         let found = find(
             &frame,
             &job(vec![part(1, RED, PartShape::Circle, 31.0, 31.0)]),
+            None,
         );
         assert_eq!(found.len(), 2, "{found:?}");
         let mut centres: Vec<(f64, f64)> = found.iter().map(|f| (f.u, f.v)).collect();
@@ -473,6 +509,7 @@ mod tests {
             let found = find(
                 &frame,
                 &job(vec![part(1, dark, PartShape::Any, 30.0, 80.0)]),
+                None,
             );
             assert_eq!(found.len(), 1, "{degrees}: {found:?}");
             let angle = found[0].angle.expect("a bar has a direction");
@@ -496,6 +533,7 @@ mod tests {
         let found = find(
             &frame,
             &job(vec![part(1, RED, PartShape::Circle, 31.0, 31.0)]),
+            None,
         );
         let clear: Vec<_> = found.iter().filter(|f| f.unclear.is_none()).collect();
         assert_eq!(clear.len(), 1, "{found:?}");
@@ -510,14 +548,14 @@ mod tests {
         disc(&mut frame, 500.0, 360.0, 30.0, [210, 40, 30]);
         // Taught on a 320 × 240 image: sizes and region are in those pixels.
         let mut job = job(vec![part(1, RED, PartShape::Circle, 31.0, 31.0)]);
-        assert_eq!(find(&frame, &job).len(), 2);
+        assert_eq!(find(&frame, &job, None).len(), 2);
         job.region = Some(VisionRegion {
             x: 0.0,
             y: 0.0,
             width: 160.0,
             height: 240.0,
         });
-        let found = find(&frame, &job);
+        let found = find(&frame, &job, None);
         assert_eq!(found.len(), 1);
         assert!((found[0].u - 160.0).abs() < 0.5);
     }
@@ -536,6 +574,7 @@ mod tests {
                 part(1, RED, PartShape::Circle, 31.0, 31.0),
                 part(2, bright, PartShape::Any, 40.0, 40.0),
             ]),
+            None,
         );
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].part, 1);

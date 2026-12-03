@@ -73,7 +73,7 @@ export const PRIMITIVES: PrimitiveSpec[] = [
     "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label (and .Time, .Belt on a conveyor).",
     'readDetection("Parts", #i, "P")'),
   primitive("waitForPart", "waitForPart(\"item\", \"X\" | \"Y\", from[, to])", 3, 4, "GS1917",
-    "On a conveyor: wait until part #VisionItems.<item> has ridden to `from` along robot X or Y. #VisionItems.<item>.Missed becomes 1 when it is already past `to`: too late to pick.",
+    "On a conveyor: wait until part #VisionItems.<item> has ridden to `from` along robot X or Y (by the belt encoder when the job has one), then put where it is now into its X, Y and Time. #VisionItems.<item>.Missed becomes 1 when it is already past `to`: too late to pick.",
     'waitForPart("P", "X", -60, 40)'),
   primitive("syncDelay", "syncDelay(robot, milliseconds)", 2, 2, "GS1912",
     "Wait while the robot keeps following the conveyor.", "syncDelay(robot0, 200)", false),

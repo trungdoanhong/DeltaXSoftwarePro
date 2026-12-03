@@ -687,7 +687,8 @@ export interface CalibrationPoint {
   check: boolean;
 }
 
-export type FitKind = "similarity" | "affine" | "homography";
+/** `board`: a chessboard maps the camera onto the table (lens included), 2+ points place it. */
+export type FitKind = "similarity" | "affine" | "homography" | "board";
 
 export interface CalibrationFit {
   kind: FitKind;
@@ -700,6 +701,35 @@ export interface CalibrationFit {
   /** Largest error among the check points; null without check points. */
   checkMaxMm: number | null;
   mmPerPx: number;
+  /** Lens `[k1, k2]` the board measured; null without a board. */
+  lens: [number, number] | null;
+  /** Robot mm per board mm; far from 1: wrong square size or the print was scaled. */
+  boardScale: number | null;
+}
+
+/** A printed chessboard: `cols` × `rows` inner corners (where four squares meet). */
+export interface BoardSpec {
+  cols: number;
+  rows: number;
+  /** Side of one square as printed, mm. */
+  squareMm: number;
+}
+
+/** The camera mapped onto the table by one picture of a chessboard lying on it. */
+export interface BoardCalibration {
+  spec: BoardSpec;
+  imageSize: [number, number];
+  /** Inner corners, row by row, pixels. */
+  corners: [number, number][];
+  /** Radial lens distortion `[k1, k2]`. */
+  lens: [number, number];
+  /** Ideal (undistorted) pixels → board mm. */
+  matrix: number[][];
+  rmsMm: number;
+  maxMm: number;
+  mmPerPx: number;
+  /** Share of the picture diagonal the board spans. */
+  coverage: number;
 }
 
 /** The camera → robot mapping of one camera, shared by every job on it. */
@@ -709,6 +739,8 @@ export interface Calibration {
   mirrored: boolean;
   robot: DeviceId | null;
   imageSize: [number, number] | null;
+  /** With a chessboard, `points` are only the 2+ marks that place the table. */
+  board: BoardCalibration | null;
   /** Worked out by the core; null with fewer than 2 fit points. */
   fit: CalibrationFit | null;
   updatedMs: number | null;
@@ -739,6 +771,8 @@ export interface VisionPart {
   length: number;
   /** Allowed difference in size, 0.3 = ±30 %. */
   tolerance: number;
+  /** Short and long side in mm when taught on a calibrated camera: sizes are compared in mm. */
+  sizeMm: [number, number] | null;
   enabled: boolean;
 }
 
@@ -773,8 +807,12 @@ export interface VisionJob {
 
 /** How the parts of a job move. */
 export interface Belt {
-  /** Belt velocity in robot coordinates, mm/s (X, Y). */
+  /** Belt velocity in robot coordinates, mm/s (X, Y). With an encoder only its direction counts. */
   velocity: [number, number];
+  /** The encoder (device id) on this belt, reporting mm; null = the belt runs steadily at `velocity`. */
+  encoder: DeviceId | null;
+  /** Belt mm per encoder unit: 1, or −1 when it counts down while the belt runs along `velocity`. */
+  encoderScale: number;
 }
 
 export type Unclear = "tooBig" | "atEdge";
@@ -857,6 +895,8 @@ export interface VisionState {
   cameras: CameraInfo[];
   setups: CameraSetup[];
   jobs: VisionJob[];
+  /** The practice cameras show a chessboard instead of parts. */
+  practiceBoard: boolean;
 }
 
 // ───────────── events ─────────────

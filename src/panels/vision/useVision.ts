@@ -23,6 +23,8 @@ export interface Vision {
   deleteJob: (id: string) => Promise<void>;
   setCalibration: (camera: string, calibration: Calibration) => Promise<void>;
   practice: (belt?: boolean) => Promise<VisionJob | null>;
+  /** Show the chessboard on the practice cameras (or the parts again). */
+  practiceBoard: (on: boolean) => Promise<void>;
 }
 
 export function useVision(): Vision {
@@ -96,7 +98,8 @@ export function useVision(): Vision {
         setState((s) => {
           if (!s) return s;
           const rest = s.setups.filter((x) => x.camera !== camera);
-          return { ...s, setups: saved.points.length ? [...rest, { camera, calibration: saved }] : rest };
+          const kept = saved.points.length > 0 || saved.board !== null;
+          return { ...s, setups: kept ? [...rest, { camera, calibration: saved }] : rest };
         });
         setRevision((n) => n + 1);
       } catch (e) {
@@ -119,7 +122,18 @@ export function useVision(): Vision {
     }
   }, [reload]);
 
-  return { state, error, revision, reload, saveJob, deleteJob, setCalibration, practice };
+  /** Show the chessboard on the practice cameras (or the parts again). */
+  const practiceBoard = useCallback(async (on: boolean) => {
+    try {
+      const next = await api.visionPracticeBoard(on);
+      setState(next);
+      setRevision((n) => n + 1);
+    } catch (e) {
+      ui.toastError(e);
+    }
+  }, []);
+
+  return { state, error, revision, reload, saveJob, deleteJob, setCalibration, practice, practiceBoard };
 }
 
 export interface Picture {

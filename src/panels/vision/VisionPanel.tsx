@@ -154,6 +154,9 @@ export function VisionPanel(_props: PanelProps) {
     step === "calibration"
       ? (calibration?.points ?? []).map((p) => ({ ...p, image: [p.image[0] * calZoom, p.image[1] * calZoom] }))
       : [];
+  const board = step === "calibration" ? calibration?.board : null;
+  const boardZoom = frame && board ? frame.width / board.imageSize[0] : 1;
+  const corners: [number, number][] = board ? board.corners.map(([u, v]) => [u * boardZoom, v * boardZoom]) : [];
   const mode = step === "parts" || (step === "image" && drawing) ? "box" : step === "calibration" ? "point" : "none";
 
   const onBox = async (box: TeachBox) => {
@@ -271,6 +274,7 @@ export function VisionPanel(_props: PanelProps) {
                 found={found}
                 region={region}
                 markers={markers}
+                corners={corners}
                 pending={step === "calibration" ? pending : null}
                 mode={mode}
                 size={size}
@@ -323,6 +327,9 @@ export function VisionPanel(_props: PanelProps) {
             job.camera ? (
               <CalibrationStep
                 calibration={calibration}
+                camera={vision.state.cameras.find((c) => c.id === job.camera)}
+                practiceBoard={vision.state?.practiceBoard ?? false}
+                setPracticeBoard={(on) => void vision.practiceBoard(on)}
                 frame={frame}
                 pending={pending}
                 setPending={setPending}

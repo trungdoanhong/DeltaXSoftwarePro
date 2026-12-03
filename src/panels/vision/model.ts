@@ -120,7 +120,7 @@ export function emptyJob(name: string): VisionJob {
 }
 
 export function emptyCalibration(): Calibration {
-  return { points: [], mirrored: false, robot: null, imageSize: null, fit: null, updatedMs: null };
+  return { points: [], mirrored: false, robot: null, imageSize: null, board: null, fit: null, updatedMs: null };
 }
 
 /**
@@ -135,8 +135,15 @@ export function jobScale(job: VisionJob, calibration: Calibration | null | undef
   return taught && calibrated ? (fit.mmPerPx * calibrated) / taught : fit.mmPerPx;
 }
 
-/** A part's short and long side, in mm when the camera is calibrated, else in pixels. */
+/**
+ * A part's short and long side: as measured on the table when it was taught on a calibrated
+ * camera, else in mm through the camera's scale, else in pixels.
+ */
 export function partSize(part: VisionPart, scale: number | null): { width: number; length: number; unit: "mm" | "px" } {
+  if (part.sizeMm) {
+    const [w, l] = part.sizeMm;
+    return { width: Math.round(w * 10) / 10, length: Math.round(l * 10) / 10, unit: "mm" };
+  }
   if (scale === null) return { width: Math.round(part.width), length: Math.round(part.length), unit: "px" };
   const mm = (px: number) => Math.round(px * scale * 10) / 10;
   return { width: mm(part.width), length: mm(part.length), unit: "mm" };

@@ -57,8 +57,8 @@ modes = { output = 0, position = 1, velocity = 2, input = 3 }
 stop = ["M311 0", "M315 P"]
 connect_queries = ["M315"]
 
-# The board's own encoder input. Encoder actions work on this profile too; the reported
-# position is tracked only on a device of kind encoder.
+# The board's own encoder input. Encoder actions work on this profile too, and the reported
+# position is tracked (vision follows a belt by it).
 [encoder]
 report = '^P0:(-?\d+(?:\.\d+)?)$'
 period_min_ms = 50
