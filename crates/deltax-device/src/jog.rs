@@ -86,7 +86,7 @@ async fn segment_done(tickets: &mut Vec<Ticket>) -> bool {
 }
 
 impl Shared {
-    pub(crate) fn jog_start(
+    pub(crate) async fn jog_start(
         &self,
         request: JogHoldRequest,
         origin: CommandOrigin,
@@ -105,6 +105,10 @@ impl Shared {
         let dev = self.find(&request.device)?;
         // One hold per device: a new one replaces the old one.
         self.end_holds(Some(&request.device));
+
+        // The hold keeps the turn of typed actions until it ends: a step or a Go to asked
+        // meanwhile is worked out after its last segment (see `Dev::actions`).
+        let turn = dev.action_turn().await?;
 
         // Subscribe before the first move is admitted, so that no cell change is missed.
         let mut cell_changes = self.cell_epoch.subscribe();
@@ -174,6 +178,7 @@ impl Shared {
             tickets,
             group,
             cell_changes,
+            turn,
         ));
         Ok(lease)
     }
@@ -261,6 +266,8 @@ async fn run_hold(
     mut tickets: Vec<Ticket>,
     mut group: u64,
     mut cell_changes: watch::Receiver<u64>,
+    // Let go when the hold ends.
+    _turn: tokio::sync::OwnedMutexGuard<()>,
 ) {
     let max_at = Instant::now() + Duration::from_millis(JOG_MAX_MS);
     let reason: String = loop {
@@ -299,6 +306,13 @@ async fn run_hold(
     };
     hold.ended.store(true, Ordering::SeqCst);
     shared.jogs.lock().holds.remove(&hold.id);
+    // The turn is given back once the last segment is settled (done, or taken back): its
+    // closing `G90` may still be waiting behind the move on the wire.
+    for ticket in &mut tickets {
+        if let Some(done) = ticket.done.as_mut() {
+            let _ = done.await;
+        }
+    }
     shared.log(
         Some(&hold.device),
         LogDir::Info,

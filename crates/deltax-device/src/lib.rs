@@ -329,7 +329,7 @@ impl DeviceManager {
         request: JogHoldRequest,
         origin: CommandOrigin,
     ) -> Result<JogLease> {
-        self.shared.jog_start(request, origin)
+        self.shared.jog_start(request, origin).await
     }
 
     /// Keep the hold alive. `notFound` when the lease expired or was stopped.
@@ -572,6 +572,8 @@ impl DeviceGateway for DeviceManager {
         action: DeviceAction,
         origin: CommandOrigin,
     ) -> Result<ActionOutcome> {
+        // Worked out only once the action before it is done (see `Dev::actions`).
+        let _turn = self.shared.find(device)?.action_turn().await?;
         let group = self.shared.new_group();
         let (dev, tickets) =
             self.shared

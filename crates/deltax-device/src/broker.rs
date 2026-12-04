@@ -17,6 +17,7 @@ use deltax_contract::{
 };
 use parking_lot::Mutex;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{oneshot, watch, Notify};
@@ -29,6 +30,15 @@ pub(crate) struct Dev {
     pub(crate) core: Mutex<Core>,
     /// Wakes the session task: the queue, a stop request or a close request changed.
     pub(crate) wake: Notify,
+    /// The turn of typed actions (a jog step, Go to, Home…): one at a time, from the moment
+    /// it is turned into lines until its last line is done. An action's lines are worked
+    /// out from the state the device is in, and lines still waiting in the queue are not in
+    /// that state yet: a step pressed while the one before is still moving was written
+    /// without its `G91 … G90` (the robot looked relative between the two) and ran as an
+    /// absolute move. A hold-to-jog keeps the turn for as long as it lasts.
+    pub(crate) actions: Arc<tokio::sync::Mutex<()>>,
+    /// Stops requested so far: an action that waited for its turn across a stop is dropped.
+    pub(crate) stops: AtomicU64,
 }
 
 impl Dev {
@@ -37,7 +47,20 @@ impl Dev {
             id: config.id.clone(),
             core: Mutex::new(Core::new(config)),
             wake: Notify::new(),
+            actions: Arc::new(tokio::sync::Mutex::new(())),
+            stops: AtomicU64::new(0),
         })
+    }
+
+    /// Wait for the turn of typed actions. Fails, `cancelled`, when the device was stopped
+    /// while waiting: what was asked before the stop does not run after it.
+    pub(crate) async fn action_turn(&self) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+        let stops = self.stops.load(Ordering::SeqCst);
+        let turn = self.actions.clone().lock_owned().await;
+        if self.stops.load(Ordering::SeqCst) != stops {
+            return Err(cancelled("cancelled: the device was stopped"));
+        }
+        Ok(turn)
     }
 }
 
@@ -743,6 +766,7 @@ impl Shared {
         origin: &CommandOrigin,
         reason: &str,
     ) -> Option<StopWait> {
+        dev.stops.fetch_add(1, Ordering::SeqCst);
         let wait = {
             let mut guard = dev.core.lock();
             let core = &mut *guard;

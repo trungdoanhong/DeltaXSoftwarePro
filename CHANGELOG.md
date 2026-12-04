@@ -143,6 +143,15 @@ been run on real hardware yet.**
 
 ### Fixed
 
+- Jog steps pressed faster than the robot moves went wrong, sometimes backwards: a step
+  pressed while the one before was still moving was sent without its `G91 … G90` and ran
+  as an absolute move (+10 mm went *to* X 10), and its reach was checked from where the
+  robot stood before the steps still waiting. Each step (and Go to, Home and the other
+  actions of the control panel and the AI tools) is now worked out only once the one
+  before it is done, so quick presses add up step by step; a hold-to-jog keeps its turn
+  until it ends. Steps still waiting when Stop is pressed do not run. **Measured on the
+  Delta X 2 simulator**: five presses of +10 mm, 0 to 400 ms apart, all end 50 mm further
+  (before: 40, 60 or 70 mm at some paces). Not yet tried on a real robot.
 - Vision: an industrial camera's exposure or gain outside what the camera takes gave only
   "That value is not valid". The Image step now shows the range the camera takes (read
   when it opens), a value outside it goes back to the last one, and the core refuses it
