@@ -39,6 +39,13 @@ pub struct CameraInfo {
     /// there ([`CameraInfo::address`] says which it has now).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off_network: Option<String>,
+    /// The exposure an industrial camera takes, µs `[min, max]`: read when the camera was
+    /// last opened, absent before that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure_range: Option<[f64; 2]>,
+    /// The gain it takes, in its own unit `[min, max]`; as `exposure_range`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain_range: Option<[f64; 2]>,
 }
 
 /// What the app sets on an industrial camera each time it opens it. `None` leaves the

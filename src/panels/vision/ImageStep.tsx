@@ -36,6 +36,14 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
     const base = c.kind === "usb" ? c.name : `${c.name} · ${t(`vision.image.kind.${c.kind}`)}`;
     return c.offNetwork ? `${base} · ${t("vision.image.offNetwork.short")}` : base;
   };
+  // What the camera takes, once it has been opened: shown, and a value outside is not kept.
+  const exposureRange = camera?.exposureRange;
+  const gainRange = camera?.gainRange;
+  const num = (x: number) => String(Math.round(x * 100) / 100);
+  const takes = [
+    exposureRange ? t("vision.image.range.exposure", { min: num(exposureRange[0]), max: num(exposureRange[1]) }) : null,
+    gainRange ? t("vision.image.range.gain", { min: num(gainRange[0]), max: num(gainRange[1]) }) : null,
+  ].filter(Boolean);
   const change = (patch: Partial<CameraSettings>) =>
     job.camera &&
     setSettings({ camera: job.camera, exposureUs: settings?.exposureUs ?? null, gain: settings?.gain ?? null, ...patch });
@@ -105,7 +113,8 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
             <CommitNumber
               value={settings?.exposureUs ?? null}
               optional
-              min={1}
+              min={exposureRange?.[0] ?? 1}
+              max={exposureRange?.[1]}
               unit="µs"
               width="120px"
               placeholder={t("vision.image.cameraValue")}
@@ -116,12 +125,15 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
             <CommitNumber
               value={settings?.gain ?? null}
               optional
+              min={gainRange?.[0]}
+              max={gainRange?.[1]}
               width="100px"
               placeholder={t("vision.image.cameraValue")}
               label={t("vision.image.gain")}
               onCommit={(v) => change({ gain: v })}
             />
           </div>
+          {takes.length ? <p className="vis-note">{t("vision.image.range", { what: takes.join(" · ") })}</p> : null}
           <p className="vis-note">{t("vision.image.industrial.hint")}</p>
         </div>
       ) : null}

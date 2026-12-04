@@ -20,7 +20,7 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use viva_genicam::genapi::RegisterIo;
 use viva_genicam::gige::{DeviceInfo, DiscoveryOptions, Iface};
-use viva_genicam::{blocking, Camera, FrameStream, GenicamError, StreamOptions};
+use viva_genicam::{blocking, Camera, FrameStream, GenicamError, StandardFeature, StreamOptions};
 use viva_genicam::{u3v, U3vFrameStream, U3vStreamOptions};
 
 /// How long a GigE search listens for answers.
@@ -58,6 +58,15 @@ struct Search {
     running: bool,
 }
 
+/// What a camera takes, read when it opens: `[min, max]` of its exposure (µs) and gain.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Limits {
+    pub exposure: Option<[f64; 2]>,
+    pub gain: Option<[f64; 2]>,
+}
+
+type LimitsOf = Arc<Mutex<HashMap<String, Limits>>>;
+
 /// What a camera thread is asked: a picture, taken with these settings.
 struct Request {
     settings: Option<CameraSettings>,
@@ -70,6 +79,8 @@ pub struct Industrial {
     open: Mutex<HashMap<String, mpsc::Sender<Request>>>,
     /// Search the loopback interface too (the tests' fake camera answers there).
     loopback: Arc<AtomicBool>,
+    /// What each camera opened so far takes.
+    limits: LimitsOf,
 }
 
 impl Industrial {
@@ -100,7 +111,29 @@ impl Industrial {
                 tracing::error!(error = %e, "cannot start the camera search");
             }
         }
-        search.found.iter().map(|f| f.info.clone()).collect()
+        let found = search.found.clone();
+        drop(search);
+        self.with_limits(found)
+    }
+
+    /// What camera `id` takes, when it has been opened.
+    pub fn limits(&self, id: &str) -> Limits {
+        self.limits.lock().get(id).copied().unwrap_or_default()
+    }
+
+    fn with_limits(&self, found: Vec<Found>) -> Vec<CameraInfo> {
+        let limits = self.limits.lock();
+        found
+            .into_iter()
+            .map(|f| {
+                let known = limits.get(&f.info.id).copied().unwrap_or_default();
+                CameraInfo {
+                    exposure_range: known.exposure,
+                    gain_range: known.gain,
+                    ..f.info
+                }
+            })
+            .collect()
     }
 
     /// Search now and wait for the answer.
@@ -108,9 +141,10 @@ impl Industrial {
         let loopback = self.loopback.load(Ordering::Relaxed);
         let found = on_a_thread(move || Ok(search_now(loopback))).unwrap_or_default();
         let mut search = self.search.lock();
-        search.found = found;
+        search.found = found.clone();
         search.at = Some(Instant::now());
-        search.found.iter().map(|f| f.info.clone()).collect()
+        drop(search);
+        self.with_limits(found)
     }
 
     /// A fresh picture from camera `id`, taken with `settings` (set on the camera first when
@@ -242,14 +276,15 @@ impl Industrial {
             return tx.clone();
         }
         let (tx, rx) = mpsc::channel::<Request>();
-        let (id_owned, search, loopback) = (
+        let (id_owned, search, loopback, limits) = (
             id.to_string(),
             self.search.clone(),
             self.loopback.load(Ordering::Relaxed),
+            self.limits.clone(),
         );
         let spawned = std::thread::Builder::new()
             .name("vision-industrial".into())
-            .spawn(move || run(&id_owned, &search, loopback, rx));
+            .spawn(move || run(&id_owned, &search, loopback, &limits, rx));
         if let Err(e) = spawned {
             tracing::error!(error = %e, "cannot start the camera thread");
         }
@@ -334,6 +369,7 @@ fn gige_found(device: DeviceInfo) -> Found {
             kind: CameraKind::Industrial,
             address: Some(device.ip.to_string()),
             off_network,
+            ..CameraInfo::default()
         },
         device: Device::Gige(device),
     }
@@ -354,7 +390,7 @@ fn u3v_found(device: u3v::U3vDeviceInfo) -> Found {
             name: display_name(text(&device.manufacturer), text(&device.model), serial),
             kind: CameraKind::Industrial,
             address: Some("USB".into()),
-            off_network: None,
+            ..CameraInfo::default()
         },
         device: Device::U3v(device),
     }
@@ -445,11 +481,17 @@ fn lookup(search: &Mutex<Search>, id: &str, loopback: bool) -> Result<Device> {
     Ok(device)
 }
 
-fn run(id: &str, search: &Mutex<Search>, loopback: bool, requests: mpsc::Receiver<Request>) {
+fn run(
+    id: &str,
+    search: &Mutex<Search>,
+    loopback: bool,
+    limits: &LimitsOf,
+    requests: mpsc::Receiver<Request>,
+) {
     let started = Instant::now();
     let opened = loop {
         // A refusal comes before any request is taken: the waiting ones are still queued.
-        match open_and_serve(id, search, loopback, &requests) {
+        match open_and_serve(id, search, loopback, limits, &requests) {
             Err(e) if e.code == ErrorCode::Busy && started.elapsed() < HELD_RETRY => {
                 tracing::info!(
                     camera = id,
@@ -473,6 +515,7 @@ fn open_and_serve(
     id: &str,
     search: &Mutex<Search>,
     loopback: bool,
+    limits: &LimitsOf,
     requests: &mpsc::Receiver<Request>,
 ) -> Result<()> {
     lookup(search, id, loopback).and_then(|device| match device {
@@ -482,6 +525,7 @@ fn open_and_serve(
                 id,
                 camera,
                 |c| c.open_stream(StreamOptions::new()),
+                limits,
                 requests,
             )
         }
@@ -492,6 +536,7 @@ fn open_and_serve(
                 id,
                 camera,
                 |c| c.open_stream(U3vStreamOptions::default()),
+                limits,
                 requests,
             )
         }
@@ -530,10 +575,17 @@ fn serve<T: RegisterIo, S: Frames>(
     id: &str,
     mut camera: Camera<T>,
     open: impl FnOnce(&mut Camera<T>) -> std::result::Result<S, GenicamError>,
+    limits: &LimitsOf,
     requests: &mpsc::Receiver<Request>,
 ) -> Result<()> {
     // Free run: a camera left waiting for a trigger would never send a picture.
     let _ = camera.set_enum("TriggerMode", "Off");
+    let takes = Limits {
+        exposure: range(&camera, StandardFeature::ExposureTime),
+        gain: range(&camera, StandardFeature::Gain),
+    };
+    tracing::info!(camera = id, exposure = ?takes.exposure, gain = ?takes.gain, "industrial camera limits");
+    limits.lock().insert(id.to_string(), takes);
     let mut frames = open(&mut camera).map_err(|e| camera_error("start its pictures", e))?;
     camera
         .acquisition_start()
@@ -620,24 +672,46 @@ fn fresh(frames: &mut impl Frames) -> Result<Frame> {
 /// Set exposure and gain. A value the camera refuses is an [`ErrorCode::InvalidArgument`]:
 /// the camera stays open, and the picture waits until the value is changed.
 fn apply<T: RegisterIo>(camera: &mut Camera<T>, settings: &CameraSettings) -> Result<()> {
-    let refused = |what: &str, value: f64, e: GenicamError| {
-        Error::invalid(format!(
-            "The camera did not take {what} {value} ({e}). Try another value."
-        ))
-    };
     if let Some(us) = settings.exposure_us {
         let _ = camera.set_enum("ExposureAuto", "Off");
-        camera
-            .set_exposure_time(us)
-            .map_err(|e| refused("exposure", us, e))?;
+        if let Err(e) = camera.set_exposure_time(us) {
+            let takes = range(camera, StandardFeature::ExposureTime);
+            return Err(refused("exposure", us, " µs", takes, e));
+        }
     }
     if let Some(gain) = settings.gain {
         let _ = camera.set_enum("GainAuto", "Off");
-        camera
-            .set_gain(gain)
-            .map_err(|e| refused("gain", gain, e))?;
+        if let Err(e) = camera.set_gain(gain) {
+            let takes = range(camera, StandardFeature::Gain);
+            return Err(refused("gain", gain, "", takes, e));
+        }
     }
     Ok(())
+}
+
+/// The `[min, max]` the camera takes for `feature` now, when it says.
+fn range<T: RegisterIo>(camera: &Camera<T>, feature: StandardFeature) -> Option<[f64; 2]> {
+    let name = camera.resolve(feature).ok()?.name;
+    let bounds = camera.feature_state(name).ok()?.range?;
+    Some([bounds.min, bounds.max])
+}
+
+/// A value the camera did not take, with what it takes when known.
+pub fn refused(
+    what: &str,
+    value: f64,
+    unit: &str,
+    takes: Option<[f64; 2]>,
+    e: impl std::fmt::Display,
+) -> Error {
+    match takes {
+        Some([min, max]) => Error::invalid(format!(
+            "The camera takes {what} from {min} to {max}{unit}, not {value}{unit}."
+        )),
+        None => Error::invalid(format!(
+            "The camera did not take {what} {value}{unit} ({e}). Try another value."
+        )),
+    }
 }
 
 #[cfg(test)]

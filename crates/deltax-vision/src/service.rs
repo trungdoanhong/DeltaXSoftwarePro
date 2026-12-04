@@ -319,6 +319,30 @@ impl VisionService {
                 return Err(Error::invalid("The gain must be a number."));
             }
         }
+        // A value the camera is known not to take is refused here, saying what it takes,
+        // rather than by the camera at its next picture.
+        #[cfg(feature = "industrial")]
+        {
+            let takes = self.industrial.limits(&settings.camera);
+            let outside = |value: Option<f64>, range: Option<[f64; 2]>| match (value, range) {
+                (Some(v), Some([min, max])) => v < min || v > max,
+                _ => false,
+            };
+            if outside(settings.exposure_us, takes.exposure) {
+                let us = settings.exposure_us.unwrap_or_default();
+                return Err(crate::industrial::refused(
+                    "exposure",
+                    us,
+                    " µs",
+                    takes.exposure,
+                    "",
+                ));
+            }
+            if outside(settings.gain, takes.gain) {
+                let gain = settings.gain.unwrap_or_default();
+                return Err(crate::industrial::refused("gain", gain, "", takes.gain, ""));
+            }
+        }
         {
             let mut inner = self.inner.lock();
             let list = &mut inner.stored.camera_settings;

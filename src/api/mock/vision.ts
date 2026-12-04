@@ -67,7 +67,14 @@ const practiceCamera = (camera: string) => camera === SIM_CAMERA || camera === S
 export const MOCK_GIGE = "gige:MOCK01";
 export const MOCK_GIGE_OFF = "gige:MOCK02";
 const industrial: CameraInfo[] = [
-  { id: MOCK_GIGE, name: "Practice GigE camera (MOCK01)", kind: "industrial", address: "192.168.1.64" },
+  {
+    id: MOCK_GIGE,
+    name: "Practice GigE camera (MOCK01)",
+    kind: "industrial",
+    address: "192.168.1.64",
+    exposureRange: [15, 9999976],
+    gainRange: [0, 23.98],
+  },
   {
     id: MOCK_GIGE_OFF,
     name: "Practice GigE camera (MOCK02)",

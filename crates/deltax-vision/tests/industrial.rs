@@ -67,6 +67,26 @@ fn a_gige_camera_is_found_set_up_and_gives_pictures() {
         .expect("another picture");
     assert!(second.frame_id > first.frame_id);
 
+    // Once open, the list says what the camera takes, and a value outside is refused with
+    // that range before it reaches the camera.
+    let listed = vision.state();
+    let listed = listed.cameras.iter().find(|c| c.id == found.id).unwrap();
+    let [min, max] = listed.exposure_range.expect("the exposure range is known");
+    assert!(min > 0.0 && max > min, "exposure range {min}..{max}");
+    let refused = vision
+        .set_camera_settings(CameraSettings {
+            camera: found.id.clone(),
+            exposure_us: Some(max * 10.0),
+            gain: None,
+        })
+        .unwrap_err();
+    assert_eq!(refused.code, deltax_contract::ErrorCode::InvalidArgument);
+    assert!(
+        refused.message.contains(&format!("from {min} to {max} µs")),
+        "{}",
+        refused.message
+    );
+
     // The settings are kept with the project.
     let again = VisionService::new();
     again.open(dir.path());

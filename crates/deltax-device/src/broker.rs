@@ -548,6 +548,8 @@ impl Shared {
                 } else {
                     message.as_str()
                 };
+                // Also in the app's log file, where a toast's detail is not kept.
+                tracing::warn!(device = %dev.id, command = %command, reply = %text, "device rejected a command");
                 let error = Error::new(
                     ErrorCode::DeviceRejected,
                     format!("{} rejected `{command}`: {detail}", dev.id),

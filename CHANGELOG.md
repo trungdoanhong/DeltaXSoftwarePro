@@ -143,6 +143,12 @@ been run on real hardware yet.**
 
 ### Fixed
 
+- Vision: an industrial camera's exposure or gain outside what the camera takes gave only
+  "That value is not valid". The Image step now shows the range the camera takes (read
+  when it opens), a value outside it goes back to the last one, and the core refuses it
+  saying the range.
+- A command the robot rejected was shown in a toast but not written to the app's log
+  file; it now is, with the device, the command and the reply.
 - Vision: round parts seen by a tilted camera look oval in the picture and were not found
   as round. With a calibration, roundness is now judged in mm on the table.
 - Vision: a second touch of a belt mark where the tool already stood (it did not follow

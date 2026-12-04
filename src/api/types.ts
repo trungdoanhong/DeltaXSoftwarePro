@@ -685,6 +685,10 @@ export interface CameraInfo {
    * that network (`192.168.1.10/24`). It cannot be opened until it gets an address there.
    */
   offNetwork?: string;
+  /** The exposure an industrial camera takes, µs [min, max]; known once it has been opened. */
+  exposureRange?: [number, number];
+  /** The gain it takes, in its own unit [min, max]; as `exposureRange`. */
+  gainRange?: [number, number];
 }
 
 /**
