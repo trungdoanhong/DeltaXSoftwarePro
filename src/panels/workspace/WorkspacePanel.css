@@ -1,5 +1,6 @@
 /* Workspace view. OWNER: ui-core. */
 .wsv {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--gap-md);
@@ -95,4 +96,95 @@
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--text-3);
+}
+
+/* ── mouse control ── */
+.wsv-mouse {
+  margin-left: auto;
+}
+.wsv-mouse.is-on {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.wsv-target {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  border-radius: var(--radius);
+  background: var(--pink-bg);
+  font-size: var(--font-size-sm);
+}
+.wsv-target[data-empty="true"] {
+  background: var(--bg-sunken);
+}
+.wsv-target[data-out="true"] {
+  background: var(--danger-bg);
+}
+.wsv-target-text {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-2);
+}
+.wsv-target-text strong {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text);
+}
+.wsv-view svg.wsv-live {
+  cursor: crosshair;
+  border-radius: var(--radius);
+}
+.wsv-view svg.wsv-live:focus {
+  outline: none;
+}
+.wsv-view svg.wsv-live:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.wsv-ghost-path {
+  stroke: var(--pink);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.wsv-ghost-ring {
+  fill: var(--pink-bg);
+  stroke: var(--pink);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 2;
+}
+.wsv-ghost-cross {
+  stroke: var(--pink);
+  stroke-width: 1;
+}
+.wsv-ghost[data-out="true"] .wsv-ghost-path,
+.wsv-ghost[data-out="true"] .wsv-ghost-ring,
+.wsv-ghost[data-out="true"] .wsv-ghost-cross {
+  stroke: var(--danger);
+}
+.wsv-ghost[data-out="true"] .wsv-ghost-ring {
+  fill: var(--danger-bg);
+}
+.wsv-cursor line {
+  stroke: var(--text-3);
+  stroke-width: 0.5;
+  stroke-dasharray: 2 3;
+}
+.wsv-cursor text {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  fill: var(--text-2);
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+}
+.wsv-menu-anchor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
 }

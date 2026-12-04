@@ -15,6 +15,15 @@ been run on real hardware yet.**
 
 ### Added
 
+- Mouse control in the workspace view. With "Use the mouse" on, a click in the view from
+  above or from the side places a target (snapped to taught points, the centre and the jog
+  step; Shift keeps one axis, Alt turns snapping off) and shows the line to it, the
+  distance and the time at the jog speed (within the speed limit), in red when it is
+  outside the reach. The robot moves only when the target is confirmed: Go, Enter or a
+  double click. The wheel changes the target's Z, never the robot's; Delete clears the
+  target; Esc stays STOP. Right-click: go here, save as a taught point without moving, add
+  the move to the open program, copy the coordinates.
+
 - Start screen: devices plugged into the computer, connect in two clicks, a simulator to
   practise on, robots over the network, recent projects.
 - Control panel built from each device's profile: home, jog (step or hold), go to a
