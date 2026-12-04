@@ -67,6 +67,7 @@ export function sanitizeSettings(stored: unknown, defaults: Settings): Settings 
       steps: jogSteps,
       step: jogSteps.includes(step) ? step : nearest(jogSteps, step),
       feed: num(jog.feed, defaults.jog.feed, LIMITS.feed.min, LIMITS.feed.max),
+      holdFeed: num(jog.holdFeed, defaults.jog.holdFeed, LIMITS.feed.min, LIMITS.feed.max),
     },
     console: {
       timestamps: bool(con.timestamps, defaults.console.timestamps),
@@ -95,6 +96,7 @@ export function settingsProblem(s: Settings): string | null {
     return `motionTimeoutMs must be ${LIMITS.motionTimeoutMs.min}..${LIMITS.motionTimeoutMs.max}`;
   }
   if (!inRange(s.jog.feed, LIMITS.feed)) return `jog.feed must be ${LIMITS.feed.min}..${LIMITS.feed.max}`;
+  if (!inRange(s.jog.holdFeed, LIMITS.feed)) return `jog.holdFeed must be ${LIMITS.feed.min}..${LIMITS.feed.max}`;
   if (!Array.isArray(s.jog.steps) || s.jog.steps.length === 0) return "jog.steps must not be empty";
   if (s.jog.steps.length > LIMITS.maxSteps) return `jog.steps holds at most ${LIMITS.maxSteps} values`;
   if (s.jog.steps.some((v) => !inRange(v, LIMITS.step))) {

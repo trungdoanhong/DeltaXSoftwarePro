@@ -61,7 +61,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   const step = settings.jog.step;
   const steps = settings.jog.steps.includes(step) ? settings.jog.steps : [...settings.jog.steps, step].sort((a, b) => a - b);
 
-  const jog = useJog(id, step, jogFeed, moveBlock == null);
+  const jog = useJog(id, step, jogFeed, settings.jog.holdFeed, moveBlock == null);
 
   // Keyboard jogging: only while focus is inside this panel, never while typing. The keys are
   // heard on the whole panel (header included), which is an ancestor of this component.

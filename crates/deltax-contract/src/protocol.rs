@@ -119,6 +119,25 @@ pub trait Protocol: Send + Sync {
     /// `unsupported`, `invalidArgument`, `notHomed`, `outOfWorkspace`.
     fn encode(&self, action: &DeviceAction, ctx: &EncodeCtx<'_>) -> Result<Vec<Outgoing>>;
 
+    /// One segment of a hold-to-jog (`action` is a [`DeviceAction::Jog`]). Segments follow
+    /// each other for as long as the button is held, so a protocol may write one as plainly
+    /// as it can (one move line, its working motion values left as the segment set them)
+    /// and put things back once in [`Protocol::encode_hold_end`]. The default is `encode`.
+    fn encode_hold_segment(
+        &self,
+        action: &DeviceAction,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Vec<Outgoing>> {
+        self.encode(action, ctx)
+    }
+
+    /// Lines that close a hold-to-jog that started in state `start`: put back what its
+    /// segments changed and left (the working speed). The default is nothing.
+    fn encode_hold_end(&self, start: &DeviceState, ctx: &EncodeCtx<'_>) -> Result<Vec<Outgoing>> {
+        let _ = (start, ctx);
+        Ok(Vec::new())
+    }
+
     /// Check a raw line typed by the operator or sent by a script, and decide how it
     /// completes. Same safety checks as `encode` where the line can be understood
     /// (motion before homing, target outside the workspace, line too long).

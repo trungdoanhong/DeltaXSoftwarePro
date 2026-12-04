@@ -105,6 +105,9 @@ fn validate(settings: &Settings) -> Result<()> {
     if !settings.jog.feed.is_finite() || settings.jog.feed <= 0.0 {
         return invalid("jog.feed must be a finite number greater than 0");
     }
+    if !settings.jog.hold_feed.is_finite() || settings.jog.hold_feed <= 0.0 {
+        return invalid("jog.holdFeed must be a finite number greater than 0");
+    }
     Ok(())
 }
 
@@ -138,6 +141,10 @@ fn repaired(mut settings: Settings, path: &Path) -> Settings {
     if !settings.jog.feed.is_finite() || settings.jog.feed <= 0.0 {
         settings.jog.feed = defaults.jog.feed;
         fixed.push("jog.feed");
+    }
+    if !settings.jog.hold_feed.is_finite() || settings.jog.hold_feed <= 0.0 {
+        settings.jog.hold_feed = defaults.jog.hold_feed;
+        fixed.push("jog.holdFeed");
     }
     if settings.mcp.port < MIN_MCP_PORT {
         settings.mcp.port = defaults.mcp.port;

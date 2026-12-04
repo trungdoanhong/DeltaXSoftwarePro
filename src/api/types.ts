@@ -94,6 +94,8 @@ export interface JogSettings {
   steps: number[];
   step: number;
   feed: number;
+  /** Speed while a jog button is held longer than a click (mm/s). */
+  holdFeed: number;
 }
 
 export interface ConsoleSettings {

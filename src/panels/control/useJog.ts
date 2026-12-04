@@ -27,10 +27,20 @@ export interface JogControls {
   focusGone(): void;
 }
 
-export function useJog(device: DeviceId, step: number, feed: number | null, enabled: boolean): JogControls {
+/**
+ * `feed` is the speed of a step; `holdFeed` the speed while a button is held, gentle so the
+ * tool can be brought onto a mark.
+ */
+export function useJog(
+  device: DeviceId,
+  step: number,
+  feed: number | null,
+  holdFeed: number | null,
+  enabled: boolean,
+): JogControls {
   const [pressed, setPressed] = useState<JogControls["pressed"]>(null);
-  const latest = useRef({ device, step, feed, enabled });
-  latest.current = { device, step, feed, enabled };
+  const latest = useRef({ device, step, feed, holdFeed, enabled });
+  latest.current = { device, step, feed, holdFeed, enabled };
   const source = useRef<JogSource | null>(null);
 
   const press = useMemo(
@@ -48,7 +58,7 @@ export function useJog(device: DeviceId, step: number, feed: number | null, enab
             device: latest.current.device,
             axis: t.axis,
             direction: t.direction,
-            feed: latest.current.feed,
+            feed: latest.current.holdFeed,
           }),
         pulse: (lease) => api.jogPulse(lease),
         stop: (lease) => api.jogStop(lease),

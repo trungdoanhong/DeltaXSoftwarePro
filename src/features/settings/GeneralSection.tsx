@@ -86,6 +86,15 @@ export function GeneralSection({ settings }: { settings: Settings }) {
             onCommit={(feed) => setJog({ ...settings.jog, feed })}
           />
         </Row>
+        <Row label={t("settings.jog.holdFeed")} hint={t("settings.jog.holdFeed.hint")} htmlFor="set-jog-hold-feed">
+          <NumberField
+            id="set-jog-hold-feed"
+            value={settings.jog.holdFeed}
+            check={checkFeed}
+            unit="mm/s"
+            onCommit={(holdFeed) => setJog({ ...settings.jog, holdFeed })}
+          />
+        </Row>
       </Group>
 
       {/* The "Updates" group (settings.updates.autoCheck) comes back with the updater: this

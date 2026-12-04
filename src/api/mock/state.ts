@@ -108,7 +108,7 @@ export function defaultSettings(): Settings {
       limitSpeed: false,
       speedLimit: 50,
     },
-    jog: { steps: [0.1, 1, 5, 10, 50], step: 5, feed: 100 },
+    jog: { steps: [0.1, 1, 5, 10, 50], step: 5, feed: 100, holdFeed: 20 },
     console: { timestamps: true, showSystem: false },
     mcp: { enabled: false, allowControl: false, port: 38440 },
     updates: { autoCheck: true },

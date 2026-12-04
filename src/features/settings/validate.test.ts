@@ -15,7 +15,7 @@ import {
   removeStep,
 } from "./validate";
 
-const jog: JogSettings = { steps: [0.1, 1, 5, 10, 50], step: 5, feed: 100 };
+const jog: JogSettings = { steps: [0.1, 1, 5, 10, 50], step: 5, feed: 100, holdFeed: 20 };
 
 describe("parseDecimal", () => {
   it("accepts dots, decimal commas and spaces", () => {
@@ -85,7 +85,7 @@ describe("jog steps", () => {
   });
 
   it("keeps the last step", () => {
-    expect(removeStep({ steps: [5], step: 5, feed: 100 }, 5)).toMatchObject({ ok: false, problem: "lastOne" });
+    expect(removeStep({ steps: [5], step: 5, feed: 100, holdFeed: 20 }, 5)).toMatchObject({ ok: false, problem: "lastOne" });
   });
 });
 

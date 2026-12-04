@@ -9,7 +9,7 @@
 //! - a move is refused, rejected, times out or is cancelled,
 //! - anything about the cell changes (a program starts, a stop, a fault).
 //!
-//! No stop command is needed: a segment lasts about 0.15 s at the jog feed, and at most one
+//! No stop command is needed: a segment lasts about 0.1 s at the jog feed, and at most one
 //! segment is on the wire, so the machine comes to rest right after the last one.
 
 use crate::broker::{Dev, Ticket, Work};
@@ -18,8 +18,8 @@ use crate::tuning::{
     JOG_FALLBACK_FEED, JOG_HEARTBEAT_MS, JOG_MAX_MS, JOG_SEGMENT_MAX_MM, JOG_SEGMENT_SECONDS,
 };
 use deltax_contract::{
-    CommandOrigin, CommandState, DeviceAction, DeviceId, Error, JogHoldRequest, JogLease, LogDir,
-    Result,
+    CommandOrigin, CommandState, DeviceAction, DeviceId, DeviceState, Error, JogHoldRequest,
+    JogLease, LogDir, Result,
 };
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -109,6 +109,8 @@ impl Shared {
         // The hold keeps the turn of typed actions until it ends: a step or a Go to asked
         // meanwhile is worked out after its last segment (see `Dev::actions`).
         let turn = dev.action_turn().await?;
+        // What the hold's end puts back (the working speed its segments set).
+        let start = dev.core.lock().state.clone();
 
         // Subscribe before the first move is admitted, so that no cell change is missed.
         let mut cell_changes = self.cell_epoch.subscribe();
@@ -124,7 +126,7 @@ impl Shared {
         let group = self.new_group();
         let (_, tickets) = self.enqueue(
             &request.device,
-            Work::Action(&action),
+            Work::HoldSegment(&action),
             &origin,
             true,
             Some(group),
@@ -178,6 +180,7 @@ impl Shared {
             tickets,
             group,
             cell_changes,
+            start,
             turn,
         ));
         Ok(lease)
@@ -266,6 +269,7 @@ async fn run_hold(
     mut tickets: Vec<Ticket>,
     mut group: u64,
     mut cell_changes: watch::Receiver<u64>,
+    start: DeviceState,
     // Let go when the hold ends.
     _turn: tokio::sync::OwnedMutexGuard<()>,
 ) {
@@ -294,7 +298,7 @@ async fn run_hold(
         group = shared.new_group();
         match shared.enqueue(
             &hold.device,
-            Work::Action(&action),
+            Work::HoldSegment(&action),
             &origin,
             true,
             Some(group),
@@ -312,6 +316,16 @@ async fn run_hold(
         if let Some(done) = ticket.done.as_mut() {
             let _ = done.await;
         }
+    }
+    // Then the working speed goes back to what it was before the hold. After a stop this
+    // is refused, and Home sets the motion up again anyway.
+    match shared.enqueue(&hold.device, Work::HoldEnd(&start), &origin, true, None) {
+        Ok((_, end)) => {
+            for ticket in end {
+                let _ = ticket.wait().await;
+            }
+        }
+        Err(e) => tracing::debug!(device = %hold.device, error = %e.message, "hold end not sent"),
     }
     shared.log(
         Some(&hold.device),

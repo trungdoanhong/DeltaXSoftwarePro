@@ -125,6 +125,9 @@ pub struct JogSettings {
     pub step: f64,
     /// Feed used for jog moves (mm/s).
     pub feed: f64,
+    /// Feed of a hold-to-jog, the button held longer than a click (mm/s). Gentle, so the
+    /// tool can be brought onto a mark by holding the button.
+    pub hold_feed: f64,
 }
 
 impl Default for JogSettings {
@@ -133,6 +136,7 @@ impl Default for JogSettings {
             steps: vec![0.1, 1.0, 5.0, 10.0, 50.0],
             step: 5.0,
             feed: 100.0,
+            hold_feed: 20.0,
         }
     }
 }

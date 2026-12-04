@@ -1256,6 +1256,28 @@ impl Robot {
         self.dialect.set_motion_lines(self, &back, robot)
     }
 
+    /// The distance of one jog move, checked: a number, not zero, and for X, Y and Z not
+    /// below the smallest move the firmware makes.
+    fn jog_step(&self, axis: Axis, distance: f64) -> Result<f64> {
+        self.need_axis(axis)?;
+        if !distance.is_finite() {
+            return Err(Error::invalid("the jog distance must be a number"));
+        }
+        let step = round3(distance);
+        if step == 0.0 {
+            return Err(Error::invalid("the jog distance is zero"));
+        }
+        let linear = matches!(axis, Axis::X | Axis::Y | Axis::Z);
+        if linear && step.abs() < self.min_step() - 1e-9 {
+            return Err(Error::invalid(format!(
+                "{} does not move less than {} mm",
+                self.base.info.name,
+                fmt(self.min_step())
+            )));
+        }
+        Ok(step)
+    }
+
     /// The raw lines of a typed action. The stop, homing and workspace gates are applied
     /// afterwards, line by line, by the same code that checks raw lines.
     fn action_lines(
@@ -1273,22 +1295,7 @@ impl Robot {
                 distance,
                 feed,
             } => {
-                self.need_axis(*axis)?;
-                if !distance.is_finite() {
-                    return Err(Error::invalid("the jog distance must be a number"));
-                }
-                let step = round3(*distance);
-                if step == 0.0 {
-                    return Err(Error::invalid("the jog distance is zero"));
-                }
-                let linear = matches!(axis, Axis::X | Axis::Y | Axis::Z);
-                if linear && step.abs() < self.min_step() - 1e-9 {
-                    return Err(Error::invalid(format!(
-                        "{} does not move less than {} mm",
-                        info.name,
-                        fmt(self.min_step())
-                    )));
-                }
+                let step = self.jog_step(*axis, *distance)?;
                 let motion = MotionParams {
                     feed: *feed,
                     ..MotionParams::default()
@@ -1623,6 +1630,55 @@ impl Protocol for Robot {
             )));
         }
         let lines = self.action_lines(action, robot, ctx.safety, ctx.options)?;
+        sequence(self, &lines, ctx)
+    }
+
+    /// A segment of X, Y or Z, on a robot that is where the app thinks, in absolute mode
+    /// and not following a conveyor, is one move to the next point: `G01 X12.5 F20`. No
+    /// `G91 … G90` around it and no working speed put back after it (the hold's end does
+    /// that), so the robot gets one line per segment and moves on evenly. Anything else is
+    /// a plain jog.
+    fn encode_hold_segment(
+        &self,
+        action: &DeviceAction,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Vec<Outgoing>> {
+        let DeviceAction::Jog {
+            axis,
+            distance,
+            feed,
+        } = action
+        else {
+            return self.encode(action, ctx);
+        };
+        let index = axis_index(*axis);
+        let from = ctx
+            .state
+            .robot
+            .as_ref()
+            .filter(|r| r.absolute && r.position_trusted && r.tracking.is_none() && index < 3)
+            .and_then(|r| r.position.and_then(|p| get_axis(&p, index)).map(|v| (r, v)));
+        let Some((robot, from)) = from else {
+            return self.encode(action, ctx);
+        };
+        let step = self.jog_step(*axis, *distance)?;
+        let motion = MotionParams {
+            feed: *feed,
+            ..MotionParams::default()
+        };
+        self.check_motion(&motion)?;
+        let motion = self.move_motion(motion, robot, ctx.safety);
+        let coords = format!("{}{}", AXES[index], fmt(round3(from + step)));
+        let lines = self.dialect.move_lines(self, &coords, &motion, robot)?;
+        sequence(self, &lines, ctx)
+    }
+
+    /// The working motion values the hold started with, where its segments changed them.
+    fn encode_hold_end(&self, start: &DeviceState, ctx: &EncodeCtx<'_>) -> Result<Vec<Outgoing>> {
+        let (Some(now), Some(start)) = (ctx.state.robot.as_ref(), start.robot.as_ref()) else {
+            return Ok(Vec::new());
+        };
+        let lines = self.restore_lines(&now.motion, start)?;
         sequence(self, &lines, ctx)
     }
 

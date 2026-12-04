@@ -55,7 +55,7 @@ pub(crate) const DEVICE_EVENT_INTERVAL: Duration = Duration::from_millis(50);
 pub(crate) const JOG_HEARTBEAT_MS: u64 = 450;
 pub(crate) const JOG_MAX_MS: u64 = 30_000;
 /// One jog segment lasts about this long at the jog feed, so a released button stops soon.
-pub(crate) const JOG_SEGMENT_SECONDS: f64 = 0.15;
+pub(crate) const JOG_SEGMENT_SECONDS: f64 = 0.1;
 /// Longest single jog segment (mm), whatever the feed.
 pub(crate) const JOG_SEGMENT_MAX_MM: f64 = 50.0;
 /// Feed assumed for sizing segments when neither the request, the device state nor the

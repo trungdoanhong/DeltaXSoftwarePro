@@ -152,6 +152,14 @@ been run on real hardware yet.**
   until it ends. Steps still waiting when Stop is pressed do not run. **Measured on the
   Delta X 2 simulator**: five presses of +10 mm, 0 to 400 ms apart, all end 50 mm further
   (before: 40, 60 or 70 mm at some paces). Not yet tried on a real robot.
+- Holding a jog button (longer than 0.3 s) moved the robot at the jog speed in 0.15 s
+  pieces of `G91`, the move, `G90` and the speed put back, so it went on in surges and ran
+  on up to 15 mm after the button was let go. A hold now moves gently, as in Delta X
+  Software 2: at its own speed (*Settings → General → Speed while held*, 20 mm/s), in 0.1 s
+  pieces of one line each (`G01 X-56 F20` on a Delta X 2), and the working speed is put
+  back once when it ends. **Measured on the Delta X 2 simulator**, replies 10 ms late:
+  an even 20 mm/s (before: 17 mm/s, down to 14 at times), 2.4 mm after the release, 24
+  lines for 40 mm (before: about 5 lines per piece). Not yet tried on a real robot.
 - Vision: an industrial camera's exposure or gain outside what the camera takes gave only
   "That value is not valid". The Image step now shows the range the camera takes (read
   when it opens), a value outside it goes back to the last one, and the core refuses it

@@ -54,14 +54,14 @@ async fn the_robot_moves_only_while_the_heartbeat_arrives() {
     }
     let held = device.count("JOG");
     assert!((35..=41).contains(&held), "{held} moves in 2 s");
-    // Every move is the same short relative step: 0.15 s at the jog feed.
+    // Every move is the same short relative step: 0.1 s at the jog feed.
     assert!(device
         .received()
         .iter()
         .filter(|line| line.starts_with("JOG"))
-        .all(|line| line == "JOG X 15.000"));
+        .all(|line| line == "JOG X 10.000"));
     assert_eq!(
-        rig.command_with("JOG X 15.000").origin,
+        rig.command_with("JOG X 10.000").origin,
         CommandOrigin::Manual
     );
 
@@ -84,7 +84,7 @@ async fn the_robot_moves_only_while_the_heartbeat_arrives() {
     sleep_ms(500).await;
     assert_eq!(device.count("JOG"), after);
     // The last move ran to its end: nothing was cut, nothing is uncertain.
-    assert_eq!(rig.command_with("JOG X 15.000").state, CommandState::Done);
+    assert_eq!(rig.command_with("JOG X 10.000").state, CommandState::Done);
     assert_eq!(rig.mode(), CellMode::Ready);
     assert!(!rig.info(&robot).queue.quarantined);
 }
@@ -129,7 +129,7 @@ async fn one_hold_lasts_thirty_seconds_at_most() {
 async fn releasing_the_button_stops_sending_at_once() {
     let (rig, robot) = jog_rig().await;
     let device = rig.links.device("a");
-    // No feed given: the profile's cautious feed (20 mm/s) → 3 mm steps, backwards.
+    // No feed given: the profile's cautious feed (20 mm/s) → 2 mm steps, backwards.
     let lease = rig
         .mgr
         .jog_start(hold(&robot, -1, None), CommandOrigin::Mcp)
@@ -138,13 +138,13 @@ async fn releasing_the_button_stops_sending_at_once() {
     sleep_ms(120).await; // moves at 0, 50 and 100 ms
     rig.mgr.jog_stop(lease.id).await.unwrap();
     assert_eq!(device.count("JOG"), 3);
-    assert!(device.received().contains(&"JOG X -3.000".to_string()));
+    assert!(device.received().contains(&"JOG X -2.000".to_string()));
 
     sleep_ms(1_000).await;
     assert_eq!(device.count("JOG"), 3);
     assert_eq!(outstanding(&rig, &robot), 0);
     // The move that was on the wire finished normally.
-    let last = rig.command_with("JOG X -3.000");
+    let last = rig.command_with("JOG X -2.000");
     assert_eq!(last.state, CommandState::Done);
     assert_eq!(last.origin, CommandOrigin::Mcp);
     assert!(ended_because(&rig, &robot, "released"));
@@ -182,11 +182,11 @@ async fn a_step_is_a_fraction_of_a_second_at_the_jog_feed() {
     let (rig, robot) = jog_rig().await;
     assert_eq!(
         first_move(&rig, &robot, 1, Some(100.0)).await,
-        "JOG X 15.000"
+        "JOG X 10.000"
     );
     assert_eq!(
         first_move(&rig, &robot, -1, Some(100.0)).await,
-        "JOG X -15.000"
+        "JOG X -10.000"
     );
     // Never below the smallest move the firmware executes, never a long one.
     assert_eq!(first_move(&rig, &robot, 1, Some(1.0)).await, "JOG X 0.500");
@@ -195,12 +195,12 @@ async fn a_step_is_a_fraction_of_a_second_at_the_jog_feed() {
         "JOG X 50.000"
     );
     // Without a feed: the profile's cautious feed, or the feed the robot is known to use.
-    assert_eq!(first_move(&rig, &robot, 1, None).await, "JOG X 3.000");
+    assert_eq!(first_move(&rig, &robot, 1, None).await, "JOG X 2.000");
     rig.mgr
         .execute(request(&robot, "SPEED 40", CommandOrigin::Manual))
         .await
         .unwrap();
-    assert_eq!(first_move(&rig, &robot, 1, None).await, "JOG X 6.000");
+    assert_eq!(first_move(&rig, &robot, 1, None).await, "JOG X 4.000");
 }
 
 #[tokio::test(start_paused = true)]
@@ -332,7 +332,7 @@ async fn a_hold_ends_when_anything_about_the_cell_changes() {
         .unwrap();
     assert_eq!(device.count("JOG"), moved);
     assert_eq!(
-        rig.command_with("JOG X 15.000").state,
+        rig.command_with("JOG X 10.000").state,
         CommandState::Cancelled
     );
     assert_eq!(code(rig.mgr.jog_pulse(lease.id)), ErrorCode::NotFound);
@@ -374,7 +374,7 @@ async fn a_move_the_robot_refuses_ends_the_hold() {
     until("the hold to end", || rig.mgr.jog_pulse(lease.id).is_err()).await;
     sleep_ms(1_000).await;
     assert_eq!(device.count("JOG"), 1);
-    let refused = rig.command_with("JOG X 15.000");
+    let refused = rig.command_with("JOG X 10.000");
     assert_eq!(refused.state, CommandState::Failed);
     assert_eq!(refused.error.unwrap().code, ErrorCode::DeviceRejected);
     assert!(ended_because(&rig, &robot, "a move did not complete"));
@@ -409,7 +409,7 @@ async fn a_new_hold_replaces_the_one_before() {
     // Everything after the switch went backwards.
     let lines = device.received();
     let jogs: Vec<&String> = lines.iter().filter(|l| l.starts_with("JOG")).collect();
-    assert!(jogs[..forward_moves].iter().all(|l| *l == "JOG X 15.000"));
+    assert!(jogs[..forward_moves].iter().all(|l| *l == "JOG X 10.000"));
     assert!(jogs.len() > forward_moves);
-    assert!(jogs[forward_moves..].iter().all(|l| *l == "JOG X -15.000"));
+    assert!(jogs[forward_moves..].iter().all(|l| *l == "JOG X -10.000"));
 }
