@@ -5,6 +5,7 @@
 import { create } from "zustand";
 import { isDeclined } from "../api/connectGate";
 import { toApiError } from "../api/errors";
+import { errorText } from "../components/format";
 import type { DeviceId, ProgramId } from "../api/types";
 import { t } from "../i18n";
 
@@ -72,9 +73,8 @@ export const ui = {
     // The operator called the connection off themselves: nothing to report.
     if (isDeclined(e)) return 0;
     const error = toApiError(e);
-    const key = `error.${error.code}`;
-    const text = t(key);
-    return ui.toast("error", text === key ? error.message : text, text === key ? undefined : error.message);
+    const text = errorText(error, t);
+    return ui.toast("error", text, text === error.message ? undefined : error.message);
   },
   dismissToast: (id: number) =>
     useUi.setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),

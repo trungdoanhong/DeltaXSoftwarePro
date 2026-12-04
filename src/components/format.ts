@@ -54,8 +54,17 @@ export function describeLink(link: LinkConfig, t: Translate): string {
   return t("common.simulated");
 }
 
+/** The saved serial port an error says is not plugged in (the core's wording, pinned by a
+ *  test in `crates/deltax-link/src/serial.rs`), or null for any other error. */
+export function missingPort(error: ApiError): string | null {
+  if (error.code !== "notFound") return null;
+  return /^serial port (.+?) was not found/.exec(error.message)?.[1] ?? null;
+}
+
 /** The plain-language text of an error code, falling back to the core's message. */
 export function errorText(error: ApiError, t: Translate): string {
+  const port = missingPort(error);
+  if (port) return t("error.portMissing", { port });
   const key = `error.${error.code}`;
   const text = t(key);
   return text === key ? error.message : text;

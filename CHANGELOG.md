@@ -143,6 +143,12 @@ been run on real hardware yet.**
 
 ### Fixed
 
+- A device whose saved USB port is no longer there (plugged into another socket, so macOS
+  names the port `cu.usbserial-1130` instead of `cu.usbserial-1140`) only said "Not found."
+  when connecting. The message now names the port that is not plugged in, and the control
+  panel looks for the device on the other ports (handshake only, as the start screen does)
+  and offers "Use cu.usbserial-1130", which saves that port and connects; "Change port…"
+  is next to it, with the ports present listed when nothing answered.
 - Jog steps pressed faster than the robot moves went wrong, sometimes backwards: a step
   pressed while the one before was still moving was sent without its `G91 … G90` and ran
   as an absolute move (+10 mm went *to* X 10), and its reach was checked from where the

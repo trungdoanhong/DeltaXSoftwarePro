@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeLink, errorText, formatCoord, formatPlain, formatTime, inRange, parseNumber, shortPort } from "./format";
+import { describeLink, errorText, missingPort, formatCoord, formatPlain, formatTime, inRange, parseNumber, shortPort } from "./format";
 
 const t = (key: string) => (key === "common.simulated" ? "Simulated" : key === "error.timeout" ? "No answer." : key);
 
@@ -50,5 +50,12 @@ describe("format", () => {
   it("prefers the translated error text and falls back to the message", () => {
     expect(errorText({ code: "timeout", message: "robot0 did not answer" }, t)).toBe("No answer.");
     expect(errorText({ code: "io", message: "disk full" }, t)).toBe("disk full");
+    // A saved serial port that is not plugged in is named, in plain words.
+    const unplugged = { code: "notFound" as const, message: "serial port /dev/cu.usbserial-1140 was not found (No such file or directory)" };
+    expect(missingPort(unplugged)).toBe("/dev/cu.usbserial-1140");
+    const withVars = (key: string, vars?: Record<string, string | number>) =>
+      key === "error.portMissing" ? `${vars?.port} is not plugged in.` : key;
+    expect(errorText(unplugged, withVars)).toBe("/dev/cu.usbserial-1140 is not plugged in.");
+    expect(missingPort({ code: "notFound", message: "device robot9 not found" })).toBeNull();
   });
 });

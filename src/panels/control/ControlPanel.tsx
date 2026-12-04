@@ -7,14 +7,16 @@ import type { CellState, DeviceInfo, HomeState, ProfileInfo, Settings } from "..
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { Spinner } from "../../components/Spinner";
 import { ConnectionChip, HomeChip } from "../../components/StateChip";
-import { errorText } from "../../components/format";
+import { errorText, missingPort } from "../../components/format";
 import { useT } from "../../i18n";
 import { useApp, useDevice, useDevices, useProfile } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
 import "./ControlPanel.css";
 import { ConveyorControl, EncoderControl, GenericControl, SliderControl } from "./OtherControls";
+import { PortMissing } from "./PortMissing";
 import { RobotControl } from "./RobotControl";
+import { unpluggedPort } from "./portSearch";
 import { canStop, deviceBlock, type DeviceBlock } from "./guard";
 import { useDeviceActions, type DeviceActions } from "./useDeviceActions";
 
@@ -214,6 +216,13 @@ interface BannerProps {
 function Banner({ block, device, cell, actions }: BannerProps) {
   const t = useT();
   const id = device.config.id;
+  const ports = useApp((s) => s.ports);
+  // The port list is empty until the first listing: then only a failed connect tells.
+  const unplugged =
+    block === "notConnected" && (ports.length > 0 || (device.lastError && missingPort(device.lastError)))
+      ? unpluggedPort(device, ports)
+      : null;
+  if (unplugged) return <PortMissing device={device} port={unplugged} actions={actions} />;
 
   let detail: string | null = null;
   if (block === "notConnected" && device.lastError) detail = errorText(device.lastError, t);

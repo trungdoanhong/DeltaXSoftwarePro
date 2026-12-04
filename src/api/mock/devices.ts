@@ -429,7 +429,8 @@ function resolveLink(link: LinkConfig, wanted: string | null): ProfileInfo | Sim
     return findProfile(wanted ?? "delta-x-3") ?? findProfile("delta-x-3")!;
   }
   const port = findPort(link.port);
-  if (!port) return { code: "notFound", message: `the port ${link.port} is not present` };
+  // The core's wording (see `missingPort` in src/components/format.ts).
+  if (!port) return { code: "notFound", message: `serial port ${link.port} was not found (No such file or directory)` };
   if (port.busy) return { code: "portBusy", message: `${link.port} is open in another program` };
   if (!port.answers) {
     // Nothing answers a handshake here. A model picked by hand is taken on trust.

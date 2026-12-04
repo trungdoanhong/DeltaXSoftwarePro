@@ -17,6 +17,7 @@ import {
 } from "@tabler/icons-react";
 import { api } from "../../api";
 import type { DeviceInfo } from "../../api/types";
+import { errorText } from "../../components/format";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
@@ -237,7 +238,7 @@ function DeviceRow({
         className="wb-device-main"
         aria-pressed={active}
         aria-label={collapsed ? summary : undefined}
-        title={collapsed ? summary : held ? (device.queue.quarantineReason ?? undefined) : (device.lastError?.message ?? undefined)}
+        title={collapsed ? summary : held ? (device.queue.quarantineReason ?? undefined) : (device.lastError ? errorText(device.lastError, t) : undefined)}
         onClick={onSelect}
       >
         <span className="wb-device-icon" aria-hidden>

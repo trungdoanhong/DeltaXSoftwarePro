@@ -491,6 +491,22 @@ mod tests {
         classify_open_error(&kind, detail, || listed)
     }
 
+    /// The UI recognises a port that is not plugged in by this wording (`portMissing` in
+    /// `src/components/format.ts`): keep them in step.
+    #[test]
+    fn a_missing_port_is_named_in_the_message() {
+        let e = serialport::Error::new(Kind::Io(IoKind::NotFound), "No such file or directory");
+        let error = open_error(&e, "/dev/cu.usbserial-1140");
+        assert_eq!(error.code, ErrorCode::NotFound);
+        assert!(
+            error
+                .message
+                .starts_with("serial port /dev/cu.usbserial-1140 was not found"),
+            "{}",
+            error.message
+        );
+    }
+
     #[test]
     fn port_in_use_is_port_busy() {
         // Unix: TIOCEXCL held by another program, then the flock variant.
