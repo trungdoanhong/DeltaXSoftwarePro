@@ -6,6 +6,9 @@ import type { CalibrationPoint, FoundPart, TeachBox, VisionFrame, VisionPart, Vi
 import { useT } from "../../i18n";
 import { boxOf, isBox, isRound, outline, toFramePoint } from "./model";
 
+/** A calibration mark drawn on the picture; numbered by its place unless it has a label. */
+export type Marker = CalibrationPoint & { label?: string };
+
 interface Props {
   frame: VisionFrame;
   /** Parts of the job, for the outline colours. */
@@ -14,8 +17,8 @@ interface Props {
   found: readonly FoundPart[];
   /** Search area in frame pixels. */
   region: VisionRegion | null;
-  /** Calibration points in frame pixels. */
-  markers: readonly CalibrationPoint[];
+  /** Calibration points in frame pixels (numbered unless they carry a label). */
+  markers: readonly Marker[];
   /** A point clicked but not added yet. */
   pending: [number, number] | null;
   /** Chessboard corners found, frame pixels. */
@@ -112,7 +115,7 @@ export function Picture({ frame, parts, found, region, markers, pending, corners
             <circle cx={m.image[0]} cy={m.image[1]} r={7 * zoom} />
             <path d={`M${m.image[0] - 11 * zoom} ${m.image[1]}h${22 * zoom}M${m.image[0]} ${m.image[1] - 11 * zoom}v${22 * zoom}`} />
             <text x={m.image[0] + 10 * zoom} y={m.image[1] - 9 * zoom} fontSize={text}>
-              {i + 1}
+              {m.label ?? i + 1}
             </text>
           </g>
         ))}

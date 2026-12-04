@@ -84,6 +84,68 @@ pub struct CalibrationPoint {
     pub belt_robot: Option<f64>,
 }
 
+/// A straight tool with 4 marks in a row, P1 … P4, laid on the belt along its run: P1 and P2
+/// under the camera, P3 and P4 where the robot reaches (the belt carries parts from P1 towards
+/// P4). The robot touches P3 and P4, which gives the line and the belt's direction; where P1
+/// and P2 are in robot coordinates follows from the gaps. Lay it 2 or 3 times across the
+/// belt (more placements, a better turn); a placement marked `check` only measures.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCalibration {
+    /// Gaps P1–P2, P2–P3, P3–P4, mm (centre to centre, measured on the tool).
+    pub gaps_mm: [f64; 3],
+    #[serde(default)]
+    pub placements: Vec<ToolPlacement>,
+}
+
+impl Default for ToolCalibration {
+    fn default() -> Self {
+        Self {
+            gaps_mm: [50.0, 100.0, 50.0],
+            placements: Vec::new(),
+        }
+    }
+}
+
+/// One placement of the tool. Each list fills in order as the marks are taken.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolPlacement {
+    /// P1 then P2 clicked on a picture, pixels of the raw image (`Calibration::image_size`).
+    #[serde(default)]
+    pub image: Vec<[f64; 2]>,
+    /// P3 then P4 touched with the robot, robot X, Y mm.
+    #[serde(default)]
+    pub robot: Vec<[f64; 2]>,
+    /// Only measures the error, is not used for the fit.
+    #[serde(default)]
+    pub check: bool,
+}
+
+/// What the tool placements measured.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolFit {
+    /// The belt's direction in robot coordinates, from the touches of P3 and P4 (unit);
+    /// `[0, 0]` while no placement is complete.
+    pub direction: [f64; 2],
+    /// One per placement, in order (`None` fields for a placement not complete).
+    pub placements: Vec<ToolPlacementFit>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolPlacementFit {
+    /// P3–P4 as the robot touched them, mm: should be the gap typed.
+    pub touched_mm: Option<f64>,
+    /// P1–P2 as the camera sees them on the board, mm: should be the gap typed.
+    pub seen_mm: Option<f64>,
+    /// How far this placement's line turns from the belt direction, degrees.
+    pub turn_deg: Option<f64>,
+    /// Largest error of P1 and P2 after the fit, mm.
+    pub error_mm: Option<f64>,
+}
+
 /// One mark touched a second time after the belt carried it further: how the belt moves in
 /// robot coordinates.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -141,6 +203,9 @@ pub struct CalibrationFit {
     /// picture was taken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub belt: Option<[f64; 2]>,
+    /// With a tool laid along the belt: what its placements measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<ToolFit>,
 }
 
 /// A printed chessboard: `cols` × `rows` inner corners (where four squares meet).
@@ -203,6 +268,11 @@ pub struct Calibration {
     /// again further along.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again: Option<TouchAgain>,
+    /// For a camera upstream of the robot over a belt that stands still while calibrating: a
+    /// straight tool laid along the belt carries 4 marks, 2 seen by the camera, 2 touched by
+    /// the robot. Needs `board`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<ToolCalibration>,
     /// Worked out by the core from `points` (and `board`); `None` with fewer than 2 fit points.
     #[serde(default)]
     pub fit: Option<CalibrationFit>,
@@ -378,6 +448,11 @@ pub struct Belt {
     /// from those speeds. `None` (and no encoder): the belt runs steadily at `velocity`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conveyor: Option<DeviceId>,
+    /// How long before the app gets a picture the camera took it, ms: the parts are where
+    /// the belt had them that long ago. A robot that arrives behind its parts by d mm on a
+    /// belt at v mm/s needs d / v × 1000 ms more.
+    #[serde(default)]
+    pub picture_delay_ms: f64,
 }
 
 fn one() -> f64 {

@@ -1,7 +1,7 @@
 // Camera → robot fit of the mock backend. The core fits a plane-to-plane mapping from four
 // points; the mock stops at skew and scale (an affine fit by least squares), which is exact
 // for its own camera, and reports the same numbers the core does. OWNER: ui-vision.
-import type { BoardCalibration, BoardSpec, Calibration, CalibrationFit, CalibrationPoint } from "../../types";
+import type { BoardCalibration, BoardSpec, Calibration, CalibrationFit, CalibrationPoint, ToolCalibration, ToolFit, ToolPlacementFit } from "../../types";
 
 type Matrix = number[][];
 
@@ -183,11 +183,70 @@ export function solved(calibration: Calibration): Calibration {
         ? { ...p, robot: [p.robot[0] - way[0] * (p.beltRobot - p.beltImage), p.robot[1] - way[1] * (p.beltRobot - p.beltImage)] as [number, number] }
         : p,
     );
-  const fit = calibration.board ? fitOnBoard(calibration.board, points) : fitCalibration(points, calibration.mirrored);
+  // The tool's P1, P2 placed in robot mm (only on a board: they lie on one line).
+  const board = calibration.board;
+  const tool = calibration.tool && board ? toolMarks(calibration.tool, (p) => applyMatrix(board.matrix, p[0], p[1])) : null;
+  const all = tool ? [...points, ...tool.points.map(([, p]) => p)] : points;
+  const fit = board ? fitOnBoard(board, all) : fitCalibration(all, calibration.mirrored);
   if (!fit) return { ...calibration, fit: null };
   let k = 0;
   const residualsMm = calibration.points.map((p) => (waiting(p) ? 0 : (fit.residualsMm[k++] ?? 0)));
-  return { ...calibration, fit: { ...fit, residualsMm, belt: way } };
+  let toolFit: ToolFit | null = null;
+  if (tool) {
+    tool.points.forEach(([n], i) => {
+      const error = fit.residualsMm[points.length + i] ?? 0;
+      const entry = tool.fit.placements[n];
+      entry.errorMm = Math.max(entry.errorMm ?? 0, error);
+    });
+    toolFit = tool.fit;
+  }
+  return { ...calibration, fit: { ...fit, residualsMm, belt: way ?? (toolFit && (toolFit.direction[0] || toolFit.direction[1]) ? toolFit.direction : null), tool: toolFit } };
+}
+
+const unit = (v: [number, number]): [number, number] | null => {
+  const length = Math.hypot(v[0], v[1]);
+  return Number.isFinite(length) && length > 1e-9 ? [v[0] / length, v[1] / length] : null;
+};
+
+/** As the core: P1, P2 of each complete placement in robot mm, and what the placements measured. */
+export function toolMarks(
+  tool: ToolCalibration,
+  boardMm: (p: [number, number]) => [number, number],
+): { points: [number, CalibrationPoint][]; fit: ToolFit } {
+  const complete = (p: ToolCalibration["placements"][number]) => p.image.length >= 2 && p.robot.length >= 2;
+  const lines = (check: boolean) =>
+    tool.placements
+      .filter((p) => complete(p) && p.check === check)
+      .map((p) => unit([p.robot[1][0] - p.robot[0][0], p.robot[1][1] - p.robot[0][1]]))
+      .reduce<[number, number]>((s, u) => (u ? [s[0] + u[0], s[1] + u[1]] : s), [0, 0]);
+  const direction = unit(lines(false)) ?? unit(lines(true));
+  const [g12, g23, g34] = tool.gapsMm;
+  const points: [number, CalibrationPoint][] = [];
+  const placements = tool.placements.map((p, n): ToolPlacementFit => {
+    const fit: ToolPlacementFit = { touchedMm: null, seenMm: null, turnDeg: null, errorMm: null };
+    if (p.robot.length >= 2) {
+      const [p3, p4] = p.robot;
+      fit.touchedMm = Math.hypot(p4[0] - p3[0], p4[1] - p3[1]);
+      const own = unit([p4[0] - p3[0], p4[1] - p3[1]]);
+      if (direction && own) {
+        fit.turnDeg = (Math.atan2(direction[0] * own[1] - direction[1] * own[0], direction[0] * own[0] + direction[1] * own[1]) * 180) / Math.PI;
+      }
+    }
+    if (p.image.length >= 2) {
+      const [a, b] = [boardMm(p.image[0]), boardMm(p.image[1])];
+      fit.seenMm = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    if (complete(p) && direction) {
+      const [p3, p4] = p.robot;
+      const middle = [(p3[0] + p4[0]) / 2, (p3[1] + p4[1]) / 2];
+      const back = (k: number): [number, number] => [middle[0] - direction[0] * k, middle[1] - direction[1] * k];
+      const toP2 = g34 / 2 + g23;
+      points.push([n, { image: p.image[0], robot: back(toP2 + g12), check: p.check }]);
+      points.push([n, { image: p.image[1], robot: back(toP2), check: p.check }]);
+    }
+    return fit;
+  });
+  return { points, fit: { direction: direction ?? [0, 0], placements } };
 }
 
 /** Shortest belt run between the two touches of one mark, mm. */

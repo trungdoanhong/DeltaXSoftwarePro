@@ -9,7 +9,10 @@
 //! Points that are not spread enough for the richer model (all on one line) fall back to
 //! the simpler one instead of producing a wild matrix.
 
-use deltax_contract::{BoardCalibration, Calibration, CalibrationFit, CalibrationPoint, FitKind};
+use deltax_contract::{
+    BoardCalibration, Calibration, CalibrationFit, CalibrationPoint, FitKind, ToolCalibration,
+    ToolFit, ToolPlacement, ToolPlacementFit,
+};
 
 pub type Matrix = [[f64; 3]; 3];
 
@@ -221,13 +224,27 @@ pub fn solved(mut calibration: Calibration) -> Calibration {
             _ => *p,
         })
         .collect();
+    // The tool's marks seen by the camera, placed in robot coordinates (only on a board: its
+    // marks lie on one line, which alone cannot place a tilted camera).
+    let tool = match (&calibration.tool, &calibration.board) {
+        (Some(tool), Some(board)) => {
+            let seen = on_board(board, calibration.image_size);
+            Some(tool_marks(tool, |p| seen.apply(p)))
+        }
+        _ => None,
+    };
+    let own = points.len();
+    let mut all = points;
+    if let Some(marks) = &tool {
+        all.extend(marks.points.iter().map(|(_, p)| *p));
+    }
     calibration.fit = match &calibration.board {
-        Some(board) => fit_on_board(board, &points, calibration.image_size, calibration.mirrored),
-        None => fit(&points, calibration.mirrored),
+        Some(board) => fit_on_board(board, &all, calibration.image_size, calibration.mirrored),
+        None => fit(&all, calibration.mirrored),
     }
     .map(|fit| {
         // Errors line up with every point again, 0 for those still waiting.
-        let mut errors = fit.residuals_mm.iter().copied();
+        let mut errors = fit.residuals_mm[..own].iter().copied();
         let residuals_mm = calibration
             .points
             .iter()
@@ -239,13 +256,105 @@ pub fn solved(mut calibration: Calibration) -> Calibration {
                 }
             })
             .collect();
+        let tool = tool.map(|mut marks| {
+            for ((placement, _), error) in marks.points.iter().zip(&fit.residuals_mm[own..]) {
+                let worst = &mut marks.fit.placements[*placement].error_mm;
+                *worst = Some(worst.map_or(*error, |w: f64| w.max(*error)));
+            }
+            marks.fit
+        });
+        // Marks that rode the belt measure its way; else the tool's line gives its direction.
+        // (No direction yet while no placement is complete.)
+        let belt = way.or(tool
+            .as_ref()
+            .map(|t| t.direction)
+            .filter(|d| d[0] != 0.0 || d[1] != 0.0));
         CalibrationFit {
-            belt: way,
+            belt,
             residuals_mm,
+            tool,
             ..fit
         }
     });
     calibration
+}
+
+/// The tool's marks P1 and P2 as calibration points (with the placement each comes from),
+/// and what the placements measured so far.
+struct ToolMarks {
+    points: Vec<(usize, CalibrationPoint)>,
+    fit: ToolFit,
+}
+
+fn unit(v: [f64; 2]) -> Option<[f64; 2]> {
+    let length = v[0].hypot(v[1]);
+    (length.is_finite() && length > 1e-9).then(|| [v[0] / length, v[1] / length])
+}
+
+/// Where P1 and P2 of every complete placement are in robot coordinates. The belt direction
+/// is the mean of the placements' P3 → P4 (those used for the fit); each line goes through
+/// the middle of its P3 and P4 along that direction. A part seen at P1 and carried along the
+/// same direction then comes to the touched P3, whatever small turn the touches had.
+/// `board_mm`: pixel → board mm, to measure P1–P2.
+fn tool_marks(tool: &ToolCalibration, board_mm: impl Fn([f64; 2]) -> [f64; 2]) -> ToolMarks {
+    let complete = |p: &ToolPlacement| p.image.len() >= 2 && p.robot.len() >= 2;
+    let lines = |check: bool| {
+        tool.placements
+            .iter()
+            .filter(|p| complete(p) && p.check == check)
+            .filter_map(|p| unit([p.robot[1][0] - p.robot[0][0], p.robot[1][1] - p.robot[0][1]]))
+            .fold([0.0, 0.0], |s, u| [s[0] + u[0], s[1] + u[1]])
+    };
+    // Check placements alone still tell the direction (no fit comes of them then).
+    let direction = unit(lines(false)).or_else(|| unit(lines(true)));
+    let [g12, g23, g34] = tool.gaps_mm;
+    let mut points = Vec::new();
+    let placements = tool
+        .placements
+        .iter()
+        .enumerate()
+        .map(|(n, p)| {
+            let mut fit = ToolPlacementFit::default();
+            if let [p3, p4, ..] = p.robot[..] {
+                fit.touched_mm = Some((p4[0] - p3[0]).hypot(p4[1] - p3[1]));
+                if let (Some(d), Some(own)) = (direction, unit([p4[0] - p3[0], p4[1] - p3[1]])) {
+                    let cross = d[0] * own[1] - d[1] * own[0];
+                    let dot = d[0] * own[0] + d[1] * own[1];
+                    fit.turn_deg = Some(cross.atan2(dot).to_degrees());
+                }
+            }
+            if let [p1, p2, ..] = p.image[..] {
+                let (a, b) = (board_mm(p1), board_mm(p2));
+                fit.seen_mm = Some((b[0] - a[0]).hypot(b[1] - a[1]));
+            }
+            if let (true, Some(d)) = (complete(p), direction) {
+                let (p3, p4) = (p.robot[0], p.robot[1]);
+                let middle = [(p3[0] + p4[0]) / 2.0, (p3[1] + p4[1]) / 2.0];
+                // Distance back from the middle of P3–P4 to P2 and to P1.
+                let back = |k: f64| [middle[0] - d[0] * k, middle[1] - d[1] * k];
+                let to_p2 = g34 / 2.0 + g23;
+                for (image, robot) in [(p.image[0], back(to_p2 + g12)), (p.image[1], back(to_p2))] {
+                    points.push((
+                        n,
+                        CalibrationPoint {
+                            image,
+                            robot,
+                            check: p.check,
+                            ..Default::default()
+                        },
+                    ));
+                }
+            }
+            fit
+        })
+        .collect();
+    ToolMarks {
+        points,
+        fit: ToolFit {
+            direction: direction.unwrap_or([0.0, 0.0]),
+            placements,
+        },
+    }
 }
 
 /// Shortest belt run between the two touches of one mark that gives the belt's way, mm.
@@ -358,6 +467,7 @@ pub fn fit_on_board(
         lens: Some(board.lens),
         board_scale: Some(scale),
         belt: None,
+        tool: None,
     })
 }
 
@@ -446,6 +556,7 @@ pub fn fit(points: &[CalibrationPoint], mirrored: bool) -> Option<CalibrationFit
         lens: None,
         board_scale: None,
         belt: None,
+        tool: None,
     })
 }
 
@@ -875,5 +986,165 @@ mod tests {
             1e-9
         ));
         assert!((mm_per_px(&big, [600.0, 400.0]) - 0.125).abs() < 1e-9);
+    }
+
+    /// A board seen straight down at 0.25 mm per pixel on an 800 × 600 picture (picture y
+    /// down, board y up), lying turned 25° in robot coordinates.
+    /// Board mm → robot mm, or robot mm → picture pixel.
+    type Map = Box<dyn Fn([f64; 2]) -> [f64; 2]>;
+
+    fn tool_cell() -> (BoardCalibration, Map, Map) {
+        let board = BoardCalibration {
+            spec: deltax_contract::BoardSpec {
+                cols: 3,
+                rows: 3,
+                square_mm: 20.0,
+            },
+            image_size: [800, 600],
+            corners: Vec::new(),
+            lens: [0.0, 0.0],
+            matrix: [[0.25, 0.0, -80.0], [0.0, -0.25, 60.0], [0.0, 0.0, 1.0]],
+            rms_mm: 0.02,
+            max_mm: 0.04,
+            mm_per_px: 0.25,
+            coverage: 0.2,
+            markers: 0,
+        };
+        let (c, s) = (25f64.to_radians().cos(), 25f64.to_radians().sin());
+        let robot: Map =
+            Box::new(move |b: [f64; 2]| [c * b[0] - s * b[1] - 200.0, s * b[0] + c * b[1] + 40.0]);
+        let pixel: Map = Box::new(move |r: [f64; 2]| {
+            let (x, y) = (r[0] + 200.0, r[1] - 40.0);
+            let b = [c * x + s * y, -s * x + c * y];
+            [(b[0] + 80.0) / 0.25, (60.0 - b[1]) / 0.25]
+        });
+        (board, robot, pixel)
+    }
+
+    #[test]
+    fn a_tool_along_the_belt_places_the_camera_and_gives_the_belt_direction() {
+        let (board, robot, pixel) = tool_cell();
+        // The belt runs 28° in robot coordinates; the tool's P1 lies under the camera.
+        let d = [28f64.to_radians().cos(), 28f64.to_radians().sin()];
+        let across = [-d[1], d[0]];
+        let start = robot([-40.0, -20.0]);
+        let along = |o: f64, k: f64| {
+            [
+                start[0] + across[0] * o + d[0] * k,
+                start[1] + across[1] * o + d[1] * k,
+            ]
+        };
+        // Three placements across the belt; the robot's touches are off by a few tenths, the
+        // clicks by a third of a pixel.
+        let touch_errors = [[0.15, -0.1], [-0.2, 0.1], [0.05, 0.2]];
+        let placements: Vec<ToolPlacement> = [-30.0, 0.0, 30.0]
+            .iter()
+            .zip(touch_errors)
+            .map(|(&o, [e3, e4])| {
+                let p3 = along(o, 150.0);
+                let p4 = along(o, 200.0);
+                let click = |p: [f64; 2]| {
+                    let q = pixel(p);
+                    [q[0] + 0.3, q[1] - 0.3]
+                };
+                ToolPlacement {
+                    image: vec![click(along(o, 0.0)), click(along(o, 50.0))],
+                    robot: vec![
+                        [p3[0] + across[0] * e3, p3[1] + across[1] * e3],
+                        [p4[0] + across[0] * e4, p4[1] + across[1] * e4],
+                    ],
+                    check: false,
+                }
+            })
+            .collect();
+        let calibration = solved(Calibration {
+            board: Some(board.clone()),
+            image_size: Some([800, 600]),
+            tool: Some(ToolCalibration {
+                gaps_mm: [50.0, 100.0, 50.0],
+                placements,
+            }),
+            ..Calibration::default()
+        });
+        let fit = calibration.fit.clone().expect("a fit from the tool alone");
+        assert_eq!(fit.kind, FitKind::Board);
+        let tool = fit.tool.clone().expect("the tool's measures");
+        let way = fit.belt.expect("the belt direction");
+        assert_eq!(way, tool.direction);
+        let off_deg = (d[0] * way[1] - d[1] * way[0]).asin().to_degrees();
+        assert!(off_deg.abs() < 0.3, "belt direction off by {off_deg:.3}°");
+        for p in &tool.placements {
+            assert!((p.touched_mm.unwrap() - 50.0).abs() < 0.35, "{p:?}");
+            assert!((p.seen_mm.unwrap() - 50.0).abs() < 0.2, "{p:?}");
+            assert!(p.turn_deg.unwrap().abs() < 0.6, "{p:?}");
+            assert!(p.error_mm.unwrap() < 0.5, "{p:?}");
+        }
+        assert!((fit.board_scale.unwrap() - 1.0).abs() < 0.01);
+        // What matters for picking: a part seen anywhere under the camera, carried along the
+        // belt direction found, comes where the belt really takes it.
+        let mapping = mapping(&calibration).unwrap();
+        let mut worst: f64 = 0.0;
+        for o in [-40.0, -15.0, 0.0, 20.0, 40.0] {
+            for k in [-10.0, 0.0, 25.0, 50.0] {
+                let seen = mapping.apply(pixel(along(o, k)));
+                for run in [150.0, 200.0, 260.0] {
+                    let predicted = [seen[0] + way[0] * run, seen[1] + way[1] * run];
+                    let truth = along(o, k + run);
+                    worst = worst.max((predicted[0] - truth[0]).hypot(predicted[1] - truth[1]));
+                }
+            }
+        }
+        assert!(worst < 0.8, "a carried part is {worst:.2} mm off");
+    }
+
+    #[test]
+    fn a_tool_needs_the_board_and_a_check_placement_only_measures() {
+        let (board, robot, pixel) = tool_cell();
+        let line = |o: f64| {
+            let start = robot([-40.0, o]);
+            let d = [25f64.to_radians().cos(), 25f64.to_radians().sin()];
+            let at = |k: f64| [start[0] + d[0] * k, start[1] + d[1] * k];
+            ToolPlacement {
+                image: vec![pixel(at(0.0)), pixel(at(50.0))],
+                robot: vec![at(150.0), at(200.0)],
+                check: false,
+            }
+        };
+        let tool = ToolCalibration {
+            gaps_mm: [50.0, 100.0, 50.0],
+            placements: vec![
+                line(-20.0),
+                ToolPlacement {
+                    check: true,
+                    ..line(20.0)
+                },
+                // Half done: P1 clicked only.
+                ToolPlacement {
+                    image: vec![[400.0, 300.0]],
+                    robot: Vec::new(),
+                    check: false,
+                },
+            ],
+        };
+        let without_board = solved(Calibration {
+            image_size: Some([800, 600]),
+            tool: Some(tool.clone()),
+            ..Calibration::default()
+        });
+        assert!(without_board.fit.is_none());
+        let fit = solved(Calibration {
+            board: Some(board),
+            image_size: Some([800, 600]),
+            tool: Some(tool),
+            ..Calibration::default()
+        })
+        .fit
+        .expect("one placement is enough");
+        assert!(fit.rms_mm < 1e-6, "{fit:?}");
+        assert!(fit.check_max_mm.unwrap() < 1e-6, "{fit:?}");
+        let tool = fit.tool.unwrap();
+        assert_eq!(tool.placements.len(), 3);
+        assert_eq!(tool.placements[2], ToolPlacementFit::default());
+        assert!(tool.placements[1].error_mm.unwrap() < 1e-6);
     }
 }

@@ -635,7 +635,8 @@ impl VisionExtension {
         let (vision, tool) = (self.vision.clone(), sim_tool(&self.devices));
         let asked = job.to_string();
         let sighting = blocking(move || vision.sight(&asked, tool)).await?;
-        let taken = self.devices.clock_at(sighting.at);
+        let got = self.devices.clock_at(sighting.at);
+        let taken = ride.as_ref().map_or(got, |ride| ride.pictured(got));
         let travel = match &ride {
             Some(ride) => self.travel(ride, taken)?,
             None => 0.0,

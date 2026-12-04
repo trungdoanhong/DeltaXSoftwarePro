@@ -463,6 +463,27 @@ the direction typed in step 4, so a belt that runs at a slant under the robot is
 along its own line. The app has to know where the belt is during all this: give the job an
 encoder or the conveyor that drives the belt (step 4).
 
+**A tool laid along the belt (a belt on a switch, no encoder).** When the belt only runs and
+stops on a switch and the app cannot tell where it is, calibrate with the belt standing still
+and a straight tool instead: a bar with 4 marks in a row at known gaps, for example
+P1–P2 50 mm, P2–P3 100 mm, P3–P4 50 mm. It needs the chessboard.
+
+1. Choose **Chessboard + 2 points**, lay the board on the belt under the camera, find it
+   (a 4 × 4 board of 20 mm squares has 3 × 3 inner corners), and take it away.
+2. Under **Place the board with**, choose **Tool along the belt** and type the three gaps.
+3. Stop the belt. Lay the tool along the belt's run: P1 and P2 under the camera, P3 and P4
+   where the robot reaches, P1 upstream. The marks should be as high as the parts' tops.
+4. Click P1 in the picture and press **Put P1 here**; the same for P2.
+5. Jog the tool's tip onto P3 and press **The robot is on P3**; the same for P4.
+6. Press **Lay the tool again** and repeat 3–5 with the tool near the other edge and in the
+   middle of the belt. Tick **Check only** on one more placement to measure the error.
+
+Each placement shows P3–P4 as touched and P1–P2 as the camera sees them: both should be the
+gap typed (a warning says which is off). The line P3 → P4 gives the belt's direction in robot
+coordinates, which the app uses in place of the one typed in step 4; there you only give the
+belt's speed. A part the camera sees is then carried along that line, so a small turn in the
+touches does not move the pick: it comes back to where P3 and P4 were touched.
+
 **Several robots on one camera.** Choose the other robot in the **Robot** list and touch the
 marks again with it. On a belt, **Use the marks of …** copies the marks clicked for the
 first robot, so only the touches are new. Programs then get the parts in the coordinates of
@@ -575,7 +596,12 @@ does exactly this; start it on the practice belt.
 - **Choose the pick window** (`from` … `to`) inside the robot's reach and leave room: the
   robot needs time to get down to the part.
 - Without an encoder the belt must run steadily at the speed given: a belt that speeds up
-  or slows down is not followed, unless the app drives it (below).
+  or slows down is not followed, unless the app drives it (below). Stop the pick program
+  before switching such a belt off: the app does not see it stop.
+- **Picture delay** (step 4): a camera hands over its picture some time after it took it,
+  and the parts have moved on by then. Watch the robot come down over a part at the pick
+  height with the vacuum off: if it arrives d mm behind the part on a belt running at
+  v mm/s, add d ÷ v × 1000 ms; if it arrives ahead, take some off.
 
 **A belt the app runs and stops, without an encoder.** When an X Conveyor drives the belt
 and the program runs and stops it, choose that conveyor under **Belt position from**. The

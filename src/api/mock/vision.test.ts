@@ -210,6 +210,42 @@ describe("mock vision slice", () => {
     await api.visionPracticeBoard(false);
   });
 
+  it("a tool laid along the belt places the board and gives the belt direction", async () => {
+    await api.visionPracticeBoard(true);
+    const board = await api.visionFindBoard(SIM_CAMERA, { cols: 9, rows: 6, squareMm: 15 });
+    await api.visionPracticeBoard(false);
+    // The belt runs 30° in robot coordinates; P1 lies at the board's corner 0.
+    const d = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)] as const;
+    const placement = (across: number, check = false) => {
+      const start = boardToRobot(10, 20 + across);
+      const at = (k: number): [number, number] => [start[0] + d[0] * k, start[1] + d[1] * k];
+      return {
+        image: [toPixel(...at(0)), toPixel(...at(50))],
+        robot: [at(150), at(200)],
+        check,
+      };
+    };
+    const stored = await api.visionSetCalibration(SIM_CAMERA, {
+      points: [],
+      mirrored: false,
+      robot: null,
+      imageSize: board.imageSize,
+      board,
+      tool: { gapsMm: [50, 100, 50], placements: [placement(0), placement(30), placement(15, true), { image: [], robot: [], check: false }] },
+      fit: null,
+      updatedMs: null,
+    });
+    const fit = stored.fit!;
+    expect(fit.kind).toBe("board");
+    expect(fit.belt![0]).toBeCloseTo(d[0], 6);
+    expect(fit.belt![1]).toBeCloseTo(d[1], 6);
+    expect(fit.checkMaxMm).toBeLessThan(1e-3);
+    expect(fit.tool!.placements).toHaveLength(4);
+    expect(fit.tool!.placements[0].touchedMm).toBeCloseTo(50, 6);
+    expect(fit.tool!.placements[0].seenMm).toBeCloseTo(50, 3);
+    expect(fit.tool!.placements[3].errorMm).toBeNull();
+  });
+
   it("the camera measures the practice belt's velocity", async () => {
     const belt = await api.visionPractice(true);
     const m = await api.visionMeasureBelt(belt.id, 0.5);

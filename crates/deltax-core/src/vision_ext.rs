@@ -64,6 +64,8 @@ pub(crate) struct BeltRide {
     /// Unit vector in robot X, Y.
     pub direction: [f64; 2],
     pub ride: Ride,
+    /// How long before the app gets a picture the camera took it, s.
+    pub delay_s: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,7 +104,21 @@ impl BeltRide {
             (None, Some(device)) => Ride::Commands { device, scale },
             (None, None) => Ride::Steady { speed },
         };
-        Ok(Self { direction, ride })
+        let delay_s = if belt.picture_delay_ms.is_finite() {
+            belt.picture_delay_ms.max(0.0) / 1000.0
+        } else {
+            0.0
+        };
+        Ok(Self {
+            direction,
+            ride,
+            delay_s,
+        })
+    }
+
+    /// The moment (device clock, s) a picture the app got at `got` shows.
+    pub(crate) fn pictured(&self, got: f64) -> f64 {
+        got - self.delay_s
     }
 
     /// The belt as a calibration with marks that rode it measured it: `way` is robot mm per
@@ -490,6 +506,12 @@ impl VisionExtension {
         self.travel(ride, self.devices.clock_at(at)).ok()
     }
 
+    /// How far `ride` had run when the picture the app got at `at` was taken, belt mm.
+    pub(crate) fn pictured_run(&self, ride: &BeltRide, at: tokio::time::Instant) -> Option<f64> {
+        self.travel(ride, ride.pictured(self.devices.clock_at(at)))
+            .ok()
+    }
+
     /// Make sure the app runs conveyor `device` and knows how fast.
     fn ready_conveyor(&self, job: &str, device: &str) -> Result<()> {
         let info = self.devices.device(device).map_err(|_| {
@@ -563,7 +585,8 @@ impl VisionExtension {
             })
             .await
             .and_then(|(detection, at, practice, found)| {
-                let time = self.devices.clock_at(at);
+                let got = self.devices.clock_at(at);
+                let time = ride.as_ref().map_or(got, |ride| ride.pictured(got));
                 let belt = match ride {
                     Some(ride) => {
                         let travel = self.travel(&ride, time)?;

@@ -760,8 +760,47 @@ export interface CalibrationFit {
   lens: [number, number] | null;
   /** Robot mm per board mm; far from 1: wrong square size or the print was scaled. */
   boardScale: number | null;
-  /** Marks that rode the belt: robot mm per belt mm, the way the belt carries parts. */
+  /** Marks that rode the belt: robot mm per belt mm, the way the belt carries parts. With a tool along the belt: its direction (unit). */
   belt?: [number, number] | null;
+  /** With a tool laid along the belt: what its placements measured. */
+  tool?: ToolFit | null;
+}
+
+/**
+ * A straight tool with 4 marks P1 … P4 laid on the still belt along its run: P1, P2 under the
+ * camera (clicked), P3, P4 where the robot reaches (touched). Needs the chessboard.
+ */
+export interface ToolCalibration {
+  /** Gaps P1–P2, P2–P3, P3–P4, mm. */
+  gapsMm: [number, number, number];
+  placements: ToolPlacement[];
+}
+
+export interface ToolPlacement {
+  /** P1 then P2 clicked on a picture, raw-image pixels; fills in order. */
+  image: [number, number][];
+  /** P3 then P4 touched with the robot, robot mm; fills in order. */
+  robot: [number, number][];
+  /** Only measures, not used for the fit. */
+  check: boolean;
+}
+
+export interface ToolFit {
+  /** The belt's direction in robot coordinates (unit), from P3 → P4; [0, 0] while no placement is complete. */
+  direction: [number, number];
+  /** One per placement; null fields for one not complete. */
+  placements: ToolPlacementFit[];
+}
+
+export interface ToolPlacementFit {
+  /** P3–P4 as touched, mm. */
+  touchedMm: number | null;
+  /** P1–P2 as the camera sees them on the board, mm. */
+  seenMm: number | null;
+  /** Turn of this placement's line from the belt direction, degrees. */
+  turnDeg: number | null;
+  /** Largest error of P1, P2 after the fit, mm. */
+  errorMm: number | null;
 }
 
 /** A printed chessboard: `cols` × `rows` inner corners (where four squares meet). */
@@ -802,6 +841,8 @@ export interface Calibration {
   board: BoardCalibration | null;
   /** Marks that rode the belt: one touched again further along. */
   again?: TouchAgain | null;
+  /** A tool with 4 marks laid along the still belt (needs `board`). */
+  tool?: ToolCalibration | null;
   /** Worked out by the core; null with fewer than 2 fit points. */
   fit: CalibrationFit | null;
   updatedMs: number | null;
@@ -876,6 +917,8 @@ export interface Belt {
   encoderScale: number;
   /** With no encoder: the X Conveyor that runs this belt; the app follows it from the speeds it gives (M311, ramped at M315 A). */
   conveyor?: DeviceId | null;
+  /** How long before the app gets a picture the camera took it, ms (a robot behind its parts by d mm at v mm/s needs d / v × 1000 more). */
+  pictureDelayMs?: number;
 }
 
 export type Unclear = "tooBig" | "atEdge";

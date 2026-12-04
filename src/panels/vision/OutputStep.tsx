@@ -19,10 +19,12 @@ interface Props {
   job: VisionJob;
   /** Changes when the job or its calibration was saved: an old test says nothing then. */
   revision: number;
+  /** The belt's way the calibration measured (robot coordinates), when it did. */
+  beltWay?: [number, number] | null;
   saveJob: (job: VisionJob) => void;
 }
 
-export function OutputStep({ job, revision, saveJob }: Props) {
+export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
   const t = useT();
   const output = job.output;
   const [busy, setBusy] = useState(false);
@@ -34,6 +36,9 @@ export function OutputStep({ job, revision, saveJob }: Props) {
   // Conveyors the app runs: without an encoder, the belt is followed from the speeds it gives.
   const conveyors = devices.filter((d) => d.config.kind === "conveyor");
   const saveBelt = (belt: Belt) => saveJob({ ...job, belt });
+  // The calibration gives the direction: only the speed is typed.
+  const wayLength = beltWay ? Math.hypot(beltWay[0], beltWay[1]) : 0;
+  const way = beltWay && wayLength > 1e-9 ? ([beltWay[0] / wayLength, beltWay[1] / wayLength] as const) : null;
 
   useEffect(() => {
     setResult(null);
@@ -83,6 +88,25 @@ export function OutputStep({ job, revision, saveJob }: Props) {
         </label>
         {job.belt ? (
           <>
+            {way ? (
+              <div className="row vis-wrap">
+                <span className="row small">
+                  <span>{t("vision.output.belt.speedOnly")}</span>
+                  <CommitNumber
+                    value={round2(Math.hypot(job.belt.velocity[0], job.belt.velocity[1]))}
+                    min={0}
+                    max={2000}
+                    unit="mm/s"
+                    width="120px"
+                    label={t("vision.output.belt.speedOnly")}
+                    onCommit={(v) => saveBelt({ ...job.belt!, velocity: [round2((v ?? 0) * way[0]), round2((v ?? 0) * way[1])] })}
+                  />
+                </span>
+                <span className="small muted">
+                  {t("vision.output.belt.fromCalib", { deg: ((Math.atan2(way[1], way[0]) * 180) / Math.PI).toFixed(1) })}
+                </span>
+              </div>
+            ) : (
             <div className="row vis-wrap">
               {(["X", "Y"] as const).map((axis, i) => (
                 <span key={axis} className="row small">
@@ -103,10 +127,11 @@ export function OutputStep({ job, revision, saveJob }: Props) {
                 </span>
               ))}
             </div>
+            )}
             <p className={beltMoves(job.belt) ? "vis-note" : "vis-note warn"}>
               {beltMoves(job.belt) ? t("vision.output.belt.hint") : t("vision.output.belt.still")}
             </p>
-            <MeasureBelt job={job} onUse={(velocity) => saveBelt({ ...job.belt!, velocity })} />
+            {way ? null : <MeasureBelt job={job} onUse={(velocity) => saveBelt({ ...job.belt!, velocity })} />}
             <div className="row vis-wrap">
               <label className="small" htmlFor="vis-encoder">
                 {t("vision.output.encoder")}
@@ -164,6 +189,21 @@ export function OutputStep({ job, revision, saveJob }: Props) {
                   ? t("vision.output.encoder.conveyorHint")
                   : t("vision.output.encoder.noneHint")}
             </p>
+            <div className="row vis-wrap">
+              <span className="row small" title={t("vision.output.belt.delayHint")}>
+                <span>{t("vision.output.belt.delay")}</span>
+                <CommitNumber
+                  value={job.belt.pictureDelayMs ?? 0}
+                  min={0}
+                  max={2000}
+                  unit="ms"
+                  width="104px"
+                  label={t("vision.output.belt.delay")}
+                  onCommit={(v) => saveBelt({ ...job.belt!, pictureDelayMs: Math.max(0, v ?? 0) })}
+                />
+              </span>
+            </div>
+            <p className="small muted">{t("vision.output.belt.delayHint")}</p>
           </>
         ) : null}
       </div>

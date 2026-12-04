@@ -4,8 +4,9 @@
 // chessboard, one picture maps the camera onto the table (tilt and lens included) and two
 // marks are enough to place the table in robot coordinates. A camera the robot cannot reach
 // (upstream of it, over a belt) is calibrated with marks that ride the belt: clicked on one
-// picture, carried to the robot, touched, and one touched again further along. Every robot
-// keeps its own calibration with the camera. OWNER: ui-vision.
+// picture, carried to the robot, touched, and one touched again further along; or, on a belt
+// that stands still while calibrating, with a straight tool laid along it (ToolCard). Every
+// robot keeps its own calibration with the camera. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
@@ -27,6 +28,7 @@ import { NumberField } from "../../components/NumberField";
 import { useT } from "../../i18n";
 import { CommitNumber } from "./fields";
 import { beltMoves, emptyCalibration, fitPointCount, fitQuality, pointsNeeded, waitingMark } from "./model";
+import { ToolCard } from "./ToolCard";
 
 interface Props {
   job: VisionJob;
@@ -66,6 +68,12 @@ export function CalibrationStep(props: Props) {
   useEffect(() => {
     if (cal.board) setMethod("board");
   }, [cal.board]);
+  // With the board: placed by marks touched, or by a tool laid along the belt.
+  const [place, setPlace] = useState<"points" | "tool">(cal.tool ? "tool" : "points");
+  useEffect(() => {
+    if (cal.tool) setPlace("tool");
+  }, [cal.tool]);
+  const byTool = method === "board" && place === "tool";
   // Marks that ride the belt: for a camera the robot cannot reach.
   const hasBeltMarks = cal.points.some((p) => p.beltImage != null);
   const [beltMarks, setBeltMarks] = useState(hasBeltMarks);
@@ -160,8 +168,9 @@ export function CalibrationStep(props: Props) {
         ]}
         onChange={(next) => {
           setMethod(next);
-          // Back to points alone: the board stops counting (find it again to bring it back).
-          if (next === "points" && cal.board) save({ ...cal, board: null });
+          // Back to points alone: the board stops counting (find it again to bring it back),
+          // and the tool with it.
+          if (next === "points" && (cal.board || cal.tool)) save({ ...cal, board: null, tool: null });
         }}
       />
 
@@ -177,7 +186,23 @@ export function CalibrationStep(props: Props) {
         />
       ) : null}
 
-      {beltMoves(job.belt) ? (
+      {method === "board" ? (
+        <Segmented
+          label={t("vision.calib.place")}
+          value={place}
+          options={[
+            { value: "points", label: t("vision.calib.place.points") },
+            { value: "tool", label: t("vision.calib.place.tool"), title: t("vision.calib.place.tool.hint") },
+          ]}
+          onChange={(next) => {
+            setPlace(next);
+            // Back to marks: the tool stops counting.
+            if (next === "points" && cal.tool) save({ ...cal, tool: null });
+          }}
+        />
+      ) : null}
+
+      {beltMoves(job.belt) && !byTool ? (
         <label className="row small" title={t("vision.calib.belt.hint")}>
           <input
             type="checkbox"
@@ -189,9 +214,11 @@ export function CalibrationStep(props: Props) {
         </label>
       ) : null}
 
-      <p className="vis-note lead">
-        {t(onBelt ? "vision.calib.belt.intro" : method === "board" ? "vision.calib.board.marks" : "vision.calib.intro")}
-      </p>
+      {byTool ? null : (
+        <p className="vis-note lead">
+          {t(onBelt ? "vision.calib.belt.intro" : method === "board" ? "vision.calib.board.marks" : "vision.calib.intro")}
+        </p>
+      )}
 
       {robots.length === 0 ? (
         <p className="vis-note">{t("vision.calib.noRobot")}</p>
@@ -215,7 +242,11 @@ export function CalibrationStep(props: Props) {
         </div>
       )}
 
-      {onBelt && cal.points.length === 0
+      {byTool ? (
+        <ToolCard cal={cal} frame={frame} pending={pending} setPending={setPending} position={position} save={save} />
+      ) : null}
+
+      {onBelt && !byTool && cal.points.length === 0
         ? sources.map((from) => (
             <button key={from.robot ?? ""} type="button" className="btn sm" onClick={() => copyMarks(from)}>
               {t("vision.calib.belt.copy", { robot: robots.find((d) => d.config.id === from.robot)?.config.name ?? from.robot ?? "?" })}
@@ -223,7 +254,7 @@ export function CalibrationStep(props: Props) {
           ))
         : null}
 
-      {pending ? (
+      {byTool ? null : pending ? (
         <form
           className="card vis-proposal"
           onSubmit={(e) => {
@@ -310,7 +341,7 @@ export function CalibrationStep(props: Props) {
 
       {touchError ? <ErrorNote error={touchError} /> : null}
 
-      {onBelt && touched.length > 0 ? (
+      {onBelt && !byTool && touched.length > 0 ? (
         <div className="card vis-board">
           <strong>{t("vision.calib.belt.again")}</strong>
           <p className="vis-note">{t("vision.calib.belt.againHint")}</p>
@@ -359,14 +390,14 @@ export function CalibrationStep(props: Props) {
         </div>
       ) : null}
 
-      {fitPointCount(cal) === 2 ? (
+      {fitPointCount(cal) === 2 && !byTool ? (
         <label className="row small">
           <input type="checkbox" checked={cal.mirrored} onChange={(e) => change(cal.points, { mirrored: e.target.checked })} />
           {t("vision.calib.mirrored")}
         </label>
       ) : null}
 
-      {needed > 0 ? <p className="vis-note">{t("vision.calib.need", { n: needed })}</p> : null}
+      {needed > 0 && !byTool ? <p className="vis-note">{t("vision.calib.need", { n: needed })}</p> : null}
 
       {fit && quality ? (
         <div className="card vis-fit">
@@ -404,7 +435,7 @@ export function CalibrationStep(props: Props) {
       ) : null}
       <p className="vis-note">{t(robots.length > 1 ? "vision.calib.sharedPerRobot" : "vision.calib.shared")}</p>
 
-      {cal.points.length > 0 || cal.board ? (
+      {cal.points.length > 0 || cal.board || cal.tool ? (
         <div className="row">
           <button
             type="button"
@@ -413,7 +444,7 @@ export function CalibrationStep(props: Props) {
             onClick={() => {
               if (!sure) return setSure(true);
               setSure(false);
-              change([], { mirrored: false, board: null, again: null });
+              change([], { mirrored: false, board: null, again: null, tool: null });
             }}
           >
             {sure ? t("vision.calib.clearSure") : t(cal.board ? "vision.calib.clearAll" : "vision.calib.clear")}

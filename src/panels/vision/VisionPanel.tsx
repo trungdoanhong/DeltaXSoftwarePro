@@ -5,7 +5,7 @@
 import { IconAlertTriangle, IconCamera, IconCheck, IconEye, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import type { CalibrationPoint, TeachBox, TeachProposal, VisionJob, VisionRegion } from "../../api/types";
+import type { TeachBox, TeachProposal, VisionJob, VisionRegion } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
@@ -29,7 +29,7 @@ import {
 } from "./model";
 import { OutputStep } from "./OutputStep";
 import { PartsStep } from "./PartsStep";
-import { Picture } from "./Picture";
+import { Picture, type Marker } from "./Picture";
 import { RunStep } from "./RunStep";
 import { usePicture, useVision } from "./useVision";
 import "./VisionPanel.css";
@@ -165,9 +165,20 @@ export function VisionPanel(_props: PanelProps) {
   const region: VisionRegion | null = job.region
     ? { x: job.region.x * jobZoom, y: job.region.y * jobZoom, width: job.region.width * jobZoom, height: job.region.height * jobZoom }
     : null;
-  const markers: CalibrationPoint[] =
+  const markers: Marker[] =
     step === "calibration"
-      ? (calibration?.points ?? []).map((p) => ({ ...p, image: [p.image[0] * calZoom, p.image[1] * calZoom] }))
+      ? [
+          ...(calibration?.points ?? []).map((p) => ({ ...p, image: [p.image[0] * calZoom, p.image[1] * calZoom] as [number, number] })),
+          // The tool's P1 and P2, labelled with their placement.
+          ...(calibration?.tool?.placements ?? []).flatMap((p, n) =>
+            p.image.map((image, k) => ({
+              image: [image[0] * calZoom, image[1] * calZoom] as [number, number],
+              robot: [0, 0] as [number, number],
+              check: p.check,
+              label: `${n + 1}·P${k + 1}`,
+            })),
+          ),
+        ]
       : [];
   const board = step === "calibration" ? calibration?.board : null;
   const boardZoom = frame && board ? frame.width / board.imageSize[0] : 1;
@@ -363,7 +374,7 @@ export function VisionPanel(_props: PanelProps) {
               <p className="vis-note">{t("vision.picture.none")}</p>
             )
           ) : step === "output" ? (
-            <OutputStep job={job} revision={vision.revision} saveJob={saveJob} />
+            <OutputStep job={job} revision={vision.revision} saveJob={saveJob} beltWay={calibration?.fit?.belt ?? null} />
           ) : (
             <RunStep job={job} states={states} goTo={goTo} />
           )}

@@ -15,6 +15,17 @@ been run on real hardware yet.**
 
 ### Added
 
+- Vision: calibration with a straight tool laid along a belt that stands still, for a camera
+  upstream of the robot on a belt that only runs and stops on a switch (no encoder). The
+  chessboard maps the camera; a tool with 4 marks at known gaps (P1, P2 clicked on the
+  picture, P3, P4 touched with the robot, 2–3 placements across the belt and one to check)
+  places it in robot coordinates and gives the belt's direction, so only its speed is typed.
+  Each placement shows P3–P4 as touched, P1–P2 as seen and how far its line turns. Tested in
+  a simulated cell (Delta X 2, tilted camera 150 mm upstream): 8 of 8 parts picked within
+  0.4 mm.
+- Vision: **Picture delay** on a belt job, the time a camera takes to hand over a picture;
+  parts are placed where the belt had them when the picture was taken. In the simulated cell
+  a camera 80 ms late put every pick 4.8 mm behind its part until the delay was typed in.
 - Mouse control in the workspace view. With "Use the mouse" on, a click in the view from
   above or from the side places a target (snapped to taught points, the centre and the jog
   step; Shift keeps one axis, Alt turns snapping off) and shows the line to it, the

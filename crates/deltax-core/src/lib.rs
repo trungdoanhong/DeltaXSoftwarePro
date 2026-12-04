@@ -834,7 +834,7 @@ impl Engine {
         let ride = self.scripts.ready_belt(job).await;
         let (mut frame, at) =
             vision_ext::blocking(move || vision.frame_stamped(&name, options, tool)).await?;
-        frame.belt = ride.and_then(|ride| self.scripts.run_at(&ride, at));
+        frame.belt = ride.and_then(|ride| self.scripts.pictured_run(&ride, at));
         Ok(frame)
     }
 

@@ -481,6 +481,27 @@ impl VisionService {
                 return Err(Error::invalid("A calibration point has no position."));
             }
         }
+        if let Some(tool) = &calibration.tool {
+            if !tool.gaps_mm.iter().all(|g| g.is_finite() && *g > 0.0) {
+                return Err(Error::invalid(
+                    "Give the tool's three gaps (P1–P2, P2–P3, P3–P4) in mm, each more than 0.",
+                ));
+            }
+            let marks = tool
+                .placements
+                .iter()
+                .flat_map(|p| p.image.iter().chain(&p.robot));
+            if marks.flatten().any(|v| !v.is_finite())
+                || tool
+                    .placements
+                    .iter()
+                    .any(|p| p.image.len() > 2 || p.robot.len() > 2)
+            {
+                return Err(Error::invalid(
+                    "A tool placement has a mark with no position, or more than 2 marks on one side.",
+                ));
+            }
+        }
         if calibration.image_size.is_none() {
             calibration.image_size = self
                 .last
@@ -829,6 +850,7 @@ impl VisionService {
                 encoder: None,
                 encoder_scale: 1.0,
                 conveyor: None,
+                picture_delay_ms: 0.0,
             });
             job.output = JobOutput {
                 list: "BeltParts".to_string(),
