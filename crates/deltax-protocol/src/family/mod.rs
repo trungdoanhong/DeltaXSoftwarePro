@@ -4,6 +4,7 @@
 pub(crate) mod conveyor;
 pub(crate) mod delta_x2;
 pub(crate) mod delta_x3;
+pub(crate) mod delta_xs;
 pub(crate) mod generic;
 pub(crate) mod robot;
 pub(crate) mod slider;
@@ -32,7 +33,7 @@ pub(crate) fn build(file: &ProfileFile) -> std::result::Result<Arc<dyn Protocol>
         ))
     };
     match file.family.as_str() {
-        "delta-x3" | "delta-x2" => {
+        "delta-x3" | "delta-x2" | "delta-xs" => {
             if kind != DeviceKind::Robot {
                 return wrong_kind();
             }

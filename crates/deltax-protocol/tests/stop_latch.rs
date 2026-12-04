@@ -531,9 +531,16 @@ fn connecting_only_asks() {
                     if !robot {
                         continue;
                     }
+                    // Delta X S has no state question (and no safe position question):
+                    // connecting sends nothing at all.
+                    let first = if profile.starts_with("delta-x-s-") {
+                        None
+                    } else {
+                        Some("DeltaState")
+                    };
                     assert_eq!(
                         lines.first().map(|out| out.line.as_str()),
-                        Some("DeltaState"),
+                        first,
                         "{context}: the first question is whether the robot is stopped"
                     );
                     for out in &lines {
@@ -564,7 +571,7 @@ fn connecting_only_asks() {
             }
         }
     }
-    assert_eq!(robots, 2, "every robot profile is covered");
+    assert_eq!(robots, 5, "every robot profile is covered");
 }
 
 /// Delta X 2 firmware before February 2024 has no software stop and ignores every

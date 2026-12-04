@@ -12,6 +12,9 @@ models of a dialect is data in the profile.
 |---|---|---|---|
 | `delta-x-3.toml` | Delta X 3, firmware below 2.0.0 | `delta-x3` | robot |
 | `delta-x-2.toml` | Delta X 2 | `delta-x2` | robot |
+| `delta-x-s-d400.toml` | Delta X S V5, D400 (holds the command table of all three sizes) | `delta-xs` | robot |
+| `delta-x-s-d600.toml` | Delta X S V5, D600 | `delta-xs` | robot |
+| `delta-x-s-d800.toml` | Delta X S V5, D800 | `delta-xs` | robot |
 | `x-conveyor.toml` | X Conveyor board, firmware 2.x | `x-conveyor` | conveyor |
 | `desktop-conveyor.toml` | Desktop Conveyor, firmware 1.x | `x-conveyor` | conveyor |
 | `x-encoder.toml` | The X Conveyor board used as an encoder | `x-conveyor` | encoder |
@@ -41,7 +44,7 @@ differently) needs a new family in `crates/deltax-protocol/src/family/`.
 | `id` | yes | Stable identifier, equal to the file name without `.toml`. |
 | `name` | yes | Name shown to the user. |
 | `kind` | yes | `robot`, `conveyor`, `encoder`, `slider` or `generic`. |
-| `family` | yes | `delta-x3`, `delta-x2`, `x-conveyor`, `slider-x` or `generic`. |
+| `family` | yes | `delta-x3`, `delta-x2`, `delta-xs`, `x-conveyor`, `slider-x` or `generic`. |
 | `description` | yes | One or two sentences for the device picker. |
 | `docs_url` | no | The maker's page for this model. |
 | `baud` | yes | Serial speed. |
@@ -149,7 +152,7 @@ Where the tool may go. A device's own settings can narrow this, never widen it.
 
 | Key | Meaning |
 |---|---|
-| `home` | The lines of the Home action, in order. The first must be the command that leaves the software stop (effect `resume`), one must be the homing command, and the entry `{motion}` after it stands for the motion setup: the `[motion.cautious]` values when cautious motion is on, otherwise `motion_query`. |
+| `home` | The lines of the Home action, in order. The first must be the command that leaves the software stop (effect `resume`), or come after commands with the effect `clear_queue` that empty the robot's queue first; one must be the homing command, and the entry `{motion}` after it stands for the motion setup: the `[motion.cautious]` values when cautious motion is on, otherwise `motion_query`. |
 | `motion_query` | The command that reads the motion parameters. Part of Home when cautious motion is off. |
 | `connect_queries` | Everything sent on connect. Only text questions are accepted here (class `query`, not a G or M code). |
 | `stopped_states` | The answers to the state question (the command with the effect `state`) that mean the software stop is on. |
@@ -172,13 +175,14 @@ every G and M code waiting without an answer (Delta X 3) or answers them with `D
 - **Connecting only asks.** The lines of `connect_queries` are all that is sent: no `G90`,
   no motion values, never `Emergency:Resume`. A robot that was stopped before the
   application connected stays stopped, and the state question tells the new session so.
+  A model without a state question (Delta X S) cannot tell: Home resumes it anyway.
 - **The latch is set** when a command with the effect `stop` is written, when a line with
   the effect `stopped` arrives (`Delta:Stop`, `Delta:Pause`, with or without a command
   waiting), and when the state question is answered with one of `stopped_states`. Any other
   answer to the state question leaves the latch as it is. A lost reply does not change it
   either.
-- **While it is set** only text questions and the `Emergency:` commands of the table are
-  sent. Every other line, typed or part of an action, is refused at once with the error
+- **While it is set** only text questions, the `Emergency:` commands of the table and the
+  commands with the effect `clear_queue` (`Robot:QueueClear`) are sent. Every other line, typed or part of an action, is refused at once with the error
   `stopped`, before the home and workspace checks. A question asked with a G or M code
   (`M220`, `M07`, `G93`) is refused as well: it would wait in the robot's queue like any
   other code.
@@ -314,6 +318,7 @@ Effects of the robot families:
 | `resume` | leaves the stop or pause state; when it is answered the stop latch is cleared. |
 | `state` | answers with the activity state in one word; a word of `stopped_states` sets the stop latch. |
 | `restart` | restarts the controller. The stop latch is cleared when it is written. |
+| `clear_queue` | discards the commands waiting in the robot's queue, without stopping a move that runs. Allowed while the stop latch is set; Home may send it before the line that resumes. |
 
 Effects of the `x-conveyor` family: `mode`, `run`, `move`, `move_speed`, `stop_move`,
 `config`, `encoder_read`, `encoder_period`, `encoder_reset`, `encoder_config`,
@@ -393,6 +398,28 @@ Delta X 2
 | Geometry f 290, e 106.7, rf 120, re 340.5, home angle −33.472° | [review], confirmed on a real robot (conflict 10). The lower joint limit is the home angle, as in the firmware. |
 | Line length 79 | [review]. |
 | No command switches the motors back on | The site documents `M84` only. |
+
+Delta X S V5 (D400, D600, D800)
+
+There is no firmware review for this model: every value below is [assumed] and should be
+checked on a real robot.
+
+| Value | Source |
+|---|---|
+| Model strings `DELTA_XS_V5_D400`, `_D600`, `_D800` (or without `_V5`) | [assumed] the site shows only a V4 answer (`DELTA_XS_V4_D800`). A V4 is not taken for a V5: its arcs turn the other way. |
+| Z = 0 at the top of the robot; workspace Z −751 to −568 (D400), −829 to −618 (D600), −968 to −728 (D800) | [assumed] the site gives the reach drawing (depth below the robot and heights) but no G-code Z. The D400 uses the drawn 183 mm, not the text's 200 mm. |
+| Workspace radius 160 / 220 / 320 mm | The bottom radius of the drawing, so the narrowing bottom of the volume is never left. |
+| Vacuum on digital output D0 | [assumed] the model has no end-effector command; change `tool_output` and the tool lines to your wiring. |
+| Line length 79 | [assumed] the value of the other Delta X robots. |
+| Motion defaults F1500 A15000 J550000 S100 E100; jerk limit 10 000 000, start and end speed up to 3000 | [assumed] the defaults are the page's example; the page gives only the 3 m/s and 50 m/s² limits. |
+| Shortest move 0.1 mm; whole-number motion words | [assumed]. |
+| `M220 I0` answers `F:… A:… J:… S:… E:…` | [assumed] the page names the labels only. |
+| No `Ok` after `G93`, `M07`, `M49`, `M57`, `M220` | [assumed] the examples show none. |
+| `Robot:QueueClear` answers `Ok`, or nothing | [assumed] the reply is not stated; a robot that stays silent is taken to have done it after 0.5 s. |
+| The replies of the setting commands (`M40`–`M42`, `M50`, `M51`, `M55`, `M56`, `M60`–`M62`, `M84`, `M100`, `M203`–`M213`, `M500`–`M502`, `M600`, `M601`) are `Ok` | [assumed] not stated. |
+| `M84` loses the home reference; no command switches the motors back on | [assumed] the effect is not stated. |
+| Connecting sends nothing | No state question is documented for this model, and the form of the `Position` answer is unclear. A robot stopped before connecting is not detected; Home resumes it. |
+| `Feedback:` may stay unanswered | [assumed] its exact form and reply are unclear. |
 
 X Conveyor, Desktop Conveyor, X Encoder
 

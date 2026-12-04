@@ -202,6 +202,210 @@
     }
   },
   {
+    "analogInputs": 2,
+    "axes": [
+      "x",
+      "y",
+      "z",
+      "w",
+      "u",
+      "v"
+    ],
+    "baud": 115200,
+    "conveyorModes": [],
+    "description": "Delta X S V5 robot, 400 mm working diameter: three arms plus up to three configurable axes, eight digital outputs (vacuum on output 0 by default).",
+    "digitalInputs": 4,
+    "digitalOutputs": 8,
+    "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_xs_v5/",
+    "endEffectors": [
+      "vacuum"
+    ],
+    "family": "delta-xs",
+    "id": "delta-x-s-d400",
+    "kind": "robot",
+    "motion": {
+      "cautious": {
+        "accel": 1000.0,
+        "endSpeed": 0.0,
+        "feed": 100.0,
+        "jerk": 10000.0,
+        "startSpeed": 0.0
+      },
+      "default": {
+        "accel": 15000.0,
+        "endSpeed": 100.0,
+        "feed": 1500.0,
+        "jerk": 550000.0,
+        "startSpeed": 100.0
+      },
+      "max": {
+        "accel": 50000.0,
+        "endSpeed": 3000.0,
+        "feed": 3000.0,
+        "jerk": 10000000.0,
+        "startSpeed": 3000.0
+      },
+      "minStep": 0.1
+    },
+    "name": "Delta X S D400",
+    "pwmOutputs": 8,
+    "simulated": true,
+    "tcp": null,
+    "tools": [
+      {
+        "kind": "vacuum",
+        "level": null,
+        "off": "M05 D0",
+        "on": "M03 D0 W1",
+        "onValue": null
+      }
+    ],
+    "workspace": {
+      "radius": 160.0,
+      "u": null,
+      "v": null,
+      "w": null,
+      "zMax": -568.0,
+      "zMin": -751.0
+    }
+  },
+  {
+    "analogInputs": 2,
+    "axes": [
+      "x",
+      "y",
+      "z",
+      "w",
+      "u",
+      "v"
+    ],
+    "baud": 115200,
+    "conveyorModes": [],
+    "description": "Delta X S V5 robot, 600 mm working diameter: three arms plus up to three configurable axes, eight digital outputs (vacuum on output 0 by default).",
+    "digitalInputs": 4,
+    "digitalOutputs": 8,
+    "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_xs_v5/",
+    "endEffectors": [
+      "vacuum"
+    ],
+    "family": "delta-xs",
+    "id": "delta-x-s-d600",
+    "kind": "robot",
+    "motion": {
+      "cautious": {
+        "accel": 1000.0,
+        "endSpeed": 0.0,
+        "feed": 100.0,
+        "jerk": 10000.0,
+        "startSpeed": 0.0
+      },
+      "default": {
+        "accel": 15000.0,
+        "endSpeed": 100.0,
+        "feed": 1500.0,
+        "jerk": 550000.0,
+        "startSpeed": 100.0
+      },
+      "max": {
+        "accel": 50000.0,
+        "endSpeed": 3000.0,
+        "feed": 3000.0,
+        "jerk": 10000000.0,
+        "startSpeed": 3000.0
+      },
+      "minStep": 0.1
+    },
+    "name": "Delta X S D600",
+    "pwmOutputs": 8,
+    "simulated": true,
+    "tcp": null,
+    "tools": [
+      {
+        "kind": "vacuum",
+        "level": null,
+        "off": "M05 D0",
+        "on": "M03 D0 W1",
+        "onValue": null
+      }
+    ],
+    "workspace": {
+      "radius": 220.0,
+      "u": null,
+      "v": null,
+      "w": null,
+      "zMax": -618.0,
+      "zMin": -829.0
+    }
+  },
+  {
+    "analogInputs": 2,
+    "axes": [
+      "x",
+      "y",
+      "z",
+      "w",
+      "u",
+      "v"
+    ],
+    "baud": 115200,
+    "conveyorModes": [],
+    "description": "Delta X S V5 robot, 800 mm working diameter: three arms plus up to three configurable axes, eight digital outputs (vacuum on output 0 by default).",
+    "digitalInputs": 4,
+    "digitalOutputs": 8,
+    "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_xs_v5/",
+    "endEffectors": [
+      "vacuum"
+    ],
+    "family": "delta-xs",
+    "id": "delta-x-s-d800",
+    "kind": "robot",
+    "motion": {
+      "cautious": {
+        "accel": 1000.0,
+        "endSpeed": 0.0,
+        "feed": 100.0,
+        "jerk": 10000.0,
+        "startSpeed": 0.0
+      },
+      "default": {
+        "accel": 15000.0,
+        "endSpeed": 100.0,
+        "feed": 1500.0,
+        "jerk": 550000.0,
+        "startSpeed": 100.0
+      },
+      "max": {
+        "accel": 50000.0,
+        "endSpeed": 3000.0,
+        "feed": 3000.0,
+        "jerk": 10000000.0,
+        "startSpeed": 3000.0
+      },
+      "minStep": 0.1
+    },
+    "name": "Delta X S D800",
+    "pwmOutputs": 8,
+    "simulated": true,
+    "tcp": null,
+    "tools": [
+      {
+        "kind": "vacuum",
+        "level": null,
+        "off": "M05 D0",
+        "on": "M03 D0 W1",
+        "onValue": null
+      }
+    ],
+    "workspace": {
+      "radius": 320.0,
+      "u": null,
+      "v": null,
+      "w": null,
+      "zMax": -728.0,
+      "zMin": -968.0
+    }
+  },
+  {
     "analogInputs": 0,
     "axes": [],
     "baud": 115200,

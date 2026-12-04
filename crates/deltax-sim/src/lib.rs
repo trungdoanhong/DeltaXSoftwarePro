@@ -23,6 +23,7 @@ mod parse;
 #[cfg(unix)]
 mod pty;
 mod robot;
+mod robot_xs;
 mod slider;
 
 use deltax_contract::{Error, OpenLink, Result};
@@ -73,9 +74,12 @@ pub enum Fault {
 }
 
 /// The models [`Simulator::spawn`] accepts.
-const MODELS: [&str; 5] = [
+const MODELS: [&str; 8] = [
     "delta-x-3",
     "delta-x-2",
+    "delta-x-s-d400",
+    "delta-x-s-d600",
+    "delta-x-s-d800",
     "x-conveyor",
     "x-encoder",
     "slider-x",
@@ -100,8 +104,8 @@ pub struct Simulator {
 }
 
 impl Simulator {
-    /// Profile ids this crate can simulate (`delta-x-2`, `delta-x-3`, `x-conveyor`,
-    /// `x-encoder`, `slider-x`).
+    /// Profile ids this crate can simulate (`delta-x-3`, `delta-x-2`, `delta-x-s-d400`,
+    /// `delta-x-s-d600`, `delta-x-s-d800`, `x-conveyor`, `x-encoder`, `slider-x`).
     pub fn models() -> Vec<&'static str> {
         MODELS.to_vec()
     }
@@ -122,6 +126,9 @@ impl Simulator {
     /// | `g2` | X2: `cw`, X3: `ccw` | direction of `G2`; `G3` is the other (Delta X 2 only) |
     /// | `infor` | `silent` / `reply` | whether `Infor` is answered; a real Delta X 2 stays silent (Delta X 2 only) |
     /// | `emergency` | `reply` / `reply` | `ignore`: `Emergency:…` lines get no answer and do nothing, like Delta X 2 firmware before February 2024 (a real one, observed) |
+    ///
+    /// The Delta X S models (`delta-x-s-d400`, `-d600`, `-d800`) take one option: `position`,
+    /// `comma` (default, like `G93`) or `lettered` (`X.. Y.. Z..`), for the `Position` reply.
     ///
     /// `invalidArgument` for an unknown option or a `time_scale` that is not a positive number.
     pub fn spawn(model: &str, options: SimOptions) -> Result<Simulator> {
@@ -167,6 +174,8 @@ impl Simulator {
     /// |---|---|---|
     /// | `delta-x-3`, `delta-x-2` | `I0`…`I3` | digital input level, 0 or 1 |
     /// | `delta-x-3`, `delta-x-2` | `A0`, `A1` | analog input, 0–1023 |
+    /// | `delta-x-s-*` | `I0`…`I5` | digital input level, 0 or 1 (`I4`, `I5` are the E-stop pins) |
+    /// | `delta-x-s-*` | `A0`, `A1` | analog input, 0–4095 |
     /// | `x-conveyor`, `x-encoder` | `I0`…`I3` | dedicated input level, 0 or 1 |
     /// | `x-conveyor`, `x-encoder` | `encoderA`, `encoderB` | encoder channel level (`M316 2`) |
     /// | `x-conveyor`, `x-encoder` | `belt` | speed in mm/s of a belt moved by something else |
@@ -227,6 +236,17 @@ fn build(spec: &str, options: &SimOptions) -> Result<(&'static str, Box<dyn devi
             options.start_homed,
         )))
     };
+    let robot_xs = |size: robot_xs::Size| -> Result<Box<dyn device::Device>> {
+        let mut quirks = robot_xs::Quirks::new();
+        for (key, value) in &settings {
+            quirks.set(key, value)?;
+        }
+        Ok(Box::new(robot_xs::RobotXs::new(
+            size,
+            quirks,
+            options.start_homed,
+        )))
+    };
     let plain = |device: Box<dyn device::Device>| match settings.first() {
         Some((key, _)) => Err(Error::invalid(format!(
             "simulator model {id} has no option {key}"
@@ -236,6 +256,9 @@ fn build(spec: &str, options: &SimOptions) -> Result<(&'static str, Box<dyn devi
     let device = match id {
         "delta-x-3" => robot(robot::Model::X3)?,
         "delta-x-2" => robot(robot::Model::X2)?,
+        "delta-x-s-d400" => robot_xs(robot_xs::Size::D400)?,
+        "delta-x-s-d600" => robot_xs(robot_xs::Size::D600)?,
+        "delta-x-s-d800" => robot_xs(robot_xs::Size::D800)?,
         "x-conveyor" => plain(Box::new(conveyor::Conveyor::new(
             conveyor::Persona::Conveyor,
         )))?,

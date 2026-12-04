@@ -1,0 +1,133 @@
+# Delta X S V5, size D800. The command table is inherited from delta-x-s-d400.toml; every
+# other section is written out here.
+#
+# Sources (see docs/reference/devices/README.md for which one wins):
+#   [site]     docs/reference/devices/robot-xs-v5.md (G-code page, D400/D600/D800
+#              specification pages, Termite guide, useful commands)
+#   [assumed]  a choice made here because no page states it
+# There is no firmware review for this model. Every value marked [assumed] is listed in
+# profiles/README.md.
+
+id = "delta-x-s-d800"
+name = "Delta X S D800"
+kind = "robot"
+family = "delta-xs"
+description = "Delta X S V5 robot, 800 mm working diameter: three arms plus up to three configurable axes, eight digital outputs (vacuum on output 0 by default)."
+docs_url = "https://docs.deltaxrobot.com/reference/gcodes/gc_xs_v5/"
+baud = 115200
+simulated = true
+inherit = "delta-x-s-d400"
+# [site] 3 to 6 axes; W, U and V exist once they are enabled with M60, M61 and M62.
+axes = ["x", "y", "z", "w", "u", "v"]
+# [site] there is no end-effector command. [assumed] the vacuum is wired to digital output
+# D0 (see robot.tool_output); change the wiring here if your tool sits elsewhere.
+end_effectors = ["vacuum"]
+# [site] I0-I3 on the INPUT connector (I4 and I5 are the E-STOP pins), A0 and A1, D0-D7.
+# The PWM outputs P0-P7 are the same eight physical outputs driven as PWM.
+digital_inputs = 4
+digital_outputs = 8
+analog_inputs = 2
+pwm_outputs = 8
+
+[wire]
+ack = "Ok"
+error_prefixes = ["Unknown:", "Error:"]
+# [assumed] the line length is not stated; the limit of the other Delta X robots is kept.
+max_line_len = 79
+
+[handshake]
+send = "IsDelta"
+expect = "YesDelta"
+timeout_ms = 800
+
+[[identify]]
+send = "Infor"
+timeout_ms = 400
+
+# [assumed] only a V4 model string is documented (DELTA_XS_V4_D800). A V5 robot is taken to
+# answer DELTA_XS_V5_D800 or DELTA_XS_D800; a V4 (its arcs turn the other way) is not taken.
+[match]
+models = ['^DELTA_XS(_V5)?_D800$']
+
+[timeouts]
+stop_ms = 1000
+motion_margin_factor = 2.0
+motion_margin_ms = 3000
+motion_min_ms = 5000
+
+# [site] reach drawing: a cylinder 800 mm across at the top narrowing to 640 mm at the bottom,
+# 240 mm high, its top 728 mm below the top of the robot. [assumed] Z = 0 at the top of the robot, so the working volume spans
+# Z-728 to Z-968. The app checks one radius: the bottom one (320 mm), so the chamfered bottom
+# is never left.
+[workspace]
+radius = 320.0
+z_min = -968.0
+z_max = -728.0
+
+[motion]
+# [assumed] the shortest move is not stated; the Delta X 3 value is kept.
+min_step = 0.1
+
+# [site] 3 m/s and 50 m/s2. [assumed] jerk and start/end speed limits are not stated.
+[motion.max]
+feed = 3000.0
+accel = 50000.0
+jerk = 10000000.0
+start_speed = 3000.0
+end_speed = 3000.0
+
+# [assumed] the power-on values are not stated; these are the G-code page's example values.
+[motion.default]
+feed = 1500.0
+accel = 15000.0
+jerk = 550000.0
+start_speed = 100.0
+end_speed = 100.0
+
+# [site] the first-move test of the Termite guide: F100 A1000 J10000 S0 E0.
+[motion.cautious]
+feed = 100.0
+accel = 1000.0
+jerk = 10000.0
+start_speed = 0.0
+end_speed = 0.0
+
+[robot]
+# [site] the recovery order of the Termite guide for V5: Robot:QueueClear (so nothing left in
+# the robot's queue runs), Emergency:Resume, G28, G90, then the position. {motion} is the
+# cautious motion (M210 with the values above) when that setting is on, otherwise
+# motion_query. The app never sends Emergency:Resume on its own.
+home = ["Robot:QueueClear", "Emergency:Resume", "G28", "G90", "{motion}", "G93"]
+# [assumed] M220 I0 answers like the other axes' example with the labels F, A, J, S, E.
+motion_query = "M220 I0"
+# Connecting only asks, and this model has no documented question that is safe to ask: no
+# state query (DeltaState is not listed for it) and a Position reply whose form is unclear.
+connect_queries = []
+# [site] G93 answers x,y,z (plus enabled W, U, V) with two decimals.
+position_query = "G93"
+stop = ["Emergency:Stop"]
+motors_off = "M84"
+# [assumed] what M84 does to the position reference is not stated.
+motors_off_unhomes = true
+# [assumed] whole numbers are always accepted; decimals are not shown on a motion line.
+integer_motion = true
+start_speed_min = 0.0
+# [assumed] the vacuum is wired to digital output D0. Change it (and the tool lines below)
+# to match your wiring.
+tool_output = 0
+default_tool = "vacuum"
+
+[[robot.tools]]
+kind = "vacuum"
+on = "M03 D0 W1"
+off = "M05 D0"
+
+[robot.io]
+digital_on = "M03 D{index} W1"
+digital_off = "M05 D{index}"
+pwm_set = "M03 P{index} W{value}"
+pwm_max = 255.0
+read_inputs = "M07"
+
+# No [robot.geometry]: the arm lengths of this model are not published, so only the
+# workspace is checked.

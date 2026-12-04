@@ -82,7 +82,7 @@ fn list_prints_the_model_ids() {
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "delta-x-3\ndelta-x-2\nx-conveyor\nx-encoder\nslider-x\n"
+        "delta-x-3\ndelta-x-2\ndelta-x-s-d400\ndelta-x-s-d600\ndelta-x-s-d800\nx-conveyor\nx-encoder\nslider-x\n"
     );
     let help = dxsim().arg("--help").output().expect("run dxsim");
     assert!(help.status.success());

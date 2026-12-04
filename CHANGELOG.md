@@ -30,3 +30,7 @@ robot yet**.
 - In-app updates from GitHub releases, never installed while a device is connected or a
   program runs.
 - English and Vietnamese.
+- Delta X S V5 robots, sizes D400, D600 and D800: profiles and simulators. Not yet tried
+  on a real robot; the values the maker's pages leave open (model string, working-volume
+  heights, vacuum on output 0, several replies) are assumed and listed in
+  `profiles/README.md`.

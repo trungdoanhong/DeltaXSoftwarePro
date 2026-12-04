@@ -23,6 +23,7 @@ option appended to the model id, for example `delta-x-2?position=comma&m501=fact
 | `ok` (Delta X 2) | `early` — `Ok` 50 ms before the move ends (timing review) | `end` | Same effect as sending `M504 E0` |
 | `g2` (Delta X 2) | `cw` — `G2` clockwise (site) | `ccw` (firmware review) | Arc direction; `G3` is the opposite |
 | `infor` (Delta X 2) | `reply` (site tags it as supported) | `silent` (firmware review has no such command) | Whether `Infor` is answered |
+| `position` (Delta X S) | `comma` — `0.00,0.00,-718.00`, like `G93` (Termite screenshot) | `lettered` — `X0 Y0 Z-718` (useful-commands page) | Reply form of `Position` and `PositionOffset` |
 
 Also worth knowing: the site's Delta X 3 page describes a stricter firmware than the reviewed
 build although both call themselves 1.08 (`Error:` lines, the `Replace …` notice, replies only
@@ -73,6 +74,32 @@ to the port that asked). The simulator follows the site.
 | X13 | `M7 I<n>` reads a digital input and answers `I<n> V<0|1>` without completion text. | Used by the legacy app; not on the site. |
 | X14 | Same as R1 (boot time), R5 (80 characters), R6 (`HTs`) and R10 (minimum move, here 0.2 mm). Unknown text, with or without a colon, is ignored. | See there. |
 
+## Delta X S V5 (`delta-x-s-d400`, `delta-x-s-d600`, `delta-x-s-d800`)
+
+Written from `docs/reference/devices/robot-xs-v5.md` only: there is no firmware review for
+this model, so far more is assumed than for the other robots.
+
+| # | Assumption | Why |
+|---|---|---|
+| S-1 | Z = 0 is the top of the robot. The working volume is the reach drawing: full diameter from 568 / 618 / 728 mm below it, down 167 / 177 / 200 mm, then narrowing to the bottom diameter at 183 / 211 / 240 mm (D400 / D600 / D800). The D400 uses the drawn 183 mm, not the text's 200 mm. | The pages give no G-code Z for the volume or for home. |
+| S-2 | The home pose is X0 Y0, 10 mm above the volume (Z-558 / Z-608 / Z-718); between it and the volume the full radius applies. At power-on the arms rest there but the robot is not homed. | Not stated. |
+| S-3 | Moves with a position word are refused with `Unknown:Robot is not homed!` until `G28`; a target outside the volume (or below the `M207` floor) with `Unknown:DesiredPoint is outside the moving area!`. Every other bad line gets `Unknown:Gcode wrong!`. | Only `Unknown:Gcode wrong!` (missing word) and the RS485 text are documented. |
+| S-4 | `G28` takes the distance to home at 100 mm/s plus 0.5 s. | Not stated. |
+| S-5 | Power-on motion values F1500 A15000 J550000 S100 E100 (the page's example), extra axes F2000 A4000 J800000 S30 E30 (the `M210` example). Speed above 3000 mm/s and acceleration above 50000 mm/s² run at those limits; jerk is stored but not modelled (trapezoid). F, A, J must be positive, S and E not negative. | No defaults or ranges are given. |
+| S-6 | `Ok` when a move, homing or dwell ends; at once for settings. Data replies (`G93`, `M07`, `M49`, `M57`, `M220`, text queries) have no `Ok` after them. | Only implied by the guide; the `M49` example shows no `Ok`. |
+| S-7 | G-code runs from a queue of 50 lines; a line that does not fit, or is longer than 80 characters, is lost without a reply. Text commands are answered at once. | Queue depth and line length are not stated (the other robots' values). |
+| S-8 | `Emergency:Stop` and `Emergency:Pause` abort the move (no `Ok` for it) and keep the queue; G-code sent while stopped waits without a reply; `Emergency:Resume` runs the queue. `Robot:QueueClear` empties the queue, leaves a running move alone and answers `Ok`. | The reply to `Robot:QueueClear` and the handling of lines sent while stopped are not stated. |
+| S-9 | `Emergency:Reset` restarts after 100 ms and boots for 1.5 s; lines sent meanwhile are lost, no boot text. After it: not homed, outputs off, reports off, saved settings loaded. | Not stated. |
+| S-10 | `Infor` answers like the V4 sample with `Model: DELTA_XS_V5_D400` / `_D600` / `_D800`. `IMEI` gives the page's example. `HTs` is `111` right after homing and `000` once the arm moved. `Disconnect` and unknown text (`Feedback:` included) get no reply. | Only a V4 `Infor` sample exists. |
+| S-11 | `G93` and `Position` are answered before homing too. `PositionOffset` is the position minus the `M206` origin. | Not stated. |
+| S-12 | `M03`/`M04` drive either D or P outputs on one line, not both; with D, W must be 0 or 1. A bare `M05` is refused as malformed. `D` and `P` drive the same eight outputs (a PWM value above 0 counts as on). | The page says W is required and bare `M05` selects nothing. |
+| S-13 | The I/O board answers `M07` at once. Reports (`M08`, `M100`) go to the connection that asked whatever port is named, and the port need not be opened first. RS485 is half duplex, so `M08 … P2` gets the RS485 error; `P4` and unknown ports get `Unknown:Gcode wrong!`. Analog reports run at most every 10 ms; `C0` stops them. | Port routing, duplex mode, minimum period and the stop value are not stated. |
+| S-14 | `M100` without A keeps the mode; without B the interval is 100 ms. | Not stated. |
+| S-15 | `M206` words left out keep their value. `M207` below the volume is refused with `Unknown:Gcode wrong!`; at or above home it switches the floor off. `M600` needs both A and B. | Texts and defaults are not stated. |
+| S-16 | A W/U/V word for an axis that is not enabled is malformed; a newly enabled axis starts at its home position (`H`); `P`/`Q` limit it. The extra axes arrive together with the arms on one trapezoid. `M220 I1`–`I3` for a disabled axis is refused; `M220 I0` has no prefix (`F:… A:…`). | Not stated. |
+| S-17 | An arc end point may be 0.5 mm off its circle; equal start and end make a full circle. | Not stated. |
+| S-18 | Ports start closed at 115200 baud (USB0 always open); `M501` also restores the network, axis, `M207` and E-stop settings; `M501`/`M502` do not unhome. `M84` unhomes the robot. | Not stated. |
+
 ## X Conveyor / X Encoder board 2.1.1 (`x-conveyor`, `x-encoder`)
 
 The two ids are one board. `x-conveyor`: the encoder sits on the belt this board drives.
@@ -122,3 +149,7 @@ The page documents five commands and no reply, timing or start-up state at all.
 - X Conveyor / X Encoder: the Desktop Conveyor firmware 1.1.3, hold-to-repeat of `F1`/`F2`
   inputs, encoder button mode (`M316 3`), pulse quantisation, Ethernet status text.
 - Slider X: nothing beyond the five documented commands exists to simulate.
+- Delta X S: `G6` and `Angle` (the arm geometry is not published; both are refused with
+  `Unknown:Not available in the simulator (no arm geometry)`), jerk, end stops and steps per
+  unit of the extra axes, the hardware E-stop button, the Ethernet port, RS485 full duplex,
+  the I/O-board delay of `M07`, the `Feedback:` command.

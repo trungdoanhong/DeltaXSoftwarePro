@@ -1,6 +1,7 @@
 //! The part every Delta X robot firmware shares: text queries, homing, linear moves, tools,
 //! inputs and outputs, the safety gates and the tracked state. What differs between the
-//! Delta X 3 and Delta X 2 dialects (how motion parameters travel) is behind [`Dialect`].
+//! Delta X 3, Delta X 2 and Delta X S dialects (how motion parameters travel) is behind
+//! [`Dialect`].
 
 use super::{fold_identity, sequence, wrong_action, Base, Plan};
 use crate::kinematics::{check_radius, check_range, intersect, inverse, outside, DeltaGeometry};
@@ -51,6 +52,9 @@ pub(crate) enum Fx {
     Stop,
     /// Leaves the software stop: clears the stop latch.
     Resume,
+    /// Discards the commands waiting in the robot's own queue (`Robot:QueueClear`). Sent
+    /// while the robot is stopped, before it is resumed, so nothing left over runs.
+    ClearQueue,
     /// The answer is the activity state in one word.
     State,
     /// Controller restart.
@@ -79,6 +83,7 @@ impl Effect for Fx {
             "unhome" => Fx::Unhome,
             "stop" => Fx::Stop,
             "resume" => Fx::Resume,
+            "clear_queue" => Fx::ClearQueue,
             "state" => Fx::State,
             "restart" => Fx::Restart,
             _ => return None,
@@ -302,6 +307,7 @@ impl Robot {
         let dialect: Box<dyn Dialect> = match file.family.as_str() {
             "delta-x3" => Box::new(super::delta_x3::DeltaX3),
             "delta-x2" => Box::new(super::delta_x2::DeltaX2),
+            "delta-xs" => Box::new(super::delta_xs::DeltaXs),
             other => return Err(format!("`{other}` is not a robot family")),
         };
         let geometry = def.geometry.map(|g| Geometry {
@@ -347,7 +353,8 @@ impl Robot {
         };
 
         // Home is the only way out of the software stop, so it must resume the robot before
-        // anything else, home it, and only then set the session up.
+        // anything else, home it, and only then set the session up. Only clearing the
+        // robot's own queue may come first: that is what makes the resume safe.
         let (mut resumed, mut homed, mut setups) = (false, false, 0);
         for line in &self.def.home {
             if line == MOTION_SETUP {
@@ -360,6 +367,9 @@ impl Robot {
                 continue;
             }
             let effect = effect_of(line)?;
+            if !resumed && effect == Some(Fx::ClearQueue) {
+                continue;
+            }
             if !resumed && effect != Some(Fx::Resume) {
                 return Err(format!(
                     "robot.home must start with the line that leaves the software stop, not `{line}`"
@@ -747,7 +757,9 @@ impl Robot {
         let listed = plan.entry;
         let asks = listed.is_some_and(|entry| entry.class == CommandClass::Query);
         let emergency = listed.is_some() && plan.parsed.key.as_deref() == Some(EMERGENCY);
-        if !plan.parsed.is_code() && (asks || emergency) {
+        // Clearing the robot's queue is what a stopped robot is for: it runs nothing.
+        let clears = listed.is_some_and(|entry| entry.effect == Some(Fx::ClearQueue));
+        if !plan.parsed.is_code() && (asks || emergency || clears) {
             return Ok(());
         }
         Err(Error::new(
@@ -1335,9 +1347,12 @@ impl Robot {
         robot.end_effector.value = None;
     }
 
-    /// `M03`/`M04`: outputs, PWM and the selected tool.
+    /// `M03`/`M04`: outputs, PWM and the selected tool. A digital output follows `W` when
+    /// the line has one (`M03 D1 W0` switches it off, as on Delta X S); without `W` it is
+    /// switched on.
     fn commit_io_on(&self, robot: &mut RobotState, command: &Parsed, pwm_scale: f64) {
         let mut any = false;
+        let digital_on = command.value('W') != Some(0.0);
         for word in &command.words {
             match (word.letter, word.value) {
                 (Some('D'), Some(value)) => {
@@ -1345,10 +1360,20 @@ impl Robot {
                     let Some(index) = pin(value) else {
                         continue;
                     };
+                    // The tool's own output (D4 on Delta X 3) has no point of its own there,
+                    // so this changes nothing; on Delta X S it is an ordinary output too.
+                    set_point(
+                        &mut robot.outputs,
+                        index,
+                        false,
+                        f64::from(u8::from(digital_on)),
+                    );
                     if Some(index) == self.def.tool_output {
-                        Self::tool_on(robot, None);
-                    } else {
-                        set_point(&mut robot.outputs, index, false, 1.0);
+                        if digital_on {
+                            Self::tool_on(robot, None);
+                        } else {
+                            Self::tool_off(robot);
+                        }
                     }
                 }
                 (Some('P'), Some(value)) => {
@@ -1379,10 +1404,9 @@ impl Robot {
                     let Some(index) = pin(value) else {
                         continue;
                     };
+                    set_point(&mut robot.outputs, index, false, 0.0);
                     if Some(index) == self.def.tool_output {
                         Self::tool_off(robot);
-                    } else {
-                        set_point(&mut robot.outputs, index, false, 0.0);
                     }
                 }
                 (Some('P'), Some(value)) => {
