@@ -130,8 +130,12 @@ been run on real hardware yet.**
   GenICam cameras), without the maker's software, through the Rust library `viva-genicam`.
   They are found on every network card and USB port; exposure and gain are kept with the
   project and set on the camera; a GigE camera outside the computer's network can be given
-  a free address in it until it is switched off. **Tried only with the library's simulated
-  GigE camera** (found, set up, pictures taken); no real industrial camera yet.
+  a free address in it until it is switched off. Tried with the library's simulated GigE
+  camera and with a real **Hikrobot MV-CS016-10GC** (GigE, colour, 1440 × 1080) on macOS:
+  found, opened, colour pictures taken, exposure set. A camera still held by a program that
+  just quit is tried again for a few seconds instead of failing at once. Not yet tried:
+  the app window itself with the real camera, "Give it an address", gain, USB3 Vision,
+  Windows and Linux.
 - Delta X S V5 robots, sizes D400, D600 and D800: profiles and simulators. Not yet tried
   on a real robot; the values the maker's pages leave open (model string, working-volume
   heights, vacuum on output 0, several replies) are assumed and listed in

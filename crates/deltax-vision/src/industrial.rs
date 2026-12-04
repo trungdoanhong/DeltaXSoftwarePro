@@ -29,8 +29,13 @@ const SEARCH: Duration = Duration::from_millis(800);
 const STALE: Duration = Duration::from_secs(15);
 /// A camera is closed after this long without a request.
 const IDLE: Duration = Duration::from_secs(20);
-/// Longest wait for a request's picture (opening a camera takes a moment the first time).
-const WAIT: Duration = Duration::from_secs(10);
+/// Longest wait for a request's picture (opening a camera takes a moment the first time,
+/// longer when it is still held by a program that just quit: see `HELD_RETRY`).
+const WAIT: Duration = Duration::from_secs(15);
+/// How long a camera that refuses control is tried again. A GigE camera keeps control for a
+/// program that quit without letting go until its heartbeat times out (about 3 s on a
+/// Hikrobot): closing the app and opening it again at once would otherwise fail.
+const HELD_RETRY: Duration = Duration::from_secs(6);
 /// Longest wait for the next picture of a running camera.
 const FRAME_WAIT: Duration = Duration::from_secs(3);
 
@@ -383,11 +388,26 @@ fn unavailable(message: impl Into<String>) -> Error {
 
 fn camera_error(what: &str, e: GenicamError) -> Error {
     match e {
+        e if held_elsewhere(&e) => Error::new(
+            ErrorCode::Busy,
+            "Another program is using this camera (the maker's viewer, for example). Close it and try again.",
+        ),
         GenicamError::Timeout(_) => Error::timeout(format!(
             "The camera did not answer ({what}). Check its cable and power."
         )),
         e => unavailable(format!("The camera could not {what} ({e}).")),
     }
+}
+
+/// The camera refused control: another program holds it, or held it until just now.
+fn held_elsewhere(e: &GenicamError) -> bool {
+    matches!(
+        e,
+        GenicamError::Gige {
+            during: "claim control",
+            ..
+        }
+    ) && e.to_string().contains("ACCESS_DENIED")
 }
 
 fn lookup(search: &Mutex<Search>, id: &str, loopback: bool) -> Result<Device> {
@@ -426,14 +446,43 @@ fn lookup(search: &Mutex<Search>, id: &str, loopback: bool) -> Result<Device> {
 }
 
 fn run(id: &str, search: &Mutex<Search>, loopback: bool, requests: mpsc::Receiver<Request>) {
-    let opened = lookup(search, id, loopback).and_then(|device| match device {
+    let started = Instant::now();
+    let opened = loop {
+        // A refusal comes before any request is taken: the waiting ones are still queued.
+        match open_and_serve(id, search, loopback, &requests) {
+            Err(e) if e.code == ErrorCode::Busy && started.elapsed() < HELD_RETRY => {
+                tracing::info!(
+                    camera = id,
+                    "camera still held by another program; trying again"
+                );
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            ended => break ended,
+        }
+    };
+    if let Err(e) = opened {
+        tracing::warn!(camera = id, error = %e.message, "industrial camera stopped");
+        // Tell whoever is waiting, and whoever asks while this thread winds down.
+        while let Ok(request) = requests.recv_timeout(Duration::from_millis(200)) {
+            let _ = request.reply.send(Err(e.clone()));
+        }
+    }
+}
+
+fn open_and_serve(
+    id: &str,
+    search: &Mutex<Search>,
+    loopback: bool,
+    requests: &mpsc::Receiver<Request>,
+) -> Result<()> {
+    lookup(search, id, loopback).and_then(|device| match device {
         Device::Gige(device) => {
             let camera = blocking::connect(&device).map_err(|e| camera_error("be opened", e))?;
             serve(
                 id,
                 camera,
                 |c| c.open_stream(StreamOptions::new()),
-                &requests,
+                requests,
             )
         }
         Device::U3v(device) => {
@@ -443,17 +492,10 @@ fn run(id: &str, search: &Mutex<Search>, loopback: bool, requests: mpsc::Receive
                 id,
                 camera,
                 |c| c.open_stream(U3vStreamOptions::default()),
-                &requests,
+                requests,
             )
         }
-    });
-    if let Err(e) = opened {
-        tracing::warn!(camera = id, error = %e.message, "industrial camera stopped");
-        // Tell whoever is waiting, and whoever asks while this thread winds down.
-        while let Ok(request) = requests.recv_timeout(Duration::from_millis(200)) {
-            let _ = request.reply.send(Err(e.clone()));
-        }
-    }
+    })
 }
 
 /// The pictures of an open camera, GigE or USB3.

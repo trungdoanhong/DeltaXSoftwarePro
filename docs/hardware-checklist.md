@@ -96,7 +96,14 @@ Không thử `M500`, `M501`, `M502` (mâu thuẫn số 1): chúng ghi đè cài 
 
 Trước tiên có thể thử camera bằng **Viva Studio** (ứng dụng xem camera của thư viện mà app
 dùng, tải ở trang releases của viva-genicam): nếu nó thấy camera và hiện hình, app cũng sẽ
-làm được. Không cần cài MVS hay pylon.
+làm được. Không cần cài MVS hay pylon. Từ dòng lệnh có thể kiểm tra nhanh bằng
+`cargo run -p deltax-vision --example industrial_probe` (tìm camera, chụp 3 ảnh, lưu ảnh
+cuối; thêm `-- <id> <file.jpg> <phơi sáng µs> <gain>` để chọn camera và giá trị).
+
+Đã thử trên macOS với Hikrobot MV-CS016-10GC qua cổng mạng của hub USB‑C và bộ cấp
+nguồn PoE: thấy camera, có ảnh màu 1440 × 1080, phơi sáng có tác dụng. Lưu ý card
+mạng USB 10/100 chip Realtek RTL8152 không được macOS nhận thành cổng mạng; dùng card
+1 Gbps (ví dụ AX88179) cho camera GigE.
 
 | # | Việc làm | Mong đợi | Kết quả |
 |---|---|---|---|
@@ -106,6 +113,7 @@ làm được. Không cần cài MVS hay pylon.
 | B14 | Nhập **Phơi sáng** 2000 rồi 10000 µs; nhập **Gain** 0 rồi 6 | Ảnh tối hơn / sáng hơn tương ứng. Mở app của hãng xem giá trị đã được đặt đúng | |
 | B15 | Rút dây mạng 5 giây rồi cắm lại, bấm **Thử lại** | Báo lỗi rõ ràng khi rút; cắm lại thì có hình trở lại | |
 | B16 | Lặp B5 → B10 với camera này | Như với camera USB | |
+| B16b | Tắt app khi đang có hình, mở lại ngay rồi chọn camera | Có hình sau vài giây, không báo *chương trình khác đang dùng camera* (camera giữ quyền điều khiển khoảng 3 giây sau khi app tắt) | |
 | B17 | Camera USB3 Vision (nếu có): cắm vào cổng USB 3 rồi làm B11, B13, B14 | Như camera GigE. Trên Windows cần driver WinUSB | |
 
 Nếu dùng lại cell demo vòng tròn hồng: giữ Z khi di chuyển ngang không cao hơn −270, như
