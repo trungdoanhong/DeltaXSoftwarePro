@@ -660,7 +660,7 @@ ENDWHILE
 
 So far measured on simulators and the practice belt only: two Delta X 3 over one belt
 (30 mm/s), asking for the same area, picked 6 parts in a row, three each, no part twice, each
-within 0.09 mm. In a second simulated cell, two Delta X 3 simulators standing differently along an X
+within 0.09 mm. In a second simulated cell, two Delta X S D600 simulators standing differently along an X
 Conveyor with an X Encoder, the camera calibrated with each through marks that rode the belt,
 picked 8 parts out of 8, each robot from its own coordinates, the worst 0.31 mm from its
 centre. **Try it with one real robot first, at a low belt speed with the vacuum

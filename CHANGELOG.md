@@ -109,8 +109,8 @@ been run on real hardware yet.**
 - Three simulated cells run end to end in the tests (`crates/deltax-core/tests/cells.rs`):
   a Delta X 2 sorting parts by colour to a place for each colour; a Delta X 2 picking from a
   belt seen by a tilted camera beside it, the belt at a slant to the robot, run and stopped
-  by the program, with no encoder; two robots standing differently along an X Conveyor with
-  an X Encoder. **Simulators only**: 10 of 10, 10 of 10 and 8 of 8 parts picked, the worst
+  by the program, with no encoder; two Delta X S D600 standing differently along an X
+  Conveyor with an X Encoder. **Simulators only**: 10 of 10, 10 of 10 and 8 of 8 parts picked, the worst
   0.37 mm from its centre.
 - Vision calibration with marks that ride the belt, for a camera the robot cannot reach:
   the marks are clicked in the picture, carried to the robot by the belt and touched there,

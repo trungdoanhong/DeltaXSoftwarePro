@@ -1016,10 +1016,11 @@ ENDWHILE
 // ───────────────────────────── 3. two robots, one belt, an encoder ─────────────────────────────
 
 /// The robot model of the third cell, and where its belt lies in its Z: (belt top, safe Z).
-const LINE_ROBOT: &str = "delta-x-3";
-const LINE_HEIGHTS: (f64, f64) = (-470.0, -420.0);
-/// Its vacuum on and off.
-const LINE_GRIP: (&str, &str) = ("M03 D4", "M05");
+/// The D600 reaches from Z-618 down to Z-829.
+const LINE_ROBOT: &str = "delta-x-s-d600";
+const LINE_HEIGHTS: (f64, f64) = (-780.0, -730.0);
+/// Its vacuum on and off (output 0).
+const LINE_GRIP: (&str, &str) = ("M03 D0 W1", "M05 D0");
 
 /// Two robots over one X Conveyor that can also move to a position, an X Encoder on the
 /// belt, and a camera looking straight down at the belt ahead of both robots. Each robot is
@@ -1071,8 +1072,9 @@ async fn two_robots_pick_from_one_belt_with_an_encoder() {
         [1.0, 0.0],
         Box::new(move || truth.snapshot()["belt"]["travel"].as_f64().unwrap_or(0.0)),
     );
+    // The vacuum sits on digital output 0.
     let vacuum: fn(&serde_json::Value) -> bool =
-        |s| s["outputs"]["tool"].as_bool().unwrap_or(false);
+        |s| s["outputs"]["digital"][0].as_bool().unwrap_or(false);
     // Robot 0 at the world origin; robot 1 420 mm further along, facing it.
     let stands = [
         Stand {

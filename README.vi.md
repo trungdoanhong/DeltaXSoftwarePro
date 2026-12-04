@@ -95,11 +95,10 @@ Mỗi dòng máy là một file dữ liệu trong [`profiles/`](profiles/), vi�
 
 **Chưa có trong bản này**
 
-- Công cụ hiệu chuẩn cho robot thứ hai trên cùng băng tải (hiện phải tự tính vị trí trong
-  chương trình).
 - Detector ngoài (Python, YOLO), nhóm hàm hiệu chuẩn nhiều điểm "cloud point".
 - Vẽ (SVG / DXF / ảnh thành đường đi), bố trí cell 3D, điều khiển từ điện thoại.
-- Các model khác: Delta X 1, Delta X 2 Plus, Delta X 3 firmware 2.0 trở lên, Delta X S.
+- Các model khác: Delta X 1, Delta X 2 Plus, Delta X 3 firmware 2.0 trở lên, Delta X S
+  khác V5.
 
 ## Dùng thử không cần phần cứng
 

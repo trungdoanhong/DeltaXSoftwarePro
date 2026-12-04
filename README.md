@@ -93,11 +93,10 @@ recording from real hardware are in [`docs/reference/devices/`](docs/reference/d
 
 **Not in this version yet**
 
-- A helper to calibrate a second robot over the same belt (its positions are worked out in
-  the program for now).
 - External detectors (Python, YOLO), the multi-point "cloud point" calibration functions.
 - Drawing (SVG / DXF / pictures to paths), the 3D cell view, control from a phone.
-- Other models: Delta X 1, Delta X 2 Plus, Delta X 3 with firmware 2.0 or newer, Delta X S.
+- Other models: Delta X 1, Delta X 2 Plus, Delta X 3 with firmware 2.0 or newer, Delta X S
+  other than V5.
 
 ## Try it without hardware
 
