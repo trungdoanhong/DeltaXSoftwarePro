@@ -313,6 +313,31 @@ describe("manual control", () => {
     expect(db.devices.get(config.id)!.state.robot!.position!.z).toBe(z);
   });
 
+  it("follows a target while targets keep coming, and stops on release", async () => {
+    const { config } = await homedRobot();
+    const at = () => db.devices.get(config.id)!.state.robot!.position!;
+    const z = at().z;
+    const lease = await api.followStart({ device: config.id, feed: 100 });
+    expect(lease).toMatchObject({ device: config.id, heartbeatMs: 450 });
+    for (let i = 0; i < 10; i += 1) {
+      await api.followTarget(lease.id, { x: 30, y: -20, z });
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(at()).toMatchObject({ x: 30, y: -20, z });
+    await api.followTarget(lease.id, { x: 0, y: 0, z });
+    await vi.advanceTimersByTimeAsync(100);
+    await api.followStop(lease.id);
+    const stopped = at().x;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(at().x).toBe(stopped);
+    expect(stopped).toBeGreaterThan(0);
+    expect((await rejection(api.followTarget(lease.id, { x: 0, y: 0, z }), 0)).code).toBe("notFound");
+    // Without targets it ends by itself.
+    const quiet = await api.followStart({ device: config.id, feed: 100 });
+    await vi.advanceTimersByTimeAsync(600);
+    expect((await rejection(api.followTarget(quiet.id, { x: 0, y: 0, z }), 0)).code).toBe("cancelled");
+  });
+
   it("controls a conveyor, an encoder and a slider through typed actions", async () => {
     const conveyor = await settle(api.startDemo("x-conveyor"));
     const run = await settle(api.deviceAction(conveyor.config.id, { type: "conveyorRun", speed: 80 }));

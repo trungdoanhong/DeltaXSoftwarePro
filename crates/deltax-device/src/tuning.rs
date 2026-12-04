@@ -61,3 +61,10 @@ pub(crate) const JOG_SEGMENT_MAX_MM: f64 = 50.0;
 /// Feed assumed for sizing segments when neither the request, the device state nor the
 /// profile gives one (mm/s).
 pub(crate) const JOG_FALLBACK_FEED: f64 = 20.0;
+
+/// Follow (the robot after the mouse): one segment lasts about this long, so the robot is
+/// never more than this behind the target's planner, nor this ahead of a released button.
+pub(crate) const FOLLOW_SEGMENT_SECONDS: f64 = 0.1;
+/// Follow acceleration (mm/s²): the speed changes by at most 40 mm/s from one segment to
+/// the next, about the start speed a Delta X 2 uses for every move anyway.
+pub(crate) const FOLLOW_ACCEL: f64 = 400.0;

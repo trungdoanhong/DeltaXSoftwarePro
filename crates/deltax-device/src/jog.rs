@@ -41,10 +41,12 @@ pub(crate) struct JogHold {
     finished: watch::Sender<bool>,
 }
 
+/// Holds and follows; their leases share one numbering.
 #[derive(Default)]
 pub(crate) struct JogTable {
-    next_id: u64,
+    pub(crate) next_id: u64,
     holds: HashMap<u64, Arc<JogHold>>,
+    pub(crate) follows: HashMap<u64, Arc<crate::follow::Follow>>,
 }
 
 impl JogHold {
@@ -243,18 +245,29 @@ impl Shared {
         let _ = timeout(Duration::from_millis(500), finished.wait_for(|done| *done)).await;
     }
 
-    /// End the holds of one device, or all of them. Does not wait.
+    /// End the holds and follows of one device, or all of them. Does not wait.
     pub(crate) fn end_holds(&self, device: Option<&str>) {
-        let holds: Vec<Arc<JogHold>> = self
-            .jogs
-            .lock()
-            .holds
-            .values()
-            .filter(|hold| device.is_none_or(|d| hold.device == d))
-            .cloned()
-            .collect();
+        let (holds, follows) = {
+            let table = self.jogs.lock();
+            let holds: Vec<Arc<JogHold>> = table
+                .holds
+                .values()
+                .filter(|hold| device.is_none_or(|d| hold.device == d))
+                .cloned()
+                .collect();
+            let follows: Vec<Arc<crate::follow::Follow>> = table
+                .follows
+                .values()
+                .filter(|f| device.is_none_or(|d| f.device == d))
+                .cloned()
+                .collect();
+            (holds, follows)
+        };
         for hold in holds {
             hold.end();
+        }
+        for follow in follows {
+            follow.end();
         }
     }
 }

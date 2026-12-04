@@ -16,11 +16,11 @@ use crate::events::{self, EventHub};
 use crate::updater::{self, UpdateCheck};
 use deltax_core::{
     ActionOutcome, AppInfo, CellState, CommandId, CommandOrigin, CommandRecord, CoreEvent,
-    DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, Engine, Error,
-    JogHoldRequest, JogLease, LegacyImportReport, LegacyImportRequest, LegacyScan, LinkConfig,
-    LogPage, LogQuery, McpStatus, NewDevice, PortInfo, ProbeResult, ProfileInfo, ProgramDoc,
-    ProgramId, ProgramMeta, ProjectInfo, RecentProject, ReferenceItem, RunOptions, Settings,
-    ValidateResult, VarEntry, VarValue, WorkerInfo,
+    DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, Engine, Error, FollowRequest,
+    FollowTarget, JogHoldRequest, JogLease, LegacyImportReport, LegacyImportRequest, LegacyScan,
+    LinkConfig, LogPage, LogQuery, McpStatus, NewDevice, PortInfo, ProbeResult, ProfileInfo,
+    ProgramDoc, ProgramId, ProgramMeta, ProjectInfo, RecentProject, ReferenceItem, RunOptions,
+    Settings, ValidateResult, VarEntry, VarValue, WorkerInfo,
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
@@ -324,6 +324,21 @@ pub async fn jog_pulse(engine: Eng<'_>, lease: u64) -> Cmd<()> {
 #[tauri::command]
 pub async fn jog_stop(engine: Eng<'_>, lease: u64) -> Cmd<()> {
     engine.jog_stop(lease).await
+}
+
+#[tauri::command]
+pub async fn follow_start(engine: Eng<'_>, request: FollowRequest) -> Cmd<JogLease> {
+    engine.follow_start(request, MANUAL).await
+}
+
+#[tauri::command]
+pub async fn follow_target(engine: Eng<'_>, lease: u64, target: FollowTarget) -> Cmd<()> {
+    engine.follow_target(lease, target)
+}
+
+#[tauri::command]
+pub async fn follow_stop(engine: Eng<'_>, lease: u64) -> Cmd<()> {
+    engine.follow_stop(lease).await
 }
 
 #[tauri::command]
@@ -707,6 +722,9 @@ registered![
     jog_start,
     jog_pulse,
     jog_stop,
+    follow_start,
+    follow_target,
+    follow_stop,
     stop_device,
     stop_all,
     log_query,

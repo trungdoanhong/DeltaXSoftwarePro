@@ -27,7 +27,8 @@ export type DeviceKeys =
   | "listDevices" | "addDevice" | "updateDevice" | "removeDevice"
   | "connectDevice" | "disconnectDevice" | "quickConnect" | "startDemo"
   | "sendCommand" | "sendCommandWait" | "commandStatus" | "deviceAction"
-  | "jogStart" | "jogPulse" | "jogStop" | "stopDevice" | "stopAll"
+  | "jogStart" | "jogPulse" | "jogStop" | "followStart" | "followTarget" | "followStop"
+  | "stopDevice" | "stopAll"
   | "logQuery" | "logClear" | "cellState" | "cellResetFault" | "cellRecoverDevice";
 
 export type ProgramKeys =

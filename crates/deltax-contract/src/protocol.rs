@@ -7,10 +7,11 @@
 //! received line ─────on_line──▶ LineClass (ack / data / error / unsolicited) + state update
 //! ```
 
+use crate::error::Error;
 use crate::error::Result;
 use crate::types::{
     CommandOrigin, DeviceAction, DeviceIdentity, DeviceKind, DeviceOptions, DeviceState,
-    ProfileInfo, ReferenceItem, SafetySettings,
+    FollowSegment, FollowTarget, ProfileInfo, ReferenceItem, SafetySettings,
 };
 use std::sync::Arc;
 
@@ -136,6 +137,28 @@ pub trait Protocol: Send + Sync {
     fn encode_hold_end(&self, start: &DeviceState, ctx: &EncodeCtx<'_>) -> Result<Vec<Outgoing>> {
         let _ = (start, ctx);
         Ok(Vec::new())
+    }
+
+    /// One segment of a follow (the robot after the mouse). Segments come one after the
+    /// other while the target moves; the follow's end is [`Protocol::encode_hold_end`].
+    /// The default: this device cannot follow.
+    fn encode_follow_segment(
+        &self,
+        segment: &FollowSegment,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Vec<Outgoing>> {
+        let _ = (segment, ctx);
+        Err(Error::unsupported(format!(
+            "{} cannot follow a target",
+            self.info().name
+        )))
+    }
+
+    /// The nearest point to `target` a follow may go to (inside the workspace). The
+    /// default: `target`.
+    fn follow_clamp(&self, target: FollowTarget, options: &DeviceOptions) -> FollowTarget {
+        let _ = options;
+        target
     }
 
     /// Check a raw line typed by the operator or sent by a script, and decide how it

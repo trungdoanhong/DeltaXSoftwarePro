@@ -23,6 +23,8 @@ import type {
   DeviceId,
   DeviceInfo,
   FrameOptions,
+  FollowRequest,
+  FollowTarget,
   JogHoldRequest,
   JogLease,
   LegacyImportReport,
@@ -121,6 +123,14 @@ export interface Api {
   jogStart(request: JogHoldRequest): Promise<JogLease>;
   jogPulse(lease: number): Promise<void>;
   jogStop(lease: number): Promise<void>;
+  /**
+   * Follow: the robot goes after a target the caller keeps moving (the mouse), smoothly.
+   * Send targets at least every `lease.heartbeatMs` (each is also the heartbeat);
+   * `followStop` lets go and the robot slows down to a stop.
+   */
+  followStart(request: FollowRequest): Promise<JogLease>;
+  followTarget(lease: number, target: FollowTarget): Promise<void>;
+  followStop(lease: number): Promise<void>;
   stopDevice(device: DeviceId): Promise<void>;
   /** The STOP button: every device and every program. */
   stopAll(): Promise<void>;
@@ -274,6 +284,9 @@ export const api: Api = {
   jogStart: (request) => invoke("jog_start", { request }),
   jogPulse: (lease) => invoke("jog_pulse", { lease }),
   jogStop: (lease) => invoke("jog_stop", { lease }),
+  followStart: (request) => invoke("follow_start", { request }),
+  followTarget: (lease, target) => invoke("follow_target", { lease, target }),
+  followStop: (lease) => invoke("follow_stop", { lease }),
   stopDevice: (device) => invoke("stop_device", { device }),
   stopAll: () => invoke("stop_all"),
   logQuery: (query) => invoke("log_query", { query }),

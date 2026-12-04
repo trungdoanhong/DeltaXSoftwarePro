@@ -458,6 +458,19 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     };
     let _ = shell.call("jog_pulse", json!({ "lease": lease }));
     let _ = shell.call("jog_stop", json!({ "lease": lease }));
+    // Follow (the robot after the mouse): the same, started or refused.
+    let lease = match shell.call(
+        "follow_start",
+        json!({ "request": { "device": robot_id, "feed": 50.0 } }),
+    ) {
+        Ok(lease) => lease["id"].clone(),
+        Err(_) => json!(1),
+    };
+    let _ = shell.call(
+        "follow_target",
+        json!({ "lease": lease, "target": { "x": 0.0, "y": 0.0, "z": -300.0 } }),
+    );
+    let _ = shell.call("follow_stop", json!({ "lease": lease }));
     shell.ok("stop_device", json!({ "device": robot_id }));
     shell.ok("stop_all", json!({}));
     let page = shell.ok("log_query", json!({ "query": { "limit": 50 } }));

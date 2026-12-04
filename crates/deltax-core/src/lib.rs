@@ -507,6 +507,24 @@ impl Engine {
         self.devices.jog_stop(lease).await
     }
 
+    /// Start moving a robot after a target the caller keeps moving (the mouse).
+    pub async fn follow_start(
+        &self,
+        request: FollowRequest,
+        origin: CommandOrigin,
+    ) -> Result<JogLease> {
+        self.ensure_control_allowed(&origin)?;
+        self.devices.follow_start(request, origin).await
+    }
+
+    pub fn follow_target(&self, lease: u64, target: FollowTarget) -> Result<()> {
+        self.devices.follow_target(lease, target)
+    }
+
+    pub async fn follow_stop(&self, lease: u64) -> Result<()> {
+        self.devices.follow_stop(lease).await
+    }
+
     /// Stop one device. Always allowed, for every origin and in every cell mode.
     pub async fn stop_device(&self, device: &str, origin: CommandOrigin) -> Result<()> {
         self.devices.stop_device(device, origin).await

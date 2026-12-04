@@ -72,6 +72,16 @@ interface Hold {
   timer: ReturnType<typeof setInterval>;
 }
 
+/** A follow (the robot after the mouse): one step toward the target every tick. */
+interface Follow {
+  lease: JogLease;
+  feed: number;
+  target: { x: number; y: number; z: number } | null;
+  startedAt: number;
+  lastPulse: number;
+  timer: ReturnType<typeof setInterval>;
+}
+
 interface Runtime {
   sim: Sim | null;
   queue: Job[];
@@ -79,6 +89,7 @@ interface Runtime {
   /** Bumped on every connect/disconnect so stale timers do nothing. */
   session: number;
   hold: Hold | null;
+  follow: Follow | null;
   reportTimer: ReturnType<typeof setInterval> | null;
   reportEvery: number;
 }
@@ -91,7 +102,7 @@ let nextLease = 1;
 function runtime(id: DeviceId): Runtime {
   let rt = runtimes.get(id);
   if (!rt) {
-    rt = { sim: null, queue: [], inFlight: null, session: 0, hold: null, reportTimer: null, reportEvery: 0 };
+    rt = { sim: null, queue: [], inFlight: null, session: 0, hold: null, follow: null, reportTimer: null, reportEvery: 0 };
     runtimes.set(id, rt);
   }
   return rt;
@@ -191,6 +202,7 @@ function submit(device: DeviceId, text: string, origin: CommandOrigin, timeoutMs
     }
   }
   if (rt.hold) endHold(device, null);
+  if (rt.follow) endFollow(device, null);
 
   let resolve!: Job["resolve"];
   let reject!: Job["reject"];
@@ -320,6 +332,7 @@ function halt(device: DeviceId, message: string, sendStop: boolean, origin: Comm
   if (!info || !rt.sim) return;
   const wasBusy = Boolean(rt.inFlight || rt.hold);
   if (rt.hold) endHold(device, null);
+  if (rt.follow) endFollow(device, null);
   cancelJobs(device, message);
   const stop = sendStop ? rt.sim.stop() : null;
   if (stop) {
@@ -458,6 +471,7 @@ function teardown(device: DeviceId, message: string) {
   const rt = runtime(device);
   rt.session += 1;
   if (rt.hold) endHold(device, null);
+  if (rt.follow) endFollow(device, null);
   cancelJobs(device, message);
   if (rt.reportTimer) clearInterval(rt.reportTimer);
   rt.reportTimer = null;
@@ -622,6 +636,40 @@ function holdTick(device: DeviceId) {
     return endHold(device, { code: "outOfWorkspace", message: "the edge of the reachable area was reached" });
   }
   pushLog({ device, dir: "tx", text: `${line} F${hold.feed}`, origin: MANUAL, command: null });
+  pushLog({ device, dir: "rx", text: "Ok", origin: MANUAL, command: null });
+  publish(device);
+}
+
+const FOLLOW_TICK_MS = 50;
+
+function endFollow(device: DeviceId, reason: ApiError | null) {
+  const rt = runtime(device);
+  const follow = rt.follow;
+  if (!follow) return;
+  clearInterval(follow.timer);
+  rt.follow = null;
+  endedLeases.set(follow.lease.id, reason);
+  if (reason) note(device, `Follow stopped: ${reason.message}`);
+  if (db.devices.has(device)) publish(device);
+}
+
+function followTick(device: DeviceId) {
+  const rt = runtime(device);
+  const follow = rt.follow;
+  if (!follow) return;
+  const t = now();
+  const sim = rt.sim;
+  if (!(sim instanceof RobotSim)) return endFollow(device, { code: "notConnected", message: `${device} is not connected` });
+  if (t - follow.lastPulse > JOG_HEARTBEAT_MS) {
+    return endFollow(device, { code: "cancelled", message: `no target for ${JOG_HEARTBEAT_MS} ms` });
+  }
+  if (t - follow.startedAt > JOG_MAX_MS) {
+    return endFollow(device, { code: "cancelled", message: `a follow lasts at most ${JOG_MAX_MS / 1000} s` });
+  }
+  if (!follow.target) return;
+  const line = sim.stepToward(follow.target, (follow.feed * FOLLOW_TICK_MS) / 1000);
+  if (!line) return;
+  pushLog({ device, dir: "tx", text: `${line} F${follow.feed}`, origin: MANUAL, command: null });
   pushLog({ device, dir: "rx", text: "Ok", origin: MANUAL, command: null });
   publish(device);
 }
@@ -829,6 +877,51 @@ export const devicesMock: DevicesApi = {
   async jogStop(lease) {
     for (const [device, rt] of runtimes) {
       if (rt.hold?.lease.id === lease) endHold(device, null);
+    }
+  },
+
+  async followStart(request) {
+    const sim = guardManual(request.device);
+    const rt = runtime(request.device);
+    if (!(sim instanceof RobotSim)) return fail("unsupported", "only robots can follow the mouse");
+    if (request.feed != null && !(request.feed > 0)) return fail("invalidArgument", "the follow speed must be positive");
+    if (sim.isStopped()) return fail("stopped", `${request.device} is stopped; home it to continue`);
+    if (!sim.isHomed()) return fail("notHomed", `${request.device} must be homed to follow the mouse`);
+    if (rt.inFlight || rt.queue.length) return fail("busy", `${request.device} is still executing a command`);
+    if (rt.hold) endHold(request.device, null);
+    if (rt.follow) endFollow(request.device, null);
+    const lease: JogLease = { id: nextLease++, device: request.device, heartbeatMs: JOG_HEARTBEAT_MS, maxMs: JOG_MAX_MS };
+    const t = now();
+    rt.follow = {
+      lease,
+      feed: Math.max(1, request.feed ?? db.settings.jog.feed),
+      target: null,
+      startedAt: t,
+      lastPulse: t,
+      timer: setInterval(() => followTick(request.device), FOLLOW_TICK_MS),
+    };
+    return lease;
+  },
+
+  async followTarget(lease, target) {
+    if (![target.x, target.y, target.z].every(Number.isFinite)) {
+      return fail("invalidArgument", "the follow target must be numbers");
+    }
+    for (const rt of runtimes.values()) {
+      if (rt.follow?.lease.id === lease) {
+        rt.follow.lastPulse = now();
+        rt.follow.target = { ...target };
+        return;
+      }
+    }
+    const reason = endedLeases.get(lease);
+    if (reason) return fail(reason.code, reason.message);
+    return fail("notFound", `there is no follow lease ${lease}`);
+  },
+
+  async followStop(lease) {
+    for (const [device, rt] of runtimes) {
+      if (rt.follow?.lease.id === lease) endFollow(device, null);
     }
   },
 

@@ -13,9 +13,9 @@ use crate::profile::{ProfileFile, RobotDef, ToolDef};
 use crate::table::{CommandEntry, Effect, MotionField, ReplyMatch};
 use deltax_contract::{
     Axis, CommandClass, DeviceAction, DeviceIdentity, DeviceOptions, DeviceState, EncodeCtx,
-    EndEffectorKind, EndEffectorState, Error, ErrorCode, HomeState, IoPoint, LineClass,
-    MotionParams, Outgoing, Position, ProbeStep, ProfileInfo, Protocol, ReferenceItem, Result,
-    RobotState, SafetySettings, Workspace,
+    EndEffectorKind, EndEffectorState, Error, ErrorCode, FollowSegment, FollowTarget, HomeState,
+    IoPoint, LineClass, MotionParams, Outgoing, Position, ProbeStep, ProfileInfo, Protocol,
+    ReferenceItem, Result, RobotState, SafetySettings, Workspace,
 };
 
 /// State effects a robot profile may name in its command table.
@@ -1678,8 +1678,158 @@ impl Protocol for Robot {
         let (Some(now), Some(start)) = (ctx.state.robot.as_ref(), start.robot.as_ref()) else {
             return Ok(Vec::new());
         };
-        let lines = self.restore_lines(&now.motion, start)?;
+        let mut back = start.clone();
+        // A follow sets the start and end speed of an X2-like robot, also when the app did
+        // not know them before: they go back to what Home or a typed move would use.
+        if let Some(caps) = self.base.info.motion.as_ref() {
+            let usual = if ctx.safety.cautious_motion {
+                &caps.cautious
+            } else {
+                &caps.default
+            };
+            back.motion.start_speed = back.motion.start_speed.or(usual.start_speed);
+            back.motion.end_speed = back.motion.end_speed.or(usual.end_speed);
+        }
+        let lines = self.restore_lines(&now.motion, &back)?;
         sequence(self, &lines, ctx)
+    }
+
+    /// A follow segment is one absolute move line. With a robot whose move lines carry the
+    /// start and end speed (Delta X 3, XS) the segment's speed ramps from its start to its
+    /// end speed, so the speed is continuous from one segment to the next. A robot with a
+    /// single start/end speed setting (Delta X 2) gets that setting at the run's top speed
+    /// once, so it does not slow down at every joint, and each segment runs at its mean
+    /// speed. The working values go back at the end ([`Protocol::encode_hold_end`]).
+    fn encode_follow_segment(
+        &self,
+        segment: &FollowSegment,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Vec<Outgoing>> {
+        let name = &self.base.info.name;
+        let robot = ctx
+            .state
+            .robot
+            .as_ref()
+            .filter(|r| {
+                r.absolute
+                    && r.position_trusted
+                    && r.tracking.is_none()
+                    && r.homed == HomeState::Homed
+            })
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::NotHomed,
+                    format!("{name} must be homed and at a known position to follow a target"),
+                )
+            })?;
+        for axis in [Axis::X, Axis::Y, Axis::Z] {
+            self.need_axis(axis)?;
+        }
+        let FollowSegment {
+            x,
+            y,
+            z,
+            start_speed,
+            end_speed,
+            top_speed,
+        } = *segment;
+        if ![x, y, z, start_speed, end_speed, top_speed]
+            .iter()
+            .all(|v| v.is_finite())
+            || start_speed < 0.0
+            || end_speed < 0.0
+            || top_speed <= 0.0
+        {
+            return Err(Error::invalid(
+                "a follow segment needs finite, positive speeds",
+            ));
+        }
+        let number = |v: f64| {
+            if self.def.integer_motion {
+                v.round()
+            } else {
+                round3(v)
+            }
+        };
+        let cap = ctx.safety.speed_cap().unwrap_or(f64::INFINITY);
+        let motion = if self.dialect.edges_on_move_line() {
+            // The firmware keeps the edges below the feed by a margin: the feed is set just
+            // above the faster edge, so the edges are used as they are.
+            let margin = self.def.edge_speed_margin.unwrap_or(0.0);
+            let feed = (start_speed.max(end_speed).ceil() + margin + 1.0).min(cap);
+            let edge = |v: f64| number(v.min((feed - margin).max(0.0)));
+            MotionParams {
+                feed: Some(number(feed)),
+                start_speed: Some(edge(start_speed)),
+                end_speed: Some(edge(end_speed)),
+                ..MotionParams::default()
+            }
+        } else {
+            let top = number(top_speed.min(cap)).max(1.0);
+            let edge = (robot.motion.start_speed != Some(top)).then_some(top);
+            MotionParams {
+                feed: Some(number(((start_speed + end_speed) / 2.0).min(cap)).max(1.0)),
+                start_speed: edge,
+                end_speed: edge,
+                ..MotionParams::default()
+            }
+        };
+        self.check_motion(&motion)?;
+        let coords = format!(
+            "X{} Y{} Z{}",
+            fmt(round3(x)),
+            fmt(round3(y)),
+            fmt(round3(z))
+        );
+        let lines = self.dialect.move_lines(self, &coords, &motion, robot)?;
+        sequence(self, &lines, ctx)
+    }
+
+    /// Inside the workspace: Z within its range, X–Y within its radius (pulled in along the
+    /// line from the centre).
+    fn follow_clamp(&self, target: FollowTarget, options: &DeviceOptions) -> FollowTarget {
+        let Some(ws) = self.effective_workspace(options) else {
+            return target;
+        };
+        let mut out = target;
+        let r = target.x.hypot(target.y);
+        if r > ws.radius && r > 0.0 {
+            let k = ws.radius / r;
+            out.x = (target.x * k * 1000.0).trunc() / 1000.0;
+            out.y = (target.y * k * 1000.0).trunc() / 1000.0;
+        }
+        out.z = target.z.clamp(ws.z_min, ws.z_max);
+        // Where the arms reach less far than the radius (low and high in the workspace):
+        // the farthest point they reach on the way out from the centre.
+        if let Some(geometry) = &self.geometry {
+            // Strictly inside the joint limits (the firmware has no slack on them).
+            let reach = |k: f64| {
+                inverse(&geometry.delta, out.x * k, out.y * k, out.z).is_some_and(|angles| {
+                    angles.iter().all(|a| {
+                        geometry
+                            .theta_min
+                            .is_none_or(|min| *a >= min + THETA_TOLERANCE)
+                            && geometry
+                                .theta_max
+                                .is_none_or(|max| *a <= max - THETA_TOLERANCE)
+                    })
+                })
+            };
+            if !reach(1.0) && reach(0.0) {
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..30 {
+                    let mid = (lo + hi) / 2.0;
+                    if reach(mid) {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                out.x = (out.x * lo * 1000.0).trunc() / 1000.0;
+                out.y = (out.y * lo * 1000.0).trunc() / 1000.0;
+            }
+        }
+        out
     }
 
     fn prepare_raw(&self, line: &str, ctx: &EncodeCtx<'_>) -> Result<Outgoing> {

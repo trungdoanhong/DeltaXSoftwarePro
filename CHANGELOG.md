@@ -23,6 +23,19 @@ been run on real hardware yet.**
   double click. The wheel changes the target's Z, never the robot's; Delete clears the
   target; Esc stays STOP. Right-click: go here, save as a taught point without moving, add
   the move to the open program, copy the coordinates.
+- Follow mode in the workspace view: hold the left button over the view from above (X–Y)
+  or from the side (X–Z) and drag, and the robot goes after the pointer, close to real
+  time and without jerks; let go and it slows down to a stop. The app plans the path in
+  segments of 0.1 s with a gentle acceleration (400 mm/s²), never faster than the jog
+  speed or the speed limit, and brakes so that it stops on the pointer without
+  overshooting. Each segment starts at the speed the one before ended at: a Delta X 3
+  ramps within each move line; a Delta X 2 gets its start speed raised for the run so it
+  does not slow at every joint, and gets its own back afterwards. Targets beyond the reach
+  are pulled to its edge (the arms' joint limits included). Like hold-to-jog it is a
+  dead-man: it stops within 450 ms when the pointer's signal stops, after 30 s, on a stop or
+  any change of the cell. Tested on the Delta X 2 and Delta X 3 simulators: the robot
+  follows a target dragged at 60 mm/s at an even 58–60 mm/s (X2) and 52–63 mm/s (X3),
+  about 12 mm behind, with about 10 lines a second.
 
 - Start screen: devices plugged into the computer, connect in two clicks, a simulator to
   practise on, robots over the network, recent projects.

@@ -485,6 +485,20 @@ export interface JogLease {
   maxMs: number;
 }
 
+/** Start moving a robot after a target the caller keeps moving (the mouse). */
+export interface FollowRequest {
+  device: DeviceId;
+  /** Top speed (mm/s); null = the working speed. */
+  feed: number | null;
+}
+
+/** Where a follow goes now (mm, absolute). Each one is also the heartbeat. */
+export interface FollowTarget {
+  x: number;
+  y: number;
+  z: number;
+}
+
 // ───────────── cell ─────────────
 
 export type CellMode = "ready" | "autoRunning" | "stopping" | "faulted" | "recovering";

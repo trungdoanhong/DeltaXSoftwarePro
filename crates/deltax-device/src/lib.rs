@@ -33,6 +33,7 @@ mod belt_model;
 mod broker;
 mod cell;
 mod encoder;
+mod follow;
 mod history;
 mod jog;
 mod logbook;
@@ -340,6 +341,29 @@ impl DeviceManager {
     /// Stop the hold now (button released).
     pub async fn jog_stop(&self, lease: u64) -> Result<()> {
         self.shared.jog_stop(lease).await;
+        Ok(())
+    }
+
+    // ── follow (the robot after the mouse) ──
+
+    /// Start following a target. Refused like any manual motion; needs a homed robot at a
+    /// known position. Send targets at least every `lease.heartbeat_ms`.
+    pub async fn follow_start(
+        &self,
+        request: FollowRequest,
+        origin: CommandOrigin,
+    ) -> Result<JogLease> {
+        self.shared.follow_start(request, origin).await
+    }
+
+    /// Where to go now; also the heartbeat. `notFound` once the follow has ended.
+    pub fn follow_target(&self, lease: u64, target: FollowTarget) -> Result<()> {
+        self.shared.follow_target(lease, target)
+    }
+
+    /// Let go: the robot slows down and stops.
+    pub async fn follow_stop(&self, lease: u64) -> Result<()> {
+        self.shared.follow_stop(lease).await;
         Ok(())
     }
 

@@ -4,7 +4,9 @@
 //
 // With "Use the mouse" on, a click places a target (snapped to taught points, the centre or
 // the jog step); the robot moves only when the operator confirms it (Go, Enter or a double
-// click). The wheel changes the target's Z, never the robot's. Esc stays STOP.
+// click). The wheel changes the target's Z, never the robot's. In Follow mode the robot
+// goes after the pointer while the left button is held (the core plans a smooth path) and
+// slows to a stop on release. Esc stays STOP.
 // OWNER: ui-core.
 import {
   IconArrowRight,
@@ -21,11 +23,13 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type SVGProps,
 } from "react";
 import { api } from "../../api";
 import type { DeviceInfo, Workspace } from "../../api/types";
+import { Segmented } from "../../components/Segmented";
 import { formatCoord, formatPlain } from "../../components/format";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { useT } from "../../i18n";
@@ -49,6 +53,7 @@ import {
   type View,
   type Xyz,
 } from "./pointer";
+import { useFollow } from "./useFollow";
 import "./WorkspacePanel.css";
 
 export function WorkspacePanel(_props: PanelProps) {
@@ -80,9 +85,13 @@ interface Hover {
   point: string | null;
 }
 
+type Mode = "place" | "follow";
+
 /** What a view needs to take part in mouse control. */
 interface Pointer {
   on: boolean;
+  /** Follow mode and the button is held: the ghost is where the robot is going now. */
+  following: boolean;
   target: Target | null;
   hover: Hover | null;
   /** The target is outside the reach. */
@@ -123,6 +132,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const [hover, setHover] = useState<Hover | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<HTMLSpanElement | null>(null);
+  const [mode, setMode] = useState<Mode>("place");
 
   const step = settings?.jog.step ?? 1;
   const feed = settings?.jog.feed ?? 50;
@@ -141,6 +151,26 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
         ? t("workspace.target.out")
         : null;
   const going = actions.isPending("mouseGo");
+
+  // ── follow ──
+  const follow = useFollow(id, feed);
+  const followReason = block ? t(`control.block.${block}`) : !pos ? t("control.positionUnknown") : null;
+  /** The view being dragged and where the robot was when the button went down. */
+  const drag = useRef<{ view: View; base: Xyz } | null>(null);
+  const followTo = useRef<Target | null>(null);
+  const aim = (to: Target) => {
+    followTo.current = to;
+    setTarget(to);
+    follow.move({ x: to.x, y: to.y, z: to.z });
+  };
+  const release = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    followTo.current = null;
+    follow.stop();
+    setTarget(null);
+  };
+  const following = drag.current != null && follow.state !== "idle";
 
   const go = (to: Target | null = target) => {
     if (!to || goReason || going) return;
@@ -193,7 +223,24 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const wheel = useRef<(e: WheelEvent) => void>(() => {});
   const wheelSum = useRef(0);
   wheel.current = (e: WheelEvent) => {
-    if (!mouse || !target || e.deltaY === 0) return;
+    const dragging = drag.current;
+    if (mode === "follow" && dragging && followTo.current && e.deltaY !== 0) {
+      // Dragging over the top view: the wheel moves the robot's Z along.
+      e.preventDefault();
+      if (dragging.view !== "top") return;
+      const delta = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
+      if (Math.sign(delta) !== Math.sign(wheelSum.current)) wheelSum.current = 0;
+      wheelSum.current += delta;
+      const notches = Math.trunc(wheelSum.current / WHEEL_NOTCH);
+      if (notches === 0) return;
+      wheelSum.current -= notches * WHEEL_NOTCH;
+      let next = followTo.current;
+      for (let i = 0; i < Math.abs(notches); i++) next = nudgeZ(next, -notches, step);
+      dragging.base = { ...dragging.base, z: next.z };
+      aim(next);
+      return;
+    }
+    if (mode !== "place" || !mouse || !target || e.deltaY === 0) return;
     e.preventDefault();
     const delta = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
     // Turning the other way starts afresh.
@@ -225,16 +272,25 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
 
   const pointerAt = (view: View, box: Box, e: ReactMouseEvent<SVGSVGElement>): Hover => {
     const r = e.currentTarget.getBoundingClientRect();
+    const dragging = drag.current;
     const snapped = snapPointer(e.clientX - r.left, e.clientY - r.top, {
       view,
       box,
       points,
-      step,
+      // Following: a 0.1 mm grid, so the robot moves as finely as the pointer.
+      step: mode === "follow" ? 0.1 : step,
       lockAxis: e.shiftKey,
       free: e.altKey,
-      from: pos ?? target,
+      from: dragging?.base ?? pos ?? target,
     });
     return { view, ...snapped };
+  };
+  /** Where a follow goes for a pointer over `view`: the view's two axes, the third as at the press. */
+  const followAt = (h: Hover, base: Xyz): Target => {
+    const taught = h.point ? points.find((p) => p.name === h.point) : undefined;
+    // Dragged onto a taught point: its view coordinates, the third axis stays.
+    const next = targetFrom(h.view, h.h, h.v, base, h.point);
+    return taught ? { ...next, point: taught.name } : next;
   };
   const place = (h: Hover): Target => {
     const base: Xyz = target ?? pos ?? { x: 0, y: 0, z: ws?.zMax ?? 0 };
@@ -246,14 +302,52 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
     return placed;
   };
 
+  const followBind = (view: View, box: Box) => ({
+    ref: wheelRefs[view],
+    tabIndex: 0,
+    className: `wsv-live wsv-follow${following ? " is-following" : ""}`,
+    "aria-disabled": followReason != null,
+    onPointerDown: (e: ReactPointerEvent<SVGSVGElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.currentTarget.focus();
+      if (followReason || !pos) {
+        ui.toast("warning", followReason ?? t("control.positionUnknown"));
+        return;
+      }
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const base: Xyz = { x: pos.x, y: pos.y, z: pos.z };
+      drag.current = { view, base };
+      wheelSum.current = 0;
+      const to = followAt(pointerAt(view, box, e), base);
+      followTo.current = to;
+      setTarget(to);
+      follow.start({ x: to.x, y: to.y, z: to.z });
+    },
+    onPointerMove: (e: ReactPointerEvent<SVGSVGElement>) => {
+      const h = pointerAt(view, box, e);
+      setHover(h);
+      const dragging = drag.current;
+      if (dragging && dragging.view === view) aim(followAt(h, dragging.base));
+    },
+    onPointerUp: release,
+    onPointerCancel: release,
+    onLostPointerCapture: release,
+    onMouseLeave: () => setHover(null),
+    onContextMenu: (e: ReactMouseEvent<SVGSVGElement>) => e.preventDefault(),
+  });
+
   const pointer: Pointer = {
     on: mouse,
+    following,
     target: mouse ? target : null,
     hover: mouse ? hover : null,
     out,
     bind: (view, box) =>
-      mouse
-        ? {
+      mouse && mode === "follow"
+        ? followBind(view, box)
+        : mouse
+          ? {
             ref: wheelRefs[view],
             tabIndex: 0,
             className: "wsv-live",
@@ -281,7 +375,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
               }
             },
           }
-        : { ref: wheelRefs[view] },
+          : { ref: wheelRefs[view] },
   };
 
   const trip = target ? travel(pos, target, feed, limit) : null;
@@ -345,6 +439,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             aria-pressed={mouse}
             title={t("workspace.mouse.hint")}
             onClick={() => {
+              release();
               setMouse((on) => !on);
               setTarget(null);
               setHover(null);
@@ -357,6 +452,39 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
       </header>
 
       {mouse && ws ? (
+        <Segmented
+          label={t("workspace.mode.label")}
+          value={mode}
+          onChange={(next) => {
+            release();
+            setTarget(null);
+            setMode(next);
+          }}
+          options={[
+            { value: "place", label: t("workspace.mode.place"), title: t("workspace.mode.place.hint") },
+            { value: "follow", label: t("workspace.mode.follow"), title: t("workspace.mode.follow.hint") },
+          ]}
+        />
+      ) : null}
+
+      {mouse && ws && mode === "follow" ? (
+        <div className="wsv-target" data-mode="follow" data-on={following} data-empty={!following} role="status">
+          {following && target ? (
+            <span className="wsv-target-text selectable">
+              <strong>
+                {t("workspace.follow.on")} X{formatPlain(target.x, 1)} Y{formatPlain(target.y, 1)} Z{formatPlain(target.z, 1)}
+              </strong>
+              <span>{t("workspace.follow.speed", { feed: formatPlain(limit != null ? Math.min(feed, limit) : feed) })}</span>
+            </span>
+          ) : (
+            <span className="wsv-target-text">
+              {followReason ?? t("workspace.follow.help", { feed: formatPlain(limit != null ? Math.min(feed, limit) : feed) })}
+            </span>
+          )}
+        </div>
+      ) : null}
+
+      {mouse && ws && mode === "place" ? (
         <div className="wsv-target" data-out={out} data-empty={target == null} role="status">
           {target ? (
             <>
@@ -467,7 +595,7 @@ function Ghost({ view, box, pos, pointer }: { view: View; box: Box; pos: Xyz | n
   if (target) {
     const [tx, ty] = box.at(...viewOf(view, target));
     ghost = (
-      <g className="wsv-ghost" data-out={pointer.out}>
+      <g className="wsv-ghost" data-out={pointer.out} data-following={pointer.following}>
         {pos ? (
           <line
             x1={box.at(...viewOf(view, pos))[0]}

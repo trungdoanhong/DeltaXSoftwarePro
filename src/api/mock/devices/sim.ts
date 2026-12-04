@@ -165,6 +165,8 @@ export function moveDurationMs(distance: number, feed: number, accel: number): n
   return clamp(Math.round(seconds * 1000), 30, 15000);
 }
 
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
 export class RobotSim implements Sim {
   readonly kind = "robot" as const;
   private readonly x2: boolean;
@@ -745,6 +747,26 @@ export class RobotSim implements Sim {
     this.known = { ...target };
     this.trusted = true;
     return `G01 ${axis.toUpperCase()}${fmt(target[axis] ?? 0)}`;
+  }
+
+  /** Follow: move straight toward `target` by at most `maxStep` mm; the line, or null
+   * when the robot is already there or the next point is out of reach. */
+  stepToward(target: { x: number; y: number; z: number }, maxStep: number): string | null {
+    const from = { x: this.pos.x ?? 0, y: this.pos.y ?? 0, z: this.pos.z ?? 0 };
+    const d = Math.hypot(target.x - from.x, target.y - from.y, target.z - from.z);
+    if (d < 0.1) return null;
+    const k = Math.min(1, maxStep / d);
+    const next: Position = {
+      ...this.pos,
+      x: round3(from.x + (target.x - from.x) * k),
+      y: round3(from.y + (target.y - from.y) * k),
+      z: round3(from.z + (target.z - from.z) * k),
+    };
+    if (!this.reachable(next)) return null;
+    this.pos = next;
+    this.known = { ...next };
+    this.trusted = true;
+    return `G01 X${fmt(next.x ?? 0)} Y${fmt(next.y ?? 0)} Z${fmt(next.z ?? 0)}`;
   }
 
   isHomed(): boolean {

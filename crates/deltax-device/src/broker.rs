@@ -263,6 +263,8 @@ pub(crate) enum Work<'a> {
     HoldSegment(&'a DeviceAction),
     /// The end of a hold-to-jog that started in this state ([`Protocol::encode_hold_end`]).
     HoldEnd(&'a DeviceState),
+    /// One segment of a follow ([`Protocol::encode_follow_segment`]).
+    FollowSegment(&'a deltax_contract::FollowSegment),
 }
 
 /// A queued command as its submitter sees it.
@@ -395,6 +397,7 @@ impl Shared {
                 Work::Action(action) => protocol.encode(action, &ctx),
                 Work::HoldSegment(action) => protocol.encode_hold_segment(action, &ctx),
                 Work::HoldEnd(start) => protocol.encode_hold_end(start, &ctx),
+                Work::FollowSegment(segment) => protocol.encode_follow_segment(segment, &ctx),
             };
             let mut outs = match encoded {
                 Ok(outs) => outs,

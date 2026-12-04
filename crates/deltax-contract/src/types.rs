@@ -990,6 +990,40 @@ pub struct JogLease {
     pub max_ms: u64,
 }
 
+/// Start moving a robot after a target the caller keeps moving (the mouse in the workspace
+/// view). The robot goes there along a smooth path, never faster than `feed`, and stops
+/// when the caller lets go (`follow_stop`) or stops sending targets. The lease it returns
+/// is a [`JogLease`]: every target counts as a pulse.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowRequest {
+    pub device: DeviceId,
+    /// Top speed (mm/s). Default: the working speed, else the profile's cautious feed.
+    pub feed: Option<f64>,
+}
+
+/// Where a follow goes now (mm, absolute).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowTarget {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+/// One segment of a follow: a straight move to `x y z` whose speed goes from `start_speed`
+/// to `end_speed` (mm/s), in a run that never goes faster than `top_speed`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowSegment {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub start_speed: f64,
+    pub end_speed: f64,
+    pub top_speed: f64,
+}
+
 // ───────────────────────────── Cell (safety supervisor) ─────────────────────────────
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]

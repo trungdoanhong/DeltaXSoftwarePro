@@ -140,6 +140,25 @@
   cursor: crosshair;
   border-radius: var(--radius);
 }
+/* Follow: the view is a handle; hold and drag. */
+.wsv-view svg.wsv-follow {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.wsv-view svg.wsv-follow.is-following {
+  cursor: grabbing;
+}
+.wsv-view svg.wsv-follow[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+.wsv-target[data-mode="follow"][data-on="true"] {
+  background: var(--accent-bg);
+}
+.wsv-ghost[data-following="true"] .wsv-ghost-path {
+  stroke-dasharray: none;
+  stroke-opacity: 0.6;
+}
 .wsv-view svg.wsv-live:focus {
   outline: none;
 }

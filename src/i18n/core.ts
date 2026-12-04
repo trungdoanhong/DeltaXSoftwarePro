@@ -37,6 +37,16 @@ export const core: Dicts = {
     "workspace.taught": "Saved {name}. The robot did not move.",
     "workspace.inserted": "Added the move to the program",
     "workspace.copied": "Copied {text}",
+    "workspace.mode.label": "How the mouse moves the robot",
+    "workspace.mode.place": "Place a target",
+    "workspace.mode.place.hint": "Click to place a target; the robot goes there when you confirm it.",
+    "workspace.mode.follow": "Follow",
+    "workspace.mode.follow.hint": "The robot follows the pointer while you hold the left button. Let go to stop.",
+    "workspace.follow.help": "Hold the left button over a view and drag: the robot follows the pointer smoothly, at most {feed} mm/s. Let go and it slows down to a stop. Wheel while dragging: Z. Shift: one axis only.",
+    "workspace.follow.on": "Following",
+    "workspace.follow.speed": "at most {feed} mm/s, slows down before the pointer",
+    "workspace.follow.ended": "The robot stopped following",
+    "workspace.follow.endedDetail": "No signal from the mouse for a moment, the 30 s limit, or the robot was stopped. Press again to go on.",
 
     // ── start screen ──
     "start.title": "Connect your device",
@@ -345,6 +355,16 @@ export const core: Dicts = {
     "workspace.taught": "Đã lưu {name}. Robot không di chuyển.",
     "workspace.inserted": "Đã thêm lệnh đi tới vào chương trình",
     "workspace.copied": "Đã chép {text}",
+    "workspace.mode.label": "Cách chuột điều khiển robot",
+    "workspace.mode.place": "Đặt điểm đích",
+    "workspace.mode.place.hint": "Bấm để đặt điểm đích; robot đi tới khi bạn xác nhận.",
+    "workspace.mode.follow": "Bám theo",
+    "workspace.mode.follow.hint": "Robot đi theo con trỏ khi bạn giữ chuột trái. Nhả ra để dừng.",
+    "workspace.follow.help": "Giữ chuột trái trên hình và kéo: robot đi theo con trỏ một cách êm, tối đa {feed} mm/s. Nhả ra thì robot giảm tốc rồi dừng. Lăn chuột khi đang kéo: đổi Z. Shift: chỉ một trục.",
+    "workspace.follow.on": "Đang bám theo",
+    "workspace.follow.speed": "tối đa {feed} mm/s, giảm tốc trước khi tới con trỏ",
+    "workspace.follow.ended": "Robot đã thôi bám theo",
+    "workspace.follow.endedDetail": "Mất tín hiệu chuột một lúc, quá giới hạn 30 s, hoặc robot đã bị dừng. Bấm giữ lại để tiếp tục.",
 
     // ── start screen ──
     "start.title": "Kết nối thiết bị",
