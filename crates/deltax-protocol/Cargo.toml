@@ -17,3 +17,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# End-to-end tests against the simulators (which never depend on this crate), under paused
+# time.
+deltax-sim.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

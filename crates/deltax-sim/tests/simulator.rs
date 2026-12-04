@@ -23,12 +23,15 @@ fn ms(millis: u64) -> Duration {
 // ───────────────────────── models and options ─────────────────────────
 
 #[tokio::test(start_paused = true)]
-async fn models_are_the_five_documented_ids() {
+async fn models_are_the_documented_ids() {
     assert_eq!(
         Simulator::models(),
         [
             "delta-x-3",
             "delta-x-2",
+            "delta-x-s-d400",
+            "delta-x-s-d600",
+            "delta-x-s-d800",
             "x-conveyor",
             "x-encoder",
             "slider-x"

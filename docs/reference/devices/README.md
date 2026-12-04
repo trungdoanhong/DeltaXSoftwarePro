@@ -13,7 +13,8 @@ differences, not stated).
 | [conveyor-encoder-x.md](conveyor-encoder-x.md) | X Conveyor / X Encoder board (firmware 2.1.1) **and** the older Desktop Conveyor (firmware 1.1.3) | **yes** (2.1.1 first) |
 | [slider-x.md](slider-x.md) | Slider X | **yes** |
 | [robot-useful-commands.md](robot-useful-commands.md) | Text commands shared by the robots (`IsDelta`, `Position`, `Infor`, `Emergency:…`) | **yes** |
-| [robot-x1.md](robot-x1.md), [robot-x2-plus.md](robot-x2-plus.md), [robot-x3-v2.md](robot-x3-v2.md), [robot-xs-v4.md](robot-xs-v4.md), [robot-xs-v5.md](robot-xs-v5.md) | Other robots | later (profiles are data) |
+| [robot-xs-v5.md](robot-xs-v5.md) | Delta X S V5, D400 / D600 / D800 | **yes** (not tried on hardware; assumptions in `profiles/README.md`) |
+| [robot-x1.md](robot-x1.md), [robot-x2-plus.md](robot-x2-plus.md), [robot-x3-v2.md](robot-x3-v2.md), [robot-xs-v4.md](robot-xs-v4.md) | Other robots | later (profiles are data) |
 | [conveyor-industrial.md](conveyor-industrial.md), [conveyor-short.md](conveyor-short.md) | Other conveyors | later |
 | [macro-programming.md](macro-programming.md) | The PC software's macro language as documented on the site | background for GScript |
 

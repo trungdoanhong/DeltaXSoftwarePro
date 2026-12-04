@@ -12,9 +12,12 @@ use deltax_protocol::ProfileRegistry;
 use std::sync::Arc;
 
 /// Longest line each built-in profile accepts (the `wire.max_line_len` of its file).
-pub const LINE_LIMITS: [(&str, usize); 7] = [
+pub const LINE_LIMITS: [(&str, usize); 10] = [
     ("delta-x-3", 79),
     ("delta-x-2", 79),
+    ("delta-x-s-d400", 79),
+    ("delta-x-s-d600", 79),
+    ("delta-x-s-d800", 79),
     ("x-conveyor", 128),
     ("desktop-conveyor", 128),
     ("x-encoder", 128),
@@ -248,9 +251,11 @@ impl Rig {
     pub fn robot_answer<'a>(profile: &str, line: &str, position: &'a str) -> &'a str {
         match line {
             "DeltaState" => "Free",
-            "Position" => position,
+            "Position" | "G93" => position,
             "M220 I0" => "F:1500 A:15000 J:550000 S:50 E:50",
-            "Emergency:Resume" if profile == "delta-x-2" => "Delta:Resume",
+            "Emergency:Resume" if profile == "delta-x-2" || profile.starts_with("delta-x-s-") => {
+                "Delta:Resume"
+            }
             _ => "Ok",
         }
     }

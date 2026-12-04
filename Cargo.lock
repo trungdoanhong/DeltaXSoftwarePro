@@ -1027,10 +1027,12 @@ name = "deltax-protocol"
 version = "3.0.0"
 dependencies = [
  "deltax-contract",
+ "deltax-sim",
  "regex",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "toml 0.9.12+spec-1.1.0",
  "tracing",
 ]

@@ -126,6 +126,10 @@ been run on real hardware yet.**
   1 mm steps twice: with the usual values, then with the start/end speed at the path speed
   and a soft start and stop.
 - English and Vietnamese.
+- Delta X S V5 robots, sizes D400, D600 and D800: profiles and simulators. Not yet tried
+  on a real robot; the values the maker's pages leave open (model string, working-volume
+  heights, vacuum on output 0, several replies) are assumed and listed in
+  `profiles/README.md`.
 
 ### Fixed
 

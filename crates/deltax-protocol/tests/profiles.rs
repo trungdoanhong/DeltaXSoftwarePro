@@ -11,9 +11,12 @@ use deltax_contract::{
 };
 use std::collections::BTreeSet;
 
-const IDS: [&str; 7] = [
+const IDS: [&str; 10] = [
     "delta-x-3",
     "delta-x-2",
+    "delta-x-s-d400",
+    "delta-x-s-d600",
+    "delta-x-s-d800",
     "x-conveyor",
     "desktop-conveyor",
     "x-encoder",
@@ -56,7 +59,7 @@ struct Expected {
     workspace: Option<(f64, f64, f64)>,
 }
 
-const EXPECTED: [Expected; 7] = [
+const EXPECTED: [Expected; 10] = [
     Expected {
         id: "delta-x-3",
         kind: DeviceKind::Robot,
@@ -90,6 +93,42 @@ const EXPECTED: [Expected; 7] = [
         tcp_port: None,
         simulated: true,
         workspace: Some((160.0, -450.0, -235.0)),
+    },
+    Expected {
+        id: "delta-x-s-d400",
+        kind: DeviceKind::Robot,
+        family: "delta-xs",
+        axes: &[Axis::X, Axis::Y, Axis::Z, Axis::W, Axis::U, Axis::V],
+        tools: &[EndEffectorKind::Vacuum],
+        io: [4, 8, 2, 8],
+        modes: &[],
+        tcp_port: None,
+        simulated: true,
+        workspace: Some((160.0, -751.0, -568.0)),
+    },
+    Expected {
+        id: "delta-x-s-d600",
+        kind: DeviceKind::Robot,
+        family: "delta-xs",
+        axes: &[Axis::X, Axis::Y, Axis::Z, Axis::W, Axis::U, Axis::V],
+        tools: &[EndEffectorKind::Vacuum],
+        io: [4, 8, 2, 8],
+        modes: &[],
+        tcp_port: None,
+        simulated: true,
+        workspace: Some((220.0, -829.0, -618.0)),
+    },
+    Expected {
+        id: "delta-x-s-d800",
+        kind: DeviceKind::Robot,
+        family: "delta-xs",
+        axes: &[Axis::X, Axis::Y, Axis::Z, Axis::W, Axis::U, Axis::V],
+        tools: &[EndEffectorKind::Vacuum],
+        io: [4, 8, 2, 8],
+        modes: &[],
+        tcp_port: None,
+        simulated: true,
+        workspace: Some((320.0, -968.0, -728.0)),
     },
     Expected {
         id: "x-conveyor",
@@ -322,6 +361,14 @@ fn motion_limits_per_model() {
     assert_eq!(x2.max.jerk, None);
     assert_eq!(x2.cautious.jerk, None);
     assert_eq!(x2.cautious.start_speed, x2.cautious.end_speed);
+
+    // Delta X S: the specification (3 m/s, 50 m/s2) and the guide's first move, every size.
+    for id in ["delta-x-s-d400", "delta-x-s-d600", "delta-x-s-d800"] {
+        let xs = caps(id);
+        assert_eq!(xs.max.feed, Some(3000.0), "{id}");
+        assert_eq!(xs.max.accel, Some(50000.0), "{id}");
+        assert_eq!(xs.cautious, x3.cautious, "{id}");
+    }
 }
 
 fn tool(
@@ -392,6 +439,16 @@ fn tools_say_how_each_end_effector_is_switched() {
         ]
     );
 
+    // Delta X S: no end-effector command; the vacuum is digital output D0 (an assumed
+    // wiring), switched with W1 and off with M05 D0.
+    for id in ["delta-x-s-d400", "delta-x-s-d600", "delta-x-s-d800"] {
+        assert_eq!(
+            tools(id),
+            [tool(Vacuum, Some("M03 D0 W1"), None, Some("M05 D0"), None)],
+            "{id}"
+        );
+    }
+
     for id in IDS {
         let info = registry.get(id).unwrap().info().clone();
         // One entry per end effector, in the same order; none where there is no tool.
@@ -410,10 +467,11 @@ fn tools_say_how_each_end_effector_is_switched() {
         for tool in &info.tools {
             let context = format!("{id} {:?}", tool.kind);
             let mut rig = Rig::homed_robot(id, position);
-            rig.act(
-                &DeviceAction::SelectEndEffector { kind: tool.kind },
-                &[&["Ok"]],
-            );
+            // A model without a select command (Delta X S) has only its default tool.
+            let select = DeviceAction::SelectEndEffector { kind: tool.kind };
+            if rig.encode(&select).is_ok() {
+                rig.act(&select, &[&["Ok"]]);
+            }
             let switch = |on: bool, value: Option<f64>| DeviceAction::SetEndEffector { on, value };
             if let Some(on) = &tool.on {
                 assert_eq!(rig.lines(&switch(true, None)), [on.as_str()], "{context}");
@@ -688,6 +746,74 @@ fn reference_covers_the_documented_commands() {
     // No inputs, outputs or motion words beyond F on this model.
     lacks("delta-x-2", &["M07", "M08", "M210", "M220", "M85"]);
 
+    // docs/reference/devices/robot-xs-v5.md, every size (the table is shared).
+    for id in ["delta-x-s-d400", "delta-x-s-d600", "delta-x-s-d800"] {
+        has(
+            id,
+            &[
+                "G01",
+                "G02",
+                "G04",
+                "G06",
+                "G28",
+                "G90",
+                "G91",
+                "G93",
+                "M03",
+                "M04",
+                "M05",
+                "M07",
+                "M08",
+                "M40",
+                "M41",
+                "M42",
+                "M49",
+                "M50",
+                "M51",
+                "M52",
+                "M53",
+                "M54",
+                "M55",
+                "M56",
+                "M57",
+                "M60",
+                "M61",
+                "M62",
+                "M84",
+                "M100",
+                "M203",
+                "M204",
+                "M205",
+                "M206",
+                "M207",
+                "M210",
+                "M211",
+                "M212",
+                "M213",
+                "M220",
+                "M500",
+                "M501",
+                "M502",
+                "M600",
+                "M601",
+                "IsDelta",
+                "Position",
+                "PositionOffset",
+                "Angle",
+                "HTs",
+                "IMEI",
+                "Infor",
+                "Emergency:Stop",
+                "Emergency:Pause",
+                "Emergency:Resume",
+                "Emergency:Reset",
+                "Robot:QueueClear",
+            ],
+        );
+        // No end-effector commands, no state query, no motors-on command.
+        lacks(id, &["M360", "M85", "DeltaState", "FEEDBACK:"]);
+    }
+
     // docs/reference/devices/conveyor-encoder-x.md.
     let board = [
         "M310",
@@ -782,9 +908,12 @@ fn probe_steps_ask_each_question_once() {
 #[test]
 fn handshake_and_identity_queries_per_profile() {
     // (profile, handshake send, expected answer, identity queries)
-    let table: [(&str, &str, &str, &[&str]); 7] = [
+    let table: [(&str, &str, &str, &[&str]); 10] = [
         ("delta-x-3", "IsDelta", "YesDelta", &["Infor"]),
         ("delta-x-2", "IsDelta", "YesDelta", &["Infor"]),
+        ("delta-x-s-d400", "IsDelta", "YesDelta", &["Infor"]),
+        ("delta-x-s-d600", "IsDelta", "YesDelta", &["Infor"]),
+        ("delta-x-s-d800", "IsDelta", "YesDelta", &["Infor"]),
         (
             "x-conveyor",
             "IsXConveyor",
@@ -856,7 +985,7 @@ fn profiles_are_recognised_from_the_identity() {
         Option<&'static str>,
         Option<&'static str>,
     );
-    let table: [Row; 19] = [
+    let table: [Row; 27] = [
         // `Infor` of a Delta X 3 (robot-useful-commands.md): firmware 1.08.
         (Robot, Some("DELTA_X_3"), Some("1.08"), Some("delta-x-3")),
         (Robot, Some("DELTA_X_3"), Some("V1.02"), Some("delta-x-3")),
@@ -869,7 +998,33 @@ fn profiles_are_recognised_from_the_identity() {
         (Robot, Some("DELTA_X_3"), Some("beta"), None),
         (Robot, Some("DELTA_X_2"), None, Some("delta-x-2")),
         (Robot, Some("DELTA_X_2"), Some("3.4"), Some("delta-x-2")),
+        // Delta X S V5, one profile per size. [assumed] model strings: only a V4 one is
+        // documented. A Delta X 3 or 2 is never taken for one, nor the other way round.
+        (
+            Robot,
+            Some("DELTA_XS_V5_D400"),
+            Some("V1.0"),
+            Some("delta-x-s-d400"),
+        ),
+        (
+            Robot,
+            Some("DELTA_XS_V5_D600"),
+            None,
+            Some("delta-x-s-d600"),
+        ),
+        (
+            Robot,
+            Some("DELTA_XS_V5_D800"),
+            Some("V1.0"),
+            Some("delta-x-s-d800"),
+        ),
+        (Robot, Some("DELTA_XS_D800"), None, Some("delta-x-s-d800")),
+        (Robot, Some("DELTA_XS_V5_D1000"), None, None),
+        (Robot, Some("DELTA_XS_V5"), None, None),
+        (Robot, Some("DELTA_X_S"), None, None),
+        (Robot, Some("DELTA_X_3_D800"), Some("1.08"), None),
         // Models without a profile, and robots that did not answer `Infor`: the user picks.
+        // The V4 turns its arcs the other way, so no V5 profile takes it.
         (Robot, Some("DELTA_XS_V4_D800"), Some("V1.0"), None),
         (Robot, Some("DELTA_X_30"), Some("1.0"), None),
         (Robot, None, None, None),

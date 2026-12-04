@@ -81,6 +81,7 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 |---|---|
 | Delta X 2 | serial |
 | Delta X 3 (firmware below 2.0) | serial or Ethernet |
+| Delta X S V5 (D400, D600, D800) | serial; not yet tried on a real robot, several details assumed (see [`profiles/README.md`](profiles/README.md)) |
 | X Conveyor / X Encoder board (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
 | Slider X | serial, added by hand (it has no handshake) |
 | Anything else that talks in text lines | "Generic device": console only |

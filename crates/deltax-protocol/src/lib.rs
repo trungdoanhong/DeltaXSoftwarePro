@@ -38,6 +38,19 @@ const EMBEDDED: &[(&str, &str)] = &[
         "delta-x-2.toml",
         include_str!("../../../profiles/delta-x-2.toml"),
     ),
+    // After Delta X 3 and Delta X 2, which share the handshake: those keep probing as before.
+    (
+        "delta-x-s-d400.toml",
+        include_str!("../../../profiles/delta-x-s-d400.toml"),
+    ),
+    (
+        "delta-x-s-d600.toml",
+        include_str!("../../../profiles/delta-x-s-d600.toml"),
+    ),
+    (
+        "delta-x-s-d800.toml",
+        include_str!("../../../profiles/delta-x-s-d800.toml"),
+    ),
     (
         "x-conveyor.toml",
         include_str!("../../../profiles/x-conveyor.toml"),
