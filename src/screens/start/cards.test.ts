@@ -88,6 +88,48 @@ describe("buildCards", () => {
     expect(flags).toEqual({ "device:robot1": false, "device:robot0": true, "device:robot2": false });
   });
 
+  it("finds a device plugged into another socket, even on a port saved for another device", () => {
+    // The Delta X 2 was on 1140; it now answers on 1130, where the (unplugged) conveyor was saved.
+    const robot = device("robot1", { type: "serial", port: "/dev/cu.usbserial-1140", baud: 115200 });
+    robot.config.profile = "delta-x-2";
+    const conveyor = device("conveyor0", { type: "serial", port: "/dev/cu.usbserial-1130", baud: 115200 });
+    conveyor.config.kind = "conveyor";
+    conveyor.config.profile = "x-conveyor";
+    // A Delta X 2 does not say its model: the reply only tells a robot.
+    const scan = [found("/dev/cu.usbserial-1130", "delta-x-2", { device: "conveyor0" })];
+    if (scan[0].probe) scan[0].probe.profile = null;
+    const cards = buildCards(scan, [robot, conveyor], mockProfiles);
+    expect(cards).toEqual([
+      expect.objectContaining({
+        type: "device",
+        key: "port:/dev/cu.usbserial-1130",
+        device: robot,
+        movedFrom: "/dev/cu.usbserial-1140",
+        displaced: false,
+      }),
+      expect.objectContaining({ type: "device", device: conveyor, movedFrom: null, displaced: true }),
+    ]);
+  });
+
+  it("keeps a device on its port when what answers there is that device, or nothing else fits", () => {
+    const robot = device("robot0", { type: "serial", port: "COM3", baud: 115200 });
+    const away = device("robot1", { type: "serial", port: "COM8", baud: 115200 });
+    // Same kind and model on its own port: no move, even with another robot unplugged.
+    const same = buildCards([found("COM3", "delta-x-3")], [robot, away], mockProfiles);
+    expect(same[0]).toMatchObject({ device: robot, movedFrom: null });
+    // A conveyor answers on the robot's port and no project conveyor is missing.
+    const scan = [found("COM3", "x-conveyor")];
+    if (scan[0].probe) scan[0].probe.kind = "conveyor";
+    const other = buildCards(scan, [robot], mockProfiles);
+    expect(other).toEqual([expect.objectContaining({ device: robot, movedFrom: null, displaced: false })]);
+  });
+
+  it("offers the saved device for a recognised new port when it is not plugged in elsewhere", () => {
+    const robot = device("robot0", { type: "serial", port: "COM7", baud: 115200 });
+    const cards = buildCards([found("COM3", "delta-x-3")], [robot], mockProfiles);
+    expect(cards).toEqual([expect.objectContaining({ type: "device", device: robot, movedFrom: "COM7" })]);
+  });
+
   it("orders cards: connected, other devices, recognised ports, unknown ports", () => {
     const live = device("robot0", { type: "simulated", model: "delta-x-3" }, "connected");
     const idle = device("robot1", { type: "serial", port: "COM5", baud: 115200 });

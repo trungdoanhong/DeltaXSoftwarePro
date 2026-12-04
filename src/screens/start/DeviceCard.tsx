@@ -26,6 +26,16 @@ interface Props {
   onRescan: () => void;
 }
 
+/** Connect a device card; a device found on another port has that port saved first. */
+async function connectCard(card: Extract<Card, { type: "device" }>): Promise<DeviceInfo> {
+  const { device, port, movedFrom } = card;
+  const link = device.config.link;
+  if (movedFrom && port && link.type === "serial") {
+    await api.updateDevice({ ...device.config, link: { ...link, port: port.name } });
+  }
+  return api.connectDevice(device.config.id);
+}
+
 export function DeviceCard({ card, profiles, busy, error, onConnect, onClearError, onRescan }: Props) {
   const t = useT();
   const [choosing, setChoosing] = useState(false);
@@ -51,9 +61,14 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
             <div className="start-card-sub">
               {[
                 profile && profile.name !== device.config.name ? profile.name : null,
-                device.config.link.type === "simulated" ? null : describeLink(device.config.link, t),
+                device.config.link.type === "simulated"
+                  ? null
+                  : card.movedFrom && card.port
+                    ? shortPort(card.port.name)
+                    : describeLink(device.config.link, t),
+                card.movedFrom ? t("start.card.movedFrom", { port: shortPort(card.movedFrom) }) : null,
                 device.identity?.firmware ? t("start.card.firmware", { version: device.identity.firmware }) : null,
-                card.unplugged ? t("start.card.unplugged") : null,
+                card.displaced ? t("start.card.displaced") : card.unplugged ? t("start.card.unplugged") : null,
               ]
                 .filter(Boolean)
                 .join(" · ") || t(`kind.${device.config.kind}`)}
@@ -69,7 +84,7 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
               type="button"
               className="btn primary start-card-action"
               disabled={connecting}
-              onClick={() => onConnect(() => api.connectDevice(device.config.id))}
+              onClick={() => onConnect(() => connectCard(card))}
             >
               {connecting ? <Spinner /> : null}
               {t("common.connect")}
