@@ -1,0 +1,645 @@
+//! Industrial cameras: GigE Vision and USB3 Vision (GenICam), through `viva-genicam`, which
+//! is written in Rust and needs no maker's SDK.
+//!
+//! The same shape as the cameras of the operating system: one thread per open camera keeps
+//! it running free, throws away the pictures nobody asked for and answers every request
+//! with a picture taken after the request arrived. A camera nobody used for a while is
+//! closed again. The library runs small runtimes of its own, which may not run inside the
+//! app's: everything here happens on threads of its own.
+//!
+//! The cameras on the network are searched for in the background (a GigE search is a
+//! broadcast that takes most of a second); the list is what the last search found.
+
+use crate::frame::Frame;
+use deltax_contract::{CameraInfo, CameraKind, CameraSettings, Error, ErrorCode, Result};
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+use viva_genicam::genapi::RegisterIo;
+use viva_genicam::gige::{DeviceInfo, DiscoveryOptions, Iface};
+use viva_genicam::{blocking, Camera, FrameStream, GenicamError, StreamOptions};
+use viva_genicam::{u3v, U3vFrameStream, U3vStreamOptions};
+
+/// How long a GigE search listens for answers.
+const SEARCH: Duration = Duration::from_millis(800);
+/// The list is searched again when it is older than this and somebody looks at it.
+const STALE: Duration = Duration::from_secs(15);
+/// A camera is closed after this long without a request.
+const IDLE: Duration = Duration::from_secs(20);
+/// Longest wait for a request's picture (opening a camera takes a moment the first time).
+const WAIT: Duration = Duration::from_secs(10);
+/// Longest wait for the next picture of a running camera.
+const FRAME_WAIT: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Debug)]
+enum Device {
+    Gige(DeviceInfo),
+    U3v(u3v::U3vDeviceInfo),
+}
+
+#[derive(Clone, Debug)]
+struct Found {
+    info: CameraInfo,
+    device: Device,
+}
+
+#[derive(Default)]
+struct Search {
+    found: Vec<Found>,
+    at: Option<Instant>,
+    running: bool,
+}
+
+/// What a camera thread is asked: a picture, taken with these settings.
+struct Request {
+    settings: Option<CameraSettings>,
+    reply: mpsc::Sender<Result<Frame>>,
+}
+
+#[derive(Default)]
+pub struct Industrial {
+    search: Arc<Mutex<Search>>,
+    open: Mutex<HashMap<String, mpsc::Sender<Request>>>,
+    /// Search the loopback interface too (the tests' fake camera answers there).
+    loopback: Arc<AtomicBool>,
+}
+
+impl Industrial {
+    /// Also look for cameras on the computer's own loopback address.
+    pub fn search_loopback(&self, on: bool) {
+        self.loopback.store(on, Ordering::Relaxed);
+    }
+
+    /// The cameras the last search found. A list older than a few seconds is searched again
+    /// in the background: the next look shows the answer.
+    pub fn list(&self) -> Vec<CameraInfo> {
+        let mut search = self.search.lock();
+        let stale = search.at.is_none_or(|at| at.elapsed() > STALE);
+        if stale && !search.running {
+            search.running = true;
+            let (shared, loopback) = (self.search.clone(), self.loopback.load(Ordering::Relaxed));
+            let spawned = std::thread::Builder::new()
+                .name("vision-industrial-search".into())
+                .spawn(move || {
+                    let found = search_now(loopback);
+                    let mut search = shared.lock();
+                    search.found = found;
+                    search.at = Some(Instant::now());
+                    search.running = false;
+                });
+            if let Err(e) = spawned {
+                search.running = false;
+                tracing::error!(error = %e, "cannot start the camera search");
+            }
+        }
+        search.found.iter().map(|f| f.info.clone()).collect()
+    }
+
+    /// Search now and wait for the answer.
+    pub fn find_now(&self) -> Vec<CameraInfo> {
+        let loopback = self.loopback.load(Ordering::Relaxed);
+        let found = on_a_thread(move || Ok(search_now(loopback))).unwrap_or_default();
+        let mut search = self.search.lock();
+        search.found = found;
+        search.at = Some(Instant::now());
+        search.found.iter().map(|f| f.info.clone()).collect()
+    }
+
+    /// A fresh picture from camera `id`, taken with `settings` (set on the camera first when
+    /// they changed).
+    pub fn grab(&self, id: &str, settings: Option<CameraSettings>) -> Result<Frame> {
+        for attempt in 0..2 {
+            let worker = self.worker(id);
+            let (tx, rx) = mpsc::channel();
+            let request = Request {
+                settings: settings.clone(),
+                reply: tx,
+            };
+            if worker.send(request).is_err() {
+                // The thread closed the camera just now: start it again.
+                self.open.lock().remove(id);
+                continue;
+            }
+            return match rx.recv_timeout(WAIT) {
+                Ok(result) => {
+                    if matches!(&result, Err(e) if e.code != ErrorCode::InvalidArgument) {
+                        self.open.lock().remove(id);
+                    }
+                    result
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) if attempt == 0 => {
+                    self.open.lock().remove(id);
+                    continue;
+                }
+                Err(_) => {
+                    self.open.lock().remove(id);
+                    Err(Error::timeout(
+                        "The camera did not send a picture. Check its cable and power, and whether another program is using it.",
+                    ))
+                }
+            };
+        }
+        Err(Error::internal("the camera could not be started"))
+    }
+
+    /// Give GigE camera `id`, which is outside the computer's network, a free address in that
+    /// network until it is switched off (GigE Vision's FORCEIP). Answers the camera as it is
+    /// found afterwards.
+    pub fn take_address(&self, id: &str) -> Result<CameraInfo> {
+        let found = self
+            .search
+            .lock()
+            .found
+            .iter()
+            .find(|f| f.info.id == id)
+            .cloned();
+        let Some(Found {
+            device: Device::Gige(device),
+            ..
+        }) = found
+        else {
+            return Err(Error::not_found(format!(
+                "GigE camera \"{id}\" (search for cameras again)"
+            )));
+        };
+        let (Some(local), Some(mask)) = (device.local_ip, device.local_netmask) else {
+            return Err(Error::invalid(
+                "This computer's network card that found the camera has no IPv4 address.",
+            ));
+        };
+        let taken: Vec<Ipv4Addr> = self
+            .search
+            .lock()
+            .found
+            .iter()
+            .filter_map(|f| match &f.device {
+                Device::Gige(d) => Some(d.ip),
+                Device::U3v(_) => None,
+            })
+            .collect();
+        self.open.lock().remove(id);
+        let mac = device.mac;
+        on_a_thread(move || {
+            let free = candidates(local, mask)
+                .into_iter()
+                .filter(|ip| !taken.contains(ip))
+                // A camera answering there already: try the next one.
+                .find(|ip| {
+                    matches!(
+                        blocking::discover_ip(*ip, Duration::from_millis(250)),
+                        Ok(None)
+                    )
+                })
+                .ok_or_else(|| Error::invalid("No free address found in this network."))?;
+            let iface = Iface::from_ipv4(local).map_err(|e| {
+                Error::new(ErrorCode::NotFound, format!("network card {local} ({e})"))
+            })?;
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| Error::internal(format!("cannot start a runtime ({e})")))?;
+            runtime
+                .block_on(viva_genicam::gige::force_ip(
+                    mac,
+                    free,
+                    mask,
+                    Ipv4Addr::UNSPECIFIED,
+                    Some(&iface),
+                ))
+                .map_err(|e| {
+                    unavailable(format!(
+                        "The camera did not take address {free} ({e}). Set its address with its maker's tool."
+                    ))
+                })?;
+            tracing::info!(camera = %device.ip, address = %free, "camera given an address");
+            Ok(())
+        })?;
+        // The camera answers from its new address after a moment.
+        for _ in 0..6 {
+            if let Some(info) = self.find_now().into_iter().find(|c| c.id == id) {
+                if info.off_network.is_none() {
+                    return Ok(info);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        Err(Error::timeout(
+            "The camera was given an address but did not answer from it. Search for cameras again in a moment.",
+        ))
+    }
+
+    fn worker(&self, id: &str) -> mpsc::Sender<Request> {
+        let mut open = self.open.lock();
+        if let Some(tx) = open.get(id) {
+            return tx.clone();
+        }
+        let (tx, rx) = mpsc::channel::<Request>();
+        let (id_owned, search, loopback) = (
+            id.to_string(),
+            self.search.clone(),
+            self.loopback.load(Ordering::Relaxed),
+        );
+        let spawned = std::thread::Builder::new()
+            .name("vision-industrial".into())
+            .spawn(move || run(&id_owned, &search, loopback, rx));
+        if let Err(e) = spawned {
+            tracing::error!(error = %e, "cannot start the camera thread");
+        }
+        open.insert(id.to_string(), tx.clone());
+        tx
+    }
+}
+
+/// Run `work` on a thread of its own (the library refuses to block inside a runtime).
+fn on_a_thread<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    std::thread::Builder::new()
+        .name("vision-industrial-call".into())
+        .spawn(work)
+        .map_err(|e| Error::internal(format!("cannot start a thread ({e})")))?
+        .join()
+        .map_err(|_| Error::internal("the camera call failed"))?
+}
+
+fn search_now(loopback: bool) -> Vec<Found> {
+    let mut out: Vec<Found> = Vec::new();
+    match blocking::discover_with(SEARCH, &DiscoveryOptions::new().include_loopback(loopback)) {
+        Ok(devices) => out.extend(devices.into_iter().map(gige_found)),
+        Err(e) => tracing::warn!(error = %e, "searching for GigE cameras failed"),
+    }
+    match u3v::discover() {
+        Ok(devices) => out.extend(devices.into_iter().map(u3v_found)),
+        Err(e) => tracing::debug!(error = %e, "searching for USB3 Vision cameras failed"),
+    }
+    // A camera that answered on two network cards is listed once.
+    let mut seen = Vec::new();
+    out.retain(|f| {
+        let new = !seen.contains(&f.info.id);
+        seen.push(f.info.id.clone());
+        new
+    });
+    out
+}
+
+fn text(value: &Option<String>) -> Option<&str> {
+    value.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn display_name(maker: Option<&str>, model: Option<&str>, serial: Option<&str>) -> String {
+    let mut name = [maker, model]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if name.is_empty() {
+        name = "Industrial camera".into();
+    }
+    match serial {
+        Some(serial) => format!("{name} ({serial})"),
+        None => name,
+    }
+}
+
+fn gige_found(device: DeviceInfo) -> Found {
+    let serial = text(&device.serial);
+    let id = match serial {
+        Some(serial) => format!("gige:{serial}"),
+        None => format!(
+            "gige:{}",
+            device
+                .mac
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .join("-")
+        ),
+    };
+    let off_network = match (device.local_ip, device.local_netmask) {
+        (Some(local), Some(mask)) if !same_network(local, device.ip, mask) => {
+            Some(format!("{local}/{}", u32::from(mask).count_ones()))
+        }
+        _ => None,
+    };
+    Found {
+        info: CameraInfo {
+            id,
+            name: display_name(text(&device.manufacturer), text(&device.model), serial),
+            kind: CameraKind::Industrial,
+            address: Some(device.ip.to_string()),
+            off_network,
+        },
+        device: Device::Gige(device),
+    }
+}
+
+fn u3v_found(device: u3v::U3vDeviceInfo) -> Found {
+    let serial = text(&device.serial);
+    let id = match serial {
+        Some(serial) => format!("u3v:{serial}"),
+        None => format!(
+            "u3v:{:04x}-{:04x}-{}-{}",
+            device.vendor_id, device.product_id, device.bus, device.address
+        ),
+    };
+    Found {
+        info: CameraInfo {
+            id,
+            name: display_name(text(&device.manufacturer), text(&device.model), serial),
+            kind: CameraKind::Industrial,
+            address: Some("USB".into()),
+            off_network: None,
+        },
+        device: Device::U3v(device),
+    }
+}
+
+fn same_network(a: Ipv4Addr, b: Ipv4Addr, mask: Ipv4Addr) -> bool {
+    let m = u32::from(mask);
+    u32::from(a) & m == u32::from(b) & m
+}
+
+/// Addresses to offer a camera in the network of `local`: from the top of the network down,
+/// skipping the computer's own. Most networks hand out addresses from the bottom.
+fn candidates(local: Ipv4Addr, mask: Ipv4Addr) -> Vec<Ipv4Addr> {
+    let m = u32::from(mask);
+    let network = u32::from(local) & m;
+    let broadcast = network | !m;
+    if broadcast.saturating_sub(network) < 4 {
+        return Vec::new();
+    }
+    (1..=50u32)
+        .filter_map(|k| broadcast.checked_sub(k))
+        .filter(|ip| *ip > network)
+        .map(Ipv4Addr::from)
+        .filter(|ip| *ip != local)
+        .collect()
+}
+
+fn unavailable(message: impl Into<String>) -> Error {
+    Error::new(ErrorCode::Unsupported, message)
+}
+
+fn camera_error(what: &str, e: GenicamError) -> Error {
+    match e {
+        GenicamError::Timeout(_) => Error::timeout(format!(
+            "The camera did not answer ({what}). Check its cable and power."
+        )),
+        e => unavailable(format!("The camera could not {what} ({e}).")),
+    }
+}
+
+fn lookup(search: &Mutex<Search>, id: &str, loopback: bool) -> Result<Device> {
+    let known = |search: &Search| {
+        search
+            .found
+            .iter()
+            .find(|f| f.info.id == id)
+            .map(|f| (f.device.clone(), f.info.clone()))
+    };
+    let mut hit = known(&search.lock());
+    if hit.is_none() {
+        let found = search_now(loopback);
+        let mut search = search.lock();
+        search.found = found;
+        search.at = Some(Instant::now());
+        hit = known(&search);
+    }
+    let (device, info) = hit.ok_or_else(|| {
+        Error::not_found(format!(
+            "camera \"{}\" (is it switched on and plugged in?)",
+            id.split_once(':').map_or(id, |(_, rest)| rest)
+        ))
+    })?;
+    if let Some(network) = info.off_network {
+        return Err(Error::new(
+            ErrorCode::NotConnected,
+            format!(
+                "Camera {} has address {}, outside this computer's network {network}. Give it an address in the camera list (Vision, step Image).",
+                info.name,
+                info.address.unwrap_or_default()
+            ),
+        ));
+    }
+    Ok(device)
+}
+
+fn run(id: &str, search: &Mutex<Search>, loopback: bool, requests: mpsc::Receiver<Request>) {
+    let opened = lookup(search, id, loopback).and_then(|device| match device {
+        Device::Gige(device) => {
+            let camera = blocking::connect(&device).map_err(|e| camera_error("be opened", e))?;
+            serve(
+                id,
+                camera,
+                |c| c.open_stream(StreamOptions::new()),
+                &requests,
+            )
+        }
+        Device::U3v(device) => {
+            let camera =
+                viva_genicam::connect_u3v(&device).map_err(|e| camera_error("be opened", e))?;
+            serve(
+                id,
+                camera,
+                |c| c.open_stream(U3vStreamOptions::default()),
+                &requests,
+            )
+        }
+    });
+    if let Err(e) = opened {
+        tracing::warn!(camera = id, error = %e.message, "industrial camera stopped");
+        // Tell whoever is waiting, and whoever asks while this thread winds down.
+        while let Ok(request) = requests.recv_timeout(Duration::from_millis(200)) {
+            let _ = request.reply.send(Err(e.clone()));
+        }
+    }
+}
+
+/// The pictures of an open camera, GigE or USB3.
+trait Frames {
+    fn next(
+        &mut self,
+        timeout: Duration,
+    ) -> std::result::Result<Option<viva_genicam::Frame>, GenicamError>;
+}
+
+impl Frames for FrameStream {
+    fn next(
+        &mut self,
+        timeout: Duration,
+    ) -> std::result::Result<Option<viva_genicam::Frame>, GenicamError> {
+        self.next_frame_blocking(timeout)
+    }
+}
+
+impl Frames for U3vFrameStream {
+    fn next(
+        &mut self,
+        timeout: Duration,
+    ) -> std::result::Result<Option<viva_genicam::Frame>, GenicamError> {
+        self.next_frame_blocking(timeout)
+    }
+}
+
+/// Keep the camera running until nobody has asked for a while, answering every request.
+/// Returns an error when the camera stops sending pictures.
+fn serve<T: RegisterIo, S: Frames>(
+    id: &str,
+    mut camera: Camera<T>,
+    open: impl FnOnce(&mut Camera<T>) -> std::result::Result<S, GenicamError>,
+    requests: &mpsc::Receiver<Request>,
+) -> Result<()> {
+    // Free run: a camera left waiting for a trigger would never send a picture.
+    let _ = camera.set_enum("TriggerMode", "Off");
+    let mut frames = open(&mut camera).map_err(|e| camera_error("start its pictures", e))?;
+    camera
+        .acquisition_start()
+        .map_err(|e| camera_error("start taking pictures", e))?;
+    tracing::info!(camera = id, "industrial camera open");
+    let mut applied: Option<CameraSettings> = None;
+    let mut last_request = Instant::now();
+    let ended = loop {
+        match requests.recv_timeout(Duration::from_millis(20)) {
+            Ok(first) => {
+                last_request = Instant::now();
+                let mut waiting = vec![first];
+                waiting.extend(requests.try_iter());
+                let wanted = waiting.last().and_then(|r| r.settings.clone());
+                let mut result = Ok(());
+                if let Some(settings) = wanted.as_ref().filter(|w| Some(*w) != applied.as_ref()) {
+                    result = apply(&mut camera, settings);
+                    if result.is_ok() {
+                        applied = wanted.clone();
+                        // A picture already being exposed keeps the old values.
+                        let _ = fresh(&mut frames);
+                    }
+                }
+                let result = result.and_then(|()| {
+                    drain(&mut frames);
+                    fresh(&mut frames)
+                });
+                let failed = matches!(&result, Err(e) if e.code != ErrorCode::InvalidArgument);
+                for request in waiting {
+                    let _ = request.reply.send(result.clone());
+                }
+                if failed {
+                    break result.map(|_| ());
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                drain(&mut frames);
+                if last_request.elapsed() > IDLE {
+                    break Ok(());
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
+        }
+    };
+    let _ = camera.acquisition_stop();
+    tracing::info!(camera = id, "industrial camera closed");
+    ended
+}
+
+/// Throw away the pictures that came before now.
+fn drain(frames: &mut impl Frames) {
+    while let Ok(Some(_)) = frames.next(Duration::ZERO) {}
+}
+
+/// The next whole picture, as RGB.
+fn fresh(frames: &mut impl Frames) -> Result<Frame> {
+    for _ in 0..5 {
+        match frames.next(FRAME_WAIT) {
+            Ok(Some(frame)) if frame.is_complete() && frame.width > 0 && frame.height > 0 => {
+                let rgb = frame.to_rgb8().map_err(|e| {
+                    unavailable(format!(
+                        "The camera sends pictures as {:?}, which the app cannot read ({e}). Choose another pixel format in its maker's tool, for example Mono8, BayerRG8 or RGB8.",
+                        frame.pixel_format
+                    ))
+                })?;
+                return Frame::new(frame.width, frame.height, rgb);
+            }
+            // A picture with packets missing: wait for the next one.
+            Ok(Some(_)) => continue,
+            Ok(None) => return Err(unavailable("The camera stopped sending pictures.")),
+            Err(GenicamError::Timeout(_)) => {
+                return Err(Error::timeout(
+                    "The camera sent no picture for 3 s. Is its exposure very long, or is it waiting for a trigger?",
+                ))
+            }
+            Err(e) => return Err(camera_error("send a picture", e)),
+        }
+    }
+    Err(unavailable(
+        "The camera's pictures keep arriving with parts missing. Check the network cable, and that the network card allows large packets (jumbo frames).",
+    ))
+}
+
+/// Set exposure and gain. A value the camera refuses is an [`ErrorCode::InvalidArgument`]:
+/// the camera stays open, and the picture waits until the value is changed.
+fn apply<T: RegisterIo>(camera: &mut Camera<T>, settings: &CameraSettings) -> Result<()> {
+    let refused = |what: &str, value: f64, e: GenicamError| {
+        Error::invalid(format!(
+            "The camera did not take {what} {value} ({e}). Try another value."
+        ))
+    };
+    if let Some(us) = settings.exposure_us {
+        let _ = camera.set_enum("ExposureAuto", "Off");
+        camera
+            .set_exposure_time(us)
+            .map_err(|e| refused("exposure", us, e))?;
+    }
+    if let Some(gain) = settings.gain {
+        let _ = camera.set_enum("GainAuto", "Off");
+        camera
+            .set_gain(gain)
+            .map_err(|e| refused("gain", gain, e))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_offered_stay_in_the_network() {
+        let local = Ipv4Addr::new(192, 168, 1, 250);
+        let mask = Ipv4Addr::new(255, 255, 255, 0);
+        let offered = candidates(local, mask);
+        assert_eq!(offered[0], Ipv4Addr::new(192, 168, 1, 254));
+        assert!(!offered.contains(&local));
+        assert!(offered
+            .iter()
+            .all(|ip| same_network(*ip, local, mask) && ip.octets()[3] != 255));
+        // A network too small to share.
+        assert!(candidates(local, Ipv4Addr::new(255, 255, 255, 254)).is_empty());
+    }
+
+    #[test]
+    fn a_camera_outside_the_network_says_so() {
+        let mut device = DeviceInfo {
+            ip: Ipv4Addr::new(169, 254, 7, 9),
+            mac: [0, 1, 2, 3, 4, 5],
+            model: Some("MV-CS050-10GC".into()),
+            manufacturer: Some("Hikrobot".into()),
+            version: None,
+            serial: Some(" K1234 ".into()),
+            user_name: None,
+            local_ip: Some(Ipv4Addr::new(192, 168, 1, 10)),
+            subnet: None,
+            gateway: None,
+            local_netmask: Some(Ipv4Addr::new(255, 255, 255, 0)),
+        };
+        let found = gige_found(device.clone());
+        assert_eq!(found.info.id, "gige:K1234");
+        assert_eq!(found.info.name, "Hikrobot MV-CS050-10GC (K1234)");
+        assert_eq!(found.info.address.as_deref(), Some("169.254.7.9"));
+        assert_eq!(found.info.off_network.as_deref(), Some("192.168.1.10/24"));
+        device.ip = Ipv4Addr::new(192, 168, 1, 77);
+        device.serial = None;
+        let found = gige_found(device);
+        assert_eq!(found.info.id, "gige:00-01-02-03-04-05");
+        assert!(found.info.off_network.is_none());
+    }
+}

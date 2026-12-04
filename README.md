@@ -85,7 +85,8 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 | X Conveyor / X Encoder board (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
 | Slider X | serial, added by hand (it has no handshake) |
 | Anything else that talks in text lines | "Generic device": console only |
-| USB or built-in camera | for vision; industrial cameras (Hikrobot, Basler) and phone cameras are not supported yet |
+| USB or built-in camera | for vision; phone cameras are not supported yet |
+| Industrial camera, GigE Vision or USB3 Vision (Hikrobot, Basler …) | for vision, without the maker's software; tried only with a simulated camera so far |
 
 Each model is a data file in [`profiles/`](profiles/), written from
 <https://docs.deltaxrobot.com>; the extracted reference and the open questions that need a

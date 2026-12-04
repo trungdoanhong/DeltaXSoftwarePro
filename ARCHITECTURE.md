@@ -230,7 +230,11 @@ cameras.
 
 ## Vision
 
-`deltax-vision` owns the cameras (`usb:<name>` through nokhwa, `file:<path>`, and `sim`, a
+`deltax-vision` owns the cameras (`usb:<name>` through nokhwa, `gige:<serial>` and
+`u3v:<serial>` industrial cameras through the pure-Rust GenICam library `viva-genicam`
+(`industrial.rs`: a background search, one thread per open camera running free, exposure
+and gain from `CameraSettings` set when they change; the library's blocking calls refuse
+to run inside a tokio runtime, so they all run on threads of their own), `file:<path>`, and `sim`, a
 drawn practice table; on macOS nokhwa uses a patched copy of `nokhwa-bindings-macos` in
 `third_party/`, wired in with `[patch.crates-io]`, see its README), finds parts on a frame (colour or brightness mask → blobs → size and
 shape), and fits the camera → robot mapping (2 points: turn and scale; 3: affine; 4 or

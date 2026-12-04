@@ -87,7 +87,8 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 | Bo X Conveyor / X Encoder (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
 | Slider X | serial, thêm bằng tay (thiết bị không có lệnh nhận dạng) |
 | Thiết bị khác giao tiếp bằng dòng văn bản | "Generic device": chỉ có console |
-| Camera USB hoặc camera của máy | dùng cho vision; chưa hỗ trợ camera công nghiệp (Hikrobot, Basler) và camera điện thoại |
+| Camera USB hoặc camera của máy | dùng cho vision; chưa hỗ trợ camera điện thoại |
+| Camera công nghiệp GigE Vision hoặc USB3 Vision (Hikrobot, Basler …) | dùng cho vision, không cần phần mềm của hãng; mới thử với camera giả lập |
 
 Mỗi dòng máy là một file dữ liệu trong [`profiles/`](profiles/), viết theo
 <https://docs.deltaxrobot.com>; tài liệu trích ra và các điểm còn cần ghi lại từ máy thật nằm ở

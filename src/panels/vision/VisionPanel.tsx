@@ -326,7 +326,11 @@ export function VisionPanel(_props: PanelProps) {
               drawing={drawing}
               setDrawing={setDrawing}
               saveJob={saveJob}
-              refresh={() => void vision.reload()}
+              refresh={() => void vision.findCameras()}
+              searching={vision.searching}
+              settings={vision.state.cameraSettings.find((c) => c.camera === job.camera)}
+              setSettings={(settings) => void vision.setCameraSettings(settings)}
+              takeAddress={(camera) => void vision.takeAddress(camera)}
             />
           ) : step === "parts" ? (
             <PartsStep

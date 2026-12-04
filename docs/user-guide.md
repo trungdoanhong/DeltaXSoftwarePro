@@ -343,15 +343,39 @@ riding across the picture on a conveyor at 30 mm/s.
 
 ### 1. Image
 
-Choose the camera (a USB or built-in camera, the practice camera, or a picture file).
-Industrial cameras on GigE or USB3 Vision (Hikrobot, Basler …) are **not supported yet**: use
-a USB webcam. The
-first time, the system asks whether the app may use the camera: allow it. Check the picture:
+Choose the camera (a USB or built-in camera, an industrial camera, the practice camera, or a
+picture file). The first time, the system asks whether the app may use the camera: allow it.
+Check the picture:
 
 - **Sharpness**: turn the lens until edges are crisp.
 - **Burnt-out**: if parts of the picture are pure white, lower the light or the exposure.
 - **Where to look**: press **Draw the area** and drag a box to leave out everything that is
   not the table.
+
+**Industrial cameras** (GigE Vision on a network cable, USB3 Vision on a USB 3 cable — for
+example Hikrobot or Basler) need no software from their maker. The refresh button beside the
+camera list looks for them on every network card and USB port; they are listed as *Industrial*
+with their model and serial number.
+
+- A GigE camera must have an address in the same network as the computer's card it is
+  plugged into. One that does not is listed as *not on this network*; press **Give it an
+  address** and the app gives it a free address in that network until the camera is switched
+  off. To keep an address for good, set it with the maker's tool. The app picks the address
+  from the top of the network (…254, …253) and skips addresses where a camera answers, but it
+  cannot see other devices: if your network uses those addresses, set the camera's address
+  yourself.
+- **Exposure** (µs) and **Gain** (in the camera's unit, dB on most cameras) are set on the
+  camera each time the app opens it. Left empty, the camera keeps its own value; a value
+  given turns its automatic exposure or gain off, so the parts look the same in every
+  picture. On a belt, a short exposure (1–2 ms) keeps moving parts sharp; add light rather
+  than gain.
+- The app sets the camera to run freely (trigger off) and keeps the newest picture: a
+  picture is taken after the program asks for it. Hardware triggers are not used yet.
+- On Windows, allow the app through the firewall when it asks, or no GigE camera answers.
+  A USB3 Vision camera on Windows needs the WinUSB driver (the maker's driver takes the
+  camera for itself).
+- Pictures in Mono, Bayer (colour sensor), RGB/BGR or YUV are read; a camera set to another
+  pixel format says so — choose Mono8, BayerRG8 or RGB8 in the maker's tool.
 
 Fix the camera firmly, ideally looking straight down at the table. A camera that looks at
 an angle, or has a wide lens, works too with the chessboard calibration (step 3). If the

@@ -11,6 +11,7 @@ import type {
   BoardCalibration,
   BoardSpec,
   Calibration,
+  CameraSettings,
   CellState,
   CommandId,
   CommandRecord,
@@ -190,6 +191,12 @@ export interface Api {
   visionMeasureBelt(job: string, seconds?: number): Promise<BeltMeasurement>;
   /** How far the job's belt has run now (belt mm), for a calibration mark the robot touches on the belt; null when not known. */
   visionBeltPosition(job: string): Promise<number | null>;
+  /** Search for industrial cameras (GigE Vision, USB3 Vision) now. */
+  visionFindCameras(): Promise<VisionState>;
+  /** Exposure and gain of an industrial camera, set with its next picture. */
+  visionSetCameraSettings(settings: CameraSettings): Promise<VisionState>;
+  /** Give a GigE camera outside the computer's network an address in it (until switched off). */
+  visionCameraTakeAddress(camera: string): Promise<VisionState>;
 
   // ── legacy import ──
   importLegacyScan(path?: string): Promise<LegacyScan>;
@@ -316,6 +323,9 @@ export const api: Api = {
   visionPracticeBoard: (on) => invoke("vision_practice_board", { on }),
   visionMeasureBelt: (job, seconds) => invoke("vision_measure_belt", { job, seconds: seconds ?? null }),
   visionBeltPosition: (job) => invoke("vision_belt_position", { job }),
+  visionFindCameras: () => invoke("vision_find_cameras"),
+  visionSetCameraSettings: (settings) => invoke("vision_set_camera_settings", { settings }),
+  visionCameraTakeAddress: (camera) => invoke("vision_camera_take_address", { camera }),
 
   importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
   importLegacy: (request) => invoke("import_legacy", { request }),

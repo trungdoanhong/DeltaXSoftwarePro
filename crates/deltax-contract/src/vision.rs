@@ -20,15 +20,40 @@ pub enum CameraKind {
     Simulated,
     /// A saved picture (`file:<path>`).
     File,
+    /// An industrial camera: GigE Vision (`gige:<serial>`) or USB3 Vision (`u3v:<serial>`).
+    Industrial,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CameraInfo {
-    /// Stable id: `usb:<name>`, `sim`, `file:<path>`.
+    /// Stable id: `usb:<name>`, `sim`, `file:<path>`, `gige:<serial>`, `u3v:<serial>`.
     pub id: String,
     pub name: String,
     pub kind: CameraKind,
+    /// An industrial camera's address: its IPv4 address (GigE), or `USB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// A GigE camera whose address is outside the network of the computer's card that found
+    /// it: that network (`192.168.1.10/24`). It cannot be opened until it gets an address
+    /// there ([`CameraInfo::address`] says which it has now).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_network: Option<String>,
+}
+
+/// What the app sets on an industrial camera each time it opens it. `None` leaves the
+/// camera's own value. Automatic exposure and gain are turned off for a value given.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraSettings {
+    /// `CameraInfo::id`.
+    pub camera: String,
+    /// Exposure time, µs.
+    #[serde(default)]
+    pub exposure_us: Option<f64>,
+    /// Gain, in the camera's unit (dB on most cameras).
+    #[serde(default)]
+    pub gain: Option<f64>,
 }
 
 /// One pair "this pixel is this robot position".
@@ -527,4 +552,7 @@ pub struct VisionState {
     /// chessboard calibration).
     #[serde(default)]
     pub practice_board: bool,
+    /// Exposure and gain of the industrial cameras, one entry per camera that has any.
+    #[serde(default)]
+    pub camera_settings: Vec<CameraSettings>,
 }

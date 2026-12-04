@@ -23,8 +23,8 @@ use deltax_core::{
     ValidateResult, VarEntry, VarValue, WorkerInfo,
 };
 use deltax_core::{
-    BeltMeasurement, BoardCalibration, BoardSpec, Calibration, Detection, FrameOptions, TeachBox,
-    TeachProposal, VisionFrame, VisionJob, VisionState,
+    BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
+    FrameOptions, TeachBox, TeachProposal, VisionFrame, VisionJob, VisionState,
 };
 use deltax_mcp::{McpController, ToolSummary};
 use std::future::Future;
@@ -618,6 +618,27 @@ pub async fn vision_practice_board(engine: Eng<'_>, on: bool) -> Cmd<VisionState
     blocking(&engine, move |e| e.vision_practice_board(on, MANUAL)).await
 }
 
+#[tauri::command]
+pub async fn vision_find_cameras(engine: Eng<'_>) -> Cmd<VisionState> {
+    engine.vision_find_cameras().await
+}
+
+#[tauri::command]
+pub async fn vision_set_camera_settings(
+    engine: Eng<'_>,
+    settings: CameraSettings,
+) -> Cmd<VisionState> {
+    blocking(&engine, move |e| {
+        e.vision_set_camera_settings(settings, MANUAL)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn vision_camera_take_address(engine: Eng<'_>, camera: String) -> Cmd<VisionState> {
+    engine.vision_camera_take_address(&camera, MANUAL).await
+}
+
 // ───────────────────────────── legacy import ─────────────────────────────
 
 #[tauri::command]
@@ -729,6 +750,9 @@ registered![
     vision_practice_board,
     vision_measure_belt,
     vision_belt_position,
+    vision_find_cameras,
+    vision_set_camera_settings,
+    vision_camera_take_address,
     import_legacy_scan,
     import_legacy,
 ];

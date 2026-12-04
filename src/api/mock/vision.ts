@@ -6,6 +6,7 @@
 import type {
   Calibration,
   CameraInfo,
+  CameraSettings,
   CameraSetup,
   Detection,
   Finder,
@@ -53,6 +54,7 @@ const COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#14b8a6", "#a855f7"
 interface Store {
   setups: CameraSetup[];
   jobs: VisionJob[];
+  cameraSettings: CameraSettings[];
 }
 
 const stores = new Map<string, Store>();
@@ -61,10 +63,24 @@ let frames = 0;
 let practiceBoard = false;
 const practiceCamera = (camera: string) => camera === SIM_CAMERA || camera === SIM_BELT_CAMERA;
 
+/** The mock's industrial cameras: one ready, one outside the computer's network. */
+export const MOCK_GIGE = "gige:MOCK01";
+export const MOCK_GIGE_OFF = "gige:MOCK02";
+const industrial: CameraInfo[] = [
+  { id: MOCK_GIGE, name: "Practice GigE camera (MOCK01)", kind: "industrial", address: "192.168.1.64" },
+  {
+    id: MOCK_GIGE_OFF,
+    name: "Practice GigE camera (MOCK02)",
+    kind: "industrial",
+    address: "169.254.12.7",
+    offNetwork: "192.168.1.10/24",
+  },
+];
+
 function store(): Store {
   let found = stores.get(db.project.path);
   if (!found) {
-    found = { setups: [], jobs: [] };
+    found = { setups: [], jobs: [], cameraSettings: [] };
     stores.set(db.project.path, found);
   }
   return found;
@@ -479,13 +495,15 @@ export const visionMock: VisionApi = {
       { id: SIM_CAMERA, name: "Practice camera", kind: "simulated" },
       { id: SIM_BELT_CAMERA, name: "Practice belt", kind: "simulated" },
     ];
+    cameras.push(...industrial);
     for (const job of s.jobs) {
       if (!job.camera || cameras.some((c) => c.id === job.camera)) continue;
       const file = job.camera.startsWith("file:");
-      const name = file ? (job.camera.split(/[\\/]/).pop() ?? job.camera) : job.camera.replace(/^usb:/, "");
-      cameras.push({ id: job.camera, name, kind: file ? "file" : "usb" });
+      const name = file ? (job.camera.split(/[\\/]/).pop() ?? job.camera) : job.camera.replace(/^(usb|gige|u3v):/, "");
+      const kind = file ? "file" : /^(gige|u3v):/.test(job.camera) ? "industrial" : "usb";
+      cameras.push({ id: job.camera, name, kind });
     }
-    return copy({ cameras, setups: s.setups, jobs: s.jobs, practiceBoard });
+    return copy({ cameras, setups: s.setups, jobs: s.jobs, practiceBoard, cameraSettings: s.cameraSettings });
   },
   visionSaveJob: async (job) => saveJob(job),
   visionDeleteJob: async (id) => {
@@ -498,6 +516,12 @@ export const visionMock: VisionApi = {
     await delay(15);
     const job = jobOf(name);
     const camera = cameraOf(job);
+    const away = industrial.find((c) => c.id === camera && c.offNetwork);
+    if (away)
+      fail(
+        "notConnected",
+        `Camera ${away.name} has address ${away.address}, outside this computer's network ${away.offNetwork}. Give it an address in the camera list (Vision, step Image).`,
+      );
     if (!job.imageSize) job.imageSize = [SCENE.width, SCENE.height];
     const calibrated = Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
     const at = now();
@@ -574,6 +598,28 @@ export const visionMock: VisionApi = {
   },
   visionPracticeBoard: async (on) => {
     practiceBoard = on;
+    return visionMock.visionState();
+  },
+  visionFindCameras: async () => {
+    await delay(800);
+    return visionMock.visionState();
+  },
+  visionSetCameraSettings: async (settings) => {
+    if (!settings.camera.trim()) fail("invalidArgument", "Say which camera the settings are for.");
+    if (settings.exposureUs != null && !(Number.isFinite(settings.exposureUs) && settings.exposureUs > 0))
+      fail("invalidArgument", "The exposure must be more than 0 µs.");
+    if (settings.gain != null && !Number.isFinite(settings.gain)) fail("invalidArgument", "The gain must be a number.");
+    const s = store();
+    s.cameraSettings = s.cameraSettings.filter((c) => c.camera !== settings.camera);
+    if (settings.exposureUs != null || settings.gain != null) s.cameraSettings.push(copy(settings));
+    return visionMock.visionState();
+  },
+  visionCameraTakeAddress: async (camera) => {
+    const found = industrial.find((c) => c.id === camera);
+    if (!found) fail("notFound", `GigE camera "${camera}" not found (search for cameras again)`);
+    await delay(600);
+    found.address = "192.168.1.204";
+    delete found.offNetwork;
     return visionMock.visionState();
   },
 };

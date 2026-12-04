@@ -586,6 +586,21 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // A steady belt's position is its speed times the time it has run.
     let position = shell.ok("vision_belt_position", json!({ "job": belt["id"] }));
     assert!(position.is_number(), "{position}");
+    // Industrial cameras: none on the test machine's network, settings kept per camera.
+    let found = shell.ok("vision_find_cameras", json!({}));
+    assert!(found["cameras"].is_array(), "{found}");
+    let set = shell.ok(
+        "vision_set_camera_settings",
+        json!({ "settings": { "camera": "gige:K1", "exposureUs": 5000.0, "gain": null } }),
+    );
+    assert_eq!(set["cameraSettings"][0]["exposureUs"], 5000.0, "{set}");
+    assert_eq!(
+        shell.rejected(
+            "vision_camera_take_address",
+            json!({ "camera": "gige:nowhere" })
+        ),
+        "notFound"
+    );
     let job_id = practice["id"].as_str().expect("job id").to_string();
     let state = shell.ok("vision_state", json!({}));
     assert_eq!(state["cameras"][0]["kind"], "simulated");

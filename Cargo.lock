@@ -42,6 +42,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "anstream"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85c097ce94629611e0a15ef1078a2fe2ce3b4a0f4b44708e85eeb09dd5f188eb"
+dependencies = [
+ "anstyle",
+ "anstyle-parse",
+ "anstyle-query",
+ "anstyle-wincon",
+ "colorchoice",
+ "is_terminal_polyfill",
+ "utf8parse",
+]
+
+[[package]]
+name = "anstyle"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
+
+[[package]]
+name = "anstyle-parse"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0571a23d2188b4aae7adc1df454cc81d6232cf37674fa717ac119f6c74d0dc1"
+dependencies = [
+ "utf8parse",
+]
+
+[[package]]
+name = "anstyle-query"
+version = "1.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "anstyle-wincon"
+version = "3.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
+dependencies = [
+ "anstyle",
+ "once_cell_polyfill",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -596,6 +646,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "clap"
+version = "4.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
+dependencies = [
+ "clap_builder",
+ "clap_derive",
+]
+
+[[package]]
+name = "clap_builder"
+version = "4.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
+dependencies = [
+ "anstream",
+ "anstyle",
+ "clap_lex",
+ "strsim",
+]
+
+[[package]]
+name = "clap_derive"
+version = "4.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4c174f11f949b9ca8c60580925e282b9cbd5454750e506f08648b2038080cd7"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "clap_lex"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
+
+[[package]]
 name = "cocoa"
 version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -622,6 +712,12 @@ dependencies = [
  "core-graphics-types",
  "objc",
 ]
+
+[[package]]
+name = "colorchoice"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "combine"
@@ -1065,6 +1161,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "viva-fake-gige",
+ "viva-genicam",
 ]
 
 [[package]]
@@ -2152,6 +2250,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2205,7 +2313,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "617ee6cf8e3f66f3b4ea67a4058564628cde41901316e19f559e14c7c72c5e7b"
 dependencies = [
  "core-foundation-sys 0.8.7",
- "mach2",
+ "mach2 0.4.3",
+]
+
+[[package]]
+name = "io-kit-sys"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06d3a048d09fbb6597dbf7c69f40d14df4a49487db1487191618c893fc3b1c26"
+dependencies = [
+ "core-foundation-sys 0.8.7",
+ "mach2 0.5.0",
 ]
 
 [[package]]
@@ -2232,6 +2350,12 @@ dependencies = [
  "is-docker",
  "once_cell",
 ]
+
+[[package]]
+name = "is_terminal_polyfill"
+version = "1.70.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
 name = "itoa"
@@ -2628,6 +2752,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mach2"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a1b95cd5421ec55b445b5ae102f5ea0e768de1f82bd3001e11f426c269c3aea"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "malloc_buf"
 version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2961,6 +3094,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "nusb"
+version = "0.2.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1de8b6d15f559f50760dad6c1b56fde4041f99dc96a08e55c2b41f44c7417ad9"
+dependencies = [
+ "core-foundation 0.10.1",
+ "core-foundation-sys 0.8.7",
+ "futures-core",
+ "io-kit-sys 0.5.0",
+ "js-sys",
+ "linux-raw-sys 0.12.1",
+ "log",
+ "once_cell",
+ "rustix 1.1.6",
+ "slab",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "objc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3204,6 +3359,12 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "once_cell_polyfill"
+version = "1.70.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "open"
@@ -4193,9 +4354,9 @@ dependencies = [
  "cfg-if 1.0.5",
  "core-foundation 0.10.1",
  "core-foundation-sys 0.8.7",
- "io-kit-sys",
+ "io-kit-sys 0.4.1",
  "libudev",
- "mach2",
+ "mach2 0.4.3",
  "nix 0.26.4",
  "scopeguard",
  "unescaper",
@@ -5466,6 +5627,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "utf8parse"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
+
+[[package]]
 name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5520,6 +5687,155 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "viva-fake-gige"
+version = "0.12.0"
+source = "git+https://github.com/VitalyVorobyev/viva-genicam?tag=v0.12.0#e01f5a5b647b813c681aef1bd9ea044f89aad7f2"
+dependencies = [
+ "bytes",
+ "clap",
+ "flate2",
+ "socket2",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "viva-gencp 0.12.0 (git+https://github.com/VitalyVorobyev/viva-genicam?tag=v0.12.0)",
+ "viva-gige 0.12.0 (git+https://github.com/VitalyVorobyev/viva-genicam?tag=v0.12.0)",
+ "viva-pfnc 0.12.0 (git+https://github.com/VitalyVorobyev/viva-genicam?tag=v0.12.0)",
+]
+
+[[package]]
+name = "viva-genapi"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b460b13e1512a649ca788b6ce40214549db8fd5a1934fe2b3e47f2d9343303e6"
+dependencies = [
+ "bytes",
+ "thiserror 2.0.21",
+ "tracing",
+ "viva-genapi-xml",
+]
+
+[[package]]
+name = "viva-genapi-xml"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "637e164c14b5528ded6b5b67350b75ad09c9862ca0e9ac01d1b5d7f054eba9a1"
+dependencies = [
+ "flate2",
+ "quick-xml",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "viva-gencp"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9b37e90acf3eb327076b07333769c7e809d8f26d12cbfe49e7bd8b208277d39"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytes",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "viva-gencp"
+version = "0.12.0"
+source = "git+https://github.com/VitalyVorobyev/viva-genicam?tag=v0.12.0#e01f5a5b647b813c681aef1bd9ea044f89aad7f2"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytes",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "viva-genicam"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7cc2a01668b84b50be9b2f8326e606a981d2833f47756f23f38df90dd1f362a1"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "viva-genapi",
+ "viva-genapi-xml",
+ "viva-gencp 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "viva-gige 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "viva-pfnc 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "viva-sfnc",
+ "viva-u3v",
+]
+
+[[package]]
+name = "viva-gige"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01885242e3880f2723da99677265e0abdcf8f9bd47e370d3d441edf68daac2c4"
+dependencies = [
+ "bytes",
+ "fastrand",
+ "if-addrs",
+ "libc",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "viva-gencp 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "viva-gige"
+version = "0.12.0"
+source = "git+https://github.com/VitalyVorobyev/viva-genicam?tag=v0.12.0#e01f5a5b647b813c681aef1bd9ea044f89aad7f2"
+dependencies = [
+ "bytes",
+ "fastrand",
+ "if-addrs",
+ "libc",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "viva-gencp 0.12.0 (git+https://github.com/VitalyVorobyev/viva-genicam?tag=v0.12.0)",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "viva-pfnc"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52973be7f17d436cc4eaacf216ddc7404eb5f3f08756ebb15382fc782e728a6d"
+
+[[package]]
+name = "viva-pfnc"
+version = "0.12.0"
+source = "git+https://github.com/VitalyVorobyev/viva-genicam?tag=v0.12.0#e01f5a5b647b813c681aef1bd9ea044f89aad7f2"
+
+[[package]]
+name = "viva-sfnc"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb5962c4da4d910de62307082743376a57c557b3424188c28781f5e610430dec"
+
+[[package]]
+name = "viva-u3v"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f7974e5ed038c30bd4685f21cf7785db848dc3f29e15156b9bdf94ad8cdd05bf"
+dependencies = [
+ "bytes",
+ "nusb",
+ "thiserror 2.0.21",
+ "tracing",
+ "viva-gencp 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "zip",
+]
 
 [[package]]
 name = "vswhom"
@@ -6400,6 +6716,7 @@ checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
+ "flate2",
  "getrandom 0.4.3",
  "indexmap 2.14.2",
  "libc",
@@ -6408,6 +6725,7 @@ dependencies = [
  "typed-path",
  "windows-sys 0.61.2",
  "zeroize",
+ "zopfli",
 ]
 
 [[package]]
@@ -6421,6 +6739,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zopfli"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11"
+dependencies = [
+ "bumpalo",
+ "crc32fast",
+ "log",
+ "simd-adler32",
+]
 
 [[package]]
 name = "zune-core"

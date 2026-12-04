@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, VisionJob } from "../types";
-import { BELT_PRACTICE_JOB, beltPartsAt, mockDetect, PRACTICE_JOB, SIM_BELT_CAMERA, SIM_CAMERA, visionMock as api } from "./vision";
+import {
+  BELT_PRACTICE_JOB,
+  beltPartsAt,
+  MOCK_GIGE,
+  MOCK_GIGE_OFF,
+  mockDetect,
+  PRACTICE_JOB,
+  SIM_BELT_CAMERA,
+  SIM_CAMERA,
+  visionMock as api,
+} from "./vision";
 import { beltWay, fitCalibration } from "./vision/calib";
 import { boardToRobot, SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
 
@@ -226,5 +236,36 @@ describe("mock vision slice", () => {
     expect(beltWay({ ...calibration, again: { point: 0, robot: [-40, 10], belt: 260 } })).toBeNull();
     // The belt hardly ran.
     expect(beltWay({ ...calibration, again: { point: 0, robot: [-35, 10], belt: 205 } })).toBeNull();
+  });
+
+  it("an industrial camera keeps its settings, and one off the network gets an address first", async () => {
+    vi.useFakeTimers();
+    const searching = api.visionFindCameras();
+    await vi.runAllTimersAsync();
+    const state = await searching;
+    const ready = state.cameras.find((c) => c.id === MOCK_GIGE);
+    expect(ready?.kind).toBe("industrial");
+    expect(state.cameras.find((c) => c.id === MOCK_GIGE_OFF)?.offNetwork).toBe("192.168.1.10/24");
+
+    const set = await api.visionSetCameraSettings({ camera: MOCK_GIGE, exposureUs: 8000, gain: null });
+    expect(set.cameraSettings).toEqual([{ camera: MOCK_GIGE, exposureUs: 8000, gain: null }]);
+    expect((await rejection(api.visionSetCameraSettings({ camera: MOCK_GIGE, exposureUs: 0, gain: null }))).code).toBe(
+      "invalidArgument",
+    );
+    expect((await api.visionSetCameraSettings({ camera: MOCK_GIGE, exposureUs: null, gain: null })).cameraSettings).toEqual([]);
+
+    const job = await api.visionSaveJob({ ...blank("Off network"), camera: MOCK_GIGE_OFF });
+    const refused = rejection(api.visionFrame(job.id));
+    await vi.runAllTimersAsync();
+    expect((await refused).code).toBe("notConnected");
+    const taking = api.visionCameraTakeAddress(MOCK_GIGE_OFF);
+    await vi.runAllTimersAsync();
+    const after = (await taking).cameras.find((c) => c.id === MOCK_GIGE_OFF);
+    expect(after?.offNetwork).toBeUndefined();
+    expect(after?.address).toBe("192.168.1.204");
+    const picture = api.visionFrame(job.id);
+    await vi.runAllTimersAsync();
+    expect((await picture).width).toBeGreaterThan(0);
+    vi.useRealTimers();
   });
 });

@@ -753,6 +753,35 @@ impl Engine {
         self.vision.state()
     }
 
+    /// Search for industrial cameras (GigE Vision, USB3 Vision) now; answers the state with
+    /// what was found.
+    pub async fn vision_find_cameras(&self) -> Result<VisionState> {
+        let vision = self.vision.clone();
+        vision_ext::blocking(move || Ok(vision.find_cameras())).await
+    }
+
+    /// Store the exposure and gain of an industrial camera (set on it with its next picture).
+    pub fn vision_set_camera_settings(
+        &self,
+        settings: CameraSettings,
+        origin: CommandOrigin,
+    ) -> Result<VisionState> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.set_camera_settings(settings)
+    }
+
+    /// Give a GigE camera outside the computer's network a free address in it, until the
+    /// camera is switched off.
+    pub async fn vision_camera_take_address(
+        &self,
+        camera: &str,
+        origin: CommandOrigin,
+    ) -> Result<VisionState> {
+        self.ensure_control_allowed(&origin)?;
+        let (vision, camera) = (self.vision.clone(), camera.to_string());
+        vision_ext::blocking(move || vision.camera_take_address(&camera)).await
+    }
+
     /// Create a vision job (empty `id`) or replace one.
     pub fn vision_save_job(&self, job: VisionJob, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;

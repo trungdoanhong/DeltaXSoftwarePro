@@ -8,9 +8,11 @@ authors.workspace = true
 publish = false
 
 [features]
-default = ["camera"]
+default = ["camera", "industrial"]
 # Cameras of the operating system (AVFoundation, Media Foundation, V4L2).
 camera = ["dep:nokhwa"]
+# Industrial cameras: GigE Vision and USB3 Vision (GenICam), in pure Rust.
+industrial = ["dep:viva-genicam"]
 
 [dependencies]
 deltax-contract.workspace = true
@@ -23,7 +25,10 @@ tokio = { workspace = true }
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 nokhwa = { version = "0.10", default-features = false, features = ["input-native"], optional = true }
+viva-genicam = { version = "0.12", features = ["u3v-usb"], optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+# The library's own fake GigE Vision camera (not on crates.io), pinned to the release used.
+viva-fake-gige = { git = "https://github.com/VitalyVorobyev/viva-genicam", tag = "v0.12.0" }

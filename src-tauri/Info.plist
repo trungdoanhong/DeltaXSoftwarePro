@@ -6,5 +6,9 @@
 	     first time, and refuses the camera to an app that has none. -->
 	<key>NSCameraUsageDescription</key>
 	<string>Delta X Software Pro uses the camera to find parts for the robot (Vision).</string>
+	<!-- macOS asks before an app reaches devices on the local network: robots over
+	     Ethernet and GigE Vision cameras (found by a broadcast). -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Delta X Software Pro connects to robots and industrial cameras on your local network.</string>
 </dict>
 </plist>

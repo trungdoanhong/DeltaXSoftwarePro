@@ -2,9 +2,10 @@
 // OWNER: ui-vision.
 import { IconRefresh } from "@tabler/icons-react";
 import { api } from "../../api";
-import type { CameraInfo, VisionFrame, VisionJob } from "../../api/types";
+import type { CameraInfo, CameraSettings, VisionFrame, VisionJob } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
+import { CommitNumber } from "./fields";
 
 const FILE = "__file__";
 const PICTURES = ["png", "jpg", "jpeg", "bmp"];
@@ -16,13 +17,28 @@ interface Props {
   drawing: boolean;
   setDrawing: (on: boolean) => void;
   saveJob: (job: VisionJob) => void;
+  /** Search for cameras again (industrial ones take a moment). */
   refresh: () => void;
+  searching: boolean;
+  /** Exposure and gain stored for the job's camera. */
+  settings: CameraSettings | undefined;
+  setSettings: (settings: CameraSettings) => void;
+  takeAddress: (camera: string) => void;
 }
 
-export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, refresh }: Props) {
+export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, refresh, searching, settings, setSettings, takeAddress }: Props) {
   const t = useT();
   // A camera the job names but that is not plugged in still shows in the list.
   const known = cameras.some((c) => c.id === job.camera);
+  const camera = cameras.find((c) => c.id === job.camera);
+  const industrial = camera?.kind === "industrial" || /^(gige|u3v):/.test(job.camera ?? "");
+  const label = (c: CameraInfo) => {
+    const base = c.kind === "usb" ? c.name : `${c.name} · ${t(`vision.image.kind.${c.kind}`)}`;
+    return c.offNetwork ? `${base} · ${t("vision.image.offNetwork.short")}` : base;
+  };
+  const change = (patch: Partial<CameraSettings>) =>
+    job.camera &&
+    setSettings({ camera: job.camera, exposureUs: settings?.exposureUs ?? null, gain: settings?.gain ?? null, ...patch });
 
   const choose = async (value: string) => {
     if (value !== FILE) return saveJob({ ...job, camera: value || null, region: null });
@@ -42,19 +58,73 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
         <div className="row">
           <select id="vis-camera" className="select grow" value={job.camera ?? ""} onChange={(e) => void choose(e.target.value)}>
             <option value="">{t("vision.image.choose")}</option>
-            {cameras.map((camera) => (
-              <option key={camera.id} value={camera.id}>
-                {camera.kind === "usb" ? camera.name : `${camera.name} · ${t(`vision.image.kind.${camera.kind}`)}`}
+            {cameras.map((c) => (
+              <option key={c.id} value={c.id}>
+                {label(c)}
               </option>
             ))}
-            {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file):/, "")}</option> : null}
+            {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file|gige|u3v):/, "")}</option> : null}
             <option value={FILE}>{t("vision.image.file")}</option>
           </select>
-          <button type="button" className="btn icon" title={t("vision.image.refresh")} aria-label={t("vision.image.refresh")} onClick={refresh}>
+          <button
+            type="button"
+            className="btn icon"
+            title={t("vision.image.refresh")}
+            aria-label={t("vision.image.refresh")}
+            aria-busy={searching}
+            disabled={searching}
+            onClick={refresh}
+          >
             <IconRefresh size={16} aria-hidden />
           </button>
         </div>
+        {searching ? <p className="vis-note">{t("vision.image.searching")}</p> : null}
       </div>
+
+      {camera?.offNetwork ? (
+        <div className="field">
+          <p className="vis-note warn">
+            {t("vision.image.offNetwork", { address: camera.address ?? "?", network: camera.offNetwork })}
+          </p>
+          <div className="row">
+            <button type="button" className="btn sm" disabled={searching} onClick={() => takeAddress(camera.id)}>
+              {t("vision.image.takeAddress")}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {industrial && job.camera ? (
+        <div className="field">
+          <span className="label">{t("vision.image.industrial")}</span>
+          {camera?.address ? (
+            <span className="mono small">{t("vision.image.address", { address: camera.address })}</span>
+          ) : null}
+          <div className="row">
+            <span className="small">{t("vision.image.exposure")}</span>
+            <CommitNumber
+              value={settings?.exposureUs ?? null}
+              optional
+              min={1}
+              unit="µs"
+              width="120px"
+              placeholder={t("vision.image.cameraValue")}
+              label={t("vision.image.exposure")}
+              onCommit={(v) => change({ exposureUs: v })}
+            />
+            <span className="small">{t("vision.image.gain")}</span>
+            <CommitNumber
+              value={settings?.gain ?? null}
+              optional
+              width="100px"
+              placeholder={t("vision.image.cameraValue")}
+              label={t("vision.image.gain")}
+              onCommit={(v) => change({ gain: v })}
+            />
+          </div>
+          <p className="vis-note">{t("vision.image.industrial.hint")}</p>
+        </div>
+      ) : null}
 
       {frame ? (
         <dl className="vis-facts">

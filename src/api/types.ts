@@ -671,13 +671,32 @@ export interface LegacyImportReport {
 // All image coordinates are pixels of the raw camera image (origin top-left, u right,
 // v down). A job and a calibration record the image size they were made at.
 
-export type CameraKind = "usb" | "simulated" | "file";
+export type CameraKind = "usb" | "simulated" | "file" | "industrial";
 
 export interface CameraInfo {
-  /** `usb:<name>`, `sim`, `file:<path>`. */
+  /** `usb:<name>`, `sim`, `file:<path>`, `gige:<serial>`, `u3v:<serial>`. */
   id: string;
   name: string;
   kind: CameraKind;
+  /** An industrial camera's address: its IPv4 address (GigE), or `USB`. */
+  address?: string;
+  /**
+   * A GigE camera whose address is outside the network of the computer's card that found it:
+   * that network (`192.168.1.10/24`). It cannot be opened until it gets an address there.
+   */
+  offNetwork?: string;
+}
+
+/**
+ * What the app sets on an industrial camera each time it opens it. `null` leaves the camera's
+ * own value. Automatic exposure and gain are turned off for a value given.
+ */
+export interface CameraSettings {
+  camera: string;
+  /** Exposure time, µs. */
+  exposureUs: number | null;
+  /** Gain, in the camera's unit (dB on most cameras). */
+  gain: number | null;
 }
 
 /** One pair "this pixel is this robot position". */
@@ -935,6 +954,8 @@ export interface VisionState {
   jobs: VisionJob[];
   /** The practice cameras show a chessboard instead of parts. */
   practiceBoard: boolean;
+  /** Exposure and gain of the industrial cameras, one entry per camera that has any. */
+  cameraSettings: CameraSettings[];
 }
 
 // ───────────── events ─────────────

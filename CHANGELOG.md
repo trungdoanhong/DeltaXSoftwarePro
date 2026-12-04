@@ -126,6 +126,12 @@ been run on real hardware yet.**
   1 mm steps twice: with the usual values, then with the start/end speed at the path speed
   and a soft start and stop.
 - English and Vietnamese.
+- Industrial cameras for vision: GigE Vision and USB3 Vision (Hikrobot, Basler and other
+  GenICam cameras), without the maker's software, through the Rust library `viva-genicam`.
+  They are found on every network card and USB port; exposure and gain are kept with the
+  project and set on the camera; a GigE camera outside the computer's network can be given
+  a free address in it until it is switched off. **Tried only with the library's simulated
+  GigE camera** (found, set up, pictures taken); no real industrial camera yet.
 - Delta X S V5 robots, sizes D400, D600 and D800: profiles and simulators. Not yet tried
   on a real robot; the values the maker's pages leave open (model string, working-volume
   heights, vacuum on output 0, several replies) are assumed and listed in

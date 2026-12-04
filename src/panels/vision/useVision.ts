@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, Calibration, VisionFrame, VisionJob, VisionState } from "../../api/types";
+import type { ApiError, Calibration, CameraSettings, VisionFrame, VisionJob, VisionState } from "../../api/types";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { replaceSetup } from "./model";
@@ -26,6 +26,14 @@ export interface Vision {
   practice: (belt?: boolean) => Promise<VisionJob | null>;
   /** Show the chessboard on the practice cameras (or the parts again). */
   practiceBoard: (on: boolean) => Promise<void>;
+  /** True while industrial cameras are being searched for. */
+  searching: boolean;
+  /** Search for cameras again, industrial ones included. */
+  findCameras: () => Promise<void>;
+  /** Exposure and gain of an industrial camera. */
+  setCameraSettings: (settings: CameraSettings) => Promise<void>;
+  /** Give a GigE camera outside the computer's network an address in it. */
+  takeAddress: (camera: string) => Promise<void>;
 }
 
 export function useVision(): Vision {
@@ -132,7 +140,54 @@ export function useVision(): Vision {
     }
   }, []);
 
-  return { state, error, revision, reload, saveJob, deleteJob, setCalibration, practice, practiceBoard };
+  const [searching, setSearching] = useState(false);
+  const findCameras = useCallback(async () => {
+    setSearching(true);
+    try {
+      setState(await api.visionFindCameras());
+    } catch (e) {
+      ui.toastError(e);
+    } finally {
+      setSearching(false);
+    }
+  }, []);
+
+  const setCameraSettings = useCallback(async (settings: CameraSettings) => {
+    try {
+      setState(await api.visionSetCameraSettings(settings));
+      setRevision((n) => n + 1);
+    } catch (e) {
+      ui.toastError(e);
+    }
+  }, []);
+
+  const takeAddress = useCallback(async (camera: string) => {
+    setSearching(true);
+    try {
+      setState(await api.visionCameraTakeAddress(camera));
+      setRevision((n) => n + 1);
+    } catch (e) {
+      ui.toastError(e);
+    } finally {
+      setSearching(false);
+    }
+  }, []);
+
+  return {
+    state,
+    error,
+    revision,
+    reload,
+    saveJob,
+    deleteJob,
+    setCalibration,
+    practice,
+    practiceBoard,
+    searching,
+    findCameras,
+    setCameraSettings,
+    takeAddress,
+  };
 }
 
 export interface Picture {

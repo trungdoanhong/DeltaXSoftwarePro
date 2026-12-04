@@ -37,6 +37,11 @@ pub const PRACTICE_JOB: &str = "Practice";
 /// Name of the job [`VisionService::practice`] makes for the practice belt.
 pub const BELT_PRACTICE_JOB: &str = "Belt practice";
 
+/// True for the ids of industrial cameras (GigE Vision, USB3 Vision).
+pub fn is_industrial(camera: &str) -> bool {
+    camera.starts_with("gige:") || camera.starts_with("u3v:")
+}
+
 /// True for the cameras the app draws itself.
 pub fn is_practice_camera(camera: &str) -> bool {
     camera == SIM_CAMERA || camera == SIM_BELT_CAMERA
@@ -48,6 +53,7 @@ struct Stored {
     version: u32,
     setups: Vec<CameraSetup>,
     jobs: Vec<VisionJob>,
+    camera_settings: Vec<CameraSettings>,
 }
 
 #[derive(Default)]
@@ -98,6 +104,8 @@ pub struct VisionService {
     virtual_cameras: Mutex<Vec<(String, String, CameraSource)>>,
     #[cfg(feature = "camera")]
     cameras: crate::camera::Cameras,
+    #[cfg(feature = "industrial")]
+    industrial: crate::industrial::Industrial,
 }
 
 impl Default for VisionService {
@@ -120,6 +128,8 @@ impl VisionService {
             virtual_cameras: Mutex::new(Vec::new()),
             #[cfg(feature = "camera")]
             cameras: crate::camera::Cameras::default(),
+            #[cfg(feature = "industrial")]
+            industrial: crate::industrial::Industrial::default(),
         }
     }
 
@@ -213,11 +223,13 @@ impl VisionService {
                 id: SIM_CAMERA.to_string(),
                 name: "Practice camera".to_string(),
                 kind: CameraKind::Simulated,
+                ..CameraInfo::default()
             },
             CameraInfo {
                 id: SIM_BELT_CAMERA.to_string(),
                 name: "Practice belt".to_string(),
                 kind: CameraKind::Simulated,
+                ..CameraInfo::default()
             },
         ];
         cameras.extend(
@@ -228,10 +240,13 @@ impl VisionService {
                     id: id.clone(),
                     name: name.clone(),
                     kind: CameraKind::Simulated,
+                    ..CameraInfo::default()
                 }),
         );
         #[cfg(feature = "camera")]
         cameras.extend(crate::camera::Cameras::list());
+        #[cfg(feature = "industrial")]
+        cameras.extend(self.industrial.list());
         // Picture files and cameras that are unplugged stay listed while a job uses them.
         for id in inner.stored.jobs.iter().filter_map(|j| j.camera.as_ref()) {
             if cameras.iter().any(|c| &c.id == id) {
@@ -245,6 +260,12 @@ impl VisionService {
                         .unwrap_or_else(|| path.to_string()),
                     CameraKind::File,
                 ),
+                None if is_industrial(id) => (
+                    id.split_once(':')
+                        .map_or(id.as_str(), |(_, rest)| rest)
+                        .to_string(),
+                    CameraKind::Industrial,
+                ),
                 None => (
                     id.strip_prefix("usb:").unwrap_or(id).to_string(),
                     CameraKind::Usb,
@@ -254,6 +275,7 @@ impl VisionService {
                 id: id.clone(),
                 name,
                 kind,
+                ..CameraInfo::default()
             });
         }
         VisionState {
@@ -261,7 +283,85 @@ impl VisionService {
             setups: inner.stored.setups.clone(),
             jobs: inner.stored.jobs.clone(),
             practice_board: self.practice_board_shown(),
+            camera_settings: inner.stored.camera_settings.clone(),
         }
+    }
+
+    /// Search for industrial cameras now (GigE takes most of a second) and answer the state
+    /// with what was found. Call it on a blocking thread.
+    pub fn find_cameras(&self) -> VisionState {
+        #[cfg(feature = "industrial")]
+        self.industrial.find_now();
+        self.state()
+    }
+
+    /// Also look for industrial cameras on the computer's own loopback address (tests).
+    pub fn search_loopback(&self, on: bool) {
+        #[cfg(feature = "industrial")]
+        self.industrial.search_loopback(on);
+        #[cfg(not(feature = "industrial"))]
+        let _ = on;
+    }
+
+    /// Store the exposure and gain of an industrial camera; they are set on it with its next
+    /// picture. Both `None` forgets the entry (the camera keeps what it has).
+    pub fn set_camera_settings(&self, settings: CameraSettings) -> Result<VisionState> {
+        if settings.camera.trim().is_empty() {
+            return Err(Error::invalid("Say which camera the settings are for."));
+        }
+        if let Some(us) = settings.exposure_us {
+            if !(us.is_finite() && us > 0.0) {
+                return Err(Error::invalid("The exposure must be more than 0 µs."));
+            }
+        }
+        if let Some(gain) = settings.gain {
+            if !gain.is_finite() {
+                return Err(Error::invalid("The gain must be a number."));
+            }
+        }
+        {
+            let mut inner = self.inner.lock();
+            let list = &mut inner.stored.camera_settings;
+            let at = list.iter().position(|s| s.camera == settings.camera);
+            let empty = settings.exposure_us.is_none() && settings.gain.is_none();
+            match (at, empty) {
+                (Some(i), true) => {
+                    list.remove(i);
+                }
+                (Some(i), false) => list[i] = settings,
+                (None, false) => list.push(settings),
+                (None, true) => {}
+            }
+            save(&inner)?;
+        }
+        Ok(self.state())
+    }
+
+    /// Give a GigE camera outside the computer's network a free address in it, until the
+    /// camera is switched off. Call it on a blocking thread.
+    pub fn camera_take_address(&self, camera: &str) -> Result<VisionState> {
+        #[cfg(feature = "industrial")]
+        {
+            self.industrial.take_address(camera)?;
+            Ok(self.state())
+        }
+        #[cfg(not(feature = "industrial"))]
+        {
+            let _ = camera;
+            Err(Error::unsupported(
+                "industrial cameras are not part of this build",
+            ))
+        }
+    }
+
+    fn settings_of(&self, camera: &str) -> Option<CameraSettings> {
+        self.inner
+            .lock()
+            .stored
+            .camera_settings
+            .iter()
+            .find(|s| s.camera == camera)
+            .cloned()
     }
 
     /// Create a job (empty `id`) or replace one.
@@ -800,6 +900,14 @@ impl VisionService {
         }
         if let Some(source) = self.virtual_camera(camera) {
             return Ok(source(at));
+        }
+        if is_industrial(camera) {
+            #[cfg(feature = "industrial")]
+            return self.industrial.grab(camera, self.settings_of(camera));
+            #[cfg(not(feature = "industrial"))]
+            return Err(Error::unsupported(
+                "industrial cameras are not part of this build",
+            ));
         }
         #[cfg(feature = "camera")]
         {

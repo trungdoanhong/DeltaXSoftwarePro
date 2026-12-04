@@ -92,6 +92,22 @@ Không thử `M500`, `M501`, `M502` (mâu thuẫn số 1): chúng ghi đè cài 
 | B9 | Bước **Run**: **Create a pick program**. Sửa các độ cao cho robot của bạn nhưng để Z gắp **cao hơn vật 20 mm**, đầu hút tắt; đặt `#Checked = 1`; chạy | Đầu công tác dừng đúng phía trên từng vật. Robot phải ra khỏi ảnh trước mỗi lần `detect` | |
 | B10 | Hạ Z gắp xuống mặt vật, bật đầu hút, chạy lại | Gắp và thả được mọi vật. Ghi số vật gắp trượt | |
 
+### Camera công nghiệp (GigE hoặc USB3 Vision)
+
+Trước tiên có thể thử camera bằng **Viva Studio** (ứng dụng xem camera của thư viện mà app
+dùng, tải ở trang releases của viva-genicam): nếu nó thấy camera và hiện hình, app cũng sẽ
+làm được. Không cần cài MVS hay pylon.
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| B11 | Cắm camera GigE vào card mạng của máy tính (nên là card riêng). Bước **Image**, bấm nút tìm lại camera | Camera hiện trong danh sách với chữ *Công nghiệp*, model và số serial. Ghi model, địa chỉ IP | |
+| B12 | Nếu camera ghi *khác mạng*: chọn nó, bấm **Đặt địa chỉ** | Sau vài giây camera có địa chỉ mới cùng mạng với máy tính và hiện hình. Ghi địa chỉ được đặt | |
+| B13 | Chọn camera | Hình trực tiếp, không giật, không có vệt thiếu. Ghi định dạng điểm ảnh (Mono8, BayerRG8…) và cỡ ảnh | |
+| B14 | Nhập **Phơi sáng** 2000 rồi 10000 µs; nhập **Gain** 0 rồi 6 | Ảnh tối hơn / sáng hơn tương ứng. Mở app của hãng xem giá trị đã được đặt đúng | |
+| B15 | Rút dây mạng 5 giây rồi cắm lại, bấm **Thử lại** | Báo lỗi rõ ràng khi rút; cắm lại thì có hình trở lại | |
+| B16 | Lặp B5 → B10 với camera này | Như với camera USB | |
+| B17 | Camera USB3 Vision (nếu có): cắm vào cổng USB 3 rồi làm B11, B13, B14 | Như camera GigE. Trên Windows cần driver WinUSB | |
+
 Nếu dùng lại cell demo vòng tròn hồng: giữ Z khi di chuyển ngang không cao hơn −270, như
 chương trình demo ở phần mềm cũ.
 

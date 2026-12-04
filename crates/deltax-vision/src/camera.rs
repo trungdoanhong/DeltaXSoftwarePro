@@ -39,6 +39,7 @@ impl Cameras {
                 id: format!("usb:{name}"),
                 name,
                 kind: CameraKind::Usb,
+                ..CameraInfo::default()
             });
         }
         out
