@@ -131,6 +131,14 @@ completion = "ack"
 timeout = 1000
 effect = "stop_move"
 
+# The app follows a belt without an encoder from the speeds it gives it, ramps included.
+[[commands]]
+name = "M315"
+rest = '^A'
+class = "change"
+completion = "ack"
+effect = "accel"
+
 [[commands]]
 name = "M315"
 class = "change"

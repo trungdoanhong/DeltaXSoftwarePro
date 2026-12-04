@@ -6,6 +6,7 @@ import { toApiError } from "../../api/errors";
 import type { ApiError, Calibration, VisionFrame, VisionJob, VisionState } from "../../api/types";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
+import { replaceSetup } from "./model";
 
 /** Width the core scales pictures down to before sending them to the panel. */
 const PICTURE_WIDTH = 960;
@@ -97,9 +98,7 @@ export function useVision(): Vision {
         const saved = await api.visionSetCalibration(camera, calibration);
         setState((s) => {
           if (!s) return s;
-          const rest = s.setups.filter((x) => x.camera !== camera);
-          const kept = saved.points.length > 0 || saved.board !== null;
-          return { ...s, setups: kept ? [...rest, { camera, calibration: saved }] : rest };
+          return { ...s, setups: replaceSetup(s.setups, camera, saved) };
         });
         setRevision((n) => n + 1);
       } catch (e) {

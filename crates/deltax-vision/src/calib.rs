@@ -183,17 +183,96 @@ pub fn mapping(calibration: &Calibration) -> Option<Mapping> {
 }
 
 /// `calibration` with its fit worked out again from its points (and its chessboard).
+///
+/// Marks that rode the belt from the camera to the robot are first put back where they were
+/// when the picture was taken: the belt carried each `v · (belt_robot − belt_image)`, with
+/// `v` (robot mm per belt mm) from the mark touched again. Without that second touch such
+/// marks give no fit. A mark clicked on the picture but not touched yet (no `belt_robot`)
+/// waits: it is left out, its error shows as 0.
 pub fn solved(mut calibration: Calibration) -> Calibration {
-    calibration.fit = match &calibration.board {
-        Some(board) => fit_on_board(
-            board,
-            &calibration.points,
-            calibration.image_size,
-            calibration.mirrored,
-        ),
-        None => fit(&calibration.points, calibration.mirrored),
+    let rode = calibration
+        .points
+        .iter()
+        .any(|p| p.belt_image.is_some() && p.belt_robot.is_some());
+    let way = if rode {
+        match belt_way(&calibration) {
+            Some(way) => Some(way),
+            None => {
+                calibration.fit = None;
+                return calibration;
+            }
+        }
+    } else {
+        None
     };
+    let waiting = |p: &CalibrationPoint| p.belt_image.is_some() && p.belt_robot.is_none();
+    let points: Vec<CalibrationPoint> = calibration
+        .points
+        .iter()
+        .filter(|p| !waiting(p))
+        .map(|p| match (way, p.belt_image, p.belt_robot) {
+            (Some(v), Some(image), Some(robot)) => {
+                let run = robot - image;
+                CalibrationPoint {
+                    robot: [p.robot[0] - v[0] * run, p.robot[1] - v[1] * run],
+                    ..*p
+                }
+            }
+            _ => *p,
+        })
+        .collect();
+    calibration.fit = match &calibration.board {
+        Some(board) => fit_on_board(board, &points, calibration.image_size, calibration.mirrored),
+        None => fit(&points, calibration.mirrored),
+    }
+    .map(|fit| {
+        // Errors line up with every point again, 0 for those still waiting.
+        let mut errors = fit.residuals_mm.iter().copied();
+        let residuals_mm = calibration
+            .points
+            .iter()
+            .map(|p| {
+                if waiting(p) {
+                    0.0
+                } else {
+                    errors.next().unwrap_or(0.0)
+                }
+            })
+            .collect();
+        CalibrationFit {
+            belt: way,
+            residuals_mm,
+            ..fit
+        }
+    });
     calibration
+}
+
+/// Shortest belt run between the two touches of one mark that gives the belt's way, mm.
+const SHORTEST_TOUCH_RUN_MM: f64 = 20.0;
+
+/// Shortest move of the tool between the two touches of one mark, mm. A tool that stayed put
+/// did not follow the mark (it was touched again without moving there): that gives no way.
+pub const SHORTEST_TOUCH_MOVE_MM: f64 = 10.0;
+
+/// Robot mm per belt mm, from the mark touched twice.
+pub fn belt_way(calibration: &Calibration) -> Option<[f64; 2]> {
+    let again = calibration.again?;
+    let first = calibration.points.get(again.point)?;
+    let run = again.belt - first.belt_robot?;
+    if !(run.is_finite() && run.abs() >= SHORTEST_TOUCH_RUN_MM) {
+        return None;
+    }
+    let moved = [
+        again.robot[0] - first.robot[0],
+        again.robot[1] - first.robot[1],
+    ];
+    let distance = moved[0].hypot(moved[1]);
+    if distance.is_nan() || distance < SHORTEST_TOUCH_MOVE_MM {
+        return None;
+    }
+    let way = [moved[0] / run, moved[1] / run];
+    way.iter().all(|v| v.is_finite()).then_some(way)
 }
 
 /// Board mm of a pixel of a picture of `size` (the board's picture, scaled when needed).
@@ -278,6 +357,7 @@ pub fn fit_on_board(
         mm_per_px: mapping.mm_per_px(middle),
         lens: Some(board.lens),
         board_scale: Some(scale),
+        belt: None,
     })
 }
 
@@ -365,6 +445,7 @@ pub fn fit(points: &[CalibrationPoint], mirrored: bool) -> Option<CalibrationFit
         mm_per_px: mm_per_px(&matrix, middle),
         lens: None,
         board_scale: None,
+        belt: None,
     })
 }
 
@@ -584,6 +665,7 @@ mod tests {
             image,
             robot,
             check: false,
+            ..Default::default()
         }
     }
 
@@ -641,6 +723,7 @@ mod tests {
                 [r[0] + 0.4, r[1]]
             },
             check: true,
+            ..Default::default()
         });
         let fit = fit(&points, false).unwrap();
         assert_eq!(fit.kind, FitKind::Affine);
@@ -679,6 +762,81 @@ mod tests {
         }));
         let fit = super::fit(&noisy, false).unwrap();
         assert!(fit.max_mm > 0.05 && fit.max_mm < 0.8, "{}", fit.max_mm);
+    }
+
+    #[test]
+    fn marks_that_rode_the_belt_go_back_to_where_they_were_pictured() {
+        // A tilted camera upstream; the belt carries parts 0.98 robot mm per belt mm, at 30°
+        // to robot X (a slanted belt, a slightly wrong encoder scale).
+        let truth: Matrix = [
+            [0.24, 0.015, -470.0],
+            [0.01, -0.26, 65.0],
+            [0.00012, 0.0002, 1.0],
+        ];
+        let way = [
+            0.98 * 30f64.to_radians().cos(),
+            0.98 * 30f64.to_radians().sin(),
+        ];
+        let corners = [[40.0, 30.0], [600.0, 50.0], [580.0, 440.0], [60.0, 420.0]];
+        // Pictured at belt 100, then carried 400 mm (one mark 10 mm further: touched later).
+        let points: Vec<_> = corners
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
+                let run = 400.0 + 10.0 * i as f64;
+                let at = apply(&truth, c);
+                CalibrationPoint {
+                    image: c,
+                    robot: [at[0] + way[0] * run, at[1] + way[1] * run],
+                    belt_image: Some(100.0),
+                    belt_robot: Some(100.0 + run),
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let mut calibration = Calibration {
+            points,
+            ..Default::default()
+        };
+        // Without the second touch the belt's way is unknown: no fit.
+        assert!(solved(calibration.clone()).fit.is_none());
+        let first = calibration.points[0];
+        calibration.again = Some(deltax_contract::TouchAgain {
+            point: 0,
+            robot: [
+                first.robot[0] + way[0] * 60.0,
+                first.robot[1] + way[1] * 60.0,
+            ],
+            belt: first.belt_robot.unwrap() + 60.0,
+        });
+        let fit = solved(calibration.clone()).fit.expect("a fit");
+        assert_eq!(fit.kind, FitKind::Homography);
+        let belt = fit.belt.expect("the belt's way");
+        assert!(close(belt, way, 1e-9), "{belt:?}");
+        for p in [[320.0, 240.0], [100.0, 400.0]] {
+            assert!(
+                close(apply(&fit.matrix, p), apply(&truth, p), 1e-5),
+                "{p:?}"
+            );
+        }
+        // A mark clicked but not touched yet waits: the fit stays as it was.
+        let mut waiting = calibration.clone();
+        waiting.points.push(CalibrationPoint {
+            image: [320.0, 240.0],
+            belt_image: Some(100.0),
+            ..Default::default()
+        });
+        let with_waiting = solved(waiting).fit.expect("a fit");
+        assert_eq!(with_waiting.residuals_mm.len(), 5);
+        assert_eq!(with_waiting.residuals_mm[4], 0.0);
+        assert!(close(with_waiting.belt.unwrap(), way, 1e-9));
+        // A tool that did not follow the mark (touched again where it stood) gives no way.
+        let mut stayed = calibration.clone();
+        stayed.again.as_mut().unwrap().robot = first.robot;
+        assert!(solved(stayed).fit.is_none());
+        // A second touch too close to the first says nothing reliable.
+        calibration.again.as_mut().unwrap().belt = first.belt_robot.unwrap() + 5.0;
+        assert!(solved(calibration).fit.is_none());
     }
 
     #[test]

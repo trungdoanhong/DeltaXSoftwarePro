@@ -40,6 +40,9 @@ export const BELT_PRACTICE_JOB = "Belt practice";
 /** When the practice belt started (mock clock, ms). */
 const beltStart = now();
 const beltTime = (at: number) => (at - beltStart) / 1000;
+/** How far a job's belt has run at `at` (belt mm): the mock belts run steadily. */
+const beltRun = (job: VisionJob, at: number): number | null =>
+  job.belt ? beltTime(at) * Math.hypot(...job.belt.velocity) : null;
 /** The parts on the practice belt at `at` (mock clock, ms): tests compare with it. */
 export const beltPartsAt = (at: number): SceneItem[] => beltItems(beltTime(at));
 
@@ -376,8 +379,12 @@ function setCalibration(camera: string, input: Calibration): Calibration {
     updatedMs: now(),
   });
   const s = store();
-  s.setups = s.setups.filter((x) => x.camera !== camera);
-  if (calibration.points.length || calibration.board) s.setups.push({ camera, calibration });
+  // One calibration per camera and robot, in place: the camera's first stays first.
+  const same = (x: CameraSetup) =>
+    x.camera === camera && (!x.calibration.robot || !calibration.robot || x.calibration.robot === calibration.robot);
+  const at = s.setups.findIndex(same);
+  s.setups = s.setups.filter((x) => !same(x));
+  if (calibration.points.length || calibration.board) s.setups.splice(at < 0 ? s.setups.length : at, 0, { camera, calibration });
   return copy(calibration);
 }
 
@@ -516,8 +523,10 @@ export const visionMock: VisionApi = {
       clipped: 0,
       calibrated,
       capturedMs: at,
+      belt: beltRun(job, at),
     };
   },
+  visionBeltPosition: async (name) => beltRun(jobOf(name), now()),
   visionTeach: async (name, sample) => {
     await delay(30);
     return teach(jobOf(name), sample);

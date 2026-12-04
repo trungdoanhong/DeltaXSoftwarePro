@@ -1727,9 +1727,10 @@ impl Interp {
         let mut signal = self.signal.clone();
         let cell = self.ctx.cell.clone();
         let program = self.id.clone();
+        let robot = self.routing.robot.clone();
         let result = tokio::select! {
             biased;
-            result = extension.call(&program, name, &arguments) => result,
+            result = extension.call_for(&program, &robot, name, &arguments) => result,
             received = interrupted(&mut signal, &cell) => return Err(signal_halt(received)),
         };
         self.reporter.set_state(WorkerState::Running);

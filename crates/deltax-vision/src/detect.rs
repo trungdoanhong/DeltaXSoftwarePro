@@ -363,10 +363,17 @@ pub fn find_part(
         };
         let size_error = ((blob_w - want_w).abs() / want_w).max((blob_l - want_l).abs() / want_l);
         let box_area = blob_w * blob_l;
-        // Round as it lies on the table: a disc seen at an angle is an ellipse on screen.
+        // Round as it lies on the table: a disc seen by a tilted camera is an ellipse on
+        // screen, flatter towards the far side. With a calibration it is judged in mm.
         let fill = blob.area / (blob.width * blob.length).max(1.0);
-        let round = match sizing {
-            Some(_) => blob_w / blob_l >= 0.82 && (0.68..=0.88).contains(&fill),
+        let round = match mapping {
+            Some(mapping) => {
+                let (w, l) = match sizing {
+                    Some(_) => (blob_w, blob_l),
+                    None => blob_mm(&blob, window, mapping),
+                };
+                w / l >= 0.82 && (0.68..=0.88).contains(&fill)
+            }
             None => blob.round,
         };
         let at_edge = blob.min_x == 0

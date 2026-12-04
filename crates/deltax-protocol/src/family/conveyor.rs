@@ -29,6 +29,8 @@ pub(crate) enum Cx {
     MoveSpeed,
     /// `M315 P`: stop a position move.
     StopMove,
+    /// `M315 A<mm/s²>`: acceleration of every speed change.
+    Accel,
     /// `M315`: the answer names the motion mode.
     Config,
     EncoderRead,
@@ -52,6 +54,7 @@ impl Effect for Cx {
             "move" => Cx::Move,
             "move_speed" => Cx::MoveSpeed,
             "stop_move" => Cx::StopMove,
+            "accel" => Cx::Accel,
             "config" => Cx::Config,
             "encoder_read" => Cx::EncoderRead,
             "encoder_period" => Cx::EncoderPeriod,
@@ -539,6 +542,9 @@ impl Protocol for Conveyor {
                     if let (Some(speed), ConveyorMode::Position) = (number, conveyor.mode) {
                         conveyor.speed = Some(speed.abs());
                     }
+                }
+                Some(Cx::Accel) if ok => {
+                    conveyor.accel = number.filter(|a| a.is_finite() && *a >= 0.0);
                 }
                 Some(Cx::StopMove) if ok => {
                     conveyor.running = false;

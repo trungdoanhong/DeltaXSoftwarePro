@@ -609,6 +609,11 @@ pub async fn vision_measure_belt(
 }
 
 #[tauri::command]
+pub async fn vision_belt_position(engine: Eng<'_>, job: String) -> Cmd<Option<f64>> {
+    engine.vision_belt_position(&job).await
+}
+
+#[tauri::command]
 pub async fn vision_practice_board(engine: Eng<'_>, on: bool) -> Cmd<VisionState> {
     blocking(&engine, move |e| e.vision_practice_board(on, MANUAL)).await
 }
@@ -723,6 +728,7 @@ registered![
     vision_find_board,
     vision_practice_board,
     vision_measure_belt,
+    vision_belt_position,
     import_legacy_scan,
     import_legacy,
 ];

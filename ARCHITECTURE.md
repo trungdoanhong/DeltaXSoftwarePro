@@ -223,8 +223,7 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 
 Drawing, 3D cell view (see the brief). Vision finds parts lying still and parts on a belt
 (steady or followed by an encoder), with touched-point or chessboard calibration; several
-shape matching, a calibration helper for a second robot over the same belt and vision tools
-for AI clients are still to come. So are the `cloudPoint` functions (an `Extension` entry of
+shape matching and vision tools for AI clients are still to come. So are the `cloudPoint` functions (an `Extension` entry of
 `deltax-gscript/src/syntax.rs` that no extension handles yet: warning `GS2903`, and a run
 stops at the line), external detectors over the legacy DXV1 protocol, and industrial
 cameras.
@@ -292,6 +291,33 @@ the move's duration). Where the app does not know the robot's acceleration (Delt
 cannot be asked) it sets the cautious one first, so the timing counts with a known value.
 `G04 P… SYNC` is one move along the belt at its speed. The newer `SYNC (v)` … `SYNC OFF`
 keeps the constant-speed follower.
+
+**Belts the app drives.** A `Belt` with `conveyor: Some(id)` and no encoder rides on
+`BeltRide::Commands`: the broker keeps a `BeltModel` per conveyor
+(`deltax-device/src/belt_model.rs`) built from the speeds it sent (`M311`, ramped with the
+`M315 A` acceleration, after each reply via `observe_belt`), and the travel is that model
+integrated up to any clock moment. A belt slipping, or changed outside the app, is not seen.
+
+**Belt-transfer calibration.** For a camera the robot cannot reach, a `CalibrationPoint`
+carries `belt_image` (belt travel when it was clicked, `VisionFrame.belt`) and `belt_robot`
+(when it was touched, `vision_belt_position`); `Calibration.again` is one mark touched again
+further on. `calib::solved` takes the way `v` (robot mm per belt mm, `belt_way`) from that,
+moves each touched point back to where it was pictured (`r − v·(belt_robot − belt_image)`)
+and fits as usual; `CalibrationFit.belt = v`. `BeltRide::carried(v)` then replaces the typed
+direction and scales the travel by |v|. Marks clicked but not touched wait outside the fit.
+
+**One calibration per robot.** A camera keeps a calibration per robot (`Calibration.robot`;
+one without a robot matches any). The first is the primary: the table is in its robot's
+frame. `ScriptExtension::call_for` passes the program's default robot to the extension, and
+`tracking_ext` fits a plane (an affine, `plane_between`) from the primary's frame to that
+robot's, applying it to the area of `claimObject` / `objectsInArea` and to `X`, `Y`, `A` and
+`Belt` of what they give.
+
+**Simulated cells.** `crates/deltax-core/tests/cells.rs` runs whole cells under paused tokio
+time: a `World` of parts on a table or belt drawn by a virtual pinhole camera (any pose, lens
+bend), robot simulators whose tool grabs a part when the vacuum is on at its height, a
+conveyor and encoder simulator coupled every millisecond. Each test calibrates through the
+app's own API and judges every grab against the part's centre.
 
 **Measuring a belt.** `VisionService::measure_belt` takes pictures for a few seconds (about
 20 a second), and `deltax-vision/src/belt_speed.rs` follows the clear parts: the median step

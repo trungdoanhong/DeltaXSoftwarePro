@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, VisionJob } from "../types";
 import { BELT_PRACTICE_JOB, beltPartsAt, mockDetect, PRACTICE_JOB, SIM_BELT_CAMERA, SIM_CAMERA, visionMock as api } from "./vision";
-import { fitCalibration } from "./vision/calib";
+import { beltWay, fitCalibration } from "./vision/calib";
 import { boardToRobot, SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
 
 async function rejection(promise: Promise<unknown>): Promise<ApiError> {
@@ -207,5 +207,24 @@ describe("mock vision slice", () => {
     expect(m.tracks).toBeGreaterThan(0);
     const still = await api.visionMeasureBelt((await api.visionPractice()).id, 0.5);
     expect(still.speed).toBe(0);
+  });
+
+  it("a mark touched again gives the belt's way only when the tool followed it", () => {
+    const mark = { image: [100, 100] as [number, number], robot: [-40, 10] as [number, number], check: false, beltImage: 0, beltRobot: 200 };
+    const calibration = {
+      points: [mark],
+      mirrored: false,
+      robot: null,
+      imageSize: null,
+      board: null,
+      fit: null,
+      updatedMs: null,
+      again: { point: 0, robot: [20, 10] as [number, number], belt: 260 },
+    };
+    expect(beltWay(calibration)).toEqual([1, 0]);
+    // The belt ran but the tool stayed where it was: it did not follow the mark.
+    expect(beltWay({ ...calibration, again: { point: 0, robot: [-40, 10], belt: 260 } })).toBeNull();
+    // The belt hardly ran.
+    expect(beltWay({ ...calibration, again: { point: 0, robot: [-35, 10], belt: 205 } })).toBeNull();
   });
 });

@@ -29,6 +29,7 @@
 //! OWNER: core-device. Public signatures below are the contract with `deltax-core`; change
 //! them only through the lead ("contract issue").
 
+mod belt_model;
 mod broker;
 mod cell;
 mod encoder;
@@ -90,6 +91,22 @@ impl DeviceManager {
         let dev = self.shared.find(id).ok()?;
         let core = dev.core.lock();
         core.encoder_track.at(at)
+    }
+
+    /// How far the belt of conveyor `id` had run at device-clock moment `at` (mm), worked
+    /// out from the speeds the app gave it: for a belt without an encoder. `None` while the
+    /// app does not know its speed.
+    pub fn conveyor_run_at(&self, id: &str, at: f64) -> Option<f64> {
+        let dev = self.shared.find(id).ok()?;
+        let core = dev.core.lock();
+        core.belt_model.run_at(at)
+    }
+
+    /// The speed of conveyor `id`'s belt at `at` (mm/s), as [`Self::conveyor_run_at`].
+    pub fn conveyor_speed_at(&self, id: &str, at: f64) -> Option<f64> {
+        let dev = self.shared.find(id).ok()?;
+        let core = dev.core.lock();
+        core.belt_model.speed_at(at)
     }
 
     /// How fast encoder `id` counted around device-clock moment `at`, units per second.

@@ -355,6 +355,8 @@ export interface ConveyorState {
   speed: number | null;
   position: number | null;
   running: boolean;
+  /** Acceleration the app set with M315 A (mm/s²); null until it set one. */
+  accel?: number | null;
 }
 
 export interface EncoderState {
@@ -685,6 +687,20 @@ export interface CalibrationPoint {
   robot: [number, number];
   /** A check point is not used for the fit: it only measures the error. */
   check: boolean;
+  /** A mark that rode the belt from the camera to the robot: belt mm when the picture was taken… */
+  beltImage?: number | null;
+  /** …and when the robot touched it (`robot` is where it was then). */
+  beltRobot?: number | null;
+}
+
+/** One belt mark touched a second time after the belt carried it further. */
+export interface TouchAgain {
+  /** Index in `points` of the mark. */
+  point: number;
+  /** Where it was the second time, robot mm. */
+  robot: [number, number];
+  /** Belt mm then. */
+  belt: number;
 }
 
 /** `board`: a chessboard maps the camera onto the table (lens included), 2+ points place it. */
@@ -705,6 +721,8 @@ export interface CalibrationFit {
   lens: [number, number] | null;
   /** Robot mm per board mm; far from 1: wrong square size or the print was scaled. */
   boardScale: number | null;
+  /** Marks that rode the belt: robot mm per belt mm, the way the belt carries parts. */
+  belt?: [number, number] | null;
 }
 
 /** A printed chessboard: `cols` × `rows` inner corners (where four squares meet). */
@@ -743,6 +761,8 @@ export interface Calibration {
   imageSize: [number, number] | null;
   /** With a chessboard, `points` are only the 2+ marks that place the table. */
   board: BoardCalibration | null;
+  /** Marks that rode the belt: one touched again further along. */
+  again?: TouchAgain | null;
   /** Worked out by the core; null with fewer than 2 fit points. */
   fit: CalibrationFit | null;
   updatedMs: number | null;
@@ -815,6 +835,8 @@ export interface Belt {
   encoder: DeviceId | null;
   /** Belt mm per encoder unit: 1, or −1 when it counts down while the belt runs along `velocity`. */
   encoderScale: number;
+  /** With no encoder: the X Conveyor that runs this belt; the app follows it from the speeds it gives (M311, ramped at M315 A). */
+  conveyor?: DeviceId | null;
 }
 
 export type Unclear = "tooBig" | "atEdge";
@@ -865,6 +887,8 @@ export interface VisionFrame {
   clipped: number;
   calibrated: boolean;
   capturedMs: number;
+  /** How far the job's belt had run when the picture was taken (belt mm); null without a belt or when not known. */
+  belt?: number | null;
 }
 
 export interface TeachBox {

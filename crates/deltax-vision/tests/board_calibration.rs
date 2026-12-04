@@ -81,6 +81,7 @@ fn point(cam: &Camera, robot: [f64; 2], check: bool) -> CalibrationPoint {
         image: cam.pixel(robot),
         robot,
         check,
+        ..Default::default()
     }
 }
 
@@ -147,6 +148,7 @@ fn a_chessboard_and_two_marks_calibrate_a_tilted_camera_with_a_bent_lens() {
         board: Some(found),
         fit: None,
         updated_ms: None,
+        ..Default::default()
     });
     let fit = calibration.fit.clone().expect("fit");
     assert_eq!(fit.kind, FitKind::Board);

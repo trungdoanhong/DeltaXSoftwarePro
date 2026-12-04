@@ -1,0 +1,1380 @@
+//! Whole cells, simulated: robots, a conveyor, an encoder and a camera placed where a real
+//! cell would have them, set up and run the way a user does it in the app.
+//!
+//! * Sorting: a Delta X 2 and a camera over its table, parts of three colours, one place
+//!   for each colour.
+//! * A belt that only runs or stops, carrying parts past a tilted camera beside it and then
+//!   to a Delta X 2 that stands at a slant to it (the camera cannot see the robot's area).
+//! * Two Delta X S over one X Conveyor with an X Encoder, the camera ahead of both.
+//!
+//! The camera is a virtual one: it draws the parts in perspective where they really are.
+//! Calibration is done as a user does it: marks lie on the table or ride on the belt, the
+//! user clicks them on the picture and jogs the robot onto them. A small "world" task plays
+//! physics: when a robot's vacuum comes on over a part it holds it, when it goes off the
+//! part lies where the tool is. The tests then check where every part ended up and how far
+//! from the part each tool was when it took it.
+//!
+//! Time is tokio's paused clock, which the simulators, the belt and the pictures all use.
+
+use async_trait::async_trait;
+use deltax_core::vision::cell::{Patch, Pinhole, View};
+use deltax_core::vision::scene::Shape;
+use deltax_core::*;
+use deltax_sim::{SimOptions, Simulator};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::time::Instant;
+
+// ───────────────────────────── the app, with simulators ─────────────────────────────
+
+struct KeepSims(Mutex<Vec<(String, Simulator)>>);
+
+#[async_trait]
+impl LinkOpener for KeepSims {
+    async fn open(&self, config: &LinkConfig) -> Result<OpenLink> {
+        let LinkConfig::Simulated { model } = config else {
+            return Err(Error::unsupported("only simulators here"));
+        };
+        let sim = Simulator::spawn(model, SimOptions::default())?;
+        let link = sim.connect();
+        self.0.lock().unwrap().push((model.clone(), sim));
+        Ok(link)
+    }
+}
+
+impl KeepSims {
+    /// The simulator behind the `n`-th device opened.
+    fn nth(&self, n: usize) -> Simulator {
+        self.0.lock().unwrap()[n].1.clone()
+    }
+}
+
+async fn engine_with_sims() -> (tempfile::TempDir, Arc<KeepSims>, Arc<Engine>) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sims = Arc::new(KeepSims(Mutex::new(Vec::new())));
+    let engine = Engine::with_links(
+        dir.path().join("data"),
+        dir.path().join("projects"),
+        sims.clone(),
+    )
+    .await
+    .expect("engine starts");
+    (dir, sims, engine)
+}
+
+fn start(engine: &Engine, name: &str, source: &str, device: Option<&str>) -> String {
+    let checked = engine.gscript_validate(source);
+    let problems: Vec<_> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(problems.is_empty(), "{name}: {problems:?}");
+    let program = engine
+        .create_program(name, Some(source.to_string()), CommandOrigin::Manual)
+        .expect("program saved");
+    engine
+        .run_program(
+            &program.id,
+            RunOptions {
+                default_device: device.map(str::to_string),
+                from_line: None,
+            },
+            CommandOrigin::Manual,
+        )
+        .unwrap_or_else(|e| panic!("{name} starts: {e:?}"));
+    program.id
+}
+
+/// Wait until the programs have ended (paused time only moves while everything waits).
+async fn ended(engine: &Engine, programs: &[&str], within_s: u64) -> Vec<WorkerInfo> {
+    let deadline = Instant::now() + Duration::from_secs(within_s);
+    let real_deadline = std::time::Instant::now() + Duration::from_secs(240);
+    loop {
+        let workers = engine.list_workers();
+        let done: Vec<WorkerInfo> = programs
+            .iter()
+            .filter_map(|id| {
+                workers
+                    .iter()
+                    .find(|w| w.program == *id && !w.state.is_active() && w.finished_at.is_some())
+                    .cloned()
+            })
+            .collect();
+        if done.len() == programs.len() {
+            return done;
+        }
+        assert!(Instant::now() < deadline, "the programs never ended");
+        assert!(
+            std::time::Instant::now() < real_deadline,
+            "the programs never ended (real time)"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn send(engine: &Engine, device: &str, line: &str) {
+    engine
+        .send_command_wait(device, line, CommandOrigin::Manual, None)
+        .await
+        .unwrap_or_else(|e| panic!("{device} `{line}`: {e:?}"));
+}
+
+/// Where the app says a robot is (what the Calibration step reads).
+fn robot_xy(engine: &Engine, device: &str) -> [f64; 2] {
+    let info = engine
+        .list_devices()
+        .into_iter()
+        .find(|d| d.config.id == device)
+        .expect("the robot");
+    let p = info.state.robot.and_then(|r| r.position).expect("position");
+    [p.x, p.y]
+}
+
+/// A user's click: a little off, the same way every run.
+fn click(pixel: [f64; 2], n: usize) -> [f64; 2] {
+    let wobble = |k: usize| (((n * 7 + k * 13) % 11) as f64 - 5.0) / 10.0;
+    [pixel[0] + wobble(0), pixel[1] + wobble(1)]
+}
+
+// ───────────────────────────── the world ─────────────────────────────
+
+/// One thing to pick.
+#[derive(Clone, Debug)]
+struct Part {
+    kind: usize,
+    shape: Shape,
+    color: [u8; 3],
+    angle: f64,
+    /// Where it lay (world X, Y) when the belt had run `travel` mm.
+    at: [f64; 2],
+    travel: f64,
+    on_belt: bool,
+    held_by: Option<usize>,
+    /// Where it was put down, world X, Y.
+    placed: Option<[f64; 2]>,
+}
+
+/// A robot standing in the world: its origin and how far its frame is turned.
+#[derive(Clone)]
+struct Stand {
+    sim: Simulator,
+    origin: [f64; 2],
+    turn: f64,
+    /// Whether its vacuum is on, read from its simulator's state.
+    vacuum: fn(&serde_json::Value) -> bool,
+}
+
+impl Stand {
+    fn to_world(&self, p: [f64; 2]) -> [f64; 2] {
+        let (c, s) = (self.turn.to_radians().cos(), self.turn.to_radians().sin());
+        [
+            self.origin[0] + c * p[0] - s * p[1],
+            self.origin[1] + s * p[0] + c * p[1],
+        ]
+    }
+
+    fn to_robot(&self, p: [f64; 2]) -> [f64; 2] {
+        let (c, s) = (self.turn.to_radians().cos(), self.turn.to_radians().sin());
+        let (dx, dy) = (p[0] - self.origin[0], p[1] - self.origin[1]);
+        [c * dx + s * dy, -s * dx + c * dy]
+    }
+
+    /// Tool position: world X, Y and Z.
+    fn tool(&self) -> ([f64; 3], bool) {
+        let snap = self.sim.snapshot();
+        let p = &snap["position"];
+        let at = |k: &str| p[k].as_f64().unwrap_or(f64::NAN);
+        let [x, y] = self.to_world([at("x"), at("y")]);
+        ([x, y, at("z")], (self.vacuum)(&snap))
+    }
+}
+
+/// A part taken: by which robot, and how far the tool was from its centre.
+#[derive(Clone, Copy, Debug)]
+#[allow(dead_code)] // printed
+struct Grab {
+    robot: usize,
+    part: usize,
+    off_mm: f64,
+}
+
+struct World {
+    /// Height of the table or belt surface, world mm.
+    surface: f64,
+    /// Height of the parts.
+    part_height: f64,
+    /// The belt's direction, world (zero without a belt).
+    belt: [f64; 2],
+    /// How far the belt has run now, mm (the truth, not what the app thinks).
+    travel: Box<dyn Fn() -> f64 + Send + Sync>,
+    parts: Mutex<Vec<Part>>,
+    grabs: Mutex<Vec<Grab>>,
+    /// Vacuum switched on with no part under the tool: (robot, world X, Y).
+    misses: Mutex<Vec<(usize, [f64; 2])>>,
+    /// Marks lying on the surface, drawn as small dark dots (world X, Y when the belt had run
+    /// the given travel).
+    marks: Mutex<Vec<([f64; 2], f64)>>,
+}
+
+impl World {
+    fn new(
+        surface: f64,
+        part_height: f64,
+        belt: [f64; 2],
+        travel: Box<dyn Fn() -> f64 + Send + Sync>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            surface,
+            part_height,
+            belt,
+            travel,
+            parts: Mutex::new(Vec::new()),
+            grabs: Mutex::new(Vec::new()),
+            misses: Mutex::new(Vec::new()),
+            marks: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn top(&self) -> f64 {
+        self.surface + self.part_height
+    }
+
+    /// Where something that lay at `at` when the belt had run `then` is now.
+    fn carried(&self, at: [f64; 2], then: f64, now: f64) -> [f64; 2] {
+        [
+            at[0] + self.belt[0] * (now - then),
+            at[1] + self.belt[1] * (now - then),
+        ]
+    }
+
+    fn position(&self, part: &Part, now: f64) -> [f64; 2] {
+        match part.placed {
+            Some(p) => p,
+            None if part.on_belt => self.carried(part.at, part.travel, now),
+            None => part.at,
+        }
+    }
+
+    fn add(
+        &self,
+        kind: usize,
+        shape: Shape,
+        color: [u8; 3],
+        at: [f64; 2],
+        angle: f64,
+        on_belt: bool,
+    ) {
+        let travel = (self.travel)();
+        self.parts.lock().unwrap().push(Part {
+            kind,
+            shape,
+            color,
+            angle,
+            at,
+            travel,
+            on_belt,
+            held_by: None,
+            placed: None,
+        });
+    }
+
+    /// What the camera sees now: the marks, then the parts not in a hand.
+    fn patches(&self) -> Vec<Patch> {
+        let now = (self.travel)();
+        let mut patches: Vec<Patch> = self
+            .marks
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|&(at, then)| Patch {
+                shape: Shape::Disc(6.0),
+                centre: self.carried(at, then, now),
+                z: self.top(),
+                angle: 0.0,
+                color: [20, 20, 24],
+            })
+            .collect();
+        for part in self.parts.lock().unwrap().iter() {
+            if part.held_by.is_some() {
+                continue;
+            }
+            patches.push(Patch {
+                shape: part.shape,
+                centre: self.position(part, now),
+                z: self.top(),
+                angle: part.angle,
+                color: part.color,
+            });
+        }
+        patches
+    }
+
+    /// Play physics every millisecond until `done`: vacuum on over a part takes it, vacuum
+    /// off puts it down where the tool is.
+    fn run(
+        self: &Arc<Self>,
+        stands: Vec<Stand>,
+        done: Arc<AtomicBool>,
+    ) -> tokio::task::JoinHandle<()> {
+        let world = self.clone();
+        tokio::spawn(async move {
+            let mut was = vec![false; stands.len()];
+            while !done.load(Ordering::Relaxed) {
+                for (r, stand) in stands.iter().enumerate() {
+                    let (tool, on) = stand.tool();
+                    if on && !was[r] {
+                        world.grab(r, tool);
+                    } else if !on && was[r] {
+                        world.release(r, [tool[0], tool[1]]);
+                    }
+                    was[r] = on;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+    }
+
+    fn grab(&self, robot: usize, tool: [f64; 3]) {
+        let now = (self.travel)();
+        let mut parts = self.parts.lock().unwrap();
+        let reach = (tool[2] - self.top()).abs() < 1.5;
+        let nearest = parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.held_by.is_none())
+            .map(|(i, p)| {
+                let at = self.position(p, now);
+                (i, (at[0] - tool[0]).hypot(at[1] - tool[1]))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        match nearest {
+            Some((i, off)) if reach && off < 6.0 => {
+                parts[i].held_by = Some(robot);
+                self.grabs.lock().unwrap().push(Grab {
+                    robot,
+                    part: i,
+                    off_mm: off,
+                });
+            }
+            _ => self
+                .misses
+                .lock()
+                .unwrap()
+                .push((robot, [tool[0], tool[1]])),
+        }
+    }
+
+    fn release(&self, robot: usize, at: [f64; 2]) {
+        let mut parts = self.parts.lock().unwrap();
+        for part in parts.iter_mut().filter(|p| p.held_by == Some(robot)) {
+            part.held_by = None;
+            part.placed = Some(at);
+            part.on_belt = false;
+        }
+    }
+
+    fn grabs(&self) -> Vec<Grab> {
+        self.grabs.lock().unwrap().clone()
+    }
+}
+
+/// The camera of a cell, added to the app's Vision.
+fn add_camera(
+    engine: &Engine,
+    id: &str,
+    name: &str,
+    world: &Arc<World>,
+    camera: Pinhole,
+    background: impl Fn([f64; 2]) -> [u8; 3],
+) -> Arc<View> {
+    let view = Arc::new(View::new(camera, world.surface, background));
+    let (seen, world) = (view.clone(), world.clone());
+    engine.add_virtual_camera(id, name, Arc::new(move |_| seen.render(&world.patches())));
+    view
+}
+
+const RED: [u8; 3] = [208, 52, 44];
+const GREEN: [u8; 3] = [52, 168, 84];
+const BLUE: [u8; 3] = [44, 96, 206];
+const TABLE: [u8; 3] = [58, 60, 64];
+
+/// Teach the job one part per kind, as a user does: a box drawn around one of them on the
+/// picture. `kinds`: name, a world position where one lies now, and its size (mm).
+async fn teach(
+    engine: &Engine,
+    job: &mut VisionJob,
+    view: &View,
+    top: f64,
+    kinds: &[(&str, [f64; 2], f64)],
+) {
+    for (name, at, size) in kinds {
+        engine
+            .vision_frame(&job.id, FrameOptions::default())
+            .await
+            .expect("a picture");
+        let centre = view.camera.project([at[0], at[1], top]).expect("in view");
+        let side = view
+            .camera
+            .project([at[0] + 10.0, at[1], top])
+            .expect("in view");
+        let px_per_mm = (side[0] - centre[0]).hypot(side[1] - centre[1]) / 10.0;
+        let reach = size / 2.0 * px_per_mm + 8.0;
+        let sample = TeachBox {
+            x: centre[0] - reach,
+            y: centre[1] - reach,
+            width: 2.0 * reach,
+            height: 2.0 * reach,
+        };
+        let proposal = engine.vision_teach(&job.id, sample).await.expect("taught");
+        let mut part = proposal.part;
+        part.name = name.to_string();
+        job.parts.push(part);
+        *job = engine
+            .vision_save_job(job.clone(), CommandOrigin::Manual)
+            .expect("job saved");
+    }
+}
+
+// ───────────────────────────── 1. sorting by colour ─────────────────────────────
+
+/// A Delta X 2 sorts parts of three colours lying on its table into one place per colour.
+/// The camera hangs in front of the robot and looks at the table at a slant.
+#[tokio::test(start_paused = true)]
+async fn a_delta_x_2_sorts_parts_by_colour() {
+    let (_dir, sims, engine) = engine_with_sims().await;
+    let robot = engine
+        .start_demo(Some("delta-x-2".into()), CommandOrigin::Manual)
+        .await
+        .expect("robot connects");
+    let robot_id = robot.config.id.clone();
+    send(&engine, &robot_id, "G28").await;
+
+    // The table is at Z −360; the parts are 3 mm thick discs and bars.
+    let world = World::new(-360.0, 3.0, [0.0, 0.0], Box::new(|| 0.0));
+    let parts: [(usize, [f64; 2], f64); 9] = [
+        (0, [-60.0, 45.0], 0.0),
+        (0, [25.0, 70.0], 0.0),
+        (0, [70.0, -15.0], 0.0),
+        (1, [-25.0, -25.0], 0.0),
+        (1, [45.0, 25.0], 0.0),
+        (1, [-75.0, -45.0], 0.0),
+        (2, [5.0, 15.0], 30.0),
+        (2, [-20.0, 70.0], -50.0),
+        (2, [30.0, -55.0], 80.0),
+    ];
+    let kinds = [
+        ("Red", Shape::Disc(20.0), RED),
+        ("Green", Shape::Disc(14.0), GREEN),
+        ("Blue", Shape::Bar(30.0, 12.0), BLUE),
+    ];
+    for (kind, at, angle) in parts {
+        world.add(kind, kinds[kind].1, kinds[kind].2, at, angle, false);
+    }
+    // In front of the robot, 520 mm above the table, looking at it at a slant.
+    let camera = Pinhole::looking_at(
+        [800, 600],
+        Pinhole::focal_for([800, 600], 300.0, 584.0),
+        [-80.0, -260.0, 160.0],
+        [0.0, 0.0, world.top()],
+        [0.0, 1.0, 0.0],
+    );
+    println!("camera tilt {:.1}°", camera.tilt());
+    let view = add_camera(
+        &engine,
+        "cell:sort",
+        "Sorting camera",
+        &world,
+        camera,
+        |_| TABLE,
+    );
+
+    // Vision: the job on this camera.
+    let mut job = engine
+        .vision_save_job(
+            VisionJob {
+                name: "Sort".into(),
+                camera: Some("cell:sort".into()),
+                ..VisionJob::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("job made");
+
+    // Parts (the step before Calibration in the panel): one box per colour.
+    teach(
+        &engine,
+        &mut job,
+        &view,
+        world.top(),
+        &[
+            ("Red", [-60.0, 45.0], 20.0),
+            ("Green", [-25.0, -25.0], 14.0),
+            ("Blue", [5.0, 15.0], 32.0),
+        ],
+    )
+    .await;
+    // Calibration: six marks on a sheet as thick as the parts; the robot is jogged onto
+    // each, the user clicks each on the picture. The last one only checks.
+    let marks = [
+        [-90.0, -70.0],
+        [90.0, -70.0],
+        [90.0, 80.0],
+        [-90.0, 80.0],
+        [0.0, 5.0],
+        [50.0, -30.0],
+    ];
+    let mut points = Vec::new();
+    for (n, mark) in marks.iter().enumerate() {
+        send(
+            &engine,
+            &robot_id,
+            &format!("G01 X{} Y{} Z{} F200", mark[0], mark[1], world.top()),
+        )
+        .await;
+        let pixel = view
+            .camera
+            .project([mark[0], mark[1], world.top()])
+            .unwrap();
+        points.push(CalibrationPoint {
+            image: click(pixel, n),
+            robot: robot_xy(&engine, &robot_id),
+            check: n == marks.len() - 1,
+            ..Default::default()
+        });
+    }
+    send(&engine, &robot_id, "G01 Z-320").await;
+    let calibration = engine
+        .vision_set_calibration(
+            "cell:sort",
+            Calibration {
+                points,
+                robot: Some(robot_id.clone()),
+                image_size: Some([800, 600]),
+                ..Calibration::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("calibrated");
+    let fit = calibration.fit.expect("a fit");
+    println!(
+        "calibration {:?}: rms {:.3} mm, check {:?} mm",
+        fit.kind, fit.rms_mm, fit.check_max_mm
+    );
+    assert_eq!(fit.kind, FitKind::Homography);
+    assert!(fit.check_max_mm.unwrap() < 0.5, "{fit:?}");
+
+    let ids: Vec<u32> = job.parts.iter().map(|p| p.id).collect();
+
+    // One place per colour, outside the area the job looks at: the user draws that area
+    // around the table's middle.
+    let bins = [[-140.0, 40.0], [-140.0, -40.0], [-110.0, -95.0]];
+    let corners = [[-95.0, -80.0], [95.0, -80.0], [95.0, 95.0], [-95.0, 95.0]]
+        .map(|[x, y]| view.camera.project([x, y, world.top()]).unwrap());
+    let (u0, u1) = (
+        corners.iter().map(|c| c[0]).fold(f64::MAX, f64::min),
+        corners.iter().map(|c| c[0]).fold(f64::MIN, f64::max),
+    );
+    let (v0, v1) = (
+        corners.iter().map(|c| c[1]).fold(f64::MAX, f64::min),
+        corners.iter().map(|c| c[1]).fold(f64::MIN, f64::max),
+    );
+    job.region = Some(VisionRegion {
+        x: u0.max(0.0),
+        y: v0.max(0.0),
+        width: u1.min(800.0) - u0.max(0.0),
+        height: v1.min(600.0) - v0.max(0.0),
+    });
+    job = engine
+        .vision_save_job(job, CommandOrigin::Manual)
+        .expect("region saved");
+    let region = job.region.unwrap();
+    for bin in bins {
+        let [u, v] = view.camera.project([bin[0], bin[1], world.top()]).unwrap();
+        let inside = |p: f64, from: f64, size: f64| p > from - 20.0 && p < from + size + 20.0;
+        assert!(
+            !(inside(u, region.x, region.width) && inside(v, region.y, region.height)),
+            "a bin is in the area looked at ({u:.0}, {v:.0})"
+        );
+    }
+    let found = engine.vision_detect(&job.id).await.expect("a detection");
+    assert_eq!(found.parts.len(), 9, "{:?}", found.parts);
+    let mut placing = String::new();
+    for (k, id) in ids.iter().enumerate() {
+        placing.push_str(&format!(
+            "        IF #VisionItems.P.Type == {id}\n            G01 X{} Y{} Z[#SafeZ]\n        ENDIF\n",
+            bins[k][0], bins[k][1]
+        ));
+    }
+    let program = format!(
+        r#"; sort the parts by colour
+#SafeZ = -320
+#PickZ = {pick}
+G01 Z[#SafeZ] F400
+#More = 1
+#Sorted = 0
+WHILE #More == 1
+    detect("Sort", "Parts")
+    IF #VisionLists.Parts.Count == 0
+        #More = 0
+    ELSE
+        readDetection("Parts", 0, "P")
+        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ]
+        G01 Z[#PickZ]
+        M03
+        G04 P100
+        G01 Z[#SafeZ]
+{placing}        M05
+        G04 P50
+        #Sorted = #Sorted + 1
+    ENDIF
+ENDWHILE
+"#,
+        pick = world.top() - 0.5,
+    );
+    let done = Arc::new(AtomicBool::new(false));
+    let physics = world.run(
+        vec![Stand {
+            sim: sims.nth(0),
+            origin: [0.0, 0.0],
+            turn: 0.0,
+            vacuum: |s| s["outputs"]["tool"].as_bool().unwrap_or(false),
+        }],
+        done.clone(),
+    );
+    let id = start(&engine, "Sort", &program, Some(&robot_id));
+    let worker = ended(&engine, &[&id], 120).await.remove(0);
+    done.store(true, Ordering::Relaxed);
+    physics.await.unwrap();
+    assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
+
+    let grabs = world.grabs();
+    println!("grabs {grabs:.3?}");
+    assert!(
+        world.misses.lock().unwrap().is_empty(),
+        "{:?}",
+        world.misses.lock().unwrap()
+    );
+    assert_eq!(grabs.len(), 9);
+    let worst = grabs.iter().map(|g| g.off_mm).fold(0.0, f64::max);
+    println!("worst pick {worst:.3} mm");
+    assert!(worst < 1.0, "a part was taken {worst:.2} mm off its centre");
+    // Every part lies in the place of its colour.
+    for part in world.parts.lock().unwrap().iter() {
+        let at = part.placed.expect("every part was moved");
+        let bin = bins[part.kind];
+        assert!((at[0] - bin[0]).hypot(at[1] - bin[1]) < 0.5, "{part:?}");
+    }
+    engine.shutdown().await;
+}
+
+// ───────────────────────────── 2. a belt that runs or stops ─────────────────────────────
+
+const BELT: [u8; 3] = [72, 76, 74];
+
+/// Wait (paused time) until `done` says so, checking every 10 ms.
+async fn until(what: &str, within_s: f64, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs_f64(within_s);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what} never happened");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A Delta X 2 picks parts off a belt that can only run (towards the robot) or stop. The
+/// belt is a plain X Conveyor run at a speed, with no encoder: the app follows it from the
+/// speeds it gives. A tilted camera hangs beside the belt 480 mm upstream, where the robot
+/// cannot reach; the robot stands at a slant to the belt. The belt carries 2 % less than
+/// the conveyor is told (a worn roller): the calibration measures that.
+#[tokio::test(start_paused = true)]
+async fn a_delta_x_2_picks_from_a_belt_that_runs_and_stops() {
+    let (_dir, sims, engine) = engine_with_sims().await;
+    let robot = engine
+        .start_demo(Some("delta-x-2".into()), CommandOrigin::Manual)
+        .await
+        .expect("robot connects");
+    let conveyor = engine
+        .start_demo(Some("x-conveyor".into()), CommandOrigin::Manual)
+        .await
+        .expect("conveyor connects");
+    let (robot_id, conveyor_id) = (robot.config.id.clone(), conveyor.config.id.clone());
+    send(&engine, &robot_id, "G28").await;
+    for line in ["M310 2", "M315 A500", "M311 0"] {
+        send(&engine, &conveyor_id, line).await;
+    }
+
+    // The world: the belt runs along world +X, its middle at world Y 20, 120 mm wide, its
+    // top at Z −360; the parts are 3 mm thick. The robot stands at the world origin, turned
+    // 25° to the belt.
+    let belt_sim = sims.nth(1);
+    let real = 0.98;
+    let world = World::new(
+        -360.0,
+        3.0,
+        [1.0, 0.0],
+        Box::new(move || {
+            real * belt_sim.snapshot()["belt"]["travel"]
+                .as_f64()
+                .unwrap_or(0.0)
+        }),
+    );
+    let stand = Stand {
+        sim: sims.nth(0),
+        origin: [0.0, 0.0],
+        turn: 25.0,
+        vacuum: |s| s["outputs"]["tool"].as_bool().unwrap_or(false),
+    };
+    // Beside the belt, 480 mm upstream, looking across it at a slant.
+    let watched = [-480.0, 20.0];
+    let camera = Pinhole::looking_at(
+        [800, 600],
+        Pinhole::focal_for([800, 600], 260.0, 385.0),
+        [watched[0], -200.0, -40.0],
+        [watched[0], watched[1], world.top()],
+        [0.0, 1.0, 0.0],
+    );
+    println!("camera tilt {:.1}°", camera.tilt());
+    let on_belt = |p: [f64; 2]| (p[1] - 20.0).abs() <= 60.0;
+    let view = add_camera(
+        &engine,
+        "cell:belt",
+        "Belt camera",
+        &world,
+        camera,
+        move |p| {
+            if on_belt(p) {
+                BELT
+            } else {
+                TABLE
+            }
+        },
+    );
+
+    // Vision: the job on this camera, on a belt run by the conveyor. The direction typed in
+    // is only a guess (the belt is at a slant): the calibration measures it.
+    let mut job = engine
+        .vision_save_job(
+            VisionJob {
+                name: "Belt".into(),
+                camera: Some("cell:belt".into()),
+                belt: Some(Belt {
+                    velocity: [60.0, 0.0],
+                    encoder: None,
+                    encoder_scale: 1.0,
+                    conveyor: Some(conveyor_id.clone()),
+                }),
+                ..VisionJob::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("job made");
+
+    // Parts: one of each kind laid under the camera while the belt stands, taught, taken off.
+    let kinds = [
+        ("Red", Shape::Disc(20.0), RED),
+        ("Blue", Shape::Bar(30.0, 12.0), BLUE),
+    ];
+    let samples = [[watched[0] - 50.0, 10.0], [watched[0] + 40.0, 35.0]];
+    for (k, at) in samples.iter().enumerate() {
+        world.add(k, kinds[k].1, kinds[k].2, *at, 20.0, true);
+    }
+    teach(
+        &engine,
+        &mut job,
+        &view,
+        world.top(),
+        &[("Red", samples[0], 20.0), ("Blue", samples[1], 32.0)],
+    )
+    .await;
+    world.parts.lock().unwrap().clear();
+
+    // Calibration with marks that ride the belt: five marks (as thick as the parts) under the
+    // camera, clicked on a picture…
+    let offsets = [
+        [-90.0, -30.0],
+        [80.0, -35.0],
+        [85.0, 45.0],
+        [-80.0, 50.0],
+        [10.0, 5.0],
+    ];
+    let travel0 = (world.travel)();
+    for o in offsets {
+        world
+            .marks
+            .lock()
+            .unwrap()
+            .push(([watched[0] + o[0], watched[1] + o[1]], travel0));
+    }
+    let picture = engine
+        .vision_frame(&job.id, FrameOptions::default())
+        .await
+        .expect("a picture");
+    let belt_image = picture.belt.expect("the picture knows where the belt was");
+    let mut points: Vec<CalibrationPoint> = offsets
+        .iter()
+        .enumerate()
+        .map(|(n, o)| {
+            let pixel = view
+                .camera
+                .project([watched[0] + o[0], watched[1] + o[1], world.top()])
+                .unwrap();
+            CalibrationPoint {
+                image: click(pixel, n),
+                belt_image: Some(belt_image),
+                check: n == offsets.len() - 1,
+                ..Default::default()
+            }
+        })
+        .collect();
+    // …then carried to the robot (run, stop), and the robot jogged onto each.
+    let run_belt = |mm: f64| {
+        let (engine, conveyor_id, world) = (engine.clone(), conveyor_id.clone(), world.clone());
+        async move {
+            let from = (world.travel)();
+            send(&engine, &conveyor_id, "M311 60").await;
+            until("the belt ran", 30.0, || (world.travel)() - from >= mm).await;
+            send(&engine, &conveyor_id, "M311 0").await;
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+    };
+    let mark_now = |n: usize| {
+        let marks = world.marks.lock().unwrap();
+        let (at, then) = marks[n];
+        world.carried(at, then, (world.travel)())
+    };
+    let touch = |n: usize| {
+        let (engine, robot_id, stand, top) =
+            (engine.clone(), robot_id.clone(), stand.clone(), world.top());
+        let target = stand.to_robot(mark_now(n));
+        async move {
+            send(
+                &engine,
+                &robot_id,
+                &format!("G01 X{:.3} Y{:.3} Z-320 F300", target[0], target[1]),
+            )
+            .await;
+            send(&engine, &robot_id, &format!("G01 Z{top}")).await;
+            let at = robot_xy(&engine, &robot_id);
+            send(&engine, &robot_id, "G01 Z-320").await;
+            at
+        }
+    };
+    run_belt(470.0).await;
+    for (n, point) in points.iter_mut().enumerate() {
+        point.robot = touch(n).await;
+        point.belt_robot = Some(
+            engine
+                .vision_belt_position(&job.id)
+                .await
+                .expect("job")
+                .expect("the belt position is known"),
+        );
+    }
+    // The first mark, touched again further along.
+    run_belt(80.0).await;
+    let again = TouchAgain {
+        point: 0,
+        robot: touch(0).await,
+        belt: engine.vision_belt_position(&job.id).await.unwrap().unwrap(),
+    };
+    world.marks.lock().unwrap().clear();
+    let calibration = engine
+        .vision_set_calibration(
+            "cell:belt",
+            Calibration {
+                points,
+                robot: Some(robot_id.clone()),
+                image_size: Some([800, 600]),
+                again: Some(again),
+                ..Calibration::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("calibrated");
+    let fit = calibration.fit.expect("a fit");
+    let way = fit.belt.expect("the belt's way");
+    println!(
+        "calibration {:?}: rms {:.3} mm, check {:?} mm, belt {way:.4?}",
+        fit.kind, fit.rms_mm, fit.check_max_mm
+    );
+    assert_eq!(fit.kind, FitKind::Homography);
+    assert!(fit.check_max_mm.unwrap() < 1.0, "{fit:?}");
+    // World +X seen from the robot turned 25°, 0.98 mm per mm the conveyor is told.
+    let truth = [
+        real * (-25f64).to_radians().cos(),
+        real * (-25f64).to_radians().sin(),
+    ];
+    assert!(
+        (way[0] - truth[0]).hypot(way[1] - truth[1]) < 0.005,
+        "{way:?} vs {truth:?}"
+    );
+
+    // The programs: one takes the pictures, the robot takes what comes into its area and
+    // puts it beside the belt, one place per kind.
+    let ids: Vec<u32> = job.parts.iter().map(|p| p.id).collect();
+    let bins = [[-60.0, -110.0], [40.0, -110.0]].map(|w| stand.to_robot(w));
+    let look = "LABEL LOOK\ncaptureAndDetect(\"Belt\")\ndelay(100)\nJUMP LOOK\n";
+    let count = 10;
+    let program = format!(
+        r#"; pick the parts coming on the belt
+#SafeZ = -320
+#PickZ = {pick}
+G01 Z[#SafeZ] F600
+#Picked = 0
+WHILE #Picked < {count}
+    claimObject("Belt", #P, "robot", -105, 25, -15, 95)
+    IF #P.Found == 1
+        SYNC #P.Belt AT #P.Time
+        G01 X[#P.X] Y[#P.Y] Z[#SafeZ]
+        G01 Z[#PickZ]
+        M03
+        G04 P80
+        G01 Z[#SafeZ]
+        SYNC OFF
+        completeObject("Belt", #P.UID, "robot")
+        IF #P.Type == {red}
+            G01 X{b0x:.3} Y{b0y:.3}
+        ELSE
+            G01 X{b1x:.3} Y{b1y:.3}
+        ENDIF
+        M05
+        G04 P50
+        #Picked = #Picked + 1
+    ELSE
+        delay(20)
+    ENDIF
+ENDWHILE
+"#,
+        pick = world.top() - 0.5,
+        red = ids[0],
+        b0x = bins[0][0],
+        b0y = bins[0][1],
+        b1x = bins[1][0],
+        b1y = bins[1][1],
+    );
+
+    let done = Arc::new(AtomicBool::new(false));
+    let physics = world.run(vec![stand.clone()], done.clone());
+    // The line: parts put on the belt upstream of the camera every 2 s; a program runs the
+    // belt at 60 mm/s and stops it for 2.5 s once while parts ride on it (with a program
+    // running, the app takes no commands by hand).
+    let belt_program = format!(
+        "{c} M311 60\ndelay(10700)\n{c} M311 0\ndelay(2500)\n{c} M311 60\n",
+        c = conveyor_id
+    );
+    let line = {
+        let world = world.clone();
+        tokio::spawn(async move {
+            for n in 0..count {
+                let kind = [0, 1, 1, 0, 1, 0, 0, 1, 0, 1][n];
+                let across = [-15.0, 30.0, 5.0, 45.0, -5.0, 20.0, 40.0, -10.0, 25.0, 0.0][n];
+                world.add(
+                    kind,
+                    kinds[kind].1,
+                    kinds[kind].2,
+                    [-660.0, 20.0 + across],
+                    37.0 * n as f64,
+                    true,
+                );
+                let wait = if n == 5 { 4500 } else { 2000 };
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+            }
+        })
+    };
+    let belt_program = start(&engine, "Belt", &belt_program, None);
+    let look = start(&engine, "Look", look, None);
+    let id = start(&engine, "Pick", &program, Some(&robot_id));
+    let worker = ended(&engine, &[&id], 120).await.remove(0);
+    engine.stop_program(&look).await.expect("the pictures stop");
+    ended(&engine, &[&belt_program], 5).await;
+    line.await.unwrap();
+    done.store(true, Ordering::Relaxed);
+    physics.await.unwrap();
+    assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
+
+    let grabs = world.grabs();
+    println!("grabs {grabs:.3?}");
+    assert!(
+        world.misses.lock().unwrap().is_empty(),
+        "{:?}",
+        world.misses.lock().unwrap()
+    );
+    assert_eq!(grabs.len(), count);
+    let worst = grabs.iter().map(|g| g.off_mm).fold(0.0, f64::max);
+    println!("worst pick {worst:.3} mm");
+    assert!(worst < 2.0, "a part was taken {worst:.2} mm off its centre");
+    let world_bins = [[-60.0, -110.0], [40.0, -110.0]];
+    for part in world.parts.lock().unwrap().iter() {
+        let at = part.placed.expect("every part was picked");
+        let bin = world_bins[part.kind];
+        assert!((at[0] - bin[0]).hypot(at[1] - bin[1]) < 0.5, "{part:?}");
+    }
+    engine.shutdown().await;
+}
+
+// ───────────────────────────── 3. two robots, one belt, an encoder ─────────────────────────────
+
+/// The robot model of the third cell, and where its belt lies in its Z: (belt top, safe Z).
+const LINE_ROBOT: &str = "delta-x-3";
+const LINE_HEIGHTS: (f64, f64) = (-470.0, -420.0);
+/// Its vacuum on and off.
+const LINE_GRIP: (&str, &str) = ("M03 D4", "M05");
+
+/// Two robots over one X Conveyor that can also move to a position, an X Encoder on the
+/// belt, and a camera looking straight down at the belt ahead of both robots. Each robot is
+/// calibrated with the same marks carried on to it, so each gets the parts in its own
+/// coordinates: the second robot stands facing the first, its frame turned 180°.
+#[tokio::test(start_paused = true)]
+async fn two_robots_pick_from_one_belt_with_an_encoder() {
+    let (_dir, sims, engine) = engine_with_sims().await;
+    let mut robots = Vec::new();
+    for _ in 0..2 {
+        let robot = engine
+            .start_demo(Some(LINE_ROBOT.into()), CommandOrigin::Manual)
+            .await
+            .expect("robot connects");
+        send(&engine, &robot.config.id, "G28").await;
+        robots.push(robot.config.id.clone());
+    }
+    let conveyor = engine
+        .start_demo(Some("x-conveyor".into()), CommandOrigin::Manual)
+        .await
+        .expect("conveyor connects")
+        .config
+        .id;
+    let encoder = engine
+        .start_demo(Some("x-encoder".into()), CommandOrigin::Manual)
+        .await
+        .expect("encoder connects")
+        .config
+        .id;
+    let (conveyor_sim, encoder_sim) = (sims.nth(2), sims.nth(3));
+    // The encoder's wheel rides on the belt the conveyor drives.
+    let coupled = Arc::new(AtomicBool::new(true));
+    let coupling = {
+        let (coupled, conveyor_sim, encoder_sim) =
+            (coupled.clone(), conveyor_sim.clone(), encoder_sim.clone());
+        tokio::spawn(async move {
+            while coupled.load(Ordering::Relaxed) {
+                let speed = conveyor_sim.snapshot()["velocity"].as_f64().unwrap_or(0.0);
+                encoder_sim.set_input("belt", speed).expect("belt speed");
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+    };
+    let (surface, safe_z) = LINE_HEIGHTS;
+    let truth = encoder_sim.clone();
+    let world = World::new(
+        surface - 3.0,
+        3.0,
+        [1.0, 0.0],
+        Box::new(move || truth.snapshot()["belt"]["travel"].as_f64().unwrap_or(0.0)),
+    );
+    let vacuum: fn(&serde_json::Value) -> bool =
+        |s| s["outputs"]["tool"].as_bool().unwrap_or(false);
+    // Robot 0 at the world origin; robot 1 420 mm further along, facing it.
+    let stands = [
+        Stand {
+            sim: sims.nth(0),
+            origin: [0.0, 0.0],
+            turn: 0.0,
+            vacuum,
+        },
+        Stand {
+            sim: sims.nth(1),
+            origin: [420.0, 0.0],
+            turn: 180.0,
+            vacuum,
+        },
+    ];
+    // The camera looks straight down at the belt 450 mm before robot 0.
+    let watched = [-450.0, 0.0];
+    let camera = Pinhole::looking_at(
+        [800, 600],
+        Pinhole::focal_for([800, 600], 300.0, 400.0),
+        [watched[0], watched[1], world.top() + 400.0],
+        [watched[0], watched[1], world.top()],
+        [0.0, 1.0, 0.0],
+    );
+    let view = add_camera(&engine, "cell:line", "Line camera", &world, camera, |p| {
+        if p[1].abs() <= 80.0 {
+            BELT
+        } else {
+            TABLE
+        }
+    });
+    let mut job = engine
+        .vision_save_job(
+            VisionJob {
+                name: "Line".into(),
+                camera: Some("cell:line".into()),
+                belt: Some(Belt {
+                    velocity: [80.0, 0.0],
+                    encoder: Some(encoder.clone()),
+                    encoder_scale: 1.0,
+                    conveyor: None,
+                }),
+                ..VisionJob::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("job made");
+    let kinds = [
+        ("Red", Shape::Disc(24.0), RED),
+        ("Blue", Shape::Bar(36.0, 14.0), BLUE),
+    ];
+    let samples = [[watched[0] - 60.0, -20.0], [watched[0] + 50.0, 30.0]];
+    for (k, at) in samples.iter().enumerate() {
+        world.add(k, kinds[k].1, kinds[k].2, *at, 15.0, true);
+    }
+    teach(
+        &engine,
+        &mut job,
+        &view,
+        world.top(),
+        &[("Red", samples[0], 24.0), ("Blue", samples[1], 38.0)],
+    )
+    .await;
+    world.parts.lock().unwrap().clear();
+
+    // Calibration: marks under the camera, one picture; the conveyor carries them to each
+    // robot in turn (position moves), each robot touches them, and one again further on.
+    for line in ["M310 1", "M315 A500"] {
+        send(&engine, &conveyor, line).await;
+    }
+    let offsets = [
+        [-100.0, -50.0],
+        [100.0, -55.0],
+        [105.0, 55.0],
+        [-95.0, 50.0],
+        [40.0, -10.0],
+        [0.0, 20.0],
+    ];
+    let travel0 = (world.travel)();
+    for o in offsets {
+        world
+            .marks
+            .lock()
+            .unwrap()
+            .push(([watched[0] + o[0], watched[1] + o[1]], travel0));
+    }
+    let picture = engine
+        .vision_frame(&job.id, FrameOptions::default())
+        .await
+        .expect("a picture");
+    let belt_image = picture.belt.expect("the picture knows where the belt was");
+    let pictured: Vec<CalibrationPoint> = offsets
+        .iter()
+        .enumerate()
+        .map(|(n, o)| CalibrationPoint {
+            image: click(
+                view.camera
+                    .project([watched[0] + o[0], watched[1] + o[1], world.top()])
+                    .unwrap(),
+                n,
+            ),
+            belt_image: Some(belt_image),
+            check: n == offsets.len() - 1,
+            ..Default::default()
+        })
+        .collect();
+    let mark_now = |n: usize| {
+        let marks = world.marks.lock().unwrap();
+        let (at, then) = marks[n];
+        world.carried(at, then, (world.travel)())
+    };
+    let touch = |r: usize, n: usize| {
+        let (engine, robot, top) = (engine.clone(), robots[r].clone(), world.top());
+        let target = stands[r].to_robot(mark_now(n));
+        async move {
+            send(
+                &engine,
+                &robot,
+                &format!("G01 X{:.3} Y{:.3} Z{safe_z} F300", target[0], target[1]),
+            )
+            .await;
+            send(&engine, &robot, &format!("G01 Z{top}")).await;
+            let at = robot_xy(&engine, &robot);
+            send(&engine, &robot, &format!("G01 Z{safe_z}")).await;
+            at
+        }
+    };
+    let belt_now = || async {
+        engine
+            .vision_belt_position(&job.id)
+            .await
+            .unwrap()
+            .expect("the encoder reports")
+    };
+    let mut fits = Vec::new();
+    for (r, carry) in [(0usize, 450.0), (1, 870.0)] {
+        // "Use the marks of robot 0": the same picture, touched by this robot.
+        send(&engine, &conveyor, &format!("M312 {carry}")).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut points = pictured.clone();
+        for (n, point) in points.iter_mut().enumerate() {
+            point.robot = touch(r, n).await;
+            point.belt_robot = Some(belt_now().await);
+        }
+        send(&engine, &conveyor, &format!("M312 {}", carry + 80.0)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let again = TouchAgain {
+            point: 0,
+            robot: touch(r, 0).await,
+            belt: belt_now().await,
+        };
+        let calibration = engine
+            .vision_set_calibration(
+                "cell:line",
+                Calibration {
+                    points,
+                    robot: Some(robots[r].clone()),
+                    image_size: Some([800, 600]),
+                    again: Some(again),
+                    ..Calibration::default()
+                },
+                CommandOrigin::Manual,
+            )
+            .expect("calibrated");
+        let fit = calibration.fit.expect("a fit");
+        println!(
+            "robot {r}: {:?} rms {:.3} mm, check {:?} mm, belt {:.4?}",
+            fit.kind, fit.rms_mm, fit.check_max_mm, fit.belt
+        );
+        assert!(fit.check_max_mm.unwrap() < 1.0, "{fit:?}");
+        fits.push(fit);
+    }
+    world.marks.lock().unwrap().clear();
+    // Each robot sees the belt run its own way: +X for robot 0, −X for robot 1.
+    let (way0, way1) = (fits[0].belt.unwrap(), fits[1].belt.unwrap());
+    assert!(
+        (way0[0] - 1.0).abs() < 0.005 && way0[1].abs() < 0.005,
+        "{way0:?}"
+    );
+    assert!(
+        (way1[0] + 1.0).abs() < 0.005 && way1[1].abs() < 0.005,
+        "{way1:?}"
+    );
+    assert_eq!(engine.vision_state().setups.len(), 2);
+
+    // Production: the belt runs at 80 mm/s; robot 0 takes the red parts, robot 1 the blue.
+    let ids: Vec<u32> = job.parts.iter().map(|p| p.id).collect();
+    let bins = [
+        stands[0].to_robot([-60.0, -130.0]),
+        stands[1].to_robot([480.0, 130.0]),
+    ];
+    let each = 4;
+    let pick = |r: usize, kind: u32, area: [f64; 4]| {
+        format!(
+            r#"; robot {r}: the parts of kind {kind}, in its own coordinates (variables are shared
+; by all programs: each robot has its own)
+G01 Z{safe_z} F600
+#Picked{r} = 0
+WHILE #Picked{r} < {each}
+    claimObject("Line", #P{r}, "robot{r}", {a0}, {a1}, {a2}, {a3}, {kind})
+    IF #P{r}.Found == 1
+        SYNC #P{r}.Belt AT #P{r}.Time
+        G01 X[#P{r}.X] Y[#P{r}.Y] Z{safe_z}
+        G01 Z{pick_z}
+        {grip_on}
+        G04 P80
+        G01 Z{safe_z}
+        SYNC OFF
+        completeObject("Line", #P{r}.UID, "robot{r}")
+        G01 X{bx:.3} Y{by:.3}
+        {grip_off}
+        G04 P50
+        #Picked{r} = #Picked{r} + 1
+    ELSE
+        delay(20)
+    ENDIF
+ENDWHILE
+"#,
+            a0 = area[0],
+            a1 = area[1],
+            a2 = area[2],
+            a3 = area[3],
+            pick_z = world.top() - 0.5,
+            bx = bins[r][0],
+            by = bins[r][1],
+            grip_on = LINE_GRIP.0,
+            grip_off = LINE_GRIP.1,
+        )
+    };
+    let done = Arc::new(AtomicBool::new(false));
+    let physics = world.run(stands.to_vec(), done.clone());
+    for line in ["M310 2", "M311 80"] {
+        send(&engine, &conveyor, line).await;
+    }
+    let line = {
+        let world = world.clone();
+        tokio::spawn(async move {
+            for n in 0..2 * each {
+                let kind = n % 2;
+                let across = [-40.0, 25.0, 0.0, 45.0, -20.0, 10.0, 35.0, -45.0][n];
+                world.add(
+                    kind,
+                    kinds[kind].1,
+                    kinds[kind].2,
+                    [-720.0, across],
+                    23.0 * n as f64,
+                    true,
+                );
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+            }
+        })
+    };
+    let look = start(
+        &engine,
+        "Look",
+        "LABEL LOOK\ncaptureAndDetect(\"Line\")\ndelay(100)\nJUMP LOOK\n",
+        None,
+    );
+    let programs = [
+        start(
+            &engine,
+            "Robot 0",
+            &pick(0, ids[0], [-130.0, 60.0, -80.0, 80.0]),
+            Some(&robots[0]),
+        ),
+        start(
+            &engine,
+            "Robot 1",
+            &pick(1, ids[1], [-60.0, 130.0, -80.0, 80.0]),
+            Some(&robots[1]),
+        ),
+    ];
+    let workers = ended(&engine, &[&programs[0], &programs[1]], 120).await;
+    engine.stop_program(&look).await.expect("the pictures stop");
+    line.await.unwrap();
+    done.store(true, Ordering::Relaxed);
+    coupled.store(false, Ordering::Relaxed);
+    physics.await.unwrap();
+    coupling.await.unwrap();
+    for worker in &workers {
+        assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
+    }
+    let grabs = world.grabs();
+    println!("grabs {grabs:.3?}");
+    assert!(
+        world.misses.lock().unwrap().is_empty(),
+        "{:?}",
+        world.misses.lock().unwrap()
+    );
+    assert_eq!(grabs.len(), 2 * each);
+    let worst = grabs.iter().map(|g| g.off_mm).fold(0.0, f64::max);
+    println!("worst pick {worst:.3} mm");
+    assert!(worst < 2.0, "a part was taken {worst:.2} mm off its centre");
+    let world_bins = [[-60.0, -130.0], [480.0, 130.0]];
+    for part in world.parts.lock().unwrap().iter() {
+        let at = part.placed.expect("every part was picked");
+        let bin = world_bins[part.kind];
+        assert!((at[0] - bin[0]).hypot(at[1] - bin[1]) < 0.5, "{part:?}");
+    }
+    for grab in &grabs {
+        let kind = world.parts.lock().unwrap()[grab.part].kind;
+        assert_eq!(grab.robot, kind, "each robot takes its own kind");
+    }
+    engine.shutdown().await;
+}

@@ -583,6 +583,9 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         Ok(measured) => assert!(measured["velocity"][0].is_number(), "{measured}"),
         Err(error) => assert_eq!(error["code"], "invalidArgument", "{error}"),
     }
+    // A steady belt's position is its speed times the time it has run.
+    let position = shell.ok("vision_belt_position", json!({ "job": belt["id"] }));
+    assert!(position.is_number(), "{position}");
     let job_id = practice["id"].as_str().expect("job id").to_string();
     let state = shell.ok("vision_state", json!({}));
     assert_eq!(state["cameras"][0]["kind"], "simulated");

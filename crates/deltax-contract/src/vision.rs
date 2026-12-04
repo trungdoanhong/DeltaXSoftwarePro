@@ -42,6 +42,28 @@ pub struct CalibrationPoint {
     /// A check point is not used for the fit: it only measures the error.
     #[serde(default)]
     pub check: bool,
+    /// For a mark that rode the belt from the camera to the robot: how far the belt had run
+    /// (belt mm, as the vision job follows it) when the picture was taken…
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub belt_image: Option<f64>,
+    /// …and when the robot touched the mark. With both, `robot` is where the mark was when
+    /// touched; [`Calibration::again`] gives the way the belt carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub belt_robot: Option<f64>,
+}
+
+/// One mark touched a second time after the belt carried it further: how the belt moves in
+/// robot coordinates.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TouchAgain {
+    /// Index in [`Calibration::points`] of the mark (touched first at its `robot`,
+    /// `belt_robot`).
+    pub point: usize,
+    /// Where it was the second time, robot mm.
+    pub robot: [f64; 2],
+    /// How far the belt had run then, belt mm.
+    pub belt: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -82,6 +104,11 @@ pub struct CalibrationFit {
     /// or the printer scaled the board.
     #[serde(default)]
     pub board_scale: Option<f64>,
+    /// With marks that rode the belt: robot mm per belt mm, the way the belt carries parts
+    /// (its direction, and a length near 1). The matrix gives where a part was when its
+    /// picture was taken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub belt: Option<[f64; 2]>,
 }
 
 /// A printed chessboard: `cols` × `rows` inner corners (where four squares meet).
@@ -140,6 +167,10 @@ pub struct Calibration {
     /// 2 or more marks that place the table in robot coordinates.
     #[serde(default)]
     pub board: Option<BoardCalibration>,
+    /// For marks that rode the belt (a camera the robot cannot reach): one of them touched
+    /// again further along.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<TouchAgain>,
     /// Worked out by the core from `points` (and `board`); `None` with fewer than 2 fit points.
     #[serde(default)]
     pub fit: Option<CalibrationFit>,
@@ -306,9 +337,15 @@ pub struct Belt {
     #[serde(default)]
     pub encoder: Option<DeviceId>,
     /// Belt mm per encoder unit: 1 when the encoder is set up in mm, −1 when it counts
-    /// down while the belt runs along `velocity`.
+    /// down while the belt runs along `velocity`. Also used for `conveyor`: belt mm per
+    /// conveyor speed unit.
     #[serde(default = "one")]
     pub encoder_scale: f64,
+    /// With no encoder: the X Conveyor (device id) that runs this belt, at the speeds the
+    /// app gives it (`M311`, ramped at the `M315 A` acceleration). The app follows the belt
+    /// from those speeds. `None` (and no encoder): the belt runs steadily at `velocity`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conveyor: Option<DeviceId>,
 }
 
 fn one() -> f64 {
@@ -410,6 +447,10 @@ pub struct VisionFrame {
     /// The camera has a calibration, so `found` carries robot coordinates.
     pub calibrated: bool,
     pub captured_ms: u64,
+    /// How far the job's belt had run when the picture was taken (belt mm); `None` without a
+    /// belt or when it is not known. Marks clicked on this picture keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub belt: Option<f64>,
 }
 
 /// A box drawn around one sample part, frame pixels.

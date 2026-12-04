@@ -11,9 +11,9 @@ use crate::shared::Shared;
 use crate::tuning::{QUEUE_LIMIT, SETTLE_QUIET};
 use deltax_contract::{
     now_ms, CommandClass, CommandId, CommandOrigin, CommandRecord, CommandState, Completion,
-    ConnectionState, DeviceAction, DeviceConfig, DeviceId, DeviceIdentity, DeviceInfo, DeviceState,
-    EncodeCtx, Error, ErrorCode, LineClass, LinkConfig, LogDir, Outgoing, Protocol, QueueInfo,
-    Result, SafetySettings,
+    ConnectionState, ConveyorMode, DeviceAction, DeviceConfig, DeviceId, DeviceIdentity,
+    DeviceInfo, DeviceState, EncodeCtx, Error, ErrorCode, LineClass, LinkConfig, LogDir, Outgoing,
+    Protocol, QueueInfo, Result, SafetySettings,
 };
 use parking_lot::Mutex;
 use std::collections::VecDeque;
@@ -64,6 +64,8 @@ pub(crate) struct Core {
     pub(crate) flush_scheduled: bool,
     /// Recent encoder reports, stamped on the device clock.
     pub(crate) encoder_track: crate::encoder::EncoderTrack,
+    /// A conveyor's run, worked out from the speeds the app gave it.
+    pub(crate) belt_model: crate::belt_model::BeltModel,
 }
 
 impl Core {
@@ -83,7 +85,22 @@ impl Core {
             last_emit_at: None,
             flush_scheduled: false,
             encoder_track: Default::default(),
+            belt_model: Default::default(),
         }
+    }
+
+    /// Bring the belt model up to date with what the conveyor state says now.
+    pub(crate) fn observe_belt(&mut self, clock: f64) {
+        let Some(conveyor) = &self.state.conveyor else {
+            return;
+        };
+        let target = match conveyor.mode {
+            // A velocity run heads for the speed acknowledged last; a stopped belt for 0.
+            ConveyorMode::Velocity | ConveyorMode::Input | ConveyorMode::Unknown => conveyor.speed,
+            // Position moves and the other modes are not followed.
+            _ => None,
+        };
+        self.belt_model.heads_for(clock, target, conveyor.accel);
     }
 
     pub(crate) fn snapshot(&self) -> DeviceInfo {
@@ -594,6 +611,8 @@ impl Shared {
                     .follow_up(&core.state, &flight.pending.out.line, &safety);
             }
         }
+        let clock = self.clock_s();
+        core.observe_belt(clock);
         self.queue_follow_up(core, follow_up);
         let group = flight.pending.group;
         let record = self.finalize(flight.pending, state, error);
@@ -741,6 +760,8 @@ impl Shared {
                 count += 1;
             }
             protocol.on_uncertain(&mut core.state);
+            let clock = self.clock_s();
+            core.observe_belt(clock);
             let live = core.live.as_mut()?;
             live.stop_requested += 1;
             live.stop_origin = origin.clone();

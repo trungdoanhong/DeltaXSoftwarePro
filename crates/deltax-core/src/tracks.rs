@@ -50,11 +50,45 @@ pub(crate) struct Sighted {
     pub confidence: f64,
 }
 
-/// A rectangle programs give: X from..to, Y from..to (mm).
+/// From the table's coordinates (those of the robot of the camera's first calibration) to
+/// another robot's: `[x', y'] = M · [x, y, 1]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Plane(pub [[f64; 3]; 2]);
+
+impl Plane {
+    pub fn apply(&self, p: [f64; 2]) -> [f64; 2] {
+        let m = &self.0;
+        [
+            m[0][0] * p[0] + m[0][1] * p[1] + m[0][2],
+            m[1][0] * p[0] + m[1][1] * p[1] + m[1][2],
+        ]
+    }
+
+    /// A direction or a velocity (no shift).
+    pub fn turn(&self, v: [f64; 2]) -> [f64; 2] {
+        let m = &self.0;
+        [
+            m[0][0] * v[0] + m[0][1] * v[1],
+            m[1][0] * v[0] + m[1][1] * v[1],
+        ]
+    }
+
+    /// How far the other robot's frame is turned from the table's, degrees.
+    pub fn degrees(&self) -> f64 {
+        let m = &self.0;
+        // The mean of where X and Y go: a plain turn when the two frames are alike.
+        (m[1][0] - m[0][1]).atan2(m[0][0] + m[1][1]).to_degrees()
+    }
+}
+
+/// A rectangle programs give: X from..to, Y from..to (mm), in the coordinates of the robot
+/// that asks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Area {
     pub x: [f64; 2],
     pub y: [f64; 2],
+    /// The asking robot's frame, when it is not the table's.
+    pub to_robot: Option<Plane>,
 }
 
 impl Area {
@@ -62,10 +96,18 @@ impl Area {
         Self {
             x: [f64::NEG_INFINITY, f64::INFINITY],
             y: [f64::NEG_INFINITY, f64::INFINITY],
+            to_robot: None,
         }
     }
 
+    #[cfg(test)]
+    pub fn holds_for_test(&self, p: [f64; 2]) -> bool {
+        self.holds(p)
+    }
+
+    /// `p` in the table's coordinates.
     fn holds(&self, p: [f64; 2]) -> bool {
+        let p = self.to_robot.map_or(p, |plane| plane.apply(p));
         let within =
             |v: f64, range: [f64; 2]| v >= range[0].min(range[1]) && v <= range[0].max(range[1]);
         within(p[0], self.x) && within(p[1], self.y)
@@ -609,6 +651,7 @@ mod tests {
     const ALL: Area = Area {
         x: [-1000.0, 1000.0],
         y: [-1000.0, 1000.0],
+        to_robot: None,
     };
 
     #[test]
@@ -719,6 +762,7 @@ mod tests {
         let narrow = Area {
             x: [0.0, 100.0],
             y: [-60.0, 60.0],
+            to_robot: None,
         };
         assert!(table.claim("c", &narrow, Some(1), 30.0, 0.0, 1.0).is_none());
         // The belt carries part 1 into the area: now it is c's.

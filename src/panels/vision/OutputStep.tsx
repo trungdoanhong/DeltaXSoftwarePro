@@ -29,7 +29,10 @@ export function OutputStep({ job, revision, saveJob }: Props) {
   const [result, setResult] = useState<Detection | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   // Devices that report an encoder position: an X Encoder, or an X Conveyor's own input.
-  const encoders = useDevices().filter((d) => d.state.encoder || d.config.kind === "encoder");
+  const devices = useDevices();
+  const encoders = devices.filter((d) => d.state.encoder || d.config.kind === "encoder");
+  // Conveyors the app runs: without an encoder, the belt is followed from the speeds it gives.
+  const conveyors = devices.filter((d) => d.config.kind === "conveyor");
   const saveBelt = (belt: Belt) => saveJob({ ...job, belt });
 
   useEffect(() => {
@@ -111,20 +114,35 @@ export function OutputStep({ job, revision, saveJob }: Props) {
               <select
                 id="vis-encoder"
                 className="select"
-                value={job.belt.encoder ?? ""}
-                onChange={(e) => saveBelt({ ...job.belt!, encoder: e.target.value || null })}
+                value={job.belt.encoder ? `enc:${job.belt.encoder}` : job.belt.conveyor ? `conv:${job.belt.conveyor}` : ""}
+                onChange={(e) => {
+                  const [kind, id] = [e.target.value.split(":")[0], e.target.value.slice(e.target.value.indexOf(":") + 1)];
+                  saveBelt({
+                    ...job.belt!,
+                    encoder: kind === "enc" ? id : null,
+                    conveyor: kind === "conv" ? id : null,
+                  });
+                }}
               >
                 <option value="">{t("vision.output.encoder.none")}</option>
                 {encoders.map((d) => (
-                  <option key={d.config.id} value={d.config.id}>
+                  <option key={`enc:${d.config.id}`} value={`enc:${d.config.id}`}>
                     {d.config.name}
                   </option>
                 ))}
                 {job.belt.encoder && !encoders.some((d) => d.config.id === job.belt!.encoder) ? (
-                  <option value={job.belt.encoder}>{job.belt.encoder}</option>
+                  <option value={`enc:${job.belt.encoder}`}>{job.belt.encoder}</option>
+                ) : null}
+                {conveyors.map((d) => (
+                  <option key={`conv:${d.config.id}`} value={`conv:${d.config.id}`}>
+                    {t("vision.output.encoder.conveyor", { name: d.config.name })}
+                  </option>
+                ))}
+                {job.belt.conveyor && !conveyors.some((d) => d.config.id === job.belt!.conveyor) ? (
+                  <option value={`conv:${job.belt.conveyor}`}>{t("vision.output.encoder.conveyor", { name: job.belt.conveyor })}</option>
                 ) : null}
               </select>
-              {job.belt.encoder ? (
+              {job.belt.encoder || job.belt.conveyor ? (
                 <span className="row small">
                   <span>{t("vision.output.encoder.scale")}</span>
                   <CommitNumber
@@ -140,7 +158,11 @@ export function OutputStep({ job, revision, saveJob }: Props) {
               ) : null}
             </div>
             <p className="vis-note">
-              {job.belt.encoder ? t("vision.output.encoder.hint") : t("vision.output.encoder.noneHint")}
+              {job.belt.encoder
+                ? t("vision.output.encoder.hint")
+                : job.belt.conveyor
+                  ? t("vision.output.encoder.conveyorHint")
+                  : t("vision.output.encoder.noneHint")}
             </p>
           </>
         ) : null}

@@ -88,6 +88,7 @@ fn parts_are_found_where_they_are() {
                 image: [u.round(), v.round()],
                 robot,
                 check,
+                ..Default::default()
             }
         })
         .collect();

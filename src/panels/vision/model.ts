@@ -4,6 +4,7 @@ import type {
   Belt,
   Calibration,
   CalibrationFit,
+  CalibrationPoint,
   CameraSetup,
   FoundPart,
   TeachBox,
@@ -28,7 +29,7 @@ export function fitQuality(fit: CalibrationFit): Quality {
 }
 
 export function fitPointCount(calibration: Calibration | null | undefined): number {
-  return calibration ? calibration.points.filter((p) => !p.check).length : 0;
+  return calibration ? calibration.points.filter((p) => !p.check && !waitingMark(p)).length : 0;
 }
 
 /** How many more fit points a calibration needs before it gives robot positions. */
@@ -36,9 +37,35 @@ export function pointsNeeded(calibration: Calibration | null | undefined): numbe
   return Math.max(0, 2 - fitPointCount(calibration));
 }
 
+/** The camera's first calibration: parts are listed in its robot's coordinates. */
 export function setupOf(job: VisionJob | null | undefined, setups: readonly CameraSetup[]): CameraSetup | undefined {
   return job?.camera ? setups.find((s) => s.camera === job.camera) : undefined;
 }
+
+/** Two calibrations of one camera are for the same robot (one without a robot stands for any). */
+export function sameRobot(a: Calibration, b: Calibration): boolean {
+  return !a.robot || !b.robot || a.robot.toLowerCase() === b.robot.toLowerCase();
+}
+
+/** The calibration of `camera` for `robot`, when it has one. */
+export function calibrationFor(setups: readonly CameraSetup[], camera: string, robot: string | null): Calibration | undefined {
+  const all = setups.filter((s) => s.camera === camera).map((s) => s.calibration);
+  if (!robot) return all[0];
+  return all.find((c) => c.robot?.toLowerCase() === robot.toLowerCase()) ?? all.find((c) => !c.robot);
+}
+
+/** `setups` with `saved` in place of the calibration it replaces (one per camera and robot). */
+export function replaceSetup(setups: readonly CameraSetup[], camera: string, saved: Calibration): CameraSetup[] {
+  const same = (s: CameraSetup) => s.camera === camera && sameRobot(s.calibration, saved);
+  const at = setups.findIndex(same);
+  const rest = setups.filter((s) => !same(s));
+  if (saved.points.length === 0 && saved.board === null) return rest;
+  const setup = { camera, calibration: saved };
+  return at < 0 ? [...rest, setup] : [...rest.slice(0, at), setup, ...rest.slice(at)];
+}
+
+/** Marks clicked on a picture of the belt, not touched by the robot yet. */
+export const waitingMark = (p: CalibrationPoint) => p.beltImage != null && p.beltRobot == null;
 
 /**
  * The state of the five steps. `pictureFailed` is true while the camera gives no picture.

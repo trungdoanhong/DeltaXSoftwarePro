@@ -226,6 +226,7 @@ async fn an_encoder_keeps_the_picks_on_a_belt_slower_than_set() {
         velocity: [30.0, 0.0],
         encoder: Some(conveyor.config.id.clone()),
         encoder_scale: 1.0,
+        conveyor: None,
     });
     engine
         .vision_save_job(job, CommandOrigin::Manual)

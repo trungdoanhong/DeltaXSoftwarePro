@@ -21,6 +21,8 @@ mod vision_ext;
 
 pub use deltax_contract as contract;
 pub use deltax_contract::*;
+/// Picture drawing for virtual cells (tests and layouts tried without a camera).
+pub use deltax_vision as vision;
 
 use deltax_device::DeviceManager;
 use deltax_gscript::{RunRequest, RuntimeContext, WorkerPool};
@@ -776,12 +778,25 @@ impl Engine {
 
     /// Take a picture for a job and look for its parts.
     pub async fn vision_frame(&self, job: &str, options: FrameOptions) -> Result<VisionFrame> {
-        let (vision, job, tool) = (
+        let (vision, name, tool) = (
             self.vision.clone(),
             job.to_string(),
             vision_ext::sim_tool(&self.devices),
         );
-        vision_ext::blocking(move || vision.frame(&job, options, tool)).await
+        // The belt is made ready first: an encoder turned on now has not reported yet.
+        let ride = self.scripts.ready_belt(job).await;
+        let (mut frame, at) =
+            vision_ext::blocking(move || vision.frame_stamped(&name, options, tool)).await?;
+        frame.belt = ride.and_then(|ride| self.scripts.run_at(&ride, at));
+        Ok(frame)
+    }
+
+    /// How far the belt of vision job `job` has run now (belt mm): what the robot's touch of
+    /// a calibration mark on the belt keeps. `None` without a belt, or when it is not known.
+    pub async fn vision_belt_position(&self, job: &str) -> Result<Option<f64>> {
+        self.vision.job(job)?;
+        let ride = self.scripts.ready_belt(job).await;
+        Ok(ride.and_then(|ride| self.scripts.run_at(&ride, tokio::time::Instant::now())))
     }
 
     /// What the sample inside the box would be as a part of the job. Saves nothing.
@@ -844,6 +859,12 @@ impl Engine {
         at: tokio::time::Instant,
     ) -> Vec<deltax_vision::belt::BeltPart> {
         self.vision.belt_parts(at)
+    }
+
+    /// Add a camera drawn by a virtual cell: it shows in Vision like any camera, and its
+    /// pictures are stamped with the moment they show.
+    pub fn add_virtual_camera(&self, id: &str, name: &str, source: deltax_vision::CameraSource) {
+        self.vision.add_virtual_camera(id, name, source);
     }
 
     /// Make the ready-made job on the practice camera (parts taught, camera calibrated);

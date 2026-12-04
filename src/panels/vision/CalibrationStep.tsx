@@ -2,24 +2,42 @@
 // robot themselves (jog, or by hand); this step only reads where it is. The calibration
 // belongs to the camera and is kept in pixels of the raw picture. With a printed
 // chessboard, one picture maps the camera onto the table (tilt and lens included) and two
-// marks are enough to place the table in robot coordinates. OWNER: ui-vision.
+// marks are enough to place the table in robot coordinates. A camera the robot cannot reach
+// (upstream of it, over a belt) is calibrated with marks that ride the belt: clicked on one
+// picture, carried to the robot, touched, and one touched again further along. Every robot
+// keeps its own calibration with the camera. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, BoardSpec, Calibration, CalibrationPoint, CameraInfo, VisionFrame } from "../../api/types";
+import type {
+  ApiError,
+  BoardSpec,
+  Calibration,
+  CalibrationPoint,
+  CameraInfo,
+  DeviceInfo,
+  VisionFrame,
+  VisionJob,
+} from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { Segmented } from "../../components/Segmented";
 import { formatCoord } from "../../components/format";
 import { NumberField } from "../../components/NumberField";
 import { useT } from "../../i18n";
-import { useDevices } from "../../store/app";
-import { useUi } from "../../store/ui";
 import { CommitNumber } from "./fields";
-import { emptyCalibration, fitPointCount, fitQuality, pointsNeeded } from "./model";
+import { beltMoves, emptyCalibration, fitPointCount, fitQuality, pointsNeeded, waitingMark } from "./model";
 
 interface Props {
+  job: VisionJob;
+  /** The calibration of the chosen robot with the job's camera. */
   calibration: Calibration | undefined;
+  /** The camera's calibrations for the other robots. */
+  others: Calibration[];
+  /** Connected robots, and the one chosen. */
+  robots: DeviceInfo[];
+  robot: DeviceInfo | undefined;
+  setRobot: (id: string) => void;
   camera: CameraInfo | undefined;
   /** The practice cameras show the chessboard instead of parts. */
   practiceBoard: boolean;
@@ -39,21 +57,22 @@ const mm = (value: number) => `${value.toFixed(2)} mm`;
 const DEFAULT_BOARD: BoardSpec = { cols: 9, rows: 6, squareMm: 15 };
 
 export function CalibrationStep(props: Props) {
-  const { calibration, camera, practiceBoard, setPracticeBoard, frame, pending, setPending, save } = props;
+  const { job, calibration, others, robots, robot, setRobot, camera, practiceBoard, setPracticeBoard, frame, pending, setPending } = props;
   const t = useT();
-  const cal = calibration ?? emptyCalibration();
+  const cal = calibration ?? { ...emptyCalibration(), robot: robot?.config.id ?? null };
+  // Every save is this robot's calibration.
+  const save = (next: Calibration) => props.save({ ...next, robot: robot?.config.id ?? next.robot });
   const [method, setMethod] = useState<"points" | "board">(cal.board ? "board" : "points");
   useEffect(() => {
     if (cal.board) setMethod("board");
   }, [cal.board]);
-  const active = useUi((s) => s.activeDevice);
-  const robots = useDevices().filter((d) => d.config.kind === "robot" && d.connection === "connected");
-  const [picked, setPicked] = useState<string | null>(null);
-  const robot =
-    robots.find((d) => d.config.id === picked) ??
-    robots.find((d) => d.config.id === cal.robot) ??
-    robots.find((d) => d.config.id === active) ??
-    robots[0];
+  // Marks that ride the belt: for a camera the robot cannot reach.
+  const hasBeltMarks = cal.points.some((p) => p.beltImage != null);
+  const [beltMarks, setBeltMarks] = useState(hasBeltMarks);
+  useEffect(() => {
+    if (hasBeltMarks) setBeltMarks(true);
+  }, [hasBeltMarks]);
+  const onBelt = beltMoves(job.belt) && beltMarks;
   const position = robot?.state.robot?.position ?? null;
   const trusted = robot?.state.robot?.positionTrusted ?? false;
 
@@ -75,16 +94,55 @@ export function CalibrationStep(props: Props) {
     change(cal.points.map((p, i) => (i === index ? { ...p, ...patch } : p)));
 
   const add = () => {
-    if (!pending || !frame || x === null || y === null) return;
+    if (!pending || !frame) return;
+    if (!onBelt && (x === null || y === null)) return;
+    if (onBelt && frame.belt == null) return;
     // Points live in pixels of the picture the first point was taken on.
     const k = cal.imageSize ? cal.imageSize[0] / frame.width : 1;
-    const point: CalibrationPoint = { image: [pending[0] * k, pending[1] * k], robot: [x, y], check: false };
-    change([...cal.points, point], {
-      robot: robot?.config.id ?? cal.robot,
-      imageSize: cal.imageSize ?? [frame.width, frame.height],
-    });
+    const image: [number, number] = [pending[0] * k, pending[1] * k];
+    // On the belt the robot touches the mark later, once the belt has carried it over.
+    const point: CalibrationPoint = onBelt
+      ? { image, robot: [0, 0], check: false, beltImage: frame.belt, beltRobot: null }
+      : { image, robot: [x ?? 0, y ?? 0], check: false };
+    change([...cal.points, point], { imageSize: cal.imageSize ?? [frame.width, frame.height] });
     setPending(null);
   };
+
+  // Where the belt is now, for a touch; an error says why it is not known.
+  const [touchError, setTouchError] = useState<ApiError | null>(null);
+  const beltNow = async (): Promise<number | null> => {
+    setTouchError(null);
+    try {
+      const belt = await api.visionBeltPosition(job.id);
+      if (belt === null) setTouchError({ code: "invalidArgument", message: t("vision.calib.belt.unknown") });
+      return belt;
+    } catch (e) {
+      setTouchError(toApiError(e));
+      return null;
+    }
+  };
+  const touch = async (index: number) => {
+    if (!position) return;
+    const belt = await beltNow();
+    if (belt === null) return;
+    edit(index, { robot: [round2(position.x), round2(position.y)], beltRobot: belt });
+  };
+  const touchAgain = async (index: number) => {
+    if (!position) return;
+    const belt = await beltNow();
+    if (belt === null) return;
+    change(cal.points, { again: { point: index, robot: [round2(position.x), round2(position.y)], belt } });
+  };
+  /** Another robot's marks, to be touched again by this one (the same picture). */
+  const copyMarks = (from: Calibration) =>
+    change(
+      from.points.map((p) => ({ image: p.image, check: p.check, robot: [0, 0] as [number, number], beltImage: p.beltImage ?? null, beltRobot: null })),
+      { imageSize: from.imageSize, again: null, board: null },
+    );
+  const touched = cal.points.map((p, i) => ({ p, i })).filter(({ p }) => p.beltRobot != null);
+  const [againAt, setAgainAt] = useState<number | null>(null);
+  const againMark = touched.find(({ i }) => i === againAt)?.i ?? touched[0]?.i ?? null;
+  const sources = others.filter((o) => o.points.some((p) => p.beltImage != null));
 
   const fit = cal.fit;
   const needed = pointsNeeded(cal);
@@ -119,14 +177,28 @@ export function CalibrationStep(props: Props) {
         />
       ) : null}
 
-      <p className="vis-note lead">{t(method === "board" ? "vision.calib.board.marks" : "vision.calib.intro")}</p>
+      {beltMoves(job.belt) ? (
+        <label className="row small" title={t("vision.calib.belt.hint")}>
+          <input
+            type="checkbox"
+            checked={beltMarks}
+            disabled={hasBeltMarks}
+            onChange={(e) => setBeltMarks(e.target.checked)}
+          />
+          {t("vision.calib.belt")}
+        </label>
+      ) : null}
+
+      <p className="vis-note lead">
+        {t(onBelt ? "vision.calib.belt.intro" : method === "board" ? "vision.calib.board.marks" : "vision.calib.intro")}
+      </p>
 
       {robots.length === 0 ? (
         <p className="vis-note">{t("vision.calib.noRobot")}</p>
       ) : (
         <div className="field">
           <label htmlFor="vis-robot">{t("vision.calib.robot")}</label>
-          <select id="vis-robot" className="select" value={robot?.config.id ?? ""} onChange={(e) => setPicked(e.target.value)}>
+          <select id="vis-robot" className="select" value={robot?.config.id ?? ""} onChange={(e) => setRobot(e.target.value)}>
             {robots.map((d) => (
               <option key={d.config.id} value={d.config.id}>
                 {d.config.name}
@@ -139,8 +211,17 @@ export function CalibrationStep(props: Props) {
             </span>
           ) : null}
           {robot && !trusted ? <p className="vis-note warn">{t("vision.calib.untrusted")}</p> : null}
+          {robots.length > 1 ? <p className="small muted">{t("vision.calib.perRobot")}</p> : null}
         </div>
       )}
+
+      {onBelt && cal.points.length === 0
+        ? sources.map((from) => (
+            <button key={from.robot ?? ""} type="button" className="btn sm" onClick={() => copyMarks(from)}>
+              {t("vision.calib.belt.copy", { robot: robots.find((d) => d.config.id === from.robot)?.config.name ?? from.robot ?? "?" })}
+            </button>
+          ))
+        : null}
 
       {pending ? (
         <form
@@ -151,17 +232,25 @@ export function CalibrationStep(props: Props) {
           }}
         >
           <strong>{t("vision.calib.pending", { u: Math.round(pending[0]), v: Math.round(pending[1]) })}</strong>
+          {onBelt ? (
+            frame?.belt == null ? <p className="vis-note warn">{t("vision.calib.belt.unknown")}</p> : null
+          ) : (
+            <div className="row">
+              <span className="label">X</span>
+              <NumberField value={x} onChange={setX} unit="mm" width="104px" label="X" />
+              <span className="label">Y</span>
+              <NumberField value={y} onChange={setY} unit="mm" width="104px" label="Y" />
+            </div>
+          )}
           <div className="row">
-            <span className="label">X</span>
-            <NumberField value={x} onChange={setX} unit="mm" width="104px" label="X" />
-            <span className="label">Y</span>
-            <NumberField value={y} onChange={setY} unit="mm" width="104px" label="Y" />
-          </div>
-          <div className="row">
-            <button type="submit" className="btn primary sm" disabled={x === null || y === null}>
-              {t("vision.calib.addPoint")}
+            <button
+              type="submit"
+              className="btn primary sm"
+              disabled={onBelt ? frame?.belt == null : x === null || y === null}
+            >
+              {t(onBelt ? "vision.calib.belt.addMark" : "vision.calib.addPoint")}
             </button>
-            {position ? (
+            {position && !onBelt ? (
               <button type="button" className="btn sm" onClick={takeRobot}>
                 {t("vision.calib.useRobot")}
               </button>
@@ -184,11 +273,22 @@ export function CalibrationStep(props: Props) {
                 <span className={point.check ? "vis-badge check" : "vis-badge"} title={t("vision.calib.point", { n: i + 1 })}>
                   {i + 1}
                 </span>
-                <CommitNumber value={round2(point.robot[0])} unit="X" width="84px" label={`X ${i + 1}`} onCommit={(v) => v !== null && edit(i, { robot: [v, point.robot[1]] })} />
-                <CommitNumber value={round2(point.robot[1])} unit="Y" width="84px" label={`Y ${i + 1}`} onCommit={(v) => v !== null && edit(i, { robot: [point.robot[0], v] })} />
-                <span className="mono small vis-error" title={t("vision.calib.error")}>
-                  {error === undefined ? "" : mm(error)}
-                </span>
+                {waitingMark(point) ? (
+                  <>
+                    <span className="small muted">{t("vision.calib.belt.waiting")}</span>
+                    <button type="button" className="btn sm primary" disabled={!position} onClick={() => void touch(i)}>
+                      {t("vision.calib.belt.touch")}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <CommitNumber value={round2(point.robot[0])} unit="X" width="84px" label={`X ${i + 1}`} onCommit={(v) => v !== null && edit(i, { robot: [v, point.robot[1]] })} />
+                    <CommitNumber value={round2(point.robot[1])} unit="Y" width="84px" label={`Y ${i + 1}`} onCommit={(v) => v !== null && edit(i, { robot: [point.robot[0], v] })} />
+                    <span className="mono small vis-error" title={t("vision.calib.error")}>
+                      {error === undefined ? "" : mm(error)}
+                    </span>
+                  </>
+                )}
                 <label className="row small" title={t("vision.calib.check.hint")}>
                   <input type="checkbox" checked={point.check} onChange={(e) => edit(i, { check: e.target.checked })} />
                   {t("vision.calib.check")}
@@ -206,6 +306,57 @@ export function CalibrationStep(props: Props) {
             );
           })}
         </ul>
+      ) : null}
+
+      {touchError ? <ErrorNote error={touchError} /> : null}
+
+      {onBelt && touched.length > 0 ? (
+        <div className="card vis-board">
+          <strong>{t("vision.calib.belt.again")}</strong>
+          <p className="vis-note">{t("vision.calib.belt.againHint")}</p>
+          <div className="row vis-wrap">
+            <select
+              className="select"
+              aria-label={t("vision.calib.belt.againMark")}
+              value={againMark ?? ""}
+              onChange={(e) => setAgainAt(Number(e.target.value))}
+            >
+              {touched.map(({ i }) => (
+                <option key={i} value={i}>
+                  {t("vision.calib.point", { n: i + 1 })}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn sm primary"
+              disabled={!position || againMark === null}
+              onClick={() => againMark !== null && void touchAgain(againMark)}
+            >
+              {t("vision.calib.belt.touchAgain")}
+            </button>
+          </div>
+          {cal.again ? (
+            <p className="small mono">
+              {t("vision.calib.belt.againDone", {
+                n: cal.again.point + 1,
+                mm: Math.abs(cal.again.belt - (cal.points[cal.again.point]?.beltRobot ?? cal.again.belt)).toFixed(1),
+              })}
+            </p>
+          ) : null}
+          {fit?.belt ? (
+            <p className="small mono">
+              {t("vision.calib.belt.way", {
+                deg: ((Math.atan2(fit.belt[1], fit.belt[0]) * 180) / Math.PI).toFixed(1),
+                k: Math.hypot(fit.belt[0], fit.belt[1]).toFixed(4),
+              })}
+            </p>
+          ) : cal.again ? (
+            <p className="vis-note warn">{t("vision.calib.belt.noWay")}</p>
+          ) : touched.length >= 2 ? (
+            <p className="vis-note warn">{t("vision.calib.belt.needAgain")}</p>
+          ) : null}
+        </div>
       ) : null}
 
       {fitPointCount(cal) === 2 ? (
@@ -251,7 +402,7 @@ export function CalibrationStep(props: Props) {
       {resized && cal.imageSize ? (
         <p className="vis-note">{t("vision.calib.sizeChanged", { w: cal.imageSize[0], h: cal.imageSize[1] })}</p>
       ) : null}
-      <p className="vis-note">{t("vision.calib.shared")}</p>
+      <p className="vis-note">{t(robots.length > 1 ? "vision.calib.sharedPerRobot" : "vision.calib.shared")}</p>
 
       {cal.points.length > 0 || cal.board ? (
         <div className="row">
@@ -262,7 +413,7 @@ export function CalibrationStep(props: Props) {
             onClick={() => {
               if (!sure) return setSure(true);
               setSure(false);
-              change([], { mirrored: false, board: null });
+              change([], { mirrored: false, board: null, again: null });
             }}
           >
             {sure ? t("vision.calib.clearSure") : t(cal.board ? "vision.calib.clearAll" : "vision.calib.clear")}

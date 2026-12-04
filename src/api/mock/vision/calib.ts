@@ -170,8 +170,40 @@ function fitOnBoard(board: BoardCalibration, points: CalibrationPoint[]): Calibr
 }
 
 export function solved(calibration: Calibration): Calibration {
-  const fit = calibration.board
-    ? fitOnBoard(calibration.board, calibration.points)
-    : fitCalibration(calibration.points, calibration.mirrored);
-  return { ...calibration, fit };
+  // Marks that rode the belt go back to where they were when the picture was taken.
+  const rode = calibration.points.some((p) => p.beltImage != null && p.beltRobot != null);
+  const way = rode ? beltWay(calibration) : null;
+  if (rode && !way) return { ...calibration, fit: null };
+  // A mark clicked but not touched yet waits: left out, its error shows as 0.
+  const waiting = (p: CalibrationPoint) => p.beltImage != null && p.beltRobot == null;
+  const points = calibration.points
+    .filter((p) => !waiting(p))
+    .map((p) =>
+      way && p.beltImage != null && p.beltRobot != null
+        ? { ...p, robot: [p.robot[0] - way[0] * (p.beltRobot - p.beltImage), p.robot[1] - way[1] * (p.beltRobot - p.beltImage)] as [number, number] }
+        : p,
+    );
+  const fit = calibration.board ? fitOnBoard(calibration.board, points) : fitCalibration(points, calibration.mirrored);
+  if (!fit) return { ...calibration, fit: null };
+  let k = 0;
+  const residualsMm = calibration.points.map((p) => (waiting(p) ? 0 : (fit.residualsMm[k++] ?? 0)));
+  return { ...calibration, fit: { ...fit, residualsMm, belt: way } };
+}
+
+/** Shortest belt run between the two touches of one mark, mm. */
+export const SHORTEST_TOUCH_RUN_MM = 20;
+
+/** Shortest move of the tool between the two touches of one mark, mm: else it did not follow it. */
+export const SHORTEST_TOUCH_MOVE_MM = 10;
+
+/** Robot mm per belt mm, from the mark touched twice. */
+export function beltWay(calibration: Calibration): [number, number] | null {
+  const again = calibration.again;
+  const first = again ? calibration.points[again.point] : undefined;
+  if (!again || !first || first.beltRobot == null) return null;
+  const run = again.belt - first.beltRobot;
+  if (!Number.isFinite(run) || Math.abs(run) < SHORTEST_TOUCH_RUN_MM) return null;
+  const moved = [again.robot[0] - first.robot[0], again.robot[1] - first.robot[1]] as const;
+  if (!(Math.hypot(moved[0], moved[1]) >= SHORTEST_TOUCH_MOVE_MM)) return null;
+  return [moved[0] / run, moved[1] / run];
 }

@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 
 /// How far the practice belt has run at a moment, mm; `None` when the source does not know.
 pub type BeltDrive = Arc<dyn Fn(tokio::time::Instant) -> Option<f64> + Send + Sync>;
+/// A camera that is not a device: it draws the picture of a moment itself (a virtual cell).
+pub type CameraSource = Arc<dyn Fn(tokio::time::Instant) -> Frame + Send + Sync>;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -92,6 +94,8 @@ pub struct VisionService {
     last: Mutex<HashMap<String, Arc<Shot>>>,
     /// Decoded picture files, until the file changes.
     files: Mutex<HashMap<String, PictureFile>>,
+    /// Cameras drawn by virtual cells: id → (name, source).
+    virtual_cameras: Mutex<Vec<(String, String, CameraSource)>>,
     #[cfg(feature = "camera")]
     cameras: crate::camera::Cameras,
 }
@@ -113,9 +117,26 @@ impl VisionService {
             frames: AtomicU64::new(0),
             last: Mutex::new(HashMap::new()),
             files: Mutex::new(HashMap::new()),
+            virtual_cameras: Mutex::new(Vec::new()),
             #[cfg(feature = "camera")]
             cameras: crate::camera::Cameras::default(),
         }
+    }
+
+    /// Add a camera drawn by a virtual cell (or replace the one with this id). Its pictures
+    /// are stamped with the moment they show, like the practice belt's.
+    pub fn add_virtual_camera(&self, id: &str, name: &str, source: CameraSource) {
+        let mut cameras = self.virtual_cameras.lock();
+        cameras.retain(|(known, _, _)| known != id);
+        cameras.push((id.to_string(), name.to_string(), source));
+    }
+
+    fn virtual_camera(&self, id: &str) -> Option<CameraSource> {
+        self.virtual_cameras
+            .lock()
+            .iter()
+            .find(|(known, _, _)| known == id)
+            .map(|(_, _, source)| source.clone())
     }
 
     /// The practice scene (tests compare what is found with where its parts are).
@@ -199,6 +220,16 @@ impl VisionService {
                 kind: CameraKind::Simulated,
             },
         ];
+        cameras.extend(
+            self.virtual_cameras
+                .lock()
+                .iter()
+                .map(|(id, name, _)| CameraInfo {
+                    id: id.clone(),
+                    name: name.clone(),
+                    kind: CameraKind::Simulated,
+                }),
+        );
         #[cfg(feature = "camera")]
         cameras.extend(crate::camera::Cameras::list());
         // Picture files and cameras that are unplugged stay listed while a job uses them.
@@ -336,13 +367,21 @@ impl VisionService {
         calibration.updated_ms = Some(now_ms());
         let calibration = calib::solved(calibration);
         let mut inner = self.inner.lock();
-        inner.stored.setups.retain(|s| s.camera != camera);
+        // One calibration per camera and robot: it replaces the one it is for, in its place
+        // (the camera's first stays first: parts are listed in its robot's coordinates).
+        let same = |s: &CameraSetup| s.camera == camera && same_robot(&s.calibration, &calibration);
+        let at = inner.stored.setups.iter().position(same);
+        inner.stored.setups.retain(|s| !same(s));
         // A chessboard alone is kept too: the marks that place it come next.
         if !calibration.points.is_empty() || calibration.board.is_some() {
-            inner.stored.setups.push(CameraSetup {
+            let setup = CameraSetup {
                 camera: camera.to_string(),
                 calibration: calibration.clone(),
-            });
+            };
+            match at {
+                Some(at) => inner.stored.setups.insert(at, setup),
+                None => inner.stored.setups.push(setup),
+            }
         }
         save(&inner)?;
         Ok(calibration)
@@ -380,6 +419,17 @@ impl VisionService {
         options: FrameOptions,
         tool: Option<[f64; 2]>,
     ) -> Result<VisionFrame> {
+        self.frame_stamped(job, options, tool)
+            .map(|(frame, _)| frame)
+    }
+
+    /// [`Self::frame`], and when the picture was taken on tokio's clock.
+    pub fn frame_stamped(
+        &self,
+        job: &str,
+        options: FrameOptions,
+        tool: Option<[f64; 2]>,
+    ) -> Result<(VisionFrame, tokio::time::Instant)> {
         let (job, camera, shot) = self.shoot(job, tool)?;
         let started = Instant::now();
         let fit = self.fit_for(&camera, &shot.frame);
@@ -398,7 +448,7 @@ impl VisionService {
         } else {
             String::new()
         };
-        Ok(VisionFrame {
+        let frame = VisionFrame {
             job: job.id,
             camera,
             frame_id: shot.frame_id,
@@ -411,7 +461,27 @@ impl VisionService {
             clipped: shot.frame.clipped(),
             calibrated: fit.is_some(),
             captured_ms: shot.captured_ms,
-        })
+            belt: None,
+        };
+        Ok((frame, shot.at))
+    }
+
+    /// The first calibration of `camera` (parts are listed in its robot's coordinates), when
+    /// it has one.
+    pub fn calibration(&self, camera: &str) -> Option<Calibration> {
+        self.calibrations(camera).into_iter().next()
+    }
+
+    /// Every calibration of `camera`, one per robot, the first one first.
+    pub fn calibrations(&self, camera: &str) -> Vec<Calibration> {
+        let inner = self.inner.lock();
+        inner
+            .stored
+            .setups
+            .iter()
+            .filter(|s| s.camera == camera)
+            .map(|s| s.calibration.clone())
+            .collect()
     }
 
     /// What the sample inside `sample` would be as a part of `job`, on the picture the user
@@ -634,6 +704,7 @@ impl VisionService {
                 velocity: belt::BELT_VELOCITY,
                 encoder: None,
                 encoder_scale: 1.0,
+                conveyor: None,
             });
             job.output = JobOutput {
                 list: "BeltParts".to_string(),
@@ -685,7 +756,7 @@ impl VisionService {
         // when it arrives (the newest frame it has).
         let before = tokio::time::Instant::now();
         let frame = self.capture(&camera, tool, before)?;
-        let at = if camera == SIM_BELT_CAMERA {
+        let at = if camera == SIM_BELT_CAMERA || self.virtual_camera(&camera).is_some() {
             before
         } else {
             tokio::time::Instant::now()
@@ -726,6 +797,9 @@ impl VisionService {
         }
         if let Some(path) = camera.strip_prefix("file:") {
             return self.picture_file(path);
+        }
+        if let Some(source) = self.virtual_camera(camera) {
+            return Ok(source(at));
         }
         #[cfg(feature = "camera")]
         {
@@ -824,6 +898,15 @@ fn save(inner: &Inner) -> Result<()> {
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, dir.join(FILE))?;
     Ok(())
+}
+
+/// Whether two calibrations of one camera are for the same robot. One made before robots
+/// were told apart (no robot) stands for any.
+fn same_robot(a: &Calibration, b: &Calibration) -> bool {
+    match (a.robot.as_deref(), b.robot.as_deref()) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => true,
+    }
 }
 
 #[cfg(test)]

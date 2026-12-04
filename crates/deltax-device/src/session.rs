@@ -755,6 +755,8 @@ impl Session {
             self.shared
                 .cancel_queue(core, &format!("cancelled: {id} timed out"));
             self.protocol.on_uncertain(&mut core.state);
+            let clock = self.shared.clock_s();
+            core.observe_belt(clock);
             if core.quarantine.is_none() {
                 core.quarantine = Some(format!("no reply to `{line}` within {limit} ms"));
             }
@@ -898,6 +900,7 @@ impl Session {
             // Nothing is known about a device without a session.
             core.state = self.protocol.initial_state();
             core.encoder_track.clear();
+            core.belt_model.clear();
             self.shared.touch(&self.dev, core, true);
         });
         if current.is_some() {
@@ -1005,6 +1008,7 @@ impl Shared {
             core.identity = None;
             core.state = protocol.initial_state();
             core.encoder_track.clear();
+            core.belt_model.clear();
             self.touch(&dev, &mut core, true);
             let (ready_tx, ready_rx) = oneshot::channel();
             let session = Session {

@@ -343,7 +343,9 @@ riding across the picture on a conveyor at 30 mm/s.
 
 ### 1. Image
 
-Choose the camera (a USB or built-in camera, the practice camera, or a picture file). The
+Choose the camera (a USB or built-in camera, the practice camera, or a picture file).
+Industrial cameras on GigE or USB3 Vision (Hikrobot, Basler …) are **not supported yet**: use
+a USB webcam. The
 first time, the system asks whether the app may use the camera: allow it. Check the picture:
 
 - **Sharpness**: turn the lens until edges are crisp.
@@ -370,8 +372,10 @@ and adjust the colour or brightness limits.
 
 ### 3. Calibration
 
-Calibration tells the camera where the robot is. It belongs to the **camera**: every job on
-the same camera shares it.
+Calibration tells the camera where the robot is. It belongs to the **camera and the robot**
+chosen in the **Robot** list: every job on the same camera shares it. When two robots pick
+from one camera, calibrate the camera once with each robot (see *Marks that ride the belt*
+below for a camera the robots cannot reach).
 
 1. Home the robot. Put something pointed in the tool, or use the nozzle.
 2. Jog the tool down onto a mark on the table (a cross on paper works well), at the height
@@ -380,6 +384,10 @@ the same camera shares it.
    Without a robot connected you can type the numbers.
 4. Do this at **four or more** spots spread over the picture, near the corners. Two points
    are the minimum and only work with a camera looking straight down.
+
+Put the marks **at the height of the parts' tops**. A camera looking at an angle sees a
+mark 10 mm lower than the parts several mm to the side of where the part really is, and the
+calibration cannot tell.
 
 The list shows the **error** of every point in mm. A point that stands out was probably
 clicked or typed wrong: delete it and take it again. Tick **Check only** on one extra point
@@ -411,6 +419,31 @@ the square size needs typing. The codes also let the sheet be found when part of
 off or in shadow. The 4 × 4 sheet is small: it places the table well but usually covers too
 little of the picture to measure the lens bend; use the 8 × 8 sheet for that.
 
+**Marks that ride the belt (the robot cannot reach what the camera sees).** A camera beside
+or above the belt upstream of the robot sees parts the robot cannot touch yet. The belt
+carries the marks to the robot instead. Tick **The marks ride the belt** (shown when the job
+has a belt, step 4) and:
+
+1. Stop the belt. Lay four or more marks on it under the camera (dots on a strip of card,
+   as high as the parts' tops), spread across the belt and along it.
+2. Click each mark in the picture and press **Add mark**. The app notes where the belt was.
+3. Run the belt until the marks are under the robot, and stop it. Jog the tool onto each mark
+   and press **Touch** on its row.
+4. Run the belt on by 20 mm or more (more is better), stop it, jog the tool onto one of the
+   marks again, choose it under **Touch one mark again** and press **The tool is on it
+   again**. This tells the app which way, in robot coordinates, the belt carries the parts,
+   and how many robot mm one belt mm is.
+
+The result then shows the belt's direction in robot coordinates. The app uses it in place of
+the direction typed in step 4, so a belt that runs at a slant under the robot is followed
+along its own line. The app has to know where the belt is during all this: give the job an
+encoder or the conveyor that drives the belt (step 4).
+
+**Several robots on one camera.** Choose the other robot in the **Robot** list and touch the
+marks again with it. On a belt, **Use the marks of …** copies the marks clicked for the
+first robot, so only the touches are new. Programs then get the parts in the coordinates of
+the robot they move (see *Several robots on one belt*).
+
 The result also shows the **board scale**: robot mm per board mm. It should be 1.000; far from
 it means the square size typed is wrong or the print was scaled. Parts taught after this
 calibration keep their size in mm, so a part far from a tilted camera (which looks smaller) is
@@ -425,8 +458,9 @@ robot's centre, by X, by Y, or largest first) and, if you want, the most parts t
 
 If the parts ride on a conveyor, tick **The parts ride on a conveyor** and give the belt
 speed along robot X and Y in mm/s (see *Parts on a running conveyor* below). The order
-**Soonest to leave the belt first** then puts first the part that will leave first. If the
-belt has an encoder, choose it under **Encoder on the belt**.
+**Soonest to leave the belt first** then puts first the part that will leave first. Under
+**Belt position from**, choose the belt's encoder, or the X Conveyor that drives it when it
+has no encoder (see below).
 
 ### 5. Run
 
@@ -517,7 +551,20 @@ does exactly this; start it on the practice belt.
 - **Choose the pick window** (`from` … `to`) inside the robot's reach and leave room: the
   robot needs time to get down to the part.
 - Without an encoder the belt must run steadily at the speed given: a belt that speeds up
-  or slows down is not followed.
+  or slows down is not followed, unless the app drives it (below).
+
+**A belt the app runs and stops, without an encoder.** When an X Conveyor drives the belt
+and the program runs and stops it, choose that conveyor under **Belt position from**. The
+app then follows the belt from the speeds it gives it:
+
+- Put the conveyor in speed mode and set its acceleration in the program, so the app knows
+  how fast the belt gets going and stops: `conveyor0 M310 2`, then `conveyor0 M315 A500`.
+- Run and stop the belt **only from programs** (`conveyor0 M311 60`, `conveyor0 M311 0`):
+  while a program runs, commands typed by hand are refused anyway. A speed set on the
+  conveyor's own buttons, or a belt that slips, is not seen.
+- Measured in the simulator: a Delta X 2 with a tilted camera beside a belt running at a
+  25° slant to the robot, stopped and started by the program, picked 10 parts out of 10,
+  the worst 0.37 mm from its centre.
 
 **With an encoder on the belt.** An X Encoder on the belt, or the encoder input of the X
 Conveyor that drives it, tells how far the belt has really moved. Choose it in step 4 under
@@ -595,11 +642,11 @@ ENDWHILE
   the Look program still running?), `ENCODER_NOT_READY` or `ENCODER_STALE` (the belt's
   encoder is not reporting). **Nothing is given unless the status is `READY`**, so a robot
   never goes for a part whose place is only guessed.
-- **The area and the positions are in the coordinates the job was calibrated in**, those of
-  one robot. A second robot that stands 300 mm further along the belt, turned the same way,
-  subtracts that: `G01 X[#P1.X - 300] Y[#P1.Y]`, with its area chosen 300 mm further too.
-  Positions for a robot that is turned differently have to be worked out in the program; the
-  app has no helper for that yet.
+- **Each robot gets the parts in its own coordinates.** Calibrate the camera with every
+  robot (step 3). `claimObject` and `objectsInArea` then take the area in the coordinates of
+  the robot the program moves, and give `X`, `Y`, `A` and `Belt` in them too, however that
+  robot stands or is turned. Without a calibration for a robot, the coordinates of the first
+  calibrated robot are used.
 - **To look without claiming:** `objectsInArea(t, #Zone, minX, maxX, minY, maxY[, type])`
   gives `#Zone.Count` and `#Zone.0.UID`, `.X`, `.Y` …. The whole table shows in the Variables
   list as `#<list>.Count`, `#<list>.0.X` … (the job's list name), and its health as
@@ -613,7 +660,10 @@ ENDWHILE
 
 So far measured on simulators and the practice belt only: two Delta X 3 over one belt
 (30 mm/s), asking for the same area, picked 6 parts in a row, three each, no part twice, each
-within 0.09 mm. **Try it with one real robot first, at a low belt speed with the vacuum
+within 0.09 mm. In a second simulated cell, two Delta X 3 simulators standing differently along an X
+Conveyor with an X Encoder, the camera calibrated with each through marks that rode the belt,
+picked 8 parts out of 8, each robot from its own coordinates, the worst 0.31 mm from its
+centre. **Try it with one real robot first, at a low belt speed with the vacuum
 off, then with two.**
 
 ### Programs from Delta X Software 2

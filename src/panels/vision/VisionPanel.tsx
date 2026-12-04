@@ -9,12 +9,14 @@ import type { CalibrationPoint, TeachBox, TeachProposal, VisionJob, VisionRegion
 import { ErrorNote } from "../../components/ErrorNote";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
-import { ui } from "../../store/ui";
+import { useDevices } from "../../store/app";
+import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
 import { CalibrationStep } from "./CalibrationStep";
 import { CommitText } from "./fields";
 import { ImageStep } from "./ImageStep";
 import {
+  calibrationFor,
   countFound,
   emptyJob,
   firstOpenStep,
@@ -56,6 +58,15 @@ export function VisionPanel(_props: PanelProps) {
   const job = jobs.find((j) => j.id === selected) ?? jobs[0] ?? null;
   const jobId = job?.id ?? null;
   const setup = setupOf(job, vision.state?.setups ?? []);
+  // Calibration: each robot keeps its own with the camera; the step shows the chosen one's.
+  const robots = useDevices().filter((d) => d.config.kind === "robot" && d.connection === "connected");
+  const active = useUi((s) => s.activeDevice);
+  const [calRobot, setCalRobot] = useState<string | null>(null);
+  const calDevice =
+    robots.find((d) => d.config.id === calRobot) ??
+    robots.find((d) => d.config.id === setup?.calibration.robot) ??
+    robots.find((d) => d.config.id === active) ??
+    robots[0];
   // A proposal talks about the picture it was taught on: hold that picture.
   const picture = usePicture(job, live && !proposal, vision.revision, root);
   const frame = picture.frame;
@@ -140,7 +151,11 @@ export function VisionPanel(_props: PanelProps) {
 
   const saveJob = (next: VisionJob) => void vision.saveJob(next);
   const states = stepStates(job, setup, picture.error !== null);
-  const calibration = setup?.calibration;
+  const allCalibrations = job.camera ? (vision.state?.setups ?? []).filter((s) => s.camera === job.camera).map((s) => s.calibration) : [];
+  const calibration =
+    step === "calibration" && job.camera
+      ? calibrationFor(vision.state?.setups ?? [], job.camera, calDevice?.config.id ?? null)
+      : setup?.calibration;
   const found = frame && step !== "calibration" ? frame.found : [];
   const counts = countFound(frame?.found ?? []);
 
@@ -326,7 +341,12 @@ export function VisionPanel(_props: PanelProps) {
           ) : step === "calibration" ? (
             job.camera ? (
               <CalibrationStep
+                job={job}
                 calibration={calibration}
+                others={allCalibrations.filter((c) => c !== calibration)}
+                robots={robots}
+                robot={calDevice}
+                setRobot={setCalRobot}
                 camera={vision.state.cameras.find((c) => c.id === job.camera)}
                 practiceBoard={vision.state?.practiceBoard ?? false}
                 setPracticeBoard={(on) => void vision.practiceBoard(on)}

@@ -114,7 +114,7 @@ Làm sau khi B và C đều đạt.
 | # | Việc làm | Mong đợi | Kết quả |
 |---|---|---|---|
 | D1 | Vision, bước **Output**: tick **The parts ride on a conveyor**. Cho băng tải chạy tốc độ làm việc với vài vật, robot ngoài ảnh, bấm **Measure with the camera** | Vận tốc đo được khớp với số đo ở C2 (trong khoảng 2 %); dòng kết quả cho biết bám được mấy vật | |
-| D2 | **Use this velocity**; chọn encoder ở **Encoder on the belt**, nhập scale từ C5 | Ghi lại các giá trị | |
+| D2 | **Use this velocity**; chọn encoder ở **Belt position from**, nhập scale từ C5 | Ghi lại các giá trị | |
 | D3 | Mở ví dụ *Glue on a moving belt*: sửa `#Belt.X`, `#Belt.Y` theo vận tốc đo ở D1, xem các toạ độ và độ cao có hợp với robot không, đặt `#Checked = 1`. Chạy với keo tắt, không có gì trên băng tải, băng tải 20 mm/s | Bảng điều khiển hiện "Following 20 mm/s"; đầu công tác vẽ hình chữ nhật trong lúc trôi theo băng tải; hết chương trình thì thôi bám | |
 | D4 | **Create a pick program** cho việc băng tải. Z gắp cao hơn vật 20 mm, đầu hút tắt, băng tải 20 mm/s | Đầu công tác xuống đúng phía trên từng vật và đi theo nó. Ghi độ lệch nhìn thấy (mm, sớm hay trễ) | |
 | D5 | Hạ Z, bật đầu hút | Ghi số vật gắp được / tổng số | |
@@ -124,7 +124,9 @@ Làm sau khi B và C đều đạt.
 | D9 | Đang chạy D8, bấm **Stop** chương trình "Look" | Sau khoảng 2 s `#P0.Status` thành `VISION_STALE` và robot không đi gắp nữa; chạy lại "Look" thì gắp tiếp | |
 | D10 | Dạng cũ `G01 … SYNC` (ví dụ trong mục *The older `G01 … SYNC` form*, hoặc chương trình cũ của bạn), một robot, Z cao hơn vật 20 mm, đầu hút tắt, `F` thấp. Trên Delta X 2 phần mềm tự gửi `M204 A1000`, `M205 S20` khi bắt đầu bám | Cuối mỗi lệnh có `SYNC` đầu công tác nằm trên vật. **Ghi độ lệch: bao nhiêu mm, tới sớm hay trễ**, ở hai giá trị `F` khác nhau (đây là số chưa đo trên máy thật: thời gian robot thật đi một đoạn có khớp với cách phần mềm tính hay không) | |
 | D11 | Nếu robot có trục xoay: thêm `W` vào một lệnh đang bám (`G01 X… Y… W90` giữa `SYNC (…)` và `SYNC OFF`) | Đầu công tác xoay trong lúc vẫn bám theo vật | |
-| D12 | Khi có hai robot trên cùng băng tải: mỗi robot một chương trình gắp (`"robot0"`, `"robot1"`), cùng hỏi một vùng; robot thứ hai trừ khoảng cách giữa hai gốc toạ độ | Không vật nào bị hai robot cùng đi gắp; ghi độ lệch của từng robot | |
+| D12 | Khi có hai robot trên cùng băng tải: hiệu chuẩn camera với từng robot (bước **Calibration**, chọn robot ở **Robot**). Mỗi robot một chương trình gắp (`"robot0"`, `"robot1"`, biến riêng `#P0`, `#P1`), vùng hỏi theo toạ độ của chính robot đó | Không vật nào bị hai robot cùng đi gắp; ghi độ lệch của từng robot | |
+| D13 | Camera đặt trước robot, robot không với tới vùng camera nhìn: bước **Calibration**, tick **The marks ride the belt**. Dừng băng, đặt 4 dấu trên băng (cao bằng mặt vật), bấm từng dấu trên ảnh → **Add mark**; chạy băng tới robot, dừng, chạm từng dấu → **Touch**; chạy thêm ≥ 50 mm, chạm lại một dấu → **The tool is on it again** | Dòng kết quả ghi hướng băng (độ) và tỉ lệ gần 1.000. Ghi sai số các điểm, hướng và tỉ lệ. Đo bằng thước góc giữa băng và trục X robot để so | |
+| D14 | Băng tải không có encoder, phần mềm điều khiển: chọn X Conveyor ở **Belt position from**. Trong chương trình: `conveyor0 M310 2`, `conveyor0 M315 A500`, rồi chạy / dừng băng bằng `conveyor0 M311 …`. Z cao hơn vật 20 mm, đầu hút tắt | Robot xuống đúng phía trên vật cả khi băng vừa chạy lại sau lúc dừng. Ghi độ lệch, nhất là với vật đi qua lúc băng tăng tốc | |
 
 ## E. Delta X 3 (khi có máy)
 

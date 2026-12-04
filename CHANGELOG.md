@@ -106,6 +106,20 @@ been run on real hardware yet.**
   guide section. **Measured on the Delta X 3 simulator only**: 6 parts picked in a row, the
   tool within 0.07 mm of each part at the bottom. Without an encoder the belt must run at a
   steady, known speed.
+- Three simulated cells run end to end in the tests (`crates/deltax-core/tests/cells.rs`):
+  a Delta X 2 sorting parts by colour to a place for each colour; a Delta X 2 picking from a
+  belt seen by a tilted camera beside it, the belt at a slant to the robot, run and stopped
+  by the program, with no encoder; two robots standing differently along an X Conveyor with
+  an X Encoder. **Simulators only**: 10 of 10, 10 of 10 and 8 of 8 parts picked, the worst
+  0.37 mm from its centre.
+- Vision calibration with marks that ride the belt, for a camera the robot cannot reach:
+  the marks are clicked in the picture, carried to the robot by the belt and touched there,
+  and one is touched again further on, which gives the belt's direction in robot
+  coordinates (used in place of the typed one) and robot mm per belt mm.
+- One calibration per camera and robot. `claimObject` and `objectsInArea` take the area and
+  give `X`, `Y`, `A` and `Belt` in the coordinates of the robot the program moves.
+- A belt without an encoder that the app drives: a belt job can follow the X Conveyor that
+  runs it, from the speeds the programs give it (`M311`) and its acceleration (`M315 A`).
 - The console is no longer open by default (it is under *+ Add panel*).
 - A user guide ([docs/user-guide.md](docs/user-guide.md)), with a section on moving
   smoothly through many points, and a *Smooth path* example program that runs a wave of
@@ -115,6 +129,10 @@ been run on real hardware yet.**
 
 ### Fixed
 
+- Vision: round parts seen by a tilted camera look oval in the picture and were not found
+  as round. With a calibration, roundness is now judged in mm on the table.
+- Vision: a second touch of a belt mark where the tool already stood (it did not follow
+  the mark) gave a belt that does not move. It now gives no direction and says why.
 - macOS: some USB cameras (for example "HD USB Camera") crashed the camera thread and
   never showed a picture. The camera library chose a picture format and a frame rate that
   did not belong together, and the camera refused them. They are now chosen together, and a

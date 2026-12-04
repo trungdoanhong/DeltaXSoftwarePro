@@ -214,6 +214,7 @@ impl Scene {
                 image: self.to_pixel(x, y),
                 robot: [x, y],
                 check: false,
+                ..Default::default()
             })
             .collect();
         crate::calib::solved(Calibration {
@@ -307,7 +308,7 @@ impl Scene {
 
 /// A colour as the camera would see it at pixel (x, y): darker towards the corners, with a
 /// little sensor noise (the same on every picture, so tests repeat).
-fn lit(color: [u8; 3], x: u32, y: u32, w: f64, h: f64) -> [u8; 3] {
+pub(crate) fn lit(color: [u8; 3], x: u32, y: u32, w: f64, h: f64) -> [u8; 3] {
     let (dx, dy) = (
         (x as f64 - w / 2.0) / (w / 2.0),
         (y as f64 - h / 2.0) / (h / 2.0),

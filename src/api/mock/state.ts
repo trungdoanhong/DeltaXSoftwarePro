@@ -47,7 +47,7 @@ export type ProjectKeys =
 export type VisionKeys =
   | "visionState" | "visionSaveJob" | "visionDeleteJob" | "visionSetCalibration"
   | "visionFrame" | "visionTeach" | "visionDetect" | "visionPractice"
-  | "visionFindBoard" | "visionPracticeBoard" | "visionMeasureBelt";
+  | "visionFindBoard" | "visionPracticeBoard" | "visionMeasureBelt" | "visionBeltPosition";
 
 export type DevicesApi = Pick<Api, DeviceKeys>;
 export type VisionApi = Pick<Api, VisionKeys>;

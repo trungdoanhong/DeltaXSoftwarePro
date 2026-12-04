@@ -72,6 +72,9 @@ pub(crate) enum Ride {
     Steady { speed: f64 },
     /// An encoder reports the belt position: belt mm = `scale` × its value.
     Encoder { device: String, scale: f64 },
+    /// No encoder, but the app runs the belt's X Conveyor: belt mm = `scale` × the run
+    /// worked out from the speeds the app gave it.
+    Commands { device: String, scale: f64 },
 }
 
 impl BeltRide {
@@ -83,18 +86,50 @@ impl BeltRide {
             )));
         }
         let direction = [belt.velocity[0] / speed, belt.velocity[1] / speed];
-        let ride = match belt.encoder.as_deref().map(str::trim) {
-            Some(device) if !device.is_empty() => Ride::Encoder {
-                device: device.to_string(),
-                scale: if belt.encoder_scale.is_finite() && belt.encoder_scale != 0.0 {
-                    belt.encoder_scale
-                } else {
-                    1.0
-                },
-            },
-            _ => Ride::Steady { speed },
+        let scale = if belt.encoder_scale.is_finite() && belt.encoder_scale != 0.0 {
+            belt.encoder_scale
+        } else {
+            1.0
+        };
+        let named = |d: &Option<String>| {
+            d.as_deref()
+                .map(str::trim)
+                .filter(|d| !d.is_empty())
+                .map(str::to_string)
+        };
+        let ride = match (named(&belt.encoder), named(&belt.conveyor)) {
+            (Some(device), _) => Ride::Encoder { device, scale },
+            (None, Some(device)) => Ride::Commands { device, scale },
+            (None, None) => Ride::Steady { speed },
         };
         Ok(Self { direction, ride })
+    }
+
+    /// The belt as a calibration with marks that rode it measured it: `way` is robot mm per
+    /// belt mm. Its direction replaces the one typed in; its length corrects the belt mm.
+    pub(crate) fn carried(mut self, way: Option<[f64; 2]>) -> Self {
+        let Some(way) = way else {
+            return self;
+        };
+        let length = way[0].hypot(way[1]);
+        if !(length.is_finite() && length > 1e-6) {
+            return self;
+        }
+        self.direction = [way[0] / length, way[1] / length];
+        self.ride = match self.ride {
+            Ride::Steady { speed } => Ride::Steady {
+                speed: speed * length,
+            },
+            Ride::Encoder { device, scale } => Ride::Encoder {
+                device,
+                scale: scale * length,
+            },
+            Ride::Commands { device, scale } => Ride::Commands {
+                device,
+                scale: scale * length,
+            },
+        };
+        self
     }
 }
 
@@ -349,6 +384,15 @@ impl VisionExtension {
                         "The encoder {device} has not reported its position lately: is it connected and its reports on?"
                     ))
                 }),
+            Ride::Commands { device, scale } => self
+                .devices
+                .conveyor_run_at(device, at)
+                .map(|run| run * scale)
+                .ok_or_else(|| {
+                    Error::invalid(format!(
+                        "The app does not know how fast the conveyor {device} runs: give it a speed (M311) before taking pictures of its belt."
+                    ))
+                }),
         }
     }
 
@@ -359,12 +403,15 @@ impl VisionExtension {
             Ride::Encoder { device, scale } => {
                 self.devices.encoder_speed(device, at).unwrap_or(0.0) * scale
             }
+            Ride::Commands { device, scale } => {
+                self.devices.conveyor_speed_at(device, at).unwrap_or(0.0) * scale
+            }
         };
         [belt.direction[0] * speed, belt.direction[1] * speed]
     }
 
     /// Make sure encoder `device` reports its position often, and has reported lately.
-    async fn ready_encoder(&self, job: &str, device: &str, program: &str) -> Result<()> {
+    async fn ready_encoder(&self, job: &str, device: &str, origin: CommandOrigin) -> Result<()> {
         let info = self.devices.device(device).map_err(|_| {
             Error::invalid(format!(
                 "The encoder {device} of vision job \"{job}\" is not in this project."
@@ -390,9 +437,7 @@ impl VisionExtension {
                     DeviceAction::EncoderAutoReport {
                         interval_ms: ENCODER_REPORT_MS,
                     },
-                    CommandOrigin::Script {
-                        program: program.to_string(),
-                    },
+                    origin,
                 )
                 .await?;
         }
@@ -415,6 +460,65 @@ impl VisionExtension {
         }
     }
 
+    /// The way the belt of `job` carries parts (robot mm per belt mm), when its camera was
+    /// calibrated with marks that rode the belt.
+    pub(crate) fn belt_way(&self, job: &deltax_contract::VisionJob) -> Option<[f64; 2]> {
+        let camera = job.camera.as_deref()?;
+        self.vision.calibration(camera)?.fit?.belt
+    }
+
+    /// The belt of `job` as calibration marks on it are placed (belt mm as the job follows
+    /// it, before any calibration correction), ready to say how far it has run: its encoder
+    /// reporting. `None` without a belt, or when it cannot be followed now.
+    pub(crate) async fn ready_belt(&self, job: &str) -> Option<BeltRide> {
+        let found = self.vision.job(job).ok()?;
+        let ride = BeltRide::of(&found.name, found.belt.as_ref()?).ok()?;
+        match &ride.ride {
+            Ride::Encoder { device, .. } => {
+                self.ready_encoder(&found.name, device, CommandOrigin::Manual)
+                    .await
+                    .ok()?;
+            }
+            Ride::Commands { device, .. } => self.ready_conveyor(&found.name, device).ok()?,
+            Ride::Steady { .. } => {}
+        }
+        Some(ride)
+    }
+
+    /// How far `ride` had run at `at`, belt mm; `None` when not known.
+    pub(crate) fn run_at(&self, ride: &BeltRide, at: tokio::time::Instant) -> Option<f64> {
+        self.travel(ride, self.devices.clock_at(at)).ok()
+    }
+
+    /// Make sure the app runs conveyor `device` and knows how fast.
+    fn ready_conveyor(&self, job: &str, device: &str) -> Result<()> {
+        let info = self.devices.device(device).map_err(|_| {
+            Error::invalid(format!(
+                "The conveyor {device} of vision job \"{job}\" is not in this project."
+            ))
+        })?;
+        if info.connection != ConnectionState::Connected {
+            return Err(Error::invalid(format!(
+                "The conveyor {device} of vision job \"{job}\" is not connected."
+            )));
+        }
+        if info.state.conveyor.is_none() {
+            return Err(Error::invalid(format!(
+                "{device}, the conveyor of vision job \"{job}\", is not a conveyor."
+            )));
+        }
+        if self
+            .devices
+            .conveyor_run_at(device, self.devices.clock_s())
+            .is_none()
+        {
+            return Err(Error::invalid(format!(
+                "The app does not know how fast the conveyor {device} runs: give it a speed (M311, or M311 0 to stop it) before vision job \"{job}\" follows its belt."
+            )));
+        }
+        Ok(())
+    }
+
     /// The belt of a job, ready to be followed.
     pub(crate) async fn belt_of(&self, job: &str, program: &str) -> Result<Option<BeltRide>> {
         let Ok(found) = self.vision.job(job) else {
@@ -424,9 +528,16 @@ impl VisionExtension {
         let Some(belt) = &found.belt else {
             return Ok(None);
         };
-        let ride = BeltRide::of(&found.name, belt)?;
-        if let Ride::Encoder { device, .. } = &ride.ride {
-            self.ready_encoder(&found.name, device, program).await?;
+        let ride = BeltRide::of(&found.name, belt)?.carried(self.belt_way(&found));
+        match &ride.ride {
+            Ride::Encoder { device, .. } => {
+                let origin = CommandOrigin::Script {
+                    program: program.to_string(),
+                };
+                self.ready_encoder(&found.name, device, origin).await?
+            }
+            Ride::Commands { device, .. } => self.ready_conveyor(&found.name, device)?,
+            Ride::Steady { .. } => {}
         }
         Ok(Some(ride))
     }
@@ -596,8 +707,9 @@ impl VisionExtension {
         };
         let travel0 = number_of(fields.get("Travel")).ok_or_else(not_on_belt)?;
         let job = text(fields.get("Job")).ok_or_else(not_on_belt)?;
-        let belt = self.vision.job(&job)?.belt.ok_or_else(not_on_belt)?;
-        let belt = BeltRide::of(&job, &belt)?;
+        let found = self.vision.job(&job)?;
+        let belt = found.belt.clone().ok_or_else(not_on_belt)?;
+        let belt = BeltRide::of(&job, &belt)?.carried(self.belt_way(&found));
         let start = [
             number_of(fields.get("X")).unwrap_or(0.0),
             number_of(fields.get("Y")).unwrap_or(0.0),
@@ -637,7 +749,7 @@ impl VisionExtension {
             }
             let nap = match belt.ride {
                 Ride::Steady { .. } => eta,
-                Ride::Encoder { .. } => eta.min(ENCODER_LOOK_S),
+                Ride::Encoder { .. } | Ride::Commands { .. } => eta.min(ENCODER_LOOK_S),
             };
             tokio::time::sleep(Duration::from_secs_f64(nap.max(0.001))).await;
         };
@@ -661,12 +773,34 @@ impl ScriptExtension for VisionExtension {
     }
 
     async fn call(&self, program: &str, name: &str, args: &[VarValue]) -> Result<VarValue> {
+        self.call_in(program, None, name, args).await
+    }
+
+    async fn call_for(
+        &self,
+        program: &str,
+        robot: &str,
+        name: &str,
+        args: &[VarValue],
+    ) -> Result<VarValue> {
+        self.call_in(program, Some(robot), name, args).await
+    }
+}
+
+impl VisionExtension {
+    async fn call_in(
+        &self,
+        program: &str,
+        robot: Option<&str>,
+        name: &str,
+        args: &[VarValue],
+    ) -> Result<VarValue> {
         match name.to_ascii_lowercase().as_str() {
             "detect" => self.detect(program, args).await,
             "readdetection" => self.read_detection(args),
             "waitforpart" => self.wait_for_part(args).await,
             other if crate::tracking_ext::NAMES.contains(&other) => {
-                self.tracking_call(program, other, args).await
+                self.tracking_call(program, robot, other, args).await
             }
             other => Err(Error::unsupported(format!(
                 "{other} is not a vision command"

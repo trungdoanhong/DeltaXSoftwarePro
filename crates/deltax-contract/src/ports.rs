@@ -227,6 +227,18 @@ pub trait ScriptExtension: Send + Sync {
     /// Names this extension handles (lower-case), for validation and the reference list.
     fn names(&self) -> Vec<String>;
     async fn call(&self, program: &str, name: &str, args: &[VarValue]) -> Result<VarValue>;
+    /// [`Self::call`] from a program whose moves go to `robot` (the robot it addresses now):
+    /// positions may be given in that robot's coordinates.
+    async fn call_for(
+        &self,
+        program: &str,
+        robot: &str,
+        name: &str,
+        args: &[VarValue],
+    ) -> Result<VarValue> {
+        let _ = robot;
+        self.call(program, name, args).await
+    }
 }
 
 #[cfg(test)]

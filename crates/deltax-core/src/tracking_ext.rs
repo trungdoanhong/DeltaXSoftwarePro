@@ -21,12 +21,13 @@
 //! there. The camera takes no pictures by itself: `pauseCamera` and `resumeCamera` are
 //! accepted and do nothing.
 
-use crate::tracks::{Area, Sighted, Table, Track, View};
+use crate::tracks::{Area, Plane, Sighted, Table, Track, View};
 use crate::vision_ext::{
     belt_value, blocking, moment, number, number_of, sim_tool, text, BeltRide, Ride,
     VisionExtension,
 };
 use deltax_contract::*;
+use deltax_vision::calib;
 use std::collections::{BTreeMap, HashMap};
 
 /// Names programs call, lower-case.
@@ -178,8 +179,11 @@ fn fields(
     track: &Track,
     travel: Option<f64>,
     now: f64,
+    plane: Option<Plane>,
 ) -> BTreeMap<String, VarValue> {
     let [x, y, z] = table.pick_point(track, travel);
+    let [x, y] = plane.map_or([x, y], |p| p.apply([x, y]));
+    let turned = plane.map_or(0.0, |p| p.degrees());
     let wall = wall_ms();
     let mut map = BTreeMap::new();
     let mut put = |name: &str, value: VarValue| {
@@ -195,7 +199,7 @@ fn fields(
     put("Z", number(z));
     put("W", number(track.width));
     put("L", number(track.length));
-    put("A", number(track.pick_angle()));
+    put("A", number(fold_degrees(track.pick_angle() + turned)));
     put("AngleKnown", flag(track.angle_known));
     put("IsPicked", flag(track.picked));
     put("IsClaimed", flag(track.owner.is_some()));
@@ -241,6 +245,79 @@ fn nothing(status: &str, frame_id: u64) -> BTreeMap<String, VarValue> {
     put("TrackState", VarValue::Text(String::new()));
     put("FrameId", VarValue::Number(frame_id as f64));
     map
+}
+
+/// An angle brought back to (−180, 180] degrees.
+fn fold_degrees(a: f64) -> f64 {
+    let a = a % 360.0;
+    if a > 180.0 {
+        a - 360.0
+    } else if a <= -180.0 {
+        a + 360.0
+    } else {
+        a
+    }
+}
+
+/// The affine map that best takes the first calibration's coordinates to the second's, over
+/// the picture both were made on: two robots' frames on one plane differ by a turn and a
+/// shift (and a hair of scale). `None` when either has no fit.
+pub(crate) fn plane_between(first: &Calibration, other: &Calibration) -> Option<Plane> {
+    let size = first.image_size.or(other.image_size)?;
+    let (w, h) = (size[0] as f64, size[1] as f64);
+    if w < 2.0 || h < 2.0 {
+        return None;
+    }
+    let a = calib::mapping(first)?.for_width(size[0]);
+    let b = calib::mapping(other)?.for_width(size[0]);
+    let mut pairs = Vec::new();
+    for i in 0..7 {
+        for j in 0..7 {
+            let pixel = [
+                w * (0.1 + 0.8 * i as f64 / 6.0),
+                h * (0.1 + 0.8 * j as f64 / 6.0),
+            ];
+            let (p, q) = (a.apply(pixel), b.apply(pixel));
+            if p.iter().chain(&q).all(|v| v.is_finite()) {
+                pairs.push((p, q));
+            }
+        }
+    }
+    if pairs.len() < 3 {
+        return None;
+    }
+    let n = pairs.len() as f64;
+    let mean = [
+        pairs.iter().map(|(p, _)| p[0]).sum::<f64>() / n,
+        pairs.iter().map(|(p, _)| p[1]).sum::<f64>() / n,
+    ];
+    // Least squares on centred coordinates, one output at a time.
+    let (mut sxx, mut sxy, mut syy) = (0.0, 0.0, 0.0);
+    for (p, _) in &pairs {
+        let (x, y) = (p[0] - mean[0], p[1] - mean[1]);
+        sxx += x * x;
+        sxy += x * y;
+        syy += y * y;
+    }
+    let det = sxx * syy - sxy * sxy;
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let mut m = [[0.0; 3]; 2];
+    for (k, row) in m.iter_mut().enumerate() {
+        let (mut sxt, mut syt, mut st) = (0.0, 0.0, 0.0);
+        for (p, q) in &pairs {
+            let (x, y) = (p[0] - mean[0], p[1] - mean[1]);
+            sxt += x * q[k];
+            syt += y * q[k];
+            st += q[k];
+        }
+        let a = (sxt * syy - syt * sxy) / det;
+        let b = (syt * sxx - sxt * sxy) / det;
+        let c = st / n - a * mean[0] - b * mean[1];
+        *row = [a, b, c];
+    }
+    Some(Plane(m))
 }
 
 impl VisionExtension {
@@ -326,10 +403,15 @@ impl VisionExtension {
     /// How the belt of a table is followed, without touching a device.
     fn ride_of(&self, source: &Source) -> Result<Option<BeltRide>> {
         match source {
-            Source::Job { id, name, .. } => match self.vision.job(id)?.belt {
-                Some(belt) => BeltRide::of(name, &belt).map(Some),
-                None => Ok(None),
-            },
+            Source::Job { id, name, .. } => {
+                let job = self.vision.job(id)?;
+                match &job.belt {
+                    Some(belt) => {
+                        BeltRide::of(name, belt).map(|ride| Some(ride.carried(self.belt_way(&job))))
+                    }
+                    None => Ok(None),
+                }
+            }
             Source::Hand { .. } => Ok(None),
         }
     }
@@ -365,6 +447,28 @@ impl VisionExtension {
         (status, travel)
     }
 
+    /// From the table's coordinates to `robot`'s, when `robot` has a calibration of its own
+    /// with the job's camera. The table is in the coordinates of the robot of the camera's
+    /// first calibration: for that one, and for a robot without its own, `None`.
+    fn robot_plane(&self, source: &Source, robot: Option<&str>) -> Option<Plane> {
+        let robot = robot?;
+        let Source::Job { id, .. } = source else {
+            return None;
+        };
+        let job = self.vision.job(id).ok()?;
+        let all = self.vision.calibrations(job.camera.as_deref()?);
+        let is = |c: &Calibration| {
+            c.robot
+                .as_deref()
+                .is_some_and(|r| r.eq_ignore_ascii_case(robot))
+        };
+        let first = all.first()?;
+        if is(first) {
+            return None;
+        }
+        plane_between(first, all.iter().find(|c| is(c))?)
+    }
+
     fn belt_velocity(&self, ride: &Option<BeltRide>, now: f64) -> [f64; 2] {
         ride.as_ref().map_or([0.0; 2], |r| self.velocity(r, now))
     }
@@ -383,7 +487,7 @@ impl VisionExtension {
         let mut list = BTreeMap::new();
         let mut shown = 0usize;
         for (index, track) in table.visible().enumerate() {
-            let mut row = fields(table, track, travel, now);
+            let mut row = fields(table, track, travel, now, None);
             row.insert("Time".to_string(), moment(now));
             list.insert(index.to_string(), VarValue::Map(row));
             shown = index + 1;
@@ -563,7 +667,7 @@ impl VisionExtension {
     }
 
     /// `claimObject(t, #result, owner, minX, maxX, minY, maxY[, type[, leaseMs]])`.
-    fn claim(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
+    fn claim(&self, program: &str, robot: Option<&str>, args: &[VarValue]) -> Result<VarValue> {
         let usage = "claimObject needs a vision job, a result, an owner and an area: claimObject(0, #P, \"robot0\", -100, 100, -60, 60)";
         let source = self.tracking_source(args.first())?;
         let owner = text(args.get(2)).ok_or_else(|| Error::invalid(usage))?;
@@ -574,9 +678,11 @@ impl VisionExtension {
         if args.len() < 7 {
             return Err(Error::invalid(usage));
         }
+        let plane = self.robot_plane(&source, robot);
         let area = Area {
             x: [bounds[0], bounds[1]],
             y: [bounds[2], bounds[3]],
+            to_robot: plane,
         };
         let kind = kind_of(args.get(7));
         let lease_s = number_of(args.get(8)).unwrap_or(DEFAULT_LEASE_MS) / 1000.0;
@@ -594,7 +700,7 @@ impl VisionExtension {
             let Some(track) = claimed else {
                 return VarValue::Map(nothing(status, table.frame_id));
             };
-            let mut map = fields(table, &track, travel, now);
+            let mut map = fields(table, &track, travel, now, plane);
             map.insert("Found".to_string(), flag(true));
             map.insert("Status".to_string(), VarValue::Text(status.to_string()));
             map.insert(
@@ -606,6 +712,7 @@ impl VisionExtension {
                 VarValue::Number(table.frame_id as f64),
             );
             map.insert("Time".to_string(), moment(now));
+            let velocity = plane.map_or(velocity, |p| p.turn(velocity));
             map.insert("Belt".to_string(), belt_value(velocity));
             map.insert("Travel".to_string(), number(travel.unwrap_or(0.0)));
             map.insert("Job".to_string(), VarValue::Text(job.clone()));
@@ -653,8 +760,15 @@ impl VisionExtension {
     /// `objectsInArea(t, #result, minX, maxX, minY, maxY[, type])` and the older
     /// `#GetObjectInArea(t, X_MIN=…, X_MAX=…)`: the parts a program could claim there. It
     /// reserves nothing.
-    fn in_area(&self, program: &str, name: &str, args: &[VarValue]) -> Result<VarValue> {
+    fn in_area(
+        &self,
+        program: &str,
+        robot: Option<&str>,
+        name: &str,
+        args: &[VarValue],
+    ) -> Result<VarValue> {
         let source = self.tracking_source(args.first())?;
+        let plane = self.robot_plane(&source, robot);
         let older = name == "getobjectinarea";
         let (area, kind) = if older {
             let usage = || {
@@ -662,7 +776,10 @@ impl VisionExtension {
             };
             let from = number_of(args.get(2)).ok_or_else(usage)?;
             let to = number_of(args.get(3)).ok_or_else(usage)?;
-            let mut area = Area::everywhere();
+            let mut area = Area {
+                to_robot: plane,
+                ..Area::everywhere()
+            };
             match text(args.get(1)).map(|a| a.to_ascii_uppercase()).as_deref() {
                 Some("X") => area.x = [from, to],
                 Some("Y") => area.y = [from, to],
@@ -683,6 +800,7 @@ impl VisionExtension {
             let area = Area {
                 x: [bounds[0], bounds[1]],
                 y: [bounds[2], bounds[3]],
+                to_robot: plane,
             };
             (area, kind_of(args.get(6)))
         };
@@ -696,7 +814,7 @@ impl VisionExtension {
             };
             let mut map = BTreeMap::new();
             for (index, track) in parts.iter().enumerate() {
-                let mut row = fields(table, track, travel, now);
+                let mut row = fields(table, track, travel, now, plane);
                 row.insert("Time".to_string(), moment(now));
                 map.insert(index.to_string(), VarValue::Map(row));
             }
@@ -770,6 +888,7 @@ impl VisionExtension {
     pub(crate) async fn tracking_call(
         &self,
         program: &str,
+        robot: Option<&str>,
         name: &str,
         args: &[VarValue],
     ) -> Result<VarValue> {
@@ -786,11 +905,11 @@ impl VisionExtension {
                 let source = self.tracking_source(args.first())?;
                 self.with_table(program, &source, |_, _, _, _, _| VarValue::Null)
             }
-            "claimobject" => self.claim(program, args),
+            "claimobject" => self.claim(program, robot, args),
             "releaseobject" | "completeobject" | "removeobject" | "setobjectoffset" => {
                 self.settle(program, name, args)
             }
-            "objectsinarea" | "getobjectinarea" => self.in_area(program, name, args),
+            "objectsinarea" | "getobjectinarea" => self.in_area(program, robot, name, args),
             "addobject" => self.add(program, args),
             "clearobjects" => self.clear(program, args),
             "deletefirstobject" | "deleteobject" => {
@@ -929,4 +1048,63 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             profile: None,
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A calibration of a camera looking straight down (0.25 mm per pixel) for a robot whose
+    /// frame is turned `turn` degrees and shifted by `shift` from the first robot's.
+    fn calibration(robot: &str, turn: f64, shift: [f64; 2]) -> Calibration {
+        let (c, s) = (turn.to_radians().cos(), turn.to_radians().sin());
+        let points = [
+            [100.0, 100.0],
+            [700.0, 120.0],
+            [680.0, 500.0],
+            [90.0, 480.0],
+        ]
+        .map(|[u, v]| {
+            let p = [0.25 * u - 100.0, -0.25 * v + 75.0];
+            CalibrationPoint {
+                image: [u, v],
+                robot: [
+                    c * p[0] - s * p[1] + shift[0],
+                    s * p[0] + c * p[1] + shift[1],
+                ],
+                ..Default::default()
+            }
+        })
+        .to_vec();
+        calib::solved(Calibration {
+            points,
+            robot: Some(robot.into()),
+            image_size: Some([800, 600]),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn a_second_robot_gets_the_parts_in_its_own_frame() {
+        let first = calibration("robot0", 0.0, [0.0, 0.0]);
+        let other = calibration("robot1", 180.0, [400.0, 0.0]);
+        let plane = plane_between(&first, &other).expect("a plane");
+        let p = plane.apply([10.0, 20.0]);
+        assert!(
+            (p[0] - 390.0).abs() < 1e-6 && (p[1] + 20.0).abs() < 1e-6,
+            "{p:?}"
+        );
+        let v = plane.turn([30.0, 0.0]);
+        assert!((v[0] + 30.0).abs() < 1e-6 && v[1].abs() < 1e-6, "{v:?}");
+        assert!((plane.degrees().abs() - 180.0).abs() < 1e-6);
+        // The area a robot gives is in its own coordinates.
+        let area = Area {
+            x: [380.0, 400.0],
+            y: [-30.0, -10.0],
+            to_robot: Some(plane),
+        };
+        assert!(area.holds_for_test([10.0, 20.0]));
+        assert!(!area.holds_for_test([-10.0, 20.0]));
+        assert_eq!(fold_degrees(190.0), -170.0);
+    }
 }

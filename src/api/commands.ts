@@ -188,6 +188,8 @@ export interface Api {
   visionPracticeBoard(on: boolean): Promise<VisionState>;
   /** Measure the belt velocity under the job's camera by following its parts. Saves nothing. */
   visionMeasureBelt(job: string, seconds?: number): Promise<BeltMeasurement>;
+  /** How far the job's belt has run now (belt mm), for a calibration mark the robot touches on the belt; null when not known. */
+  visionBeltPosition(job: string): Promise<number | null>;
 
   // ── legacy import ──
   importLegacyScan(path?: string): Promise<LegacyScan>;
@@ -313,6 +315,7 @@ export const api: Api = {
   visionFindBoard: (camera, spec) => invoke("vision_find_board", { camera, spec }),
   visionPracticeBoard: (on) => invoke("vision_practice_board", { on }),
   visionMeasureBelt: (job, seconds) => invoke("vision_measure_belt", { job, seconds: seconds ?? null }),
+  visionBeltPosition: (job) => invoke("vision_belt_position", { job }),
 
   importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
   importLegacy: (request) => invoke("import_legacy", { request }),

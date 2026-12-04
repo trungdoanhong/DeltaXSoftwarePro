@@ -712,6 +712,9 @@ pub struct ConveyorState {
     /// Last commanded/known position in position mode (mm).
     pub position: Option<f64>,
     pub running: bool,
+    /// Acceleration the app set with `M315 A` (mm/s²); `None` until it set one.
+    #[serde(default)]
+    pub accel: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
