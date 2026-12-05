@@ -206,8 +206,10 @@ impl Grey {
     pub(crate) fn of(frame: &Frame) -> Self {
         let px = frame
             .rgb
-            .chunks_exact(3)
-            .map(|p| luma([p[0], p[1], p[2]]) as f32)
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| luma(*p) as f32)
             .collect();
         Self {
             w: frame.width as usize,

@@ -255,7 +255,7 @@ pub(crate) fn convert(bytes: &[u8], width: u32, height: u32, format: FrameFormat
         }
         FrameFormat::RAWBGR if bytes.len() >= w * h * 3 => {
             let mut rgb = bytes[..w * h * 3].to_vec();
-            for p in rgb.chunks_exact_mut(3) {
+            for p in rgb.as_chunks_mut::<3>().0 {
                 p.swap(0, 2);
             }
             Frame::new(width, height, rgb)
@@ -297,7 +297,7 @@ fn yuyv(bytes: &[u8], w: usize, h: usize, stride: usize) -> Frame {
     let mut rgb = Vec::with_capacity(w * h * 3);
     for row in 0..h {
         let line = &bytes[row * stride..row * stride + w * 2];
-        for pair in line.chunks_exact(4) {
+        for pair in line.as_chunks::<4>().0 {
             rgb.extend_from_slice(&yuv(pair[0], pair[1], pair[3]));
             rgb.extend_from_slice(&yuv(pair[2], pair[1], pair[3]));
         }
