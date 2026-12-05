@@ -2175,3 +2175,35 @@ async fn moves_sent_as_asked_say_nothing_about_the_speed() {
         .iter()
         .all(|output| output.level != OutputLevel::Warning));
 }
+
+// ───────────────────────────── Unset variables in G-code ─────────────────────────────
+
+#[tokio::test(start_paused = true)]
+async fn a_point_not_taught_is_named_in_the_error_and_nothing_is_sent() {
+    let rig = Rig::new();
+    rig.gateway.on("", "", Reply::after_ms(1));
+    let error = rig
+        .run_failed(
+            "untaught",
+            "#Z = -300\nrobot0 G01 X[#Park.X] Y[#Park.Y] Z[#Z]\n",
+        )
+        .await;
+    assert!(
+        error.contains("#Park.X has no value") && error.contains("Taught points"),
+        "{error}"
+    );
+    // Copied through another variable first: still the point that is missing.
+    let error = rig
+        .run_failed("untaught_copy", "#BX = #Bin1.X\nrobot0 G01 X[#BX]\n")
+        .await;
+    assert!(error.contains("#Bin1.X has no value"), "{error}");
+    // A plain variable never set.
+    let error = rig.run_failed("unset", "robot0 G01 X[#Speedy]\n").await;
+    assert!(error.contains("#Speedy has no value"), "{error}");
+    // Text that is not a number stays the usual error.
+    let error = rig
+        .run_failed("text", "#Word = \"abc\"\nrobot0 G01 X[#Word]\n")
+        .await;
+    assert!(error.contains("requires a finite number"), "{error}");
+    assert!(rig.gateway.log().is_empty(), "{:?}", rig.gateway.log());
+}

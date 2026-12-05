@@ -15,6 +15,9 @@ been run on real hardware yet.**
 
 ### Added
 
+- A G-code line that uses a point not taught yet (`G01 X[#Park.X]`) stops with "#Park.X has
+  no value: the point Park is not taught" and says where to teach it, instead of "requires a
+  finite number; received 'Park.X'". Nothing is sent to the device.
 - Vision: Calibration now comes before Parts. A part taught before the camera was calibrated
   is measured in mm where it was taught as soon as it is, so parts far from a tilted camera
   (which look smaller) are no longer missed. Teaching on a calibrated camera counts the parts

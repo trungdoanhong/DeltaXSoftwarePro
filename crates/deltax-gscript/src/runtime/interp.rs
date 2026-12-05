@@ -527,6 +527,36 @@ impl Interp {
         self.read_value(&full)
     }
 
+    /// A clearer error than "not a number" for a bracket `expr` that gave `value`, when that
+    /// is a variable without a value (an unset variable reads as its own name): the bracket is
+    /// that variable, or the value is a point's `Name.X`/`.Y`/`.Z` (copied through another
+    /// variable). For a point it says how to teach it.
+    fn unset_hint(&self, expr: &Expr, value: &str) -> Option<String> {
+        let name = value.trim();
+        let mut chars = name.chars();
+        let starts = chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
+        if !starts || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
+            return None;
+        }
+        if self.read_variant(name).is_some() {
+            return None;
+        }
+        if let Some((point, axis)) = name.rsplit_once('.') {
+            if !point.is_empty() && ["X", "Y", "Z"].iter().any(|a| a.eq_ignore_ascii_case(axis)) {
+                return Some(format!(
+                    "#{name} has no value: the point {point} is not taught. Jog the robot there \
+                     and save it under Control → Taught points as \"{point}\", or set #{name} \
+                     before this line."
+                ));
+            }
+        }
+        let bracket_is_it = matches!(expr, Expr::Name(n)
+            if n.starts_with('#') && n.replace(['#', ' '], "") == name);
+        bracket_is_it.then(|| format!("#{name} has no value. Set it before this line."))
+    }
+
     fn lookup(&self, name: &str) -> String {
         let key = name.replace('#', "");
         match self.read_variant(&key) {
@@ -610,8 +640,10 @@ impl Interp {
                             Part::Bracket(expr) => {
                                 let value = self.calc(expr).await?;
                                 if *device_payload {
-                                    let number =
-                                        finite_number(&value, "G-code bracket expression")?;
+                                    let number = finite_number(&value, "G-code bracket expression")
+                                        .map_err(|error| {
+                                            self.unset_hint(expr, &value).unwrap_or(error)
+                                        })?;
                                     text.push_str(&device_number(number));
                                 } else {
                                     text.push_str(&value);
