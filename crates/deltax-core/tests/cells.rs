@@ -1382,8 +1382,10 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
     let robot_id = robot.config.id.clone();
     send(&engine, &robot_id, "G28").await;
 
-    // The belt runs along world +X, its middle at world Y 20, its top at Z −303, parts 3 mm
-    // thick. Robot +Y is world +X; robot X 94 is the belt's middle.
+    // The belt runs along world +X, its middle at world Y 20, its top at Z −293, parts 3 mm
+    // thick: the program travels at −275.5, near the user's −275. Higher, at −270, a Delta X 2
+    // cannot reach X 90…140, Y 40…100 (arm 2 at its limit). Robot +Y is world +X; robot X 94
+    // is the belt's middle.
     let switched_on: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
     let run_since = switched_on.clone();
     let belt_run = move || {
@@ -1392,7 +1394,7 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
             .unwrap()
             .map_or(0.0, |t| SPEED * t.elapsed().as_secs_f64())
     };
-    let world = World::new(-303.0, 3.0, [1.0, 0.0], Box::new(belt_run));
+    let world = World::new(-293.0, 3.0, [1.0, 0.0], Box::new(belt_run));
     let stand = Stand {
         sim: sims.nth(0),
         origin: [0.0, 114.0],
@@ -1636,6 +1638,18 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
     *switched_on.lock().unwrap() = Some(Instant::now());
     let done = Arc::new(AtomicBool::new(false));
     let physics = world.run(vec![stand.clone()], done.clone());
+    // Where the tool is, every 10 ms: to see it ride along above each part.
+    let path = {
+        let (stand, done) = (stand.clone(), done.clone());
+        tokio::spawn(async move {
+            let mut path = Vec::new();
+            while !done.load(Ordering::Relaxed) {
+                path.push(stand.tool().0);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            path
+        })
+    };
     let line = {
         let world = world.clone();
         tokio::spawn(async move {
@@ -1650,7 +1664,9 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
                     23.0 * n as f64,
                     true,
                 );
-                tokio::time::sleep(Duration::from_millis(1600)).await;
+                // A part every 220 mm: with the 40 mm ride along, a pick and a drop take
+                // about 1.9 s, and a part that passes while the robot is busy is left.
+                tokio::time::sleep(Duration::from_millis(2200)).await;
             }
         })
     };
@@ -1661,7 +1677,30 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
     line.await.unwrap();
     done.store(true, Ordering::Relaxed);
     physics.await.unwrap();
+    let path = path.await.unwrap();
     assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
+
+    // Each part: a stretch at the travel height going along with the belt (100 mm/s ± 5)
+    // before the tool goes down, about #FollowMm = 40 mm long.
+    let safe = world.top() - 0.5 + 15.0;
+    let mut rides = Vec::new();
+    let mut ride = 0.0;
+    for w in path.windows(2) {
+        let step = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+        let with_belt = (step[0] / 0.01 - SPEED).abs() < 5.0 && step[1].abs() < 0.05;
+        let up = (w[0][2] - safe).abs() < 0.2 && (w[1][2] - safe).abs() < 0.2;
+        if up && with_belt {
+            ride += step[0];
+        } else {
+            if ride > 10.0 {
+                rides.push(ride);
+            }
+            ride = 0.0;
+        }
+    }
+    println!("rode along {rides:.1?} mm");
+    assert_eq!(rides.len(), count, "{rides:?}");
+    assert!(rides.iter().all(|r| (r - 40.0).abs() < 6.0), "{rides:?}");
 
     let grabs = world.grabs();
     println!("grabs {grabs:.3?}");

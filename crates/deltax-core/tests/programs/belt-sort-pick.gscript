@@ -21,13 +21,19 @@
 #Speed = 400             ; mm/s: phải nhanh hơn băng tải nhiều để đuổi kịp vật
 #Count = 30              ; dừng sau chừng này vật
 
+; Bám theo: tới trên vật, robot đi theo nó ở độ cao #SafeZ một đoạn #FollowMm rồi mới hạ
+; xuống gắp. 0 = hạ xuống ngay.
+#FollowMm = 40
+#BeltSpeed = 100         ; mm/s, như tốc độ đã nhập ở bước Output
+
 ; Vùng nhận vật, toạ độ robot: vật vào vùng này thì robot đuổi theo nó. Băng chạy theo +Y,
-; vật vào từ phía Y âm. Lúc robot tới, hạ xuống và nhấc lên, vật còn trôi thêm khoảng
-; 60–80 mm, nên #Area.MaxY để thấp cho robot còn với tới.
+; vật vào từ phía Y âm. Lúc robot tới, bám theo, hạ xuống và nhấc lên, vật còn trôi thêm
+; khoảng 100–150 mm, nên #Area.MaxY để thấp cho robot còn với tới. Bám theo dài hơn thì
+; hạ #Area.MinY và #Area.MaxY xuống chừng đó.
 #Area.MinX = 20
 #Area.MaxX = 160
-#Area.MinY = -90
-#Area.MaxY = -20
+#Area.MinY = -130
+#Area.MaxY = -50
 
 ; Loại vật (số Type ở bước Parts) và chỗ thả (X, Y) của từng loại, phía bên kia robot
 #White.Type = 2
@@ -41,12 +47,13 @@
 #Beige.Y = 50
 
 assert(#Checked == 1, "Kiểm tra #PartZ, vùng nhận vật và chỗ thả rồi đặt #Checked = 1")
-assert(#SafeZ <= -270, "#SafeZ cao hơn -270: gần độ cao Home, Delta X 2 không với xa được")
+assert(#SafeZ <= -275, "#SafeZ cao hơn -275: gần độ cao Home, Delta X 2 không với tới hết vùng gắp")
 
 #Down = #PartZ
 IF #Vacuum == 0
     #Down = #PartZ + 5
 ENDIF
+#FollowMs = #FollowMm / #BeltSpeed * 1000
 
 G28                      ; về Home trước
 G01 Z[#SafeZ] F[#Speed]
@@ -56,6 +63,9 @@ WHILE #Picked < #Count
     IF #P.Found == 1
         SYNC #P.Belt AT #P.Time                  ; đi theo vật từ chỗ nó đang ở
         G01 X[#P.X] Y[#P.Y] Z[#SafeZ] F[#Speed]
+        IF #FollowMs > 0
+            G04 P[#FollowMs]                     ; bám theo vật ở trên cao một đoạn
+        ENDIF
         G01 Z[#Down]                             ; hạ xuống, vẫn đi theo vật
         IF #Vacuum == 1
             M03

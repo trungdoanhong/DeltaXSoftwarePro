@@ -19,8 +19,11 @@ been run on real hardware yet.**
   (`crates/deltax-core/tests/programs/belt-sort-*.gscript`): one takes pictures, one claims
   the parts coming into reach, follows each one down, and drops it in its type's bin. They
   refuse to run until the part height is measured and `#Checked = 1`, and they can do a dry
-  run without the vacuum. In a simulated cell (Delta X 2, belt at 100 mm/s, white, red and
-  beige squares) 9 of 9 were sorted, picked within 0.3 mm.
+  run without the vacuum. Before going down the robot rides along above the part for
+  `#FollowMm` (40 mm). They refuse a travel height above Z −275: higher, a Delta X 2 cannot
+  reach part of the belt (arm 2 at its limit). In a simulated cell (Delta X 2, belt at
+  100 mm/s, white, red and beige squares 220 mm apart) 9 of 9 were sorted, picked within
+  0.3 mm, each after riding along 39–40 mm; a pick and a drop take about 1.9 s.
 - Vision: calibration with a straight tool laid along a belt that stands still, for a camera
   upstream of the robot on a belt that only runs and stops on a switch (no encoder). The
   chessboard maps the camera; a tool with 4 marks at known gaps (P1, P2 clicked on the
