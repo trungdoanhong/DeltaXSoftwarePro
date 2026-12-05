@@ -1,0 +1,7 @@
+; Chụp băng tải liên tục cho job "Job 1" và theo dõi các vật trên băng.
+; Chạy chương trình này TRƯỚC, không chọn thiết bị, và để nó chạy suốt lúc robot gắp.
+; Chương trình "Gắp và phân loại trên băng tải" lấy vật từ danh sách mà chương trình này giữ.
+LABEL LOOK
+captureAndDetect("Job 1")
+delay(50)
+JUMP LOOK

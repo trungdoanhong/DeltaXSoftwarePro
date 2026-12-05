@@ -1365,6 +1365,324 @@ ENDWHILE
     engine.shutdown().await;
 }
 
+/// The user's cell, as far as it is known: a Delta X 2 beside a belt that runs along its +Y
+/// at 100 mm/s (no encoder), the belt's middle at robot X 94, a camera upstream around robot
+/// Y −200, calibrated with a chessboard and the tool. White, red and beige squares of 25 mm;
+/// white is taught by brightness, so it also sees the other two. The two programs given to
+/// the user run as they are, with only their settings filled in: one takes pictures, one
+/// claims the parts coming into reach and sorts them.
+#[tokio::test(start_paused = true)]
+async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
+    const SPEED: f64 = 100.0;
+    let (_dir, sims, engine) = engine_with_sims().await;
+    let robot = engine
+        .start_demo(Some("delta-x-2".into()), CommandOrigin::Manual)
+        .await
+        .expect("robot connects");
+    let robot_id = robot.config.id.clone();
+    send(&engine, &robot_id, "G28").await;
+
+    // The belt runs along world +X, its middle at world Y 20, its top at Z −303, parts 3 mm
+    // thick. Robot +Y is world +X; robot X 94 is the belt's middle.
+    let switched_on: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+    let run_since = switched_on.clone();
+    let belt_run = move || {
+        run_since
+            .lock()
+            .unwrap()
+            .map_or(0.0, |t| SPEED * t.elapsed().as_secs_f64())
+    };
+    let world = World::new(-303.0, 3.0, [1.0, 0.0], Box::new(belt_run));
+    let stand = Stand {
+        sim: sims.nth(0),
+        origin: [0.0, 114.0],
+        turn: -90.0,
+        vacuum: |s| s["outputs"]["tool"].as_bool().unwrap_or(false),
+    };
+    assert!((stand.to_robot([0.0, 20.0])[0] - 94.0).abs() < 1e-9);
+    // Over the belt around robot Y −200, looking down at a slant.
+    let watched = [-200.0, 20.0];
+    let camera = Pinhole::looking_at(
+        [640, 480],
+        Pinhole::focal_for([640, 480], 170.0, 360.0),
+        [watched[0] + 15.0, watched[1] - 60.0, world.top() + 350.0],
+        [watched[0], watched[1], world.top()],
+        [1.0, 0.0, 0.0],
+    );
+    let on_belt = |p: [f64; 2]| (p[1] - 20.0).abs() <= 75.0;
+    let view = Arc::new(View::new(camera, world.surface, move |p| {
+        if on_belt(p) {
+            BELT
+        } else {
+            TABLE
+        }
+    }));
+    {
+        let (seen, world) = (view.clone(), world.clone());
+        engine.add_virtual_camera(
+            "cell:user",
+            "Belt camera",
+            Arc::new(move |_| seen.render(&world.patches())),
+        );
+    }
+
+    // "Job 1", as the user made it: the belt's speed typed, its direction from the tool.
+    let mut job = engine
+        .vision_save_job(
+            VisionJob {
+                name: "Job 1".into(),
+                camera: Some("cell:user".into()),
+                belt: Some(Belt {
+                    velocity: [0.0, SPEED],
+                    encoder: None,
+                    encoder_scale: 1.0,
+                    conveyor: None,
+                    picture_delay_ms: 0.0,
+                }),
+                ..VisionJob::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("job made");
+    const WHITE: [u8; 3] = [190, 190, 178];
+    const BEIGE: [u8; 3] = [196, 160, 140];
+    let kinds = [("White", WHITE), ("Red", RED), ("Beige", BEIGE)];
+    let samples = [
+        [watched[0] - 45.0, 0.0],
+        [watched[0], 45.0],
+        [watched[0] + 45.0, 10.0],
+    ];
+    for (k, at) in samples.iter().enumerate() {
+        world.add(k, Shape::Bar(25.0, 25.0), kinds[k].1, *at, 10.0, true);
+    }
+    teach(
+        &engine,
+        &mut job,
+        &view,
+        world.top(),
+        &[
+            ("White", samples[0], 25.0),
+            ("Red", samples[1], 25.0),
+            ("Beige", samples[2], 25.0),
+        ],
+    )
+    .await;
+    let finders: Vec<_> = job.parts.iter().map(|p| p.finder).collect();
+    println!("taught {finders:?}");
+    assert!(
+        matches!(finders[0], Finder::Brightness { .. }),
+        "{finders:?}"
+    );
+    let found = engine
+        .vision_frame(&job.id, FrameOptions::default())
+        .await
+        .expect("a picture")
+        .found;
+    let ids: Vec<u32> = job.parts.iter().map(|p| p.id).collect();
+    let mut seen: Vec<u32> = found.iter().map(|f| f.part).collect();
+    seen.sort();
+    assert_eq!(seen, ids, "each square as its own kind: {found:?}");
+    world.parts.lock().unwrap().clear();
+
+    // The chessboard under the camera, then the tool: P1, P2 under the camera, P3, P4
+    // touched by the robot at robot Y −90 and −40.
+    let mut sheet = vec![Patch {
+        shape: Shape::Bar(110.0, 110.0),
+        centre: watched,
+        z: world.surface,
+        angle: 0.0,
+        color: [236, 236, 232],
+    }];
+    for i in 0..4 {
+        for j in 0..4 {
+            if (i + j) % 2 == 0 {
+                sheet.push(Patch {
+                    shape: Shape::Bar(20.0, 20.0),
+                    centre: [
+                        watched[0] - 30.0 + 20.0 * i as f64,
+                        watched[1] - 30.0 + 20.0 * j as f64,
+                    ],
+                    z: world.surface,
+                    angle: 0.0,
+                    color: [22, 22, 26],
+                });
+            }
+        }
+    }
+    *world.sheet.lock().unwrap() = sheet;
+    engine
+        .vision_frame(&job.id, FrameOptions::default())
+        .await
+        .expect("a picture");
+    let board = engine
+        .vision_find_board(
+            "cell:user",
+            BoardSpec {
+                cols: 3,
+                rows: 3,
+                square_mm: 20.0,
+            },
+        )
+        .await
+        .expect("the board is found");
+    world.sheet.lock().unwrap().clear();
+    let mut placements = Vec::new();
+    for (n, across) in [-20.0, 0.0, 20.0, 8.0].into_iter().enumerate() {
+        let y = watched[1] + across;
+        let marks = [-240.0, -190.0, -90.0, -40.0].map(|x| [x, y]);
+        {
+            let mut drawn = world.marks.lock().unwrap();
+            drawn.clear();
+            drawn.push((marks[0], 0.0));
+            drawn.push((marks[1], 0.0));
+        }
+        engine
+            .vision_frame(&job.id, FrameOptions::default())
+            .await
+            .expect("a picture");
+        let image: Vec<[f64; 2]> = (0..2)
+            .map(|k| {
+                let pixel = view
+                    .camera
+                    .project([marks[k][0], marks[k][1], world.top()])
+                    .expect("in view");
+                click(pixel, 2 * n + k)
+            })
+            .collect();
+        let mut touched = Vec::new();
+        for (k, off) in [[0.15, -0.1], [-0.1, 0.2]].into_iter().enumerate() {
+            let target = stand.to_robot(marks[2 + k]);
+            send(
+                &engine,
+                &robot_id,
+                &format!(
+                    "G01 X{:.1} Y{:.1} Z-285 F300",
+                    target[0] + off[0],
+                    target[1] + off[1]
+                ),
+            )
+            .await;
+            send(&engine, &robot_id, &format!("G01 Z{}", world.top())).await;
+            touched.push(robot_xy(&engine, &robot_id));
+            send(&engine, &robot_id, "G01 Z-285").await;
+        }
+        placements.push(ToolPlacement {
+            image,
+            robot: touched,
+            check: n == 3,
+        });
+    }
+    world.marks.lock().unwrap().clear();
+    let calibration = engine
+        .vision_set_calibration(
+            "cell:user",
+            Calibration {
+                robot: Some(robot_id.clone()),
+                image_size: Some([640, 480]),
+                board: Some(board),
+                tool: Some(ToolCalibration {
+                    gaps_mm: [50.0, 100.0, 50.0],
+                    placements,
+                }),
+                ..Calibration::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("calibrated");
+    let fit = calibration.fit.expect("a fit");
+    let way = fit.belt.expect("the belt's direction");
+    println!(
+        "calibration: check {:?} mm, belt {way:.4?}",
+        fit.check_max_mm
+    );
+    assert!(fit.check_max_mm.unwrap() < 1.0, "{fit:?}");
+    // As the Output step does: the speed along the calibrated way.
+    if let Some(belt) = job.belt.as_mut() {
+        belt.velocity = [SPEED * way[0], SPEED * way[1]];
+    }
+    engine
+        .vision_save_job(job, CommandOrigin::Manual)
+        .expect("job saved");
+
+    // The programs as given, with their settings filled in for this cell.
+    let look = include_str!("programs/belt-sort-look.gscript");
+    let count = 9;
+    let mut pick = include_str!("programs/belt-sort-pick.gscript").to_string();
+    for (from, to) in [
+        ("#Checked = 0".to_string(), "#Checked = 1".to_string()),
+        ("#Vacuum = 0 ".to_string(), "#Vacuum = 1 ".to_string()),
+        (
+            "#PartZ = -290 ".to_string(),
+            format!("#PartZ = {} ", world.top() - 0.5),
+        ),
+        ("#Count = 30 ".to_string(), format!("#Count = {count} ")),
+        (
+            "#White.Type = 2".to_string(),
+            format!("#White.Type = {}", ids[0]),
+        ),
+        (
+            "#Red.Type = 3".to_string(),
+            format!("#Red.Type = {}", ids[1]),
+        ),
+        (
+            "#Beige.Type = 4".to_string(),
+            format!("#Beige.Type = {}", ids[2]),
+        ),
+    ] {
+        assert!(pick.contains(&from), "the program has `{from}`");
+        pick = pick.replacen(&from, &to, 1);
+    }
+
+    *switched_on.lock().unwrap() = Some(Instant::now());
+    let done = Arc::new(AtomicBool::new(false));
+    let physics = world.run(vec![stand.clone()], done.clone());
+    let line = {
+        let world = world.clone();
+        tokio::spawn(async move {
+            for n in 0..count {
+                let kind = [0, 1, 2, 2, 0, 1, 1, 2, 0][n];
+                let across = [-20.0, 25.0, 0.0, 35.0, 10.0, -30.0, 5.0, -15.0, 30.0][n];
+                world.add(
+                    kind,
+                    Shape::Bar(25.0, 25.0),
+                    kinds[kind].1,
+                    [-340.0, 20.0 + across],
+                    23.0 * n as f64,
+                    true,
+                );
+                tokio::time::sleep(Duration::from_millis(1600)).await;
+            }
+        })
+    };
+    let look = start(&engine, "Look", look, None);
+    let id = start(&engine, "Pick", &pick, Some(&robot_id));
+    let worker = ended(&engine, &[&id], 120).await.remove(0);
+    engine.stop_program(&look).await.expect("the pictures stop");
+    line.await.unwrap();
+    done.store(true, Ordering::Relaxed);
+    physics.await.unwrap();
+    assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
+
+    let grabs = world.grabs();
+    println!("grabs {grabs:.3?}");
+    assert!(
+        world.misses.lock().unwrap().is_empty(),
+        "{:?}",
+        world.misses.lock().unwrap()
+    );
+    assert_eq!(grabs.len(), count);
+    let worst = grabs.iter().map(|g| g.off_mm).fold(0.0, f64::max);
+    println!("worst pick {worst:.3} mm");
+    assert!(worst < 2.0, "a part was taken {worst:.2} mm off its centre");
+    let bins = [[-70.0, -50.0], [-70.0, 0.0], [-70.0, 50.0]].map(|r| stand.to_world(r));
+    for part in world.parts.lock().unwrap().iter() {
+        let at = part.placed.expect("every part was picked");
+        let bin = bins[part.kind];
+        assert!((at[0] - bin[0]).hypot(at[1] - bin[1]) < 0.5, "{part:?}");
+    }
+    engine.shutdown().await;
+}
+
 // ───────────────────────────── 3. two robots, one belt, an encoder ─────────────────────────────
 
 /// The robot model of the third cell, and where its belt lies in its Z: (belt top, safe Z).

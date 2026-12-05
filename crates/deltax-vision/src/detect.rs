@@ -296,14 +296,17 @@ pub fn fold_angle(degrees: f64) -> f64 {
 pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<FoundPart> {
     let scale = job_scale(frame, job);
     let window = Window::of(frame, job.region.as_ref(), scale);
-    let mut found: Vec<FoundPart> = Vec::new();
+    // Each find with whether its part was taught by colour.
+    let mut found: Vec<(FoundPart, bool)> = Vec::new();
     for part in job.parts.iter().filter(|p| p.enabled) {
+        let by_color = matches!(part.finder, Finder::Color { .. });
         for candidate in find_part(frame, part, window, scale, mapping) {
             // Two parts may claim the same blob: the better fit keeps it.
-            let near = found.iter().position(|other| {
+            let near = found.iter().position(|(other, _)| {
                 let reach = 0.5 * other.width.min(candidate.width);
                 (other.u - candidate.u).hypot(other.v - candidate.v) < reach
             });
+            let candidate = (candidate, by_color);
             match near {
                 Some(i) if better(&candidate, &found[i]) => found[i] = candidate,
                 Some(_) => {}
@@ -311,14 +314,18 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
             }
         }
     }
-    found
+    found.into_iter().map(|(part, _)| part).collect()
 }
 
-fn better(a: &FoundPart, b: &FoundPart) -> bool {
-    match (a.unclear.is_some(), b.unclear.is_some()) {
+/// Of two finds on one blob: a clear one before an unclear one; then a part taught by its
+/// colour before one taught by brightness (a red part is also bright, a bright part is not
+/// red); then the closer size.
+fn better(a: &(FoundPart, bool), b: &(FoundPart, bool)) -> bool {
+    match (a.0.unclear.is_some(), b.0.unclear.is_some()) {
         (false, true) => true,
         (true, false) => false,
-        _ => a.score > b.score,
+        _ if a.1 != b.1 => a.1,
+        _ => a.0.score > b.0.score,
     }
 }
 
@@ -526,6 +533,27 @@ mod tests {
             );
             assert!((found[0].u - 160.0).abs() < 0.6 && (found[0].v - 120.0).abs() < 0.6);
         }
+    }
+
+    #[test]
+    fn a_part_taught_by_colour_keeps_its_blob_from_one_taught_by_brightness() {
+        // A dark belt, a white square and a red one; "White" is taught by brightness, so it
+        // sees the red square too, and its size fits the red one better than Red's does.
+        let mut frame = Frame::filled(320, 240, [70, 74, 72]);
+        bar(&mut frame, 90.0, 120.0, 40.0, 40.0, 0.0, [200, 200, 190]);
+        bar(&mut frame, 220.0, 120.0, 36.0, 36.0, 0.0, [215, 60, 50]);
+        let bright = Finder::Brightness {
+            brighter: true,
+            threshold: 0.35,
+        };
+        let parts = vec![
+            part(1, bright, PartShape::Any, 37.0, 37.0),
+            part(2, RED, PartShape::Any, 41.0, 41.0),
+        ];
+        let found = find(&frame, &job(parts), None);
+        assert_eq!(found.len(), 2, "{found:?}");
+        let at = |u: f64| found.iter().find(|f| (f.u - u).abs() < 3.0).unwrap().part;
+        assert_eq!((at(90.0), at(220.0)), (1, 2), "{found:?}");
     }
 
     #[test]

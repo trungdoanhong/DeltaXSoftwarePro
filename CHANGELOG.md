@@ -15,6 +15,12 @@ been run on real hardware yet.**
 
 ### Added
 
+- Two example programs for sorting by colour from a belt without an encoder
+  (`crates/deltax-core/tests/programs/belt-sort-*.gscript`): one takes pictures, one claims
+  the parts coming into reach, follows each one down, and drops it in its type's bin. They
+  refuse to run until the part height is measured and `#Checked = 1`, and they can do a dry
+  run without the vacuum. In a simulated cell (Delta X 2, belt at 100 mm/s, white, red and
+  beige squares) 9 of 9 were sorted, picked within 0.3 mm.
 - Vision: calibration with a straight tool laid along a belt that stands still, for a camera
   upstream of the robot on a belt that only runs and stops on a switch (no encoder). The
   chessboard maps the camera; a tool with 4 marks at known gaps (P1, P2 clicked on the
@@ -176,6 +182,9 @@ been run on real hardware yet.**
 
 ### Fixed
 
+- Vision: when a part taught by brightness (a white one) and a part taught by colour both
+  matched the same blob, the brightness part could take a red or beige blob. A part found by
+  its colour now keeps the blob.
 - A printed Delta X calibration sheet seen slanted, with grey dark squares, was not found
   ("a corner … is not sharp"): a few corners did not settle in the small window around
   them. Such a corner now gets a wider window before it counts as hidden.

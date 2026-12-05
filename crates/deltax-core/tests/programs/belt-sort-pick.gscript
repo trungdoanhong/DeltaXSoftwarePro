@@ -1,0 +1,89 @@
+; Gắp vật trên băng tải đang chạy và phân loại theo màu: White, Red, Beige.
+; Chạy cùng chương trình "Chụp băng tải": chạy chương trình đó TRƯỚC (không chọn thiết bị),
+; rồi chạy chương trình này với thiết bị Delta X 2.
+; Camera: job "Job 1" (KS2A543). Băng tải 100 mm/s theo chiều +Y của robot, không có
+; encoder: băng phải chạy đều đúng tốc độ đã nhập ở bước Output.
+;
+; Trước khi chạy:
+;  1. #PartZ: jog đầu hút xuống chạm mặt trên một vật nằm trên băng tải, đọc Z.
+;  2. Xem vùng nhận vật và 3 chỗ thả: trống, robot với tới được.
+;  3. Đặt #Checked = 1.
+;  4. Lần đầu để #Vacuum = 0: robot hạ xuống cách mặt vật 5 mm và đi theo vật, không hút.
+;     Robot tới SAU vật d mm (theo chiều băng chạy): tăng Picture delay ở bước Output thêm
+;     d × 10 ms (ở 100 mm/s); tới TRƯỚC vật thì giảm. Lệch ngang băng: hiệu chuẩn lại.
+; Dừng: STOP (Esc). Dừng chương trình rồi mới tắt băng tải.
+
+#Checked = 0
+#Vacuum = 0              ; 0 = chạy thử không hút, 1 = gắp thật
+
+#PartZ = -290            ; mặt trên của vật nằm trên băng tải: ĐO LẠI
+#SafeZ = #PartZ + 15     ; độ cao lúc di chuyển
+#Speed = 400             ; mm/s: phải nhanh hơn băng tải nhiều để đuổi kịp vật
+#Count = 30              ; dừng sau chừng này vật
+
+; Vùng nhận vật, toạ độ robot: vật vào vùng này thì robot đuổi theo nó. Băng chạy theo +Y,
+; vật vào từ phía Y âm. Lúc robot tới, hạ xuống và nhấc lên, vật còn trôi thêm khoảng
+; 60–80 mm, nên #Area.MaxY để thấp cho robot còn với tới.
+#Area.MinX = 20
+#Area.MaxX = 160
+#Area.MinY = -90
+#Area.MaxY = -20
+
+; Loại vật (số Type ở bước Parts) và chỗ thả (X, Y) của từng loại, phía bên kia robot
+#White.Type = 2
+#White.X = -70
+#White.Y = -50
+#Red.Type = 3
+#Red.X = -70
+#Red.Y = 0
+#Beige.Type = 4
+#Beige.X = -70
+#Beige.Y = 50
+
+assert(#Checked == 1, "Kiểm tra #PartZ, vùng nhận vật và chỗ thả rồi đặt #Checked = 1")
+assert(#SafeZ <= -270, "#SafeZ cao hơn -270: gần độ cao Home, Delta X 2 không với xa được")
+
+#Down = #PartZ
+IF #Vacuum == 0
+    #Down = #PartZ + 5
+ENDIF
+
+G28                      ; về Home trước
+G01 Z[#SafeZ] F[#Speed]
+#Picked = 0
+WHILE #Picked < #Count
+    claimObject("Job 1", #P, "robot", #Area.MinX, #Area.MaxX, #Area.MinY, #Area.MaxY)
+    IF #P.Found == 1
+        SYNC #P.Belt AT #P.Time                  ; đi theo vật từ chỗ nó đang ở
+        G01 X[#P.X] Y[#P.Y] Z[#SafeZ] F[#Speed]
+        G01 Z[#Down]                             ; hạ xuống, vẫn đi theo vật
+        IF #Vacuum == 1
+            M03
+        ENDIF
+        G04 P100
+        G01 Z[#SafeZ]
+        SYNC OFF
+        completeObject("Job 1", #P.UID, "robot")
+        ; chỗ thả theo loại
+        #PX = #White.X
+        #PY = #White.Y
+        IF #P.Type == #Red.Type
+            #PX = #Red.X
+            #PY = #Red.Y
+        ENDIF
+        IF #P.Type == #Beige.Type
+            #PX = #Beige.X
+            #PY = #Beige.Y
+        ENDIF
+        G01 X[#PX] Y[#PY]
+        IF #Vacuum == 1
+            M05
+            G04 P100
+        ENDIF
+        #Picked = #Picked + 1
+    ELSE
+        delay(20)                                ; chưa có vật trong vùng: hỏi lại
+    ENDIF
+ENDWHILE
+G01 X0 Y0 Z[#SafeZ]
+logMessage("Đã gắp đủ")
