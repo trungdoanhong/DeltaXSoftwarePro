@@ -257,6 +257,12 @@ fn is_point_move(device: &str, command: &str) -> bool {
         )
 }
 
+/// A plain `G28` (home every axis), the line a program homes a robot with.
+fn is_home_line(command: &str) -> bool {
+    let mut words = command.split(';').next().unwrap_or("").split_whitespace();
+    words.next().is_some_and(|w| w.eq_ignore_ascii_case("G28")) && words.next().is_none()
+}
+
 /// The reply a script sees: the last data line, else the acknowledgement.
 fn response_text(replies: &[String]) -> String {
     replies
@@ -1594,8 +1600,76 @@ impl Interp {
                 self.note_reply(&reply)?;
                 Ok(reply)
             }
+            // The robot is in its software stop (a program was stopped while it moved) and
+            // the program homes it: that is what the Home button is for, so do what Home
+            // does. The refused line never reached the wire.
+            Err(error) if error.code == ErrorCode::Stopped && is_home_line(command) => {
+                self.home_from_stop(device, command, origin).await
+            }
             Err(error) => {
                 // The device layer owns a command that did not complete.
+                self.active_device = None;
+                Err(Halt::Device {
+                    error,
+                    device: device.to_string(),
+                    command: command.to_string(),
+                })
+            }
+        }
+    }
+
+    /// Run the device's Home (it leaves the software stop first) for a `G28` the stopped
+    /// robot refused. Stopping the program stops the robot again, as for any other line.
+    async fn home_from_stop(
+        &mut self,
+        device: &str,
+        command: &str,
+        origin: CommandOrigin,
+    ) -> Res<String> {
+        self.reporter.output(
+            OutputLevel::Info,
+            Some(self.line as u32 + 1),
+            format!("{device} was stopped: {command} runs Home, which resumes it first."),
+        );
+        self.reporter.set_state(WorkerState::WaitingForDevice);
+        let devices = self.ctx.devices.clone();
+        let mut signal = self.signal.clone();
+        let cell = self.ctx.cell.clone();
+        let result = {
+            let home = devices.act(device, DeviceAction::Home, origin.clone());
+            tokio::pin!(home);
+            tokio::select! {
+                biased;
+                result = &mut home => result,
+                received = interrupted(&mut signal, &cell) => {
+                    if received == Signal::Stop {
+                        let stop = devices.stop_device(device, origin);
+                        let _ = tokio::time::timeout(DEVICE_STOP_GRACE, stop).await;
+                    }
+                    self.active_device = None;
+                    let settle = if received == Signal::Stop {
+                        DEVICE_SETTLE_GRACE
+                    } else {
+                        FAULT_SETTLE_GRACE
+                    };
+                    let _ = tokio::time::timeout(settle, &mut home).await;
+                    return Err(signal_halt(received));
+                }
+            }
+        };
+        self.reporter.set_state(WorkerState::Running);
+        match result {
+            Ok(outcome) => {
+                let replies: Vec<String> = outcome
+                    .commands
+                    .iter()
+                    .flat_map(|record| record.replies.iter().cloned())
+                    .collect();
+                let reply = response_text(&replies);
+                self.note_reply(&reply)?;
+                Ok(reply)
+            }
+            Err(error) => {
                 self.active_device = None;
                 Err(Halt::Device {
                     error,

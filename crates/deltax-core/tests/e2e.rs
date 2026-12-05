@@ -1084,6 +1084,42 @@ async fn after_a_stop_the_robot_takes_only_questions_until_it_is_homed() {
             )
             .await
             .unwrap_or_else(|e| panic!("{model}: jog after home: {e:?}"));
+
+        // A program that homes first does what Home does: stopped again, it runs at once.
+        engine
+            .stop_device(&id, CommandOrigin::Manual)
+            .await
+            .expect("stop");
+        stopped_robot(engine, &id).await;
+        let program = engine
+            .create_program(
+                "Home then move",
+                Some("G28\nG91\nG01 Z-5\nG90\n".to_string()),
+                CommandOrigin::Manual,
+            )
+            .expect("program saved");
+        engine
+            .run_program(
+                &program.id,
+                RunOptions {
+                    default_device: Some(id.clone()),
+                    from_line: None,
+                },
+                CommandOrigin::Manual,
+            )
+            .expect("program starts");
+        let ended = worker_finished(engine, &program.id).await;
+        assert_eq!(
+            ended.state,
+            WorkerState::Completed,
+            "{model}: {:?}",
+            ended.error
+        );
+        let after = engine.get_device(&id).expect("device");
+        assert!(is_homed(&after), "{model}");
+        assert!(!robot(&after).stopped, "{model}");
+        assert!(!device_is_stopped(&sim), "{model}");
+        assert!(engine.cell_state().fault.is_none(), "{model}");
         engine.shutdown().await;
     }
 }

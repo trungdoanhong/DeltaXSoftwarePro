@@ -15,6 +15,9 @@ been run on real hardware yet.**
 
 ### Added
 
+- A program's `G28` homes a robot that a stop left in its software stop, as the Home button
+  does. After stopping a program to edit it, Run starts it again: no need to stop the other
+  programs and press Home first.
 - While the project's programs run, "Run project" turns into "Stop project": it stops those
   programs only and leaves devices and other programs as they are. STOP (Esc) still halts
   everything.

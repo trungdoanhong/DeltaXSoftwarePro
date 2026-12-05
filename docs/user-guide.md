@@ -292,7 +292,9 @@ or the speed limit on) and with nothing under the tool.
 
 The red **STOP** button at the top (or the `Esc` key, anywhere in the app) stops every program
 and sends a stop to every device. After a STOP a robot answers questions but does not move
-until you press **Home** again.
+until you press **Home** again. Stopping one program while its robot moves stops that robot
+the same way. A program that starts with `G28` does what Home does, so you can run it again
+straight away.
 
 STOP is a software stop. **It is not an emergency stop**: it depends on the computer, the
 cable and the firmware. Your cell needs its own emergency stop.
