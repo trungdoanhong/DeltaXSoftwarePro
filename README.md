@@ -99,6 +99,26 @@ recording from real hardware are in [`docs/reference/devices/`](docs/reference/d
 - Other models: Delta X 1, Delta X 2 Plus, Delta X 3 with firmware 2.0 or newer, Delta X S
   other than V5.
 
+## Install
+
+Download the installer for your system from
+[Releases](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases):
+
+| System | File | First start |
+|---|---|---|
+| Windows 10 / 11 (64-bit) | `…_x64-setup.exe` | Installs for the current user, no administrator needed. The installer is not code-signed yet, so SmartScreen warns: **More info → Run anyway**. |
+| macOS 10.15 or newer (Apple Silicon and Intel) | `….dmg` | Drag the app to Applications. It is not notarized yet: the first time, **System Settings → Privacy & Security → Open Anyway**. |
+| Linux x64 | `….AppImage`, `.deb` or `.rpm` | |
+
+A Delta X robot on USB shows up as a serial port. If Windows lists it under *Other devices*
+without a COM port, install the driver of its USB-serial chip (usually CH340), then plug it in
+again.
+
+Installed apps check for a newer version a few seconds after they start, and from
+**Settings → About → Updates**. A new version is offered, never installed on its own, and
+installing is refused while a device is connected or a program runs. Pre-releases (`-beta`)
+are not offered as updates.
+
 ## Try it without hardware
 
 - In the app: **Try the simulator** on the start screen adds a simulated Delta X 3.

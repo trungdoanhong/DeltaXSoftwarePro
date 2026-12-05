@@ -47,7 +47,9 @@ Signing is optional; without a secret the build still succeeds:
 - **PATCH**: bug fixes.
 - **MINOR**: new features; projects and settings from earlier versions keep loading.
 - **MAJOR**: breaking changes (a project format that older versions cannot read).
-- Pre-releases: `3.1.0-beta.1`, `3.1.0-rc.1`.
+- Pre-releases: `3.1.0-beta.1`, `3.1.0-rc.1`. Windows Installer versions are numbers only,
+  so a pre-release builds just the NSIS `-setup.exe` on Windows (no `.msi`); the release
+  workflow does this by itself.
 
 The version lives in several files; change it with the script, never by hand:
 

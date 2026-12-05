@@ -26,7 +26,7 @@ scope and the "hard truths" the app must match. This file is how the code is org
 ## Layout
 
 ```
-Cargo.toml                    workspace (version 3.0.0, Apache-2.0)
+Cargo.toml                    workspace (version 1.0.0-beta.1, Apache-2.0)
 crates/
   deltax-contract/   ★ types.rs, error.rs, events.rs (Bus), ports.rs (traits, memory_link)
   deltax-link/         serial + TCP line links, port list, hot-plug watcher

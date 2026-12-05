@@ -78,7 +78,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIzMzk1OURDNkNENDcwQTYKUldTbWNOUnMzRms1czRQODRZOUV0anQwaitKR1BkNDZPNHY3L2RpWlRPcktTakh3b0JyTGloTTYK",
       "endpoints": [
         "https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/latest/download/latest.json"
       ],

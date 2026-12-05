@@ -7,11 +7,15 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.1] - 2026-12-06
+
 First version of the rewrite of Delta X Software (C++/Qt) on Tauri 2, Rust and React. It is
 tested against the built-in device simulators. On real hardware only a Delta X 2 over USB
-(firmware older than February 2024) has been tried: connecting, Home, and one program that
-draws shapes in the air at low speed. **Jogging, tools, I/O and the other devices have not
-been run on real hardware yet.**
+(firmware older than February 2024) and a USB camera have been tried: connecting, Home,
+jogging, Go to a position, teaching points, a program that draws shapes in the air, and a
+Vision job that finds colour circles and moves the robot above them. **Tools (vacuum,
+gripper), I/O, conveyors and the other robot models have not been run on real hardware yet.**
+This is a pre-release: keep a hand on the robot's power switch.
 
 ### Added
 

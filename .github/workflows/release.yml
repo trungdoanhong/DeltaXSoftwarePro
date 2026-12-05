@@ -77,7 +77,7 @@ jobs:
           notes="${notes}
 
           ---
-          **Download:** macOS \`.dmg\` (Apple Silicon and Intel), Windows \`-setup.exe\` or \`.msi\`, Linux \`.AppImage\`, \`.deb\` or \`.rpm\`.
+          **Download:** macOS \`.dmg\` (Apple Silicon and Intel), Windows \`-setup.exe\` (and \`.msi\` for a final release), Linux \`.AppImage\`, \`.deb\` or \`.rpm\`.
           Installation notes: https://github.com/${GITHUB_REPOSITORY}#readme"
 
           prerelease=false
@@ -227,8 +227,18 @@ jobs:
             fi
           fi
 
+          # An MSI version is numbers only (major.minor.patch[.build]): Windows Installer
+          # cannot hold "1.0.0-beta.1". A pre-release builds only the NSIS -setup.exe on
+          # Windows; the updater installs that one anyway (updaterJsonPreferNsis).
+          WIN_NSIS_ONLY=""
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$RUNNER_OS" = "Windows" ] && [[ "$version" == *-* ]]; then
+            WIN_NSIS_ONLY=1
+            echo "::notice::Pre-release $version - Windows builds the NSIS installer only (no .msi)."
+          fi
+
           out="${RUNNER_TEMP//\\//}/tauri-release-overrides.json"
-          written="$(UPDATER="$UPDATER" ADHOC="$ADHOC" OUT="$out" node -e '
+          written="$(UPDATER="$UPDATER" ADHOC="$ADHOC" WIN_NSIS_ONLY="$WIN_NSIS_ONLY" OUT="$out" node -e '
             const c = {};
             const set = (path, v) => {
               const keys = path.split(".");
@@ -239,6 +249,7 @@ jobs:
             const e = process.env;
             if (e.UPDATER) set("bundle.createUpdaterArtifacts", true);
             if (e.ADHOC) set("bundle.macOS.signingIdentity", "-");
+            if (e.WIN_NSIS_ONLY) set("bundle.targets", ["nsis"]);
             if (e.WIN_THUMB) {
               set("bundle.windows.certificateThumbprint", e.WIN_THUMB.trim());
               set("bundle.windows.digestAlgorithm", "sha256");

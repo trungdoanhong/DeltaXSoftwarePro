@@ -101,6 +101,25 @@ Mỗi dòng máy là một file dữ liệu trong [`profiles/`](profiles/), vi�
 - Các model khác: Delta X 1, Delta X 2 Plus, Delta X 3 firmware 2.0 trở lên, Delta X S
   khác V5.
 
+## Cài đặt
+
+Tải bộ cài cho máy của bạn ở
+[Releases](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases):
+
+| Hệ điều hành | File | Lần mở đầu tiên |
+|---|---|---|
+| Windows 10 / 11 (64-bit) | `…_x64-setup.exe` | Cài cho người dùng hiện tại, không cần quyền quản trị. Bộ cài chưa được ký số nên SmartScreen sẽ cảnh báo: bấm **More info → Run anyway**. |
+| macOS 10.15 trở lên (Apple Silicon và Intel) | `….dmg` | Kéo app vào Applications. App chưa được Apple công chứng: lần đầu vào **System Settings → Privacy & Security → Open Anyway**. |
+| Linux x64 | `….AppImage`, `.deb` hoặc `.rpm` | |
+
+Robot Delta X cắm USB sẽ hiện ra là một cổng serial. Nếu Windows chỉ thấy nó trong
+*Other devices* mà không có cổng COM, hãy cài driver của chip USB-serial (thường là CH340) rồi
+cắm lại.
+
+App đã cài sẽ kiểm tra bản mới vài giây sau khi mở, và trong **Settings → About → Updates**.
+Bản mới chỉ được báo, không tự cài; việc cài bị từ chối khi đang kết nối thiết bị hoặc đang
+chạy chương trình. Bản thử (`-beta`) không được báo như một bản cập nhật.
+
 ## Dùng thử không cần phần cứng
 
 - Trong phần mềm: **Try the simulator** ở màn hình đầu sẽ thêm một robot Delta X 3 giả lập.
