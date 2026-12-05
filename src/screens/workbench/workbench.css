@@ -141,6 +141,9 @@
 .wb-run-main svg {
   color: var(--success);
 }
+.wb-run-main.is-stop svg {
+  color: var(--danger);
+}
 .wb-run-main:disabled {
   opacity: 0.55;
 }

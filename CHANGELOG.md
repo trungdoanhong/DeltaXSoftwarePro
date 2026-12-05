@@ -15,6 +15,9 @@ been run on real hardware yet.**
 
 ### Added
 
+- While the project's programs run, "Run project" turns into "Stop project": it stops those
+  programs only and leaves devices and other programs as they are. STOP (Esc) still halts
+  everything.
 - Delta X 2 moves may go up to 900 mm/s, the firmware's own cap (the website gives 800),
   so a move that follows the belt can run 800 mm/s relative to the part.
 - Vision, step Output: "Measure with the camera" watches the belt until you press Stop and

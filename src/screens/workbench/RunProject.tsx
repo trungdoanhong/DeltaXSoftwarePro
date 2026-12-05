@@ -3,7 +3,13 @@
 // itself when a project opens: the operator presses the button.
 // OWNER: ui-workspace.
 import { useMemo, useState } from "react";
-import { IconArrowDown, IconArrowUp, IconChevronDown, IconPlayerPlayFilled } from "@tabler/icons-react";
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconChevronDown,
+  IconPlayerPlayFilled,
+  IconPlayerStopFilled,
+} from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { ApiError, DeviceId, ProgramId, ProgramMeta, WorkerState } from "../../api/types";
@@ -36,6 +42,24 @@ export function RunProjectButton() {
   const [busy, setBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
 
+  // Stops only the project's own programs: devices keep their state and other programs keep
+  // running. The global STOP (Esc) is still the one that halts everything.
+  const stop = async () => {
+    const active = list.filter((p) => ACTIVE.includes(workers[p.id]?.state ?? "idle"));
+    setBusy(true);
+    try {
+      const results = await Promise.allSettled(active.map((p) => api.stopProgram(p.id)));
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (failed) {
+        ui.toastError(failed.reason);
+      } else {
+        ui.toast("success", t("wb.run.stopped", { count: active.length }));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const run = async () => {
     if (list.length === 0) {
       setChoosing(true);
@@ -60,17 +84,30 @@ export function RunProjectButton() {
         : t("wb.run.hint", { names: list.map((p) => p.name).join(" → ") });
   return (
     <div className="wb-run" role="group" aria-label={t("wb.run")}>
-      <button
-        type="button"
-        className="wb-top-btn wb-run-main"
-        onClick={() => void run()}
-        disabled={busy || running}
-        title={title}
-      >
-        <IconPlayerPlayFilled size={14} aria-hidden />
-        <span className="wb-top-label">{t("wb.run")}</span>
-        {list.length > 0 && <span className="wb-run-count">{list.length}</span>}
-      </button>
+      {running ? (
+        <button
+          type="button"
+          className="wb-top-btn wb-run-main is-stop"
+          onClick={() => void stop()}
+          disabled={busy}
+          title={title}
+        >
+          <IconPlayerStopFilled size={14} aria-hidden />
+          <span className="wb-top-label">{t("wb.run.stop")}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="wb-top-btn wb-run-main"
+          onClick={() => void run()}
+          disabled={busy}
+          title={title}
+        >
+          <IconPlayerPlayFilled size={14} aria-hidden />
+          <span className="wb-top-label">{t("wb.run")}</span>
+          {list.length > 0 && <span className="wb-run-count">{list.length}</span>}
+        </button>
+      )}
       <button
         type="button"
         className="wb-top-btn wb-run-more"
