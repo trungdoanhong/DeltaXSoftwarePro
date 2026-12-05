@@ -898,7 +898,19 @@ export interface VisionPart {
   tolerance: number;
   /** Short and long side in mm when taught on a calibrated camera: sizes are compared in mm. */
   sizeMm: [number, number] | null;
+  /**
+   * Where the sample was when the part was taught. On a calibrated camera the core measures
+   * the size in mm there. Missing on parts taught before this was kept: they stay in pixels.
+   */
+  taughtAt?: TaughtAt | null;
   enabled: boolean;
+}
+
+/** The taught sample: centre in pixels of the job's image, direction of its long side (degrees). */
+export interface TaughtAt {
+  u: number;
+  v: number;
+  angle: number;
 }
 
 export interface VisionRegion {

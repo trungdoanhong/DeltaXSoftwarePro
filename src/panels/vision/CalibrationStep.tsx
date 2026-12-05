@@ -1,4 +1,4 @@
-// Step 3 — Calibration: pairs of "this pixel is this robot position". The user moves the
+// Step 2 — Calibration: pairs of "this pixel is this robot position". The user moves the
 // robot themselves (jog, or by hand); this step only reads where it is. The calibration
 // belongs to the camera and is kept in pixels of the raw picture. With a printed
 // chessboard, one picture maps the camera onto the table (tilt and lens included) and two

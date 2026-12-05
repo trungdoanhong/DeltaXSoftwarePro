@@ -383,23 +383,10 @@ with their model and serial number.
   pixel format says so — choose Mono8, BayerRG8 or RGB8 in the maker's tool.
 
 Fix the camera firmly, ideally looking straight down at the table. A camera that looks at
-an angle, or has a wide lens, works too with the chessboard calibration (step 3). If the
+an angle, or has a wide lens, works too with the chessboard calibration (step 2). If the
 camera moves afterwards, calibrate again.
 
-### 2. Parts
-
-Drag a box around **one** part in the picture. The app proposes how to tell it from the
-background and shows how many like it are in the picture. Give it a name and press **Add
-part**. Repeat for each kind of part. In the picture, found parts are outlined in their
-colour; a dashed outline marks something that must not be picked:
-
-- **Too big**: probably two parts that touch.
-- **Cut off**: the part lies on the edge of the picture or of the search area.
-
-Under **Fine-tune** you can change how much the size may differ, ask for round parts only,
-and adjust the colour or brightness limits.
-
-### 3. Calibration
+### 2. Calibration
 
 Calibration tells the camera where the robot is. It belongs to the **camera and the robot**
 chosen in the **Robot** list: every job on the same camera shares it. When two robots pick
@@ -495,10 +482,31 @@ first robot, so only the touches are new. Programs then get the parts in the coo
 the robot they move (see *Several robots on one belt*).
 
 The result also shows the **board scale**: robot mm per board mm. It should be 1.000; far from
-it means the square size typed is wrong or the print was scaled. Parts taught after this
-calibration keep their size in mm, so a part far from a tilted camera (which looks smaller) is
-still recognised. The practice camera can show a chessboard to try this: tick **Show the
+it means the square size typed is wrong or the print was scaled. With this calibration part
+sizes are compared in mm, so a part far from a tilted camera (which looks smaller) is still
+recognised (step 3). The practice camera can show a chessboard to try this: tick **Show the
 practice chessboard** (9 × 6, 15 mm).
+
+### 3. Parts
+
+Drag a box around **one** part in the picture. The app proposes how to tell it from the
+background and shows how many like it are in the picture. Give it a name and press **Add
+part**. Repeat for each kind of part. In the picture, found parts are outlined in their
+colour; a dashed outline marks something that must not be picked:
+
+- **Too big**: probably two parts that touch.
+- **Cut off**: the part lies on the edge of the picture or of the search area.
+
+Under **Fine-tune** you can change how much the size may differ, ask for round parts only,
+and adjust the colour or brightness limits.
+
+**Calibrate before teaching parts.** On a calibrated camera a part's size is measured and
+compared in **mm**, so a part far from a tilted camera, which looks smaller, is still found.
+A part taught before calibration is measured in mm, where it was taught, as soon as the
+camera is calibrated. Until then the step warns that sizes are compared in pixels. A part
+taught with an older version of the app shows *size still in pixels*: press **Teach again**
+and drag a box around one of them. Its Type number, name, colour and shape stay; the size and
+tolerance are new.
 
 ### 4. Output
 
@@ -698,7 +706,7 @@ ENDWHILE
   encoder is not reporting). **Nothing is given unless the status is `READY`**, so a robot
   never goes for a part whose place is only guessed.
 - **Each robot gets the parts in its own coordinates.** Calibrate the camera with every
-  robot (step 3). `claimObject` and `objectsInArea` then take the area in the coordinates of
+  robot (step 2). `claimObject` and `objectsInArea` then take the area in the coordinates of
   the robot the program moves, and give `X`, `Y`, `A` and `Belt` in them too, however that
   robot stands or is turned. Without a calibration for a robot, the coordinates of the first
   calibrated robot are used.

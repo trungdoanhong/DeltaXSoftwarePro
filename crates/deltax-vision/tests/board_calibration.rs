@@ -244,6 +244,7 @@ fn parts_far_from_a_tilted_camera_keep_their_size_in_mm() {
         length: 0.0,
         tolerance: 0.1,
         size_mm: None,
+        taught_at: None,
         enabled: true,
     };
     // Taught in pixels on the near disc.
@@ -290,6 +291,31 @@ fn parts_far_from_a_tilted_camera_keep_their_size_in_mm() {
             .fold(f64::INFINITY, f64::min);
         assert!(truth < 0.4, "disc at {at:?} is {truth:.3} mm off");
     }
+
+    // Taught in pixels before the camera was calibrated: where it was taught is enough to
+    // measure it in mm once it is.
+    part.size_mm = None;
+    part.taught_at = Some(TaughtAt {
+        u: taught.u,
+        v: taught.v,
+        angle: taught.angle.unwrap_or(0.0),
+    });
+    let measured = detect::part_mm(&part, 1.0, &mapping).expect("a size in mm");
+    assert!(
+        measured.iter().all(|s| (s - 20.0).abs() < 1.0),
+        "measured {measured:?} for a 20 mm disc"
+    );
+    let found = detect::find_part(&frame, &part, window, 1.0, Some(&mapping))
+        .into_iter()
+        .filter(|f| f.unclear.is_none())
+        .count();
+    assert_eq!(found, 3, "taught before calibration, found by mm after it");
+    // Without a calibration it stays in pixels, as taught.
+    let uncalibrated = detect::find_part(&frame, &part, window, 1.0, None)
+        .into_iter()
+        .filter(|f| f.unclear.is_none())
+        .count();
+    assert!(uncalibrated < 3);
 }
 
 #[test]

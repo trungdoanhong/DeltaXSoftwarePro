@@ -1,4 +1,4 @@
-// Step 2 — Parts: teach a part by dragging a box around one sample, then name it and, when
+// Step 3 — Parts: teach a part by dragging a box around one sample, then name it and, when
 // needed, fine-tune how it is told apart. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
@@ -8,7 +8,7 @@ import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
 import { CommitNumber, CommitText } from "./fields";
-import { partSize } from "./model";
+import { needsTeachingAgain, partSize, reteach } from "./model";
 
 interface Props {
   job: VisionJob;
@@ -29,20 +29,47 @@ export function PartsStep({ job, scale, counts, proposal, teaching, setProposal,
   const t = useT();
   const change = (id: number, patch: Partial<VisionPart>) =>
     saveJob({ ...job, parts: job.parts.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+  // The part being taught again: the next box drawn measures it anew.
+  const [againId, setAgainId] = useState<number | null>(null);
+  const again = job.parts.find((p) => p.id === againId) ?? null;
 
   return (
     <div className="vis-step">
-      <p className="vis-note lead">{t("vision.parts.teach")}</p>
+      {again ? (
+        <div className="vis-note lead row">
+          <span className="grow">{t("vision.parts.again.draw", { name: again.name })}</span>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => {
+              setProposal(null);
+              setAgainId(null);
+            }}
+          >
+            {t("vision.parts.discard")}
+          </button>
+        </div>
+      ) : (
+        <p className="vis-note lead">{t("vision.parts.teach")}</p>
+      )}
+      {scale === null ? <p className="vis-note warn">{t("vision.parts.uncalibrated")}</p> : null}
       {teaching ? <Spinner /> : null}
 
       {proposal ? (
         <ProposalCard
+          key={again ? `again-${again.id}` : "new"}
           proposal={proposal}
+          again={again}
           onAdd={(name) => {
-            saveJob({ ...job, parts: [...job.parts, { ...proposal.part, name }] });
+            if (again) saveJob({ ...job, parts: job.parts.map((p) => (p.id === again.id ? reteach(p, proposal.part) : p)) });
+            else saveJob({ ...job, parts: [...job.parts, { ...proposal.part, name }] });
             setProposal(null);
+            setAgainId(null);
           }}
-          onDiscard={() => setProposal(null)}
+          onDiscard={() => {
+            setProposal(null);
+            setAgainId(null);
+          }}
         />
       ) : null}
 
@@ -87,6 +114,22 @@ export function PartsStep({ job, scale, counts, proposal, teaching, setProposal,
                   <span className={counts.get(part.id) ? "chip ok" : "chip"}>{t("vision.parts.count", { n: counts.get(part.id) ?? 0 })}</span>
                 ) : null}
               </div>
+              {needsTeachingAgain(part, scale) ? (
+                <div className="vis-note warn row">
+                  <span className="grow">{t("vision.parts.inPixels")}</span>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    aria-pressed={againId === part.id}
+                    onClick={() => {
+                      setProposal(null);
+                      setAgainId(againId === part.id ? null : part.id);
+                    }}
+                  >
+                    {t("vision.parts.again")}
+                  </button>
+                </div>
+              ) : null}
               <Collapsible id={`vision.part.${job.id}.${part.id}`} title={t("vision.parts.advanced")}>
                 <Tuning part={part} onChange={(patch) => change(part.id, patch)} />
               </Collapsible>
@@ -98,10 +141,16 @@ export function PartsStep({ job, scale, counts, proposal, teaching, setProposal,
   );
 }
 
-function ProposalCard(props: { proposal: TeachProposal; onAdd: (name: string) => void; onDiscard: () => void }) {
+function ProposalCard(props: {
+  proposal: TeachProposal;
+  /** The part taught again, or null for a new part. */
+  again: VisionPart | null;
+  onAdd: (name: string) => void;
+  onDiscard: () => void;
+}) {
   const t = useT();
-  const { proposal, onAdd, onDiscard } = props;
-  const [name, setName] = useState(proposal.part.name);
+  const { proposal, again, onAdd, onDiscard } = props;
+  const [name, setName] = useState(again?.name ?? proposal.part.name);
   return (
     <form
       className="card vis-proposal"
@@ -111,25 +160,29 @@ function ProposalCard(props: { proposal: TeachProposal; onAdd: (name: string) =>
       }}
     >
       <div className="row">
-        <span className="vis-dot" style={{ background: proposal.part.color }} aria-hidden />
-        <strong>{t("vision.parts.proposal")}</strong>
+        <span className="vis-dot" style={{ background: again?.color ?? proposal.part.color }} aria-hidden />
+        <strong>{again ? t("vision.parts.again.title", { name: again.name }) : t("vision.parts.proposal")}</strong>
         <span className={`chip ${QUALITY[proposal.quality]}`}>{t(`vision.parts.quality.${proposal.quality}`)}</span>
       </div>
       <span className="small muted">{t("vision.parts.proposal.found", { n: proposal.found })}</span>
       {proposal.quality === "poor" ? <p className="vis-note warn">{t("vision.parts.proposal.poorHint")}</p> : null}
-      <input
-        className="input"
-        type="text"
-        autoFocus
-        autoComplete="off"
-        spellCheck={false}
-        value={name}
-        aria-label={t("vision.parts.name")}
-        onChange={(e) => setName(e.target.value)}
-      />
+      {again ? (
+        <p className="vis-note">{t("vision.parts.again.keeps", { id: again.id })}</p>
+      ) : (
+        <input
+          className="input"
+          type="text"
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          value={name}
+          aria-label={t("vision.parts.name")}
+          onChange={(e) => setName(e.target.value)}
+        />
+      )}
       <div className="row">
         <button type="submit" className="btn primary sm" disabled={!name.trim()}>
-          {t("vision.parts.add")}
+          {again ? t("vision.parts.again.save") : t("vision.parts.add")}
         </button>
         <button type="button" className="btn ghost sm" onClick={onDiscard}>
           {t("vision.parts.discard")}

@@ -1,5 +1,5 @@
 // Vision: let a camera find parts and hand their robot positions to a program. One job is
-// set up in five steps — Image, Parts, Calibration, Output, Run — next to the live picture.
+// set up in five steps — Image, Calibration, Parts, Output, Run — next to the live picture.
 // The panel never moves a robot: for calibration the user brings the tool to a mark
 // themselves and the panel only reads where it is. OWNER: ui-vision.
 import { IconAlertTriangle, IconCamera, IconCheck, IconEye, IconPlus, IconTrash } from "@tabler/icons-react";

@@ -349,12 +349,27 @@ pub struct VisionPart {
     /// compared in mm (a tilted camera sees far parts smaller).
     #[serde(default)]
     pub size_mm: Option<[f64; 2]>,
+    /// Where the sample was when the part was taught. A part taught before the camera was
+    /// calibrated has its size measured in mm there once it is. `None` for parts taught
+    /// before this was kept: those stay in pixels until taught again.
+    #[serde(default)]
+    pub taught_at: Option<TaughtAt>,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
 
 fn yes() -> bool {
     true
+}
+
+/// The taught sample: its centre in pixels of `VisionJob::image_size`, and the direction of
+/// its long side (degrees, counter-clockwise on screen, like `FoundPart::angle`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TaughtAt {
+    pub u: f64,
+    pub v: f64,
+    pub angle: f64,
 }
 
 /// The part of the image that is looked at, pixels of `VisionJob::image_size`.

@@ -5,7 +5,8 @@
 use crate::detect::{blobs, find_part, job_scale, mask, matches, Blob, Window};
 use crate::frame::{hsv, luma, Frame};
 use deltax_contract::{
-    Error, Finder, PartShape, Result, TeachBox, TeachProposal, TeachQuality, VisionJob, VisionPart,
+    Error, Finder, PartShape, Result, TaughtAt, TeachBox, TeachProposal, TeachQuality, VisionJob,
+    VisionPart,
 };
 
 /// Outline colours of new parts, in turn.
@@ -66,6 +67,23 @@ pub fn propose(frame: &Frame, job: &VisionJob, sample: TeachBox) -> Result<Teach
             (w.min(h), w.max(h), false)
         }
     };
+    // Kept so the size can be measured in mm here once the camera is calibrated.
+    let taught_at = match &blob {
+        Some(b) => TaughtAt {
+            u: (b.cx + around.x0 as f64) / scale,
+            v: (b.cy + around.y0 as f64) / scale,
+            angle: b.angle,
+        },
+        None => TaughtAt {
+            u: (inside.x0 + inside.x1) as f64 / 2.0 / scale,
+            v: (inside.y0 + inside.y1) as f64 / 2.0 / scale,
+            angle: if inside.width() >= inside.height() {
+                0.0
+            } else {
+                90.0
+            },
+        },
+    };
     let id = job.parts.iter().map(|p| p.id).max().unwrap_or(0) + 1;
     let part = VisionPart {
         id,
@@ -81,6 +99,7 @@ pub fn propose(frame: &Frame, job: &VisionJob, sample: TeachBox) -> Result<Teach
         length: length / scale,
         tolerance: 0.25,
         size_mm: None,
+        taught_at: Some(taught_at),
         enabled: true,
     };
     let window = Window::of(frame, job.region.as_ref(), scale);
@@ -331,6 +350,16 @@ mod tests {
         );
         assert_eq!(proposal.found, 2);
         assert_eq!(proposal.part.id, 5, "ids go on after the biggest one");
+        // Where it was taught, to measure it in mm once the camera is calibrated.
+        let at = proposal.part.taught_at.expect("taught_at");
+        assert!(
+            (at.u - 130.0).abs() < 1.5 && (at.v - 92.0).abs() < 1.5,
+            "{at:?}"
+        );
+        assert!(
+            at.angle.abs() < 3.0,
+            "the long side lies along the picture: {at:?}"
+        );
     }
 
     #[test]

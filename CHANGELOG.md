@@ -15,6 +15,11 @@ been run on real hardware yet.**
 
 ### Added
 
+- Vision: Calibration now comes before Parts. A part taught before the camera was calibrated
+  is measured in mm where it was taught as soon as it is, so parts far from a tilted camera
+  (which look smaller) are no longer missed. Teaching on a calibrated camera counts the parts
+  in the picture in mm too. A part taught with an earlier version, whose size is still in
+  pixels, says so and has **Teach again**: it keeps its Type number, name, colour and shape.
 - A camera that sends no picture (or any other program function that times out) ends only
   the program that asked for it. It no longer faults the cell, so the robot and the belt
   keep their state and there is no fault to reset.

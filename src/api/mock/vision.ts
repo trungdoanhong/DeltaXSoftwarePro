@@ -431,6 +431,7 @@ function teach(job: VisionJob, box: { x: number; y: number; width: number; heigh
       width: Math.min(box.width, box.height) / scale,
       length: Math.max(box.width, box.height) / scale,
       sizeMm: null,
+      taughtAt: { u: cu / scale, v: cv / scale, angle: box.width >= box.height ? 0 : 90 },
     };
     return { part, found: 0, quality: "poor" };
   }
@@ -443,6 +444,7 @@ function teach(job: VisionJob, box: { x: number; y: number; width: number; heigh
     length: size.length / scale,
     // Calibrated: the size on the table too, as the core measures it.
     sizeMm: calibrated(cameraOf(job)) ? [size.width * SCENE.mmPerPx, size.length * SCENE.mmPerPx] : null,
+    taughtAt: { u: inside.at[0] / scale, v: inside.at[1] / scale, angle: 0 },
   };
   const found = find({ ...job, parts: [part] }).filter((f) => !f.unclear).length;
   return { part, found, quality: found > 0 ? "good" : "poor" };

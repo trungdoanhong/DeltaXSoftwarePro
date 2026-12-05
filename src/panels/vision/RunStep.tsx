@@ -16,7 +16,7 @@ interface Props {
   goTo: (step: StepId) => void;
 }
 
-const CHECKS: StepId[] = ["image", "parts", "calibration", "output"];
+const CHECKS: StepId[] = ["image", "calibration", "parts", "output"];
 
 export function RunStep({ job, states, goTo }: Props) {
   const t = useT();

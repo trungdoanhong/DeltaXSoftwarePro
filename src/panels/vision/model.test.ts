@@ -14,10 +14,13 @@ import {
   isBox,
   isRound,
   jobScale,
+  needsTeachingAgain,
   outline,
   partSize,
   pointsNeeded,
+  reteach,
   standIns,
+  STEPS,
   stepStates,
   toFramePoint,
   usageLines,
@@ -84,6 +87,13 @@ const found = (patch: Partial<FoundPart> = {}): FoundPart => ({
 describe("vision steps", () => {
   const job: VisionJob = { ...emptyJob("Job 1"), camera: "sim", parts: [part()] };
   const setup = (f: CalibrationFit | null): CameraSetup => ({ camera: "sim", calibration: calibrated(f) });
+
+  it("calibrates before teaching parts", () => {
+    expect(STEPS).toEqual(["image", "calibration", "parts", "output", "run"]);
+    // A job on a camera that is not calibrated yet opens at calibration, before parts.
+    const states = stepStates({ ...job, parts: [] }, undefined, false);
+    expect(firstOpenStep(states)).toBe("calibration");
+  });
 
   it("a new job has everything to do except its list name", () => {
     const states = stepStates(emptyJob("Job 1"), undefined, false);
@@ -186,11 +196,46 @@ describe("vision job helpers", () => {
     expect(partSize(part(), null)).toEqual({ width: 40, length: 80, unit: "px" });
     const scale = jobScale(job, calibrated(fit(0.2)));
     expect(scale).toBeCloseTo(0.25, 9);
-    expect(partSize(part(), scale)).toEqual({ width: 10, length: 20, unit: "mm" });
+    // Taught before calibration, where it was taught is known: the core measures it in mm.
+    const taughtAt = { u: 400, v: 300, angle: 0 };
+    expect(partSize(part({ taughtAt }), scale)).toEqual({ width: 10, length: 20, unit: "mm" });
+    // Taught before that was kept: still compared in pixels, so shown in pixels.
+    expect(partSize(part(), scale)).toEqual({ width: 40, length: 80, unit: "px" });
     // Measured on the table when taught: a tilted camera has no single scale.
     expect(partSize(part({ sizeMm: [19.96, 20.04] }), scale)).toEqual({ width: 20, length: 20, unit: "mm" });
     // The calibration was made on a picture twice as wide: one job pixel is two of its.
     expect(jobScale(job, calibrated(fit(0.2), [1600, 1200]))).toBeCloseTo(0.5, 9);
+  });
+
+  it("asks to teach again only a part a calibrated camera cannot measure in mm", () => {
+    expect(needsTeachingAgain(part(), 0.25)).toBe(true);
+    expect(needsTeachingAgain(part(), null)).toBe(false);
+    expect(needsTeachingAgain(part({ taughtAt: { u: 1, v: 2, angle: 0 } }), 0.25)).toBe(false);
+    expect(needsTeachingAgain(part({ sizeMm: [20, 20] }), 0.25)).toBe(false);
+  });
+
+  it("teaching again keeps what programs and the user set, and takes the new size", () => {
+    const old = part({ id: 3, name: "Pink", color: "#ec4899", shape: "circle", tolerance: 0.9, enabled: false });
+    const proposal = part({
+      id: 7,
+      name: "Part 7",
+      color: "#22c55e",
+      shape: "any",
+      finder: { kind: "color", hue: 300, hueTolerance: 15, saturationMin: 0.3, valueMin: 0.2 },
+      width: 50,
+      length: 52,
+      tolerance: 0.25,
+      sizeMm: [20, 21],
+      taughtAt: { u: 10, v: 20, angle: 5 },
+    });
+    expect(reteach(old, proposal)).toEqual({
+      ...old,
+      width: 50,
+      length: 52,
+      tolerance: 0.25,
+      sizeMm: [20, 21],
+      taughtAt: { u: 10, v: 20, angle: 5 },
+    });
   });
 
   it("writes the lines a program uses", () => {

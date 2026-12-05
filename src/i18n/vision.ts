@@ -85,6 +85,13 @@ export const vision: Dicts = {
 
     // ── step 2: parts ──
     "vision.parts.teach": "Drag a box around ONE part in the picture to teach it.",
+    "vision.parts.uncalibrated": "The camera is not calibrated yet, so sizes are compared in pixels. A camera looking at the table at a slant sees far parts smaller, so some may be missed here. Once it is calibrated, sizes are compared in mm.",
+    "vision.parts.inPixels": "This part was taught before the app kept where, so its size is still in pixels and far parts may be missed. Teach it again to measure it in mm.",
+    "vision.parts.again": "Teach again",
+    "vision.parts.again.draw": "Drag a box around one {name} in the picture.",
+    "vision.parts.again.title": "Teach {name} again",
+    "vision.parts.again.keeps": "Type {id}, the name, colour and shape stay. The size, measured in mm, and the tolerance are new.",
+    "vision.parts.again.save": "Save new size",
     "vision.parts.none": "No part taught yet.",
     "vision.parts.proposal": "New part",
     "vision.parts.proposal.found": "{n} like it in this picture",
@@ -371,6 +378,13 @@ export const vision: Dicts = {
 
     // ── step 2: parts ──
     "vision.parts.teach": "Kéo một khung quanh MỘT vật trên ảnh để dạy.",
+    "vision.parts.uncalibrated": "Camera chưa hiệu chuẩn nên cỡ vật được so bằng pixel. Camera nhìn xiên thấy vật ở xa nhỏ hơn, nên ở đây có thể sót vật. Hiệu chuẩn xong, cỡ vật được so bằng mm.",
+    "vision.parts.inPixels": "Vật này được dạy khi app chưa lưu chỗ dạy, nên cỡ vẫn tính bằng pixel và có thể sót vật ở xa. Dạy lại để đo bằng mm.",
+    "vision.parts.again": "Dạy lại",
+    "vision.parts.again.draw": "Kéo một khung quanh một {name} trên ảnh.",
+    "vision.parts.again.title": "Dạy lại {name}",
+    "vision.parts.again.keeps": "Giữ Type {id}, tên, màu và hình dạng. Cỡ (đo bằng mm) và sai số cho phép là mới.",
+    "vision.parts.again.save": "Lưu cỡ mới",
     "vision.parts.none": "Chưa dạy vật nào.",
     "vision.parts.proposal": "Vật mới",
     "vision.parts.proposal.found": "{n} vật giống vậy trong ảnh này",

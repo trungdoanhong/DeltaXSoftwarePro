@@ -651,46 +651,26 @@ impl VisionService {
             }
         };
         let mut proposal = teach::propose(&shot.frame, &job, sample)?;
-        if let Some(camera) = job.camera.as_deref() {
-            proposal.part.size_mm = self.size_mm(camera, &shot.frame, &job, &proposal.part, sample);
+        // On a calibrated camera the size is measured in mm where the sample lies, and the
+        // parts in the picture are counted as detection will compare them: in mm.
+        if let Some(mapping) = job
+            .camera
+            .as_deref()
+            .and_then(|camera| self.fit_for(camera, &shot.frame))
+        {
+            let scale = detect::job_scale(&shot.frame, &job);
+            proposal.part.size_mm = detect::part_mm(&proposal.part, scale, &mapping);
+            let window = detect::Window::of(&shot.frame, job.region.as_ref(), scale);
+            proposal.found =
+                detect::find_part(&shot.frame, &proposal.part, window, scale, Some(&mapping))
+                    .iter()
+                    .filter(|f| f.unclear.is_none())
+                    .count() as u32;
+            if proposal.found == 0 {
+                proposal.quality = TeachQuality::Poor;
+            }
         }
         Ok(proposal)
-    }
-
-    /// A part's short and long side in mm, measured on the blob in `sample` (job-image
-    /// pixels) through the camera's calibration; `None` without one.
-    fn size_mm(
-        &self,
-        camera: &str,
-        frame: &Frame,
-        job: &VisionJob,
-        part: &VisionPart,
-        sample: TeachBox,
-    ) -> Option<[f64; 2]> {
-        let mapping = self.fit_for(camera, frame)?;
-        let scale = detect::job_scale(frame, job);
-        let region = VisionRegion {
-            x: sample.x,
-            y: sample.y,
-            width: sample.width,
-            height: sample.height,
-        };
-        let window = detect::Window::of(frame, Some(&region), scale);
-        let middle = [
-            (sample.x + sample.width / 2.0) * scale,
-            (sample.y + sample.height / 2.0) * scale,
-        ];
-        let blob = detect::find_part(frame, part, window, scale, None)
-            .into_iter()
-            .min_by(|a, b| {
-                let d = |f: &FoundPart| (f.u - middle[0]).hypot(f.v - middle[1]);
-                d(a).total_cmp(&d(b))
-            })?;
-        let at = [blob.u, blob.v];
-        let angle = blob.angle.unwrap_or(0.0);
-        let a = mapping.length_mm(at, angle, blob.length);
-        let b = mapping.length_mm(at, angle + 90.0, blob.width);
-        Some([a.min(b), a.max(b)])
     }
 
     /// What a program gets: a new picture, the parts that may be picked, in pick order, in

@@ -14,7 +14,9 @@ import type {
 } from "../../api/types";
 
 export type StepId = "image" | "parts" | "calibration" | "output" | "run";
-export const STEPS: StepId[] = ["image", "parts", "calibration", "output", "run"];
+// Calibration before parts: a part taught on a calibrated camera is measured in mm, so the
+// same part far from a tilted camera, which looks smaller, is still found.
+export const STEPS: StepId[] = ["image", "calibration", "parts", "output", "run"];
 export type StepState = "done" | "todo" | "warn";
 
 /** What a list may be called: programs read it as `#VisionLists.<name>`. */
@@ -174,17 +176,41 @@ export function jobScale(job: VisionJob, calibration: Calibration | null | undef
 }
 
 /**
- * A part's short and long side: as measured on the table when it was taught on a calibrated
- * camera, else in mm through the camera's scale, else in pixels.
+ * A part's short and long side as the core compares them: as measured on the table when it
+ * was taught on a calibrated camera; in mm through the camera's scale (near enough to show)
+ * when the core can measure it where it was taught; else in pixels.
  */
 export function partSize(part: VisionPart, scale: number | null): { width: number; length: number; unit: "mm" | "px" } {
   if (part.sizeMm) {
     const [w, l] = part.sizeMm;
     return { width: Math.round(w * 10) / 10, length: Math.round(l * 10) / 10, unit: "mm" };
   }
-  if (scale === null) return { width: Math.round(part.width), length: Math.round(part.length), unit: "px" };
+  if (scale === null || !part.taughtAt) return { width: Math.round(part.width), length: Math.round(part.length), unit: "px" };
   const mm = (px: number) => Math.round(px * scale * 10) / 10;
   return { width: mm(part.width), length: mm(part.length), unit: "mm" };
+}
+
+/**
+ * True when the camera is calibrated but the part is still compared in pixels: it was taught
+ * before the app kept where, so its size cannot be measured in mm. Teaching it again fixes it.
+ */
+export function needsTeachingAgain(part: VisionPart, scale: number | null): boolean {
+  return scale !== null && !part.sizeMm && !part.taughtAt;
+}
+
+/**
+ * `part` taught again from `proposal`: the new size, where it was taught and the usual
+ * tolerance; its number (programs use it), name, colour, shape and colour tuning are kept.
+ */
+export function reteach(part: VisionPart, proposal: VisionPart): VisionPart {
+  return {
+    ...part,
+    width: proposal.width,
+    length: proposal.length,
+    sizeMm: proposal.sizeMm,
+    taughtAt: proposal.taughtAt ?? null,
+    tolerance: proposal.tolerance,
+  };
 }
 
 /** How many clear parts of each kind a picture shows, and how many unclear blobs. */

@@ -1,9 +1,10 @@
 //! Finding parts in a picture: a mask per part (colour or brightness), the connected blobs
 //! of that mask, and the blobs whose size fits the part.
 //!
-//! Everything here is in pixels of the frame, except the size check of a part taught on a
-//! calibrated camera: that one is in mm, so a part far from a tilted camera, which looks
-//! smaller, is still the right size. Robot coordinates are added by the service from the
+//! Everything here is in pixels of the frame, except the size check on a calibrated camera
+//! of a part whose size in mm is known (taught on it, or measured where it was taught): that
+//! one is in mm, so a part far from a tilted camera, which looks smaller, is still the right
+//! size. Robot coordinates are added by the service from the
 //! camera's calibration.
 
 use crate::calib::Mapping;
@@ -337,8 +338,27 @@ pub fn blob_mm(blob: &Blob, window: Window, mapping: &Mapping) -> (f64, f64) {
     (a.min(b), a.max(b))
 }
 
-/// The blobs of one part inside `window`. With `mapping` and the part's size in mm, sizes
-/// are compared in mm.
+/// A part's short and long side in mm: as taught on a calibrated camera, else its pixel size
+/// measured through `mapping` where it was taught (`scale`: frame pixels per job pixel).
+/// `None` for a part with neither: its size stays in pixels.
+pub fn part_mm(part: &VisionPart, scale: f64, mapping: &Mapping) -> Option<[f64; 2]> {
+    let size = match (part.size_mm, part.taught_at) {
+        (Some(size), _) => size,
+        (None, Some(at)) => {
+            let p = [at.u * scale, at.v * scale];
+            let a = mapping.length_mm(p, at.angle, part.length * scale);
+            let b = mapping.length_mm(p, at.angle + 90.0, part.width * scale);
+            [a.min(b), a.max(b)]
+        }
+        (None, None) => return None,
+    };
+    size.iter()
+        .all(|s| s.is_finite() && *s > 0.0)
+        .then_some(size)
+}
+
+/// The blobs of one part inside `window`. With `mapping` and the part's size in mm (taught,
+/// or measured where it was taught), sizes are compared in mm.
 pub fn find_part(
     frame: &Frame,
     part: &VisionPart,
@@ -350,9 +370,7 @@ pub fn find_part(
         (part.width * scale).max(1.0),
         (part.length * scale).max(1.0),
     );
-    let sizing = mapping
-        .zip(part.size_mm)
-        .filter(|(_, [w, l])| *w > 0.0 && *l > 0.0);
+    let sizing = mapping.and_then(|m| part_mm(part, scale, m).map(|size| (m, size)));
     let (want_w, want_l) = match sizing {
         Some((_, [w, l])) => (w, l),
         None => in_px,
@@ -469,6 +487,7 @@ mod tests {
             length,
             tolerance: 0.3,
             size_mm: None,
+            taught_at: None,
             enabled: true,
         }
     }

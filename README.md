@@ -37,7 +37,7 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
   conformance set (`fixtures/gscript/legacy-examples`).
 
 **Vision**
-- A **Vision** panel sets a camera job up in five steps: Image, Parts, Calibration, Output,
+- A **Vision** panel sets a camera job up in five steps: Image, Calibration, Parts, Output,
   Run. Cameras: USB or built-in, a picture file, and a practice camera that needs no hardware.
 - Parts are taught by dragging a box around one sample and found by colour or brightness and
   size. Calibration by touching points with the robot, or with a printed chessboard or the
