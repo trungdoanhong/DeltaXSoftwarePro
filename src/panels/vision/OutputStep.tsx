@@ -1,14 +1,15 @@
 // Step 4 — Output: the list a program reads, its order and length, and a test that shows
 // exactly what a program would get. OWNER: ui-vision.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, Belt, BeltMeasurement, Detection, PickOrder, VisionJob } from "../../api/types";
+import type { ApiError, Belt, Detection, PickOrder, VisionJob } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord } from "../../components/format";
 import { useT } from "../../i18n";
 import { useDevices } from "../../store/app";
 import { CommitNumber, CommitText } from "./fields";
+import { addRound, averageVelocity, type MeasureTotal, NO_TOTAL, roundRange, STILL_MM_S, uneven } from "./beltMeasure";
 import { beltMoves, LIST_NAME } from "./model";
 
 const ORDERS: PickOrder[] = ["nearestRobot", "byX", "byY", "largest"];
@@ -284,13 +285,15 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
   );
 }
 
-/** How long the camera watches the belt, s. */
+/** How long one round of watching the belt lasts, s. */
 const MEASURE_S = 3;
+/** After a round that failed (no part in the picture), wait this long before the next, ms. */
+const RETRY_MS = 1000;
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
-/** Measure the belt velocity with the camera, then take it with one click. With the belt's
- * way from the calibration only the speed along it is taken: the calibration knows the way
- * better than a few seconds of pictures. */
+/** Measure the belt velocity with the camera until the user stops, then take the average
+ * with one click. With the belt's way from the calibration only the speed along it is taken:
+ * the calibration knows the way better than pictures of parts riding past. */
 function MeasureBelt({
   job,
   way,
@@ -301,72 +304,125 @@ function MeasureBelt({
   onUse: (velocity: [number, number]) => void;
 }) {
   const t = useT();
-  const [busy, setBusy] = useState(false);
-  const [measured, setMeasured] = useState<BeltMeasurement | null>(null);
+  const [running, setRunning] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [total, setTotal] = useState<MeasureTotal>(NO_TOTAL);
+  const [lastStill, setLastStill] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const stop = useRef(true);
+
+  // Another job, or the step closed: the measuring stops and starts over.
   useEffect(() => {
-    setMeasured(null);
+    setTotal(NO_TOTAL);
     setError(null);
+    setLastStill(false);
+    return () => {
+      stop.current = true;
+    };
   }, [job.id]);
 
-  const measure = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setMeasured(await api.visionMeasureBelt(job.id, MEASURE_S));
-    } catch (e) {
-      setMeasured(null);
-      setError(toApiError(e));
-    } finally {
-      setBusy(false);
+  useEffect(() => {
+    if (!running) {
+      return;
     }
+    const began = Date.now();
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - began) / 1000)), 500);
+    return () => window.clearInterval(timer);
+  }, [running]);
+
+  const measure = async () => {
+    stop.current = false;
+    setRunning(true);
+    setStopping(false);
+    setElapsed(0);
+    setTotal(NO_TOTAL);
+    setError(null);
+    setLastStill(false);
+    const id = job.id;
+    while (!stop.current) {
+      try {
+        const round = await api.visionMeasureBelt(id, MEASURE_S);
+        if (stop.current) {
+          break;
+        }
+        setTotal((sum) => addRound(sum, round));
+        setLastStill(round.speed < STILL_MM_S);
+        setError(null);
+      } catch (e) {
+        if (stop.current) {
+          break;
+        }
+        setError(toApiError(e));
+        await new Promise((resolve) => window.setTimeout(resolve, RETRY_MS));
+      }
+    }
+    setRunning(false);
+    setStopping(false);
   };
 
-  const still = measured !== null && measured.speed < 0.5;
-  const uneven = measured !== null && !still && measured.spread > Math.max(0.3, measured.speed * 0.02);
-  const along = measured && way ? measured.velocity[0] * way[0] + measured.velocity[1] * way[1] : null;
-  const velocity: [number, number] | null = measured
+  const average = averageVelocity(total);
+  const range = roundRange(total);
+  const along = average && way ? average[0] * way[0] + average[1] * way[1] : null;
+  const velocity: [number, number] | null = average
     ? along !== null && way
       ? [round2(along * way[0]), round2(along * way[1])]
-      : [round2(measured.velocity[0]), round2(measured.velocity[1])]
+      : [round2(average[0]), round2(average[1])]
     : null;
   const same = velocity !== null && job.belt !== null && velocity[0] === job.belt.velocity[0] && velocity[1] === job.belt.velocity[1];
 
   return (
     <div className="card vis-measure">
       <div className="row vis-wrap">
-        <button type="button" className="btn sm" disabled={busy} onClick={() => void measure()}>
-          {busy ? t("vision.output.measure.busy", { s: MEASURE_S }) : t("vision.output.measure", { s: MEASURE_S })}
-        </button>
-        {velocity && !still ? (
+        {running ? (
+          <button
+            type="button"
+            className="btn sm"
+            disabled={stopping}
+            onClick={() => {
+              stop.current = true;
+              setStopping(true);
+            }}
+          >
+            {stopping ? t("vision.output.measure.stopping") : t("vision.output.measure.stop", { s: elapsed })}
+          </button>
+        ) : (
+          <button type="button" className="btn sm" onClick={() => void measure()}>
+            {t("vision.output.measure")}
+          </button>
+        )}
+        {velocity && !running ? (
           <button type="button" className="btn primary sm" disabled={same} onClick={() => onUse(velocity)}>
             {same ? t("vision.output.measure.used") : t("vision.output.measure.use")}
           </button>
         ) : null}
       </div>
-      {!measured && !error ? <span className="small muted">{t("vision.output.measure.hint")}</span> : null}
-      {error ? <ErrorNote error={error} /> : null}
-      {measured && velocity ? (
+      {!running && !velocity && !error ? <span className="small muted">{t("vision.output.measure.hint")}</span> : null}
+      {velocity && range ? (
         <>
           <span className="mono small selectable">
             {t("vision.output.measure.result", {
               x: velocity[0].toFixed(2),
               y: velocity[1].toFixed(2),
-              speed: (along !== null ? Math.abs(along) : measured.speed).toFixed(2),
+              speed: Math.hypot(velocity[0], velocity[1]).toFixed(2),
             })}
           </span>
           <span className="small muted">
             {t("vision.output.measure.facts", {
-              n: measured.tracks,
-              spread: measured.spread.toFixed(2),
-              pictures: measured.pictures,
-              s: measured.seconds.toFixed(1),
+              n: total.parts,
+              s: total.seconds.toFixed(0),
+              min: range[0].toFixed(1),
+              max: range[1].toFixed(1),
             })}
           </span>
-          {still ? <p className="vis-note warn">{t("vision.output.measure.still")}</p> : null}
-          {uneven ? <p className="vis-note warn">{t("vision.output.measure.uneven")}</p> : null}
+          {uneven(total) ? <p className="vis-note warn">{t("vision.output.measure.uneven")}</p> : null}
         </>
       ) : null}
+      {running && error ? (
+        <span className="small muted">{t("vision.output.measure.last", { message: error.message })}</span>
+      ) : null}
+      {!running && error && !velocity ? <ErrorNote error={error} /> : null}
+      {lastStill ? <p className="vis-note warn">{t("vision.output.measure.still")}</p> : null}
     </div>
   );
 }

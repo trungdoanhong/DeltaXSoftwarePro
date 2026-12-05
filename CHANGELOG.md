@@ -15,8 +15,10 @@ been run on real hardware yet.**
 
 ### Added
 
-- Vision, step Output: "Measure with the camera" is also there when the calibration
-  gave the belt's way; it then takes only the measured speed along that way.
+- Vision, step Output: "Measure with the camera" watches the belt until you press Stop and
+  shows the average over every part that rode past, with the slowest and fastest round. It
+  is also there when the calibration gave the belt's way; it then takes only the measured
+  speed along that way.
 - The belt pick example runs until STOP (`#Count = 0`), rides along 10 mm instead of 40 and
   takes parts in a pick area 30 mm longer along the belt, so a part that comes close behind
   another is caught more often. Its comments say how many parts a robot can keep up with.
