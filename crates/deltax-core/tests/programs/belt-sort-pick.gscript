@@ -27,6 +27,12 @@
 #FollowMm = 10
 #BeltSpeed = 100         ; mm/s, như tốc độ đã nhập ở bước Output
 
+; Lệch cố định, cộng vào chỗ robot tới trên vật (mm, toạ độ robot). Băng chạy theo +Y: robot
+; tới TRƯỚC tâm vật d mm (phía băng chạy tới) thì giảm #OffsetY đi d; tới SAU thì tăng lên d.
+; Lệch ngang băng: #OffsetX. Chỉnh khi chạy thử với #Vacuum = 0, nhìn từ trên xuống.
+#OffsetX = 0
+#OffsetY = 0
+
 ; Vùng nhận vật, toạ độ robot: vật vào vùng này thì robot đuổi theo nó. Băng chạy theo +Y,
 ; vật vào từ phía Y âm. #Area.MinX, #Area.MaxX: hai mép băng (cả bề ngang băng, nếu không
 ; vật ở phần còn lại không bao giờ được gắp); ở cell này băng rộng 160 mm, đường giữa băng
@@ -69,7 +75,7 @@ WHILE #Count == 0 OR #Picked < #Count
     claimObject("Job 1", #P, "robot", #Area.MinX, #Area.MaxX, #Area.MinY, #Area.MaxY)
     IF #P.Found == 1
         SYNC #P.Belt AT #P.Time                  ; đi theo vật từ chỗ nó đang ở
-        G01 X[#P.X] Y[#P.Y] Z[#SafeZ] F[#Speed]
+        G01 X[#P.X + #OffsetX] Y[#P.Y + #OffsetY] Z[#SafeZ] F[#Speed]
         IF #FollowMs > 0
             G04 P[#FollowMs]                     ; bám theo vật ở trên cao một đoạn
         ENDIF
