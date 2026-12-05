@@ -18,6 +18,8 @@ interface LayoutState {
   railCollapsed: boolean;
   /** The dock layout as it was read (null = default). The live layout is inside dockview. */
   dock: SerializedDockview | null;
+  /** Programs whose tab is closed (they stay in the project). */
+  closedPrograms: string[];
 }
 
 export const useLayout = create<LayoutState>(() => ({
@@ -25,6 +27,7 @@ export const useLayout = create<LayoutState>(() => ({
   revision: 0,
   railCollapsed: false,
   dock: null,
+  closedPrograms: [],
 }));
 
 const isKnownKind = (kind: string) => getPanel(kind) !== undefined;
@@ -84,8 +87,10 @@ function currentLayout(): StoredLayout {
   const state = useLayout.getState();
   const live = liveDock?.();
   // Without a dock on screen, keep what was stored: never overwrite it with "nothing".
-  if (live === undefined) return serializeLayout(lastSaved?.dock ?? state.dock, state.railCollapsed);
-  return serializeLayout(untouched ? untouched.source : live, state.railCollapsed);
+  if (live === undefined) {
+    return serializeLayout(lastSaved?.dock ?? state.dock, state.railCollapsed, state.closedPrograms);
+  }
+  return serializeLayout(untouched ? untouched.source : live, state.railCollapsed, state.closedPrograms);
 }
 
 function cancelPendingSave() {
@@ -159,7 +164,7 @@ export async function loadLayout(options?: { fresh?: boolean }): Promise<void> {
     // Exactly this layout is on screen already (the project was renamed or moved):
     // keep the panels as they are instead of building them again.
     lastSaved = parsed;
-    useLayout.setState({ dock: parsed.dock });
+    useLayout.setState({ dock: parsed.dock, closedPrograms: parsed.closedPrograms ?? [] });
     return;
   }
   lastSaved = parsed;
@@ -169,7 +174,24 @@ export async function loadLayout(options?: { fresh?: boolean }): Promise<void> {
     revision: s.revision + 1,
     railCollapsed: parsed.railCollapsed,
     dock: parsed.dock,
+    closedPrograms: parsed.closedPrograms ?? [],
   }));
+}
+
+/** Take a program's tab out of the tab row; the program stays in the project. */
+export function closeProgramTab(id: string) {
+  const closed = useLayout.getState().closedPrograms;
+  if (closed.includes(id)) return;
+  useLayout.setState({ closedPrograms: [...closed, id] });
+  scheduleLayoutSave();
+}
+
+/** Put a program's tab back in the tab row. */
+export function openProgramTab(id: string) {
+  const closed = useLayout.getState().closedPrograms;
+  if (!closed.includes(id)) return;
+  useLayout.setState({ closedPrograms: closed.filter((c) => c !== id) });
+  scheduleLayoutSave();
 }
 
 export function setRailCollapsed(collapsed: boolean) {

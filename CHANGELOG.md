@@ -15,6 +15,11 @@ been run on real hardware yet.**
 
 ### Added
 
+- Program tabs show a close button on hover (middle click closes too). Closing a tab only
+  hides it: the program stays in the project and in "Run project", and a running program
+  keeps its tab. The + next to the tabs creates or imports a program and lists the closed
+  ones to open again; the … menu keeps rename, delete, examples and find. Closed tabs are
+  remembered per project.
 - An example program that checks the camera calibration of a belt cell with the belt
   standing still (`crates/deltax-core/tests/programs/belt-calibration-check.gscript`): it
   takes one picture and stops the tool a few millimetres above each part in reach, so any

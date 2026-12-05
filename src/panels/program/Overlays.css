@@ -71,6 +71,24 @@
   top: calc(var(--gap-xs) / -2 - 0.5px);
   border-top: 1px solid var(--border);
 }
+.ov-menu-section {
+  position: relative;
+  padding: var(--gap-xs) var(--gap-sm) 2px;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+.ov-menu-section.separated {
+  margin-top: var(--gap-xs);
+}
+.ov-menu-section.separated::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--gap-xs) / -2 - 0.5px);
+  border-top: 1px solid var(--border);
+}
 .ov-menu-icon {
   display: inline-flex;
   width: 16px;

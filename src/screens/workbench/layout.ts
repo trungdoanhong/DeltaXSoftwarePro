@@ -1,7 +1,8 @@
 // Pure helpers for the workbench layout blob stored with `api.setLayout` (opaque to the core).
 //
 // Stored shape (version 1):
-//   { "v": 1, "railCollapsed": false, "dock": <dockview SerializedDockview> | null }
+//   { "v": 1, "railCollapsed": false, "dock": <dockview SerializedDockview> | null,
+//     "closedPrograms"?: ["pick-place", …] }
 //
 // `dock: null` means "use the default layout". Anything that cannot be trusted — another
 // version, a broken grid, a panel this build does not know — also falls back to the default,
@@ -16,6 +17,8 @@ export interface StoredLayout {
   v: typeof LAYOUT_VERSION;
   railCollapsed: boolean;
   dock: SerializedDockview | null;
+  /** Programs whose tab was closed: still in the project, out of the tab row. Absent: none. */
+  closedPrograms?: string[];
 }
 
 export const EMPTY_LAYOUT: StoredLayout = { v: LAYOUT_VERSION, railCollapsed: false, dock: null };
@@ -110,18 +113,29 @@ export function parseStoredLayout(raw: unknown, isKnownKind: (kind: string) => b
     v: LAYOUT_VERSION,
     railCollapsed: raw.railCollapsed === true,
     dock: isUsableDock(raw.dock, isKnownKind) ? raw.dock : null,
+    ...closedPart(isStringArray(raw.closedPrograms) ? raw.closedPrograms : []),
   };
 }
 
+/** `closedPrograms` as stored: sorted, once each, left out when empty. */
+function closedPart(closed: readonly string[]): Pick<StoredLayout, "closedPrograms"> {
+  const ids = [...new Set(closed)].sort();
+  return ids.length ? { closedPrograms: ids } : {};
+}
+
 /** What gets saved: a deep copy without window-specific groups. An empty dock saves as "default". */
-export function serializeLayout(dock: SerializedDockview | null, railCollapsed: boolean): StoredLayout {
+export function serializeLayout(
+  dock: SerializedDockview | null,
+  railCollapsed: boolean,
+  closedPrograms: readonly string[] = [],
+): StoredLayout {
   if (!dock || !isDockJson(dock) || Object.keys(dock.panels).length === 0) {
-    return { v: LAYOUT_VERSION, railCollapsed, dock: null };
+    return { v: LAYOUT_VERSION, railCollapsed, dock: null, ...closedPart(closedPrograms) };
   }
   const copy = JSON.parse(JSON.stringify(dock)) as SerializedDockview;
   delete copy.floatingGroups;
   delete copy.popoutGroups;
-  return { v: LAYOUT_VERSION, railCollapsed, dock: copy };
+  return { v: LAYOUT_VERSION, railCollapsed, dock: copy, ...closedPart(closedPrograms) };
 }
 
 /** Equal blobs need no write (dockview reports layout changes that change nothing). */

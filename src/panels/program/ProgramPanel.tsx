@@ -35,6 +35,7 @@ import { useApp } from "../../store/app";
 import { outputBuffer } from "../../store/buffers";
 import { programInsert } from "../../store/programInsert";
 import { ui, useUi } from "../../store/ui";
+import { closeProgramTab, openProgramTab, useLayout } from "../../screens/workbench/layoutStore";
 import type { PanelProps } from "../../workspace/panels";
 import { naturalCompare } from "../variables/values";
 import type { EditorData } from "./completion";
@@ -627,7 +628,25 @@ export function ProgramPanel({ params }: PanelProps) {
     () => Object.values(programsById).sort((a, b) => naturalCompare(programName(a), programName(b)) || naturalCompare(a.id, b.id)),
     [programsById],
   );
-  const current = (activeProgram ? programsById[activeProgram] : undefined) ?? programs[0] ?? null;
+  // Closed tabs: the program stays in the project. A running program keeps its tab.
+  const closedIds = useLayout((s) => s.closedPrograms);
+  const [tabs, closed] = useMemo(() => {
+    const shut = new Set(closedIds);
+    const open: ProgramMeta[] = [];
+    const out: ProgramMeta[] = [];
+    for (const p of programs) (shut.has(p.id) && !isActive(workers[p.id]?.state) ? out : open).push(p);
+    return [open, out];
+  }, [programs, closedIds, workers]);
+  // The program asked for may have a closed tab: it opens again just after (below).
+  const current = (activeProgram ? programsById[activeProgram] : undefined) ?? tabs[0] ?? null;
+
+  // The program on show always has a tab: one shown from elsewhere (a new one, the palette,
+  // Vision…) gets its tab back. Closing the open tab shows another program first.
+  useEffect(() => {
+    if (activeProgram && closedIds.includes(activeProgram) && useApp.getState().programs[activeProgram]) {
+      openProgramTab(activeProgram);
+    }
+  }, [activeProgram, closedIds]);
 
   // The opener may ask for a program: `{ program: "pick-place" }`.
   const wanted = typeof params?.program === "string" ? params.program : null;
@@ -654,7 +673,7 @@ export function ProgramPanel({ params }: PanelProps) {
     requestAnimationFrame(attempt);
   }, []);
 
-  if (programs.length === 0 || !current) {
+  if (programs.length === 0) {
     return (
       <div className="pg-root">
         <EmptyState onCreated={focusEditor} />
@@ -662,19 +681,69 @@ export function ProgramPanel({ params }: PanelProps) {
     );
   }
 
+  const tabProps = {
+    programs: tabs,
+    closed,
+    workers,
+    renaming,
+    onSelect: (id: ProgramId) => {
+      setRenaming(null);
+      ui.setActiveProgram(id);
+    },
+    onNew: () => void newProgram().then((meta) => meta && focusEditor()),
+    onImport: () => void importPrograms(),
+    onCloseTab: (id: ProgramId) => {
+      setRenaming(null);
+      if (id === current?.id) {
+        // The next tab to the right takes its place, else the one to the left.
+        const at = tabs.findIndex((p) => p.id === id);
+        const next = tabs[at + 1] ?? tabs[at - 1] ?? null;
+        ui.setActiveProgram(next?.id ?? null);
+      }
+      closeProgramTab(id);
+    },
+    onReopen: (id: ProgramId) => {
+      openProgramTab(id);
+      ui.setActiveProgram(id);
+    },
+  };
+
+  if (!current) {
+    const none = () => {};
+    return (
+      <div className="pg-root" tabIndex={-1}>
+        <ProgramTabs
+          {...tabProps}
+          active={null}
+          onRenameStart={none}
+          onRenameCommit={none}
+          onRenameCancel={none}
+          onDelete={none}
+          onInsertExample={none}
+          onFind={none}
+          findShortcut=""
+        />
+        <div className="pg-empty">
+          <IconCode size={34} stroke={1.5} className="pg-empty-icon" aria-hidden />
+          <h2 className="pg-empty-title">{t("program.allClosed.title")}</h2>
+          <p className="pg-empty-text">{t("program.allClosed.text")}</p>
+          <div className="pg-empty-actions">
+            {closed.slice(0, 6).map((meta) => (
+              <button key={meta.id} type="button" className="btn" onClick={() => tabProps.onReopen(meta.id)}>
+                {programName(meta)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="pg-root" tabIndex={-1}>
       <ProgramTabs
-        programs={programs}
-        workers={workers}
+        {...tabProps}
         active={current.id}
-        renaming={renaming}
-        onSelect={(id) => {
-          setRenaming(null);
-          ui.setActiveProgram(id);
-        }}
-        onNew={() => void newProgram().then((meta) => meta && focusEditor())}
-        onImport={() => void importPrograms()}
         onRenameStart={(id) => {
           // A running program keeps its name: its id (and so its worker) would change.
           if (isActive(workers[id]?.state)) ui.toast("info", t("program.rename.running"));

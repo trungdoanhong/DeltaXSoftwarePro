@@ -64,6 +64,8 @@ export interface MenuItem {
   danger?: boolean;
   /** Draw a line above this item. */
   separated?: boolean;
+  /** A small heading above this item (a line too, unless it is the first). */
+  section?: string;
   run: () => void;
 }
 
@@ -142,7 +144,12 @@ export function PopMenu({ x, y, label, items, onClose }: MenuProps) {
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map((item) => (
+      {items.map((item, index) => [
+        item.section ? (
+          <div key={`${item.id}:section`} className={`ov-menu-section${index > 0 ? " separated" : ""}`} role="presentation">
+            {item.section}
+          </div>
+        ) : null,
         <button
           key={item.id}
           type="button"
@@ -160,8 +167,8 @@ export function PopMenu({ x, y, label, items, onClose }: MenuProps) {
           </span>
           <span className="ov-menu-label">{item.label}</span>
           {item.hint ? <span className="ov-menu-hint">{item.hint}</span> : null}
-        </button>
-      ))}
+        </button>,
+      ])}
     </div>,
     document.body,
   );

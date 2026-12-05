@@ -183,6 +183,32 @@ describe("serializeLayout", () => {
   });
 });
 
+describe("closed program tabs", () => {
+  it("are stored sorted, once each, and only when there are some", () => {
+    expect(serializeLayout(null, false, ["pick", "look", "pick"]).closedPrograms).toEqual(["look", "pick"]);
+    expect("closedPrograms" in serializeLayout(sampleDock(), false, [])).toBe(false);
+    expect(serializeLayout(null, false)).toEqual(EMPTY_LAYOUT);
+  });
+
+  it("come back from what was stored, with or without a dock", () => {
+    const stored = serializeLayout(sampleDock(), true, ["pick"]);
+    expect(parseStoredLayout(JSON.parse(JSON.stringify(stored)), known)).toEqual(stored);
+    const plain = { v: LAYOUT_VERSION, railCollapsed: false, dock: null, closedPrograms: ["look"] };
+    expect(parseStoredLayout(plain, known).closedPrograms).toEqual(["look"]);
+  });
+
+  it("are dropped when what was stored is not a list of names", () => {
+    for (const junk of ["pick", [1, 2], { pick: true }, null]) {
+      const raw = { v: LAYOUT_VERSION, railCollapsed: false, dock: null, closedPrograms: junk };
+      expect(parseStoredLayout(raw, known)).toEqual(EMPTY_LAYOUT);
+    }
+  });
+
+  it("make a layout different from the same one without them", () => {
+    expect(sameLayout(serializeLayout(sampleDock(), false, ["pick"]), serializeLayout(sampleDock(), false))).toBe(false);
+  });
+});
+
 describe("sameLayout", () => {
   it("compares by content", () => {
     expect(sameLayout(serializeLayout(sampleDock(), false), serializeLayout(sampleDock(), false))).toBe(true);

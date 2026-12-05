@@ -1,4 +1,6 @@
-// The programs of the project as a row of tabs, with new / rename / delete / import.
+// The open programs of the project as a row of tabs. A tab closes with its × (shown on
+// hover): the program stays in the project and comes back from the + menu, which also
+// makes a new program or imports one. The … menu renames, deletes, inserts examples, finds.
 // OWNER: ui-program.
 import {
   IconDots,
@@ -6,8 +8,10 @@ import {
   IconPencil,
   IconPlus,
   IconSearch,
+  IconFileCode,
   IconSparkles,
   IconTrash,
+  IconX,
 } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import type { ProgramId, ProgramMeta, WorkerInfo } from "../../api/types";
@@ -18,7 +22,10 @@ import { programName } from "./programActions";
 import { isActive } from "./runGate";
 
 interface Props {
+  /** The programs with a tab, in tab order. */
   programs: ProgramMeta[];
+  /** The programs whose tab is closed: the + menu opens them again. */
+  closed: ProgramMeta[];
   workers: Record<ProgramId, WorkerInfo>;
   active: ProgramId | null;
   /** The program whose name is being edited in place. */
@@ -30,6 +37,8 @@ interface Props {
   onRenameCommit: (id: ProgramId, name: string) => void;
   onRenameCancel: () => void;
   onDelete: (id: ProgramId) => void;
+  onCloseTab: (id: ProgramId) => void;
+  onReopen: (id: ProgramId) => void;
   onInsertExample: (example: ExampleId) => void;
   onFind: () => void;
   /** Shown as the shortcut of "Find". */
@@ -41,6 +50,8 @@ interface OpenMenu {
   y: number;
   /** The program a right-click was on; null for the "more" button. */
   program: ProgramId | null;
+  /** The + menu: new, import, and the closed programs. */
+  add?: boolean;
 }
 
 function RenameInput({ initial, label, onCommit, onCancel }: { initial: string; label: string; onCommit: (name: string) => void; onCancel: () => void }) {
@@ -95,22 +106,24 @@ export function ProgramTabs(props: Props) {
 
   const target = menu?.program ?? active;
   const items: MenuItem[] = [];
-  if (menu) {
-    if (menu.program === null) {
-      items.push(
-        { id: "new", label: t("program.new"), icon: <IconPlus size={15} />, run: props.onNew },
-        { id: "import", label: t("program.import"), icon: <IconFileImport size={15} />, run: props.onImport },
-      );
-    }
+  if (menu?.add) {
+    items.push(
+      { id: "new", label: t("program.new"), icon: <IconPlus size={15} />, run: props.onNew },
+      { id: "import", label: t("program.import"), icon: <IconFileImport size={15} />, run: props.onImport },
+    );
+    props.closed.forEach((meta, index) => {
+      items.push({
+        id: `reopen-${meta.id}`,
+        label: programName(meta),
+        icon: <IconFileCode size={15} />,
+        section: index === 0 ? t("program.closedTabs") : undefined,
+        run: () => props.onReopen(meta.id),
+      });
+    });
+  } else if (menu) {
     if (target) {
       items.push(
-        {
-          id: "rename",
-          label: t("common.rename"),
-          icon: <IconPencil size={15} />,
-          separated: menu.program === null,
-          run: () => props.onRenameStart(target),
-        },
+        { id: "rename", label: t("common.rename"), icon: <IconPencil size={15} />, run: () => props.onRenameStart(target) },
         { id: "delete", label: t("program.delete"), icon: <IconTrash size={15} />, danger: true, run: () => props.onDelete(target) },
       );
     }
@@ -154,16 +167,30 @@ export function ProgramTabs(props: Props) {
               </div>
             );
           }
+          const name = programName(meta);
           return (
-            <button
+            <div
               key={meta.id}
-              type="button"
               role="tab"
+              tabIndex={selected ? 0 : -1}
               aria-selected={selected}
               className={`pg-tab${selected ? " selected" : ""}`}
               title={meta.file}
               onClick={() => props.onSelect(meta.id)}
               onDoubleClick={() => props.onRenameStart(meta.id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  props.onSelect(meta.id);
+                }
+              }}
+              onAuxClick={(e) => {
+                // Middle click closes, as in a browser.
+                if (e.button === 1 && !running) {
+                  e.preventDefault();
+                  props.onCloseTab(meta.id);
+                }
+              }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 props.onSelect(meta.id);
@@ -172,30 +199,64 @@ export function ProgramTabs(props: Props) {
             >
               {running ? <span className="pg-tab-dot running" title={t("program.tab.running")} /> : null}
               {!running && failed ? <span className="pg-tab-dot failed" title={t("worker.failed")} /> : null}
-              <span className="pg-tab-name">{programName(meta)}</span>
-            </button>
+              <span className="pg-tab-name">{name}</span>
+              {running ? null : (
+                <button
+                  type="button"
+                  className="pg-tab-close"
+                  tabIndex={-1}
+                  aria-label={t("program.closeTab", { name })}
+                  title={t("program.closeTab.hint")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    props.onCloseTab(meta.id);
+                  }}
+                >
+                  <IconX size={12} />
+                </button>
+              )}
+            </div>
           );
         })}
       </div>
-      <button type="button" className="btn ghost icon sm" title={t("program.new")} aria-label={t("program.new")} onClick={props.onNew}>
-        <IconPlus size={16} />
-      </button>
       <button
         type="button"
         className="btn ghost icon sm"
-        title={t("program.more")}
-        aria-label={t("program.more")}
+        title={t("program.add")}
+        aria-label={t("program.add")}
         aria-haspopup="menu"
-        aria-expanded={menu?.program === null}
+        aria-expanded={menu?.add === true}
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
-          setMenu({ x: box.right - 200, y: box.bottom + 4, program: null });
+          setMenu({ x: box.left, y: box.bottom + 4, program: null, add: true });
         }}
       >
-        <IconDots size={16} />
+        <IconPlus size={16} />
       </button>
+      {active ? (
+        <button
+          type="button"
+          className="btn ghost icon sm"
+          title={t("program.more")}
+          aria-label={t("program.more")}
+          aria-haspopup="menu"
+          aria-expanded={menu !== null && menu.program === null && !menu.add}
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            setMenu({ x: box.right - 200, y: box.bottom + 4, program: null });
+          }}
+        >
+          <IconDots size={16} />
+        </button>
+      ) : null}
       {menu && items.length > 0 ? (
-        <PopMenu x={menu.x} y={menu.y} label={t("program.more")} items={items} onClose={() => setMenu(null)} />
+        <PopMenu
+          x={menu.x}
+          y={menu.y}
+          label={t(menu.add ? "program.add" : "program.more")}
+          items={items}
+          onClose={() => setMenu(null)}
+        />
       ) : null}
     </div>
   );
