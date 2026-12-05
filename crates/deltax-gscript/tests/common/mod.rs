@@ -156,6 +156,7 @@ impl FakeGateway {
                 },
                 auto_connect: false,
                 options: DeviceOptions::default(),
+                usb: None,
             },
             connection: ConnectionState::Connected,
             last_error: None,

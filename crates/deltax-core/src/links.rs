@@ -30,6 +30,10 @@ impl LinkOpener for EngineLinks {
             real => self.system.open(real).await,
         }
     }
+
+    fn list_ports(&self) -> deltax_contract::Result<Vec<deltax_contract::PortInfo>> {
+        deltax_link::list_ports()
+    }
 }
 
 /// The user's Documents folder, when the OS has one.

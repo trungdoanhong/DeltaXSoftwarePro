@@ -216,6 +216,7 @@ fn device(id: &str, name: &str, kind: DeviceKind, profile: &str, link: LinkConfi
         link,
         auto_connect: false,
         options: DeviceOptions::default(),
+        usb: None,
     }
 }
 

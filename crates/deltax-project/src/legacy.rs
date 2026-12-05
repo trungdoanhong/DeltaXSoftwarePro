@@ -666,6 +666,7 @@ impl Legacy {
                 link,
                 auto_connect: get("COM.ConnectOnStartup").is_some_and(is_true),
                 options: DeviceOptions::default(),
+                usb: None,
             });
         }
 

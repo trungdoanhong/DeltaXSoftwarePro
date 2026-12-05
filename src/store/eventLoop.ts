@@ -3,6 +3,7 @@
 
 import { api } from "../api";
 import type { CoreEvent, Settings } from "../api/types";
+import { connectProjectDevices } from "../features/project/projectActions";
 import { setLanguage } from "../i18n";
 import { applyEvents, useApp } from "./app";
 import { flushBuffers, logBuffer, outputBuffer } from "./buffers";
@@ -93,8 +94,13 @@ export async function bootstrap() {
   lastLogSeq = Math.max(lastLogSeq, snapshotLast);
   // Come back to where the work is: straight to the workbench when a device is live.
   const forced = new URLSearchParams(window.location.search).get("view");
-  if (forced === "workbench" || devices.some((d) => d.connection === "connected")) {
+  if (
+    forced === "workbench" ||
+    devices.some((d) => d.connection === "connected" || d.config.autoConnect)
+  ) {
     ui.showWorkbench();
   }
   useApp.setState({ ready: true });
+  // The devices of the project connect again (the window is already usable meanwhile).
+  void connectProjectDevices();
 }

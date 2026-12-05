@@ -266,14 +266,33 @@ export interface DeviceOptions {
   endEffector: EndEffectorKind;
 }
 
+/** The USB adapter a serial device was last connected through (remembered by the core). */
+export interface UsbIdentity {
+  vid: number;
+  pid: number;
+  serialNumber?: string;
+}
+
 export interface DeviceConfig {
   id: DeviceId;
   name: string;
   kind: DeviceKind;
   profile: string;
   link: LinkConfig;
+  /** Connect when the project opens (also when the app starts with it). */
   autoConnect: boolean;
   options: DeviceOptions;
+  usb?: UsbIdentity;
+}
+
+/** What connecting the project's devices did with one device marked auto-connect. */
+export interface DeviceReconnect {
+  device: DeviceId;
+  port: string | null;
+  /** Its saved port, when it was found on another one (the new port is saved). */
+  movedFrom: string | null;
+  /** null: connected. `notFound`: not plugged in; `conflict`: several ports answer like it. */
+  error: ApiError | null;
 }
 
 export interface NewDevice {
@@ -593,6 +612,8 @@ export interface ProgramMeta {
   name: string;
   file: string;
   defaultDevice: DeviceId | null;
+  /** Place in the start list of Run project (1 first); absent: not started by it. */
+  startOrder?: number;
   revision: number;
   updatedAt: number;
 }

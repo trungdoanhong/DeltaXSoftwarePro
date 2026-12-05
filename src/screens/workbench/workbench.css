@@ -122,6 +122,76 @@
   display: none;
 }
 
+/* Run project: main button + arrow that chooses the programs */
+.wb-run {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-left: var(--gap-xs);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.wb-run .wb-top-btn {
+  border-radius: 0;
+}
+.wb-run-main {
+  color: var(--text);
+  font-weight: 600;
+}
+.wb-run-main svg {
+  color: var(--success);
+}
+.wb-run-main:disabled {
+  opacity: 0.55;
+}
+.wb-run-more {
+  padding: 0 6px;
+  border-left: 1px solid var(--border);
+}
+.wb-run-count {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+.wb-startlist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--gap-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wb-startlist li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 190px) auto;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: 4px 6px;
+  border-radius: var(--radius);
+}
+.wb-startlist li.is-on {
+  background: var(--bg-hover);
+}
+.wb-startlist li:not(.is-on) select {
+  opacity: 0.6;
+}
+.wb-startlist-name {
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wb-startlist-order {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.wb-startlist-move {
+  display: inline-flex;
+}
+
 /* AI chip */
 .wb-ai {
   position: relative;

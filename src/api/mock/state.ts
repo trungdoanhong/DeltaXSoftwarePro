@@ -25,7 +25,7 @@ import type {
 export type DeviceKeys =
   | "listPorts" | "listProfiles" | "probe" | "scanDevices"
   | "listDevices" | "addDevice" | "updateDevice" | "removeDevice"
-  | "connectDevice" | "disconnectDevice" | "quickConnect" | "startDemo"
+  | "connectDevice" | "disconnectDevice" | "quickConnect" | "startDemo" | "connectProjectDevices"
   | "sendCommand" | "sendCommandWait" | "commandStatus" | "deviceAction"
   | "jogStart" | "jogPulse" | "jogStop" | "followStart" | "followTarget" | "followStop"
   | "stopDevice" | "stopAll"
@@ -36,14 +36,15 @@ export type ProgramKeys =
   | "listPrograms" | "getProgram" | "createProgram" | "importProgram" | "saveProgram"
   | "setProgramDevice" | "renameProgram" | "deleteProgram"
   | "listWorkers" | "runProgram" | "stopProgram" | "stopAllPrograms"
+  | "projectStartList" | "setProjectStartList" | "runProject"
   | "listVars" | "setVar" | "deleteVar";
 
 export type ProjectKeys =
   | "appInfo" | "checkUpdate" | "installUpdate" | "getSettings" | "setSettings"
   | "mcpStatus" | "mcpSetEnabled" | "mcpSetAllowControl" | "mcpSetPort" | "mcpRegenerateToken" | "mcpTools"
-  | "projectInfo" | "recentProjects" | "newProject" | "openProject" | "renameProject"
+  | "projectInfo" | "recentProjects" | "newProject" | "openProject" | "renameProject" | "exportProject"
   | "getLayout" | "setLayout" | "importLegacyScan" | "importLegacy"
-  | "pickFiles" | "pickFolder" | "revealPath" | "openExternal";
+  | "pickFiles" | "pickFolder" | "pickSaveFile" | "revealPath" | "openExternal";
 
 export type VisionKeys =
   | "visionState" | "visionSaveJob" | "visionDeleteJob" | "visionSetCalibration"

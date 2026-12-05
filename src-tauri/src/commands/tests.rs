@@ -535,6 +535,26 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     let _ = shell.call("run_program", json!({ "id": program_id, "options": {} }));
     let _ = shell.call("stop_program", json!({ "id": program_id }));
     shell.ok("stop_all_programs", json!({}));
+
+    // Run project: the start list, then one click.
+    assert_eq!(shell.ok("project_start_list", json!({})), json!([]));
+    assert_eq!(shell.rejected("run_project", json!({})), "invalidArgument");
+    let list = shell.ok(
+        "set_project_start_list",
+        json!({ "programs": [program_id.clone()] }),
+    );
+    assert_eq!(list[0]["startOrder"], 1);
+    assert_eq!(
+        shell.ok("project_start_list", json!({}))[0]["id"],
+        program_id.as_str()
+    );
+    let _ = shell.call("run_project", json!({}));
+    shell.ok("stop_all_programs", json!({}));
+    shell.ok("set_project_start_list", json!({ "programs": [] }));
+    assert!(shell
+        .ok("connect_project_devices", json!({}))
+        .as_array()
+        .is_some());
     shell.ok("delete_program", json!({ "id": imported["id"] }));
     assert_eq!(
         shell.rejected("get_program", json!({ "id": imported["id"] })),
@@ -577,6 +597,14 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert_eq!(renamed["name"], "Renamed");
     let recent = shell.ok("recent_projects", json!({}));
     assert!(recent.as_array().expect("recent projects").len() >= 2);
+    // As one file, and back on "another computer" (a new folder next to the others).
+    let file = shell.path("Renamed");
+    shell.ok("export_project", json!({ "dest": file }));
+    let packed = format!("{file}.dxproject");
+    assert!(std::path::Path::new(&packed).is_file());
+    let unpacked = shell.ok("open_project", json!({ "path": packed }));
+    assert_ne!(unpacked["path"], first_path.as_str());
+    assert_eq!(unpacked["name"], "Renamed");
 
     // ── vision: the practice camera needs no hardware ──
     let practice = shell.ok("vision_practice", json!({ "belt": false }));
@@ -756,6 +784,7 @@ fn the_capabilities_allow_what_commands_ts_uses_from_plugins() {
     let needs = |plugin: &str, function: &str| -> &'static [&'static str] {
         match (plugin, function) {
             ("dialog", "open") => &["dialog:allow-open"],
+            ("dialog", "save") => &["dialog:allow-save"],
             ("opener", "revealItemInDir") => &["opener:allow-reveal-item-in-dir"],
             // `open_url` checks a URL scope: without one every URL is refused.
             // `allow-default-urls` is http(s), mailto and tel.
@@ -784,7 +813,7 @@ fn the_capabilities_allow_what_commands_ts_uses_from_plugins() {
     }
     assert_eq!(
         needed.len(),
-        4,
+        5,
         "commands.ts was not read correctly: {needed:?}"
     );
 

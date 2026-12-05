@@ -15,6 +15,21 @@ been run on real hardware yet.**
 
 ### Added
 
+- One project per robot system. Opening a project (and starting the app) connects its devices
+  again, each found on its USB adapter (serial number, else VID/PID and what answers on the
+  port) when the port has another name; a device that moved keeps its new port. A device that
+  is not found, or two identical robots that both moved, are named in a warning instead of
+  guessed. "Connect when the project opens" in a device's menu turns this off per device; new
+  devices have it on.
+- "Run project" next to STOP starts the project's chosen programs in their order, each on its
+  device, with one click; the arrow next to it chooses them. It starts nothing while a device
+  is missing or one of them already runs, and stops the ones it started if one fails. Nothing
+  runs by itself when a project opens.
+- Project menu: "Save project as file…" writes the project folder to one `.dxproject` file
+  (without its trash); "Open project file…" unpacks one next to the other projects, under a
+  free name, to carry a project to another computer.
+  Tested with simulated devices on fake USB ports (renamed, swapped, missing, COM ports on
+  the other computer); not yet with real USB adapters.
 - Two example programs for sorting by colour from a belt without an encoder
   (`crates/deltax-core/tests/programs/belt-sort-*.gscript`): one takes pictures, one claims
   the parts coming into reach, follows each one down, and drops it in its type's bin. They

@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   IconArrowLeft,
   IconChevronDown,
+  IconFileExport,
   IconFileImport,
+  IconFileZip,
   IconFolder,
   IconFolderOpen,
   IconFolderPlus,
@@ -22,6 +24,8 @@ import {
 import { api } from "../../api";
 import type { CellMode, RecentProject } from "../../api/types";
 import {
+  exportProjectToFile,
+  openProjectFile,
   openProjectFromDisk,
   openRecentProject,
   projectUi,
@@ -37,6 +41,7 @@ import { listPanels } from "../../workspace/panels";
 import { programName } from "./deviceText";
 import { openPanel, resetDockLayout, useDock } from "./dockHost";
 import { panelTitle } from "./panelTitle";
+import { RunProjectButton } from "./RunProject";
 
 export function TopBar() {
   const t = useT();
@@ -64,6 +69,7 @@ export function TopBar() {
       >
         <IconSettings size={17} />
       </button>
+      <RunProjectButton />
       <StopButton />
     </header>
   );
@@ -94,9 +100,16 @@ function ProjectButton() {
   const items: MenuEntry[] = [
     { id: "rename", label: t("project.menu.rename"), icon: <IconPencil size={15} />, onSelect: projectUi.openRename },
     { id: "reveal", label: t("project.menu.reveal"), icon: <IconFolderSearch size={15} />, onSelect: () => void revealProjectFolder() },
+    {
+      id: "export",
+      label: t("project.menu.export"),
+      icon: <IconFileExport size={15} />,
+      onSelect: () => void exportProjectToFile(),
+    },
     "separator",
     { id: "new", label: t("project.menu.new"), icon: <IconFolderPlus size={15} />, onSelect: projectUi.openNew },
     { id: "open", label: t("project.menu.open"), icon: <IconFolderOpen size={15} />, onSelect: () => void openProjectFromDisk() },
+    { id: "openFile", label: t("project.menu.openFile"), icon: <IconFileZip size={15} />, onSelect: () => void openProjectFile() },
     ...(others.length > 0
       ? [
           { heading: t("project.menu.recent") } as MenuEntry,

@@ -91,6 +91,11 @@ fn robot(id: &str, port: &str) -> DeviceConfig {
         },
         auto_connect: true,
         options: DeviceOptions::default(),
+        usb: Some(UsbIdentity {
+            vid: 0x1a86,
+            pid: 0x7523,
+            serial_number: None,
+        }),
     }
 }
 
@@ -109,6 +114,7 @@ fn conveyor(id: &str, host: &str) -> DeviceConfig {
             safe_z: Some(-250.5),
             ..DeviceOptions::default()
         },
+        usb: None,
     }
 }
 

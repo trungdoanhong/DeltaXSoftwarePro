@@ -113,6 +113,14 @@ export function DeviceRail() {
     }
     items.push(
       "separator",
+      {
+        id: "autoConnect",
+        label: t("rail.menu.autoConnect"),
+        checked: device.config.autoConnect,
+        title: t("rail.menu.autoConnect.hint"),
+        onSelect: () =>
+          void act(id, () => api.updateDevice({ ...device.config, autoConnect: !device.config.autoConnect })),
+      },
       { id: "rename", label: t("rail.menu.rename"), icon: <IconPencil size={15} />, onSelect: () => setDialog({ type: "rename", id }) },
       { id: "link", label: t("rail.menu.link"), icon: <IconLink size={15} />, onSelect: () => setDialog({ type: "link", id }) },
       "separator",

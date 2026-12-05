@@ -474,6 +474,19 @@ pub struct DeviceOptions {
     pub end_effector: EndEffectorKind,
 }
 
+/// The USB adapter a serial device was last connected through. Port names follow the
+/// socket (`/dev/cu.usbserial-1140`) or the computer (`COM5`); this lets the app find the
+/// device again when its port name changed.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbIdentity {
+    pub vid: u16,
+    pub pid: u16,
+    /// Many adapters (CH340) have none: then the device itself is asked what it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial_number: Option<String>,
+}
+
 /// A device of the project (persisted).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -484,10 +497,13 @@ pub struct DeviceConfig {
     pub kind: DeviceKind,
     pub profile: String,
     pub link: LinkConfig,
-    /// Reconnect when the project opens.
+    /// Connect when the project opens (also when the app starts with it).
     pub auto_connect: bool,
     #[serde(default)]
     pub options: DeviceOptions,
+    /// The USB adapter of the last connection over a serial port, remembered by the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usb: Option<UsbIdentity>,
 }
 
 /// Request to add a device; the app assigns the id (`robot0`, …).
@@ -1205,6 +1221,10 @@ pub struct ProgramMeta {
     pub file: String,
     /// Device used by lines without a device prefix.
     pub default_device: Option<DeviceId>,
+    /// Place in the project's start list (1 first): **Run project** starts the programs that
+    /// have one, in this order. `None`: not started by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_order: Option<u32>,
     /// Incremented on every saved change.
     pub revision: u64,
     pub updated_at: u64,
@@ -1282,6 +1302,20 @@ pub struct ProjectInfo {
     pub is_default: bool,
     pub created_at: u64,
     pub updated_at: u64,
+}
+
+/// What connecting the project's devices did with one device marked auto-connect.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceReconnect {
+    pub device: DeviceId,
+    /// The serial port it is on now, when it has one.
+    pub port: Option<String>,
+    /// Its saved port, when it was found on another one (the new port is saved).
+    pub moved_from: Option<String>,
+    /// `None`: connected (or it already was). `notFound`: not plugged in; `conflict`: two
+    /// ports answer like it and nothing tells which is which; else why the connection failed.
+    pub error: Option<Error>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

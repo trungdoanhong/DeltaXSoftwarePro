@@ -157,9 +157,8 @@ fn start(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         handle.manage(engine.clone());
         handle.manage(start_mcp(&engine));
         let _ = ready.send(Some(Ok(())));
-        // Devices marked auto-connect connect in the background; failures stay on the
-        // device.
-        engine.auto_connect().await;
+        // Devices marked auto-connect: the window asks for them (`connect_project_devices`)
+        // once it is up, and again after each project switch, to show what was not found.
     });
     Ok(())
 }

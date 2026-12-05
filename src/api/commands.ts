@@ -22,6 +22,7 @@ import type {
   DeviceConfig,
   DeviceId,
   DeviceInfo,
+  DeviceReconnect,
   FrameOptions,
   FollowRequest,
   FollowTarget,
@@ -58,6 +59,9 @@ import type {
   VisionState,
   WorkerInfo,
 } from "./types";
+
+/** Extension of a project file (a project folder in one file), without the dot. */
+export const PROJECT_FILE_EXTENSION = "dxproject";
 
 export interface PickFileOptions {
   title?: string;
@@ -161,6 +165,12 @@ export interface Api {
   runProgram(id: ProgramId, options?: RunOptions): Promise<WorkerInfo>;
   stopProgram(id: ProgramId): Promise<WorkerInfo>;
   stopAllPrograms(): Promise<void>;
+  /** The programs Run project starts, in order. */
+  projectStartList(): Promise<ProgramMeta[]>;
+  /** Choose them, in order (empty: none). */
+  setProjectStartList(programs: ProgramId[]): Promise<ProgramMeta[]>;
+  /** Start them, each with its own device; refused while one runs or a device is off. */
+  runProject(): Promise<WorkerInfo[]>;
 
   // ── variables ──
   listVars(prefix?: string): Promise<VarEntry[]>;
@@ -171,8 +181,13 @@ export interface Api {
   projectInfo(): Promise<ProjectInfo>;
   recentProjects(): Promise<RecentProject[]>;
   newProject(name: string, parentDir?: string): Promise<ProjectInfo>;
+  /** A project folder, or a project file (`.dxproject`), unpacked next to the others. */
   openProject(path: string): Promise<ProjectInfo>;
   renameProject(name: string): Promise<ProjectInfo>;
+  /** Save the open project as one file, to open on another computer. */
+  exportProject(dest: string): Promise<void>;
+  /** Connect the devices marked auto-connect; says what happened with each. */
+  connectProjectDevices(): Promise<DeviceReconnect[]>;
   /** Opaque UI layout blob of the open project. */
   getLayout(): Promise<unknown | null>;
   setLayout(layout: unknown): Promise<void>;
@@ -216,6 +231,8 @@ export interface Api {
   /** Native open dialog. Resolves to [] when cancelled. */
   pickFiles(options?: PickFileOptions): Promise<string[]>;
   pickFolder(title?: string): Promise<string | null>;
+  /** Native save dialog. Resolves to null when cancelled. */
+  pickSaveFile(options: { title?: string; defaultName?: string; extension: string }): Promise<string | null>;
   revealPath(path: string): Promise<void>;
   openExternal(url: string): Promise<void>;
 }
@@ -231,6 +248,20 @@ async function pickFiles(options?: PickFileOptions): Promise<string[]> {
   });
   if (picked == null) return [];
   return Array.isArray(picked) ? picked : [picked];
+}
+
+async function pickSaveFile(options: {
+  title?: string;
+  defaultName?: string;
+  extension: string;
+}): Promise<string | null> {
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const picked = await save({
+    title: options.title,
+    defaultPath: options.defaultName,
+    filters: [{ name: options.extension, extensions: [options.extension] }],
+  });
+  return typeof picked === "string" ? picked : null;
 }
 
 async function pickFolder(title?: string): Promise<string | null> {
@@ -311,6 +342,9 @@ export const api: Api = {
   runProgram: (id, options) => invoke("run_program", { id, options: options ?? {} }),
   stopProgram: (id) => invoke("stop_program", { id }),
   stopAllPrograms: () => invoke("stop_all_programs"),
+  projectStartList: () => invoke("project_start_list"),
+  setProjectStartList: (programs) => invoke("set_project_start_list", { programs }),
+  runProject: () => invoke("run_project"),
 
   listVars: (prefix) => invoke("list_vars", { prefix: prefix ?? null }),
   setVar: (name, value, persistent) => invoke("set_var", { name, value, persistent }),
@@ -321,6 +355,8 @@ export const api: Api = {
   newProject: (name, parentDir) => invoke("new_project", { name, parentDir: parentDir ?? null }),
   openProject: (path) => invoke("open_project", { path }),
   renameProject: (name) => invoke("rename_project", { name }),
+  exportProject: (dest) => invoke("export_project", { dest }),
+  connectProjectDevices: () => invoke("connect_project_devices"),
   getLayout: () => invoke("get_layout"),
   setLayout: (layout) => invoke("set_layout", { layout }),
 
@@ -345,6 +381,7 @@ export const api: Api = {
 
   pickFiles,
   pickFolder,
+  pickSaveFile,
   revealPath: async (path) => {
     const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
     await revealItemInDir(path);

@@ -210,9 +210,11 @@ impl DeviceManager {
                 kind,
                 profile: new.profile,
                 link: new.link,
-                // Nothing connects on its own: the operator turns this on per device.
-                auto_connect: false,
+                // A device of the project connects again when the project opens; the
+                // operator turns this off per device.
+                auto_connect: true,
                 options: DeviceOptions::default(),
+                usb: None,
             });
             devices.push(dev.clone());
             dev

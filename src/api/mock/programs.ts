@@ -288,6 +288,14 @@ async function stop(id: ProgramId, reason: "operator" | "fault"): Promise<Worker
 
 // ───────────────────────────── the slice ─────────────────────────────
 
+/** The programs Run project starts, in order. */
+function startList(): ProgramMeta[] {
+  return [...db.programs.values()]
+    .map((p) => p.meta)
+    .filter((m) => m.startOrder != null)
+    .sort((a, b) => (a.startOrder ?? 0) - (b.startOrder ?? 0));
+}
+
 export const programsMock: ProgramsApi = {
   async gscriptValidate(source) {
     await delay(30);
@@ -381,6 +389,47 @@ export const programsMock: ProgramsApi = {
   async stopProgram(id) {
     needProgram(id);
     return stop(id, "operator");
+  },
+
+  async projectStartList() {
+    return startList();
+  },
+
+  async setProjectStartList(ids) {
+    ids.forEach((id, n) => {
+      needProgram(id);
+      if (ids.indexOf(id) !== n) fail("invalidArgument", `program ${id} is in the list twice`);
+    });
+    for (const doc of [...db.programs.values()]) {
+      const place = ids.indexOf(doc.meta.id);
+      const startOrder = place >= 0 ? place + 1 : undefined;
+      if (doc.meta.startOrder !== startOrder) store({ ...doc, meta: { ...doc.meta, startOrder, updatedAt: now() } });
+    }
+    return startList();
+  },
+
+  async runProject() {
+    const list = startList();
+    if (!list.length) fail("invalidArgument", "No program is set to start with Run project yet: choose them first.");
+    const problems: string[] = [];
+    for (const meta of list) {
+      if (runs.has(meta.id)) problems.push(`“${meta.name}” is running`);
+      const device = meta.defaultDevice ? db.devices.get(meta.defaultDevice) : undefined;
+      if (meta.defaultDevice && !device) problems.push(`“${meta.name}” is set to a device the project no longer has`);
+      if (device && device.connection !== "connected") {
+        const line = `${device.config.name} is not connected`;
+        if (!problems.includes(line)) problems.push(line);
+      }
+    }
+    if (problems.length) {
+      fail(
+        problems.some((p) => p.endsWith("is running")) ? "busy" : "notConnected",
+        `Run project did not start: ${problems.join("; ")}.`,
+      );
+    }
+    const started: WorkerInfo[] = [];
+    for (const meta of list) started.push(await programsMock.runProgram(meta.id));
+    return started;
   },
 
   async stopAllPrograms() {

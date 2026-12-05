@@ -21,11 +21,13 @@
 //! OWNER: core-project. Public signatures below are the contract with `deltax-core`; change
 //! them only through the lead ("contract issue").
 
+mod bundle;
 mod fsio;
 pub mod legacy;
 mod project;
 mod recent;
 mod settings;
 
+pub use bundle::{export_project, unpack_project, PROJECT_FILE_EXTENSION};
 pub use project::ProjectStore;
 pub use settings::SettingsStore;

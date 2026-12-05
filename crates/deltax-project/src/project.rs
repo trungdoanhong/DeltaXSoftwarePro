@@ -103,6 +103,8 @@ struct ProgramRecord {
     /// The name the user typed; the id is its slug.
     name: String,
     default_device: Option<DeviceId>,
+    /// Place in the start list of **Run project** (1 first).
+    start_order: Option<u32>,
     revision: u64,
     updated_at: u64,
     /// File name the program was imported from (keeps the original extension).
@@ -116,6 +118,7 @@ impl ProgramRecord {
         Self {
             name: name.to_string(),
             default_device: None,
+            start_order: None,
             revision: 1,
             updated_at: now,
             imported_from: None,
@@ -129,6 +132,7 @@ impl ProgramRecord {
             name: self.name.clone(),
             file: program_file_name(id),
             default_device: self.default_device.clone(),
+            start_order: self.start_order,
             revision: self.revision,
             updated_at: self.updated_at,
         }
@@ -258,6 +262,8 @@ struct ProgramOut<'a> {
     name: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     default_device: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_order: Option<u32>,
     revision: u64,
     updated_at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -343,6 +349,7 @@ fn build_jobs(st: &State, dirty: Dirty) -> Result<Vec<Job>> {
                     ProgramOut {
                         name: &record.name,
                         default_device: record.default_device.as_deref(),
+                        start_order: record.start_order,
                         revision: record.revision,
                         updated_at: record.updated_at,
                         imported_from: record.imported_from.as_deref(),
@@ -581,6 +588,11 @@ fn record_from_value(id: &str, value: &Value) -> ProgramRecord {
     ProgramRecord {
         name: text("name").unwrap_or_else(|| id.to_string()),
         default_device: text("defaultDevice"),
+        start_order: value
+            .get("startOrder")
+            .and_then(Value::as_u64)
+            .filter(|n| (1..=u32::MAX as u64).contains(n))
+            .map(|n| n as u32),
         revision: value
             .get("revision")
             .and_then(Value::as_u64)
@@ -1468,6 +1480,61 @@ impl ProjectStore {
         };
         shared.schedule_files();
         Ok(meta)
+    }
+
+    /// The programs **Run project** starts, in order: `ids` get places 1, 2, …; every other
+    /// program leaves the list. Unknown or repeated ids are refused.
+    pub fn set_start_list(&self, ids: &[ProgramId]) -> Result<Vec<ProgramMeta>> {
+        let shared = &self.shared;
+        let changed = {
+            let mut st = shared.state.lock();
+            for (n, id) in ids.iter().enumerate() {
+                if !st.programs.contains_key(id) {
+                    return Err(Error::not_found(format!("program {id}")));
+                }
+                if ids[..n].contains(id) {
+                    return Err(Error::invalid(format!("program {id} is in the list twice")));
+                }
+            }
+            let now = now_ms();
+            let mut changed = Vec::new();
+            for (id, record) in st.programs.iter_mut() {
+                let order = ids
+                    .iter()
+                    .position(|other| other == id)
+                    .map(|n| n as u32 + 1);
+                if record.start_order != order {
+                    record.start_order = order;
+                    record.updated_at = now;
+                    changed.push(record.meta(id));
+                }
+            }
+            if !changed.is_empty() {
+                st.touch(now);
+                st.dirty.programs = true;
+                for meta in &changed {
+                    shared.bus.emit(CoreEvent::Program {
+                        program: meta.clone(),
+                    });
+                }
+            }
+            changed
+        };
+        if !changed.is_empty() {
+            shared.schedule_files();
+        }
+        Ok(self.start_list())
+    }
+
+    /// The programs **Run project** starts, in order.
+    pub fn start_list(&self) -> Vec<ProgramMeta> {
+        let mut list: Vec<ProgramMeta> = self
+            .programs()
+            .into_iter()
+            .filter(|p| p.start_order.is_some())
+            .collect();
+        list.sort_by_key(|p| p.start_order);
+        list
     }
 
     /// Rename the program (new id + file name). Emits `programRemoved` then `program`.

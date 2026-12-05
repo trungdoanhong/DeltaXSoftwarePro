@@ -140,6 +140,13 @@ export const projectMock: ProjectApi = {
     return switchTo({ name: clean, path, isDefault: false, createdAt: now(), updatedAt: now() });
   },
   openProject: async (path) => {
+    if (/\.dxproject$/i.test(path)) {
+      // A project file unpacks into a new folder next to the other projects.
+      const stem = cleanName(fileName(path).replace(/\.dxproject$/i, ""));
+      let folder = `${PROJECTS_DIR}/${stem}`;
+      for (let n = 2; projects.has(folder); n++) folder = `${PROJECTS_DIR}/${stem} (${n})`;
+      return switchTo({ name: stem, path: folder, isDefault: false, createdAt: now() - 7 * DAY, updatedAt: now() });
+    }
     if (recent.some((r) => r.path === path && r.missing)) fail("notFound", `the folder ${path} no longer exists`);
     const existing = projects.get(path);
     return switchTo(
@@ -154,6 +161,11 @@ export const projectMock: ProjectApi = {
     recent = recent.map((r) => (r.path === project.path ? { ...r, name: clean } : r));
     emit({ kind: "project", project });
     return project;
+  },
+
+  exportProject: async (dest) => {
+    await delay(200);
+    console.info(`[mock] export ${db.project.path} to ${dest}`);
   },
 
   getLayout: async () => {
@@ -188,12 +200,14 @@ export const projectMock: ProjectApi = {
 
   pickFiles: async (options) => {
     const extensions = options?.extensions ?? [];
+    if (extensions.includes("dxproject")) return ["/mock/Downloads/Belt cell.dxproject"];
     if (extensions.includes("ini")) return ["/mock/Backup/DeltaRobotSoftware/settings.ini"];
     const programs = ["/mock/Documents/Delta X programs/pick-place.gcode", "/mock/Documents/Delta X programs/palletize.gscript"];
     const wanted = extensions.length ? programs.filter((p) => extensions.some((e) => p.endsWith(`.${e}`))) : programs;
     return options?.multiple ? wanted : wanted.slice(0, 1);
   },
   pickFolder: async () => FAKE_FOLDERS[folderIndex++ % FAKE_FOLDERS.length],
+  pickSaveFile: async (options) => `/mock/Desktop/${options.defaultName ?? "project"}.${options.extension}`,
   revealPath: async (path) => {
     console.info(`[mock] reveal ${path}`);
   },

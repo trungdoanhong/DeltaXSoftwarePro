@@ -16,11 +16,11 @@ use crate::events::{self, EventHub};
 use crate::updater::{self, UpdateCheck};
 use deltax_core::{
     ActionOutcome, AppInfo, CellState, CommandId, CommandOrigin, CommandRecord, CoreEvent,
-    DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, Engine, Error, FollowRequest,
-    FollowTarget, JogHoldRequest, JogLease, LegacyImportReport, LegacyImportRequest, LegacyScan,
-    LinkConfig, LogPage, LogQuery, McpStatus, NewDevice, PortInfo, ProbeResult, ProfileInfo,
-    ProgramDoc, ProgramId, ProgramMeta, ProjectInfo, RecentProject, ReferenceItem, RunOptions,
-    Settings, ValidateResult, VarEntry, VarValue, WorkerInfo,
+    DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, DeviceReconnect, Engine,
+    Error, FollowRequest, FollowTarget, JogHoldRequest, JogLease, LegacyImportReport,
+    LegacyImportRequest, LegacyScan, LinkConfig, LogPage, LogQuery, McpStatus, NewDevice, PortInfo,
+    ProbeResult, ProfileInfo, ProgramDoc, ProgramId, ProgramMeta, ProjectInfo, RecentProject,
+    ReferenceItem, RunOptions, Settings, ValidateResult, VarEntry, VarValue, WorkerInfo,
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
@@ -481,6 +481,24 @@ pub async fn stop_all_programs(engine: Eng<'_>) -> Cmd<()> {
     Ok(())
 }
 
+#[tauri::command]
+pub async fn project_start_list(engine: Eng<'_>) -> Cmd<Vec<ProgramMeta>> {
+    Ok(engine.project_start_list())
+}
+
+#[tauri::command]
+pub async fn set_project_start_list(
+    engine: Eng<'_>,
+    programs: Vec<ProgramId>,
+) -> Cmd<Vec<ProgramMeta>> {
+    blocking(&engine, move |e| e.set_project_start_list(programs, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn run_project(engine: Eng<'_>) -> Cmd<Vec<WorkerInfo>> {
+    offload(&engine, move |e| async move { e.run_project(MANUAL).await }).await
+}
+
 // ───────────────────────────── variables ─────────────────────────────
 
 #[tauri::command]
@@ -529,6 +547,19 @@ pub async fn new_project(
 pub async fn open_project(engine: Eng<'_>, path: String) -> Cmd<ProjectInfo> {
     offload(&engine, move |e| async move {
         e.open_project(&path, MANUAL).await
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn export_project(engine: Eng<'_>, dest: String) -> Cmd<()> {
+    blocking(&engine, move |e| e.export_project(&dest)).await
+}
+
+#[tauri::command]
+pub async fn connect_project_devices(engine: Eng<'_>) -> Cmd<Vec<DeviceReconnect>> {
+    offload(&engine, move |e| async move {
+        Ok(e.connect_project_devices().await)
     })
     .await
 }
@@ -746,6 +777,9 @@ registered![
     run_program,
     stop_program,
     stop_all_programs,
+    project_start_list,
+    set_project_start_list,
+    run_project,
     list_vars,
     set_var,
     delete_var,
@@ -754,6 +788,8 @@ registered![
     new_project,
     open_project,
     rename_project,
+    export_project,
+    connect_project_devices,
     get_layout,
     set_layout,
     vision_state,

@@ -26,6 +26,7 @@ import type {
   DeviceConfig,
   DeviceId,
   DeviceInfo,
+  DeviceReconnect,
   DeviceKind,
   JogLease,
   LinkConfig,
@@ -34,6 +35,7 @@ import type {
   ProbeResult,
   ProfileInfo,
 } from "../types";
+import { toApiError } from "../errors";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
 import { RobotSim, createSim, unknownState, type Sim, type SimError, type SimStep } from "./devices/sim";
@@ -739,6 +741,25 @@ export const devicesMock: DevicesApi = {
   },
 
   connectDevice: (id) => connect(id),
+
+  // The mock has no USB adapters: each device marked auto-connect is tried on its saved link.
+  async connectProjectDevices() {
+    const report: DeviceReconnect[] = [];
+    for (const info of [...db.devices.values()]) {
+      if (!info.config.autoConnect) continue;
+      const port = info.config.link.type === "serial" ? info.config.link.port : null;
+      const line: DeviceReconnect = { device: info.config.id, port, movedFrom: null, error: null };
+      if (info.connection !== "connected") {
+        try {
+          await connect(info.config.id);
+        } catch (e) {
+          line.error = toApiError(e);
+        }
+      }
+      report.push(line);
+    }
+    return report;
+  },
 
   async disconnectDevice(id) {
     return disconnect(id);

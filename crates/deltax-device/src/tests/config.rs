@@ -18,6 +18,7 @@ fn config(id: &str, name: &str, profile: &str, port: &str) -> DeviceConfig {
         link: serial(port),
         auto_connect: false,
         options: DeviceOptions::default(),
+        usb: None,
     }
 }
 

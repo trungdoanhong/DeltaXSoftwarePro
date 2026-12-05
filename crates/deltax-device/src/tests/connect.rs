@@ -288,6 +288,7 @@ async fn connect_fails_for_an_unknown_profile() {
             link: serial("a"),
             auto_connect: false,
             options: DeviceOptions::default(),
+            usb: None,
         }])
         .await;
     assert_eq!(code(rig.mgr.connect("robot0").await), ErrorCode::NotFound);

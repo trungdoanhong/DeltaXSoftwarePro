@@ -47,6 +47,12 @@ pub struct OpenLink {
 #[async_trait]
 pub trait LinkOpener: Send + Sync {
     async fn open(&self, config: &LinkConfig) -> Result<OpenLink>;
+
+    /// The serial ports this opener can open right now. The engine's opener lists the
+    /// computer's ports; one that opens only simulators has none.
+    fn list_ports(&self) -> Result<Vec<PortInfo>> {
+        Ok(Vec::new())
+    }
 }
 
 /// Device end of an in-memory link (tests and the simulator).
