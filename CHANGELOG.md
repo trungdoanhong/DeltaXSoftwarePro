@@ -15,6 +15,9 @@ been run on real hardware yet.**
 
 ### Added
 
+- A camera that sends no picture (or any other program function that times out) ends only
+  the program that asked for it. It no longer faults the cell, so the robot and the belt
+  keep their state and there is no fault to reset.
 - A program's `G28` homes a robot that a stop left in its software stop, as the Home button
   does. After stopping a program to edit it, Run starts it again: no need to stop the other
   programs and press Home first.

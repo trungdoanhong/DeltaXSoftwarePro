@@ -309,6 +309,9 @@ answering, a cable is unplugged during a move), it **stops everything** and show
 2. If a device is *held*, check its cable and power, then press **Reconnect**.
 3. Check the cell is safe, then press **Reset fault** and confirm.
 
+A camera that sends no picture is not a fault: only the program that asked for the picture
+stops, with the reason in its output.
+
 Programs never restart by themselves after a fault, and a robot may need homing again.
 An AI assistant can never reset a fault: only the person at the machine can.
 

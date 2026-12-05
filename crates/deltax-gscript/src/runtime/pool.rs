@@ -482,14 +482,9 @@ async fn conclude(
                     Some(line),
                     Some(diagnostic("GSR1004", line, message)),
                 ),
-                ErrorCode::Timeout | ErrorCode::Disconnected => {
-                    raise(error.code, &message, None);
-                    (
-                        WorkerState::Faulted,
-                        Some(line),
-                        Some(diagnostic("GSR1004", line, message)),
-                    )
-                }
+                // A camera that sends no picture (or any other extension that times out or
+                // loses its link) moves nothing: it ends this program, not the cell. Devices
+                // an extension drives fault the cell themselves when they stop answering.
                 _ => (
                     WorkerState::Failed,
                     Some(line),

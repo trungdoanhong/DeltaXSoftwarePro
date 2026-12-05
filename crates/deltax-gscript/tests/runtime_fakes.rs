@@ -1662,8 +1662,9 @@ async fn extension_errors_follow_the_device_error_rules() {
             0,
         ),
         (ErrorCode::NotFound, WorkerState::Failed, "GSR1002", 0),
-        (ErrorCode::Timeout, WorkerState::Faulted, "GSR1004", 1),
-        (ErrorCode::Disconnected, WorkerState::Faulted, "GSR1004", 1),
+        // A camera that sends no picture ends its program only: the cell stays up.
+        (ErrorCode::Timeout, WorkerState::Failed, "GSR1002", 0),
+        (ErrorCode::Disconnected, WorkerState::Failed, "GSR1002", 0),
         (ErrorCode::CellFaulted, WorkerState::Faulted, "GSR1004", 0),
         (ErrorCode::Quarantined, WorkerState::Faulted, "GSR1004", 0),
     ];
