@@ -16,7 +16,7 @@ import "./ControlPanel.css";
 import { ConveyorControl, EncoderControl, GenericControl, SliderControl } from "./OtherControls";
 import { PortMissing } from "./PortMissing";
 import { RobotControl } from "./RobotControl";
-import { unpluggedPort } from "./portSearch";
+import { silentPort, unpluggedPort } from "./portSearch";
 import { canStop, deviceBlock, type DeviceBlock } from "./guard";
 import { useDeviceActions, type DeviceActions } from "./useDeviceActions";
 
@@ -223,6 +223,9 @@ function Banner({ block, device, cell, actions }: BannerProps) {
       ? unpluggedPort(device, ports)
       : null;
   if (unplugged) return <PortMissing device={device} port={unplugged} actions={actions} />;
+  // Plugged in, but it did not answer there: look for it on the other ports too.
+  const silent = block === "notConnected" ? silentPort(device) : null;
+  if (silent) return <PortMissing device={device} port={silent} actions={actions} silent />;
 
   let detail: string | null = null;
   if (block === "notConnected" && device.lastError) detail = errorText(device.lastError, t);

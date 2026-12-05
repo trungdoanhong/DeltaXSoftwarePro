@@ -1,6 +1,7 @@
-// The not-connected banner of a device whose saved serial port is not plugged in: says which
-// port is missing, looks for the device on the other ports (handshake only, as the start
-// screen does), and offers the port it answers on. One click saves that port and connects.
+// The not-connected banner of a device whose saved serial port is not plugged in, or where
+// it did not answer (another device is on that port: USB sockets swapped): says which port,
+// looks for the device on the other ports (handshake only, as the start screen does), and
+// offers the port it answers on. One click saves that port and connects.
 // OWNER: ui-core.
 import { useEffect, useState } from "react";
 import { api } from "../../api";
@@ -13,7 +14,18 @@ import { useApp, useDevices } from "../../store/app";
 import { portSuggestions, type PortSuggestion } from "./portSearch";
 import type { DeviceActions } from "./useDeviceActions";
 
-export function PortMissing({ device, port, actions }: { device: DeviceInfo; port: string; actions: DeviceActions }) {
+export function PortMissing({
+  device,
+  port,
+  actions,
+  silent = false,
+}: {
+  device: DeviceInfo;
+  port: string;
+  actions: DeviceActions;
+  /** The port is plugged in but the device did not answer there. */
+  silent?: boolean;
+}) {
   const t = useT();
   const ports = useApp((s) => s.ports);
   const profiles = useApp((s) => s.profiles);
@@ -34,13 +46,16 @@ export function PortMissing({ device, port, actions }: { device: DeviceInfo; por
     return () => {
       current = false;
     };
-  }, [id, port, portNames]);
+  }, [id, port, portNames, silent]);
 
   const found = rows ? portSuggestions(device, rows, devices) : [];
   const nameOf = (other: string) => devices.find((d) => d.config.id === other)?.config.name ?? other;
   const what = (s: PortSuggestion) =>
     profiles.find((p) => p.id === (s.profile ?? device.config.profile))?.name ?? t(`kind.${device.config.kind}`);
   const baud = device.config.link.type === "serial" ? device.config.link.baud : 115200;
+  // What answers on the saved port instead, when the scan saw something there.
+  const there = silent ? rows?.find((r) => r.port.name === port)?.probe : undefined;
+  const thereName = there ? (profiles.find((p) => p.id === there.profile)?.name ?? t(`kind.${there.kind}`)) : null;
   const connecting = actions.isPending("connect");
 
   const use = (s: PortSuggestion) =>
@@ -52,7 +67,10 @@ export function PortMissing({ device, port, actions }: { device: DeviceInfo; por
   return (
     <div className="ctl-banner" data-tone="warn" role="status">
       <div className="ctl-banner-text">
-        <strong>{t("control.port.missing", { port: shortPort(port) })}</strong>
+        <strong>{t(silent ? "control.port.silent" : "control.port.missing", { port: shortPort(port) })}</strong>
+        {thereName ? (
+          <span className="ctl-banner-detail">{t("control.port.silentOther", { what: thereName, port: shortPort(port) })}</span>
+        ) : null}
         {rows === null ? (
           <span className="ctl-banner-detail">{t("control.port.searching")}</span>
         ) : found.length > 0 ? (

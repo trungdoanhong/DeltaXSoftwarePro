@@ -4,6 +4,16 @@
 // OWNER: ui-core.
 import type { DetectedDevice, DeviceId, DeviceInfo, PortInfo } from "../../api/types";
 
+/**
+ * The saved serial port of `device` when its last connect got no handshake from it there
+ * (another device, or nothing, answers on that port: USB sockets swapped); null otherwise.
+ */
+export function silentPort(device: DeviceInfo): string | null {
+  const link = device.config.link;
+  if (link.type !== "serial" || !link.port) return null;
+  return device.lastError?.code === "notRecognized" ? link.port : null;
+}
+
 /** The saved serial port of `device` when the OS does not list it; null otherwise. */
 export function unpluggedPort(device: DeviceInfo, ports: PortInfo[]): string | null {
   const link = device.config.link;

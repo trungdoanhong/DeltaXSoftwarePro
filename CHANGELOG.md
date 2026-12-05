@@ -176,6 +176,11 @@ been run on real hardware yet.**
 
 ### Fixed
 
+- A robot and an X Conveyor whose USB sockets were swapped: the robot's saved port was
+  still plugged in, but the conveyor answered there, so connecting only said the device was
+  not recognised. The control panel now also looks for the device on the other ports when
+  it did not answer on its own one, says what answers there instead ("X Conveyor answers on
+  cu.usbserial-1130, not this device") and offers "Use cu.usbserial-1140".
 - A device whose saved USB port is no longer there (plugged into another socket, so macOS
   names the port `cu.usbserial-1130` instead of `cu.usbserial-1140`) only said "Not found."
   when connecting. The message now names the port that is not plugged in, and the control

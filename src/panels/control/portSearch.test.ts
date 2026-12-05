@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionState, DetectedDevice, DeviceInfo, DeviceKind, PortInfo } from "../../api/types";
-import { portSuggestions, unpluggedPort } from "./portSearch";
+import { portSuggestions, silentPort, unpluggedPort } from "./portSearch";
 
 function device(id: string, kind: DeviceKind, profile: string, port: string, connection: ConnectionState = "disconnected"): DeviceInfo {
   return {
@@ -79,5 +79,20 @@ describe("a saved port that is not plugged in", () => {
     expect(portSuggestions(robot, [row(B, "robot", "delta-x-2")], [robot])).toEqual([
       { port: B, profile: "delta-x-2", sharedWith: null },
     ]);
+  });
+});
+
+describe("a device that did not answer on its plugged-in port", () => {
+  it("is searched for when the handshake got no answer from it there", () => {
+    // The robot was saved on 1130; the sockets swapped, an X Conveyor answers there now.
+    const robot = device("robot1", "robot", "delta-x-2", "/dev/cu.usbserial-1130");
+    expect(silentPort(robot)).toBeNull();
+    const failed = { ...robot, lastError: { code: "notRecognized" as const, message: "no `YesDelta` in reply to `IsDelta`" } };
+    expect(silentPort(failed)).toBe("/dev/cu.usbserial-1130");
+    const timeout = { ...robot, lastError: { code: "timeout" as const, message: "slow" } };
+    expect(silentPort(timeout)).toBeNull();
+    const rows = [row("/dev/cu.usbserial-1130", "conveyor", "x-conveyor", "conveyor0"), row("/dev/cu.usbserial-1140", "robot", "delta-x-2")];
+    const conveyor = device("conveyor0", "conveyor", "x-conveyor", "/dev/cu.usbserial-1130");
+    expect(portSuggestions(failed, rows, [failed, conveyor]).map((s) => s.port)).toEqual(["/dev/cu.usbserial-1140"]);
   });
 });
