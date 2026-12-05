@@ -19,24 +19,28 @@
 #PartZ = -290            ; mặt trên của vật nằm trên băng tải: ĐO LẠI
 #SafeZ = #PartZ + 15     ; độ cao lúc di chuyển
 #Speed = 400             ; mm/s: phải nhanh hơn băng tải nhiều để đuổi kịp vật
-#Count = 30              ; dừng sau chừng này vật
+#Count = 0               ; dừng sau chừng này vật; 0 = chạy tới khi bấm STOP
 
 ; Bám theo: tới trên vật, robot đi theo nó ở độ cao #SafeZ một đoạn #FollowMm rồi mới hạ
-; xuống gắp. 0 = hạ xuống ngay.
-#FollowMm = 40
+; xuống gắp. 0 = hạ xuống ngay. Bám theo càng dài, mỗi vật càng tốn thời gian (40 mm thêm
+; 0,4 s ở 100 mm/s) và vật nối đuôi càng dễ trôi qua lúc robot còn bận.
+#FollowMm = 10
 #BeltSpeed = 100         ; mm/s, như tốc độ đã nhập ở bước Output
 
 ; Vùng nhận vật, toạ độ robot: vật vào vùng này thì robot đuổi theo nó. Băng chạy theo +Y,
 ; vật vào từ phía Y âm. #Area.MinX, #Area.MaxX: hai mép băng (cả bề ngang băng, nếu không
 ; vật ở phần còn lại không bao giờ được gắp); ở cell này băng rộng 160 mm, đường giữa băng
 ; ở X ≈ 24, tâm vật cách mép ít nhất 14 mm. Lúc robot tới, bám theo, hạ xuống và nhấc lên,
-; vật còn trôi thêm khoảng 100–150 mm, nên #Area.MaxY để thấp cho robot còn với tới; vật ở
+; vật còn trôi thêm khoảng 70–120 mm, nên #Area.MaxY để thấp cho robot còn với tới; vật ở
 ; mép băng xa tâm robot thì #Area.MinY cũng không được thấp quá (robot với tới bán kính
 ; khoảng 160 mm). Bám theo dài hơn thì hạ #Area.MinY và #Area.MaxY xuống chừng đó.
+; Vùng dài 100 mm dọc băng: một vật ở trong đó 1 s ở 100 mm/s. Một lần gắp và thả mất
+; khoảng 1,2–1,6 s, nên vật cách nhau dưới khoảng 15 cm có thể bị bỏ; muốn gắp vật sát
+; nhau hơn thì tăng #Speed hoặc cho băng chạy chậm lại.
 #Area.MinX = -45
 #Area.MaxX = 100
 #Area.MinY = -120
-#Area.MaxY = -50
+#Area.MaxY = -20
 
 ; Loại vật (số Type ở bước Parts) và chỗ thả (X, Y) của từng loại, phía bên kia robot
 #White.Type = 2
@@ -61,7 +65,7 @@ ENDIF
 G28                      ; về Home trước
 G01 Z[#SafeZ] F[#Speed]
 #Picked = 0
-WHILE #Picked < #Count
+WHILE #Count == 0 OR #Picked < #Count
     claimObject("Job 1", #P, "robot", #Area.MinX, #Area.MaxX, #Area.MinY, #Area.MaxY)
     IF #P.Found == 1
         SYNC #P.Belt AT #P.Time                  ; đi theo vật từ chỗ nó đang ở

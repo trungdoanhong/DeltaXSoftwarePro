@@ -1683,7 +1683,9 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
             "#PartZ = -290 ".to_string(),
             format!("#PartZ = {} ", world.top() - 0.5),
         ),
-        ("#Count = 30 ".to_string(), format!("#Count = {count} ")),
+        ("#Count = 0 ".to_string(), format!("#Count = {count} ")),
+        // A longer ride along, to see the tool follow each part.
+        ("#FollowMm = 10".to_string(), "#FollowMm = 40".to_string()),
         // This cell's belt: its middle at robot X 94.
         (
             "#Area.MinX = -45".to_string(),
@@ -1696,6 +1698,10 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
         (
             "#Area.MinY = -120".to_string(),
             "#Area.MinY = -130".to_string(),
+        ),
+        (
+            "#Area.MaxY = -20".to_string(),
+            "#Area.MaxY = -50".to_string(),
         ),
         (
             "#White.Type = 2".to_string(),

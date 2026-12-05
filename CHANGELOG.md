@@ -15,6 +15,9 @@ been run on real hardware yet.**
 
 ### Added
 
+- The belt pick example runs until STOP (`#Count = 0`), rides along 10 mm instead of 40 and
+  takes parts in a pick area 30 mm longer along the belt, so a part that comes close behind
+  another is caught more often. Its comments say how many parts a robot can keep up with.
 - Program tabs show a close button on hover (middle click closes too). Closing a tab only
   hides it: the program stays in the project and in "Run project", and a running program
   keeps its tab. The + next to the tabs creates or imports a program and lists the closed
