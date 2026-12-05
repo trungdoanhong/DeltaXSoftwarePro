@@ -1,0 +1,57 @@
+; Kiểm tra hiệu chuẩn camera – robot khi băng tải ĐỨNG YÊN: không có thời gian, tốc độ băng
+; hay Picture delay xen vào, nên robot lệch bao nhiêu là do hiệu chuẩn bấy nhiêu.
+; Camera: job "Job 1".
+;
+; Cách dùng:
+;  1. Tắt băng tải. Dừng chương trình "Chụp băng tải" (chương trình này tự chụp).
+;  2. Đặt 3–5 vật lên băng ở phía cuối vùng camera nhìn, chỗ robot cũng với tới (khoảng
+;     Y −120 đến −70): một vật sát mép này, một ở giữa, một sát mép kia.
+;  3. Đặt #PartZ như ở chương trình gắp, đặt #Checked = 1, chạy với thiết bị Delta X 2.
+; Robot chụp một ảnh, rồi đi tới phía trên tâm từng vật, cách mặt vật #AboveMm, đứng yên
+; #HoldMs để bạn nhìn thẳng từ trên xuống: đầu hút có ở ngay tâm vật không, lệch về phía
+; nào, bao nhiêu mm. Bảng Output ghi toạ độ (X rồi Y) của từng vật.
+;
+; Đọc kết quả:
+;  - Mọi vật lệch dưới 2 mm: hiệu chuẩn tốt; lệch khi băng chạy là do thời gian (Picture
+;    delay, tốc độ băng).
+;  - Lệch khác nhau giữa mép này và mép kia: làm lại bước thước với 3 lần đặt (mép này,
+;    giữa, mép kia) và 1 lần kiểm tra; app sẽ báo sai số bằng mm.
+;  - Mọi vật lệch giống nhau: kiểm tra lại các điểm P3, P4 đã chạm bằng robot.
+; Dừng: STOP (Esc).
+
+#Checked = 0
+#PartZ = -280            ; mặt trên của vật nằm trên băng tải: như ở chương trình gắp
+#SafeZ = #PartZ + 5      ; độ cao lúc di chuyển
+#AboveMm = 3             ; đứng cách mặt vật chừng này để nhìn
+#HoldMs = 4000           ; đứng yên trên mỗi vật chừng này (ms)
+#Speed = 200             ; mm/s
+#Reach = 155             ; vật xa tâm robot hơn chừng này (mm) thì bỏ qua
+
+assert(#Checked == 1, "Tắt băng tải, đặt vật, kiểm tra #PartZ rồi đặt #Checked = 1")
+assert(#SafeZ <= -275, "#SafeZ cao hơn -275: gần độ cao Home, Delta X 2 không với tới hết vùng gắp")
+
+G28
+G01 Z[#SafeZ] F[#Speed]
+detect("Job 1", "Check")
+#N = #VisionLists.Check.Count
+IF #N == 0
+    logMessage("Camera không thấy vật nào: đặt vật trong vùng của job rồi chạy lại")
+ENDIF
+#I = 0
+WHILE #I < #N
+    readDetection("Check", #I, "C")
+    logMessage("Vật tiếp theo, X rồi Y:")
+    logMessage(#VisionItems.C.X)
+    logMessage(#VisionItems.C.Y)
+    IF #VisionItems.C.X * #VisionItems.C.X + #VisionItems.C.Y * #VisionItems.C.Y > #Reach * #Reach
+        logMessage("Robot không với tới vật này: bỏ qua")
+    ELSE
+        G01 X[#VisionItems.C.X] Y[#VisionItems.C.Y] Z[#SafeZ]
+        G01 Z[#PartZ + #AboveMm]
+        G04 P[#HoldMs]
+        G01 Z[#SafeZ]
+    ENDIF
+    #I = #I + 1
+ENDWHILE
+G01 X0 Y0 Z[#SafeZ]
+logMessage("Đã kiểm tra xong")

@@ -15,6 +15,11 @@ been run on real hardware yet.**
 
 ### Added
 
+- An example program that checks the camera calibration of a belt cell with the belt
+  standing still (`crates/deltax-core/tests/programs/belt-calibration-check.gscript`): it
+  takes one picture and stops the tool a few millimetres above each part in reach, so any
+  offset comes from the calibration alone, not from timing. In the simulated cell it stopped
+  0.8 mm from the part's centre and left the two parts out of reach.
 - One project per robot system. Opening a project (and starting the app) connects its devices
   again, each found on its USB adapter (serial number, else VID/PID and what answers on the
   port) when the port has another name; a device that moved keeps its new port. A device that

@@ -27,12 +27,15 @@
 #BeltSpeed = 100         ; mm/s, như tốc độ đã nhập ở bước Output
 
 ; Vùng nhận vật, toạ độ robot: vật vào vùng này thì robot đuổi theo nó. Băng chạy theo +Y,
-; vật vào từ phía Y âm. Lúc robot tới, bám theo, hạ xuống và nhấc lên, vật còn trôi thêm
-; khoảng 100–150 mm, nên #Area.MaxY để thấp cho robot còn với tới. Bám theo dài hơn thì
-; hạ #Area.MinY và #Area.MaxY xuống chừng đó.
-#Area.MinX = 20
-#Area.MaxX = 160
-#Area.MinY = -130
+; vật vào từ phía Y âm. #Area.MinX, #Area.MaxX: hai mép băng (cả bề ngang băng, nếu không
+; vật ở phần còn lại không bao giờ được gắp); ở cell này băng rộng 160 mm, đường giữa băng
+; ở X ≈ 24, tâm vật cách mép ít nhất 14 mm. Lúc robot tới, bám theo, hạ xuống và nhấc lên,
+; vật còn trôi thêm khoảng 100–150 mm, nên #Area.MaxY để thấp cho robot còn với tới; vật ở
+; mép băng xa tâm robot thì #Area.MinY cũng không được thấp quá (robot với tới bán kính
+; khoảng 160 mm). Bám theo dài hơn thì hạ #Area.MinY và #Area.MaxY xuống chừng đó.
+#Area.MinX = -45
+#Area.MaxX = 100
+#Area.MinY = -120
 #Area.MaxY = -50
 
 ; Loại vật (số Type ở bước Parts) và chỗ thả (X, Y) của từng loại, phía bên kia robot

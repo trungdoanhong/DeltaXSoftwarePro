@@ -1606,6 +1606,72 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
         .vision_save_job(job, CommandOrigin::Manual)
         .expect("job saved");
 
+    // The calibration check, as given, on the belt standing still. This camera's picture
+    // ends where the robot's reach begins: one square where both meet, near robot X 22,
+    // Y −152, and two in the picture but out of reach, which the check leaves.
+    let reachable = stand.to_world([22.0, -152.0]);
+    let checked: Vec<[f64; 2]> = [[22.0, -152.0], [60.0, -158.0], [100.0, -160.0]]
+        .into_iter()
+        .map(|r| stand.to_world(r))
+        .collect();
+    for (k, at) in checked.iter().enumerate() {
+        for corner in [[-12.5, -12.5], [12.5, 12.5], [-12.5, 12.5], [12.5, -12.5]] {
+            let pixel = view
+                .camera
+                .project([at[0] + corner[0], at[1] + corner[1], world.top()])
+                .expect("in front of the camera");
+            assert!(
+                (0.0..640.0).contains(&pixel[0]) && (0.0..480.0).contains(&pixel[1]),
+                "square {k} at {at:?} is not all in the picture: {pixel:?}"
+            );
+        }
+        world.add(k, Shape::Bar(25.0, 25.0), kinds[k].1, *at, 0.0, true);
+    }
+    let mut check = include_str!("programs/belt-calibration-check.gscript").to_string();
+    for (from, to) in [
+        ("#Checked = 0".to_string(), "#Checked = 1".to_string()),
+        (
+            "#PartZ = -280 ".to_string(),
+            format!("#PartZ = {} ", world.top() - 0.5),
+        ),
+        ("#HoldMs = 4000 ".to_string(), "#HoldMs = 400 ".to_string()),
+    ] {
+        assert!(check.contains(&from), "the check has `{from}`");
+        check = check.replacen(&from, &to, 1);
+    }
+    let low = world.top() - 0.5 + 3.0;
+    let checking = Arc::new(AtomicBool::new(true));
+    let sampler = {
+        let (stand, checking) = (stand.clone(), checking.clone());
+        tokio::spawn(async move {
+            let mut stops: Vec<[f64; 2]> = Vec::new();
+            let mut low_for = 0;
+            while checking.load(Ordering::Relaxed) {
+                let (tool, _) = stand.tool();
+                if (tool[2] - low).abs() < 0.05 {
+                    low_for += 1;
+                    if low_for == 20 {
+                        stops.push([tool[0], tool[1]]);
+                    }
+                } else {
+                    low_for = 0;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            stops
+        })
+    };
+    let id = start(&engine, "Check", &check, Some(&robot_id));
+    let worker = ended(&engine, &[&id], 60).await.remove(0);
+    checking.store(false, Ordering::Relaxed);
+    let stops = sampler.await.unwrap();
+    assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
+    println!("check stopped at {stops:.2?}, the square in reach at {reachable:.2?}");
+    assert_eq!(stops.len(), 1, "only the square in reach: {stops:?}");
+    let off = (stops[0][0] - reachable[0]).hypot(stops[0][1] - reachable[1]);
+    assert!(off < 1.5, "the check stopped {off:.2} mm off the square");
+    world.parts.lock().unwrap().clear();
+
     // The programs as given, with their settings filled in for this cell.
     let look = include_str!("programs/belt-sort-look.gscript");
     let count = 9;
@@ -1618,6 +1684,19 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
             format!("#PartZ = {} ", world.top() - 0.5),
         ),
         ("#Count = 30 ".to_string(), format!("#Count = {count} ")),
+        // This cell's belt: its middle at robot X 94.
+        (
+            "#Area.MinX = -45".to_string(),
+            "#Area.MinX = 20".to_string(),
+        ),
+        (
+            "#Area.MaxX = 100".to_string(),
+            "#Area.MaxX = 160".to_string(),
+        ),
+        (
+            "#Area.MinY = -120".to_string(),
+            "#Area.MinY = -130".to_string(),
+        ),
         (
             "#White.Type = 2".to_string(),
             format!("#White.Type = {}", ids[0]),
