@@ -131,7 +131,7 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
             <p className={beltMoves(job.belt) ? "vis-note" : "vis-note warn"}>
               {beltMoves(job.belt) ? t("vision.output.belt.hint") : t("vision.output.belt.still")}
             </p>
-            {way ? null : <MeasureBelt job={job} onUse={(velocity) => saveBelt({ ...job.belt!, velocity })} />}
+            <MeasureBelt job={job} way={way} onUse={(velocity) => saveBelt({ ...job.belt!, velocity })} />
             <div className="row vis-wrap">
               <label className="small" htmlFor="vis-encoder">
                 {t("vision.output.encoder")}
@@ -288,8 +288,18 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
 const MEASURE_S = 3;
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
-/** Measure the belt velocity with the camera, then take it with one click. */
-function MeasureBelt({ job, onUse }: { job: VisionJob; onUse: (velocity: [number, number]) => void }) {
+/** Measure the belt velocity with the camera, then take it with one click. With the belt's
+ * way from the calibration only the speed along it is taken: the calibration knows the way
+ * better than a few seconds of pictures. */
+function MeasureBelt({
+  job,
+  way,
+  onUse,
+}: {
+  job: VisionJob;
+  way: readonly [number, number] | null;
+  onUse: (velocity: [number, number]) => void;
+}) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [measured, setMeasured] = useState<BeltMeasurement | null>(null);
@@ -314,7 +324,12 @@ function MeasureBelt({ job, onUse }: { job: VisionJob; onUse: (velocity: [number
 
   const still = measured !== null && measured.speed < 0.5;
   const uneven = measured !== null && !still && measured.spread > Math.max(0.3, measured.speed * 0.02);
-  const velocity: [number, number] | null = measured ? [round2(measured.velocity[0]), round2(measured.velocity[1])] : null;
+  const along = measured && way ? measured.velocity[0] * way[0] + measured.velocity[1] * way[1] : null;
+  const velocity: [number, number] | null = measured
+    ? along !== null && way
+      ? [round2(along * way[0]), round2(along * way[1])]
+      : [round2(measured.velocity[0]), round2(measured.velocity[1])]
+    : null;
   const same = velocity !== null && job.belt !== null && velocity[0] === job.belt.velocity[0] && velocity[1] === job.belt.velocity[1];
 
   return (
@@ -337,7 +352,7 @@ function MeasureBelt({ job, onUse }: { job: VisionJob; onUse: (velocity: [number
             {t("vision.output.measure.result", {
               x: velocity[0].toFixed(2),
               y: velocity[1].toFixed(2),
-              speed: measured.speed.toFixed(2),
+              speed: (along !== null ? Math.abs(along) : measured.speed).toFixed(2),
             })}
           </span>
           <span className="small muted">
