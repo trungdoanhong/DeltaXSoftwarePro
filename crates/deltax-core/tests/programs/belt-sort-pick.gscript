@@ -27,9 +27,10 @@
 #FollowMm = 10
 #BeltSpeed = 100         ; mm/s, như tốc độ đã nhập ở bước Output
 
-; Lệch cố định, cộng vào chỗ robot tới trên vật (mm, toạ độ robot). Băng chạy theo +Y: robot
-; tới TRƯỚC tâm vật d mm (phía băng chạy tới) thì giảm #OffsetY đi d; tới SAU thì tăng lên d.
-; Lệch ngang băng: #OffsetX. Chỉnh khi chạy thử với #Vacuum = 0, nhìn từ trên xuống.
+; Lệch cố định, cộng vào chỗ robot tới trên vật (mm, toạ độ robot; băng chạy theo +Y, từ phía
+; camera về phía robot). Đầu hút dừng lệch về phía camera (phía vật đi tới) d mm thì tăng
+; #OffsetY thêm d; lệch về phía vật đi ra thì giảm. Lệch ngang băng: #OffsetX. Chỉnh vài mm
+; một lần khi chạy thử với #Vacuum = 0, nhìn từ trên xuống: lệch nhiều hơn là chỉnh ngược.
 #OffsetX = 0
 #OffsetY = 0
 
