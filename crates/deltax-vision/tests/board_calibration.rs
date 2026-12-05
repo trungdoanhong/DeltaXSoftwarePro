@@ -337,3 +337,27 @@ fn a_delta_x_sheet_calibrates_without_counting_its_corners() {
     println!("sheet + 2 marks: worst over the picture {worst:.3} mm");
     assert!(worst < 0.5, "{worst}");
 }
+
+/// A real picture: a printed 8 × 8 Delta X sheet of 14 mm squares on a belt, seen slanted
+/// (squares 35 to 47 px), its dark squares grey. Some corners do not settle in the small
+/// window around them; they must still be found.
+#[test]
+fn a_real_slanted_sheet_with_grey_squares_is_found() {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/sheet-8x8-14mm-slanted.jpg"
+    ))
+    .unwrap();
+    let frame = Frame::decode(&bytes).unwrap();
+    let spec = BoardSpec {
+        cols: 9,
+        rows: 6,
+        square_mm: 14.0,
+    };
+    let board = calib::board_calibration(&frame, spec).unwrap();
+    // The sheet tells its own size.
+    assert_eq!((board.spec.cols, board.spec.rows), (7, 7));
+    assert!(board.markers >= 30, "{} markers", board.markers);
+    assert!(board.rms_mm < 0.6, "rms {:.3} mm", board.rms_mm);
+    assert!(board.max_mm < 1.5, "max {:.3} mm", board.max_mm);
+}

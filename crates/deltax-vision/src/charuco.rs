@@ -475,9 +475,13 @@ fn sharpen(g: &Grey, placed: &[Placed], at: [f64; 2]) -> Option<[f64; 2]> {
     // Pixels per square here.
     let j = board::jacobian(&h, at);
     let square = (j[0][0] * j[1][1] - j[0][1] * j[1][0]).abs().sqrt();
-    let half = (0.07 * square).round().clamp(2.0, 12.0) as i32;
-    let sharp = board::subpixel(g, guess, half)?;
-    (norm(sub(sharp, guess)) < 0.2 * square).then_some(sharp)
+    // A small window first (the markers' borders lie close to the corner); a corner that
+    // does not settle in it, under grey squares or a slanted view, gets a wider one.
+    let small = (0.07 * square).round().clamp(2.0, 12.0) as i32;
+    let wide = (0.12 * square).round().clamp(3.0, 12.0) as i32;
+    [small, wide].into_iter().find_map(|half| {
+        board::subpixel(g, guess, half).filter(|sharp| norm(sub(*sharp, guess)) < 0.2 * square)
+    })
 }
 
 // ---------------------------------------------------------------------------------------

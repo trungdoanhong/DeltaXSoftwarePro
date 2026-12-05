@@ -176,6 +176,9 @@ been run on real hardware yet.**
 
 ### Fixed
 
+- A printed Delta X calibration sheet seen slanted, with grey dark squares, was not found
+  ("a corner … is not sharp"): a few corners did not settle in the small window around
+  them. Such a corner now gets a wider window before it counts as hidden.
 - A vision job whose USB camera was swapped for another one only said "Not found": USB
   cameras are known by the name they report, and the new one reports another name. The
   Image step now marks the job's camera "not found", says so, and offers the USB cameras
