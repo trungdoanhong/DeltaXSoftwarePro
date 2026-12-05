@@ -176,6 +176,10 @@ been run on real hardware yet.**
 
 ### Fixed
 
+- A vision job whose USB camera was swapped for another one only said "Not found": USB
+  cameras are known by the name they report, and the new one reports another name. The
+  Image step now marks the job's camera "not found", says so, and offers the USB cameras
+  plugged in now ("Use KS2A543"); the calibration stays with the old camera.
 - A robot and an X Conveyor whose USB sockets were swapped: the robot's saved port was
   still plugged in, but the conveyor answered there, so connecting only said the device was
   not recognised. The control panel now also looks for the device on the other ports when

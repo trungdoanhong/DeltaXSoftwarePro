@@ -46,6 +46,10 @@ pub struct CameraInfo {
     /// The gain it takes, in its own unit `[min, max]`; as `exposure_range`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gain_range: Option<[f64; 2]>,
+    /// Not found now: listed only because a job uses it (unplugged, or another camera is
+    /// plugged in in its place).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
 /// What the app sets on an industrial camera each time it opens it. `None` leaves the

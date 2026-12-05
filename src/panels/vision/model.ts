@@ -5,6 +5,7 @@ import type {
   Calibration,
   CalibrationFit,
   CalibrationPoint,
+  CameraInfo,
   CameraSetup,
   FoundPart,
   TeachBox,
@@ -35,6 +36,16 @@ export function fitPointCount(calibration: Calibration | null | undefined): numb
 /** How many more fit points a calibration needs before it gives robot positions. */
 export function pointsNeeded(calibration: Calibration | null | undefined): number {
   return Math.max(0, 2 - fitPointCount(calibration));
+}
+
+/**
+ * When the job's USB camera is not found (unplugged, or another camera plugged in in its
+ * place): the USB cameras there are now, to take instead. `null` while the camera is there.
+ */
+export function standIns(camera: string | null | undefined, cameras: readonly CameraInfo[]): CameraInfo[] | null {
+  const own = cameras.find((c) => c.id === camera);
+  if (!own?.missing || own.kind !== "usb") return null;
+  return cameras.filter((c) => c.kind === "usb" && !c.missing);
 }
 
 /** The camera's first calibration: parts are listed in its robot's coordinates. */

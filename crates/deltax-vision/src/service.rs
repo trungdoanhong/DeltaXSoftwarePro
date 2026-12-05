@@ -274,6 +274,7 @@ impl VisionService {
             cameras.push(CameraInfo {
                 id: id.clone(),
                 name,
+                missing: kind != CameraKind::File,
                 kind,
                 ..CameraInfo::default()
             });
@@ -1106,6 +1107,43 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
         again.open(other.path());
         assert!(again.state().jobs.is_empty());
+    }
+
+    #[test]
+    fn a_camera_a_job_uses_stays_listed_and_says_it_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let vision = VisionService::new();
+        vision.open(dir.path());
+        for (name, camera) in [
+            ("Gone", "usb:No Such Camera 7f3"),
+            ("Picture", "file:/nowhere/shot.png"),
+        ] {
+            vision
+                .save_job(VisionJob {
+                    camera: Some(camera.to_string()),
+                    ..job(name)
+                })
+                .unwrap();
+        }
+        let cameras = vision.state().cameras;
+        let gone = cameras
+            .iter()
+            .find(|c| c.id == "usb:No Such Camera 7f3")
+            .unwrap();
+        assert_eq!(
+            (gone.name.as_str(), gone.kind, gone.missing),
+            ("No Such Camera 7f3", CameraKind::Usb, true)
+        );
+        let file = cameras
+            .iter()
+            .find(|c| c.id == "file:/nowhere/shot.png")
+            .unwrap();
+        assert!(!file.missing);
+        // Cameras that are there are not marked.
+        assert!(cameras
+            .iter()
+            .filter(|c| c.kind == CameraKind::Simulated)
+            .all(|c| !c.missing));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Calibration, CalibrationFit, CameraSetup, FoundPart, VisionJob, VisionPart } from "../../api/types";
+import type { Calibration, CalibrationFit, CameraInfo, CameraSetup, FoundPart, VisionJob, VisionPart } from "../../api/types";
 import {
   beltMoves,
   beltWindow,
@@ -17,6 +17,7 @@ import {
   outline,
   partSize,
   pointsNeeded,
+  standIns,
   stepStates,
   toFramePoint,
   usageLines,
@@ -224,5 +225,26 @@ describe("vision on a belt", () => {
     ]);
     // A belt that does not move yet reads like a table.
     expect(usageLines({ ...job, belt: { velocity: [0, 0] as [number, number], encoder: null, encoderScale: 1 } })[1]).toBe("#Count = #VisionLists.Parts.Count");
+  });
+});
+
+describe("standIns", () => {
+  const cameras: CameraInfo[] = [
+    { id: "sim", name: "Practice camera", kind: "simulated" },
+    { id: "usb:MacBook Pro Camera", name: "MacBook Pro Camera", kind: "usb" },
+    { id: "usb:KS2A543", name: "KS2A543", kind: "usb" },
+    { id: "gige:A1", name: "A1", kind: "industrial", missing: true },
+    { id: "usb:HD USB Camera", name: "HD USB Camera", kind: "usb", missing: true },
+  ];
+  it("offers the USB cameras there now when the job's USB camera is not found", () => {
+    expect(standIns("usb:HD USB Camera", cameras)?.map((c) => c.id)).toEqual(["usb:MacBook Pro Camera", "usb:KS2A543"]);
+  });
+  it("offers nothing while the camera is there, or for other kinds of camera", () => {
+    expect(standIns("usb:KS2A543", cameras)).toBeNull();
+    expect(standIns("gige:A1", cameras)).toBeNull();
+    expect(standIns(null, cameras)).toBeNull();
+  });
+  it("says so when no USB camera is there", () => {
+    expect(standIns("usb:HD USB Camera", cameras.filter((c) => c.kind !== "usb" || c.missing))).toEqual([]);
   });
 });

@@ -6,6 +6,7 @@ import type { CameraInfo, CameraSettings, VisionFrame, VisionJob } from "../../a
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { CommitNumber } from "./fields";
+import { standIns } from "./model";
 
 const FILE = "__file__";
 const PICTURES = ["png", "jpg", "jpeg", "bmp"];
@@ -34,8 +35,11 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   const industrial = camera?.kind === "industrial" || /^(gige|u3v):/.test(job.camera ?? "");
   const label = (c: CameraInfo) => {
     const base = c.kind === "usb" ? c.name : `${c.name} · ${t(`vision.image.kind.${c.kind}`)}`;
+    if (c.missing) return `${base} · ${t("vision.image.missing.short")}`;
     return c.offNetwork ? `${base} · ${t("vision.image.offNetwork.short")}` : base;
   };
+  // The job's USB camera is not found: offer the USB cameras plugged in now.
+  const instead = searching ? null : standIns(job.camera, cameras);
   // What the camera takes, once it has been opened: shown, and a value outside is not kept.
   const exposureRange = camera?.exposureRange;
   const gainRange = camera?.gainRange;
@@ -88,6 +92,21 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
         </div>
         {searching ? <p className="vis-note">{t("vision.image.searching")}</p> : null}
       </div>
+
+      {instead && camera ? (
+        <div className="field">
+          <p className="vis-note warn">{t(instead.length ? "vision.image.missing" : "vision.image.missing.none", { name: camera.name })}</p>
+          {instead.length ? (
+            <div className="row vis-wrap">
+              {instead.map((c) => (
+                <button key={c.id} type="button" className="btn sm" onClick={() => void choose(c.id)}>
+                  {t("vision.image.use", { name: c.name })}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {camera?.offNetwork ? (
         <div className="field">

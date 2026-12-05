@@ -508,7 +508,7 @@ export const visionMock: VisionApi = {
       const file = job.camera.startsWith("file:");
       const name = file ? (job.camera.split(/[\\/]/).pop() ?? job.camera) : job.camera.replace(/^(usb|gige|u3v):/, "");
       const kind = file ? "file" : /^(gige|u3v):/.test(job.camera) ? "industrial" : "usb";
-      cameras.push({ id: job.camera, name, kind });
+      cameras.push(file ? { id: job.camera, name, kind } : { id: job.camera, name, kind, missing: true });
     }
     return copy({ cameras, setups: s.setups, jobs: s.jobs, practiceBoard, cameraSettings: s.cameraSettings });
   },

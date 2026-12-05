@@ -705,6 +705,8 @@ export interface CameraInfo {
   exposureRange?: [number, number];
   /** The gain it takes, in its own unit [min, max]; as `exposureRange`. */
   gainRange?: [number, number];
+  /** Not found now: listed only because a job uses it (unplugged, or another camera in its place). */
+  missing?: boolean;
 }
 
 /**
