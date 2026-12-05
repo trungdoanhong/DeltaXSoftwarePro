@@ -147,7 +147,7 @@ fn sync_needs_a_homed_robot_and_a_known_speed() {
     let mut rig = tracking_x2();
     let error = rig.admit("G01 X10 Y0").unwrap_err();
     assert!(error.message.contains("F"), "{}", error.message);
-    assert!(rig.admit("SYNC (0, 900, 0)").is_err());
+    assert!(rig.admit("SYNC (0, 1000, 0)").is_err());
     assert!(rig.admit("SYNC (1, 2)").is_ok());
 }
 

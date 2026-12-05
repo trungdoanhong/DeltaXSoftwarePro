@@ -776,8 +776,8 @@ fn delta_x2_refuses_what_the_model_cannot_do() {
             set_motion(motion(None, None, None, Some(0.0), None)),
             InvalidArgument,
         ),
-        // The specification: 800 mm/s, 20000 mm/s2.
-        (move_with(&[(Z, -350.0)], feed(900.0)), InvalidArgument),
+        // The firmware's feed cap, 900 mm/s; the specification's 20000 mm/s2.
+        (move_with(&[(Z, -350.0)], feed(950.0)), InvalidArgument),
         (
             set_motion(motion(None, Some(30000.0), None, None, None)),
             InvalidArgument,

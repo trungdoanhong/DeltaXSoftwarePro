@@ -355,8 +355,9 @@ fn motion_limits_per_model() {
     assert!(x3.max.jerk.is_some());
 
     let x2 = caps("delta-x-2");
-    // The specification of the model: 800 mm/s and 20000 mm/s2, no jerk setting.
-    assert_eq!(x2.max.feed, Some(800.0));
+    // The firmware's feed cap (900 mm/s; the site says 800), the specification's 20000 mm/s2,
+    // no jerk setting.
+    assert_eq!(x2.max.feed, Some(900.0));
     assert_eq!(x2.max.accel, Some(20000.0));
     assert_eq!(x2.max.jerk, None);
     assert_eq!(x2.cautious.jerk, None);

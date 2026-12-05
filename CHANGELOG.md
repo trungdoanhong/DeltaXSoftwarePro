@@ -15,6 +15,8 @@ been run on real hardware yet.**
 
 ### Added
 
+- Delta X 2 moves may go up to 900 mm/s, the firmware's own cap (the website gives 800),
+  so a move that follows the belt can run 800 mm/s relative to the part.
 - Vision, step Output: "Measure with the camera" watches the belt until you press Stop and
   shows the average over every part that rode past, with the slowest and fastest round. It
   is also there when the calibration gave the belt's way; it then takes only the measured

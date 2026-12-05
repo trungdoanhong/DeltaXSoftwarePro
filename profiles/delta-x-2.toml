@@ -66,8 +66,11 @@ z_max = -235.0
 min_step = 0.2
 
 # [site] specification: 800 mm/s, 20000 mm/s2. No jerk and no separate start/end speed.
+# The feed is the firmware's own cap instead ([review] `DEFAULT_MAX_VELOCITY`: a higher F runs
+# at 900 without an error), raised from the site's 800 at the user's request so a move that
+# follows a belt may go 800 mm/s relative to the part.
 [motion.max]
-feed = 800.0
+feed = 900.0
 accel = 20000.0
 start_speed = 800.0
 end_speed = 800.0

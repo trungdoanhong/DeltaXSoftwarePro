@@ -137,7 +137,7 @@
       "max": {
         "accel": 20000.0,
         "endSpeed": 800.0,
-        "feed": 800.0,
+        "feed": 900.0,
         "jerk": null,
         "startSpeed": 800.0
       },
