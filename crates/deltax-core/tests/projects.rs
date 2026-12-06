@@ -379,6 +379,113 @@ async fn run_project_starts_the_cell_programs_in_order_each_on_its_device() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_operator_screen_runs_the_chosen_product_and_changes_only_allowed_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let bench = Arc::new(Bench::default());
+    let engine = engine(dir.path(), bench.clone()).await;
+    belt_cell(&engine, &bench).await;
+    let robot = device(&engine, "Delta X 2").config.id;
+    let manual = || CommandOrigin::Manual;
+    let round = engine
+        .create_program("Bánh tròn", Some(PICK.into()), manual())
+        .unwrap();
+    let square = engine
+        .create_program("Bánh vuông", Some(PICK.into()), manual())
+        .unwrap();
+    for id in [&round.id, &square.id] {
+        engine
+            .set_program_device(id, Some(robot.clone()), manual())
+            .unwrap();
+    }
+
+    // Without products, Run starts the start list, like Run project.
+    let none = engine
+        .operator_run(manual())
+        .await
+        .expect_err("nothing set");
+    assert_eq!(none.code, ErrorCode::InvalidArgument);
+
+    let product = |name: &str, program: &str| OperatorProduct {
+        id: String::new(),
+        name: name.into(),
+        programs: vec![program.to_string()],
+    };
+    let setup = engine
+        .set_operator_setup(
+            OperatorSetup {
+                title: "Line 2".into(),
+                products: vec![product("Round", &round.id), product("Square", &square.id)],
+                inputs: vec![OperatorInput {
+                    var: "trays".into(),
+                    label: "Trays to make".into(),
+                    unit: String::new(),
+                    min: 1.0,
+                    max: 500.0,
+                    step: Some(1.0),
+                }],
+                ..Default::default()
+            },
+            manual(),
+        )
+        .unwrap();
+    assert_eq!(setup.product.as_deref(), Some("product-1"));
+
+    // Only the app: AI and remote clients are refused, even with AI control on.
+    let ai = engine
+        .set_operator_setup(setup.clone(), CommandOrigin::Mcp)
+        .expect_err("AI");
+    assert_eq!(ai.code, ErrorCode::ConfirmRequired);
+    assert!(engine.operator_run(CommandOrigin::Mcp).await.is_err());
+
+    engine
+        .operator_select_product("product-2", manual())
+        .unwrap();
+    let started = engine.operator_run(manual()).await.expect("runs");
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].program, square.id);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // While it runs, the product cannot change and Run does not start it twice.
+    let busy = engine
+        .operator_select_product("product-1", manual())
+        .expect_err("running");
+    assert_eq!(busy.code, ErrorCode::Busy);
+    let twice = engine.operator_run(manual()).await.expect_err("running");
+    assert_eq!(twice.code, ErrorCode::Busy);
+
+    // Stop ends the product's programs (a robot stopped while it moves must be homed again
+    // before the next Run: the screen asks for Home then).
+    engine.operator_stop(manual()).await.unwrap();
+    assert!(engine.list_workers().iter().all(|w| !w.state.is_active()));
+
+    // Values: only the allowed one, within its limits; it is saved with the project.
+    engine.operator_set_value("trays", 200.0, manual()).unwrap();
+    assert_eq!(
+        engine.get_var("trays").unwrap().value,
+        VarValue::Number(200.0)
+    );
+    assert!(engine.get_var("trays").unwrap().persistent);
+    let high = engine
+        .operator_set_value("trays", 900.0, manual())
+        .expect_err("too high");
+    assert_eq!(high.code, ErrorCode::InvalidArgument);
+    let other = engine
+        .operator_set_value("speed", 5.0, manual())
+        .expect_err("not allowed");
+    assert_eq!(other.code, ErrorCode::PermissionDenied);
+
+    // The PIN guards leaving the screen; it is never in the setup the UI reads.
+    assert!(engine.check_operator_pin("anything"));
+    let pinned = engine
+        .set_operator_pin(Some("2468".into()), manual())
+        .unwrap();
+    assert!(pinned.has_pin);
+    assert!(!engine.check_operator_pin("1111"));
+    assert!(engine.check_operator_pin("2468"));
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_project_file_opens_on_another_computer_with_its_programs_and_devices() {
     let here = tempfile::tempdir().unwrap();
     let bench = Arc::new(Bench::default());

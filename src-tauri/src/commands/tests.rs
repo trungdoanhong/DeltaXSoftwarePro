@@ -561,6 +561,57 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         "notFound"
     );
 
+    // ── operator screen ──
+    let setup = shell.ok(
+        "set_operator_setup",
+        json!({ "setup": {
+            "title": "Line 2",
+            "products": [{ "name": "Round", "programs": [program_id.clone()] }],
+            "inputs": [{ "var": "trays", "min": 1, "max": 500, "step": 1 }]
+        } }),
+    );
+    assert_eq!(setup["products"][0]["id"], "product-1");
+    assert_eq!(setup["product"], "product-1");
+    assert_eq!(setup["hasPin"], false);
+    assert_eq!(shell.ok("operator_setup", json!({}))["title"], "Line 2");
+    shell.ok("operator_select_product", json!({ "id": "product-1" }));
+    assert_eq!(
+        shell.rejected("operator_select_product", json!({ "id": "nope" })),
+        "notFound"
+    );
+    shell.ok("operator_set_value", json!({ "var": "trays", "value": 20 }));
+    assert_eq!(
+        shell.rejected(
+            "operator_set_value",
+            json!({ "var": "trays", "value": 900 })
+        ),
+        "invalidArgument"
+    );
+    assert_eq!(
+        shell.rejected("operator_set_value", json!({ "var": "speed", "value": 1 })),
+        "permissionDenied"
+    );
+    assert_eq!(
+        shell.rejected("set_operator_pin", json!({ "pin": "12" })),
+        "invalidArgument"
+    );
+    assert_eq!(
+        shell.ok("set_operator_pin", json!({ "pin": "2468" }))["hasPin"],
+        true
+    );
+    assert_eq!(
+        shell.ok("check_operator_pin", json!({ "pin": "1111" })),
+        json!(false)
+    );
+    assert_eq!(
+        shell.ok("check_operator_pin", json!({ "pin": "2468" })),
+        json!(true)
+    );
+    shell.ok("set_operator_pin", json!({ "pin": null }));
+    let _ = shell.call("operator_run", json!({}));
+    shell.ok("operator_stop", json!({}));
+    shell.ok("set_operator_setup", json!({ "setup": {} }));
+
     // ── variables ──
     shell.ok(
         "set_var",

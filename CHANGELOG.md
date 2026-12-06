@@ -9,6 +9,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Operator screen**: one page for the people who run a cell. It shows what the cell is
+  doing, one big button for the next step (Run, Stop, Home), STOP, the steps out of a fault,
+  and what the engineer chose: products (each starts its programs in order), values to
+  show, values the operator may change within limits, a camera picture and the programs'
+  messages. Optional: open it when the app starts, and a PIN to leave it. Set it up with
+  **Operator → Set up operator screen…**; saved in the project. AI control cannot use it.
 - Settings → AI control: **Copy the install prompt**. Sent to an AI assistant (Claude Code,
   Codex, Claude Desktop, Cursor, Gemini CLI…), it makes the assistant add the app's MCP
   server to itself and check the connection; nothing secret is in it.

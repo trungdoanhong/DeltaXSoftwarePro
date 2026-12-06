@@ -1328,6 +1328,79 @@ pub struct RecentProject {
     pub missing: bool,
 }
 
+// ───────────────────────────── Operator screen ─────────────────────────────
+
+/// What the operator screen of a project shows, chosen by the engineer. Saved in the
+/// project folder (`operator.json`), so it travels with the project.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OperatorSetup {
+    /// Heading of the screen; empty: the project's name.
+    #[serde(default)]
+    pub title: String,
+    /// What the cell can make, each with the programs it starts. Empty: **Run** starts the
+    /// project's start list (Run project).
+    #[serde(default)]
+    pub products: Vec<OperatorProduct>,
+    /// Id of the product chosen now; `None` while there are no products.
+    #[serde(default)]
+    pub product: Option<String>,
+    /// Variables shown read-only, in this order (counters, results).
+    #[serde(default)]
+    pub values: Vec<OperatorValue>,
+    /// Number variables the operator may change, each within its limits.
+    #[serde(default)]
+    pub inputs: Vec<OperatorInput>,
+    /// Id of the vision job whose picture the screen shows.
+    #[serde(default)]
+    pub camera: Option<String>,
+    /// Open the operator screen when the app starts with this project.
+    #[serde(default)]
+    pub open_at_start: bool,
+    /// Leaving the operator screen asks for a PIN. The PIN itself is never sent to the UI.
+    #[serde(default)]
+    pub has_pin: bool,
+}
+
+/// One thing the cell makes: the programs to start for it, in order, each on its own device.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OperatorProduct {
+    /// Stable id; given by the core when empty.
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    pub programs: Vec<ProgramId>,
+}
+
+/// A variable the operator sees.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OperatorValue {
+    pub var: String,
+    /// Shown instead of the variable's name; empty: the name.
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub unit: String,
+}
+
+/// A number variable the operator may change, never outside `min..=max`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OperatorInput {
+    pub var: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub unit: String,
+    pub min: f64,
+    pub max: f64,
+    /// Values must be whole steps from `min`; `None`: any value.
+    #[serde(default)]
+    pub step: Option<f64>,
+}
+
 // ───────────────────────────── Legacy import ─────────────────────────────
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

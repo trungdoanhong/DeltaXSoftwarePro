@@ -22,7 +22,8 @@ export interface Toast {
 export type SettingsSection = "general" | "safety" | "ai" | "about";
 
 export interface UiState {
-  view: "start" | "workbench";
+  /** `operator`: the locked screen for the people who run the cell. */
+  view: "start" | "workbench" | "operator";
   activeDevice: DeviceId | null;
   activeProgram: ProgramId | null;
   settingsOpen: boolean;
@@ -50,6 +51,7 @@ export const ui = {
   /** Open the workbench, optionally selecting a device. */
   showWorkbench: (device?: DeviceId) =>
     useUi.setState((s) => ({ view: "workbench", activeDevice: device ?? s.activeDevice })),
+  showOperator: () => useUi.setState({ view: "operator", paletteOpen: false, settingsOpen: false }),
   setActiveDevice: (device: DeviceId | null) => useUi.setState({ activeDevice: device }),
   setActiveProgram: (program: ProgramId | null) => useUi.setState({ activeProgram: program }),
 

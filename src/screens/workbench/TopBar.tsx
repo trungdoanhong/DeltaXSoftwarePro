@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   IconArrowLeft,
   IconChevronDown,
+  IconDeviceDesktop,
   IconFileExport,
   IconFileImport,
   IconFileZip,
@@ -31,6 +32,7 @@ import {
   projectUi,
   revealProjectFolder,
 } from "../../features/project/projectActions";
+import { operatorSetupUi } from "../operator/OperatorSetupDialog";
 import { STOP_SHORTCUT, stopEverything, useStop } from "../../features/stop/stop";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { clockTime, modShortcut } from "../../features/ui/platform";
@@ -69,9 +71,40 @@ export function TopBar() {
       >
         <IconSettings size={17} />
       </button>
+      <OperatorButton />
       <RunProjectButton />
       <StopButton />
     </header>
+  );
+}
+
+// ── operator screen ──
+
+function OperatorButton() {
+  const t = useT();
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const items: MenuEntry[] = [
+    { id: "open", label: t("op.menu.open"), icon: <IconDeviceDesktop size={15} />, onSelect: ui.showOperator },
+    { id: "setup", label: t("op.menu.setup"), icon: <IconSettings size={15} />, onSelect: operatorSetupUi.open },
+  ];
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className="wb-top-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={t("op.open.hint")}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <IconDeviceDesktop size={15} aria-hidden />
+        <span className="wb-top-label">{t("op.open")}</span>
+        <IconChevronDown size={13} aria-hidden />
+      </button>
+      <Menu open={open} onClose={() => setOpen(false)} anchor={ref.current} items={items} align="end" label={t("op.open")} />
+    </>
   );
 }
 

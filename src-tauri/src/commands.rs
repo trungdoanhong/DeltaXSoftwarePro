@@ -18,9 +18,10 @@ use deltax_core::{
     ActionOutcome, AppInfo, CellState, CommandId, CommandOrigin, CommandRecord, CoreEvent,
     DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, DeviceReconnect, Engine,
     Error, FollowRequest, FollowTarget, JogHoldRequest, JogLease, LegacyImportReport,
-    LegacyImportRequest, LegacyScan, LinkConfig, LogPage, LogQuery, McpStatus, NewDevice, PortInfo,
-    ProbeResult, ProfileInfo, ProgramDoc, ProgramId, ProgramMeta, ProjectInfo, RecentProject,
-    ReferenceItem, RunOptions, Settings, ValidateResult, VarEntry, VarValue, WorkerInfo,
+    LegacyImportRequest, LegacyScan, LinkConfig, LogPage, LogQuery, McpStatus, NewDevice,
+    OperatorSetup, PortInfo, ProbeResult, ProfileInfo, ProgramDoc, ProgramId, ProgramMeta,
+    ProjectInfo, RecentProject, ReferenceItem, RunOptions, Settings, ValidateResult, VarEntry,
+    VarValue, WorkerInfo,
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
@@ -499,6 +500,56 @@ pub async fn run_project(engine: Eng<'_>) -> Cmd<Vec<WorkerInfo>> {
     offload(&engine, move |e| async move { e.run_project(MANUAL).await }).await
 }
 
+// ───────────────────────────── operator screen ─────────────────────────────
+
+#[tauri::command]
+pub async fn operator_setup(engine: Eng<'_>) -> Cmd<OperatorSetup> {
+    Ok(engine.operator_setup())
+}
+
+#[tauri::command]
+pub async fn set_operator_setup(engine: Eng<'_>, setup: OperatorSetup) -> Cmd<OperatorSetup> {
+    blocking(&engine, move |e| e.set_operator_setup(setup, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn set_operator_pin(engine: Eng<'_>, pin: Option<String>) -> Cmd<OperatorSetup> {
+    blocking(&engine, move |e| e.set_operator_pin(pin, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn check_operator_pin(engine: Eng<'_>, pin: String) -> Cmd<bool> {
+    Ok(engine.check_operator_pin(&pin))
+}
+
+#[tauri::command]
+pub async fn operator_select_product(engine: Eng<'_>, id: String) -> Cmd<OperatorSetup> {
+    blocking(&engine, move |e| e.operator_select_product(&id, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn operator_run(engine: Eng<'_>) -> Cmd<Vec<WorkerInfo>> {
+    offload(
+        &engine,
+        move |e| async move { e.operator_run(MANUAL).await },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn operator_stop(engine: Eng<'_>) -> Cmd<()> {
+    offload(
+        &engine,
+        move |e| async move { e.operator_stop(MANUAL).await },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn operator_set_value(engine: Eng<'_>, var: String, value: f64) -> Cmd<()> {
+    blocking(&engine, move |e| e.operator_set_value(&var, value, MANUAL)).await
+}
+
 // ───────────────────────────── variables ─────────────────────────────
 
 #[tauri::command]
@@ -811,6 +862,14 @@ registered![
     project_start_list,
     set_project_start_list,
     run_project,
+    operator_setup,
+    set_operator_setup,
+    set_operator_pin,
+    check_operator_pin,
+    operator_select_product,
+    operator_run,
+    operator_stop,
+    operator_set_value,
     list_vars,
     set_var,
     delete_var,

@@ -25,13 +25,14 @@ export function applyAppearance(settings: Settings) {
 
 /** Everything that belongs to the open project; reloaded when the project changes. */
 async function loadProjectData() {
-  const [project, devices, programs, workers, vars, cell] = await Promise.all([
+  const [project, devices, programs, workers, vars, cell, operator] = await Promise.all([
     api.projectInfo(),
     api.listDevices(),
     api.listPrograms(),
     api.listWorkers(),
     api.listVars(),
     api.cellState(),
+    api.operatorSetup(),
   ]);
   useApp.setState({
     project,
@@ -41,6 +42,7 @@ async function loadProjectData() {
     workers: byId(workers, (w) => w.program),
     vars: byId(vars, (v) => v.name),
     cell,
+    operator,
   });
   const active = useUi.getState().activeDevice;
   if (!active || !devices.some((d) => d.config.id === active)) {
@@ -85,6 +87,7 @@ export async function bootstrap() {
   applyAppearance(settings);
   useApp.setState({ appInfo, settings, profiles, ports, mcp });
   const devices = await loadProjectData();
+  const openOperator = useApp.getState().operator?.openAtStart === true;
   // Events are already flowing: keep the lines that arrived after the snapshot was taken
   // and drop the ones the snapshot also holds.
   const log = await api.logQuery({ limit: 2000 });
@@ -94,7 +97,10 @@ export async function bootstrap() {
   lastLogSeq = Math.max(lastLogSeq, snapshotLast);
   // Come back to where the work is: straight to the workbench when a device is live.
   const forced = new URLSearchParams(window.location.search).get("view");
-  if (
+  if (forced === "operator" || (openOperator && forced !== "workbench" && forced !== "start")) {
+    // A cell set up for its operators opens on their screen.
+    ui.showOperator();
+  } else if (
     forced === "workbench" ||
     devices.some((d) => d.connection === "connected" || d.config.autoConnect)
   ) {

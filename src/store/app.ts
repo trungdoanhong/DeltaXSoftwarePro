@@ -11,6 +11,7 @@ import type {
   DeviceInfo,
   McpActivity,
   McpStatus,
+  OperatorSetup,
   PortInfo,
   ProfileInfo,
   ProgramId,
@@ -36,6 +37,8 @@ export interface AppState {
   programs: Record<ProgramId, ProgramMeta>;
   workers: Record<ProgramId, WorkerInfo>;
   vars: Record<string, VarEntry>;
+  /** What the operator screen of the open project shows. */
+  operator: OperatorSetup | null;
   mcp: McpStatus | null;
   /** Most recent AI tool calls, newest last (max 50). */
   mcpActivity: McpActivity[];
@@ -56,6 +59,7 @@ export const useApp = create<AppState>(() => ({
   programs: {},
   workers: {},
   vars: {},
+  operator: null,
   mcp: null,
   mcpActivity: [],
 }));

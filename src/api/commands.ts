@@ -37,6 +37,7 @@ import type {
   McpStatus,
   McpToolSummary,
   NewDevice,
+  OperatorSetup,
   PortInfo,
   ProbeResult,
   ProfileInfo,
@@ -172,6 +173,23 @@ export interface Api {
   setProjectStartList(programs: ProgramId[]): Promise<ProgramMeta[]>;
   /** Start them, each with its own device; refused while one runs or a device is off. */
   runProject(): Promise<WorkerInfo[]>;
+
+  // ── operator screen (only from the app, never AI control) ──
+  operatorSetup(): Promise<OperatorSetup>;
+  /** The engineer chooses what the screen shows. The PIN is not changed here. */
+  setOperatorSetup(setup: OperatorSetup): Promise<OperatorSetup>;
+  /** 4 to 8 digits, or null to remove it. */
+  setOperatorPin(pin: string | null): Promise<OperatorSetup>;
+  /** Whether the PIN lets someone leave the screen (always true without one). */
+  checkOperatorPin(pin: string): Promise<boolean>;
+  /** Refused with `busy` while the cell makes something. */
+  operatorSelectProduct(id: string): Promise<OperatorSetup>;
+  /** Start the chosen product's programs (or the start list), like Run project. */
+  operatorRun(): Promise<WorkerInfo[]>;
+  /** Stop the programs Run started, and only those. */
+  operatorStop(): Promise<void>;
+  /** Change one of the values the operator may change, within its limits. */
+  operatorSetValue(variable: string, value: number): Promise<void>;
 
   // ── variables ──
   listVars(prefix?: string): Promise<VarEntry[]>;
@@ -358,6 +376,15 @@ export const api: Api = {
   projectStartList: () => invoke("project_start_list"),
   setProjectStartList: (programs) => invoke("set_project_start_list", { programs }),
   runProject: () => invoke("run_project"),
+
+  operatorSetup: () => invoke("operator_setup"),
+  setOperatorSetup: (setup) => invoke("set_operator_setup", { setup }),
+  setOperatorPin: (pin) => invoke("set_operator_pin", { pin }),
+  checkOperatorPin: (pin) => invoke("check_operator_pin", { pin }),
+  operatorSelectProduct: (id) => invoke("operator_select_product", { id }),
+  operatorRun: () => invoke("operator_run"),
+  operatorStop: () => invoke("operator_stop"),
+  operatorSetValue: (variable, value) => invoke("operator_set_value", { var: variable, value }),
 
   listVars: (prefix) => invoke("list_vars", { prefix: prefix ?? null }),
   setVar: (name, value, persistent) => invoke("set_var", { name, value, persistent }),

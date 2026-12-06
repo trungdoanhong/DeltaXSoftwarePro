@@ -22,6 +22,14 @@ export function installGlobalShortcuts(): () => void {
   const onModKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.altKey || e.shiftKey || !isModKey(e)) return;
     const key = e.key.toLowerCase();
+    // The operator screen is locked: no palette, no settings (its lock button leaves it).
+    if (useUi.getState().view === "operator") {
+      if (key === "k" || key === ",") {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
     if (key === "k") {
       e.preventDefault();
       e.stopPropagation();

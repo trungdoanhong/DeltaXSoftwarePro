@@ -1,6 +1,7 @@
 // In-browser mock backend, assembled from its slices. OWNER: lead (contract).
 import type { Api } from "../commands";
 import { devicesMock } from "./devices";
+import { operatorMock } from "./operator";
 import { programsMock } from "./programs";
 import { projectMock } from "./project";
 import { subscribe } from "./state";
@@ -13,4 +14,5 @@ export const mockApi: Api = {
   ...devicesMock,
   ...programsMock,
   ...visionMock,
+  ...operatorMock,
 };

@@ -52,7 +52,12 @@ export type VisionKeys =
   | "visionFindBoard" | "visionPracticeBoard" | "visionMeasureBelt" | "visionBeltPosition"
   | "visionFindCameras" | "visionSetCameraSettings" | "visionCameraTakeAddress";
 
+export type OperatorKeys =
+  | "operatorSetup" | "setOperatorSetup" | "setOperatorPin" | "checkOperatorPin"
+  | "operatorSelectProduct" | "operatorRun" | "operatorStop" | "operatorSetValue";
+
 export type DevicesApi = Pick<Api, DeviceKeys>;
+export type OperatorApi = Pick<Api, OperatorKeys>;
 export type VisionApi = Pick<Api, VisionKeys>;
 export type ProgramsApi = Pick<Api, ProgramKeys>;
 export type ProjectApi = Pick<Api, ProjectKeys>;

@@ -1,4 +1,4 @@
-// App root: start screen or workbench, plus the global overlays.
+// App root: start screen, workbench or operator screen, plus the global overlays.
 // OWNER: ui-core.
 import "./App.css";
 import { useEffect } from "react";
@@ -9,6 +9,8 @@ import { CommandPalette } from "./features/palette/CommandPalette";
 import { SafetyIntro } from "./features/safety/SafetyIntro";
 import { SettingsModal } from "./features/settings/SettingsModal";
 import { checkForUpdate } from "./features/settings/updates";
+import { OperatorScreen } from "./screens/operator/OperatorScreen";
+import { OperatorSetupDialog } from "./screens/operator/OperatorSetupDialog";
 import { StartScreen } from "./screens/start/StartScreen";
 import { Workbench } from "./screens/workbench/Workbench";
 import { useApp } from "./store/app";
@@ -29,6 +31,7 @@ function Main() {
       </div>
     );
   }
+  if (view === "operator") return <OperatorScreen />;
   return view === "start" ? <StartScreen /> : <Workbench />;
 }
 
@@ -59,6 +62,7 @@ export function App() {
       <Main />
       <SettingsModal />
       <ImportWizard />
+      <OperatorSetupDialog />
       <SafetyIntro />
       <CommandPalette />
       <Toasts />

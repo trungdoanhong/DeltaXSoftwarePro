@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import type { CellState, DeviceInfo, OperatorSetup, ProgramMeta, WorkerInfo, WorkerState } from "../../api/types";
+import { elapsed, inputProblem, operatorView, runList, showValue, type ViewInput } from "./model";
+
+const ready: CellState = { mode: "ready", fault: null, quarantined: [], running: [] };
+
+function program(id: string, device: string | null, startOrder?: number): ProgramMeta {
+  return { id, name: id, file: `${id}.gscript`, defaultDevice: device, startOrder, revision: 1, updatedAt: 0 };
+}
+
+function robot(id: string, connected = true, homed: "homed" | "unknown" = "homed", stopped = false): DeviceInfo {
+  return {
+    config: { id, name: id.toUpperCase() },
+    connection: connected ? "connected" : "disconnected",
+    state: {
+      robot: { homed, position: null, positionTrusted: homed === "homed", stopped },
+      conveyor: null,
+      encoder: null,
+      slider: null,
+    },
+  } as unknown as DeviceInfo;
+}
+
+function worker(program: string, state: WorkerState, startedAt = 1000): WorkerInfo {
+  return { program, state, line: null, revision: 1, startedAt, finishedAt: null, error: null };
+}
+
+const setup = (over: Partial<OperatorSetup> = {}): OperatorSetup => ({
+  title: "",
+  products: [
+    { id: "p1", name: "Round", programs: ["round"] },
+    { id: "p2", name: "Square", programs: ["square", "belt"] },
+  ],
+  product: "p1",
+  values: [],
+  inputs: [],
+  camera: null,
+  openAtStart: false,
+  hasPin: false,
+  ...over,
+});
+
+const programs = {
+  round: program("round", "r1"),
+  square: program("square", "r1"),
+  belt: program("belt", "b1", 1),
+};
+
+function input(over: Partial<ViewInput> = {}): ViewInput {
+  return {
+    setup: setup(),
+    cell: ready,
+    devices: [robot("r1"), { ...robot("b1"), state: { robot: null, conveyor: null, encoder: null, slider: null } } as DeviceInfo],
+    programs,
+    workers: {},
+    requireHome: true,
+    ...over,
+  };
+}
+
+describe("what Run starts", () => {
+  it("is the chosen product's programs, in order, else the start list", () => {
+    expect(runList(setup({ product: "p2" }), programs).list.map((p) => p.id)).toEqual(["square", "belt"]);
+    const none = runList(setup({ products: [], product: null }), programs);
+    expect(none.product).toBeNull();
+    expect(none.list.map((p) => p.id)).toEqual(["belt"]);
+  });
+
+  it("names programs that are no longer in the project", () => {
+    const view = operatorView(input({ setup: setup({ products: [{ id: "p1", name: "Round", programs: ["gone"] }] }) }));
+    expect(view.missing).toEqual(["gone"]);
+    expect(view.phase).toBe("nothingToRun");
+  });
+});
+
+describe("the phase of the operator screen", () => {
+  it("is ready when every device is connected and homed", () => {
+    expect(operatorView(input()).phase).toBe("ready");
+  });
+
+  it("asks for Home before Run, unless the safety settings do not", () => {
+    const devices = [robot("r1", true, "unknown")];
+    const view = operatorView(input({ devices }));
+    expect(view.phase).toBe("needsHome");
+    expect(view.unhomed.map((d) => d.config.id)).toEqual(["r1"]);
+    expect(operatorView(input({ devices, requireHome: false })).phase).toBe("ready");
+    // A robot whose stop is latched must be homed again too.
+    expect(operatorView(input({ devices: [robot("r1", true, "homed", true)] })).phase).toBe("needsHome");
+  });
+
+  it("names the devices that are not connected before anything else", () => {
+    const view = operatorView(input({ devices: [robot("r1", false, "unknown")] }));
+    expect(view.phase).toBe("notConnected");
+    expect(view.offline.map((d) => d.config.name)).toEqual(["R1"]);
+  });
+
+  it("shows running with the earliest start, and stopping while Stop ends them", () => {
+    const run = operatorView(
+      input({ setup: setup({ product: "p2" }), workers: { square: worker("square", "running", 5000), belt: worker("belt", "waitingForTimer", 3000) } }),
+    );
+    expect(run.phase).toBe("running");
+    expect(run.startedAt).toBe(3000);
+    const stopping = operatorView(input({ workers: { round: worker("round", "stopping") } }));
+    expect(stopping.phase).toBe("stopping");
+    // Programs of another product do not count.
+    expect(operatorView(input({ workers: { square: worker("square", "running") } })).phase).toBe("ready");
+  });
+
+  it("is a fault whatever else is true", () => {
+    const fault: CellState = {
+      mode: "faulted",
+      fault: { code: "timeout", message: "no reply", device: "r1", program: null, at: 1 },
+      quarantined: ["r1"],
+      running: [],
+    };
+    expect(operatorView(input({ cell: fault, workers: { round: worker("round", "running") } })).phase).toBe("fault");
+    expect(operatorView(input({ cell: { ...fault, mode: "recovering" } })).phase).toBe("fault");
+    expect(operatorView(input({ cell: { ...ready, mode: "recovering" } })).phase).toBe("ready");
+  });
+});
+
+describe("what the operator reads", () => {
+  it("groups numbers and adds the unit", () => {
+    expect(showValue({ type: "number", value: 1245 }, "pcs", "en")).toBe("1,245 pcs");
+    expect(showValue({ type: "number", value: 2.5 }, "", "en")).toBe("2.5");
+    expect(showValue(undefined, "pcs", "en")).toBe("—");
+    expect(showValue({ type: "bool", value: true }, "", "en")).toBe("✓");
+  });
+
+  it("writes the elapsed time", () => {
+    expect(elapsed(65_000)).toBe("1:05");
+    expect(elapsed(3_725_000)).toBe("1:02:05");
+  });
+});
+
+describe("inputProblem", () => {
+  const input = { var: "speed", label: "Speed", unit: "mm/s", min: 100, max: 500, step: 50 };
+  it("accepts values on the steps within the limits", () => {
+    expect(inputProblem(input, 100)).toBeNull();
+    expect(inputProblem(input, 350)).toBeNull();
+    expect(inputProblem(input, 500)).toBeNull();
+    expect(inputProblem({ ...input, step: 0.1 }, 100.3)).toBeNull();
+  });
+  it("refuses values outside the limits, off the steps or not numbers", () => {
+    expect(inputProblem(input, 99)).toBe("range");
+    expect(inputProblem(input, 501)).toBe("range");
+    expect(inputProblem(input, Number.NaN)).toBe("range");
+    expect(inputProblem(input, 120)).toBe("step");
+    expect(inputProblem({ ...input, step: null }, 120)).toBeNull();
+  });
+});

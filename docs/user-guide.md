@@ -933,7 +933,54 @@ measured: **try it on the real robot at a low belt speed with the vacuum off.**
 
 ---
 
-## 10. Projects
+## 10. The operator screen
+
+The operator screen is for the people who run a finished cell all day. It shows only what
+they need: what the cell is doing, one big button for the next step, **STOP**, and the few
+values the engineer chose. Everything else (panels, programs, settings) stays out of reach.
+
+### Setting it up (engineer)
+
+**Operator → Set up operator screen…** in the top bar (or the palette, Ctrl/Cmd+K):
+
+- **Heading**: the name shown at the top; empty uses the project's name.
+- **Products**: what the cell can make. Each product starts its programs in the order you
+  give. The operator picks the product before pressing Run. Without products, Run starts the
+  programs of *Run project*.
+- **Values to show**: variables your programs update, such as a counter (`#Count`). The
+  operator only reads them.
+- **Values the operator may change**: number variables, each with a minimum, a maximum and
+  an optional step (for example a speed from 100 to 500 in steps of 50). The app refuses
+  anything outside these limits, whoever asks.
+- **Camera**: the picture of a vision job, with the parts it finds.
+- **Open the operator screen when the app starts with this project**: for a cell that should
+  come up ready to run after power-on.
+- **PIN**: 4 to 8 digits asked for before leaving the operator screen. It prevents a wrong
+  tap; it is not a password.
+
+The setup is saved in the project (`operator.json`). **Save and open** shows the screen at
+once.
+
+### Running the cell (operator)
+
+The coloured band under the heading always says what the cell is doing and what to do next:
+
+| The band says | The big button |
+|---|---|
+| Ready | **Run** starts the chosen product. |
+| Running | **Stop** stops this product's programs. The robot then goes Home before the next Run. |
+| Needs Home | **Home** brings the robot to its home position, after you confirm that nobody and nothing is within its reach. |
+| Not connected | Wait, or check the cable and the power of the device it names. |
+| Fault | The steps below the buttons: connect the device again, confirm that the cell is safe, Home, Run. |
+
+The red **STOP** button (and Esc) stops every device and program at once, the same as in the
+workbench. The device list shows each device: ready, needs Home, connecting or connection lost.
+
+The lock at the top right leaves the operator screen (after the PIN, if one is set).
+
+---
+
+## 11. Projects
 
 - **Project menu** (top left): new project, open, recent projects, rename, show the folder,
   import from Delta X Software.
@@ -944,7 +991,7 @@ measured: **try it on the real robot at a low belt speed with the vacuum off.**
 
 ---
 
-## 11. Settings
+## 12. Settings
 
 Open **Settings** with the gear at the top right.
 
@@ -961,7 +1008,7 @@ or a program runs, because the app restarts.
 
 ---
 
-## 12. AI control
+## 13. AI control
 
 The app can let an AI assistant (such as Claude) look at your devices, programs and logs,
 and, if you allow it, act.
@@ -981,7 +1028,7 @@ never change its own access. The speed limit applies to it too.
 
 ---
 
-## 13. Troubleshooting
+## 14. Troubleshooting
 
 | What you see | What to try |
 |---|---|

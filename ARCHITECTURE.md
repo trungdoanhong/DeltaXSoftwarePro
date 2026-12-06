@@ -175,6 +175,7 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
 | **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
 | **ui-workspace** | `src/screens/workbench/**`, `src/features/**`, `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+| **ui-operator** | `src/screens/operator/**`, `src/api/mock/operator.ts`, `src/i18n/operator.ts` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
 
 ## Rules for parallel work

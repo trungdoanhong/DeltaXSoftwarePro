@@ -671,6 +671,51 @@ export interface RecentProject {
   missing: boolean;
 }
 
+// ───────────── operator screen ─────────────
+
+/** What the operator screen of a project shows, chosen by the engineer (`operator.json`). */
+export interface OperatorSetup {
+  /** Heading of the screen; empty: the project's name. */
+  title: string;
+  /** What the cell can make; empty: Run starts the project's start list. */
+  products: OperatorProduct[];
+  /** Id of the product chosen now. */
+  product: string | null;
+  /** Variables shown read-only, in order. */
+  values: OperatorValue[];
+  /** Number variables the operator may change, within limits. */
+  inputs: OperatorInput[];
+  /** Vision job whose picture is shown. */
+  camera: string | null;
+  /** Open the operator screen when the app starts with this project. */
+  openAtStart: boolean;
+  /** Leaving the screen asks for a PIN (the PIN itself never reaches the UI). */
+  hasPin: boolean;
+}
+
+export interface OperatorProduct {
+  /** Given by the core when empty. */
+  id: string;
+  name: string;
+  programs: ProgramId[];
+}
+
+export interface OperatorValue {
+  var: string;
+  label: string;
+  unit: string;
+}
+
+export interface OperatorInput {
+  var: string;
+  label: string;
+  unit: string;
+  min: number;
+  max: number;
+  /** Whole steps from `min`; null: any value. */
+  step: number | null;
+}
+
 // ───────────── legacy import ─────────────
 
 export interface LegacyProject {

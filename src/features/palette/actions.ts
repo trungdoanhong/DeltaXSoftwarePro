@@ -4,6 +4,7 @@
 // OWNER: ui-workspace.
 
 import type { Language, Theme } from "../../api/types";
+import { operatorSetupUi } from "../../screens/operator/OperatorSetupDialog";
 import { openPanel, resetDockLayout } from "../../screens/workbench/dockHost";
 import { panelTitleKey } from "../../screens/workbench/panelTitle";
 import { useApp } from "../../store/app";
@@ -60,6 +61,20 @@ function registerShellActions() {
     keywords: ["layout", "default", "panels", "reset", "bố cục", "mặc định"],
     when: inWorkbench,
     run: () => resetDockLayout(),
+  });
+  registerAction({
+    id: "view.operator",
+    titleKey: "op.menu.open",
+    groupKey: GROUP.view,
+    keywords: ["operator", "production", "kiosk", "vận hành", "sản xuất"],
+    run: () => ui.showOperator(),
+  });
+  registerAction({
+    id: "operator.setup",
+    titleKey: "op.menu.setup",
+    groupKey: GROUP.project,
+    keywords: ["operator", "products", "pin", "vận hành", "sản phẩm"],
+    run: () => operatorSetupUi.open(),
   });
 
   registerAction({

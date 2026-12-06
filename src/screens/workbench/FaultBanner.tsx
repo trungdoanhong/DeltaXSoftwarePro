@@ -138,7 +138,7 @@ export function FaultBanner() {
 }
 
 /** The confirmation: the operator states the cell is safe before anything is released. */
-function ResetFaultDialog({ open, fault, onClose }: { open: boolean; fault: CellFault | null; onClose(): void }) {
+export function ResetFaultDialog({ open, fault, onClose }: { open: boolean; fault: CellFault | null; onClose(): void }) {
   const t = useT();
   const checkId = useId();
   const [safe, setSafe] = useState(false);
