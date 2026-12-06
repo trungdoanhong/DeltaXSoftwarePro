@@ -14,5 +14,12 @@ fn main() {
         }
         _ => {}
     }
+    // WebKitGTK's DMA-BUF renderer draws a garbled window on some Linux GPUs (seen on a
+    // Raspberry Pi 5 under labwc). Turn it off unless the user chose otherwise. Set here,
+    // while the process still has one thread, before WebKit starts.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     deltax_pro_lib::run()
 }

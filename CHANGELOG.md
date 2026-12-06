@@ -17,6 +17,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 - Detectors built on `deltax_detector.py` start at once: they no longer look up the
   computer's name first, which could take many seconds with a slow DNS.
+- Linux: the window no longer shows garbled stripes on some graphics chips (seen on a
+  Raspberry Pi 5). The app turns off WebKitGTK's DMA-BUF renderer unless
+  `WEBKIT_DISABLE_DMABUF_RENDERER` is already set.
 
 ## [1.0.0-beta.2] - 2026-12-06
 
