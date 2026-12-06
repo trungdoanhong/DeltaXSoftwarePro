@@ -1,13 +1,19 @@
-// Start screen: detected devices → Connect → control in two clicks. Everything else
-// (network, simulator, projects, import, settings) is reachable but secondary.
+// Start screen, shown every time the app opens: first the open project (what is in it, Open,
+// New, Open folder, the other recent projects), then the devices to connect to it: detected
+// devices → Connect → control in two clicks, the simulator and the network.
 // Nothing here selects or connects by itself: a newly plugged device just appears.
 // OWNER: ui-core.
 import {
   IconArrowRight,
+  IconDeviceDesktop,
   IconFileImport,
+  IconFileZip,
   IconFlask,
   IconFolder,
+  IconFolderOpen,
+  IconFolderPlus,
   IconNetwork,
+  IconPencil,
   IconPlugConnected,
   IconRefresh,
   IconSettings,
@@ -15,10 +21,11 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, toApiError } from "../../api";
 import { isDeclined } from "../../api/connectGate";
-import type { ApiError, DetectedDevice, DeviceInfo, RecentProject } from "../../api/types";
+import type { ApiError, DetectedDevice, DeviceInfo, OperatorSetup, RecentProject } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { NumberField } from "../../components/NumberField";
 import { Spinner } from "../../components/Spinner";
+import { openProjectFile, openProjectFromDisk, openRecentProject, projectUi } from "../../features/project/projectActions";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { onCoreEvent } from "../../store/events";
@@ -111,7 +118,6 @@ export function StartScreen() {
 
   const cards = useMemo(() => buildCards(scan ?? [], devices, profiles), [scan, devices, profiles]);
   const firstLook = scan === null;
-  const hasConnected = devices.some((d) => d.connection === "connected");
 
   return (
     <div className="start">
@@ -149,11 +155,13 @@ export function StartScreen() {
 
       <div className="start-scroll scroll">
         <div className="start-body">
+          <ProjectSection />
+
           <main className="start-main">
             <div className="start-heading">
               <div className="grow">
-                <h1>{t("start.title")}</h1>
-                <p className="muted">{t("start.subtitle")}</p>
+                <h2>{t("start.devices.title")}</h2>
+                <p className="muted">{t("start.devices.subtitle", { project: project?.name ?? "—" })}</p>
               </div>
               <button type="button" className="btn" onClick={() => void rescan()} disabled={scanning}>
                 {scanning ? <Spinner /> : <IconRefresh size={16} aria-hidden />}
@@ -207,21 +215,6 @@ export function StartScreen() {
               />
             </div>
           </main>
-
-          <aside className="start-side">
-            <section className="start-side-block">
-              <h2>{t("start.project")}</h2>
-              <div className="start-project-name" title={project?.path}>
-                <IconFolder size={16} aria-hidden />
-                <span>{project?.name ?? "—"}</span>
-              </div>
-              <button type="button" className="btn start-open" onClick={() => ui.showWorkbench()}>
-                {hasConnected ? t("start.openWorkbench") : t("start.openWithoutDevice")}
-                <IconArrowRight size={15} aria-hidden />
-              </button>
-            </section>
-            <RecentProjects currentPath={project?.path ?? null} />
-          </aside>
         </div>
 
         <footer className="start-foot faint small">
@@ -335,6 +328,102 @@ function NetworkConnect(props: {
   );
 }
 
+// ───────────────────────────── project ─────────────────────────────
+
+/** Something the engineer set up on the operator screen (else it is not offered here). */
+function operatorSetUp(setup: OperatorSetup | null): boolean {
+  if (!setup) return false;
+  return setup.products.length > 0 || setup.values.length > 0 || setup.inputs.length > 0 || setup.camera !== null;
+}
+
+/** The open project: what is in it and the way in, then the other projects. */
+function ProjectSection() {
+  const t = useT();
+  const project = useApp((s) => s.project);
+  const deviceCount = useApp((s) => Object.keys(s.devices).length);
+  const programCount = useApp((s) => Object.keys(s.programs).length);
+  const operator = useApp((s) => s.operator);
+  const [jobs, setJobs] = useState<number | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setJobs(null);
+    api.visionState().then(
+      (state) => alive && setJobs(state.jobs.length),
+      () => alive && setJobs(0),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [project?.path]);
+
+  const count = (n: number, one: string, many: string) => t(n === 1 ? one : many, { n });
+  const facts = [
+    count(deviceCount, "start.project.devices.one", "start.project.devices.many"),
+    count(programCount, "start.project.programs.one", "start.project.programs.many"),
+  ];
+  if (jobs) facts.push(count(jobs, "start.project.jobs.one", "start.project.jobs.many"));
+  const empty = deviceCount === 0 && programCount === 0 && !jobs;
+  const hasOperator = operatorSetUp(operator);
+
+  return (
+    <section className="start-project" aria-label={t("start.project")}>
+      <div className="start-project-card card">
+        <div className="start-project-icon" aria-hidden>
+          <IconFolder size={26} stroke={1.6} />
+        </div>
+        <div className="start-project-text">
+          <div className="start-project-label">{t("start.project.current")}</div>
+          <div className="start-project-title">
+            <h1 title={project?.path}>{project?.name ?? "—"}</h1>
+            <button
+              type="button"
+              className="ws-icon-btn sm"
+              onClick={projectUi.openRename}
+              aria-label={t("start.project.rename")}
+              title={t("start.project.rename")}
+            >
+              <IconPencil size={14} />
+            </button>
+          </div>
+          <p className="start-project-facts">{empty ? t("start.project.empty") : facts.join(" · ")}</p>
+          {project?.isDefault ? <p className="start-project-hint faint small">{t("start.project.defaultHint")}</p> : null}
+        </div>
+        <div className="start-project-actions">
+          <button type="button" className="btn primary start-project-open" onClick={() => ui.showWorkbench()}>
+            {t("start.project.open")}
+            <IconArrowRight size={16} aria-hidden />
+          </button>
+          {hasOperator ? (
+            <button type="button" className="btn" onClick={ui.showOperator}>
+              <IconDeviceDesktop size={15} aria-hidden />
+              {t("start.project.operator")}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="start-project-more">
+        <div className="start-project-buttons">
+          <button type="button" className="btn" onClick={projectUi.openNew}>
+            <IconFolderPlus size={15} aria-hidden />
+            {t("start.project.new")}
+          </button>
+          <button type="button" className="btn" onClick={() => void openProjectFromDisk()}>
+            <IconFolderOpen size={15} aria-hidden />
+            {t("start.project.openFolder")}
+          </button>
+          <button type="button" className="btn" onClick={() => void openProjectFile()}>
+            <IconFileZip size={15} aria-hidden />
+            {t("start.project.openFile")}
+          </button>
+        </div>
+        <RecentProjects currentPath={project?.path ?? null} />
+      </div>
+    </section>
+  );
+}
+
 // ───────────────────────────── recent projects ─────────────────────────────
 
 function RecentProjects({ currentPath }: { currentPath: string | null }) {
@@ -357,24 +446,20 @@ function RecentProjects({ currentPath }: { currentPath: string | null }) {
   const open = async (project: RecentProject) => {
     setOpening(project.path);
     try {
-      const opened = await api.openProject(project.path);
-      ui.toast("success", t("start.recent.opened", { name: opened.name }));
-    } catch (e) {
-      ui.toastError(e);
+      await openRecentProject(project.path);
     } finally {
       setOpening(null);
     }
   };
 
-  const others = (recent ?? []).filter((p) => p.path !== currentPath);
+  const others = (recent ?? []).filter((p) => p.path !== currentPath).slice(0, 8);
+  if (recent !== null && others.length === 0) return null;
 
   return (
-    <section className="start-side-block">
+    <div className="start-recent-block">
       <h2>{t("start.recent.title")}</h2>
       {recent === null ? (
         <p className="faint small">{t("common.loading")}</p>
-      ) : others.length === 0 ? (
-        <p className="faint small">{t("start.recent.empty")}</p>
       ) : (
         <ul className="start-recent">
           {others.map((p) => (
@@ -394,6 +479,6 @@ function RecentProjects({ currentPath }: { currentPath: string | null }) {
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }

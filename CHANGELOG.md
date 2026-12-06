@@ -19,6 +19,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   Codex, Claude Desktop, Cursor, Gemini CLI…), it makes the assistant add the app's MCP
   server to itself and check the connection; nothing secret is in it.
 
+### Changed
+
+- The start screen puts the open project first: its name, what is in it (devices, programs,
+  vision jobs), **Open project**, **New project**, **Open folder…**, **Open project file…**
+  and the other recent projects. The devices to connect come below it. The app now always
+  opens on the start screen (or on the operator screen when the project asks for it),
+  instead of going straight to the workbench when a device connects by itself.
+
 ### Fixed
 
 - Detectors built on `deltax_detector.py` start at once: they no longer look up the

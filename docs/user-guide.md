@@ -13,11 +13,19 @@ programs, picking parts a camera sees, and what to do when something stops.
 ## 1. First start
 
 1. Install the app for your system and open it.
-2. The **start screen** lists what is plugged into this computer and what each device is
-   (Delta X robot, conveyor, encoder…).
-3. On the right is your **project**. A project is a folder that holds your devices,
-   programs, variables and window layout. Everything saves itself as you work: there is no
-   Save button. The first project is called *Default*.
+2. The **start screen** shows first the **project** that is open. A project is a folder that
+   holds everything of one cell: its devices, programs, variables, taught points, vision
+   jobs and window layout. Everything saves itself as you work: there is no Save button.
+   The first project is called *Default*; give each cell its own project with
+   **New project**.
+3. **Open project** takes you to the workbench of that project. **Open folder…**, **Open
+   project file…** and the list of other recent projects switch to another one.
+4. Below, under **Devices**, is what is plugged into this computer and what each device is
+   (Delta X robot, conveyor, encoder…). **Connect** adds a device to the open project and
+   opens the workbench.
+
+The app always opens on the start screen, so you see which project you are in. A project
+whose operator screen is set to open at start opens on the operator screen instead.
 
 **No robot at hand?** Under *Try the simulator*, pick a model and press **Start**. A
 simulated device behaves like the real one and nothing real moves. It is the best place to
@@ -982,8 +990,11 @@ The lock at the top right leaves the operator screen (after the PIN, if one is s
 
 ## 11. Projects
 
-- **Project menu** (top left): new project, open, recent projects, rename, show the folder,
-  import from Delta X Software.
+- **Start screen**: the open project (what is in it, rename), **New project**, **Open
+  folder…**, **Open project file…** and the other recent projects.
+- **Project menu** (top left of the workbench): the same, plus show the folder, save the
+  project as one file and import from Delta X Software. The arrow left of it goes back to
+  the start screen.
 - A project folder can be copied to another computer or kept in version control: it is plain
   text.
 - Variables marked *saved with the project* (the pin in the Variables panel) keep their value

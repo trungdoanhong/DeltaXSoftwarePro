@@ -86,7 +86,7 @@ export async function bootstrap() {
   ]);
   applyAppearance(settings);
   useApp.setState({ appInfo, settings, profiles, ports, mcp });
-  const devices = await loadProjectData();
+  await loadProjectData();
   const openOperator = useApp.getState().operator?.openAtStart === true;
   // Events are already flowing: keep the lines that arrived after the snapshot was taken
   // and drop the ones the snapshot also holds.
@@ -95,15 +95,12 @@ export async function bootstrap() {
   const newer = logBuffer.all().filter((line) => line.seq > snapshotLast);
   logBuffer.reset([...log.lines, ...newer]);
   lastLogSeq = Math.max(lastLogSeq, snapshotLast);
-  // Come back to where the work is: straight to the workbench when a device is live.
+  // Every start shows the start screen, so it is always clear which project is open; a cell
+  // set up for its operators opens on their screen instead.
   const forced = new URLSearchParams(window.location.search).get("view");
   if (forced === "operator" || (openOperator && forced !== "workbench" && forced !== "start")) {
-    // A cell set up for its operators opens on their screen.
     ui.showOperator();
-  } else if (
-    forced === "workbench" ||
-    devices.some((d) => d.connection === "connected" || d.config.autoConnect)
-  ) {
+  } else if (forced === "workbench") {
     ui.showWorkbench();
   }
   useApp.setState({ ready: true });

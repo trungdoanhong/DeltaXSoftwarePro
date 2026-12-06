@@ -1,4 +1,4 @@
-/* Start screen (ui-core). One calm column of devices, secondary things around it. */
+/* Start screen (ui-core). One calm column: the open project first, then its devices. */
 .start {
   height: 100%;
   display: flex;
@@ -39,10 +39,10 @@
   min-height: 0;
 }
 .start-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
+  display: flex;
+  flex-direction: column;
   gap: var(--gap-xl);
-  max-width: 980px;
+  max-width: 860px;
   margin: 0 auto;
   padding: var(--gap-xl);
 }
@@ -58,7 +58,7 @@
   align-items: flex-end;
   gap: var(--gap-md);
 }
-.start-heading h1 {
+.start-heading h2 {
   margin: 0 0 2px;
   font-size: var(--font-size-xl);
   font-weight: 600;
@@ -200,8 +200,7 @@
   flex-direction: column;
   gap: var(--gap-sm);
 }
-.start-more-block h2,
-.start-side-block h2 {
+.start-more-block h2 {
   display: flex;
   align-items: center;
   gap: var(--gap-xs);
@@ -220,44 +219,100 @@
   min-width: 0;
 }
 
-/* ── side column ── */
-.start-side {
+/* ── the open project ── */
+.start-project {
   display: flex;
   flex-direction: column;
-  gap: var(--gap-xl);
-  min-width: 0;
-  padding-top: var(--gap-xs);
+  gap: var(--gap-md);
 }
-.start-side-block {
+.start-project-card {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-lg);
+  padding: var(--gap-lg);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+.start-project-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-lg);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.start-project-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.start-project-label {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.start-project-title {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  min-width: 0;
+}
+.start-project-title h1 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.start-project-facts {
+  margin: 2px 0 0;
+  color: var(--text-2);
+}
+.start-project-hint {
+  margin: var(--gap-xs) 0 0;
+}
+.start-project-actions {
+  flex: none;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: var(--gap-sm);
+}
+.start-project-open {
+  height: var(--h-control-lg);
+  padding: 0 var(--gap-lg);
+  font-weight: 600;
+}
+.start-project-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--gap-md) var(--gap-xl);
+}
+.start-project-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+}
+.start-recent-block {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
   min-width: 0;
 }
-.start-side-block h2 {
+.start-recent-block h2 {
+  margin: 0;
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-}
-.start-side-block p {
-  margin: 0;
-}
-.start-project-name {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-sm);
-  font-weight: 600;
-  min-width: 0;
-}
-.start-project-name span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.start-open {
-  justify-content: space-between;
 }
 .start-recent {
   list-style: none;
@@ -291,7 +346,7 @@
 }
 
 .start-foot {
-  max-width: 980px;
+  max-width: 860px;
   margin: 0 auto;
   padding: 0 var(--gap-xl) var(--gap-lg);
 }
@@ -299,24 +354,23 @@
 /* ── narrow windows: one column, compact cards ── */
 @media (max-width: 800px) {
   .start-body {
-    grid-template-columns: minmax(0, 1fr);
     padding: var(--gap-lg);
     gap: var(--gap-lg);
-  }
-  .start-side {
-    flex-direction: row;
-    flex-wrap: wrap;
-    padding-top: var(--gap-md);
-    border-top: 1px solid var(--border);
-  }
-  .start-side-block {
-    flex: 1 1 220px;
   }
   .start-foot {
     padding: 0 var(--gap-lg) var(--gap-lg);
   }
 }
 @media (max-width: 620px) {
+  .start-project-card {
+    flex-wrap: wrap;
+  }
+  .start-project-text {
+    flex-basis: calc(100% - 52px - var(--gap-lg));
+  }
+  .start-project-actions {
+    flex: 1 1 100%;
+  }
   .start-more {
     grid-template-columns: minmax(0, 1fr);
   }
