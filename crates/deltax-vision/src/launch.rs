@@ -8,8 +8,10 @@
 //! approvals live in the app's data folder (project folder + the exact command), never in the
 //! project. Another command, or the same project in another folder, asks again.
 //!
-//! Plain threads, like the DXV1 server: one supervisor per detector, two readers for its
-//! output.
+//! The detector answers at `http://127.0.0.1:<port>`: the port of the job's address, or a
+//! free one the app picks and passes as `{port}` (and `DELTAX_DETECTOR_PORT`).
+//!
+//! Plain threads: one supervisor per detector, two readers for its output.
 
 use deltax_contract::*;
 use parking_lot::Mutex;
@@ -33,7 +35,8 @@ const RESTART_PAUSE: Duration = Duration::from_secs(1);
 /// At most this many starts again within [`RESTART_WINDOW`]; one more ending gives up.
 const MAX_RESTARTS: usize = 3;
 const RESTART_WINDOW: Duration = Duration::from_secs(60);
-/// How long a detector may take to end after it was asked to.
+/// How long a detector may take to end after it was asked to (Windows ends it at once).
+#[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_millis(1500);
 const TICK: Duration = Duration::from_millis(100);
 const HOST: &str = "127.0.0.1";
@@ -73,11 +76,15 @@ impl Approvals {
 struct Wish {
     dir: PathBuf,
     start: DetectorStart,
+    /// The port of the job's address; `None`: any free one.
+    port: Option<u16>,
 }
 
 struct Run {
     job: String,
     wish: Wish,
+    /// Where it answers; kept while the run lasts, so its address does not change.
+    port: u16,
     /// Stopped by the operator: it starts again only when the operator says so.
     held: bool,
     shared: Arc<Shared>,
@@ -171,9 +178,8 @@ impl Launcher {
 
     /// Make the running detectors match the jobs of the project in `dir` (`None`: no project):
     /// start the allowed ones that do not run, stop those whose job is gone or changed. Cheap
-    /// when nothing changed. `port`: where the DXV1 server listens (`None`: it does not, so
-    /// nothing can start yet).
-    pub fn sync(&self, dir: Option<&Path>, jobs: &[VisionJob], port: Option<u16>) {
+    /// when nothing changed.
+    pub fn sync(&self, dir: Option<&Path>, jobs: &[VisionJob]) {
         let wishes: Vec<(&VisionJob, Wish)> = match dir {
             Some(dir) => jobs
                 .iter()
@@ -185,11 +191,17 @@ impl Launcher {
                     if start.command.trim().is_empty() {
                         return None;
                     }
+                    let port = detector
+                        .url
+                        .as_deref()
+                        .and_then(|url| crate::http::Url::parse(url).ok())
+                        .map(|url| url.port);
                     Some((
                         job,
                         Wish {
                             dir: dir.to_path_buf(),
                             start: start.clone(),
+                            port,
                         },
                     ))
                 })
@@ -211,7 +223,7 @@ impl Launcher {
             let index = match runs.iter().position(|r| r.job == job.id) {
                 Some(index) => index,
                 None => {
-                    runs.push(Run::new(job, wish.clone(), port));
+                    runs.push(Run::new(job, wish.clone()));
                     runs.len() - 1
                 }
             };
@@ -227,13 +239,22 @@ impl Launcher {
             if run.held || run.worker.is_some() {
                 continue;
             }
-            launch(run, &job.name, port);
+            launch(run, &job.name);
         }
+    }
+
+    /// The port the detector of `job` answers at, when the app starts it.
+    pub fn port_of(&self, job: &str) -> Option<u16> {
+        self.runs
+            .lock()
+            .iter()
+            .find(|r| r.job == job)
+            .map(|r| r.port)
     }
 
     /// The operator starts (`on`) or stops the detector of `job`. Starting also starts again
     /// one that gave up.
-    pub fn set_running(&self, job: &str, on: bool, port: Option<u16>) -> Result<()> {
+    pub fn set_running(&self, job: &str, on: bool) -> Result<()> {
         let approvals = self.approvals.lock();
         let mut runs = self.runs.lock();
         let run = runs
@@ -256,7 +277,7 @@ impl Launcher {
         run.held = false;
         run.shared.info.lock().restarts = 0;
         let name = run.shared.info.lock().job_name.clone();
-        launch(run, &name, port);
+        launch(run, &name);
         Ok(())
     }
 
@@ -280,7 +301,8 @@ impl Launcher {
 }
 
 impl Run {
-    fn new(job: &VisionJob, wish: Wish, port: Option<u16>) -> Self {
+    fn new(job: &VisionJob, wish: Wish) -> Self {
+        let port = wish.port.unwrap_or_else(free_port);
         let folder = folder_of(&wish.dir, &wish.start);
         let args = fill_all(&wish.start.args, port);
         let info = DetectorRun {
@@ -300,6 +322,7 @@ impl Run {
         Self {
             job: job.id.clone(),
             wish,
+            port,
             held: false,
             shared: Arc::new(Shared {
                 info: Mutex::new(info),
@@ -311,26 +334,26 @@ impl Run {
     }
 }
 
+/// A port nobody listens on now, for a detector to answer at.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind((HOST, 0))
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .unwrap_or(8765)
+}
+
 /// Start the supervisor of `run` (it starts the process).
-fn launch(run: &mut Run, job_name: &str, port: Option<u16>) {
-    let Some(port) = port else {
-        let mut info = run.shared.info.lock();
-        info.state = DetectorRunState::Failed;
-        info.problem = Some(
-            "The app is not listening for detectors (see above), so the detector cannot connect yet."
-                .to_string(),
-        );
-        return;
-    };
+fn launch(run: &mut Run, job_name: &str) {
+    let port = run.port;
     let start = &run.wish.start;
     let folder = folder_of(&run.wish.dir, start);
     let env: BTreeMap<String, String> = start
         .env
         .iter()
-        .map(|(k, v)| (k.clone(), fill(v, Some(port))))
+        .map(|(k, v)| (k.clone(), fill(v, port)))
         .collect();
     let path = search_path(&env);
-    let args = fill_all(&start.args, Some(port));
+    let args = fill_all(&start.args, port);
     {
         let mut info = run.shared.info.lock();
         info.command_line = command_line(&start.command, &args);
@@ -460,10 +483,15 @@ fn supervise(shared: Arc<Shared>, plan: &Plan) {
             drop(slot);
             std::thread::sleep(TICK);
         };
-        let ended = match status.and_then(|s| s.code()) {
+        let mut ended = match status.and_then(|s| s.code()) {
             Some(code) => format!("It ended with exit code {code}"),
             None => "It ended".to_string(),
         };
+        // Its output readers may still be busy with the last lines.
+        std::thread::sleep(TICK);
+        if let Some(hint) = missing_module(&shared.info.lock().output, &plan.program) {
+            ended = format!("{ended}. {hint}");
+        }
         tracing::warn!(job = %plan.job_name, "{ended}");
         while starts.front().is_some_and(|t| t.elapsed() > RESTART_WINDOW) {
             starts.pop_front();
@@ -593,6 +621,50 @@ fn read_lines(shared: Arc<Shared>, from: impl Read + Send + 'static) {
         });
 }
 
+/// What to install when Python said a module is missing (the last time it said so).
+fn missing_module(output: &[String], program: &Path) -> Option<String> {
+    let line = output
+        .iter()
+        .rev()
+        .find(|l| l.contains("No module named"))?;
+    let name = line
+        .split("No module named")
+        .nth(1)?
+        .trim()
+        .trim_matches(|c| c == '\'' || c == '"')
+        .split('.')
+        .next()?
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        return None;
+    }
+    let package = match name.as_str() {
+        "cv2" => "opencv-python",
+        "PIL" => "pillow",
+        "yaml" => "pyyaml",
+        "sklearn" => "scikit-learn",
+        "skimage" => "scikit-image",
+        other => other,
+    };
+    let named = program
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("python"));
+    let python = if named {
+        program.display().to_string()
+    } else {
+        "python".to_string()
+    };
+    let python = if python.contains(char::is_whitespace) {
+        format!("\"{python}\"")
+    } else {
+        python
+    };
+    Some(format!(
+        "Python cannot find the module `{name}`: install it with `{python} -m pip install {package}`"
+    ))
+}
+
 /// The working folder: the project folder, or `folder` in it (or anywhere, when absolute).
 fn folder_of(dir: &Path, start: &DetectorStart) -> PathBuf {
     match start.folder.as_deref().map(str::trim) {
@@ -601,15 +673,12 @@ fn folder_of(dir: &Path, start: &DetectorStart) -> PathBuf {
     }
 }
 
-fn fill(text: &str, port: Option<u16>) -> String {
-    let text = text.replace("{host}", HOST);
-    match port {
-        Some(port) => text.replace("{port}", &port.to_string()),
-        None => text,
-    }
+fn fill(text: &str, port: u16) -> String {
+    text.replace("{host}", HOST)
+        .replace("{port}", &port.to_string())
 }
 
-fn fill_all(args: &[String], port: Option<u16>) -> Vec<String> {
+fn fill_all(args: &[String], port: u16) -> Vec<String> {
     args.iter().map(|a| fill(a, port)).collect()
 }
 
@@ -636,6 +705,7 @@ fn search_path(env: &BTreeMap<String, String>) -> OsString {
         Some(path) => OsString::from(path),
         None => std::env::var_os("PATH").unwrap_or_default(),
     };
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut dirs: Vec<PathBuf> = std::env::split_paths(&base).collect();
     #[cfg(unix)]
     {
@@ -697,4 +767,38 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_python_module_says_what_to_install_with_which_python() {
+        let output = [
+            "Traceback (most recent call last):".to_string(),
+            "ModuleNotFoundError: No module named 'cv2'".to_string(),
+        ];
+        let venv = Path::new("/home/me/yolo/.venv/bin/python3");
+        assert_eq!(
+            missing_module(&output, venv).unwrap(),
+            "Python cannot find the module `cv2`: install it with `/home/me/yolo/.venv/bin/python3 -m pip install opencv-python`"
+        );
+        let deep = ["ModuleNotFoundError: No module named 'ultralytics.nn'".to_string()];
+        assert!(missing_module(&deep, Path::new("/bin/sh"))
+            .unwrap()
+            .ends_with("`python -m pip install ultralytics`"));
+        assert!(missing_module(&["all good".to_string()], venv).is_none());
+    }
+
+    #[test]
+    fn host_and_port_are_filled_in() {
+        assert_eq!(
+            fill_all(
+                &["--host".into(), "{host}".into(), "--port={port}".into()],
+                52011
+            ),
+            ["--host", "127.0.0.1", "--port=52011"]
+        );
+    }
 }

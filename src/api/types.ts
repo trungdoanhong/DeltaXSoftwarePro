@@ -946,7 +946,7 @@ export interface VisionJob {
   detector?: Detector | null;
 }
 
-/** A program outside the app that finds the parts, over DXV1 (Delta X Software's External Vision). */
+/** A program outside the app that finds the parts: a small HTTP server (the Delta X Detector API). */
 export type Detector = { kind: "external" } & ExternalDetector;
 
 export interface ExternalDetector {
@@ -956,7 +956,11 @@ export interface ExternalDetector {
   minConfidence: number;
   /** Wider pictures are scaled down before they are sent. */
   maxImageWidth?: number | null;
-  /** How the app starts the detector itself; absent = the operator starts it. */
+  /** Where it answers, `http://host:port` (a path may follow); absent = on this computer, at
+   *  the port the app gives the command it starts. */
+  url?: string | null;
+  /** How the app starts the detector itself; absent = the operator starts it (or it runs on
+   *  another computer, at `url`). */
   start?: DetectorStart | null;
 }
 
@@ -1103,15 +1107,12 @@ export interface VisionState {
   practiceBoard: boolean;
   /** Exposure and gain of the industrial cameras, one entry per camera that has any. */
   cameraSettings: CameraSettings[];
-  /** The DXV1 server external detectors connect to, and who is connected. */
+  /** The external detectors of the jobs, and those the app runs. */
   external?: ExternalState;
 }
 
 export interface ExternalState {
-  /** `127.0.0.1:8844` while the server runs (once a job has an external detector). */
-  address: string | null;
-  /** Why it does not run (the port is taken…). */
-  error: string | null;
+  /** One per job with an external detector, in the order of the jobs. */
   detectors: ExternalDetectorInfo[];
   /** The detectors the app starts itself (jobs with `detector.start`), one per job. */
   runs?: DetectorRun[];
@@ -1142,15 +1143,21 @@ export interface DetectorRun {
  *  stopped: by the operator; failed: could not start or ended too often. */
 export type DetectorRunState = "needsApproval" | "running" | "restarting" | "stopped" | "failed";
 
+/** The external detector of one job, as the app last heard from it. */
 export interface ExternalDetectorInfo {
-  /** The job it serves (`job=`); null = every job without its own detector. */
-  job: string | null;
+  /** Job id and name. */
+  job: string;
+  jobName: string;
+  /** Where the app asks it; null = nowhere yet (no address, no command). */
+  url: string | null;
+  /** It answered the last time the app asked (`/info` or a picture). */
+  ready: boolean;
+  /** The name from its `/info`. */
   name: string | null;
-  connectedMs: number;
   sent: number;
   answered: number;
-  /** Answers too late or for another picture: dropped. */
-  stale: number;
+  /** No answer in time, an error, a broken answer. */
+  failed: number;
   lastMs: number | null;
   /** Types it reported or listed, with their labels. */
   classes: { type: number; label: string | null }[];

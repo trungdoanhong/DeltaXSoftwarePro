@@ -42,10 +42,11 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 - Parts are taught by dragging a box around one sample and found by colour or brightness and
   size. Calibration by touching points with the robot, or with a printed chessboard or the
   Delta X calibration sheet (tilted camera, wide lens).
-- Or a program outside the app finds the parts (a YOLO model, OpenCV, C#…) over DXV1, the
-  External Vision protocol of Delta X Software: its detectors connect unchanged. The app can
-  start the detector itself once the operator allows the command on that computer. Samples in
-  [`examples/detectors`](examples/detectors).
+- Or a program outside the app finds the parts (a YOLO model, OpenCV, C#…): a small web
+  server that gets each picture and answers with boxes (the Delta X Detector API, two HTTP
+  requests). The app can write a detector to start from, start it itself once the operator
+  allows the command on that computer, or use one on another computer. A Python helper and
+  samples in [`examples/detectors`](examples/detectors).
 - Programs read the parts in robot coordinates: `detect("job", "list")`,
   `readDetection("list", index, "P")`.
 
@@ -134,7 +135,7 @@ cargo run -p deltax-sim --bin dxsim -- --list
 ```
 
 ```bash
-cargo run -p deltax-sim --bin dxsim -- --model delta-x-3 --tcp 127.0.0.1:8850
+cargo run -p deltax-sim --bin dxsim -- --model delta-x-3 --tcp 127.0.0.1:8844
 ```
 
 The simulators are written from the device documents independently of the app's protocol code

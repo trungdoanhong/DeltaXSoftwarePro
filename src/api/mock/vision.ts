@@ -218,15 +218,31 @@ function cut(item: SceneItem): boolean {
 // ── external detector ──
 
 /**
- * The mock's external detector: a "YOLO" that knows the practice scene. It serves the jobs
- * of the practice cameras; a job on any other camera has no detector connected.
+ * The mock's external detector: a "YOLO" that knows the practice scene. It answers for the
+ * jobs of the practice cameras that have an address, or whose command runs; a job on any
+ * other camera gets no answer.
  */
 const DETECTOR_CLASSES = ["Red disc", "Blue bar", "Green disc", "White block"];
 const detectorLabel = (name: string) => name.toLowerCase().replace(/ /g, "-");
 const detectorCounts = { sent: 0, answered: 0 };
-const detectorConnected = (job: VisionJob) => Boolean(job.camera && practiceCamera(job.camera));
-const NO_DETECTOR = (job: VisionJob) =>
-  `No external detector is connected for vision job "${job.name}". Start it so that it connects to 127.0.0.1:8844 (for example: python yolov8_detect.py --host 127.0.0.1 --port 8844).`;
+/** The port the mock "picks" for a detector it starts. */
+const MOCK_PORT = 52011;
+function detectorUrl(job: VisionJob): string | null {
+  const detector = job.detector;
+  if (!detector) return null;
+  if (detector.url) return detector.url;
+  return detector.start?.command.trim() ? `http://127.0.0.1:${MOCK_PORT}` : null;
+}
+function detectorConnected(job: VisionJob): boolean {
+  if (!job.camera || !practiceCamera(job.camera) || !detectorUrl(job)) return false;
+  return Boolean(job.detector?.url) || detectorRuns().some((r) => r.job === job.id && r.state === "running");
+}
+const NO_DETECTOR = (job: VisionJob) => {
+  const url = detectorUrl(job);
+  return url
+    ? `The external detector of vision job "${job.name}" does not answer at ${url}: is it running? (nothing answers at ${url})`
+    : `Vision job "${job.name}": The job has no detector yet: give the address of its detector, or a command for the app to start it.`;
+};
 
 /**
  * Detectors the app starts itself (`detector.start`): the mock keeps the approvals of this
@@ -235,8 +251,10 @@ const NO_DETECTOR = (job: VisionJob) =>
  */
 const approvals = new Set<string>();
 const held = new Set<string>();
+/** Sample pictures saved per job file name (the mock writes nothing). */
+const samples = new Map<string, number>();
 const startKey = (start: DetectorStart) => `${db.project.path}\n${JSON.stringify(start)}`;
-const fill = (text: string) => text.replace(/\{host\}/g, "127.0.0.1").replace(/\{port\}/g, "8844");
+const fill = (text: string) => text.replace(/\{host\}/g, "127.0.0.1").replace(/\{port\}/g, String(MOCK_PORT));
 const quote = (part: string) => (part === "" || /\s/.test(part) ? `"${part}"` : part);
 const startedAt = new Map<string, number>();
 
@@ -264,7 +282,7 @@ function detectorRuns(): DetectorRun[] {
         problem: null,
         output:
           state === "running"
-            ? ["Loading model best.pt", "Connecting to 127.0.0.1:8844", "Connected: ExternalVision DXV1 job=" + job.name]
+            ? ["loading best.pt", `Practice YOLO answers at http://127.0.0.1:${MOCK_PORT}`]
             : [],
       },
     ];
@@ -279,28 +297,30 @@ function runFor(job: string): { job: VisionJob; start: DetectorStart } {
 }
 
 function detectorState(): ExternalState {
-  const s = store();
-  const used = s.jobs.some((j) => j.detector);
-  const serving = s.jobs.filter((j) => j.detector && detectorConnected(j));
   return {
-    address: used ? "127.0.0.1:8844" : null,
-    error: null,
-    detectors: serving.length
-      ? [
-          {
-            // Bound to the job when only one uses it: other jobs see none connected.
-            job: serving.length === 1 ? serving[0].name : null,
-            name: "Practice YOLO",
-            connectedMs: beltStart,
-            sent: detectorCounts.sent,
-            answered: detectorCounts.answered,
-            stale: 0,
-            lastMs: detectorCounts.answered ? 38 : null,
-            classes: DETECTOR_CLASSES.map((name, type) => ({ type, label: detectorLabel(name) })),
-            problem: null,
-          },
-        ]
-      : [],
+    detectors: store()
+      .jobs.filter((job) => job.detector)
+      .map((job) => {
+        const ready = detectorConnected(job);
+        const url = detectorUrl(job);
+        return {
+          job: job.id,
+          jobName: job.name,
+          url,
+          ready,
+          name: ready ? "Practice YOLO" : null,
+          sent: ready ? detectorCounts.sent : 0,
+          answered: ready ? detectorCounts.answered : 0,
+          failed: 0,
+          lastMs: ready && detectorCounts.answered ? 38 : null,
+          classes: ready ? DETECTOR_CLASSES.map((name, type) => ({ type, label: detectorLabel(name) })) : [],
+          problem: ready
+            ? null
+            : url
+              ? `Nothing answers at ${url} yet: the detector is not running, or still starting.`
+              : "The job has no detector yet: give the address of its detector, or a command for the app to start it.",
+        };
+      }),
     runs: detectorRuns(),
   };
 }
@@ -504,6 +524,17 @@ export function mockDetect(name: string, list?: string | null): MockDetection {
   };
 }
 
+/** `http://host:port[/path]` written out in full, as the core keeps it. */
+function normalizeDetectorUrl(text: string): string {
+  if (/^https:\/\//i.test(text)) fail("invalidArgument", `The detector's address "${text}": https is not supported; a detector answers over plain http on this computer or the local network.`);
+  const rest = text.replace(/^http:\/\//i, "");
+  if (/^[a-z]+:\/\//i.test(rest)) fail("invalidArgument", `The detector's address "${text}" is not an http address.`);
+  const m = /^([^/:\s]+)(?::(\d+))?(\/[^?#\s]*)?$/.exec(rest);
+  const port = m?.[2] ? Number(m[2]) : 80;
+  if (!m || port < 1 || port > 65535) fail("invalidArgument", `The detector's address "${text}" is not valid: write http://host:port.`);
+  return `http://${m[1]}:${port}${(m[3] ?? "").replace(/\/+$/, "")}`;
+}
+
 function saveJob(input: VisionJob): VisionJob {
   const job = copy(input);
   job.name = job.name.trim();
@@ -511,6 +542,10 @@ function saveJob(input: VisionJob): VisionJob {
   job.output.list = job.output.list.trim();
   if (!/^[A-Za-z0-9_]+$/.test(job.output.list)) {
     fail("invalidArgument", "The list name can only have letters, digits and _ (programs read it as #VisionLists.<name>).");
+  }
+  if (job.detector?.url != null) {
+    const url = job.detector.url.trim();
+    job.detector.url = url ? normalizeDetectorUrl(url) : null;
   }
   const ids = new Set<number>();
   for (const part of job.parts) {
@@ -677,6 +712,23 @@ export const visionMock: VisionApi = {
     const { start } = runFor(job);
     approvals.add(startKey(start));
     return detectorState();
+  },
+  visionCreateDetector: async (job) => {
+    const found = jobOf(job);
+    if (!found.detector) fail("invalidArgument", `Vision job "${found.name}" finds its parts itself: choose "External detector" first.`);
+    const start: DetectorStart = { command: "python3", args: ["detector.py"], folder: "detectors", env: {} };
+    const saved = saveJob({ ...found, detector: { ...found.detector, url: null, start } });
+    approvals.add(startKey(start));
+    return saved;
+  },
+  visionSaveDetectorSample: async (job) => {
+    const found = jobOf(job);
+    if (!found.detector) fail("invalidArgument", `Vision job "${found.name}" finds its parts itself: choose "External detector" first.`);
+    cameraOf(found);
+    const stem = found.name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "picture";
+    const n = (samples.get(stem) ?? 0) + 1;
+    samples.set(stem, n);
+    return `detectors/samples/${stem}-${n}.jpg`;
   },
   visionRunDetector: async (job, on) => {
     const { job: found, start } = runFor(job);

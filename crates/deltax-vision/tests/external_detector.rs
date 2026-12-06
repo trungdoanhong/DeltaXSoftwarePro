@@ -1,16 +1,18 @@
-//! External detectors over DXV1, end to end on loopback: a fake detector that knows where the
-//! practice scene's parts really are answers like a YOLO script would (pixels of the picture
-//! it was sent), and the app must turn that into the right robot positions.
+//! External detectors over HTTP (the Delta X Detector API), end to end on loopback: a fake
+//! detector that knows where the practice scene's parts really are answers like a YOLO script
+//! would (pixels of the picture it was sent), and the app must turn that into the right robot
+//! positions.
 
 use deltax_contract::*;
 use deltax_vision::scene::{SceneItem, Shape};
 use deltax_vision::Scene;
 use deltax_vision::VisionService;
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 /// Region of the job, pixels of the 800 × 600 practice picture.
@@ -32,70 +34,134 @@ fn fold(degrees: f64) -> f64 {
     }
 }
 
-fn read_message(reader: &mut impl BufRead) -> Option<Value> {
-    let mut header = String::new();
-    if reader.read_line(&mut header).ok()? == 0 {
-        return None;
+/// One request the fake detector got.
+struct Asked {
+    method: String,
+    path: String,
+    query: HashMap<String, String>,
+    content_type: String,
+    body: Vec<u8>,
+}
+
+fn decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            out.push(u8::from_str_radix(&value[i + 1..i + 3], 16).unwrap());
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
     }
-    let size: usize = header.trim().strip_prefix("DXV1 ")?.parse().ok()?;
-    let mut payload = vec![0; size];
-    reader.read_exact(&mut payload).ok()?;
-    serde_json::from_slice(&payload).ok()
+    String::from_utf8(out).unwrap()
 }
 
-fn write_message(stream: &mut TcpStream, message: &Value) {
-    let payload = serde_json::to_vec(message).unwrap();
-    stream
-        .write_all(format!("DXV1 {}\n", payload.len()).as_bytes())
-        .unwrap();
-    stream.write_all(&payload).unwrap();
-}
-
-/// A detector as Delta X Software's `dxv1_client.py` connects: greeting, handshake, then one
-/// answer per picture (`answer` may wait or say nothing). Returns the stream to keep it open.
-fn detector(
-    address: &str,
-    handshake: &str,
-    answer: impl Fn(&Value) -> Option<Value> + Send + 'static,
-) -> TcpStream {
-    let stream = TcpStream::connect(address).unwrap();
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
-    let mut greeting = String::new();
-    reader.read_line(&mut greeting).unwrap();
-    assert_eq!(greeting, "deltax\n");
-    let mut writer = stream.try_clone().unwrap();
-    writer.write_all(handshake.as_bytes()).unwrap();
-    std::thread::spawn(move || {
-        while let Some(message) = read_message(&mut reader) {
-            if message["type"] == "image" {
-                if let Some(reply) = answer(&message) {
-                    write_message(&mut writer, &reply);
-                }
+fn read_request(stream: &mut TcpStream) -> Option<Asked> {
+    let mut data = Vec::new();
+    let mut buf = [0u8; 8192];
+    let head_end = loop {
+        if let Some(at) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+            break at + 4;
+        }
+        let n = stream.read(&mut buf).ok()?;
+        if n == 0 {
+            return None;
+        }
+        data.extend_from_slice(&buf[..n]);
+    };
+    let head = String::from_utf8_lossy(&data[..head_end]).to_string();
+    let mut lines = head.split("\r\n");
+    let mut first = lines.next()?.split_whitespace();
+    let method = first.next()?.to_string();
+    let target = first.next()?.to_string();
+    let mut length = 0;
+    let mut content_type = String::new();
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            match name.trim().to_ascii_lowercase().as_str() {
+                "content-length" => length = value.trim().parse().ok()?,
+                "content-type" => content_type = value.trim().to_string(),
+                _ => {}
             }
         }
-    });
-    stream
-}
-
-fn reply(image: &Value, list: Vec<Value>) -> Value {
-    json!({
-        "type": "objects",
-        "protocol": "DXV1",
-        "schemaVersion": 1,
-        "frameId": image["frameId"],
-        "requestId": image["requestId"],
-        "trackingId": image["trackingId"],
-        "coordinateSpace": "image",
-        "listName": "#Objects",
-        "list": list,
+    }
+    let mut body = data[head_end..].to_vec();
+    while body.len() < length {
+        let n = stream.read(&mut buf).ok()?;
+        if n == 0 {
+            return None;
+        }
+        body.extend_from_slice(&buf[..n]);
+    }
+    let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+    let query = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(k, v)| (k.to_string(), decode(v)))
+        .collect();
+    Some(Asked {
+        method,
+        path: path.to_string(),
+        query,
+        content_type,
+        body,
     })
 }
 
-/// A project with the practice camera calibrated and a job whose parts the detector finds:
-/// type 0 red discs, 1 blue bars, 2 green discs, 3 white blocks.
-fn project(dir: &std::path::Path) -> (VisionService, VisionJob) {
+/// A detector: a web server on a free port that answers with `answer` (status and JSON;
+/// `None`: it closes without a word). Returns its address.
+fn detector(answer: impl Fn(&Asked) -> Option<(u16, Value)> + Send + Sync + 'static) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let answer = Arc::new(answer);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let answer = answer.clone();
+            std::thread::spawn(move || {
+                let mut stream = stream;
+                let Some(asked) = read_request(&mut stream) else {
+                    return;
+                };
+                let Some((status, body)) = answer(&asked) else {
+                    return;
+                };
+                let body = serde_json::to_vec(&body).unwrap();
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&body);
+            });
+        }
+    });
+    address
+}
+
+/// Answers `/detect` with `objects` (from the request), `/info` with nothing much.
+fn detecting(
+    objects: impl Fn(&Asked) -> Vec<Value> + Send + Sync + 'static,
+) -> impl Fn(&Asked) -> Option<(u16, Value)> + Send + Sync + 'static {
+    move |asked| match asked.path.as_str() {
+        "/detect" => Some((200, json!({ "objects": objects(asked) }))),
+        _ => Some((404, json!({"error": "not here"}))),
+    }
+}
+
+fn sent_size(asked: &Asked) -> (f64, f64) {
+    (
+        asked.query["width"].parse().unwrap(),
+        asked.query["height"].parse().unwrap(),
+    )
+}
+
+/// A project with the practice camera calibrated and a job whose parts the detector at `url`
+/// finds: type 0 red discs, 1 blue bars, 2 green discs, 3 white blocks.
+fn project(dir: &std::path::Path, url: Option<&str>) -> (VisionService, VisionJob) {
     let vision = VisionService::new();
-    vision.use_detector_port(0);
     vision.open(dir);
     let practice = vision.practice(false).unwrap();
     let kinds = ["Red disc", "Blue bar", "Green disc", "White block"];
@@ -124,6 +190,7 @@ fn project(dir: &std::path::Path) -> (VisionService, VisionJob) {
             detector: Some(Detector::External(ExternalDetector {
                 timeout_ms: 1500,
                 max_image_width: Some(SENT_WIDTH),
+                url: url.map(str::to_string),
                 ..ExternalDetector::default()
             })),
             ..practice
@@ -132,8 +199,11 @@ fn project(dir: &std::path::Path) -> (VisionService, VisionJob) {
     (vision, job)
 }
 
-fn address(vision: &VisionService) -> String {
-    vision.state().external.address.expect("the server runs")
+fn with_timeout(vision: &VisionService, mut job: VisionJob, ms: u32) -> VisionJob {
+    if let Some(Detector::External(detector)) = &mut job.detector {
+        detector.timeout_ms = ms;
+    }
+    vision.save_job(job).unwrap()
 }
 
 fn sides(item: &SceneItem) -> (f64, f64) {
@@ -163,10 +233,10 @@ fn in_region(scene: &Scene) -> Vec<SceneItem> {
 }
 
 /// What a perfect detector reports for the practice scene on a picture of `REGION` scaled
-/// to `width` × `height`: every part whose box lies inside, with its type and label.
-fn truth(vision: &VisionService, image: &Value) -> Vec<Value> {
+/// to `width` wide: every part whose box lies inside, with its type and label.
+fn truth(vision: &VisionService, width: f64) -> Vec<Value> {
     let scene = vision.scene();
-    let k = image["width"].as_f64().unwrap() / REGION.width;
+    let k = width / REGION.width;
     let kinds = ["Red disc", "Blue bar", "Green disc", "White block"];
     let mut list = Vec::new();
     for item in in_region(scene) {
@@ -174,16 +244,17 @@ fn truth(vision: &VisionService, image: &Value) -> Vec<Value> {
         let (long, short) = sides(&item);
         let class = kinds.iter().position(|k| *k == item.kind).unwrap();
         list.push(json!({
-            "type": class,
+            "class": class,
             "label": item.kind,
             "confidence": 0.9,
-            "x": (u - REGION.x) * k,
-            "y": (v - REGION.y) * k,
-            "z": 0.0,
-            "w": long / scene.mm_per_px * k,
-            "h": short / scene.mm_per_px * k,
-            // DXV1 angles turn clockwise on screen; the scene's turn counter-clockwise.
-            "angle": -scene.angle_on_screen(item.angle),
+            "rbox": {
+                "cx": (u - REGION.x) * k,
+                "cy": (v - REGION.y) * k,
+                "w": long / scene.mm_per_px * k,
+                "h": short / scene.mm_per_px * k,
+                // Angles turn clockwise on screen; the scene's turn counter-clockwise.
+                "angle": -scene.angle_on_screen(item.angle),
+            },
         }));
     }
     list
@@ -192,17 +263,23 @@ fn truth(vision: &VisionService, image: &Value) -> Vec<Value> {
 #[test]
 fn a_detector_finds_the_parts_and_the_app_places_them_in_robot_coordinates() {
     let dir = tempfile::tempdir().unwrap();
-    let (vision, job) = project(dir.path());
-    let vision = Arc::new(vision);
-    let seen = vision.clone();
-    let _detector = detector(&address(&vision), "ExternalVision DXV1\n", move |image| {
-        assert_eq!(image["encoding"], "jpg");
-        assert_eq!(image["width"], SENT_WIDTH);
-        assert_eq!(image["trackingId"], -3);
-        assert_ne!(image["requestId"], "0");
-        assert!(!image["payload"].as_str().unwrap().is_empty());
-        Some(reply(image, truth(&seen, image)))
+    // The detector knows the scene of the service it answers, set once it exists.
+    let slot: Arc<OnceLock<Arc<VisionService>>> = Arc::new(OnceLock::new());
+    let seen = slot.clone();
+    let url = detector(move |asked| {
+        assert_eq!(asked.method, "POST");
+        assert_eq!(asked.path, "/detect");
+        assert_eq!(asked.content_type, "image/jpeg");
+        assert_eq!(asked.query["job"], "Detector");
+        assert_eq!(asked.query["width"], SENT_WIDTH.to_string());
+        // A JPEG, as sent: no base64, no wrapping.
+        assert_eq!(&asked.body[..2], &[0xFF, 0xD8]);
+        let vision = seen.get().unwrap();
+        Some((200, json!({ "objects": truth(vision, sent_size(asked).0) })))
     });
+    let (vision, job) = project(dir.path(), Some(&url));
+    let vision = Arc::new(vision);
+    let _ = slot.set(vision.clone());
 
     let detection = vision.detect(&job.name, None).unwrap();
     let expected = in_region(vision.scene());
@@ -230,7 +307,9 @@ fn a_detector_finds_the_parts_and_the_app_places_them_in_robot_coordinates() {
     let state = vision.state().external;
     assert_eq!(state.detectors.len(), 1);
     let info = &state.detectors[0];
-    assert_eq!((info.sent, info.answered, info.stale), (1, 1, 0));
+    assert_eq!((info.sent, info.answered, info.failed), (1, 1, 0));
+    assert!(info.ready);
+    assert_eq!(info.url.as_deref(), Some(url.as_str()));
     // The types it reported, with their labels, for adding parts.
     let mut kinds: Vec<&str> = Vec::new();
     for item in in_region(vision.scene()) {
@@ -246,31 +325,25 @@ fn a_detector_finds_the_parts_and_the_app_places_them_in_robot_coordinates() {
 }
 
 #[test]
-fn types_without_a_part_unsure_objects_and_cut_objects_are_not_picked() {
+fn plain_yolo_boxes_types_without_a_part_unsure_and_cut_objects() {
     let dir = tempfile::tempdir().unwrap();
-    let (vision, job) = project(dir.path());
-    let _detector = detector(&address(&vision), "ExternalVision DXV1\n", |image| {
-        let (w, h) = (
-            image["width"].as_f64().unwrap(),
-            image["height"].as_f64().unwrap(),
-        );
+    let url = detector(detecting(|asked| {
+        let (w, h) = sent_size(asked);
         let object = |class: i32, confidence: f64, x: f64| {
-            json!({"type": class, "confidence": confidence, "x": x, "y": h / 2.0,
-                   "w": 20.0, "h": 10.0, "angle": 0.0})
+            json!({"class": class, "confidence": confidence,
+                   "box": [x - 10.0, h / 2.0 - 5.0, x + 10.0, h / 2.0 + 5.0]})
         };
-        Some(reply(
-            image,
-            vec![
-                object(0, 0.95, w * 0.3),
-                // No part has type 7.
-                object(7, 0.99, w * 0.5),
-                // Less sure than the job's 0.5.
-                object(1, 0.2, w * 0.6),
-                // Its box reaches the left edge: maybe cut, its centre maybe wrong.
-                object(2, 0.9, 8.0),
-            ],
-        ))
-    });
+        vec![
+            object(0, 0.95, w * 0.3),
+            // No part has type 7.
+            object(7, 0.99, w * 0.5),
+            // Less sure than the job's 0.5.
+            object(1, 0.2, w * 0.6),
+            // Its box reaches the left edge: maybe cut, its centre maybe wrong.
+            object(2, 0.9, 8.0),
+        ]
+    }));
+    let (vision, job) = project(dir.path(), Some(&url));
     let detection = vision.detect(&job.name, None).unwrap();
     assert_eq!(detection.parts.len(), 1);
     assert_eq!(detection.parts[0].name, "Red disc");
@@ -298,93 +371,43 @@ fn types_without_a_part_unsure_objects_and_cut_objects_are_not_picked() {
 }
 
 #[test]
-fn an_answer_too_late_ends_the_detect_and_is_dropped_when_it_comes() {
+fn an_answer_too_late_ends_the_detect_and_the_next_picture_gets_its_own() {
     let dir = tempfile::tempdir().unwrap();
-    let (vision, mut job) = project(dir.path());
-    if let Some(Detector::External(detector)) = &mut job.detector {
-        detector.timeout_ms = 200;
-    }
-    let job = vision.save_job(job).unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = calls.clone();
-    let _detector = detector(&address(&vision), "ExternalVision DXV1\n", move |image| {
+    let url = detector(detecting(move |_| {
         if counted.fetch_add(1, Ordering::SeqCst) == 0 {
             std::thread::sleep(Duration::from_millis(500));
         }
-        Some(reply(image, Vec::new()))
-    });
+        Vec::new()
+    }));
+    let (vision, job) = project(dir.path(), Some(&url));
+    let job = with_timeout(&vision, job, 200);
     let late = vision.detect(&job.name, None).unwrap_err();
     assert!(late.is(ErrorCode::Timeout), "{late:?}");
     assert!(late.message.contains("200 ms"), "{}", late.message);
-    // The late answer comes and is dropped; the next picture gets its own.
     std::thread::sleep(Duration::from_millis(400));
     let next = vision.detect(&job.name, None).unwrap();
     assert!(next.parts.is_empty());
     let info = &vision.state().external.detectors[0];
-    assert_eq!((info.sent, info.answered, info.stale), (2, 1, 1));
+    assert_eq!((info.sent, info.answered, info.failed), (2, 1, 1));
 }
 
 #[test]
-fn an_answer_for_another_picture_is_never_used() {
+fn errors_and_broken_answers_are_refused_with_the_reason() {
     let dir = tempfile::tempdir().unwrap();
-    let (vision, mut job) = project(dir.path());
-    if let Some(Detector::External(detector)) = &mut job.detector {
-        detector.timeout_ms = 300;
-    }
-    let job = vision.save_job(job).unwrap();
-    let _detector = detector(&address(&vision), "ExternalVision DXV1\n", |image| {
-        let mut wrong = reply(
-            image,
-            vec![json!({"type": 0, "x": 50, "y": 50, "w": 20, "h": 20, "angle": 0})],
-        );
-        wrong["frameId"] = json!("999999");
-        Some(wrong)
+    let url = detector(|asked| match asked.query.get("job").map(String::as_str) {
+        Some("Detector") => Some((500, json!({"error": "CUDA out of memory"}))),
+        _ => Some((200, json!({"objects": [{"class": 0, "x": 5}]}))),
     });
-    let error = vision.detect(&job.name, None).unwrap_err();
-    assert!(error.is(ErrorCode::Timeout), "{error:?}");
-    assert_eq!(vision.state().external.detectors[0].stale, 1);
-}
-
-#[test]
-fn a_broken_answer_or_calibrated_coordinates_are_refused_with_the_reason() {
-    let dir = tempfile::tempdir().unwrap();
-    let (vision, job) = project(dir.path());
-    let _detector = detector(&address(&vision), "ExternalVision DXV1\n", |image| {
-        let mut answer = reply(
-            image,
-            vec![json!({"type": 0, "x": 50, "y": 50, "w": 20, "h": 20, "angle": 0})],
-        );
-        answer["coordinateSpace"] = json!("conveyor");
-        Some(answer)
-    });
+    let (vision, job) = project(dir.path(), Some(&url));
     let error = vision.detect(&job.name, None).unwrap_err();
     assert!(
-        error.message.contains("coordinateSpace"),
+        error.message.contains("HTTP 500: CUDA out of memory"),
         "{}",
         error.message
     );
     assert!(vision.state().external.detectors[0].problem.is_some());
-}
-
-#[test]
-fn without_a_detector_a_program_is_told_how_to_start_one_and_the_panel_still_sees() {
-    let dir = tempfile::tempdir().unwrap();
-    let (vision, job) = project(dir.path());
-    let address = address(&vision);
-    let error = vision.detect(&job.name, None).unwrap_err();
-    assert!(error.is(ErrorCode::NotConnected));
-    assert!(error.message.contains(&address), "{}", error.message);
-    let frame = vision
-        .frame(&job.id, FrameOptions::default(), None)
-        .unwrap();
-    assert!(!frame.jpeg.is_empty() && frame.found.is_empty());
-    assert!(frame.problem.unwrap().contains("No external detector"));
-}
-
-#[test]
-fn one_detector_per_job_and_a_second_one_is_turned_away() {
-    let dir = tempfile::tempdir().unwrap();
-    let (vision, job) = project(dir.path());
     let other = vision
         .save_job(VisionJob {
             id: String::new(),
@@ -392,54 +415,84 @@ fn one_detector_per_job_and_a_second_one_is_turned_away() {
             ..job.clone()
         })
         .unwrap();
-    let address = address(&vision);
-    let _any = detector(&address, "ExternalVision DXV1\n", |image| {
-        Some(reply(
-            image,
-            vec![json!({"type": 0, "x": 150, "y": 120, "w": 20, "h": 20, "angle": 0})],
-        ))
+    let broken = vision.detect(&other.name, None).unwrap_err();
+    assert!(broken.message.contains("object 0"), "{}", broken.message);
+    // Something that does not speak HTTP at all.
+    let raw = TcpListener::bind("127.0.0.1:0").unwrap();
+    let raw_url = format!("http://127.0.0.1:{}", raw.local_addr().unwrap().port());
+    std::thread::spawn(move || {
+        for mut stream in raw.incoming().flatten() {
+            let _ = stream.write_all(b"deltax\n");
+        }
     });
-    let _own = detector(&address, "ExternalVision DXV1 job=Other\n", |image| {
-        assert_eq!(image["job"], "Other");
-        Some(reply(image, Vec::new()))
-    });
-    // A second detector for every job: refused, with the reason.
-    let second = TcpStream::connect(&address).unwrap();
-    let mut reader = BufReader::new(second.try_clone().unwrap());
-    let mut greeting = String::new();
-    reader.read_line(&mut greeting).unwrap();
-    (&second).write_all(b"ExternalVision DXV1\n").unwrap();
-    let refusal = read_message(&mut reader).unwrap();
-    assert_eq!(refusal["type"], "error");
-    assert!(refusal["message"]
-        .as_str()
-        .unwrap()
-        .contains("already active"));
-
-    assert_eq!(vision.detect(&job.name, None).unwrap().parts.len(), 1);
-    assert!(vision.detect(&other.name, None).unwrap().parts.is_empty());
-    let detectors = vision.state().external.detectors;
-    assert_eq!(detectors.len(), 2);
+    let mut odd = other.clone();
+    if let Some(Detector::External(d)) = &mut odd.detector {
+        d.url = Some(raw_url);
+    }
+    let odd = vision.save_job(odd).unwrap();
+    let error = vision.detect(&odd.name, None).unwrap_err();
+    assert!(error.message.contains("cannot read"), "{}", error.message);
 }
 
 #[test]
-fn a_hello_names_the_detector_and_lists_its_types() {
+fn without_a_detector_a_program_is_told_and_the_panel_still_sees() {
     let dir = tempfile::tempdir().unwrap();
-    let (vision, _job) = project(dir.path());
-    let mut stream = detector(&address(&vision), "ExternalVision DXV1\n", |_| None);
-    write_message(
-        &mut stream,
-        &json!({"type": "hello", "name": "YOLOv8 bottles", "classes": {"0": "bottle", "2": "can"}}),
+    // No address and no command yet.
+    let (vision, job) = project(dir.path(), None);
+    let error = vision.detect(&job.name, None).unwrap_err();
+    assert!(error.is(ErrorCode::NotConnected));
+    assert!(
+        error.message.contains("no detector yet"),
+        "{}",
+        error.message
     );
+    let info = &vision.detectors().detectors[0];
+    assert!(info.url.is_none() && !info.ready && info.problem.is_some());
+    // An address where nothing answers.
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}", free.local_addr().unwrap().port());
+    drop(free);
+    let mut job = job;
+    if let Some(Detector::External(d)) = &mut job.detector {
+        d.url = Some(url.clone());
+        d.timeout_ms = 3000;
+    }
+    let job = vision.save_job(job).unwrap();
+    let error = vision.detect(&job.name, None).unwrap_err();
+    // Windows tries a closed port again for a while: it may run out of time first.
+    assert!(
+        error.is(ErrorCode::NotConnected) || error.is(ErrorCode::Timeout),
+        "{error:?}"
+    );
+    let frame = vision
+        .frame(&job.id, FrameOptions::default(), None)
+        .unwrap();
+    assert!(!frame.jpeg.is_empty() && frame.found.is_empty());
+    assert!(frame.problem.is_some());
+}
+
+#[test]
+fn its_info_names_the_detector_and_lists_its_types() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = detector(|asked| match (asked.method.as_str(), asked.path.as_str()) {
+        ("GET", "/yolo/info") => Some((
+            200,
+            json!({"name": "YOLOv8 bottles", "classes": {"0": "bottle", "2": "can"}}),
+        )),
+        _ => Some((404, json!({}))),
+    });
+    let (vision, _job) = project(dir.path(), Some(&format!("{url}/yolo/")));
     let mut info = None;
-    for _ in 0..100 {
-        info = vision.state().external.detectors.first().cloned();
-        if info.as_ref().is_some_and(|i| i.name.is_some()) {
+    for _ in 0..200 {
+        info = vision.detectors().detectors.first().cloned();
+        if info.as_ref().is_some_and(|i| i.ready) {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
     let info = info.unwrap();
+    assert!(info.ready, "{info:?}");
+    assert_eq!(info.url.as_deref(), Some(format!("{url}/yolo").as_str()));
     assert_eq!(info.name.as_deref(), Some("YOLOv8 bottles"));
     let classes: Vec<_> = info
         .classes
@@ -450,9 +503,29 @@ fn a_hello_names_the_detector_and_lists_its_types() {
 }
 
 #[test]
+fn one_detector_can_serve_several_jobs_it_knows_them_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = detector(detecting(|asked| match asked.query["job"].as_str() {
+        "Detector" => vec![json!({"class": 0, "box": [140, 110, 160, 130]})],
+        _ => Vec::new(),
+    }));
+    let (vision, job) = project(dir.path(), Some(&url));
+    let other = vision
+        .save_job(VisionJob {
+            id: String::new(),
+            name: "Other job".into(),
+            ..job.clone()
+        })
+        .unwrap();
+    assert_eq!(vision.detect(&job.name, None).unwrap().parts.len(), 1);
+    assert!(vision.detect(&other.name, None).unwrap().parts.is_empty());
+    assert_eq!(vision.state().external.detectors.len(), 2);
+}
+
+#[test]
 fn a_job_finds_its_parts_one_way() {
     let dir = tempfile::tempdir().unwrap();
-    let (vision, job) = project(dir.path());
+    let (vision, job) = project(dir.path(), Some("localhost:8765/"));
     // A colour part in a job with a detector.
     let mut mixed = job.clone();
     mixed.parts[0].finder = Finder::default();
@@ -476,48 +549,23 @@ fn a_job_finds_its_parts_one_way() {
     };
     assert!(vision.teach(&job.name, sample, None).is_err());
     // The project keeps the detector.
+    // An address that is not one.
+    let mut wrong = job.clone();
+    if let Some(Detector::External(d)) = &mut wrong.detector {
+        d.url = Some("https://gpu-pc:8000".into());
+    }
+    let error = vision.save_job(wrong).unwrap_err();
+    assert!(error.message.contains("https"), "{}", error.message);
+    // The address is kept written out in full, and the project keeps the detector.
+    let Some(Detector::External(saved)) = &job.detector else {
+        panic!("the job has its detector");
+    };
+    assert_eq!(saved.url.as_deref(), Some("http://localhost:8765"));
     let again = VisionService::new();
-    again.use_detector_port(0);
     again.open(dir.path());
     assert_eq!(again.job(&job.name).unwrap().detector, job.detector);
-    assert!(again.state().external.address.is_some());
-}
-
-/// Delta X Software's own sample detector, unchanged. Runs when `DXV1_LEGACY_SCRIPT` names
-/// its `receive_image_json.py` (Python 3 needed); otherwise there is nothing to run.
-#[test]
-fn the_sample_detector_of_delta_x_software_works_unchanged() {
-    let Ok(script) = std::env::var("DXV1_LEGACY_SCRIPT") else {
-        return;
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let (vision, job) = project(dir.path());
-    let port = address(&vision).rsplit(':').next().unwrap().to_string();
-    let mut child = std::process::Command::new("python3")
-        .args([
-            &script,
-            "--host",
-            "127.0.0.1",
-            "--port",
-            &port,
-            "--demo-boxes",
-        ])
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .spawn()
-        .expect("python3 runs");
-    let mut result = None;
-    for _ in 0..50 {
-        if !vision.state().external.detectors.is_empty() {
-            result = Some(vision.detect(&job.name, None));
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    let detection = result.expect("the script connected").unwrap();
-    // Its two demo boxes: type 0 and type 1, both well inside the picture.
-    let mut names: Vec<_> = detection.parts.iter().map(|p| p.name.clone()).collect();
-    names.sort();
-    assert_eq!(names, ["Blue bar", "Red disc"]);
+    assert_eq!(
+        again.state().external.detectors[0].url.as_deref(),
+        Some("http://localhost:8765")
+    );
 }

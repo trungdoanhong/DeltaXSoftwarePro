@@ -225,8 +225,8 @@ Drawing, 3D cell view (see the brief). Vision finds parts lying still and parts 
 (steady or followed by an encoder), with touched-point or chessboard calibration; several
 shape matching and vision tools for AI clients are still to come. So are the `cloudPoint` functions (an `Extension` entry of
 `deltax-gscript/src/syntax.rs` that no extension handles yet: warning `GS2903`, and a run
-stops at the line), external detectors over the legacy DXV1 protocol, and industrial
-cameras.
+stops at the line), and industrial cameras. External detectors (YOLO…) answer the
+Delta X Detector API over HTTP (`deltax-vision/src/external.rs`, `http.rs`, `launch.rs`).
 
 ## Vision
 

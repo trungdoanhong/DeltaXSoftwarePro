@@ -23,6 +23,7 @@ pub mod charuco;
 pub mod detect;
 pub mod external;
 pub mod frame;
+pub mod http;
 #[cfg(feature = "industrial")]
 mod industrial;
 pub mod launch;

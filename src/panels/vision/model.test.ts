@@ -316,13 +316,15 @@ describe("standIns", () => {
 });
 
 describe("external detector", () => {
-  const info = (job: string | null, name: string): ExternalDetectorInfo => ({
+  const info = (job: string, name: string): ExternalDetectorInfo => ({
     job,
+    jobName: job,
+    url: "http://127.0.0.1:52011",
+    ready: true,
     name,
-    connectedMs: 0,
     sent: 0,
     answered: 0,
-    stale: 0,
+    failed: 0,
     lastMs: null,
     classes: [
       { type: 0, label: "bottle" },
@@ -332,12 +334,10 @@ describe("external detector", () => {
   });
   const job = withDetector({ ...emptyJob("Cans"), id: "j" }, NEW_DETECTOR);
 
-  it("a job is served by its own detector first, else by one serving every job", () => {
-    const all = info(null, "any");
-    const own = info(" cans ", "own");
-    expect(detectorFor(job, { address: "127.0.0.1:8844", error: null, detectors: [all, own] })?.name).toBe("own");
-    expect(detectorFor(job, { address: null, error: null, detectors: [info("Other", "x"), all] })?.name).toBe("any");
-    expect(detectorFor(job, { address: null, error: null, detectors: [info("Other", "x")] })).toBeNull();
+  it("each job has its own detector", () => {
+    expect(detectorFor(job, { detectors: [info("other", "x"), info("j", "own")] })?.name).toBe("own");
+    expect(detectorFor(job, { detectors: [info("other", "x")] })).toBeNull();
+    expect(detectorFor(job, null)).toBeNull();
   });
 
   it("lists the types reported, seen and taken, and makes parts for them", () => {
@@ -348,7 +348,7 @@ describe("external detector", () => {
     const withParts = { ...job, parts: [bottle, off] };
     const found = [{ part: 1 } as FoundPart, { part: 1 } as FoundPart];
     const ignored = [{ type: 7, label: "can", confidence: 0.9, u: 0, v: 0, width: 1, length: 1, angle: null, why: "noPart" as const }];
-    const rows = detectorTypes(withParts, info(null, "d"), found, ignored);
+    const rows = detectorTypes(withParts, info("j", "d"), found, ignored);
     expect(rows.map((r) => [r.type, r.label, r.part?.id ?? null, r.seen])).toEqual([
       [0, "bottle", 1, 2],
       [2, null, 2, 0],

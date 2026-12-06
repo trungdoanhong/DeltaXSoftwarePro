@@ -196,11 +196,16 @@ export interface Api {
   // ── vision ──
   /** Cameras, calibrations and vision jobs of the open project. */
   visionState(): Promise<VisionState>;
-  /** External detectors connected now, and the address they connect to. */
+  /** The external detectors of the open project's jobs, and those the app runs. */
   visionDetectors(): Promise<ExternalState>;
   /** The operator allows the command a job starts its detector with, on this computer (not
    *  in the project); it starts at once. Only from the app's own UI, never AI control. */
   visionAllowDetector(job: string): Promise<ExternalState>;
+  /** A detector to start from: `detectors/detector.py` (+ its helper) written into the project
+   *  folder, set as the job's command, allowed and started. Only from the app's own UI. */
+  visionCreateDetector(job: string): Promise<VisionJob>;
+  /** Save the picture the job's detector would get now into the project's detectors/samples/; its path there. */
+  visionSaveDetectorSample(job: string): Promise<string>;
   /** The operator starts or stops the detector the app runs for a job. */
   visionRunDetector(job: string, on: boolean): Promise<ExternalState>;
   /** Create a job (empty `id`) or replace one. */
@@ -371,6 +376,8 @@ export const api: Api = {
   visionState: () => invoke("vision_state"),
   visionDetectors: () => invoke("vision_detectors"),
   visionAllowDetector: (job) => invoke("vision_allow_detector", { job }),
+  visionCreateDetector: (job) => invoke("vision_create_detector", { job }),
+  visionSaveDetectorSample: (job) => invoke("vision_save_detector_sample", { job }),
   visionRunDetector: (job, on) => invoke("vision_run_detector", { job, on }),
   visionSaveJob: (job) => invoke("vision_save_job", { job }),
   visionDeleteJob: (id) => invoke("vision_delete_job", { id }),

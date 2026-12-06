@@ -517,6 +517,16 @@
 .vis-launch[data-state="running"] {
   border-color: var(--success);
 }
+/* Where the detector comes from: a button and what it does, per row. */
+.vis-ways {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap-sm) var(--gap-md);
+}
+.vis-ways .btn {
+  justify-content: flex-start;
+}
 .vis-launch textarea {
   resize: vertical;
   min-height: 3em;

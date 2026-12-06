@@ -24,7 +24,7 @@ pub type BeltDrive = Arc<dyn Fn(tokio::time::Instant) -> Option<f64> + Send + Sy
 pub type CameraSource = Arc<dyn Fn(tokio::time::Instant) -> Frame + Send + Sync>;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
@@ -103,9 +103,8 @@ pub struct VisionService {
     files: Mutex<HashMap<String, PictureFile>>,
     /// Cameras drawn by virtual cells: id → (name, source).
     virtual_cameras: Mutex<Vec<(String, String, CameraSource)>>,
-    /// The DXV1 server external detectors connect to, started once a job needs it.
-    external: external::Hub,
-    detector_port: AtomicU16,
+    /// What the app knows of the jobs' external detectors.
+    external: external::Detectors,
     /// The detectors the app starts itself (`detector.start`), once allowed on this computer.
     launcher: crate::launch::Launcher,
     #[cfg(feature = "camera")]
@@ -132,8 +131,7 @@ impl VisionService {
             last: Mutex::new(HashMap::new()),
             files: Mutex::new(HashMap::new()),
             virtual_cameras: Mutex::new(Vec::new()),
-            external: external::Hub::new(),
-            detector_port: AtomicU16::new(external::DEFAULT_PORT),
+            external: external::Detectors::new(),
             launcher: crate::launch::Launcher::new(),
             #[cfg(feature = "camera")]
             cameras: crate::camera::Cameras::default(),
@@ -222,12 +220,8 @@ impl VisionService {
         for setup in &mut inner.stored.setups {
             setup.calibration = calib::solved(setup.calibration.clone());
         }
-        let wants_detectors = inner.stored.jobs.iter().any(|j| j.detector.is_some());
         drop(inner);
         self.last.lock().clear();
-        if wants_detectors {
-            self.listen_for_detectors();
-        }
         self.launch_detectors();
     }
 
@@ -244,8 +238,42 @@ impl VisionService {
             let inner = self.inner.lock();
             (inner.dir.clone(), inner.stored.jobs.clone())
         };
-        let port = self.external.port();
-        self.launcher.sync(dir.as_deref(), &jobs, port);
+        self.launcher.sync(dir.as_deref(), &jobs);
+    }
+
+    /// The jobs with an external detector, and where the app asks each one: its address, or
+    /// the port of the command the app starts.
+    fn detector_jobs(&self, jobs: &[VisionJob]) -> Vec<external::Job> {
+        jobs.iter()
+            .filter_map(|job| {
+                let Some(Detector::External(detector)) = &job.detector else {
+                    return None;
+                };
+                let url = match detector.url.as_deref() {
+                    Some(url) => crate::http::Url::parse(url).ok(),
+                    None if detector.start.is_some() => {
+                        self.launcher.port_of(&job.id).map(|port| crate::http::Url {
+                            host: "127.0.0.1".into(),
+                            port,
+                            base: String::new(),
+                        })
+                    }
+                    None => None,
+                };
+                Some(external::Job {
+                    id: job.id.clone(),
+                    name: job.name.clone(),
+                    url,
+                })
+            })
+            .collect()
+    }
+
+    fn external_state(&self, jobs: &[VisionJob]) -> ExternalState {
+        ExternalState {
+            detectors: self.external.state(&self.detector_jobs(jobs)),
+            runs: self.launcher.runs(),
+        }
     }
 
     /// The operator allows the start command of `job` on this computer; it starts at once.
@@ -267,19 +295,94 @@ impl VisionService {
             )));
         };
         self.launcher.allow(&dir, start)?;
-        self.listen_for_detectors();
         Ok(self.detectors())
     }
 
     /// The operator starts (`on`) or stops the detector the app runs for `job`.
     pub fn run_detector(&self, job: &str, on: bool) -> Result<ExternalState> {
-        if on {
-            self.listen_for_detectors();
-        }
         let id = self.job(job)?.id;
         self.launch_detectors();
-        self.launcher.set_running(&id, on, self.external.port())?;
+        self.launcher.set_running(&id, on)?;
         Ok(self.detectors())
+    }
+
+    /// A detector to start from, for `job`: `detectors/detector.py` (one box in the middle,
+    /// with how to write your own) and its helper `deltax_detector.py` in the project folder
+    /// (files already there are kept), run by the app with Python. The operator asked for it
+    /// on this computer: it is allowed and starts at once.
+    pub fn create_detector(&self, job: &str) -> Result<VisionJob> {
+        let mut found = self.job(job)?;
+        let dir = self
+            .inner
+            .lock()
+            .dir
+            .clone()
+            .ok_or_else(|| Error::invalid("no project is open"))?;
+        let Some(Detector::External(detector)) = &mut found.detector else {
+            return Err(Error::invalid(format!(
+                "Vision job \"{}\" finds its parts itself: choose \"External detector\" first.",
+                found.name
+            )));
+        };
+        let folder = dir.join(DETECTOR_FOLDER);
+        std::fs::create_dir_all(folder.join(SAMPLE_FOLDER))?;
+        for (name, text) in [
+            ("deltax_detector.py", DETECTOR_HELPER),
+            ("detector.py", DETECTOR_TEMPLATE),
+            // What an AI coding assistant opened in the folder reads first (Codex and others:
+            // AGENTS.md; Claude Code: CLAUDE.md, which points to it).
+            ("AGENTS.md", DETECTOR_AGENTS),
+            ("CLAUDE.md", DETECTOR_CLAUDE),
+        ] {
+            let path = folder.join(name);
+            if !path.exists() {
+                std::fs::write(&path, text)?;
+            }
+        }
+        let start = DetectorStart {
+            command: if cfg!(windows) { "python" } else { "python3" }.into(),
+            args: vec!["detector.py".into()],
+            folder: Some(DETECTOR_FOLDER.into()),
+            env: Default::default(),
+        };
+        detector.start = Some(start.clone());
+        detector.url = None;
+        let saved = self.save_job(found)?;
+        self.launcher.allow(&dir, &start)?;
+        self.launch_detectors();
+        Ok(saved)
+    }
+
+    /// Save the picture `job`'s detector would get now (its search area, at most its
+    /// *Send pictures at most* wide, a JPEG) into the project's `detectors/samples/`, to try a
+    /// detector on it without the app (`python3 detector.py --try`). Returns the file's path in
+    /// the project, with `/`.
+    pub fn save_detector_sample(&self, job: &str, tool: Option<[f64; 2]>) -> Result<String> {
+        let found = self.job(job)?;
+        let Some(Detector::External(detector)) = &found.detector else {
+            return Err(Error::invalid(format!(
+                "Vision job \"{}\" finds its parts itself: choose \"External detector\" first.",
+                found.name
+            )));
+        };
+        let dir = self
+            .inner
+            .lock()
+            .dir
+            .clone()
+            .ok_or_else(|| Error::invalid("no project is open"))?;
+        let detector = detector.clone();
+        let (job, _, shot) = self.shoot(job, tool)?;
+        let (_, picture) = detector_picture(&shot.frame, &job, &detector)?;
+        let folder = dir.join(DETECTOR_FOLDER).join(SAMPLE_FOLDER);
+        std::fs::create_dir_all(&folder)?;
+        let stem = file_stem(&job.name);
+        let name = (1..)
+            .map(|n| format!("{stem}-{n}.jpg"))
+            .find(|name| !folder.join(name).exists())
+            .unwrap_or_default();
+        std::fs::write(folder.join(&name), picture.jpeg)?;
+        Ok(format!("{DETECTOR_FOLDER}/{SAMPLE_FOLDER}/{name}"))
     }
 
     /// Stop every detector the app started (the app quits).
@@ -287,47 +390,11 @@ impl VisionService {
         self.launcher.stop_all();
     }
 
-    /// The port external detectors connect to (default 8844, as Delta X Software). Takes
-    /// effect when the server starts (0: any free port, for tests).
-    pub fn use_detector_port(&self, port: u16) {
-        self.detector_port.store(port, Ordering::Relaxed);
-    }
-
-    /// Start the DXV1 server (once). A port another program holds is shown in the state.
-    pub fn listen_for_detectors(&self) -> Option<u16> {
-        match self
-            .external
-            .listen(self.detector_port.load(Ordering::Relaxed))
-        {
-            Ok(port) => Some(port),
-            Err(e) => {
-                tracing::warn!("{}", e.message);
-                None
-            }
-        }
-    }
-
-    /// The external detectors connected now, and where they connect. While a job of the open
-    /// project uses one, a server that could not start (port taken) is tried again.
+    /// The external detectors of the open project's jobs, and those the app runs.
     pub fn detectors(&self) -> ExternalState {
-        let wanted = self
-            .inner
-            .lock()
-            .stored
-            .jobs
-            .iter()
-            .any(|j| j.detector.is_some());
-        if wanted && self.external.address().is_none() {
-            // Quietly: the panel asks every second or so; the state carries the reason.
-            let _ = self
-                .external
-                .listen(self.detector_port.load(Ordering::Relaxed));
-        }
         self.launch_detectors();
-        ExternalState {
-            runs: self.launcher.runs(),
-            ..self.external.state()
-        }
+        let jobs = self.inner.lock().stored.jobs.clone();
+        self.external_state(&jobs)
     }
 
     pub fn state(&self) -> VisionState {
@@ -399,7 +466,7 @@ impl VisionService {
             jobs: inner.stored.jobs.clone(),
             practice_board: self.practice_board_shown(),
             camera_settings: inner.stored.camera_settings.clone(),
-            external: self.external.state(),
+            external: self.external_state(&inner.stored.jobs),
         }
     }
 
@@ -532,6 +599,14 @@ impl VisionService {
                 0.5
             };
             detector.max_image_width = detector.max_image_width.map(|w| w.max(64));
+            detector.url = match detector.url.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(url) => Some(
+                    crate::http::Url::parse(url)
+                        .map_err(|why| Error::invalid(format!("The detector's address {why}.")))?
+                        .to_string(),
+                ),
+            };
         }
         for part in &mut job.parts {
             if part.id == 0 || seen.contains(&part.id) {
@@ -614,9 +689,6 @@ impl VisionService {
         }
         save(&inner)?;
         drop(inner);
-        if job.detector.is_some() {
-            self.listen_for_detectors();
-        }
         self.launch_detectors();
         Ok(job)
     }
@@ -1199,29 +1271,25 @@ impl VisionService {
         shot: &Shot,
         job: &VisionJob,
         detector: &ExternalDetector,
-        for_program: bool,
+        _for_program: bool,
     ) -> Result<(Vec<FoundPart>, Vec<IgnoredObject>)> {
-        self.listen_for_detectors();
-        let frame = &shot.frame;
-        let window = detect::Window::of(frame, job.region.as_ref(), detect::job_scale(frame, job));
-        let mut picture = frame.crop(window.x0, window.y0, window.x1, window.y1);
-        if let Some(max) = detector.max_image_width {
-            picture = picture.scaled_down(max);
-        }
-        let jpeg = picture.to_jpeg(90)?;
+        let (window, picture) = detector_picture(&shot.frame, job, detector)?;
+        let jpeg = &picture.jpeg;
         let request = external::Request {
             job: &job.name,
-            frame_id: shot.frame_id,
-            for_program,
-            jpeg: &jpeg,
+            jpeg,
             width: picture.width,
             height: picture.height,
-            region: window,
-            scale: picture.width as f64 / window.width().max(1) as f64,
-            captured_ms: shot.captured_ms,
         };
         let timeout = std::time::Duration::from_millis(detector.timeout_ms.max(1) as u64);
-        let objects = self.external.ask(&request, timeout)?;
+        let target = self
+            .detector_jobs(std::slice::from_ref(job))
+            .pop()
+            .ok_or_else(|| Error::internal("the job has no external detector"))?;
+        let objects = self
+            .external
+            .ask(&target, &request, timeout)
+            .map_err(|e| self.with_run_hint(job, e))?;
         Ok(external::to_found(
             &objects,
             job,
@@ -1230,6 +1298,107 @@ impl VisionService {
             detector.min_confidence,
         ))
     }
+
+    /// A detector that does not answer, when the app is the one to run it: why it does not.
+    fn with_run_hint(&self, job: &VisionJob, mut error: Error) -> Error {
+        if error.code != ErrorCode::NotConnected {
+            return error;
+        }
+        let Some(run) = self.launcher.runs().into_iter().find(|r| r.job == job.id) else {
+            return error;
+        };
+        let hint = match run.state {
+            DetectorRunState::NeedsApproval => {
+                "The app has not started it: its command is not allowed on this computer yet (Vision, step Parts)."
+                    .to_string()
+            }
+            DetectorRunState::Stopped => {
+                "The app has not started it: it was stopped (Vision, step Parts).".to_string()
+            }
+            DetectorRunState::Failed => format!(
+                "The app could not keep it running: {}",
+                run.problem.unwrap_or_default()
+            ),
+            DetectorRunState::Restarting => "It ended and is starting again.".to_string(),
+            DetectorRunState::Running => match run.started_ms {
+                Some(at) if now_ms().saturating_sub(at) < 60_000 => {
+                    "It was started a moment ago and may still be loading its model.".to_string()
+                }
+                _ => return error,
+            },
+        };
+        error.message = format!("{} {hint}", error.message);
+        error
+    }
+}
+
+/// What an external detector is sent for `frame`: the job's search area, scaled down to the
+/// detector's widest picture, as a JPEG. First: where it is in the frame.
+fn detector_picture(
+    frame: &Frame,
+    job: &VisionJob,
+    detector: &ExternalDetector,
+) -> Result<(detect::Window, SentPicture)> {
+    let window = detect::Window::of(frame, job.region.as_ref(), detect::job_scale(frame, job));
+    let mut picture = frame.crop(window.x0, window.y0, window.x1, window.y1);
+    if let Some(max) = detector.max_image_width {
+        picture = picture.scaled_down(max);
+    }
+    Ok((
+        window,
+        SentPicture {
+            jpeg: picture.to_jpeg(90)?,
+            width: picture.width,
+            height: picture.height,
+        },
+    ))
+}
+
+struct SentPicture {
+    jpeg: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+/// A job's name as a file name: letters and digits, the rest as `-`.
+fn file_stem(name: &str) -> String {
+    let stem: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let stem = stem
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if stem.is_empty() {
+        "picture".into()
+    } else {
+        stem.chars().take(40).collect()
+    }
+}
+
+/// Where [`VisionService::create_detector`] puts a new detector, in the project folder.
+const DETECTOR_FOLDER: &str = "detectors";
+/// Pictures saved for trying a detector, in [`DETECTOR_FOLDER`].
+const SAMPLE_FOLDER: &str = "samples";
+const DETECTOR_HELPER: &str = include_str!("../../../examples/detectors/deltax_detector.py");
+const DETECTOR_TEMPLATE: &str = include_str!("../../../examples/detectors/my_detector.py");
+const DETECTOR_AGENTS: &str = include_str!("../../../examples/detectors/template/AGENTS.md");
+const DETECTOR_CLAUDE: &str = include_str!("../../../examples/detectors/template/CLAUDE.md");
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// `found` with robot coordinates when there is a calibration.
@@ -1294,6 +1463,21 @@ mod tests {
             camera: Some(SIM_CAMERA.to_string()),
             ..VisionJob::default()
         }
+    }
+
+    #[test]
+    fn sample_pictures_are_named_after_the_job() {
+        assert_eq!(file_stem("  Phân loại / màu 2 "), "phân-loại-màu-2");
+        assert_eq!(file_stem("YOLO Mac"), "yolo-mac");
+        assert_eq!(file_stem("///"), "picture");
+        let dir = tempfile::tempdir().unwrap();
+        let vision = VisionService::new();
+        vision.open(dir.path());
+        let plain = vision.save_job(job("Plain")).unwrap();
+        // A job that finds its parts itself has no detector to try.
+        let refused = vision.save_detector_sample(&plain.id, None).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::InvalidArgument);
+        assert!(!dir.path().join("detectors").exists());
     }
 
     #[test]

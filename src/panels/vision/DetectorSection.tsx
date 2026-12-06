@@ -1,7 +1,8 @@
-// Parts step, external detector: how the job finds its parts, whether its detector is
-// connected, the types of object it reports (each one can become a part) and its settings.
-// The detector itself runs outside the app and connects over DXV1. OWNER: ui-vision.
-import { IconCamera, IconCopy, IconFolder, IconPlayerPlay, IconPlayerStop, IconPlus, IconTerminal2 } from "@tabler/icons-react";
+// Parts step, external detector: how the job finds its parts, where its detector is and
+// whether it answers, the types of object it reports (each one can become a part) and its
+// settings. The detector is a small web server outside the app (the Delta X Detector API):
+// the app sends it each picture. OWNER: ui-vision.
+import { IconCamera, IconCopy, IconFileCode, IconFolder, IconPhoto, IconPlayerPlay, IconPlayerStop, IconPlus, IconTerminal2, IconWorld } from "@tabler/icons-react";
 import { useState } from "react";
 import { api } from "../../api";
 import type { Detector, DetectorRun, DetectorStart, ExternalDetectorInfo, ExternalState, VisionJob } from "../../api/types";
@@ -75,59 +76,227 @@ export function MethodSwitch({ job, saveJob }: { job: VisionJob; saveJob: (job: 
 }
 
 interface StatusProps {
-  job: VisionJob;
-  external: ExternalState | null;
-  /** The detector serving this job, if one is connected. */
+  /** What the app knows of this job's detector. */
   info: ExternalDetectorInfo | null;
-  /** Why the last picture could not be searched (a timeout, a broken answer…). */
+  /** Why the last picture could not be searched (a timeout, an error of the detector…). */
   problem: string | null;
   shoot: () => void;
   canShoot: boolean;
 }
 
-/** Connected or not; when not, where to connect and how. */
-export function DetectorStatus({ job, external, info, problem, shoot, canShoot }: StatusProps) {
+/** Whether the detector answers, where the app asks it, how it went. Nothing before it has an address. */
+export function DetectorStatus({ info, problem, shoot, canShoot }: StatusProps) {
   const t = useT();
-  const address = external?.address ?? null;
-  const port = address?.split(":").pop() ?? "8844";
-  const example = `python yolov8_detect.py --host 127.0.0.1 --port ${port}`;
+  if (!info?.url) return null;
   return (
-    <div className="card vis-detector" data-state={info ? "on" : "off"}>
-      {info ? (
-        <>
-          <div className="row vis-wrap">
-            <span className="chip ok">{t("vision.detector.connected", { name: info.name ?? t("vision.detector.unnamed") })}</span>
-            <span className="small muted">{info.job ? t("vision.detector.forJob") : t("vision.detector.forAll")}</span>
-          </div>
-          <span className="small mono">
-            {t("vision.detector.counts", { sent: info.sent, answered: info.answered, stale: info.stale })}
-            {info.lastMs != null ? ` · ${t("vision.detector.lastMs", { ms: Math.round(info.lastMs) })}` : ""}
-          </span>
-          {info.problem ? <p className="vis-note warn">{info.problem}</p> : null}
-          {problem && problem !== info.problem ? <p className="vis-note warn">{problem}</p> : null}
-        </>
-      ) : external?.error ? (
-        <p className="vis-note warn">{external.error}</p>
-      ) : (
-        <>
-          <div className="row">
-            <span className="chip">{address ? t("vision.detector.notConnected") : t("vision.detector.opening")}</span>
-          </div>
-          {address ? (
-            <>
-              <span className="small">{t("vision.detector.connectTo")}</span>
-              <CopyLine text={address} />
-              <span className="small">{t("vision.detector.example")}</span>
-              <CopyLine text={example} />
-              <span className="small faint">{t("vision.detector.ownJob", { name: job.name })}</span>
-            </>
-          ) : null}
-        </>
-      )}
+    <div className="card vis-detector" data-state={info.ready ? "on" : "off"}>
+      <div className="row vis-wrap">
+        <span className={`chip ${info.ready ? "ok" : "warn"}`}>
+          {info.ready ? t("vision.detector.ready", { name: info.name ?? t("vision.detector.unnamed") }) : t("vision.detector.notReady")}
+        </span>
+      </div>
+      <span className="small">{t("vision.detector.at")}</span>
+      <CopyLine text={info.url} />
+      {info.sent > 0 ? (
+        <span className="small mono">
+          {t("vision.detector.counts", { sent: info.sent, answered: info.answered, failed: info.failed })}
+          {info.lastMs != null ? ` · ${t("vision.detector.lastMs", { ms: Math.round(info.lastMs) })}` : ""}
+        </span>
+      ) : null}
+      {info.problem ? <p className="vis-note warn">{info.problem}</p> : null}
+      {problem && problem !== info.problem ? <p className="vis-note warn">{problem}</p> : null}
       <div className="row">
         <button type="button" className="btn sm" disabled={!canShoot} onClick={shoot}>
           <IconCamera size={15} aria-hidden />
           {t("vision.detector.shoot")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Save the picture the detector gets, to try a detector (or let an AI assistant try one) without the app. */
+export function DetectorSamples({ job }: { job: VisionJob }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  if (!job.detector || !job.camera) return null;
+  const save = async () => {
+    setBusy(true);
+    try {
+      setSaved(await api.visionSaveDetectorSample(job.id));
+    } catch (e) {
+      ui.toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="card vis-launch">
+      <span className="label">{t("vision.detector.samples")}</span>
+      <p className="small faint">{t("vision.detector.samplesHint")}</p>
+      <div className="row vis-wrap">
+        <button type="button" className="btn sm" disabled={busy} onClick={() => void save()}>
+          <IconPhoto size={15} aria-hidden />
+          {t("vision.detector.sample")}
+        </button>
+        {saved ? <span className="small mono">{t("vision.detector.sampleSaved", { path: saved })}</span> : null}
+      </div>
+    </div>
+  );
+}
+
+interface WhereProps {
+  job: VisionJob;
+  run: DetectorRun | null;
+  saveJobNow: (job: VisionJob) => Promise<VisionJob | null>;
+  setExternal: (state: ExternalState) => void;
+}
+
+/**
+ * Where the job's detector is. Not set yet: a sample the app writes and runs, a command of
+ * the operator's own, or the address of one that runs elsewhere. Then: its address, and the
+ * command the app runs it with.
+ */
+export function DetectorWhere({ job, run, saveJobNow, setExternal }: WhereProps) {
+  const t = useT();
+  const detector = job.detector;
+  const [choice, setChoice] = useState<"command" | "address" | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!detector) return null;
+  const url = detector.url ?? null;
+  const start = detector.start ?? null;
+
+  const create = async () => {
+    setBusy(true);
+    try {
+      const made = await api.visionCreateDetector(job.id);
+      await saveJobNow(made);
+      setExternal(await api.visionDetectors());
+    } catch (e) {
+      ui.toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (choice === "address" || (choice === null && url !== null)) {
+    return (
+      <AddressCard
+        url={url}
+        editingAtFirst={choice === "address"}
+        onSave={async (next) => {
+          const saved = await saveJobNow({ ...job, detector: { ...detector, url: next } });
+          if (saved) setChoice(null);
+          return Boolean(saved);
+        }}
+        onCancel={() => setChoice(null)}
+      />
+    );
+  }
+  if (choice === "command" || start) {
+    return <DetectorLaunch job={job} run={run} saveJobNow={saveJobNow} setExternal={setExternal} editingAtFirst={choice === "command"} onClose={() => setChoice(null)} />;
+  }
+  return (
+    <div className="card vis-launch">
+      <span className="label">{t("vision.detector.where")}</span>
+      <p className="vis-note">{t("vision.detector.whereHint")}</p>
+      <div className="vis-ways">
+        <button type="button" className="btn sm primary" disabled={busy} onClick={() => void create()}>
+          <IconFileCode size={15} aria-hidden />
+          {t("vision.detector.create")}
+        </button>
+        <span className="small faint">{t("vision.detector.createHint")}</span>
+        <button type="button" className="btn sm" disabled={busy} onClick={() => setChoice("command")}>
+          <IconTerminal2 size={15} aria-hidden />
+          {t("vision.detector.useCommand")}
+        </button>
+        <span className="small faint">{t("vision.detector.useCommandHint")}</span>
+        <button type="button" className="btn sm" disabled={busy} onClick={() => setChoice("address")}>
+          <IconWorld size={15} aria-hidden />
+          {t("vision.detector.useAddress")}
+        </button>
+        <span className="small faint">{t("vision.detector.useAddressHint")}</span>
+      </div>
+    </div>
+  );
+}
+
+interface AddressProps {
+  url: string | null;
+  editingAtFirst: boolean;
+  /** Saves the address (`null`: none); true when it was saved. */
+  onSave: (url: string | null) => Promise<boolean>;
+  onCancel: () => void;
+}
+
+/** The address of a detector that runs on its own (on another computer, or started by hand). */
+function AddressCard({ url, editingAtFirst, onSave, onCancel }: AddressProps) {
+  const t = useT();
+  const [editing, setEditing] = useState(editingAtFirst || url === null);
+  const [text, setText] = useState(url ?? "");
+  const [saving, setSaving] = useState(false);
+  const save = async (next: string | null) => {
+    setSaving(true);
+    try {
+      if (await onSave(next)) setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (!editing && url) {
+    return (
+      <div className="card vis-launch">
+        <span className="label">{t("vision.detector.address")}</span>
+        <code className="mono">{url}</code>
+        <div className="row vis-wrap">
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => {
+              setText(url);
+              setEditing(true);
+            }}
+          >
+            {t("vision.detector.change")}
+          </button>
+          <button type="button" className="btn ghost sm" disabled={saving} onClick={() => void save(null)}>
+            {t("vision.detector.removeAddress")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="card vis-launch">
+      <label className="label" htmlFor="vis-detector-url">
+        {t("vision.detector.address")}
+      </label>
+      <input
+        id="vis-detector-url"
+        className="input mono"
+        type="text"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder="http://192.168.1.50:8000"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <p className="small faint">{t("vision.detector.addressHint")}</p>
+      <div className="row vis-wrap">
+        <button type="button" className="btn sm primary" disabled={saving || !text.trim()} onClick={() => void save(text.trim())}>
+          {t("vision.detector.save")}
+        </button>
+        <button
+          type="button"
+          className="btn ghost sm"
+          disabled={saving}
+          onClick={() => {
+            if (url) setEditing(false);
+            onCancel();
+          }}
+        >
+          {t("vision.launch.cancel")}
         </button>
       </div>
     </div>
@@ -257,6 +426,10 @@ interface LaunchProps {
   /** Save now and say how it went (null: it failed, and the toast said why). */
   saveJobNow: (job: VisionJob) => Promise<VisionJob | null>;
   setExternal: (state: ExternalState) => void;
+  /** Open with the command editor (the operator chose to enter a command). */
+  editingAtFirst?: boolean;
+  /** The editor closed without a command. */
+  onClose?: () => void;
 }
 
 const RUN_CHIP = { needsApproval: "warn", running: "ok", restarting: "warn", stopped: "", failed: "bad" } as const;
@@ -266,10 +439,14 @@ const RUN_CHIP = { needsApproval: "warn", running: "ok", restarting: "warn", sto
  * it runs, its last lines of output. A command that came with the project runs only once the
  * operator allowed it here.
  */
-export function DetectorLaunch({ job, run, saveJobNow, setExternal }: LaunchProps) {
+export function DetectorLaunch({ job, run, saveJobNow, setExternal, editingAtFirst = false, onClose }: LaunchProps) {
   const t = useT();
   const start = job.detector?.start ?? null;
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(editingAtFirst);
+  const close = () => {
+    setEditing(false);
+    onClose?.();
+  };
   const [busy, setBusy] = useState(false);
   const act = async (call: () => Promise<ExternalState>) => {
     setBusy(true);
@@ -287,18 +464,18 @@ export function DetectorLaunch({ job, run, saveJobNow, setExternal }: LaunchProp
       <StartEditor
         start={start ?? NEW_START}
         isNew={!start}
-        onCancel={() => setEditing(false)}
+        onCancel={close}
         onRemove={
           start
             ? async () => {
-                if (await saveJobNow(withStart(job, null))) setEditing(false);
+                if (await saveJobNow(withStart(job, null))) close();
               }
             : null
         }
         onSave={async (next) => {
           const saved = await saveJobNow(withStart(job, next));
           if (!saved) return;
-          setEditing(false);
+          close();
           // Typed here by the operator, on this computer: that is the permission.
           await act(() => api.visionAllowDetector(saved.id));
         }}
@@ -306,20 +483,7 @@ export function DetectorLaunch({ job, run, saveJobNow, setExternal }: LaunchProp
     );
   }
 
-  if (!start) {
-    return (
-      <div className="card vis-launch">
-        <span className="label">{t("vision.launch.title")}</span>
-        <p className="vis-note">{t("vision.launch.none")}</p>
-        <div className="row">
-          <button type="button" className="btn sm" onClick={() => setEditing(true)}>
-            <IconTerminal2 size={15} aria-hidden />
-            {t("vision.launch.set")}
-          </button>
-        </div>
-      </div>
-    );
-  }
+  if (!start) return null;
 
   const state = run?.state ?? "needsApproval";
   const line = run?.commandLine ?? joinArgs([start.command, ...start.args]);

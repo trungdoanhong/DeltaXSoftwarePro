@@ -4,7 +4,7 @@ Each --find gives a detector type and a colour. Every patch of that colour big e
 reported with its centre, its long and short side and its direction.
 
     python color_detect.py --find 0=red --find 1=blue
-    python color_detect.py --find 0=red --min-area 150 --job "Job 1"
+    python color_detect.py --find 0=red --min-area 150 --port 9000
 
 Colours: red, orange, yellow, green, cyan, blue, purple, white, black.
 
@@ -14,15 +14,11 @@ most" to 640 px in the detector settings of the job, or use OpenCV for more.
 """
 
 import argparse
-import io
 import math
 
-import dxv1
+import PIL  # noqa: F401  Pillow, for picture.image(): fails here at once when missing
 
-try:
-    from PIL import Image
-except ImportError:  # say what to do instead of a stack trace
-    raise SystemExit("color_detect.py needs Pillow: python -m pip install pillow")
+import deltax_detector as dx
 
 # Hue in degrees (0–360), saturation and value in 0–255.
 COLOURS = {
@@ -107,7 +103,7 @@ def measure(pixels, width):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    dxv1.add_arguments(parser)
+    dx.add_arguments(parser)
     parser.add_argument("--find", type=parse_find, action="append", required=True,
                         metavar="TYPE=COLOUR", help="a detector type and its colour (repeat)")
     parser.add_argument("--min-area", type=int, default=60,
@@ -115,7 +111,7 @@ def main():
     args = parser.parse_args()
 
     def find(picture):
-        image = Image.open(io.BytesIO(picture.jpeg())).convert("RGB")
+        image = picture.image()
         k = min(1.0, WORK_WIDTH / image.width)
         if k < 1.0:
             image = image.resize((max(1, round(image.width * k)), max(1, round(image.height * k))))
@@ -128,12 +124,12 @@ def main():
             for pixels in patches(mask, image.width, image.height,
                                   max(1, int(args.min_area / (back * back)))):
                 cx, cy, w, h, angle = measure(pixels, image.width)
-                found.append(dxv1.box(type_, (cx + 0.5) * back, (cy + 0.5) * back,
-                                      w * back, h * back, angle, 1.0, colour))
+                found.append(dx.rbox(type_, (cx + 0.5) * back, (cy + 0.5) * back,
+                                     w * back, h * back, angle, confidence=1.0, label=colour))
         return found
 
     classes = {type_: colour for type_, colour in args.find}
-    dxv1.serve(find, args.host, args.port, args.job, name="Colour detector", classes=classes)
+    dx.serve(find, name="Colour detector", classes=classes, host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

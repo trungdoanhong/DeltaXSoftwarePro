@@ -692,8 +692,14 @@ async fn the_programs_in_the_guide_have_no_problems() {
         .expect("the section on several robots");
     let section = &guide[from..];
     let section = &section[..section.find("\n---\n").expect("the section's end")];
-    // Every second piece between the fences is a program.
-    let programs: Vec<&str> = section.split("```").skip(1).step_by(2).collect();
+    // Every second piece between the fences is a block; those without a language are
+    // programs (the external detector's sample is Python).
+    let programs: Vec<&str> = section
+        .split("```")
+        .skip(1)
+        .step_by(2)
+        .filter(|block| block.starts_with('\n'))
+        .collect();
     assert_eq!(programs.len(), 3, "look, pick, and the older form");
     for program in programs {
         let found = engine.gscript_validate(program);

@@ -738,14 +738,12 @@ off, then with two.**
 
 When parts do not stand out by colour or brightness (mixed products, printed boxes, parts on
 a busy background), a program outside the app can find them: a YOLO model in Python, an
-OpenCV script, a C# or C++ program. The app sends it the picture of the job's search area;
-it answers with what it sees, in pixels of that picture. Everything else stays the app's,
-exactly as for parts it finds itself: calibration to robot millimetres, pick order, **At
-most**, conveyors, several robots on one belt, and `detect()` / `readDetection()` in
-programs. A detector only reports positions; it never moves anything.
-
-Detectors written for Delta X Software's *External Vision* connect without changes: the app
-listens on the same address, **127.0.0.1:8844**, and speaks the same protocol (DXV1).
+OpenCV script, a C# or C++ program. The detector is a small web server: the app sends it the
+picture of the job's search area and it answers with what it sees, in pixels of that
+picture. Everything else stays the app's, exactly as for parts it finds itself: calibration
+to robot millimetres, pick order, **At most**, conveyors, several robots on one belt, and
+`detect()` / `readDetection()` in programs. A detector only reports positions; it never
+moves anything.
 
 **Set it up**
 
@@ -753,18 +751,26 @@ listens on the same address, **127.0.0.1:8844**, and speaks the same protocol (D
 2. In step **Parts**, choose **Find parts with: External detector**. A job finds its parts
    one way only: switching deletes the parts it has (the app asks first). To use both, make
    two jobs on the same camera.
-3. Start your detector so that it connects to the address shown, for example
-   `python yolov8_detect.py --model best.pt --host 127.0.0.1 --port 8844`, or let the app
-   start it (below). The box turns green: **Connected**, with the detector's name, how many
-   pictures it answered and how long the last answer took.
-4. Press **Take a picture and detect**. Every object the detector reports is drawn on the
+3. Under **Where is the detector?**, choose one:
+   - **Create a detector to start from**: the app writes `detectors/detector.py` (and the
+     helper `deltax_detector.py` next to it) into the project folder and starts it with
+     Python. It reports one box in the middle of the picture, enough to try the whole way;
+     then open `detector.py` and write how to find your parts in `find()`, yourself or with
+     an AI assistant (see *Let an AI assistant write the detector* below).
+   - **Enter its command**: your own script, which the app starts while the project is open
+     (see *Let the app start the detector* below).
+   - **Enter its address**: a detector that runs on its own, started by hand or on another
+     computer (one with a GPU), for example `http://192.168.1.50:8000`.
+4. The box turns green, **Ready**, with the detector's name, the address the app asks it at,
+   how many pictures were sent, answered and failed, and how long the last answer took.
+5. Press **Take a picture and detect**. Every object the detector reports is drawn on the
    picture with its type and confidence. Objects no part takes yet are drawn grey and dashed.
-5. Under **Types the detector reports**, press **Add as part** on each type you want to
+6. Under **Types the detector reports**, press **Add as part** on each type you want to
    pick. The part gets the detector's label as its name and a colour; its **Type** (the
    number programs see) is the next free one, so it may differ from the detector's own
    number (YOLO counts from 0). You can also add a part for a type number by hand, before
-   the detector is connected.
-6. Steps **Output** and **Run** are the same as for any job.
+   the detector answers.
+7. Steps **Output** and **Run** are the same as for any job.
 
 Objects the detector reports are left out, drawn grey on the picture, when no part takes
 their type, when that part is switched off, or when they are less sure than **Confidence at
@@ -781,23 +787,22 @@ was (0–1).
 | Send pictures at most | Wider pictures are scaled down before they are sent (faster); the answer is scaled back. Empty: full size. |
 
 **Live** follows the detector's pace: a new picture is sent only once the answer to the last
-one is in. An answer that comes late, or for another picture, is dropped and counted; the
-app never uses an old answer.
-
-**Several detectors.** A detector that greets with `ExternalVision DXV1 job=<job name>`
-serves only that job, so each job can have its own. One detector without `job=` serves every
-job that has none of its own.
+one is in. Each job has its own detector, and a detector gets one picture at a time.
 
 **Let the app start the detector**
 
-In the box **Start the detector with the app**, press **Set the command** and give the
-command, its arguments, the folder it runs in (relative to the project folder) and any
-variables. `{host}` and `{port}` in the arguments become the address the app listens on.
-Press **Save and start**. From then on the app starts the detector whenever this project is
-open, starts it again if it ends (at most 3 times a minute, then it waits for you), and stops
-it when the project closes, the job is deleted or the app quits. The box shows whether it
-runs, why it stopped, and its last lines of output: look there first when it does not
-connect.
+Choose **Enter its command** and give the command, its arguments, the folder it runs in
+(relative to the project folder) and any variables. The app picks a free port each time it
+starts the detector: `{host}` and `{port}` in the arguments become that address
+(`127.0.0.1` and the port), and the detector also gets them as the variables
+`DELTAX_DETECTOR_HOST` and `DELTAX_DETECTOR_PORT` (with `DELTAX_JOB`, the job's name). Scripts
+built on `deltax_detector.py` read them by themselves. Press **Save and start**. From then on
+the app starts the detector whenever this project is open, starts it again if it ends (at
+most 3 times a minute, then it waits for you), and stops it when the project closes, the job
+is deleted or the app quits. The box shows whether it runs, why it stopped, and its last
+lines of output: look there first when it is not ready. When the detector stops because a
+Python module is missing, the box says which one and gives the command that installs it, for
+example `python3 -m pip install ultralytics`.
 
 A project is a folder or a file that can come from anyone, and a command in it is a program
 on your computer. So when a project you open wants to start a detector this computer has not
@@ -813,18 +818,63 @@ looks for the command in the usual places of Python (Homebrew, `~/.local/bin`, M
 Anaconda, pyenv). If it is still not found, write its full path, for example the `python` of
 your virtual environment.
 
+**Write your own detector.** In Python, copy `deltax_detector.py` next to your script and
+write a function that gets the picture and returns boxes:
+
+```python
+import deltax_detector as dx
+
+def find(picture):
+    image = picture.image()          # a Pillow image; picture.bgr() for OpenCV
+    # ... find the objects ...
+    return [dx.box(0, 120, 80, 200, 140, confidence=0.9, label="bottle")]
+
+dx.serve(find, name="My detector", classes={0: "bottle"})
+```
+
+**Try it without the app.** Under **Pictures to try a detector on**, press **Save a sample
+picture**: the app saves exactly what the detector gets (the search area, scaled down as
+set) into `detectors/samples/`. Save a few, with parts in different places. Then, in a
+terminal, in the `detectors` folder:
+
+```bash
+python3 detector.py --try
+```
+
+It runs `find()` on every picture in `samples/` (or on the pictures and folders you give
+after `--try`), prints each object it returned, says what the app would refuse and why, and
+draws the boxes into `detectors/tried/` (with Pillow). It ends with an error when `find()`
+failed or returned something the app refuses. When it looks right, stop and start the
+detector in step **Parts** so the app runs the new version.
+
+**Let an AI assistant write the detector.** **Create a detector to start from** also writes
+`AGENTS.md` and `CLAUDE.md` into `detectors/`: notes for AI coding assistants (Claude Code,
+Codex and others read them by themselves) on what `find()` gets and returns, the pixel
+coordinates and angles, the rules (load the model once, answer in time, which Python runs
+it) and how to test with `--try`. Save a few sample pictures, open the `detectors` folder in
+the assistant and say what to find, for example *"find the red and the blue caps; red is
+class 0, blue is class 1"*. It can run `--try` and look at the drawn pictures to check its
+own work. Read what it changed before you start the detector, and install what it asks for
+with the `pip install` command it gives.
+
+In any other language, answer two HTTP requests (the *Delta X Detector API*, described in
+[`examples/detectors/README.md`](../examples/detectors/README.md)): `GET /info` with the
+detector's name and classes, and `POST /detect` with a JPEG, answered with
+`{"objects": [{"class": 0, "box": [x1, y1, x2, y2], "confidence": 0.9}]}`.
+
 **Sample detectors.** The folder [`examples/detectors`](../examples/detectors) holds
-detectors to start from, with a description of the protocol for writing your own:
+detectors to start from:
 
 | File | What it does | Needs |
 |---|---|---|
+| `my_detector.py` | The template **Create a detector to start from** writes: one box in the middle, with what to change. | Python |
 | `center_box.py` | Reports one object in the middle of every picture: tries the whole way before your detector is ready. | Python |
 | `color_detect.py` | Finds coloured patches (`--find 0=red --find 1=blue`), with their direction. | Python, Pillow |
 | `yolov8_detect.py` | Runs a YOLO model (Ultralytics), plain or rotated boxes. | Python, Ultralytics |
 
-Copy them (all of them: they share `dxv1.py`) into a folder of your project, for example
-`detectors`, and set the command to `python yolov8_detect.py --model best.pt --host {host}
---port {port}` with folder `detectors`.
+Copy the one you want, with `deltax_detector.py`, into a folder of your project, for example
+`detectors`, and set the command to `python yolov8_detect.py --model best.pt` with folder
+`detectors`.
 
 ### Programs from Delta X Software 2
 
@@ -942,8 +992,8 @@ never change its own access. The speed limit applies to it too.
 | Vision: the camera is not in the list | Plug it in and press the refresh button next to the camera list. Close other programs that use the camera. |
 | Vision: "not allowed to use the camera" | Allow Delta X Software Pro under the system's privacy settings for the camera (macOS: System Settings → Privacy & Security → Camera), then press **Try again**. |
 | Vision finds nothing, or finds too much | Step **Parts**: teach the part again with a tighter box, or open **Fine-tune**. Even light and a plain background of another colour help most. |
-| Vision: the external detector does not connect | Is it running, and connecting to the address in step **Parts**? "Port 8844 is in use": another program holds the port; close Delta X Software or the other program, the app tries again by itself. "Another detector already serves…": stop the other one, or give each its job with `job=`. |
-| Vision: a detector the app starts says "Not running" | Open **Output** in its box: the detector's own messages say why (a missing model file, a Python package not installed). "The command was not found": write the full path of `python`. |
+| Vision: the external detector is not ready | Is it running and answering at the address in step **Parts**? Open that address followed by `/info` in a browser: it should show the detector's name. A detector on another computer must listen on its network address (`--host 0.0.0.0`), and its firewall must let the port through. |
+| Vision: a detector the app starts says "Not running" | Open **Output** in its box: the detector's own messages say why (a missing model file, a Python package not installed: the box gives the `pip install` command). "The command was not found": write the full path of `python`. |
 | Vision: "The external detector … did not answer within … ms" | Raise **Wait for an answer at most**, or lower **Send pictures at most** so it has less to look at. |
 | The robot goes beside the part | Step **Calibration**: look at the error of each point and take the worst one again; add a check point. If the camera was moved, calibrate again. |
 

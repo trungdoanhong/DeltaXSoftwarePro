@@ -3,29 +3,24 @@ boxes (OBB). Each class of the model is one detector type: add a part for each c
 want to pick in the Parts step.
 
     python yolov8_detect.py --model best.pt
-    python yolov8_detect.py --model models/parts-obb.pt --conf 0.4 --job "Job 1"
+    python yolov8_detect.py --model models/parts-obb.pt --conf 0.4 --device mps
 
 Needs Ultralytics (it brings PyTorch and Pillow):  python -m pip install ultralytics
 The model path may also come from the variable DELTAX_MODEL_PATH.
 """
 
 import argparse
-import io
 import math
 import os
 
-import dxv1
+from ultralytics import YOLO
 
-try:
-    from PIL import Image
-    from ultralytics import YOLO
-except ImportError:
-    raise SystemExit("yolov8_detect.py needs Ultralytics: python -m pip install ultralytics")
+import deltax_detector as dx
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    dxv1.add_arguments(parser)
+    dx.add_arguments(parser)
     parser.add_argument("--model", default=os.environ.get("DELTAX_MODEL_PATH", "best.pt"),
                         help="the .pt (or exported) model file")
     parser.add_argument("--conf", type=float, default=0.25,
@@ -34,31 +29,30 @@ def main():
     parser.add_argument("--device", default=None, help="cpu, 0 (first GPU), mps…")
     args = parser.parse_args()
 
-    dxv1.log("loading %s" % args.model)
+    dx.log("loading %s" % args.model)
     model = YOLO(args.model)
     names = model.names  # {0: "bottle", 1: "can", ...}
 
     def find(picture):
-        image = Image.open(io.BytesIO(picture.jpeg())).convert("RGB")
-        result = model.predict(image, conf=args.conf, imgsz=args.imgsz, device=args.device,
-                               verbose=False)[0]
+        result = model.predict(picture.image(), conf=args.conf, imgsz=args.imgsz,
+                               device=args.device, verbose=False)[0]
         found = []
         if getattr(result, "obb", None) is not None:
-            # Rotated boxes: centre, sides, rotation in radians, clockwise on screen.
+            # Turned boxes: centre, sides, turn in radians, clockwise on screen.
             for (x, y, w, h, r), cls, conf in zip(result.obb.xywhr.tolist(),
                                                   result.obb.cls.tolist(),
                                                   result.obb.conf.tolist()):
-                found.append(dxv1.box(cls, x, y, w, h, math.degrees(r), conf,
-                                      names.get(int(cls))))
+                found.append(dx.rbox(cls, x, y, w, h, math.degrees(r), conf,
+                                     names.get(int(cls))))
         elif result.boxes is not None:
-            for (x, y, w, h), cls, conf in zip(result.boxes.xywh.tolist(),
-                                               result.boxes.cls.tolist(),
-                                               result.boxes.conf.tolist()):
-                found.append(dxv1.box(cls, x, y, w, h, 0.0, conf, names.get(int(cls))))
+            for (x1, y1, x2, y2), cls, conf in zip(result.boxes.xyxy.tolist(),
+                                                   result.boxes.cls.tolist(),
+                                                   result.boxes.conf.tolist()):
+                found.append(dx.box(cls, x1, y1, x2, y2, conf, names.get(int(cls))))
         return found
 
-    dxv1.serve(find, args.host, args.port, args.job,
-               name="YOLO " + os.path.basename(args.model), classes=names)
+    dx.serve(find, name="YOLO " + os.path.basename(args.model), classes=names,
+             host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

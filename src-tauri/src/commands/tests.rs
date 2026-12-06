@@ -646,10 +646,9 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     let state = shell.ok("vision_state", json!({}));
     assert_eq!(state["cameras"][0]["kind"], "simulated");
     assert_eq!(state["jobs"][0]["parts"][0]["finder"]["kind"], "color");
-    // No job uses an external detector: no server, none connected.
+    // No job uses an external detector: none to show, none running.
     let detectors = shell.ok("vision_detectors", json!({}));
     assert_eq!(detectors["detectors"], json!([]), "{detectors}");
-    assert!(detectors["address"].is_null(), "{detectors}");
     assert!(detectors.get("runs").is_none(), "{detectors}");
     // A job without a command for the app to start: nothing to allow or start.
     assert_eq!(
@@ -659,6 +658,15 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert_eq!(
         shell.rejected("vision_run_detector", json!({ "job": job_id, "on": true })),
         "notFound"
+    );
+    // A job that finds its parts itself gets no detector script.
+    assert_eq!(
+        shell.rejected("vision_create_detector", json!({ "job": job_id })),
+        "invalidArgument"
+    );
+    assert_eq!(
+        shell.rejected("vision_save_detector_sample", json!({ "job": job_id })),
+        "invalidArgument"
     );
     let frame = shell.ok(
         "vision_frame",

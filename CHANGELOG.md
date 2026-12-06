@@ -7,32 +7,40 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.2] - 2026-12-06
+
 ### Added
 
 - Vision: a job can let a program outside the app find its parts (a YOLO model, an OpenCV
-  script, a C# program…): **Parts → Find parts with: External detector**. The app sends the
-  picture of the search area and turns the detector's answer into robot coordinates; pick
-  order, **At most**, conveyors and `detect()` / `readDetection()` work as for colour parts.
-  The app listens on 127.0.0.1:8844 and speaks DXV1, the protocol of Delta X Software's
-  External Vision: detectors written for it connect unchanged. A detector that greets with
-  `job=<name>` serves only that job, so jobs can have a detector each.
-- The Parts step shows whether the detector is connected (its name, answers, last answer
-  time) or where to connect it, draws what it reports with type and confidence, greys out
-  what no part takes, and adds a part for a detector type in one click. Live follows the
-  detector's pace. A detector that does not answer in time stops only the program that asked.
+  script, a C# program…): **Parts → Find parts with: External detector**. The detector is a
+  small web server that answers the *Delta X Detector API*: `GET /info` (its name and
+  classes) and `POST /detect` with a JPEG of the search area, answered with boxes in pixels
+  (`box` [x1, y1, x2, y2] or a turned `rbox`). The app turns them into robot coordinates;
+  pick order, **At most**, conveyors and `detect()` / `readDetection()` work as for colour
+  parts. Each job has its own detector, on this computer or another one.
+- **Where is the detector?** in the Parts step: create one to start from (the app writes
+  `detectors/detector.py` into the project and runs it), give its command, or give its
+  address (`http://host:port`). The step shows whether it is ready (its name, the address,
+  pictures sent / answered / failed, last answer time), draws what it reports with type and
+  confidence, greys out what no part takes, and adds a part for a detector type in one click.
+  Live follows the detector's pace. A detector that does not answer in time stops only the
+  program that asked.
 - `#VisionItems.P.Confidence`: how sure the detector was (1 for parts the app finds itself).
-- The app can start the detector itself (command, arguments, folder, variables), start it
-  again if it ends, and stop it with the project. A command that comes with a project runs
+- The app can start the detector itself (command, arguments, folder, variables) on a free
+  port it picks (`{host}` / `{port}`, `DELTAX_DETECTOR_HOST` / `DELTAX_DETECTOR_PORT`), start
+  it again if it ends, and stop it with the project. A command that comes with a project runs
   only after the operator allows it **on this computer**; the permission is not stored in
-  the project, and a changed command asks again. AI control cannot allow or start one.
-- Sample detectors in `examples/detectors`: one box in the middle of the picture (Python
-  only), colour patches (Pillow), YOLO (Ultralytics), with the protocol described for writing
-  your own.
-
-### Changed
-
-- The `dxsim` example in the README serves its simulated robot on port 8850, because 8844
-  is now where external detectors connect.
+  the project, and a changed command asks again. AI control cannot allow or start one. When
+  Python stops for a missing module, the app says which and gives the `pip install` command.
+- Detectors for AI assistants to write: **Create a detector to start from** also writes
+  `AGENTS.md` / `CLAUDE.md` (what `find()` gets and returns, the rules, how to test), and
+  **Save a sample picture** saves what the detector gets into `detectors/samples/`.
+  `python3 detector.py --try` runs `find()` on them without the app, checks the answer as the
+  app would and draws the boxes into `detectors/tried/`.
+- `examples/detectors`: `deltax_detector.py`, a one-file Python helper (`serve(find)`,
+  `box`, `rbox`, the picture as Pillow or OpenCV), a template, and samples: one box in the
+  middle (Python only), colour patches (Pillow), YOLO (Ultralytics), with the API described
+  for other languages.
 
 ## [1.0.0-beta.1] - 2026-12-06
 

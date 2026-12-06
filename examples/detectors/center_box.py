@@ -1,30 +1,32 @@
 """The smallest detector: it does not look at the picture, it reports one object of type 0
-in its centre. Use it to try the whole way (connection, a part for type 0, calibration,
-the robot going to the middle of the picture) before your real detector is ready.
+in its centre. Use it to try the whole way (the detector answering, a part for type 0,
+calibration, the robot going to the middle of the picture) before your real detector is
+ready.
 
-    python center_box.py                      # every job that has no detector of its own
-    python center_box.py --job "Job 1"        # only this job
+    python center_box.py                 # answers at http://127.0.0.1:8765
+    python center_box.py --port 9000
 
 Only the Python standard library.
 """
 
 import argparse
 
-import dxv1
+import deltax_detector as dx
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    dxv1.add_arguments(parser)
+    dx.add_arguments(parser)
     parser.add_argument("--size", type=float, default=40, help="box side, pixels (default 40)")
     args = parser.parse_args()
+    half = args.size / 2
 
     def find(picture):
-        return [dxv1.box(0, picture.width / 2, picture.height / 2, args.size, args.size,
-                         confidence=1.0, label="centre")]
+        cx, cy = picture.width / 2, picture.height / 2
+        return [dx.box(0, cx - half, cy - half, cx + half, cy + half,
+                       confidence=1.0, label="centre")]
 
-    dxv1.serve(find, args.host, args.port, args.job, name="Centre box",
-               classes={0: "centre"})
+    dx.serve(find, name="Centre box", classes={0: "centre"}, host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

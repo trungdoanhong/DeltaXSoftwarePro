@@ -8,7 +8,7 @@ import { Collapsible } from "../../components/Collapsible";
 import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
-import { DetectorLaunch, DetectorSettings, DetectorStatus, DetectorTypes, MethodSwitch } from "./DetectorSection";
+import { DetectorSamples, DetectorSettings, DetectorStatus, DetectorTypes, DetectorWhere, MethodSwitch } from "./DetectorSection";
 import { CommitNumber, CommitText } from "./fields";
 import { detectorFor, detectorTypes, needsTeachingAgain, partSize, reteach } from "./model";
 
@@ -24,7 +24,7 @@ interface Props {
   saveJob: (job: VisionJob) => void;
   /** Save now and say how it went (null: it failed). */
   saveJobNow: (job: VisionJob) => Promise<VisionJob | null>;
-  /** External detectors connected now (asked for while the job uses one). */
+  /** The jobs' external detectors (asked for while the job uses one). */
   external: ExternalState | null;
   /** Show a newer state of the detectors at once. */
   setExternal: (state: ExternalState) => void;
@@ -55,9 +55,10 @@ export function PartsStep(props: Props) {
       {detector ? (
         <>
           <p className="vis-note lead">{t("vision.detector.intro")}</p>
-          <DetectorStatus job={job} external={external} info={info} problem={frame?.problem ?? null} shoot={shoot} canShoot={canShoot} />
-          <DetectorLaunch job={job} run={external?.runs?.find((r) => r.job === job.id) ?? null} saveJobNow={saveJobNow} setExternal={setExternal} />
+          <DetectorStatus info={info} problem={frame?.problem ?? null} shoot={shoot} canShoot={canShoot} />
+          <DetectorWhere key={job.id} job={job} run={external?.runs?.find((r) => r.job === job.id) ?? null} saveJobNow={saveJobNow} setExternal={setExternal} />
           <DetectorTypes job={job} types={detectorTypes(job, info, frame?.found ?? [], frame?.ignored ?? [])} saveJob={saveJob} />
+          <DetectorSamples job={job} />
           <DetectorSettings job={job} detector={detector} saveJob={saveJob} />
         </>
       ) : again ? (

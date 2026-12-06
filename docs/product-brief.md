@@ -109,7 +109,7 @@ Cell chuyển `FAULTED` → dừng mọi worker → **Recover robot** (kết n�
 
 | Đợt | Tính năng |
 |---|---|
-| **v1.1 — Vision** | Camera USB; phát hiện blob / tròn / theo màu; detector ngoài qua DXV1 (YOLO…); chỉnh perspective / crop; hiệu chuẩn 2 điểm và 4 điểm; đọc toạ độ robot trên ảnh |
+| **v1.1 — Vision** | Camera USB; phát hiện blob / tròn / theo màu; detector ngoài qua HTTP (Delta X Detector API: YOLO…); chỉnh perspective / crop; hiệu chuẩn 2 điểm và 4 điểm; đọc toạ độ robot trên ảnh |
 | **v1.2 — Băng tải động** | Tracking theo encoder; hiệu chuẩn băng tải và encoder; claim / release / complete cho nhiều robot; `SYNC` với mô hình thời gian X2; trình hướng dẫn dựng cell từng bước |
 | **v1.3** | Drawing (vẽ, SVG/DXF, trace ảnh, bút/laser); Cell 3D |
 | Sau đó | Jog bằng chuột (bám theo liên tục); điều khiển từ điện thoại + Control API v1; camera điện thoại; camera công nghiệp Basler/Hikrobot; chế độ Operator (màn hình khoá cho người vận hành); lập trình kéo-thả khối; hệ plugin mới; công cụ dòng lệnh; hiệu chuẩn nội suy nhiều điểm |
@@ -120,7 +120,7 @@ Cell chuyển `FAULTED` → dừng mọi worker → **Recover robot** (kết n�
 |---|---|
 | Cửa sổ Account / Authority, các mục Market / Community / Application Case / 3D Printing trên màn hình Start | Có vẻ là phần sót lại, không thấy tài liệu hay test nào nhắc tới |
 | Điều khiển từ xa qua TCP kiểu cũ (gọi hàm theo tên nhận từ mạng) | Lỗ hổng bảo mật đã biết; bản cũ cũng đã tắt mặc định |
-| Định dạng vision cũ (`#Blobs=`, `ImageJson`, ảnh thô v1) | Không gắn được kết quả với khung hình; DXV1 thay thế |
+| Định dạng vision cũ (`#Blobs=`, `ImageJson`, ảnh thô v1) | Không gắn được kết quả với khung hình; Delta X Detector API (HTTP) thay thế |
 | SDK plugin C++/Qt (v1/v2/v3) và các plugin DLL cũ | Gắn chặt với Qt và trình biên dịch; không mang sang Rust được. Plugin mới sẽ chạy ngoài tiến trình |
 | Server Blockly chạy trên trình duyệt (đã ngừng) | Bản cũ cũng đã tắt |
 | Bắt chuột thô chỉ có trên Windows | Thiết kế lại cho cả ba hệ điều hành khi làm jog bằng chuột |
@@ -268,9 +268,9 @@ Phần mềm **không phải** chức năng an toàn; E-stop cứng, rào chắn
 
 ### 6.8 Giao tiếp với hệ thống ngoài
 
-- **DXV1** (detector ngoài): TCP, chào `deltax\n`, client gửi `ExternalVision DXV1\n`, khung
-  `DXV1 <số byte JSON>\n<JSON>`; tin `image` và `objects` phải trả lại đúng `frameId`, `requestId`,
-  `trackingId`. Các script Python của người dùng dựa vào đúng giao thức này → giữ nguyên.
+- **Detector ngoài**: bản cũ dùng DXV1 (TCP, app là server cổng 8844). Bản Pro bỏ DXV1 (quyết
+  định 2026-12-06) và dùng **Delta X Detector API** qua HTTP: đầu dò là server, `GET /info`,
+  `POST /detect` với ảnh JPEG, trả `{"objects": [...]}`. Xem `docs/design/external-detector.md`.
 - **Tên tool MCP** nên giữ: `get_status`, `list_ports`, `get_devices`, `manage_device`, `connect_robot`,
   `send_device_command`, `get_command_status`, `get_program`, `edit_program`, `save_program`,
   `validate_gscript`, `run_gscript`, `stop_gscript`, `stop_worker`, `list_variables`, `get_variable`,

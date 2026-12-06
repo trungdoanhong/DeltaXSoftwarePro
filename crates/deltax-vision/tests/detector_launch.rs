@@ -35,7 +35,6 @@ fn job_with(start: DetectorStart) -> VisionJob {
 /// A service on a free port, keeping its approvals in `data`, with the project in `dir` open.
 fn service(data: &Path, dir: &Path) -> VisionService {
     let vision = VisionService::new();
-    vision.use_detector_port(0);
     vision.use_detector_approvals(data.join("detector-approvals.json"));
     vision.open(dir);
     vision
@@ -76,16 +75,31 @@ fn group_alive(pid: u32) -> bool {
     unsafe { libc::kill(-(pid as i32), 0) == 0 }
 }
 
+/// The port the app gave the job's detector (it asks there).
 fn port(vision: &VisionService) -> u16 {
-    vision
-        .detectors()
-        .address
-        .unwrap()
+    vision.detectors().detectors[0]
+        .url
+        .as_deref()
+        .expect("the app picked a port")
         .rsplit(':')
         .next()
         .unwrap()
         .parse()
         .unwrap()
+}
+
+/// Wait until the job's detector answers.
+fn wait_ready(vision: &VisionService) {
+    let started = Instant::now();
+    while !vision.detectors().detectors.iter().all(|d| d.ready) {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the detector does not answer: {:?} {:?}",
+            vision.detectors().detectors,
+            run(vision)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -276,8 +290,8 @@ fn a_command_that_is_not_there_says_so() {
     assert!(run(&vision).problem.unwrap().contains("does not exist"));
 }
 
-/// The whole way: the app starts a Python detector from the project's folder, it connects
-/// over DXV1 for its job, and `detect` gets its parts.
+/// The whole way: the app starts a Python detector from the project's folder, on the port it
+/// picked, and `detect` gets its parts. Plain `http.server`, no helper: any web server will do.
 #[test]
 fn a_python_detector_the_app_started_finds_the_parts() {
     if std::process::Command::new("python3")
@@ -294,26 +308,31 @@ fn a_python_detector_the_app_started_finds_the_parts() {
     std::fs::write(
         dir.path().join("detectors/one_box.py"),
         r#"
-import json, os, socket, sys
-host, port = sys.argv[1], int(sys.argv[2])
-s = socket.create_connection((host, port))
-f = s.makefile("rwb")
-assert f.readline() == b"deltax\n"
-f.write(("ExternalVision DXV1 job=" + os.environ["DELTAX_JOB"] + "\n").encode()); f.flush()
-print("connected", flush=True)
-while True:
-    header = f.readline()
-    if not header:
-        break
-    message = json.loads(f.read(int(header.split()[1])))
-    if message.get("type") != "image":
-        continue
-    w, h = message["width"], message["height"]
-    reply = {"type": "objects", "frameId": message["frameId"], "requestId": message["requestId"],
-             "trackingId": message["trackingId"], "coordinateSpace": "image",
-             "list": [{"type": 0, "x": w / 2, "y": h / 2, "w": 30, "h": 30, "angle": 0, "confidence": 0.9}]}
-    payload = json.dumps(reply).encode()
-    f.write(b"DXV1 %d\n" % len(payload)); f.write(payload); f.flush()
+import json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs
+
+class Detector(BaseHTTPRequestHandler):
+    def answer(self, status, value):
+        body = json.dumps(value).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.answer(200, {"name": "One box", "classes": ["box"]})
+
+    def do_POST(self):
+        query = parse_qs(urlparse(self.path).query)
+        assert query["job"] == [os.environ["DELTAX_JOB"]]
+        self.rfile.read(int(self.headers["Content-Length"]))
+        w, h = int(query["width"][0]), int(query["height"][0])
+        self.answer(200, {"objects": [{"class": 0, "box": [w / 2 - 15, h / 2 - 15, w / 2 + 15, h / 2 + 15], "confidence": 0.9}]})
+
+print("listening", flush=True)
+HTTPServer((sys.argv[1], int(sys.argv[2])), Detector).serve_forever()
 "#,
     )
     .unwrap();
@@ -344,18 +363,13 @@ while True:
         })
         .unwrap();
     vision.allow_detector(&job.id).unwrap();
-    wait_for(&vision, "the detector to connect", |r| {
-        r.output.iter().any(|l| l == "connected")
+    wait_for(&vision, "the detector to listen", |r| {
+        r.output.iter().any(|l| l == "listening")
     });
-    let started = Instant::now();
-    while vision.detectors().detectors.is_empty() {
-        assert!(started.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert_eq!(
-        vision.detectors().detectors[0].job.as_deref(),
-        Some("Job 1")
-    );
+    wait_ready(&vision);
+    let info = vision.detectors().detectors[0].clone();
+    assert_eq!(info.name.as_deref(), Some("One box"));
+    assert_eq!(info.job_name, "Job 1");
     let found = vision.detect(&job.name, None).unwrap();
     assert_eq!(found.parts.len(), 1, "{found:?}");
     vision.stop_detectors();
@@ -375,7 +389,7 @@ fn python_has(module: &str) -> bool {
 
 /// A project on the practice camera (calibrated) whose job lets the app start `args` of a
 /// sample detector, with parts for detector types 0 (red) and 1 (blue). Waits until the
-/// detector is connected.
+/// detector answers.
 fn sample_project(data: &Path, dir: &Path, args: &[&str]) -> (VisionService, VisionJob) {
     let vision = service(data, dir);
     let practice = vision.practice(false).unwrap();
@@ -405,20 +419,7 @@ fn sample_project(data: &Path, dir: &Path, args: &[&str]) -> (VisionService, Vis
         })
         .unwrap();
     vision.allow_detector(&job.id).unwrap();
-    let started = Instant::now();
-    while !vision
-        .detectors()
-        .detectors
-        .iter()
-        .any(|d| d.job.as_deref() == Some("Samples"))
-    {
-        assert!(
-            started.elapsed() < Duration::from_secs(15),
-            "the sample did not connect: {:?}",
-            run(&vision)
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    wait_ready(&vision);
     (vision, job)
 }
 
@@ -508,5 +509,150 @@ fn the_sample_colour_detector_finds_the_practice_parts() {
         }
     }
     assert!(checked >= 4, "only {checked} parts checked");
+    vision.stop_detectors();
+}
+
+/// "Create a detector to start from": the template and the helper land in the project's
+/// `detectors` folder, the app starts it (the operator asked for it, so it needs no other
+/// permission) and it reports one object in the middle of the picture.
+#[test]
+fn a_created_detector_runs_from_the_project_and_finds_the_middle() {
+    if !python_has("json") {
+        eprintln!("python3 is not installed here: skipped");
+        return;
+    }
+    let data = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let vision = service(data.path(), dir.path());
+    let practice = vision.practice(false).unwrap();
+    let job = vision
+        .save_job(VisionJob {
+            id: String::new(),
+            name: "Created".into(),
+            parts: vec![VisionPart {
+                id: 1,
+                name: "Part".into(),
+                color: "#e5484d".into(),
+                finder: Finder::External { class: 0 },
+                tolerance: 0.3,
+                enabled: true,
+                ..Default::default()
+            }],
+            detector: Some(Detector::External(ExternalDetector::default())),
+            ..practice
+        })
+        .unwrap();
+    let saved = vision.create_detector(&job.id).unwrap();
+    let Some(Detector::External(detector)) = &saved.detector else {
+        panic!("{saved:?}")
+    };
+    assert_eq!(
+        detector.start.as_ref().unwrap().args,
+        vec!["detector.py".to_string()]
+    );
+    let folder = dir.path().join("detectors");
+    assert!(folder.join("detector.py").is_file());
+    assert!(folder.join("deltax_detector.py").is_file());
+    // Notes for an AI coding assistant opened in the folder, and where its test pictures go.
+    let agents = std::fs::read_to_string(folder.join("AGENTS.md")).unwrap();
+    assert!(agents.contains("--try"), "{agents}");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("CLAUDE.md")).unwrap(),
+        "@AGENTS.md\n"
+    );
+    assert!(folder.join("samples").is_dir());
+    wait_ready(&vision);
+    assert_eq!(
+        vision.detectors().detectors[0].name.as_deref(),
+        Some("My detector")
+    );
+    let found = vision.detect(&job.name, None).unwrap().parts;
+    assert_eq!(found.len(), 1, "{found:?}");
+    let scene = vision.scene();
+    let [x, y] = scene.to_robot(scene.width as f64 / 2.0, scene.height as f64 / 2.0);
+    assert!((found[0].x.unwrap() - x).hypot(found[0].y.unwrap() - y) < 1.0);
+
+    // Pictures saved for trying the detector without the app: what it gets, numbered.
+    assert_eq!(
+        vision.save_detector_sample(&job.id, None).unwrap(),
+        "detectors/samples/created-1.jpg"
+    );
+    assert_eq!(
+        vision.save_detector_sample(&job.id, None).unwrap(),
+        "detectors/samples/created-2.jpg"
+    );
+    let sample = std::fs::read(folder.join("samples/created-1.jpg")).unwrap();
+    assert_eq!(&sample[..2], b"\xff\xd8", "a JPEG");
+    let tried = std::process::Command::new("python3")
+        .args(["detector.py", "--try"])
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&tried.stdout);
+    assert!(tried.status.success(), "{said}");
+    assert!(said.contains("1 object(s)"), "{said}");
+    assert!(said.contains("2 picture(s), 0 failed"), "{said}");
+
+    // An answer the app would refuse fails the try, and says why.
+    std::fs::write(
+        folder.join("refused.py"),
+        "import deltax_detector as dx\n\
+         dx.serve(lambda picture: [{\"class\": 0.5, \"box\": [0, 0, 1, 1]}])\n",
+    )
+    .unwrap();
+    let tried = std::process::Command::new("python3")
+        .args(["refused.py", "--try", "samples/created-1.jpg"])
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&tried.stdout);
+    assert_eq!(tried.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("REFUSED") && said.contains("whole number"),
+        "{said}"
+    );
+
+    // A detector the user changed is kept when it is created again.
+    vision.stop_detectors();
+    std::fs::write(folder.join("detector.py"), "# mine\n").unwrap();
+    vision.create_detector(&job.id).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(folder.join("detector.py")).unwrap(),
+        "# mine\n"
+    );
+    vision.stop_detectors();
+}
+
+/// A detector that stops because Python lacks a module says what to install, with the
+/// Python that ran it.
+#[test]
+fn a_missing_python_module_is_named_with_the_command_that_installs_it() {
+    if !python_has("json") {
+        eprintln!("python3 is not installed here: skipped");
+        return;
+    }
+    let data = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let vision = service(data.path(), dir.path());
+    let job = vision
+        .save_job(job_with(DetectorStart {
+            command: "python3".into(),
+            args: vec!["-c".into(), "import cv2_not_here_xyz".into()],
+            ..DetectorStart::default()
+        }))
+        .unwrap();
+    vision.allow_detector(&job.id).unwrap();
+    let ended = wait_for(&vision, "the hint", |r| {
+        r.problem
+            .as_deref()
+            .is_some_and(|p| p.contains("pip install"))
+    });
+    let problem = ended.problem.unwrap();
+    assert!(
+        problem.contains("`cv2_not_here_xyz`")
+            && problem.contains("python3")
+            && problem.contains("-m pip install cv2_not_here_xyz"),
+        "{problem}"
+    );
     vision.stop_detectors();
 }

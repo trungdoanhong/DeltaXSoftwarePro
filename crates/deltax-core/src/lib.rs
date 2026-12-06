@@ -1031,7 +1031,7 @@ impl Engine {
         self.vision.state()
     }
 
-    /// The external detectors connected now, and the address they connect to.
+    /// The external detectors of the open project's jobs, and those the app runs.
     pub fn vision_detectors(&self) -> ExternalState {
         self.vision.detectors()
     }
@@ -1040,6 +1040,24 @@ impl Engine {
     /// computer; it starts at once. Only the operator, in the app: never AI control.
     pub fn vision_allow_detector(&self, job: &str) -> Result<ExternalState> {
         self.vision.allow_detector(job)
+    }
+
+    /// A detector to start from for `job`, written into the project folder, run by the app
+    /// (the operator asked for it here: allowed at once). Only the operator, in the app.
+    pub fn vision_create_detector(&self, job: &str) -> Result<VisionJob> {
+        self.vision.create_detector(job)
+    }
+
+    /// Save the picture `job`'s detector would get now into the project's
+    /// `detectors/samples/`, to try a detector without the app. Returns its path in the
+    /// project. Only the operator, in the app.
+    pub async fn vision_save_detector_sample(&self, job: &str) -> Result<String> {
+        let (vision, job, tool) = (
+            self.vision.clone(),
+            job.to_string(),
+            vision_ext::sim_tool(&self.devices),
+        );
+        vision_ext::blocking(move || vision.save_detector_sample(&job, tool)).await
     }
 
     /// The operator starts (`on`) or stops the detector the app runs for `job`.

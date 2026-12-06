@@ -313,7 +313,9 @@ describe("mock vision slice", () => {
     });
     let run = (await api.visionDetectors()).runs?.find((r) => r.job === job.id);
     expect(run?.state).toBe("needsApproval");
-    expect(run?.commandLine).toBe("python detect.py --port 8844");
+    expect(run?.commandLine).toBe("python detect.py --port 52011");
+    // The app asks it at the port it gave it.
+    expect((await api.visionDetectors()).detectors.find((d) => d.job === job.id)?.url).toBe("http://127.0.0.1:52011");
     expect((await rejection(api.visionRunDetector(job.id, true))).code).toBe("invalidArgument");
     run = (await api.visionAllowDetector(job.id)).runs?.find((r) => r.job === job.id);
     expect(run?.state).toBe("running");
@@ -330,8 +332,11 @@ describe("mock vision slice", () => {
 
   it("a job can let the practice detector find its parts, one way only", async () => {
     await api.visionPractice();
-    const made = await api.visionSaveJob({ ...blank("Detector job"), detector: NEW_DETECTOR });
-    const types = (await api.visionDetectors()).detectors[0].classes;
+    const made = await api.visionSaveJob({ ...blank("Detector job"), detector: { ...NEW_DETECTOR, url: "localhost:8765/" } });
+    expect(made.detector?.url).toBe("http://localhost:8765");
+    const info = (await api.visionDetectors()).detectors.find((d) => d.job === made.id)!;
+    expect(info.ready).toBe(true);
+    const types = info.classes;
     expect(types.map((c) => c.label)).toEqual(["red-disc", "blue-bar", "green-disc", "white-block"]);
     // Nothing is a part yet: every object is left out, greyed on the picture.
     let frame = await api.visionFrame(made.id);
@@ -347,9 +352,44 @@ describe("mock vision slice", () => {
     expect((await rejection(api.visionSaveJob({ ...job, parts: [...job.parts, { ...colour, id: 9 }] }))).message).toMatch(/one way/);
     const twin = { ...partForType(job, 0, null), id: 9 };
     expect((await rejection(api.visionSaveJob({ ...job, parts: [...job.parts, twin] }))).message).toMatch(/type 0/);
-    // On another camera no detector is connected: the picture says why, a program fails.
+    // On another camera the detector does not answer: the picture says why, a program fails.
     const away = await api.visionSaveJob({ ...job, camera: MOCK_GIGE });
-    expect((await api.visionFrame(away.id)).problem).toMatch(/No external detector/);
+    expect((await api.visionFrame(away.id)).problem).toMatch(/does not answer at http:\/\/localhost:8765/);
     expect((await rejection(api.visionDetect(away.name))).code).toBe("invalidArgument");
+  });
+
+  it("an address is written out in full, https and other schemes are refused", async () => {
+    const job = await api.visionSaveJob({ ...blank("Remote"), detector: { ...NEW_DETECTOR, url: " http://gpu-pc:8000/yolo/ " } });
+    expect(job.detector?.url).toBe("http://gpu-pc:8000/yolo");
+    for (const url of ["https://gpu-pc:8000", "ftp://gpu-pc", "http://gpu-pc:99999"]) {
+      expect((await rejection(api.visionSaveJob({ ...job, detector: { ...job.detector!, url } }))).code).toBe("invalidArgument");
+    }
+    const none = await api.visionSaveJob({ ...job, detector: { ...job.detector!, url: "" } });
+    expect(none.detector?.url).toBeNull();
+    const info = (await api.visionDetectors()).detectors.find((d) => d.job === none.id)!;
+    expect(info.url).toBeNull();
+    expect(info.problem).toMatch(/no detector yet/);
+  });
+
+  it("a detector to start from is set up and started in one step", async () => {
+    await api.visionPractice();
+    const made = await api.visionSaveJob({ ...blank("From the sample"), detector: NEW_DETECTOR });
+    const job = await api.visionCreateDetector(made.id);
+    expect(job.detector?.start).toEqual({ command: "python3", args: ["detector.py"], folder: "detectors", env: {} });
+    const state = await api.visionDetectors();
+    expect(state.runs?.find((r) => r.job === job.id)?.state).toBe("running");
+    expect(state.detectors.find((d) => d.job === job.id)?.ready).toBe(true);
+    // A job that finds its parts itself has no detector to create.
+    const plain = await api.visionSaveJob(blank("Plain"));
+    expect((await rejection(api.visionCreateDetector(plain.id))).code).toBe("invalidArgument");
+  });
+
+  it("sample pictures for trying a detector are numbered by job", async () => {
+    await api.visionPractice();
+    const made = await api.visionSaveJob({ ...blank("Phân loại màu"), detector: NEW_DETECTOR });
+    expect(await api.visionSaveDetectorSample(made.id)).toBe("detectors/samples/phân-loại-màu-1.jpg");
+    expect(await api.visionSaveDetectorSample(made.id)).toBe("detectors/samples/phân-loại-màu-2.jpg");
+    const plain = await api.visionSaveJob(blank("Plain sample"));
+    expect((await rejection(api.visionSaveDetectorSample(plain.id))).code).toBe("invalidArgument");
   });
 });

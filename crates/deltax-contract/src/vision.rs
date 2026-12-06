@@ -460,9 +460,9 @@ pub struct VisionJob {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Detector {
-    /// Connects to the app over TCP (127.0.0.1) and speaks DXV1, the protocol of Delta X
-    /// Software's External Vision: the app sends the picture of the job's region, the
-    /// detector answers with the objects on it in pixels of that picture.
+    /// A small web server (the Delta X Detector API): the app sends the picture of the job's
+    /// region (`POST /detect`, a JPEG), the detector answers with the objects on it in pixels
+    /// of that picture (JSON). `GET /info` gives its name and object types.
     External(ExternalDetector),
 }
 
@@ -480,7 +480,13 @@ pub struct ExternalDetector {
     /// back). `None`: sent as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_image_width: Option<u32>,
-    /// How the app starts the detector itself. `None`: the operator starts it.
+    /// Where the detector answers: `http://host:port`, a path may follow
+    /// (`http://192.168.1.50:8000/yolo`). `None`: on this computer, at the port the app gives
+    /// the command it starts (`start`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// How the app starts the detector itself. `None`: the operator starts it (or it runs on
+    /// another computer, at `url`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<DetectorStart>,
 }
@@ -491,6 +497,7 @@ impl Default for ExternalDetector {
             timeout_ms: detector_timeout(),
             min_confidence: detector_confidence(),
             max_image_width: None,
+            url: None,
             start: None,
         }
     }
@@ -504,8 +511,9 @@ fn detector_confidence() -> f64 {
     0.5
 }
 
-/// A command the app runs to start an external detector. `{host}` and `{port}` in `args`
-/// become the address the app listens on. Runs only once the operator allowed it on this
+/// A command the app runs to start an external detector. `{host}` and `{port}` in `args` and
+/// in `env` become the address it must answer at: `127.0.0.1` and a free port the app picks
+/// (the port of `url` when the job has one). Runs only once the operator allowed it on this
 /// computer.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -778,22 +786,16 @@ pub struct VisionState {
     /// Exposure and gain of the industrial cameras, one entry per camera that has any.
     #[serde(default)]
     pub camera_settings: Vec<CameraSettings>,
-    /// The DXV1 server external detectors connect to, and who is connected.
+    /// The external detectors of the open project's jobs, and those the app runs.
     #[serde(default)]
     pub external: ExternalState,
 }
 
-/// The DXV1 server external detectors connect to.
+/// The external detectors of the open project's jobs.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalState {
-    /// Address detectors connect to (`127.0.0.1:8844`) while the server runs. It runs once a
-    /// job of the open project has an external detector.
-    #[serde(default)]
-    pub address: Option<String>,
-    /// Why the server does not run (the port is taken…).
-    #[serde(default)]
-    pub error: Option<String>,
+    /// One per job with an external detector, in the order of the jobs.
     #[serde(default)]
     pub detectors: Vec<ExternalDetectorInfo>,
     /// The detectors the app starts itself (jobs with `detector.start`), one per job.
@@ -847,31 +849,35 @@ pub enum DetectorRunState {
     Failed,
 }
 
-/// One external detector connected now.
+/// The external detector of one job, as the app last heard from it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalDetectorInfo {
-    /// The job it said it serves (`ExternalVision DXV1 job=<name>`); `None`: every job with
-    /// an external detector that has no detector of its own.
+    /// The job (id) and its name.
+    pub job: String,
+    pub job_name: String,
+    /// Where the app asks it (`http://127.0.0.1:52011`). `None`: nowhere yet, the job has
+    /// neither an address nor a command to start it.
     #[serde(default)]
-    pub job: Option<String>,
-    /// The name it gave in its `hello`.
+    pub url: Option<String>,
+    /// It answered the last time the app asked (its `GET /info`, or a picture).
+    pub ready: bool,
+    /// The name it gives in its `/info`.
     #[serde(default)]
     pub name: Option<String>,
-    pub connected_ms: u64,
-    /// Pictures sent, answers received in time.
+    /// Pictures sent, answered, and those that failed (no answer in time, an error, a
+    /// broken answer).
     pub sent: u64,
     pub answered: u64,
-    /// Answers that came too late or for another picture: dropped.
-    pub stale: u64,
+    pub failed: u64,
     /// How long the last answer took, ms.
     #[serde(default)]
     pub last_ms: Option<f64>,
-    /// The object types it reported (or listed in its `hello`) with their labels, so parts
+    /// The object types it lists in its `/info` or reported, with their labels, so parts
     /// can be added for them.
     #[serde(default)]
     pub classes: Vec<DetectorClass>,
-    /// The last problem with its answers, in words.
+    /// Why it is not ready, or the last problem with its answers, in words.
     #[serde(default)]
     pub problem: Option<String>,
 }

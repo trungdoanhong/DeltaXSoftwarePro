@@ -47,7 +47,7 @@ export type ProjectKeys =
   | "pickFiles" | "pickFolder" | "pickSaveFile" | "revealPath" | "openExternal";
 
 export type VisionKeys =
-  | "visionState" | "visionDetectors" | "visionAllowDetector" | "visionRunDetector" | "visionSaveJob" | "visionDeleteJob" | "visionSetCalibration"
+  | "visionState" | "visionDetectors" | "visionAllowDetector" | "visionCreateDetector" | "visionSaveDetectorSample" | "visionRunDetector" | "visionSaveJob" | "visionDeleteJob" | "visionSetCalibration"
   | "visionFrame" | "visionTeach" | "visionDetect" | "visionPractice"
   | "visionFindBoard" | "visionPracticeBoard" | "visionMeasureBelt" | "visionBeltPosition"
   | "visionFindCameras" | "visionSetCameraSettings" | "visionCameraTakeAddress";

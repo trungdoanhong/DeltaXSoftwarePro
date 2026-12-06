@@ -599,6 +599,20 @@ pub async fn vision_allow_detector(engine: Eng<'_>, job: String) -> Cmd<External
     blocking(&engine, move |e| e.vision_allow_detector(&job)).await
 }
 
+/// A detector to start from, written into the project folder and started. Only here, in the
+/// app: AI control has no such tool.
+#[tauri::command]
+pub async fn vision_create_detector(engine: Eng<'_>, job: String) -> Cmd<VisionJob> {
+    blocking(&engine, move |e| e.vision_create_detector(&job)).await
+}
+
+/// The picture a job's detector would get now, saved in the project to try a detector on.
+/// Only here, in the app.
+#[tauri::command]
+pub async fn vision_save_detector_sample(engine: Eng<'_>, job: String) -> Cmd<String> {
+    engine.vision_save_detector_sample(&job).await
+}
+
 #[tauri::command]
 pub async fn vision_run_detector(engine: Eng<'_>, job: String, on: bool) -> Cmd<ExternalState> {
     blocking(&engine, move |e| e.vision_run_detector(&job, on, MANUAL)).await
@@ -812,6 +826,8 @@ registered![
     vision_state,
     vision_detectors,
     vision_allow_detector,
+    vision_create_detector,
+    vision_save_detector_sample,
     vision_run_detector,
     vision_save_job,
     vision_delete_job,

@@ -1,45 +1,39 @@
 //! External detectors: programs outside the app that find the parts (Python + YOLO, OpenCV,
-//! C#…), over DXV1, the protocol of Delta X Software's External Vision. Detectors written
-//! for Delta X Software connect unchanged.
+//! C#…). A detector is a small web server, the **Delta X Detector API**:
 //!
 //! ```text
-//!  app (TCP server, 127.0.0.1:8844)              detector (client)
-//!    ── "deltax\n" ─────────────────────────────▶
-//!    ◀──────────────── "ExternalVision DXV1[ job=<job>]\n" ──
-//!    ── DXV1 <n>\n{"type":"image",…} ───────────▶   finds the objects
-//!    ◀───────────── DXV1 <n>\n{"type":"objects",…} ──  (exactly one answer per picture)
+//!  app                                                detector (http://host:port)
+//!    ── GET /info ─────────────────────────────────▶
+//!    ◀──────────── {"name": "...", "classes": {"0": "bottle"}} ──  (optional)
+//!    ── POST /detect?job=<job>&width=<w>&height=<h> ─▶   finds the objects
+//!       Content-Type: image/jpeg, the picture
+//!    ◀──── {"objects": [{"class": 0, "box": [x1, y1, x2, y2], "confidence": 0.9}]} ──
 //! ```
 //!
 //! The app sends the picture of the job's region; the detector answers in pixels of that
 //! picture. Everything else (pixels → robot mm, pick order, belts) is the app's, as for parts
 //! the app finds itself. A detector only reports what it sees: it never moves anything.
 //!
-//! Plain threads, no async: `detect` runs on a blocking thread already, and a detector is
-//! one socket.
+//! Plain threads, no async: `detect` runs on a blocking thread already, and asking is one
+//! request.
 
 use crate::detect::{fold_angle, Window};
+use crate::http::{self, Failure, Url};
 use deltax_contract::*;
 use parking_lot::Mutex;
-use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The port Delta X Software listens on: its detectors connect without new arguments.
-pub const DEFAULT_PORT: u16 = 8844;
-const PROTOCOL: &str = "DXV1";
-const MAX_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
-const MAX_HEADER_BYTES: usize = 128;
 const MAX_OBJECTS: usize = 10_000;
 const MAX_TEXT: usize = 256;
-const HANDSHAKE: Duration = Duration::from_secs(5);
-/// How a program's picture is marked (`trackingId`), as in Delta X Software's detection
-/// lists. The panel's pictures are previews: `-1` with request `0`.
-const PROGRAM_TRACKING: i64 = -3;
-const PREVIEW_TRACKING: i64 = -1;
+/// How long `GET /info` may take.
+const INFO_TIMEOUT: Duration = Duration::from_secs(2);
+/// How often a detector that does not answer is asked again, and one that does.
+const RETRY: Duration = Duration::from_secs(1);
+const REFRESH: Duration = Duration::from_secs(15);
 
 /// One object an external detector reported, in pixels of the picture it was sent.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,382 +53,295 @@ pub struct Object {
 
 /// A picture for a detector.
 pub struct Request<'a> {
-    /// Name of the job (a detector may serve one job only).
     pub job: &'a str,
-    pub frame_id: u64,
-    /// A program waits for the answer; otherwise the panel shows it (a preview).
-    pub for_program: bool,
     pub jpeg: &'a [u8],
     pub width: u32,
     pub height: u32,
-    /// The part of the raw frame that was sent (frame pixels), and how much it was scaled.
-    pub region: Window,
-    pub scale: f64,
-    pub captured_ms: u64,
 }
 
-/// The DXV1 server and the detectors connected to it.
+/// The detector of one job, where the app asks it, as last heard from.
+pub struct Job {
+    pub id: String,
+    pub name: String,
+    pub url: Option<Url>,
+}
+
+/// What the app knows of the external detectors of the open project's jobs.
 #[derive(Default)]
-pub struct Hub {
-    shared: Arc<Shared>,
+pub struct Detectors {
+    entries: Mutex<HashMap<String, Arc<Entry>>>,
 }
 
-#[derive(Default)]
-struct Shared {
-    state: Mutex<HubState>,
-    next_client: AtomicU64,
-    next_request: AtomicU64,
-}
-
-#[derive(Default)]
-struct HubState {
-    port: Option<u16>,
-    error: Option<String>,
-    clients: Vec<Arc<Client>>,
-}
-
-struct Client {
-    id: u64,
-    /// The job it serves, as it said (`job=`); `None`: every job without its own.
-    job: Option<String>,
-    writer: Mutex<TcpStream>,
-    /// One picture at a time: the next is sent once the answer to the last one is in.
+struct Entry {
+    url: Option<Url>,
+    /// One picture at a time: a detector may be single-threaded.
     turn: Mutex<()>,
-    pending: Mutex<Option<Pending>>,
     info: Mutex<ExternalDetectorInfo>,
-    closed: AtomicBool,
+    /// When `/info` was last asked, and whether it is being asked now.
+    checked: Mutex<Option<Instant>>,
+    probing: AtomicBool,
 }
 
-struct Pending {
-    frame_id: String,
-    request_id: String,
-    answer: mpsc::SyncSender<Result<Vec<Object>>>,
+impl Entry {
+    fn new(job: &Job) -> Self {
+        Self {
+            url: job.url.clone(),
+            turn: Mutex::new(()),
+            info: Mutex::new(ExternalDetectorInfo {
+                job: job.id.clone(),
+                job_name: job.name.clone(),
+                url: job.url.as_ref().map(Url::to_string),
+                problem: job.url.is_none().then(no_address),
+                ..Default::default()
+            }),
+            checked: Mutex::new(None),
+            probing: AtomicBool::new(false),
+        }
+    }
 }
 
-impl Hub {
+fn no_address() -> String {
+    "The job has no detector yet: give the address of its detector, or a command for the app to start it.".to_string()
+}
+
+impl Detectors {
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Start listening on `127.0.0.1:port` (0: any free port, for tests). Once it runs,
-    /// later calls do nothing. A port another program holds is reported in [`Self::state`].
-    pub fn listen(&self, port: u16) -> Result<u16> {
-        let mut state = self.shared.state.lock();
-        if let Some(port) = state.port {
-            return Ok(port);
+    /// Keep one entry per job of `jobs`; a job whose address changed starts afresh.
+    pub fn sync(&self, jobs: &[Job]) {
+        let mut entries = self.entries.lock();
+        entries.retain(|id, entry| jobs.iter().any(|j| &j.id == id && j.url == entry.url));
+        for job in jobs {
+            let entry = entries
+                .entry(job.id.clone())
+                .or_insert_with(|| Arc::new(Entry::new(job)));
+            entry.info.lock().job_name = job.name.clone();
         }
-        let listener = match TcpListener::bind(("127.0.0.1", port)) {
-            Ok(listener) => listener,
-            Err(e) => {
-                let message = format!(
-                    "External detectors cannot connect: port {port} is in use by another program (is Delta X Software open?) ({e})."
-                );
-                state.error = Some(message.clone());
-                return Err(Error::new(ErrorCode::PortBusy, message));
-            }
-        };
-        let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
-        state.port = Some(port);
-        state.error = None;
-        drop(state);
-        let shared = self.shared.clone();
-        std::thread::Builder::new()
-            .name("dxv1-server".into())
-            .spawn(move || {
-                for stream in listener.incoming().flatten() {
-                    let shared = shared.clone();
-                    let _ = std::thread::Builder::new()
-                        .name("dxv1-detector".into())
-                        .spawn(move || serve(&shared, stream));
-                }
+    }
+
+    /// The detectors of `jobs`, in their order. Asks those due for it (`GET /info`) in the
+    /// background: the answer shows the next time.
+    pub fn state(&self, jobs: &[Job]) -> Vec<ExternalDetectorInfo> {
+        self.sync(jobs);
+        let entries = self.entries.lock();
+        jobs.iter()
+            .filter_map(|job| entries.get(&job.id))
+            .map(|entry| {
+                probe_if_due(entry);
+                entry.info.lock().clone()
             })
-            .map_err(|e| Error::internal(format!("cannot start the DXV1 server ({e})")))?;
-        tracing::info!(
-            port,
-            "DXV1 server for external detectors listening on 127.0.0.1"
-        );
-        Ok(port)
+            .collect()
     }
 
-    /// The port the server listens on, while it runs.
-    pub fn port(&self) -> Option<u16> {
-        self.shared.state.lock().port
-    }
-
-    /// The address detectors connect to, while the server runs.
-    pub fn address(&self) -> Option<String> {
-        self.shared
-            .state
+    /// Send `request` to the detector of `job` and wait for the objects on it.
+    pub fn ask(&self, job: &Job, request: &Request, timeout: Duration) -> Result<Vec<Object>> {
+        self.sync(std::slice::from_ref(job));
+        let entry = self
+            .entries
             .lock()
-            .port
-            .map(|port| format!("127.0.0.1:{port}"))
-    }
-
-    pub fn state(&self) -> ExternalState {
-        let state = self.shared.state.lock();
-        ExternalState {
-            address: state.port.map(|port| format!("127.0.0.1:{port}")),
-            error: state.error.clone(),
-            detectors: state
-                .clients
-                .iter()
-                .filter(|c| !c.closed.load(Ordering::Relaxed))
-                .map(|c| c.info.lock().clone())
-                .collect(),
-            runs: Vec::new(),
-        }
-    }
-
-    /// Send `request` to the detector of its job and wait for the objects on it.
-    pub fn ask(&self, request: &Request, timeout: Duration) -> Result<Vec<Object>> {
+            .get(&job.id)
+            .cloned()
+            .ok_or_else(|| Error::internal("the job's detector was not kept"))?;
+        let Some(url) = entry.url.clone() else {
+            return Err(Error::new(
+                ErrorCode::NotConnected,
+                format!("Vision job \"{}\": {}", job.name, no_address()),
+            ));
+        };
         let started = Instant::now();
-        let client = self.pick(request.job)?;
-        let _turn = client.turn.try_lock_for(timeout).ok_or_else(|| {
+        let _turn = entry.turn.try_lock_for(timeout).ok_or_else(|| {
             Error::timeout(format!(
                 "The external detector of vision job \"{}\" is still busy with an earlier picture.",
-                request.job
+                job.name
             ))
         })?;
-        let frame_id = request.frame_id.to_string();
-        let request_id = if request.for_program {
-            (self.shared.next_request.fetch_add(1, Ordering::Relaxed) + 1).to_string()
-        } else {
-            "0".to_string()
-        };
-        let (answer, answered) = mpsc::sync_channel(1);
-        *client.pending.lock() = Some(Pending {
-            frame_id: frame_id.clone(),
-            request_id: request_id.clone(),
-            answer,
-        });
-        let message = image_message(request, &frame_id, &request_id);
-        if let Err(e) = write_message(&mut client.writer.lock(), &message) {
-            client.pending.lock().take();
-            return Err(Error::new(
-                ErrorCode::Disconnected,
+        let path = format!(
+            "/detect?job={}&width={}&height={}",
+            http::encode(request.job),
+            request.width,
+            request.height
+        );
+        entry.info.lock().sent += 1;
+        let answer = http::request(
+            &url,
+            "POST",
+            &path,
+            Some(("image/jpeg", request.jpeg)),
+            timeout.saturating_sub(started.elapsed()),
+        );
+        let result = match answer {
+            Err(Failure::Connect(why)) => Err(Error::new(
+                ErrorCode::NotConnected,
                 format!(
-                    "The external detector of vision job \"{}\" left ({e}).",
-                    request.job
-                ),
-            ));
-        }
-        client.info.lock().sent += 1;
-        let left = timeout.saturating_sub(started.elapsed());
-        match answered.recv_timeout(left) {
-            Ok(result) => {
-                let mut info = client.info.lock();
-                info.last_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
-                if result.is_ok() {
-                    info.answered += 1;
-                }
-                result
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                // An answer that comes now is for a picture nobody waits for: dropped.
-                client.pending.lock().take();
-                let message = format!(
-                    "The external detector of vision job \"{}\" did not answer within {} ms.",
-                    request.job,
-                    timeout.as_millis()
-                );
-                client.info.lock().problem = Some(message.clone());
-                Err(Error::timeout(message))
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(Error::new(
-                ErrorCode::Disconnected,
-                format!(
-                    "The external detector of vision job \"{}\" left before it answered.",
-                    request.job
+                    "The external detector of vision job \"{}\" does not answer at {url}: is it running? ({why})",
+                    job.name
                 ),
             )),
-        }
-    }
-
-    /// The detector serving `job`: its own one, else the one serving every job.
-    fn pick(&self, job: &str) -> Result<Arc<Client>> {
-        let state = self.shared.state.lock();
-        let open = || {
-            state
-                .clients
-                .iter()
-                .filter(|c| !c.closed.load(Ordering::Relaxed))
+            Err(Failure::Timeout) => Err(Error::timeout(format!(
+                "The external detector of vision job \"{}\" did not answer within {} ms.",
+                job.name,
+                timeout.as_millis()
+            ))),
+            Err(Failure::Protocol(why)) => Err(Error::invalid(format!(
+                "The external detector of vision job \"{}\" answered in a way the app cannot read: {why}.",
+                job.name
+            ))),
+            Ok(answer) if answer.status != 200 => Err(Error::invalid(format!(
+                "The external detector of vision job \"{}\" could not search the picture: {}",
+                job.name,
+                error_text(answer.status, &answer.body)
+            ))),
+            Ok(answer) => serde_json::from_slice::<Value>(&answer.body)
+                .map_err(|_| "it is not JSON".to_string())
+                .and_then(|value| objects(&value))
+                .map_err(|why| {
+                    Error::invalid(format!(
+                        "The answer of the external detector of vision job \"{}\" is not valid: {why}.",
+                        job.name
+                    ))
+                }),
         };
-        let own = open().find(|c| {
-            c.job
-                .as_deref()
-                .is_some_and(|j| j.eq_ignore_ascii_case(job.trim()))
-        });
-        if let Some(client) = own.or_else(|| open().find(|c| c.job.is_none())) {
-            return Ok(client.clone());
-        }
-        let message = match (state.port, &state.error) {
-            (Some(port), _) => format!(
-                "No external detector is connected for vision job \"{job}\". Start it so that it connects to 127.0.0.1:{port} (for example: python yolov8_detect.py --host 127.0.0.1 --port {port})."
-            ),
-            (None, Some(error)) => error.clone(),
-            (None, None) => format!(
-                "No external detector is connected for vision job \"{job}\": the app is not listening for detectors."
-            ),
-        };
-        Err(Error::new(ErrorCode::NotConnected, message))
-    }
-}
-
-/// One detector, from its greeting until it leaves.
-fn serve(shared: &Shared, stream: TcpStream) {
-    let _ = stream.set_nodelay(true);
-    let Ok(mut writer) = stream.try_clone() else {
-        return;
-    };
-    if writer.write_all(b"deltax\n").is_err() {
-        return;
-    }
-    let _ = stream.set_read_timeout(Some(HANDSHAKE));
-    let mut reader = BufReader::new(stream);
-    let job = match read_line(&mut reader, 256)
-        .ok()
-        .and_then(|line| handshake(&line))
-    {
-        Some(job) => job,
-        None => {
-            let _ = write_message(
-                &mut writer,
-                &json!({"type": "error", "protocol": PROTOCOL,
-                        "message": "Expected the greeting \"ExternalVision DXV1\"."}),
-            );
-            let _ = writer.shutdown(Shutdown::Both);
-            return;
-        }
-    };
-    let _ = reader.get_ref().set_read_timeout(None);
-    let client = {
-        let mut state = shared.state.lock();
-        state.clients.retain(|c| !c.closed.load(Ordering::Relaxed));
-        let taken = state.clients.iter().any(|c| match (&c.job, &job) {
-            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
-            (None, None) => true,
-            _ => false,
-        });
-        if taken {
-            drop(state);
-            let message = match &job {
-                Some(job) => format!(
-                    "Another external detector already serves vision job \"{job}\": stop it first."
-                ),
-                None => "Another External Vision detector is already active: stop it first. (To run several, give each its job: ExternalVision DXV1 job=<name>.)".to_string(),
-            };
-            let _ = write_message(
-                &mut writer,
-                &json!({"type": "error", "protocol": PROTOCOL, "message": message}),
-            );
-            let _ = writer.shutdown(Shutdown::Both);
-            return;
-        }
-        let client = Arc::new(Client {
-            id: shared.next_client.fetch_add(1, Ordering::Relaxed),
-            job: job.clone(),
-            writer: Mutex::new(writer),
-            turn: Mutex::new(()),
-            pending: Mutex::new(None),
-            info: Mutex::new(ExternalDetectorInfo {
-                job,
-                connected_ms: now_ms(),
-                ..Default::default()
-            }),
-            closed: AtomicBool::new(false),
-        });
-        state.clients.push(client.clone());
-        client
-    };
-    tracing::info!(job = ?client.job, "external detector connected");
-    loop {
-        match read_message(&mut reader) {
-            Ok(message) => receive(&client, &message),
+        let mut info = entry.info.lock();
+        match &result {
+            Ok(list) => {
+                info.answered += 1;
+                info.ready = true;
+                info.problem = None;
+                info.last_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
+                for object in list {
+                    learn(&mut info.classes, object.class, object.label.as_deref());
+                }
+            }
             Err(e) => {
-                tracing::info!(job = ?client.job, "external detector left: {e}");
-                break;
+                info.failed += 1;
+                if e.code == ErrorCode::NotConnected {
+                    info.ready = false;
+                }
+                info.problem = Some(e.message.clone());
             }
         }
+        result
     }
-    client.closed.store(true, Ordering::Relaxed);
-    // Whoever waits for an answer hears the detector left (dropping the sender).
-    client.pending.lock().take();
-    let mut state = shared.state.lock();
-    state.clients.retain(|c| c.id != client.id);
 }
 
-/// `ExternalVision DXV1` (any detector) or `ExternalVision DXV1 job=<name>`.
-fn handshake(line: &str) -> Option<Option<String>> {
-    let rest = line.trim().strip_prefix("ExternalVision")?.trim_start();
-    let rest = rest.strip_prefix(PROTOCOL)?;
-    if rest.is_empty() {
-        return Some(None);
+/// Ask `/info` in the background when it is time.
+fn probe_if_due(entry: &Arc<Entry>) {
+    let Some(url) = entry.url.clone() else {
+        return;
+    };
+    let ready = entry.info.lock().ready;
+    {
+        let mut checked = entry.checked.lock();
+        let due = match *checked {
+            None => true,
+            Some(at) => at.elapsed() >= if ready { REFRESH } else { RETRY },
+        };
+        if !due || entry.probing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        *checked = Some(Instant::now());
     }
-    let job = rest.trim().strip_prefix("job=")?.trim();
-    Some((!job.is_empty()).then(|| job.to_string()))
+    let asking = entry.clone();
+    let entry = entry.clone();
+    let spawned = std::thread::Builder::new()
+        .name("detector-info".into())
+        .spawn(move || {
+            let answer = http::request(&url, "GET", "/info", None, INFO_TIMEOUT);
+            let mut info = entry.info.lock();
+            match answer {
+                Ok(answer) if answer.status == 200 => {
+                    info.ready = true;
+                    info.problem = None;
+                    if let Ok(value) = serde_json::from_slice::<Value>(&answer.body) {
+                        read_info(&mut info, &value);
+                    }
+                }
+                // A detector without `/info` still answers pictures.
+                Ok(answer) if answer.status == 404 => {
+                    info.ready = true;
+                    info.problem = None;
+                }
+                Ok(answer) => {
+                    info.ready = false;
+                    info.problem = Some(format!(
+                        "The detector at {url} answered its /info with {}",
+                        error_text(answer.status, &answer.body)
+                    ));
+                }
+                Err(Failure::Connect(_)) => {
+                    info.ready = false;
+                    info.problem = Some(format!(
+                        "Nothing answers at {url} yet: the detector is not running, or still starting."
+                    ));
+                }
+                Err(Failure::Timeout) => {
+                    info.ready = false;
+                    info.problem = Some(format!(
+                        "The detector at {url} does not answer its /info within {} s.",
+                        INFO_TIMEOUT.as_secs()
+                    ));
+                }
+                Err(Failure::Protocol(why)) => {
+                    info.ready = false;
+                    info.problem = Some(format!(
+                        "Something at {url} answers, but not as a detector: {why}."
+                    ));
+                }
+            }
+            drop(info);
+            entry.probing.store(false, Ordering::Release);
+        });
+    if spawned.is_err() {
+        // Asked again the next time.
+        asking.probing.store(false, Ordering::Release);
+    }
 }
 
-fn receive(client: &Client, message: &Value) {
-    match message.get("type").and_then(Value::as_str) {
-        Some("objects") => {
-            let frame_id = id_text(message.get("frameId"));
-            let request_id = id_text(message.get("requestId"));
-            let mut pending = client.pending.lock();
-            let matches = pending.as_ref().is_some_and(|p| {
-                Some(&p.frame_id) == frame_id.as_ref() && Some(&p.request_id) == request_id.as_ref()
-            });
-            if !matches {
-                drop(pending);
-                let mut info = client.info.lock();
-                info.stale += 1;
-                info.problem = Some(
-                    "An answer came for a picture nobody waits for any more (too late, or with another frameId/requestId): it was dropped.".into(),
-                );
-                return;
-            }
-            let pending = pending.take().expect("checked above");
-            let result = objects(message).map_err(|why| {
-                Error::invalid(format!(
-                    "The external detector's answer is not valid DXV1: {why}."
-                ))
-            });
-            {
-                let mut info = client.info.lock();
-                match &result {
-                    Ok(list) => {
-                        info.problem = None;
-                        for object in list {
-                            learn(&mut info.classes, object.class, object.label.as_deref());
-                        }
-                    }
-                    Err(e) => info.problem = Some(e.message.clone()),
+/// `{"name": "...", "classes": {"0": "bottle"} | ["bottle", ...]}`.
+fn read_info(info: &mut ExternalDetectorInfo, value: &Value) {
+    if let Some(name) = value.get("name").and_then(Value::as_str) {
+        let name = name.trim();
+        info.name = (!name.is_empty()).then(|| name.chars().take(MAX_TEXT).collect());
+    }
+    match value.get("classes") {
+        Some(Value::Object(map)) => {
+            for (key, label) in map {
+                if let Ok(class) = key.trim().parse::<i32>() {
+                    learn(&mut info.classes, class, label.as_str());
                 }
-            }
-            let _ = pending.answer.try_send(result);
-        }
-        Some("hello") => {
-            let mut info = client.info.lock();
-            if let Some(name) = message.get("name").and_then(Value::as_str) {
-                info.name = Some(name.chars().take(MAX_TEXT).collect());
-            }
-            match message.get("classes") {
-                Some(Value::Object(map)) => {
-                    for (key, label) in map {
-                        if let Ok(class) = key.trim().parse::<i32>() {
-                            learn(&mut info.classes, class, label.as_str());
-                        }
-                    }
-                }
-                Some(Value::Array(labels)) => {
-                    for (class, label) in labels.iter().enumerate() {
-                        learn(&mut info.classes, class as i32, label.as_str());
-                    }
-                }
-                _ => {}
             }
         }
-        // Other messages are for future versions: ignored, as Delta X Software does.
+        Some(Value::Array(labels)) => {
+            for (class, label) in labels.iter().enumerate() {
+                learn(&mut info.classes, class as i32, label.as_str());
+            }
+        }
         _ => {}
+    }
+}
+
+/// A detector's error in words: its `{"error": "..."}`, else the start of what it said.
+fn error_text(status: u16, body: &[u8]) -> String {
+    let said = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| {
+            v.get("error")
+                .or_else(|| v.get("detail"))
+                .and_then(|e| e.as_str().map(str::to_string))
+        })
+        .unwrap_or_else(|| {
+            String::from_utf8_lossy(body)
+                .trim()
+                .chars()
+                .take(300)
+                .collect()
+        });
+    if said.is_empty() {
+        format!("HTTP {status}.")
+    } else {
+        format!("HTTP {status}: {said}")
     }
 }
 
@@ -455,42 +362,12 @@ fn learn(classes: &mut Vec<DetectorClass>, class: i32, label: Option<&str>) {
     }
 }
 
-/// Ids are strings (64-bit numbers do not survive JSON in JavaScript); numbers are accepted.
-fn id_text(value: Option<&Value>) -> Option<String> {
-    match value? {
-        Value::String(s) => Some(s.trim().to_string()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
-
-/// The objects of an `objects` message, checked like Delta X Software checks them.
-fn objects(message: &Value) -> std::result::Result<Vec<Object>, String> {
-    if let Some(protocol) = message.get("protocol") {
-        if protocol.as_str() != Some(PROTOCOL) {
-            return Err(format!("protocol must be \"{PROTOCOL}\""));
-        }
-    }
-    if let Some(schema) = message.get("schemaVersion") {
-        if schema.as_f64() != Some(1.0) {
-            return Err("schemaVersion must be 1".into());
-        }
-    }
-    let space = message
-        .get("coordinateSpace")
-        .and_then(Value::as_str)
-        .unwrap_or("image")
-        .trim()
-        .to_ascii_lowercase();
-    if space != "image" {
-        return Err(format!(
-            "coordinateSpace \"{space}\" is not supported here: report pixels of the picture sent (\"image\"); the app turns them into robot mm with the camera's calibration"
-        ));
-    }
-    let list = message
-        .get("list")
+/// The objects of a `/detect` answer.
+fn objects(answer: &Value) -> std::result::Result<Vec<Object>, String> {
+    let list = answer
+        .get("objects")
         .and_then(Value::as_array)
-        .ok_or("\"list\" must be an array (an empty one when nothing is seen)")?;
+        .ok_or("\"objects\" must be a list (an empty one when nothing is seen)")?;
     if list.len() > MAX_OBJECTS {
         return Err(format!("more than {MAX_OBJECTS} objects"));
     }
@@ -501,19 +378,12 @@ fn objects(message: &Value) -> std::result::Result<Vec<Object>, String> {
 }
 
 fn object(item: &Value) -> std::result::Result<Object, String> {
-    let number = |key: &str| -> std::result::Result<f64, String> {
-        item.get(key)
-            .and_then(Value::as_f64)
-            .filter(|v| v.is_finite())
-            .ok_or_else(|| format!("\"{key}\" must be a number"))
-    };
-    let class = number("type")?;
+    let class = item
+        .get("class")
+        .and_then(Value::as_f64)
+        .ok_or("\"class\" must be a whole number")?;
     if class.fract() != 0.0 || class < i32::MIN as f64 || class > i32::MAX as f64 {
-        return Err("\"type\" must be a whole number".into());
-    }
-    let (w, h) = (number("w")?, number("h")?);
-    if w < 0.0 || h < 0.0 {
-        return Err("\"w\" and \"h\" cannot be negative".into());
+        return Err("\"class\" must be a whole number".into());
     }
     let confidence = match item.get("confidence") {
         None | Some(Value::Null) => 1.0,
@@ -527,88 +397,54 @@ fn object(item: &Value) -> std::result::Result<Object, String> {
         Some(Value::String(s)) if s.len() <= MAX_TEXT => Some(s.clone()),
         Some(_) => return Err("\"label\" must be a short text".into()),
     };
+    let numbers = |value: &Value, n: usize, what: &str| -> std::result::Result<Vec<f64>, String> {
+        let list: Option<Vec<f64>> = value.as_array().filter(|a| a.len() == n).and_then(|a| {
+            a.iter()
+                .map(|v| v.as_f64().filter(|f| f.is_finite()))
+                .collect()
+        });
+        list.ok_or_else(|| format!("\"{what}\" must be {n} numbers"))
+    };
+    let (x, y, w, h, angle) = match (item.get("box"), item.get("rbox")) {
+        (Some(b), None) => {
+            let b = numbers(b, 4, "box")?;
+            let (x1, y1, x2, y2) = (b[0], b[1], b[2], b[3]);
+            if x2 < x1 || y2 < y1 {
+                return Err("\"box\" is [x1, y1, x2, y2] with x2 ≥ x1 and y2 ≥ y1".into());
+            }
+            ((x1 + x2) / 2.0, (y1 + y2) / 2.0, x2 - x1, y2 - y1, 0.0)
+        }
+        (None, Some(r)) => {
+            let r = match r {
+                Value::Object(_) => {
+                    let get = |key: &str| {
+                        r.get(key)
+                            .and_then(Value::as_f64)
+                            .filter(|f| f.is_finite())
+                            .ok_or_else(|| format!("\"rbox.{key}\" must be a number"))
+                    };
+                    vec![get("cx")?, get("cy")?, get("w")?, get("h")?, get("angle")?]
+                }
+                _ => numbers(r, 5, "rbox")?,
+            };
+            if r[2] < 0.0 || r[3] < 0.0 {
+                return Err("the sides of \"rbox\" cannot be negative".into());
+            }
+            (r[0], r[1], r[2], r[3], r[4])
+        }
+        (Some(_), Some(_)) => return Err("give \"box\" or \"rbox\", not both".into()),
+        (None, None) => return Err("give its \"box\" [x1, y1, x2, y2] or its \"rbox\"".into()),
+    };
     Ok(Object {
         class: class as i32,
         label,
         confidence,
-        x: number("x")?,
-        y: number("y")?,
+        x,
+        y,
         w,
         h,
-        angle: number("angle")?,
+        angle,
     })
-}
-
-fn image_message(request: &Request, frame_id: &str, request_id: &str) -> Value {
-    use base64::Engine as _;
-    let region = request.region;
-    json!({
-        "type": "image",
-        "protocol": PROTOCOL,
-        "schemaVersion": 1,
-        "frameId": frame_id,
-        "requestId": request_id,
-        "trackingId": if request.for_program { PROGRAM_TRACKING } else { PREVIEW_TRACKING },
-        "source": "Delta X Software Pro",
-        "encoding": "jpg",
-        "width": request.width,
-        "height": request.height,
-        "channels": 3,
-        "payload": base64::engine::general_purpose::STANDARD.encode(request.jpeg),
-        // Delta X Software Pro only; older detectors ignore them.
-        "job": request.job,
-        "capturedMs": request.captured_ms,
-        "region": {
-            "x": region.x0,
-            "y": region.y0,
-            "width": region.width(),
-            "height": region.height(),
-        },
-        "scale": request.scale,
-    })
-}
-
-fn write_message(stream: &mut TcpStream, message: &Value) -> std::io::Result<()> {
-    let payload = serde_json::to_vec(message)?;
-    let mut bytes = format!("{PROTOCOL} {}\n", payload.len()).into_bytes();
-    bytes.extend_from_slice(&payload);
-    stream.write_all(&bytes)?;
-    stream.flush()
-}
-
-fn read_line(reader: &mut impl BufRead, max: usize) -> std::io::Result<String> {
-    let mut line = Vec::new();
-    let read = reader.take(max as u64).read_until(b'\n', &mut line)?;
-    if read == 0 {
-        return Err(std::io::ErrorKind::UnexpectedEof.into());
-    }
-    if line.last() != Some(&b'\n') {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "line too long",
-        ));
-    }
-    String::from_utf8(line).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-}
-
-/// One `DXV1 <bytes>\n<JSON object>` message.
-fn read_message(reader: &mut impl BufRead) -> std::io::Result<Value> {
-    let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, why.to_string());
-    let header = read_line(reader, MAX_HEADER_BYTES)?;
-    let size = header
-        .trim()
-        .strip_prefix(PROTOCOL)
-        .and_then(|rest| rest.strip_prefix(' '))
-        .and_then(|n| n.trim().parse::<usize>().ok())
-        .filter(|n| *n <= MAX_MESSAGE_BYTES)
-        .ok_or_else(|| invalid("bad DXV1 header"))?;
-    let mut payload = vec![0; size];
-    reader.read_exact(&mut payload)?;
-    let value: Value = serde_json::from_slice(&payload).map_err(|_| invalid("not JSON"))?;
-    if !value.is_object() {
-        return Err(invalid("not a JSON object"));
-    }
-    Ok(value)
 }
 
 /// The detector's objects sorted out for `job`: found parts (frame pixels; `window` is the
@@ -691,6 +527,7 @@ fn cut_by_edge(object: &Object, sent: [u32; 2]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn job() -> VisionJob {
         VisionJob {
@@ -718,18 +555,6 @@ mod tests {
             h,
             angle,
         }
-    }
-
-    #[test]
-    fn the_greeting_may_name_the_job() {
-        assert_eq!(handshake("ExternalVision DXV1\n"), Some(None));
-        assert_eq!(handshake("ExternalVision DXV1\r\n"), Some(None));
-        assert_eq!(
-            handshake("ExternalVision DXV1 job=Sort colours\n"),
-            Some(Some("Sort colours".into()))
-        );
-        assert_eq!(handshake("ExternalVision DXV2\n"), None);
-        assert_eq!(handshake("hello\n"), None);
     }
 
     #[test]
@@ -796,23 +621,70 @@ mod tests {
     }
 
     #[test]
-    fn answers_are_checked_like_delta_x_software_checks_them() {
-        let ok = json!({"type": "objects", "frameId": "1", "requestId": "2", "trackingId": -3,
-            "list": [{"type": 2, "x": 1.5, "y": 2, "w": 3, "h": 4, "angle": 0, "label": "can"}]});
+    fn answers_are_checked_with_the_reason() {
+        let ok = json!({"objects": [
+            {"class": 2, "box": [10, 20, 30, 60], "label": "can"},
+            {"class": 1, "rbox": {"cx": 5, "cy": 6, "w": 8, "h": 2, "angle": 30}, "confidence": 0.7},
+            {"class": 0, "rbox": [5, 6, 8, 2, -10]}
+        ]});
         let list = objects(&ok).unwrap();
         assert_eq!((list[0].class, list[0].confidence), (2, 1.0));
+        assert_eq!(
+            (list[0].x, list[0].y, list[0].w, list[0].h, list[0].angle),
+            (20.0, 40.0, 20.0, 40.0, 0.0)
+        );
         assert_eq!(list[0].label.as_deref(), Some("can"));
+        assert_eq!(
+            (list[1].w, list[1].angle, list[1].confidence),
+            (8.0, 30.0, 0.7)
+        );
+        assert_eq!(list[2].angle, -10.0);
+        assert!(objects(&json!({"objects": []})).unwrap().is_empty());
         let broken = [
-            json!({"type": "objects"}),
-            json!({"type": "objects", "protocol": "DXV2", "list": []}),
-            json!({"type": "objects", "coordinateSpace": "world", "list": []}),
-            json!({"type": "objects", "list": [{"type": 1.5, "x": 0, "y": 0, "w": 1, "h": 1, "angle": 0}]}),
-            json!({"type": "objects", "list": [{"type": 1, "y": 0, "w": 1, "h": 1, "angle": 0}]}),
-            json!({"type": "objects", "list": [{"type": 1, "x": 0, "y": 0, "w": -1, "h": 1, "angle": 0}]}),
-            json!({"type": "objects", "list": [{"type": 1, "x": 0, "y": 0, "w": 1, "h": 1, "angle": 0, "confidence": 1.2}]}),
+            json!({}),
+            json!({"objects": {}}),
+            json!({"objects": [{"class": 1.5, "box": [0, 0, 1, 1]}]}),
+            json!({"objects": [{"box": [0, 0, 1, 1]}]}),
+            json!({"objects": [{"class": 1}]}),
+            json!({"objects": [{"class": 1, "box": [0, 0, 1]}]}),
+            json!({"objects": [{"class": 1, "box": [5, 0, 1, 1]}]}),
+            json!({"objects": [{"class": 1, "box": [0, 0, 1, 1], "rbox": [0, 0, 1, 1, 0]}]}),
+            json!({"objects": [{"class": 1, "rbox": {"cx": 0, "cy": 0, "w": -1, "h": 1, "angle": 0}}]}),
+            json!({"objects": [{"class": 1, "box": [0, 0, 1, 1], "confidence": 1.2}]}),
         ];
-        for message in broken {
-            assert!(objects(&message).is_err(), "{message}");
+        for answer in broken {
+            assert!(objects(&answer).is_err(), "{answer}");
         }
+    }
+
+    #[test]
+    fn info_names_the_detector_and_lists_its_types() {
+        let mut info = ExternalDetectorInfo::default();
+        read_info(
+            &mut info,
+            &json!({"name": " YOLO ", "classes": {"1": "can", "0": "bottle", "x": "?"}}),
+        );
+        assert_eq!(info.name.as_deref(), Some("YOLO"));
+        let classes: Vec<_> = info
+            .classes
+            .iter()
+            .map(|c| (c.class, c.label.clone().unwrap()))
+            .collect();
+        assert_eq!(classes, [(0, "bottle".to_string()), (1, "can".to_string())]);
+        let mut listed = ExternalDetectorInfo::default();
+        read_info(&mut listed, &json!({"classes": ["a", "b"]}));
+        assert_eq!(listed.classes.len(), 2);
+        assert_eq!(listed.classes[1].label.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn errors_say_what_the_detector_said() {
+        assert_eq!(
+            error_text(500, br#"{"error": "CUDA out of memory"}"#),
+            "HTTP 500: CUDA out of memory"
+        );
+        assert_eq!(error_text(422, br#"{"detail": "bad"}"#), "HTTP 422: bad");
+        assert_eq!(error_text(404, b"Not Found"), "HTTP 404: Not Found");
+        assert_eq!(error_text(502, b""), "HTTP 502.");
     }
 }

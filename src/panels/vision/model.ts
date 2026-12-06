@@ -299,16 +299,14 @@ export const isRound = (found: PictureBox) => found.angle === null;
 // ── external detector ──
 
 /** What a job gets when it switches to an external detector. */
-export const NEW_DETECTOR: Detector = { kind: "external", timeoutMs: 2000, minConfidence: 0.5, maxImageWidth: null, start: null };
+export const NEW_DETECTOR: Detector = { kind: "external", timeoutMs: 2000, minConfidence: 0.5, maxImageWidth: null, url: null, start: null };
 
 /** Outline colours of new parts, the core's own when it teaches one. */
 export const PART_COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#14b8a6", "#a855f7"];
 
-/** The detector that serves `job`: its own (`job=` in its greeting), else one serving every job. */
+/** What the app knows of `job`'s detector. */
 export function detectorFor(job: VisionJob, external: ExternalState | null | undefined): ExternalDetectorInfo | null {
-  const all = external?.detectors ?? [];
-  const name = job.name.trim().toLowerCase();
-  return all.find((d) => d.job?.trim().toLowerCase() === name) ?? all.find((d) => d.job == null) ?? null;
+  return external?.detectors.find((d) => d.job === job.id) ?? null;
 }
 
 /** One object type of the detector, as the Parts step lists it. */
@@ -381,10 +379,10 @@ export function withDetector(job: VisionJob, detector: Detector | null): VisionJ
 
 // ── the detector the app starts ──
 
-/** What a new start command looks like: the YOLO script of Delta X Software, in `detectors/`. */
+/** What a new start command looks like: the sample YOLO detector, in `detectors/`. */
 export const NEW_START: DetectorStart = {
   command: "python",
-  args: ["yolov8_detect.py", "--host", "{host}", "--port", "{port}"],
+  args: ["yolov8_detect.py", "--model", "best.pt", "--port", "{port}"],
   folder: "detectors",
   env: {},
 };
