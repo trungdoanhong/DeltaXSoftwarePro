@@ -310,6 +310,7 @@ fn a_python_detector_the_app_started_finds_the_parts() {
         r#"
 import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from socketserver import TCPServer
 from urllib.parse import urlparse, parse_qs
 
 class Detector(BaseHTTPRequestHandler):
@@ -331,8 +332,14 @@ class Detector(BaseHTTPRequestHandler):
         w, h = int(query["width"][0]), int(query["height"][0])
         self.answer(200, {"objects": [{"class": 0, "box": [w / 2 - 15, h / 2 - 15, w / 2 + 15, h / 2 + 15], "confidence": 0.9}]})
 
+class Server(HTTPServer):
+    def server_bind(self):  # no name lookup: socket.getfqdn() can hang on a slow DNS
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+server = Server((sys.argv[1], int(sys.argv[2])), Detector)
 print("listening", flush=True)
-HTTPServer((sys.argv[1], int(sys.argv[2])), Detector).serve_forever()
+server.serve_forever()
 "#,
     )
     .unwrap();

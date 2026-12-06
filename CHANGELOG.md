@@ -7,6 +7,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Detectors built on `deltax_detector.py` start at once: they no longer look up the
+  computer's name first, which could take many seconds with a slow DNS.
+
 ## [1.0.0-beta.2] - 2026-12-06
 
 ### Added

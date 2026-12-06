@@ -34,6 +34,7 @@ The protocol (any language can speak it, see README.md):
 import io
 import json
 import os
+import socketserver
 import sys
 import time
 import traceback
@@ -133,6 +134,15 @@ def _classes(classes):
     return {str(int(k)): str(v) for k, v in dict(classes).items()}
 
 
+class _Server(HTTPServer):
+    """HTTPServer without its name lookup: socket.getfqdn() can take many seconds (a slow or
+    missing DNS), and the app waits for the detector meanwhile."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def serve(find, name=None, classes=None, host=None, port=None):
     """Answer the app's pictures with find(picture) until the app stops the script.
 
@@ -208,7 +218,7 @@ def serve(find, name=None, classes=None, host=None, port=None):
 
     for attempt in range(10):
         try:
-            server = HTTPServer((host, port), Handler)
+            server = _Server((host, port), Handler)
             break
         except OSError as e:
             # The app's previous run may hold the port for a moment.
