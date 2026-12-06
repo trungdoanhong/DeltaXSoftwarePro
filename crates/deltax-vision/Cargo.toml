@@ -27,6 +27,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 nokhwa = { version = "0.10", default-features = false, features = ["input-native"], optional = true }
 viva-genicam = { version = "0.12", features = ["u3v-usb"], optional = true }
 
+[target.'cfg(unix)'.dependencies]
+# Signals to a detector's process group, to stop what it started too.
+libc = "0.2"
+
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

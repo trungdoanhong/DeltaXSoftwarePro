@@ -11,6 +11,7 @@ import {
   SIM_CAMERA,
   visionMock as api,
 } from "./vision";
+import { NEW_DETECTOR, partForType } from "../../panels/vision/model";
 import { beltWay, fitCalibration } from "./vision/calib";
 import { boardToRobot, SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
 
@@ -303,5 +304,52 @@ describe("mock vision slice", () => {
     await vi.runAllTimersAsync();
     expect((await picture).width).toBeGreaterThan(0);
     vi.useRealTimers();
+  });
+
+  it("a detector command runs only once it is allowed on this computer", async () => {
+    const job = await api.visionSaveJob({
+      ...blank("Started by the app"),
+      detector: { ...NEW_DETECTOR, start: { command: "python", args: ["detect.py", "--port", "{port}"], folder: "detectors", env: {} } },
+    });
+    let run = (await api.visionDetectors()).runs?.find((r) => r.job === job.id);
+    expect(run?.state).toBe("needsApproval");
+    expect(run?.commandLine).toBe("python detect.py --port 8844");
+    expect((await rejection(api.visionRunDetector(job.id, true))).code).toBe("invalidArgument");
+    run = (await api.visionAllowDetector(job.id)).runs?.find((r) => r.job === job.id);
+    expect(run?.state).toBe("running");
+    run = (await api.visionRunDetector(job.id, false)).runs?.find((r) => r.job === job.id);
+    expect(run?.state).toBe("stopped");
+    // Another command: asked again.
+    const changed = await api.visionSaveJob({ ...job, detector: { ...job.detector!, start: { ...job.detector!.start!, args: ["other.py"] } } });
+    run = (await api.visionDetectors()).runs?.find((r) => r.job === changed.id);
+    expect(run?.state).toBe("needsApproval");
+    // No command: nothing to allow.
+    const plain = await api.visionSaveJob({ ...blank("By hand"), detector: NEW_DETECTOR });
+    expect((await rejection(api.visionAllowDetector(plain.id))).code).toBe("invalidArgument");
+  });
+
+  it("a job can let the practice detector find its parts, one way only", async () => {
+    await api.visionPractice();
+    const made = await api.visionSaveJob({ ...blank("Detector job"), detector: NEW_DETECTOR });
+    const types = (await api.visionDetectors()).detectors[0].classes;
+    expect(types.map((c) => c.label)).toEqual(["red-disc", "blue-bar", "green-disc", "white-block"]);
+    // Nothing is a part yet: every object is left out, greyed on the picture.
+    let frame = await api.visionFrame(made.id);
+    expect(frame.found).toEqual([]);
+    expect(frame.ignored?.every((o) => o.why === "noPart")).toBe(true);
+    const job = await api.visionSaveJob({ ...made, parts: [partForType(made, 0, "red-disc")] });
+    frame = await api.visionFrame(job.id);
+    expect(frame.found.length).toBe(4);
+    // The two red discs that touch leave the detector unsure.
+    expect(frame.ignored?.filter((o) => o.why === "lowConfidence")).toHaveLength(2);
+    // A colour part in a detector job, or two parts on one type, are refused.
+    const colour = (await api.visionState()).jobs.find((j) => j.name === PRACTICE_JOB)!.parts[0];
+    expect((await rejection(api.visionSaveJob({ ...job, parts: [...job.parts, { ...colour, id: 9 }] }))).message).toMatch(/one way/);
+    const twin = { ...partForType(job, 0, null), id: 9 };
+    expect((await rejection(api.visionSaveJob({ ...job, parts: [...job.parts, twin] }))).message).toMatch(/type 0/);
+    // On another camera no detector is connected: the picture says why, a program fails.
+    const away = await api.visionSaveJob({ ...job, camera: MOCK_GIGE });
+    expect((await api.visionFrame(away.id)).problem).toMatch(/No external detector/);
+    expect((await rejection(api.visionDetect(away.name))).code).toBe("invalidArgument");
   });
 });

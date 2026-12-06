@@ -879,7 +879,9 @@ export interface CameraSetup {
 /** How a part is told apart from the background. Hue in degrees, the rest 0–1. */
 export type Finder =
   | { kind: "color"; hue: number; hueTolerance: number; saturationMin: number; valueMin: number }
-  | { kind: "brightness"; brighter: boolean; threshold: number };
+  | { kind: "brightness"; brighter: boolean; threshold: number }
+  /** Found by the job's external detector: the objects it reports with this type (its class number). */
+  | { kind: "external"; type: number };
 
 export type PartShape = "any" | "circle";
 
@@ -940,6 +942,31 @@ export interface VisionJob {
   output: JobOutput;
   /** The parts ride on a conveyor: each picture lists only parts not listed before. */
   belt: Belt | null;
+  /** Who finds the parts; absent = the app, by colour or brightness. One way per job. */
+  detector?: Detector | null;
+}
+
+/** A program outside the app that finds the parts, over DXV1 (Delta X Software's External Vision). */
+export type Detector = { kind: "external" } & ExternalDetector;
+
+export interface ExternalDetector {
+  /** Longest wait for the answer to one picture, ms. */
+  timeoutMs: number;
+  /** Objects less sure than this (0–1) are left out. */
+  minConfidence: number;
+  /** Wider pictures are scaled down before they are sent. */
+  maxImageWidth?: number | null;
+  /** How the app starts the detector itself; absent = the operator starts it. */
+  start?: DetectorStart | null;
+}
+
+/** `{host}` and `{port}` in `args` become the address the app listens on. */
+export interface DetectorStart {
+  command: string;
+  args: string[];
+  /** Relative to the project folder. */
+  folder?: string | null;
+  env?: Record<string, string>;
 }
 
 /** How the parts of a job move. */
@@ -970,6 +997,8 @@ export interface FoundPart {
    * For a square, the direction of one of its sides. */
   angle: number | null;
   score: number;
+  /** 0–1: how sure the external detector is; 1 for parts the app finds itself. */
+  confidence?: number;
   /** Set when it must not be picked. */
   unclear: Unclear | null;
   /** Robot coordinates, mm; null while the camera is not calibrated. */
@@ -1006,6 +1035,26 @@ export interface VisionFrame {
   capturedMs: number;
   /** How far the job's belt had run when the picture was taken (belt mm); null without a belt or when not known. */
   belt?: number | null;
+  /** Why nothing could be looked for (the external detector did not answer…); the picture is still shown. */
+  problem?: string | null;
+  /** Objects of the external detector no part takes, frame pixels; drawn greyed. */
+  ignored?: IgnoredObject[];
+}
+
+/** Why an object of the external detector is not a found part. */
+export type IgnoredWhy = "noPart" | "partOff" | "lowConfidence";
+
+export interface IgnoredObject {
+  /** The detector's object type. */
+  type: number;
+  label: string | null;
+  confidence: number;
+  u: number;
+  v: number;
+  width: number;
+  length: number;
+  angle: number | null;
+  why: IgnoredWhy;
 }
 
 export interface TeachBox {
@@ -1054,6 +1103,58 @@ export interface VisionState {
   practiceBoard: boolean;
   /** Exposure and gain of the industrial cameras, one entry per camera that has any. */
   cameraSettings: CameraSettings[];
+  /** The DXV1 server external detectors connect to, and who is connected. */
+  external?: ExternalState;
+}
+
+export interface ExternalState {
+  /** `127.0.0.1:8844` while the server runs (once a job has an external detector). */
+  address: string | null;
+  /** Why it does not run (the port is taken…). */
+  error: string | null;
+  detectors: ExternalDetectorInfo[];
+  /** The detectors the app starts itself (jobs with `detector.start`), one per job. */
+  runs?: DetectorRun[];
+}
+
+/** A detector the app starts itself, for one job of the open project. */
+export interface DetectorRun {
+  /** Job id. */
+  job: string;
+  jobName: string;
+  state: DetectorRunState;
+  /** The command as it runs (`{host}`/`{port}` filled in). */
+  commandLine: string;
+  /** The folder it runs in. */
+  folder: string;
+  env?: Record<string, string>;
+  pid: number | null;
+  startedMs: number | null;
+  /** Starts again after it ended on its own. */
+  restarts: number;
+  /** Why it does not run, or how it ended last. */
+  problem: string | null;
+  /** Last lines of its output (stdout and stderr), oldest first. */
+  output: string[];
+}
+
+/** needsApproval: not allowed on this computer yet; restarting: it ended and starts again;
+ *  stopped: by the operator; failed: could not start or ended too often. */
+export type DetectorRunState = "needsApproval" | "running" | "restarting" | "stopped" | "failed";
+
+export interface ExternalDetectorInfo {
+  /** The job it serves (`job=`); null = every job without its own detector. */
+  job: string | null;
+  name: string | null;
+  connectedMs: number;
+  sent: number;
+  answered: number;
+  /** Answers too late or for another picture: dropped. */
+  stale: number;
+  lastMs: number | null;
+  /** Types it reported or listed, with their labels. */
+  classes: { type: number; label: string | null }[];
+  problem: string | null;
 }
 
 // ───────────── events ─────────────

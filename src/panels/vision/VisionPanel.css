@@ -209,6 +209,22 @@
 .vis-found.unclear > circle:first-child {
   stroke-dasharray: 5 4;
 }
+.vis-found.ignored {
+  color: #cbd5e1;
+}
+.vis-found.ignored polygon,
+.vis-found.ignored > circle:first-child {
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+.vis-found text {
+  fill: currentColor;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.75);
+  stroke-width: 3px;
+}
 .vis-found .vis-centre {
   fill: currentColor;
   stroke: rgba(0, 0, 0, 0.6);
@@ -442,4 +458,98 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ── external detector ── */
+.vis-method {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+}
+.vis-detector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-detector[data-state="on"] {
+  border-color: var(--success);
+}
+.vis-copy code {
+  padding: 2px var(--gap-xs);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+.vis-types {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-type {
+  padding: var(--gap-xs) var(--gap-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.vis-type-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The detector the app starts. */
+.vis-launch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-launch[data-state="needsApproval"] {
+  border-color: var(--warning);
+}
+.vis-launch[data-state="running"] {
+  border-color: var(--success);
+}
+.vis-launch textarea {
+  resize: vertical;
+  min-height: 3em;
+}
+.vis-command {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vis-command code {
+  padding: var(--gap-xs);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+.vis-output {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: var(--gap-xs);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-size: var(--font-size-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.vis-form {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.vis-form textarea {
+  align-self: stretch;
 }

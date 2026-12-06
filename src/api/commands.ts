@@ -57,6 +57,7 @@ import type {
   VisionFrame,
   VisionJob,
   VisionState,
+  ExternalState,
   WorkerInfo,
 } from "./types";
 
@@ -195,6 +196,13 @@ export interface Api {
   // ── vision ──
   /** Cameras, calibrations and vision jobs of the open project. */
   visionState(): Promise<VisionState>;
+  /** External detectors connected now, and the address they connect to. */
+  visionDetectors(): Promise<ExternalState>;
+  /** The operator allows the command a job starts its detector with, on this computer (not
+   *  in the project); it starts at once. Only from the app's own UI, never AI control. */
+  visionAllowDetector(job: string): Promise<ExternalState>;
+  /** The operator starts or stops the detector the app runs for a job. */
+  visionRunDetector(job: string, on: boolean): Promise<ExternalState>;
   /** Create a job (empty `id`) or replace one. */
   visionSaveJob(job: VisionJob): Promise<VisionJob>;
   visionDeleteJob(id: string): Promise<void>;
@@ -361,6 +369,9 @@ export const api: Api = {
   setLayout: (layout) => invoke("set_layout", { layout }),
 
   visionState: () => invoke("vision_state"),
+  visionDetectors: () => invoke("vision_detectors"),
+  visionAllowDetector: (job) => invoke("vision_allow_detector", { job }),
+  visionRunDetector: (job, on) => invoke("vision_run_detector", { job, on }),
   visionSaveJob: (job) => invoke("vision_save_job", { job }),
   visionDeleteJob: (id) => invoke("vision_delete_job", { id }),
   visionSetCalibration: (camera, calibration) => invoke("vision_set_calibration", { camera, calibration }),

@@ -24,7 +24,7 @@ use deltax_core::{
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
-    FrameOptions, TeachBox, TeachProposal, VisionFrame, VisionJob, VisionState,
+    ExternalState, FrameOptions, TeachBox, TeachProposal, VisionFrame, VisionJob, VisionState,
 };
 use deltax_mcp::{McpController, ToolSummary};
 use std::future::Future;
@@ -588,6 +588,23 @@ pub async fn vision_state(engine: Eng<'_>) -> Cmd<VisionState> {
 }
 
 #[tauri::command]
+pub fn vision_detectors(engine: Eng<'_>) -> ExternalState {
+    engine.vision_detectors()
+}
+
+/// The operator allows the start command of a job's detector on this computer. Only here,
+/// in the app: AI control has no such tool.
+#[tauri::command]
+pub async fn vision_allow_detector(engine: Eng<'_>, job: String) -> Cmd<ExternalState> {
+    blocking(&engine, move |e| e.vision_allow_detector(&job)).await
+}
+
+#[tauri::command]
+pub async fn vision_run_detector(engine: Eng<'_>, job: String, on: bool) -> Cmd<ExternalState> {
+    blocking(&engine, move |e| e.vision_run_detector(&job, on, MANUAL)).await
+}
+
+#[tauri::command]
 pub async fn vision_save_job(engine: Eng<'_>, job: VisionJob) -> Cmd<VisionJob> {
     blocking(&engine, move |e| e.vision_save_job(job, MANUAL)).await
 }
@@ -793,6 +810,9 @@ registered![
     get_layout,
     set_layout,
     vision_state,
+    vision_detectors,
+    vision_allow_detector,
+    vision_run_detector,
     vision_save_job,
     vision_delete_job,
     vision_set_calibration,

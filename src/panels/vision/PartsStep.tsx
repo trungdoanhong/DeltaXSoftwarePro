@@ -1,14 +1,16 @@
 // Step 3 — Parts: teach a part by dragging a box around one sample, then name it and, when
-// needed, fine-tune how it is told apart. OWNER: ui-vision.
+// needed, fine-tune how it is told apart. Or let an external detector find them: each type of
+// object it reports becomes a part. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
-import type { Finder, TeachProposal, VisionJob, VisionPart } from "../../api/types";
+import type { ExternalState, Finder, TeachProposal, VisionFrame, VisionJob, VisionPart } from "../../api/types";
 import { Collapsible } from "../../components/Collapsible";
 import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
+import { DetectorLaunch, DetectorSettings, DetectorStatus, DetectorTypes, MethodSwitch } from "./DetectorSection";
 import { CommitNumber, CommitText } from "./fields";
-import { needsTeachingAgain, partSize, reteach } from "./model";
+import { detectorFor, detectorTypes, needsTeachingAgain, partSize, reteach } from "./model";
 
 interface Props {
   job: VisionJob;
@@ -20,13 +22,27 @@ interface Props {
   teaching: boolean;
   setProposal: (proposal: TeachProposal | null) => void;
   saveJob: (job: VisionJob) => void;
+  /** Save now and say how it went (null: it failed). */
+  saveJobNow: (job: VisionJob) => Promise<VisionJob | null>;
+  /** External detectors connected now (asked for while the job uses one). */
+  external: ExternalState | null;
+  /** Show a newer state of the detectors at once. */
+  setExternal: (state: ExternalState) => void;
+  /** The picture shown: its parts and the objects the detector reported. */
+  frame: VisionFrame | null;
+  /** Take a picture now (and send it to the detector). */
+  shoot: () => void;
+  canShoot: boolean;
 }
 
 const QUALITY = { good: "ok", fair: "warn", poor: "bad" } as const;
 const percent = (share: number) => Math.round(share * 100);
 
-export function PartsStep({ job, scale, counts, proposal, teaching, setProposal, saveJob }: Props) {
+export function PartsStep(props: Props) {
+  const { job, scale, counts, proposal, teaching, setProposal, saveJob, saveJobNow, external, setExternal, frame, shoot, canShoot } = props;
   const t = useT();
+  const detector = job.detector ?? null;
+  const info = detector ? detectorFor(job, external) : null;
   const change = (id: number, patch: Partial<VisionPart>) =>
     saveJob({ ...job, parts: job.parts.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
   // The part being taught again: the next box drawn measures it anew.
@@ -35,7 +51,16 @@ export function PartsStep({ job, scale, counts, proposal, teaching, setProposal,
 
   return (
     <div className="vis-step">
-      {again ? (
+      <MethodSwitch job={job} saveJob={saveJob} />
+      {detector ? (
+        <>
+          <p className="vis-note lead">{t("vision.detector.intro")}</p>
+          <DetectorStatus job={job} external={external} info={info} problem={frame?.problem ?? null} shoot={shoot} canShoot={canShoot} />
+          <DetectorLaunch job={job} run={external?.runs?.find((r) => r.job === job.id) ?? null} saveJobNow={saveJobNow} setExternal={setExternal} />
+          <DetectorTypes job={job} types={detectorTypes(job, info, frame?.found ?? [], frame?.ignored ?? [])} saveJob={saveJob} />
+          <DetectorSettings job={job} detector={detector} saveJob={saveJob} />
+        </>
+      ) : again ? (
         <div className="vis-note lead row">
           <span className="grow">{t("vision.parts.again.draw", { name: again.name })}</span>
           <button
@@ -52,7 +77,7 @@ export function PartsStep({ job, scale, counts, proposal, teaching, setProposal,
       ) : (
         <p className="vis-note lead">{t("vision.parts.teach")}</p>
       )}
-      {scale === null ? <p className="vis-note warn">{t("vision.parts.uncalibrated")}</p> : null}
+      {scale === null && !detector ? <p className="vis-note warn">{t("vision.parts.uncalibrated")}</p> : null}
       {teaching ? <Spinner /> : null}
 
       {proposal ? (
@@ -73,7 +98,7 @@ export function PartsStep({ job, scale, counts, proposal, teaching, setProposal,
         />
       ) : null}
 
-      {job.parts.length === 0 && !proposal ? <p className="vis-note">{t("vision.parts.none")}</p> : null}
+      {job.parts.length === 0 && !proposal ? <p className="vis-note">{t(detector ? "vision.parts.noneExternal" : "vision.parts.none")}</p> : null}
 
       <ul className="vis-list">
         {job.parts.map((part) => {
@@ -109,7 +134,11 @@ export function PartsStep({ job, scale, counts, proposal, teaching, setProposal,
               </div>
               <div className="row vis-part-facts">
                 <span className="chip">{t("vision.parts.type", { id: part.id })}</span>
-                <span className="mono small">{t("vision.parts.size", { w: size.width, l: size.length, unit: size.unit })}</span>
+                {part.finder.kind === "external" ? (
+                  <span className="small muted">{t("vision.detector.type", { n: part.finder.type })}</span>
+                ) : (
+                  <span className="mono small">{t("vision.parts.size", { w: size.width, l: size.length, unit: size.unit })}</span>
+                )}
                 {part.enabled ? (
                   <span className={counts.get(part.id) ? "chip ok" : "chip"}>{t("vision.parts.count", { n: counts.get(part.id) ?? 0 })}</span>
                 ) : null}
@@ -131,7 +160,11 @@ export function PartsStep({ job, scale, counts, proposal, teaching, setProposal,
                 </div>
               ) : null}
               <Collapsible id={`vision.part.${job.id}.${part.id}`} title={t("vision.parts.advanced")}>
-                <Tuning part={part} onChange={(patch) => change(part.id, patch)} />
+                {part.finder.kind === "external" ? (
+                  <ExternalTuning type={part.finder.type} onChange={(patch) => change(part.id, patch)} />
+                ) : (
+                  <Tuning part={part} onChange={(patch) => change(part.id, patch)} />
+                )}
               </Collapsible>
             </li>
           );
@@ -245,7 +278,7 @@ function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partia
           <span className="label">{t("vision.parts.value")}</span>
           <CommitNumber value={percent(finder.valueMin)} min={0} max={100} unit="%" width="80px" label={t("vision.parts.value")} onCommit={(v) => v !== null && set({ valueMin: v / 100 })} />
         </>
-      ) : (
+      ) : finder.kind === "external" ? null : (
         <>
           <span className="label">{t("vision.parts.brighter")}</span>
           <Segmented
@@ -261,6 +294,24 @@ function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partia
           <CommitNumber value={percent(finder.threshold)} min={0} max={100} unit="%" width="80px" label={t("vision.parts.threshold")} onCommit={(v) => v !== null && set({ threshold: v / 100 })} />
         </>
       )}
+    </div>
+  );
+}
+
+/** A part the detector finds: only which of its types it is can change. */
+function ExternalTuning({ type, onChange }: { type: number; onChange: (patch: Partial<VisionPart>) => void }) {
+  const t = useT();
+  return (
+    <div className="vis-tune">
+      <span className="label">{t("vision.parts.externalType")}</span>
+      <CommitNumber
+        value={type}
+        min={0}
+        max={9999}
+        width="96px"
+        label={t("vision.parts.externalType")}
+        onCommit={(v) => v !== null && onChange({ finder: { kind: "external", type: v } })}
+      />
     </div>
   );
 }

@@ -44,6 +44,10 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 - Dạy vật bằng cách kéo một khung quanh một vật mẫu; phần mềm tìm vật theo màu hoặc độ sáng
   và kích thước. Hiệu chuẩn bằng cách cho robot chạm các điểm, hoặc bằng bàn cờ in hay tờ
   hiệu chuẩn Delta X (camera nghiêng, ống kính góc rộng).
+- Hoặc một chương trình bên ngoài tìm vật (mô hình YOLO, OpenCV, C#…) qua DXV1, giao thức
+  External Vision của Delta X Software: đầu dò viết cho phần mềm cũ kết nối được ngay. Phần
+  mềm có thể tự chạy đầu dò sau khi người vận hành cho phép lệnh đó trên máy. Script mẫu trong
+  [`examples/detectors`](examples/detectors).
 - Chương trình đọc vị trí vật theo toạ độ robot: `detect("job", "list")`,
   `readDetection("list", index, "P")`.
 
@@ -131,7 +135,7 @@ cargo run -p deltax-sim --bin dxsim -- --list
 ```
 
 ```bash
-cargo run -p deltax-sim --bin dxsim -- --model delta-x-3 --tcp 127.0.0.1:8844
+cargo run -p deltax-sim --bin dxsim -- --model delta-x-3 --tcp 127.0.0.1:8850
 ```
 
 Bộ giả lập được viết từ tài liệu thiết bị, độc lập với phần giao thức của phần mềm (các giả

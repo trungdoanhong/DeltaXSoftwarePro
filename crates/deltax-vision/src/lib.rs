@@ -21,9 +21,11 @@ mod camera;
 pub mod cell;
 pub mod charuco;
 pub mod detect;
+pub mod external;
 pub mod frame;
 #[cfg(feature = "industrial")]
 mod industrial;
+pub mod launch;
 pub mod scene;
 mod service;
 pub mod teach;

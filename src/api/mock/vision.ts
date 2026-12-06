@@ -9,8 +9,12 @@ import type {
   CameraSettings,
   CameraSetup,
   Detection,
+  DetectorRun,
+  DetectorStart,
+  ExternalState,
   Finder,
   FoundPart,
+  IgnoredObject,
   TeachProposal,
   VisionJob,
   VisionPart,
@@ -121,6 +125,7 @@ export function hsv([r8, g8, b8]: [number, number, number]): [number, number, nu
 const luma = ([r, g, b]: [number, number, number]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
 function accepts(finder: Finder, color: [number, number, number]): boolean {
+  if (finder.kind === "external") return false;
   if (finder.kind === "brightness") {
     return finder.brighter ? luma(color) >= finder.threshold : luma(color) <= finder.threshold;
   }
@@ -210,7 +215,146 @@ function cut(item: SceneItem): boolean {
   return u - half < 0 || v - half < 0 || u + half > SCENE.width || v + half > SCENE.height;
 }
 
+// ── external detector ──
+
+/**
+ * The mock's external detector: a "YOLO" that knows the practice scene. It serves the jobs
+ * of the practice cameras; a job on any other camera has no detector connected.
+ */
+const DETECTOR_CLASSES = ["Red disc", "Blue bar", "Green disc", "White block"];
+const detectorLabel = (name: string) => name.toLowerCase().replace(/ /g, "-");
+const detectorCounts = { sent: 0, answered: 0 };
+const detectorConnected = (job: VisionJob) => Boolean(job.camera && practiceCamera(job.camera));
+const NO_DETECTOR = (job: VisionJob) =>
+  `No external detector is connected for vision job "${job.name}". Start it so that it connects to 127.0.0.1:8844 (for example: python yolov8_detect.py --host 127.0.0.1 --port 8844).`;
+
+/**
+ * Detectors the app starts itself (`detector.start`): the mock keeps the approvals of this
+ * "computer" (project folder + exact command) and the ones the operator stopped, and makes up
+ * a running process with a little output.
+ */
+const approvals = new Set<string>();
+const held = new Set<string>();
+const startKey = (start: DetectorStart) => `${db.project.path}\n${JSON.stringify(start)}`;
+const fill = (text: string) => text.replace(/\{host\}/g, "127.0.0.1").replace(/\{port\}/g, "8844");
+const quote = (part: string) => (part === "" || /\s/.test(part) ? `"${part}"` : part);
+const startedAt = new Map<string, number>();
+
+function detectorRuns(): DetectorRun[] {
+  return store().jobs.flatMap((job): DetectorRun[] => {
+    const start = job.detector?.start;
+    if (!start?.command.trim()) return [];
+    const key = `${job.id}\n${startKey(start)}`;
+    const allowed = approvals.has(startKey(start));
+    const state = !allowed ? "needsApproval" : held.has(key) ? "stopped" : "running";
+    if (state === "running" && !startedAt.has(key)) startedAt.set(key, now());
+    if (state !== "running") startedAt.delete(key);
+    const folder = start.folder?.trim() ? `${db.project.path}/${start.folder.trim()}` : db.project.path;
+    return [
+      {
+        job: job.id,
+        jobName: job.name,
+        state,
+        commandLine: [start.command, ...start.args.map(fill)].map(quote).join(" "),
+        folder,
+        env: start.env && Object.keys(start.env).length ? Object.fromEntries(Object.entries(start.env).map(([k, v]) => [k, fill(v)])) : undefined,
+        pid: state === "running" ? 4242 : null,
+        startedMs: startedAt.get(key) ?? null,
+        restarts: 0,
+        problem: null,
+        output:
+          state === "running"
+            ? ["Loading model best.pt", "Connecting to 127.0.0.1:8844", "Connected: ExternalVision DXV1 job=" + job.name]
+            : [],
+      },
+    ];
+  });
+}
+
+function runFor(job: string): { job: VisionJob; start: DetectorStart } {
+  const found = jobOf(job);
+  const start = found.detector?.start;
+  if (!start?.command.trim()) fail("invalidArgument", `job ${found.name} has no command for the app to start`);
+  return { job: found, start };
+}
+
+function detectorState(): ExternalState {
+  const s = store();
+  const used = s.jobs.some((j) => j.detector);
+  const serving = s.jobs.filter((j) => j.detector && detectorConnected(j));
+  return {
+    address: used ? "127.0.0.1:8844" : null,
+    error: null,
+    detectors: serving.length
+      ? [
+          {
+            // Bound to the job when only one uses it: other jobs see none connected.
+            job: serving.length === 1 ? serving[0].name : null,
+            name: "Practice YOLO",
+            connectedMs: beltStart,
+            sent: detectorCounts.sent,
+            answered: detectorCounts.answered,
+            stale: 0,
+            lastMs: detectorCounts.answered ? 38 : null,
+            classes: DETECTOR_CLASSES.map((name, type) => ({ type, label: detectorLabel(name) })),
+            problem: null,
+          },
+        ]
+      : [],
+    runs: detectorRuns(),
+  };
+}
+
+/** What the mock detector reports for `job` at `at`, sorted out like the core does. */
+function detected(job: VisionJob, at: number): { found: FoundPart[]; ignored: IgnoredObject[] } {
+  const detector = job.detector!;
+  detectorCounts.sent++;
+  detectorCounts.answered++;
+  const calibration = store().setups.find((s) => s.camera === job.camera)?.calibration;
+  const scale = job.imageSize ? SCENE.width / job.imageSize[0] : 1;
+  const r = job.region;
+  const inRegion = (u: number, v: number) =>
+    !r || (u >= r.x * scale && u <= (r.x + r.width) * scale && v >= r.y * scale && v <= (r.y + r.height) * scale);
+  const found: FoundPart[] = [];
+  const ignored: IgnoredObject[] = [];
+  itemsOf(job, at).forEach((item, i) => {
+    const type = DETECTOR_CLASSES.indexOf(item.name);
+    const [u, v] = toPixel(item.x, item.y);
+    if (type < 0 || !inRegion(u, v) || u < 0 || v < 0 || u > SCENE.width || v > SCENE.height) return;
+    // Two parts that touch leave a detector unsure.
+    const confidence = item.touching ? 0.41 : 0.97 - 0.06 * (i % 4);
+    const size = sizePx(item);
+    const box = { u, v, width: size.width, length: size.length, angle: item.shape.kind === "disc" ? null : fold(angleOnScreen(item.angle)) };
+    const typed = job.parts.filter((p) => p.finder.kind === "external" && p.finder.type === type);
+    const part = typed.find((p) => p.enabled);
+    const why = !part ? (typed.length ? "partOff" : "noPart") : confidence < detector.minConfidence ? "lowConfidence" : null;
+    if (!part || why) {
+      ignored.push({ type, label: detectorLabel(item.name), confidence, ...box, why: why ?? "noPart" });
+      return;
+    }
+    const f: FoundPart = {
+      part: part.id,
+      name: part.name,
+      ...box,
+      score: confidence,
+      confidence,
+      unclear: cut(item) ? "atEdge" : null,
+      x: null,
+      y: null,
+      widthMm: null,
+      lengthMm: null,
+      angleRobot: null,
+    };
+    found.push(located(f, calibration));
+  });
+  return { found, ignored };
+}
+
 function find(job: VisionJob, at: number = now()): FoundPart[] {
+  if (job.detector) {
+    if (!detectorConnected(job)) fail("notConnected", NO_DETECTOR(job));
+    return detected(job, at).found;
+  }
   const scale = job.imageSize ? SCENE.width / job.imageSize[0] : 1;
   const region = job.region;
   const inRegion = (u: number, v: number) =>
@@ -372,6 +516,20 @@ function saveJob(input: VisionJob): VisionJob {
   for (const part of job.parts) {
     if (part.id <= 0 || ids.has(part.id)) fail("invalidArgument", "Every part needs its own number above 0.");
     ids.add(part.id);
+    const external = part.finder.kind === "external";
+    if (external !== Boolean(job.detector))
+      fail(
+        "invalidArgument",
+        external
+          ? `Part "${part.name}" is found by an external detector, but the job has none. Choose "External detector" for the job, or find the part by colour or brightness.`
+          : `Part "${part.name}" is found by colour or brightness, but the job's parts are found by its external detector. A job finds its parts one way: make a second job on the same camera for the other way.`,
+      );
+    if (part.finder.kind === "external") {
+      const type = part.finder.type;
+      if (part.enabled && job.parts.some((p) => p !== part && p.enabled && p.finder.kind === "external" && p.finder.type === type))
+        fail("invalidArgument", `Two parts use type ${type} of the external detector: give each part its own type.`);
+      continue;
+    }
     if (!(part.width > 0 && part.length > 0)) fail("invalidArgument", `Part "${part.name}" has no size.`);
     if (part.width > part.length) [part.width, part.length] = [part.length, part.width];
     part.tolerance = Math.min(0.95, Math.max(0.02, part.tolerance));
@@ -514,6 +672,20 @@ export const visionMock: VisionApi = {
     }
     return copy({ cameras, setups: s.setups, jobs: s.jobs, practiceBoard, cameraSettings: s.cameraSettings });
   },
+  visionDetectors: async () => detectorState(),
+  visionAllowDetector: async (job) => {
+    const { start } = runFor(job);
+    approvals.add(startKey(start));
+    return detectorState();
+  },
+  visionRunDetector: async (job, on) => {
+    const { job: found, start } = runFor(job);
+    if (on && !approvals.has(startKey(start))) fail("invalidArgument", "This command is not allowed on this computer yet.");
+    const key = `${found.id}\n${startKey(start)}`;
+    if (on) held.delete(key);
+    else held.add(key);
+    return detectorState();
+  },
   visionSaveJob: async (job) => saveJob(job),
   visionDeleteJob: async (id) => {
     const s = store();
@@ -543,6 +715,15 @@ export const visionMock: VisionApi = {
           : camera === SIM_BELT_CAMERA
           ? renderItems(beltPicture(beltTime(at)), tool(), options?.maxWidth)
           : renderScene(tool(), options?.maxWidth);
+    const looking = options?.detect !== false && !board;
+    // The panel still shows the picture when the detector cannot answer.
+    const sorted = !looking
+      ? { found: [], ignored: [] }
+      : job.detector
+        ? detectorConnected(job)
+          ? detected(job, at)
+          : { found: [], ignored: [], problem: NO_DETECTOR(job) }
+        : { found: find(job, at), ignored: [] };
     return {
       job: job.id,
       camera,
@@ -550,7 +731,9 @@ export const visionMock: VisionApi = {
       width: SCENE.width,
       height: SCENE.height,
       jpeg: picture,
-      found: options?.detect === false || board ? [] : find(job, at),
+      found: sorted.found,
+      ignored: sorted.ignored,
+      problem: "problem" in sorted ? sorted.problem : null,
       tookMs: 4,
       sharpness: 62,
       clipped: 0,

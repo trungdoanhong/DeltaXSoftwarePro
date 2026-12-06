@@ -268,6 +268,7 @@ mod tests {
             parts: Vec::new(),
             output: JobOutput::default(),
             belt: None,
+            detector: None,
         }
     }
 

@@ -31,7 +31,7 @@ import { OutputStep } from "./OutputStep";
 import { PartsStep } from "./PartsStep";
 import { Picture, type Marker } from "./Picture";
 import { RunStep } from "./RunStep";
-import { usePicture, useVision } from "./useVision";
+import { useDetectors, usePicture, useVision } from "./useVision";
 import "./VisionPanel.css";
 
 /** From this width on the picture and the step stand side by side. */
@@ -70,6 +70,7 @@ export function VisionPanel(_props: PanelProps) {
   // A proposal talks about the picture it was taught on: hold that picture.
   const picture = usePicture(job, live && !proposal, vision.revision, root);
   const frame = picture.frame;
+  const [external, setExternal] = useDetectors(Boolean(job?.detector));
 
   useEffect(() => {
     const el = root.current;
@@ -157,6 +158,7 @@ export function VisionPanel(_props: PanelProps) {
       ? calibrationFor(vision.state?.setups ?? [], job.camera, calDevice?.config.id ?? null)
       : setup?.calibration;
   const found = frame && step !== "calibration" ? frame.found : [];
+  const ignored = frame && step !== "calibration" ? (frame.ignored ?? []) : [];
   const counts = countFound(frame?.found ?? []);
 
   // The job and the calibration keep pixels of the picture they were made on.
@@ -183,7 +185,7 @@ export function VisionPanel(_props: PanelProps) {
   const board = step === "calibration" ? calibration?.board : null;
   const boardZoom = frame && board ? frame.width / board.imageSize[0] : 1;
   const corners: [number, number][] = board ? board.corners.map(([u, v]) => [u * boardZoom, v * boardZoom]) : [];
-  const mode = step === "parts" || (step === "image" && drawing) ? "box" : step === "calibration" ? "point" : "none";
+  const mode = (step === "parts" && !job.detector) || (step === "image" && drawing) ? "box" : step === "calibration" ? "point" : "none";
 
   const onBox = async (box: TeachBox) => {
     if (step === "image") {
@@ -289,6 +291,7 @@ export function VisionPanel(_props: PanelProps) {
             <div className="row vis-wrap vis-status">
               <span className={counts.clear ? "chip ok" : "chip"}>{t("vision.picture.found", { n: counts.clear })}</span>
               {counts.unclear ? <span className="chip warn">{t("vision.picture.unclear", { n: counts.unclear })}</span> : null}
+              {ignored.length ? <span className="chip">{t("vision.picture.ignored", { n: ignored.length })}</span> : null}
               <span className="small faint mono">{t("vision.picture.took", { ms: Math.round(frame.tookMs) })}</span>
             </div>
           ) : null}
@@ -298,6 +301,8 @@ export function VisionPanel(_props: PanelProps) {
                 frame={frame}
                 parts={job.parts}
                 found={found}
+                ignored={ignored}
+                confidence={Boolean(job.detector)}
                 region={region}
                 markers={markers}
                 corners={corners}
@@ -320,6 +325,7 @@ export function VisionPanel(_props: PanelProps) {
               </div>
             )}
           </div>
+          {frame?.problem && step !== "parts" ? <p className="vis-note warn">{frame.problem}</p> : null}
           {picture.error ? (
             <>
               <ErrorNote error={picture.error} actions={<Retry onClick={picture.shoot} />} />
@@ -352,6 +358,12 @@ export function VisionPanel(_props: PanelProps) {
               teaching={teaching}
               setProposal={setProposal}
               saveJob={saveJob}
+              saveJobNow={vision.saveJob}
+              external={external}
+              setExternal={setExternal}
+              frame={frame}
+              shoot={picture.shoot}
+              canShoot={Boolean(job.camera)}
             />
           ) : step === "calibration" ? (
             job.camera ? (

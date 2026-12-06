@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, Calibration, CameraSettings, VisionFrame, VisionJob, VisionState } from "../../api/types";
+import type { ApiError, Calibration, CameraSettings, ExternalState, VisionFrame, VisionJob, VisionState } from "../../api/types";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { replaceSetup } from "./model";
@@ -12,6 +12,8 @@ import { replaceSetup } from "./model";
 const PICTURE_WIDTH = 960;
 /** Pause between two live pictures, ms. */
 const LIVE_PAUSE = 120;
+/** How often the state of the external detectors is asked for, ms. */
+const DETECTOR_PAUSE = 1000;
 
 export interface Vision {
   state: VisionState | null;
@@ -267,4 +269,35 @@ export function usePicture(
 
   const shoot = useCallback(() => setNonce((n) => n + 1), []);
   return { frame, error, waiting, shoot };
+}
+
+/**
+ * The external detectors, asked for again and again while `on` (the job uses one). The
+ * setter shows an answer the panel already has (after allowing or starting a detector).
+ */
+export function useDetectors(on: boolean): [ExternalState | null, (state: ExternalState) => void] {
+  const [state, setState] = useState<ExternalState | null>(null);
+  useEffect(() => {
+    if (!on) {
+      setState(null);
+      return;
+    }
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const next = await api.visionDetectors();
+        if (!stopped) setState(next);
+      } catch {
+        // The next turn asks again; the last answer stays on screen meanwhile.
+      }
+      if (!stopped) timer = setTimeout(tick, document.hidden ? DETECTOR_PAUSE * 3 : DETECTOR_PAUSE);
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [on]);
+  return [state, setState];
 }

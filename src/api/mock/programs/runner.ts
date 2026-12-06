@@ -902,6 +902,7 @@ function detectionRow(part: FoundPart): VarValue {
     value: {
       Type: num(part.part),
       Label: text(part.name),
+      Confidence: num(part.confidence ?? 1),
       X: num(part.x ?? 0),
       Y: num(part.y ?? 0),
       W: num(part.widthMm ?? 0),

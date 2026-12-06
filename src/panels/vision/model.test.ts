@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
-import type { Calibration, CalibrationFit, CameraInfo, CameraSetup, FoundPart, VisionJob, VisionPart } from "../../api/types";
+import type {
+  Calibration,
+  CalibrationFit,
+  CameraInfo,
+  CameraSetup,
+  ExternalDetectorInfo,
+  FoundPart,
+  VisionJob,
+  VisionPart,
+} from "../../api/types";
 import {
   beltMoves,
   beltWindow,
   boxOf,
   countFound,
   detectLine,
+  detectorFor,
+  detectorTypes,
   emptyCalibration,
   emptyJob,
   firstOpenStep,
@@ -16,6 +27,7 @@ import {
   jobScale,
   needsTeachingAgain,
   outline,
+  partForType,
   partSize,
   pointsNeeded,
   reteach,
@@ -24,6 +36,15 @@ import {
   stepStates,
   toFramePoint,
   usageLines,
+  withDetector,
+  NEW_DETECTOR,
+  envText,
+  folderInProject,
+  joinArgs,
+  NEW_START,
+  parseEnv,
+  splitArgs,
+  withStart,
 } from "./model";
 
 const fit = (maxMm: number, checkMaxMm: number | null = null): CalibrationFit => ({
@@ -291,5 +312,85 @@ describe("standIns", () => {
   });
   it("says so when no USB camera is there", () => {
     expect(standIns("usb:HD USB Camera", cameras.filter((c) => c.kind !== "usb" || c.missing))).toEqual([]);
+  });
+});
+
+describe("external detector", () => {
+  const info = (job: string | null, name: string): ExternalDetectorInfo => ({
+    job,
+    name,
+    connectedMs: 0,
+    sent: 0,
+    answered: 0,
+    stale: 0,
+    lastMs: null,
+    classes: [
+      { type: 0, label: "bottle" },
+      { type: 2, label: null },
+    ],
+    problem: null,
+  });
+  const job = withDetector({ ...emptyJob("Cans"), id: "j" }, NEW_DETECTOR);
+
+  it("a job is served by its own detector first, else by one serving every job", () => {
+    const all = info(null, "any");
+    const own = info(" cans ", "own");
+    expect(detectorFor(job, { address: "127.0.0.1:8844", error: null, detectors: [all, own] })?.name).toBe("own");
+    expect(detectorFor(job, { address: null, error: null, detectors: [info("Other", "x"), all] })?.name).toBe("any");
+    expect(detectorFor(job, { address: null, error: null, detectors: [info("Other", "x")] })).toBeNull();
+  });
+
+  it("lists the types reported, seen and taken, and makes parts for them", () => {
+    const bottle = partForType(job, 0, "bottle");
+    expect(bottle).toMatchObject({ id: 1, name: "bottle", finder: { kind: "external", type: 0 }, enabled: true });
+    expect(partForType({ ...job, parts: [bottle] }, 5, null)).toMatchObject({ id: 2, name: "Type 5" });
+    const off = { ...partForType({ ...job, parts: [bottle] }, 2, "cap"), enabled: false };
+    const withParts = { ...job, parts: [bottle, off] };
+    const found = [{ part: 1 } as FoundPart, { part: 1 } as FoundPart];
+    const ignored = [{ type: 7, label: "can", confidence: 0.9, u: 0, v: 0, width: 1, length: 1, angle: null, why: "noPart" as const }];
+    const rows = detectorTypes(withParts, info(null, "d"), found, ignored);
+    expect(rows.map((r) => [r.type, r.label, r.part?.id ?? null, r.seen])).toEqual([
+      [0, "bottle", 1, 2],
+      [2, null, 2, 0],
+      [7, "can", null, 1],
+    ]);
+    // Detector parts have no size to teach again.
+    expect(needsTeachingAgain(bottle, 0.25)).toBe(false);
+  });
+
+  it("switching how a job finds its parts drops them", () => {
+    const taught = { ...emptyJob("A"), parts: [{ id: 1 } as VisionPart] };
+    expect(withDetector(taught, NEW_DETECTOR)).toMatchObject({ parts: [], detector: { kind: "external", minConfidence: 0.5 } });
+    expect(withDetector(job, null).detector).toBeNull();
+  });
+});
+
+describe("the detector the app starts", () => {
+  it("reads and writes arguments like a shell", () => {
+    expect(splitArgs('yolov8_detect.py --host {host}  --port {port}')).toEqual(["yolov8_detect.py", "--host", "{host}", "--port", "{port}"]);
+    expect(splitArgs(`"C:\\My models\\best.pt" --name 'a b' "" x`)).toEqual(["C:\\My models\\best.pt", "--name", "a b", "", "x"]);
+    expect(splitArgs("   ")).toEqual([]);
+    const args = ["detect.py", "--model", "models/my best.pt", "", 'say "hi"'];
+    expect(splitArgs(joinArgs(args))).toEqual(args);
+  });
+
+  it("reads variables one per line", () => {
+    expect(parseEnv("DELTAX_MODEL_PATH = models/best.pt\n\nbroken\n=x\nA=b=c")).toEqual({ DELTAX_MODEL_PATH: "models/best.pt", A: "b=c" });
+    expect(parseEnv(envText({ A: "1", B: "two" }))).toEqual({ A: "1", B: "two" });
+  });
+
+  it("writes a folder inside the project relative to it", () => {
+    expect(folderInProject("/p/Cell/detectors", "/p/Cell")).toBe("detectors");
+    expect(folderInProject("/p/Cell", "/p/Cell/")).toBe("");
+    expect(folderInProject("/p/Cell2/x", "/p/Cell")).toBe("/p/Cell2/x");
+    expect(folderInProject("C:\\Users\\me\\Cell\\det", "c:\\users\\me\\cell")).toBe("det");
+  });
+
+  it("keeps the rest of the detector when the command changes", () => {
+    const job = withDetector(emptyJob("Job 1"), NEW_DETECTOR);
+    const started = withStart(job, NEW_START);
+    expect(started.detector).toEqual({ ...NEW_DETECTOR, start: NEW_START });
+    expect(withStart(started, null).detector?.start).toBeNull();
+    expect(withStart(emptyJob("Job 2"), NEW_START).detector).toBeFalsy();
   });
 });

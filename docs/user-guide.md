@@ -500,6 +500,10 @@ colour; a dashed outline marks something that must not be picked:
 Under **Fine-tune** you can change how much the size may differ, ask for round parts only,
 and adjust the colour or brightness limits.
 
+At the top of the step, **Find parts with** chooses how: **Colour / brightness** (the app
+finds them, as above) or **External detector** (a program of yours finds them, for example a
+YOLO model): see *Parts found by an external detector* below.
+
 **Calibrate before teaching parts.** On a calibrated camera a part's size is measured and
 compared in **mm**, so a part far from a tilted camera, which looks smaller, is still found.
 A part taught before calibration is measured in mm, where it was taught, as soon as the
@@ -538,7 +542,8 @@ ENDFOR
   parts are left out; `#VisionLists.Parts.Ambiguous` says how many.
 - `readDetection("list", index, "P")` copies one part into `#VisionItems.P`: `X`, `Y` (mm),
   `A` (direction of the long side, degrees; `AngleKnown` is 0 for round parts), `Type` (the
-  part's number), `Label` (its name), `W` and `L` (short and long side, mm). `Found` is 0
+  part's number), `Label` (its name), `W` and `L` (short and long side, mm), `Confidence`
+  (0–1, how sure an external detector is; 1 for parts the app finds itself). `Found` is 0
   when there is no part with that index.
 - If the job does not exist, the camera gives no picture or is not calibrated, the program
   stops there with the reason.
@@ -729,6 +734,98 @@ picked 8 parts out of 8, each robot from its own coordinates, the worst 0.31 mm 
 centre. **Try it with one real robot first, at a low belt speed with the vacuum
 off, then with two.**
 
+### Parts found by an external detector (YOLO…)
+
+When parts do not stand out by colour or brightness (mixed products, printed boxes, parts on
+a busy background), a program outside the app can find them: a YOLO model in Python, an
+OpenCV script, a C# or C++ program. The app sends it the picture of the job's search area;
+it answers with what it sees, in pixels of that picture. Everything else stays the app's,
+exactly as for parts it finds itself: calibration to robot millimetres, pick order, **At
+most**, conveyors, several robots on one belt, and `detect()` / `readDetection()` in
+programs. A detector only reports positions; it never moves anything.
+
+Detectors written for Delta X Software's *External Vision* connect without changes: the app
+listens on the same address, **127.0.0.1:8844**, and speaks the same protocol (DXV1).
+
+**Set it up**
+
+1. Set up steps **Image** and **Calibration** as usual.
+2. In step **Parts**, choose **Find parts with: External detector**. A job finds its parts
+   one way only: switching deletes the parts it has (the app asks first). To use both, make
+   two jobs on the same camera.
+3. Start your detector so that it connects to the address shown, for example
+   `python yolov8_detect.py --model best.pt --host 127.0.0.1 --port 8844`, or let the app
+   start it (below). The box turns green: **Connected**, with the detector's name, how many
+   pictures it answered and how long the last answer took.
+4. Press **Take a picture and detect**. Every object the detector reports is drawn on the
+   picture with its type and confidence. Objects no part takes yet are drawn grey and dashed.
+5. Under **Types the detector reports**, press **Add as part** on each type you want to
+   pick. The part gets the detector's label as its name and a colour; its **Type** (the
+   number programs see) is the next free one, so it may differ from the detector's own
+   number (YOLO counts from 0). You can also add a part for a type number by hand, before
+   the detector is connected.
+6. Steps **Output** and **Run** are the same as for any job.
+
+Objects the detector reports are left out, drawn grey on the picture, when no part takes
+their type, when that part is switched off, or when they are less sure than **Confidence at
+least**. A part that touches the edge of the picture or of the search area is not picked,
+as with colour parts. In programs, `#VisionItems.P.Confidence` gives how sure the detector
+was (0–1).
+
+**Detector settings** (in step Parts):
+
+| Setting | What it does |
+|---|---|
+| Wait for an answer at most | Longer than this, the picture counts as failed: `detect()` stops the program that asked, as when a camera gives no picture. Robots, belts and other programs are not affected. |
+| Confidence at least | Objects less sure than this are left out. |
+| Send pictures at most | Wider pictures are scaled down before they are sent (faster); the answer is scaled back. Empty: full size. |
+
+**Live** follows the detector's pace: a new picture is sent only once the answer to the last
+one is in. An answer that comes late, or for another picture, is dropped and counted; the
+app never uses an old answer.
+
+**Several detectors.** A detector that greets with `ExternalVision DXV1 job=<job name>`
+serves only that job, so each job can have its own. One detector without `job=` serves every
+job that has none of its own.
+
+**Let the app start the detector**
+
+In the box **Start the detector with the app**, press **Set the command** and give the
+command, its arguments, the folder it runs in (relative to the project folder) and any
+variables. `{host}` and `{port}` in the arguments become the address the app listens on.
+Press **Save and start**. From then on the app starts the detector whenever this project is
+open, starts it again if it ends (at most 3 times a minute, then it waits for you), and stops
+it when the project closes, the job is deleted or the app quits. The box shows whether it
+runs, why it stopped, and its last lines of output: look there first when it does not
+connect.
+
+A project is a folder or a file that can come from anyone, and a command in it is a program
+on your computer. So when a project you open wants to start a detector this computer has not
+allowed yet, the box turns yellow: *This project wants to run this command on this
+computer*, with the full command, folder and variables. It runs only after you press **Allow
+on this computer and start**. Allow it only if you trust where the project came from. The
+permission is kept on this computer, not in the project; the same project in another folder,
+on another computer, or with a changed command asks again. AI control cannot allow or start
+a detector.
+
+On macOS an app started from the Dock does not see the `PATH` of your terminal. The app also
+looks for the command in the usual places of Python (Homebrew, `~/.local/bin`, Miniconda,
+Anaconda, pyenv). If it is still not found, write its full path, for example the `python` of
+your virtual environment.
+
+**Sample detectors.** The folder [`examples/detectors`](../examples/detectors) holds
+detectors to start from, with a description of the protocol for writing your own:
+
+| File | What it does | Needs |
+|---|---|---|
+| `center_box.py` | Reports one object in the middle of every picture: tries the whole way before your detector is ready. | Python |
+| `color_detect.py` | Finds coloured patches (`--find 0=red --find 1=blue`), with their direction. | Python, Pillow |
+| `yolov8_detect.py` | Runs a YOLO model (Ultralytics), plain or rotated boxes. | Python, Ultralytics |
+
+Copy them (all of them: they share `dxv1.py`) into a folder of your project, for example
+`detectors`, and set the command to `python yolov8_detect.py --model best.pt --host {host}
+--port {port}` with folder `detectors`.
+
 ### Programs from Delta X Software 2
 
 Programs that use the tracking commands of Delta X Software 2 run here. Besides the commands
@@ -845,6 +942,9 @@ never change its own access. The speed limit applies to it too.
 | Vision: the camera is not in the list | Plug it in and press the refresh button next to the camera list. Close other programs that use the camera. |
 | Vision: "not allowed to use the camera" | Allow Delta X Software Pro under the system's privacy settings for the camera (macOS: System Settings → Privacy & Security → Camera), then press **Try again**. |
 | Vision finds nothing, or finds too much | Step **Parts**: teach the part again with a tighter box, or open **Fine-tune**. Even light and a plain background of another colour help most. |
+| Vision: the external detector does not connect | Is it running, and connecting to the address in step **Parts**? "Port 8844 is in use": another program holds the port; close Delta X Software or the other program, the app tries again by itself. "Another detector already serves…": stop the other one, or give each its job with `job=`. |
+| Vision: a detector the app starts says "Not running" | Open **Output** in its box: the detector's own messages say why (a missing model file, a Python package not installed). "The command was not found": write the full path of `python`. |
+| Vision: "The external detector … did not answer within … ms" | Raise **Wait for an answer at most**, or lower **Send pictures at most** so it has less to look at. |
 | The robot goes beside the part | Step **Calibration**: look at the error of each point and take the worst one again; add a check point. If the camera was moved, calibrate again. |
 
 For anything else, open **+ Add panel → Console** and look at the last lines: they show every

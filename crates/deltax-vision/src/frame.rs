@@ -60,6 +60,26 @@ impl Frame {
         Ok(out)
     }
 
+    /// The rectangle `x0..x1`, `y0..y1` of the picture (cut to it).
+    pub fn crop(&self, x0: u32, y0: u32, x1: u32, y1: u32) -> Frame {
+        let (x1, y1) = (x1.min(self.width), y1.min(self.height));
+        let (x0, y0) = (x0.min(x1), y0.min(y1));
+        if (x0, y0, x1, y1) == (0, 0, self.width, self.height) {
+            return self.clone();
+        }
+        let (w, h) = (x1 - x0, y1 - y0);
+        let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
+        for y in y0..y1 {
+            let start = (y as usize * self.width as usize + x0 as usize) * 3;
+            rgb.extend_from_slice(&self.rgb[start..start + w as usize * 3]);
+        }
+        Frame {
+            width: w,
+            height: h,
+            rgb,
+        }
+    }
+
     /// The same picture at most `max_width` wide (averaging the pixels that fall together).
     pub fn scaled_down(&self, max_width: u32) -> Frame {
         if max_width == 0 || self.width <= max_width {

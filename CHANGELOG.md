@@ -7,6 +7,33 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Added
+
+- Vision: a job can let a program outside the app find its parts (a YOLO model, an OpenCV
+  script, a C# program…): **Parts → Find parts with: External detector**. The app sends the
+  picture of the search area and turns the detector's answer into robot coordinates; pick
+  order, **At most**, conveyors and `detect()` / `readDetection()` work as for colour parts.
+  The app listens on 127.0.0.1:8844 and speaks DXV1, the protocol of Delta X Software's
+  External Vision: detectors written for it connect unchanged. A detector that greets with
+  `job=<name>` serves only that job, so jobs can have a detector each.
+- The Parts step shows whether the detector is connected (its name, answers, last answer
+  time) or where to connect it, draws what it reports with type and confidence, greys out
+  what no part takes, and adds a part for a detector type in one click. Live follows the
+  detector's pace. A detector that does not answer in time stops only the program that asked.
+- `#VisionItems.P.Confidence`: how sure the detector was (1 for parts the app finds itself).
+- The app can start the detector itself (command, arguments, folder, variables), start it
+  again if it ends, and stop it with the project. A command that comes with a project runs
+  only after the operator allows it **on this computer**; the permission is not stored in
+  the project, and a changed command asks again. AI control cannot allow or start one.
+- Sample detectors in `examples/detectors`: one box in the middle of the picture (Python
+  only), colour patches (Pillow), YOLO (Ultralytics), with the protocol described for writing
+  your own.
+
+### Changed
+
+- The `dxsim` example in the README serves its simulated robot on port 8850, because 8844
+  is now where external detectors connect.
+
 ## [1.0.0-beta.1] - 2026-12-06
 
 First version of the rewrite of Delta X Software (C++/Qt) on Tauri 2, Rust and React. It is

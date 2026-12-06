@@ -51,6 +51,8 @@ pub fn default_data_dir() -> Option<PathBuf> {
 }
 /// Baud rate every Delta X device uses on USB serial.
 pub const DEFAULT_BAUD: u32 = 115_200;
+/// File in the data folder with the detector commands the operator allowed on this computer.
+pub const DETECTOR_APPROVALS: &str = "detector-approvals.json";
 /// Model played by "Try the simulator" when none is given.
 pub const DEFAULT_DEMO_MODEL: &str = "delta-x-3";
 
@@ -105,6 +107,9 @@ impl Engine {
         devices.set_safety(settings.get().safety);
         devices.replace_all(project.devices()).await;
         let vision = Arc::new(VisionService::new());
+        // Detector commands a project wants to run are allowed per computer, never by the
+        // project itself.
+        vision.use_detector_approvals(data_dir.join(DETECTOR_APPROVALS));
         vision.open(Path::new(&project.info().path));
         vision.drive_practice_belt(vision_ext::practice_belt_drive(&vision, &devices));
         let scripts = Arc::new(vision_ext::VisionExtension::new(
@@ -1026,6 +1031,28 @@ impl Engine {
         self.vision.state()
     }
 
+    /// The external detectors connected now, and the address they connect to.
+    pub fn vision_detectors(&self) -> ExternalState {
+        self.vision.detectors()
+    }
+
+    /// The operator allows the command `job` wants to start its detector with, on this
+    /// computer; it starts at once. Only the operator, in the app: never AI control.
+    pub fn vision_allow_detector(&self, job: &str) -> Result<ExternalState> {
+        self.vision.allow_detector(job)
+    }
+
+    /// The operator starts (`on`) or stops the detector the app runs for `job`.
+    pub fn vision_run_detector(
+        &self,
+        job: &str,
+        on: bool,
+        origin: CommandOrigin,
+    ) -> Result<ExternalState> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.run_detector(job, on)
+    }
+
     /// Search for industrial cameras (GigE Vision, USB3 Vision) now; answers the state with
     /// what was found.
     pub async fn vision_find_cameras(&self) -> Result<VisionState> {
@@ -1282,6 +1309,7 @@ impl Engine {
     /// Stop programs and devices, close links, save. Bounded to a few seconds.
     pub async fn shutdown(&self) {
         self.workers.stop_all().await;
+        self.vision.stop_detectors();
         self.devices.shutdown().await;
         if let Err(e) = self.project.flush() {
             tracing::error!(error = %e, "flush on shutdown failed");

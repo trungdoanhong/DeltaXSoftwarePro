@@ -107,6 +107,8 @@ pub fn matches(finder: &Finder, pixel: [u8; 3]) -> bool {
                 level <= threshold
             }
         }
+        // Found by the job's external detector, not by looking at pixels.
+        Finder::External { .. } => false,
     }
 }
 
@@ -299,7 +301,8 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
     let window = Window::of(frame, job.region.as_ref(), scale);
     // Each find with whether its part was taught by colour.
     let mut found: Vec<(FoundPart, bool)> = Vec::new();
-    for part in job.parts.iter().filter(|p| p.enabled) {
+    let own = |p: &&VisionPart| p.enabled && !matches!(p.finder, Finder::External { .. });
+    for part in job.parts.iter().filter(own) {
         let by_color = matches!(part.finder, Finder::Color { .. });
         for candidate in find_part(frame, part, window, scale, mapping) {
             // Two parts may claim the same blob: the better fit keeps it.
@@ -502,6 +505,7 @@ mod tests {
             parts,
             output: JobOutput::default(),
             belt: None,
+            detector: None,
         }
     }
 

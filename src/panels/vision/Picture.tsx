@@ -2,9 +2,9 @@
 // calibration points. Everything drawn is in frame pixels; dragging gives a box and a click
 // gives a point, both in frame pixels too. OWNER: ui-vision.
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
-import type { CalibrationPoint, FoundPart, TeachBox, VisionFrame, VisionPart, VisionRegion } from "../../api/types";
+import type { CalibrationPoint, FoundPart, IgnoredObject, TeachBox, VisionFrame, VisionPart, VisionRegion } from "../../api/types";
 import { useT } from "../../i18n";
-import { boxOf, isBox, isRound, outline, toFramePoint } from "./model";
+import { boxOf, isBox, isRound, outline, toFramePoint, type PictureBox } from "./model";
 
 /** A calibration mark drawn on the picture; numbered by its place unless it has a label. */
 export type Marker = CalibrationPoint & { label?: string };
@@ -15,6 +15,10 @@ interface Props {
   parts: readonly VisionPart[];
   /** Found parts to outline (frame pixels). Empty to hide them. */
   found: readonly FoundPart[];
+  /** Objects of the external detector no part takes: outlined greyed, with their type. */
+  ignored?: readonly IgnoredObject[];
+  /** Write how sure the detector is next to each part. */
+  confidence?: boolean;
   /** Search area in frame pixels. */
   region: VisionRegion | null;
   /** Calibration points in frame pixels (numbered unless they carry a label). */
@@ -33,7 +37,8 @@ interface Props {
   children?: ReactNode;
 }
 
-export function Picture({ frame, parts, found, region, markers, pending, corners = [], mode, onBox, onPoint, size, children }: Props) {
+export function Picture(props: Props) {
+  const { frame, parts, found, ignored = [], confidence = false, region, markers, pending, corners = [], mode, onBox, onPoint, size, children } = props;
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
   // Frame pixels per screen pixel, to draw text and marks at a steady size.
@@ -66,6 +71,9 @@ export function Picture({ frame, parts, found, region, markers, pending, corners
 
   const colorOf = (id: number) => parts.find((p) => p.id === id)?.color ?? "var(--accent)";
   const text = 11 * zoom;
+  const shape = (b: PictureBox) => (isRound(b) ? <circle cx={b.u} cy={b.v} r={b.length / 2} /> : <polygon points={outline(b)} />);
+  // Above the box, clear of a turned box's corners.
+  const labelY = (b: PictureBox) => b.v - Math.hypot(b.width, b.length) / 2 - 3 * zoom;
   const draft = drag && mode === "box" ? boxOf(drag.from, drag.to) : null;
 
   return (
@@ -91,12 +99,27 @@ export function Picture({ frame, parts, found, region, markers, pending, corners
           </>
         ) : null}
 
+        {ignored.map((o, i) => (
+          <g key={`i${i}`} className="vis-found ignored">
+            {shape(o)}
+            <text x={o.u - o.length / 2} y={labelY(o)} fontSize={text}>
+              {`${o.type}${o.label ? ` ${o.label}` : ""} ${percent(o.confidence)}`}
+            </text>
+            <title>{t(`vision.ignored.${o.why}`)}</title>
+          </g>
+        ))}
+
         {found.map((f, i) => {
           const color = f.unclear ? "var(--warning)" : colorOf(f.part);
           return (
             <g key={i} className={f.unclear ? "vis-found unclear" : "vis-found"} style={{ color }}>
-              {isRound(f) ? <circle cx={f.u} cy={f.v} r={f.length / 2} /> : <polygon points={outline(f)} />}
+              {shape(f)}
               <circle className="vis-centre" cx={f.u} cy={f.v} r={2.2 * zoom} />
+              {confidence ? (
+                <text x={f.u - f.length / 2} y={labelY(f)} fontSize={text}>
+                  {percent(f.confidence ?? 1)}
+                </text>
+              ) : null}
               <title>{f.unclear ? t(`vision.unclear.${f.unclear}`) : f.name}</title>
             </g>
           );
@@ -132,3 +155,5 @@ export function Picture({ frame, parts, found, region, markers, pending, corners
     </div>
   );
 }
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;

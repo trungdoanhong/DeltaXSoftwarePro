@@ -244,7 +244,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             name: "readDetection".into(),
             category: ReferenceCategory::Primitive,
             signature: "readDetection(\"list\", index, \"item\")".into(),
-            summary: "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label (and .Time, .Belt on a conveyor).".into(),
+            summary: "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label, .Confidence (and .Time, .Belt on a conveyor).".into(),
             example: Some("readDetection(\"Parts\", #i, \"P\")\nG01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]".into()),
             profile: None,
         },
@@ -362,6 +362,7 @@ fn row(part: &FoundPart) -> VarValue {
     let mut map = BTreeMap::new();
     map.insert("Type".to_string(), VarValue::Number(part.part as f64));
     map.insert("Label".to_string(), VarValue::Text(part.name.clone()));
+    map.insert("Confidence".to_string(), number(part.confidence));
     map.insert("X".to_string(), number(part.x.unwrap_or(0.0)));
     map.insert("Y".to_string(), number(part.y.unwrap_or(0.0)));
     map.insert("W".to_string(), number(part.width_mm.unwrap_or(0.0)));

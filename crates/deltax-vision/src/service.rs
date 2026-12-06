@@ -9,6 +9,7 @@ use crate::belt;
 use crate::belt_speed;
 use crate::calib;
 use crate::detect;
+use crate::external;
 use crate::frame::Frame;
 use crate::scene::Scene;
 use crate::teach;
@@ -23,7 +24,7 @@ pub type BeltDrive = Arc<dyn Fn(tokio::time::Instant) -> Option<f64> + Send + Sy
 pub type CameraSource = Arc<dyn Fn(tokio::time::Instant) -> Frame + Send + Sync>;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
@@ -102,6 +103,11 @@ pub struct VisionService {
     files: Mutex<HashMap<String, PictureFile>>,
     /// Cameras drawn by virtual cells: id → (name, source).
     virtual_cameras: Mutex<Vec<(String, String, CameraSource)>>,
+    /// The DXV1 server external detectors connect to, started once a job needs it.
+    external: external::Hub,
+    detector_port: AtomicU16,
+    /// The detectors the app starts itself (`detector.start`), once allowed on this computer.
+    launcher: crate::launch::Launcher,
     #[cfg(feature = "camera")]
     cameras: crate::camera::Cameras,
     #[cfg(feature = "industrial")]
@@ -126,6 +132,9 @@ impl VisionService {
             last: Mutex::new(HashMap::new()),
             files: Mutex::new(HashMap::new()),
             virtual_cameras: Mutex::new(Vec::new()),
+            external: external::Hub::new(),
+            detector_port: AtomicU16::new(external::DEFAULT_PORT),
+            launcher: crate::launch::Launcher::new(),
             #[cfg(feature = "camera")]
             cameras: crate::camera::Cameras::default(),
             #[cfg(feature = "industrial")]
@@ -213,7 +222,112 @@ impl VisionService {
         for setup in &mut inner.stored.setups {
             setup.calibration = calib::solved(setup.calibration.clone());
         }
+        let wants_detectors = inner.stored.jobs.iter().any(|j| j.detector.is_some());
+        drop(inner);
         self.last.lock().clear();
+        if wants_detectors {
+            self.listen_for_detectors();
+        }
+        self.launch_detectors();
+    }
+
+    /// Keep the operator's approvals of detector commands in `file` (in the app's data
+    /// folder, never in a project).
+    pub fn use_detector_approvals(&self, file: PathBuf) {
+        self.launcher.use_approvals(file);
+    }
+
+    /// Start the allowed detectors of the open project's jobs that do not run, stop those
+    /// whose job is gone or changed.
+    fn launch_detectors(&self) {
+        let (dir, jobs) = {
+            let inner = self.inner.lock();
+            (inner.dir.clone(), inner.stored.jobs.clone())
+        };
+        let port = self.external.port();
+        self.launcher.sync(dir.as_deref(), &jobs, port);
+    }
+
+    /// The operator allows the start command of `job` on this computer; it starts at once.
+    pub fn allow_detector(&self, job: &str) -> Result<ExternalState> {
+        let found = self.job(job)?;
+        let dir = self
+            .inner
+            .lock()
+            .dir
+            .clone()
+            .ok_or_else(|| Error::invalid("no project is open"))?;
+        let Some(Detector::External(ExternalDetector {
+            start: Some(start), ..
+        })) = &found.detector
+        else {
+            return Err(Error::invalid(format!(
+                "job {} has no command for the app to start",
+                found.name
+            )));
+        };
+        self.launcher.allow(&dir, start)?;
+        self.listen_for_detectors();
+        Ok(self.detectors())
+    }
+
+    /// The operator starts (`on`) or stops the detector the app runs for `job`.
+    pub fn run_detector(&self, job: &str, on: bool) -> Result<ExternalState> {
+        if on {
+            self.listen_for_detectors();
+        }
+        let id = self.job(job)?.id;
+        self.launch_detectors();
+        self.launcher.set_running(&id, on, self.external.port())?;
+        Ok(self.detectors())
+    }
+
+    /// Stop every detector the app started (the app quits).
+    pub fn stop_detectors(&self) {
+        self.launcher.stop_all();
+    }
+
+    /// The port external detectors connect to (default 8844, as Delta X Software). Takes
+    /// effect when the server starts (0: any free port, for tests).
+    pub fn use_detector_port(&self, port: u16) {
+        self.detector_port.store(port, Ordering::Relaxed);
+    }
+
+    /// Start the DXV1 server (once). A port another program holds is shown in the state.
+    pub fn listen_for_detectors(&self) -> Option<u16> {
+        match self
+            .external
+            .listen(self.detector_port.load(Ordering::Relaxed))
+        {
+            Ok(port) => Some(port),
+            Err(e) => {
+                tracing::warn!("{}", e.message);
+                None
+            }
+        }
+    }
+
+    /// The external detectors connected now, and where they connect. While a job of the open
+    /// project uses one, a server that could not start (port taken) is tried again.
+    pub fn detectors(&self) -> ExternalState {
+        let wanted = self
+            .inner
+            .lock()
+            .stored
+            .jobs
+            .iter()
+            .any(|j| j.detector.is_some());
+        if wanted && self.external.address().is_none() {
+            // Quietly: the panel asks every second or so; the state carries the reason.
+            let _ = self
+                .external
+                .listen(self.detector_port.load(Ordering::Relaxed));
+        }
+        self.launch_detectors();
+        ExternalState {
+            runs: self.launcher.runs(),
+            ..self.external.state()
+        }
     }
 
     pub fn state(&self) -> VisionState {
@@ -285,6 +399,7 @@ impl VisionService {
             jobs: inner.stored.jobs.clone(),
             practice_board: self.practice_board_shown(),
             camera_settings: inner.stored.camera_settings.clone(),
+            external: self.external.state(),
         }
     }
 
@@ -408,11 +523,52 @@ impl VisionService {
             ));
         }
         let mut seen = Vec::new();
+        let mut classes = Vec::new();
+        if let Some(Detector::External(detector)) = &mut job.detector {
+            detector.timeout_ms = detector.timeout_ms.clamp(100, 60_000);
+            detector.min_confidence = if detector.min_confidence.is_finite() {
+                detector.min_confidence.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            detector.max_image_width = detector.max_image_width.map(|w| w.max(64));
+        }
         for part in &mut job.parts {
             if part.id == 0 || seen.contains(&part.id) {
                 return Err(Error::invalid("Every part needs its own number above 0."));
             }
             seen.push(part.id);
+            match (part.finder, job.detector.is_some()) {
+                (Finder::External { class }, true) => {
+                    if part.enabled && classes.contains(&class) {
+                        return Err(Error::invalid(format!(
+                            "Two parts use type {class} of the external detector: give each part its own type."
+                        )));
+                    }
+                    classes.push(class);
+                    // The detector finds them; sizes are optional.
+                    part.width = part.width.max(0.0);
+                    part.length = part.length.max(0.0);
+                    if part.width > part.length {
+                        std::mem::swap(&mut part.width, &mut part.length);
+                    }
+                    part.tolerance = part.tolerance.clamp(0.02, 0.95);
+                    continue;
+                }
+                (Finder::External { .. }, false) => {
+                    return Err(Error::invalid(format!(
+                        "Part \"{}\" is found by an external detector, but the job has none. Choose \"External detector\" for the job, or find the part by colour or brightness.",
+                        part.name
+                    )));
+                }
+                (_, true) => {
+                    return Err(Error::invalid(format!(
+                        "Part \"{}\" is found by colour or brightness, but the job's parts are found by its external detector. A job finds its parts one way: make a second job on the same camera for the other way.",
+                        part.name
+                    )));
+                }
+                (_, false) => {}
+            }
             if !(part.width > 0.0 && part.length > 0.0) {
                 return Err(Error::invalid(format!(
                     "Part \"{}\" has no size.",
@@ -457,6 +613,11 @@ impl VisionService {
             *slot = job.clone();
         }
         save(&inner)?;
+        drop(inner);
+        if job.detector.is_some() {
+            self.listen_for_detectors();
+        }
+        self.launch_detectors();
         Ok(job)
     }
 
@@ -467,7 +628,10 @@ impl VisionService {
         if inner.stored.jobs.len() == before {
             return Err(Error::not_found(format!("vision job {id}")));
         }
-        save(&inner)
+        save(&inner)?;
+        drop(inner);
+        self.launch_detectors();
+        Ok(())
     }
 
     /// Store the calibration of a camera and return it with its fit. No points: forget it.
@@ -579,10 +743,16 @@ impl VisionService {
         let (job, camera, shot) = self.shoot(job, tool)?;
         let started = Instant::now();
         let fit = self.fit_for(&camera, &shot.frame);
-        let found = if options.detect {
-            locate(&shot.frame, &job, fit.as_ref())
+        let mut problem = None;
+        let (found, ignored) = if options.detect {
+            // The panel still shows the picture when the detector cannot answer.
+            self.locate(&shot, &job, fit.as_ref(), false)
+                .unwrap_or_else(|e| {
+                    problem = Some(e.message);
+                    Default::default()
+                })
         } else {
-            Vec::new()
+            Default::default()
         };
         let took_ms = started.elapsed().as_secs_f64() * 1000.0;
         let jpeg = if options.image {
@@ -608,6 +778,8 @@ impl VisionService {
             calibrated: fit.is_some(),
             captured_ms: shot.captured_ms,
             belt: None,
+            problem,
+            ignored,
         };
         Ok((frame, shot.at))
     }
@@ -639,6 +811,12 @@ impl VisionService {
         tool: Option<[f64; 2]>,
     ) -> Result<TeachProposal> {
         let found = self.job(job)?;
+        if found.detector.is_some() {
+            return Err(Error::invalid(format!(
+                "The parts of vision job \"{}\" are found by its external detector: add a part for each type the detector reports instead of drawing a sample.",
+                found.name
+            )));
+        }
         let seen = found
             .camera
             .as_ref()
@@ -702,7 +880,7 @@ impl VisionService {
                 job.name
             ))
         })?;
-        let all = locate(&shot.frame, &job, Some(&fit));
+        let (all, _) = self.locate(&shot, &job, Some(&fit), true)?;
         let unclear = all.iter().filter(|f| f.unclear.is_some()).count() as u32;
         let mut parts: Vec<FoundPart> = all.into_iter().filter(|f| f.unclear.is_none()).collect();
         let key = |f: &FoundPart| -> f64 {
@@ -787,7 +965,9 @@ impl VisionService {
                     job.name
                 ))
             })?;
-            let parts = locate(&shot.frame, &job, Some(&fit))
+            let parts = self
+                .locate(&shot, &job, Some(&fit), true)?
+                .0
                 .into_iter()
                 .filter(|f| f.unclear.is_none())
                 .filter_map(|f| Some((f.part, [f.x?, f.y?])))
@@ -824,6 +1004,7 @@ impl VisionService {
             parts: Vec::new(),
             output: JobOutput::default(),
             belt: None,
+            detector: None,
         };
         if belt {
             job.belt = Some(Belt {
@@ -991,9 +1172,68 @@ impl VisionService {
     }
 }
 
-/// The parts of `job` on `frame`, with robot coordinates when there is a calibration.
-fn locate(frame: &Frame, job: &VisionJob, fit: Option<&calib::Mapping>) -> Vec<FoundPart> {
-    let mut found = detect::find(frame, job, fit);
+impl VisionService {
+    /// The parts of `job` on the picture, with robot coordinates when there is a
+    /// calibration: found by the app, or by the job's external detector (`for_program`: a
+    /// program waits for them; otherwise the panel shows them). Second: the detector's
+    /// objects no part takes.
+    fn locate(
+        &self,
+        shot: &Shot,
+        job: &VisionJob,
+        fit: Option<&calib::Mapping>,
+        for_program: bool,
+    ) -> Result<(Vec<FoundPart>, Vec<IgnoredObject>)> {
+        let (found, ignored) = match &job.detector {
+            None => (detect::find(&shot.frame, job, fit), Vec::new()),
+            Some(Detector::External(detector)) => {
+                self.ask_detector(shot, job, detector, for_program)?
+            }
+        };
+        Ok((in_robot_mm(found, fit), ignored))
+    }
+
+    /// Send the picture of the job's region to its external detector and read its answer.
+    fn ask_detector(
+        &self,
+        shot: &Shot,
+        job: &VisionJob,
+        detector: &ExternalDetector,
+        for_program: bool,
+    ) -> Result<(Vec<FoundPart>, Vec<IgnoredObject>)> {
+        self.listen_for_detectors();
+        let frame = &shot.frame;
+        let window = detect::Window::of(frame, job.region.as_ref(), detect::job_scale(frame, job));
+        let mut picture = frame.crop(window.x0, window.y0, window.x1, window.y1);
+        if let Some(max) = detector.max_image_width {
+            picture = picture.scaled_down(max);
+        }
+        let jpeg = picture.to_jpeg(90)?;
+        let request = external::Request {
+            job: &job.name,
+            frame_id: shot.frame_id,
+            for_program,
+            jpeg: &jpeg,
+            width: picture.width,
+            height: picture.height,
+            region: window,
+            scale: picture.width as f64 / window.width().max(1) as f64,
+            captured_ms: shot.captured_ms,
+        };
+        let timeout = std::time::Duration::from_millis(detector.timeout_ms.max(1) as u64);
+        let objects = self.external.ask(&request, timeout)?;
+        Ok(external::to_found(
+            &objects,
+            job,
+            window,
+            [picture.width, picture.height],
+            detector.min_confidence,
+        ))
+    }
+}
+
+/// `found` with robot coordinates when there is a calibration.
+fn in_robot_mm(mut found: Vec<FoundPart>, fit: Option<&calib::Mapping>) -> Vec<FoundPart> {
     let Some(m) = fit else {
         return found;
     };

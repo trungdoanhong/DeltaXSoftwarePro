@@ -1155,6 +1155,7 @@ dependencies = [
  "base64 0.22.1",
  "deltax-contract",
  "image",
+ "libc",
  "nokhwa",
  "parking_lot",
  "serde",

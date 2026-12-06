@@ -307,6 +307,12 @@ pub enum Finder {
     /// By brightness (0–1): brighter, or darker, than the threshold.
     #[serde(rename_all = "camelCase")]
     Brightness { brighter: bool, threshold: f64 },
+    /// By the job's external detector: the objects it reports with this `type` (the
+    /// detector's own class number, e.g. a YOLO class). Only in a job with a `detector`.
+    External {
+        #[serde(rename = "type")]
+        class: i32,
+    },
 }
 
 impl Default for Finder {
@@ -444,6 +450,74 @@ pub struct VisionJob {
     /// the moment it was taken so a robot can follow them (`SYNC … AT`).
     #[serde(default)]
     pub belt: Option<Belt>,
+    /// Who finds the parts. `None`: the app itself, by colour or brightness. A job uses one
+    /// way only: with a detector every part is `Finder::External`, without one none is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detector: Option<Detector>,
+}
+
+/// A program outside the app that finds the parts (Python + YOLO, OpenCV, C#…).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Detector {
+    /// Connects to the app over TCP (127.0.0.1) and speaks DXV1, the protocol of Delta X
+    /// Software's External Vision: the app sends the picture of the job's region, the
+    /// detector answers with the objects on it in pixels of that picture.
+    External(ExternalDetector),
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalDetector {
+    /// Longest wait for the answer to one picture, ms. Longer: `detect` fails, like a camera
+    /// that gives no picture.
+    #[serde(default = "detector_timeout")]
+    pub timeout_ms: u32,
+    /// Objects reported less sure than this (0–1) are left out.
+    #[serde(default = "detector_confidence")]
+    pub min_confidence: f64,
+    /// Pictures wider than this are scaled down before they are sent (the answer is scaled
+    /// back). `None`: sent as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_image_width: Option<u32>,
+    /// How the app starts the detector itself. `None`: the operator starts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<DetectorStart>,
+}
+
+impl Default for ExternalDetector {
+    fn default() -> Self {
+        Self {
+            timeout_ms: detector_timeout(),
+            min_confidence: detector_confidence(),
+            max_image_width: None,
+            start: None,
+        }
+    }
+}
+
+fn detector_timeout() -> u32 {
+    2000
+}
+
+fn detector_confidence() -> f64 {
+    0.5
+}
+
+/// A command the app runs to start an external detector. `{host}` and `{port}` in `args`
+/// become the address the app listens on. Runs only once the operator allowed it on this
+/// computer.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectorStart {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Working folder, relative to the project folder. `None`: the project folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 /// How the parts of a job move.
@@ -478,6 +552,10 @@ fn one() -> f64 {
     1.0
 }
 
+fn full() -> f64 {
+    1.0
+}
+
 /// Why a blob that looks like a part is not given to programs.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -507,6 +585,9 @@ pub struct FoundPart {
     pub angle: Option<f64>,
     /// 0–1: how well the size fits.
     pub score: f64,
+    /// 0–1: how sure the external detector is. 1 for parts the app finds itself.
+    #[serde(default = "full")]
+    pub confidence: f64,
     /// Set when it must not be picked.
     #[serde(default)]
     pub unclear: Option<Unclear>,
@@ -577,6 +658,47 @@ pub struct VisionFrame {
     /// belt or when it is not known. Marks clicked on this picture keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub belt: Option<f64>,
+    /// Why nothing could be looked for on this picture (the external detector did not
+    /// answer…); the picture is still shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// Objects the external detector reported that no part takes: shown greyed on the
+    /// picture so parts can be added for them or the confidence threshold tuned.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignored: Vec<IgnoredObject>,
+}
+
+/// An object of the external detector that is not a found part.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct IgnoredObject {
+    /// The detector's object type.
+    #[serde(rename = "type")]
+    pub class: i32,
+    #[serde(default)]
+    pub label: Option<String>,
+    pub confidence: f64,
+    /// Centre, short and long side, pixels of the frame (like `FoundPart`).
+    pub u: f64,
+    pub v: f64,
+    pub width: f64,
+    pub length: f64,
+    /// Direction of the long side, degrees (−90, 90], counter-clockwise on screen.
+    #[serde(default)]
+    pub angle: Option<f64>,
+    pub why: IgnoredWhy,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum IgnoredWhy {
+    /// No part of the job has this type.
+    #[default]
+    NoPart,
+    /// The part with this type is switched off.
+    PartOff,
+    /// Less sure than the job's minimum confidence.
+    LowConfidence,
 }
 
 /// A box drawn around one sample part, frame pixels.
@@ -656,4 +778,109 @@ pub struct VisionState {
     /// Exposure and gain of the industrial cameras, one entry per camera that has any.
     #[serde(default)]
     pub camera_settings: Vec<CameraSettings>,
+    /// The DXV1 server external detectors connect to, and who is connected.
+    #[serde(default)]
+    pub external: ExternalState,
+}
+
+/// The DXV1 server external detectors connect to.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalState {
+    /// Address detectors connect to (`127.0.0.1:8844`) while the server runs. It runs once a
+    /// job of the open project has an external detector.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// Why the server does not run (the port is taken…).
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub detectors: Vec<ExternalDetectorInfo>,
+    /// The detectors the app starts itself (jobs with `detector.start`), one per job.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<DetectorRun>,
+}
+
+/// A detector the app starts itself, for one job of the open project.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectorRun {
+    /// The job (id) whose `detector.start` this is.
+    pub job: String,
+    pub job_name: String,
+    pub state: DetectorRunState,
+    /// The command as it runs (`{host}` and `{port}` filled in), for the operator to read.
+    pub command_line: String,
+    /// The folder it runs in.
+    pub folder: String,
+    /// The variables it gets besides the app's own.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub env: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    /// When it was last started, ms since the Unix epoch.
+    #[serde(default)]
+    pub started_ms: Option<u64>,
+    /// How often it was started again after it ended on its own.
+    #[serde(default)]
+    pub restarts: u32,
+    /// Why it does not run, or how it ended last, in words.
+    #[serde(default)]
+    pub problem: Option<String>,
+    /// Its last lines of output (stdout and stderr), oldest first.
+    #[serde(default)]
+    pub output: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum DetectorRunState {
+    /// The command was not allowed on this computer yet: the operator decides.
+    #[default]
+    NeedsApproval,
+    Running,
+    /// It ended on its own and starts again in a moment.
+    Restarting,
+    /// The operator stopped it.
+    Stopped,
+    /// It could not start, or ended too often: it waits for the operator.
+    Failed,
+}
+
+/// One external detector connected now.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalDetectorInfo {
+    /// The job it said it serves (`ExternalVision DXV1 job=<name>`); `None`: every job with
+    /// an external detector that has no detector of its own.
+    #[serde(default)]
+    pub job: Option<String>,
+    /// The name it gave in its `hello`.
+    #[serde(default)]
+    pub name: Option<String>,
+    pub connected_ms: u64,
+    /// Pictures sent, answers received in time.
+    pub sent: u64,
+    pub answered: u64,
+    /// Answers that came too late or for another picture: dropped.
+    pub stale: u64,
+    /// How long the last answer took, ms.
+    #[serde(default)]
+    pub last_ms: Option<f64>,
+    /// The object types it reported (or listed in its `hello`) with their labels, so parts
+    /// can be added for them.
+    #[serde(default)]
+    pub classes: Vec<DetectorClass>,
+    /// The last problem with its answers, in words.
+    #[serde(default)]
+    pub problem: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectorClass {
+    #[serde(rename = "type")]
+    pub class: i32,
+    #[serde(default)]
+    pub label: Option<String>,
 }

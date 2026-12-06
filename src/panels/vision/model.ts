@@ -7,7 +7,12 @@ import type {
   CalibrationPoint,
   CameraInfo,
   CameraSetup,
+  Detector,
+  DetectorStart,
+  ExternalDetectorInfo,
+  ExternalState,
   FoundPart,
+  IgnoredObject,
   TeachBox,
   VisionJob,
   VisionPart,
@@ -195,7 +200,7 @@ export function partSize(part: VisionPart, scale: number | null): { width: numbe
  * before the app kept where, so its size cannot be measured in mm. Teaching it again fixes it.
  */
 export function needsTeachingAgain(part: VisionPart, scale: number | null): boolean {
-  return scale !== null && !part.sizeMm && !part.taughtAt;
+  return scale !== null && part.finder.kind !== "external" && !part.sizeMm && !part.taughtAt;
 }
 
 /**
@@ -267,8 +272,11 @@ export function usageLines(job: VisionJob): string[] {
   ];
 }
 
+/** A box on the picture, frame pixels: a found part or an object the detector reported. */
+export type PictureBox = Pick<FoundPart, "u" | "v" | "width" | "length" | "angle">;
+
 /** The four corners of a found part's box, as an SVG `points` value in frame pixels. */
-export function outline(found: FoundPart): string {
+export function outline(found: PictureBox): string {
   // On screen v grows downwards, the angle is counter-clockwise.
   const a = ((found.angle ?? 0) * Math.PI) / 180;
   const [c, s] = [Math.cos(a), -Math.sin(a)];
@@ -286,4 +294,161 @@ export function outline(found: FoundPart): string {
 }
 
 /** True when a found part is drawn as a circle: round parts have no direction. */
-export const isRound = (found: FoundPart) => found.angle === null;
+export const isRound = (found: PictureBox) => found.angle === null;
+
+// ── external detector ──
+
+/** What a job gets when it switches to an external detector. */
+export const NEW_DETECTOR: Detector = { kind: "external", timeoutMs: 2000, minConfidence: 0.5, maxImageWidth: null, start: null };
+
+/** Outline colours of new parts, the core's own when it teaches one. */
+export const PART_COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#14b8a6", "#a855f7"];
+
+/** The detector that serves `job`: its own (`job=` in its greeting), else one serving every job. */
+export function detectorFor(job: VisionJob, external: ExternalState | null | undefined): ExternalDetectorInfo | null {
+  const all = external?.detectors ?? [];
+  const name = job.name.trim().toLowerCase();
+  return all.find((d) => d.job?.trim().toLowerCase() === name) ?? all.find((d) => d.job == null) ?? null;
+}
+
+/** One object type of the detector, as the Parts step lists it. */
+export interface DetectorType {
+  type: number;
+  label: string | null;
+  /** The part that takes it, if any. */
+  part: VisionPart | null;
+  /** How many the current picture shows (found or left out). */
+  seen: number;
+}
+
+/**
+ * Every type the job knows of: those the detector listed or reported, those on the current
+ * picture, and those parts already take. Sorted by type.
+ */
+export function detectorTypes(
+  job: VisionJob,
+  info: ExternalDetectorInfo | null,
+  found: readonly FoundPart[],
+  ignored: readonly IgnoredObject[],
+): DetectorType[] {
+  const rows = new Map<number, DetectorType>();
+  const row = (type: number): DetectorType => {
+    let r = rows.get(type);
+    if (!r) {
+      r = { type, label: null, part: null, seen: 0 };
+      rows.set(type, r);
+    }
+    return r;
+  };
+  for (const c of info?.classes ?? []) row(c.type).label ??= c.label;
+  for (const o of ignored) {
+    const r = row(o.type);
+    r.label ??= o.label;
+    r.seen++;
+  }
+  for (const part of job.parts) {
+    if (part.finder.kind !== "external") continue;
+    const r = row(part.finder.type);
+    // An enabled part wins over a switched-off one with the same type.
+    if (!r.part || (!r.part.enabled && part.enabled)) r.part = part;
+    r.seen += found.filter((f) => f.part === part.id).length;
+  }
+  return [...rows.values()].sort((a, b) => a.type - b.type);
+}
+
+/** A new part for type `type` of the detector: its label as name, a colour, the next number. */
+export function partForType(job: VisionJob, type: number, label: string | null): VisionPart {
+  const id = Math.max(0, ...job.parts.map((p) => p.id)) + 1;
+  return {
+    id,
+    name: label?.trim() || `Type ${type}`,
+    color: PART_COLORS[(id - 1) % PART_COLORS.length],
+    finder: { kind: "external", type },
+    shape: "any",
+    width: 0,
+    length: 0,
+    tolerance: 0.3,
+    sizeMm: null,
+    taughtAt: null,
+    enabled: true,
+  };
+}
+
+/** `job` switched to `detector` (or back to the app's own search): its parts go. */
+export function withDetector(job: VisionJob, detector: Detector | null): VisionJob {
+  return { ...job, detector, parts: [] };
+}
+
+// ── the detector the app starts ──
+
+/** What a new start command looks like: the YOLO script of Delta X Software, in `detectors/`. */
+export const NEW_START: DetectorStart = {
+  command: "python",
+  args: ["yolov8_detect.py", "--host", "{host}", "--port", "{port}"],
+  folder: "detectors",
+  env: {},
+};
+
+/** Arguments typed on one line, as a shell splits them: spaces separate, quotes keep together. */
+export function splitArgs(text: string): string[] {
+  const args: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+  let started = false;
+  for (const ch of text) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      else current += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      started = true;
+    } else if (/\s/.test(ch)) {
+      if (started) args.push(current);
+      current = "";
+      started = false;
+    } else {
+      current += ch;
+      started = true;
+    }
+  }
+  if (started) args.push(current);
+  return args;
+}
+
+/** The other way: one line, an argument with spaces (or none at all) in quotes. */
+export function joinArgs(args: readonly string[]): string {
+  return args.map((a) => (a === "" || /\s/.test(a) ? (a.includes('"') ? `'${a}'` : `"${a}"`) : a)).join(" ");
+}
+
+/** `NAME=value` lines; blank lines and lines without `=` are left out. */
+export function parseEnv(text: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const at = line.indexOf("=");
+    const name = line.slice(0, Math.max(at, 0)).trim();
+    if (at > 0 && name) env[name] = line.slice(at + 1).trim();
+  }
+  return env;
+}
+
+export function envText(env: Record<string, string> | undefined): string {
+  return Object.entries(env ?? {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join("\n");
+}
+
+/** A folder picked anywhere, written relative to the project when it is inside it. */
+export function folderInProject(picked: string, project: string | null | undefined): string {
+  if (!project) return picked;
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  const [inside, root] = [norm(picked), norm(project)];
+  if (inside === root) return "";
+  const same = /^[a-z]:/i.test(root) ? inside.toLowerCase().startsWith(`${root.toLowerCase()}/`) : inside.startsWith(`${root}/`);
+  return same ? inside.slice(root.length + 1) : picked;
+}
+
+/** The job with `start` as the command of its detector (`null`: the operator starts it). */
+export function withStart(job: VisionJob, start: DetectorStart | null): VisionJob {
+  if (!job.detector) return job;
+  return { ...job, detector: { ...job.detector, start } };
+}
