@@ -21,6 +21,7 @@ import { Switch } from "../ui/controls";
 import { Dialog } from "../ui/Dialog";
 import { clockTime } from "../ui/platform";
 import { CopyButton, Group, NumberField, Row } from "./parts";
+import { mcpCommand, mcpInstallPrompt } from "./mcpPrompt";
 import { applyMcpStatus } from "./settingsStore";
 import { checkPort, maskSecret, maskToken } from "./validate";
 
@@ -30,6 +31,7 @@ export function AiSection() {
   const t = useT();
   const status = useApp((s) => s.mcp);
   const activity = useApp((s) => s.mcpActivity);
+  const lang = useApp((s) => s.settings?.language ?? "en");
   const [tools, setTools] = useState<McpToolSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [reveal, setReveal] = useState(false);
@@ -70,6 +72,9 @@ export function AiSection() {
   const state = !status.enabled ? "off" : status.running ? "running" : status.lastError ? "error" : "starting";
   const token = status.token ?? "";
   const config = status.clientConfig ?? "";
+  const command = mcpCommand(status.clientConfig);
+  const windows = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+  const installPrompt = command ? mcpInstallPrompt({ lang, command, windows }) : "";
 
   return (
     <>
@@ -166,6 +171,15 @@ export function AiSection() {
                 </button>
               </span>
             </Row>
+            <div className="set-block set-install">
+              <div className="set-block-head">
+                <div>
+                  <div className="set-row-label">{t("ai.install")}</div>
+                  <div className="set-row-hint">{t("ai.install.hint")}</div>
+                </div>
+                <CopyButton text={installPrompt} label={t("ai.install.copy")} />
+              </div>
+            </div>
             <div className="set-block">
               <div className="set-block-head">
                 <div>

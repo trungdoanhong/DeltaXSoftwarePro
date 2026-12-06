@@ -7,6 +7,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Added
+
+- Settings → AI control: **Copy the install prompt**. Sent to an AI assistant (Claude Code,
+  Codex, Claude Desktop, Cursor, Gemini CLI…), it makes the assistant add the app's MCP
+  server to itself and check the connection; nothing secret is in it.
+
 ### Fixed
 
 - Detectors built on `deltax_detector.py` start at once: they no longer look up the

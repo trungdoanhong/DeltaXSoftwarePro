@@ -966,8 +966,12 @@ or a program runs, because the app restarts.
 The app can let an AI assistant (such as Claude) look at your devices, programs and logs,
 and, if you allow it, act.
 
-1. **Settings → AI control**: turn the server on. The page shows the line to give your AI
-   assistant.
+1. **Settings → AI control**: turn on **Let AI connect**, then press **Copy the install
+   prompt** and send it to your AI assistant (Claude Code, Codex, Claude Desktop, Cursor,
+   Gemini CLI…). The assistant adds the app's MCP server to itself (`<app> mcp`, which finds
+   the running app by itself: no address or token to copy) and checks the connection. Claude
+   Desktop must be quit and opened again afterwards. The configuration to paste by hand is
+   shown under it.
 2. Out of the box the assistant can only **look**. To let it run programs and move devices,
    turn on **Allow AI control**. Turn it off again whenever you leave the machine.
 3. Every call the assistant makes is listed in the app as it happens.
