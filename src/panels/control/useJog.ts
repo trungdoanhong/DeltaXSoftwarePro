@@ -4,12 +4,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import type { DeviceId } from "../../api/types";
+import { toApiError } from "../../api/errors";
 import { ui } from "../../store/ui";
 import { JogPress, isQuietJogError, type JogTarget } from "./jog";
 
 export type JogSource = "pointer" | "key";
 
+/** How long "outside the reachable area" stays under the pad. */
+const REACH_NOTE_MS = 6000;
+
 export interface JogControls {
+  /**
+   * A step the robot refused because it would leave the reachable area: shown next to the
+   * pad, not as a note that covers the screen. Cleared by the next press, or after a while.
+   */
+  outOfReach: boolean;
   /** What is pressed right now (for highlighting), and whether it became a hold. */
   pressed: { target: JogTarget; holding: boolean } | null;
   down(target: JogTarget, source: JogSource): void;
@@ -39,6 +48,8 @@ export function useJog(
   enabled: boolean,
 ): JogControls {
   const [pressed, setPressed] = useState<JogControls["pressed"]>(null);
+  const [outOfReach, setOutOfReach] = useState(false);
+  const reachTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ device, step, feed, holdFeed, enabled });
   latest.current = { device, step, feed, holdFeed, enabled };
   const source = useRef<JogSource | null>(null);
@@ -63,7 +74,14 @@ export function useJog(
         pulse: (lease) => api.jogPulse(lease),
         stop: (lease) => api.jogStop(lease),
         onError: (e, from) => {
-          if (!isQuietJogError(e, from)) ui.toastError(e);
+          if (isQuietJogError(e, from)) return;
+          if (toApiError(e).code === "outOfWorkspace") {
+            setOutOfReach(true);
+            if (reachTimer.current) clearTimeout(reachTimer.current);
+            reachTimer.current = setTimeout(() => setOutOfReach(false), REACH_NOTE_MS);
+            return;
+          }
+          ui.toastError(e);
         },
         onChange: (target, holding) => {
           if (!target) source.current = null;
@@ -82,6 +100,7 @@ export function useJog(
       window.removeEventListener("blur", cancel);
       document.removeEventListener("visibilitychange", cancel);
       press.cancel();
+      if (reachTimer.current) clearTimeout(reachTimer.current);
     };
   }, [press]);
 
@@ -93,9 +112,11 @@ export function useJog(
 
   return useMemo<JogControls>(
     () => ({
+      outOfReach,
       pressed,
       down(target, from) {
         if (!latest.current.enabled) return;
+        setOutOfReach(false);
         press.press(target);
         source.current = from;
       },
@@ -108,6 +129,6 @@ export function useJog(
         if (source.current === "key") press.cancel();
       },
     }),
-    [pressed, press],
+    [outOfReach, pressed, press],
   );
 }

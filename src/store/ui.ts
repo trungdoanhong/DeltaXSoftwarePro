@@ -16,6 +16,8 @@ export interface Toast {
   kind: ToastKind;
   text: string;
   detail?: string;
+  /** How many times the same note came; shown as ×n from 2. */
+  count: number;
 }
 
 /** Sections of the settings dialog. */
@@ -46,6 +48,21 @@ export const useUi = create<UiState>(() => ({
 
 let nextToast = 1;
 
+/**
+ * How long a note stays. An error stays longer, but goes too: a lasting problem (a fault, a
+ * stopped program) has its own place on screen, and a pile of old notes covers the buttons.
+ */
+const TOAST_MS: Record<ToastKind, number> = { info: 5000, success: 5000, warning: 8000, error: 10000 };
+const timers = new Map<number, ReturnType<typeof setTimeout>>();
+
+function closeLater(id: number, kind: ToastKind) {
+  clearTimeout(timers.get(id));
+  timers.set(
+    id,
+    setTimeout(() => ui.dismissToast(id), TOAST_MS[kind]),
+  );
+}
+
 export const ui = {
   showStart: () => useUi.setState({ view: "start" }),
   /** Open the workbench, optionally selecting a device. */
@@ -65,10 +82,30 @@ export const ui = {
   closeImport: () => useUi.setState({ importOpen: false }),
 
   toast(kind: ToastKind, text: string, detail?: string): number {
+    // The same note again (a button pressed twice): count it on the one that shows.
+    const same = useUi.getState().toasts.find((x) => x.kind === kind && x.text === text && x.detail === detail);
+    if (same) {
+      useUi.setState((s) => ({ toasts: s.toasts.map((x) => (x.id === same.id ? { ...x, count: x.count + 1 } : x)) }));
+      closeLater(same.id, kind);
+      return same.id;
+    }
     const id = nextToast++;
-    useUi.setState((s) => ({ toasts: [...s.toasts, { id, kind, text, detail }].slice(-5) }));
-    if (kind !== "error") setTimeout(() => ui.dismissToast(id), 5000);
+    useUi.setState((s) => {
+      const toasts = [...s.toasts, { id, kind, text, detail, count: 1 }];
+      for (const gone of toasts.slice(0, -5)) clearTimeout(timers.get(gone.id));
+      return { toasts: toasts.slice(-5) };
+    });
+    closeLater(id, kind);
     return id;
+  },
+  /** Keep a note while the pointer or focus is on it; `false` lets it go again. */
+  holdToast(id: number, held: boolean) {
+    const toast = useUi.getState().toasts.find((x) => x.id === id);
+    if (!toast) return;
+    if (held) {
+      clearTimeout(timers.get(id));
+      timers.delete(id);
+    } else closeLater(id, toast.kind);
   },
   /** Show a rejected API call: localized by error code, the core's message as detail. */
   toastError(e: unknown): number {
@@ -78,6 +115,9 @@ export const ui = {
     const text = errorText(error, t);
     return ui.toast("error", text, text === error.message ? undefined : error.message);
   },
-  dismissToast: (id: number) =>
-    useUi.setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),
+  dismissToast: (id: number) => {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    useUi.setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) }));
+  },
 };

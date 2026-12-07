@@ -204,6 +204,9 @@
   font-size: var(--font-size-sm);
   color: var(--warning);
 }
+.ctl-reach {
+  margin: 0;
+}
 
 /* ── jog pad ── */
 .ctl-jog {

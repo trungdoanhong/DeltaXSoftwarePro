@@ -167,6 +167,11 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
           </div>
 
           <JogPad axes={profile.axes} jog={jog} reason={moveReason} />
+          {jog.outOfReach ? (
+            <p className="ctl-note ctl-reach" role="alert">
+              {t("error.outOfWorkspace")}
+            </p>
+          ) : null}
 
           <div className="ctl-jog-settings">
             <div className="ctl-field">

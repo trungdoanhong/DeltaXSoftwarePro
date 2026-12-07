@@ -1,5 +1,5 @@
-// Toast stack rendering `useUi().toasts`. Error toasts stay until dismissed (the store only
-// times out the others); the technical detail opens on demand.
+// Toast stack rendering `useUi().toasts`. Every note closes by itself (the store times them),
+// but not while the pointer or focus is on it; the technical detail opens on demand.
 // OWNER: ui-core.
 import { IconAlertTriangle, IconCircleCheck, IconInfoCircle, IconX } from "@tabler/icons-react";
 import { useState } from "react";
@@ -20,13 +20,37 @@ function ToastItem({ toast }: { toast: Toast }) {
   const [open, setOpen] = useState(false);
   const Icon = ICONS[toast.kind];
   const urgent = toast.kind === "error" || toast.kind === "warning";
+  const hold = () => ui.holdToast(toast.id, true);
+  const release = () => {
+    if (!open) ui.holdToast(toast.id, false);
+  };
   return (
-    <div className="toast" data-kind={toast.kind} role={urgent ? "alert" : "status"}>
+    <div
+      className="toast"
+      data-kind={toast.kind}
+      role={urgent ? "alert" : "status"}
+      onPointerEnter={hold}
+      onPointerLeave={release}
+      onFocus={hold}
+      onBlur={release}
+    >
       <Icon className="toast-icon" size={18} aria-hidden />
       <div className="toast-body">
-        <div className="toast-text selectable">{toast.text}</div>
+        <div className="toast-text selectable">
+          {toast.text}
+          {toast.count > 1 ? <span className="toast-count"> ×{toast.count}</span> : null}
+        </div>
         {toast.detail ? (
-          <button type="button" className="ui-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <button
+            type="button"
+            className="ui-link"
+            aria-expanded={open}
+            onClick={() => {
+              // Open details keep the note until it is closed by hand.
+              ui.holdToast(toast.id, !open);
+              setOpen(!open);
+            }}
+          >
             {open ? t("core.hideDetails") : t("core.details")}
           </button>
         ) : null}

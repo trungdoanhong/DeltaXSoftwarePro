@@ -88,3 +88,7 @@
   flex: none;
   color: var(--text-2);
 }
+.toast-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
