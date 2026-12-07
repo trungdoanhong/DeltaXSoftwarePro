@@ -85,6 +85,7 @@ export const operator: Dicts = {
     "op.pin.body": "Enter the PIN to go back to the full app.",
     "op.pin.label": "PIN",
     "op.pin.wrong": "Wrong PIN.",
+    "op.pin.forgot": "Forgotten? The engineer who set up this screen can change the PIN in its setup.",
     "op.pin.leave": "Leave",
 
     // ── setup ──
@@ -203,6 +204,7 @@ export const operator: Dicts = {
     "op.pin.body": "Nhập mã PIN để quay lại phần mềm đầy đủ.",
     "op.pin.label": "Mã PIN",
     "op.pin.wrong": "Sai mã PIN.",
+    "op.pin.forgot": "Quên mã? Kỹ sư cài đặt màn hình này có thể đổi mã PIN trong phần cài đặt của nó.",
     "op.pin.leave": "Thoát",
 
     "op.setup.title": "Màn hình vận hành",

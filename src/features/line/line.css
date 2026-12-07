@@ -204,7 +204,8 @@
   align-items: flex-end;
   gap: 2px;
 }
-.ln-text-field {
+.ln-text-field,
+.ln-signal .select {
   width: 190px;
 }
 .ln-signal-now {

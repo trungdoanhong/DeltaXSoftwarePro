@@ -449,6 +449,13 @@
 .op-pin-label {
   font-weight: 600;
 }
+.op-pin-forgot {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .op-pin-input {
   height: 48px;
   padding: 0 var(--gap-md);

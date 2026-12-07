@@ -59,6 +59,13 @@ export function LineSection({ settings }: { settings: Settings }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const line = settings.line;
+  const devices = useApp((s) => s.devices);
+  const order = useApp((s) => s.deviceOrder);
+  const profiles = useApp((s) => s.profiles);
+  const known = knownSignals(
+    order.map((device) => devices[device]).filter(Boolean),
+    profiles,
+  );
 
   const changeDoor = async (next: LineSettings) => {
     setBusy(true);
@@ -167,6 +174,7 @@ export function LineSection({ settings }: { settings: Settings }) {
 
       <Group title={t("line.buttons")}>
         <p className="set-row-hint ln-group-hint">{t("line.buttons.hint")}</p>
+        {known.length === 0 ? <p className="set-row-hint ln-group-hint">{t("line.signal.noneKnown")}</p> : null}
         {!setup ? (
           <div className="muted set-off-hint">{t("common.loading")}</div>
         ) : (
@@ -176,6 +184,7 @@ export function LineSection({ settings }: { settings: Settings }) {
                 key={button}
                 button={button}
                 signal={setup[button]}
+                known={known}
                 input={status?.[button] ?? null}
                 estopOkHigh={setup.estopOkHigh}
                 disabled={busy}
@@ -265,6 +274,7 @@ export function LineSection({ settings }: { settings: Settings }) {
 function SignalRow({
   button,
   signal,
+  known,
   input,
   estopOkHigh,
   disabled,
@@ -272,6 +282,8 @@ function SignalRow({
 }: {
   button: Button;
   signal: string | null;
+  /** Every input the project's devices offer. */
+  known: string[];
   input: LineInput | null;
   estopOkHigh: boolean;
   disabled: boolean;
@@ -279,15 +291,6 @@ function SignalRow({
 }) {
   const t = useT();
   const id = useId();
-  const listId = useId();
-  const devices = useApp((s) => s.devices);
-  const order = useApp((s) => s.deviceOrder);
-  const profiles = useApp((s) => s.profiles);
-  const known = knownSignals(
-    order.map((device) => devices[device]).filter(Boolean),
-    profiles,
-  );
-
   let now: string | null = null;
   let bad = false;
   if (signal && input) {
@@ -306,20 +309,22 @@ function SignalRow({
   return (
     <Row label={t(`line.${button}`)} hint={t(`line.${button}.hint`)} htmlFor={id}>
       <div className="ln-signal">
-        <TextField
+        {/* A list, not a text: the inputs of the project's devices are all there is to listen to. */}
+        <select
           id={id}
+          className="select mono"
           value={signal ?? ""}
-          placeholder={t("line.signal.none")}
-          list={listId}
-          mono
           disabled={disabled}
-          onCommit={(text) => void onCommit(text || null)}
-        />
-        <datalist id={listId}>
+          onChange={(e) => void onCommit(e.target.value || null)}
+        >
+          <option value="">{t("line.signal.none")}</option>
           {known.map((name) => (
-            <option key={name} value={name} />
+            <option key={name} value={name}>
+              {name}
+            </option>
           ))}
-        </datalist>
+          {signal && !known.includes(signal) ? <option value={signal}>{t("line.signal.missing", { name: signal })}</option> : null}
+        </select>
         {now && <div className={`ln-signal-now${bad ? " is-bad" : ""}`}>{now}</div>}
       </div>
     </Row>
@@ -331,7 +336,6 @@ function TextField({
   id,
   value,
   placeholder,
-  list,
   mono,
   disabled,
   onCommit,
@@ -339,7 +343,6 @@ function TextField({
   id: string;
   value: string;
   placeholder?: string;
-  list?: string;
   mono?: boolean;
   disabled?: boolean;
   onCommit(text: string): void;
@@ -360,7 +363,6 @@ function TextField({
       className={`input ln-text-field${mono ? " mono" : ""}`}
       value={text}
       placeholder={placeholder}
-      list={list}
       autoComplete="off"
       spellCheck={false}
       disabled={disabled}

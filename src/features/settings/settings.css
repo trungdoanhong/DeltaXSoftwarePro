@@ -1,7 +1,7 @@
 /* Settings dialog. Tokens only. OWNER: ui-workspace. */
 
 .set-dialog {
-  height: min(600px, 88vh);
+  height: min(720px, 88vh);
 }
 .set-dialog .ws-dialog-body {
   display: flex;
@@ -280,6 +280,22 @@
 }
 .set-tools-head .set-row-hint {
   margin-top: 0;
+}
+/* The lists of tools are long: closed until someone wants to read them. */
+summary.set-tools-head {
+  cursor: pointer;
+  list-style: none;
+}
+summary.set-tools-head::-webkit-details-marker {
+  display: none;
+}
+.set-tools-chevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 0.15s;
+}
+.set-tools-group[open] .set-tools-chevron {
+  transform: rotate(90deg);
 }
 .set-tools {
   margin: var(--gap-sm) 0 0;

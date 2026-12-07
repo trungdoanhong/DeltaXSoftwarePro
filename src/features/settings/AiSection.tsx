@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import {
   IconAlertTriangle,
   IconCheck,
+  IconChevronRight,
   IconEye,
   IconEyeOff,
   IconLock,
@@ -306,17 +307,19 @@ function ToolList({ tools, allowControl }: { tools: McpToolSummary[] | null; all
   return (
     <>
       {readOnly.length > 0 && (
-        <>
-          <div className="set-tools-head">
+        <details className="set-tools-group">
+          <summary className="set-tools-head">
+            <IconChevronRight size={14} className="set-tools-chevron" aria-hidden />
             <span className="chip ok">{t("ai.tool.readOnly")}</span>
             <span className="set-row-hint">{t("ai.tools.readOnly.hint", { n: readOnly.length })}</span>
-          </div>
+          </summary>
           {list(readOnly, false)}
-        </>
+        </details>
       )}
       {control.length > 0 && (
-        <>
-          <div className="set-tools-head">
+        <details className="set-tools-group">
+          <summary className="set-tools-head">
+            <IconChevronRight size={14} className="set-tools-chevron" aria-hidden />
             <span className="chip warn">
               {!allowControl && <IconLock size={11} aria-hidden />}
               {t("ai.tool.control")}
@@ -324,9 +327,9 @@ function ToolList({ tools, allowControl }: { tools: McpToolSummary[] | null; all
             <span className="set-row-hint">
               {t(allowControl ? "ai.tools.control.allowed" : "ai.tools.control.blocked", { n: control.length })}
             </span>
-          </div>
+          </summary>
           {list(control, !allowControl)}
-        </>
+        </details>
       )}
     </>
   );

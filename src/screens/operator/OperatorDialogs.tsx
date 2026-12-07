@@ -7,6 +7,7 @@ import type { DeviceInfo } from "../../api/types";
 import { access, leaveBy, useAccess } from "../../features/access/accessStore";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
+import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 
 /** Home moves the robot: the operator confirms that its reach is clear first. */
@@ -54,6 +55,8 @@ export function ExitDialog({ open, hasPin, onClose }: { open: boolean; hasPin: b
   const t = useT();
   const status = useAccess((s) => s.status);
   const by = leaveBy(status, hasPin);
+  // Where access.json lives, for a forgotten password.
+  const dataDir = useApp((s) => s.appInfo?.dataDir ?? null);
   const [secret, setSecret] = useState("");
   const [wrong, setWrong] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -164,6 +167,11 @@ export function ExitDialog({ open, hasPin, onClose }: { open: boolean; hasPin: b
           <div className="ws-field-error" role="alert">
             {t(pin ? "op.pin.wrong" : "access.unlock.wrong")}
           </div>
+        )}
+        {wrong && (
+          <p className="op-pin-forgot">
+            {pin ? t("op.pin.forgot") : t("access.unlock.forgot", { path: dataDir ?? "—" })}
+          </p>
         )}
       </form>
     </Dialog>
