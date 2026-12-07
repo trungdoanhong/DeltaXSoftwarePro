@@ -27,11 +27,6 @@ const ACTIVE: WorkerState[] = [
   "stopping",
 ];
 
-/** `key.one` for one, `key` with `{count}` otherwise. */
-function count(t: (key: string, vars?: Record<string, string | number>) => string, key: string, n: number): string {
-  return n === 1 ? t(`${key}.one`) : t(key, { count: n });
-}
-
 function startList(programs: Record<ProgramId, ProgramMeta>): ProgramMeta[] {
   return Object.values(programs)
     .filter((p) => p.startOrder != null)
@@ -79,7 +74,10 @@ export function RunProjectButton() {
       if (failed) {
         ui.toastError(failed.reason);
       } else {
-        ui.toast("success", count(t, "wb.run.stopped", active.length));
+        ui.toast(
+          "success",
+          active.length === 1 ? t("wb.run.stopped.one") : t("wb.run.stopped", { count: active.length }),
+        );
       }
     } finally {
       setBusy(false);
