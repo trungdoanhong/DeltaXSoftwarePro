@@ -46,6 +46,13 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+.wb-top-sep {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  margin: 0 var(--gap-xs);
+  background: var(--border-strong);
+}
 .wb-project {
   display: inline-flex;
   align-items: center;

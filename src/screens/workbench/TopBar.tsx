@@ -72,6 +72,8 @@ export function TopBar() {
       >
         <IconSettings size={17} />
       </button>
+      {/* Tools on the left of the line, running the cell on the right of it. */}
+      <span className="wb-top-sep" aria-hidden />
       <OperatorButton />
       <RunProjectButton />
       <StopButton />
@@ -87,7 +89,7 @@ function OperatorButton() {
   const [open, setOpen] = useState(false);
   const items: MenuEntry[] = [
     { id: "open", label: t("op.menu.open"), icon: <IconDeviceDesktop size={15} />, onSelect: () => void access.enterOperator() },
-    { id: "setup", label: t("op.menu.setup"), icon: <IconSettings size={15} />, onSelect: operatorSetupUi.open },
+    { id: "setup", label: t("op.menu.setup"), icon: <IconPencil size={15} />, onSelect: operatorSetupUi.open },
   ];
   return (
     <>
