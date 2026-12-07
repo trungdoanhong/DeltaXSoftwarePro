@@ -31,6 +31,7 @@ test session on real hardware.
 | **5. Fast set-up** | **App templates** when a project is made: pick and place, sorting by camera, picking from a belt, tray filling. Each asks a few questions and creates the devices, programs and operator screen. | A newcomer sets up a sorting cell on the simulator in 10 minutes without writing a line. | Medium |
 | **6. Measured on real machines** | Tracking error against belt speed on Delta X 2 and 3; several robots on one belt; the real protocol of Delta X 1 and Delta X S; Windows and Linux builds with hardware. The results go into the docs as numbers that can be published. | A measured table "belt speed → error"; a test record for each model. | Medium, needs the machines |
 | **7. Cell map** | The Workspace view shows the whole cell in the robot's coordinates, not only the robot: the belt with its direction and the window the robot picks in, the area the camera sees and the parts it finds now, trays and bins by name, next to the reach, the tool and the taught points it shows today. Display only: it adds no command and moves nothing. | On the simulator, then on a real cell with a camera and a belt: a part the camera finds is drawn where the robot then picks it; when a pick misses, the view shows whether the camera, the belt or a taught point is off. | Medium |
+| **8. Find by shape** | A part can be taught by its outline, not only by its colour or brightness: draw a box around a sample, the app keeps its edges (with areas to ignore) and finds it in every picture by its shape, whatever its colour, under changing light, turned any way, partly hidden or touching another part. Each part found gets its full direction, 0–360° (front and back told apart), and a match score, so a program can place every part facing the way it was taught. Pure Rust like the rest of Vision; calibration, the belt, pick order, the cell map and the external detector work with it unchanged. | On the practice camera, then on a real camera: parts the same colour as the table and parts that are not symmetric are found on a table and on a belt and placed all facing one way; a measured table of the error in position and angle and of the time per picture. | Large |
 
 Stage 6 is not only at the end: the test session of every stage collects part of it.
 
@@ -45,6 +46,7 @@ Stage 6 is not only at the end: the test session of every stage collects part of
 | 5. Fast set-up | Built (2026-12-07). Checked in the tests with the simulated Delta X 3 and the practice camera, each cell built the way the wizard builds it and run from the operator screen: pick and place runs until Stop and is journalled with its count; sorting puts the 11 parts of the practice table each into the bin of its kind (picks within 0.02 mm of the part); picking from the belt takes 20 parts in a row off the running belt (within 0.06 mm; the one part that was past the window before the robot was homed is counted as missed); a 3×4 tray is filled place by place and the run ends; the same program on a robot that is not a simulator stops at its first line and nothing moves. The wizard was gone through with the mock backend (English and Vietnamese, light and dark, a narrow window): a sorting cell and a belt cell were made and run from the operator screen, a tray that does not fit is refused, and a cell without the simulator lists what to do on a real robot. With the real core (the app running without a window on this Mac, a development build, a browser on the same computer as engineer): New project → *Sort with a camera* → Create the cell made the simulated robot, the Vision job, the points, the program and the operator screen; Home and Run on the operator screen sorted 6 parts in 36 s, and Stop ended the run. **Not tried yet: a newcomer timed against the 10 minutes, any template on a real robot, a real camera or a real belt, the wizard on Windows and Linux.** |
 | 6 | Not started. |
 | 7. Cell map | Built (2026-12-07). With **Cell** on, the top view of the Workspace panel draws, in the robot's millimetres: the frame each calibrated camera sees (and the area a job looks in), the belt with arrows for its way and its speed, the pick window of the open program's `waitForPart`, the parts of the last pictures in the colour of their kind (belt parts carried on with the encoder position the app already holds, or with the belt speed and the time; parts the robot went for leave the belt; a still picture older than a minute is drawn faint), a ring on the part a running program is going for (dashed when the belt carried it past the window), and the outline and name of every list of places; both views widen, up to three times the reach, to hold a camera or tray outside the reach. Display only: it adds no command and asks no device anything. Checked in the unit tests (pixel to millimetre with and without lens correction, the belt band, the pick window, parts on a still table and on a belt by time and by encoder, the widened views and the pointer in them); with the mock backend in English and Vietnamese, light and dark, wide and narrow; and with the real core running without a window and a simulated Delta X 3: on the practice camera the 11 parts are drawn and the tool goes to the ringed part each time; on the practice belt the ring rides with the belt and the tool follows it during the pick. **Not tried yet: a real camera with a real calibration (the camera frame of a calibration with lens correction was not compared with the core's own numbers), a real belt, a real encoder (parts carried on by its count), a camera in front of the robot outside the reach, a missed pick on a real cell (whether the view tells camera, belt or taught point apart), a real robot.** |
+| 8. Find by shape | Not started. |
 
 What stage 1 decided, for the stages after it:
 
@@ -69,6 +71,12 @@ What stage 1 decided, for the stages after it:
   runs it, the true shape of the reach instead of a cylinder, moving taught points and tray
   corners in the view. Keep-out zones are a safety function of the core and need their own
   design and hardware session.
+- **Vision after stage 8:** a hardware trigger (a sensor or the encoder fires the camera, with
+  a strobe), measuring and checking (sub-pixel edges, circles, distances, pass / fail),
+  reading barcodes, 2D codes and text, filters and several regions, keeping the pictures of
+  failed picks and running saved pictures through a job again, a camera on the arm and parts
+  of different heights. The hardware trigger comes first: it decides the accuracy on a fast
+  belt.
 
 ## Why this order
 
@@ -79,6 +87,9 @@ What stage 1 decided, for the stages after it:
 - Stage 7 comes after the hardware sessions that stages 1 to 5 still owe: it only shows what
   Vision and the belt already know, and those sessions decide what the map must make
   visible.
+- Stage 8 closes the biggest gap against industrial vision software: today a part must
+  stand out from the table by colour or brightness, and its angle is an axis, so a part that
+  is not symmetric cannot be placed facing one way.
 
 ## Open decisions
 
