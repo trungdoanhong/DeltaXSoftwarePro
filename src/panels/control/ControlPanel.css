@@ -575,6 +575,22 @@
   flex: none;
   gap: 2px;
 }
+.ctl-point-btn {
+  gap: 4px;
+  padding: 0 6px;
+}
+/* A narrow panel keeps the icons alone; their names stay in the tooltips. */
+.ctl-point-label {
+  display: none;
+}
+@container ctl (min-width: 600px) {
+  .ctl-point-label {
+    display: inline;
+  }
+}
+.ctl-point-delete {
+  margin-left: var(--gap-md);
+}
 
 /* A chip that opens what it reports. */
 .ctl-chip-button {

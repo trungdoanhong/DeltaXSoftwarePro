@@ -113,7 +113,7 @@ export function PointsSection({ robot, moveReason, actions }: Props) {
               <span className="ctl-point-actions">
                 <button
                   type="button"
-                  className="btn ghost icon sm"
+                  className="btn ghost sm ctl-point-btn"
                   disabled={moveReason != null || actions.isPending(`point-${pointName}`)}
                   title={moveReason ?? t("control.points.go", { name: pointName })}
                   aria-label={t("control.points.go", { name: pointName })}
@@ -127,29 +127,33 @@ export function PointsSection({ robot, moveReason, actions }: Props) {
                   }
                 >
                   <IconArrowRight size={15} aria-hidden />
+                  <span className="ctl-point-label">{t("control.points.goShort")}</span>
                 </button>
                 <button
                   type="button"
-                  className="btn ghost icon sm"
+                  className="btn ghost sm ctl-point-btn"
                   title={t("control.points.insert", { line: moveLine(pointName) })}
                   aria-label={t("control.points.insert", { line: moveLine(pointName) })}
                   onClick={() => void insert(pointName)}
                 >
                   <IconTextPlus size={15} aria-hidden />
+                  <span className="ctl-point-label">{t("control.points.insertShort")}</span>
                 </button>
                 <button
                   type="button"
-                  className="btn ghost icon sm"
+                  className="btn ghost sm ctl-point-btn"
                   disabled={here == null}
                   title={here == null ? t("control.positionUnknown") : t("control.points.update", { name: pointName })}
                   aria-label={t("control.points.update", { name: pointName })}
                   onClick={() => void save(pointName)}
                 >
                   <IconRefresh size={15} aria-hidden />
+                  <span className="ctl-point-label">{t("control.points.updateShort")}</span>
                 </button>
                 <button
                   type="button"
-                  className={`btn ghost sm ${armed === pointName ? "danger" : "icon"}`}
+                  // Apart from the others: a slip of the pointer must not land on it.
+                  className={`btn ghost sm ctl-point-delete ${armed === pointName ? "danger" : "icon"}`}
                   title={t("control.points.delete", { name: pointName })}
                   aria-label={armed === pointName ? t("control.points.confirmDelete") : t("control.points.delete", { name: pointName })}
                   onBlur={() => setArmed((a) => (a === pointName ? null : a))}

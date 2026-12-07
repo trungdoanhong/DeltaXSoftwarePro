@@ -164,7 +164,11 @@ export function MotionSection({ profile, robot, reason, actions }: SectionProps 
                 max={max}
                 unit={MOTION_UNIT[key]}
                 placeholder="—"
-                title={max != null ? t("control.rangeUpTo", { max: formatPlain(max) }) : undefined}
+                title={
+                  max != null
+                    ? `${t(`control.motion.${key}.hint`)} ${t("control.rangeUpTo", { max: formatPlain(max) })}`
+                    : t(`control.motion.${key}.hint`)
+                }
               />
             </div>
           );
