@@ -33,7 +33,9 @@ Signing is optional; without a secret the build still succeeds:
 - Only the operator can install: the updater plugin's own commands are not allowed in the
   webview, and the MCP server has no update tool.
 - `releases/latest` skips drafts and pre-releases. A tag with a `-` (`3.1.0-beta.1`) becomes a
-  pre-release and is **not** offered as an update.
+  pre-release and is **not** offered as an update. While every release is a beta, untick
+  *Set as a pre-release* (and tick *Set as the latest release*) when publishing one that
+  installed copies should get; otherwise `latest.json` answers 404 and every check fails.
 - The feed must be readable without signing in. While this repository is **private**, the
   app cannot fetch `latest.json`, and the check reports an error. Updates start working when
   the repository (or a separate public repository for releases) is public.

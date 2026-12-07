@@ -1,7 +1,7 @@
 {
   "name": "deltax-software-pro",
   "private": true,
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.3",
   "description": "Delta X Software Pro — control and program Delta X robots",
   "license": "Apache-2.0",
   "type": "module",

@@ -7,6 +7,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.3] - 2026-12-07
+
 ### Added
 
 - **Change model…** in a device's menu: a device connected as the wrong model (a Delta X 2
