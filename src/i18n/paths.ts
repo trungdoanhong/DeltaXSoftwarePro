@@ -149,9 +149,9 @@ export const paths: Dicts = {
     "paths.view.program": "Path of {name}: {n} moves",
     "paths.view.unknown": "{n} moves are not drawn: they use values known only while the program runs",
     "paths.view.cut": "only the first {n} moves are drawn",
-    "paths.view.none": "{name} has no straight moves this view can read.",
+    "paths.view.none": "Nothing of {name} to draw: it has no straight moves to known positions.",
     "paths.view.noProgram": "No program is open.",
-    "paths.view.lists": "{n} places in lists ({names})",
+    "paths.view.lists": "{n} places of the lists {names}",
   },
   vi: {
     "paths.menu.tray": "Khay / pallet…",
@@ -297,8 +297,8 @@ export const paths: Dicts = {
     "paths.view.program": "Đường đi của {name}: {n} bước",
     "paths.view.unknown": "{n} bước không được vẽ: chúng dùng giá trị chỉ biết khi chương trình chạy",
     "paths.view.cut": "chỉ vẽ {n} bước đầu tiên",
-    "paths.view.none": "{name} không có bước đi thẳng nào mà khung nhìn này đọc được.",
+    "paths.view.none": "Không có gì của {name} để vẽ: chương trình không có bước đi thẳng tới vị trí biết trước.",
     "paths.view.noProgram": "Chưa mở chương trình nào.",
-    "paths.view.lists": "{n} vị trí trong các danh sách ({names})",
+    "paths.view.lists": "{n} vị trí của danh sách {names}",
   },
 };

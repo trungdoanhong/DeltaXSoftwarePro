@@ -90,6 +90,6 @@ export function PathNote({ view }: { view: PathView }) {
     if (view.path.cut) parts.push(t("paths.view.cut", { n: MAX_MOVES }));
   }
   const places = view.lists.reduce((n, [, points]) => n + points.length, 0);
-  if (places > 0) parts.push(t("paths.view.lists", { n: places, names: view.lists.map(([name]) => `#${name}`).join(", ") }));
+  if (places > 0) parts.push(t("paths.view.lists", { n: places, names: view.lists.map(([name]) => `“${name}”`).join(", ") }));
   return <p className="wsv-path-note">{parts.join(" · ")}</p>;
 }

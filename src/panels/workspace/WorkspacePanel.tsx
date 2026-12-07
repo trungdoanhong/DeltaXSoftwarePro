@@ -43,7 +43,7 @@ import type { PanelProps } from "../../workspace/panels";
 import { controlBlock, deviceBlock, motionBlock } from "../control/guard";
 import { moveLine, nextPointName, taughtPoints, type TaughtPoint } from "../control/points";
 import { useDeviceActions } from "../control/useDeviceActions";
-import { effectiveWorkspace, inside, rings, sideBox, topBox, type Box } from "./geometry";
+import { effectiveWorkspace, inside, placeLabels, rings, sideBox, topBox, type Box } from "./geometry";
 import {
   nudgeZ,
   reachable,
@@ -579,18 +579,21 @@ interface ViewProps {
 }
 
 function Marks({ box, points, pick }: { box: Box; points: TaughtPoint[]; pick: (p: TaughtPoint) => [number, number] }) {
+  const placed = placeLabels(points.map((p) => ({ name: p.name, at: box.at(...pick(p)) })));
   return (
     <g className="wsv-points">
-      {points.map((p) => {
-        const [h, v] = pick(p);
-        const [cx, cy] = box.at(h, v);
+      {points.map((p, i) => {
+        const [cx, cy] = placed[i].at;
+        const label = placed[i].label;
         return (
           <g key={p.name}>
             <title>{`${p.name}: X${formatCoord(p.point.x)} Y${formatCoord(p.point.y)} Z${formatCoord(p.point.z)}`}</title>
             <rect x={cx - 3} y={cy - 3} width={6} height={6} transform={`rotate(45 ${cx} ${cy})`} />
-            <text x={cx + 6} y={cy - 5}>
-              {p.name}
-            </text>
+            {label ? (
+              <text x={label.x} y={label.y} textAnchor={label.anchor}>
+                {p.name}
+              </text>
+            ) : null}
           </g>
         );
       })}

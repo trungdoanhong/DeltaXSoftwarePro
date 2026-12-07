@@ -67,3 +67,34 @@ export function rings(ws: Workspace): number[] {
   for (let r = step; r < ws.radius - 1; r += step) out.push(r);
   return out;
 }
+
+/** Width of one character of a point's name (10 px monospace) and the height of a name. */
+const CHAR_W = 6.1;
+const LABEL_H = 11;
+
+export interface PlacedLabel {
+  at: [number, number];
+  /** Where the name goes; null when every place would cover another name (the tooltip still has it). */
+  label: { x: number; y: number; anchor: "start" | "end" } | null;
+}
+
+/**
+ * Puts each point's name next to its diamond where it covers no name placed before it: above
+ * right, below right, above left, below left. A name with no free place is left out.
+ */
+export function placeLabels(marks: { name: string; at: [number, number] }[]): PlacedLabel[] {
+  const boxes: [number, number, number, number][] = [];
+  return marks.map(({ name, at: [cx, cy] }) => {
+    const w = name.length * CHAR_W;
+    const tries: { x: number; y: number; anchor: "start" | "end"; box: [number, number, number, number] }[] = [
+      { x: cx + 6, y: cy - 5, anchor: "start", box: [cx + 6, cy - 5 - LABEL_H + 2, cx + 6 + w, cy - 5 + 2] },
+      { x: cx + 6, y: cy + 13, anchor: "start", box: [cx + 6, cy + 13 - LABEL_H + 2, cx + 6 + w, cy + 13 + 2] },
+      { x: cx - 6, y: cy - 5, anchor: "end", box: [cx - 6 - w, cy - 5 - LABEL_H + 2, cx - 6, cy - 5 + 2] },
+      { x: cx - 6, y: cy + 13, anchor: "end", box: [cx - 6 - w, cy + 13 - LABEL_H + 2, cx - 6, cy + 13 + 2] },
+    ];
+    const free = tries.find((t) => boxes.every((b) => t.box[2] <= b[0] || t.box[0] >= b[2] || t.box[3] <= b[1] || t.box[1] >= b[3]));
+    if (!free) return { at: [cx, cy], label: null };
+    boxes.push(free.box);
+    return { at: [cx, cy], label: { x: free.x, y: free.y, anchor: free.anchor } };
+  });
+}
