@@ -33,7 +33,7 @@ export const program: Dicts = {
     "program.imported.one": "1 file was imported.",
     "program.imported.many": "{n} files were imported.",
 
-    "program.run.hint": "Run this program (F5)",
+    "program.run.hint": "Try this program on its own (F5). A try is not counted in Production: Run project and the operator screen are.",
     "program.stop.hint": "Stop this program (Shift+F5)",
     "program.runFromLine": "Run from line {n}",
     "program.runFromStart": "Run from the start",
@@ -300,7 +300,7 @@ export const program: Dicts = {
     "program.imported.one": "Đã nhập 1 file.",
     "program.imported.many": "Đã nhập {n} file.",
 
-    "program.run.hint": "Chạy chương trình này (F5)",
+    "program.run.hint": "Chạy thử riêng chương trình này (F5). Chạy thử không được tính vào bảng Sản xuất: chỉ Chạy dự án và màn hình vận hành được tính.",
     "program.stop.hint": "Dừng chương trình này (Shift+F5)",
     "program.runFromLine": "Chạy từ dòng {n}",
     "program.runFromStart": "Chạy từ đầu",

@@ -45,7 +45,8 @@ export function RunProjectButton() {
   const list = useMemo(() => startList(programs), [programs]);
   const running = list.some((p) => ACTIVE.includes(workers[p.id]?.state ?? "idle"));
   const [busy, setBusy] = useState(false);
-  const [choosing, setChoosing] = useState(false);
+  /** The start-list dialog: "run" when Run project opened it with nothing to start yet. */
+  const [choosing, setChoosing] = useState<false | "edit" | "run">(false);
   /** When this button last started the list: a program of it that fails after that is told. */
   const startedAt = useRef<number | null>(null);
 
@@ -87,9 +88,13 @@ export function RunProjectButton() {
 
   const run = async () => {
     if (list.length === 0) {
-      setChoosing(true);
+      setChoosing("run");
       return;
     }
+    await start();
+  };
+
+  const start = async () => {
     setBusy(true);
     try {
       startedAt.current = Date.now();
@@ -138,13 +143,18 @@ export function RunProjectButton() {
       <button
         type="button"
         className="wb-top-btn wb-run-more"
-        onClick={() => setChoosing(true)}
+        onClick={() => setChoosing("edit")}
         aria-label={t("wb.run.choose")}
         title={t("wb.run.choose")}
       >
         <IconChevronDown size={14} />
       </button>
-      {choosing && <StartListDialog onClose={() => setChoosing(false)} />}
+      {choosing && (
+        <StartListDialog
+          onClose={() => setChoosing(false)}
+          onRun={choosing === "run" ? () => void start() : undefined}
+        />
+      )}
     </div>
   );
 }
@@ -156,8 +166,11 @@ interface Row {
   device: DeviceId | null;
 }
 
-/** Which programs Run project starts, in which order, each on which device. */
-export function StartListDialog({ onClose }: { onClose(): void }) {
+/**
+ * Which programs Run project starts, in which order, each on which device. With `onRun` (Run
+ * project was pressed with nothing chosen yet) it offers to save and start them at once.
+ */
+export function StartListDialog({ onClose, onRun }: { onClose(): void; onRun?: () => void }) {
   const t = useT();
   const programs = useApp((s) => s.programs);
   const devices = useDevices();
@@ -183,7 +196,7 @@ export function StartListDialog({ onClose }: { onClose(): void }) {
       return next;
     });
 
-  const save = async () => {
+  const save = async (andRun = false) => {
     setBusy(true);
     setError(null);
     try {
@@ -194,6 +207,7 @@ export function StartListDialog({ onClose }: { onClose(): void }) {
       }
       await api.setProjectStartList(rows.filter((r) => r.on).map((r) => r.id));
       onClose();
+      if (andRun) onRun?.();
     } catch (e) {
       setError(toApiError(e));
     } finally {
@@ -216,9 +230,14 @@ export function StartListDialog({ onClose }: { onClose(): void }) {
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             {t("common.cancel")}
           </button>
-          <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
+          <button type="button" className={onRun ? "btn" : "btn primary"} onClick={() => void save()} disabled={busy}>
             {t("common.save")}
           </button>
+          {onRun && (
+            <button type="button" className="btn primary" onClick={() => void save(true)} disabled={busy || onCount === 0}>
+              {t("wb.run.choose.saveRun")}
+            </button>
+          )}
         </>
       }
     >
