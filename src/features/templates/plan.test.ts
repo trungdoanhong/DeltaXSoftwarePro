@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import { mockProfiles } from "../../api/mock/devices/profiles";
+import { validateGScript } from "../../api/mock/programs/checker";
+import type { Point3, VarValue, Workspace } from "../../api/types";
+import { templates } from "../../i18n/templates";
+import { inside } from "../../panels/workspace/geometry";
+import { listPoints } from "../paths/tray";
+import {
+  answersProblem,
+  binSpots,
+  buildPlan,
+  CELL_TEMPLATES,
+  DEFAULT_ANSWERS,
+  MAX_KINDS,
+  practiceOf,
+  unnamedKinds,
+  type CellPlan,
+  type CellTemplateId,
+  type PlanRobot,
+  type PlanVision,
+} from "./plan";
+
+const languages = ["en", "vi"] as const;
+
+const translator = (lang: (typeof languages)[number]) => (key: string, vars?: Record<string, string | number>) => {
+  let text = templates[lang][key];
+  if (text === undefined) throw new Error(`missing ${lang} text: ${key}`);
+  for (const [name, value] of Object.entries(vars ?? {})) text = text.replaceAll(`{${name}}`, String(value));
+  return text;
+};
+
+/** The Delta X 3 of `profiles/delta-x-3.toml`, added by the simulator as `robot0`. */
+const deltaX3: PlanRobot = {
+  id: "robot0",
+  workspace: { radius: 170, zMin: -518, zMax: -300, w: null, u: null, v: null },
+  tools: [{ kind: "vacuum", on: "M03 D4", onValue: null, off: "M05", level: null }],
+};
+
+/** The practice jobs of Vision, as the core makes them. */
+const PRACTICE: Record<"table" | "belt", PlanVision> = {
+  table: {
+    job: "Practice",
+    jobId: null,
+    list: "Parts",
+    kinds: [
+      { type: 1, name: "Red disc" },
+      { type: 2, name: "Blue bar" },
+      { type: 3, name: "Green disc" },
+      { type: 4, name: "White block" },
+    ],
+    window: null,
+  },
+  belt: { job: "Belt practice", jobId: null, list: "BeltParts", kinds: [], window: { axis: "X", from: -60, to: 40 } },
+};
+
+const visionFor = (template: CellTemplateId) => {
+  const practice = practiceOf(template);
+  return practice ? PRACTICE[practice] : null;
+};
+
+/** What `fixtures/templates/<template>.json` holds: the English plan for a simulated Delta X 3. */
+function saved(template: CellTemplateId) {
+  const vision = visionFor(template);
+  return {
+    template,
+    model: "delta-x-3",
+    robot: deltaX3.id,
+    practice: practiceOf(template),
+    kinds: vision?.kinds ?? [],
+    plan: buildPlan(template, translator("en"), deltaX3, DEFAULT_ANSWERS, vision),
+  };
+}
+
+const fixtures = import.meta.glob<string>("../../../fixtures/templates/*.json", { query: "?raw", import: "default", eager: true });
+
+/** Every point a plan teaches, the places of a list included. */
+function pointsOf(plan: CellPlan): Point3[] {
+  const out: Point3[] = [];
+  const add = (value: VarValue) => {
+    if (value.type === "point3") out.push(value.value);
+    else out.push(...(listPoints(value) ?? []));
+  };
+  for (const item of plan.vars) add(item.value);
+  return out;
+}
+
+const reachable = (point: Point3, workspace: Workspace, lift: number) =>
+  inside(workspace, point.x, point.y, point.z) && inside(workspace, point.x, point.y, point.z + lift);
+
+describe("app templates", () => {
+  it("have every text in both languages, in the same order", () => {
+    expect(Object.keys(templates.vi)).toEqual(Object.keys(templates.en));
+    for (const lang of languages) {
+      for (const [key, text] of Object.entries(templates[lang])) expect(text.trim(), `${lang} ${key}`).not.toBe("");
+    }
+  });
+
+  it("keep double quotes out of the texts placed inside programs", () => {
+    const inPrograms = /^templates\.(program\.|(pickPlace|sort|belt|tray)\.(c\d|look|again|choose|place|from|to|wait|follow|release|put|full)$)|^templates\.kind$/;
+    for (const lang of languages) {
+      for (const [key, text] of Object.entries(templates[lang])) {
+        if (inPrograms.test(key)) expect(text, `${lang} ${key}`).not.toMatch(/"/);
+      }
+    }
+  });
+
+  it("write programs the checker accepts, in both languages", () => {
+    for (const lang of languages) {
+      for (const template of CELL_TEMPLATES) {
+        const plan = buildPlan(template, translator(lang), deltaX3, DEFAULT_ANSWERS, visionFor(template));
+        expect(validateGScript(plan.program.source).diagnostics, `${lang} ${template}`).toEqual([]);
+        expect(plan.program.name).toMatch(/^[^\\/:*?"<>|.]+$/);
+      }
+    }
+  });
+
+  it("stop a real robot at the first line and let a simulated one run", () => {
+    for (const template of CELL_TEMPLATES) {
+      const { source } = buildPlan(template, translator("en"), deltaX3, DEFAULT_ANSWERS, visionFor(template)).program;
+      const code = source.split("\n").filter((text) => text.trim() && !text.trim().startsWith(";"));
+      expect(code[0]).toBe("#Checked = 0");
+      expect(code[1]).toMatch(/^assert\(#Checked == 1 OR #robot0\.Simulated == 1, "/);
+    }
+  });
+
+  it("keep every taught point, and the lift above it, inside the reach of every robot", () => {
+    for (const profile of mockProfiles.filter((p) => p.kind === "robot" && p.workspace)) {
+      const robot: PlanRobot = { id: "robot0", workspace: profile.workspace, tools: profile.tools };
+      for (const template of CELL_TEMPLATES) {
+        const vision = template === "sort" ? { ...PRACTICE.table, kinds: unnamedKinds(translator("en"), MAX_KINDS) } : visionFor(template);
+        expect(answersProblem(template, DEFAULT_ANSWERS, profile.workspace), `${profile.id} ${template}`).toBeNull();
+        const plan = buildPlan(template, translator("en"), robot, DEFAULT_ANSWERS, vision);
+        for (const point of pointsOf(plan)) {
+          expect(reachable(point, profile.workspace!, 30), `${profile.id} ${template} ${JSON.stringify(point)}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("give every kind of part its own bin", () => {
+    const spots = binSpots(4, deltaX3.workspace);
+    expect(new Set(spots.map((p) => `${p.x},${p.y}`)).size).toBe(4);
+    // Away from the middle of the table, where the camera looks.
+    for (const spot of spots) expect(spot.y).toBeLessThan(-0.5 * 170);
+    const plan = buildPlan("sort", translator("en"), deltaX3, DEFAULT_ANSWERS, PRACTICE.table);
+    for (const [i, kind] of PRACTICE.table.kinds.entries()) {
+      expect(plan.program.source).toContain(`#VisionItems.P.Type == ${kind.type}\n`);
+      expect(plan.program.source).toMatch(new RegExp(`#Bin = #Bin${i + 1} +; ${kind.name}`));
+    }
+  });
+
+  it("refuse a tray that does not fit", () => {
+    const ws = deltaX3.workspace;
+    expect(answersProblem("tray", { ...DEFAULT_ANSWERS, rows: 0 }, ws)).toBe("templates.problem.traySize");
+    expect(answersProblem("tray", { ...DEFAULT_ANSWERS, rows: 1, columns: 1 }, ws)).toBe("templates.problem.trayOne");
+    expect(answersProblem("tray", { ...DEFAULT_ANSWERS, pitch: 2 }, ws)).toBe("templates.problem.pitch");
+    expect(answersProblem("tray", { ...DEFAULT_ANSWERS, rows: 12, columns: 12, pitch: 40 }, ws)).toBe("templates.problem.trayReach");
+    expect(answersProblem("sort", { ...DEFAULT_ANSWERS, kinds: 7 }, ws)).toBe("templates.problem.kinds");
+    expect(answersProblem("pickPlace", DEFAULT_ANSWERS, ws)).toBeNull();
+  });
+
+  it("make the operator screen: one product, the count, the speed", () => {
+    for (const template of CELL_TEMPLATES) {
+      const plan = buildPlan(template, translator("en"), deltaX3, DEFAULT_ANSWERS, visionFor(template));
+      expect(plan.countVar).toBe("Made");
+      expect(plan.operator.values[0].var).toBe("Made");
+      expect(plan.operator.inputs.map((i) => i.var)).toEqual(["Speed"]);
+      const speed = plan.vars.find((v) => v.name === "Speed")?.value;
+      expect(speed?.type === "number" && speed.value >= 20 && speed.value <= 300).toBe(true);
+      // The program reads the operator's speed and never sets it.
+      expect(plan.program.source).toContain("F[#Speed]");
+      expect(plan.program.source).not.toMatch(/^\s*#Speed\s*=/m);
+      expect(plan.program.source).toContain("#Made = #Made + 1");
+    }
+  });
+
+  it("are the plans that the core's tests set up and run", async () => {
+    // `crates/deltax-core/tests/templates.rs` puts these plans into a project the way the
+    // wizard does and runs them on the simulators. After changing what a template writes,
+    // regenerate them with
+    //   UPDATE_FIXTURES=1 npx vitest run src/features/templates/plan.test.ts
+    const text = (template: CellTemplateId) => `${JSON.stringify(saved(template), null, 2)}\n`;
+    const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+    if (env.UPDATE_FIXTURES) {
+      // @ts-expect-error -- no Node type definitions in this project; this runs under vitest only
+      const { writeFileSync } = await import("node:fs");
+      const dir = new URL("../../../fixtures/templates/", import.meta.url);
+      for (const template of CELL_TEMPLATES) writeFileSync(new URL(`${template}.json`, dir), text(template));
+      return;
+    }
+    for (const template of CELL_TEMPLATES) {
+      expect(fixtures[`../../../fixtures/templates/${template}.json`], template).toBe(text(template));
+    }
+  });
+});

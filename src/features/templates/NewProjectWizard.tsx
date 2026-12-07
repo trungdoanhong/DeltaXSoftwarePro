@@ -1,0 +1,334 @@
+// "New project": a name, what the cell will do, a few questions, and then the cell is made
+// — a simulated robot, the Vision job, the taught points, the program and the operator
+// screen — so a newcomer runs something before writing a line.
+// OWNER: ui-templates.
+import "./templates.css";
+import { IconAlertTriangle, IconArrowAutofitWidth, IconArrowsRightLeft, IconCamera, IconCheck, IconFile, IconGridDots } from "@tabler/icons-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api } from "../../api";
+import { isApiError } from "../../api/errors";
+import { NumberField } from "../../components/NumberField";
+import { Spinner } from "../../components/Spinner";
+import { useT } from "../../i18n";
+import { flushLayoutSave } from "../../screens/workbench/layoutStore";
+import { useApp } from "../../store/app";
+import { ui } from "../../store/ui";
+import { access } from "../access/accessStore";
+import { projectNameProblem } from "../project/names";
+import { Dialog } from "../ui/Dialog";
+import { Switch } from "../ui/controls";
+import { fillProject, type CellMade } from "./apply";
+import { answersProblem, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
+
+type Step = "what" | "ask" | "working" | "done";
+
+const ICONS: Record<TemplateId, ReactNode> = {
+  empty: <IconFile size={20} aria-hidden />,
+  pickPlace: <IconArrowsRightLeft size={20} aria-hidden />,
+  sort: <IconCamera size={20} aria-hidden />,
+  belt: <IconArrowAutofitWidth size={20} aria-hidden />,
+  tray: <IconGridDots size={20} aria-hidden />,
+};
+
+const TEMPLATES: TemplateId[] = ["empty", ...CELL_TEMPLATES];
+
+export function NewProjectWizard({ onClose }: { onClose(): void }) {
+  const t = useT();
+  const projectsDir = useApp((s) => s.appInfo?.projectsDir ?? "");
+  const profiles = useApp((s) => s.profiles);
+  const robots = useMemo(() => profiles.filter((p) => p.kind === "robot"), [profiles]);
+
+  const [step, setStep] = useState<Step>("what");
+  const [name, setName] = useState("");
+  const [template, setTemplate] = useState<TemplateId>("empty");
+  const [model, setModel] = useState(() => (robots.find((p) => p.simulated) ?? robots[0])?.id ?? "");
+  const [wantSim, setWantSim] = useState(true);
+  const [answers, setAnswers] = useState<TemplateAnswers>(DEFAULT_ANSWERS);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [made, setMade] = useState<CellMade | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const profile = robots.find((p) => p.id === model) ?? null;
+  const simulate = wantSim && profile?.simulated === true;
+  const nameProblem = projectNameProblem(name);
+  const problem = answersProblem(template, answers, profile?.workspace ?? null);
+  const practice = practiceOf(template);
+
+  useEffect(() => setNameError(null), [name]);
+
+  const finish = (operator: boolean) => {
+    onClose();
+    if (operator) void access.enterOperator();
+    else ui.showWorkbench();
+  };
+
+  const create = async () => {
+    if (nameProblem || problem) return;
+    flushLayoutSave(); // the open project's layout goes out before the switch
+    const cell = template === "empty" ? null : template;
+    setStep("working");
+    let created;
+    try {
+      created = await api.newProject(name.trim());
+    } catch (e) {
+      // Shown next to the field: the user fixes the name and tries again.
+      setNameError(isApiError(e) && e.code === "conflict" ? t("project.name.taken") : isApiError(e) ? t(`error.${e.code}`) : String(e));
+      setStep("what");
+      return;
+    }
+    if (!cell || !profile) {
+      ui.toast("success", t("project.created", { name: created.name }));
+      finish(false);
+      return;
+    }
+    try {
+      setMade(await fillProject({ template: cell, profile, simulate, answers }, t));
+    } catch (e) {
+      setFailure(isApiError(e) ? e.message : String(e));
+    }
+    // No event tells of a changed operator screen: whoever changes it puts it in the store.
+    useApp.setState({ operator: await api.operatorSetup().catch(() => useApp.getState().operator) });
+    setStep("done");
+  };
+
+  const next = () => {
+    if (nameProblem) return;
+    if (template === "empty") void create();
+    else setStep("ask");
+  };
+
+  const set = (patch: Partial<TemplateAnswers>) => setAnswers((current) => ({ ...current, ...patch }));
+  const working = step === "working";
+
+  const footer =
+    step === "what" ? (
+      <>
+        <button type="button" className="btn" onClick={onClose}>
+          {t("common.cancel")}
+        </button>
+        <button type="button" className="btn primary" onClick={next} disabled={nameProblem !== null}>
+          {t(template === "empty" ? "project.new.create" : "templates.next")}
+        </button>
+      </>
+    ) : step === "ask" ? (
+      <>
+        <button type="button" className="btn" onClick={() => setStep("what")}>
+          {t("templates.back")}
+        </button>
+        <button type="button" className="btn primary" onClick={() => void create()} disabled={problem !== null || !profile}>
+          {t("templates.create")}
+        </button>
+      </>
+    ) : step === "done" ? (
+      <>
+        <button type="button" className={`btn${made?.robot ? "" : " primary"}`} onClick={() => finish(false)}>
+          {t("templates.done.workbench.open")}
+        </button>
+        {made?.robot && (
+          <button type="button" className="btn primary" data-autofocus onClick={() => finish(true)}>
+            {t("templates.done.operator.open")}
+          </button>
+        )}
+      </>
+    ) : undefined;
+
+  return (
+    <Dialog
+      open
+      title={step === "done" && !failure ? t("templates.done.title") : t("project.new.title")}
+      // Once the project exists, closing the dialog shows it.
+      onClose={step === "done" ? () => finish(false) : onClose}
+      busy={working}
+      strict={step !== "what"}
+      width={560}
+      className="tp-dialog"
+      footer={footer}
+    >
+      {step === "what" && (
+        <>
+          <div className="field">
+            <label htmlFor="tp-project-name">{t("project.name")}</label>
+            <input
+              id="tp-project-name"
+              className="input"
+              data-autofocus
+              value={name}
+              maxLength={120}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t("project.name.placeholder")}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") next();
+              }}
+              aria-invalid={Boolean(nameError) || (name !== "" && nameProblem !== null)}
+            />
+            {name !== "" && nameProblem && <div className="ws-field-error">{t(nameProblem)}</div>}
+            {nameError && <div className="ws-field-error">{nameError}</div>}
+          </div>
+          <div className="tp-what" id="tp-what-label">
+            {t("templates.what")}
+          </div>
+          <div className="tp-cards" role="radiogroup" aria-labelledby="tp-what-label">
+            {TEMPLATES.map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={template === id}
+                className={`tp-card${template === id ? " is-chosen" : ""}`}
+                onClick={() => setTemplate(id)}
+                onDoubleClick={next}
+              >
+                <span className="tp-card-icon">{ICONS[id]}</span>
+                <span className="tp-card-text">
+                  <span className="tp-card-title">{t(`templates.${id}.title`)}</span>
+                  <span className="tp-card-hint">{t(`templates.${id}.hint`)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="ws-hint selectable">{t("project.new.hint", { dir: projectsDir })}</div>
+        </>
+      )}
+
+      {step === "ask" && (
+        <div className="tp-form">
+          <div className="tp-chosen">
+            <span className="tp-card-icon">{ICONS[template]}</span>
+            <span className="tp-card-text">
+              <span className="tp-card-title">{t(`templates.${template}.title`)}</span>
+              <span className="tp-card-hint">{t(`templates.${template}.hint`)}</span>
+            </span>
+          </div>
+
+          <div className="field">
+            <label htmlFor="tp-robot">{t("templates.robot")}</label>
+            <select id="tp-robot" className="select" value={model} onChange={(e) => setModel(e.target.value)}>
+              {robots.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <div className="tp-note">{t("templates.robot.hint")}</div>
+          </div>
+
+          <div className="tp-switch">
+            <Switch label={t("templates.sim")} checked={simulate} disabled={!profile?.simulated} onChange={setWantSim} />
+            <div>
+              <div className="tp-switch-label">{t("templates.sim")}</div>
+              <div className="tp-note">{t(!profile?.simulated ? "templates.sim.none" : simulate ? "templates.sim.on" : "templates.sim.off")}</div>
+            </div>
+          </div>
+
+          {practice && (
+            <div className="field">
+              <span className="label">{t("templates.camera")}</span>
+              <div className="tp-note">
+                {simulate
+                  ? t(practice === "belt" ? "templates.camera.practiceBelt" : "templates.camera.practice")
+                  : t("templates.camera.later", { job: practice === "belt" ? "Belt" : "Parts" })}
+              </div>
+            </div>
+          )}
+
+          {template === "sort" && !simulate && (
+            <div className="field">
+              <label htmlFor="tp-kinds">{t("templates.kinds")}</label>
+              <NumberField id="tp-kinds" label={t("templates.kinds")} value={answers.kinds} min={MIN_KINDS} max={MAX_KINDS} width="96px" onChange={(v) => set({ kinds: v ?? 0 })} />
+              <div className="tp-note">{t("templates.kinds.hint")}</div>
+            </div>
+          )}
+
+          {template === "tray" && (
+            <>
+              <div className="tp-row">
+                <div className="field">
+                  <label htmlFor="tp-rows">{t("templates.rows")}</label>
+                  <NumberField id="tp-rows" label={t("templates.rows")} value={answers.rows} min={1} max={MAX_TRAY_SIDE} onChange={(v) => set({ rows: v ?? 0 })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="tp-columns">{t("templates.columns")}</label>
+                  <NumberField id="tp-columns" label={t("templates.columns")} value={answers.columns} min={1} max={MAX_TRAY_SIDE} onChange={(v) => set({ columns: v ?? 0 })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="tp-pitch">{t("templates.pitch")}</label>
+                  <NumberField id="tp-pitch" label={t("templates.pitch")} value={answers.pitch} min={5} max={200} unit="mm" onChange={(v) => set({ pitch: v ?? 0 })} />
+                </div>
+              </div>
+              {!problem && <div className="tp-note">{t("templates.tray.places", { n: answers.rows * answers.columns })}</div>}
+            </>
+          )}
+
+          {template === "pickPlace" && <div className="tp-note">{t("templates.nothingToAsk")}</div>}
+
+          {problem && (
+            <div className="ws-field-error" role="alert">
+              {t(problem)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {working && (
+        <div className="tp-working" role="status" aria-busy="true">
+          <Spinner size={18} />
+          <span>{t("templates.working")}</span>
+        </div>
+      )}
+
+      {step === "done" && (
+        <div className="tp-done">
+          {failure && (
+            <div className="tp-failed" role="alert">
+              <IconAlertTriangle size={16} aria-hidden />
+              <span className="selectable">{t("templates.failed", { message: failure })}</span>
+            </div>
+          )}
+          {made && <Summary made={made} model={profile?.name ?? model} template={template} />}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+function Summary({ made, model, template }: { made: CellMade; model: string; template: TemplateId }) {
+  const t = useT();
+  const sim = made.robot !== null;
+  const madeItems = [
+    sim ? t("templates.done.robot.sim", { model }) : t("templates.done.robot.none"),
+    made.vision && t(made.vision.practice ? "templates.done.vision.practice" : "templates.done.vision.later", { job: `“${made.vision.job}”` }),
+    t("templates.done.points", { names: made.points.join(", ") }),
+    t("templates.done.program", { name: `“${made.plan.program.name}”` }),
+    t("templates.done.operator", { product: `“${made.plan.operator.product}”` }),
+  ].filter((item): item is string => Boolean(item));
+  const nextItems = sim
+    ? [t("templates.done.sim.1"), t("templates.done.sim.2"), t("templates.done.sim.3")]
+    : [
+        t("templates.done.real.connect"),
+        t("templates.done.real.teach"),
+        template === "tray" && t("templates.done.real.tray"),
+        made.vision && t("templates.done.real.vision"),
+        t("templates.done.real.check"),
+      ].filter((item): item is string => Boolean(item));
+  return (
+    <>
+      <div className="tp-list-title">{t("templates.done.made")}</div>
+      <ul className="tp-made">
+        {madeItems.map((item) => (
+          <li key={item}>
+            <IconCheck size={16} aria-hidden />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="tp-list-title">{t("templates.done.next")}</div>
+      <ol className="tp-next">
+        {nextItems.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ol>
+    </>
+  );
+}

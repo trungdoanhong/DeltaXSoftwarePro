@@ -17,7 +17,8 @@ programs, picking parts a camera sees, and what to do when something stops.
    holds everything of one cell: its devices, programs, variables, taught points, vision
    jobs and window layout. Everything saves itself as you work: there is no Save button.
    The first project is called *Default*; give each cell its own project with
-   **New project**.
+   **New project**. It can start empty or from a **template** that sets up a whole cell
+   (see [Projects](#13-projects)).
 3. **Open project** takes you to the workbench of that project. **Open folder…**, **Open
    project file…** and the list of other recent projects switch to another one.
 4. Below, under **Devices**, is what is plugged into this computer and what each device is
@@ -29,7 +30,8 @@ whose operator screen is set to open at start opens on the operator screen inste
 
 **No robot at hand?** Under *Try the simulator*, pick a model and press **Start**. A
 simulated device behaves like the real one and nothing real moves. It is the best place to
-learn the app and to try programs.
+learn the app and to try programs. To see a whole cell work, press **New project** and
+choose a template: it runs on a simulated robot a minute later.
 
 **Coming from Delta X Software 2?** Press **Import from Delta X Software** at the top of the
 start screen. The app finds the old settings on this computer, lists the old projects, and
@@ -1185,6 +1187,9 @@ io0 Made=[#made]                        ; the value can be an expression
 IF #io0.Connected == 0 THEN logMessage("the PLC is not connected")
 ```
 
+Every device also answers `#io0.Connected` (1 while it is connected) and `#io0.Simulated`
+(1 for a simulated device), so a signal cannot have one of these two names.
+
 - `#io0.Name` is the value as last read. While the device is not connected it has no value:
   a condition on it stops the program instead of going on with an old value.
 - A line `io0 Name=value` waits for the device's answer. Writing a read-only signal, or to a
@@ -1289,6 +1294,63 @@ that circuit first, and give the app a spare contact of it so that the app knows
   text.
 - Variables marked *saved with the project* (the pin in the Variables panel) keep their value
   between runs; the others are cleared when the app restarts.
+
+### Starting from a template
+
+**New project** asks for a name and what the cell will do. *Empty project* starts with
+nothing. The four templates set up a whole cell:
+
+| Template | What the cell does | It asks |
+|---|---|---|
+| **Pick and place** | Takes a part at the point `Pick` and puts it at `Place`, again and again, until Stop. | The robot model. |
+| **Sort with a camera** | A camera sees the parts on a table. Each kind of part goes to its own bin (`Bin1`, `Bin2`…). When the table is empty it looks again. | The robot model; without the simulator, how many kinds of parts (2 to 6). |
+| **Pick from a belt** | A camera sees parts on a running conveyor. The robot follows each one, takes it off and puts it at `Place`. | The robot model. |
+| **Fill a tray** | Takes parts at `Pick` and puts one into every place of a tray, then stops and says that the tray is full. | The robot model, the rows, the columns and the distance between places. |
+
+Every template then asks **Try it on the simulator first** (on by default):
+
+- **On**: a simulated robot of that model is added and connected. The camera templates use
+  the practice camera with its ready-made Vision job (*Practice* or *Belt practice*), already
+  calibrated. The cell runs at once: **Open the operator screen**, **Home**, **Run**. Nothing
+  real moves.
+- **Off**: no device is added. Connect your own robot from the start screen afterwards. The
+  camera templates make an empty Vision job (*Parts* or *Belt*) for you to set up.
+
+What a template makes is what you could have made by hand, and you can change all of it:
+
+- **Taught points** for every spot the robot goes to (Control panel → Taught points), placed
+  inside the reach of the model you chose, plus the variable `Speed`.
+- **One program** that reads those points. It is ordinary GScript: open it to see every
+  move. A tray is the list `Tray`, made from the three corner points `TrayFirst`,
+  `TrayRowEnd` and `TrayLastRow`.
+- **The operator screen**: one product that starts the program, the number of parts made,
+  the speed the operator may change, and the camera picture for the camera templates.
+  *Pick from a belt* also shows the parts that rode past.
+- **The part counter** of the Production panel (the variable `Made`).
+
+*Pick from a belt* starts at 300 mm/s: a belt does not wait, and a slower robot lets parts
+ride past. A part that is already past the pick window when the robot is ready (the first
+one after Home, usually) is counted as missed, not picked.
+
+**On a real robot.** The points of a template were never checked on your machine, so its
+program refuses to move a real robot: its first lines are
+
+```gcode
+#Checked = 0
+assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the positions on your robot first, then set #Checked = 1")
+```
+
+`#robot0.Simulated` is 1 for a simulated device and 0 for a real one, so the program runs as
+it is on the simulator and stops at this line on a real robot. Before you change it:
+
+1. Teach every point again on your machine (Taught points, the ↻ button of each). For a
+   tray, teach the three corners, then make the list again with **Tray / pallet…** under
+   the same name `Tray`.
+2. For a camera template, set up the Vision job: camera, calibration, parts (see
+   [Vision](#9-vision-picking-what-a-camera-sees)). In *Sort with a camera*, the kinds are
+   told apart by `#VisionItems.P.Type`: the number of each taught part.
+3. Set `#Checked = 1` in the program and run it at a low speed, with nothing under the tool
+   that can break.
 
 ---
 

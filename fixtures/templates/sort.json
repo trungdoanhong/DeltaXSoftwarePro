@@ -1,0 +1,123 @@
+{
+  "template": "sort",
+  "model": "delta-x-3",
+  "robot": "robot0",
+  "practice": "table",
+  "kinds": [
+    {
+      "type": 1,
+      "name": "Red disc"
+    },
+    {
+      "type": 2,
+      "name": "Blue bar"
+    },
+    {
+      "type": 3,
+      "name": "Green disc"
+    },
+    {
+      "type": 4,
+      "name": "White block"
+    }
+  ],
+  "plan": {
+    "template": "sort",
+    "vars": [
+      {
+        "name": "Speed",
+        "value": {
+          "type": "number",
+          "value": 100
+        },
+        "persistent": true
+      },
+      {
+        "name": "Wait",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 0,
+            "y": -100,
+            "z": -344
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "Bin1",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -76,
+            "y": -91,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "Bin2",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -27,
+            "y": -116,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "Bin3",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 27,
+            "y": -116,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "Bin4",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 76,
+            "y": -91,
+            "z": -387
+          }
+        },
+        "persistent": true
+      }
+    ],
+    "program": {
+      "name": "Sort parts",
+      "source": "; Sorts what the camera sees: each kind of part goes to its own bin (taught points Bin1, Bin2…).\n; The pictures come from the Vision job Practice.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then set #Checked = 1.\n#Checked = 0\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then set #Checked = 1\")\n\n#PartZ = -387        ; height of the tool on a part\n#Lift = 30           ; mm above a spot while travelling\n#Made = 0\n\nG28                  ; home first\nWHILE 1\n    ; out of the camera's view, then take a picture\n    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] F[#Speed]\n    detect(\"Practice\", \"Parts\")\n    #Count = #VisionLists.Parts.Count\n    IF #Count == 0\n        delay(500)           ; nothing there: look again in a moment\n    ENDIF\n    FOR #I = 0 TO (#Count - 1)\n        readDetection(\"Parts\", #I, \"P\")\n        ; the bin of this kind of part\n        #Bin = #Bin1\n        IF #VisionItems.P.Type == 1\n            #Bin = #Bin1         ; Red disc\n        ELIF #VisionItems.P.Type == 2\n            #Bin = #Bin2         ; Blue bar\n        ELIF #VisionItems.P.Type == 3\n            #Bin = #Bin3         ; Green disc\n        ELIF #VisionItems.P.Type == 4\n            #Bin = #Bin4         ; White block\n        ENDIF\n        ; pick\n        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#PartZ + #Lift]\n        G01 Z[#PartZ]\n        M03 D4               ; vacuum on\n        G04 P300\n        G01 Z[#PartZ + #Lift]\n        ; put it into its bin\n        G01 X[#Bin.X] Y[#Bin.Y] Z[#Bin.Z + #Lift]\n        G01 Z[#Bin.Z]\n        M05                  ; vacuum off\n        G04 P300\n        G01 Z[#Bin.Z + #Lift]\n        #Made = #Made + 1\n    ENDFOR\nENDWHILE\n"
+    },
+    "operator": {
+      "product": "Sort parts",
+      "values": [
+        {
+          "var": "Made",
+          "label": "Parts made",
+          "unit": "pcs"
+        }
+      ],
+      "inputs": [
+        {
+          "var": "Speed",
+          "label": "Speed",
+          "unit": "mm/s",
+          "min": 20,
+          "max": 300,
+          "step": 10
+        }
+      ],
+      "camera": null
+    },
+    "countVar": "Made"
+  }
+}

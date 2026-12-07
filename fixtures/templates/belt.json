@@ -1,0 +1,63 @@
+{
+  "template": "belt",
+  "model": "delta-x-3",
+  "robot": "robot0",
+  "practice": "belt",
+  "kinds": [],
+  "plan": {
+    "template": "belt",
+    "vars": [
+      {
+        "name": "Speed",
+        "value": {
+          "type": "number",
+          "value": 300
+        },
+        "persistent": true
+      },
+      {
+        "name": "Place",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 0,
+            "y": -100,
+            "z": -387
+          }
+        },
+        "persistent": true
+      }
+    ],
+    "program": {
+      "name": "Pick from the belt",
+      "source": "; Takes parts off a running conveyor and puts them at the taught point Place, until Stop.\n; The pictures come from the Vision job Belt practice, which knows the belt speed.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then set #Checked = 1.\n#Checked = 0\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then set #Checked = 1\")\n\n#From = -60          ; a part is picked once it rides to X = #From …\n#To = 40             ; … and left once it is past #To: too late\n#PartZ = -387        ; height of the tool on a part\n#Lift = 30           ; mm above a spot while travelling\n#Made = 0\n#Missed = 0\n\nG28                  ; home first\nG01 X[#Place.X] Y[#Place.Y] Z[#Place.Z + #Lift] F[#Speed]\nWHILE 1\n    ; take a picture: only parts not listed before\n    detect(\"Belt practice\", \"BeltParts\")\n    FOR #I = 0 TO (#VisionLists.BeltParts.Count - 1)\n        readDetection(\"BeltParts\", #I, \"P\")\n        ; wait until the part rides into the pick window\n        waitForPart(\"P\", \"X\", #From, #To)\n        IF #VisionItems.P.Missed == 1\n            #Missed = #Missed + 1\n        ELSE\n            ; follow it from where the picture saw it\n            SYNC #VisionItems.P.Belt AT #VisionItems.P.Time\n            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#PartZ + #Lift] F[#Speed]\n            G01 Z[#PartZ]\n            M03 D4               ; vacuum on\n            G04 P100\n            G01 Z[#PartZ + #Lift]\n            SYNC OFF             ; stop following the belt\n            ; place\n            G01 X[#Place.X] Y[#Place.Y] Z[#Place.Z + #Lift] F[#Speed]\n            G01 Z[#Place.Z]\n            M05                  ; vacuum off\n            G04 P100\n            G01 Z[#Place.Z + #Lift]\n            #Made = #Made + 1\n        ENDIF\n    ENDFOR\n    IF #VisionLists.BeltParts.Count == 0\n        delay(100)           ; nothing new yet: look again in a moment\n    ENDIF\nENDWHILE\n"
+    },
+    "operator": {
+      "product": "Pick from the belt",
+      "values": [
+        {
+          "var": "Made",
+          "label": "Parts made",
+          "unit": "pcs"
+        },
+        {
+          "var": "Missed",
+          "label": "Parts missed",
+          "unit": "pcs"
+        }
+      ],
+      "inputs": [
+        {
+          "var": "Speed",
+          "label": "Speed",
+          "unit": "mm/s",
+          "min": 50,
+          "max": 500,
+          "step": 10
+        }
+      ],
+      "camera": null
+    },
+    "countVar": "Made"
+  }
+}

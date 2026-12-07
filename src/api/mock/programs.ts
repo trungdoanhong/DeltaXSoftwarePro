@@ -181,6 +181,17 @@ type DevicesModule = {
 };
 
 /** Run one line on a device through the devices slice; a fixed delay when it cannot yet. */
+/** The fields of a device a program may ask that the mock knows: `robot0.Simulated`, `robot0.Connected`. */
+function deviceField(name: string): VarValue | undefined {
+  const [word, field, ...rest] = name.split(".");
+  if (!word || !field || rest.length > 0) return undefined;
+  const device = findDevice(word);
+  if (!device) return undefined;
+  if (/^simulated$/i.test(field)) return { type: "bool", value: device.config.link.type === "simulated" };
+  if (/^connected$/i.test(field)) return { type: "bool", value: device.connection === "connected" };
+  return undefined;
+}
+
 async function sendLine(program: ProgramId, device: DeviceId, text: string, timeoutMs?: number): Promise<string> {
   try {
     const devices = (await import("./devices")) as unknown as DevicesModule;
@@ -236,7 +247,7 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
   const runner = new ToyRunner(
     doc.source,
     {
-      getVar: (name) => db.vars.get(name)?.value,
+      getVar: (name) => db.vars.get(name)?.value ?? deviceField(name),
       detect: async (job, list) => mockDetect(job, list),
       setVar: (name, value) => writeVar(name, value),
       varNames: () => db.vars.keys(),

@@ -26,6 +26,7 @@ describe("signal table editor", () => {
     expect(check({ name: " " })).toBe("signals.error.name.empty");
     expect(check({ name: "2nd" })).toBe("signals.error.name.invalid");
     expect(check({ name: "connected" })).toBe("signals.error.name.connected");
+    expect(check({ name: "Simulated" })).toBe("signals.error.name.simulated");
     expect(check({ name: "partready" })).toBe("signals.error.name.twice");
     expect(check({ address: "65535" })).toBe("signals.error.address");
     expect(check({ address: "x" })).toBe("signals.error.address");

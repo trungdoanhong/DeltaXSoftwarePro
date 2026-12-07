@@ -1,0 +1,159 @@
+/* "New project": the template cards, the questions and the summary. OWNER: ui-templates. */
+
+.tp-what {
+  margin: var(--gap-lg) 0 var(--gap-sm);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.tp-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-sm);
+}
+/* The empty project spans the row: the four cells stand two by two under it. */
+.tp-cards .tp-card:first-child {
+  grid-column: 1 / -1;
+}
+.tp-card,
+.tp-chosen {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  text-align: left;
+}
+.tp-card {
+  cursor: pointer;
+}
+.tp-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+.tp-card.is-chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: var(--accent-bg);
+}
+.tp-chosen {
+  background: var(--bg-sunken);
+}
+.tp-card-icon {
+  flex: none;
+  display: flex;
+  margin-top: 1px;
+  color: var(--text-2);
+}
+.tp-card.is-chosen .tp-card-icon {
+  color: var(--accent);
+}
+.tp-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.tp-card-title {
+  font-weight: 600;
+}
+.tp-card-hint,
+.tp-note {
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.tp-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+}
+.tp-form .select {
+  width: 100%;
+}
+.tp-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap-md);
+  align-items: end;
+}
+.tp-switch {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-md);
+}
+.tp-switch-label {
+  font-weight: 500;
+}
+
+.tp-working {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-sm);
+  min-height: 120px;
+  color: var(--text-2);
+}
+
+.tp-done {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.tp-failed {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  border-radius: var(--radius);
+  background: var(--danger-bg);
+  color: var(--danger);
+  line-height: 1.45;
+}
+.tp-failed svg {
+  flex: none;
+  margin-top: 2px;
+}
+.tp-list-title {
+  margin-top: var(--gap-sm);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.tp-made,
+.tp-next {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  line-height: 1.45;
+}
+.tp-made {
+  list-style: none;
+}
+.tp-made li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+}
+.tp-made svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--success);
+}
+.tp-next {
+  padding-left: 1.4em;
+}
+
+@media (max-width: 520px) {
+  .tp-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tp-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

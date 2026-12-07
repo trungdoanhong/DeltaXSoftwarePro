@@ -1,0 +1,199 @@
+{
+  "template": "tray",
+  "model": "delta-x-3",
+  "robot": "robot0",
+  "practice": null,
+  "kinds": [],
+  "plan": {
+    "template": "tray",
+    "vars": [
+      {
+        "name": "Speed",
+        "value": {
+          "type": "number",
+          "value": 100
+        },
+        "persistent": true
+      },
+      {
+        "name": "Pick",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -75,
+            "y": 0,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "TrayFirst",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 13,
+            "y": -25,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "TrayRowEnd",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 88,
+            "y": -25,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "TrayLastRow",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 13,
+            "y": 25,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "Tray",
+        "value": {
+          "type": "list",
+          "value": [
+            {
+              "type": "point3",
+              "value": {
+                "x": 13,
+                "y": -25,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 38,
+                "y": -25,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 63,
+                "y": -25,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 88,
+                "y": -25,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 88,
+                "y": 0,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 63,
+                "y": 0,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 38,
+                "y": 0,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 13,
+                "y": 0,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 13,
+                "y": 25,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 38,
+                "y": 25,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 63,
+                "y": 25,
+                "z": -387
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 88,
+                "y": 25,
+                "z": -387
+              }
+            }
+          ]
+        },
+        "persistent": true
+      }
+    ],
+    "program": {
+      "name": "Fill the tray",
+      "source": "; Takes parts at the taught point Pick and puts one into every place of the tray #Tray.\n; The tray has 3 rows x 4 columns = 12 places.\n; The list #Tray was made from the corners TrayFirst, TrayRowEnd, TrayLastRow: make it again with Tray / pallet when they move.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then set #Checked = 1.\n#Checked = 0\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then set #Checked = 1\")\n\n#Lift = 30           ; mm above a spot while travelling\n#Made = 0\n\nG28                  ; home first\nFOR EACH #Place IN #Tray\n    ; pick\n    G01 X[#Pick.X] Y[#Pick.Y] Z[#Pick.Z + #Lift] F[#Speed]\n    G01 Z[#Pick.Z]\n    M03 D4               ; vacuum on\n    G04 P300\n    G01 Z[#Pick.Z + #Lift]\n    ; put it into the next place of the tray\n    G01 X[#Place_current_X] Y[#Place_current_Y] Z[#Place_current_Z + #Lift]\n    G01 Z[#Place_current_Z]\n    M05                  ; vacuum off\n    G04 P300\n    G01 Z[#Place_current_Z + #Lift]\n    #Made = #Made + 1\nENDFOR\n\nlogMessage(\"The tray is full: put in an empty tray, then press Run\")\n"
+    },
+    "operator": {
+      "product": "Fill the tray",
+      "values": [
+        {
+          "var": "Made",
+          "label": "Parts made",
+          "unit": "pcs"
+        }
+      ],
+      "inputs": [
+        {
+          "var": "Speed",
+          "label": "Speed",
+          "unit": "mm/s",
+          "min": 20,
+          "max": 300,
+          "step": 10
+        }
+      ],
+      "camera": null
+    },
+    "countVar": "Made"
+  }
+}

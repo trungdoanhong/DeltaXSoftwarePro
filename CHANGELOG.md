@@ -72,6 +72,15 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   `deltax-pro --help` lists the commands.
 - GScript: an item of a list can be read by a counter, `#Tray.#N.X`. An item past the end of
   a list is named in the error with the size of the list.
+- **App templates** in **New project**: *Pick and place*, *Sort with a camera*, *Pick from a
+  belt* and *Fill a tray*. A template asks for the robot model (and the size of the tray, or
+  the number of kinds to sort) and makes the taught points, one program, the operator screen
+  and the part counter. With **Try it on the simulator first** it also adds a simulated
+  robot and the practice camera, so the cell runs at once: operator screen, Home, Run.
+  Without it, the program stops at its first line on a real robot until the points are
+  taught again on that machine and `#Checked = 1` is set.
+- GScript: `#robot0.Simulated` is 1 when the device is a simulator. A signal of a PLC can no
+  longer be called `Simulated`.
 
 ### Changed
 

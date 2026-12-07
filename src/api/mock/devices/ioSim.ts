@@ -22,6 +22,9 @@ export function cleanTable(table: SignalTable): SignalTable {
     if (name.toLowerCase() === "connected") {
       throw invalid("a signal cannot be called Connected: that name says whether the device is connected");
     }
+    if (name.toLowerCase() === "simulated") {
+      throw invalid("a signal cannot be called Simulated: that name says whether the device is a simulator");
+    }
     if (seen.has(name.toLowerCase())) throw invalid(`two signals are called ${name}`);
     seen.add(name.toLowerCase());
     if (!Number.isInteger(def.address) || def.address < 0 || def.address > 65535) {

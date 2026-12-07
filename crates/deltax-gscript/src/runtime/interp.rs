@@ -327,6 +327,14 @@ fn device_field(info: &DeviceInfo, field: &str) -> Option<VarValue> {
             info.connection == ConnectionState::Connected,
         ));
     }
+    // A program made for a simulated cell asks this before it moves: positions that were
+    // never checked on a real machine must not run on one.
+    if field == "SIMULATED" {
+        return Some(VarValue::Bool(matches!(
+            info.config.link,
+            LinkConfig::Simulated { .. }
+        )));
+    }
     // What a device says is trusted only while it is connected: a signal of a PLC that is
     // gone reads as nothing, and a condition on it stops the program instead of going on
     // with the last value.

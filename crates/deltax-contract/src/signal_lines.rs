@@ -77,10 +77,16 @@ pub fn clean_signal(def: &SignalDef) -> Result<SignalDef> {
             "\"{name}\" is not a signal name: use a letter, then letters, digits and _ (at most 32)"
         )));
     }
-    // `#io0.Connected` is the device's own: a signal of that name could never be read.
+    // `#io0.Connected` and `#io0.Simulated` are the device's own: a signal of that name
+    // could never be read.
     if name.eq_ignore_ascii_case("connected") {
         return Err(Error::invalid(
             "a signal cannot be called Connected: that name says whether the device is connected",
+        ));
+    }
+    if name.eq_ignore_ascii_case("simulated") {
+        return Err(Error::invalid(
+            "a signal cannot be called Simulated: that name says whether the device is a simulator",
         ));
     }
     let data = match (def.area.is_bit(), def.data) {

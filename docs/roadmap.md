@@ -41,7 +41,8 @@ Stage 6 is not only at the end: the test session of every stage collects part of
 | 2. Line connection | Built (2026-12-07). Checked in the tests with a Modbus TCP server and client on this computer and the robot simulators: a PLC runs, stops and homes the cell and chooses the product; a program waits for a PLC signal, "picks" and reports the count; Start / Stop buttons and the emergency stop on an I/O signal and on a robot input; a barcode reader and a scale line. The screens were looked at with the mock backend. **Not tried yet: a real PLC, a real I/O module, Modbus RTU on a real serial line, a real barcode reader or scale, real buttons.** |
 | 3. Path tools | Built (2026-12-07). Checked in the tests with the simulated Delta X 3: a 4×6 tray made by the app is visited place by place; an SVG logo and a DXF plate made by the app are drawn; a drawing on a moving belt follows it with `SYNC` and lets go. The two dialogs and the path in the Workspace view were looked at with the mock backend (light, dark, narrow window). **Not tried yet: a tray and a drawing on a real robot, a real pen, glue valve or laser, a real belt, large SVG / DXF files from real drawing programs.** |
 | 4. Roles and remote access | Built (2026-12-07). Checked on this Mac with the app running without a window (`deltax-pro serve`, a development build) and a browser on the same computer at phone size: without pairing every call and the event stream are refused; paired with the printed code, the browser opens the operator screen and homes, runs and stops a simulated Delta X 3, and the journal records the door `remote`; an operator is refused Run program, jogging and the door's switch; the engineer password set with `deltax-pro remote password` opens the workbench in the browser; with the app stopped the page says that the connection is lost, and it comes back by itself, still paired, when the app is started again. The tests cover pairing, the levels of every command, reconnecting and unpairing. The pairing screen and Settings → Access were looked at with the mock backend. **Not tried yet: a real Raspberry Pi without a screen, a real phone over Wi-Fi, the door opened from the app's window and in a release build (embedded interface), Windows and Linux, a real robot run from a phone, starting at power-on as a service.** |
-| 5 – 6 | Not started. |
+| 5. Fast set-up | Built (2026-12-07). Checked in the tests with the simulated Delta X 3 and the practice camera, each cell built the way the wizard builds it and run from the operator screen: pick and place runs until Stop and is journalled with its count; sorting puts the 11 parts of the practice table each into the bin of its kind (picks within 0.02 mm of the part); picking from the belt takes 20 parts in a row off the running belt (within 0.06 mm; the one part that was past the window before the robot was homed is counted as missed); a 3×4 tray is filled place by place and the run ends; the same program on a robot that is not a simulator stops at its first line and nothing moves. The wizard was gone through with the mock backend (English and Vietnamese, light and dark, a narrow window): a sorting cell and a belt cell were made and run from the operator screen, a tray that does not fit is refused, and a cell without the simulator lists what to do on a real robot. With the real core (the app running without a window on this Mac, a development build, a browser on the same computer as engineer): New project → *Sort with a camera* → Create the cell made the simulated robot, the Vision job, the points, the program and the operator screen; Home and Run on the operator screen sorted 6 parts in 36 s, and Stop ended the run. **Not tried yet: a newcomer timed against the 10 minutes, any template on a real robot, a real camera or a real belt, the wizard on Windows and Linux.** |
+| 6 | Not started. |
 
 What stage 1 decided, for the stages after it:
 
@@ -76,6 +77,24 @@ What stage 1 decided, for the stages after it:
    has it.
 2. Remote access in stage 4 serves the interface to browsers on the local network.
    Decided: plain HTTP on a trusted network; no TLS and nothing over the internet.
+
+What stage 5 decided, for the stage after it:
+
+- A template is a helper like the tray and drawing tools: it lives in the interface
+  (`src/features/templates/`), makes only what a user could make by hand through the
+  existing commands (a simulated device, taught points, one visible GScript program, the
+  operator screen, the part counter), and adds no command to the core.
+- A program made for a cell that was never checked on a real machine begins with
+  `assert(#Checked == 1 OR #robot0.Simulated == 1, …)`: it runs on a simulator and stops at
+  its first line on a real robot. `Simulated` is a field of every device.
+- A new template needs its saved plan in `fixtures/templates/` and a run in
+  `crates/deltax-core/tests/templates.rs`: the cell is built the way the wizard builds it
+  and run from the operator screen on the simulators.
+- Open questions for the real-hardware session: whether a template should walk the user
+  through teaching each point on the real robot (go there, jog, save) instead of listing the
+  steps; whether the belt template should set the belt speed from the encoder by itself; and
+  which further templates customers ask for first (two robots on one belt, a camera on the
+  arm, a PLC that starts the cell).
 
 What stage 4 decided, for the stages after it:
 

@@ -1,0 +1,396 @@
+// App templates: what a new project gets when the user says what the cell will do. A plan
+// is the taught points, the program and the operator screen of one template, written for a
+// robot. Like the path tools, a template only writes what the user could have made by
+// hand: points in "Taught points", a GScript program, the operator setup. Pure.
+// OWNER: ui-templates.
+import type { OperatorInput, OperatorValue, Point3, ToolInfo, VarValue, Workspace } from "../../api/types";
+import { pickPositions, vacuumLines, type BeltWindow } from "../../panels/program/examples";
+import { outOfReach, trayPoints, trayValue, type TraySpec } from "../paths/tray";
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+export type TemplateId = "empty" | "pickPlace" | "sort" | "belt" | "tray";
+
+/** The templates that make a cell, in the order they are offered. */
+export const CELL_TEMPLATES = ["pickPlace", "sort", "belt", "tray"] as const;
+export type CellTemplateId = (typeof CELL_TEMPLATES)[number];
+
+/** Which practice job of Vision a template uses on the simulator. */
+export function practiceOf(template: TemplateId): "table" | "belt" | null {
+  return template === "sort" ? "table" : template === "belt" ? "belt" : null;
+}
+
+/** The answers to the few questions a template asks. */
+export interface TemplateAnswers {
+  /** Tray: rows, columns and the distance between two places, mm. */
+  rows: number;
+  columns: number;
+  pitch: number;
+  /** Sorting with a camera that is set up later: how many kinds of part. */
+  kinds: number;
+}
+
+export const DEFAULT_ANSWERS: TemplateAnswers = { rows: 3, columns: 4, pitch: 25, kinds: 3 };
+
+export const MIN_KINDS = 2;
+export const MAX_KINDS = 6;
+export const MAX_TRAY_SIDE = 20;
+
+/** The robot a plan is written for. */
+export interface PlanRobot {
+  /** The word programs use for it (`robot0`). */
+  id: string;
+  workspace: Workspace | null;
+  tools: readonly ToolInfo[];
+}
+
+/** One kind of part a camera tells apart: the number `readDetection` gives, and its name. */
+export interface PartKind {
+  type: number;
+  name: string;
+}
+
+/** The Vision job a plan reads. */
+export interface PlanVision {
+  /** The job's name, as `detect` takes it. */
+  job: string;
+  /** The job's id, for the camera picture on the operator screen; null: not made yet. */
+  jobId: string | null;
+  list: string;
+  kinds: PartKind[];
+  /** Belt: where along the belt parts are picked. */
+  window: BeltWindow | null;
+}
+
+export interface PlanVar {
+  name: string;
+  value: VarValue;
+  persistent: boolean;
+}
+
+export interface CellPlan {
+  template: CellTemplateId;
+  /** Taught points and numbers the program reads; saved with the project. */
+  vars: PlanVar[];
+  program: { name: string; source: string };
+  operator: {
+    /** Name of the one product. */
+    product: string;
+    values: OperatorValue[];
+    inputs: OperatorInput[];
+    /** Id of the Vision job whose picture is shown. */
+    camera: string | null;
+  };
+  /** The variable the program raises for every part. */
+  countVar: string;
+}
+
+/** How far above a spot the robot travels, mm. */
+const LIFT = 30;
+
+const round5 = (value: number) => Math.round(value / 5) * 5;
+const point = (x: number, y: number, z: number): VarValue => ({ type: "point3", value: { x, y, z } });
+const number = (value: number): VarValue => ({ type: "number", value });
+
+/** Pad code so the comments line up in a column. */
+function line(code: string, comment?: string): string {
+  return comment ? `${code.padEnd(20)} ; ${comment}` : code;
+}
+
+const indent = (lines: string[], by: number) => lines.map((text) => (text ? " ".repeat(by) + text : text));
+
+/** The names of the bins of a sorting cell, in the order of the kinds. */
+export const binName = (index: number) => `Bin${index + 1}`;
+
+/**
+ * Where the bins stand: on an arc at one side of the robot, away from the middle of the
+ * table where the camera looks (a part lying in a bin must not be seen as a part to pick).
+ */
+export function binSpots(count: number, workspace: Workspace | null): Point3[] {
+  const p = pickPositions(workspace);
+  const reach = (workspace?.radius ?? 0) * 0.7;
+  return Array.from({ length: count }, (_, i) => {
+    const angle = ((count === 1 ? 270 : 230 + (80 * i) / (count - 1)) * Math.PI) / 180;
+    return { x: Math.round(reach * Math.cos(angle)), y: Math.round(reach * Math.sin(angle)), z: p.partZ };
+  });
+}
+
+/** The tray of the tray template: `rows` × `columns` places `pitch` mm apart, right of the middle. */
+export function traySpec(answers: TemplateAnswers, workspace: Workspace | null): TraySpec {
+  const p = pickPositions(workspace);
+  const width = (answers.columns - 1) * answers.pitch;
+  const depth = (answers.rows - 1) * answers.pitch;
+  const cx = round5((workspace?.radius ?? 0) * 0.3);
+  const x0 = Math.round(cx - width / 2);
+  const y0 = Math.round(-depth / 2);
+  return {
+    first: { x: x0, y: y0, z: p.partZ },
+    rowEnd: { x: x0 + width, y: y0, z: p.partZ },
+    lastRow: { x: x0, y: y0 + depth, z: p.partZ },
+    rows: answers.rows,
+    columns: answers.columns,
+    order: "snake",
+  };
+}
+
+/** Why the answers cannot be used, as an i18n key; null when they are fine. */
+export function answersProblem(template: TemplateId, answers: TemplateAnswers, workspace: Workspace | null): string | null {
+  if (template === "tray") {
+    const whole = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_TRAY_SIDE;
+    if (!whole(answers.rows) || !whole(answers.columns)) return "templates.problem.traySize";
+    if (answers.rows * answers.columns < 2) return "templates.problem.trayOne";
+    if (!(answers.pitch >= 5 && answers.pitch <= 200)) return "templates.problem.pitch";
+    if (workspace && outOfReach(trayPoints(traySpec(answers, workspace)), workspace, LIFT) > 0) return "templates.problem.trayReach";
+  }
+  if (template === "sort" && !(Number.isInteger(answers.kinds) && answers.kinds >= MIN_KINDS && answers.kinds <= MAX_KINDS)) {
+    return "templates.problem.kinds";
+  }
+  return null;
+}
+
+/** The kinds of a camera that is set up later: numbered as Vision numbers its parts. */
+export function unnamedKinds(t: Translate, count: number): PartKind[] {
+  return Array.from({ length: count }, (_, i) => ({ type: i + 1, name: t("templates.kind", { n: i + 1 }) }));
+}
+
+/** The first lines of every program: what it is, and the stop before a real robot moves. */
+function header(t: Translate, template: CellTemplateId, robot: PlanRobot, extra: string[] = []): string[] {
+  return [
+    `; ${t(`templates.${template}.c1`)}`,
+    ...extra.map((text) => `; ${text}`),
+    `; ${t("templates.program.sim")}`,
+    `; ${t("templates.program.real")}`,
+    "#Checked = 0",
+    `assert(#Checked == 1 OR #${robot.id}.Simulated == 1, "${t("templates.program.assert")}")`,
+    "",
+  ];
+}
+
+/** Go above a spot, down, switch the vacuum, wait, up again. `spot` is the text before `.X`. */
+function visit(spot: string, tool: string, comment: string, feed = "", wait = 300): string[] {
+  const at = (axis: string) => `#${spot}${axis}`;
+  return [
+    `G01 X[${at("X")}] Y[${at("Y")}] Z[${at("Z")} + #Lift]${feed}`,
+    `G01 Z[${at("Z")}]`,
+    line(tool, comment),
+    `G04 P${wait}`,
+    `G01 Z[${at("Z")} + #Lift]`,
+  ];
+}
+
+function pickPlacePlan(t: Translate, robot: PlanRobot): Pick<CellPlan, "vars" | "program"> {
+  const p = pickPositions(robot.workspace);
+  const vacuum = vacuumLines(robot.tools);
+  const source = [
+    ...header(t, "pickPlace", robot),
+    line(`#Lift = ${LIFT}`, t("templates.program.lift")),
+    "#Made = 0",
+    "",
+    line("G28", t("templates.program.home")),
+    "WHILE 1",
+    `    ; ${t("templates.program.pick")}`,
+    ...indent(visit("Pick.", vacuum.on, t("templates.program.on"), " F[#Speed]"), 4),
+    `    ; ${t("templates.program.place")}`,
+    ...indent(visit("Place.", vacuum.off, t("templates.program.off")), 4),
+    "    #Made = #Made + 1",
+    "ENDWHILE",
+    "",
+  ].join("\n");
+  return {
+    vars: [
+      { name: "Pick", value: point(-p.x, 0, p.partZ), persistent: true },
+      { name: "Place", value: point(p.x, 0, p.partZ), persistent: true },
+    ],
+    program: { name: t("templates.pickPlace.program"), source },
+  };
+}
+
+function sortPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<CellPlan, "vars" | "program"> {
+  const p = pickPositions(robot.workspace);
+  const vacuum = vacuumLines(robot.tools);
+  const bins = binSpots(vision.kinds.length, robot.workspace);
+  const waitY = -round5((robot.workspace?.radius ?? 0) * 0.6);
+  const choose = vision.kinds.flatMap((kind, i) => [
+    `${i === 0 ? "IF" : "ELIF"} #VisionItems.P.Type == ${kind.type}`,
+    `    ${line(`#Bin = #${binName(i)}`, kind.name)}`,
+  ]);
+  const source = [
+    ...header(t, "sort", robot, [t("templates.sort.c2", { job: vision.job })]),
+    line(`#PartZ = ${p.partZ}`, t("templates.program.partZ")),
+    line(`#Lift = ${LIFT}`, t("templates.program.lift")),
+    "#Made = 0",
+    "",
+    line("G28", t("templates.program.home")),
+    "WHILE 1",
+    `    ; ${t("templates.sort.look")}`,
+    "    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] F[#Speed]",
+    `    detect("${vision.job}", "${vision.list}")`,
+    `    #Count = #VisionLists.${vision.list}.Count`,
+    "    IF #Count == 0",
+    `        ${line("delay(500)", t("templates.sort.again"))}`,
+    "    ENDIF",
+    "    FOR #I = 0 TO (#Count - 1)",
+    `        readDetection("${vision.list}", #I, "P")`,
+    `        ; ${t("templates.sort.choose")}`,
+    `        #Bin = #${binName(0)}`,
+    ...indent([...choose, "ENDIF"], 8),
+    `        ; ${t("templates.program.pick")}`,
+    "        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#PartZ + #Lift]",
+    "        G01 Z[#PartZ]",
+    `        ${line(vacuum.on, t("templates.program.on"))}`,
+    "        G04 P300",
+    "        G01 Z[#PartZ + #Lift]",
+    `        ; ${t("templates.sort.place")}`,
+    ...indent(visit("Bin.", vacuum.off, t("templates.program.off")), 8),
+    "        #Made = #Made + 1",
+    "    ENDFOR",
+    "ENDWHILE",
+    "",
+  ].join("\n");
+  return {
+    vars: [
+      { name: "Wait", value: point(0, waitY, p.safeZ), persistent: true },
+      ...bins.map((spot, i) => ({ name: binName(i), value: point(spot.x, spot.y, spot.z), persistent: true })),
+    ],
+    program: { name: t("templates.sort.program"), source },
+  };
+}
+
+/** The pick window used until a belt job says where its parts are picked. */
+const DEFAULT_WINDOW: BeltWindow = { axis: "X", from: -60, to: 40 };
+
+function beltPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<CellPlan, "vars" | "program"> {
+  const p = pickPositions(robot.workspace);
+  const vacuum = vacuumLines(robot.tools);
+  const w = vision.window ?? DEFAULT_WINDOW;
+  const placeY = -round5((robot.workspace?.radius ?? 0) * 0.6);
+  const source = [
+    ...header(t, "belt", robot, [t("templates.belt.c2", { job: vision.job })]),
+    line(`#From = ${w.from}`, t("templates.belt.from", { axis: w.axis })),
+    line(`#To = ${w.to}`, t("templates.belt.to")),
+    line(`#PartZ = ${p.partZ}`, t("templates.program.partZ")),
+    line(`#Lift = ${LIFT}`, t("templates.program.lift")),
+    "#Made = 0",
+    "#Missed = 0",
+    "",
+    line("G28", t("templates.program.home")),
+    "G01 X[#Place.X] Y[#Place.Y] Z[#Place.Z + #Lift] F[#Speed]",
+    "WHILE 1",
+    `    ; ${t("templates.belt.look")}`,
+    `    detect("${vision.job}", "${vision.list}")`,
+    `    FOR #I = 0 TO (#VisionLists.${vision.list}.Count - 1)`,
+    `        readDetection("${vision.list}", #I, "P")`,
+    `        ; ${t("templates.belt.wait")}`,
+    `        waitForPart("P", "${w.axis}", #From, #To)`,
+    "        IF #VisionItems.P.Missed == 1",
+    "            #Missed = #Missed + 1",
+    "        ELSE",
+    `            ; ${t("templates.belt.follow")}`,
+    "            SYNC #VisionItems.P.Belt AT #VisionItems.P.Time",
+    "            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#PartZ + #Lift] F[#Speed]",
+    "            G01 Z[#PartZ]",
+    `            ${line(vacuum.on, t("templates.program.on"))}`,
+    "            G04 P100",
+    "            G01 Z[#PartZ + #Lift]",
+    `            ${line("SYNC OFF", t("templates.belt.release"))}`,
+    `            ; ${t("templates.program.place")}`,
+    ...indent(visit("Place.", vacuum.off, t("templates.program.off"), " F[#Speed]", 100), 12),
+    "            #Made = #Made + 1",
+    "        ENDIF",
+    "    ENDFOR",
+    `    IF #VisionLists.${vision.list}.Count == 0`,
+    `        ${line("delay(100)", t("templates.belt.again"))}`,
+    "    ENDIF",
+    "ENDWHILE",
+    "",
+  ].join("\n");
+  return {
+    vars: [{ name: "Place", value: point(0, placeY, p.partZ), persistent: true }],
+    program: { name: t("templates.belt.program"), source },
+  };
+}
+
+function trayPlan(t: Translate, robot: PlanRobot, answers: TemplateAnswers): Pick<CellPlan, "vars" | "program"> {
+  const p = pickPositions(robot.workspace);
+  const vacuum = vacuumLines(robot.tools);
+  const spec = traySpec(answers, robot.workspace);
+  const places = answers.rows * answers.columns;
+  const source = [
+    ...header(t, "tray", robot, [
+      t("templates.tray.c2", { rows: answers.rows, columns: answers.columns, places }),
+      t("templates.tray.c3"),
+    ]),
+    line(`#Lift = ${LIFT}`, t("templates.program.lift")),
+    "#Made = 0",
+    "",
+    line("G28", t("templates.program.home")),
+    "FOR EACH #Place IN #Tray",
+    `    ; ${t("templates.program.pick")}`,
+    ...indent(visit("Pick.", vacuum.on, t("templates.program.on"), " F[#Speed]"), 4),
+    `    ; ${t("templates.tray.put")}`,
+    ...indent(visit("Place_current_", vacuum.off, t("templates.program.off")), 4),
+    "    #Made = #Made + 1",
+    "ENDFOR",
+    "",
+    `logMessage("${t("templates.tray.full")}")`,
+    "",
+  ].join("\n");
+  return {
+    vars: [
+      { name: "Pick", value: point(-round5((robot.workspace?.radius ?? 0) * 0.45), 0, p.partZ), persistent: true },
+      { name: "TrayFirst", value: { type: "point3", value: spec.first }, persistent: true },
+      { name: "TrayRowEnd", value: { type: "point3", value: spec.rowEnd }, persistent: true },
+      { name: "TrayLastRow", value: { type: "point3", value: spec.lastRow }, persistent: true },
+      { name: "Tray", value: trayValue(trayPoints(spec)), persistent: true },
+    ],
+    program: { name: t("templates.tray.program"), source },
+  };
+}
+
+/** Speed the operator may choose, mm/s, and the speed a new cell starts with. */
+const SPEED = { min: 20, max: 300, step: 10, start: 100 };
+/**
+ * A belt does not wait: at 200 mm/s the simulated robot falls behind the practice belt (a
+ * part every 2.5 s) and lets about one part in seven ride past; at 300 it keeps up.
+ */
+const BELT_SPEED = { min: 50, max: 500, step: 10, start: 300 };
+
+/**
+ * Everything one template adds to a new project, written for `robot`. `vision` is the job
+ * the camera templates read (the practice job on the simulator).
+ */
+export function buildPlan(
+  template: CellTemplateId,
+  t: Translate,
+  robot: PlanRobot,
+  answers: TemplateAnswers,
+  vision: PlanVision | null,
+): CellPlan {
+  const needVision = (): PlanVision => {
+    if (!vision) throw new Error(`the ${template} template needs a vision job`);
+    return vision;
+  };
+  const made =
+    template === "pickPlace"
+      ? pickPlacePlan(t, robot)
+      : template === "sort"
+        ? sortPlan(t, robot, needVision())
+        : template === "belt"
+          ? beltPlan(t, robot, needVision())
+          : trayPlan(t, robot, answers);
+  const values: OperatorValue[] = [{ var: "Made", label: t("templates.operator.made"), unit: t("templates.operator.pieces") }];
+  if (template === "belt") values.push({ var: "Missed", label: t("templates.operator.missed"), unit: t("templates.operator.pieces") });
+  const speed = template === "belt" ? BELT_SPEED : SPEED;
+  return {
+    template,
+    vars: [{ name: "Speed", value: number(speed.start), persistent: true }, ...made.vars],
+    program: made.program,
+    operator: {
+      product: t(`templates.${template}.product`),
+      values,
+      inputs: [{ var: "Speed", label: t("templates.operator.speed"), unit: "mm/s", min: speed.min, max: speed.max, step: speed.step }],
+      camera: vision?.jobId ?? null,
+    },
+    countVar: "Made",
+  };
+}

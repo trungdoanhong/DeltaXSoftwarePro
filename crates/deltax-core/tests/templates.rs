@@ -1,0 +1,595 @@
+//! App templates end to end: what "New project" makes for each template, put into a new
+//! project the way the wizard does it (the same engine calls, in the same order) and run
+//! from the operator screen on the simulated Delta X 3 and the practice camera.
+//!
+//! The files in `fixtures/templates/` are the wizard's own plans (taught points, program,
+//! operator screen) for a simulated Delta X 3 in English; the UI's tests keep them equal to
+//! what it writes (`src/features/templates/plan.test.ts`).
+//!
+//! A sampler watches the simulated robot every millisecond: where the tool is when the
+//! vacuum comes on (a pick) and when it goes off (a place). Time is tokio's paused clock,
+//! which the simulator, the practice belt and the pictures all run on.
+
+use async_trait::async_trait;
+use deltax_core::*;
+use deltax_sim::{SimOptions, Simulator};
+use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::time::Instant;
+
+fn manual() -> CommandOrigin {
+    CommandOrigin::Manual
+}
+
+struct KeepSims(Mutex<Vec<Simulator>>);
+
+#[async_trait]
+impl LinkOpener for KeepSims {
+    async fn open(&self, config: &LinkConfig) -> Result<OpenLink> {
+        let LinkConfig::Simulated { model } = config else {
+            return Err(Error::unsupported("only simulators here"));
+        };
+        let sim = Simulator::spawn(model, SimOptions::default())?;
+        let link = sim.connect();
+        self.0.lock().unwrap().push(sim);
+        Ok(link)
+    }
+}
+
+/// The plan the wizard saved for a template.
+fn saved(template: &str) -> Value {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/templates/");
+    let text = std::fs::read_to_string(format!("{dir}{template}.json"))
+        .unwrap_or_else(|e| panic!("template {template}: {e}"));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("template {template}: {e}"))
+}
+
+fn text<'a>(value: &'a Value, what: &str) -> &'a str {
+    value
+        .as_str()
+        .unwrap_or_else(|| panic!("{what} is a text: {value}"))
+}
+
+/// A taught point of a plan.
+fn point(plan: &Value, name: &str) -> Point3 {
+    let var = plan["vars"]
+        .as_array()
+        .expect("vars")
+        .iter()
+        .find(|v| v["name"] == name)
+        .unwrap_or_else(|| panic!("the plan teaches {name}"));
+    match serde_json::from_value(var["value"].clone()).expect("a value") {
+        VarValue::Point3(p) => p,
+        other => panic!("{name} is a point, not {other:?}"),
+    }
+}
+
+/// One switch of the vacuum: on (a pick) or off (a place), and where the tool was.
+#[derive(Clone, Copy, Debug)]
+struct ToolEvent {
+    on: bool,
+    x: f64,
+    y: f64,
+    z: f64,
+    /// On the practice belt: how far the nearest part was, and which one.
+    belt: Option<(u64, f64)>,
+}
+
+/// A cell made from a template, with a simulated robot.
+struct Cell {
+    engine: Arc<Engine>,
+    robot: DeviceId,
+    program: ProgramId,
+    plan: Value,
+    events: Arc<Mutex<Vec<ToolEvent>>>,
+    done: Arc<AtomicBool>,
+    sampler: Option<tokio::task::JoinHandle<()>>,
+    _dir: tempfile::TempDir,
+}
+
+impl Cell {
+    /// What `fillProject` of the wizard does, call by call.
+    async fn make(template: &str) -> Cell {
+        let saved = saved(template);
+        let plan = saved["plan"].clone();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let sims = Arc::new(KeepSims(Mutex::new(Vec::new())));
+        let engine = Engine::with_links(
+            dir.path().join("data"),
+            dir.path().join("projects"),
+            sims.clone(),
+        )
+        .await
+        .expect("engine starts");
+        engine
+            .new_project("Cell", None, manual())
+            .await
+            .expect("project made");
+
+        let robot = engine
+            .start_demo(Some(text(&saved["model"], "model").to_string()), manual())
+            .await
+            .expect("robot connects");
+        assert_eq!(
+            robot.config.id,
+            text(&saved["robot"], "robot"),
+            "the programs name the robot the simulator adds"
+        );
+
+        let mut camera = None;
+        if let Some(practice) = saved["practice"].as_str() {
+            let job = engine
+                .vision_practice(practice == "belt", manual())
+                .expect("practice job");
+            // The wizard reads the job's name, list and kinds from the job itself: the saved
+            // plan must be written for the job the core really makes.
+            let source = text(&plan["program"]["source"], "source");
+            assert!(source.contains(&format!(
+                "detect(\"{}\", \"{}\")",
+                job.name, job.output.list
+            )));
+            let kinds: Vec<(u64, String)> = saved["kinds"]
+                .as_array()
+                .expect("kinds")
+                .iter()
+                .map(|k| {
+                    (
+                        k["type"].as_u64().expect("type"),
+                        text(&k["name"], "kind").to_string(),
+                    )
+                })
+                .collect();
+            if practice == "table" {
+                let taught: Vec<(u64, String)> = job
+                    .parts
+                    .iter()
+                    .map(|p| (u64::from(p.id), p.name.clone()))
+                    .collect();
+                assert_eq!(kinds, taught);
+            }
+            camera = Some(job.id);
+        }
+
+        for var in plan["vars"].as_array().expect("vars") {
+            let value: VarValue = serde_json::from_value(var["value"].clone()).expect("a value");
+            engine
+                .set_var(
+                    text(&var["name"], "name"),
+                    value,
+                    var["persistent"].as_bool().expect("persistent"),
+                    manual(),
+                )
+                .expect("variable saved");
+        }
+
+        let source = text(&plan["program"]["source"], "source");
+        let checked = engine.gscript_validate(source);
+        assert!(
+            checked.diagnostics.is_empty(),
+            "{template}: {:?}",
+            checked.diagnostics
+        );
+        let program = engine
+            .create_program(
+                text(&plan["program"]["name"], "name"),
+                Some(source.to_string()),
+                manual(),
+            )
+            .expect("program saved");
+        engine
+            .set_program_device(&program.id, Some(robot.config.id.clone()), manual())
+            .expect("device chosen");
+        engine
+            .set_project_start_list(vec![program.id.clone()], manual())
+            .expect("start list");
+
+        let mut setup = engine.operator_setup();
+        setup.products = vec![OperatorProduct {
+            id: String::new(),
+            name: text(&plan["operator"]["product"], "product").to_string(),
+            programs: vec![program.id.clone()],
+        }];
+        setup.product = None;
+        setup.values = serde_json::from_value(plan["operator"]["values"].clone()).expect("values");
+        setup.inputs = serde_json::from_value(plan["operator"]["inputs"].clone()).expect("inputs");
+        setup.camera = camera;
+        let setup = engine
+            .set_operator_setup(setup, manual())
+            .expect("operator setup");
+        let product = setup.products[0].id.clone();
+        if setup.product.as_deref() != Some(&product) {
+            engine
+                .operator_select_product(&product, manual())
+                .expect("product chosen");
+        }
+        let mut production = engine.production_setup();
+        production.count_var = Some(text(&plan["countVar"], "countVar").to_string());
+        engine
+            .set_production_setup(production, manual())
+            .expect("production setup");
+
+        // Watch the tool.
+        let sim = sims.0.lock().unwrap()[0].clone();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let done = Arc::new(AtomicBool::new(false));
+        let on_belt = saved["practice"] == "belt";
+        let sampler = {
+            let (events, done, engine) = (events.clone(), done.clone(), engine.clone());
+            tokio::spawn(async move {
+                let mut was_on = false;
+                while !done.load(Ordering::Relaxed) {
+                    let snap = sim.snapshot();
+                    let on = snap["outputs"]["tool"].as_bool().unwrap_or(false);
+                    if on != was_on {
+                        let at = |k: &str| snap["position"][k].as_f64().unwrap_or(f64::NAN);
+                        let (x, y, z) = (at("x"), at("y"), at("z"));
+                        let belt = on_belt
+                            .then(|| {
+                                engine
+                                    .practice_belt_parts(Instant::now())
+                                    .iter()
+                                    .map(|p| (p.index, (p.item.x - x).hypot(p.item.y - y)))
+                                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                            })
+                            .flatten();
+                        events.lock().unwrap().push(ToolEvent { on, x, y, z, belt });
+                        was_on = on;
+                    }
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            })
+        };
+
+        Cell {
+            engine,
+            robot: robot.config.id,
+            program: program.id,
+            plan,
+            events,
+            done,
+            sampler: Some(sampler),
+            _dir: dir,
+        }
+    }
+
+    fn number(&self, name: &str) -> f64 {
+        self.engine
+            .get_var(name)
+            .ok()
+            .and_then(|v| v.value.as_number())
+            .unwrap_or(0.0)
+    }
+
+    /// What the operator does: Home, then Run.
+    async fn home_and_run(&self) {
+        self.engine
+            .device_action(&self.robot, DeviceAction::Home, manual())
+            .await
+            .expect("homes");
+        let started = self.engine.operator_run(manual()).await.expect("runs");
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].program, self.program);
+    }
+
+    /// Wait until `ready`, in simulated time; the program must still be running unless
+    /// `ready` says otherwise.
+    async fn wait(&self, what: &str, secs: u64, mut ready: impl FnMut(&Cell) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        // Paused time only moves while everything waits: a program that never waits would
+        // keep this test going for ever in real time.
+        let real_deadline = std::time::Instant::now() + Duration::from_secs(90);
+        while !ready(self) {
+            let failed = self
+                .engine
+                .list_workers()
+                .into_iter()
+                .find(|w| w.program == self.program && w.error.is_some());
+            assert!(failed.is_none(), "the program failed: {failed:?}");
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            assert!(
+                std::time::Instant::now() < real_deadline,
+                "timed out waiting for {what} (real time)"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Stop on the operator screen, then the events seen so far as (pick, place) pairs.
+    async fn stop(&mut self) -> Vec<(ToolEvent, ToolEvent)> {
+        if self.worker().is_some_and(|w| w.state.is_active()) {
+            self.engine.operator_stop(manual()).await.expect("stops");
+        }
+        self.wait("the program to end", 30, |cell| {
+            cell.worker()
+                .is_some_and(|w| !w.state.is_active() && w.finished_at.is_some())
+        })
+        .await;
+        self.done.store(true, Ordering::Relaxed);
+        if let Some(sampler) = self.sampler.take() {
+            sampler.await.expect("sampler");
+        }
+        let events = self.events.lock().unwrap().clone();
+        let mut pairs = Vec::new();
+        let mut picked: Option<ToolEvent> = None;
+        for event in events {
+            match (event.on, picked) {
+                (true, None) => picked = Some(event),
+                (false, Some(pick)) => {
+                    pairs.push((pick, event));
+                    picked = None;
+                }
+                // Stop switches the vacuum off wherever the tool is.
+                _ => {}
+            }
+        }
+        pairs
+    }
+
+    fn worker(&self) -> Option<WorkerInfo> {
+        self.engine
+            .list_workers()
+            .into_iter()
+            .find(|w| w.program == self.program)
+    }
+
+    /// The one run in the journal, once it has its end.
+    async fn journal(&self) -> ProductionRun {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let report = self.engine.production_report(0, u64::MAX);
+            assert_eq!(report.runs.len(), 1, "{:?}", report.runs);
+            if report.runs[0].end.is_some() {
+                return report.runs[0].clone();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the run never ended in the journal"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+fn at(event: &ToolEvent, spot: &Point3, tolerance: f64) -> bool {
+    (event.x - spot.x).hypot(event.y - spot.y) < tolerance && (event.z - spot.z).abs() < tolerance
+}
+
+#[tokio::test(start_paused = true)]
+async fn pick_and_place_runs_from_the_operator_screen_until_stop() {
+    let mut cell = Cell::make("pickPlace").await;
+    cell.home_and_run().await;
+    cell.wait("three parts", 120, |c| c.number("Made") >= 3.0)
+        .await;
+    let pairs = cell.stop().await;
+    assert!(pairs.len() >= 3, "{pairs:?}");
+    let (pick, place) = (point(&cell.plan, "Pick"), point(&cell.plan, "Place"));
+    for (picked, placed) in &pairs {
+        assert!(at(picked, &pick, 0.05), "{picked:?}");
+        assert!(at(placed, &place, 0.05), "{placed:?}");
+    }
+    let run = cell.journal().await;
+    assert_eq!(run.door, Door::Operator);
+    assert_eq!(run.name, "Pick and place");
+    assert_eq!(run.end, Some(RunEnd::Stopped));
+    assert!(run.count.is_some_and(|n| n >= 3.0), "{run:?}");
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn sorting_puts_every_kind_of_part_into_its_own_bin() {
+    let mut cell = Cell::make("sort").await;
+    cell.home_and_run().await;
+    // One picture of the practice table shows 11 parts that can be picked.
+    cell.wait("a whole table of parts", 300, |c| c.number("Made") >= 11.0)
+        .await;
+    let pairs = cell.stop().await;
+    assert!(pairs.len() >= 11, "{}", pairs.len());
+
+    let scene = vision::scene::Scene::new();
+    let mut kinds: Vec<&str> = Vec::new();
+    for item in scene.items.iter().filter(|i| !i.touching) {
+        if !kinds.contains(&item.kind) {
+            kinds.push(item.kind);
+        }
+    }
+    let part_z = cell.number("PartZ");
+    let mut taken: Vec<usize> = Vec::new();
+    let mut worst: f64 = 0.0;
+    for (picked, placed) in pairs.iter().take(11) {
+        // The tool came down on a real part…
+        let (index, item, distance) = scene
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| (i, item, (item.x - picked.x).hypot(item.y - picked.y)))
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .expect("the scene has parts");
+        assert!(
+            distance < 0.5,
+            "picked {distance:.2} mm from a part: {picked:?}"
+        );
+        assert!(
+            !item.touching,
+            "a part that touches its neighbour was picked"
+        );
+        assert!((picked.z - part_z).abs() < 0.05, "{picked:?}");
+        assert!(!taken.contains(&index), "a part was picked twice");
+        taken.push(index);
+        worst = worst.max(distance);
+        // … and went to the bin of its kind.
+        let kind = kinds
+            .iter()
+            .position(|k| *k == item.kind)
+            .expect("a known kind");
+        let bin = point(&cell.plan, &format!("Bin{}", kind + 1));
+        assert!(
+            at(placed, &bin, 0.05),
+            "{} went to {placed:?}, not to its bin {bin:?}",
+            item.kind
+        );
+    }
+    println!("sorting: worst pick {worst:.3} mm from the part");
+    let run = cell.journal().await;
+    assert_eq!(run.name, "Sort parts");
+    assert!(run.count.is_some_and(|n| n >= 11.0), "{run:?}");
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn picking_from_the_belt_follows_each_part_and_takes_it_off() {
+    let mut cell = Cell::make("belt").await;
+    cell.home_and_run().await;
+    cell.wait("twenty parts off the belt", 600, |c| {
+        c.number("Made") >= 20.0
+    })
+    .await;
+    let missed = cell.number("Missed");
+    let pairs = cell.stop().await;
+    assert!(pairs.len() >= 20, "{}", pairs.len());
+    let place = point(&cell.plan, "Place");
+    let mut parts: Vec<u64> = Vec::new();
+    let mut worst: f64 = 0.0;
+    for (picked, placed) in pairs.iter().take(20) {
+        let (index, distance) = picked.belt.expect("a part rides on the belt");
+        assert!(
+            distance < 0.5,
+            "the vacuum came on {distance:.2} mm from the nearest part"
+        );
+        assert!(
+            !parts.contains(&index),
+            "a part was picked twice: {parts:?}"
+        );
+        parts.push(index);
+        worst = worst.max(distance);
+        assert!(at(placed, &place, 0.05), "{placed:?}");
+    }
+    println!("belt: parts {parts:?}, worst {worst:.3} mm, missed {missed}");
+    // The belt runs before the robot is homed: the parts that were already past the window
+    // by then are counted as missed. From its first pick on the robot keeps up.
+    assert!(
+        parts.windows(2).all(|pair| pair[1] == pair[0] + 1),
+        "a part rode past the robot: {parts:?}"
+    );
+    assert!(
+        missed <= parts[0] as f64,
+        "missed {missed}, first pick {parts:?}"
+    );
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_tray_is_filled_place_by_place_and_the_run_ends() {
+    let mut cell = Cell::make("tray").await;
+    cell.home_and_run().await;
+    cell.wait("the tray to be full", 600, |c| {
+        c.worker()
+            .is_some_and(|w| !w.state.is_active() && w.finished_at.is_some())
+    })
+    .await;
+    assert_eq!(cell.worker().expect("worker").state, WorkerState::Completed);
+    assert_eq!(cell.number("Made"), 12.0);
+    let pairs = cell.stop().await;
+    assert_eq!(pairs.len(), 12);
+
+    let pick = point(&cell.plan, "Pick");
+    let places = match cell.engine.get_var("Tray").expect("the tray list").value {
+        VarValue::List(places) => places,
+        other => panic!("#Tray is a list, not {other:?}"),
+    };
+    assert_eq!(places.len(), 12);
+    for ((picked, placed), place) in pairs.iter().zip(&places) {
+        let VarValue::Point3(place) = place else {
+            panic!("a place is a point: {place:?}");
+        };
+        assert!(at(picked, &pick, 0.05), "{picked:?}");
+        assert!(
+            at(placed, place, 0.05),
+            "{placed:?} is not the place {place:?}"
+        );
+    }
+    // The corners the user teaches again are the corners of the list.
+    let first = point(&cell.plan, "TrayFirst");
+    assert!(at(&pairs[0].1, &first, 0.05));
+    let run = cell.journal().await;
+    assert_eq!(run.end, Some(RunEnd::Finished));
+    assert_eq!(run.count, Some(12.0));
+    cell.engine.shutdown().await;
+}
+
+/// A robot that is not a simulator (here: a simulator behind a TCP port, which the app
+/// cannot tell from a real one) does not move until the positions are checked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_real_robot_stops_at_the_first_line_until_the_positions_are_checked() {
+    let saved = saved("pickPlace");
+    let source = text(&saved["plan"]["program"]["source"], "source");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+        .await
+        .expect("engine starts");
+    let sim = Simulator::spawn(
+        "delta-x-3",
+        SimOptions {
+            time_scale: 40.0,
+            start_homed: false,
+        },
+    )
+    .expect("simulator starts");
+    let addr = sim.serve_tcp("127.0.0.1:0").await.expect("tcp served");
+    let robot = engine
+        .quick_connect(
+            LinkConfig::Tcp {
+                host: addr.ip().to_string(),
+                port: addr.port(),
+            },
+            None,
+            manual(),
+        )
+        .await
+        .expect("robot connects");
+    assert_eq!(robot.config.id, "robot0");
+    for var in saved["plan"]["vars"].as_array().expect("vars") {
+        let value: VarValue = serde_json::from_value(var["value"].clone()).expect("a value");
+        engine
+            .set_var(text(&var["name"], "name"), value, true, manual())
+            .expect("variable saved");
+    }
+    let program = engine
+        .create_program("Pick and place", Some(source.to_string()), manual())
+        .expect("program saved");
+    engine
+        .run_program(
+            &program.id,
+            RunOptions {
+                default_device: Some(robot.config.id.clone()),
+                from_line: None,
+            },
+            manual(),
+        )
+        .expect("program starts");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let ended = loop {
+        let done = engine
+            .list_workers()
+            .into_iter()
+            .find(|w| w.program == program.id && !w.state.is_active() && w.finished_at.is_some());
+        if let Some(worker) = done {
+            break worker;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the program never ended"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert_eq!(ended.state, WorkerState::Failed, "{ended:?}");
+    let message = ended.error.expect("an error").message;
+    assert!(
+        message.contains("Check the positions on your robot first"),
+        "{message}"
+    );
+    // Nothing was sent: the robot is not even homed.
+    assert_eq!(sim.snapshot()["homed"], false);
+    engine.shutdown().await;
+}

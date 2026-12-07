@@ -76,6 +76,7 @@ export function rowProblem(row: SignalRow, rows: SignalRow[]): string | null {
   if (!name) return "signals.error.name.empty";
   if (!NAME.test(name)) return "signals.error.name.invalid";
   if (name.toLowerCase() === "connected") return "signals.error.name.connected";
+  if (name.toLowerCase() === "simulated") return "signals.error.name.simulated";
   if (rows.some((other) => other.key !== row.key && other.name.trim().toLowerCase() === name.toLowerCase())) {
     return "signals.error.name.twice";
   }
