@@ -16,3 +16,6 @@ coverage/
 # per-agent cargo target dirs
 /target-*
 /src-tauri/target-*
+
+# Claude Code worktrees
+/.claude/worktrees/
