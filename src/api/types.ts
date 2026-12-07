@@ -1108,6 +1108,9 @@ export interface CameraSetup {
 export type Finder =
   | { kind: "color"; hue: number; hueTolerance: number; saturationMin: number; valueMin: number }
   | { kind: "brightness"; brighter: boolean; threshold: number }
+  /** Found by its outline (`VisionPart.model`), turned any way; `minScore` (0–1): the share of the
+   *  outline that must be seen. */
+  | { kind: "shape"; minScore: number }
   /** Found by the job's external detector: the objects it reports with this type (its class number). */
   | { kind: "external"; type: number };
 
@@ -1134,6 +1137,27 @@ export interface VisionPart {
    */
   taughtAt?: TaughtAt | null;
   enabled: boolean;
+  /** The outline of a part found by its shape. */
+  model?: ShapeModel | null;
+}
+
+/** The outline a part found by its shape was taught with. Sample pixels unless said. */
+export interface ShapeModel {
+  /** The sample, a grey PNG, base64. */
+  sample: string;
+  /** Size of one sample pixel in pixels of the job's image. */
+  pixel: number;
+  /** The box drawn: only edges inside it are the outline. */
+  area: VisionRegion;
+  /** Areas whose edges are left out. */
+  ignore?: VisionRegion[];
+  /** Edges weaker than this (grey levels across the edge) are not the outline. */
+  contrast: number;
+  centre: [number, number];
+  /** Direction of the sample's long side, degrees. */
+  angle: number;
+  /** How many times in a turn it looks the same: 1, 2, 4, or 0 (round). */
+  turns: number;
 }
 
 /** The taught sample: centre in pixels of the job's image, direction of its long side (degrees). */
@@ -1226,8 +1250,11 @@ export interface FoundPart {
   width: number;
   length: number;
   /** Direction of the long side on screen, degrees counter-clockwise; null when round.
-   * For a square, the direction of one of its sides. */
+   * For a square, the direction of one of its sides. An axis in (−90, 90], except for a part
+   * found by its shape: the way it faces, in (−period / 2, period / 2]. */
   angle: number | null;
+  /** The angle repeats every this many degrees (360: front and back differ); absent: 180. */
+  anglePeriod?: number | null;
   score: number;
   /** 0–1: how sure the external detector is; 1 for parts the app finds itself. */
   confidence?: number;
@@ -1294,7 +1321,13 @@ export interface TeachBox {
   y: number;
   width: number;
   height: number;
+  /** How to find the part; absent: by its look when it stands out, else by its shape. */
+  by?: TeachBy | null;
+  /** For a part found by its shape: areas inside the box whose edges are not the part, frame pixels. */
+  ignore?: VisionRegion[];
 }
+
+export type TeachBy = "look" | "shape";
 
 export type TeachQuality = "good" | "fair" | "poor";
 
@@ -1303,6 +1336,8 @@ export interface TeachProposal {
   /** How many parts like the sample are on the picture. */
   found: number;
   quality: TeachQuality;
+  /** For a part found by its shape: points of the outline taught, frame pixels. */
+  edges?: [number, number][];
 }
 
 export interface Detection {

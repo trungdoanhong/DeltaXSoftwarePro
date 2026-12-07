@@ -27,6 +27,12 @@ interface Props {
   pending: [number, number] | null;
   /** Chessboard corners found, frame pixels. */
   corners?: readonly [number, number][];
+  /** The outline of a part being taught by its shape, frame pixels. */
+  outline?: readonly [number, number][];
+  /** Areas of that sample left out of its outline, frame pixels. */
+  leftOut?: readonly VisionRegion[];
+  /** The box being dragged is an area to leave out. */
+  leaving?: boolean;
   /** What the pointer does: drag a box, click a point, or nothing. */
   mode: "box" | "point" | "none";
   onBox?: (box: TeachBox) => void;
@@ -39,6 +45,7 @@ interface Props {
 
 export function Picture(props: Props) {
   const { frame, parts, found, ignored = [], confidence = false, region, markers, pending, corners = [], mode, onBox, onPoint, size, children } = props;
+  const { outline: edges = [], leftOut = [], leaving = false } = props;
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
   // Frame pixels per screen pixel, to draw text and marks at a steady size.
@@ -149,7 +156,15 @@ export function Picture(props: Props) {
           </g>
         ) : null}
 
-        {draft ? <rect className="vis-draft" x={draft.x} y={draft.y} width={draft.width} height={draft.height} /> : null}
+        {leftOut.map((r, i) => (
+          <rect key={`o${i}`} className="vis-left-out" x={r.x} y={r.y} width={r.width} height={r.height} />
+        ))}
+        {/* One path of dots: a few hundred points stay cheap to draw. */}
+        {edges.length ? <path className="vis-outline" d={edges.map(([u, v]) => `M${u} ${v}h0`).join("")} /> : null}
+
+        {draft ? (
+          <rect className={leaving ? "vis-draft vis-left-out" : "vis-draft"} x={draft.x} y={draft.y} width={draft.width} height={draft.height} />
+        ) : null}
       </svg>
       {children ? <div className="vis-pic-note">{children}</div> : null}
     </div>

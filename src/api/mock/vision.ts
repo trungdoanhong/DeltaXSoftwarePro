@@ -15,9 +15,12 @@ import type {
   Finder,
   FoundPart,
   IgnoredObject,
+  ShapeModel,
+  TeachBox,
   TeachProposal,
   VisionJob,
   VisionPart,
+  VisionRegion,
 } from "../types";
 import { db, delay, fail, now, type VisionApi } from "./state";
 import { applyMatrix, boardCalibration, solved } from "./vision/calib";
@@ -126,6 +129,8 @@ const luma = ([r, g, b]: [number, number, number]) => (0.299 * r + 0.587 * g + 0
 
 function accepts(finder: Finder, color: [number, number, number]): boolean {
   if (finder.kind === "external") return false;
+  // A part found by its outline does not care about colour.
+  if (finder.kind === "shape") return true;
   if (finder.kind === "brightness") {
     return finder.brighter ? luma(color) >= finder.threshold : luma(color) <= finder.threshold;
   }
@@ -152,9 +157,10 @@ function finderFor(color: [number, number, number]): Finder {
 
 // ── finding ──
 
-const fold = (degrees: number) => {
-  const a = ((degrees % 180) + 180) % 180;
-  return a > 90 ? a - 180 : a;
+/** `degrees` folded into (−span/2, span/2]: a direction that repeats every `span`. */
+const fold = (degrees: number, span = 180) => {
+  const a = ((degrees % span) + span) % span;
+  return a > span / 2 ? a - span : a;
 };
 
 function located(part: FoundPart, calibration: Calibration | undefined): FoundPart {
@@ -171,7 +177,7 @@ function located(part: FoundPart, calibration: Calibration | undefined): FoundPa
   if (part.angle != null) {
     const a = (part.angle * Math.PI) / 180;
     const [x2, y2] = applyMatrix(fit.matrix, part.u + Math.cos(a), part.v - Math.sin(a));
-    out.angleRobot = fold((Math.atan2(y2 - y, x2 - x) * 180) / Math.PI);
+    out.angleRobot = fold((Math.atan2(y2 - y, x2 - x) * 180) / Math.PI, part.anglePeriod ?? 180);
   }
   return out;
 }
@@ -183,7 +189,12 @@ function candidate(part: VisionPart, item: SceneItem, scale: number): FoundPart 
   const error = Math.max(Math.abs(size.width - wantW) / wantW, Math.abs(size.length - wantL) / wantL);
   const round = item.shape.kind === "disc";
   if (error > part.tolerance || (part.shape === "circle" && !round)) return null;
+  // By its shape: a disc is never mistaken for a square block of its size.
+  const turns = part.model?.turns;
+  if (part.finder.kind === "shape" && turns !== turnsOf(item)) return null;
   const [u, v] = toPixel(item.x, item.y);
+  // By its shape a part's direction is known to a whole turn, or to the turn after which it looks the same.
+  const period = part.finder.kind === "shape" && turns ? 360 / turns : null;
   return {
     part: part.id,
     name: part.name,
@@ -192,7 +203,8 @@ function candidate(part: VisionPart, item: SceneItem, scale: number): FoundPart 
     width: size.width,
     length: size.length,
     // Only a round part has no direction; a square keeps the one of its sides.
-    angle: round ? null : fold(angleOnScreen(item.angle)),
+    angle: round ? null : fold(angleOnScreen(item.angle), period ?? 180),
+    ...(period ? { anglePeriod: period } : {}),
     score: Math.max(0, 1 - error),
     unclear: null,
     x: null,
@@ -606,7 +618,44 @@ function setCalibration(camera: string, input: Calibration): Calibration {
 
 const calibrated = (camera: string) => Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
 
-function teach(job: VisionJob, box: { x: number; y: number; width: number; height: number }): TeachProposal {
+/** How many times a part looks the same in one whole turn (0: always, it is round). */
+function turnsOf(item: SceneItem): number {
+  if (item.shape.kind === "disc") return 0;
+  return item.shape.length === item.shape.width ? 4 : 2;
+}
+
+/** Points along the outline of `item`, frame pixels, less those in the areas left out. */
+function outlineOf(item: SceneItem, ignore: readonly VisionRegion[]): [number, number][] {
+  const [u, v] = toPixel(item.x, item.y);
+  const size = sizePx(item);
+  const a = (angleOnScreen(item.angle) * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const points: [number, number][] = [];
+  if (item.shape.kind === "disc") {
+    const r = size.length / 2;
+    for (let k = 0; k < 64; k++) points.push([u + r * Math.cos((k * Math.PI) / 32), v + r * Math.sin((k * Math.PI) / 32)]);
+  } else {
+    const [hl, hw] = [size.length / 2, size.width / 2];
+    const corners: [number, number][] = [
+      [-hl, -hw],
+      [hl, -hw],
+      [hl, hw],
+      [-hl, hw],
+    ];
+    corners.forEach(([x0, y0], k) => {
+      const [x1, y1] = corners[(k + 1) % 4];
+      for (let i = 0; i < 16; i++) {
+        const [x, y] = [x0 + ((x1 - x0) * i) / 16, y0 + ((y1 - y0) * i) / 16];
+        // Screen v grows downwards: a positive angle turns anticlockwise on the picture.
+        points.push([u + x * c + y * s, v - x * s + y * c]);
+      }
+    });
+  }
+  const left = (p: [number, number]) => ignore.some((r) => p[0] >= r.x && p[0] <= r.x + r.width && p[1] >= r.y && p[1] <= r.y + r.height);
+  return points.filter((p) => !left(p)).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+}
+
+function teach(job: VisionJob, box: TeachBox): TeachProposal {
   if (box.width < 6 || box.height < 6) fail("invalidArgument", "Draw a box around one part: this box is too small.");
   const [cu, cv] = [box.x + box.width / 2, box.y + box.height / 2];
   const inside = itemsOf(job, now())
@@ -628,6 +677,7 @@ function teach(job: VisionJob, box: { x: number; y: number; width: number; heigh
     };
     return { part, found: 0, quality: "poor" };
   }
+  if (box.by === "shape") return teachShape(job, box, inside.item, inside.at, base);
   const size = sizePx(inside.item);
   const part: VisionPart = {
     ...base,
@@ -641,6 +691,45 @@ function teach(job: VisionJob, box: { x: number; y: number; width: number; heigh
   };
   const found = find({ ...job, parts: [part] }).filter((f) => !f.unclear).length;
   return { part, found, quality: found > 0 ? "good" : "poor" };
+}
+
+/** The sample taught by its outline, as the core does it; the mock keeps no picture of it. */
+function teachShape(
+  job: VisionJob,
+  box: TeachBox,
+  item: SceneItem,
+  at: [number, number],
+  base: Pick<VisionPart, "id" | "name" | "color" | "tolerance" | "enabled">,
+): TeachProposal {
+  const scale = job.imageSize ? SCENE.width / job.imageSize[0] : 1;
+  const ignore = box.ignore ?? [];
+  const edges = outlineOf(item, ignore);
+  if (edges.length < 20) fail("invalidArgument", "No outline was found in this box: draw it around one part, with its edges inside.");
+  const size = sizePx(item);
+  const turns = turnsOf(item);
+  const angle = turns === 0 ? 0 : fold(angleOnScreen(item.angle));
+  const model: ShapeModel = {
+    sample: "",
+    pixel: 1 / scale,
+    area: { x: 0, y: 0, width: box.width, height: box.height },
+    ignore: ignore.map((r) => ({ ...r, x: r.x - box.x, y: r.y - box.y })),
+    contrast: 20,
+    centre: [at[0] - box.x, at[1] - box.y],
+    angle,
+    turns,
+  };
+  const part: VisionPart = {
+    ...base,
+    finder: { kind: "shape", minScore: 0.7 },
+    shape: turns === 0 ? "circle" : "any",
+    width: size.width / scale,
+    length: size.length / scale,
+    sizeMm: calibrated(cameraOf(job)) ? [size.width * SCENE.mmPerPx, size.length * SCENE.mmPerPx] : null,
+    taughtAt: { u: at[0] / scale, v: at[1] / scale, angle },
+    model,
+  };
+  const found = find({ ...job, parts: [part] }).filter((f) => !f.unclear).length;
+  return { part, found, quality: found === 0 ? "poor" : edges.length >= 60 ? "good" : "fair", edges };
 }
 
 function practice(belt: boolean): VisionJob {

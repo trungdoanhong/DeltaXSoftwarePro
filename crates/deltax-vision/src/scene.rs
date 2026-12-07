@@ -15,7 +15,71 @@ pub enum Shape {
     Disc(f64),
     /// Long side and short side, mm.
     Bar(f64, f64),
+    /// An L: long arm, short arm and the width of both, mm. Its box is centred on the item:
+    /// the long arm lies along the item's direction on its right-hand side, the short arm
+    /// stands at its back end. Front and back differ: a part to place facing one way.
+    Bracket(f64, f64, f64),
+    /// A plate, long side and short side, mm, with a round hole of the given diameter
+    /// halfway from its centre to its front end.
+    Tab(f64, f64, f64),
 }
+
+impl Shape {
+    /// How far inside the shape a point is, mm from its nearest edge (`along` the item's
+    /// direction and `across` it, from its centre); `None` outside.
+    pub fn depth(&self, along: f64, across: f64) -> Option<f64> {
+        let rect = |a: f64, b: f64, a0: f64, a1: f64, b0: f64, b1: f64| {
+            let d = (a - a0).min(a1 - a).min(b - b0).min(b1 - b);
+            (d >= 0.0).then_some(d)
+        };
+        match *self {
+            Shape::Disc(d) => {
+                let left = d / 2.0 - along.hypot(across);
+                (left >= 0.0).then_some(left)
+            }
+            Shape::Bar(l, w) => rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0),
+            Shape::Bracket(long, short, arm) => {
+                let (a0, b0) = (-long / 2.0, -short / 2.0);
+                let lying = rect(along, across, a0, long / 2.0, b0, b0 + arm);
+                let standing = rect(along, across, a0, a0 + arm, b0, short / 2.0);
+                match (lying, standing) {
+                    (Some(x), Some(y)) => Some(x.max(y)),
+                    (x, y) => x.or(y),
+                }
+            }
+            Shape::Tab(l, w, hole) => {
+                let plate = rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0)?;
+                let rim = (along - l / 4.0).hypot(across) - hole / 2.0;
+                (rim >= 0.0).then_some(plate.min(rim))
+            }
+        }
+    }
+
+    /// Farthest any of it is from its centre, mm.
+    pub fn reach(&self) -> f64 {
+        match *self {
+            Shape::Disc(d) => d / 2.0,
+            Shape::Bar(l, w) | Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => {
+                (l / 2.0).hypot(w / 2.0)
+            }
+        }
+    }
+
+    /// The colour at a point `depth` mm inside: brackets and tabs have a dark rim (the
+    /// edge of a sheet catches less light), which is all that shows of one the colour of
+    /// the table.
+    pub fn color_at(&self, color: [u8; 3], depth: f64) -> [u8; 3] {
+        match self {
+            Shape::Bracket(..) | Shape::Tab(..) if depth < RIM_MM => {
+                color.map(|c| (c as f64 * 0.62) as u8)
+            }
+            _ => color,
+        }
+    }
+}
+
+/// Width of the dark rim of brackets and tabs, mm.
+const RIM_MM: f64 = 0.6;
 
 /// The practice chessboard: inner corners across, down, and the square side in mm.
 pub const PRACTICE_BOARD: (u32, u32, f64) = (9, 6, 15.0);
@@ -45,6 +109,8 @@ pub struct Scene {
     /// Robot position under the middle of the picture, mm.
     pub centre: [f64; 2],
     pub items: Vec<SceneItem>,
+    /// Colour of the table.
+    table_color: [u8; 3],
     /// The empty table.
     table: Frame,
     /// The table and the parts, without the tool.
@@ -56,6 +122,9 @@ pub(crate) const BLUE: [u8; 3] = [44, 96, 206];
 pub(crate) const GREEN: [u8; 3] = [52, 168, 84];
 pub(crate) const WHITE: [u8; 3] = [232, 232, 226];
 const TABLE: [u8; 3] = [58, 60, 64];
+/// The table of the shapes practice, and its parts: 6 grey levels apart.
+const LIGHT_TABLE: [u8; 3] = [150, 152, 155];
+const SHEET: [u8; 3] = [156, 158, 161];
 const TOOL: [u8; 3] = [250, 204, 21];
 
 impl Default for Scene {
@@ -115,14 +184,57 @@ impl Scene {
             turn: 2.0,
             centre: [6.0, -4.0],
             items,
+            table_color: TABLE,
             table: Frame::filled(1, 1, TABLE),
             base: Frame::filled(1, 1, TABLE),
         };
-        scene.table = scene.draw_table();
-        let mut base = scene.table.clone();
-        scene.paint_items(&mut base, &scene.items);
-        scene.base = base;
+        scene.draw();
         scene
+    }
+
+    /// The practice camera over a light table with parts of nearly its colour that only
+    /// their outline tells apart: brackets (an L) and tabs (a plate with a hole off its
+    /// middle), turned every way, two brackets nested into each other. To practise finding
+    /// parts by their shape.
+    pub fn shapes() -> Self {
+        let item = |kind, shape, x, y, angle| SceneItem {
+            kind,
+            shape,
+            x,
+            y,
+            angle,
+            color: SHEET,
+            touching: false,
+        };
+        let bracket = Shape::Bracket(32.0, 20.0, 8.0);
+        let tab = Shape::Tab(30.0, 14.0, 6.0);
+        let items = vec![
+            item("Bracket", bracket, -60.0, 40.0, 0.0),
+            item("Bracket", bracket, -15.0, 45.0, 120.0),
+            item("Bracket", bracket, 35.0, 40.0, -35.0),
+            item("Bracket", bracket, 75.0, 30.0, -160.0),
+            item("Bracket", bracket, 15.0, -48.0, 10.0),
+            item("Bracket", bracket, 38.0, -46.0, 190.0),
+            item("Tab", tab, -60.0, -10.0, 90.0),
+            item("Tab", tab, -10.0, 0.0, 15.0),
+            item("Tab", tab, 40.0, -5.0, -100.0),
+            item("Tab", tab, -45.0, -50.0, 180.0),
+        ];
+        let mut scene = Self {
+            items,
+            table_color: LIGHT_TABLE,
+            ..Self::new()
+        };
+        scene.draw();
+        scene
+    }
+
+    /// Draw the table and the parts again (after changing them).
+    fn draw(&mut self) {
+        self.table = self.draw_table();
+        let mut base = self.table.clone();
+        self.paint_items(&mut base, &self.items);
+        self.base = base;
     }
 
     /// Robot position (mm) of a pixel.
@@ -225,11 +337,11 @@ impl Scene {
     }
 
     fn draw_table(&self) -> Frame {
-        let mut frame = Frame::filled(self.width, self.height, TABLE);
+        let mut frame = Frame::filled(self.width, self.height, self.table_color);
         let (w, h) = (self.width as f64, self.height as f64);
         for y in 0..self.height {
             for x in 0..self.width {
-                frame.set(x, y, lit(TABLE, x, y, w, h));
+                frame.set(x, y, lit(self.table_color, x, y, w, h));
             }
         }
         frame
@@ -238,20 +350,9 @@ impl Scene {
     fn paint_items(&self, frame: &mut Frame, items: &[SceneItem]) {
         for item in items {
             let (c, s) = (item.angle.to_radians().cos(), item.angle.to_radians().sin());
-            let reach = match item.shape {
-                Shape::Disc(d) => d / 2.0,
-                Shape::Bar(l, wd) => (l / 2.0).hypot(wd / 2.0),
-            };
-            self.paint(frame, item.x, item.y, reach, |dx, dy| {
-                let inside = match item.shape {
-                    Shape::Disc(d) => dx.hypot(dy) <= d / 2.0,
-                    Shape::Bar(l, wd) => {
-                        let along = dx * c + dy * s;
-                        let across = -dx * s + dy * c;
-                        along.abs() <= l / 2.0 && across.abs() <= wd / 2.0
-                    }
-                };
-                inside.then_some(item.color)
+            self.paint(frame, item.x, item.y, item.shape.reach(), |dx, dy| {
+                let depth = item.shape.depth(dx * c + dy * s, -dx * s + dy * c)?;
+                Some(item.shape.color_at(item.color, depth))
             });
         }
     }

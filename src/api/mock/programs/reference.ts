@@ -67,7 +67,7 @@ export const PRIMITIVES: PrimitiveSpec[] = [
     "Write a line to the Output pane. The message can be text or a value.",
     'logMessage("Row finished")'),
   primitive("detect", "detect(\"job\"[, \"list\"])", 1, 2, "GS1917",
-    "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle), .0.Type, .0.Label … for each part in pick order.",
+    "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order.",
     'detect("Practice", "Parts")'),
   primitive("readDetection", "readDetection(\"list\", index, \"item\")", 3, 3, "GS1917",
     "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label (and .Time, .Belt on a conveyor).",

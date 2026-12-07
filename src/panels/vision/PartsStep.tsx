@@ -3,7 +3,7 @@
 // object it reports becomes a part. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
-import type { ExternalState, Finder, TeachProposal, VisionFrame, VisionJob, VisionPart } from "../../api/types";
+import type { ExternalState, Finder, TeachBy, TeachProposal, VisionFrame, VisionJob, VisionPart } from "../../api/types";
 import { Collapsible } from "../../components/Collapsible";
 import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
@@ -33,6 +33,14 @@ interface Props {
   /** Take a picture now (and send it to the detector). */
   shoot: () => void;
   canShoot: boolean;
+  /** The sample of the proposal taught again: by its look or by its shape. */
+  teachBy: (by: TeachBy) => void;
+  /** The next box drawn is an area of the sample to leave out of its outline. */
+  leavingOut: boolean;
+  setLeavingOut: (on: boolean) => void;
+  /** How many areas of the sample are left out; clearing them teaches it again. */
+  leftOut: number;
+  clearLeftOut: () => void;
 }
 
 const QUALITY = { good: "ok", fair: "warn", poor: "bad" } as const;
@@ -40,6 +48,7 @@ const percent = (share: number) => Math.round(share * 100);
 
 export function PartsStep(props: Props) {
   const { job, scale, counts, proposal, teaching, setProposal, saveJob, saveJobNow, external, setExternal, frame, shoot, canShoot } = props;
+  const { teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut } = props;
   const t = useT();
   const detector = job.detector ?? null;
   const info = detector ? detectorFor(job, external) : null;
@@ -86,6 +95,12 @@ export function PartsStep(props: Props) {
           key={again ? `again-${again.id}` : "new"}
           proposal={proposal}
           again={again}
+          teaching={teaching}
+          teachBy={teachBy}
+          leavingOut={leavingOut}
+          setLeavingOut={setLeavingOut}
+          leftOut={leftOut}
+          clearLeftOut={clearLeftOut}
           onAdd={(name) => {
             if (again) saveJob({ ...job, parts: job.parts.map((p) => (p.id === again.id ? reteach(p, proposal.part) : p)) });
             else saveJob({ ...job, parts: [...job.parts, { ...proposal.part, name }] });
@@ -140,6 +155,7 @@ export function PartsStep(props: Props) {
                 ) : (
                   <span className="mono small">{t("vision.parts.size", { w: size.width, l: size.length, unit: size.unit })}</span>
                 )}
+                {part.finder.kind === "shape" ? <span className="chip">{t("vision.parts.byShape")}</span> : null}
                 {part.enabled ? (
                   <span className={counts.get(part.id) ? "chip ok" : "chip"}>{t("vision.parts.count", { n: counts.get(part.id) ?? 0 })}</span>
                 ) : null}
@@ -179,11 +195,19 @@ function ProposalCard(props: {
   proposal: TeachProposal;
   /** The part taught again, or null for a new part. */
   again: VisionPart | null;
+  teaching: boolean;
+  teachBy: (by: TeachBy) => void;
+  leavingOut: boolean;
+  setLeavingOut: (on: boolean) => void;
+  leftOut: number;
+  clearLeftOut: () => void;
   onAdd: (name: string) => void;
   onDiscard: () => void;
 }) {
   const t = useT();
-  const { proposal, again, onAdd, onDiscard } = props;
+  const { proposal, again, teaching, teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, onAdd, onDiscard } = props;
+  const byShape = proposal.part.finder.kind === "shape";
+  const turns = proposal.part.model?.turns ?? 1;
   const [name, setName] = useState(again?.name ?? proposal.part.name);
   return (
     <form
@@ -199,7 +223,41 @@ function ProposalCard(props: {
         <span className={`chip ${QUALITY[proposal.quality]}`}>{t(`vision.parts.quality.${proposal.quality}`)}</span>
       </div>
       <span className="small muted">{t("vision.parts.proposal.found", { n: proposal.found })}</span>
-      {proposal.quality === "poor" ? <p className="vis-note warn">{t("vision.parts.proposal.poorHint")}</p> : null}
+      <div className="row">
+        <span className="small">{t("vision.parts.findBy")}</span>
+        <Segmented<TeachBy>
+          label={t("vision.parts.findBy")}
+          value={byShape ? "shape" : "look"}
+          disabled={teaching}
+          options={[
+            { value: "look", label: t("vision.parts.findBy.look"), title: t("vision.parts.findBy.lookHint") },
+            { value: "shape", label: t("vision.parts.findBy.shape"), title: t("vision.parts.findBy.shapeHint") },
+          ]}
+          onChange={(by) => {
+            setLeavingOut(false);
+            teachBy(by);
+          }}
+        />
+      </div>
+      {byShape ? (
+        <>
+          <span className="small muted">{t(`vision.parts.turns.${turns}`)}</span>
+          <p className="vis-note">{t(leavingOut ? "vision.parts.leaveOut.draw" : "vision.parts.leaveOut.hint")}</p>
+          <div className="row">
+            <button type="button" className="btn sm" aria-pressed={leavingOut} disabled={teaching} onClick={() => setLeavingOut(!leavingOut)}>
+              {t("vision.parts.leaveOut")}
+            </button>
+            {leftOut > 0 ? (
+              <button type="button" className="btn ghost sm" disabled={teaching} onClick={clearLeftOut}>
+                {t("vision.parts.leaveOut.clear", { n: leftOut })}
+              </button>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+      {proposal.quality === "poor" ? (
+        <p className="vis-note warn">{t(byShape ? "vision.parts.proposal.poorShapeHint" : "vision.parts.proposal.poorHint")}</p>
+      ) : null}
       {again ? (
         <p className="vis-note">{t("vision.parts.again.keeps", { id: again.id })}</p>
       ) : (
@@ -228,6 +286,8 @@ function ProposalCard(props: {
 
 const COLOR: Finder = { kind: "color", hue: 0, hueTolerance: 15, saturationMin: 0.3, valueMin: 0.2 };
 const BRIGHT: Finder = { kind: "brightness", brighter: true, threshold: 0.5 };
+const SHAPE: Finder = { kind: "shape", minScore: 0.7 };
+const TURNS = [1, 2, 4, 0] as const;
 
 function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partial<VisionPart>) => void }) {
   const t = useT();
@@ -245,16 +305,20 @@ function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partia
         label={t("vision.parts.tolerance")}
         onCommit={(v) => v !== null && onChange({ tolerance: v / 100 })}
       />
-      <span className="label">{t("vision.parts.shape")}</span>
-      <Segmented
-        label={t("vision.parts.shape")}
-        value={part.shape}
-        options={[
-          { value: "any", label: t("vision.parts.shape.any") },
-          { value: "circle", label: t("vision.parts.shape.circle") },
-        ]}
-        onChange={(shape) => onChange({ shape })}
-      />
+      {finder.kind === "shape" ? null : (
+        <>
+          <span className="label">{t("vision.parts.shape")}</span>
+          <Segmented
+            label={t("vision.parts.shape")}
+            value={part.shape}
+            options={[
+              { value: "any", label: t("vision.parts.shape.any") },
+              { value: "circle", label: t("vision.parts.shape.circle") },
+            ]}
+            onChange={(shape) => onChange({ shape })}
+          />
+        </>
+      )}
       <span className="label">{t("vision.parts.finder")}</span>
       <Segmented
         label={t("vision.parts.finder")}
@@ -262,10 +326,42 @@ function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partia
         options={[
           { value: "color", label: t("vision.parts.finder.color") },
           { value: "brightness", label: t("vision.parts.finder.brightness") },
+          // Only a part taught by its outline has one to look for.
+          ...(part.model ? [{ value: "shape" as const, label: t("vision.parts.finder.shape") }] : []),
         ]}
-        onChange={(kind) => onChange({ finder: kind === "color" ? COLOR : BRIGHT })}
+        onChange={(kind) => onChange({ finder: kind === "color" ? COLOR : kind === "brightness" ? BRIGHT : SHAPE })}
       />
-      {finder.kind === "color" ? (
+      {finder.kind === "shape" && part.model ? (
+        <>
+          <span className="label">{t("vision.parts.minScore")}</span>
+          <CommitNumber
+            value={percent(finder.minScore)}
+            min={30}
+            max={99}
+            unit="%"
+            width="80px"
+            label={t("vision.parts.minScore")}
+            onCommit={(v) => v !== null && set({ minScore: v / 100 })}
+          />
+          <span className="label">{t("vision.parts.turns")}</span>
+          <select
+            className="select"
+            value={part.model.turns}
+            aria-label={t("vision.parts.turns")}
+            title={t(`vision.parts.turns.${part.model.turns}`)}
+            onChange={(e) => {
+              const turns = Number(e.target.value);
+              onChange({ model: { ...part.model!, turns }, shape: turns === 0 ? "circle" : "any" });
+            }}
+          >
+            {TURNS.map((n) => (
+              <option key={n} value={n}>
+                {t(`vision.parts.turns.short.${n}`)}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : finder.kind === "color" ? (
         <>
           <span className="label">{t("vision.parts.hue")}</span>
           <div className="row">
@@ -279,7 +375,7 @@ function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partia
           <span className="label">{t("vision.parts.value")}</span>
           <CommitNumber value={percent(finder.valueMin)} min={0} max={100} unit="%" width="80px" label={t("vision.parts.value")} onCommit={(v) => v !== null && set({ valueMin: v / 100 })} />
         </>
-      ) : finder.kind === "external" ? null : (
+      ) : finder.kind === "external" || finder.kind === "shape" ? null : (
         <>
           <span className="label">{t("vision.parts.brighter")}</span>
           <Segmented

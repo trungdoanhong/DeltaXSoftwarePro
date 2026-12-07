@@ -4,7 +4,7 @@
 
 use deltax_contract::*;
 use deltax_vision::scene::Shape;
-use deltax_vision::{VisionService, SIM_CAMERA};
+use deltax_vision::{VisionService, SIM_CAMERA, SIM_SHAPES_CAMERA};
 
 /// Largest distance between a found part and where it really is, mm (a pixel is 0.25 mm).
 const TOLERANCE_MM: f64 = 0.3;
@@ -43,16 +43,13 @@ fn parts_are_found_where_they_are() {
         }
         kinds.push(item.kind);
         let [u, v] = scene.to_pixel(item.x, item.y);
-        let half = match item.shape {
-            Shape::Disc(d) => d / 2.0,
-            Shape::Bar(l, w) => (l / 2.0).hypot(w / 2.0),
-        } / scene.mm_per_px
-            + 8.0;
+        let half = item.shape.reach() / scene.mm_per_px + 8.0;
         let sample = TeachBox {
             x: (u - half).round(),
             y: (v - half).round(),
             width: (2.0 * half).round(),
             height: (2.0 * half).round(),
+            ..Default::default()
         };
         let proposal = vision.teach(&job.id, sample, None).unwrap();
         assert_ne!(
@@ -136,6 +133,7 @@ fn parts_are_found_where_they_are() {
         let (length, width) = match item.shape {
             Shape::Disc(d) => (d, d),
             Shape::Bar(l, w) => (l, w),
+            Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => (l, w),
         };
         let size_off = (found.length_mm.unwrap() - length)
             .abs()
@@ -211,4 +209,176 @@ fn a_smaller_picture_of_the_same_camera_keeps_the_calibration() {
             .fold(f64::INFINITY, f64::min);
         assert!(off < 0.6, "{}: {off:.3} mm off at half size", item.kind);
     }
+}
+
+/// Largest error of the way a part found by its shape faces, degrees.
+const TOLERANCE_TURN_DEG: f64 = 0.5;
+
+fn fold_turn(degrees: f64) -> f64 {
+    let a = degrees.rem_euclid(360.0);
+    if a > 180.0 {
+        a - 360.0
+    } else {
+        a
+    }
+}
+
+#[test]
+fn parts_the_colour_of_the_table_are_found_by_their_outline_facing_their_way() {
+    let vision = VisionService::new();
+    let scene = vision.shapes_scene();
+    let job = vision
+        .save_job(VisionJob {
+            name: "Shapes".into(),
+            camera: Some(SIM_SHAPES_CAMERA.into()),
+            ..VisionJob::default()
+        })
+        .unwrap();
+    // Calibrated by clicking the tool to the nearest pixel, as in the test above.
+    let points = [
+        [-70.0, -45.0],
+        [70.0, -45.0],
+        [70.0, 50.0],
+        [-70.0, 50.0],
+        [0.0, 0.0],
+    ]
+    .iter()
+    .map(|&robot| {
+        let [u, v] = scene.to_pixel(robot[0], robot[1]);
+        CalibrationPoint {
+            image: [u.round(), v.round()],
+            robot,
+            ..Default::default()
+        }
+    })
+    .collect();
+    vision
+        .set_calibration(
+            SIM_SHAPES_CAMERA,
+            Calibration {
+                points,
+                ..Calibration::default()
+            },
+        )
+        .unwrap();
+    vision
+        .frame(&job.id, FrameOptions::default(), None)
+        .unwrap();
+
+    // By colour or brightness the parts cannot be told from the table…
+    let first = |kind: &str| *scene.items.iter().find(|i| i.kind == kind).unwrap();
+    let box_around = |item: &deltax_vision::scene::SceneItem, by: Option<TeachBy>| {
+        let [u, v] = scene.to_pixel(item.x, item.y);
+        let half = item.shape.reach() / scene.mm_per_px + 8.0;
+        TeachBox {
+            x: (u - half).round(),
+            y: (v - half).round(),
+            width: (2.0 * half).round(),
+            height: (2.0 * half).round(),
+            by,
+            ..Default::default()
+        }
+    };
+    let look = vision
+        .teach(
+            &job.id,
+            box_around(&first("Bracket"), Some(TeachBy::Look)),
+            None,
+        )
+        .unwrap();
+    assert_eq!(look.quality, TeachQuality::Poor, "{look:?}");
+
+    // …so a box drawn around one teaches it by its outline.
+    for kind in ["Bracket", "Tab"] {
+        let item = first(kind);
+        let proposal = vision
+            .teach(&job.id, box_around(&item, None), None)
+            .unwrap();
+        assert!(
+            matches!(proposal.part.finder, Finder::Shape { .. }),
+            "{kind}: {:?}",
+            proposal.part.finder
+        );
+        let model = proposal.part.model.as_ref().unwrap();
+        assert_eq!(model.turns, 1, "{kind}: front and back differ");
+        assert_eq!(proposal.quality, TeachQuality::Good, "{kind}");
+        let all = scene.items.iter().filter(|i| i.kind == kind).count() as u32;
+        assert_eq!(proposal.found, all, "{kind}");
+        assert!(!proposal.edges.is_empty());
+        let mut edited = vision.job(&job.id).unwrap();
+        edited.parts.push(VisionPart {
+            name: kind.to_string(),
+            ..proposal.part
+        });
+        vision.save_job(edited).unwrap();
+    }
+
+    let frame = vision
+        .frame(&job.id, FrameOptions::default(), None)
+        .unwrap();
+    let detection = vision.detect("Shapes", None).unwrap();
+    assert_eq!(
+        detection.parts.len(),
+        scene.items.len(),
+        "{:?}",
+        detection.parts
+    );
+    assert_eq!(detection.unclear, 0);
+
+    let (mut worst, mut worst_turn) = (0.0f64, 0.0f64);
+    // The angle of the part each kind was taught on: every other one faces its own way
+    // from there, as far as it is turned from that one.
+    let taught = |kind: &str| {
+        let item = first(kind);
+        let found = detection
+            .parts
+            .iter()
+            .find(|p| (p.x.unwrap() - item.x).hypot(p.y.unwrap() - item.y) < 2.0)
+            .unwrap();
+        (found.angle_robot.unwrap(), item.angle)
+    };
+    for item in &scene.items {
+        let found = detection
+            .parts
+            .iter()
+            .min_by(|a, b| {
+                let d = |p: &&FoundPart| (p.x.unwrap() - item.x).hypot(p.y.unwrap() - item.y);
+                d(a).total_cmp(&d(b))
+            })
+            .unwrap();
+        assert_eq!(found.name, item.kind);
+        let off = (found.x.unwrap() - item.x).hypot(found.y.unwrap() - item.y);
+        assert!(
+            off < TOLERANCE_MM,
+            "{} at {},{}: {off:.3} mm off",
+            item.kind,
+            item.x,
+            item.y
+        );
+        worst = worst.max(off);
+        assert_eq!(found.angle_period, Some(360.0));
+        let (sample_found, sample_true) = taught(item.kind);
+        let turn =
+            fold_turn((found.angle_robot.unwrap() - sample_found) - (item.angle - sample_true))
+                .abs();
+        assert!(
+            turn < TOLERANCE_TURN_DEG,
+            "{} at {},{}: {turn:.2}° off",
+            item.kind,
+            item.x,
+            item.y
+        );
+        worst_turn = worst_turn.max(turn);
+        let (length, width) = match item.shape {
+            Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => (l, w),
+            _ => unreachable!(),
+        };
+        assert!((found.length_mm.unwrap() - length).abs() < 1.0, "{found:?}");
+        assert!((found.width_mm.unwrap() - width).abs() < 1.0, "{found:?}");
+    }
+    eprintln!(
+        "shapes: {} parts, worst {worst:.3} mm, {worst_turn:.3}°, {:.0} ms for the picture",
+        detection.parts.len(),
+        frame.took_ms
+    );
 }

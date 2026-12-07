@@ -5,7 +5,7 @@
 import { IconAlertTriangle, IconCamera, IconCheck, IconEye, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import type { TeachBox, TeachProposal, VisionJob, VisionRegion } from "../../api/types";
+import type { TeachBox, TeachBy, TeachProposal, VisionJob, VisionRegion } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
@@ -48,6 +48,9 @@ export function VisionPanel(_props: PanelProps) {
   const [drawing, setDrawing] = useState(false);
   const [proposal, setProposal] = useState<TeachProposal | null>(null);
   const [teaching, setTeaching] = useState(false);
+  // The sample of the proposal shown, as it was taught: teaching it again starts from it.
+  const [sample, setSample] = useState<TeachBox | null>(null);
+  const [leavingOut, setLeavingOut] = useState(false);
   const [pending, setPending] = useState<[number, number] | null>(null);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -93,6 +96,8 @@ export function VisionPanel(_props: PanelProps) {
   useEffect(() => {
     setDrawing(false);
     setProposal(null);
+    setSample(null);
+    setLeavingOut(false);
     setPending(null);
     setSure(false);
     const current = vision.state?.jobs.find((j) => j.id === jobId);
@@ -196,13 +201,34 @@ export function VisionPanel(_props: PanelProps) {
       });
       return;
     }
+    // A box drawn while leaving out: an area of the sample whose edges are not the part.
+    if (leavingOut && sample && proposal) {
+      setLeavingOut(false);
+      await teach({ ...sample, ignore: [...(sample.ignore ?? []), box] });
+      return;
+    }
+    await teach(box);
+  };
+  const teach = async (box: TeachBox) => {
     setTeaching(true);
     try {
       setProposal(await api.visionTeach(job.id, box));
+      setSample(box);
     } catch (e) {
       ui.toastError(e);
     } finally {
       setTeaching(false);
+    }
+  };
+  // The sample taught again by its look or by its shape; its left-out areas only count by shape.
+  const teachBy = (by: TeachBy) => {
+    if (sample) void teach({ ...sample, by, ignore: by === "shape" ? sample.ignore : [] });
+  };
+  const changeProposal = (next: TeachProposal | null) => {
+    setProposal(next);
+    if (!next) {
+      setSample(null);
+      setLeavingOut(false);
     }
   };
 
@@ -308,6 +334,9 @@ export function VisionPanel(_props: PanelProps) {
                 corners={corners}
                 pending={step === "calibration" ? pending : null}
                 mode={mode}
+                outline={step === "parts" ? (proposal?.edges ?? []) : []}
+                leftOut={step === "parts" && proposal ? (sample?.ignore ?? []) : []}
+                leaving={step === "parts" && leavingOut}
                 size={size}
                 onBox={(box) => void onBox(box)}
                 onPoint={setPending}
@@ -356,7 +385,7 @@ export function VisionPanel(_props: PanelProps) {
               counts={counts.byPart}
               proposal={proposal}
               teaching={teaching}
-              setProposal={setProposal}
+              setProposal={changeProposal}
               saveJob={saveJob}
               saveJobNow={vision.saveJob}
               external={external}
@@ -364,6 +393,11 @@ export function VisionPanel(_props: PanelProps) {
               frame={frame}
               shoot={picture.shoot}
               canShoot={Boolean(job.camera)}
+              teachBy={teachBy}
+              leavingOut={leavingOut}
+              setLeavingOut={setLeavingOut}
+              leftOut={sample?.ignore?.length ?? 0}
+              clearLeftOut={() => sample && void teach({ ...sample, ignore: [] })}
             />
           ) : step === "calibration" ? (
             job.camera ? (

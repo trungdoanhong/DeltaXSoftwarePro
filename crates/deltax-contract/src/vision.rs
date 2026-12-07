@@ -309,6 +309,11 @@ pub enum Finder {
     /// By brightness (0–1): brighter, or darker, than the threshold.
     #[serde(rename_all = "camelCase")]
     Brightness { brighter: bool, threshold: f64 },
+    /// By its outline: the edges of the sample it was taught with (`VisionPart::model`),
+    /// looked for turned any way, whatever its colour or the light. `min_score` (0–1): the
+    /// share of the outline that must be seen for a part to count.
+    #[serde(rename_all = "camelCase")]
+    Shape { min_score: f64 },
     /// By the job's external detector: the objects it reports with this `type` (the
     /// detector's own class number, e.g. a YOLO class). Only in a job with a `detector`.
     External {
@@ -364,6 +369,37 @@ pub struct VisionPart {
     pub taught_at: Option<TaughtAt>,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// The outline of a part found by its shape (`Finder::Shape`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ShapeModel>,
+}
+
+/// The outline a part found by its shape was taught with: the sample itself, so the outline
+/// can be worked out again at any size, and what of it counts.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ShapeModel {
+    /// The sample as it was taught: a grey PNG, base64. A little larger than the box drawn.
+    pub sample: String,
+    /// Size of one sample pixel in pixels of the job's image (`VisionJob::image_size`): 1,
+    /// or more when a large sample was kept smaller.
+    pub pixel: f64,
+    /// The box drawn around the part, sample pixels: only edges inside it are the outline.
+    pub area: VisionRegion,
+    /// Areas of the sample whose edges are left out (a neighbour, a mark on the table),
+    /// sample pixels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignore: Vec<VisionRegion>,
+    /// Edges weaker than this are not part of the outline: grey levels across the edge.
+    pub contrast: f64,
+    /// The part's position: the middle of the box around its outline, sample pixels.
+    pub centre: [f64; 2],
+    /// Direction of the sample's long side, degrees (−90, 90], counter-clockwise on screen.
+    /// A part found lying as the sample did has this angle; turned, the angle turns with it.
+    pub angle: f64,
+    /// How many times in one turn the part looks the same: 1 (front and back differ), 2
+    /// (the same after half a turn), 4 (after a quarter turn), 0 (round: no direction).
+    pub turns: u32,
 }
 
 fn yes() -> bool {
@@ -588,11 +624,18 @@ pub struct FoundPart {
     /// Short and long side, pixels of the frame.
     pub width: f64,
     pub length: f64,
-    /// Direction of the long side in the image, degrees (−90, 90], counter-clockwise as
-    /// seen on screen. `None` for round parts. An axis, not a front/back direction; for a
-    /// square, the direction of one of its sides.
+    /// Direction of the long side in the image, degrees, counter-clockwise as seen on
+    /// screen. `None` for round parts. Found by colour, brightness or a detector: an axis in
+    /// (−90, 90], not a front/back direction; for a square, the direction of one of its
+    /// sides. Found by its shape: the way the sample's long side pointed, turned with the
+    /// part, in (−180, 180] (see `angle_period`).
     #[serde(default)]
     pub angle: Option<f64>,
+    /// The angle repeats every this many degrees: 360 for a part found by its shape whose
+    /// front and back differ, 180 when it looks the same after half a turn, 90 after a
+    /// quarter. The angle is then in (−period / 2, period / 2]. `None`: 180, an axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle_period: Option<f64>,
     /// 0–1: how well the size fits.
     pub score: f64,
     /// 0–1: how sure the external detector is. 1 for parts the app finds itself.
@@ -610,7 +653,8 @@ pub struct FoundPart {
     pub width_mm: Option<f64>,
     #[serde(default)]
     pub length_mm: Option<f64>,
-    /// Direction of the long side in robot coordinates, degrees from +X towards +Y.
+    /// Direction of the long side in robot coordinates, degrees from +X towards +Y, in the
+    /// same range as `angle` (`angle_period`).
     #[serde(default)]
     pub angle_robot: Option<f64>,
 }
@@ -712,13 +756,30 @@ pub enum IgnoredWhy {
 }
 
 /// A box drawn around one sample part, frame pixels.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TeachBox {
     pub x: f64,
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// How the part is to be found. `None`: by its look (colour or brightness) when it
+    /// stands out from the table, else by its shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<TeachBy>,
+    /// For a part found by its shape: areas inside the box whose edges are not the part,
+    /// frame pixels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignore: Vec<VisionRegion>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TeachBy {
+    /// Colour or brightness, whichever tells it from the table better.
+    Look,
+    /// Its outline.
+    Shape,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -741,6 +802,10 @@ pub struct TeachProposal {
     /// How many parts like the sample are on the picture.
     pub found: u32,
     pub quality: TeachQuality,
+    /// For a part found by its shape: points of the outline taught, frame pixels (at most a
+    /// few hundred), to show which edges it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edges: Vec<[f64; 2]>,
 }
 
 /// What a program gets from one `detect`: the parts that may be picked, in pick order.

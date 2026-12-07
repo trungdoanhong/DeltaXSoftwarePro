@@ -261,6 +261,22 @@
   stroke: var(--accent);
   stroke-width: 1.5;
 }
+/* The outline taught by shape: bright dots with a dark rim, readable on any part. */
+.vis-outline {
+  fill: none;
+  stroke: #22d3ee;
+  stroke-width: 3;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+/* An area of the sample left out of its outline. */
+.vis-left-out,
+.vis-draft.vis-left-out {
+  fill: rgba(239, 68, 68, 0.18);
+  stroke: #ef4444;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
 .vis-pic-note {
   position: absolute;
   inset: auto var(--gap-sm) var(--gap-sm);

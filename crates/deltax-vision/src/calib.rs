@@ -162,10 +162,16 @@ impl Mapping {
 
     /// The robot direction of image direction `degrees` at `p` (see [`angle_robot`]).
     pub fn angle_robot(&self, p: [f64; 2], degrees: f64) -> f64 {
+        crate::detect::fold_angle(self.direction_robot(p, degrees))
+    }
+
+    /// The robot direction (degrees from +X towards +Y, in (−180, 180]) of the image
+    /// direction `degrees` at `p`: a way to point, not only an axis.
+    pub fn direction_robot(&self, p: [f64; 2], degrees: f64) -> f64 {
         let (du, dv) = image_direction(degrees);
         let j = self.jacobian(p);
         let (dx, dy) = (j[0][0] * du + j[0][1] * dv, j[1][0] * du + j[1][1] * dv);
-        crate::detect::fold_angle(dy.atan2(dx).to_degrees())
+        crate::shape::fold(dy.atan2(dx).to_degrees(), 360.0)
     }
 }
 

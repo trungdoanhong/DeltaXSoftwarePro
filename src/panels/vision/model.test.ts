@@ -259,6 +259,19 @@ describe("vision job helpers", () => {
     });
   });
 
+  it("teaching again by shape takes the new outline and keeps how closely it must match", () => {
+    const model = { sample: "", pixel: 1, area: { x: 0, y: 0, width: 80, height: 80 }, contrast: 20, centre: [40, 40] as [number, number], angle: 10, turns: 1 };
+    const old = part({ id: 2, name: "Bracket", finder: { kind: "shape", minScore: 0.8 }, model: { ...model, turns: 2 } });
+    const proposal = part({ id: 5, finder: { kind: "shape", minScore: 0.7 }, model, width: 30, length: 60, taughtAt: { u: 1, v: 2, angle: 10 } });
+    const again = reteach(old, proposal);
+    expect(again.finder).toEqual({ kind: "shape", minScore: 0.8 });
+    expect(again.model).toEqual(model);
+    expect([again.id, again.name, again.width]).toEqual([2, "Bracket", 30]);
+    // Taught again by its look: the look measured, no outline.
+    const look = part({ finder: { kind: "brightness", brighter: true, threshold: 0.6 } });
+    expect(reteach(old, look)).toMatchObject({ finder: look.finder, model: null });
+  });
+
   it("writes the lines a program uses", () => {
     const job = { ...emptyJob("Bolts"), output: { list: "Found", order: "byX" as const, maxParts: null } };
     expect(detectLine(job)).toBe('detect("Bolts", "Found")');

@@ -271,6 +271,7 @@ async fn vision_follows_the_project_and_ai_needs_permission_to_change_it() {
                 y: disc.v - 55.0,
                 width: 110.0,
                 height: 110.0,
+                ..Default::default()
             },
         )
         .await

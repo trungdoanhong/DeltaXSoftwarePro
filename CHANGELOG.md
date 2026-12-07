@@ -20,6 +20,13 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   three corners, a tilted sheet followed point by point; one to three pens, the robot
   waiting over the corner of the sheet while you change the pen; a preview, the ink and the
   time, then one program in the editor.
+- **Vision: find parts by their shape.** In the Parts step, set **Find by** to **Shape** in
+  the proposal: the app teaches the part's outline (drawn on the picture) and finds it
+  whatever its colour and the light, at any turn, touching another part or partly hidden.
+  Its direction `A` is given over a whole turn (−180° to 180°) when it looks different every
+  way round, so a program can put every part down facing one way. **Leave out an area**
+  drops edges that are not the part; Fine-tune sets how much of the outline must match. A
+  new practice camera, **Practice shapes**, shows grey parts on a grey table to try it.
 - **Workspace view: the robot in 3D** (button **3D**, Delta X 2 and Delta X 3). The robot
   is drawn from its CAD, with its real arms, rods and platform, posed where it is now and
   moving with it, inside its reach and with the taught points. Drag to turn the view, wheel

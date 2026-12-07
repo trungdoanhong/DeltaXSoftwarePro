@@ -210,6 +210,7 @@ fn sides(item: &SceneItem) -> (f64, f64) {
     match item.shape {
         Shape::Disc(d) => (d, d),
         Shape::Bar(l, w) => (l, w),
+        Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => (l, w),
     }
 }
 
@@ -546,6 +547,7 @@ fn a_job_finds_its_parts_one_way() {
         y: 100.0,
         width: 40.0,
         height: 40.0,
+        ..Default::default()
     };
     assert!(vision.teach(&job.name, sample, None).is_err());
     // The project keeps the detector.

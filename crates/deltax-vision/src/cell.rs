@@ -133,21 +133,15 @@ pub struct Patch {
 
 impl Patch {
     fn reach(&self) -> f64 {
-        match self.shape {
-            Shape::Disc(d) => d / 2.0,
-            Shape::Bar(l, w) => (l / 2.0).hypot(w / 2.0),
-        }
+        self.shape.reach()
     }
 
-    fn holds(&self, p: [f64; 2]) -> bool {
+    /// The colour of the patch at world point `p`; `None` off it.
+    fn color_at(&self, p: [f64; 2]) -> Option<[u8; 3]> {
         let (dx, dy) = (p[0] - self.centre[0], p[1] - self.centre[1]);
-        match self.shape {
-            Shape::Disc(d) => dx.hypot(dy) <= d / 2.0,
-            Shape::Bar(l, w) => {
-                let (c, s) = (self.angle.to_radians().cos(), self.angle.to_radians().sin());
-                (dx * c + dy * s).abs() <= l / 2.0 && (-dx * s + dy * c).abs() <= w / 2.0
-            }
-        }
+        let (c, s) = (self.angle.to_radians().cos(), self.angle.to_radians().sin());
+        let depth = self.shape.depth(dx * c + dy * s, -dx * s + dy * c)?;
+        Some(self.shape.color_at(self.color, depth))
     }
 }
 
@@ -210,26 +204,29 @@ impl View {
         let y1 = (v1 + 2.0).ceil().min(h - 1.0) as u32;
         for py in y0..=y1 {
             for px in x0..=x1 {
-                let mut hits = 0u32;
+                let (mut sum, mut hits) = ([0u32; 3], 0u32);
                 for sy in 0..3 {
                     for sx in 0..3 {
                         let (u, v) = (
                             px as f64 + (sx as f64 - 1.0) / 3.0,
                             py as f64 + (sy as f64 - 1.0) / 3.0,
                         );
-                        if self
+                        let color = self
                             .camera
                             .on_plane(u, v, patch.z)
-                            .is_some_and(|p| patch.holds(p))
-                        {
+                            .and_then(|p| patch.color_at(p));
+                        if let Some(color) = color {
                             hits += 1;
+                            for k in 0..3 {
+                                sum[k] += color[k] as u32;
+                            }
                         }
                     }
                 }
                 if hits == 0 {
                     continue;
                 }
-                let over = lit(patch.color, px, py, w, h);
+                let over = lit(sum.map(|v| (v / hits) as u8), px, py, w, h);
                 let under = frame.pixel(px, py);
                 let mix =
                     |k: usize| ((over[k] as u32 * hits + under[k] as u32 * (9 - hits)) / 9) as u8;

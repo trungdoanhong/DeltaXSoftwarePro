@@ -105,6 +105,27 @@ describe("mock vision slice", () => {
     await api.visionDeleteJob(job.id);
   });
 
+  it("teaches a part by its shape, its outline drawn and areas of it left out", async () => {
+    const job = await api.visionSaveJob(blank("t-shape"));
+    const [u, v] = toPixel(-20, 12);
+    const box = { x: u - 80, y: v - 80, width: 160, height: 160 };
+    const proposal = await api.visionTeach(job.id, { ...box, by: "shape" });
+    expect(proposal.part.finder).toEqual({ kind: "shape", minScore: 0.7 });
+    // A bar looks the same after half a turn; a colour does not matter, its outline does.
+    expect(proposal.part.model?.turns).toBe(2);
+    expect(proposal.found).toBe(3);
+    expect(proposal.edges?.length).toBeGreaterThan(20);
+    const left = await api.visionTeach(job.id, { ...box, by: "shape", ignore: [{ x: u - 80, y: v - 80, width: 80, height: 160 }] });
+    expect(left.edges!.length).toBeLessThan(proposal.edges!.length);
+    expect(left.part.model?.ignore).toHaveLength(1);
+    // Found by its shape, with its direction known to its half turn.
+    const saved = await api.visionSaveJob({ ...job, parts: [proposal.part] });
+    const seen = mockDetect(saved.id);
+    expect(seen.parts.length).toBe(3);
+    expect(seen.parts.every((p) => p.anglePeriod === 180)).toBe(true);
+    await api.visionDeleteJob(job.id);
+  });
+
   it("refuses jobs it cannot use and detection without robot positions", async () => {
     expect((await rejection(api.visionSaveJob(blank("  ")))).code).toBe("invalidArgument");
     const bad = { ...blank("t-bad"), output: { list: "my list", order: "byX" as const, maxParts: null } };

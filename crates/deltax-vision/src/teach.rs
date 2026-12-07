@@ -1,12 +1,14 @@
 //! Teaching a part from one sample: the user draws a box around it, the app works out how
-//! to tell it from the table (by colour or by brightness), how big it is and whether it is
-//! round — and says how well that works on this picture.
+//! to tell it from the table (by colour or by brightness, or by its outline when it looks
+//! like the table), how big it is and whether it is round — and says how well that works
+//! on this picture.
 
-use crate::detect::{blobs, find_part, job_scale, mask, matches, Blob, Window};
+use crate::detect::{blobs, find_part, find_shape, job_scale, mask, matches, Blob, Window};
 use crate::frame::{hsv, luma, Frame};
+use crate::shape;
 use deltax_contract::{
-    Error, Finder, PartShape, Result, TaughtAt, TeachBox, TeachProposal, TeachQuality, VisionJob,
-    VisionPart,
+    Error, Finder, PartShape, Result, TaughtAt, TeachBox, TeachBy, TeachProposal, TeachQuality,
+    VisionJob, VisionPart,
 };
 
 /// Outline colours of new parts, in turn.
@@ -14,8 +16,91 @@ const COLORS: [&str; 6] = [
     "#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#14b8a6", "#a855f7",
 ];
 
-/// What the sample inside `sample` (frame pixels) looks like as a part of `job`.
+/// Share of its outline a part found by its shape must show, unless the user says other.
+pub const MIN_SCORE: f64 = 0.7;
+
+/// What the sample inside `sample` (frame pixels) is as a part of `job`: found the way
+/// `sample.by` says; without, by its look when it stands out from the table, else by its
+/// outline.
 pub fn propose(frame: &Frame, job: &VisionJob, sample: TeachBox) -> Result<TeachProposal> {
+    match sample.by {
+        Some(TeachBy::Look) => propose_look(frame, job, &sample),
+        Some(TeachBy::Shape) => propose_shape(frame, job, &sample),
+        None => {
+            let look = propose_look(frame, job, &sample)?;
+            if look.quality != TeachQuality::Poor {
+                return Ok(look);
+            }
+            match propose_shape(frame, job, &sample) {
+                Ok(outline) if outline.found > 0 => Ok(outline),
+                _ => Ok(look),
+            }
+        }
+    }
+}
+
+/// The sample found by its outline.
+fn propose_shape(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<TeachProposal> {
+    let inside = clip(frame, sample.x, sample.y, sample.width, sample.height)
+        .filter(|w| w.width() >= 12 && w.height() >= 12)
+        .ok_or_else(|| Error::invalid("Draw a box around one part: this box is too small."))?;
+    let taught = shape::teach(frame, inside, &sample.ignore)?;
+    let scale = job_scale(frame, job);
+    let mut model = taught.model;
+    // Kept in pixels of the job's image, like every size of a part.
+    model.pixel /= scale;
+    let turns = model.turns;
+    let mut part = new_part(job);
+    part.finder = Finder::Shape {
+        min_score: MIN_SCORE,
+    };
+    part.shape = if turns == 0 {
+        PartShape::Circle
+    } else {
+        PartShape::Any
+    };
+    part.width = taught.width / scale;
+    part.length = taught.length / scale;
+    part.taught_at = Some(TaughtAt {
+        u: taught.centre[0] / scale,
+        v: taught.centre[1] / scale,
+        angle: model.angle,
+    });
+    part.model = Some(model);
+    let window = Window::of(frame, job.region.as_ref(), scale);
+    let found = find_shape(frame, &part, window, scale, MIN_SCORE)
+        .iter()
+        .filter(|f| f.unclear.is_none())
+        .count() as u32;
+    // An outline of a few dozen points places a part well; fewer is a faint or tiny one.
+    let quality = match (found, taught.edges.len()) {
+        (0, _) => TeachQuality::Poor,
+        (_, n) if n >= 60 => TeachQuality::Good,
+        _ => TeachQuality::Fair,
+    };
+    Ok(TeachProposal {
+        part,
+        found,
+        quality,
+        edges: taught.edges,
+    })
+}
+
+/// A part of `job` with the next number and colour, to fill in.
+fn new_part(job: &VisionJob) -> VisionPart {
+    let id = job.parts.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+    VisionPart {
+        id,
+        name: format!("Part {id}"),
+        color: COLORS[(id as usize + COLORS.len() - 1) % COLORS.len()].to_string(),
+        tolerance: 0.25,
+        enabled: true,
+        ..VisionPart::default()
+    }
+}
+
+/// The sample found by its colour or its brightness.
+fn propose_look(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<TeachProposal> {
     let inside = clip(frame, sample.x, sample.y, sample.width, sample.height)
         .filter(|w| w.width() >= 6 && w.height() >= 6)
         .ok_or_else(|| Error::invalid("Draw a box around one part: this box is too small."))?;
@@ -84,11 +169,7 @@ pub fn propose(frame: &Frame, job: &VisionJob, sample: TeachBox) -> Result<Teach
             },
         },
     };
-    let id = job.parts.iter().map(|p| p.id).max().unwrap_or(0) + 1;
     let part = VisionPart {
-        id,
-        name: format!("Part {id}"),
-        color: COLORS[(id as usize + COLORS.len() - 1) % COLORS.len()].to_string(),
         finder,
         shape: if round {
             PartShape::Circle
@@ -97,10 +178,8 @@ pub fn propose(frame: &Frame, job: &VisionJob, sample: TeachBox) -> Result<Teach
         },
         width: width / scale,
         length: length / scale,
-        tolerance: 0.25,
-        size_mm: None,
         taught_at: Some(taught_at),
-        enabled: true,
+        ..new_part(job)
     };
     let window = Window::of(frame, job.region.as_ref(), scale);
     let found = find_part(frame, &part, window, scale, None)
@@ -117,6 +196,7 @@ pub fn propose(frame: &Frame, job: &VisionJob, sample: TeachBox) -> Result<Teach
         part,
         found,
         quality,
+        edges: Vec::new(),
     })
 }
 
@@ -302,6 +382,7 @@ mod tests {
             y: 50.0,
             width: 40.0,
             height: 40.0,
+            ..Default::default()
         };
         let proposal = propose(&frame, &job(), sample).unwrap();
         assert!(
@@ -339,6 +420,7 @@ mod tests {
             y: 74.0,
             width: 72.0,
             height: 36.0,
+            ..Default::default()
         };
         let proposal = propose(&frame, &job, sample).unwrap();
         assert!(matches!(
@@ -371,6 +453,7 @@ mod tests {
             y: 100.0,
             width: 40.0,
             height: 40.0,
+            ..Default::default()
         };
         let proposal = propose(&frame, &job(), sample).unwrap();
         assert_eq!(proposal.quality, TeachQuality::Poor);
@@ -379,6 +462,7 @@ mod tests {
             y: 10.0,
             width: 3.0,
             height: 3.0,
+            ..Default::default()
         };
         assert!(propose(&frame, &job(), tiny).is_err());
     }
@@ -393,6 +477,7 @@ mod tests {
             y: 160.0,
             width: 80.0,
             height: 80.0,
+            ..Default::default()
         };
         let proposal = propose(&frame, &job(), sample).unwrap();
         assert!(

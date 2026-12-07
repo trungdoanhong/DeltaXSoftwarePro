@@ -662,9 +662,39 @@ colour; a dashed outline marks something that must not be picked:
 Under **Fine-tune** you can change how much the size may differ, ask for round parts only,
 and adjust the colour or brightness limits.
 
-At the top of the step, **Find parts with** chooses how: **Colour / brightness** (the app
-finds them, as above) or **External detector** (a program of yours finds them, for example a
-YOLO model): see *Parts found by an external detector* below.
+At the top of the step, **Find parts by** chooses how: **Look or shape** (the app finds
+them, as above and below) or **External detector** (a program of yours finds them, for
+example a YOLO model): see *Parts found by an external detector* below.
+
+#### Parts found by their shape
+
+Some parts cannot be told from the table by colour or brightness: a metal part on a metal
+table, a white part on a white belt, light that changes over the day. And some parts must be
+put down **facing one way**, which their colour cannot tell. For these, find the part by its
+**outline**: in the proposal, set **Find by** to **Shape**. The app then teaches the edges
+inside the box and draws them on the picture as dots. (When a part hardly stands out, the
+app proposes its shape by itself.)
+
+- **Leave out an area**: edges inside the box that are not the part (a label, a hole that
+  is not always there, a shadow, a neighbour's edge) can be left out. Press it and drag a
+  box over them; the outline is taught again without them. **Bring back the areas left
+  out** undoes it.
+- The part is found at **any turn**, also when it touches another part or is partly hidden
+  (about a third of its outline may be missing), and whatever its colour.
+- Its direction is known over a **whole turn** (−180° to 180°) when it looks different every
+  way round, like an L or a bracket. A part that looks the same after half a turn (a bar)
+  or a quarter turn (a square) has its direction known to ±90° or ±45°; a round part has
+  none. The app finds this when it teaches the part and shows it in the proposal; under
+  **Fine-tune**, **Looks the same after** changes it.
+- **Outline must match at least** (Fine-tune, 70 % by default) is how much of the outline
+  must land on edges in the picture. Lower it for parts often half hidden; raise it if
+  something else is taken for the part.
+- The point given to the robot is the middle of the tightest box around the outline: for
+  an L, that point may not be on the part at all. Check that the gripper can take it
+  there.
+
+The camera list has **Practice shapes**: grey brackets and tabs, the colour of the table,
+some touching, to try this without a camera.
 
 **Calibrate before teaching parts.** On a calibrated camera a part's size is measured and
 compared in **mm**, so a part far from a tilted camera, which looks smaller, is still found.
@@ -703,7 +733,9 @@ ENDFOR
 - `detect("job", "list")` takes one picture and stores the clear parts it finds. Unclear
   parts are left out; `#VisionLists.Parts.Ambiguous` says how many.
 - `readDetection("list", index, "P")` copies one part into `#VisionItems.P`: `X`, `Y` (mm),
-  `A` (direction of the long side, degrees; `AngleKnown` is 0 for round parts), `Type` (the
+  `A` (direction of the long side, degrees; `AngleKnown` is 0 for round parts; for a part
+  found by its shape, the direction of the part itself, −180° to 180° when it looks
+  different every way round), `Type` (the
   part's number), `Label` (its name), `W` and `L` (short and long side, mm), `Confidence`
   (0–1, how sure an external detector is; 1 for parts the app finds itself). `Found` is 0
   when there is no part with that index.
@@ -775,6 +807,11 @@ does exactly this; start it on the practice belt.
   again whenever the belt speed is changed.
 - **Choose the pick window** (`from` … `to`) inside the robot's reach and leave room: the
   robot needs time to get down to the part.
+- **To put parts down facing one way**, find them by their shape and turn the tool to the
+  part's `A` **before** the `SYNC … AT` line (`G01 W[#VisionItems.P.A]` on a robot with a
+  turning axis), not in the move under SYNC: a large turn while following the belt can take
+  longer than the robot is given to answer. At the place spot, turn back to the same W for
+  every part.
 - Without an encoder the belt must run steadily at the speed given: a belt that speeds up
   or slows down is not followed, unless the app drives it (below). Stop the pick program
   before switching such a belt off: the app does not see it stop.

@@ -206,9 +206,10 @@ export function needsTeachingAgain(part: VisionPart, scale: number | null): bool
 /**
  * `part` taught again from `proposal`: the new size, where it was taught and the usual
  * tolerance; its number (programs use it), name, colour, shape and colour tuning are kept.
+ * Taught by its shape, the outline is new too, and how closely it must match is kept.
  */
 export function reteach(part: VisionPart, proposal: VisionPart): VisionPart {
-  return {
+  const sized = {
     ...part,
     width: proposal.width,
     length: proposal.length,
@@ -216,6 +217,13 @@ export function reteach(part: VisionPart, proposal: VisionPart): VisionPart {
     taughtAt: proposal.taughtAt ?? null,
     tolerance: proposal.tolerance,
   };
+  if (proposal.finder.kind === "shape") {
+    const finder = part.finder.kind === "shape" ? part.finder : proposal.finder;
+    return { ...sized, finder, shape: proposal.shape, model: proposal.model ?? null };
+  }
+  // Taught by its look after its shape: the look the proposal measured.
+  if (part.finder.kind === "shape") return { ...sized, finder: proposal.finder, shape: proposal.shape, model: null };
+  return sized;
 }
 
 /** How many clear parts of each kind a picture shows, and how many unclear blobs. */

@@ -32,6 +32,8 @@ use std::time::{Instant, SystemTime};
 pub const SIM_CAMERA: &str = "sim";
 /// Id of the practice camera over the practice belt.
 pub const SIM_BELT_CAMERA: &str = "sim:belt";
+/// Id of the practice camera over parts the colour of the table (to find by their shape).
+pub const SIM_SHAPES_CAMERA: &str = "sim:shapes";
 const FILE: &str = "vision.json";
 /// Name of the job [`VisionService::practice`] makes.
 pub const PRACTICE_JOB: &str = "Practice";
@@ -45,7 +47,7 @@ pub fn is_industrial(camera: &str) -> bool {
 
 /// True for the cameras the app draws itself.
 pub fn is_practice_camera(camera: &str) -> bool {
-    camera == SIM_CAMERA || camera == SIM_BELT_CAMERA
+    camera == SIM_CAMERA || camera == SIM_BELT_CAMERA || camera == SIM_SHAPES_CAMERA
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -91,6 +93,8 @@ pub struct Sighting {
 pub struct VisionService {
     inner: Mutex<Inner>,
     scene: Scene,
+    /// The table of the shapes practice camera.
+    shapes: Scene,
     /// When the practice belt started.
     belt_started: tokio::time::Instant,
     belt_drive: Mutex<Option<BeltDrive>>,
@@ -124,6 +128,7 @@ impl VisionService {
         Self {
             inner: Mutex::new(Inner::default()),
             scene: Scene::new(),
+            shapes: Scene::shapes(),
             belt_started: tokio::time::Instant::now(),
             belt_drive: Mutex::new(None),
             practice_board: std::sync::atomic::AtomicBool::new(false),
@@ -159,6 +164,11 @@ impl VisionService {
     /// The practice scene (tests compare what is found with where its parts are).
     pub fn scene(&self) -> &Scene {
         &self.scene
+    }
+
+    /// What the shapes practice camera shows.
+    pub fn shapes_scene(&self) -> &Scene {
+        &self.shapes
     }
 
     /// The parts on the practice belt at `at` (tests compare where a robot picks with this).
@@ -412,6 +422,12 @@ impl VisionService {
                 kind: CameraKind::Simulated,
                 ..CameraInfo::default()
             },
+            CameraInfo {
+                id: SIM_SHAPES_CAMERA.to_string(),
+                name: "Practice shapes".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
         ];
         cameras.extend(
             self.virtual_cameras
@@ -638,9 +654,28 @@ impl VisionService {
                 }
                 (_, true) => {
                     return Err(Error::invalid(format!(
-                        "Part \"{}\" is found by colour or brightness, but the job's parts are found by its external detector. A job finds its parts one way: make a second job on the same camera for the other way.",
+                        "Part \"{}\" is found by colour, brightness or its shape, but the job's parts are found by its external detector. A job finds its parts one way: make a second job on the same camera for the other way.",
                         part.name
                     )));
+                }
+                (Finder::Shape { min_score }, false) => {
+                    let Some(model) = &part.model else {
+                        return Err(Error::invalid(format!(
+                            "Part \"{}\" is found by its shape but has no outline: draw a box around one to teach it.",
+                            part.name
+                        )));
+                    };
+                    crate::shape::Prepared::new(model, model.pixel).map_err(|e| {
+                        Error::invalid(format!("Part \"{}\": {}.", part.name, e.message))
+                    })?;
+                    let min_score = if min_score.is_finite() {
+                        min_score
+                    } else {
+                        0.7
+                    };
+                    part.finder = Finder::Shape {
+                        min_score: min_score.clamp(0.3, 0.99),
+                    };
                 }
                 (_, false) => {}
             }
@@ -902,7 +937,9 @@ impl VisionService {
         };
         let mut proposal = teach::propose(&shot.frame, &job, sample)?;
         // On a calibrated camera the size is measured in mm where the sample lies, and the
-        // parts in the picture are counted as detection will compare them: in mm.
+        // parts in the picture are counted as detection will compare them: in mm. A part
+        // found by its outline is found the same way with or without.
+        let by_look = !matches!(proposal.part.finder, Finder::Shape { .. });
         if let Some(mapping) = job
             .camera
             .as_deref()
@@ -910,6 +947,9 @@ impl VisionService {
         {
             let scale = detect::job_scale(&shot.frame, &job);
             proposal.part.size_mm = detect::part_mm(&proposal.part, scale, &mapping);
+            if !by_look {
+                return Ok(proposal);
+            }
             let window = detect::Window::of(&shot.frame, job.region.as_ref(), scale);
             proposal.found =
                 detect::find_part(&shot.frame, &proposal.part, window, scale, Some(&mapping))
@@ -1098,17 +1138,14 @@ impl VisionService {
                 continue;
             }
             kinds.push(item.kind);
-            let reach = match item.shape {
-                crate::scene::Shape::Disc(d) => d / 2.0,
-                crate::scene::Shape::Bar(l, w) => (l / 2.0).hypot(w / 2.0),
-            } / self.scene.mm_per_px
-                + 6.0;
+            let reach = item.shape.reach() / self.scene.mm_per_px + 6.0;
             let [u, v] = self.scene.to_pixel(item.x, item.y);
             let sample = TeachBox {
                 x: u - reach,
                 y: v - reach,
                 width: 2.0 * reach,
                 height: 2.0 * reach,
+                ..Default::default()
             };
             let mut part = teach::propose(&frame, &job, sample)?.part;
             part.name = item.kind.to_string();
@@ -1171,6 +1208,9 @@ impl VisionService {
         }
         if camera == SIM_CAMERA {
             return Ok(self.scene.render(tool));
+        }
+        if camera == SIM_SHAPES_CAMERA {
+            return Ok(self.shapes.render(tool));
         }
         if camera == SIM_BELT_CAMERA {
             return Ok(belt::render(&self.scene, self.belt_run(at), tool));
@@ -1415,7 +1455,10 @@ fn in_robot_mm(mut found: Vec<FoundPart>, fit: Option<&calib::Mapping>) -> Vec<F
             Some(angle) => {
                 part.length_mm = Some(m.length_mm(at, angle, part.length));
                 part.width_mm = Some(m.length_mm(at, angle + 90.0, part.width));
-                part.angle_robot = Some(m.angle_robot(at, angle));
+                part.angle_robot = Some(match part.angle_period {
+                    Some(period) => crate::shape::fold(m.direction_robot(at, angle), period),
+                    None => m.angle_robot(at, angle),
+                });
             }
             None => {
                 let size = m.mm_per_px(at);
@@ -1581,6 +1624,7 @@ mod tests {
             y: v - 50.0,
             width: 100.0,
             height: 100.0,
+            ..Default::default()
         };
         let proposal = vision.teach(&made.id, sample, None).unwrap();
         assert_eq!(proposal.found, 4, "{proposal:?}");

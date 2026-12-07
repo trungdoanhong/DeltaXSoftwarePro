@@ -9,6 +9,7 @@
 
 use crate::calib::Mapping;
 use crate::frame::{hsv, hue_distance, luma, Frame};
+use crate::shape;
 use deltax_contract::{Finder, FoundPart, PartShape, Unclear, VisionJob, VisionPart, VisionRegion};
 
 /// One connected area of a mask.
@@ -107,8 +108,8 @@ pub fn matches(finder: &Finder, pixel: [u8; 3]) -> bool {
                 level <= threshold
             }
         }
-        // Found by the job's external detector, not by looking at pixels.
-        Finder::External { .. } => false,
+        // Found by their outline, or by the job's external detector: not pixel by pixel.
+        Finder::Shape { .. } | Finder::External { .. } => false,
     }
 }
 
@@ -303,8 +304,13 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
     let mut found: Vec<(FoundPart, bool)> = Vec::new();
     let own = |p: &&VisionPart| p.enabled && !matches!(p.finder, Finder::External { .. });
     for part in job.parts.iter().filter(own) {
-        let by_color = matches!(part.finder, Finder::Color { .. });
-        for candidate in find_part(frame, part, window, scale, mapping) {
+        // A colour or an outline says more than brightness alone.
+        let by_color = matches!(part.finder, Finder::Color { .. } | Finder::Shape { .. });
+        let candidates = match part.finder {
+            Finder::Shape { min_score } => find_shape(frame, part, window, scale, min_score),
+            _ => find_part(frame, part, window, scale, mapping),
+        };
+        for candidate in candidates {
             // Two parts may claim the same blob: the better fit keeps it.
             let near = found.iter().position(|(other, _)| {
                 let reach = 0.5 * other.width.min(candidate.width);
@@ -331,6 +337,42 @@ fn better(a: &(FoundPart, bool), b: &(FoundPart, bool)) -> bool {
         _ if a.1 != b.1 => a.1,
         _ => a.0.score > b.0.score,
     }
+}
+
+/// The parts like `part` (found by its outline) inside `window`. A part whose outline runs
+/// out of the window is unclear: what is outside was not seen.
+pub fn find_shape(
+    frame: &Frame,
+    part: &VisionPart,
+    window: Window,
+    scale: f64,
+    min_score: f64,
+) -> Vec<FoundPart> {
+    let Some(model) = &part.model else {
+        return Vec::new();
+    };
+    // A damaged sample is refused when the job is saved; one that slipped through finds
+    // nothing rather than stopping the others.
+    let Ok(prepared) = shape::Prepared::new(model, model.pixel * scale) else {
+        return Vec::new();
+    };
+    let period = (model.turns > 0).then(|| 360.0 / model.turns as f64);
+    shape::search(frame, window, &prepared, min_score)
+        .into_iter()
+        .map(|m| FoundPart {
+            part: part.id,
+            name: part.name.clone(),
+            u: m.u,
+            v: m.v,
+            width: part.width * scale,
+            length: part.length * scale,
+            angle: period.map(|p| shape::fold(model.angle + m.turn, p)),
+            angle_period: period,
+            score: m.score,
+            unclear: m.cut.then_some(Unclear::AtEdge),
+            ..FoundPart::default()
+        })
+        .collect()
 }
 
 /// Short and long side in mm of `blob` (in `window`) through `mapping`.
@@ -492,6 +534,7 @@ mod tests {
             size_mm: None,
             taught_at: None,
             enabled: true,
+            model: None,
         }
     }
 
