@@ -9,6 +9,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Workspace view: the robot in 3D** (button **3D**, Delta X 2 and Delta X 3). The robot
+  is drawn from its CAD, with its real arms, rods and platform, posed where it is now and
+  moving with it, inside its reach and with the taught points. Drag to turn the view, wheel
+  to zoom, double-click for the front view. It only draws: nothing is sent to a device.
 - **Workspace view: the cell** (button **Cell**). The view from above now also draws what
   is around the robot, in the robot's millimetres: the frame each camera sees, the belt
   and the way it runs, the pick window of the open program, the parts of the last picture

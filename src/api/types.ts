@@ -324,6 +324,24 @@ export interface ProfileInfo {
   simulated: boolean;
   /** Travel of a linear axis (Slider X), in mm; null for other kinds. */
   travel: AxisRange | null;
+  /** Arm geometry of a delta robot whose profile gives it; null for other models. */
+  geometry?: RobotGeometry | null;
+}
+
+/** Arm geometry of a rotary delta robot (mm, degrees), as its profile gives it. */
+export interface RobotGeometry {
+  /** Side of the base triangle whose edge midpoints are the shoulder joints. */
+  f: number;
+  /** Side of the moving-platform triangle. */
+  e: number;
+  /** Upper arm length. */
+  rf: number;
+  /** Forearm length. */
+  re: number;
+  /** The robot's Z plus this is the Z of the platform's joints below the shoulders. */
+  zOffset: number;
+  thetaMin: number | null;
+  thetaMax: number | null;
 }
 
 // ───────────── devices ─────────────

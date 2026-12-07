@@ -1,0 +1,189 @@
+{
+  "id": "delta-x-3",
+  "source": "Delta X 3 Preview (3).STEP (2026-11-27); its parts have no names, so they are picked by number",
+  "extract": {
+    "linear": 0.2,
+    "angular": 0.6,
+    "rules": [
+      {
+        "match": "Preview0(7\\d|8\\d|9[0-3])$",
+        "linear": 0.6,
+        "angular": 1.2
+      },
+      {
+        "match": "Preview(0(0[7-9]|1[0-9]|2[0-9]|3[0-9]|4[2-9]|5\\d|6[0-7])|09[4-9]|10[0-4])$",
+        "linear": 0.3,
+        "angular": 0.9
+      }
+    ]
+  },
+  "origin": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "axes": [
+    [
+      0,
+      0,
+      1
+    ],
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0
+    ]
+  ],
+  "f": 310.0,
+  "parts": {
+    "elbowBall": [
+      "Preview0(07|10|36|39|42|45)$"
+    ],
+    "wristBall": [
+      "Preview0(25|27|28|29|32|33)$"
+    ],
+    "platform": [
+      "Preview0(2[3-9]|3[0-5]|9[4-8])$",
+      "Preview10[0-2]$"
+    ],
+    "arm": [
+      "Preview0(07|08|09|10|11|12|36|37|38|39|40|41|42|43|44|45|46|47|99)$",
+      "Preview10[34]$"
+    ],
+    "rod": [
+      "Preview0(15|20|50|55|60|65)$"
+    ],
+    "rodPart": [
+      "Preview0(1[346789]|2[12]|4[89]|5[1-46-9]|6[1-46-7])$"
+    ],
+    "spring": [],
+    "drop": []
+  },
+  "materials": [
+    {
+      "name": "white",
+      "match": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "colour": [
+        0.93,
+        0.94,
+        0.95
+      ],
+      "metal": 0.0,
+      "rough": 0.45
+    },
+    {
+      "name": "black",
+      "match": [
+        0.11,
+        0.11,
+        0.11
+      ],
+      "colour": [
+        0.06,
+        0.065,
+        0.07
+      ],
+      "metal": 0.15,
+      "rough": 0.45
+    },
+    {
+      "name": "darkgrey",
+      "match": [
+        0.3,
+        0.3,
+        0.3
+      ],
+      "colour": [
+        0.2,
+        0.21,
+        0.22
+      ],
+      "metal": 0.5,
+      "rough": 0.38
+    },
+    {
+      "name": "aluminium",
+      "match": [
+        0.792,
+        0.82,
+        0.933
+      ],
+      "colour": [
+        0.78,
+        0.8,
+        0.82
+      ],
+      "metal": 0.75,
+      "rough": 0.32
+    },
+    {
+      "name": "aluminium2",
+      "match": [
+        0.85,
+        0.85,
+        0.85
+      ],
+      "colour": [
+        0.74,
+        0.76,
+        0.78
+      ],
+      "metal": 0.7,
+      "rough": 0.35
+    },
+    {
+      "name": "aluminium3",
+      "match": [
+        0.898,
+        0.918,
+        0.929
+      ],
+      "colour": [
+        0.8,
+        0.82,
+        0.84
+      ],
+      "metal": 0.7,
+      "rough": 0.3
+    },
+    {
+      "name": "steel",
+      "match": [
+        0.647,
+        0.62,
+        0.588
+      ],
+      "colour": [
+        0.72,
+        0.72,
+        0.72
+      ],
+      "metal": 0.9,
+      "rough": 0.25
+    },
+    {
+      "name": "steel2",
+      "match": [
+        0.776,
+        0.757,
+        0.737
+      ],
+      "colour": [
+        0.72,
+        0.72,
+        0.72
+      ],
+      "metal": 0.9,
+      "rough": 0.25
+    }
+  ]
+}

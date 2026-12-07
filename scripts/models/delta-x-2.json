@@ -1,0 +1,161 @@
+{
+  "id": "delta-x-2",
+  "source": "Delta X 2 robot.STEP (SolidWorks 2020, 2021-11-08)",
+  "extract": {
+    "linear": 0.15,
+    "angular": 0.5,
+    "rules": [
+      {
+        "match": "/Spring\\d*$",
+        "linear": 0.5,
+        "angular": 1.1
+      },
+      {
+        "match": "GT2_|Limit Switch|Bus\\dBase|Nut|Bolt|Spring Stick|Bearing|Bushing|Stepper",
+        "linear": 0.8,
+        "angular": 1.3
+      },
+      {
+        "match": "RodEnd|Joint Ball|Flanges|LidMainBox|MainBox",
+        "linear": 0.35,
+        "angular": 0.9
+      }
+    ]
+  },
+  "origin": [
+    139.212,
+    -442.0,
+    398.554
+  ],
+  "axes": [
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      1
+    ],
+    [
+      0,
+      -1,
+      0
+    ]
+  ],
+  "f": 290.0,
+  "parts": {
+    "elbowBall": [
+      "^Arm [^/]+/Joint Ball"
+    ],
+    "wristBall": [
+      "^Moving Base[^/]*/Joint Ball"
+    ],
+    "platform": [
+      "^Moving Base"
+    ],
+    "arm": [
+      "^Arm "
+    ],
+    "rod": [
+      "^Outer Arm"
+    ],
+    "spring": [
+      "^Spring\\d*$"
+    ],
+    "drop": []
+  },
+  "materials": [
+    {
+      "name": "aluminium",
+      "match": [
+        1.0,
+        1.0,
+        0.753
+      ],
+      "colour": [
+        0.78,
+        0.8,
+        0.82
+      ],
+      "metal": 0.75,
+      "rough": 0.32
+    },
+    {
+      "name": "platform",
+      "match": [
+        0.8,
+        0.812,
+        0.8
+      ],
+      "colour": [
+        0.78,
+        0.8,
+        0.82
+      ],
+      "metal": 0.75,
+      "rough": 0.32
+    },
+    {
+      "name": "white",
+      "match": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "colour": [
+        0.93,
+        0.94,
+        0.95
+      ],
+      "metal": 0.0,
+      "rough": 0.45
+    },
+    {
+      "name": "blue",
+      "match": [
+        0.0,
+        0.404,
+        0.871
+      ],
+      "colour": [
+        0.0,
+        0.36,
+        0.82
+      ],
+      "metal": 0.0,
+      "rough": 0.4
+    },
+    {
+      "name": "carbon",
+      "match": [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "colour": [
+        0.06,
+        0.065,
+        0.07
+      ],
+      "metal": 0.2,
+      "rough": 0.42
+    },
+    {
+      "name": "black",
+      "match": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "colour": [
+        0.05,
+        0.05,
+        0.055
+      ],
+      "metal": 0.1,
+      "rough": 0.5
+    }
+  ]
+}

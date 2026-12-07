@@ -64,6 +64,7 @@ fn profile_info(id: &str, name: &str, kind: DeviceKind, motion: Option<MotionCap
         conveyor_modes: Vec::new(),
         simulated: false,
         travel: None,
+        geometry: None,
     }
 }
 

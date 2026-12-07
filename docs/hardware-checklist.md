@@ -215,6 +215,17 @@ tới thiết bị.
 | I5 | Cố ý làm lệch: nhập vận tốc băng sai 10 % (không encoder), hoặc xê dịch camera 10 mm sau khi hiệu chuẩn | Lệch vận tốc: vòng tròn trượt dần khỏi vật thật dọc băng. Lệch camera: vật bị vẽ lệch ngay từ ảnh. Ghi lại nhìn hình có phân biệt được hai lỗi này không | |
 | I6 | Làm một khay bằng **Tray / pallet**, chạy chương trình đi qua các ô | Khay hiện viền và tên đúng chỗ; chấm robot đi qua đúng các ô | |
 
+## J. Robot 3D trong Workspace
+
+Mở panel **Workspace**, bấm **3D**. Khung 3D chỉ vẽ, không gửi gì tới robot.
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| J1 | Delta X 2 và Delta X 3 sau Home: đứng trước robot, so với hình (nút **Nhìn từ trước**) | Tay 1 (hướng −Y) trên hình là đúng tay 1 của robot thật; hộp điện, nút bấm, đầu nối nằm đúng phía. **Chưa thử: hướng thân robot so với tay 1 chỉ suy ra từ file CAD** | |
+| J2 | Jog X+, Y+, Z− từng 50 mm | Bàn di động trên hình đi đúng chiều với robot thật; tay và thanh nghiêng giống thật | |
+| J3 | Chạy một chương trình gắp đặt nhanh | Hình đi theo robot, không giật, không chậm hơn robot quá nửa giây | |
+| J4 | Delta X 3 có đầu hút: so chiều dài đoạn công cụ trên hình với đầu hút thật | Chấm đầu công cụ trên hình nằm ở chỗ đầu hút thật (Z offset 68 mm của profile) | |
+
 ## Sau buổi thử
 
 Gửi lại các file trong `fixtures/transcripts/` cùng ghi chú những mục sai. Từ đó sẽ:

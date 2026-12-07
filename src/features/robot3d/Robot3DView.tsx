@@ -1,0 +1,454 @@
+// The robot drawn in 3D, posed where it is now, inside its reach, with the taught points.
+// Display only: it moves nothing and adds no command. Drag turns the view, right-drag (or
+// Shift-drag) moves it, the wheel zooms, a double click looks from the front again. Esc stays
+// STOP: the view listens to no key.
+//
+// Loaded on demand (three.js is big): the workspace panel imports it with React.lazy.
+// OWNER: ui-robot3d.
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
+import type { RobotGeometry, Workspace } from "../../api/types";
+import { useT } from "../../i18n";
+import { modelUrl } from "./models";
+import { platformAt, pose, readRig, type DeltaRig, type Vec3 } from "./rig";
+import "./robot3d.css";
+
+export interface Robot3DProps {
+  profile: string;
+  /** The profile's name, for the "no model" note. */
+  profileName: string;
+  geometry: RobotGeometry | null;
+  /** Where the tool is; null when it is not known. */
+  pos: { x: number; y: number; z: number } | null;
+  /** The robot's reach; null when its profile gives none. */
+  ws: Workspace | null;
+  points: { name: string; point: { x: number; y: number; z: number } }[];
+}
+
+type Status = "loading" | "ready" | "noModel" | "noWebgl" | "failed";
+
+const models = new Map<string, Promise<GLTF>>();
+function loadModel(url: string): Promise<GLTF> {
+  let model = models.get(url);
+  if (!model) {
+    model = new GLTFLoader().loadAsync(url);
+    model.catch(() => models.delete(url));
+    models.set(url, model);
+  }
+  return model;
+}
+
+/** A colour of the theme, from a CSS variable of `el` (hex or rgb/rgba). */
+function themeColour(el: Element, name: string, fallback: string): { colour: THREE.Color; alpha: number } {
+  const text = getComputedStyle(el).getPropertyValue(name).trim() || fallback;
+  const rgba = text.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+))?\s*\)$/);
+  if (rgba) {
+    const [r, g, b] = [rgba[1], rgba[2], rgba[3]].map((v) => Number(v) / 255);
+    return { colour: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace), alpha: rgba[4] != null ? Number(rgba[4]) : 1 };
+  }
+  try {
+    return { colour: new THREE.Color(text), alpha: 1 };
+  } catch {
+    return { colour: new THREE.Color(fallback), alpha: 1 };
+  }
+}
+
+/** Is the page dark now (the theme chosen in Settings, else the system's)? */
+function darkTheme(): boolean {
+  const chosen = document.documentElement.dataset.theme;
+  if (chosen) return chosen === "dark";
+  return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+}
+
+/** Everything the drawing needs between React renders. */
+interface Stage {
+  renderer: THREE.WebGLRenderer;
+  labels: CSS2DRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+  helpers: THREE.Group;
+  tool: THREE.Group;
+  robot: THREE.Object3D | null;
+  rig: DeltaRig | null;
+  /** Platform position shown now, eased towards `target`. */
+  shown: Vec3 | null;
+  target: Vec3 | null;
+  wake: () => void;
+  frame: () => void;
+}
+
+export default function Robot3DView({ profile, profileName, geometry, pos, ws, points }: Robot3DProps) {
+  const t = useT();
+  const host = useRef<HTMLDivElement>(null);
+  const stage = useRef<Stage | null>(null);
+  const [status, setStatus] = useState<Status>(() => (modelUrl(profile) ? "loading" : "noModel"));
+  const [error, setError] = useState("");
+  const [outside, setOutside] = useState(false);
+  const [theme, setTheme] = useState(0);
+  const latest = useRef({ pos, geometry, outside: false, setOutside });
+  latest.current = { ...latest.current, pos, geometry, setOutside };
+
+  // ── the scene, once per model ──
+  useEffect(() => {
+    const el = host.current;
+    const url = modelUrl(profile);
+    if (!el || !url) return;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
+    } catch {
+      setStatus("noWebgl");
+      return;
+    }
+    renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.domElement.className = "r3d-canvas";
+    renderer.domElement.setAttribute("role", "img");
+    renderer.domElement.setAttribute("aria-label", t("robot3d.label"));
+    el.prepend(renderer.domElement);
+
+    const labels = new CSS2DRenderer();
+    labels.domElement.className = "r3d-labels";
+    el.append(labels.domElement);
+
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const environment = pmrem.fromScene(room, 0.04).texture;
+    scene.environment = environment;
+    scene.environmentIntensity = 0.9;
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.set(300, -500, 900);
+    scene.add(key);
+    const fill = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 0.5);
+    fill.position.set(0, 0, 1);
+    scene.add(fill);
+
+    const camera = new THREE.PerspectiveCamera(32, 1, 5, 20000);
+    camera.up.set(0, 0, 1);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.12;
+    controls.zoomSpeed = 0.8;
+    controls.minDistance = 150;
+    controls.maxDistance = 6000;
+
+    const helpers = new THREE.Group();
+    const tool = new THREE.Group();
+    scene.add(helpers, tool);
+
+    let frameId = 0;
+    let last = performance.now();
+    const s: Stage = {
+      renderer,
+      labels,
+      scene,
+      camera,
+      controls,
+      helpers,
+      tool,
+      robot: null,
+      rig: null,
+      shown: null,
+      target: null,
+      wake: () => {
+        if (!frameId) frameId = requestAnimationFrame(tick);
+      },
+      frame: () => frame(),
+    };
+    stage.current = s;
+
+    /** Look at the whole robot and its reach from the front, a little from the right and above. */
+    const frame = () => {
+      const box = new THREE.Box3();
+      if (s.robot) box.expandByObject(s.robot);
+      // The robot and its reach; the floor around them may run out of the picture.
+      for (const child of helpers.children) if (!child.userData.floor) box.expandByObject(child);
+      if (box.isEmpty()) box.set(new THREE.Vector3(-300, -300, -500), new THREE.Vector3(300, 300, 100));
+      const centre = box.getCenter(new THREE.Vector3());
+      const direction = new THREE.Vector3(0.5, -1, 0.42).normalize();
+      const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(
+        (i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z),
+      );
+      // Move in or out until the box fills 85 % of the picture's narrower side.
+      let distance = box.getSize(new THREE.Vector3()).length() * 1.6;
+      for (let i = 0; i < 4; i++) {
+        camera.position.copy(centre).addScaledVector(direction, distance);
+        camera.lookAt(centre);
+        camera.near = Math.max(1, distance / 100);
+        camera.far = distance * 20;
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld();
+        const extent = Math.max(...corners.flatMap((c) => {
+          const v = c.clone().project(camera);
+          return [Math.abs(v.x), Math.abs(v.y)];
+        }));
+        distance *= extent / 0.85;
+      }
+      controls.target.copy(centre);
+      camera.position.copy(centre).addScaledVector(direction, distance);
+      camera.near = Math.max(1, distance / 100);
+      camera.far = distance * 20;
+      camera.updateProjectionMatrix();
+      controls.update();
+      s.wake();
+    };
+
+    const applyPose = (platform: Vec3) => {
+      const rig = s.rig;
+      const robot = s.robot;
+      if (!rig || !robot) return true;
+      const posed = pose(rig, platform);
+      if (!posed) return false;
+      for (const [name, m] of posed.nodes) {
+        const node = robot.getObjectByName(name);
+        if (!node) continue;
+        node.matrix.fromArray(m);
+        node.matrixWorldNeedsUpdate = true;
+      }
+      return true;
+    };
+
+    function tick(now: number) {
+      frameId = 0;
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      let busy = controls.update();
+      const { pos: p, geometry: g } = latest.current;
+      const zOffset = g?.zOffset ?? 0;
+      s.target = p ? platformAt(p, zOffset) : (s.rig?.platform0 ?? null);
+      if (s.target) {
+        if (!s.shown || Math.hypot(...s.target.map((v, i) => v - s.shown![i])) > 400) s.shown = [...s.target];
+        const k = 1 - Math.exp(-dt / 0.06);
+        const next = s.shown.map((v, i) => v + (s.target![i] - v) * k) as Vec3;
+        const rest = Math.hypot(...next.map((v, i) => v - s.target![i]));
+        s.shown = rest < 0.01 ? [...s.target] : next;
+        if (rest >= 0.01) busy = true;
+        const reached = applyPose(s.shown);
+        if (reached === latest.current.outside) {
+          latest.current.outside = !reached;
+          latest.current.setOutside(!reached);
+        }
+        // The tool hangs the profile's Z offset below the platform's joints.
+        tool.position.set(s.shown[0], s.shown[1], s.shown[2] - zOffset);
+        tool.visible = p != null;
+      }
+      renderer.render(scene, camera);
+      labels.render(scene, camera);
+      if (busy) s.wake();
+    }
+
+    controls.addEventListener("change", s.wake);
+    const reset = () => frame();
+    renderer.domElement.addEventListener("dblclick", reset);
+
+    const resize = () => {
+      const width = Math.max(160, el.clientWidth);
+      const height = Math.round(Math.min(560, Math.max(260, width * 0.95)));
+      renderer.setSize(width, height);
+      labels.setSize(width, height);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      s.wake();
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    resize();
+    frame();
+
+    let gone = false;
+    loadModel(url)
+      .then((gltf) => {
+        if (gone) return;
+        const robot = gltf.scene.clone(true);
+        const rig = readRig(gltf.scene.userData);
+        if (!rig) throw new Error("the model has no arm rig");
+        robot.traverse((node) => {
+          if (node.name && (node.name === "platform" || rig.arms.some((a) => a.node === node.name) || rig.rods.some((r) => r.node === node.name) || rig.springs.some((x) => x.node === node.name))) {
+            node.matrixAutoUpdate = false;
+          }
+        });
+        s.robot = robot;
+        s.rig = rig;
+        s.shown = null;
+        scene.add(robot);
+        setStatus("ready");
+        frame();
+      })
+      .catch((e: unknown) => {
+        if (gone) return;
+        setError(e instanceof Error ? e.message : String(e));
+        setStatus("failed");
+      });
+
+    return () => {
+      gone = true;
+      cancelAnimationFrame(frameId);
+      observer.disconnect();
+      controls.removeEventListener("change", s.wake);
+      renderer.domElement.removeEventListener("dblclick", reset);
+      controls.dispose();
+      disposeTree(helpers);
+      disposeTree(tool);
+      environment.dispose();
+      pmrem.dispose();
+      room.dispose?.();
+      renderer.dispose();
+      renderer.domElement.remove();
+      labels.domElement.remove();
+      stage.current = null;
+    };
+    // The labels' text follows the language through the effect below; the scene is per model.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile]);
+
+  // ── the theme: redraw the helpers in its colours ──
+  useEffect(() => {
+    const bump = () => setTheme((n) => n + 1);
+    const observer = new MutationObserver(bump);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const media = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+    media?.addEventListener("change", bump);
+    return () => {
+      observer.disconnect();
+      media?.removeEventListener("change", bump);
+    };
+  }, []);
+
+  // ── the reach, the floor, the taught points and the tool ──
+  useEffect(() => {
+    const s = stage.current;
+    const el = host.current;
+    if (!s || !el) return;
+    disposeTree(s.helpers);
+    disposeTree(s.tool);
+    const accent = themeColour(el, "--accent", "#2563eb");
+    const purple = themeColour(el, "--purple", "#7c3aed");
+    const line = themeColour(el, "--border-strong", "rgba(0,0,0,0.2)");
+    const dark = darkTheme();
+
+    if (ws) {
+      const reach = new THREE.LineBasicMaterial({ color: accent.colour, transparent: true, opacity: 0.55 });
+      const circle = (z: number) => {
+        const pts: THREE.Vector3[] = [];
+        for (let i = 0; i <= 96; i++) {
+          const a = (i / 96) * Math.PI * 2;
+          pts.push(new THREE.Vector3(Math.cos(a) * ws.radius, Math.sin(a) * ws.radius, z));
+        }
+        return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), reach);
+      };
+      s.helpers.add(circle(ws.zMin), circle(ws.zMax));
+      const sides: THREE.Vector3[] = [];
+      for (const a of [0, 90, 180, 270]) {
+        const r = THREE.MathUtils.degToRad(a);
+        sides.push(new THREE.Vector3(Math.cos(r) * ws.radius, Math.sin(r) * ws.radius, ws.zMin));
+        sides.push(new THREE.Vector3(Math.cos(r) * ws.radius, Math.sin(r) * ws.radius, ws.zMax));
+      }
+      s.helpers.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sides), reach));
+      // A floor under the reach, 50 mm squares.
+      const size = Math.ceil((ws.radius * 2.6) / 100) * 100;
+      const grid = new THREE.GridHelper(size, size / 50, line.colour, line.colour);
+      grid.rotation.x = Math.PI / 2;
+      grid.position.z = ws.zMin;
+      grid.userData.floor = true;
+      const gridMaterial = grid.material as THREE.LineBasicMaterial;
+      gridMaterial.transparent = true;
+      gridMaterial.opacity = Math.min(1, line.alpha * (dark ? 2.4 : 2));
+      s.helpers.add(grid);
+      const disc = new THREE.Mesh(
+        new THREE.CircleGeometry(ws.radius, 96),
+        new THREE.MeshBasicMaterial({ color: accent.colour, transparent: true, opacity: dark ? 0.08 : 0.06, depthWrite: false }),
+      );
+      disc.position.z = ws.zMin - 0.5;
+      disc.userData.floor = true;
+      s.helpers.add(disc);
+    }
+
+    const diamond = new THREE.OctahedronGeometry(5);
+    const pointMaterial = new THREE.MeshBasicMaterial({ color: purple.colour });
+    for (const p of points) {
+      const mark = new THREE.Mesh(diamond, pointMaterial);
+      mark.position.set(p.point.x, p.point.y, p.point.z);
+      const label = document.createElement("span");
+      label.className = "r3d-point";
+      label.textContent = p.name;
+      const tag = new CSS2DObject(label);
+      tag.position.set(0, 0, 9);
+      mark.add(tag);
+      s.helpers.add(mark);
+    }
+
+    const dot = new THREE.Mesh(
+      new THREE.SphereGeometry(4.5, 20, 14),
+      new THREE.MeshBasicMaterial({ color: accent.colour, depthTest: false, transparent: true }),
+    );
+    dot.renderOrder = 10;
+    s.tool.add(dot);
+    const zOffset = geometry?.zOffset ?? 0;
+    if (zOffset > 5) {
+      const stub = new THREE.Mesh(
+        new THREE.CylinderGeometry(6, 6, zOffset, 24),
+        new THREE.MeshStandardMaterial({ color: 0x8b8f96, metalness: 0.6, roughness: 0.35 }),
+      );
+      stub.rotation.x = Math.PI / 2;
+      stub.position.z = zOffset / 2;
+      s.tool.add(stub);
+    }
+    s.wake();
+  }, [ws, points, geometry, theme, status]);
+
+  // A new position: ease towards it.
+  useEffect(() => {
+    stage.current?.wake();
+  }, [pos]);
+
+  const note =
+    status === "noModel"
+      ? t("robot3d.noModel", { model: profileName })
+      : status === "noWebgl"
+        ? t("robot3d.noWebgl")
+        : status === "failed"
+          ? t("robot3d.failed", { error })
+          : null;
+
+  return (
+    <figure className="r3d">
+      <div className="r3d-stage" ref={host} data-status={status}>
+        {status === "loading" ? <p className="r3d-wait">{t("robot3d.loading")}</p> : null}
+        {status === "ready" ? (
+          <button type="button" className="btn sm r3d-reset" onClick={() => stage.current?.frame()} title={t("robot3d.help")}>
+            {t("robot3d.reset")}
+          </button>
+        ) : null}
+      </div>
+      {note ? <p className="wsv-note">{note}</p> : null}
+      {status === "ready" ? (
+        <figcaption className="r3d-notes">
+          {!pos ? <span data-tone="warning">{t("robot3d.unknown")}</span> : null}
+          {pos && outside ? <span data-tone="danger">{t("robot3d.outside")}</span> : null}
+          <span>{t("robot3d.legend")}</span>
+          <span>{t("robot3d.help")}</span>
+        </figcaption>
+      ) : null}
+    </figure>
+  );
+}
+
+function disposeTree(group: THREE.Object3D) {
+  for (const child of [...group.children]) {
+    child.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(material)) material.forEach((m) => m.dispose());
+      else material?.dispose();
+      if (node instanceof CSS2DObject) node.element.remove();
+    });
+    group.remove(child);
+  }
+}

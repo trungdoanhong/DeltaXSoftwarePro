@@ -5,6 +5,8 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
   plugins: [react()],
+  // The robots' 3D models (src/features/robot3d/models).
+  assetsInclude: ["**/*.glb"],
   clearScreen: false,
   server: {
     port: 1420,

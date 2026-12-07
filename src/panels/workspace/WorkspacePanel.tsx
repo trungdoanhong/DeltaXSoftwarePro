@@ -6,10 +6,12 @@
 // the jog step); the robot moves only when the operator confirms it (Go, Enter or a double
 // click). The wheel changes the target's Z, never the robot's. In Follow mode the robot
 // goes after the pointer while the left button is held (the core plans a smooth path) and
-// slows to a stop on release. Esc stays STOP.
+// slows to a stop on release. Esc stays STOP. With 3D on, the robot model is drawn instead of
+// the two views (display only, loaded on demand).
 // OWNER: ui-core.
 import {
   IconArrowRight,
+  IconBox,
   IconCopy,
   IconLayoutGrid,
   IconMapPinPlus,
@@ -20,6 +22,8 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -37,6 +41,8 @@ import { CellLayer, CellNote } from "../../features/cellmap/CellLayer";
 import { cellUi, useCellStore } from "../../features/cellmap/cellStore";
 import { useCellMap, type CellView } from "../../features/cellmap/useCellMap";
 import { PathLayer, PathNote, usePathView, type PathView } from "../../features/paths/PathLayer";
+import { modelUrl } from "../../features/robot3d/models";
+import { robot3dUi, useRobot3dStore } from "../../features/robot3d/robot3dStore";
 import { pathsUi, usePathsUi } from "../../features/paths/pathsUi";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { useT } from "../../i18n";
@@ -62,6 +68,8 @@ import {
 } from "./pointer";
 import { useFollow } from "./useFollow";
 import "./WorkspacePanel.css";
+
+const Robot3DView = lazy(() => import("../../features/robot3d/Robot3DView"));
 
 export function WorkspacePanel(_props: PanelProps) {
   const t = useT();
@@ -121,7 +129,9 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const actions = useDeviceActions(id);
   const showPath = usePathsUi((s) => s.show);
   const pathView = usePathView(showPath && ws != null);
-  const showCell = useCellStore((s) => s.show);
+  const has3d = modelUrl(device.config.profile) != null;
+  const show3d = useRobot3dStore((s) => s.show) && has3d;
+  const showCell = useCellStore((s) => s.show) && !show3d;
   const cellView = useCellMap(id, ws, showCell);
 
   // Draw as wide as the panel, within reason.
@@ -443,7 +453,25 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
         <span className="wsv-pos selectable">
           {pos ? `X${formatCoord(pos.x)} Y${formatCoord(pos.y)} Z${formatCoord(pos.z)}` : t("control.positionUnknown")}
         </span>
-        {ws ? (
+        {has3d ? (
+          <button
+            type="button"
+            className={`btn sm wsv-mouse${show3d ? " is-on" : ""}`}
+            aria-pressed={show3d}
+            title={t("robot3d.toggle.hint")}
+            onClick={() => {
+              release();
+              setMouse(false);
+              setTarget(null);
+              setHover(null);
+              robot3dUi.setShow(!show3d);
+            }}
+          >
+            <IconBox size={15} aria-hidden />
+            {t("robot3d.toggle")}
+          </button>
+        ) : null}
+        {ws && !show3d ? (
           <button
             type="button"
             className={`btn sm wsv-mouse${showPath ? " is-on" : ""}`}
@@ -455,7 +483,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             {t("paths.view.toggle")}
           </button>
         ) : null}
-        {ws ? (
+        {ws && !show3d ? (
           <button
             type="button"
             className={`btn sm wsv-mouse${showCell ? " is-on" : ""}`}
@@ -467,7 +495,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             {t("cellmap.toggle")}
           </button>
         ) : null}
-        {ws ? (
+        {ws && !show3d ? (
           <button
             type="button"
             className={`btn sm wsv-mouse${mouse ? " is-on" : ""}`}
@@ -486,7 +514,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
         ) : null}
       </header>
 
-      {mouse && ws ? (
+      {mouse && ws && !show3d ? (
         <Segmented
           label={t("workspace.mode.label")}
           value={mode}
@@ -502,7 +530,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
         />
       ) : null}
 
-      {mouse && ws && mode === "follow" ? (
+      {mouse && ws && !show3d && mode === "follow" ? (
         <div className="wsv-target" data-mode="follow" data-on={following} data-empty={!following} role="status">
           {following && target ? (
             <span className="wsv-target-text selectable">
@@ -519,7 +547,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
         </div>
       ) : null}
 
-      {mouse && ws && mode === "place" ? (
+      {mouse && ws && !show3d && mode === "place" ? (
         <div className="wsv-target" data-out={out} data-empty={target == null} role="status">
           {target ? (
             <>
@@ -557,7 +585,19 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
         </div>
       ) : null}
 
-      {ws ? (
+      {show3d ? (
+        <Suspense fallback={<p className="wsv-note">{t("robot3d.loading")}</p>}>
+          <Robot3DView
+            profile={device.config.profile}
+            profileName={profile?.name ?? device.config.profile}
+            geometry={profile?.geometry ?? null}
+            pos={pos}
+            ws={ws}
+            points={points}
+          />
+        </Suspense>
+      ) : null}
+      {ws && !show3d ? (
         <>
           <TopView ws={ws} size={width} pos={pos} trusted={robot?.positionTrusted ?? false} points={points} pointer={pointer} path={showPath ? pathView : null} cell={cellView} />
           <SideView ws={ws} width={width} pos={pos} trusted={robot?.positionTrusted ?? false} points={points} pointer={pointer} path={showPath ? pathView : null} cell={cellView} />
@@ -571,6 +611,10 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             })}
           </p>
         </>
+      ) : ws ? (
+        <p className="wsv-note">
+          {t("workspace.note", { radius: formatPlain(ws.radius), zMin: formatPlain(ws.zMin), zMax: formatPlain(ws.zMax) })}
+        </p>
       ) : (
         <p className="wsv-note">{t("workspace.noLimits")}</p>
       )}

@@ -20,6 +20,15 @@
       "pen"
     ],
     "family": "delta-x3",
+    "geometry": {
+      "e": 105.0,
+      "f": 290.0,
+      "re": 340.0,
+      "rf": 120.0,
+      "thetaMax": 90.0,
+      "thetaMin": -35.5,
+      "zOffset": 68.0
+    },
     "id": "delta-x-3",
     "kind": "robot",
     "motion": {
@@ -117,6 +126,15 @@
       "custom"
     ],
     "family": "delta-x2",
+    "geometry": {
+      "e": 106.7,
+      "f": 290.0,
+      "re": 340.5,
+      "rf": 120.0,
+      "thetaMax": 90.0,
+      "thetaMin": -33.472,
+      "zOffset": 0.0
+    },
     "id": "delta-x-2",
     "kind": "robot",
     "motion": {
@@ -223,6 +241,7 @@
       "vacuum"
     ],
     "family": "delta-xs",
+    "geometry": null,
     "id": "delta-x-s-d400",
     "kind": "robot",
     "motion": {
@@ -292,6 +311,7 @@
       "vacuum"
     ],
     "family": "delta-xs",
+    "geometry": null,
     "id": "delta-x-s-d600",
     "kind": "robot",
     "motion": {
@@ -361,6 +381,7 @@
       "vacuum"
     ],
     "family": "delta-xs",
+    "geometry": null,
     "id": "delta-x-s-d800",
     "kind": "robot",
     "motion": {
@@ -426,6 +447,7 @@
     "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_industrial_conveyor/",
     "endEffectors": [],
     "family": "x-conveyor",
+    "geometry": null,
     "id": "x-conveyor",
     "kind": "conveyor",
     "motion": null,
@@ -456,6 +478,7 @@
     "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_conveyor/",
     "endEffectors": [],
     "family": "x-conveyor",
+    "geometry": null,
     "id": "desktop-conveyor",
     "kind": "conveyor",
     "motion": null,
@@ -481,6 +504,7 @@
     "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_industrial_conveyor/#encoder-commands",
     "endEffectors": [],
     "family": "x-conveyor",
+    "geometry": null,
     "id": "x-encoder",
     "kind": "encoder",
     "motion": null,
@@ -506,6 +530,7 @@
     "docsUrl": "https://docs.deltaxrobot.com/reference/gcodes/gc_slider/",
     "endEffectors": [],
     "family": "slider-x",
+    "geometry": null,
     "id": "slider-x",
     "kind": "slider",
     "motion": null,
@@ -531,6 +556,7 @@
     "docsUrl": null,
     "endEffectors": [],
     "family": "generic",
+    "geometry": null,
     "id": "generic",
     "kind": "generic",
     "motion": null,
@@ -553,6 +579,7 @@
     "docsUrl": null,
     "endEffectors": [],
     "family": "signals",
+    "geometry": null,
     "id": "modbus-io",
     "kind": "io",
     "motion": null,

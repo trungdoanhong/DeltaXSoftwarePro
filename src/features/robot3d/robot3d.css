@@ -1,0 +1,66 @@
+/* The robot in 3D in the workspace view. OWNER: ui-robot3d. */
+.r3d {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.r3d-stage {
+  position: relative;
+  min-height: 260px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background:
+    radial-gradient(ellipse at 50% 35%, var(--bg) 0%, transparent 75%),
+    var(--bg-sunken);
+  overflow: hidden;
+}
+.r3d-canvas {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+.r3d-canvas:active {
+  cursor: grabbing;
+}
+.r3d-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.r3d-point {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--purple);
+  text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
+  white-space: nowrap;
+}
+.r3d-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+.r3d-reset {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0.85;
+}
+.r3d-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.r3d-notes [data-tone="warning"] {
+  color: var(--warning);
+}
+.r3d-notes [data-tone="danger"] {
+  color: var(--danger);
+}

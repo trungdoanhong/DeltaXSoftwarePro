@@ -576,6 +576,27 @@ pub struct ProfileInfo {
     /// Travel of a linear axis (Slider X), in mm; `None` for other kinds.
     #[serde(default)]
     pub travel: Option<AxisRange>,
+    /// Arm geometry of a delta robot whose profile gives it; `None` for other models.
+    #[serde(default)]
+    pub geometry: Option<RobotGeometry>,
+}
+
+/// Arm geometry of a rotary delta robot (mm, degrees), as its profile gives it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RobotGeometry {
+    /// Side of the base triangle whose edge midpoints are the shoulder joints.
+    pub f: f64,
+    /// Side of the moving-platform triangle.
+    pub e: f64,
+    /// Upper arm length.
+    pub rf: f64,
+    /// Forearm length.
+    pub re: f64,
+    /// The robot's Z plus this is the Z of the platform's joints below the shoulders.
+    pub z_offset: f64,
+    pub theta_min: Option<f64>,
+    pub theta_max: Option<f64>,
 }
 
 // ───────────────────────────── Devices ─────────────────────────────

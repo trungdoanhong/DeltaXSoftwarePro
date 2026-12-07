@@ -468,6 +468,16 @@ millimetres:
   carried past the pick window before the robot could go;
 - **the trays**: the outline and the name of every list of places.
 
+With **3D** on (Delta X 2 and Delta X 3), the panel draws the robot itself in 3D instead of
+the two views: the base, the three arms, the six rods and the platform, posed where the
+robot is now and following it as it moves, inside the frame of its reach, with the taught
+points and a dot on the tool. Drag to turn the view, drag with the right button (or with
+Shift) to move it, use the wheel to zoom, and double-click or press **Front view** to look
+from the front again. While the position is unknown (before Home) the robot is drawn in a
+resting pose; a position the arms cannot reach leaves the robot where it last could be. The
+3D view only draws: placing a target with the mouse, **Path** and **Cell** work in the two
+flat views.
+
 Both views shrink to hold a camera or a tray that lies outside the reach (up to three times
 the reach). The drawing only shows what the app already knows: it sends nothing to a device.
 

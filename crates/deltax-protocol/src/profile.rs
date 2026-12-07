@@ -5,7 +5,7 @@
 
 use deltax_contract::{
     Axis, AxisRange, ConveyorMode, DeviceKind, EndEffectorKind, MotionCaps, MotionParams,
-    ProfileInfo, TcpEndpoint, ToolInfo, Workspace,
+    ProfileInfo, RobotGeometry, TcpEndpoint, ToolInfo, Workspace,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -626,6 +626,19 @@ impl ProfileFile {
                 min: s.position_min,
                 max: s.position_max,
             }),
+            geometry: self
+                .robot
+                .as_ref()
+                .and_then(|r| r.geometry.as_ref())
+                .map(|g| RobotGeometry {
+                    f: g.f,
+                    e: g.e,
+                    rf: g.rf,
+                    re: g.re,
+                    z_offset: g.z_offset,
+                    theta_min: g.theta_min,
+                    theta_max: g.theta_max,
+                }),
         })
     }
 }

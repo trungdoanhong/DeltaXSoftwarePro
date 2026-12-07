@@ -32,12 +32,14 @@
     "dockview-react": "^8.11.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "three": "^0.185.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.185.1",
     "@vitejs/plugin-react": "^6.3.0",
     "typescript": "~5.9.3",
     "vite": "^8.4.0",
