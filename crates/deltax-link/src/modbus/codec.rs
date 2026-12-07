@@ -147,8 +147,10 @@ impl Request {
                 Ok(Request::WriteRegisters {
                     address,
                     values: data
-                        .chunks_exact(2)
-                        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|pair| u16::from_be_bytes(*pair))
                         .collect(),
                 })
             }
@@ -238,8 +240,10 @@ impl Response {
                     return Err(Fault::Malformed("another number of registers than asked"));
                 }
                 Ok(Response::Words(
-                    data.chunks_exact(2)
-                        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                    data.as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|pair| u16::from_be_bytes(*pair))
                         .collect(),
                 ))
             }
