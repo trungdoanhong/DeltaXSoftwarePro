@@ -106,6 +106,23 @@ describe("the phase of the operator screen", () => {
     expect(operatorView(input({ workers: { square: worker("square", "running") } })).phase).toBe("ready");
   });
 
+  it("keeps the program that stopped on an error until the next Run", () => {
+    const failed: WorkerInfo = {
+      ...worker("round", "failed"),
+      finishedAt: 2000,
+      line: 11,
+      error: { code: "GSR1501", message: "No device is chosen for this line.", line: 11, severity: "error" },
+    } as WorkerInfo;
+    const view = operatorView(input({ workers: { round: failed } }));
+    expect(view.phase).toBe("ready");
+    expect(view.failure).toMatchObject({ program: { id: "round" }, line: 11, message: "No device is chosen for this line." });
+    // Running again clears it; a program of another product does not count.
+    expect(operatorView(input({ workers: { round: worker("round", "running") } })).failure).toBeNull();
+    expect(operatorView(input({ workers: { square: { ...failed, program: "square" } } })).failure).toBeNull();
+    // A run that was stopped or finished is not a failure.
+    expect(operatorView(input({ workers: { round: worker("round", "completed") } })).failure).toBeNull();
+  });
+
   it("is a fault whatever else is true", () => {
     const fault: CellState = {
       mode: "faulted",

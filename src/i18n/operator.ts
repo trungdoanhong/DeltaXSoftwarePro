@@ -19,6 +19,7 @@ export const operator: Dicts = {
     "op.phase.notConnected": "Not connected",
     "op.phase.needsHome": "Needs Home",
     "op.phase.nothingToRun": "Not set up",
+    "op.phase.failed": "Stopped by an error",
 
     "op.band.ready": "Ready. Press Run to start.",
     "op.band.readyProduct": "Ready to make “{product}”. Press Run to start.",
@@ -30,6 +31,11 @@ export const operator: Dicts = {
     "op.band.needsHome": "Before Run, the robot goes back to its home position.",
     "op.band.nothingToRun": "Nothing is set to run yet. Ask the engineer to set up this screen.",
     "op.band.missing": "A program of “{product}” is no longer in the project. Ask the engineer.",
+    "op.band.failed": "The last Run stopped: “{program}” has an error.",
+    "op.band.failedAt": "The last Run stopped: “{program}” has an error at line {line}.",
+    "op.band.failedTell": "Tell the engineer.",
+    "op.band.failedRun": "Run starts again from the beginning.",
+    "op.band.failedHome": "The robot goes Home before the next Run.",
 
     // ── actions ──
     "op.product": "Product",
@@ -41,8 +47,6 @@ export const operator: Dicts = {
     "op.home": "Home",
     "op.homing": "Homing…",
     "op.reconnect": "Connect again",
-    "op.started": "Started",
-    "op.stopped": "Stopped",
 
     // ── fault steps ──
     "op.fix.title": "What to do",
@@ -138,6 +142,7 @@ export const operator: Dicts = {
     "op.phase.notConnected": "Chưa kết nối",
     "op.phase.needsHome": "Cần Home",
     "op.phase.nothingToRun": "Chưa cài đặt",
+    "op.phase.failed": "Dừng do lỗi",
 
     "op.band.ready": "Sẵn sàng. Bấm Chạy để bắt đầu.",
     "op.band.readyProduct": "Sẵn sàng làm “{product}”. Bấm Chạy để bắt đầu.",
@@ -149,6 +154,11 @@ export const operator: Dicts = {
     "op.band.needsHome": "Trước khi chạy, robot cần về vị trí Home.",
     "op.band.nothingToRun": "Chưa có gì để chạy. Nhờ kỹ sư cài đặt màn hình này.",
     "op.band.missing": "Một chương trình của “{product}” không còn trong dự án. Báo kỹ sư.",
+    "op.band.failed": "Lượt chạy vừa rồi đã dừng: “{program}” bị lỗi.",
+    "op.band.failedAt": "Lượt chạy vừa rồi đã dừng: “{program}” bị lỗi ở dòng {line}.",
+    "op.band.failedTell": "Báo kỹ sư.",
+    "op.band.failedRun": "Bấm Chạy sẽ chạy lại từ đầu.",
+    "op.band.failedHome": "Robot cần về Home trước lần Chạy sau.",
 
     "op.product": "Sản phẩm",
     "op.run": "Chạy",
@@ -159,8 +169,6 @@ export const operator: Dicts = {
     "op.home": "Home",
     "op.homing": "Đang về Home…",
     "op.reconnect": "Kết nối lại",
-    "op.started": "Đã chạy",
-    "op.stopped": "Đã dừng",
 
     "op.fix.title": "Cần làm",
     "op.fix.reconnect": "Kết nối lại {name}",

@@ -47,6 +47,9 @@ const PHASE_TONE: Record<Phase, string> = {
   nothingToRun: "idle",
 };
 
+/** The phases in which the band tells that the last Run stopped on an error. */
+const SHOWS_FAILURE: Phase[] = ["ready", "needsHome", "notConnected"];
+
 export function OperatorScreen() {
   const t = useT();
   const setup = useApp((s) => s.operator);
@@ -63,7 +66,9 @@ export function OperatorScreen() {
     () => operatorView({ setup, cell, devices, programs, workers, requireHome }),
     [setup, cell, devices, programs, workers, requireHome],
   );
-  const tone = PHASE_TONE[view.phase];
+  // A Run that ended on an error stays in front of the operator until the next Run.
+  const failed = view.failure !== null && SHOWS_FAILURE.includes(view.phase);
+  const tone = failed ? "bad" : PHASE_TONE[view.phase];
   /** Ask what leaving needs now: the password may have been set since this screen opened. */
   const leave = () => {
     void access
@@ -82,14 +87,14 @@ export function OperatorScreen() {
           <div className="op-subtitle">{t("op.subtitle")}</div>
         </div>
         <span className="op-pill" role="status">
-          {t(`op.phase.${view.phase}`)}
+          {failed ? t("op.phase.failed") : t(`op.phase.${view.phase}`)}
         </span>
         <span className="op-clock">{clockTime(now).slice(0, 5)}</span>
         <button type="button" className="op-icon-btn" onClick={leave} aria-label={t("op.exit")} title={t("op.exit")}>
           <IconLock size={18} />
         </button>
       </header>
-      <Band view={view} now={now} />
+      <Band view={view} now={now} failed={failed} />
       <main className="op-body">
         <section className="op-col op-controls">
           <ProductPicker view={view} />
@@ -111,10 +116,23 @@ export function OperatorScreen() {
   );
 }
 
-function Band({ view, now }: { view: OperatorView; now: number }) {
+function Band({ view, now, failed }: { view: OperatorView; now: number; failed: boolean }) {
   const t = useT();
   const cell = useApp((s) => s.cell);
   const product = view.product?.name;
+  if (failed && view.failure) {
+    const { program, line, message } = view.failure;
+    const where = line !== null ? t("op.band.failedAt", { program: program.name, line }) : t("op.band.failed", { program: program.name });
+    const next = view.phase === "needsHome" ? t("op.band.failedHome") : view.phase === "ready" ? t("op.band.failedRun") : "";
+    return (
+      <div className="op-band" role="alert">
+        <IconAlertTriangle size={18} aria-hidden />
+        <span>
+          {where} {message} <strong>{t("op.band.failedTell")}</strong> {next}
+        </span>
+      </div>
+    );
+  }
   let text: string;
   switch (view.phase) {
     case "ready":
@@ -204,7 +222,7 @@ function MainAction({ view }: { view: OperatorView }) {
         className="op-big op-big-stop"
         disabled={busy || view.phase === "stopping"}
         title={t("op.stopPrograms.hint")}
-        onClick={() => void call(() => api.operatorStop(), t("op.stopped"))}
+        onClick={() => void call(() => api.operatorStop())}
       >
         {busy || view.phase === "stopping" ? <IconLoader2 size={22} className="ws-spin" aria-hidden /> : <IconPlayerStopFilled size={22} aria-hidden />}
         {t("op.stopPrograms")}
@@ -238,7 +256,8 @@ function MainAction({ view }: { view: OperatorView }) {
       type="button"
       className="op-big op-big-run"
       disabled={!can || busy}
-      onClick={() => void call(() => api.operatorRun(), t("op.started"))}
+      // No "Started" note: the band says Running, or why the Run ended at once.
+      onClick={() => void call(() => api.operatorRun())}
     >
       {busy ? <IconLoader2 size={22} className="ws-spin" aria-hidden /> : <IconPlayerPlayFilled size={22} aria-hidden />}
       {t("op.run")}

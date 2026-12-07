@@ -100,6 +100,7 @@ export const production: Dicts = {
     "production.card.count": "Parts",
     "production.card.runTime": "Running",
     "production.card.faults": "Faults",
+    "production.card.errors": "Stopped by an error",
   },
   vi: {
     "panel.production.title": "Sản xuất",
@@ -190,5 +191,6 @@ export const production: Dicts = {
     "production.card.count": "Số lượng",
     "production.card.runTime": "Đã chạy",
     "production.card.faults": "Lỗi",
+    "production.card.errors": "Dừng do lỗi",
   },
 };

@@ -52,6 +52,11 @@ export interface OperatorView {
   startedAt: number | null;
   /** Programs of the product that are no longer in the project (names or ids). */
   missing: string[];
+  /**
+   * The program of the last Run that stopped on an error, while nothing runs: the operator
+   * must see that the Run ended, and why, until the next Run. Null otherwise.
+   */
+  failure: { program: ProgramMeta; line: number | null; message: string } | null;
 }
 
 export interface ViewInput {
@@ -119,7 +124,8 @@ export function operatorView(input: ViewInput): OperatorView {
     (first, w) => (w.startedAt !== null && (first === null || w.startedAt < first) ? w.startedAt : first),
     null,
   );
-  const base = { list, product, offline, unhomed, startedAt, missing };
+  const failure = activeWorkers.length > 0 ? null : lastFailure(list, workers);
+  const base = { list, product, offline, unhomed, startedAt, missing, failure };
 
   const faulted =
     cell.mode === "faulted" || (cell.mode === "recovering" && (cell.fault !== null || cell.quarantined.length > 0));
@@ -130,6 +136,19 @@ export function operatorView(input: ViewInput): OperatorView {
   if (offline.length > 0) return { ...base, phase: "notConnected" };
   if (requireHome && unhomed.length > 0) return { ...base, phase: "needsHome" };
   return { ...base, phase: "ready" };
+}
+
+/** The program of the list whose latest run ended on an error most recently, if any. */
+function lastFailure(list: ProgramMeta[], workers: Record<ProgramId, WorkerInfo>): OperatorView["failure"] {
+  let found: { program: ProgramMeta; worker: WorkerInfo } | null = null;
+  for (const program of list) {
+    const worker = workers[program.id];
+    if (worker?.state !== "failed") continue;
+    if (!found || (worker.finishedAt ?? 0) > (found.worker.finishedAt ?? 0)) found = { program, worker };
+  }
+  if (!found) return null;
+  const { program, worker } = found;
+  return { program, line: worker.error?.line ?? worker.line, message: worker.error?.message ?? "" };
 }
 
 /** A variable's value as the operator reads it: numbers grouped, units appended. */

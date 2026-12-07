@@ -9,6 +9,9 @@ export function ProductionCard() {
   const t = useT();
   const { setup, period, report } = useProduction("shift");
   if (!setup || !period || !report) return null;
+  // Runs that ended on an error in a program: not a fault of the cell, but the operator must
+  // see that they happened.
+  const errors = report.runs.filter((run) => run.end === "failed").length;
   const title =
     period.kind === "shift" && period.shift
       ? `${t("production.card.shift", { n: period.shift })} · ${clock(period.from)} – ${clock(period.to)}`
@@ -31,6 +34,12 @@ export function ProductionCard() {
           <span className="op-metric-label">{t("production.card.faults")}</span>
           <span className="op-metric-value">{report.total.faults}</span>
         </div>
+        {errors > 0 && (
+          <div className="op-metric" data-tone="bad">
+            <span className="op-metric-label">{t("production.card.errors")}</span>
+            <span className="op-metric-value">{errors}</span>
+          </div>
+        )}
       </div>
     </section>
   );

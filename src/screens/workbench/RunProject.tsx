@@ -2,7 +2,7 @@
 // each on its own device. The arrow next to it chooses those programs. Nothing starts by
 // itself when a project opens: the operator presses the button.
 // OWNER: ui-workspace.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   IconArrowDown,
   IconArrowUp,
@@ -27,6 +27,11 @@ const ACTIVE: WorkerState[] = [
   "stopping",
 ];
 
+/** `key.one` for one, `key` with `{count}` otherwise. */
+function count(t: (key: string, vars?: Record<string, string | number>) => string, key: string, n: number): string {
+  return n === 1 ? t(`${key}.one`) : t(key, { count: n });
+}
+
 function startList(programs: Record<ProgramId, ProgramMeta>): ProgramMeta[] {
   return Object.values(programs)
     .filter((p) => p.startOrder != null)
@@ -41,6 +46,26 @@ export function RunProjectButton() {
   const running = list.some((p) => ACTIVE.includes(workers[p.id]?.state ?? "idle"));
   const [busy, setBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  /** When this button last started the list: a program of it that fails after that is told. */
+  const startedAt = useRef<number | null>(null);
+
+  // A program that stops on an error right after Run project must not look like a good start:
+  // say which one stopped and why, once.
+  useEffect(() => {
+    const since = startedAt.current;
+    if (since === null) return;
+    for (const p of list) {
+      const w = workers[p.id];
+      if (w?.state !== "failed" || (w.finishedAt ?? 0) < since) continue;
+      startedAt.current = null;
+      const line = w.error?.line ?? w.line;
+      const text =
+        line !== null ? t("wb.run.failedAt", { name: p.name, line }) : t("wb.run.failed", { name: p.name });
+      ui.toast("error", w.error?.message ? `${text} ${w.error.message}` : text, w.error?.code);
+      return;
+    }
+    if (!list.some((p) => ACTIVE.includes(workers[p.id]?.state ?? "idle"))) startedAt.current = null;
+  }, [workers, list, t]);
 
   // Stops only the project's own programs: devices keep their state and other programs keep
   // running. The global STOP (Esc) is still the one that halts everything.
@@ -53,7 +78,7 @@ export function RunProjectButton() {
       if (failed) {
         ui.toastError(failed.reason);
       } else {
-        ui.toast("success", t("wb.run.stopped", { count: active.length }));
+        ui.toast("success", count(t, "wb.run.stopped", active.length));
       }
     } finally {
       setBusy(false);
@@ -67,8 +92,10 @@ export function RunProjectButton() {
     }
     setBusy(true);
     try {
+      startedAt.current = Date.now();
+      // No "Started" note: the button turns into Stop project, and a program that fails at
+      // once is told by the effect above.
       await api.runProject();
-      ui.toast("success", t("wb.run.started", { count: list.length }));
     } catch (e) {
       ui.toastError(e);
     } finally {

@@ -241,6 +241,12 @@ function finish(id: ProgramId, run: Run, result: RunOutcome, startedAt: number) 
   setCellRunning();
 }
 
+/** Like the core: a program without a device sends its lines to the first robot, else the first device. */
+function fallbackDevice(): DeviceId | null {
+  const all = [...db.devices.values()];
+  return (all.find((d) => d.config.kind === "robot") ?? all[0])?.config.id ?? null;
+}
+
 function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number | null): WorkerInfo {
   const id = doc.meta.id;
   const startedAt = now();
@@ -395,7 +401,7 @@ export const programsMock: ProgramsApi = {
     const check = validateGScript(doc.source);
     const blocking = check.diagnostics.find((d) => d.severity === "error");
     if (blocking) fail("scriptInvalid", `line ${blocking.line}: ${blocking.message} [${blocking.code}]`);
-    return start(doc, options?.defaultDevice ?? doc.meta.defaultDevice, options?.fromLine ?? null);
+    return start(doc, options?.defaultDevice ?? doc.meta.defaultDevice ?? fallbackDevice(), options?.fromLine ?? null);
   },
 
   async stopProgram(id) {
