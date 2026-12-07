@@ -476,13 +476,20 @@ pub fn board_calibration(
     frame: &crate::Frame,
     spec: deltax_contract::BoardSpec,
 ) -> std::result::Result<BoardCalibration, String> {
-    if spec.cols < 2 || spec.rows < 2 || !(spec.square_mm.is_finite() && spec.square_mm > 0.0) {
+    // No corner count given: the board's size is read from the picture.
+    let count = spec.cols == 0 && spec.rows == 0;
+    if !(spec.square_mm.is_finite() && spec.square_mm > 0.0) {
+        return Err("Give the board's square size.".into());
+    }
+    if !count && (spec.cols < 2 || spec.rows < 2) {
         return Err(
-            "Give the board's inner corners (2 or more each way) and its square size.".into(),
+            "Give the board's inner corners (2 or more each way), or none to have them counted."
+                .into(),
         );
     }
     // A Delta X calibration sheet tells its own size; then the corner count given is not
-    // needed. Without markers it is a plain chessboard of the size given.
+    // needed. Without markers it is a plain chessboard: of the size given, or the biggest
+    // one that shows.
     let (spec, corners, markers) = match crate::charuco::find(frame) {
         Ok(sheet) => {
             let n = sheet.squares - 1;
@@ -494,6 +501,11 @@ pub fn board_calibration(
             (spec, sheet.corners, sheet.markers)
         }
         Err(sheet) if !sheet.starts_with("no marker") => return Err(sheet),
+        Err(_) if count => {
+            let (cols, rows, corners) = crate::board::find_any(frame).map_err(|e| e.to_string())?;
+            let spec = deltax_contract::BoardSpec { cols, rows, ..spec };
+            (spec, corners, 0)
+        }
         Err(_) => {
             let corners = crate::board::find_corners(frame, spec.cols, spec.rows)
                 .map_err(|e| e.to_string())?;

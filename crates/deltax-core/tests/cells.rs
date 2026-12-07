@@ -1173,6 +1173,22 @@ async fn a_delta_x_2_picks_from_a_steady_belt_calibrated_with_a_tool() {
         "board: rms {:.3} mm, {:.3} mm/px",
         board.rms_mm, board.mm_per_px
     );
+    // The same board without its corner count: the app counts the corners in the picture
+    // (the belt and its edges are in it too) and comes to the same board.
+    let counted = engine
+        .vision_find_board(
+            "cell:tool",
+            BoardSpec {
+                cols: 0,
+                rows: 0,
+                square_mm: 20.0,
+            },
+        )
+        .await
+        .expect("the board is counted");
+    assert_eq!(counted.spec, board.spec);
+    assert!((counted.rms_mm - board.rms_mm).abs() < 0.05);
+    assert!((counted.mm_per_px - board.mm_per_px).abs() < 0.001);
     world.sheet.lock().unwrap().clear();
 
     // 2. The tool along the belt (3 mm thick, as the parts): P1 and P2 under the camera,

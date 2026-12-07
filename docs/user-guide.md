@@ -565,10 +565,15 @@ a wide lens bends straight lines, and between the points the error grows. Choose
 
 1. Print a chessboard (for example 10 × 7 squares of 20–30 mm) and glue it to something
    rigid. Measure one square with a ruler: printers often scale the page.
-2. Lay it flat where the parts will be, covering as much of the picture as you can. Type its
-   **inner corners** (the points where four squares meet: 9 × 6 for 10 × 7 squares) and the
-   **square size**, then press **Find the board**. Dots mark the corners found; the pink one
-   is where the board starts.
+2. Lay it flat where the parts will be, covering as much of the picture as you can. Type the
+   **square size** and press **Find the board**. The app takes the biggest chessboard it
+   sees and counts its corners itself; the result says how many it found (9 × 6 for a board
+   of 10 × 7 squares: it counts the **inner corners**, the points where four squares meet).
+   Dots mark the corners found; the pink one is where the board starts. A board partly
+   outside the picture or under glare is found as the part that shows, which is enough to
+   calibrate but covers less of the picture. If the app picks something else in the
+   picture, untick **Count the corners in the picture** and type the inner corners
+   yourself: then only a whole board of that size is accepted.
 3. The result shows the corner error, the **lens bend** it measured and how much of the
    picture the board covers. Below about a third of the picture the lens bend cannot be
    measured: use a bigger board or bring the camera closer for this step.

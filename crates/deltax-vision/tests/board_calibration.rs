@@ -182,6 +182,55 @@ fn a_chessboard_and_two_marks_calibrate_a_tilted_camera_with_a_bent_lens() {
 }
 
 /// Red discs of 20 mm across the picture of the tilted camera.
+#[test]
+fn a_chessboard_is_found_without_giving_its_corner_count() {
+    let cam = camera();
+    let picture = board::render(
+        COLS,
+        ROWS,
+        SQUARE,
+        &|b| cam.ideal(board_to_table(b)),
+        cam.lens,
+        SIZE,
+    );
+    let given = BoardSpec {
+        cols: COLS,
+        rows: ROWS,
+        square_mm: SQUARE,
+    };
+    let counted = BoardSpec {
+        cols: 0,
+        rows: 0,
+        square_mm: SQUARE,
+    };
+    let told = calib::board_calibration(&picture, given).expect("board found");
+    let found = calib::board_calibration(&picture, counted).expect("board counted");
+    // The board found says its size, and it is the very calibration the size given makes.
+    assert_eq!(found.spec, given);
+    assert_eq!(found, told);
+
+    // The square size is still needed, and one count without the other is not a count.
+    let no_square = BoardSpec {
+        square_mm: 0.0,
+        ..counted
+    };
+    assert!(calib::board_calibration(&picture, no_square)
+        .unwrap_err()
+        .contains("square size"));
+    let half = BoardSpec { cols: 9, ..counted };
+    assert!(calib::board_calibration(&picture, half)
+        .unwrap_err()
+        .contains("inner corners"));
+
+    // A table with parts and no board: nothing passes for one.
+    let parts = discs(
+        &cam,
+        &[[-60.0, -30.0], [0.0, 0.0], [70.0, 40.0], [20.0, -50.0]],
+    );
+    let error = calib::board_calibration(&parts, counted).unwrap_err();
+    assert!(error.contains("no chessboard shows"), "{error}");
+}
+
 fn discs(cam: &Camera, centres: &[[f64; 2]]) -> Frame {
     let mut frame = Frame::filled(SIZE[0], SIZE[1], [190, 190, 185]);
     for v in 0..SIZE[1] {

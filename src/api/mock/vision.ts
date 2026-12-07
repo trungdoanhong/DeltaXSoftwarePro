@@ -807,15 +807,20 @@ export const visionMock: VisionApi = {
   visionPractice: async (belt) => practice(belt ?? false),
   visionFindBoard: async (camera, spec) => {
     await delay(40);
-    if (!(spec.cols >= 2 && spec.rows >= 2 && spec.squareMm > 0))
-      fail("invalidArgument", "Give the board's inner corners (2 or more each way) and its square size.");
-    const wanted = spec.cols * spec.rows;
-    if (!practiceBoard || !practiceCamera(camera))
-      fail("invalidArgument", `only 0 of the ${wanted} chessboard corners were found: show the whole board, sharp, without glare`);
-    if (spec.cols !== PRACTICE_BOARD.cols || spec.rows !== PRACTICE_BOARD.rows)
-      fail("invalidArgument", "the corners found do not form the chessboard given: check its number of corners");
+    // No corner count: the board's size is read from the picture, as the core does.
+    const count = spec.cols === 0 && spec.rows === 0;
+    if (!(spec.squareMm > 0)) fail("invalidArgument", "Give the board's square size.");
+    if (!count && !(spec.cols >= 2 && spec.rows >= 2))
+      fail("invalidArgument", "Give the board's inner corners (2 or more each way), or none to have them counted.");
+    const shown = practiceBoard && practiceCamera(camera);
+    if (!shown && count)
+      fail("notFound", "no chessboard shows (0 corners seen): show the whole board, sharp, without glare, with 3 × 3 inner corners or more");
+    if (!shown)
+      fail("notFound", `only 0 of the ${spec.cols * spec.rows} chessboard corners were found: show the whole board, sharp, without glare`);
+    if (!count && (spec.cols !== PRACTICE_BOARD.cols || spec.rows !== PRACTICE_BOARD.rows))
+      fail("notFound", "the corners found do not form the chessboard given: check its number of corners");
     // The mock measures in the board's own squares: a wrong square size shows as a board scale far from 1.
-    const found = boardCalibration(boardCorners(), spec, [SCENE.width, SCENE.height]);
+    const found = boardCalibration(boardCorners(), { ...spec, cols: PRACTICE_BOARD.cols, rows: PRACTICE_BOARD.rows }, [SCENE.width, SCENE.height]);
     if (!found) fail("invalidArgument", "The corners found do not fit a flat board.");
     return found;
   },

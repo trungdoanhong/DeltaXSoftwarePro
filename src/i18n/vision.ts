@@ -288,6 +288,9 @@ export const vision: Dicts = {
     "vision.calib.board.corners": "Inner corners",
     "vision.calib.board.cols": "Inner corners across",
     "vision.calib.board.rows": "Inner corners down",
+    "vision.calib.board.count": "Count the corners in the picture",
+    "vision.calib.board.countHint":
+      "The app takes the biggest chessboard it sees and counts its corners itself, so only the square size is asked: measure one square with a ruler. If it picks the wrong thing, untick this and give the count. A Delta X calibration sheet (squares with codes in them) is recognised by itself.",
     "vision.calib.board.cornersHint": "Count the points where four squares meet, not the squares: a board of 10 × 7 squares has 9 × 6 inner corners. A Delta X calibration sheet (squares with codes in them) is recognised by itself: give only its square size.",
     "vision.calib.board.notFound": "The board was not found.",
     "vision.calib.board.sheet": "Delta X sheet, {n} codes read",
@@ -661,6 +664,9 @@ export const vision: Dicts = {
     "vision.calib.board.corners": "Góc trong",
     "vision.calib.board.cols": "Số góc trong theo chiều ngang",
     "vision.calib.board.rows": "Số góc trong theo chiều dọc",
+    "vision.calib.board.count": "Tự đếm số góc trong ảnh",
+    "vision.calib.board.countHint":
+      "App lấy bàn cờ lớn nhất nó thấy và tự đếm số góc, nên chỉ cần nhập cạnh ô: đo một ô bằng thước. Nếu app nhận nhầm, bỏ chọn mục này và nhập số góc. Tờ hiệu chuẩn Delta X (các ô có mã bên trong) được nhận ra tự động.",
     "vision.calib.board.cornersHint": "Đếm các điểm nơi bốn ô gặp nhau, không đếm ô: bàn 10 × 7 ô có 9 × 6 góc trong. Tờ hiệu chuẩn Delta X (các ô có mã bên trong) được nhận ra tự động: chỉ cần nhập cạnh ô.",
     "vision.calib.board.notFound": "Không tìm thấy bàn cờ.",
     "vision.calib.board.sheet": "tờ Delta X, đọc được {n} mã",

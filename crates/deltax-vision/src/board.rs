@@ -99,6 +99,8 @@ pub enum BoardError {
     NotFound { found: usize, wanted: usize },
     /// Corners found but they do not form a cols × rows grid.
     NoGrid,
+    /// No size was given and no chessboard of 3 × 3 inner corners or more shows.
+    NoBoard { found: usize },
 }
 
 impl std::fmt::Display for BoardError {
@@ -113,6 +115,11 @@ impl std::fmt::Display for BoardError {
                 f,
                 "the corners found do not form the chessboard given: check its number of \
                  corners"
+            ),
+            BoardError::NoBoard { found } => write!(
+                f,
+                "no chessboard shows ({found} corners seen): show the whole board, sharp, \
+                 without glare, with 3 × 3 inner corners or more"
             ),
         }
     }
@@ -143,7 +150,8 @@ pub fn find_corners(frame: &Frame, cols: u32, rows: u32) -> Result<Vec<[f64; 2]>
     for radius in [5, 3, 9] {
         match find_with_radius(&grey, cols, rows, radius) {
             Ok(corners) => return Ok(corners),
-            Err(BoardError::NoGrid) => worst = BoardError::NoGrid,
+            // `NoBoard` is only said when no size is given.
+            Err(BoardError::NoGrid | BoardError::NoBoard { .. }) => worst = BoardError::NoGrid,
             Err(BoardError::NotFound { found, .. }) => {
                 if let BoardError::NotFound { found: best, .. } = worst {
                     worst = BoardError::NotFound {
@@ -155,6 +163,67 @@ pub fn find_corners(frame: &Frame, cols: u32, rows: u32) -> Result<Vec<[f64; 2]>
         }
     }
     Err(worst)
+}
+
+/// A board whose size is not given needs this many inner corners each way: fewer is too
+/// easily something else in the picture.
+pub const MIN_ANY: usize = 3;
+
+/// Candidates looked at when the size is not given (a board of 20 × 14 has 280 corners).
+const ANY_CANDIDATES: usize = 900;
+
+/// The inner corners of a chessboard whose size is NOT given: the biggest full grid of
+/// corners in the picture, with squares that alternate dark and light. Returns
+/// `(cols, rows, corners)`, the corners in the order of [`find_corners`]; `cols` is counted
+/// along the side of the board that lies nearer the picture's horizontal.
+///
+/// It needs [`MIN_ANY`] corners each way. A board cut by the picture's edge, or with a row
+/// hidden by glare, is found as the smaller board that shows: the corners are still corners
+/// of one flat grid, which is all the fit needs.
+pub fn find_any(frame: &Frame) -> Result<(u32, u32, Vec<[f64; 2]>), BoardError> {
+    let grey = Grey::of(frame).blurred();
+    let mut seen = 0;
+    let mut best: Option<(usize, usize, Vec<[f64; 2]>)> = None;
+    for radius in [5, 3, 9] {
+        let (found, board) = any_with_radius(&grey, radius);
+        seen = seen.max(found);
+        if let Some(board) = board {
+            if best.as_ref().is_none_or(|b| board.2.len() > b.2.len()) {
+                best = Some(board);
+            }
+        }
+    }
+    best.map(|(cols, rows, corners)| (cols as u32, rows as u32, corners))
+        .ok_or(BoardError::NoBoard { found: seen })
+}
+
+/// How many corners one radius saw, and the board it made of them.
+#[allow(clippy::type_complexity)]
+fn any_with_radius(grey: &Grey, radius: usize) -> (usize, Option<(usize, usize, Vec<[f64; 2]>)>) {
+    let response = chess_response(grey, radius);
+    let candidates = peaks(&response, grey.w, grey.h, radius, ANY_CANDIDATES);
+    if candidates.len() < MIN_ANY * MIN_ANY {
+        return (candidates.len(), None);
+    }
+    let grid = biggest_grid(&candidates);
+    let seen = grid.len();
+    let Some(mut points) = biggest_rectangle(&grid, &candidates) else {
+        return (seen, None);
+    };
+    let (na, nb) = (points.len(), points[0].len());
+    if na < MIN_ANY || nb < MIN_ANY || !unfolded(&points) || !squares_alternate(grey, &points) {
+        return (seen, None);
+    }
+    sharpen(grey, &mut points);
+    // Columns run along the side that lies nearer the picture's horizontal.
+    let along_a = sub(points[na - 1][0], points[0][0]);
+    let (cols, rows) = if along_a[0].abs() >= along_a[1].abs() {
+        (na, nb)
+    } else {
+        (nb, na)
+    };
+    let board = order(&points, cols, rows).map(|corners| (cols, rows, corners));
+    (seen, board)
 }
 
 fn find_with_radius(
@@ -373,6 +442,80 @@ fn best_grid(candidates: &[[f64; 2]], wanted: usize) -> BTreeMap<Cell, usize> {
         }
     }
     best
+}
+
+/// The biggest grid in the picture when its size is not known: grown from seeds near the
+/// middle of the candidates, from the strongest corners and from some spread over the rest
+/// (the board need not be in the middle, nor alone in the picture).
+fn biggest_grid(candidates: &[[f64; 2]]) -> BTreeMap<Cell, usize> {
+    let n = candidates.len();
+    let median = |k: usize| {
+        let mut v: Vec<f64> = candidates.iter().map(|p| p[k]).collect();
+        v.sort_by(f64::total_cmp);
+        v[n / 2]
+    };
+    let middle = [median(0), median(1)];
+    let mut near: Vec<usize> = (0..n).collect();
+    near.sort_by(|&a, &b| dist2(candidates[a], middle).total_cmp(&dist2(candidates[b], middle)));
+    // `candidates` come strongest first.
+    let seeds = near
+        .into_iter()
+        .take(8)
+        .chain(0..n.min(8))
+        .chain((0..n).step_by((n / 8).max(1)));
+    let mut best: BTreeMap<Cell, usize> = BTreeMap::new();
+    for seed in seeds {
+        // A corner of the grid already found would only grow that grid again.
+        if best.values().any(|&k| k == seed) {
+            continue;
+        }
+        let grid = grow(candidates, seed);
+        if grid.len() > best.len() {
+            best = grid;
+        }
+    }
+    best
+}
+
+/// The biggest full table inside the grid, `points[a][b]`: a stray point caught beside the
+/// board, or a row cut short by the picture's edge, does not spoil the rest.
+fn biggest_rectangle(grid: &BTreeMap<Cell, usize>, c: &[[f64; 2]]) -> Option<Vec<Vec<[f64; 2]>>> {
+    let (i0, i1) = (
+        grid.keys().map(|k| k.0).min()?,
+        grid.keys().map(|k| k.0).max()?,
+    );
+    let (j0, j1) = (
+        grid.keys().map(|k| k.1).min()?,
+        grid.keys().map(|k| k.1).max()?,
+    );
+    let (na, nb) = ((i1 - i0 + 1) as usize, (j1 - j0 + 1) as usize);
+    let has = |a: usize, b: usize| grid.contains_key(&(i0 + a as i32, j0 + b as i32));
+    // (corners, a0, a1, b0, b1), ends included.
+    let mut best: Option<(usize, usize, usize, usize, usize)> = None;
+    for a0 in 0..na {
+        let mut full = vec![true; nb];
+        for a1 in a0..na {
+            let mut run = 0;
+            for (b, full) in full.iter_mut().enumerate() {
+                *full = *full && has(a1, b);
+                run = if *full { run + 1 } else { 0 };
+                let corners = (a1 - a0 + 1) * run;
+                if run >= 2 && a1 > a0 && best.is_none_or(|(most, ..)| corners > most) {
+                    best = Some((corners, a0, a1, b + 1 - run, b));
+                }
+            }
+        }
+    }
+    let (_, a0, a1, b0, b1) = best?;
+    Some(
+        (a0..=a1)
+            .map(|a| {
+                (b0..=b1)
+                    .map(|b| c[grid[&(i0 + a as i32, j0 + b as i32)]])
+                    .collect()
+            })
+            .collect(),
+    )
 }
 
 /// Grow a grid from `seed`: its nearest neighbour gives the first direction, the nearest
@@ -1461,6 +1604,160 @@ mod tests {
     }
 
     #[test]
+    fn a_board_is_found_without_its_size() {
+        // Straight down; tilted through a bent lens; noisy and soft.
+        let tilted = Camera {
+            focal: 3000.0,
+            distance: 1000.0,
+            aim: middle(),
+            tilt: 25.0,
+            turn: 170.0,
+        };
+        let soft = Camera {
+            focal: 2500.0,
+            distance: 1000.0,
+            aim: middle(),
+            tilt: 15.0,
+            turn: -8.0,
+        };
+        let bent = Lens { k1: -0.08, k2: 0.0 };
+        let pictures = [
+            ("straight", Camera::down(0.4, 3.0).picture(Lens::default())),
+            ("tilted", tilted.picture(bent)),
+            ("soft", noisy_and_soft(&soft.picture(bent), 8)),
+        ];
+        for (name, frame) in pictures {
+            let (cols, rows, found) = find_any(&frame).expect(name);
+            assert_eq!((cols, rows), (COLS, ROWS), "{name}");
+            // The very corners, in the very order, that the size given finds.
+            assert_eq!(
+                found,
+                find_corners(&frame, COLS, ROWS).expect(name),
+                "{name}"
+            );
+        }
+
+        // A board standing upright in the picture: columns are counted across the picture.
+        let upright = Camera::down(0.4, 93.0);
+        let frame = upright.picture(Lens::default());
+        let (cols, rows, found) = find_any(&frame).expect("upright");
+        assert_eq!((cols, rows), (ROWS, COLS));
+        follows_order_rule(&found, ROWS as usize);
+        let truth = upright.truth(Lens::default());
+        for p in &found {
+            let nearest = truth
+                .iter()
+                .map(|&t| norm(sub(*p, t)))
+                .fold(f64::INFINITY, f64::min);
+            assert!(nearest < 0.1);
+        }
+    }
+
+    #[test]
+    fn without_its_size_a_cut_board_is_found_as_the_part_that_shows() {
+        // Two columns off the left edge; the top row off; a corner of the board off.
+        for aim in [[300.0, 62.5], [100.0, -40.0], [-90.0, 150.0]] {
+            let camera = Camera {
+                aim,
+                ..Camera::down(0.4, 3.0)
+            };
+            let frame = camera.picture(Lens::default());
+            let truth = camera.truth(Lens::default());
+            let (cols, rows, found) = find_any(&frame).expect("part of the board");
+            println!("aim {aim:?}: {cols} × {rows}");
+            assert_eq!(found.len(), (cols * rows) as usize);
+            assert!(cols as usize >= MIN_ANY && rows as usize >= MIN_ANY);
+            assert!(found.len() < truth.len());
+            follows_order_rule(&found, cols as usize);
+            // Every corner found is a true corner of the board, each one once.
+            let mut taken = vec![false; truth.len()];
+            for p in &found {
+                let (k, miss) = truth
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &t)| (k, norm(sub(*p, t))))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .unwrap();
+                assert!(miss < 0.1 && !taken[k], "{p:?} misses by {miss}");
+                taken[k] = true;
+            }
+            // And the part that shows fits a flat board as well as the whole one.
+            let fit = fit(&found, cols, rows, SQUARE, SIZE, true).expect("fit");
+            assert!(fit.rms_mm < 0.03, "{}", fit.rms_mm);
+        }
+    }
+
+    #[test]
+    fn without_its_size_nothing_else_passes_for_a_board() {
+        let flat = Frame::filled(320, 240, [120, 120, 120]);
+        assert_eq!(find_any(&flat), Err(BoardError::NoBoard { found: 0 }));
+        let noise = noisy_and_soft(&Frame::filled(640, 480, [120, 120, 120]), 40);
+        assert!(matches!(find_any(&noise), Err(BoardError::NoBoard { .. })));
+        // A board of 2 × 2 inner corners is too little to go by.
+        let small = render(
+            2,
+            2,
+            40.0,
+            &|p| [p[0] * 2.0 + 300.0, 400.0 - p[1] * 2.0],
+            Lens::default(),
+            SIZE,
+        );
+        assert!(matches!(find_any(&small), Err(BoardError::NoBoard { .. })));
+        // A stray point beside a grid does not spoil it: the full table inside is taken.
+        let mut grid = BTreeMap::new();
+        let mut c = Vec::new();
+        for a in 0..4 {
+            for b in 0..3 {
+                grid.insert((a, b), c.len());
+                c.push([a as f64 * 10.0, b as f64 * 10.0]);
+            }
+        }
+        grid.insert((4, 1), c.len());
+        c.push([40.0, 10.0]);
+        assert!(rectangle(&grid, &c).is_none());
+        let table = biggest_rectangle(&grid, &c).expect("table");
+        assert_eq!((table.len(), table[0].len()), (4, 3));
+    }
+
+    #[test]
+    fn without_its_size_a_board_is_found_among_other_things() {
+        // The board in the left half of the picture; the rest strewn with small checkered
+        // patches, each a true corner of four squares, more of them than the board has.
+        let camera = Camera {
+            aim: [230.0, 62.5],
+            ..Camera::down(0.4, 7.0)
+        };
+        let mut frame = camera.picture(Lens::default());
+        let truth = camera.truth(Lens::default());
+        let right = truth.iter().map(|p| p[0]).fold(0.0, f64::max) + 60.0;
+        let mut seed = 12345u32;
+        let mut next = |span: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) % span
+        };
+        let mut patches = 0;
+        for _ in 0..90 {
+            let (x, y) = (
+                right as u32 + next(SIZE[0] - right as u32 - 40),
+                10 + next(SIZE[1] - 50),
+            );
+            let half = 9 + next(8);
+            for v in 0..2 * half {
+                for u in 0..2 * half {
+                    let dark = (u < half) != (v < half);
+                    frame.set(x + u, y + v, if dark { [35; 3] } else { [220; 3] });
+                }
+            }
+            patches += 1;
+        }
+        assert!(patches > truth.len());
+        let (cols, rows, found) = find_any(&frame).expect("board");
+        assert_eq!((cols, rows), (COLS, ROWS));
+        let (miss, _) = worst_miss(&found, &truth);
+        assert!(miss < 0.1, "{miss}");
+    }
+
+    #[test]
     fn fit_recovers_both_coefficients_from_a_big_board() {
         // Exact corners, board filling most of the picture: k1 and k2 both come back.
         let lens = Lens {
@@ -1503,5 +1800,9 @@ mod tests {
         }
         let each = start.elapsed().as_secs_f64() * 1000.0 / runs as f64;
         println!("find_corners on 1280×720: {each:.1} ms (debug build is much slower)");
+        let start = std::time::Instant::now();
+        find_any(&frame).expect("board");
+        let any = start.elapsed().as_secs_f64() * 1000.0;
+        println!("find_any on 1280×720: {any:.1} ms");
     }
 }

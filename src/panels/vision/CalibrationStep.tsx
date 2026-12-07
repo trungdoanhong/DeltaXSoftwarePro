@@ -467,6 +467,8 @@ function BoardCard(props: {
   const t = useT();
   const board = cal.board;
   const [spec, setSpec] = useState<BoardSpec>(board?.spec ?? DEFAULT_BOARD);
+  // The app counts the board's corners itself unless the user would rather give them.
+  const [count, setCount] = useState(true);
   const [finding, setFinding] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const practice = camera?.kind === "simulated";
@@ -476,8 +478,8 @@ function BoardCard(props: {
     setFinding(true);
     setError(null);
     try {
-      const found = await api.visionFindBoard(camera.id, spec);
-      // A Delta X sheet tells its own size.
+      const found = await api.visionFindBoard(camera.id, count ? { ...spec, cols: 0, rows: 0 } : spec);
+      // The board found says how many corners it has (counted, or told by a Delta X sheet).
       setSpec(found.spec);
       save(found);
     } catch (e) {
@@ -490,17 +492,23 @@ function BoardCard(props: {
   return (
     <div className="card vis-board">
       <p className="vis-note">{t("vision.calib.board.intro")}</p>
-      <div className="row vis-wrap">
-        <span className="label">{t("vision.calib.board.corners")}</span>
-        <CommitNumber value={spec.cols} width="64px" label={t("vision.calib.board.cols")} onCommit={(v) => v !== null && setSpec({ ...spec, cols: Math.round(v) })} />
-        <span aria-hidden>×</span>
-        <CommitNumber value={spec.rows} width="64px" label={t("vision.calib.board.rows")} onCommit={(v) => v !== null && setSpec({ ...spec, rows: Math.round(v) })} />
-      </div>
       <div className="row">
         <span className="label">{t("vision.calib.board.square")}</span>
         <CommitNumber value={spec.squareMm} unit="mm" width="96px" label={t("vision.calib.board.square")} onCommit={(v) => v !== null && setSpec({ ...spec, squareMm: v })} />
       </div>
-      <p className="small muted">{t("vision.calib.board.cornersHint")}</p>
+      <label className="row small">
+        <input type="checkbox" checked={count} onChange={(e) => setCount(e.target.checked)} />
+        {t("vision.calib.board.count")}
+      </label>
+      {count ? null : (
+        <div className="row vis-wrap">
+          <span className="label">{t("vision.calib.board.corners")}</span>
+          <CommitNumber value={spec.cols} width="64px" label={t("vision.calib.board.cols")} onCommit={(v) => v !== null && setSpec({ ...spec, cols: Math.round(v) })} />
+          <span aria-hidden>×</span>
+          <CommitNumber value={spec.rows} width="64px" label={t("vision.calib.board.rows")} onCommit={(v) => v !== null && setSpec({ ...spec, rows: Math.round(v) })} />
+        </div>
+      )}
+      <p className="small muted">{t(count ? "vision.calib.board.countHint" : "vision.calib.board.cornersHint")}</p>
       {practice ? (
         <label className="row small">
           <input type="checkbox" checked={practiceBoard} onChange={(e) => setPracticeBoard(e.target.checked)} />

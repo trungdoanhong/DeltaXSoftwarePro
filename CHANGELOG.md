@@ -15,6 +15,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   (belt parts carried on with the belt), a ring on the part the program is going for, and
   the trays by name. Both views shrink to hold a camera or tray outside the reach. It only
   draws: no command is added and nothing is sent to a device.
+- **Vision calibration: the chessboard counts itself.** *Find the board* no longer asks for
+  the number of inner corners: the app takes the biggest chessboard in the picture and
+  counts them, so only the square size is typed. A board partly outside the picture is
+  found as the part that shows. Untick *Count the corners in the picture* to give the
+  count yourself, as before.
 
 ### Changed
 

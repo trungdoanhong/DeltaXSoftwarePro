@@ -212,7 +212,9 @@ pub struct CalibrationFit {
     pub tool: Option<ToolFit>,
 }
 
-/// A printed chessboard: `cols` × `rows` inner corners (where four squares meet).
+/// A printed chessboard: `cols` × `rows` inner corners (where four squares meet). To find
+/// one, `cols` and `rows` may both be 0: the corners are then counted in the picture, and
+/// the board found says how many there are.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BoardSpec {

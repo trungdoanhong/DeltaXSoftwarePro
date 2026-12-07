@@ -1032,7 +1032,11 @@ export interface ToolPlacementFit {
   errorMm: number | null;
 }
 
-/** A printed chessboard: `cols` × `rows` inner corners (where four squares meet). */
+/**
+ * A printed chessboard: `cols` × `rows` inner corners (where four squares meet). To find
+ * one, both may be 0: the corners are then counted in the picture, and the board found
+ * says how many there are.
+ */
 export interface BoardSpec {
   cols: number;
   rows: number;
