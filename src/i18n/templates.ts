@@ -71,7 +71,7 @@ export const templates: Dicts = {
     "templates.done.real.vision": "Set up the Vision job: camera, calibration, parts.",
     "templates.done.real.check": "In the program, set #Checked = 1, then run at a low speed with nothing that can break under the tool.",
     "templates.done.operator.open": "Open the operator screen",
-    "templates.done.workbench.open": "Open the workbench",
+    "templates.done.workbench.open": "Open the main window",
     "templates.failed": "The project was created, but not everything in it: {message}",
 
     // ── the operator screen a template makes ──
@@ -193,7 +193,7 @@ export const templates: Dicts = {
     "templates.done.real.vision": "Cài đặt tác vụ Vision: camera, hiệu chuẩn, các vật.",
     "templates.done.real.check": "Trong chương trình, đặt #Checked = 1, rồi chạy ở tốc độ thấp, dưới đầu công tác không có gì dễ vỡ.",
     "templates.done.operator.open": "Mở màn hình vận hành",
-    "templates.done.workbench.open": "Mở bàn làm việc",
+    "templates.done.workbench.open": "Mở cửa sổ chính",
     "templates.failed": "Dự án đã được tạo, nhưng chưa đủ mọi thứ bên trong: {message}",
 
     // ── the operator screen a template makes ──

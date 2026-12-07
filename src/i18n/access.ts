@@ -49,32 +49,32 @@ export const access: Dicts = {
       "This browser can run the operator screen only. To work as engineer from here, set an engineer password at the computer that runs the app: Settings → Access.",
 
     // ── the remote door ──
-    "access.door": "Remote door",
+    "access.door": "Remote access",
     "access.door.enable": "Open the app in a browser on this network",
     "access.door.enable.hint":
       "A phone or laptop on the same network opens the operator screen after it was paired with a code.",
-    "access.door.atComputer": "Opened and closed only at the computer that runs the app.",
-    "access.door.headless": "The app runs without a window: this door is its interface and stays open.",
+    "access.door.atComputer": "Turned on and off only at the computer that runs the app.",
+    "access.door.headless": "The app runs without a window: a browser is its only way in, so remote access stays on.",
     "access.door.status": "Status",
-    "access.door.status.off": "Closed",
-    "access.door.status.starting": "Opening…",
-    "access.door.status.running": "Open",
-    "access.door.status.error": "Not open: {error}",
+    "access.door.status.off": "Off",
+    "access.door.status.starting": "Turning on…",
+    "access.door.status.running": "On",
+    "access.door.status.error": "Could not turn on: {error}",
     "access.door.port": "Port",
     "access.door.port.hint": "The number at the end of the address. Change it only if another program uses it.",
     "access.door.urls": "Address",
     "access.door.urls.hint": "Type one of these into the browser of the phone or laptop.",
     "access.door.urls.copy": "Copy the address",
     "access.door.urls.none": "This computer is on no network.",
-    "access.door.off": "The door is closed: no browser can reach the app.",
+    "access.door.off": "Remote access is off: no browser can reach the app.",
     "access.door.warning":
-      "The connection is not encrypted. Use the remote door only on a network you trust (the cell's own network), never on a public one.",
+      "The connection is not encrypted. Use remote access only on a network you trust (the cell's own network), never on a public one.",
     "access.door.limits":
       "A paired browser is an operator: Run, Stop, Home, choose the product, change the allowed values, leave a fault. With the engineer password it is an engineer for 8 hours. Never through a browser: file dialogs, updates, the AI-control and line-control switches, this door's own switch.",
-    "access.door.confirm.title": "Open the remote door?",
+    "access.door.confirm.title": "Turn on remote access?",
     "access.door.confirm.body":
       "Every browser that was paired with this app can then run and stop the cell from anywhere on this network. Someone must be able to see the cell before they press Run.",
-    "access.door.confirm.yes": "Open the door",
+    "access.door.confirm.yes": "Turn it on",
 
     // ── pairing ──
     "access.pairing": "Pair a browser",
@@ -164,32 +164,32 @@ export const access: Dicts = {
       "Trình duyệt này chỉ dùng được màn hình vận hành. Muốn làm việc như kỹ sư từ đây, hãy đặt mật khẩu kỹ sư tại máy tính chạy phần mềm: Cài đặt → Quyền truy cập.",
 
     // ── the remote door ──
-    "access.door": "Cửa từ xa",
+    "access.door": "Truy cập từ xa",
     "access.door.enable": "Mở phần mềm trong trình duyệt trên mạng này",
     "access.door.enable.hint":
       "Điện thoại hoặc laptop cùng mạng mở được màn hình vận hành sau khi ghép đôi bằng một mã.",
-    "access.door.atComputer": "Chỉ mở và đóng được tại máy tính chạy phần mềm.",
-    "access.door.headless": "Phần mềm đang chạy không có cửa sổ: cửa này là giao diện của nó và luôn mở.",
+    "access.door.atComputer": "Chỉ bật và tắt được tại máy tính chạy phần mềm.",
+    "access.door.headless": "Phần mềm đang chạy không có cửa sổ: trình duyệt là cách duy nhất để dùng nó, nên truy cập từ xa luôn bật.",
     "access.door.status": "Trạng thái",
-    "access.door.status.off": "Đóng",
-    "access.door.status.starting": "Đang mở…",
-    "access.door.status.running": "Đang mở",
-    "access.door.status.error": "Không mở được: {error}",
+    "access.door.status.off": "Tắt",
+    "access.door.status.starting": "Đang bật…",
+    "access.door.status.running": "Đang bật",
+    "access.door.status.error": "Không bật được: {error}",
     "access.door.port": "Cổng",
     "access.door.port.hint": "Con số ở cuối địa chỉ. Chỉ đổi khi chương trình khác đang dùng số này.",
     "access.door.urls": "Địa chỉ",
     "access.door.urls.hint": "Gõ một trong các địa chỉ này vào trình duyệt của điện thoại hoặc laptop.",
     "access.door.urls.copy": "Chép địa chỉ",
     "access.door.urls.none": "Máy tính này không nối mạng nào.",
-    "access.door.off": "Cửa đang đóng: không trình duyệt nào vào được phần mềm.",
+    "access.door.off": "Truy cập từ xa đang tắt: không trình duyệt nào vào được phần mềm.",
     "access.door.warning":
-      "Kết nối không được mã hoá. Chỉ dùng cửa từ xa trên mạng bạn tin tưởng (mạng riêng của cell), không bao giờ trên mạng công cộng.",
+      "Kết nối không được mã hoá. Chỉ dùng truy cập từ xa trên mạng bạn tin tưởng (mạng riêng của cell), không bao giờ trên mạng công cộng.",
     "access.door.limits":
       "Trình duyệt đã ghép đôi là người vận hành: Chạy, Dừng, Về gốc, chọn sản phẩm, đổi các giá trị cho phép, thoát lỗi. Có mật khẩu kỹ sư thì nó là kỹ sư trong 8 giờ. Không bao giờ làm được qua trình duyệt: hộp chọn tệp, cập nhật, các công tắc điều khiển bằng AI và dây chuyền, công tắc của chính cửa này.",
-    "access.door.confirm.title": "Mở cửa từ xa?",
+    "access.door.confirm.title": "Bật truy cập từ xa?",
     "access.door.confirm.body":
       "Mọi trình duyệt đã ghép đôi với phần mềm này sẽ chạy và dừng được cell từ bất kỳ đâu trên mạng này. Phải có người nhìn thấy cell trước khi bấm Chạy.",
-    "access.door.confirm.yes": "Mở cửa",
+    "access.door.confirm.yes": "Bật",
 
     // ── pairing ──
     "access.pairing": "Ghép đôi một trình duyệt",

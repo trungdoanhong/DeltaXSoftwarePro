@@ -66,7 +66,7 @@ export const line: Dicts = {
     // ── settings: PLC door ──
     "line.intro":
       "Let the rest of the line run this cell: a PLC over the network, or push buttons wired to an input. Both do exactly what Run and Stop on the operator screen do, and every command is written to the production journal.",
-    "line.plc": "PLC door (this computer)",
+    "line.plc": "PLC connection (this computer)",
     "line.plc.enable": "Let a PLC run this cell",
     "line.plc.enable.hint": "The app answers as a Modbus TCP server. The PLC presses Run, Stop and Home and reads Ready, Running, Fault and the count.",
     "line.plc.status": "Status",
@@ -86,7 +86,7 @@ export const line: Dicts = {
       "A PLC that connects to port {port} can start the programs, stop them and home the robots, without anyone at this computer.",
     "line.plc.confirm.network":
       "Modbus has no password: anything on the same network can connect. Keep the cell on a machine network, and enter the PLC's address under “Only from this address”.",
-    "line.plc.confirm.yes": "Open the door",
+    "line.plc.confirm.yes": "Turn it on",
     "line.map": "Register map for the PLC program",
     "line.map.intro":
       "Addresses start at 0. A command is given when its coil goes from 0 to 1. The app keeps running when the PLC disconnects: the PLC can watch the heartbeat to see that the app is alive.",
@@ -208,7 +208,7 @@ export const line: Dicts = {
     // ── settings: PLC door ──
     "line.intro":
       "Cho phần còn lại của dây chuyền chạy cell này: PLC qua mạng, hoặc nút nhấn nối vào một ngõ vào. Cả hai làm đúng như nút Run và Stop trên màn hình vận hành, và mọi lệnh đều được ghi vào nhật ký sản xuất.",
-    "line.plc": "Cửa PLC (máy tính này)",
+    "line.plc": "Kết nối PLC (máy tính này)",
     "line.plc.enable": "Cho PLC chạy cell này",
     "line.plc.enable.hint": "Ứng dụng trả lời như một Modbus TCP server. PLC nhấn Run, Stop, Home và đọc Ready, Running, Fault cùng số sản phẩm.",
     "line.plc.status": "Trạng thái",
@@ -228,7 +228,7 @@ export const line: Dicts = {
       "PLC kết nối tới cổng {port} có thể chạy chương trình, dừng chương trình và cho robot về gốc mà không cần ai ngồi ở máy tính này.",
     "line.plc.confirm.network":
       "Modbus không có mật khẩu: thiết bị nào cùng mạng cũng kết nối được. Hãy để cell trong mạng riêng của máy, và nhập địa chỉ PLC ở mục “Chỉ nhận từ địa chỉ này”.",
-    "line.plc.confirm.yes": "Mở cửa",
+    "line.plc.confirm.yes": "Bật",
     "line.map": "Bảng địa chỉ cho chương trình PLC",
     "line.map.intro":
       "Địa chỉ bắt đầu từ 0. Lệnh được thực hiện khi coil của nó đổi từ 0 sang 1. Ứng dụng vẫn chạy tiếp khi PLC mất kết nối: PLC có thể theo dõi heartbeat để biết ứng dụng còn hoạt động.",

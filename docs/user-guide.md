@@ -85,9 +85,9 @@ program's output says so the first time it happens in a run.
 
 ---
 
-## 3. The workbench
+## 3. The main window
 
-After connecting, the app opens the **workbench**:
+After connecting, the app opens its **main window**, the workbench:
 
 | Area | What it is for |
 |---|---|
@@ -308,20 +308,21 @@ The **Glue on a moving belt** example (offered with the other examples) does exa
 A tray is a grid of places. You do not write the formula: teach three corners and the app
 makes the list of every place.
 
-1. Jog the tool to three corners of the tray and save each as a taught point (section 5):
-   the **first place** (row 1, column 1), the **end of the first row** (row 1, last column)
-   and the **start of the last row** (last row, column 1).
-2. Open **Tray / pallet…** (the **+** in the Program panel, or the command palette).
-3. Choose the three points, type the rows and columns, and choose the order: **Row by row**
-   or **Back and forth**. The picture numbers the places in the order they are visited and
-   shows the spacing; a warning tells you when a place, or the lift above it, is outside the
-   robot's reach.
+1. Open **Tray / pallet…** (**Make from…** in the Program panel, or the command palette).
+2. For each of the three corners, jog the tool there and press **Here** next to it: the
+   position is saved as a taught point and chosen. The corners are the **first place** (row
+   1, column 1), the **end of the first row** (row 1, last column) and the **start of the last
+   row** (last row, column 1). Points taught earlier (section 5) can be chosen from the list
+   instead.
+3. Type the rows and columns, and choose the order: **Row by row** or **Back and forth**. The
+   picture numbers the places in the order they are visited and shows the spacing; a warning
+   tells you when a place, or the lift above it, is outside the robot's reach.
 4. Press one of:
-   - **Save the list**: the places become the project variable `#Tray` (or the name you
+   - **Only save the list**: the places become the project variable `#Tray` (or the name you
      gave), a list of points you can see in the Variables panel.
-   - **Save and add the loop**: also adds the loop below the cursor of the open program.
-   - **Save and make a program**: also makes a new program that homes and visits every
-     place.
+   - **Save and add to the open program**: also adds the loop below the cursor of the open
+     program.
+   - **Save as a new program**: also makes a new program that homes and visits every place.
 
 The loop the app writes:
 
@@ -350,7 +351,7 @@ ENDFOR
 
 ### Drawing from an SVG or DXF file
 
-**Draw from SVG / DXF…** (the **+** in the Program panel, or the command palette) turns a
+**Draw from SVG / DXF…** (**Make from…** in the Program panel, or the command palette) turns a
 drawing into a program of straight moves: for a pen, a glue valve or a laser.
 
 1. Choose the file. The app reads lines, polylines, rectangles, circles, ellipses, arcs and
@@ -412,7 +413,7 @@ answering, a cable is unplugged during a move), it **stops everything** and show
 *Fault* banner with what happened.
 
 1. Read the banner: which device, which program, what happened.
-2. If a device is *held*, check its cable and power, then press **Reconnect**.
+2. If a device is *out of use*, check its cable and power, then press **Reconnect**.
 3. Check the cell is safe, then press **Reset fault** and confirm.
 
 A camera that sends no picture is not a fault: only the program that asked for the picture
@@ -1229,11 +1230,11 @@ waitUntil(#device0.Count > #n, 10000)   ; wait for the next reading
 To send a line to such a device, write it after the device's id: `device0 T` (many scales
 answer `T` by taring).
 
-### Letting a PLC run the cell (the PLC door)
+### Letting a PLC run the cell (PLC connection)
 
 **Settings → Line control → Let a PLC run this cell.** The app then answers as a Modbus TCP
 server on the port shown (1502 unless you change it) and the PLC is the client. Like AI
-control, the door is off until you open it, and it belongs to this computer, not to the
+control, the PLC connection is off until you turn it on, and it belongs to this computer, not to the
 project.
 
 A command is given when its coil goes from 0 to 1. All addresses start at 0.
@@ -1275,8 +1276,9 @@ A command is given when its coil goes from 0 to 1. All addresses start at 0.
 ### Start and Stop buttons, and the emergency stop
 
 **Settings → Line control → Buttons and emergency stop.** These are kept with the project.
-A signal is written `device.signal`: `io0.Start` for a signal of a PLC or I/O module,
-`robot0.I2` for a digital input of a robot.
+Each button is chosen from the inputs of the project's devices: `io0.Start` for a signal of a
+PLC or I/O module, `robot0.I2` for a digital input of a robot. Add the device to the project
+first.
 
 - **Start button** and **Stop button** act when their signal goes from 0 to 1, exactly like
   Run and Stop on the operator screen.
@@ -1377,8 +1379,8 @@ Open **Settings** with the gear at the top right.
 | General | Language (English, Tiếng Việt), light or dark theme, jog steps. |
 | Safety | Home before moving, cautious motion after homing, **speed limit**, time limits, automatic port checking. |
 | AI control | The built-in server for AI assistants (see below). |
-| Line control | The PLC door, the Start and Stop buttons and the emergency-stop signal (section 12). |
-| Access | The engineer password and the remote door: the app in a browser on the same network (section 16). |
+| Line control | The PLC connection, the Start and Stop buttons and the emergency-stop signal (section 12). |
+| Access | The engineer password and remote access: the app in a browser on the same network (section 16). |
 | About | Version and updates. |
 
 **Updates**: release builds look for a newer version shortly after starting. A new version is
@@ -1407,7 +1409,7 @@ never change its own access. The speed limit applies to it too.
 
 ---
 
-## 16. Roles and the remote door
+## 16. Roles and remote access
 
 Two kinds of people use a cell:
 
@@ -1428,12 +1430,12 @@ Five wrong tries in a row lock the question for 30 seconds.
 - Forgotten: delete the file `access.json` in the app's data folder (Settings → About shows
   where), then set a new one.
 
-### The app in a browser (the remote door)
+### The app in a browser (remote access)
 
 A phone, a tablet or a laptop on the same network can open the app's interface in its
-browser: nothing is installed on it. The door is closed until you open it.
+browser: nothing is installed on it. Remote access is off until you turn it on.
 
-1. At the computer: **Settings → Access → Remote door**, turn on **Open the app in a browser
+1. At the computer: **Settings → Access → Remote access**, turn on **Open the app in a browser
    on this network** and confirm. The page then shows the **address**, for example
    `http://192.168.1.43:8787`.
 2. Still there, press **Show a code**: six digits, valid for 5 minutes, usable once.
@@ -1455,8 +1457,8 @@ What a browser may do:
 
 Only at the computer that runs the app:
 
-- opening and closing the remote door and changing its port;
-- the switches of AI control and of the PLC door;
+- turning remote access on and off and changing its port;
+- the switches of AI control and of the PLC connection;
 - everything that opens a file dialog: importing and exporting projects and programs, saving
   the production CSV, importing from Delta X Software;
 - updates;
@@ -1465,8 +1467,8 @@ Only at the computer that runs the app:
 Things to know before you use it:
 
 - **The connection is not encrypted.** Anyone on the same network could read it, the
-  engineer password included when it is typed in a browser. Use the door only on a network
-  you trust, such as the cell's own network, never on a public one. The door listens on
+  engineer password included when it is typed in a browser. Use remote access only on a network
+  you trust, such as the cell's own network, never on a public one. Remote access listens on
   every network the computer is on, a VPN included.
 - **Someone must be able to see the cell before pressing Run or Home.** A browser can be in
   another room; the robot cannot tell.
@@ -1477,8 +1479,8 @@ Things to know before you use it:
 
 ### A cell without a screen (Raspberry Pi)
 
-On a computer without a screen, start the app without its window. The remote door is then
-its only interface and is always open:
+On a computer without a screen, start the app without its window. Remote access is then
+its only interface and is always on:
 
 ```
 deltax-pro serve
@@ -1529,7 +1531,7 @@ Press Ctrl+C to stop.
 | The robot moves slower than the program says | The speed limit is on (chip **≤ … mm/s** in the control panel). |
 | STOP did not stop the move at once | Some older firmware finishes the current move after a software stop. Use the robot's emergency stop when it matters. |
 | A program fails with a message from `assert` | That is the program's own check: read the message and fix the value it names. |
-| The phone cannot open the address | Is the phone on the same network as the computer (not on mobile data or a guest Wi-Fi)? Is the door open (Settings → Access shows **Open**)? Does the computer's firewall let the port through? |
+| The phone cannot open the address | Is the phone on the same network as the computer (not on mobile data or a guest Wi-Fi)? Is remote access on (Settings → Access shows **On**)? Does the computer's firewall let the port through? |
 | The browser asks for a pairing code again | It was unpaired at the app, or the browser's site data was cleared. Pair it again with a new code. |
 | "That is not the code shown at the app" | A code works once and for 5 minutes, and is replaced after five wrong tries. Press **Show a code** again. |
 | Vision: the camera is not in the list | Plug it in and press the refresh button next to the camera list. Close other programs that use the camera. |

@@ -203,6 +203,13 @@ function ioName(point: IoPoint, output: boolean): string {
   return `${point.analog ? "A" : "I"}${point.index}`;
 }
 
+/** What D0, P0, I0 and A0 mean, for the tooltip of the name. */
+function ioHint(point: IoPoint, output: boolean, t: ReturnType<typeof useT>): string {
+  const n = point.index;
+  if (output) return point.analog ? t("control.io.kind.pwm", { n }) : t("control.io.kind.digitalOut", { n });
+  return point.analog ? t("control.io.kind.analogIn", { n }) : t("control.io.kind.digitalIn", { n });
+}
+
 function PwmOutput({ point, reason, actions }: { point: IoPoint; reason: string | null; actions: DeviceActions }) {
   const t = useT();
   const [value, setValue] = useState<number | null>(point.value);
@@ -214,7 +221,9 @@ function PwmOutput({ point, reason, actions }: { point: IoPoint; reason: string 
   };
   return (
     <div className="ctl-io-row">
-      <span className="ctl-io-name">{name}</span>
+      <span className="ctl-io-name" title={ioHint(point, true, t)}>
+        {name}
+      </span>
       <NumberField
         label={t("control.io.pwm", { name })}
         value={value}
@@ -259,7 +268,9 @@ export function IoSection({ robot, reason, readReason, actions }: SectionProps &
               const name = ioName(point, true);
               return (
                 <div key={name} className="ctl-io-row">
-                  <span className="ctl-io-name">{name}</span>
+                  <span className="ctl-io-name" title={ioHint(point, true, t)}>
+                    {name}
+                  </span>
                   <Segmented
                     label={t("control.io.output", { name })}
                     options={onOff}
@@ -303,7 +314,7 @@ export function IoSection({ robot, reason, readReason, actions }: SectionProps &
               const name = ioName(point, false);
               const on = !point.analog && point.value != null && point.value !== 0;
               return (
-                <span key={name} className="ctl-io-input" data-on={on} data-known={point.value != null}>
+                <span key={name} className="ctl-io-input" data-on={on} data-known={point.value != null} title={ioHint(point, false, t)}>
                   <span className="ctl-io-name">{name}</span>
                   <span className="mono">{point.value == null ? "—" : formatPlain(point.value)}</span>
                 </span>

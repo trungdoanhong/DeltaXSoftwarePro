@@ -10,6 +10,7 @@ import { toApiError } from "../../api/errors";
 import type { ApiError, DetectedDevice, DeviceInfo, LinkConfig, ProfileInfo } from "../../api/types";
 import { Segmented } from "../../features/ui/controls";
 import { Dialog } from "../../features/ui/Dialog";
+import { shortPort } from "../../components/format";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
@@ -167,7 +168,9 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
                 </span>
                 <div className="wb-add-item-text">
                   <div className="wb-add-item-title">
-                    <span className="mono">{item.port.name}</span>
+                    <span className="mono" title={item.port.name}>
+                      {shortPort(item.port.name)}
+                    </span>
                     {label && <span className="wb-add-item-sub">{label}</span>}
                   </div>
                   {bound ? (
