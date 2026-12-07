@@ -7,6 +7,23 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Operator screen**: a Run whose program stops on an error no longer looks like a good
+  start. A red band says which program stopped, at which line and why, and to tell the
+  engineer, until the next Run; the totals count such Runs as *Stopped by an error*.
+- **One red button**: STOP (Esc) is the only red button. The device, program and project
+  Stop buttons are neutral; on the operator screen the button that ends the run reads
+  **Stop the run**.
+- **Run project** with no program chosen yet opens the list with **Save and run**. It says
+  which program stopped on an error right after the start.
+- The **Vision** and **Production** panels are tabs of the default layout (Reset the panel
+  layout to get them), and the program toolbar has **Make from…** for the tray and the
+  drawing helpers.
+- Notes in the corner close by themselves (errors after 10 s) unless the pointer is on
+  them, and the same note again shows ×2 instead of a second one. A jog outside the
+  reachable area is said under the jog buttons.
+
 ## [1.0.0-beta.3] - 2026-12-07
 
 ### Added
