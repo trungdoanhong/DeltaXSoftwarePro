@@ -152,6 +152,15 @@
   padding: var(--gap-sm);
   border-bottom: 1px solid var(--border);
 }
+.pg-make {
+  flex: none;
+}
+/* A narrow panel keeps the wand alone. */
+@container pg (max-width: 560px) {
+  .pg-make-label {
+    display: none;
+  }
+}
 .pg-run,
 .pg-stop {
   min-width: 68px;

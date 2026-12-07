@@ -6,6 +6,8 @@ import {
   IconChevronDown,
   IconChevronUp,
   IconCode,
+  IconFileVector,
+  IconGridDots,
   IconFileImport,
   IconInfoCircle,
   IconLock,
@@ -14,6 +16,7 @@ import {
   IconPlus,
   IconSparkles,
   IconTrash,
+  IconWand,
   IconX,
 } from "@tabler/icons-react";
 import {
@@ -41,6 +44,7 @@ import { naturalCompare } from "../variables/values";
 import type { EditorData } from "./completion";
 import { hasErrors, type SessionSnapshot } from "./docSession";
 import { EXAMPLES, type ExampleId } from "./examples";
+import { pathsUi } from "../../features/paths/pathsUi";
 import { GScriptEditor, type EditorHandle, type EditorText } from "./GScriptEditor";
 import { OutputPane } from "./OutputPane";
 import { ConfirmDialog, PopMenu } from "./Overlays";
@@ -95,6 +99,45 @@ function chipClass(state: WorkerInfo["state"] | undefined): string {
   if (state === "failed" || state === "faulted") return "chip bad";
   if (isActive(state)) return "chip accent";
   return "chip";
+}
+
+/**
+ * "Make from…": the helpers that write a program or a list of points for the user (tray,
+ * drawing), in sight on the toolbar. They are also under the tab strip's "+".
+ */
+function MakeFromButton() {
+  const t = useT();
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="btn ghost sm pg-make"
+        title={t("program.makeFrom.hint")}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        onClick={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          setAt({ x: box.left, y: box.bottom + 4 });
+        }}
+      >
+        <IconWand size={14} aria-hidden />
+        <span className="pg-make-label">{t("program.makeFrom")}</span>
+      </button>
+      {at ? (
+        <PopMenu
+          x={at.x}
+          y={at.y}
+          label={t("program.makeFrom")}
+          items={[
+            { id: "tray", label: t("paths.menu.tray"), icon: <IconGridDots size={15} />, run: () => pathsUi.open("tray") },
+            { id: "drawing", label: t("paths.menu.draw"), icon: <IconFileVector size={15} />, run: () => pathsUi.open("drawing") },
+          ]}
+          onClose={() => setAt(null)}
+        />
+      ) : null}
+    </>
+  );
 }
 
 function SaveIndicator({ snapshot }: { snapshot: SessionSnapshot }) {
@@ -388,6 +431,7 @@ function ProgramView({ meta, editor }: ViewProps) {
           </span>
         ) : null}
         <span className="grow" />
+        <MakeFromButton />
         <SaveIndicator snapshot={snapshot} />
       </div>
 

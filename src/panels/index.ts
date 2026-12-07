@@ -58,8 +58,9 @@ registerPanel({
   icon: IconEye,
   component: VisionPanel,
   defaultPosition: "center",
-  // One click away under "+ Add panel": not every cell has a camera.
-  defaultOpen: false,
+  // A tab of the default layout, so a newcomer sees that the app has a camera. Its live
+  // picture pauses while the tab is hidden.
+  defaultOpen: true,
 });
 registerPanel({
   id: "production",
@@ -67,6 +68,6 @@ registerPanel({
   icon: IconChartBar,
   component: ProductionPanel,
   defaultPosition: "center",
-  // One click away under "+ Add panel": numbers matter once the cell runs for real.
-  defaultOpen: false,
+  // A tab of the default layout, so a newcomer finds the numbers of the runs.
+  defaultOpen: true,
 });
