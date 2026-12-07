@@ -23,6 +23,30 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 - Notes in the corner close by themselves (errors after 10 s) unless the pointer is on
   them, and the same note again shows ×2 instead of a second one. A jog outside the
   reachable area is said under the jog buttons.
+- **Control**: the three speeds are told apart (jog speed, speed of this move, default
+  speed) and the motion settings explain themselves when pointed at; the taught-point
+  buttons are named (Go, Insert, Re-teach) where there is room; D0, P0, I0 and A0 say what
+  they are.
+- The example programs say what every move does, and the names of points in the
+  Workspace panel no longer cover each other.
+- **Tray / pallet**: each corner has **Here**, which saves where the robot is and uses it;
+  corners not chosen yet are a hint, not an error; the save buttons say where the list
+  goes (**Only save the list**, **Save and add to the open program**, **Save as a new
+  program**).
+- **Vision**: a part's outline colour is drawn as a ring and named as the colour of its
+  outline, apart from the colour the part is found by.
+- **Settings**: the safety time limits are typed in seconds; the lists of AI tools are
+  closed until opened; the line's Start, Stop and emergency-stop signals are chosen from
+  the inputs of the project's devices; the dialog is a little taller.
+- **Start screen**: the open project is labelled *Current project*, the network fields
+  have visible labels, and the offer to import the old app's projects is a card there
+  instead of floating over the simulator.
+- **Operator screen**: the shift's count is not shown twice, messages show seconds, a
+  wrong password or PIN says what to do when it is forgotten, and the import offer no
+  longer appears there.
+- Plainer words: *remote access* and *PLC connection* (were "door"), a device *out of use*
+  after a failed command (was "held"), *main window* (was "workbench"); Add device shows
+  short port names.
 
 ## [1.0.0-beta.3] - 2026-12-07
 
