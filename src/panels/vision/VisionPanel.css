@@ -320,14 +320,25 @@
   flex-wrap: wrap;
   padding-left: var(--gap-xl);
 }
+/* The outline colour, drawn as a ring: it is the colour of the marks, not of the part. */
 .vis-swatch {
   flex: none;
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border: none;
+  border-radius: 50%;
   background: none;
+  cursor: pointer;
+  -webkit-mask: radial-gradient(circle, transparent 5px, #000 6px);
+  mask: radial-gradient(circle, transparent 5px, #000 6px);
+}
+.vis-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.vis-swatch::-webkit-color-swatch {
+  border: none;
+  border-radius: 50%;
 }
 .vis-dot {
   flex: none;

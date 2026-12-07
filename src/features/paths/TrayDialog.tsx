@@ -1,12 +1,12 @@
 // Tray / pallet: choose three taught corners, give rows and columns, and get the list of
 // every place, with the loop or a whole program that visits them. OWNER: ui-paths.
 import { useId, useMemo, useState } from "react";
-import { IconAlertTriangle, IconInfoCircle } from "@tabler/icons-react";
+import { IconAlertTriangle, IconCurrentLocation, IconInfoCircle } from "@tabler/icons-react";
 import { api } from "../../api";
 import type { Point3 } from "../../api/types";
 import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
-import { taughtPoints } from "../../panels/control/points";
+import { nextPointName, pointFromPosition, taughtPoints } from "../../panels/control/points";
 import { newProgramWith } from "../../panels/program/programActions";
 import { isValidName, cleanName, parseNumberText } from "../../panels/variables/values";
 import { useApp } from "../../store/app";
@@ -55,10 +55,15 @@ export function TrayDialog() {
   const lastRow = rowCount === 1 ? first : point("lastRow");
 
   let problem: string | null = null;
+  // Corners not chosen yet are the next step, not a mistake.
+  let cornersMissing = false;
   let spec: TraySpec | null = null;
   if (rowCount === null) problem = t("paths.tray.problem.rows", { max: MAX_SIDE });
   else if (columnCount === null) problem = t("paths.tray.problem.columns", { max: MAX_SIDE });
-  else if (!first || !rowEnd || !lastRow) problem = t("paths.tray.problem.points");
+  else if (!first || !rowEnd || !lastRow) {
+    problem = t("paths.tray.problem.points");
+    cornersMissing = true;
+  }
   else {
     spec = { first, rowEnd, lastRow, rows: rowCount, columns: columnCount, order };
     const found = trayProblem(spec);
@@ -76,6 +81,23 @@ export function TrayDialog() {
   const replaces = isValidName(listName) && Object.prototype.hasOwnProperty.call(vars, listName);
 
   const text = { list: listName, rows: rowCount ?? 0, columns: columnCount ?? 0, lift: liftValue ?? 0 };
+
+  const here = pointFromPosition(robot.position);
+  // Saves where the robot is now as a new taught point and makes it this corner.
+  const teach = async (corner: Corner) => {
+    if (!here || busy) return;
+    const pointName = nextPointName(vars);
+    setBusy(true);
+    try {
+      await api.setVar(pointName, here, true);
+      setCorners((now) => ({ ...now, [corner]: pointName }));
+      ui.toast("success", t("paths.tray.taught", { name: pointName }));
+    } catch (e) {
+      ui.toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const save = async (then: "list" | "insert" | "program") => {
     if (problem || !spec || busy) return;
@@ -135,7 +157,7 @@ export function TrayDialog() {
       }
     >
       <p className="pt-intro">{t("paths.tray.intro")}</p>
-      {points.length === 0 ? (
+      {points.length === 0 && !here ? (
         <div className="ws-note warn">
           <IconInfoCircle size={16} aria-hidden />
           <span>{t("paths.tray.noPoints")}</span>
@@ -154,20 +176,32 @@ export function TrayDialog() {
                     </span>
                     {t(`paths.tray.corner.${corner}`)} <span className="muted">· {t(`paths.tray.corner.${corner}.hint`)}</span>
                   </label>
-                  <select
-                    id={`${ids}-${corner}`}
-                    className="select"
-                    value={unused ? "" : corners[corner]}
-                    disabled={unused}
-                    onChange={(e) => setCorners((now) => ({ ...now, [corner]: e.target.value }))}
-                  >
-                    <option value="">{t("paths.tray.choose")}</option>
-                    {points.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="pt-corner-pick">
+                    <select
+                      id={`${ids}-${corner}`}
+                      className="select"
+                      value={unused ? "" : corners[corner]}
+                      disabled={unused}
+                      onChange={(e) => setCorners((now) => ({ ...now, [corner]: e.target.value }))}
+                    >
+                      <option value="">{t("paths.tray.choose")}</option>
+                      {points.map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => void teach(corner)}
+                      disabled={unused || busy || !here}
+                      title={here ? t("paths.tray.here.hint") : t("control.positionUnknown")}
+                    >
+                      <IconCurrentLocation size={15} aria-hidden />
+                      {t("paths.tray.here")}
+                    </button>
+                  </div>
                   <span className="pt-coords mono">
                     {chosen && !unused ? `X${formatPlain(chosen.x, 2)} Y${formatPlain(chosen.y, 2)} Z${formatPlain(chosen.z, 2)}` : " "}
                   </span>
@@ -228,7 +262,12 @@ export function TrayDialog() {
                     .join(" · ")
                 : " "}
             </p>
-            {problem ? (
+            {cornersMissing ? (
+              <div className="ws-note">
+                <IconInfoCircle size={16} aria-hidden />
+                <span>{t("paths.tray.problem.points")}</span>
+              </div>
+            ) : problem ? (
               <div className="ws-field-error" role="alert">
                 {problem}
               </div>

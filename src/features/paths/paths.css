@@ -26,6 +26,18 @@
 .pt-form .select {
   width: 100%;
 }
+.pt-corner-pick {
+  display: flex;
+  gap: var(--gap-sm);
+  align-items: center;
+}
+.pt-corner-pick .select {
+  flex: 1;
+  min-width: 0;
+}
+.pt-corner-pick .btn {
+  flex: none;
+}
 .pt-form .input.pt-short {
   width: 96px;
 }
