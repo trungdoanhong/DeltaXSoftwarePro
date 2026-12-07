@@ -614,7 +614,12 @@ async fn buttons_on_an_input_run_and_stop_the_cell_and_the_emergency_stop_is_wat
     .await;
     panel.bank.set_discrete(1, false);
     assert_eq!(engine.cell_state().fault, None);
-    let report = engine.production_report(0, u64::MAX);
+    // The journal gets the end of the run a moment after the cell is ready again.
+    let report = eventually("the end of the run in the journal", 30, || {
+        let report = engine.production_report(0, u64::MAX);
+        report.runs[0].ended_by.is_some().then_some(report)
+    })
+    .await;
     assert_eq!(report.runs[0].door, deltax_core::Door::Button);
     assert_eq!(report.runs[0].ended_by, Some(deltax_core::Door::Button));
 

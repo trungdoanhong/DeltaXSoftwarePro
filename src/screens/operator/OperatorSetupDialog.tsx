@@ -1,5 +1,5 @@
 // The engineer's side of the operator screen: what it shows, which products it offers, which
-// values the operator may change (within limits), the camera, start-up and the PIN to leave.
+// values the operator may change (within limits), the camera and start-up.
 // Saved with the project by the core, which checks everything again. OWNER: ui-operator.
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
@@ -7,6 +7,7 @@ import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from "@tabler/icons-r
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { OperatorProduct, OperatorSetup, OperatorValue, ProgramMeta, VisionJob } from "../../api/types";
+import { access } from "../../features/access/accessStore";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
@@ -150,7 +151,7 @@ export function OperatorSetupDialog() {
       useApp.setState({ operator: saved });
       ui.toast("success", t("op.setup.saved"));
       operatorSetupUi.close();
-      if (andOpen) ui.showOperator();
+      if (andOpen) void access.enterOperator();
     } catch (e) {
       setError(toApiError(e).message);
     } finally {
@@ -382,19 +383,18 @@ function Products({
   );
 }
 
+/** Leaving the screen is behind the engineer password now; an old PIN can only be removed. */
 function PinSection({ hasPin }: { hasPin: boolean }) {
   const t = useT();
-  const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const apply = async (next: string | null) => {
+  const removePin = async () => {
     setBusy(true);
     setError(null);
     try {
-      useApp.setState({ operator: await api.setOperatorPin(next) });
-      setPin("");
-      ui.toast("success", t(next === null ? "op.setup.pinRemoved" : "op.setup.pinSaved"));
+      useApp.setState({ operator: await api.setOperatorPin(null) });
+      ui.toast("success", t("access.pin.removed"));
     } catch (e) {
       setError(toApiError(e).message);
     } finally {
@@ -402,35 +402,32 @@ function PinSection({ hasPin }: { hasPin: boolean }) {
     }
   };
 
-  const valid = /^\d{4,8}$/.test(pin);
   return (
     <section className="ops-section">
-      <h3 className="ops-heading">{t("op.setup.pin")}</h3>
-      <p className="ops-hint">
-        {t("op.setup.pinHint")} {hasPin && t("op.setup.pinSet")}
-      </p>
+      <h3 className="ops-heading">{t("access.pin.title")}</h3>
+      <p className="ops-hint">{t("access.pin.now")}</p>
       <div className="ops-row ops-row-pin">
-        <input
-          className="ops-text"
-          type="password"
-          inputMode="numeric"
-          autoComplete="new-password"
-          maxLength={8}
-          placeholder={t("op.setup.pinNew")}
-          aria-label={t("op.setup.pinNew")}
-          value={pin}
-          disabled={busy}
-          onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-        />
-        <button type="button" className="btn" disabled={busy || !valid} onClick={() => void apply(pin)}>
-          {t("op.setup.pinSave")}
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            operatorSetupUi.close();
+            ui.openSettings("access");
+          }}
+        >
+          {t("access.pin.open")}
         </button>
-        {hasPin && (
-          <button type="button" className="btn" disabled={busy} onClick={() => void apply(null)}>
-            {t("op.setup.pinRemove")}
-          </button>
-        )}
       </div>
+      {hasPin && (
+        <>
+          <p className="ops-hint">{t("access.pin.old")}</p>
+          <div className="ops-row ops-row-pin">
+            <button type="button" className="btn" disabled={busy} onClick={() => void removePin()}>
+              {t("access.pin.remove")}
+            </button>
+          </div>
+        </>
+      )}
       {error && (
         <div className="ws-field-error" role="alert">
           {error}

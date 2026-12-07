@@ -11,6 +11,7 @@ import { useApp } from "../../store/app";
 import { ui, useUi, type SettingsSection } from "../../store/ui";
 import { registerAction } from "../../workspace/actions";
 import { listPanels } from "../../workspace/panels";
+import { access } from "../access/accessStore";
 import { pathsUi } from "../paths/pathsUi";
 import { openProjectFromDisk, projectUi, revealProjectFolder } from "../project/projectActions";
 import { patchSettings } from "../settings/settingsStore";
@@ -68,7 +69,7 @@ function registerShellActions() {
     titleKey: "op.menu.open",
     groupKey: GROUP.view,
     keywords: ["operator", "production", "kiosk", "vận hành", "sản xuất"],
-    run: () => ui.showOperator(),
+    run: () => void access.enterOperator(),
   });
   registerAction({
     id: "operator.setup",
@@ -132,6 +133,7 @@ function registerShellActions() {
   const sections: { section: SettingsSection; keywords: string[]; shortcut?: string }[] = [
     { section: "general", keywords: ["preferences", "options", "jog", "console", "cài đặt", "tuỳ chọn"], shortcut: modShortcut(",") },
     { section: "safety", keywords: ["timeout", "homing", "home", "an toàn", "về gốc"] },
+    { section: "access", keywords: ["password", "engineer", "operator", "remote", "phone", "browser", "pair", "mật khẩu", "kỹ sư", "từ xa", "ghép đôi"] },
     { section: "ai", keywords: ["mcp", "claude", "assistant", "token", "ai", "trợ lý"] },
     { section: "line", keywords: ["plc", "modbus", "button", "emergency", "estop", "start", "stop", "nút", "dừng khẩn"] },
     { section: "about", keywords: ["version", "licence", "license", "docs", "phiên bản", "giấy phép"] },

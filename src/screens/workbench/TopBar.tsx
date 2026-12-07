@@ -33,6 +33,7 @@ import {
   revealProjectFolder,
 } from "../../features/project/projectActions";
 import { operatorSetupUi } from "../operator/OperatorSetupDialog";
+import { access } from "../../features/access/accessStore";
 import { STOP_SHORTCUT, stopEverything, useStop } from "../../features/stop/stop";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { clockTime, modShortcut } from "../../features/ui/platform";
@@ -85,7 +86,7 @@ function OperatorButton() {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const items: MenuEntry[] = [
-    { id: "open", label: t("op.menu.open"), icon: <IconDeviceDesktop size={15} />, onSelect: ui.showOperator },
+    { id: "open", label: t("op.menu.open"), icon: <IconDeviceDesktop size={15} />, onSelect: () => void access.enterOperator() },
     { id: "setup", label: t("op.menu.setup"), icon: <IconSettings size={15} />, onSelect: operatorSetupUi.open },
   ];
   return (

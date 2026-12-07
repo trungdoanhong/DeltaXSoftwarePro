@@ -2,7 +2,7 @@
 
 use crate::fsio::{self, JsonFile};
 use deltax_contract::{
-    Bus, CoreEvent, Error, ErrorCode, LineSettings, McpSettings, Result, Settings,
+    Bus, CoreEvent, Error, ErrorCode, LineSettings, McpSettings, RemoteSettings, Result, Settings,
 };
 use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
@@ -43,15 +43,16 @@ impl SettingsStore {
         self.current.lock().clone()
     }
 
-    /// Replace everything **except** `settings.mcp` and `settings.line`, which are kept as
-    /// stored: who else may control the cell changes only through [`Self::set_mcp`] and
-    /// [`Self::set_line`]. Validates (positive timeouts, non-empty jog steps). Saves and
+    /// Replace everything **except** `settings.mcp`, `settings.line` and `settings.remote`,
+    /// which are kept as stored: who else may control the cell changes only through
+    /// [`Self::set_mcp`], [`Self::set_line`] and [`Self::set_remote`]. Validates (positive timeouts, non-empty jog steps). Saves and
     /// emits `settings`.
     pub fn set(&self, settings: Settings) -> Result<Settings> {
         let mut current = self.current.lock();
         let mut next = settings;
         next.mcp = current.mcp.clone();
         next.line = current.line.clone();
+        next.remote = current.remote.clone();
         validate(&next)?;
         self.store(&mut current, next)
     }
@@ -67,6 +68,21 @@ impl SettingsStore {
         let mut current = self.current.lock();
         let mut next = current.clone();
         next.mcp = mcp;
+        self.store(&mut current, next)
+    }
+
+    /// Replace only `settings.remote` (the remote door). Saves and emits `settings`.
+    pub fn set_remote(&self, remote: RemoteSettings) -> Result<Settings> {
+        if remote.port < MIN_MCP_PORT {
+            return Err(fsio::invalid(format!(
+                "The remote door's port must be {MIN_MCP_PORT} or higher, got {} (ports below \
+                 need administrator rights)",
+                remote.port
+            )));
+        }
+        let mut current = self.current.lock();
+        let mut next = current.clone();
+        next.remote = remote;
         self.store(&mut current, next)
     }
 

@@ -1,0 +1,191 @@
+/* Access: the pairing screen of a browser at the remote door, and Settings → Access.
+   OWNER: ui-access. */
+
+/* ── pairing screen ── */
+.acc-pair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--gap-lg);
+  background: var(--bg-sunken);
+  overflow: auto;
+}
+.acc-pair-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  width: 100%;
+  max-width: 380px;
+  padding: var(--gap-xl);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow);
+}
+.acc-pair-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  color: var(--text-2);
+  font-weight: 600;
+}
+.acc-pair-title {
+  margin: var(--gap-sm) 0 0;
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+}
+.acc-pair-text,
+.acc-pair-hint {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.acc-pair-hint {
+  font-size: var(--font-size-sm);
+}
+.acc-label {
+  margin-top: var(--gap-sm);
+  font-weight: 600;
+}
+.acc-code-input {
+  height: 56px;
+  padding: 0 var(--gap-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 28px;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+.acc-code-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.acc-code-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.acc-name {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  color: var(--text-2);
+}
+.acc-name .input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  font-size: 16px; /* no zoom on focus on phones */
+}
+.acc-pair-go {
+  height: 48px;
+  margin-top: var(--gap-md);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+/* ── settings page ── */
+.acc-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  padding: var(--gap-md) 0;
+  border-bottom: 1px solid var(--border);
+}
+.acc-field {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) minmax(0, 260px);
+  align-items: center;
+  gap: var(--gap-md);
+}
+.acc-field label {
+  font-weight: 500;
+}
+.acc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+  margin-top: var(--gap-xs);
+}
+.acc-urls,
+.acc-devices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  margin: var(--gap-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.acc-urls li {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.acc-devices li {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.acc-device-text {
+  flex: 1;
+  min-width: 0;
+}
+.acc-device-name {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.acc-code {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--gap-md);
+  padding: var(--gap-md);
+  border-radius: var(--radius);
+  background: var(--accent-bg);
+}
+.acc-code-digits {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.acc-code-left {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .acc-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gap-xs);
+  }
+}
+
+/* ── the connection to the app is lost (a paired browser) ── */
+.acc-offline {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 190;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  background: var(--danger);
+  color: #fff;
+  font-size: var(--font-size-sm);
+  text-align: center;
+  box-shadow: var(--shadow);
+}

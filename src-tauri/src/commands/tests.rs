@@ -221,6 +221,12 @@ impl Shell {
             .manage(engine.clone())
             .manage(EventHub::default())
             .manage(mcp(&engine))
+            .manage(LocalRole::default())
+            .manage(Remote::new(RemoteController::new(
+                engine.clone(),
+                deltax_remote::no_assets(),
+                None,
+            )))
             .invoke_handler(handler())
             .build(mock_context(noop_assets()))
             .expect("the mock app builds");
@@ -338,6 +344,85 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         json!({ "status": "notConfigured" })
     );
     assert_eq!(shell.rejected("install_update", json!({})), "unsupported");
+
+    // ── roles & the remote door (the door stays closed here) ──
+    let access = shell.ok("access_status", json!({}));
+    assert_eq!(
+        access,
+        json!({ "door": "local", "role": "engineer", "hasPassword": false, "device": null })
+    );
+    assert_eq!(shell.ok("access_lock", json!({}))["role"], "operator");
+    // Without a password nothing is asked.
+    assert_eq!(
+        shell.ok("access_unlock", json!({ "password": "" }))["role"],
+        "engineer"
+    );
+    assert_eq!(
+        shell.rejected(
+            "access_set_password",
+            json!({ "current": null, "next": "short" })
+        ),
+        "invalidArgument"
+    );
+    let set = shell.ok(
+        "access_set_password",
+        json!({ "current": null, "next": "open sesame" }),
+    );
+    assert_eq!(set["hasPassword"], true);
+    shell.ok("access_lock", json!({}));
+    assert_eq!(
+        shell.rejected("access_unlock", json!({ "password": "nope" })),
+        "permissionDenied"
+    );
+    assert_eq!(shell.ok("access_status", json!({}))["role"], "operator");
+    assert_eq!(
+        shell.ok("access_unlock", json!({ "password": "open sesame" }))["role"],
+        "engineer"
+    );
+    assert_eq!(
+        shell.rejected(
+            "access_set_password",
+            json!({ "current": "nope", "next": null })
+        ),
+        "permissionDenied"
+    );
+    let removed = shell.ok(
+        "access_set_password",
+        json!({ "current": "open sesame", "next": null }),
+    );
+    assert_eq!(removed["hasPassword"], false);
+
+    let door = shell.ok("remote_status", json!({}));
+    assert_eq!(door["enabled"], false);
+    assert_eq!(door["running"], false);
+    assert_eq!(door["devices"], json!([]));
+    assert_eq!(
+        shell.rejected("remote_set_port", json!({ "port": 80 })),
+        "invalidArgument"
+    );
+    assert_eq!(
+        shell.rejected("remote_set_port", json!({ "port": 70000 })),
+        "invalidArgument"
+    );
+    // Closing a closed door changes nothing (it is opened in a test of its own).
+    assert_eq!(
+        shell.ok("remote_set_enabled", json!({ "enabled": false }))["running"],
+        false
+    );
+    let pairing = shell.ok("remote_start_pairing", json!({}));
+    let code = pairing["pairing"]["code"].as_str().expect("a code");
+    assert!(
+        code.len() == 6 && code.chars().all(|c| c.is_ascii_digit()),
+        "{code}"
+    );
+    assert_eq!(
+        shell.ok("remote_cancel_pairing", json!({}))["pairing"],
+        Value::Null
+    );
+    assert_eq!(
+        shell.rejected("remote_remove_device", json!({ "id": "nobody" })),
+        "notFound"
+    );
 
     // ── AI control: without a controller the switches answer with a proper error ──
     let status = shell.ok("mcp_status", json!({}));
@@ -924,6 +1009,39 @@ fn the_ai_control_switches_drive_the_mcp_controller() {
     shell.ok("set_settings", json!({ "settings": settings }));
     let mcp = shell.engine.get_settings().mcp;
     assert!(!mcp.enabled && mcp.allow_control);
+
+    tauri::async_runtime::block_on(controller.shutdown());
+    tauri::async_runtime::block_on(shell.engine.shutdown());
+}
+
+/// The door's switch reaches a real controller: it opens on a free port and closes again.
+#[test]
+fn the_remote_door_switch_opens_and_closes_the_door() {
+    let shell = Shell::new();
+    let controller = shell.webview.state::<Remote>().controller();
+    let port = std::net::TcpListener::bind("0.0.0.0:0")
+        .and_then(|listener| listener.local_addr())
+        .expect("a free port")
+        .port();
+    let moved = shell.ok("remote_set_port", json!({ "port": port }));
+    assert_eq!(moved["port"], port);
+    assert_eq!(moved["running"], false);
+    let on = shell.ok("remote_set_enabled", json!({ "enabled": true }));
+    assert_eq!(on["running"], true, "{on}");
+    assert!(shell.engine.get_settings().remote.enabled);
+    // Somebody is at the door: without pairing, only "who are you" is answered.
+    let hello = std::net::TcpStream::connect(("127.0.0.1", port));
+    assert!(hello.is_ok(), "the door listens on port {port}");
+
+    // `set_settings` leaves the door alone: only these commands change it.
+    let mut settings = shell.ok("get_settings", json!({}));
+    settings["remote"]["enabled"] = json!(false);
+    shell.ok("set_settings", json!({ "settings": settings }));
+    assert!(shell.engine.get_settings().remote.enabled);
+
+    let off = shell.ok("remote_set_enabled", json!({ "enabled": false }));
+    assert_eq!(off["running"], false);
+    assert!(!shell.engine.get_settings().remote.enabled);
 
     tauri::async_runtime::block_on(controller.shutdown());
     tauri::async_runtime::block_on(shell.engine.shutdown());

@@ -8,6 +8,14 @@ fn main() {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("mcp") => std::process::exit(deltax_mcp::cli_main(args)),
+        // The app without a window (a Raspberry Pi without a screen): the remote door is
+        // its interface.
+        Some("serve") => std::process::exit(deltax_pro_lib::serve(args)),
+        Some("remote") => std::process::exit(deltax_pro_lib::remote_cli(args)),
+        Some("--help") | Some("-h") => {
+            println!("{}", deltax_pro_lib::USAGE);
+            return;
+        }
         Some("--version") | Some("-V") => {
             println!("Delta X Software Pro {}", env!("CARGO_PKG_VERSION"));
             return;

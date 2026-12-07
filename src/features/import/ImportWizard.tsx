@@ -22,6 +22,7 @@ import { toApiError } from "../../api/errors";
 import type { ApiError, ImportItem, LegacyImportReport, LegacyScan } from "../../api/types";
 import { useT } from "../../i18n";
 import { flushLayoutSave } from "../../screens/workbench/layoutStore";
+import { useAccess } from "../access/accessStore";
 import { useApp } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import { patchSettings } from "../settings/settingsStore";
@@ -350,9 +351,11 @@ function ImportOffer() {
   const offered = useApp((s) => s.settings?.legacyImportOffered);
   const importOpen = useUi((s) => s.importOpen);
   const [found, setFound] = useState<LegacyScan | null>(null);
+  // The old app's data is on the computer that runs the app: not offered in a browser.
+  const atTheApp = useAccess((s) => s.status?.door === "local");
 
   useEffect(() => {
-    if (offered !== false) return;
+    if (offered !== false || !atTheApp) return;
     let alive = true;
     api.importLegacyScan().then(
       (scan) => {
@@ -365,7 +368,7 @@ function ImportOffer() {
     return () => {
       alive = false;
     };
-  }, [offered]);
+  }, [offered, atTheApp]);
 
   const settle = useCallback(() => {
     setFound(null);

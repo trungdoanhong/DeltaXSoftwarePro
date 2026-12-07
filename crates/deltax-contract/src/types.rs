@@ -68,6 +68,8 @@ pub struct Settings {
     pub mcp: McpSettings,
     /// Changed only through `set_line_settings`, never through `set_settings`.
     pub line: LineSettings,
+    /// Changed only through the dedicated `remote_*` calls, never through `set_settings`.
+    pub remote: RemoteSettings,
     pub updates: UpdateSettings,
     /// The first-run "import from Delta X Software" offer was answered.
     pub legacy_import_offered: bool,
@@ -178,6 +180,92 @@ impl Default for McpSettings {
             port: 38440,
         }
     }
+}
+
+/// The remote door: the app's own interface in the browser of a phone or laptop on the same
+/// network. Off by default.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RemoteSettings {
+    pub enabled: bool,
+    pub port: u16,
+}
+
+impl Default for RemoteSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 8787,
+        }
+    }
+}
+
+/// Who is at the interface. An operator runs the cell from the operator screen; an engineer
+/// sets it up and programs it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    Operator,
+    Engineer,
+}
+
+/// Which door an interface came through.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum AccessDoor {
+    /// The window of the app, on the computer that runs it.
+    Local,
+    /// A paired browser, through the remote door.
+    Remote,
+}
+
+/// What the interface asking may do.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessStatus {
+    pub door: AccessDoor,
+    pub role: Role,
+    /// An engineer password is set. The password itself is never sent.
+    pub has_password: bool,
+    /// The name this browser was paired under (remote door only).
+    pub device: Option<String>,
+}
+
+/// A browser that was paired with the remote door.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairedDevice {
+    pub id: String,
+    pub name: String,
+    pub paired_at: u64,
+    /// The last time it called, in ms since the Unix epoch.
+    pub last_seen: Option<u64>,
+}
+
+/// A pairing code that is waiting to be typed into a browser.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingCode {
+    pub code: String,
+    pub expires_at: u64,
+}
+
+/// The remote door as it is now.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteStatus {
+    pub enabled: bool,
+    pub running: bool,
+    pub port: u16,
+    /// Addresses to type into a browser on the same network, e.g. `http://192.168.1.20:8787`.
+    pub urls: Vec<String>,
+    pub last_error: Option<String>,
+    pub devices: Vec<PairedDevice>,
+    /// The code shown now, if one is waiting. Only the interface that asked for it gets it.
+    pub pairing: Option<PairingCode>,
+    /// The app runs without a window (`deltax-pro serve`): the door cannot be closed from
+    /// the interface.
+    pub headless: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

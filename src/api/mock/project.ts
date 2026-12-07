@@ -109,8 +109,8 @@ export const projectMock: ProjectApi = {
   setSettings: async (settings: Settings) => {
     const problem = settingsProblem(settings);
     if (problem) fail("invalidArgument", problem);
-    // `mcp` and `line` are read-only here: only the mcp* calls and setLineSettings change them.
-    db.settings = { ...settings, mcp: db.settings.mcp, line: db.settings.line };
+    // `mcp`, `line` and `remote` are read-only here: only their own calls change them.
+    db.settings = { ...settings, mcp: db.settings.mcp, line: db.settings.line, remote: db.settings.remote };
     writeJson(KEYS.settings, db.settings);
     emit({ kind: "settings", settings: db.settings });
     return db.settings;

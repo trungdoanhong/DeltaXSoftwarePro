@@ -22,6 +22,7 @@ import { useApp, useDevices } from "../../store/app";
 import { ui } from "../../store/ui";
 import { ResetFaultDialog } from "../workbench/FaultBanner";
 import { elapsed, operatorView, type OperatorView, type Phase } from "./model";
+import { access } from "../../features/access/accessStore";
 import { ExitDialog, HomeDialog } from "./OperatorDialogs";
 import { CameraCard, DeviceChips, InputsCard, MessagesCard, ValuesCard } from "./OperatorParts";
 import "./operator.css";
@@ -63,6 +64,13 @@ export function OperatorScreen() {
     [setup, cell, devices, programs, workers, requireHome],
   );
   const tone = PHASE_TONE[view.phase];
+  /** Ask what leaving needs now: the password may have been set since this screen opened. */
+  const leave = () => {
+    void access
+      .load()
+      .catch(() => {})
+      .finally(() => setExiting(true));
+  };
   const title = setup?.title || project?.name || "";
 
   return (
@@ -77,7 +85,7 @@ export function OperatorScreen() {
           {t(`op.phase.${view.phase}`)}
         </span>
         <span className="op-clock">{clockTime(now).slice(0, 5)}</span>
-        <button type="button" className="op-icon-btn" onClick={() => setExiting(true)} aria-label={t("op.exit")} title={t("op.exit")}>
+        <button type="button" className="op-icon-btn" onClick={leave} aria-label={t("op.exit")} title={t("op.exit")}>
           <IconLock size={18} />
         </button>
       </header>

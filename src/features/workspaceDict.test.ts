@@ -17,7 +17,7 @@ const KEY_LITERAL = new RegExp(`"(${PREFIX}\\.[A-Za-z0-9.]+)"`, "g");
 const DYNAMIC: Record<string, string[]> = {
   "ai.status.": ["off", "starting", "running", "error"],
   "settings.error.": ["notNumber", "notWhole", "tooSmall", "tooLarge", "duplicate", "tooMany", "lastOne"],
-  "palette.settings.": ["general", "safety", "ai", "line", "about"],
+  "palette.settings.": ["general", "safety", "access", "ai", "line", "about"],
   "device.modbus.parity.": ["none", "even", "odd"],
   "palette.language.": ["en", "vi"],
   "palette.theme.": ["light", "dark", "system"],

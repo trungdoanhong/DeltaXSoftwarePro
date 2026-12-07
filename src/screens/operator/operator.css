@@ -453,6 +453,10 @@
   letter-spacing: 0.3em;
   text-align: center;
 }
+.op-pin-input.is-password {
+  font-size: 18px;
+  letter-spacing: 0.1em;
+}
 .op-pin-input[aria-invalid="true"] {
   border-color: var(--danger);
 }

@@ -6,10 +6,10 @@ import "./styles/base.css";
 import "./panels";
 import "./panels/control/actions";
 import { App } from "./App";
-import { bootstrap } from "./store/eventLoop";
+import { start } from "./features/access/start";
 import { ui } from "./store/ui";
 
-void bootstrap().catch(ui.toastError);
+void start().catch(ui.toastError);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

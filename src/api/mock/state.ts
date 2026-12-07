@@ -126,6 +126,7 @@ export function defaultSettings(): Settings {
     console: { timestamps: true, showSystem: false },
     mcp: { enabled: false, allowControl: false, port: 38440 },
     line: { plcDoor: false, plcPort: 1502, plcOnlyFrom: null },
+    remote: { enabled: false, port: 8787 },
     updates: { autoCheck: true },
     legacyImportOffered: false,
     safetyIntroDone: false,

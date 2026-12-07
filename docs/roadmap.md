@@ -40,7 +40,8 @@ Stage 6 is not only at the end: the test session of every stage collects part of
 | 1. Production data | Built (2026-12-07). Checked with simulated devices: two products and Run project, a device fault, a restart, the CSV export. **Not tried on a real machine yet.** |
 | 2. Line connection | Built (2026-12-07). Checked in the tests with a Modbus TCP server and client on this computer and the robot simulators: a PLC runs, stops and homes the cell and chooses the product; a program waits for a PLC signal, "picks" and reports the count; Start / Stop buttons and the emergency stop on an I/O signal and on a robot input; a barcode reader and a scale line. The screens were looked at with the mock backend. **Not tried yet: a real PLC, a real I/O module, Modbus RTU on a real serial line, a real barcode reader or scale, real buttons.** |
 | 3. Path tools | Built (2026-12-07). Checked in the tests with the simulated Delta X 3: a 4×6 tray made by the app is visited place by place; an SVG logo and a DXF plate made by the app are drawn; a drawing on a moving belt follows it with `SYNC` and lets go. The two dialogs and the path in the Workspace view were looked at with the mock backend (light, dark, narrow window). **Not tried yet: a tray and a drawing on a real robot, a real pen, glue valve or laser, a real belt, large SVG / DXF files from real drawing programs.** |
-| 4 – 6 | Not started. |
+| 4. Roles and remote access | Built (2026-12-07). Checked on this Mac with the app running without a window (`deltax-pro serve`, a development build) and a browser on the same computer at phone size: without pairing every call and the event stream are refused; paired with the printed code, the browser opens the operator screen and homes, runs and stops a simulated Delta X 3, and the journal records the door `remote`; an operator is refused Run program, jogging and the door's switch; the engineer password set with `deltax-pro remote password` opens the workbench in the browser; with the app stopped the page says that the connection is lost, and it comes back by itself, still paired, when the app is started again. The tests cover pairing, the levels of every command, reconnecting and unpairing. The pairing screen and Settings → Access were looked at with the mock backend. **Not tried yet: a real Raspberry Pi without a screen, a real phone over Wi-Fi, the door opened from the app's window and in a release build (embedded interface), Windows and Linux, a real robot run from a phone, starting at power-on as a service.** |
+| 5 – 6 | Not started. |
 
 What stage 1 decided, for the stages after it:
 
@@ -74,6 +75,22 @@ What stage 1 decided, for the stages after it:
 1. Which PLC brands do customers use most? Modbus TCP comes first because nearly every PLC
    has it.
 2. Remote access in stage 4 serves the interface to browsers on the local network.
+   Decided: plain HTTP on a trusted network; no TLS and nothing over the internet.
+
+What stage 4 decided, for the stages after it:
+
+- A new command of the interface must be given a level in
+  `crates/deltax-remote/src/dispatch.rs` (read, operate, engineer, or only at the computer);
+  a test fails until it has one.
+- The engineer password is the computer's (`access.json` in the data folder), not a
+  project's. The PIN of the operator setup is gone; an old one is honoured only while no
+  password is set.
+- A paired person may reset a fault from a browser after confirming that the cell is safe.
+  AI and a PLC still cannot.
+- Open questions for the real-hardware session: whether Run and Home from a browser should
+  need someone at the cell (a physical enable button), whether the cell should stop when the
+  browser that started it goes away, and how a Pi is found on the network without typing an
+  address (a network name, a QR code on the pairing page).
 
 What stage 2 decided, for the stages after it:
 

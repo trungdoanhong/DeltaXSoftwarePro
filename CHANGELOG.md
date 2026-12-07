@@ -13,7 +13,7 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   doing, one big button for the next step (Run, Stop, Home), STOP, the steps out of a fault,
   and what the engineer chose: products (each starts its programs in order), values to
   show, values the operator may change within limits, a camera picture and the programs'
-  messages. Optional: open it when the app starts, and a PIN to leave it. Set it up with
+  messages. Optional: open it when the app starts. Set it up with
   **Operator → Set up operator screen…**; saved in the project. AI control cannot use it.
 - **Production panel** (+ Add panel → Production): the app now keeps a journal of the cell in
   the project — every Run (product, start, end, parts, how it ended, where it was started
@@ -55,6 +55,21 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   a part on a moving belt. Text, pictures, reused shapes and blocks are left out and counted.
 - **Path in the Workspace view**: the moves of the open program (work moves solid, travel
   dashed) and the places of the project's lists, drawn from the program text before it runs.
+- **Roles** (Settings → Access): an *operator* runs the cell from the operator screen, an
+  *engineer* sets it up. An **engineer password**, kept on the computer, is asked before
+  leaving the operator screen. It replaces the PIN of the operator setup; a PIN a project
+  already has is asked only while no password is set.
+- **Remote door** (Settings → Access, off by default): the app's own interface in the browser
+  of a phone, tablet or laptop on the same network. A browser is paired once with a six-digit
+  code shown at the app and then opens the operator screen: Run, Stop, Home, choose the
+  product, change the allowed values, leave a fault. With the engineer password it gets the
+  workbench for 8 hours. File dialogs, updates and the switches of the doors stay at the
+  computer. The connection is not encrypted: for a trusted network only. The production
+  journal records the door *Remote*.
+- **Without a window**: `deltax-pro serve` runs the app on a computer without a screen (a
+  Raspberry Pi) with the remote door as its interface; `deltax-pro remote pair` shows a
+  pairing code and `deltax-pro remote password` sets the engineer password there.
+  `deltax-pro --help` lists the commands.
 - GScript: an item of a list can be read by a counter, `#Tray.#N.X`. An item past the end of
   a list is named in the error with the size of the list.
 

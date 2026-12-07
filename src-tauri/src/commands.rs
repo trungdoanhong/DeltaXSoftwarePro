@@ -1,5 +1,6 @@
 //! One `#[tauri::command]` per `invoke("…")` in `src/api/commands.ts`, each delegating to one
-//! [`Engine`] method (or to the MCP controller for the AI-control settings).
+//! [`Engine`] method (or to the MCP controller for the AI-control settings, or to the remote
+//! door's controller).
 //!
 //! - Names and argument names are the contract: the UI sends camelCase keys (`timeoutMs`),
 //!   Tauri maps them to the snake_case parameters here (`timeout_ms`). The tests at the end
@@ -14,6 +15,7 @@
 
 use crate::events::{self, EventHub};
 use crate::updater::{self, UpdateCheck};
+use deltax_core::{AccessDoor, AccessStatus, ErrorCode, RemoteStatus, Role};
 use deltax_core::{
     ActionOutcome, AppInfo, CellState, CommandId, CommandOrigin, CommandRecord, CoreEvent,
     DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, DeviceReconnect, Engine,
@@ -29,7 +31,9 @@ use deltax_core::{
 };
 use deltax_core::{LineSettings, LineSetup, LineStatus, SignalTable};
 use deltax_mcp::{McpController, ToolSummary};
+use deltax_remote::RemoteController;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::ipc::{Channel, Invoke};
 use tauri::{AppHandle, Runtime, State, Webview};
@@ -210,6 +214,121 @@ pub async fn mcp_regenerate_token(mcp: State<'_, Mcp>) -> Cmd<McpStatus> {
 #[tauri::command]
 pub async fn mcp_tools() -> Cmd<Vec<ToolSummary>> {
     Ok(deltax_mcp::tools())
+}
+
+// ───────────────────────────── roles & the remote door ─────────────────────────────
+
+/// Who is at the app's own window. It starts as the engineer; the operator screen gives the
+/// role up ([`access_lock`]) and gets it back with the engineer password.
+#[derive(Default)]
+pub struct LocalRole {
+    operator: AtomicBool,
+}
+
+fn local_access(engine: &Engine, role: &LocalRole) -> AccessStatus {
+    AccessStatus {
+        door: AccessDoor::Local,
+        role: if role.operator.load(Ordering::SeqCst) {
+            Role::Operator
+        } else {
+            Role::Engineer
+        },
+        has_password: engine.access_has_password(),
+        device: None,
+    }
+}
+
+#[tauri::command]
+pub async fn access_status(engine: Eng<'_>, role: State<'_, LocalRole>) -> Cmd<AccessStatus> {
+    Ok(local_access(&engine, &role))
+}
+
+/// Become the engineer again. Without an engineer password nothing is asked.
+#[tauri::command]
+pub async fn access_unlock(
+    engine: Eng<'_>,
+    role: State<'_, LocalRole>,
+    password: String,
+) -> Cmd<AccessStatus> {
+    if engine.access_has_password() {
+        // Checking a password takes a moment on purpose: not on a runtime worker.
+        let right = blocking(&engine, move |e| e.access_check_password(&password)).await?;
+        if !right {
+            return Err(Error::new(
+                ErrorCode::PermissionDenied,
+                "That is not the engineer password.",
+            ));
+        }
+    }
+    role.operator.store(false, Ordering::SeqCst);
+    Ok(local_access(&engine, &role))
+}
+
+#[tauri::command]
+pub async fn access_lock(engine: Eng<'_>, role: State<'_, LocalRole>) -> Cmd<AccessStatus> {
+    role.operator.store(true, Ordering::SeqCst);
+    Ok(local_access(&engine, &role))
+}
+
+#[tauri::command]
+pub async fn access_set_password(
+    engine: Eng<'_>,
+    role: State<'_, LocalRole>,
+    current: Option<String>,
+    next: Option<String>,
+) -> Cmd<AccessStatus> {
+    blocking(&engine, move |e| {
+        e.access_set_password(current.as_deref(), next.as_deref(), MANUAL)
+    })
+    .await?;
+    Ok(local_access(&engine, &role))
+}
+
+/// The remote door of this session. These commands are the only way it opens, moves or
+/// closes; a paired browser cannot reach them.
+pub struct Remote(Arc<RemoteController>);
+
+impl Remote {
+    pub fn new(controller: Arc<RemoteController>) -> Self {
+        Self(controller)
+    }
+
+    pub fn controller(&self) -> Arc<RemoteController> {
+        self.0.clone()
+    }
+}
+
+#[tauri::command]
+pub async fn remote_status(remote: State<'_, Remote>) -> Cmd<RemoteStatus> {
+    Ok(remote.0.status().await)
+}
+
+#[tauri::command]
+pub async fn remote_set_enabled(remote: State<'_, Remote>, enabled: bool) -> Cmd<RemoteStatus> {
+    remote.0.set_enabled(enabled).await
+}
+
+#[tauri::command]
+pub async fn remote_set_port(remote: State<'_, Remote>, port: u32) -> Cmd<RemoteStatus> {
+    // Wider than `u16` on purpose, like `mcp_set_port`.
+    let port = u16::try_from(port)
+        .map_err(|_| Error::invalid(format!("The port must be at most 65535, got {port}.")))?;
+    remote.0.set_port(port).await
+}
+
+#[tauri::command]
+pub async fn remote_start_pairing(remote: State<'_, Remote>) -> Cmd<RemoteStatus> {
+    remote.0.start_pairing().await
+}
+
+#[tauri::command]
+pub async fn remote_cancel_pairing(remote: State<'_, Remote>) -> Cmd<RemoteStatus> {
+    remote.0.cancel_pairing().await
+}
+
+#[tauri::command]
+pub async fn remote_remove_device(remote: State<'_, Remote>, id: String) -> Cmd<RemoteStatus> {
+    remote.0.remove_device(&id).await
 }
 
 // ───────────────────────────── ports & discovery ─────────────────────────────
@@ -896,6 +1015,16 @@ registered![
     mcp_set_port,
     mcp_regenerate_token,
     mcp_tools,
+    access_status,
+    access_unlock,
+    access_lock,
+    access_set_password,
+    remote_status,
+    remote_set_enabled,
+    remote_set_port,
+    remote_start_pairing,
+    remote_cancel_pairing,
+    remote_remove_device,
     list_ports,
     list_profiles,
     probe,

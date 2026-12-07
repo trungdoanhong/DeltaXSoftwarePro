@@ -4,6 +4,9 @@ import "./App.css";
 import { useEffect } from "react";
 import { Spinner } from "./components/Spinner";
 import { Toasts } from "./components/Toasts";
+import { isRemoteOperator, useAccess } from "./features/access/accessStore";
+import { OfflineBanner } from "./features/access/OfflineBanner";
+import { PairScreen } from "./features/access/PairScreen";
 import { ImportWizard } from "./features/import/ImportWizard";
 import { CommandPalette } from "./features/palette/CommandPalette";
 import { SafetyIntro } from "./features/safety/SafetyIntro";
@@ -21,9 +24,11 @@ import { getPanel } from "./workspace/panels";
 /** Dev aid: `?panel=<id>` shows one registered panel full-window (no workbench needed). */
 const soloPanel = new URLSearchParams(window.location.search).get("panel");
 
-function Main() {
+function Main({ operatorOnly }: { operatorOnly: boolean }) {
   const view = useUi((s) => s.view);
   const solo = soloPanel ? getPanel(soloPanel) : undefined;
+  // A paired browser that is an operator gets the operator screen, whatever was showing.
+  if (operatorOnly) return <OperatorScreen />;
   if (solo) {
     const Panel = solo.component;
     return (
@@ -42,11 +47,24 @@ const UPDATE_CHECK_DELAY_MS = 5000;
 export function App() {
   const ready = useApp((s) => s.ready);
   const releaseBuild = useApp((s) => s.appInfo?.debugBuild === false);
+  const needsPairing = useAccess((s) => s.needsPairing);
+  const status = useAccess((s) => s.status);
+  // The app updates itself only at its own window, never from a browser at the remote door.
+  const atTheApp = status?.door === "local";
   useEffect(() => {
-    if (!ready || !releaseBuild) return;
+    if (!ready || !releaseBuild || !atTheApp) return;
     const timer = setTimeout(() => void checkForUpdate(true), UPDATE_CHECK_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [ready, releaseBuild]);
+  }, [ready, releaseBuild, atTheApp]);
+  if (needsPairing) {
+    // A browser at the remote door that is not paired: nothing of the cell is shown.
+    return (
+      <>
+        <PairScreen />
+        <Toasts />
+      </>
+    );
+  }
   if (!ready) {
     // Toasts are up already: if the core cannot be reached, the reason is shown here.
     return (
@@ -58,15 +76,25 @@ export function App() {
       </>
     );
   }
+  if (isRemoteOperator(status)) {
+    return (
+      <>
+        <Main operatorOnly />
+        <OfflineBanner />
+        <Toasts />
+      </>
+    );
+  }
   return (
     <>
-      <Main />
+      <Main operatorOnly={false} />
       <SettingsModal />
       <ImportWizard />
       <OperatorSetupDialog />
       <PathTools />
       <SafetyIntro />
       <CommandPalette />
+      <OfflineBanner />
       <Toasts />
     </>
   );

@@ -25,6 +25,7 @@ import type { ApiError, DetectedDevice, DeviceInfo, OperatorSetup, RecentProject
 import { ErrorNote } from "../../components/ErrorNote";
 import { NumberField } from "../../components/NumberField";
 import { Spinner } from "../../components/Spinner";
+import { access } from "../../features/access/accessStore";
 import { openProjectFile, openProjectFromDisk, openRecentProject, projectUi } from "../../features/project/projectActions";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
@@ -395,7 +396,7 @@ function ProjectSection() {
             <IconArrowRight size={16} aria-hidden />
           </button>
           {hasOperator ? (
-            <button type="button" className="btn" onClick={ui.showOperator}>
+            <button type="button" className="btn" onClick={() => void access.enterOperator()}>
               <IconDeviceDesktop size={15} aria-hidden />
               {t("start.project.operator")}
             </button>

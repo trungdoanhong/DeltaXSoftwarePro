@@ -75,6 +75,7 @@ export function sanitizeSettings(stored: unknown, defaults: Settings): Settings 
     },
     mcp: defaults.mcp,
     line: sanitizeLine(stored.line, defaults.line),
+    remote: defaults.remote,
     updates: { autoCheck: bool(updates.autoCheck, defaults.updates.autoCheck) },
     legacyImportOffered: bool(stored.legacyImportOffered, defaults.legacyImportOffered),
     safetyIntroDone: bool(stored.safetyIntroDone, defaults.safetyIntroDone),

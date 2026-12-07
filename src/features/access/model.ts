@@ -1,0 +1,37 @@
+// Small pure helpers of the Access page. OWNER: ui-access.
+
+/** Shortest and longest engineer password, in characters (the core checks the same). */
+export const PASSWORD_CHARS = { min: 6, max: 128 };
+
+export type PasswordProblem = "short" | "long" | "different";
+
+/** Why a new password (typed twice) cannot be saved yet; null when it can. */
+export function passwordProblem(next: string, again: string): PasswordProblem | null {
+  const chars = [...next].length;
+  if (chars < PASSWORD_CHARS.min) return "short";
+  if (chars > PASSWORD_CHARS.max) return "long";
+  return next === again ? null : "different";
+}
+
+/** "123456" → "123 456": easier to read across a room and to type. */
+export function codeInGroups(code: string): string {
+  return code.replace(/(\d{3})(?=\d)/g, "$1 ");
+}
+
+/** What is left of a pairing code: "4:07". */
+export function timeLeft(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+type T = (key: string, vars?: Record<string, string | number>) => string;
+
+/** How long ago something happened, in words: "just now", "5 min ago", "3 days ago". */
+export function whenText(ts: number, now: number, t: T): string {
+  const minutes = Math.floor(Math.max(0, now - ts) / 60_000);
+  if (minutes < 1) return t("access.when.now");
+  if (minutes < 60) return t("access.when.minutes", { n: minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t("access.when.hours", { n: hours });
+  return t("access.when.days", { n: Math.floor(hours / 24) });
+}

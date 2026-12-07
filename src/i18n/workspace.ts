@@ -154,6 +154,8 @@ export const workspace: Dicts = {
     "device.add.done": "{name} is connected",
     "settings.line": "Line control",
     "palette.settings.line": "Settings: Line control",
+    "settings.access": "Access",
+    "palette.settings.access": "Settings: Access",
     "device.add.plc": "PLC / I/O",
     "device.add.text": "Reader / scale",
     "device.add.plc.intro":
@@ -564,6 +566,8 @@ export const workspace: Dicts = {
     "device.add.done": "{name} đã kết nối",
     "settings.line": "Dây chuyền",
     "palette.settings.line": "Cài đặt: Dây chuyền",
+    "settings.access": "Quyền truy cập",
+    "palette.settings.access": "Cài đặt: Quyền truy cập",
     "device.add.plc": "PLC / I/O",
     "device.add.text": "Đầu đọc / cân",
     "device.add.plc.intro":

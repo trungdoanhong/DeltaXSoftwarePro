@@ -76,10 +76,59 @@ export interface Settings {
   mcp: McpSettings;
   /** Read-only here: changed through `setLineSettings`, `setSettings` ignores it. */
   line: LineSettings;
+  /** Read-only here: changed through `remoteSetEnabled` / `remoteSetPort`. */
+  remote: RemoteSettings;
   updates: UpdateSettings;
   legacyImportOffered: boolean;
   /** The safety checklist before the first connection to a real device was confirmed. */
   safetyIntroDone: boolean;
+}
+
+/** The remote door: the interface in a browser on the same network. Off by default. */
+export interface RemoteSettings {
+  enabled: boolean;
+  port: number;
+}
+
+/** Who is at the interface. */
+export type Role = "operator" | "engineer";
+/** Which door an interface came through: the app's window, or a paired browser. */
+export type AccessDoor = "local" | "remote";
+
+export interface AccessStatus {
+  door: AccessDoor;
+  role: Role;
+  /** An engineer password is set. The password itself is never sent. */
+  hasPassword: boolean;
+  /** The name this browser was paired under (remote door only). */
+  device: string | null;
+}
+
+export interface PairedDevice {
+  id: string;
+  name: string;
+  pairedAt: number;
+  /** The last time it called, ms since the epoch. */
+  lastSeen: number | null;
+}
+
+export interface PairingCode {
+  code: string;
+  expiresAt: number;
+}
+
+export interface RemoteStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  /** Addresses to type into a browser on the same network. */
+  urls: string[];
+  lastError: string | null;
+  devices: PairedDevice[];
+  /** The code shown now, if one is waiting. */
+  pairing: PairingCode | null;
+  /** The app runs without a window: the door cannot be closed from the interface. */
+  headless: boolean;
 }
 
 export interface SafetySettings {

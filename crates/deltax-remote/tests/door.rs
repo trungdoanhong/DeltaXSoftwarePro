@@ -1,0 +1,585 @@
+//! The remote door end to end: a real `Engine`, the door on a real port, and a browser
+//! played by an HTTP client that keeps its cookie.
+
+use deltax_core::*;
+use deltax_remote::{assets_from_dir, Headless, RemoteController};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::Duration;
+
+fn manual() -> CommandOrigin {
+    CommandOrigin::Manual
+}
+
+struct Cell {
+    engine: Arc<Engine>,
+    door: Arc<RemoteController>,
+    base: String,
+    _dir: tempfile::TempDir,
+}
+
+/// An engine without a window, its door open on a free port, with a tiny interface.
+async fn cell() -> Cell {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let ui = dir.path().join("ui");
+    std::fs::create_dir_all(ui.join("assets")).unwrap();
+    std::fs::write(
+        ui.join("index.html"),
+        "<!doctype html><html><head><title>x</title></head><body></body></html>",
+    )
+    .unwrap();
+    std::fs::write(ui.join("assets/app-1a2b.js"), "console.log(1)").unwrap();
+    let engine = Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+        .await
+        .expect("engine starts");
+    let door = RemoteController::new(
+        engine.clone(),
+        assets_from_dir(ui),
+        Some(Headless { port: Some(0) }),
+    );
+    let status = door.apply().await;
+    assert!(status.running, "{status:?}");
+    let port = door.port().await.expect("the door is open");
+    Cell {
+        engine,
+        door,
+        base: format!("http://127.0.0.1:{port}"),
+        _dir: dir,
+    }
+}
+
+/// An HTTP client. In a build of the whole workspace reqwest comes without a rustls crypto
+/// provider and panics when a client is made, so one is installed first.
+fn http() -> reqwest::Client {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    reqwest::Client::new()
+}
+
+/// A browser: an HTTP client and the cookie it was given.
+struct Browser {
+    base: String,
+    client: reqwest::Client,
+    cookie: Option<String>,
+}
+
+impl Browser {
+    fn new(cell: &Cell) -> Self {
+        Self {
+            base: cell.base.clone(),
+            client: http(),
+            cookie: None,
+        }
+    }
+
+    async fn post(&mut self, path: &str, body: Value) -> (u16, Value) {
+        let mut request = self
+            .client
+            .post(format!("{}{path}", self.base))
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        if let Some(cookie) = &self.cookie {
+            request = request.header("cookie", cookie);
+        }
+        let response = request.send().await.expect("the door answers");
+        let status = response.status().as_u16();
+        if let Some(set) = response.headers().get("set-cookie") {
+            let text = set.to_str().unwrap();
+            assert!(
+                text.contains("HttpOnly") && text.contains("SameSite=Strict"),
+                "{text}"
+            );
+            let pair = text.split(';').next().unwrap().to_string();
+            self.cookie = (!pair.ends_with('=')).then_some(pair);
+        }
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn call(&mut self, name: &str, args: Value) -> (u16, Value) {
+        self.post("/api/call", json!({ "name": name, "args": args }))
+            .await
+    }
+
+    /// A call that must work.
+    async fn ok(&mut self, name: &str, args: Value) -> Value {
+        let (status, body) = self.call(name, args).await;
+        assert_eq!(status, 200, "{name}: {body}");
+        body
+    }
+
+    /// A call that must be refused; returns the HTTP status and the error code.
+    async fn refused(&mut self, name: &str, args: Value) -> (u16, String) {
+        let (status, body) = self.call(name, args).await;
+        assert_ne!(status, 200, "{name} should be refused: {body}");
+        (
+            status,
+            body["code"].as_str().unwrap_or_default().to_string(),
+        )
+    }
+
+    async fn pair(&mut self, cell: &Cell, name: &str) {
+        let code = cell
+            .door
+            .start_pairing()
+            .await
+            .unwrap()
+            .pairing
+            .unwrap()
+            .code;
+        let (status, body) = self
+            .post("/api/pair", json!({ "code": code, "name": name }))
+            .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["role"], "operator");
+        assert_eq!(body["door"], "remote");
+        assert!(self.cookie.is_some());
+    }
+
+    async fn get(&self, path: &str) -> reqwest::Response {
+        let mut request = self.client.get(format!("{}{path}", self.base));
+        if let Some(cookie) = &self.cookie {
+            request = request.header("cookie", cookie);
+        }
+        request.send().await.expect("the door answers")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_pairing_nothing_but_the_interface_is_answered() {
+    let cell = cell().await;
+    let mut stranger = Browser::new(&cell);
+
+    // The interface's files are there, and the page says it is behind the remote door.
+    let page = stranger.get("/").await;
+    assert_eq!(page.status(), 200);
+    assert!(page.headers()["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .contains("frame-ancestors 'none'"));
+    let text = page.text().await.unwrap();
+    assert!(
+        text.contains(r#"<meta name="deltax-door" content="remote" />"#),
+        "{text}"
+    );
+    assert_eq!(stranger.get("/assets/app-1a2b.js").await.status(), 200);
+    assert_eq!(stranger.get("/assets/missing.js").await.status(), 404);
+    assert_eq!(stranger.get("/../data/settings.json").await.status(), 404);
+    // A page address of the interface is the interface.
+    assert_eq!(stranger.get("/operator").await.status(), 200);
+
+    let hello: Value =
+        serde_json::from_str(&stranger.get("/api/hello").await.text().await.unwrap()).unwrap();
+    assert_eq!(hello["paired"], false);
+
+    // No call, no events, not even a question.
+    for name in ["list_devices", "stop_all", "operator_run", "access_status"] {
+        assert_eq!(stranger.call(name, json!({})).await.0, 401, "{name}");
+    }
+    assert_eq!(stranger.get("/api/events").await.status(), 401);
+    assert_eq!(stranger.post("/api/forget", json!({})).await.0, 401);
+
+    // A made-up cookie is no better.
+    stranger.cookie = Some(format!("dx_remote={}", "a".repeat(64)));
+    assert_eq!(stranger.call("list_devices", json!({})).await.0, 401);
+    stranger.cookie = None;
+
+    // A wrong code does not pair, and five of them use the code up.
+    let code = cell
+        .door
+        .start_pairing()
+        .await
+        .unwrap()
+        .pairing
+        .unwrap()
+        .code;
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let (status, body) = stranger
+        .post("/api/pair", json!({ "code": wrong, "name": "x" }))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (403, Some("permissionDenied"))
+    );
+    assert!(stranger.cookie.is_none());
+    cell.door.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paired_browser_is_an_operator_until_the_engineer_password() {
+    let cell = cell().await;
+    let mut phone = Browser::new(&cell);
+    phone.pair(&cell, "Phone").await;
+
+    let hello: Value =
+        serde_json::from_str(&phone.get("/api/hello").await.text().await.unwrap()).unwrap();
+    assert_eq!(hello["paired"], true);
+    let access = phone.ok("access_status", json!({})).await;
+    assert_eq!(
+        access,
+        json!({ "door": "remote", "role": "operator", "hasPassword": false, "device": "Phone" })
+    );
+
+    // An operator reads…
+    assert!(phone.ok("list_devices", json!({})).await.is_array());
+    assert!(phone.ok("project_info", json!({})).await.is_object());
+    phone.ok("wait_until_ready", json!({})).await;
+    // …and may stop everything, but does not program, move by hand or change settings.
+    phone.ok("stop_all", json!({})).await;
+    for (name, args) in [
+        (
+            "set_var",
+            json!({ "name": "A", "value": { "type": "number", "value": 1 }, "persistent": false }),
+        ),
+        ("create_program", json!({ "name": "x", "source": "G28" })),
+        ("send_command", json!({ "device": "robot0", "text": "G28" })),
+        (
+            "device_action",
+            json!({ "device": "robot0", "action": { "type": "jog", "axis": "x", "distance": 10 } }),
+        ),
+        ("set_settings", json!({ "settings": {} })),
+        ("remote_start_pairing", json!({})),
+        ("remote_status", json!({})),
+        (
+            "access_set_password",
+            json!({ "current": null, "next": "let me in" }),
+        ),
+    ] {
+        assert_eq!(
+            phone.refused(name, args).await,
+            (403, "permissionDenied".into()),
+            "{name}"
+        );
+    }
+    // What belongs to the computer is refused for everyone.
+    for name in [
+        "install_update",
+        "mcp_set_allow_control",
+        "remote_set_enabled",
+        "set_line_settings",
+    ] {
+        assert_eq!(
+            phone.refused(name, json!({})).await,
+            (422, "unsupported".into()),
+            "{name}"
+        );
+    }
+    assert_eq!(phone.refused("no_such_call", json!({})).await.0, 404);
+
+    // Without a password nobody becomes an engineer through the door.
+    assert_eq!(
+        phone
+            .refused("access_unlock", json!({ "password": "" }))
+            .await
+            .0,
+        403
+    );
+    cell.engine
+        .access_set_password(None, Some("open sesame"), manual())
+        .unwrap();
+    assert_eq!(
+        phone
+            .refused("access_unlock", json!({ "password": "open sesam" }))
+            .await
+            .0,
+        403
+    );
+    let access = phone
+        .ok("access_unlock", json!({ "password": "open sesame" }))
+        .await;
+    assert_eq!(access["role"], "engineer");
+    assert_eq!(access["hasPassword"], true);
+
+    // Now the engineer's calls work, as a remote person, not as an AI client: "Allow AI
+    // control" is off and does not matter.
+    assert!(!cell.engine.get_settings().mcp.allow_control);
+    phone
+        .ok(
+            "set_var",
+            json!({ "name": "A", "value": { "type": "number", "value": 7 }, "persistent": false }),
+        )
+        .await;
+    assert_eq!(
+        cell.engine.get_var("A").unwrap().value.as_number(),
+        Some(7.0)
+    );
+    let made = phone
+        .ok(
+            "create_program",
+            json!({ "name": "Made remotely", "source": "#B = 1" }),
+        )
+        .await;
+    assert_eq!(made["name"], "Made remotely");
+    // An engineer sees the door and pairs another browser.
+    let status = phone.ok("remote_start_pairing", json!({})).await;
+    let code = status["pairing"]["code"].as_str().unwrap().to_string();
+    let mut tablet = Browser::new(&cell);
+    let (ok, _) = tablet
+        .post("/api/pair", json!({ "code": code, "name": "Tablet" }))
+        .await;
+    assert_eq!(ok, 200);
+    // The tablet is an operator: one browser's password does not open another.
+    assert_eq!(
+        tablet.ok("access_status", json!({})).await["role"],
+        "operator"
+    );
+    assert_eq!(
+        phone.ok("remote_status", json!({})).await["devices"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // Locking makes an operator again.
+    assert_eq!(phone.ok("access_lock", json!({})).await["role"], "operator");
+    assert_eq!(
+        phone
+            .refused("create_program", json!({ "name": "y" }))
+            .await,
+        (403, "permissionDenied".into())
+    );
+
+    // An unpaired browser is out at once.
+    let tablet_id = cell
+        .door
+        .status()
+        .await
+        .devices
+        .into_iter()
+        .find(|d| d.name == "Tablet")
+        .unwrap()
+        .id;
+    cell.door.remove_device(&tablet_id).await.unwrap();
+    assert_eq!(tablet.call("list_devices", json!({})).await.0, 401);
+    // And one that forgets itself too.
+    assert_eq!(phone.post("/api/forget", json!({})).await.0, 200);
+    assert!(phone.cookie.is_none());
+    assert!(cell.door.status().await.devices.is_empty());
+    cell.door.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_operator_on_a_phone_runs_and_stops_the_cell() {
+    let cell = cell().await;
+    // The engineer prepared the cell: one program that keeps running.
+    let program = cell
+        .engine
+        .create_program(
+            "Work",
+            Some("#Made = 0\nWHILE 1\n#Made = #Made + 1\ndelay(20)\nENDWHILE".to_string()),
+            manual(),
+        )
+        .unwrap();
+    cell.engine
+        .set_project_start_list(vec![program.id.clone()], manual())
+        .unwrap();
+
+    let mut phone = Browser::new(&cell);
+    phone.pair(&cell, "Phone").await;
+
+    let started = phone.ok("operator_run", json!({})).await;
+    assert_eq!(started.as_array().unwrap().len(), 1);
+    let running = || {
+        cell.engine
+            .list_workers()
+            .into_iter()
+            .any(|w| w.program == program.id && w.state.is_active())
+    };
+    assert!(running());
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        cell.engine
+            .get_var("Made")
+            .unwrap()
+            .value
+            .as_number()
+            .unwrap()
+            >= 1.0
+    );
+
+    phone.ok("operator_stop", json!({})).await;
+    for _ in 0..100 {
+        if !running() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!running());
+
+    // The journal says which door it was.
+    let report = cell.engine.production_report(0, now_ms() + 1000);
+    assert_eq!(report.runs.len(), 1);
+    assert_eq!(report.runs[0].door, Door::Remote);
+    assert_eq!(report.runs[0].ended_by, Some(Door::Remote));
+    cell.door.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paired_browser_follows_the_events() {
+    let cell = cell().await;
+    let mut phone = Browser::new(&cell);
+    phone.pair(&cell, "Phone").await;
+
+    let mut stream = phone.get("/api/events").await;
+    assert_eq!(stream.status(), 200);
+    assert!(stream.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/event-stream"));
+    let mut seen = String::new();
+    let read_until = async |stream: &mut reqwest::Response, seen: &mut String, wanted: &str| {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !seen.contains(wanted) {
+                let chunk = stream.chunk().await.unwrap().expect("the stream is open");
+                seen.push_str(&String::from_utf8_lossy(&chunk));
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("\"{wanted}\" did not arrive; got: {seen}"));
+    };
+    // The stream says it is open, then carries what happens.
+    read_until(&mut stream, &mut seen, "data: []").await;
+    cell.engine
+        .set_var("Seen", VarValue::Number(42.0), false, manual())
+        .unwrap();
+    read_until(&mut stream, &mut seen, "\"Seen\"").await;
+
+    // Unpairing ends the stream.
+    let id = cell.door.status().await.devices[0].id.clone();
+    cell.door.remove_device(&id).await.unwrap();
+    cell.engine
+        .set_var("Later", VarValue::Number(1.0), false, manual())
+        .unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Ok(Some(chunk)) = stream.chunk().await {
+            seen.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    })
+    .await;
+    assert!(
+        ended.is_ok(),
+        "the stream of an unpaired browser should end"
+    );
+    assert!(!seen.contains("\"Later\""), "{seen}");
+    cell.door.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_web_page_cannot_use_the_cookie() {
+    let cell = cell().await;
+    let mut phone = Browser::new(&cell);
+    phone.pair(&cell, "Phone").await;
+    let cookie = phone.cookie.clone().unwrap();
+    let send = async |origin: &str| {
+        phone
+            .client
+            .post(format!("{}/api/call", cell.base))
+            .header("cookie", &cookie)
+            .header("origin", origin)
+            .body(json!({ "name": "stop_all" }).to_string())
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    };
+    assert_eq!(send("http://evil.example").await, 403);
+    assert_eq!(send(&cell.base).await, 200);
+    cell.door.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_door_is_closed_until_it_is_switched_on_at_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+        .await
+        .unwrap();
+    let door = RemoteController::new(engine.clone(), deltax_remote::no_assets(), None);
+    let status = door.apply().await;
+    assert!(
+        !status.enabled && !status.running && status.urls.is_empty(),
+        "{status:?}"
+    );
+
+    // A free port, found by asking for one and letting it go.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    assert_eq!(
+        door.set_port(80).await.unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+    door.set_port(port).await.unwrap();
+    let status = door.set_enabled(true).await.unwrap();
+    assert!(status.enabled && status.running, "{status:?}");
+    assert_eq!(status.port, port);
+    assert!(engine.get_settings().remote.enabled);
+    let url = format!("http://127.0.0.1:{port}/api/hello");
+    assert_eq!(http().get(&url).send().await.unwrap().status(), 200);
+    // Without the interface's files the door says so instead of showing nothing.
+    let page = http()
+        .get(format!("http://127.0.0.1:{port}/"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.status(), 503);
+
+    let status = door.set_enabled(false).await.unwrap();
+    assert!(!status.running);
+    assert!(http().get(&url).send().await.is_err());
+
+    // Saving the other settings does not open the door, and neither can a remote or AI
+    // client.
+    let mut settings = engine.get_settings();
+    settings.remote.enabled = true;
+    assert!(
+        !engine
+            .set_settings(settings, manual())
+            .unwrap()
+            .remote
+            .enabled
+    );
+    for origin in [CommandOrigin::Api, CommandOrigin::Mcp] {
+        let remote = RemoteSettings {
+            enabled: true,
+            port,
+        };
+        assert_eq!(
+            engine.set_remote_settings(remote, origin).unwrap_err().code,
+            ErrorCode::ConfirmRequired
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_that_reconnects_gets_the_current_state_first() {
+    let cell = cell().await;
+    let mut phone = Browser::new(&cell);
+    phone.pair(&cell, "Phone").await;
+
+    // What `EventSource` does after the Wi-Fi dropped: it says how far it got.
+    let mut stream = phone
+        .client
+        .get(format!("{}/api/events", phone.base))
+        .header("cookie", phone.cookie.clone().unwrap())
+        .header("last-event-id", "0")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), 200);
+    let mut seen = String::new();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !seen.contains("\"kind\":\"project\"") {
+            let chunk = stream.chunk().await.unwrap().expect("the stream is open");
+            seen.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the current state did not arrive; got: {seen}"));
+    assert!(seen.contains("\"kind\":\"cell\""), "{seen}");
+    assert!(seen.starts_with("id:") || seen.contains("\nid:"), "{seen}");
+}

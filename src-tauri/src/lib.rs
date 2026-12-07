@@ -3,6 +3,9 @@
 //! - one command per `src/api/commands.ts` entry ([`commands`]),
 //! - batched event streaming over Tauri channels ([`events`]),
 //! - the in-app MCP server for AI assistants, through [`McpController`] (off by default),
+//! - the remote door (the interface in a browser on the same network), through
+//!   [`RemoteController`] (off by default), and [`serve`]: the app without a window, where
+//!   that door is the interface,
 //! - plugins: single-instance, window-state, updater, dialog, opener, process,
 //! - in-app updates from GitHub releases ([`updater`]), never while a device is connected,
 //! - the macOS menu bar ([`menu`]),
@@ -20,9 +23,10 @@ mod logging;
 mod menu;
 mod updater;
 
-use commands::{Mcp, Startup};
+use commands::{LocalRole, Mcp, Remote, Startup};
 use deltax_core::Engine;
 use deltax_mcp::McpController;
+use deltax_remote::RemoteController;
 use events::EventHub;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -38,6 +42,14 @@ const MAIN_WINDOW: &str = "main";
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Part of [`SHUTDOWN_TIMEOUT`] that stopping the MCP server may take.
 const MCP_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
+mod headless;
+pub use headless::{remote_cli, serve, USAGE};
+
+/// The app's configuration and its built interface. One place: the macro embeds the files.
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
 
 pub fn run() {
     logging::init();
@@ -73,6 +85,7 @@ pub fn run() {
 
     let app = builder
         .manage(EventHub::default())
+        .manage(LocalRole::default())
         .setup(|app| {
             if let Err(e) = start(app) {
                 startup_failed(app.handle(), &e.to_string());
@@ -94,7 +107,7 @@ pub fn run() {
             }
         })
         .invoke_handler(commands::handler())
-        .build(tauri::generate_context!());
+        .build(context());
 
     let app = match app {
         Ok(app) => app,
@@ -156,6 +169,7 @@ fn start(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         tracing::info!(data_dir = %data_dir.display(), "engine ready");
         handle.manage(engine.clone());
         handle.manage(start_mcp(&engine));
+        handle.manage(start_remote(&engine, &handle));
         let _ = ready.send(Some(Ok(())));
         // Devices marked auto-connect: the window asks for them (`connect_project_devices`)
         // once it is up, and again after each project switch, to show what was not found.
@@ -206,6 +220,42 @@ fn start_mcp(engine: &Arc<Engine>) -> Mcp {
     }
 }
 
+/// Create the remote door's controller and open the door if the saved settings say so, in
+/// the background. The door serves the interface this app was built with.
+fn start_remote(engine: &Arc<Engine>, app: &AppHandle) -> Remote {
+    let resolver = app.clone();
+    // The names of the built files. Empty in a development build, where the files are read
+    // from the `dist` folder when it exists.
+    let known: std::collections::HashSet<String> = app
+        .asset_resolver()
+        .iter()
+        .map(|(name, _)| name.trim_start_matches('/').to_string())
+        .collect();
+    let assets: deltax_remote::Assets = Arc::new(move |path: &str| {
+        // Asked by name only: Tauri would answer any unknown name with the page itself.
+        if !known.is_empty() && !known.contains(path) {
+            return None;
+        }
+        let asset = resolver.asset_resolver().get(path.to_string())?;
+        Some(deltax_remote::Asset {
+            bytes: asset.bytes,
+            mime: deltax_remote::mime_of(path).to_string(),
+        })
+    });
+    let controller = RemoteController::new(engine.clone(), assets, None);
+    let starting = controller.clone();
+    tauri::async_runtime::spawn(async move {
+        let status = starting.apply().await;
+        tracing::info!(
+            enabled = status.enabled,
+            running = status.running,
+            port = status.port,
+            "remote door applied"
+        );
+    });
+    Remote::new(controller)
+}
+
 #[cfg(desktop)]
 fn focus_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
@@ -244,9 +294,20 @@ fn shutdown(app: &AppHandle) {
     tracing::info!("shutting down");
     app.state::<EventHub>().stop_all();
     let controller = app.try_state::<Mcp>().and_then(|mcp| mcp.controller());
+    let door = app.try_state::<Remote>().map(|remote| remote.controller());
     let engine = app.try_state::<Arc<Engine>>().map(|e| e.inner().clone());
 
     let finished = tauri::async_runtime::block_on(async move {
+        if let Some(door) = door {
+            // Closing the door also ends the event streams of the browsers behind it.
+            let stop = tauri::async_runtime::spawn(async move { door.shutdown().await });
+            if tokio::time::timeout(MCP_SHUTDOWN_TIMEOUT, stop)
+                .await
+                .is_err()
+            {
+                tracing::warn!("the remote door did not close in {MCP_SHUTDOWN_TIMEOUT:?}");
+            }
+        }
         // Each part runs as its own task: a panic there is reported, not carried into the
         // event loop.
         if let Some(controller) = controller {

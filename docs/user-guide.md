@@ -1062,8 +1062,10 @@ values the engineer chose. Everything else (panels, programs, settings) stays ou
 - **Camera**: the picture of a vision job, with the parts it finds.
 - **Open the operator screen when the app starts with this project**: for a cell that should
   come up ready to run after power-on.
-- **PIN**: 4 to 8 digits asked for before leaving the operator screen. It prevents a wrong
-  tap; it is not a password.
+
+Leaving the operator screen asks for the **engineer password** when one is set (Settings →
+Access, section 16). A project made with an earlier version may still have a PIN: it is
+asked only while no engineer password is set, and the setup dialog can remove it.
 
 The setup is saved in the project (`operator.json`). **Save and open** shows the screen at
 once.
@@ -1083,7 +1085,8 @@ The coloured band under the heading always says what the cell is doing and what 
 The red **STOP** button (and Esc) stops every device and program at once, the same as in the
 workbench. The device list shows each device: ready, needs Home, connecting or connection lost.
 
-The lock at the top right leaves the operator screen (after the PIN, if one is set).
+The lock at the top right leaves the operator screen, after the engineer password if one is
+set.
 
 When production is counted (next section), the screen also shows the totals of the shift, or
 of today when the project has no shifts: parts made, running time and faults.
@@ -1299,6 +1302,7 @@ Open **Settings** with the gear at the top right.
 | Safety | Home before moving, cautious motion after homing, **speed limit**, time limits, automatic port checking. |
 | AI control | The built-in server for AI assistants (see below). |
 | Line control | The PLC door, the Start and Stop buttons and the emergency-stop signal (section 12). |
+| Access | The engineer password and the remote door: the app in a browser on the same network (section 16). |
 | About | Version and updates. |
 
 **Updates**: release builds look for a newer version shortly after starting. A new version is
@@ -1327,7 +1331,117 @@ never change its own access. The speed limit applies to it too.
 
 ---
 
-## 16. Troubleshooting
+## 16. Roles and the remote door
+
+Two kinds of people use a cell:
+
+- An **operator** runs it from the operator screen: Run, Stop, Home, choose the product,
+  change the values the engineer allowed, and follow the steps out of a fault.
+- An **engineer** sets it up and programs it: everything else in the app.
+
+### The engineer password
+
+**Settings → Access → Engineer password.** Choose a password of at least 6 characters. From
+then on, leaving the operator screen asks for it, at the computer and in a paired browser.
+Five wrong tries in a row lock the question for 30 seconds.
+
+- The password belongs to the computer, not to a project: every project opened here uses it.
+- Without a password, anyone at the computer can leave the operator screen, and a browser
+  can never become an engineer.
+- It keeps people out of the interface. It does not protect the project files on the disk.
+- Forgotten: delete the file `access.json` in the app's data folder (Settings → About shows
+  where), then set a new one.
+
+### The app in a browser (the remote door)
+
+A phone, a tablet or a laptop on the same network can open the app's interface in its
+browser: nothing is installed on it. The door is closed until you open it.
+
+1. At the computer: **Settings → Access → Remote door**, turn on **Open the app in a browser
+   on this network** and confirm. The page then shows the **address**, for example
+   `http://192.168.1.43:8787`.
+2. Still there, press **Show a code**: six digits, valid for 5 minutes, usable once.
+3. On the phone: type the address into the browser, then the code and a name for the device
+   ("Phone at line 2"). Pairing is done once; the browser then opens the operator screen
+   every time.
+
+**Paired browsers** lists every browser that was paired, when it was last seen, and a button
+to unpair it. An unpaired browser is refused at once, also while its page is open. Up to 20
+browsers can be paired.
+
+What a browser may do:
+
+| | Can | Cannot |
+|---|---|---|
+| **Not paired** | See the pairing page. | Anything else. |
+| **Paired (operator)** | The operator screen: Run, Stop, STOP, Home, choose the product, change the allowed values, reconnect a device and reset a fault after confirming that the cell is safe. | Jog, send commands, open or change programs, devices, settings or the project. |
+| **Paired, after the engineer password** | The workbench: devices, jogging, programs, variables, vision, production, the operator setup, and in Settings → Access a pairing code for another browser, unpairing and changing the password. It lasts 8 hours, or until the lock on the operator screen is used, the app restarts or the browser is unpaired. | What needs the computer itself: see below. |
+
+Only at the computer that runs the app:
+
+- opening and closing the remote door and changing its port;
+- the switches of AI control and of the PLC door;
+- everything that opens a file dialog: importing and exporting projects and programs, saving
+  the production CSV, importing from Delta X Software;
+- updates;
+- the first engineer password (a browser can change an existing one).
+
+Things to know before you use it:
+
+- **The connection is not encrypted.** Anyone on the same network could read it, the
+  engineer password included when it is typed in a browser. Use the door only on a network
+  you trust, such as the cell's own network, never on a public one. The door listens on
+  every network the computer is on, a VPN included.
+- **Someone must be able to see the cell before pressing Run or Home.** A browser can be in
+  another room; the robot cannot tell.
+- A run started from a browser is written to the production journal with the door *Remote*.
+- When the connection drops, the page says so and catches up by itself when it is back. The
+  cell does not stop because a browser went away: use STOP, or the robot's emergency stop.
+- If another program uses port 8787, the page says so: choose another port.
+
+### A cell without a screen (Raspberry Pi)
+
+On a computer without a screen, start the app without its window. The remote door is then
+its only interface and is always open:
+
+```
+deltax-pro serve
+```
+
+It prints the addresses to open, and a pairing code when no browser is paired yet:
+
+```
+Delta X Software Pro is running without a window.
+Project: Sorting (/home/pi/…/projects/Sorting)
+Open it in a browser on the same network:
+  http://192.168.1.50:8787
+Pairing code: 950731 (valid for 5 minutes; a new one: deltax-pro remote pair)
+Press Ctrl+C to stop.
+```
+
+| Command | What it does |
+|---|---|
+| `deltax-pro serve` | Runs the app without a window. `--port 9000` listens on another port; `--project <folder or .dxproject file>` opens that project first; `--data-dir <folder>` keeps settings and projects in that folder. |
+| `deltax-pro remote pair` | Shows a new pairing code. The running app takes it at once. |
+| `deltax-pro remote password` | Sets, changes or removes the engineer password. Type it at the prompt; it is shown as you type. |
+| `deltax-pro --help` | Lists the commands. |
+
+- It opens the last project, or the one given with `--project`, and connects the devices
+  that connect by themselves, as the window does. A project whose operator setup has
+  products is ready to Run from a phone as soon as it is paired.
+- To bring a project to the Pi, copy its folder (or its `.dxproject` file) and start with
+  `--project`, or build it from a laptop's browser as engineer.
+- Set the engineer password once with `deltax-pro remote password`; until then every paired
+  browser is an operator.
+- To start it at power-on, run the command from a service of the system (a systemd unit on
+  a Raspberry Pi) as the user that owns the data folder.
+- Do not run the window and `deltax-pro serve` on the same data folder at the same time:
+  both would open the same devices.
+- `serve` needs the same system libraries as the window, so install the normal package.
+
+---
+
+## 17. Troubleshooting
 
 | What you see | What to try |
 |---|---|
@@ -1339,6 +1453,9 @@ never change its own access. The speed limit applies to it too.
 | The robot moves slower than the program says | The speed limit is on (chip **≤ … mm/s** in the control panel). |
 | STOP did not stop the move at once | Some older firmware finishes the current move after a software stop. Use the robot's emergency stop when it matters. |
 | A program fails with a message from `assert` | That is the program's own check: read the message and fix the value it names. |
+| The phone cannot open the address | Is the phone on the same network as the computer (not on mobile data or a guest Wi-Fi)? Is the door open (Settings → Access shows **Open**)? Does the computer's firewall let the port through? |
+| The browser asks for a pairing code again | It was unpaired at the app, or the browser's site data was cleared. Pair it again with a new code. |
+| "That is not the code shown at the app" | A code works once and for 5 minutes, and is replaced after five wrong tries. Press **Show a code** again. |
 | Vision: the camera is not in the list | Plug it in and press the refresh button next to the camera list. Close other programs that use the camera. |
 | Vision: "not allowed to use the camera" | Allow Delta X Software Pro under the system's privacy settings for the camera (macOS: System Settings → Privacy & Security → Camera), then press **Try again**. |
 | Vision finds nothing, or finds too much | Step **Parts**: teach the part again with a tighter box, or open **Fine-tune**. Even light and a plain background of another colour help most. |

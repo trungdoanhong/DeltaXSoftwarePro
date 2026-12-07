@@ -27,7 +27,7 @@
 //!
 //! Script output and `command` events that were dropped cannot be recovered.
 
-use deltax_core::{CoreEvent, Engine, LogQuery};
+use deltax_core::{CoreEvent, Engine};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -41,8 +41,6 @@ use tokio::time::Instant;
 pub const FLUSH_INTERVAL: Duration = Duration::from_millis(16);
 /// A batch is sent at once when it reaches this size.
 pub const MAX_BATCH: usize = 1000;
-/// Device-log lines re-sent after a lag (the UI drops the ones it already has by `seq`).
-const RESYNC_LOG_LINES: u32 = 2000;
 
 // ───────────────────────────── subscribers ─────────────────────────────
 
@@ -156,46 +154,7 @@ pub trait Resync: Send + Sync + 'static {
 
 impl Resync for Engine {
     fn snapshot(&self, after_log_seq: u64) -> Vec<CoreEvent> {
-        let mut events = vec![CoreEvent::Settings {
-            settings: self.get_settings(),
-        }];
-        match self.list_ports() {
-            Ok(ports) => events.push(CoreEvent::Ports { ports }),
-            Err(e) => tracing::debug!(error = %e, "resync: cannot list the serial ports"),
-        }
-        events.push(CoreEvent::McpStatus {
-            status: self.mcp_status(),
-        });
-        events.extend(
-            self.list_devices()
-                .into_iter()
-                .map(|device| CoreEvent::Device { device }),
-        );
-        events.extend(
-            self.list_workers()
-                .into_iter()
-                .map(|worker| CoreEvent::Worker { worker }),
-        );
-        events.push(CoreEvent::Cell {
-            cell: self.cell_state(),
-        });
-        let newest = self.log_query(LogQuery {
-            limit: RESYNC_LOG_LINES,
-            ..LogQuery::default()
-        });
-        events.extend(
-            newest
-                .lines
-                .into_iter()
-                .filter(|line| line.seq > after_log_seq)
-                .map(|line| CoreEvent::Log { line }),
-        );
-        // Last: the UI answers a `project` event by reloading everything that belongs to the
-        // project, which also removes devices and programs that are gone.
-        events.push(CoreEvent::Project {
-            project: self.project_info(),
-        });
-        events
+        self.resync_events(after_log_seq)
     }
 }
 

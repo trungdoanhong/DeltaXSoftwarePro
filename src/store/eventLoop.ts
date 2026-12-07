@@ -3,6 +3,7 @@
 
 import { api } from "../api";
 import type { CoreEvent, Settings } from "../api/types";
+import { access, watchRemoteRole } from "../features/access/accessStore";
 import { connectProjectDevices } from "../features/project/projectActions";
 import { setLanguage } from "../i18n";
 import { applyEvents, useApp } from "./app";
@@ -76,6 +77,8 @@ export async function bootstrap() {
   // The window opens while the core is still starting (macOS may be asking for access to
   // Documents): the loading screen stays until it is up.
   await api.waitUntilReady();
+  // Who is here: the app's own window, or a paired browser (an operator until it unlocks).
+  const who = await access.load();
   await api.subscribeEvents(onBatch);
   const [appInfo, settings, profiles, ports, mcp] = await Promise.all([
     api.appInfo(),
@@ -98,11 +101,17 @@ export async function bootstrap() {
   // Every start shows the start screen, so it is always clear which project is open; a cell
   // set up for its operators opens on their screen instead.
   const forced = new URLSearchParams(window.location.search).get("view");
-  if (forced === "operator" || (openOperator && forced !== "workbench" && forced !== "start")) {
+  if (who.role === "operator") {
+    // Still an operator (a paired browser, or the window was reloaded on the operator
+    // screen): the operator screen, until the engineer unlocks it.
     ui.showOperator();
-  } else if (forced === "workbench") {
+  } else if (forced === "operator" || (openOperator && who.door === "local" && forced !== "workbench" && forced !== "start")) {
+    await access.enterOperator();
+  } else if (forced === "workbench" || who.door === "remote") {
+    // An engineer in a browser came to work: the workbench, not the start screen.
     ui.showWorkbench();
   }
+  if (who.door === "remote") watchRemoteRole();
   useApp.setState({ ready: true });
   // The devices of the project connect again (the window is already usable meanwhile).
   void connectProjectDevices();

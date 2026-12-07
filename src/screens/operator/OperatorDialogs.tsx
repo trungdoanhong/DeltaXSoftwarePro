@@ -1,8 +1,10 @@
 // The two confirmations of the operator screen: Home (the robot moves) and leaving the screen
-// (behind the engineer's PIN when one is set). OWNER: ui-operator.
+// (behind the engineer password when one is set). OWNER: ui-operator.
 import { useEffect, useState } from "react";
 import { api } from "../../api";
+import { hasCode } from "../../api/errors";
 import type { DeviceInfo } from "../../api/types";
+import { access, leaveBy, useAccess } from "../../features/access/accessStore";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
@@ -43,46 +45,80 @@ export function HomeDialog({
   );
 }
 
-/** Back to the full app: at once without a PIN, else after the right PIN. */
+/**
+ * Back to the full app, as the engineer: with the engineer password when one is set. Without
+ * one the app's own window asks the project's old PIN (if it has one) or nothing, and a paired
+ * browser cannot leave.
+ */
 export function ExitDialog({ open, hasPin, onClose }: { open: boolean; hasPin: boolean; onClose(): void }) {
   const t = useT();
-  const [pin, setPin] = useState("");
+  const status = useAccess((s) => s.status);
+  const by = leaveBy(status, hasPin);
+  const [secret, setSecret] = useState("");
   const [wrong, setWrong] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  /** Become the engineer and show the full app. */
+  const leave = async (password: string) => {
+    await access.unlock(password);
+    onClose();
+    ui.showWorkbench();
+  };
+
   useEffect(() => {
     if (!open) return;
-    setPin("");
+    setSecret("");
     setWrong(false);
-    if (!hasPin) {
+    if (by === "nothing") {
       onClose();
-      ui.showWorkbench();
+      void leave("").catch(ui.toastError);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, hasPin]);
+  }, [open, by]);
 
-  const leave = async () => {
-    if (busy || pin === "") return;
+  const submit = async () => {
+    if (busy || secret === "") return;
     setBusy(true);
     try {
-      if (await api.checkOperatorPin(pin)) {
-        onClose();
-        ui.showWorkbench();
+      if (by === "pin") {
+        if (await api.checkOperatorPin(secret)) await leave("");
+        else setWrong(true);
       } else {
-        setWrong(true);
-        setPin("");
+        await leave(secret);
       }
     } catch (e) {
-      ui.toastError(e);
+      // A wrong password is said in the dialog; anything else (too many tries) as a message.
+      if (hasCode(e, "permissionDenied")) setWrong(true);
+      else ui.toastError(e);
     } finally {
+      setSecret("");
       setBusy(false);
     }
   };
 
+  if (by === "notPossible") {
+    return (
+      <Dialog
+        open={open}
+        title={t("access.unlock.noPassword.title")}
+        onClose={onClose}
+        width={400}
+        footer={
+          <button type="button" className="btn primary" data-autofocus onClick={onClose}>
+            {t("common.close")}
+          </button>
+        }
+      >
+        <p>{t("access.unlock.noPassword.body")}</p>
+      </Dialog>
+    );
+  }
+
+  const pin = by === "pin";
   return (
     <Dialog
-      open={open && hasPin}
-      title={t("op.pin.title")}
+      open={open && by !== "nothing"}
+      title={t(pin ? "op.pin.title" : "access.unlock.title")}
       onClose={onClose}
       busy={busy}
       width={360}
@@ -91,8 +127,8 @@ export function ExitDialog({ open, hasPin, onClose }: { open: boolean; hasPin: b
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             {t("common.cancel")}
           </button>
-          <button type="submit" form="op-pin-form" className="btn primary" disabled={busy || pin === ""}>
-            {t("op.pin.leave")}
+          <button type="submit" form="op-pin-form" className="btn primary" disabled={busy || secret === ""}>
+            {t(pin ? "op.pin.leave" : "access.unlock.go")}
           </button>
         </>
       }
@@ -102,31 +138,31 @@ export function ExitDialog({ open, hasPin, onClose }: { open: boolean; hasPin: b
         className="op-pin"
         onSubmit={(e) => {
           e.preventDefault();
-          void leave();
+          void submit();
         }}
       >
-        <p>{t("op.pin.body")}</p>
+        <p>{t(pin ? "op.pin.body" : "access.unlock.body")}</p>
         <label className="op-pin-label" htmlFor="op-pin-input">
-          {t("op.pin.label")}
+          {t(pin ? "op.pin.label" : "access.unlock.label")}
         </label>
         <input
           id="op-pin-input"
-          className="op-pin-input"
+          className={`op-pin-input${pin ? "" : " is-password"}`}
           type="password"
-          inputMode="numeric"
-          autoComplete="off"
-          maxLength={8}
-          value={pin}
+          inputMode={pin ? "numeric" : undefined}
+          autoComplete={pin ? "off" : "current-password"}
+          maxLength={pin ? 8 : 128}
+          value={secret}
           disabled={busy}
           aria-invalid={wrong}
           onChange={(e) => {
-            setPin(e.target.value.replace(/\D/g, ""));
+            setSecret(pin ? e.target.value.replace(/\D/g, "") : e.target.value);
             setWrong(false);
           }}
         />
         {wrong && (
           <div className="ws-field-error" role="alert">
-            {t("op.pin.wrong")}
+            {t(pin ? "op.pin.wrong" : "access.unlock.wrong")}
           </div>
         )}
       </form>

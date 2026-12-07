@@ -39,6 +39,7 @@ crates/
   deltax-vision/       cameras, part finding, camera → robot calibration, practice scene
   deltax-core/       ★ Engine facade: the only API the shell and MCP call
   deltax-mcp/          MCP server (stdio + loopback HTTP) and its controller
+  deltax-remote/       the remote door: HTTP server for paired browsers (pairing, calls, events)
 src-tauri/             desktop shell: commands, event streaming, plugins, packaging
 profiles/              device profiles (*.toml), embedded in deltax-protocol
 fixtures/              conformance programs, recorded wire sessions
@@ -66,7 +67,8 @@ deltax-contract ◀── deltax-link
                 ◀── deltax-project
                 ◀── deltax-sim
                 ◀── deltax-vision
-all of the above ◀── deltax-core ◀── deltax-mcp ◀── src-tauri
+all of the above ◀── deltax-core ◀── deltax-mcp    ◀── src-tauri
+                                 ◀── deltax-remote ◀──
 ```
 
 Feature crates never depend on each other. They meet through the traits in
@@ -89,6 +91,7 @@ documents so that it cannot share a misunderstanding with the app's protocol cod
 ```
 operator ─▶ React ─invoke─▶ src-tauri command ─▶ Engine ─▶ DeviceManager ─▶ session task ─▶ link ─▶ device
 AI ─▶ MCP tool ───────────────────────────────▶ Engine        │  broker: FIFO, one in flight,
+phone ─▶ browser ─HTTP─▶ deltax-remote ───────▶ Engine        │
 script worker ─▶ DeviceGateway ───────────────────────────────┘  owner, timeout, quarantine
                                                                   ▼
 UI stores ◀─ batched Channel ◀─ src-tauri ◀─ Bus (CoreEvent) ◀─ every module
@@ -159,6 +162,42 @@ absolute mode and the cautious motion setup are part of Home.
 - Not done: the app does not stop the cell when the PLC disconnects (the PLC can watch the
   heartbeat register), and STOP does not change the outputs of an I/O module.
 
+## Roles and the remote door
+
+- **Two roles**, `Role::{Operator, Engineer}`, decided by the core and mirrored by the UI
+  (`useAccess`). The engineer password is the computer's, not a project's:
+  `<data dir>/access.json` (`deltax-core/src/access.rs`: PBKDF2-HMAC-SHA256, a lock after
+  wrong tries, re-read when another process changed the file). The app's window starts as
+  engineer and becomes operator when the operator screen opens (`LocalRole` in `src-tauri`);
+  the role of the window is a guard against a wrong tap, the role of a browser is enforced.
+- **`deltax-remote`** is the remote door: an HTTP server (axum) on every interface, off by
+  default (`Settings.remote`, changed only by `set_remote_settings`, never by `set_settings`).
+  - `GET /` and the built interface's files; `GET /api/hello`; `POST /api/pair` (a six-digit
+    code shown at the app, 5 minutes, 5 tries, then a cookie); `POST /api/call` with
+    `{ name, args }`; `GET /api/events` (server-sent events); `POST /api/forget`.
+  - `dispatch.rs` is the whole policy: every command of `src/api/commands.ts` has exactly
+    one **level** — `Read` and `Operate` for a paired browser, `Engineer` after the engineer
+    password (8 hours, in memory), `Local` never through the door (file dialogs, updates,
+    the switches of the doors). A test reads `commands.ts` and fails when a command has no
+    level, so a new command cannot slip through. An operator's `device_action` is `home`
+    only.
+  - Calls reach the same `Engine` methods as the window, with `CommandOrigin::Api`; runs are
+    journalled with `Door::Remote`. A paired person may reset a fault; AI still cannot.
+  - Checked on every request: the cookie (only its hash is stored, `remote.json`), `Origin`
+    equal to `Host`. Not there: TLS. The door is for a trusted network.
+  - Events: each message carries the newest log sequence as its id; a browser that
+    reconnects sends it back and first gets `Engine::resync_events`, the current state.
+- **Without a window**: `deltax-pro serve` (`src-tauri/src/headless.rs`) builds the same
+  `Engine`, serves the embedded interface through the door (always open there) and never
+  starts the webview. `deltax-pro remote pair | password` write the same files the running
+  app watches.
+- **Frontend**: `makeApi(transport)` in `src/api/commands.ts` builds the one `Api` from an
+  `invoke`, an event subscription and the native dialogs. The Tauri transport, the remote
+  transport (`src/api/remote.ts`: `fetch` + `EventSource`) and the mock all go through it,
+  so a command added to `Api` exists at every door or is refused by name. The page served by
+  the door carries `<meta name="deltax-door" content="remote">`. A paired operator gets only
+  `<OperatorScreen/>`.
+
 ## Frontend contract
 
 - `src/api/types.ts` mirrors `deltax-contract` (camelCase, tagged unions on `type`, events on
@@ -194,13 +233,15 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **sim** | `crates/deltax-sim/**` |
 | **vision** | `crates/deltax-vision/**` |
 | **mcp** | `crates/deltax-mcp/**` |
+| **remote** | `crates/deltax-remote/**` |
 | **shell** | `src-tauri/**` |
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
 | **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
-| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`, `access`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
 | **ui-operator** | `src/screens/operator/**`, `src/api/mock/operator.ts`, `src/i18n/operator.ts` |
 | **ui-production** | `src/panels/production/**`, `src/features/production/**`, `src/api/mock/production.ts`, `src/i18n/production.ts` |
 | **ui-line** | `src/features/line/**`, `src/api/mock/line.ts`, `src/api/mock/devices/ioSim.ts`, `src/i18n/line.ts` |
+| **ui-access** | `src/features/access/**` (pairing screen, Settings → Access, leaving the operator screen, the connection banner), `src/api/remote.ts`, `src/api/mock/access.ts`, `src/i18n/access.ts` |
 | **ui-paths** | `src/features/paths/**` (tray / pallet, drawing from SVG / DXF, the path layer of the workspace view: all in TypeScript, they write GScript and save through the existing `Api`), `src/i18n/paths.ts` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
 
@@ -243,7 +284,11 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
   conformance programs, fault and recover; then the same through the MCP stdio server.
 - UI: `npm run dev` in a browser with the mock backend, light and dark. Dev URLs:
   `?view=workbench` opens the workbench directly, `?panel=<id>` shows one registered panel
-  full-window, `?demo=1` asks the mock to start with a connected simulated robot.
+  full-window, `?demo=1` asks the mock to start with a connected simulated robot,
+  `?door=remote` shows the interface as a browser at the remote door sees it (pairing code
+  `123456`), with `&offline=1` as it is while the app cannot be reached.
+- The remote door for real, without the window: `npm run build`, then
+  `cargo run -p deltax-pro -- serve --data-dir <scratch folder> --ui dist`.
 - Real hardware is tested only by the project owner.
 
 ## Not in the scaffold yet

@@ -5,6 +5,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
+  AccessStatus,
   ActionOutcome,
   AppInfo,
   BeltMeasurement,
@@ -53,6 +54,7 @@ import type {
   ProjectInfo,
   RecentProject,
   ReferenceItem,
+  RemoteStatus,
   RunOptions,
   Settings,
   SignalTable,
@@ -96,6 +98,27 @@ export interface Api {
   getSettings(): Promise<Settings>;
   /** Saves everything except `settings.mcp` (use the mcp* calls). */
   setSettings(settings: Settings): Promise<Settings>;
+
+  // ── roles & the remote door ──
+  /** Who is at this interface: the door it came through and its role. */
+  accessStatus(): Promise<AccessStatus>;
+  /** Become the engineer. Rejects with `permissionDenied` when the password is wrong. */
+  accessUnlock(password: string): Promise<AccessStatus>;
+  /** Back to operator. */
+  accessLock(): Promise<AccessStatus>;
+  /** Set, change (`current` needed) or remove (`next` null) the engineer password. */
+  accessSetPassword(current: string | null, next: string | null): Promise<AccessStatus>;
+  /** The remote door: open or not, its addresses, the paired browsers, the pairing code. */
+  remoteStatus(): Promise<RemoteStatus>;
+  /** Open or close the door. Only at the computer that runs the app. */
+  remoteSetEnabled(enabled: boolean): Promise<RemoteStatus>;
+  /** Only at the computer that runs the app. */
+  remoteSetPort(port: number): Promise<RemoteStatus>;
+  /** Show a new six-digit code a browser pairs with (valid a few minutes). */
+  remoteStartPairing(): Promise<RemoteStatus>;
+  remoteCancelPairing(): Promise<RemoteStatus>;
+  /** Unpair a browser. */
+  remoteRemoveDevice(id: string): Promise<RemoteStatus>;
 
   // ── AI control (MCP) — operator UI only ──
   mcpStatus(): Promise<McpStatus>;
@@ -331,15 +354,33 @@ async function pickFolder(title?: string): Promise<string | null> {
   return typeof picked === "string" ? picked : null;
 }
 
-export const api: Api = {
-  waitUntilReady: () => invoke("wait_until_ready"),
+/** Sends one call to the core and resolves to its answer, or rejects with an `ApiError`. */
+export type Invoke = <T>(name: string, args?: Record<string, unknown>) => Promise<T>;
 
-  async subscribeEvents(onBatch) {
-    const channel = new Channel<CoreEvent[]>();
-    channel.onmessage = onBatch;
-    const id = await invoke<number>("subscribe_events", { channel });
-    return () => void invoke("unsubscribe_events", { id });
-  },
+/** How an interface reaches the core: the app's own window, or the remote door. */
+export interface Transport {
+  invoke: Invoke;
+  subscribeEvents: Api["subscribeEvents"];
+  /** What needs the computer itself: file dialogs, the file manager, the web browser. */
+  native: Pick<Api, "pickFiles" | "pickFolder" | "pickSaveFile" | "revealPath" | "openExternal">;
+}
+
+/** The API over a transport: every call is a snake_case name with camelCase arguments. */
+export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
+  return {
+  waitUntilReady: () => invoke("wait_until_ready"),
+  subscribeEvents,
+
+  accessStatus: () => invoke("access_status"),
+  accessUnlock: (password) => invoke("access_unlock", { password }),
+  accessLock: () => invoke("access_lock"),
+  accessSetPassword: (current, next) => invoke("access_set_password", { current, next }),
+  remoteStatus: () => invoke("remote_status"),
+  remoteSetEnabled: (enabled) => invoke("remote_set_enabled", { enabled }),
+  remoteSetPort: (port) => invoke("remote_set_port", { port }),
+  remoteStartPairing: () => invoke("remote_start_pairing"),
+  remoteCancelPairing: () => invoke("remote_cancel_pairing"),
+  remoteRemoveDevice: (id) => invoke("remote_remove_device", { id }),
 
   appInfo: () => invoke("app_info"),
   checkUpdate: () => invoke("check_update"),
@@ -466,15 +507,30 @@ export const api: Api = {
   importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
   importLegacy: (request) => invoke("import_legacy", { request }),
 
-  pickFiles,
-  pickFolder,
-  pickSaveFile,
-  revealPath: async (path) => {
-    const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
-    await revealItemInDir(path);
+  ...native,
+  };
+}
+
+/** The app's own window: the Tauri bridge. */
+export const api: Api = makeApi({
+  invoke,
+  async subscribeEvents(onBatch) {
+    const channel = new Channel<CoreEvent[]>();
+    channel.onmessage = onBatch;
+    const id = await invoke<number>("subscribe_events", { channel });
+    return () => void invoke("unsubscribe_events", { id });
   },
-  openExternal: async (url) => {
-    const { openUrl } = await import("@tauri-apps/plugin-opener");
-    await openUrl(url);
+  native: {
+    pickFiles,
+    pickFolder,
+    pickSaveFile,
+    revealPath: async (path) => {
+      const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+      await revealItemInDir(path);
+    },
+    openExternal: async (url) => {
+      const { openUrl } = await import("@tauri-apps/plugin-opener");
+      await openUrl(url);
+    },
   },
-};
+});
