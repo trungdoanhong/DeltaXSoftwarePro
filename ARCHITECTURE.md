@@ -237,7 +237,7 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **shell** | `src-tauri/**` |
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
 | **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
-| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`, `cellmap`, `robot3d`, `access`, `templates`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`, `cellmap`, `robot3d`, `access`, `templates`, `plugins`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
 | **ui-operator** | `src/screens/operator/**`, `src/api/mock/operator.ts`, `src/i18n/operator.ts` |
 | **ui-production** | `src/panels/production/**`, `src/features/production/**`, `src/api/mock/production.ts`, `src/i18n/production.ts` |
 | **ui-line** | `src/features/line/**`, `src/api/mock/line.ts`, `src/api/mock/devices/ioSim.ts`, `src/i18n/line.ts` |
@@ -247,6 +247,7 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **ui-robot3d** | `src/features/robot3d/**` (the robot drawn in 3D in the workspace view, posed from the tool position with the profile's arm geometry; three.js, loaded only when the view is opened; display only), `src/i18n/robot3d.ts`, `scripts/models/**` (makes the models from the robots' STEP files with FreeCAD and Blender) |
 | **ui-templates** | `src/features/templates/**` (the New project wizard and its four cell templates: a plan of taught points, one GScript program and the operator screen, put into the new project through the existing `Api`; nothing a user could not make by hand), `src/i18n/templates.ts`, `fixtures/templates/**` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
+| **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the plugin SDK, the build script and the plugins made here: Delta X Art) |
 
 ## Rules for parallel work
 
@@ -421,3 +422,46 @@ codes, 8 × 8 and ≥ 12; codes on the squares where (x + y) % 2 is 0 or 1) is f
 inner corners are predicted from the nearest codes and refined with `board::subpixel`. A
 sheet sets the spec's corner count itself; `BoardCalibration.markers` says how many codes
 were read (0 for a plain chessboard). Only a "no marker" result falls back to the plain search.
+
+## Plugins
+
+A plugin adds a tool to the app: one `.dxplugin` file (JSON: `format: "dxplugin/1"`, a
+`manifest`, an optional `icon`, and one self-contained HTML `page`). The person at the
+computer installs it from the Plugins panel after seeing what it may do; it is kept in
+`<data_dir>/plugins/<id>/` (`plugin.json` with what was granted and the file's SHA-256,
+`index.html`). Contract: `deltax-contract/src/plugins.rs`; store and calls:
+`deltax-core/src/plugins.rs`.
+
+**Sealed.** The page runs in an `<iframe sandbox="allow-scripts">` without
+`allow-same-origin`, so it has an opaque origin: no access to the app's window, storage or
+commands. The shell serves it from its own scheme (`dxplugin://localhost/<id>`, on Windows
+`http://dxplugin.localhost/<id>`, `src-tauri/src/plugins.rs`) with a policy of its own: no
+network (`connect-src 'none'`), no frames, no forms, inline script only. Tauri's IPC is not
+there: its init scripts go to the main frame only and need the window's invoke key. The app's
+policy allows only that scheme in frames (`frame-src`). A plugin never moves a device.
+
+**Calls.** The page posts `{ dx: "plugin/1", id, method, params }` to its parent; only
+messages from that frame's own window are answered (`src/features/plugins/bridge.ts`). The
+window answers `app.*` (context, STOP), `programs.open` and the path tools' helpers
+(`paths.parse`, `paths.program`: the drawing program of "Draw from SVG / DXF", with pens
+changed at a spot and a tilted surface) itself; those change nothing. The rest goes to the
+core as `plugin_call`, which checks what the plugin was granted:
+
+| Call | Needs | What |
+|---|---|---|
+| `project.info` | `project.read` | the project's name, robots (reach, position, state), taught points; no file paths |
+| `points.save` | `points.write` | a taught point whose name begins with the plugin's namespace |
+| `programs.save` | `programs.write` | a program whose first line marks it as the plugin's; it replaces only its own, never a running one |
+| `storage.get` / `storage.set` | – | its own JSON in `<project>/plugins/<id>.json`, at most 1 MB |
+
+Plugins are used only at the computer: the core refuses MCP, the remote door and programs
+(`CommandOrigin` other than `Manual`), and the remote door has no plugin command. The window
+tells the page the language, theme and colours (`event: "context"`) and that the project
+changed (`event: "project"`: robots added, connected or homed, points taught). Esc in the
+page is sent as `app.stop`, which is STOP.
+
+**Making one.** `plugins/sdk` is what a page imports (`connect()`); `npm run plugins` bundles
+each folder of `plugins/` into `plugins/<name>/dist/<name>-<version>.dxplugin`
+(`plugins/README.md`). Delta X Art (`plugins/art`) is the first: patterns, photos and SVG on
+paper placed or taught by three corners, one pen or several. `crates/deltax-core/tests/plugin_drawing.rs`
+runs its two-pen program on the simulated robot.

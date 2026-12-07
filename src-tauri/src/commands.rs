@@ -30,6 +30,7 @@ use deltax_core::{
     ExternalState, FrameOptions, TeachBox, TeachProposal, VisionFrame, VisionJob, VisionState,
 };
 use deltax_core::{LineSettings, LineSetup, LineStatus, SignalTable};
+use deltax_core::{PluginInfo, PluginPreview};
 use deltax_mcp::{McpController, ToolSummary};
 use deltax_remote::RemoteController;
 use std::future::Future;
@@ -984,6 +985,48 @@ pub async fn import_legacy(
     .await
 }
 
+// ───────────────────────────── plugins ─────────────────────────────
+
+#[tauri::command]
+pub async fn plugin_list(engine: Eng<'_>) -> Cmd<Vec<PluginInfo>> {
+    blocking(&engine, |e| Ok(e.plugin_list())).await
+}
+
+#[tauri::command]
+pub async fn plugin_inspect(engine: Eng<'_>, path: String) -> Cmd<PluginPreview> {
+    blocking(&engine, move |e| e.plugin_inspect(&path)).await
+}
+
+#[tauri::command]
+pub async fn plugin_install(engine: Eng<'_>, path: String) -> Cmd<PluginInfo> {
+    blocking(&engine, move |e| e.plugin_install(&path, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn plugin_set_enabled(engine: Eng<'_>, id: String, enabled: bool) -> Cmd<PluginInfo> {
+    blocking(&engine, move |e| e.plugin_set_enabled(&id, enabled, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn plugin_uninstall(engine: Eng<'_>, id: String) -> Cmd<()> {
+    blocking(&engine, move |e| e.plugin_uninstall(&id, MANUAL)).await
+}
+
+/// A call from the page of plugin `id`, passed on by the frame that shows it. The engine
+/// checks the plugin's permissions.
+#[tauri::command]
+pub async fn plugin_call(
+    engine: Eng<'_>,
+    id: String,
+    method: String,
+    params: serde_json::Value,
+) -> Cmd<serde_json::Value> {
+    blocking(&engine, move |e| {
+        e.plugin_call(&id, &method, params, MANUAL)
+    })
+    .await
+}
+
 // ───────────────────────────── registration ─────────────────────────────
 
 /// Declares the command list once: the invoke handler and [`NAMES`] cannot disagree.
@@ -1123,6 +1166,12 @@ registered![
     vision_camera_take_address,
     import_legacy_scan,
     import_legacy,
+    plugin_list,
+    plugin_inspect,
+    plugin_install,
+    plugin_set_enabled,
+    plugin_uninstall,
+    plugin_call,
 ];
 
 #[cfg(test)]

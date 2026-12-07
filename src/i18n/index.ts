@@ -13,6 +13,7 @@
 //   robot3d.ts   (ui-robot3d)   — the robot drawn in 3D in the workspace view
 //   access.ts    (ui-access)    — roles, the engineer password, the remote door and pairing
 //   templates.ts (ui-templates) — app templates of "New project" and the programs they write
+//   plugins.ts   (ui-plugins)   — the Plugins panel, installing a plugin, the frame it runs in
 // Keys are dotted: "start.title". Vars: t("x", { n: 3 }) with "{n}" in the text.
 // Adding a language = one more key in every dictionary + `Language` in the contract.
 // OWNER: lead (contract).
@@ -25,6 +26,7 @@ import { core } from "./core";
 import { line } from "./line";
 import { operator } from "./operator";
 import { paths } from "./paths";
+import { plugins } from "./plugins";
 import { production } from "./production";
 import { program } from "./program";
 import { robot3d } from "./robot3d";
@@ -37,8 +39,8 @@ export type Dict = Record<string, string>;
 export type Dicts = Record<Language, Dict>;
 
 const dicts: Dicts = {
-  en: { ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en, ...operator.en, ...production.en, ...line.en, ...paths.en, ...cellmap.en, ...robot3d.en, ...access.en, ...templates.en },
-  vi: { ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi, ...operator.vi, ...production.vi, ...line.vi, ...paths.vi, ...cellmap.vi, ...robot3d.vi, ...access.vi, ...templates.vi },
+  en: { ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en, ...operator.en, ...production.en, ...line.en, ...paths.en, ...cellmap.en, ...robot3d.en, ...access.en, ...templates.en, ...plugins.en },
+  vi: { ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi, ...operator.vi, ...production.vi, ...line.vi, ...paths.vi, ...cellmap.vi, ...robot3d.vi, ...access.vi, ...templates.vi, ...plugins.vi },
 };
 
 let current: Language = "en";

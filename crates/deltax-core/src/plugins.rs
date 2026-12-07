@@ -1,0 +1,913 @@
+//! Plugins installed on this computer: reading a plugin file, keeping it in the data folder
+//! and answering the calls of its page under the permissions it was installed with.
+//!
+//! - A plugin lives in `<data dir>/plugins/<id>/`: `plugin.json` (a [`PluginInfo`]) and
+//!   `index.html` (its page). Installing a newer file of the same plugin replaces both and
+//!   keeps whether it is turned on.
+//! - The page runs in a sealed frame of the interface. Everything it asks of the app goes
+//!   through [`Engine::plugin_call`], which is the whole policy: the plugin must be
+//!   installed and on, the call must be one of the list below and its permission must have
+//!   been granted. Only the person at the computer reaches it (the remote door and AI
+//!   clients do not).
+//! - A plugin writes what a user could write by hand: taught points under its namespace and
+//!   programs. It replaces only programs whose first line still names it, never one that is
+//!   running, and it has no call that reaches a device.
+//! - What a plugin keeps for a project (the paper, the pens) is `<project>/plugins/<id>.json`.
+
+use crate::Engine;
+use deltax_contract::*;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The largest plugin file.
+pub const MAX_PLUGIN_FILE: u64 = 20 * 1024 * 1024;
+const MAX_ICON: usize = 256 * 1024;
+/// The most a plugin keeps per project.
+const MAX_STORAGE: usize = 1024 * 1024;
+/// The longest program a plugin may write.
+const MAX_PROGRAM: usize = 8 * 1024 * 1024;
+const MAX_NAME: usize = 60;
+const MAX_DESCRIPTION: usize = 400;
+
+/// The first line of every program a plugin writes, up to the plugin's id.
+const MARK: &str = "; Made by the plugin ";
+
+/// The first line of a program written by plugin `id`.
+pub fn program_mark(id: &str) -> String {
+    format!("{MARK}{id}. Saving it again from the plugin replaces this program.")
+}
+
+/// Whether `source` was written by plugin `id` and still says so on its first line.
+fn made_by(source: &str, id: &str) -> bool {
+    let first = source.lines().next().unwrap_or("").trim();
+    first
+        .strip_prefix(MARK)
+        .and_then(|rest| rest.strip_prefix(id))
+        .is_some_and(|rest| rest.is_empty() || rest == "." || rest.starts_with(". "))
+}
+
+// ───────────────────────────── the file ─────────────────────────────
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginFile {
+    format: String,
+    manifest: RawManifest,
+    #[serde(default)]
+    icon: Option<String>,
+    page: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawManifest {
+    id: String,
+    version: String,
+    sdk: u32,
+    name: BTreeMap<String, String>,
+    description: BTreeMap<String, String>,
+    author: String,
+    #[serde(default)]
+    homepage: Option<String>,
+    #[serde(default)]
+    license: Option<String>,
+    namespace: String,
+    #[serde(default)]
+    permissions: Vec<String>,
+}
+
+/// A plugin file that passed every check.
+pub(crate) struct Package {
+    pub manifest: PluginManifest,
+    pub icon: Option<String>,
+    pub page: String,
+    pub sha256: String,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// `com.deltaxrobot.art`: two or more parts of lowercase letters, digits and dashes.
+pub(crate) fn valid_id(id: &str) -> bool {
+    let parts: Vec<&str> = id.split('.').collect();
+    id.len() <= 64
+        && parts.len() >= 2
+        && parts.iter().all(|p| {
+            let mut chars = p.chars();
+            chars
+                .next()
+                .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        })
+}
+
+/// `1.2.3` or `1.2.3-beta.1`.
+pub(crate) fn valid_version(version: &str) -> bool {
+    let (core, pre) = match version.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (version, None),
+    };
+    let numbers: Vec<&str> = core.split('.').collect();
+    version.len() <= 40
+        && numbers.len() == 3
+        && numbers
+            .iter()
+            .all(|n| !n.is_empty() && n.len() <= 9 && n.chars().all(|c| c.is_ascii_digit()))
+        && pre.is_none_or(|pre| {
+            !pre.is_empty()
+                && pre
+                    .split('.')
+                    .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric()))
+        })
+}
+
+/// `Art`: a capital letter, then 1 to 15 letters or digits.
+pub(crate) fn valid_namespace(namespace: &str) -> bool {
+    let mut chars = namespace.chars();
+    (2..=16).contains(&namespace.len())
+        && chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.all(|c| c.is_ascii_alphanumeric())
+}
+
+fn texts(
+    field: &str,
+    texts: BTreeMap<String, String>,
+    max: usize,
+) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for (lang, text) in texts {
+        let text = text.trim().to_string();
+        let lang_ok = (2..=8).contains(&lang.len())
+            && lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if !lang_ok {
+            return Err(Error::invalid(format!(
+                "{field}: {lang:?} is not a language code"
+            )));
+        }
+        if text.chars().count() > max {
+            return Err(Error::invalid(format!(
+                "{field} ({lang}) is longer than {max} characters"
+            )));
+        }
+        if !text.is_empty() {
+            out.insert(lang, text);
+        }
+    }
+    if !out.contains_key("en") {
+        return Err(Error::invalid(format!(
+            "{field} has no English (\"en\") text"
+        )));
+    }
+    Ok(out)
+}
+
+fn manifest(raw: RawManifest) -> Result<PluginManifest> {
+    if !valid_id(&raw.id) {
+        return Err(Error::invalid(format!(
+            "{:?} is not a plugin id (lowercase, with dots: com.example.drawing)",
+            raw.id
+        )));
+    }
+    if !valid_version(&raw.version) {
+        return Err(Error::invalid(format!(
+            "{:?} is not a version (1.2.0 or 1.2.0-beta.1)",
+            raw.version
+        )));
+    }
+    if raw.sdk == 0 {
+        return Err(Error::invalid("sdk must be 1 or more"));
+    }
+    if raw.sdk > PLUGIN_SDK {
+        return Err(Error::unsupported(format!(
+            "this plugin needs a newer Delta X Software Pro (plugin calls {}, this app has {PLUGIN_SDK})",
+            raw.sdk
+        )));
+    }
+    let author = raw.author.trim().to_string();
+    if author.is_empty() || author.chars().count() > 100 {
+        return Err(Error::invalid("author must be 1 to 100 characters"));
+    }
+    if !valid_namespace(&raw.namespace) {
+        return Err(Error::invalid(format!(
+            "{:?} is not a namespace (a capital letter, then 1 to 15 letters or digits)",
+            raw.namespace
+        )));
+    }
+    let homepage = raw
+        .homepage
+        .map(|h| h.trim().to_string())
+        .filter(|h| !h.is_empty());
+    if let Some(home) = &homepage {
+        if !home.starts_with("https://") || home.len() > 300 {
+            return Err(Error::invalid("homepage must be an https:// address"));
+        }
+    }
+    let license = raw
+        .license
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty());
+    if license.as_ref().is_some_and(|l| l.len() > 60) {
+        return Err(Error::invalid("license must be at most 60 characters"));
+    }
+    let mut permissions = Vec::new();
+    for name in &raw.permissions {
+        let permission = PluginPermission::parse(name).ok_or_else(|| {
+            Error::unsupported(format!(
+                "the plugin asks for {name:?}, which this app does not know (it may be too old)"
+            ))
+        })?;
+        if !permissions.contains(&permission) {
+            permissions.push(permission);
+        }
+    }
+    permissions.sort();
+    Ok(PluginManifest {
+        id: raw.id,
+        version: raw.version,
+        sdk: raw.sdk,
+        name: texts("name", raw.name, MAX_NAME)?,
+        description: texts("description", raw.description, MAX_DESCRIPTION)?,
+        author,
+        homepage,
+        license,
+        namespace: raw.namespace,
+        permissions,
+    })
+}
+
+fn icon(icon: Option<String>) -> Result<Option<String>> {
+    let Some(icon) = icon.map(|i| i.trim().to_string()).filter(|i| !i.is_empty()) else {
+        return Ok(None);
+    };
+    if icon.len() > MAX_ICON {
+        return Err(Error::invalid("the icon is larger than 256 KB"));
+    }
+    let svg = icon.starts_with("<svg") || (icon.starts_with("<?xml") && icon.contains("<svg"));
+    if !svg && !icon.starts_with("data:image/png;base64,") {
+        return Err(Error::invalid(
+            "the icon must be an SVG text or a data:image/png;base64 address",
+        ));
+    }
+    Ok(Some(icon))
+}
+
+/// Read and check a plugin file.
+pub(crate) fn read_package(bytes: &[u8]) -> Result<Package> {
+    if bytes.len() as u64 > MAX_PLUGIN_FILE {
+        return Err(Error::invalid("a plugin file is at most 20 MB"));
+    }
+    let file: PluginFile = serde_json::from_slice(bytes)
+        .map_err(|e| Error::invalid(format!("this is not a Delta X plugin file: {e}")))?;
+    if file.format != PLUGIN_FILE_FORMAT {
+        return Err(Error::unsupported(format!(
+            "unknown plugin file format {:?} (this app reads {PLUGIN_FILE_FORMAT})",
+            file.format
+        )));
+    }
+    if file.page.trim().is_empty() {
+        return Err(Error::invalid("the plugin has no page"));
+    }
+    Ok(Package {
+        manifest: manifest(file.manifest)?,
+        icon: icon(file.icon)?,
+        page: file.page,
+        sha256: hex(&Sha256::digest(bytes)),
+    })
+}
+
+// ───────────────────────────── the store ─────────────────────────────
+
+/// The plugins of this computer, in `<data dir>/plugins`.
+pub(crate) struct PluginStore {
+    dir: PathBuf,
+    /// One install, removal or switch at a time.
+    lock: parking_lot::Mutex<()>,
+}
+
+const INFO_FILE: &str = "plugin.json";
+const PAGE_FILE: &str = "index.html";
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = path.parent().ok_or_else(|| Error::internal("no folder"))?;
+    std::fs::create_dir_all(dir)?;
+    let mut suffix = [0u8; 6];
+    let _ = getrandom::fill(&mut suffix);
+    let temp = dir.join(format!(".{}.{}", hex(&suffix), "tmp"));
+    std::fs::write(&temp, bytes)?;
+    std::fs::rename(&temp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temp);
+    })?;
+    Ok(())
+}
+
+impl PluginStore {
+    pub fn new(data_dir: &Path) -> Self {
+        Self {
+            dir: data_dir.join("plugins"),
+            lock: parking_lot::Mutex::new(()),
+        }
+    }
+
+    fn folder(&self, id: &str) -> Result<PathBuf> {
+        if !valid_id(id) {
+            return Err(Error::not_found(format!("plugin {id:?}")));
+        }
+        Ok(self.dir.join(id))
+    }
+
+    /// Every installed plugin, by name. A folder that cannot be read is left out.
+    pub fn list(&self) -> Vec<PluginInfo> {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut out: Vec<PluginInfo> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !valid_id(&name) {
+                    return None;
+                }
+                match self.get(&name) {
+                    Ok(info) => Some(info),
+                    Err(e) => {
+                        tracing::warn!("plugin {name} cannot be read: {e}");
+                        None
+                    }
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            let name = |p: &PluginInfo| p.manifest.name["en"].to_lowercase();
+            name(a)
+                .cmp(&name(b))
+                .then_with(|| a.manifest.id.cmp(&b.manifest.id))
+        });
+        out
+    }
+
+    pub fn get(&self, id: &str) -> Result<PluginInfo> {
+        let path = self.folder(id)?.join(INFO_FILE);
+        let bytes = std::fs::read(&path).map_err(|_| Error::not_found(format!("plugin {id}")))?;
+        let info: PluginInfo = serde_json::from_slice(&bytes)
+            .map_err(|e| Error::internal(format!("plugin {id}: {e}")))?;
+        if info.manifest.id != id {
+            return Err(Error::internal(format!(
+                "plugin {id}: the folder holds another id"
+            )));
+        }
+        Ok(info)
+    }
+
+    fn read_file(path: &str) -> Result<Vec<u8>> {
+        let size = std::fs::metadata(path)?.len();
+        if size > MAX_PLUGIN_FILE {
+            return Err(Error::invalid("a plugin file is at most 20 MB"));
+        }
+        Ok(std::fs::read(path)?)
+    }
+
+    pub fn inspect(&self, path: &str) -> Result<PluginPreview> {
+        let package = read_package(&Self::read_file(path)?)?;
+        let installed = self.get(&package.manifest.id).ok();
+        let new_permissions = package
+            .manifest
+            .permissions
+            .iter()
+            .copied()
+            .filter(|p| {
+                installed
+                    .as_ref()
+                    .is_none_or(|i| !i.manifest.permissions.contains(p))
+            })
+            .collect();
+        Ok(PluginPreview {
+            size: package.page.len() as u64,
+            manifest: package.manifest,
+            source: PluginSource::File,
+            sha256: package.sha256,
+            icon: package.icon,
+            installed: installed.map(|i| i.manifest.version),
+            new_permissions,
+        })
+    }
+
+    pub fn install(&self, path: &str) -> Result<PluginInfo> {
+        let package = read_package(&Self::read_file(path)?)?;
+        let _guard = self.lock.lock();
+        let id = package.manifest.id.clone();
+        let enabled = self.get(&id).map(|old| old.enabled).unwrap_or(true);
+        let info = PluginInfo {
+            size: package.page.len() as u64,
+            manifest: package.manifest,
+            enabled,
+            installed_at: now_ms(),
+            source: PluginSource::File,
+            sha256: package.sha256,
+            icon: package.icon,
+        };
+        // Write the new version beside the old one, then swap the folders.
+        let folder = self.folder(&id)?;
+        let mut suffix = [0u8; 6];
+        let _ = getrandom::fill(&mut suffix);
+        let fresh = self.dir.join(format!(".{id}.{}", hex(&suffix)));
+        std::fs::create_dir_all(&fresh)?;
+        let written = (|| -> Result<()> {
+            std::fs::write(fresh.join(PAGE_FILE), package.page.as_bytes())?;
+            std::fs::write(fresh.join(INFO_FILE), serde_json::to_vec_pretty(&info)?)?;
+            if folder.exists() {
+                std::fs::remove_dir_all(&folder)?;
+            }
+            std::fs::rename(&fresh, &folder)?;
+            Ok(())
+        })();
+        if let Err(e) = written {
+            let _ = std::fs::remove_dir_all(&fresh);
+            return Err(e);
+        }
+        Ok(info)
+    }
+
+    pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<PluginInfo> {
+        let _guard = self.lock.lock();
+        let mut info = self.get(id)?;
+        info.enabled = enabled;
+        write_atomic(
+            &self.folder(id)?.join(INFO_FILE),
+            &serde_json::to_vec_pretty(&info)?,
+        )?;
+        Ok(info)
+    }
+
+    pub fn uninstall(&self, id: &str) -> Result<()> {
+        let _guard = self.lock.lock();
+        self.get(id)?;
+        std::fs::remove_dir_all(self.folder(id)?)?;
+        Ok(())
+    }
+
+    /// The page of a plugin that is on.
+    pub fn page(&self, id: &str) -> Result<String> {
+        let info = self.get(id)?;
+        if !info.enabled {
+            return Err(Error::new(
+                ErrorCode::PermissionDenied,
+                format!("plugin {id} is turned off"),
+            ));
+        }
+        Ok(std::fs::read_to_string(self.folder(id)?.join(PAGE_FILE))?)
+    }
+}
+
+// ───────────────────────────── the calls ─────────────────────────────
+
+#[derive(Deserialize)]
+struct SavePoint {
+    name: String,
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveProgram {
+    name: String,
+    source: String,
+    #[serde(default)]
+    device: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SetStorage {
+    value: Value,
+}
+
+fn params<T: serde::de::DeserializeOwned>(method: &str, value: Value) -> Result<T> {
+    serde_json::from_value(value).map_err(|e| Error::invalid(format!("{method}: {e}")))
+}
+
+/// A name a program may use as `#Name.X`: letters, digits and `_`, not starting with a digit.
+fn plain_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+impl Engine {
+    /// Plugins installed on this computer.
+    pub fn plugin_list(&self) -> Vec<PluginInfo> {
+        self.plugins.list()
+    }
+
+    /// Read a plugin file without installing it: what installing it would grant.
+    pub fn plugin_inspect(&self, path: &str) -> Result<PluginPreview> {
+        self.plugins.inspect(path)
+    }
+
+    /// Install a plugin file (or a newer or older file of one already installed), granting
+    /// what it asks for. Only the person at the computer can.
+    pub fn plugin_install(&self, path: &str, origin: CommandOrigin) -> Result<PluginInfo> {
+        only_at_the_computer(&origin)?;
+        self.plugins.install(path)
+    }
+
+    pub fn plugin_set_enabled(
+        &self,
+        id: &str,
+        enabled: bool,
+        origin: CommandOrigin,
+    ) -> Result<PluginInfo> {
+        only_at_the_computer(&origin)?;
+        self.plugins.set_enabled(id, enabled)
+    }
+
+    /// Remove a plugin. What it wrote (points, programs, its project files) stays.
+    pub fn plugin_uninstall(&self, id: &str, origin: CommandOrigin) -> Result<()> {
+        only_at_the_computer(&origin)?;
+        self.plugins.uninstall(id)
+    }
+
+    /// The page of a plugin that is on, for the frame that shows it.
+    pub fn plugin_page(&self, id: &str) -> Result<String> {
+        self.plugins.page(id)
+    }
+
+    /// A call from the page of plugin `id`. See the module documentation for the policy.
+    ///
+    /// | `method` | permission | `params` | answer |
+    /// |---|---|---|---|
+    /// | `project.info` | `project.read` | – | name, robots (reach, position, state), taught points |
+    /// | `points.save` | `points.write` | `{ name, x, y, z }` | – (the name starts with the namespace) |
+    /// | `programs.save` | `programs.write` | `{ name, source, device? }` | the program |
+    /// | `storage.get` | – | – | what it kept for this project, or `null` |
+    /// | `storage.set` | – | `{ value }` | – |
+    pub fn plugin_call(
+        &self,
+        id: &str,
+        method: &str,
+        params_value: Value,
+        origin: CommandOrigin,
+    ) -> Result<Value> {
+        only_at_the_computer(&origin)?;
+        let plugin = self.plugins.get(id)?;
+        if !plugin.enabled {
+            return Err(Error::new(
+                ErrorCode::PermissionDenied,
+                format!("plugin {id} is turned off"),
+            ));
+        }
+        let needs = |permission: PluginPermission| -> Result<()> {
+            if plugin.manifest.permissions.contains(&permission) {
+                Ok(())
+            } else {
+                Err(Error::new(
+                    ErrorCode::PermissionDenied,
+                    format!(
+                        "plugin {id} was not given {:?}, which {method} needs",
+                        permission.as_str()
+                    ),
+                ))
+            }
+        };
+        match method {
+            "project.info" => {
+                needs(PluginPermission::ProjectRead)?;
+                Ok(self.plugin_project_view())
+            }
+            "points.save" => {
+                needs(PluginPermission::PointsWrite)?;
+                let point: SavePoint = params(method, params_value)?;
+                let namespace = &plugin.manifest.namespace;
+                let ours = point.name.len() > namespace.len()
+                    && point.name[..namespace.len()].eq_ignore_ascii_case(namespace);
+                if !plain_name(&point.name) || point.name.len() > 40 || !ours {
+                    return Err(Error::invalid(format!(
+                        "{:?}: a plugin's point is named {namespace}… with letters, digits and _ (at most 40)",
+                        point.name
+                    )));
+                }
+                if ![point.x, point.y, point.z].iter().all(|v| v.is_finite()) {
+                    return Err(Error::invalid("a point needs finite x, y and z"));
+                }
+                let value = VarValue::Point3(Point3 {
+                    x: point.x,
+                    y: point.y,
+                    z: point.z,
+                });
+                self.set_var(&point.name, value, true, CommandOrigin::Manual)?;
+                Ok(Value::Null)
+            }
+            "programs.save" => {
+                needs(PluginPermission::ProgramsWrite)?;
+                let save: SaveProgram = params(method, params_value)?;
+                let meta = self.plugin_save_program(id, save)?;
+                Ok(serde_json::to_value(meta)?)
+            }
+            "storage.get" => {
+                let path = self.plugin_storage_path(id)?;
+                match std::fs::read(&path) {
+                    Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null)),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
+                    Err(e) => Err(e.into()),
+                }
+            }
+            "storage.set" => {
+                let set: SetStorage = params(method, params_value)?;
+                let bytes = serde_json::to_vec_pretty(&set.value)?;
+                if bytes.len() > MAX_STORAGE {
+                    return Err(Error::invalid("a plugin keeps at most 1 MB per project"));
+                }
+                write_atomic(&self.plugin_storage_path(id)?, &bytes)?;
+                Ok(Value::Null)
+            }
+            _ => Err(Error::unsupported(format!(
+                "{method:?} is not a plugin call"
+            ))),
+        }
+    }
+
+    fn plugin_storage_path(&self, id: &str) -> Result<PathBuf> {
+        if !valid_id(id) {
+            return Err(Error::not_found(format!("plugin {id:?}")));
+        }
+        Ok(Path::new(&self.project_info().path)
+            .join("plugins")
+            .join(format!("{id}.json")))
+    }
+
+    /// What `project.info` gives: no file paths, no links, no settings.
+    fn plugin_project_view(&self) -> Value {
+        let profiles = self.list_profiles();
+        let robots: Vec<Value> = self
+            .list_devices()
+            .into_iter()
+            .filter(|d| d.config.kind == DeviceKind::Robot)
+            .map(|d| {
+                let profile = profiles.iter().find(|p| p.id == d.config.profile);
+                let workspace = match (
+                    profile.and_then(|p| p.workspace.clone()),
+                    d.config.options.workspace.clone(),
+                ) {
+                    (Some(p), Some(o)) => Some(Workspace {
+                        radius: p.radius.min(o.radius),
+                        z_min: p.z_min.max(o.z_min),
+                        z_max: p.z_max.min(o.z_max),
+                        ..p
+                    }),
+                    (p, o) => p.or(o),
+                };
+                let connected = d.connection == ConnectionState::Connected;
+                let robot = d.state.robot.as_ref();
+                json!({
+                    "id": d.config.id,
+                    "name": d.config.name,
+                    "model": d.config.profile,
+                    "modelName": profile.map(|p| p.name.clone()),
+                    "connected": connected,
+                    "simulated": matches!(d.config.link, LinkConfig::Simulated { .. }),
+                    "homed": robot.is_some_and(|r| r.homed == HomeState::Homed),
+                    "workspace": workspace.map(|w| json!({
+                        "radius": w.radius, "zMin": w.z_min, "zMax": w.z_max,
+                    })),
+                    "position": robot
+                        .filter(|_| connected)
+                        .and_then(|r| r.position.as_ref())
+                        .map(|p| json!({ "x": p.x, "y": p.y, "z": p.z })),
+                })
+            })
+            .collect();
+        let points: Vec<Value> = self
+            .list_vars(None)
+            .into_iter()
+            .filter_map(|v| match v.value {
+                VarValue::Point3(p) => {
+                    Some(json!({ "name": v.name, "x": p.x, "y": p.y, "z": p.z }))
+                }
+                _ => None,
+            })
+            .collect();
+        json!({ "name": self.project_info().name, "robots": robots, "points": points })
+    }
+
+    fn plugin_save_program(&self, id: &str, save: SaveProgram) -> Result<ProgramMeta> {
+        let name = save.name.trim();
+        if name.is_empty() || name.chars().count() > 80 {
+            return Err(Error::invalid("a program name is 1 to 80 characters"));
+        }
+        if save.source.len() > MAX_PROGRAM {
+            return Err(Error::invalid("a plugin's program is at most 8 MB"));
+        }
+        if let Some(device) = &save.device {
+            self.get_device(device)?;
+        }
+        let source = format!("{}\n{}", program_mark(id), save.source);
+        let existing = self
+            .list_programs()
+            .into_iter()
+            .find(|p| p.name.trim().eq_ignore_ascii_case(name));
+        let manual = CommandOrigin::Manual;
+        let meta = match existing {
+            Some(meta) => {
+                let doc = self.get_program(&meta.id)?;
+                if !made_by(&doc.source, id) {
+                    return Err(Error::new(
+                        ErrorCode::Conflict,
+                        format!(
+                            "the program {name:?} was not made by this plugin (or its first line was changed); choose another name"
+                        ),
+                    ));
+                }
+                self.ensure_program_idle(&meta.id)?;
+                self.save_program(&meta.id, &source, None, manual.clone())?
+            }
+            None => self.create_program(name, Some(source), manual.clone())?,
+        };
+        match save.device {
+            Some(device) if meta.default_device.as_deref() != Some(device.as_str()) => {
+                self.set_program_device(&meta.id, Some(device), manual)
+            }
+            _ => Ok(meta),
+        }
+    }
+}
+
+/// Plugins are installed and run by the person at the computer: not by AI clients, not
+/// through the remote door, not by programs.
+fn only_at_the_computer(origin: &CommandOrigin) -> Result<()> {
+    match origin {
+        CommandOrigin::Manual => Ok(()),
+        _ => Err(Error::new(
+            ErrorCode::PermissionDenied,
+            "plugins are installed and used only at the computer that runs the app",
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn file(manifest: Value) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "format": PLUGIN_FILE_FORMAT,
+            "manifest": manifest,
+            "icon": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+            "page": "<!doctype html><title>t</title>",
+        }))
+        .unwrap()
+    }
+
+    fn manifest_json() -> Value {
+        json!({
+            "id": "com.example.draw",
+            "version": "1.0.0",
+            "sdk": 1,
+            "name": { "en": "Draw", "vi": "Vẽ" },
+            "description": { "en": "Draws." },
+            "author": "Example",
+            "namespace": "Draw",
+            "permissions": ["programs.write", "project.read", "project.read"],
+        })
+    }
+
+    #[test]
+    fn ids_versions_and_namespaces() {
+        for ok in ["com.deltaxrobot.art", "io.x-y.p2", "a.b"] {
+            assert!(valid_id(ok), "{ok}");
+        }
+        for bad in [
+            "art",
+            "Com.x.y",
+            "com..x",
+            "com.x/../y",
+            ".a.b",
+            "a.-b",
+            "a.b c",
+            "",
+        ] {
+            assert!(!valid_id(bad), "{bad}");
+        }
+        for ok in ["1.0.0", "0.12.3", "1.0.0-beta.1", "2.0.0-rc1"] {
+            assert!(valid_version(ok), "{ok}");
+        }
+        for bad in ["1.0", "1.0.0.0", "v1.0.0", "1.0.0-", "1.0.0-a..b", "1.x.0"] {
+            assert!(!valid_version(bad), "{bad}");
+        }
+        assert!(valid_namespace("Art"));
+        assert!(valid_namespace("Draw2"));
+        for bad in ["art", "A", "Art_x", "Ärt", "ArtArtArtArtArtAr"] {
+            assert!(!valid_namespace(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_file_is_read_and_checked() {
+        let package = read_package(&file(manifest_json())).unwrap();
+        assert_eq!(package.manifest.id, "com.example.draw");
+        assert_eq!(
+            package.manifest.permissions,
+            vec![
+                PluginPermission::ProjectRead,
+                PluginPermission::ProgramsWrite
+            ],
+            "sorted, once each"
+        );
+        assert_eq!(package.sha256.len(), 64);
+
+        let mut newer = manifest_json();
+        newer["sdk"] = json!(PLUGIN_SDK + 1);
+        let e = read_package(&file(newer)).err().unwrap();
+        assert!(
+            e.is(ErrorCode::Unsupported) && e.message.contains("newer"),
+            "{e}"
+        );
+
+        let mut unknown = manifest_json();
+        unknown["permissions"] = json!(["devices.control"]);
+        let e = read_package(&file(unknown)).err().unwrap();
+        assert!(
+            e.is(ErrorCode::Unsupported) && e.message.contains("devices.control"),
+            "{e}"
+        );
+
+        let mut no_english = manifest_json();
+        no_english["name"] = json!({ "vi": "Vẽ" });
+        assert!(read_package(&file(no_english)).is_err());
+
+        let mut bad_icon = serde_json::from_slice::<Value>(&file(manifest_json())).unwrap();
+        bad_icon["icon"] = json!("javascript:alert(1)");
+        assert!(read_package(&serde_json::to_vec(&bad_icon).unwrap()).is_err());
+
+        let mut other = serde_json::from_slice::<Value>(&file(manifest_json())).unwrap();
+        other["format"] = json!("zip");
+        assert!(read_package(&serde_json::to_vec(&other).unwrap()).is_err());
+        assert!(read_package(b"PK\x03\x04").is_err());
+    }
+
+    #[test]
+    fn install_upgrade_turn_off_and_remove() {
+        let data = tempfile::tempdir().unwrap();
+        let store = PluginStore::new(data.path());
+        let path = data.path().join("draw.dxplugin");
+        std::fs::write(&path, file(manifest_json())).unwrap();
+        let path = path.to_string_lossy().into_owned();
+
+        let preview = store.inspect(&path).unwrap();
+        assert_eq!(preview.installed, None);
+        assert_eq!(preview.new_permissions.len(), 2);
+        let info = store.install(&path).unwrap();
+        assert!(info.enabled);
+        assert_eq!(store.list().len(), 1);
+        assert!(store.page("com.example.draw").unwrap().contains("<title>t"));
+
+        store.set_enabled("com.example.draw", false).unwrap();
+        assert!(store
+            .page("com.example.draw")
+            .unwrap_err()
+            .is(ErrorCode::PermissionDenied));
+
+        // A newer file that asks for one more permission: only that one is new, and the
+        // plugin stays off.
+        let mut newer = manifest_json();
+        newer["version"] = json!("1.1.0");
+        newer["permissions"] = json!(["project.read", "programs.write", "points.write"]);
+        std::fs::write(&path, file(newer)).unwrap();
+        let preview = store.inspect(&path).unwrap();
+        assert_eq!(preview.installed.as_deref(), Some("1.0.0"));
+        assert_eq!(preview.new_permissions, vec![PluginPermission::PointsWrite]);
+        let info = store.install(&path).unwrap();
+        assert_eq!(info.manifest.version, "1.1.0");
+        assert!(!info.enabled);
+        let leftovers = std::fs::read_dir(data.path().join("plugins"))
+            .unwrap()
+            .count();
+        assert_eq!(leftovers, 1, "no temporary folder is left behind");
+
+        store.uninstall("com.example.draw").unwrap();
+        assert!(store.list().is_empty());
+        assert!(store
+            .get("com.example.draw")
+            .unwrap_err()
+            .is(ErrorCode::NotFound));
+        assert!(store
+            .get("../escape.x")
+            .unwrap_err()
+            .is(ErrorCode::NotFound));
+    }
+
+    #[test]
+    fn the_mark_names_one_plugin() {
+        let mark = program_mark("com.example.draw");
+        assert!(made_by(&format!("{mark}\nG28"), "com.example.draw"));
+        assert!(!made_by(&format!("{mark}\nG28"), "com.example.dr"));
+        assert!(!made_by(&format!("{mark}\nG28"), "com.example"));
+        assert!(!made_by("G28", "com.example.draw"));
+        assert!(!made_by(&format!("\n{mark}"), "com.example.draw"));
+    }
+}

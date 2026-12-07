@@ -145,6 +145,8 @@ export const remoteApi: Api = makeApi({
     pickFolder: atTheComputer,
     pickSaveFile: atTheComputer,
     revealPath: atTheComputer,
+    // Plugins run only in the app's own window.
+    pluginFrame: atTheComputer,
     openExternal: async (url) => {
       window.open(url, "_blank", "noopener,noreferrer");
     },

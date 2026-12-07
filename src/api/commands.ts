@@ -3,7 +3,7 @@
 // (`quickConnect` → `quick_connect`), arguments are passed by the names used below.
 // Import `api` from "./index" — never from this file — so the browser mock can stand in.
 
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
   AccessStatus,
   ActionOutcome,
@@ -37,6 +37,9 @@ import type {
   LineStatus,
   LinkConfig,
   LogPage,
+  PluginFrameSource,
+  PluginInfo,
+  PluginPreview,
   LogQuery,
   McpStatus,
   McpToolSummary,
@@ -311,6 +314,20 @@ export interface Api {
   importLegacyScan(path?: string): Promise<LegacyScan>;
   importLegacy(request: LegacyImportRequest): Promise<LegacyImportReport>;
 
+  // ── plugins (only at the computer that runs the app) ──
+  pluginList(): Promise<PluginInfo[]>;
+  /** Read a plugin file without installing it: what installing it would grant. */
+  pluginInspect(path: string): Promise<PluginPreview>;
+  /** Install a plugin file, granting what it asks for (shown first with `pluginInspect`). */
+  pluginInstall(path: string): Promise<PluginInfo>;
+  pluginSetEnabled(id: string, enabled: boolean): Promise<PluginInfo>;
+  /** Remove a plugin; what it wrote (points, programs) stays. */
+  pluginUninstall(id: string): Promise<void>;
+  /** A call from a plugin's page; the core checks the plugin's permissions. */
+  pluginCall(id: string, method: string, params: unknown): Promise<unknown>;
+  /** Where the sealed frame of a plugin that is on gets its page. */
+  pluginFrame(id: string): Promise<PluginFrameSource>;
+
   // ── native helpers ──
   /** Native open dialog. Resolves to [] when cancelled. */
   pickFiles(options?: PickFileOptions): Promise<string[]>;
@@ -362,7 +379,7 @@ export interface Transport {
   invoke: Invoke;
   subscribeEvents: Api["subscribeEvents"];
   /** What needs the computer itself: file dialogs, the file manager, the web browser. */
-  native: Pick<Api, "pickFiles" | "pickFolder" | "pickSaveFile" | "revealPath" | "openExternal">;
+  native: Pick<Api, "pickFiles" | "pickFolder" | "pickSaveFile" | "revealPath" | "openExternal" | "pluginFrame">;
 }
 
 /** The API over a transport: every call is a snake_case name with camelCase arguments. */
@@ -507,6 +524,13 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
   importLegacy: (request) => invoke("import_legacy", { request }),
 
+  pluginList: () => invoke("plugin_list"),
+  pluginInspect: (path) => invoke("plugin_inspect", { path }),
+  pluginInstall: (path) => invoke("plugin_install", { path }),
+  pluginSetEnabled: (id, enabled) => invoke("plugin_set_enabled", { id, enabled }),
+  pluginUninstall: (id) => invoke("plugin_uninstall", { id }),
+  pluginCall: (id, method, params) => invoke("plugin_call", { id, method, params: params ?? null }),
+
   ...native,
   };
 }
@@ -532,5 +556,8 @@ export const api: Api = makeApi({
       const { openUrl } = await import("@tauri-apps/plugin-opener");
       await openUrl(url);
     },
+    // The shell serves the page of a plugin that is on at `dxplugin://localhost/<id>`
+    // (`http://dxplugin.localhost/<id>` on Windows), with its own strict security policy.
+    pluginFrame: async (id) => ({ src: convertFileSrc(id, "dxplugin") }),
   },
 });

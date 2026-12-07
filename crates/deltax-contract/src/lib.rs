@@ -6,12 +6,14 @@
 //! - [`events`] — [`CoreEvent`] and the broadcast [`Bus`],
 //! - [`ports`]  — traits that let crates talk without depending on each other,
 //! - [`protocol`] — the protocol ⇄ runtime seam ([`Protocol`], [`ProfileSource`]),
-//! - [`signal_lines`] — the text lines a PLC or I/O module is spoken to in.
+//! - [`signal_lines`] — the text lines a PLC or I/O module is spoken to in,
+//! - [`plugins`] — plugin files, installed plugins and their permissions.
 //!
 //! OWNER: lead (contract). Do not edit from a feature crate; report a "contract issue" instead.
 
 pub mod error;
 pub mod events;
+pub mod plugins;
 pub mod ports;
 pub mod protocol;
 pub mod signal_lines;
@@ -20,6 +22,7 @@ pub mod vision;
 
 pub use error::{Error, ErrorCode, Result};
 pub use events::{Bus, CoreEvent};
+pub use plugins::*;
 pub use ports::*;
 pub use protocol::*;
 pub use types::*;

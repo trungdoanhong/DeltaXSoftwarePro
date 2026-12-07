@@ -62,4 +62,4 @@ export function resetDockLayout() {
 }
 
 // Other modules open panels through the lead-owned registry, not by importing this file.
-setPanelOpener((kind, params) => openPanel(kind, params ? { params } : undefined));
+setPanelOpener((kind, params, instance) => openPanel(kind, params || instance ? { params, instance } : undefined));

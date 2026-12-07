@@ -145,6 +145,11 @@ export const paths: Dicts = {
     "paths.draw.code.up": "the tool is up for certain",
     "paths.draw.code.stroke": "stroke {n} of {of}",
     "paths.draw.code.done": "Drawing done",
+    "paths.draw.code.drawZAt": "height of the tool tip while it draws, at X{x} Y{y}",
+    "paths.draw.code.tilted": "The surface is not level: each point adds its own height to #DrawZ.",
+    "paths.draw.code.pen": "Pen {n} of {of}: {name}",
+    "paths.draw.code.penSpot": "out of the way to change the pen",
+    "paths.draw.code.penAsk": "Put in the pen {name}, then set #PenReady = 1 in Variables",
 
     // ── workspace view ──
     "paths.view.toggle": "Path",
@@ -296,6 +301,11 @@ export const paths: Dicts = {
     "paths.draw.code.up": "chắc chắn công cụ đã nhấc lên",
     "paths.draw.code.stroke": "nét {n} trên {of}",
     "paths.draw.code.done": "Đã vẽ xong",
+    "paths.draw.code.drawZAt": "độ cao đầu công cụ khi vẽ, tại X{x} Y{y}",
+    "paths.draw.code.tilted": "Mặt vẽ không phẳng ngang: mỗi điểm cộng độ cao riêng của nó vào #DrawZ.",
+    "paths.draw.code.pen": "Bút {n} trên {of}: {name}",
+    "paths.draw.code.penSpot": "tránh ra chỗ khác để thay bút",
+    "paths.draw.code.penAsk": "Lắp bút {name}, rồi đặt #PenReady = 1 trong Biến",
 
     // ── workspace view ──
     "paths.view.toggle": "Đường đi",

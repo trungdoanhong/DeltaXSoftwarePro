@@ -1,7 +1,8 @@
 // Registers the built-in panels. Import this once (main.tsx) before rendering.
 // OWNER: lead (contract). Each panel's folder belongs to the agent named below.
 
-import { IconAdjustmentsHorizontal, IconChartBar, IconCode, IconEye, IconRadar2, IconTerminal2, IconVariable } from "@tabler/icons-react";
+import { IconAdjustmentsHorizontal, IconChartBar, IconCode, IconEye, IconPlugConnected, IconRadar2, IconTerminal2, IconVariable } from "@tabler/icons-react";
+import { PluginsPanel } from "../features/plugins/PluginsPanel"; // ui-plugins
 import { registerPanel } from "../workspace/panels";
 import { ConsolePanel } from "./console/ConsolePanel"; // ui-core
 import { ControlPanel } from "./control/ControlPanel"; // ui-core
@@ -70,4 +71,14 @@ registerPanel({
   defaultPosition: "center",
   // A tab of the default layout, so a newcomer finds the numbers of the runs.
   defaultOpen: true,
+});
+registerPanel({
+  id: "plugins",
+  titleKey: "panel.plugins.title",
+  icon: IconPlugConnected,
+  // Without parameters the list of plugins; opened for one plugin (`{ plugin, title }`, a
+  // tab of its own), that plugin's page.
+  component: PluginsPanel,
+  defaultPosition: "center",
+  defaultOpen: false,
 });

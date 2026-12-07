@@ -9,6 +9,17 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Plugins** (panel **Plugins**). A plugin adds a tool to the app: install it from one
+  `.dxplugin` file after seeing what it may do, turn it off, remove it. It runs in a sealed
+  page with no network and never moves a device: it reads the project and writes taught
+  points and programs under its own name, which you read and run yourself. Plugins are used
+  only at the computer, not by AI clients or the remote door. Esc in a plugin is STOP.
+- **Delta X Art**, the first plugin (`plugins/art`): a robot with a pen becomes a drawing
+  machine. Patterns (spirograph, harmonograph, flow, Truchet tiles, rings), a photo turned
+  into a spiral, squiggles or hatching, or an SVG / DXF; paper placed by size or taught by
+  three corners, a tilted sheet followed point by point; one to three pens, the robot
+  waiting over the corner of the sheet while you change the pen; a preview, the ink and the
+  time, then one program in the editor.
 - **Workspace view: the robot in 3D** (button **3D**, Delta X 2 and Delta X 3). The robot
   is drawn from its CAD, with its real arms, rods and platform, posed where it is now and
   moving with it, inside its reach and with the taught points. Drag to turn the view, wheel

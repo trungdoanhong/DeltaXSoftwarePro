@@ -937,6 +937,57 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         "notFound"
     );
 
+    // ── plugins: a file read, installed, called, turned off and removed ──
+    let file = shell.path("pen.dxplugin");
+    std::fs::write(
+        &file,
+        serde_json::to_vec(&json!({
+            "format": "dxplugin/1",
+            "manifest": {
+                "id": "com.tests.pen",
+                "version": "1.0.0",
+                "sdk": 1,
+                "name": { "en": "Pen" },
+                "description": { "en": "Draws." },
+                "author": "Tests",
+                "namespace": "Pen",
+                "permissions": ["project.read"],
+            },
+            "page": "<!doctype html><title>pen</title>",
+        }))
+        .expect("plugin file"),
+    )
+    .expect("plugin file written");
+    let preview = shell.ok("plugin_inspect", json!({ "path": file }));
+    assert_eq!(preview["manifest"]["id"], "com.tests.pen");
+    assert_eq!(preview["newPermissions"], json!(["project.read"]));
+    let installed = shell.ok("plugin_install", json!({ "path": file }));
+    assert_eq!(installed["enabled"], true);
+    let listed = shell.ok("plugin_list", json!({}));
+    assert_eq!(listed.as_array().map(Vec::len), Some(1));
+    let view = shell.ok(
+        "plugin_call",
+        json!({ "id": "com.tests.pen", "method": "project.info", "params": null }),
+    );
+    assert!(view["robots"].is_array());
+    assert_eq!(
+        shell.rejected(
+            "plugin_call",
+            json!({ "id": "com.tests.pen", "method": "points.save", "params": { "name": "PenA" } }),
+        ),
+        "permissionDenied"
+    );
+    let off = shell.ok(
+        "plugin_set_enabled",
+        json!({ "id": "com.tests.pen", "enabled": false }),
+    );
+    assert_eq!(off["enabled"], false);
+    shell.ok("plugin_uninstall", json!({ "id": "com.tests.pen" }));
+    assert_eq!(
+        shell.rejected("plugin_uninstall", json!({ "id": "com.tests.pen" })),
+        "notFound"
+    );
+
     // ── legacy import: an explicit path, never the real legacy settings of this machine ──
     let ini = shell.path("no-such-settings.ini");
     let _ = shell.call("import_legacy_scan", json!({ "path": ini }));

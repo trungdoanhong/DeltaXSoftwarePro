@@ -1,0 +1,151 @@
+// The sealed frame a plugin's page runs in, and the window's side of its calls.
+//
+// `sandbox="allow-scripts"` without `allow-same-origin`: the page has no origin of its own,
+// so it cannot read the app's window, storage or commands. In the app the shell serves it
+// at `dxplugin://` with a policy that allows no network; the browser mock gives the page
+// itself. Only messages from this frame's own window are answered (`bridge.ts`).
+// OWNER: ui-plugins.
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../../api";
+import type { PluginFrameSource, PluginInfo } from "../../api/types";
+import { PLUGIN_SDK } from "../../api/pluginTypes";
+import { useT } from "../../i18n";
+import { useApp } from "../../store/app";
+import { ui } from "../../store/ui";
+import { openPanel } from "../../workspace/panels";
+import { stopEverything } from "../stop/stop";
+import { DX, answer, parseRequest, type Host, type PluginContext } from "./bridge";
+
+/** Tokens of `styles/tokens.css` a page gets, to look like the app. */
+const COLORS = [
+  "bg", "bg-sunken", "bg-elev", "bg-hover", "bg-selected", "border", "border-strong",
+  "text", "text-2", "text-3", "accent", "accent-fg", "accent-bg",
+  "success", "warning", "danger", "font-ui", "font-mono", "radius",
+];
+
+function currentColors(): { theme: "light" | "dark"; colors: Record<string, string> } {
+  const style = getComputedStyle(document.documentElement);
+  const colors: Record<string, string> = {};
+  for (const name of COLORS) colors[name] = style.getPropertyValue(`--${name}`).trim();
+  return { theme: style.colorScheme.includes("dark") ? "dark" : "light", colors };
+}
+
+/** Bumps when the light / dark look of the window changes (the setting or the OS). */
+function useThemeKey(): number {
+  const theme = useApp((s) => s.settings?.theme);
+  const [os, setOs] = useState(0);
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const changed = () => setOs((n) => n + 1);
+    media.addEventListener("change", changed);
+    return () => media.removeEventListener("change", changed);
+  }, []);
+  return useMemo(() => os + (theme === "dark" ? 1000 : theme === "light" ? 2000 : 0), [os, theme]);
+}
+
+/**
+ * What a page reading the project would see change: the robots (added, connected, homed,
+ * renamed) and the taught points. Not positions, which change all the time: a page asks
+ * for those when it needs them.
+ */
+function useProjectKey(): string {
+  return useApp((s) => {
+    const robots = s.deviceOrder.map((id) => {
+      const d = s.devices[id];
+      return d ? `${id}:${d.config.name}:${d.connection}:${d.state.robot?.homed ?? ""}` : id;
+    });
+    const points = Object.values(s.vars)
+      .filter((v) => v.value.type === "point3")
+      .map((v) => `${v.name}=${JSON.stringify(v.value)}`)
+      .sort();
+    return `${s.project?.path ?? ""}|${robots.join(",")}|${points.join(",")}`;
+  });
+}
+
+export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
+  const t = useT();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [source, setSource] = useState<PluginFrameSource | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const language = useApp((s) => s.settings?.language ?? "en");
+  const themeKey = useThemeKey();
+  const projectKey = useProjectKey();
+  const id = plugin.manifest.id;
+
+  useEffect(() => {
+    let live = true;
+    setSource(null);
+    setFailed(null);
+    api.pluginFrame(id).then(
+      (next) => live && setSource(next),
+      (e) => live && setFailed(typeof e?.message === "string" ? e.message : String(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, plugin.sha256, plugin.enabled]);
+
+  // The window's side: answer this frame's calls, nobody else's.
+  const hostRef = useRef<Host | null>(null);
+  hostRef.current = {
+    plugin,
+    t,
+    context: (): PluginContext => ({ sdk: PLUGIN_SDK, language, ...currentColors() }),
+    core: (method, params) => api.pluginCall(id, method, params),
+    openProgram: (program) => {
+      ui.setActiveProgram(program);
+      openPanel("program");
+    },
+    stop: () => void stopEverything(),
+  };
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const win = frame.current?.contentWindow;
+      if (!win || event.source !== win) return;
+      const request = parseRequest(event.data);
+      const host = hostRef.current;
+      if (!request || !host) return;
+      void answer(request, host).then((reply) => {
+        // The frame may have gone (closed panel) or loaded something else.
+        if (frame.current?.contentWindow === win) win.postMessage(reply, "*");
+      });
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  // Tell the page the language and the look, now and whenever they change.
+  const sendContext = () => {
+    const host = hostRef.current;
+    frame.current?.contentWindow?.postMessage({ dx: DX, event: "context", data: host?.context() }, "*");
+  };
+  useEffect(sendContext, [language, themeKey]);
+
+  // Tell it the project changed; it reads what it may (`project.info` checks the permission).
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => frame.current?.contentWindow?.postMessage({ dx: DX, event: "project" }, "*"), 300);
+    return () => window.clearTimeout(timer);
+  }, [projectKey]);
+
+  if (failed) return <div className="plg-frame-note muted">{failed}</div>;
+  if (!source) return <div className="plg-frame-note muted">{t("plugins.frame.loading")}</div>;
+  return (
+    <iframe
+      ref={frame}
+      className="plg-frame"
+      title={plugin.manifest.name.en}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      allow=""
+      onLoad={sendContext}
+      {...("src" in source ? { src: source.src } : { srcDoc: source.srcdoc })}
+    />
+  );
+}

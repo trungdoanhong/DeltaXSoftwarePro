@@ -4,6 +4,7 @@ import { accessMock } from "./access";
 import { devicesMock } from "./devices";
 import { lineMock } from "./line";
 import { operatorMock } from "./operator";
+import { pluginsMock } from "./plugins";
 import { productionMock } from "./production";
 import { programsMock } from "./programs";
 import { projectMock } from "./project";
@@ -21,4 +22,5 @@ export const mockApi: Api = {
   ...operatorMock,
   ...productionMock,
   ...lineMock,
+  ...pluginsMock,
 };

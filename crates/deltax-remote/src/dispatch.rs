@@ -118,6 +118,14 @@ pub(crate) const LOCAL: &[&str] = &[
     "export_production",
     "import_legacy_scan",
     "import_legacy",
+    // Plugins are installed and run only at the computer: their pages are not served
+    // through the door.
+    "plugin_list",
+    "plugin_inspect",
+    "plugin_install",
+    "plugin_set_enabled",
+    "plugin_uninstall",
+    "plugin_call",
 ];
 
 /// The calls [`dispatch`] answers.

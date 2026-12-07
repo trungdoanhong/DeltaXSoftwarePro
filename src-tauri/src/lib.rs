@@ -21,6 +21,7 @@ mod events;
 mod logging;
 #[cfg(target_os = "macos")]
 mod menu;
+mod plugins;
 mod updater;
 
 use commands::{LocalRole, Mcp, Remote, Startup};
@@ -107,6 +108,7 @@ pub fn run() {
             }
         })
         .invoke_handler(commands::handler())
+        .register_asynchronous_uri_scheme_protocol(plugins::SCHEME, plugins::handle)
         .build(context());
 
     let app = match app {

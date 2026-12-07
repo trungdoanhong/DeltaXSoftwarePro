@@ -27,9 +27,9 @@ const DYNAMIC: Record<string, string[]> = {
 /** Defined here for the other modules' palette actions. */
 const FOR_OTHERS = ["palette.group.device", "palette.group.program"];
 
-/** String literals that look like keys but are action ids or file names. */
+/** String literals that look like keys but are action ids, file names or plugin calls. */
 function notKeys(): Set<string> {
-  const out = new Set<string>(["settings.ini"]);
+  const out = new Set<string>(["settings.ini", "project.info"]);
   for (const text of Object.values(sources)) {
     for (const m of text.matchAll(/\bid: "([^"]+)"/g)) out.add(m[1]);
   }

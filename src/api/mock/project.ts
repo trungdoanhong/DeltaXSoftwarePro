@@ -10,6 +10,7 @@ import { fileName, LEGACY_DEFAULT_PATH, legacyImportItems, legacyScan } from "./
 import { makeToken, MOCK_TOOLS, nextFakeActivity, statusFrom, type McpStored } from "./project/mcp";
 import { LIMITS, sanitizeSettings, settingsProblem } from "./project/settings";
 import { KEYS, readJson, writeJson } from "./project/storage";
+import { mockPluginFiles } from "./plugins";
 import { db, defaultSettings, delay, emit, fail, now, type ProjectApi } from "./state";
 
 const PROJECTS_DIR = "/mock/Documents/Delta X Software Pro";
@@ -201,6 +202,7 @@ export const projectMock: ProjectApi = {
   pickFiles: async (options) => {
     const extensions = options?.extensions ?? [];
     if (extensions.includes("dxproject")) return ["/mock/Downloads/Belt cell.dxproject"];
+    if (extensions.includes("dxplugin")) return Object.keys(mockPluginFiles()).slice(0, 1);
     if (extensions.includes("ini")) return ["/mock/Backup/DeltaRobotSoftware/settings.ini"];
     const programs = ["/mock/Documents/Delta X programs/pick-place.gcode", "/mock/Documents/Delta X programs/palletize.gscript"];
     const wanted = extensions.length ? programs.filter((p) => extensions.some((e) => p.endsWith(`.${e}`))) : programs;

@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
+    "plugins": "node plugins/build.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

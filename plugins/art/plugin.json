@@ -1,0 +1,15 @@
+{
+  "id": "com.deltaxrobot.art",
+  "version": "0.1.0",
+  "sdk": 1,
+  "name": { "en": "Delta X Art", "vi": "Delta X Art" },
+  "description": {
+    "en": "Turns a robot with a pen into a drawing machine: patterns, a photo turned into lines or an SVG, on paper taught by three corners, with one pen or several.",
+    "vi": "Biến robot gắn bút thành máy vẽ: hoa văn, ảnh chuyển thành nét hoặc SVG, trên giấy dạy bằng ba góc, với một hay nhiều bút."
+  },
+  "author": "Delta X Robotics",
+  "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+  "license": "Apache-2.0",
+  "namespace": "Art",
+  "permissions": ["project.read", "points.write", "programs.write"]
+}

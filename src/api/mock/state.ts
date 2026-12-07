@@ -61,8 +61,12 @@ export type ProductionKeys =
 
 export type LineKeys = "lineSetup" | "setLineSetup" | "lineStatus" | "setLineSettings" | "setDeviceSignals";
 
+export type PluginKeys =
+  | "pluginList" | "pluginInspect" | "pluginInstall" | "pluginSetEnabled" | "pluginUninstall" | "pluginCall" | "pluginFrame";
+
 export type DevicesApi = Pick<Api, DeviceKeys>;
 export type LineApi = Pick<Api, LineKeys>;
+export type PluginsApi = Pick<Api, PluginKeys>;
 export type ProductionApi = Pick<Api, ProductionKeys>;
 export type OperatorApi = Pick<Api, OperatorKeys>;
 export type VisionApi = Pick<Api, VisionKeys>;

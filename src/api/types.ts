@@ -1500,3 +1500,5 @@ export type CoreEvent =
   | { kind: "production" }
   /** The PLC door, a button or the emergency stop changed: ask for the line status again. */
   | { kind: "line" };
+
+export * from "./pluginTypes";

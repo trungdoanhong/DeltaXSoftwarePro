@@ -19,3 +19,6 @@ coverage/
 
 # Claude Code worktrees
 /.claude/worktrees/
+
+# Built plugin files (npm run plugins)
+/plugins/*/dist/

@@ -18,6 +18,7 @@ pub mod access;
 mod line;
 mod links;
 pub mod operator;
+pub mod plugins;
 pub mod production;
 mod reconnect;
 mod tracking_ext;
@@ -84,6 +85,8 @@ pub struct Engine {
     production: production::ProductionStore,
     /// Who else may run and stop the cell: the PLC door, buttons, the emergency stop.
     line: Arc<line::Line>,
+    /// The plugins installed on this computer.
+    plugins: plugins::PluginStore,
     started: std::time::Instant,
     mcp_status: Mutex<McpStatus>,
     /// "Allow AI control" for this run only, never saved (`deltax-pro mcp --headless
@@ -147,8 +150,10 @@ impl Engine {
         });
         let mcp = settings.get().mcp;
         let access = access::AccessStore::load(&data_dir);
+        let plugins = plugins::PluginStore::new(&data_dir);
         let engine = Arc::new(Self {
             access,
+            plugins,
             data_dir,
             projects_dir,
             _ports: deltax_link::PortWatcher::spawn(bus.clone()),
