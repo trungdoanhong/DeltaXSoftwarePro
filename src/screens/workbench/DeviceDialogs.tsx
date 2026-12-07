@@ -1,16 +1,25 @@
-// Dialogs opened from a device's menu in the rail: rename, edit link, remove.
+// Dialogs opened from a device's menu in the rail: rename, edit link, change model, remove.
 // OWNER: ui-workspace.
 import { useId, useState } from "react";
 import { IconAlertTriangle, IconInfoCircle } from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, DeviceInfo, LinkConfig, Parity } from "../../api/types";
+import type { ApiError, DeviceInfo, LinkConfig, Parity, ProfileInfo } from "../../api/types";
 import { Segmented } from "../../features/ui/controls";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
 import { useApp, useProfile } from "../../store/app";
 import { ui } from "../../store/ui";
-import { BAUD_RATES, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, parseTcpPort, parseUnit } from "./deviceForm";
+import {
+  asModel,
+  BAUD_RATES,
+  deviceNameProblem,
+  hostProblem,
+  MAX_DEVICE_NAME,
+  modelChoices,
+  parseTcpPort,
+  parseUnit,
+} from "./deviceForm";
 
 function errorText(t: (key: string) => string, error: ApiError): string {
   const key = `error.${error.code}`;
@@ -304,6 +313,150 @@ export function EditLinkDialog({ device, onClose }: { device: DeviceInfo; onClos
           <div className="ws-note warn">
             <IconAlertTriangle size={16} aria-hidden />
             <div>{t("device.link.liveNote")}</div>
+          </div>
+        )}
+        {error && (
+          <div className="ws-field-error" role="alert">
+            {errorText(t, error)}
+          </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+// ── change model ──
+
+export function ChangeModelDialog({ device, onClose }: { device: DeviceInfo; onClose(): void }) {
+  const t = useT();
+  const selectId = useId();
+  const profiles = useApp((s) => s.profiles);
+  const current = useProfile(device.config.profile);
+  const usedBy = useApp((s) => Object.values(s.programs).filter((p) => p.defaultDevice === device.config.id).length);
+  const [chosen, setChosen] = useState(device.config.profile);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const live = device.connection !== "disconnected";
+  const choices = modelChoices(profiles, device.config);
+  const next = choices.find((p) => p.id === chosen);
+  const changed = next !== undefined && chosen !== device.config.profile;
+  const currentName = current?.name ?? device.config.profile;
+
+  // Grouped by kind, in the order the profiles come.
+  const groups: { kind: ProfileInfo["kind"]; items: ProfileInfo[] }[] = [];
+  for (const p of choices) {
+    const group = groups.find((g) => g.kind === p.kind);
+    if (group) group.items.push(p);
+    else groups.push({ kind: p.kind, items: [p] });
+  }
+
+  const save = async () => {
+    if (busy || !next || !changed) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // The core changes the model of a disconnected device only.
+      if (live) await api.disconnectDevice(device.config.id);
+      await api.updateDevice(asModel(device.config, current, next));
+      // The old name says which device changed, even when the name follows the model.
+      const name = device.config.name;
+      if (live) {
+        try {
+          await api.connectDevice(device.config.id);
+        } catch (e) {
+          // The model is changed either way: the dialog has nothing left to do. Often the
+          // port answers as another model again, and the toast says so.
+          ui.toast("warning", t("device.model.savedOffline", { name, model: next.name }), errorText(t, toApiError(e)));
+          onClose();
+          return;
+        }
+      }
+      ui.toast("success", t("device.model.saved", { name, model: next.name }));
+      onClose();
+    } catch (e) {
+      setError(toApiError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (device.config.link.type === "simulated") {
+    return (
+      <Dialog
+        open
+        title={t("device.model.title", { name: device.config.name })}
+        onClose={onClose}
+        width={420}
+        footer={
+          <button type="button" className="btn" onClick={onClose}>
+            {t("common.close")}
+          </button>
+        }
+      >
+        <div className="ws-note">
+          <IconInfoCircle size={16} aria-hidden />
+          <div>{t("device.model.simulated", { model: currentName })}</div>
+        </div>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      title={t("device.model.title", { name: device.config.name })}
+      onClose={onClose}
+      busy={busy}
+      width={460}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </button>
+          <button type="button" className="btn primary" onClick={() => void save()} disabled={busy || !changed}>
+            {t(live ? "device.model.saveLive" : "device.model.save")}
+          </button>
+        </>
+      }
+    >
+      <div className="wb-form">
+        <div className="field">
+          <label htmlFor={selectId}>{t("device.model.label")}</label>
+          <select
+            id={selectId}
+            className="select"
+            data-autofocus
+            value={chosen}
+            onChange={(e) => {
+              setChosen(e.target.value);
+              setError(null);
+            }}
+          >
+            {!current && <option value={device.config.profile}>{t("device.model.current", { model: currentName })}</option>}
+            {groups.map((group) => (
+              <optgroup key={group.kind} label={t(`kind.${group.kind}`)}>
+                {group.items.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.id === device.config.profile ? t("device.model.current", { model: p.name }) : p.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+        <div className="ws-hint">{t("device.model.hint", { id: device.config.id })}</div>
+        {changed && next.kind !== device.config.kind && <p>{t("device.model.kind", { kind: t(`kind.${next.kind}`) })}</p>}
+        {changed && (
+          <div className="ws-note">
+            <IconInfoCircle size={16} aria-hidden />
+            <div>{t("device.model.reset", { model: currentName })}</div>
+          </div>
+        )}
+        {changed && usedBy > 0 && <p className="muted">{t("device.model.programs", { n: usedBy })}</p>}
+        {changed && live && (
+          <div className="ws-note warn">
+            <IconAlertTriangle size={16} aria-hidden />
+            <div>{t("device.model.liveNote")}</div>
           </div>
         )}
         {error && (

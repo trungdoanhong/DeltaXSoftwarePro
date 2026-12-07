@@ -50,6 +50,18 @@ never changes the old app's files. Whatever it cannot bring over is listed with 
 | Ethernet or Wi-Fi | Under *Connect over the network*, type the robot's address and press **Connect**. |
 | Later, from the workbench | **+ Add device** at the bottom of the device list. |
 
+### Chose the wrong model?
+
+In the workbench, open the **⋯** menu of the device in the device list and pick **Change
+model…**, then the model that is really on that port. A connected device is disconnected,
+changed and connected again; nothing moves. The device keeps its id, so programs still find
+it; a name that was only the old model's name follows the new model.
+
+What was set for the old model (a tighter workspace, the safe height, the tool) is cleared:
+the new model starts from its own limits. Programs written for the old model are not
+changed: read them before you run them. A simulator plays one model: remove it and start a
+simulator of the other model.
+
 ### The safety checklist
 
 The first time you connect a real device (not a simulator), the app shows a short checklist:

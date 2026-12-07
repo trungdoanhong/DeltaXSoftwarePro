@@ -246,8 +246,28 @@ impl DeviceManager {
             if protocol.is_none() {
                 return Err(Error::not_found(format!("profile {}", config.profile)));
             }
+            // A simulator plays the model it was started as.
+            if let LinkConfig::Simulated { model } = &config.link {
+                if *model != config.profile {
+                    return Err(Error::invalid(format!(
+                        "{} is a simulated {model}: remove it and start a simulator of the other model",
+                        config.id
+                    )));
+                }
+            }
         }
+        let retyped = core.config.profile != config.profile;
         let mut config = config;
+        if retyped {
+            // What was set for the old model (a tighter workspace, a safe Z, the tool) does
+            // not fit another one: the new model starts from its own limits. The signal
+            // table of a PLC stays, it belongs to the wiring.
+            let signals = config.options.signals.take();
+            config.options = DeviceOptions {
+                signals,
+                ..DeviceOptions::default()
+            };
+        }
         config.kind = match &protocol {
             Some(protocol) => protocol.info().kind,
             None => core.config.kind,

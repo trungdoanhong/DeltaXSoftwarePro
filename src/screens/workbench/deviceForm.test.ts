@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { DeviceInfo } from "../../api/types";
-import { deviceNameProblem, hostProblem, MAX_DEVICE_NAME, parseTcpPort } from "./deviceForm";
+import type { DeviceConfig, DeviceInfo, ProfileInfo } from "../../api/types";
+import { asModel, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, modelChoices, parseTcpPort } from "./deviceForm";
 import { deviceTone, isQuarantined, linkText, programName } from "./deviceText";
 import { humanizeId, panelTitle, panelTitleKey } from "./panelTitle";
 
@@ -118,5 +118,43 @@ describe("panel titles", () => {
     expect(panelTitle({ id: "tool-offsets", titleKey: "no.such.key" })).toBe("Tool offsets");
     expect(humanizeId("camera")).toBe("Camera");
     expect(humanizeId("io_map")).toBe("Io map");
+  });
+});
+
+describe("changing a device's model", () => {
+  const profile = (id: string, kind: ProfileInfo["kind"], baud = 115200) => ({ id, kind, baud, name: id }) as ProfileInfo;
+  const profiles = [profile("delta-x-3", "robot"), profile("delta-x-2", "robot"), profile("x-conveyor", "conveyor"), profile("modbus-io", "io", 9600)];
+  const robot: DeviceConfig = {
+    id: "robot0",
+    name: "Delta X 3",
+    kind: "robot",
+    profile: "delta-x-3",
+    link: { type: "serial", port: "/dev/cu.usbserial-1140", baud: 115200 },
+    autoConnect: true,
+    options: { workspace: { radius: 120, zMin: -400, zMax: -300, u: null, v: null, w: null }, safeZ: -320, endEffector: "vacuum" },
+  };
+
+  it("offers the models that speak over the same kind of link", () => {
+    expect(modelChoices(profiles, robot).map((p) => p.id)).toEqual(["delta-x-3", "delta-x-2", "x-conveyor"]);
+    expect(modelChoices(profiles, { ...robot, kind: "io" }).map((p) => p.id)).toEqual(["modbus-io"]);
+  });
+
+  it("drops what was set for the old model and keeps the rest", () => {
+    const next = asModel(robot, profiles[0], profiles[1]);
+    expect(next).toMatchObject({ id: "robot0", name: "Delta X 3", profile: "delta-x-2", kind: "robot", autoConnect: true });
+    // A name that was only the old model's follows the model; a name the user gave stays.
+    const named = { ...profiles[0], name: "Delta X 3" };
+    expect(asModel(robot, named, profiles[1]).name).toBe("delta-x-2");
+    expect(asModel({ ...robot, name: "Picker" }, named, profiles[1]).name).toBe("Picker");
+    expect(next.options).toEqual({ workspace: null, safeZ: null, endEffector: "none" });
+    expect(next.link).toEqual(robot.link);
+    expect(asModel(robot, profiles[0], profiles[2]).kind).toBe("conveyor");
+  });
+
+  it("follows the new model's serial speed unless the old one had been changed", () => {
+    const slow = profile("slow", "robot", 9600);
+    expect(asModel(robot, profiles[0], slow).link).toMatchObject({ baud: 9600 });
+    const typed = { ...robot, link: { ...robot.link, baud: 57600 } };
+    expect(asModel(typed, profiles[0], slow).link).toMatchObject({ baud: 57600 });
   });
 });

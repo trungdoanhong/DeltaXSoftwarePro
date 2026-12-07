@@ -139,14 +139,23 @@ async fn update_changes_the_link_and_profile_only_while_disconnected() {
     ghost.id = "robot9".into();
     assert_eq!(code(rig.mgr.update(ghost)), ErrorCode::NotFound);
 
-    // Another profile: the kind and the state follow it; a blank name keeps the old one.
+    // Another profile: the kind and the state follow it; a blank name keeps the old one;
+    // the options set for the old model are dropped.
     let mut belt = rewired.clone();
     belt.profile = BELT.into();
     belt.name = "  ".into();
     let info = rig.mgr.update(belt).unwrap();
     assert_eq!(info.config.kind, DeviceKind::Conveyor);
     assert_eq!(info.config.name, "Picker");
+    assert_eq!(info.config.options, DeviceOptions::default());
     assert!(info.state.robot.is_none() && info.state.conveyor.is_some());
+
+    // A simulator keeps the model it plays.
+    let mut sim = rig.info(&robot).config;
+    sim.link = LinkConfig::Simulated {
+        model: ROBOT.into(),
+    };
+    assert_eq!(code(rig.mgr.update(sim)), ErrorCode::InvalidArgument);
 
     // The next session uses the new link and speaks the new profile.
     rig.links.script("z", |s| {

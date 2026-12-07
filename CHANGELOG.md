@@ -9,6 +9,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Change model…** in a device's menu: a device connected as the wrong model (a Delta X 2
+  as a Delta X 3, a conveyor as a robot) is changed in place. It keeps its id, so programs
+  still find it; a connected device is disconnected and connected again; what was set for
+  the old model (workspace, safe height, tool) is cleared. A simulator cannot change its
+  model.
 - **Operator screen**: one page for the people who run a cell. It shows what the cell is
   doing, one big button for the next step (Run, Stop, Home), STOP, the steps out of a fault,
   and what the engineer chose: products (each starts its programs in order), values to

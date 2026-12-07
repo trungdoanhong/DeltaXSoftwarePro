@@ -1,5 +1,6 @@
-// Pure checks for the device dialogs (network address, port number, device name).
+// Pure checks for the device dialogs (network address, port number, device name, model).
 // OWNER: ui-workspace.
+import type { DeviceConfig, ProfileInfo } from "../../api/types";
 
 export const BAUD_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 250000, 500000, 921600];
 
@@ -37,4 +38,32 @@ export function deviceNameProblem(text: string, taken: string[]): string | null 
   if (name.length > MAX_DEVICE_NAME) return "device.error.name.long";
   if (taken.some((other) => other.trim().toLowerCase() === name.toLowerCase())) return "device.error.name.taken";
   return null;
+}
+
+/**
+ * The models a device can be changed to: those that speak over the same kind of link (a
+ * PLC or I/O module talks Modbus, every other device a text protocol), in the order of the
+ * profile list.
+ */
+export function modelChoices(profiles: readonly ProfileInfo[], device: DeviceConfig): ProfileInfo[] {
+  const modbus = device.kind === "io";
+  return profiles.filter((p) => (p.kind === "io") === modbus);
+}
+
+/**
+ * The device as another model. What was set for the old model (a tighter workspace, a safe
+ * Z, the tool) is dropped, as the core does; a name or a serial speed that was the old
+ * model's own becomes the new model's.
+ */
+export function asModel(device: DeviceConfig, from: ProfileInfo | undefined, to: ProfileInfo): DeviceConfig {
+  const link = device.link;
+  const keepsBaud = link.type === "serial" && from !== undefined && link.baud !== from.baud;
+  return {
+    ...device,
+    name: from !== undefined && device.name === from.name ? to.name : device.name,
+    profile: to.id,
+    kind: to.kind,
+    link: link.type === "serial" && !keepsBaud ? { ...link, baud: to.baud } : link,
+    options: { workspace: null, safeZ: null, endEffector: "none", ...(device.options.signals ? { signals: device.options.signals } : {}) },
+  };
 }

@@ -769,8 +769,16 @@ export const devicesMock: DevicesApi = {
     if (rewired && info.connection !== "disconnected") {
       return fail("busy", "disconnect the device before changing its model or port");
     }
+    const retyped = config.profile !== info.config.profile;
+    if (retyped && config.link.type === "simulated" && config.link.model !== config.profile) {
+      return fail("invalidArgument", `${config.id} is a simulated ${config.link.model}: remove it and start a simulator of the other model`);
+    }
     const name = config.name.trim() || info.config.name;
-    return publish(config.id, { config: { ...config, name, kind: profile.kind } });
+    // As the core: what was set for the old model does not carry over to another one.
+    const options = retyped
+      ? { workspace: null, safeZ: null, endEffector: "none" as const, ...(config.options.signals ? { signals: config.options.signals } : {}) }
+      : config.options;
+    return publish(config.id, { config: { ...config, name, kind: profile.kind, options } });
   },
 
   async removeDevice(id) {

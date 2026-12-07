@@ -1,5 +1,6 @@
 // Device rail: every device of the project with its state at a glance. Click selects the
-// device the panels work with; the menu holds connect / rename / edit link / remove.
+// device the panels work with; the menu holds connect / rename / edit link / change model /
+// remove.
 // Collapses to icons (by hand, and by itself on narrow windows).
 // OWNER: ui-workspace.
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
@@ -13,6 +14,7 @@ import {
   IconPlugConnected,
   IconPlugConnectedX,
   IconPlus,
+  IconReplace,
   IconTrash,
 } from "@tabler/icons-react";
 import { api } from "../../api";
@@ -23,7 +25,7 @@ import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import { AddDeviceDialog } from "./AddDeviceDialog";
-import { EditLinkDialog, RemoveDeviceDialog, RenameDeviceDialog } from "./DeviceDialogs";
+import { ChangeModelDialog, EditLinkDialog, RemoveDeviceDialog, RenameDeviceDialog } from "./DeviceDialogs";
 import { deviceTone, isQuarantined, KIND_ICON, linkText } from "./deviceText";
 import { setRailCollapsed, useLayout } from "./layoutStore";
 
@@ -42,7 +44,7 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-type DeviceDialog = { type: "rename" | "link" | "remove"; id: string } | null;
+type DeviceDialog = { type: "rename" | "link" | "model" | "remove"; id: string } | null;
 
 export function DeviceRail() {
   const t = useT();
@@ -123,6 +125,7 @@ export function DeviceRail() {
       },
       { id: "rename", label: t("rail.menu.rename"), icon: <IconPencil size={15} />, onSelect: () => setDialog({ type: "rename", id }) },
       { id: "link", label: t("rail.menu.link"), icon: <IconLink size={15} />, onSelect: () => setDialog({ type: "link", id }) },
+      { id: "model", label: t("rail.menu.model"), icon: <IconReplace size={15} />, onSelect: () => setDialog({ type: "model", id }) },
       "separator",
       {
         id: "remove",
@@ -202,6 +205,7 @@ export function DeviceRail() {
       {adding && <AddDeviceDialog onClose={() => setAdding(false)} />}
       {dialog?.type === "rename" && dialogDevice && <RenameDeviceDialog device={dialogDevice} onClose={() => setDialog(null)} />}
       {dialog?.type === "link" && dialogDevice && <EditLinkDialog device={dialogDevice} onClose={() => setDialog(null)} />}
+      {dialog?.type === "model" && dialogDevice && <ChangeModelDialog device={dialogDevice} onClose={() => setDialog(null)} />}
       {dialog?.type === "remove" && dialogDevice && <RemoveDeviceDialog device={dialogDevice} onClose={() => setDialog(null)} />}
     </aside>
   );
