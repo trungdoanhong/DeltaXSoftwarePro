@@ -218,6 +218,15 @@
   gap: var(--gap-sm);
   min-width: 0;
 }
+.start-more-row.is-fields {
+  align-items: flex-end;
+}
+.start-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 
 /* ── the open project ── */
 .start-project {

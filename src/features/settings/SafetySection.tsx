@@ -7,7 +7,7 @@ import { useT } from "../../i18n";
 import { Switch } from "../ui/controls";
 import { Group, NumberField, Row } from "./parts";
 import { patchSettings } from "./settingsStore";
-import { checkCommandTimeout, checkFeed, checkMotionTimeout, formatDuration } from "./validate";
+import { checkCommandTimeout, checkFeed, checkMotionTimeout, formatDuration, secondsToMs } from "./validate";
 
 export function SafetySection({ settings }: { settings: Settings }) {
   const t = useT();
@@ -68,10 +68,10 @@ export function SafetySection({ settings }: { settings: Settings }) {
         >
           <NumberField
             id="set-command-timeout"
-            value={safety.commandTimeoutMs}
+            value={safety.commandTimeoutMs / 1000}
             check={checkCommandTimeout}
-            unit="ms"
-            onCommit={(commandTimeoutMs) => set({ commandTimeoutMs })}
+            unit="s"
+            onCommit={(seconds) => set({ commandTimeoutMs: secondsToMs(seconds) })}
           />
         </Row>
         <Row
@@ -81,10 +81,10 @@ export function SafetySection({ settings }: { settings: Settings }) {
         >
           <NumberField
             id="set-motion-timeout"
-            value={safety.motionTimeoutMs}
+            value={safety.motionTimeoutMs / 1000}
             check={checkMotionTimeout}
-            unit="ms"
-            onCommit={(motionTimeoutMs) => set({ motionTimeoutMs })}
+            unit="s"
+            onCommit={(seconds) => set({ motionTimeoutMs: secondsToMs(seconds) })}
           />
         </Row>
       </Group>

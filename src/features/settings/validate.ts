@@ -26,8 +26,12 @@ export function checkNumber(text: string, range: { min: number; max: number }, w
   return { ok: true, value };
 }
 
-export const checkCommandTimeout = (text: string) => checkNumber(text, LIMITS.commandTimeoutMs, true);
-export const checkMotionTimeout = (text: string) => checkNumber(text, LIMITS.motionTimeoutMs, true);
+/** A range in milliseconds as seconds: time limits are typed in seconds. */
+const inSeconds = (range: { min: number; max: number }) => ({ min: range.min / 1000, max: range.max / 1000 });
+/** Time limits are typed in seconds and stored in whole milliseconds. */
+export const secondsToMs = (seconds: number) => Math.round(seconds * 1000);
+export const checkCommandTimeout = (text: string) => checkNumber(text, inSeconds(LIMITS.commandTimeoutMs));
+export const checkMotionTimeout = (text: string) => checkNumber(text, inSeconds(LIMITS.motionTimeoutMs));
 export const checkFeed = (text: string) => checkNumber(text, LIMITS.feed);
 export const checkPort = (text: string) => checkNumber(text, LIMITS.port, true);
 

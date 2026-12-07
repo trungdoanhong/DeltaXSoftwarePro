@@ -228,6 +228,11 @@
   color: var(--accent);
   animation: ws-pop 160ms ease-out;
 }
+.imp-offer.is-inline {
+  position: static;
+  width: auto;
+  box-shadow: none;
+}
 .imp-offer-body {
   flex: 1;
   min-width: 0;

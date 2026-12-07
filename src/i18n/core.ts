@@ -57,7 +57,7 @@ export const core: Dicts = {
     "start.empty.text": "Plug in your robot with its USB cable and switch it on. It will appear here by itself.",
     "start.import": "Import from Delta X Software",
     "start.project": "Project",
-    "start.project.current": "Open project",
+    "start.project.current": "Current project",
     "start.project.open": "Open project",
     "start.project.rename": "Rename project",
     "start.project.empty": "Nothing in it yet: connect a device below to begin.",

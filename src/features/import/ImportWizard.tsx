@@ -45,10 +45,12 @@ export function baseName(path: string): string {
 
 export function ImportWizard() {
   const open = useUi((s) => s.importOpen);
+  // The start screen shows the offer in its own flow, where it covers nothing.
+  const onStart = useUi((s) => s.view === "start");
   return (
     <>
       {open && <Wizard />}
-      <ImportOffer />
+      {onStart ? null : <ImportOffer />}
     </>
   );
 }
@@ -346,7 +348,8 @@ function ReportList({
  * First run only: when old data is found, a small card offers to import it. It never
  * blocks; answering either way (or opening the wizard some other way) settles it for good.
  */
-function ImportOffer() {
+/** Offers once to bring the old app's projects over: floating over the workbench, or as a card in the start screen. */
+export function ImportOffer({ inline = false }: { inline?: boolean }) {
   const t = useT();
   const offered = useApp((s) => s.settings?.legacyImportOffered);
   const importOpen = useUi((s) => s.importOpen);
@@ -381,7 +384,7 @@ function ImportOffer() {
 
   if (!found || offered !== false || importOpen) return null;
   return (
-    <aside className="imp-offer" role="status" aria-label={t("import.offer.title")}>
+    <aside className={inline ? "imp-offer is-inline card" : "imp-offer"} role="status" aria-label={t("import.offer.title")}>
       <IconFileImport size={20} stroke={1.6} aria-hidden />
       <div className="imp-offer-body">
         <div className="imp-offer-title">{t("import.offer.title")}</div>

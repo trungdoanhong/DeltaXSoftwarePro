@@ -7,6 +7,7 @@ import {
   checkFeed,
   checkMotionTimeout,
   checkPort,
+  secondsToMs,
   formatDuration,
   formatNumber,
   maskSecret,
@@ -34,17 +35,19 @@ describe("parseDecimal", () => {
 });
 
 describe("number fields", () => {
-  it("checks the reply time limit", () => {
-    expect(checkCommandTimeout("5000")).toEqual({ ok: true, value: 5000 });
+  it("checks the reply time limit, typed in seconds", () => {
+    expect(checkCommandTimeout("5")).toEqual({ ok: true, value: 5 });
+    expect(checkCommandTimeout("0,5")).toEqual({ ok: true, value: 0.5 });
     expect(checkCommandTimeout("abc")).toMatchObject({ ok: false, problem: "notNumber" });
-    expect(checkCommandTimeout("50")).toMatchObject({ ok: false, problem: "tooSmall", min: LIMITS.commandTimeoutMs.min });
-    expect(checkCommandTimeout("9999999")).toMatchObject({ ok: false, problem: "tooLarge" });
-    expect(checkCommandTimeout("500.5")).toMatchObject({ ok: false, problem: "notWhole" });
+    expect(checkCommandTimeout("0.05")).toMatchObject({ ok: false, problem: "tooSmall", min: LIMITS.commandTimeoutMs.min / 1000 });
+    expect(checkCommandTimeout("9999")).toMatchObject({ ok: false, problem: "tooLarge" });
+    expect(secondsToMs(0.5)).toBe(500);
+    expect(secondsToMs(1.2345)).toBe(1235);
   });
 
   it("checks the motion time limit, feed and port", () => {
-    expect(checkMotionTimeout("60000")).toEqual({ ok: true, value: 60000 });
-    expect(checkMotionTimeout("10")).toMatchObject({ ok: false, problem: "tooSmall" });
+    expect(checkMotionTimeout("60")).toEqual({ ok: true, value: 60 });
+    expect(checkMotionTimeout("0.5")).toMatchObject({ ok: false, problem: "tooSmall" });
     expect(checkFeed("12,5")).toEqual({ ok: true, value: 12.5 });
     expect(checkFeed("0")).toMatchObject({ ok: false, problem: "tooSmall" });
     expect(checkPort("38440")).toEqual({ ok: true, value: 38440 });

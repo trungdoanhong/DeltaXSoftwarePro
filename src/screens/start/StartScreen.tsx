@@ -26,6 +26,7 @@ import { ErrorNote } from "../../components/ErrorNote";
 import { NumberField } from "../../components/NumberField";
 import { Spinner } from "../../components/Spinner";
 import { access } from "../../features/access/accessStore";
+import { ImportOffer } from "../../features/import/ImportWizard";
 import { openProjectFile, openProjectFromDisk, openRecentProject, projectUi } from "../../features/project/projectActions";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
@@ -159,6 +160,7 @@ export function StartScreen() {
           <ProjectSection />
 
           <main className="start-main">
+            <ImportOffer inline />
             <div className="start-heading">
               <div className="grow">
                 <h2>{t("start.devices.title")}</h2>
@@ -298,27 +300,31 @@ function NetworkConnect(props: {
         {t("start.net.title")}
       </h2>
       <p className="muted small">{t("start.net.text")}</p>
-      <form className="start-more-row" onSubmit={submit}>
-        <input
-          className="input grow mono"
-          aria-label={t("start.net.host")}
-          placeholder={t("start.net.hostPlaceholder")}
-          autoComplete="off"
-          spellCheck={false}
-          value={host}
-          disabled={props.busy}
-          onChange={(e) => setHost(e.target.value)}
-        />
-        <NumberField
-          label={t("start.net.port")}
-          title={t("start.net.port")}
-          value={port}
-          onChange={setPort}
-          min={1}
-          max={65535}
-          width="72px"
-          disabled={props.busy}
-        />
+      <form className="start-more-row is-fields" onSubmit={submit}>
+        <label className="start-field grow">
+          <span className="small muted">{t("start.net.host")}</span>
+          <input
+            className="input mono"
+            placeholder={t("start.net.hostPlaceholder")}
+            autoComplete="off"
+            spellCheck={false}
+            value={host}
+            disabled={props.busy}
+            onChange={(e) => setHost(e.target.value)}
+          />
+        </label>
+        <label className="start-field">
+          <span className="small muted">{t("start.net.port")}</span>
+          <NumberField
+            label={t("start.net.port")}
+            value={port}
+            onChange={setPort}
+            min={1}
+            max={65535}
+            width="72px"
+            disabled={props.busy}
+          />
+        </label>
         <button type="submit" className="btn" disabled={!ready}>
           {props.busy ? <Spinner /> : null}
           {t("common.connect")}
