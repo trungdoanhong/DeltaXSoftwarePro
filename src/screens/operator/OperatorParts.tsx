@@ -272,7 +272,7 @@ export function MessagesCard({ programs }: { programs: ProgramId[] }) {
         <ul className="op-messages">
           {lines.map((line, n) => (
             <li key={`${line.ts}-${n}`} data-level={line.level}>
-              <span className="op-msg-time">{clockTime(line.ts).slice(0, 5)}</span>
+              <span className="op-msg-time">{clockTime(line.ts)}</span>
               <span className="op-msg-text">{line.text}</span>
             </li>
           ))}

@@ -3,11 +3,12 @@
 // OWNER: ui-production.
 import { useT } from "../../i18n";
 import { clock, countText, duration } from "./model";
-import { useProduction } from "./useProduction";
+import type { Production } from "./useProduction";
 
-export function ProductionCard() {
+/** `production` is `useProduction("shift")`, kept by the screen, which also needs the setup. */
+export function ProductionCard({ production }: { production: Production }) {
   const t = useT();
-  const { setup, period, report } = useProduction("shift");
+  const { setup, period, report } = production;
   if (!setup || !period || !report) return null;
   // Runs that ended on an error in a program: not a fault of the cell, but the operator must
   // see that they happened.

@@ -15,6 +15,7 @@ import {
 import { api } from "../../api";
 import { errorText } from "../../components/format";
 import { ProductionCard } from "../../features/production/ProductionCard";
+import { useProduction } from "../../features/production/useProduction";
 import { stopEverything, useStop } from "../../features/stop/stop";
 import { clockTime } from "../../features/ui/platform";
 import { useT } from "../../i18n";
@@ -53,6 +54,8 @@ const SHOWS_FAILURE: Phase[] = ["ready", "needsHome", "notConnected"];
 export function OperatorScreen() {
   const t = useT();
   const setup = useApp((s) => s.operator);
+  const production = useProduction("shift");
+  const countVar = production.setup?.countVar ?? null;
   const project = useApp((s) => s.project);
   const cell = useApp((s) => s.cell);
   const programs = useApp((s) => s.programs);
@@ -104,8 +107,9 @@ export function OperatorScreen() {
           <DeviceChips devices={devices} />
         </section>
         <section className="op-col op-info">
-          <ProductionCard />
-          <ValuesCard values={setup?.values ?? []} />
+          <ProductionCard production={production} />
+          {/* The count of the shift is already on the production card: not twice. */}
+          <ValuesCard values={(setup?.values ?? []).filter((v) => v.var.toLowerCase() !== countVar?.toLowerCase())} />
           <InputsCard inputs={setup?.inputs ?? []} />
           {setup?.camera && <CameraCard job={setup.camera} />}
           <MessagesCard programs={view.list.map((p) => p.id)} />

@@ -45,12 +45,13 @@ export function baseName(path: string): string {
 
 export function ImportWizard() {
   const open = useUi((s) => s.importOpen);
-  // The start screen shows the offer in its own flow, where it covers nothing.
-  const onStart = useUi((s) => s.view === "start");
+  // The start screen shows the offer in its own flow, where it covers nothing; the operator
+  // screen is not the place for it.
+  const floats = useUi((s) => s.view === "workbench");
   return (
     <>
       {open && <Wizard />}
-      {onStart ? null : <ImportOffer />}
+      {floats ? <ImportOffer /> : null}
     </>
   );
 }
