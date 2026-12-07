@@ -135,13 +135,14 @@ function DeviceControl({ device, devices }: { device: DeviceInfo; devices: Devic
           )}
           <button
             type="button"
-            className="btn danger sm ctl-stop"
+            // Not red: the red STOP (Esc) is the one that halts everything.
+            className="btn sm ctl-stop"
             disabled={!canStop(device)}
             title={t("control.stopHint")}
             onClick={() => void actions.call("stop", () => api.stopDevice(id))}
           >
             <IconPlayerStopFilled size={13} aria-hidden />
-            {t("common.stop")}
+            {t("control.stop")}
           </button>
         </span>
       </header>

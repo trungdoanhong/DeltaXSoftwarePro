@@ -40,7 +40,7 @@ export const operator: Dicts = {
     // ── actions ──
     "op.product": "Product",
     "op.run": "Run",
-    "op.stopPrograms": "Stop",
+    "op.stopPrograms": "Stop the run",
     "op.stopPrograms.hint": "Stop this product's programs. The robot then goes Home before the next Run.",
     "op.stopAll": "STOP",
     "op.stopAll.hint": "Stop every device and program at once (Esc)",
@@ -162,7 +162,7 @@ export const operator: Dicts = {
 
     "op.product": "Sản phẩm",
     "op.run": "Chạy",
-    "op.stopPrograms": "Dừng",
+    "op.stopPrograms": "Dừng lượt chạy",
     "op.stopPrograms.hint": "Dừng các chương trình của sản phẩm này. Lần Chạy sau, robot sẽ về Home trước.",
     "op.stopAll": "STOP",
     "op.stopAll.hint": "Dừng mọi thiết bị và chương trình ngay (Esc)",

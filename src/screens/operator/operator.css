@@ -195,8 +195,11 @@
 .op-big-home {
   background: var(--accent);
 }
+/* Ends the Run. Not red: red is STOP alone, the one button that halts everything. */
 .op-big-stop {
-  background: var(--warning);
+  border: 2px solid var(--border-strong);
+  background: var(--bg-elev);
+  color: var(--text);
 }
 .op-big-estop {
   min-height: 72px;

@@ -350,7 +350,8 @@ function ProgramView({ meta, editor }: ViewProps) {
         </button>
         <button
           type="button"
-          className={`btn pg-stop${running ? " danger" : ""}`}
+          // Not red even while running: red is STOP (Esc) alone.
+          className="btn pg-stop"
           disabled={!running || worker?.state === "stopping"}
           title={t("program.stop.hint")}
           onClick={stop}
