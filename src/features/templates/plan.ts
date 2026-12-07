@@ -216,7 +216,7 @@ function sortPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Cell
   ]);
   const source = [
     ...header(t, "sort", robot, [t("templates.sort.c2", { job: vision.job })]),
-    line(`#PartZ = ${p.partZ}`, t("templates.program.partZ")),
+    line("#PartZ = #Part.Z", t("templates.program.partZ")),
     line(`#Lift = ${LIFT}`, t("templates.program.lift")),
     "#Made = 0",
     "",
@@ -250,6 +250,8 @@ function sortPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Cell
   return {
     vars: [
       { name: "Wait", value: point(0, waitY, p.safeZ), persistent: true },
+      // On a real robot the height of a pick is taught like every other spot, not typed.
+      { name: "Part", value: point(0, 0, p.partZ), persistent: true },
       ...bins.map((spot, i) => ({ name: binName(i), value: point(spot.x, spot.y, spot.z), persistent: true })),
     ],
     program: { name: t("templates.sort.program"), source },
@@ -268,7 +270,7 @@ function beltPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Cell
     ...header(t, "belt", robot, [t("templates.belt.c2", { job: vision.job })]),
     line(`#From = ${w.from}`, t("templates.belt.from", { axis: w.axis })),
     line(`#To = ${w.to}`, t("templates.belt.to")),
-    line(`#PartZ = ${p.partZ}`, t("templates.program.partZ")),
+    line("#PartZ = #Part.Z", t("templates.program.partZ")),
     line(`#Lift = ${LIFT}`, t("templates.program.lift")),
     "#Made = 0",
     "#Missed = 0",
@@ -305,7 +307,10 @@ function beltPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Cell
     "",
   ].join("\n");
   return {
-    vars: [{ name: "Place", value: point(0, placeY, p.partZ), persistent: true }],
+    vars: [
+      { name: "Place", value: point(0, placeY, p.partZ), persistent: true },
+      { name: "Part", value: point(0, 0, p.partZ), persistent: true },
+    ],
     program: { name: t("templates.belt.program"), source },
   };
 }

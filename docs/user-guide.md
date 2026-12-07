@@ -1319,7 +1319,9 @@ Every template then asks **Try it on the simulator first** (on by default):
 What a template makes is what you could have made by hand, and you can change all of it:
 
 - **Taught points** for every spot the robot goes to (Control panel → Taught points), placed
-  inside the reach of the model you chose, plus the variable `Speed`.
+  inside the reach of the model you chose, plus the variable `Speed`. In the camera
+  templates the camera says where a part is and the point `Part` says how low the tool goes
+  to take it: teach it with the tool touching the top of a part (only its Z is used).
 - **One program** that reads those points. It is ordinary GScript: open it to see every
   move. A tray is the list `Tray`, made from the three corner points `TrayFirst`,
   `TrayRowEnd` and `TrayLastRow`.

@@ -45,6 +45,18 @@
         "persistent": true
       },
       {
+        "name": "Part",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 0,
+            "y": 0,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
         "name": "Bin1",
         "value": {
           "type": "point3",
@@ -95,7 +107,7 @@
     ],
     "program": {
       "name": "Sort parts",
-      "source": "; Sorts what the camera sees: each kind of part goes to its own bin (taught points Bin1, Bin2…).\n; The pictures come from the Vision job Practice.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then set #Checked = 1.\n#Checked = 0\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then set #Checked = 1\")\n\n#PartZ = -387        ; height of the tool on a part\n#Lift = 30           ; mm above a spot while travelling\n#Made = 0\n\nG28                  ; home first\nWHILE 1\n    ; out of the camera's view, then take a picture\n    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] F[#Speed]\n    detect(\"Practice\", \"Parts\")\n    #Count = #VisionLists.Parts.Count\n    IF #Count == 0\n        delay(500)           ; nothing there: look again in a moment\n    ENDIF\n    FOR #I = 0 TO (#Count - 1)\n        readDetection(\"Parts\", #I, \"P\")\n        ; the bin of this kind of part\n        #Bin = #Bin1\n        IF #VisionItems.P.Type == 1\n            #Bin = #Bin1         ; Red disc\n        ELIF #VisionItems.P.Type == 2\n            #Bin = #Bin2         ; Blue bar\n        ELIF #VisionItems.P.Type == 3\n            #Bin = #Bin3         ; Green disc\n        ELIF #VisionItems.P.Type == 4\n            #Bin = #Bin4         ; White block\n        ENDIF\n        ; pick\n        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#PartZ + #Lift]\n        G01 Z[#PartZ]\n        M03 D4               ; vacuum on\n        G04 P300\n        G01 Z[#PartZ + #Lift]\n        ; put it into its bin\n        G01 X[#Bin.X] Y[#Bin.Y] Z[#Bin.Z + #Lift]\n        G01 Z[#Bin.Z]\n        M05                  ; vacuum off\n        G04 P300\n        G01 Z[#Bin.Z + #Lift]\n        #Made = #Made + 1\n    ENDFOR\nENDWHILE\n"
+      "source": "; Sorts what the camera sees: each kind of part goes to its own bin (taught points Bin1, Bin2…).\n; The pictures come from the Vision job Practice.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then set #Checked = 1.\n#Checked = 0\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then set #Checked = 1\")\n\n#PartZ = #Part.Z     ; height of the tool on a part: the taught point Part (only its Z is used)\n#Lift = 30           ; mm above a spot while travelling\n#Made = 0\n\nG28                  ; home first\nWHILE 1\n    ; out of the camera's view, then take a picture\n    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] F[#Speed]\n    detect(\"Practice\", \"Parts\")\n    #Count = #VisionLists.Parts.Count\n    IF #Count == 0\n        delay(500)           ; nothing there: look again in a moment\n    ENDIF\n    FOR #I = 0 TO (#Count - 1)\n        readDetection(\"Parts\", #I, \"P\")\n        ; the bin of this kind of part\n        #Bin = #Bin1\n        IF #VisionItems.P.Type == 1\n            #Bin = #Bin1         ; Red disc\n        ELIF #VisionItems.P.Type == 2\n            #Bin = #Bin2         ; Blue bar\n        ELIF #VisionItems.P.Type == 3\n            #Bin = #Bin3         ; Green disc\n        ELIF #VisionItems.P.Type == 4\n            #Bin = #Bin4         ; White block\n        ENDIF\n        ; pick\n        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#PartZ + #Lift]\n        G01 Z[#PartZ]\n        M03 D4               ; vacuum on\n        G04 P300\n        G01 Z[#PartZ + #Lift]\n        ; put it into its bin\n        G01 X[#Bin.X] Y[#Bin.Y] Z[#Bin.Z + #Lift]\n        G01 Z[#Bin.Z]\n        M05                  ; vacuum off\n        G04 P300\n        G01 Z[#Bin.Z + #Lift]\n        #Made = #Made + 1\n    ENDFOR\nENDWHILE\n"
     },
     "operator": {
       "product": "Sort parts",
