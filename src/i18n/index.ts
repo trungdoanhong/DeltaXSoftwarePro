@@ -9,6 +9,7 @@
 //   production.ts (ui-production) — the Production panel, its setup, the operator totals
 //   line.ts      (ui-line)      — PLC and I/O signals, text devices, the PLC door, buttons
 //   paths.ts     (ui-paths)     — tray / pallet, drawing from SVG / DXF, the path in the workspace view
+//   cellmap.ts   (ui-cellmap)   — the cell around the robot in the workspace view
 //   access.ts    (ui-access)    — roles, the engineer password, the remote door and pairing
 //   templates.ts (ui-templates) — app templates of "New project" and the programs they write
 // Keys are dotted: "start.title". Vars: t("x", { n: 3 }) with "{n}" in the text.
@@ -18,6 +19,7 @@
 import { useApp } from "../store/app";
 import type { Language } from "../api/types";
 import { access } from "./access";
+import { cellmap } from "./cellmap";
 import { core } from "./core";
 import { line } from "./line";
 import { operator } from "./operator";
@@ -33,8 +35,8 @@ export type Dict = Record<string, string>;
 export type Dicts = Record<Language, Dict>;
 
 const dicts: Dicts = {
-  en: { ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en, ...operator.en, ...production.en, ...line.en, ...paths.en, ...access.en, ...templates.en },
-  vi: { ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi, ...operator.vi, ...production.vi, ...line.vi, ...paths.vi, ...access.vi, ...templates.vi },
+  en: { ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en, ...operator.en, ...production.en, ...line.en, ...paths.en, ...cellmap.en, ...access.en, ...templates.en },
+  vi: { ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi, ...operator.vi, ...production.vi, ...line.vi, ...paths.vi, ...cellmap.vi, ...access.vi, ...templates.vi },
 };
 
 let current: Language = "en";

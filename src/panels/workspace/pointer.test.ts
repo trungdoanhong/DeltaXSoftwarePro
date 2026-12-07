@@ -29,6 +29,24 @@ describe("the boxes turn drawing points back into millimetres", () => {
     expect(x).toBeCloseTo(-80, 9);
     expect(z).toBeCloseTo(-400, 9);
   });
+
+  it("also when the views are widened to hold what lies around the robot", () => {
+    // A camera 400 mm upstream: the drawing runs from X −400 to the reach, Y as before.
+    const extent = { minX: -400, maxX: 160, minY: -160, maxY: 160 };
+    const wideTop = topBox(ws, 348, extent);
+    const wideSide = sideBox(ws, 348, extent);
+    expect(wideTop.scale).toBeCloseTo(320 / 560, 9);
+    expect(wideTop.height).toBe(Math.round(320 * wideTop.scale + 28));
+    const [px, py] = wideTop.at(-250, 75);
+    const [x, y] = wideTop.from(px, py);
+    expect(x).toBeCloseTo(-250, 9);
+    expect(y).toBeCloseTo(75, 9);
+    // The side view keeps X under the same X of the top view.
+    expect(wideSide.at(-250, -300)[0]).toBeCloseTo(px, 9);
+    const [sx, sz] = wideSide.from(...wideSide.at(120, -400));
+    expect(sx).toBeCloseTo(120, 9);
+    expect(sz).toBeCloseTo(-400, 9);
+  });
 });
 
 describe("snapPointer", () => {

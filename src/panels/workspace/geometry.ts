@@ -28,29 +28,41 @@ export interface Box {
 
 const PAD = 14;
 
-/** Top view: X to the right, Y up, the reach circle centred. */
-export function topBox(ws: Workspace, size: number): Box {
-  const scale = (size - 2 * PAD) / (2 * ws.radius);
-  const c = size / 2;
+/** The part of the table a drawing shows, robot mm. It always holds the reach. */
+export interface Extent {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+const reachOf = (ws: Workspace): Extent => ({ minX: -ws.radius, maxX: ws.radius, minY: -ws.radius, maxY: ws.radius });
+
+/**
+ * Top view: X to the right, Y up. It shows the reach, or `extent` when the cell around the
+ * robot is drawn too; `size` is the width of the drawing.
+ */
+export function topBox(ws: Workspace, size: number, extent: Extent = reachOf(ws)): Box {
+  const scale = (size - 2 * PAD) / (extent.maxX - extent.minX);
   return {
     scale,
     width: size,
-    height: size,
-    at: (x, y) => [c + x * scale, c - y * scale],
-    from: (px, py) => [(px - c) / scale, (c - py) / scale],
+    height: Math.round((extent.maxY - extent.minY) * scale + 2 * PAD),
+    at: (x, y) => [PAD + (x - extent.minX) * scale, PAD + (extent.maxY - y) * scale],
+    from: (px, py) => [extent.minX + (px - PAD) / scale, extent.maxY - (py - PAD) / scale],
   };
 }
 
-/** Side view: X to the right, Z up, the reach band between zMin and zMax. */
-export function sideBox(ws: Workspace, width: number): Box {
-  const scale = (width - 2 * PAD) / (2 * ws.radius);
+/** Side view: X to the right (as in the top view above it), Z up, the reach band between zMin and zMax. */
+export function sideBox(ws: Workspace, width: number, extent: Extent = reachOf(ws)): Box {
+  const scale = (width - 2 * PAD) / (extent.maxX - extent.minX);
   const height = Math.round((ws.zMax - ws.zMin) * scale + 2 * PAD);
   return {
     scale,
     width,
     height,
-    at: (x, z) => [width / 2 + x * scale, PAD + (ws.zMax - z) * scale],
-    from: (px, py) => [(px - width / 2) / scale, ws.zMax - (py - PAD) / scale],
+    at: (x, z) => [PAD + (x - extent.minX) * scale, PAD + (ws.zMax - z) * scale],
+    from: (px, py) => [extent.minX + (px - PAD) / scale, ws.zMax - (py - PAD) / scale],
   };
 }
 

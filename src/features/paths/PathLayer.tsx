@@ -27,19 +27,25 @@ const NO_PATH: ProgramPath = { moves: [], unknown: 0, cut: false };
 const noSubscription = () => () => {};
 const noSource = () => "";
 
-/** The path of the program open in the Program panel, kept current while it is edited. */
-export function usePathView(on: boolean): PathView {
-  const vars = useApp((s) => s.vars) as Record<string, VarEntry>;
+/** The text of the program open in the Program panel, kept current while it is edited. */
+export function useOpenProgramText(on: boolean): { name: string | null; text: string } {
   const id = useUi((s) => s.activeProgram);
   const meta = useApp((s) => (id ? s.programs[id] : undefined));
   const session = on && id && meta ? sessionFor(id) : null;
   const source = useSyncExternalStore(session ? session.subscribe : noSubscription, session ? () => session.getSnapshot().source : noSource);
   // Typing comes first; the drawing follows.
   const text = useDeferredValue(source);
+  return { name: meta ? programName(meta) : null, text };
+}
+
+/** The path of the program open in the Program panel, kept current while it is edited. */
+export function usePathView(on: boolean): PathView {
+  const vars = useApp((s) => s.vars) as Record<string, VarEntry>;
+  const { name, text } = useOpenProgramText(on);
   const lists = useMemo(() => (on ? projectLists(vars) : new Map<string, Xyz[]>()), [on, vars]);
   const numbers = useMemo(() => (on ? projectNumbers(vars) : new Map<string, number>()), [on, vars]);
   const path = useMemo(() => (on && text ? programPath(text, numbers, lists) : NO_PATH), [on, text, numbers, lists]);
-  return { program: meta ? programName(meta) : null, path, lists: useMemo(() => [...lists.entries()], [lists]) };
+  return { program: name, path, lists: useMemo(() => [...lists.entries()], [lists]) };
 }
 
 /** The moves and places of one view: `pick` gives a point's two coordinates in that view. */

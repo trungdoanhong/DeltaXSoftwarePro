@@ -200,6 +200,20 @@ Cần một bản build cho hệ đó: build từ mã nguồn trên máy đó (`
 | H2 | **Settings → AI control**: bật máy chủ, nối một trình AI theo dòng lệnh hiện trên trang, để **Allow AI control** tắt | AI xem được thiết bị và chương trình; mọi lệnh điều khiển bị từ chối; từng lần gọi hiện trong app | |
 | H3 | **Settings → About → Updates** | Bản build tự làm báo rõ là không kiểm tra cập nhật. Cập nhật thật chỉ thử được sau khi có khoá cập nhật và một bản phát hành công khai | |
 
+## I. Bản đồ cell trong Workspace (camera, băng tải, khay)
+
+Làm cùng lúc với B và D: mở panel **Workspace**, bật **Cell**. Bản đồ chỉ vẽ, không gửi gì
+tới thiết bị.
+
+| # | Việc làm | Mong đợi | Kết quả |
+|---|---|---|---|
+| I1 | Sau khi hiệu chuẩn camera (B): nhìn khung nét đứt trên hình nhìn từ trên | Khung nằm đúng chỗ camera nhìn so với robot (đo bằng thước hai góc khung). Camera nằm ngoài tầm với: hình thu nhỏ lại để chứa cả khung | |
+| I2 | Chạy chương trình gắp vật nằm yên (B), Z cao hơn vật 20 mm | Các vật hiện đúng số lượng, đúng hướng, đúng màu loại; đầu robot (chấm) đi vào đúng vòng tròn mục tiêu. Ghi độ lệch giữa chỗ vẽ và vật thật | |
+| I3 | Băng tải không encoder (D4): chạy chương trình gắp trên băng | Dải băng và mũi tên đúng chiều chạy thật; vùng gắp nằm đúng đoạn băng trong chương trình; vật trôi trên hình cùng nhịp với vật thật; chấm robot nằm trong vòng tròn lúc gắp | |
+| I4 | Băng tải có encoder (D6): đổi tốc độ băng, rồi dừng băng vài giây | Vật trên hình chậm lại, dừng và chạy lại cùng lúc với băng thật (**chưa từng thử: vị trí lấy từ số đếm encoder**) | |
+| I5 | Cố ý làm lệch: nhập vận tốc băng sai 10 % (không encoder), hoặc xê dịch camera 10 mm sau khi hiệu chuẩn | Lệch vận tốc: vòng tròn trượt dần khỏi vật thật dọc băng. Lệch camera: vật bị vẽ lệch ngay từ ảnh. Ghi lại nhìn hình có phân biệt được hai lỗi này không | |
+| I6 | Làm một khay bằng **Tray / pallet**, chạy chương trình đi qua các ô | Khay hiện viền và tên đúng chỗ; chấm robot đi qua đúng các ô | |
+
 ## Sau buổi thử
 
 Gửi lại các file trong `fixtures/transcripts/` cùng ghi chú những mục sai. Từ đó sẽ:

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { ApiError, Calibration, CameraSettings, ExternalState, VisionFrame, VisionJob, VisionState } from "../../api/types";
+import { cellUi } from "../../features/cellmap/cellStore";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { replaceSetup } from "./model";
@@ -60,6 +61,12 @@ export function useVision(): Vision {
     setState(null);
     void reload();
   }, [project, reload]);
+
+  // The workspace view draws what the jobs and calibrations say: tell it when they change.
+  const [jobs, setups] = [state?.jobs, state?.setups];
+  useEffect(() => {
+    if (jobs) cellUi.visionChanged();
+  }, [jobs, setups]);
 
   const saveJob = useCallback(
     (job: VisionJob) => {

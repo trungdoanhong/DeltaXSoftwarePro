@@ -7,6 +7,15 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Workspace view: the cell** (button **Cell**). The view from above now also draws what
+  is around the robot, in the robot's millimetres: the frame each camera sees, the belt
+  and the way it runs, the pick window of the open program, the parts of the last picture
+  (belt parts carried on with the belt), a ring on the part the program is going for, and
+  the trays by name. Both views shrink to hold a camera or tray outside the reach. It only
+  draws: no command is added and nothing is sent to a device.
+
 ### Changed
 
 - **Operator screen**: a Run whose program stops on an error no longer looks like a good

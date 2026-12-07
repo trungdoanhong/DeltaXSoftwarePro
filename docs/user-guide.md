@@ -451,6 +451,31 @@ that use values known only while the program runs (a part found by the camera, a
 and arcs, are not drawn; the note under the view says how many. The path is a drawing of
 the text, not of what the robot did.
 
+With **Cell** on, the view from above also draws what is around the robot, in the robot's
+millimetres:
+
+- **what each camera sees**: a dashed frame with the names of its jobs (a camera that is
+  not calibrated yet cannot be drawn; the note under the view names it);
+- **the belt**: a grey band with arrows for the way it runs, and its speed when it has no
+  encoder;
+- **the pick window**: the stretch of the belt the open program waits for parts in (its
+  `waitForPart` line);
+- **the parts of the last picture**, in the colour of their kind. Parts on a belt are drawn
+  where the belt has carried them since the picture; a part the robot went for leaves the
+  belt. Parts that lie still stay where the picture saw them and turn faint after a minute:
+  the note says how old the picture is;
+- **a ring** on the part a running program is going for; a dashed ring is a part the belt
+  carried past the pick window before the robot could go;
+- **the trays**: the outline and the name of every list of places.
+
+Both views shrink to hold a camera or a tray that lies outside the reach (up to three times
+the reach). The drawing only shows what the app already knows: it sends nothing to a device.
+
+Use it to check a cell before it runs and to see why a pick missed. The ring should sit on
+the part when the tool comes down. If the part is drawn off the real part, look at the
+camera calibration; if it is right in the picture but drifts along the belt, look at the
+belt speed or the encoder; if the tool goes beside a tray place, re-teach the point.
+
 ---
 
 ## 9. Vision: picking what a camera sees

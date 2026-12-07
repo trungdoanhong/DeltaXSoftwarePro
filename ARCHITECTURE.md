@@ -237,12 +237,13 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **shell** | `src-tauri/**` |
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
 | **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
-| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`, `access`, `templates`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`, `cellmap`, `access`, `templates`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
 | **ui-operator** | `src/screens/operator/**`, `src/api/mock/operator.ts`, `src/i18n/operator.ts` |
 | **ui-production** | `src/panels/production/**`, `src/features/production/**`, `src/api/mock/production.ts`, `src/i18n/production.ts` |
 | **ui-line** | `src/features/line/**`, `src/api/mock/line.ts`, `src/api/mock/devices/ioSim.ts`, `src/i18n/line.ts` |
 | **ui-access** | `src/features/access/**` (pairing screen, Settings → Access, leaving the operator screen, the connection banner), `src/api/remote.ts`, `src/api/mock/access.ts`, `src/i18n/access.ts` |
 | **ui-paths** | `src/features/paths/**` (tray / pallet, drawing from SVG / DXF, the path layer of the workspace view: all in TypeScript, they write GScript and save through the existing `Api`), `src/i18n/paths.ts` |
+| **ui-cellmap** | `src/features/cellmap/**` (the cell layer of the workspace view: the belt, what each camera sees, the parts of the last pictures, the pick window, the trays. It reads the vision jobs, the variables and the device state through the existing `Api` and store, and sends nothing to a device), `src/i18n/cellmap.ts` |
 | **ui-templates** | `src/features/templates/**` (the New project wizard and its four cell templates: a plan of taught points, one GScript program and the operator screen, put into the new project through the existing `Api`; nothing a user could not make by hand), `src/i18n/templates.ts`, `fixtures/templates/**` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
 
