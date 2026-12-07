@@ -4,16 +4,16 @@
 ; rồi sửa dòng kế tiếp thành #Checked = 1.
 #Checked = 0
 
-#Place.X = 0         ; chỗ đặt vật, nằm ngoài ảnh
+#Place.X = 0                 ; chỗ đặt vật, nằm ngoài ảnh
 #Place.Y = -100
-#SafeZ = -344        ; độ cao di chuyển, mm
-#PartZ = -387        ; độ cao của vật, mm
-#Speed = 100         ; mm/s
+#SafeZ = -344                ; độ cao di chuyển, mm
+#PartZ = -387                ; độ cao của vật, mm
+#Speed = 100                 ; mm/s
 
 assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đặt #Checked = 1")
 
-G28                  ; về gốc trước
-G01 Z[#SafeZ] F[#Speed]
+G28                          ; về gốc trước
+G01 Z[#SafeZ] F[#Speed]      ; lên độ cao di chuyển
 
 ; chụp một ảnh và đếm số vật
 detect("Practice", "Parts")
@@ -22,17 +22,17 @@ detect("Practice", "Parts")
 FOR #I = 0 TO (#Count - 1)
     readDetection("Parts", #I, "P")
     ; gắp
-    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]
-    G01 Z[#PartZ]
-    M03 D4               ; bật hút
-    G04 P300
-    G01 Z[#SafeZ]
+    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] ; tới trên vật
+    G01 Z[#PartZ]            ; hạ xuống vật
+    M03 D4                       ; bật hút
+    G04 P300                 ; chờ 300 ms
+    G01 Z[#SafeZ]            ; trở lên độ cao di chuyển
     ; đặt
-    G01 X[#Place.X] Y[#Place.Y]
-    G01 Z[#PartZ]
-    M05                  ; tắt hút
-    G04 P300
-    G01 Z[#SafeZ]
+    G01 X[#Place.X] Y[#Place.Y] ; tới trên chỗ đặt
+    G01 Z[#PartZ]            ; hạ xuống vật
+    M05                          ; tắt hút
+    G04 P300                 ; chờ 300 ms
+    G01 Z[#SafeZ]            ; trở lên độ cao di chuyển
 ENDFOR
 
 logMessage("Đã chuyển mọi vật camera thấy")

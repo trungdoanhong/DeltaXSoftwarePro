@@ -4,32 +4,32 @@
 ; on the belt and the glue off, then change the next line to #Checked = 1.
 #Checked = 0
 
-#Belt.X = 0          ; belt speed along X, mm/s
-#Belt.Y = 20         ; belt speed along Y, mm/s
-#Part.X = -15        ; first corner of the shape, when SYNC runs
-#Part.Y = -60        ; (the part comes from this side)
-#Part.W = 30         ; width of the rectangle, mm
-#Part.H = 15         ; height of the rectangle, mm
-#SafeZ = -344        ; travel height, mm
-#GlueZ = -387        ; height of the nozzle over the part
-#Speed = 40          ; glue speed along the part, mm/s
+#Belt.X = 0                  ; belt speed along X, mm/s
+#Belt.Y = 20                 ; belt speed along Y, mm/s
+#Part.X = -15                ; first corner of the shape, when SYNC runs
+#Part.Y = -60                ; (the part comes from this side)
+#Part.W = 30                 ; width of the rectangle, mm
+#Part.H = 15                 ; height of the rectangle, mm
+#SafeZ = -344                ; travel height, mm
+#GlueZ = -387                ; height of the nozzle over the part
+#Speed = 40                  ; glue speed along the part, mm/s
 
 assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
 
-G28                  ; home first
+G28                          ; home first
 G01 X[#Part.X] Y[#Part.Y] Z[#SafeZ] F100
 ; Here, wait for the part to reach this point (a sensor, a camera, an encoder).
 
 ; From here on the robot follows the belt: the moves below are on the part.
 SYNC (#Belt.X, #Belt.Y, 0)
-G01 Z[#GlueZ] F[#Speed]
-M03 D4               ; glue valve on (the tool output)
+G01 Z[#GlueZ] F[#Speed]      ; down to the glue height
+M03 D4                       ; glue valve on (the tool output)
 G01 X[#Part.X + #Part.W]
 G01 Y[#Part.Y + #Part.H]
 G01 X[#Part.X]
 G01 Y[#Part.Y]
-M05                  ; glue off
-G01 Z[#SafeZ]
-SYNC OFF             ; stop following the belt
+M05                          ; glue off
+G01 Z[#SafeZ]                ; back up to the travel height
+SYNC OFF                     ; stop following the belt
 
 logMessage("Glue bead finished")

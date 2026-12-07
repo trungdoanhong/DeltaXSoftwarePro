@@ -7,27 +7,27 @@
 #Pick.Y = 0
 #Place.X = 60
 #Place.Y = 0
-#SafeZ = -344        ; độ cao di chuyển, mm
-#PartZ = -387        ; độ cao của vật, mm
-#Speed = 100         ; mm/s
+#SafeZ = -344                ; độ cao di chuyển, mm
+#PartZ = -387                ; độ cao của vật, mm
+#Speed = 100                 ; mm/s
 
 assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đặt #Checked = 1")
 
-G28                  ; về gốc trước
-G01 Z[#SafeZ] F[#Speed]
+G28                          ; về gốc trước
+G01 Z[#SafeZ] F[#Speed]      ; lên độ cao di chuyển
 
 ; gắp
-G01 X[#Pick.X] Y[#Pick.Y]
-G01 Z[#PartZ]
-M03 D4               ; bật hút
-G04 P300
-G01 Z[#SafeZ]
+G01 X[#Pick.X] Y[#Pick.Y]    ; tới trên vật
+G01 Z[#PartZ]                ; hạ xuống vật
+M03 D4                       ; bật hút
+G04 P300                     ; chờ 300 ms
+G01 Z[#SafeZ]                ; trở lên độ cao di chuyển
 
 ; đặt
-G01 X[#Place.X] Y[#Place.Y]
-G01 Z[#PartZ]
-M05                  ; tắt hút
-G04 P300
-G01 Z[#SafeZ]
+G01 X[#Place.X] Y[#Place.Y]  ; tới trên chỗ đặt
+G01 Z[#PartZ]                ; hạ xuống vật
+M05                          ; tắt hút
+G04 P300                     ; chờ 300 ms
+G01 Z[#SafeZ]                ; trở lên độ cao di chuyển
 
 logMessage("Đã gắp và đặt xong")

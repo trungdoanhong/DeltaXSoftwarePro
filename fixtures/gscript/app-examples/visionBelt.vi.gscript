@@ -4,19 +4,19 @@
 ; rồi sửa dòng kế tiếp thành #Checked = 1.
 #Checked = 0
 
-#Place.X = 0         ; chỗ đặt vật, nằm ngoài ảnh
+#Place.X = 0                 ; chỗ đặt vật, nằm ngoài ảnh
 #Place.Y = -100
-#From = -60          ; vật được gắp khi chạy tới X = #From …
-#To = 40             ; … và bỏ qua khi đã quá #To: muộn rồi
-#SafeZ = -344        ; độ cao di chuyển, mm
-#PartZ = -387        ; độ cao của vật, mm
-#Speed = 200         ; tốc độ dọc theo vật, mm/s
-#Parts = 6           ; dừng sau khi gắp chừng này vật
+#From = -60                  ; vật được gắp khi chạy tới X = #From …
+#To = 40                     ; … và bỏ qua khi đã quá #To: muộn rồi
+#SafeZ = -344                ; độ cao di chuyển, mm
+#PartZ = -387                ; độ cao của vật, mm
+#Speed = 200                 ; tốc độ dọc theo vật, mm/s
+#Parts = 6                   ; dừng sau khi gắp chừng này vật
 
 assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đặt #Checked = 1")
 
-G28                  ; về gốc trước
-G01 Z[#SafeZ] F[#Speed]
+G28                          ; về gốc trước
+G01 Z[#SafeZ] F[#Speed]      ; lên độ cao di chuyển
 #Picked = 0
 #Missed = 0
 WHILE #Picked < #Parts
@@ -31,20 +31,20 @@ WHILE #Picked < #Parts
         ELSE
             ; bám theo vật từ chỗ ảnh đã thấy nó
             SYNC #VisionItems.P.Belt AT #VisionItems.P.Time
-            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ] F[#Speed]
-            G01 Z[#PartZ]
-            M03 D4               ; bật hút
-            G04 P100
-            G01 Z[#SafeZ]
-            SYNC OFF             ; thôi bám băng tải
+            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ] F[#Speed] ; tới trên vật
+            G01 Z[#PartZ]    ; hạ xuống vật
+            M03 D4                       ; bật hút
+            G04 P100         ; chờ 100 ms
+            G01 Z[#SafeZ]    ; trở lên độ cao di chuyển
+            SYNC OFF                     ; thôi bám băng tải
             ; đặt
-            G01 X[#Place.X] Y[#Place.Y] F[#Speed]
-            M05                  ; tắt hút
+            G01 X[#Place.X] Y[#Place.Y] F[#Speed] ; tới trên chỗ đặt
+            M05                          ; tắt hút
             #Picked = #Picked + 1
         ENDIF
     ENDFOR
     IF #VisionLists.BeltParts.Count == 0
-        delay(100)           ; chưa có vật mới: lát nữa chụp lại
+        delay(100)                   ; chưa có vật mới: lát nữa chụp lại
     ENDIF
 ENDWHILE
 

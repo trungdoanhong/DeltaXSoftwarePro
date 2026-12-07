@@ -4,18 +4,18 @@
 ; vật gì dưới đầu công cụ, rồi sửa dòng kế tiếp thành #Checked = 1.
 #Checked = 0
 
-#Path.R = 60         ; nửa bề rộng đường sóng, mm
-#Path.Wave = 15      ; độ cao sóng, mm
-#Path.Z = -344       ; độ cao đường đi, mm
-#Path.Seg = 1        ; độ dài một bước ngắn, mm
-#Path.Speed = 100    ; mm/s
-#Path.Slow = 10      ; tốc độ bước đầu và bước cuối, mm/s
-#Path.Rise = 5       ; tốc độ tăng thêm mỗi bước gần hai đầu, mm/s
+#Path.R = 60                 ; nửa bề rộng đường sóng, mm
+#Path.Wave = 15              ; độ cao sóng, mm
+#Path.Z = -344               ; độ cao đường đi, mm
+#Path.Seg = 1                ; độ dài một bước ngắn, mm
+#Path.Speed = 100            ; mm/s
+#Path.Slow = 10              ; tốc độ bước đầu và bước cuối, mm/s
+#Path.Rise = 5               ; tốc độ tăng thêm mỗi bước gần hai đầu, mm/s
 #Path.N = #round(2 * #Path.R / #Path.Seg) ; số bước ngắn
 
 assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đặt #Checked = 1")
 
-G28                  ; về gốc trước
+G28                          ; về gốc trước
 G01 X[#Path.R] Y0 Z[#Path.Z] F[#Path.Speed]
 
 ; 1. Giá trị thông thường (tốc độ đầu/cuối 20): tăng tốc rồi giảm tốc ở mọi bước.
@@ -26,7 +26,7 @@ FOR #Path.K = 1 TO #Path.N
     #Path.Y = #Path.Wave * #sin(#Path.K * 720 / #Path.N)
     G01 X[#Path.X] Y[#Path.Y] F[#Path.Speed]
 ENDFOR
-G04 P500
+G04 P500                     ; chờ 500 ms
 
 ; 2. Tốc độ đầu/cuối bằng tốc độ chạy: các bước nối liền, không chậm lại.
 ;    Trong vòng lặp chỉ đổi F: một lệnh M ở đó sẽ làm robot dừng lại.

@@ -2,7 +2,7 @@
 ; Hãy xem các giá trị thay đổi trong bảng Biến.
 #Tray.Rows = 3
 #Tray.Columns = 4
-#Tray.Spacing = 25   ; mm giữa hai ô
+#Tray.Spacing = 25           ; mm giữa hai ô
 #Tray.Count = 0
 
 FOR #Tray.Row = 0 TO (#Tray.Rows - 1)

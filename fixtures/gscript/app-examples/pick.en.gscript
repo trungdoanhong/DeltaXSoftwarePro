@@ -7,27 +7,27 @@
 #Pick.Y = 0
 #Place.X = 60
 #Place.Y = 0
-#SafeZ = -344        ; travel height, mm
-#PartZ = -387        ; height of the part, mm
-#Speed = 100         ; mm/s
+#SafeZ = -344                ; travel height, mm
+#PartZ = -387                ; height of the part, mm
+#Speed = 100                 ; mm/s
 
 assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
 
-G28                  ; home first
-G01 Z[#SafeZ] F[#Speed]
+G28                          ; home first
+G01 Z[#SafeZ] F[#Speed]      ; up to the travel height
 
 ; pick
-G01 X[#Pick.X] Y[#Pick.Y]
-G01 Z[#PartZ]
-M03 D4               ; vacuum on
-G04 P300
-G01 Z[#SafeZ]
+G01 X[#Pick.X] Y[#Pick.Y]    ; over the part
+G01 Z[#PartZ]                ; down to the part
+M03 D4                       ; vacuum on
+G04 P300                     ; wait 300 ms
+G01 Z[#SafeZ]                ; back up to the travel height
 
 ; place
-G01 X[#Place.X] Y[#Place.Y]
-G01 Z[#PartZ]
-M05                  ; vacuum off
-G04 P300
-G01 Z[#SafeZ]
+G01 X[#Place.X] Y[#Place.Y]  ; over the place spot
+G01 Z[#PartZ]                ; down to the part
+M05                          ; vacuum off
+G04 P300                     ; wait 300 ms
+G01 Z[#SafeZ]                ; back up to the travel height
 
 logMessage("Pick and place finished")

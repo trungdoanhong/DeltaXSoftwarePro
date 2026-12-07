@@ -4,19 +4,19 @@
 ; then change the next line to #Checked = 1.
 #Checked = 0
 
-#Place.X = 0         ; where the parts go, outside the picture
+#Place.X = 0                 ; where the parts go, outside the picture
 #Place.Y = -100
-#From = -60          ; a part is picked once it rides to X = #From …
-#To = 40             ; … and left once it is past #To: too late
-#SafeZ = -344        ; travel height, mm
-#PartZ = -387        ; height of the part, mm
-#Speed = 200         ; speed along the part, mm/s
-#Parts = 6           ; stop after this many parts
+#From = -60                  ; a part is picked once it rides to X = #From …
+#To = 40                     ; … and left once it is past #To: too late
+#SafeZ = -344                ; travel height, mm
+#PartZ = -387                ; height of the part, mm
+#Speed = 200                 ; speed along the part, mm/s
+#Parts = 6                   ; stop after this many parts
 
 assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
 
-G28                  ; home first
-G01 Z[#SafeZ] F[#Speed]
+G28                          ; home first
+G01 Z[#SafeZ] F[#Speed]      ; up to the travel height
 #Picked = 0
 #Missed = 0
 WHILE #Picked < #Parts
@@ -31,20 +31,20 @@ WHILE #Picked < #Parts
         ELSE
             ; follow it from where the picture saw it
             SYNC #VisionItems.P.Belt AT #VisionItems.P.Time
-            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ] F[#Speed]
-            G01 Z[#PartZ]
-            M03 D4               ; vacuum on
-            G04 P100
-            G01 Z[#SafeZ]
-            SYNC OFF             ; stop following the belt
+            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ] F[#Speed] ; over the part
+            G01 Z[#PartZ]    ; down to the part
+            M03 D4                       ; vacuum on
+            G04 P100         ; wait 100 ms
+            G01 Z[#SafeZ]    ; back up to the travel height
+            SYNC OFF                     ; stop following the belt
             ; place
-            G01 X[#Place.X] Y[#Place.Y] F[#Speed]
-            M05                  ; vacuum off
+            G01 X[#Place.X] Y[#Place.Y] F[#Speed] ; over the place spot
+            M05                          ; vacuum off
             #Picked = #Picked + 1
         ENDIF
     ENDFOR
     IF #VisionLists.BeltParts.Count == 0
-        delay(100)           ; nothing new yet: look again in a moment
+        delay(100)                   ; nothing new yet: look again in a moment
     ENDIF
 ENDWHILE
 

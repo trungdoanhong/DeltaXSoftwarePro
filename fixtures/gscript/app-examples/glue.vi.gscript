@@ -4,32 +4,32 @@
 ; trên băng tải và tắt keo, rồi sửa dòng kế tiếp thành #Checked = 1.
 #Checked = 0
 
-#Belt.X = 0          ; tốc độ băng tải theo X, mm/s
-#Belt.Y = 20         ; tốc độ băng tải theo Y, mm/s
-#Part.X = -15        ; góc đầu tiên của hình, lúc SYNC chạy
-#Part.Y = -60        ; (chi tiết đi tới từ phía này)
-#Part.W = 30         ; chiều rộng hình chữ nhật, mm
-#Part.H = 15         ; chiều cao hình chữ nhật, mm
-#SafeZ = -344        ; độ cao di chuyển, mm
-#GlueZ = -387        ; độ cao đầu keo trên chi tiết
-#Speed = 40          ; tốc độ bôi keo dọc theo chi tiết, mm/s
+#Belt.X = 0                  ; tốc độ băng tải theo X, mm/s
+#Belt.Y = 20                 ; tốc độ băng tải theo Y, mm/s
+#Part.X = -15                ; góc đầu tiên của hình, lúc SYNC chạy
+#Part.Y = -60                ; (chi tiết đi tới từ phía này)
+#Part.W = 30                 ; chiều rộng hình chữ nhật, mm
+#Part.H = 15                 ; chiều cao hình chữ nhật, mm
+#SafeZ = -344                ; độ cao di chuyển, mm
+#GlueZ = -387                ; độ cao đầu keo trên chi tiết
+#Speed = 40                  ; tốc độ bôi keo dọc theo chi tiết, mm/s
 
 assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đặt #Checked = 1")
 
-G28                  ; về gốc trước
+G28                          ; về gốc trước
 G01 X[#Part.X] Y[#Part.Y] Z[#SafeZ] F100
 ; Ở đây, chờ chi tiết tới điểm này (cảm biến, camera, encoder).
 
 ; Từ đây robot chạy theo băng tải: các lệnh di chuyển bên dưới nằm trên chi tiết.
 SYNC (#Belt.X, #Belt.Y, 0)
-G01 Z[#GlueZ] F[#Speed]
-M03 D4               ; mở van keo (ngõ ra đầu công cụ)
+G01 Z[#GlueZ] F[#Speed]      ; hạ xuống độ cao bôi keo
+M03 D4                       ; mở van keo (ngõ ra đầu công cụ)
 G01 X[#Part.X + #Part.W]
 G01 Y[#Part.Y + #Part.H]
 G01 X[#Part.X]
 G01 Y[#Part.Y]
-M05                  ; tắt keo
-G01 Z[#SafeZ]
-SYNC OFF             ; thôi chạy theo băng tải
+M05                          ; tắt keo
+G01 Z[#SafeZ]                ; trở lên độ cao di chuyển
+SYNC OFF                     ; thôi chạy theo băng tải
 
 logMessage("Đã bôi xong đường keo")

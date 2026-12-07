@@ -18,22 +18,22 @@ const PICK_AND_PLACE = `; Pick and place: move one part from the pick spot to th
 #PartZ = -330        ; height of the part, mm
 #Speed = 200         ; mm/s
 
-G28                  ; home first
-G01 Z[#SafeZ] F[#Speed]
+G28                          ; home first
+G01 Z[#SafeZ] F[#Speed]      ; up to the travel height
 
 ; pick
-G01 X[#Pick.X] Y[#Pick.Y]
-G01 Z[#PartZ]
-M03                  ; vacuum on
-G04 P300
-G01 Z[#SafeZ]
+G01 X[#Pick.X] Y[#Pick.Y]    ; over the part
+G01 Z[#PartZ]                ; down to the part
+M03                          ; vacuum on
+G04 P300                     ; wait 300 ms
+G01 Z[#SafeZ]                ; back up to the travel height
 
 ; place
-G01 X[#Place.X] Y[#Place.Y]
-G01 Z[#PartZ]
-M05                  ; vacuum off
-G04 P300
-G01 Z[#SafeZ]
+G01 X[#Place.X] Y[#Place.Y]  ; over the place spot
+G01 Z[#PartZ]                ; down to the part
+M05                          ; vacuum off
+G04 P300                     ; wait 300 ms
+G01 Z[#SafeZ]                ; back up to the travel height
 
 logMessage("Pick and place finished")
 `;
