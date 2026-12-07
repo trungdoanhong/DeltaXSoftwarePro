@@ -618,6 +618,25 @@ impl Interp {
         if self.read_variant(name).is_some() {
             return None;
         }
+        // An item of a list that is not there: say how long the list is.
+        let parts: Vec<&str> = name.split('.').collect();
+        for at in 1..parts.len() {
+            if parts[at].is_empty() || !parts[at].chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            let list = parts[..at].join(".");
+            if let Some(VarValue::List(items)) = self.read_variant(&list) {
+                return Some(if items.is_empty() {
+                    format!("#{name} has no value: the list #{list} is empty.")
+                } else {
+                    format!(
+                        "#{name} has no value: the list #{list} has {} items, numbered 0 to {}.",
+                        items.len(),
+                        items.len() - 1
+                    )
+                });
+            }
+        }
         if let Some((point, axis)) = name.rsplit_once('.') {
             if !point.is_empty() && ["X", "Y", "Z"].iter().any(|a| a.eq_ignore_ascii_case(axis)) {
                 return Some(format!(
@@ -632,8 +651,35 @@ impl Interp {
         bracket_is_it.then(|| format!("#{name} has no value. Set it before this line."))
     }
 
+    /// `Tray.#N.X` with every `#part` replaced by the whole number that variable holds
+    /// (`Tray.3.X`), so a list is read by a counter. A part whose variable is not a whole
+    /// number from 0 up stays a name: the lookup then finds nothing, as for any unset name.
+    fn resolve_indexes(&self, name: &str) -> String {
+        let Some((head, rest)) = name.split_once(".#") else {
+            return name.replace('#', "");
+        };
+        let mut key = head.replace('#', "");
+        for part in rest.split(".#") {
+            let (index, tail) = part.split_once('.').unwrap_or((part, ""));
+            let found = self
+                .read_variant(index)
+                .and_then(|value| parse_number(&to_text(&value)))
+                .filter(|n| n.is_finite() && *n >= 0.0 && n.fract() == 0.0 && *n < 1e9);
+            key.push('.');
+            match found {
+                Some(n) => key.push_str(&format!("{}", n as u64)),
+                None => key.push_str(index),
+            }
+            if !tail.is_empty() {
+                key.push('.');
+                key.push_str(tail);
+            }
+        }
+        key
+    }
+
     fn lookup(&self, name: &str) -> String {
-        let key = name.replace('#', "");
+        let key = self.resolve_indexes(name);
         match self.read_variant(&key) {
             Some(value) => to_text(&value),
             None => key,

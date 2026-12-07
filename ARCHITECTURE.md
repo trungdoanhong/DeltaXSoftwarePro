@@ -197,10 +197,11 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **shell** | `src-tauri/**` |
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
 | **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
-| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
 | **ui-operator** | `src/screens/operator/**`, `src/api/mock/operator.ts`, `src/i18n/operator.ts` |
 | **ui-production** | `src/panels/production/**`, `src/features/production/**`, `src/api/mock/production.ts`, `src/i18n/production.ts` |
 | **ui-line** | `src/features/line/**`, `src/api/mock/line.ts`, `src/api/mock/devices/ioSim.ts`, `src/i18n/line.ts` |
+| **ui-paths** | `src/features/paths/**` (tray / pallet, drawing from SVG / DXF, the path layer of the workspace view: all in TypeScript, they write GScript and save through the existing `Api`), `src/i18n/paths.ts` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
 
 ## Rules for parallel work

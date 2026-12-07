@@ -475,9 +475,21 @@ export class ToyRunner {
   private loadItem(state: Extract<LoopState, { each: true }>, frame: Frame): boolean {
     const whole = this.host.getVar(state.list);
     if (whole?.type === "list") {
+      // Like the app: the counter is the number of the item, its values are `_current_X` ….
       const item = whole.value[state.index];
       if (!item) return false;
-      this.setVar(state.item, fromVarValue(item), frame);
+      this.setVar(state.item, state.index, frame);
+      const fields: [string, VarValue][] =
+        item.type === "point3" || item.type === "point2"
+          ? [
+              ["X", { type: "number", value: item.value.x }],
+              ["Y", { type: "number", value: item.value.y }],
+              ["Z", { type: "number", value: item.type === "point3" ? item.value.z : 0 }],
+            ]
+          : item.type === "map"
+            ? Object.entries(item.value)
+            : [];
+      for (const [field, value] of fields) this.host.setVar(`${state.item}_current_${field}`, value);
       return true;
     }
     const prefix = `${state.list}.${state.index}.`;
@@ -673,7 +685,7 @@ export class ToyRunner {
         out += formatValue(await this.eval(text.slice(i + 1, end), frame));
         i = end + 1;
       } else if (ch === "#") {
-        const name = /^#[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*/.exec(text.slice(i));
+        const name = /^#[A-Za-z_][A-Za-z0-9_]*(?:\.(?:#[A-Za-z_][A-Za-z0-9_]*|[A-Za-z0-9_]+))*/.exec(text.slice(i));
         if (!name) throw new ScriptError("GSR1001", "A variable name is missing after '#'.");
         let end = i + name[0].length;
         if (text[end] === "(") {
@@ -849,7 +861,12 @@ export class ToyRunner {
   // ── variables ──
 
   private getVar(name: string, frame: Frame): Value | undefined {
-    const parts = name.split(".");
+    // `Tray.#N.X`: a part that starts with `#` is the whole number that variable holds.
+    const parts = name.split(".").map((part) => {
+      if (!part.startsWith("#")) return part;
+      const index = this.getVar(part.slice(1), frame);
+      return typeof index === "number" && Number.isInteger(index) && index >= 0 ? String(index) : part.slice(1);
+    });
     if (frame.locals?.has(parts[0])) {
       const local = frame.locals.get(parts[0])!;
       if (parts.length === 1) return local;

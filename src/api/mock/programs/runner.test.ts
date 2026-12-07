@@ -88,6 +88,28 @@ describe("expressions", () => {
 });
 
 describe("toy runner", () => {
+  it("walks a list of points with FOR EACH and reads an item by a counter", async () => {
+    const h = harness();
+    h.vars.set("Tray", {
+      type: "list",
+      value: [
+        { type: "point3", value: { x: 10, y: 20, z: -300 } },
+        { type: "point3", value: { x: 30, y: 40, z: -310 } },
+      ],
+    });
+    const source = [
+      "FOR EACH #Place IN #Tray",
+      "G01 X[#Place_current_X] Y[#Place_current_Y] Z[#Place_current_Z + 5]",
+      "ENDFOR",
+      "#N = 1",
+      "#Second = #Tray.#N.X + #Tray.Count",
+    ].join("\n");
+    const { result, sent } = await run(source, h);
+    expect(result).toEqual({ outcome: "completed" });
+    expect(sent.map((s) => s.text)).toEqual(["G01 X10 Y20 Z-295", "G01 X30 Y40 Z-305"]);
+    expect(number(h, "Second")).toBe(32);
+  });
+
   it("runs the seeded counting loop to the end", async () => {
     const { result, vars, output, sent, states } = await run(SEED_PROGRAMS[1].source);
     expect(result).toEqual({ outcome: "completed" });

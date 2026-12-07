@@ -163,7 +163,7 @@ const KEYWORD_ROWS: Row[] = [
   ["ELSE", "ELSE", "Inside IF: runs when no condition above was true.", null],
   ["ENDIF", "ENDIF", "Ends an IF block.", null],
   ["FOR", "FOR #i = start TO end [STEP step] … ENDFOR", "Repeat the lines up to ENDFOR, counting the variable from start to end.", "FOR #i = 1 TO 5\n    logMessage(#i)\nENDFOR"],
-  ["EACH", "FOR EACH #item IN #list … ENDFOR", "Repeat once for every item of a list.", "FOR EACH #part IN #Parts"],
+  ["EACH", "FOR EACH #item IN #list … ENDFOR", "Repeat once for every item of a list. #item is the number of the item, from 0; its values are #item_current_X, _Y, _Z. Any item is read with a counter as #List.#Index.X.", "FOR EACH #part IN #Parts"],
   ["IN", "FOR EACH #item IN #list", "Names the list a FOR EACH loop goes through.", null],
   ["TO", "FOR #i = start TO end", "The last value of a FOR loop.", null],
   ["STEP", "FOR #i = start TO end STEP step", "How much a FOR loop counts each time. Negative counts down.", "FOR #i = 10 TO 0 STEP -2"],

@@ -2207,3 +2207,109 @@ async fn a_point_not_taught_is_named_in_the_error_and_nothing_is_sent() {
     assert!(error.contains("requires a finite number"), "{error}");
     assert!(rig.gateway.log().is_empty(), "{:?}", rig.gateway.log());
 }
+
+/// A list of points as the app's Tray / pallet tool stores it.
+fn tray(points: &[(f64, f64, f64)]) -> VarValue {
+    VarValue::List(
+        points
+            .iter()
+            .map(|&(x, y, z)| VarValue::Point3(Point3 { x, y, z }))
+            .collect(),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_item_of_a_list_is_read_by_a_counter() {
+    let rig = Rig::new();
+    rig.gateway.on("", "", Reply::after_ms(1));
+    rig.vars
+        .set(
+            "Tray",
+            tray(&[(0.0, 0.0, -380.0), (20.0, 0.0, -380.0), (40.0, 5.5, -381.0)]),
+            true,
+        )
+        .expect("list stored");
+    let source = "FOR #N = 0 TO (#Tray.Count - 1)\n\
+                  robot0 G01 X[#Tray.#N.X] Y[#Tray.#N.Y] Z[#Tray.#N.Z + 10]\n\
+                  ENDFOR\n\
+                  #Pick = 2\n\
+                  #Got = #Tray.#Pick.Y\n\
+                  IF #Tray.#Pick.X > 30 THEN #Far = 1\n\
+                  #Sum = #Tray.#Pick.X + #Tray.0.X + #Tray.#Pick.Z\n";
+    assert_eq!(deltax_gscript::analyze(source).diagnostics, vec![]);
+    rig.run_ok("indexed", source).await;
+    assert_eq!(
+        rig.sent(),
+        vec![
+            "robot0:G01 X0 Y0 Z-370",
+            "robot0:G01 X20 Y0 Z-370",
+            "robot0:G01 X40 Y5.5 Z-371",
+        ]
+    );
+    assert_eq!(rig.num("Got"), 5.5);
+    assert_eq!(rig.num("Far"), 1.0);
+    assert_eq!(rig.num("Sum"), 40.0 - 381.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_item_past_the_end_of_a_list_is_named_in_the_error() {
+    let rig = Rig::new();
+    rig.gateway.on("", "", Reply::after_ms(1));
+    rig.vars
+        .set(
+            "Tray",
+            tray(&[(0.0, 0.0, -380.0), (20.0, 0.0, -380.0)]),
+            true,
+        )
+        .expect("list stored");
+    let error = rig
+        .run_failed("past", "#N = 2\nrobot0 G01 X[#Tray.#N.X]\n")
+        .await;
+    assert!(
+        error.contains("#Tray.2.X has no value") && error.contains("2 items, numbered 0 to 1"),
+        "{error}"
+    );
+    // A counter that is not a whole number, or not set at all, finds nothing either.
+    let error = rig
+        .run_failed("half", "#N = 0.5\nrobot0 G01 X[#Tray.#N.X]\n")
+        .await;
+    assert!(error.contains("#Tray.N.X has no value"), "{error}");
+    let error = rig.run_failed("unset", "robot0 G01 X[#Tray.#K.X]\n").await;
+    assert!(error.contains("#Tray.K.X has no value"), "{error}");
+    assert!(rig.gateway.log().is_empty(), "{:?}", rig.gateway.log());
+}
+
+#[tokio::test(start_paused = true)]
+async fn for_each_walks_a_list_of_points() {
+    let rig = Rig::new();
+    rig.gateway.on("", "", Reply::after_ms(1));
+    rig.vars
+        .set(
+            "Tray",
+            tray(&[
+                (0.0, 0.0, -380.0),
+                (20.0, 0.0, -380.0),
+                (20.0, 20.0, -380.0),
+            ]),
+            true,
+        )
+        .expect("list stored");
+    let source = "#Lift = 20\n\
+                  FOR EACH #Place IN #Tray\n\
+                  robot0 G01 X[#Place_current_X] Y[#Place_current_Y] Z[#Place_current_Z + #Lift]\n\
+                  robot0 G01 Z[#Place_current_Z]\n\
+                  ENDFOR\n";
+    rig.run_ok("each", source).await;
+    assert_eq!(
+        rig.sent(),
+        vec![
+            "robot0:G01 X0 Y0 Z-360",
+            "robot0:G01 Z-380",
+            "robot0:G01 X20 Y0 Z-360",
+            "robot0:G01 Z-380",
+            "robot0:G01 X20 Y20 Z-360",
+            "robot0:G01 Z-380",
+        ]
+    );
+    assert_eq!(rig.num("Place"), 2.0);
+}

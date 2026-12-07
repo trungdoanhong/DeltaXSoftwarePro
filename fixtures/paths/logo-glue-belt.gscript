@@ -1,0 +1,129 @@
+; Drawing from logo.svg: 5 strokes, 537 mm
+; Made with Draw from SVG / DXF. Heights and speeds are set once, below; the points are in robot millimetres.
+; Check the heights on your machine, then set #Checked = 1.
+#Checked = 0
+
+#DrawZ = -387        ; height of the tool tip while it draws
+#TravelZ = -377      ; height between strokes
+#DrawF = 40          ; mm/s while drawing
+#TravelF = 120       ; mm/s between strokes
+#JoinF = 20          ; mm/s kept at each point of a stroke: higher is smoother, rougher at corners
+#Belt.X = 0          ; belt speed along X, mm/s
+#Belt.Y = 3          ; belt speed along Y, mm/s
+
+assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
+
+G28                  ; home first
+M205 S[#JoinF]       ; do not stop at every point
+G01 X7.37 Y-3.16 Z[#TravelZ] F[#TravelF]
+; Wait here for the part (a sensor, a picture), then follow it.
+
+; From here the robot follows the belt: the drawing lands on the moving part.
+SYNC (#Belt.X, #Belt.Y, 0)
+
+; stroke 1 of 5
+G01 Z[#DrawZ] F[#DrawF]
+M03 D4
+G01 X6.79 Y-6.03
+G01 X5.21 Y-8.37
+G01 X2.87 Y-9.95
+G01 X0 Y-10.53
+G01 X-2.87 Y-9.95
+G01 X-5.21 Y-8.37
+G01 X-6.79 Y-6.03
+G01 X-7.37 Y-3.16
+G01 X-6.79 Y-0.29
+G01 X-5.21 Y2.05
+G01 X-2.87 Y3.63
+G01 X0 Y4.21
+G01 X2.87 Y3.63
+G01 X5.21 Y2.05
+G01 X6.79 Y-0.29
+G01 X7.37 Y-3.16
+M05
+G01 Z[#TravelZ] F[#TravelF]
+
+; stroke 2 of 5
+G01 X0 Y22.11 F[#TravelF]
+G01 Z[#DrawZ] F[#DrawF]
+M03 D4
+G01 X21.05 Y-14.74
+G01 X-21.05 Y-14.74
+G01 X0 Y22.11
+M05
+G01 Z[#TravelZ] F[#TravelF]
+
+; stroke 3 of 5
+G01 X-13.68 Y14.74 F[#TravelF]
+G01 Z[#DrawZ] F[#DrawF]
+M03 D4
+G01 X-14.18 Y17.2
+G01 X-15.53 Y19.2
+G01 X-17.54 Y20.56
+G01 X-20 Y21.05
+G01 X-22.46 Y20.56
+G01 X-24.47 Y19.2
+G01 X-25.82 Y17.2
+G01 X-26.32 Y14.74
+M05
+G01 Z[#TravelZ] F[#TravelF]
+
+; stroke 4 of 5
+G01 X-34.74 Y29.47 F[#TravelF]
+G01 Z[#DrawZ] F[#DrawF]
+M03 D4
+G01 X34.74 Y29.47
+G01 X36.79 Y29.06
+G01 X38.46 Y27.93
+G01 X39.59 Y26.26
+G01 X40 Y24.21
+G01 X40 Y-24.21
+G01 X39.59 Y-26.26
+G01 X38.46 Y-27.93
+G01 X36.79 Y-29.06
+G01 X34.74 Y-29.47
+G01 X-34.74 Y-29.47
+G01 X-36.79 Y-29.06
+G01 X-38.46 Y-27.93
+G01 X-39.59 Y-26.26
+G01 X-40 Y-24.21
+G01 X-40 Y24.21
+G01 X-39.59 Y26.26
+G01 X-38.46 Y27.93
+G01 X-36.79 Y29.06
+G01 X-34.74 Y29.47
+M05
+G01 Z[#TravelZ] F[#TravelF]
+
+; stroke 5 of 5
+G01 X-31.58 Y-22.11 F[#TravelF]
+G01 Z[#DrawZ] F[#DrawF]
+M03 D4
+G01 X-29.43 Y-19.97
+G01 X-27.27 Y-19.12
+G01 X-25.12 Y-19.26
+G01 X-22.97 Y-20.11
+G01 X-16.51 Y-24.1
+G01 X-14.35 Y-24.95
+G01 X-12.2 Y-25.09
+G01 X-10.05 Y-24.24
+G01 X-4.51 Y-18.24
+G01 X-1.13 Y-15.66
+G01 X2.26 Y-14.37
+G01 X5.64 Y-14.37
+G01 X9.02 Y-15.66
+G01 X12.41 Y-18.24
+G01 X17.76 Y-24.08
+G01 X19.74 Y-24.74
+G01 X21.71 Y-24.08
+G01 X25.66 Y-20.13
+G01 X27.63 Y-19.47
+G01 X29.61 Y-20.13
+G01 X31.58 Y-22.11
+M05
+G01 Z[#TravelZ] F[#TravelF]
+
+SYNC OFF             ; stop following the belt
+G01 Z[#TravelZ]      ; the tool is up for certain
+M205 S20             ; the usual start/end speed again
+logMessage("Drawing done")

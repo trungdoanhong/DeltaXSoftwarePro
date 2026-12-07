@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="60mm" viewBox="0 0 160 120">
+  <!-- Test drawing for the path tools: a frame, a triangle, a circle, a wave and an arc. -->
+  <defs>
+    <circle id="unused" cx="0" cy="0" r="500"/>
+  </defs>
+  <rect x="4" y="4" width="152" height="112" rx="10"/>
+  <g transform="translate(80 62)">
+    <polygon points="0,-44 40,26 -40,26"/>
+    <circle cx="0" cy="4" r="14"/>
+    <path d="M-60 40 C-45 20 -30 60 -15 40 S15 20 30 40 q7.5 10 15 0 t15 0"/>
+    <path d="M-50-30a12 12 0 1 1 24 0"/>
+  </g>
+  <text x="10" y="110">Delta X</text>
+</svg>

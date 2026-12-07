@@ -57,7 +57,7 @@ function tokenize(text: string): Token[] {
       tokens.push({ kind: "str", text: text.slice(i + 1, end) });
       i = end + 1;
       continue;
-    } else if ((m = /^#([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)/.exec(rest))) {
+    } else if ((m = /^#([A-Za-z_][A-Za-z0-9_]*(?:\.(?:#[A-Za-z_][A-Za-z0-9_]*|[A-Za-z0-9_]+))*)/.exec(rest))) {
       tokens.push({ kind: "var", text: m[1] });
     } else if ((m = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*/.exec(rest))) {
       const upper = m[0].toUpperCase();

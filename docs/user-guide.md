@@ -289,6 +289,89 @@ on a Delta X 2 and a Delta X 3):
 
 The **Glue on a moving belt** example (offered with the other examples) does exactly this.
 
+### A tray or pallet
+
+A tray is a grid of places. You do not write the formula: teach three corners and the app
+makes the list of every place.
+
+1. Jog the tool to three corners of the tray and save each as a taught point (section 5):
+   the **first place** (row 1, column 1), the **end of the first row** (row 1, last column)
+   and the **start of the last row** (last row, column 1).
+2. Open **Tray / pallet…** (the **+** in the Program panel, or the command palette).
+3. Choose the three points, type the rows and columns, and choose the order: **Row by row**
+   or **Back and forth**. The picture numbers the places in the order they are visited and
+   shows the spacing; a warning tells you when a place, or the lift above it, is outside the
+   robot's reach.
+4. Press one of:
+   - **Save the list**: the places become the project variable `#Tray` (or the name you
+     gave), a list of points you can see in the Variables panel.
+   - **Save and add the loop**: also adds the loop below the cursor of the open program.
+   - **Save and make a program**: also makes a new program that homes and visits every
+     place.
+
+The loop the app writes:
+
+```gcode
+; Tray #Tray: 4 rows x 6 columns = 24 places
+#Lift = 20           ; mm above a place while travelling
+FOR EACH #Place IN #Tray
+    G01 X[#Place_current_X] Y[#Place_current_Y] Z[#Place_current_Z + #Lift] F[#Speed]
+    G01 Z[#Place_current_Z]
+    ; the tool is at the place: pick or put the part here
+    G01 Z[#Place_current_Z + #Lift]
+ENDFOR
+```
+
+- The tray may be tilted or turned: the places follow the three corners, in X, Y and Z.
+- `FOR EACH #Place IN #Tray` sets `#Place` to the number of the place, counted from 0, and
+  `#Place_current_X`, `_Y`, `_Z` to its position.
+- To read one place by its number, use a counter: `#Tray.#N.X` is the X of place `#N`
+  (`#Tray.0.X` is the first, `#Tray.Count` is how many there are). This is how a program
+  continues a tray that is half full: keep the next number in a project variable.
+- The list is a copy of the corners at the time you made it. **When the tray moves, teach
+  the corners again and make the list again** under the same name; the programs stay as
+  they are.
+- A new program starts with `#Checked = 0` and stops at once with a message. Check the
+  places and the lift on your machine, then set `#Checked = 1`.
+
+### Drawing from an SVG or DXF file
+
+**Draw from SVG / DXF…** (the **+** in the Program panel, or the command palette) turns a
+drawing into a program of straight moves: for a pen, a glue valve or a laser.
+
+1. Choose the file. The app reads lines, polylines, rectangles, circles, ellipses, arcs and
+   curves. **Text, pictures, reused shapes (`<use>`) and DXF blocks are left out**, and the
+   dialog says how many: turn text into outlines and explode blocks in the drawing program
+   first. A DXF file must be in text (ASCII) form.
+2. **On the table**: the width in mm (the height follows; *Use this size* takes the size
+   the file gives), where the centre goes, and a turn in degrees. The picture shows the
+   drawing inside the robot's reach, seen from above.
+3. **Detail**: curves are cut into straight moves that stay this close to the drawing.
+   Smaller is finer and makes a longer program (the limit is 6000 points).
+4. **Heights and speeds**: the height of the tool tip while it draws (jog the tool down to
+   the surface and press *Use the robot's height now*), the lift between strokes, and the
+   two speeds.
+5. **Tool**: *Always on* for a pen, or *On for each stroke* to switch the robot's tool on at
+   the start of every stroke and off at its end (a glue valve, a laser).
+6. Press **Make the program**.
+
+The program is plain GScript you can read and change. The heights and speeds are variables
+at its top (`#DrawZ`, `#TravelZ`, `#DrawF`, `#TravelF`), so you change them in one place.
+It lowers the start/end speed (`M205`) for the drawing so the robot does not stop at every
+point, and puts the usual value back at the end (see *Moving smoothly through many points*).
+Like the tray program it starts with `#Checked = 0`.
+
+**On a moving belt:** tick **The part moves on a belt** and give the belt speed along X and
+Y. The program then draws inside `SYNC (…)` … `SYNC OFF`, so the drawing lands on the moving
+part (see *Working on a moving conveyor*). Put your own wait for the part where the comment
+says so. The dialog checks the reach where the drawing is written, not along the belt: the
+robot must also reach as far as the part travels while it is drawn, and the dialog tells you
+that distance.
+
+Strokes are ordered so that the moves between them are short. The time shown is an
+estimate. Units: an SVG with a size in mm, cm or inches and a DXF with its units set are
+read at their real size; otherwise set the width yourself.
+
 **Try every new program on a simulator first**, then on the real robot at a low speed (a low `F`,
 or the speed limit on) and with nothing under the tool.
 
@@ -337,6 +420,21 @@ The dot is the tool. It is blue when the position is known, amber when it has no
 confirmed since the last home, and red if it is outside the area. Diamonds are taught
 points; hover one to see its coordinates. Near the top edge of the band the arms may reach a
 little less than the drawing shows.
+
+With **Path** on (the button at the top of the panel), the view also draws:
+
+- **the path of the program that is open in the Program panel**: moves at the working
+  height as solid lines, moves above it (travel) as dashed lines. It is drawn from the
+  program text, before anything runs, so you can see where a tray loop or a drawing will go
+  and whether it stays inside the reach;
+- **the places of the project's lists of points** (a tray made with *Tray / pallet*, a
+  list filled by Vision) as small circles.
+
+The view reads straight moves (`G00`, `G01`) with numbers, with variables the program sets
+itself, with project variables, and `FOR` and `FOR EACH` loops over known values. Moves
+that use values known only while the program runs (a part found by the camera, a signal),
+and arcs, are not drawn; the note under the view says how many. The path is a drawing of
+the text, not of what the robot did.
 
 ---
 

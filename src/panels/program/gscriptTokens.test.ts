@@ -45,6 +45,14 @@ describe("tokenizeLine", () => {
     ]);
   });
 
+  it("reads an item of a list taken by a counter as one variable", () => {
+    expect(parts("#X = #Tray.#N.X")).toEqual([
+      ["#X", "variable"],
+      ["=", "operator"],
+      ["#Tray.#N.X", "variable"],
+    ]);
+  });
+
   it("knows keywords in any case, and what follows them", () => {
     expect(parts("if #a >= 2 then jump again")).toEqual([
       ["if", "keyword"],

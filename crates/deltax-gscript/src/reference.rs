@@ -44,7 +44,7 @@ const KEYWORDS: [(&str, &str, &str, &str); 30] = [
     (
         "EACH",
         "FOR EACH #item IN #List",
-        "Repeat a block for every element of a list (#List.0, #List.1, …) that has an X value.",
+        "Repeat a block for every element of a list (#List.0, #List.1, …) that has an X value. #item is the number of the element, from 0; its values are #item_current_X, _Y, _Z. Any element is read with a counter as #List.#Index.X.",
         "FOR EACH #Part IN #Parts\n    logMessage(#Part_current_X)\nENDFOR",
     ),
     (

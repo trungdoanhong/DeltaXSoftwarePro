@@ -49,7 +49,8 @@ const BLOCK_MIDDLES = new Set(["ELIF", "ELSE", "CASE", "DEFAULT"]);
 const DEVICE_WORD = /^(?:robot|conveyor|encoder|slider|device)\d+$/i;
 const WORD = /^[A-Za-z_][A-Za-z0-9_]*/;
 const NUMBER = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/;
-const VARIABLE = /^#[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*/;
+/** A name; after a dot a part may be a variable of its own (`#Tray.#N.X`). */
+const VARIABLE = /^#[A-Za-z_][A-Za-z0-9_]*(?:\.(?:#[A-Za-z_][A-Za-z0-9_]*|[A-Za-z0-9_]+))*/;
 const OPERATOR = /^(?:==|!=|<=|>=|&&|\|\||[-+*/%<>=!,:])/;
 /** A G-code parameter: one letter, then a value, an expression, a variable or nothing. */
 const PARAM = /^([A-Za-z])(?=[-+.\d[#]|\s|$)/;

@@ -1,0 +1,21 @@
+; Goes to every place of the tray #Tray, one after the other.
+; The list was made with Tray / pallet from three taught corners: make it again when the tray moves.
+; Check the places and the lift on your machine, then set #Checked = 1.
+#Checked = 0
+
+#Speed = 100         ; mm/s
+
+assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
+
+G28                  ; home first
+
+; Tray #Tray: 4 rows x 6 columns = 24 places
+#Lift = 20           ; mm above a place while travelling
+FOR EACH #Place IN #Tray
+    G01 X[#Place_current_X] Y[#Place_current_Y] Z[#Place_current_Z + #Lift] F[#Speed]
+    G01 Z[#Place_current_Z]
+    ; the tool is at the place: pick or put the part here
+    G01 Z[#Place_current_Z + #Lift]
+ENDFOR
+
+logMessage("Tray done")

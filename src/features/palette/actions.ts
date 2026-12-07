@@ -11,6 +11,7 @@ import { useApp } from "../../store/app";
 import { ui, useUi, type SettingsSection } from "../../store/ui";
 import { registerAction } from "../../workspace/actions";
 import { listPanels } from "../../workspace/panels";
+import { pathsUi } from "../paths/pathsUi";
 import { openProjectFromDisk, projectUi, revealProjectFolder } from "../project/projectActions";
 import { patchSettings } from "../settings/settingsStore";
 import { STOP_SHORTCUT, stopEverything } from "../stop/stop";
@@ -75,6 +76,21 @@ function registerShellActions() {
     groupKey: GROUP.project,
     keywords: ["operator", "products", "pin", "vận hành", "sản phẩm"],
     run: () => operatorSetupUi.open(),
+  });
+
+  registerAction({
+    id: "paths.tray",
+    titleKey: "palette.paths.tray",
+    groupKey: GROUP.project,
+    keywords: ["tray", "pallet", "grid", "rows", "columns", "khay", "hàng", "cột"],
+    run: () => pathsUi.open("tray"),
+  });
+  registerAction({
+    id: "paths.drawing",
+    titleKey: "palette.paths.draw",
+    groupKey: GROUP.project,
+    keywords: ["svg", "dxf", "draw", "drawing", "glue", "logo", "import", "vẽ", "bản vẽ", "keo"],
+    run: () => pathsUi.open("drawing"),
   });
 
   registerAction({

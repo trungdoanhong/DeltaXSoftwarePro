@@ -222,7 +222,22 @@ fn is_name(text: &str) -> bool {
         Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
         _ => return false,
     }
-    chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+    // After a dot a part may be a variable of its own: `#Tray.#N.X` is item `#N` of `#Tray`.
+    let mut previous = ' ';
+    let mut index_start = false;
+    for c in chars {
+        let ok = match c {
+            '#' => previous == '.',
+            _ if index_start => c.is_ascii_alphabetic() || c == '_',
+            _ => c.is_ascii_alphanumeric() || c == '_' || c == '.',
+        };
+        if !ok {
+            return false;
+        }
+        index_start = c == '#';
+        previous = c;
+    }
+    !index_start
 }
 
 /// `#?name(...)`: the function name when the text has that shape.
@@ -599,6 +614,34 @@ mod tests {
             Err(Halt::Error(message)) => Err(message),
             Err(_) => Err("halt".into()),
         }
+    }
+
+    #[test]
+    fn a_name_may_take_an_item_by_a_variable() {
+        for name in [
+            "#A",
+            "A.B",
+            "#Tray.#N.X",
+            "#Tray.#N",
+            "#Tray.#Row_1.X",
+            "Tray.#N.X",
+            "#a.3.x",
+        ] {
+            assert!(is_name(name), "{name}");
+        }
+        for name in [
+            "#Tray.#",
+            "#Tray.#3.X",
+            "#Tray#N",
+            "#Tray.##N",
+            "#Tray.#N#",
+            "#",
+            "#.A",
+            "3A",
+        ] {
+            assert!(!is_name(name), "{name}");
+        }
+        assert!(matches!(parse("#Tray.#N.X + 1"), Expr::Binary { .. }));
     }
 
     #[tokio::test]

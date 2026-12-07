@@ -14,6 +14,7 @@ import {
   IconMapPinPlus,
   IconPointer,
   IconRadar2,
+  IconRoute,
   IconTextPlus,
   IconX,
 } from "@tabler/icons-react";
@@ -31,6 +32,8 @@ import { api } from "../../api";
 import type { DeviceInfo, Workspace } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
 import { formatCoord, formatPlain } from "../../components/format";
+import { PathLayer, PathNote, usePathView, type PathView } from "../../features/paths/PathLayer";
+import { pathsUi, usePathsUi } from "../../features/paths/pathsUi";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { useT } from "../../i18n";
 import { useApp, useDevices, useProfile } from "../../store/app";
@@ -112,6 +115,8 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const connected = device.connection === "connected";
   const pos = connected ? (robot?.position ?? null) : null;
   const actions = useDeviceActions(id);
+  const showPath = usePathsUi((s) => s.show);
+  const pathView = usePathView(showPath && ws != null);
 
   // Draw as wide as the panel, within reason.
   const root = useRef<HTMLDivElement>(null);
@@ -435,6 +440,18 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
         {ws ? (
           <button
             type="button"
+            className={`btn sm wsv-mouse${showPath ? " is-on" : ""}`}
+            aria-pressed={showPath}
+            title={t("paths.view.toggle.hint")}
+            onClick={() => pathsUi.setShow(!showPath)}
+          >
+            <IconRoute size={15} aria-hidden />
+            {t("paths.view.toggle")}
+          </button>
+        ) : null}
+        {ws ? (
+          <button
+            type="button"
             className={`btn sm wsv-mouse${mouse ? " is-on" : ""}`}
             aria-pressed={mouse}
             title={t("workspace.mouse.hint")}
@@ -524,8 +541,9 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
 
       {ws ? (
         <>
-          <TopView ws={ws} size={width} pos={pos} trusted={robot?.positionTrusted ?? false} points={points} pointer={pointer} />
-          <SideView ws={ws} width={width} pos={pos} trusted={robot?.positionTrusted ?? false} points={points} pointer={pointer} />
+          <TopView ws={ws} size={width} pos={pos} trusted={robot?.positionTrusted ?? false} points={points} pointer={pointer} path={showPath ? pathView : null} />
+          <SideView ws={ws} width={width} pos={pos} trusted={robot?.positionTrusted ?? false} points={points} pointer={pointer} path={showPath ? pathView : null} />
+          {showPath ? <PathNote view={pathView} /> : null}
           <p className="wsv-note">
             {t("workspace.note", {
               radius: formatPlain(ws.radius),
@@ -556,6 +574,8 @@ interface ViewProps {
   trusted: boolean;
   points: TaughtPoint[];
   pointer: Pointer;
+  /** The open program's path and the lists of places; null when they are switched off. */
+  path: PathView | null;
 }
 
 function Marks({ box, points, pick }: { box: Box; points: TaughtPoint[]; pick: (p: TaughtPoint) => [number, number] }) {
@@ -634,7 +654,7 @@ function Ghost({ view, box, pos, pointer }: { view: View; box: Box; pos: Xyz | n
   );
 }
 
-function TopView({ ws, size, pos, trusted, points, pointer }: ViewProps & { size: number }) {
+function TopView({ ws, size, pos, trusted, points, pointer, path }: ViewProps & { size: number }) {
   const t = useT();
   const box = topBox(ws, size);
   const [cx, cy] = box.at(0, 0);
@@ -655,6 +675,7 @@ function TopView({ ws, size, pos, trusted, points, pointer }: ViewProps & { size
         <text x={cx + 4} y={cy - ws.radius * box.scale + 10} className="wsv-label">
           +Y
         </text>
+        {path ? <PathLayer box={box} view={path} pick={(p) => [p.x, p.y]} /> : null}
         <Marks box={box} points={points} pick={(p) => [p.point.x, p.point.y]} />
         {pos ? <Tool box={box} h={pos.x} v={pos.y} out={out} trusted={trusted} /> : null}
         <Ghost view="top" box={box} pos={pos} pointer={pointer} />
@@ -663,7 +684,7 @@ function TopView({ ws, size, pos, trusted, points, pointer }: ViewProps & { size
   );
 }
 
-function SideView({ ws, width, pos, trusted, points, pointer }: ViewProps & { width: number }) {
+function SideView({ ws, width, pos, trusted, points, pointer, path }: ViewProps & { width: number }) {
   const t = useT();
   const box = sideBox(ws, width);
   const [x0, yTop] = box.at(-ws.radius, ws.zMax);
@@ -681,6 +702,7 @@ function SideView({ ws, width, pos, trusted, points, pointer }: ViewProps & { wi
         <text x={x0 + 3} y={yBottom - 4} className="wsv-label">
           Z{formatCoord(ws.zMin)}
         </text>
+        {path ? <PathLayer box={box} view={path} pick={(p) => [p.x, p.z]} /> : null}
         <Marks box={box} points={points} pick={(p) => [p.point.x, p.point.z]} />
         {pos ? <Tool box={box} h={pos.x} v={pos.z} out={out} trusted={trusted} /> : null}
         <Ghost view="side" box={box} pos={pos} pointer={pointer} />

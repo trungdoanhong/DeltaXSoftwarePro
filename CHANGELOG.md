@@ -45,6 +45,18 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 - Settings → AI control: **Copy the install prompt**. Sent to an AI assistant (Claude Code,
   Codex, Claude Desktop, Cursor, Gemini CLI…), it makes the assistant add the app's MCP
   server to itself and check the connection; nothing secret is in it.
+- **Tray / pallet** (the + of the Program panel, or the command palette): choose three
+  taught corners, give rows and columns and the order (row by row, or back and forth). The
+  app saves the list of every place as a project variable and writes the `FOR EACH` loop, or
+  a whole program, that visits them. The tray may be tilted or turned.
+- **Draw from SVG / DXF**: turns the lines and curves of a drawing into a GScript program of
+  straight moves for a pen, a glue valve or a laser, with the size, place, turn, detail,
+  heights and speeds you give, a preview inside the robot's reach, and optionally `SYNC` for
+  a part on a moving belt. Text, pictures, reused shapes and blocks are left out and counted.
+- **Path in the Workspace view**: the moves of the open program (work moves solid, travel
+  dashed) and the places of the project's lists, drawn from the program text before it runs.
+- GScript: an item of a list can be read by a counter, `#Tray.#N.X`. An item past the end of
+  a list is named in the error with the size of the list.
 
 ### Changed
 

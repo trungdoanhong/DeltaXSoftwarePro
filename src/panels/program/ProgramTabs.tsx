@@ -5,6 +5,8 @@
 import {
   IconDots,
   IconFileImport,
+  IconFileVector,
+  IconGridDots,
   IconPencil,
   IconPlus,
   IconSearch,
@@ -15,6 +17,7 @@ import {
 } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import type { ProgramId, ProgramMeta, WorkerInfo } from "../../api/types";
+import { pathsUi } from "../../features/paths/pathsUi";
 import { useT } from "../../i18n";
 import { EXAMPLES, type ExampleId } from "./examples";
 import { PopMenu, type MenuItem } from "./Overlays";
@@ -110,6 +113,8 @@ export function ProgramTabs(props: Props) {
     items.push(
       { id: "new", label: t("program.new"), icon: <IconPlus size={15} />, run: props.onNew },
       { id: "import", label: t("program.import"), icon: <IconFileImport size={15} />, run: props.onImport },
+      { id: "tray", label: t("paths.menu.tray"), icon: <IconGridDots size={15} />, separated: true, run: () => pathsUi.open("tray") },
+      { id: "drawing", label: t("paths.menu.draw"), icon: <IconFileVector size={15} />, run: () => pathsUi.open("drawing") },
     );
     props.closed.forEach((meta, index) => {
       items.push({

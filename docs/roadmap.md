@@ -39,7 +39,8 @@ Stage 6 is not only at the end: the test session of every stage collects part of
 |---|---|
 | 1. Production data | Built (2026-12-07). Checked with simulated devices: two products and Run project, a device fault, a restart, the CSV export. **Not tried on a real machine yet.** |
 | 2. Line connection | Built (2026-12-07). Checked in the tests with a Modbus TCP server and client on this computer and the robot simulators: a PLC runs, stops and homes the cell and chooses the product; a program waits for a PLC signal, "picks" and reports the count; Start / Stop buttons and the emergency stop on an I/O signal and on a robot input; a barcode reader and a scale line. The screens were looked at with the mock backend. **Not tried yet: a real PLC, a real I/O module, Modbus RTU on a real serial line, a real barcode reader or scale, real buttons.** |
-| 3 – 6 | Not started. |
+| 3. Path tools | Built (2026-12-07). Checked in the tests with the simulated Delta X 3: a 4×6 tray made by the app is visited place by place; an SVG logo and a DXF plate made by the app are drawn; a drawing on a moving belt follows it with `SYNC` and lets go. The two dialogs and the path in the Workspace view were looked at with the mock backend (light, dark, narrow window). **Not tried yet: a tray and a drawing on a real robot, a real pen, glue valve or laser, a real belt, large SVG / DXF files from real drawing programs.** |
+| 4 – 6 | Not started. |
 
 What stage 1 decided, for the stages after it:
 
