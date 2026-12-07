@@ -1401,6 +1401,150 @@ pub struct OperatorInput {
     pub step: Option<f64>,
 }
 
+// ───────────────────────────── Production ─────────────────────────────
+
+/// Where a command to run or stop the cell came from. Every door calls the same commands;
+/// the journal keeps which one it was.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Door {
+    /// The operator screen.
+    Operator,
+    /// The workbench: Run project, STOP.
+    App,
+    /// An AI client through MCP.
+    Ai,
+    /// A remote client (reserved).
+    Remote,
+    /// The app itself: the project or the app was closed.
+    System,
+}
+
+impl From<&CommandOrigin> for Door {
+    fn from(origin: &CommandOrigin) -> Self {
+        match origin {
+            CommandOrigin::Manual | CommandOrigin::Script { .. } => Door::App,
+            CommandOrigin::Mcp => Door::Ai,
+            CommandOrigin::Api => Door::Remote,
+            CommandOrigin::System => Door::System,
+        }
+    }
+}
+
+/// How a run ended.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RunEnd {
+    /// Every program reached its end.
+    Finished,
+    /// Someone stopped its programs (Stop).
+    Stopped,
+    /// STOP: every device and program was halted.
+    Halted,
+    /// A script error stopped a program.
+    Failed,
+    /// A device fault stopped the cell.
+    Fault,
+    /// The project or the app was closed while it ran.
+    Interrupted,
+}
+
+/// What the project counts and when its shifts start. Chosen by the engineer.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProductionSetup {
+    /// The number variable the programs raise for every part made (without the `#`).
+    /// `None`: runs are timed but not counted.
+    pub count_var: Option<String>,
+    /// When each shift starts, in minutes after midnight, in order. Empty: no shifts.
+    pub shifts: Vec<u16>,
+}
+
+/// One **Run** of the cell (Run on the operator screen, or Run project), from the journal.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionRun {
+    pub id: u64,
+    /// Id of the product made; `None`: the project's start list.
+    pub product: Option<String>,
+    /// The product's name when the run started; empty without a product.
+    pub name: String,
+    pub programs: Vec<ProgramId>,
+    /// Who started it.
+    pub door: Door,
+    pub started_at: u64,
+    /// `None` while it runs.
+    pub ended_at: Option<u64>,
+    pub end: Option<RunEnd>,
+    /// Who stopped it, when someone did and the core knows who.
+    pub ended_by: Option<Door>,
+    /// Parts counted over the whole run; `None`: the project counted nothing then.
+    pub count: Option<f64>,
+    /// The part of `count` made inside the report's period.
+    pub count_in_range: Option<f64>,
+    /// Why it ended in `failed` or `fault`.
+    pub message: Option<String>,
+}
+
+/// One fault of the cell, from the journal.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionFault {
+    pub at: u64,
+    /// The error code, as in [`ErrorCode`] (`timeout`, `disconnected`, …).
+    pub code: String,
+    pub message: String,
+    pub device: Option<DeviceId>,
+    pub program: Option<ProgramId>,
+    /// The run it stopped.
+    pub run: Option<u64>,
+    /// When the operator reset it; `None`: not yet.
+    pub reset_at: Option<u64>,
+}
+
+/// Totals of a period, for one product or for everything.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionTotal {
+    pub product: Option<String>,
+    pub name: String,
+    /// Runs that were running at some time in the period.
+    pub runs: u32,
+    /// Time programs ran inside the period, ms.
+    pub run_ms: u64,
+    /// Parts counted inside the period; `None`: nothing was counted.
+    pub count: Option<f64>,
+    /// Faults raised inside the period.
+    pub faults: u32,
+    /// Time from those faults to their reset (to now for one not reset), ms.
+    pub fault_ms: u64,
+}
+
+/// What the cell did between `from` (included) and `to` (excluded).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionReport {
+    pub from: u64,
+    pub to: u64,
+    pub total: ProductionTotal,
+    /// One line per product made in the period, in the order they were first made.
+    pub products: Vec<ProductionTotal>,
+    /// Newest first.
+    pub runs: Vec<ProductionRun>,
+    /// Newest first.
+    pub faults: Vec<ProductionFault>,
+    /// `runs` or `faults` was cut to its newest entries; the totals count everything.
+    pub truncated: bool,
+}
+
+/// Which table an export writes.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ProductionTable {
+    Runs,
+    Faults,
+}
+
 // ───────────────────────────── Legacy import ─────────────────────────────
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

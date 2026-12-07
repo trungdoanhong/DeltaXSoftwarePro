@@ -986,9 +986,66 @@ workbench. The device list shows each device: ready, needs Home, connecting or c
 
 The lock at the top right leaves the operator screen (after the PIN, if one is set).
 
+When production is counted (next section), the screen also shows the totals of the shift, or
+of today when the project has no shifts: parts made, running time and faults.
+
 ---
 
-## 11. Projects
+## 11. Production: what the cell made
+
+The app keeps a journal of the cell in the project: every **Run**, what it made, how many,
+how it ended, and every fault. It is kept when the app closes, and after a power cut too.
+
+**+ Add panel → Production** shows it:
+
+- **Period**: this shift, today, yesterday, the last 7 or 30 days.
+- **Totals**: parts made, running time, faults (with the time from each fault to its reset).
+- **By product**: the same numbers for each product of the operator screen.
+- **Runs**: when each run started, the product, the parts, the running time, how it ended and
+  where it was started from.
+- **Faults**: when, what, on which device and program, and how long until it was reset.
+
+**CSV** above a table saves it as a file for a spreadsheet. The file has every line of the
+period, with times on this computer's clock.
+
+### What counts as a run
+
+A run is the cell started as a whole: **Run** on the operator screen, or **Run project**. It
+ends when the last of its programs stops. A single program started from the editor is a
+test: it is not written down.
+
+| A run ended as | Meaning |
+|---|---|
+| Finished | Every program reached its end. |
+| Stopped | Someone stopped its programs. The journal says from where when it knows. |
+| STOP pressed | STOP (or Esc) halted every device and program. |
+| Script error | A program stopped on an error in the script. |
+| Fault | A device fault stopped the cell (no answer, connection lost). |
+| App closed | The project or the app was closed while it ran. |
+
+### Setting it up (engineer)
+
+The gear at the top right of the Production panel:
+
+- **Variable that counts parts**: a number variable your programs raise by one for every
+  part made, for example `#made = #made + 1`. A run counts what the variable rises by while
+  it runs, so a program that starts again at 0 loses nothing. Without it, runs are timed but
+  not counted.
+- **Shifts**: when each shift starts. A shift lasts until the next one starts; a night shift
+  may run over midnight. Without shifts, totals are per day.
+- **Clear history…**: starts the history over, for example after trial runs. The journal so
+  far is kept in the project folder as `.production.old.jsonl`.
+
+A run that goes on from one shift into the next is split between them: each shift gets the
+running time and the parts made inside it (to the minute).
+
+The setup (`production.json`) travels with the project. The journal itself
+(`.production.jsonl`) stays on this computer: a project file opened on another cell starts
+with an empty history.
+
+---
+
+## 12. Projects
 
 - **Start screen**: the open project (what is in it, rename), **New project**, **Open
   folder…**, **Open project file…** and the other recent projects.
@@ -1002,7 +1059,7 @@ The lock at the top right leaves the operator screen (after the PIN, if one is s
 
 ---
 
-## 12. Settings
+## 13. Settings
 
 Open **Settings** with the gear at the top right.
 
@@ -1019,7 +1076,7 @@ or a program runs, because the app restarts.
 
 ---
 
-## 13. AI control
+## 14. AI control
 
 The app can let an AI assistant (such as Claude) look at your devices, programs and logs,
 and, if you allow it, act.
@@ -1039,7 +1096,7 @@ never change its own access. The speed limit applies to it too.
 
 ---
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 | What you see | What to try |
 |---|---|

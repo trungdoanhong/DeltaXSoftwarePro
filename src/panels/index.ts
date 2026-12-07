@@ -1,10 +1,11 @@
 // Registers the built-in panels. Import this once (main.tsx) before rendering.
 // OWNER: lead (contract). Each panel's folder belongs to the agent named below.
 
-import { IconAdjustmentsHorizontal, IconCode, IconEye, IconRadar2, IconTerminal2, IconVariable } from "@tabler/icons-react";
+import { IconAdjustmentsHorizontal, IconChartBar, IconCode, IconEye, IconRadar2, IconTerminal2, IconVariable } from "@tabler/icons-react";
 import { registerPanel } from "../workspace/panels";
 import { ConsolePanel } from "./console/ConsolePanel"; // ui-core
 import { ControlPanel } from "./control/ControlPanel"; // ui-core
+import { ProductionPanel } from "./production/ProductionPanel"; // ui-production
 import { ProgramPanel } from "./program/ProgramPanel"; // ui-program
 import { VariablesPanel } from "./variables/VariablesPanel"; // ui-program
 import { VisionPanel } from "./vision/VisionPanel"; // ui-vision
@@ -58,5 +59,14 @@ registerPanel({
   component: VisionPanel,
   defaultPosition: "center",
   // One click away under "+ Add panel": not every cell has a camera.
+  defaultOpen: false,
+});
+registerPanel({
+  id: "production",
+  titleKey: "panel.production.title",
+  icon: IconChartBar,
+  component: ProductionPanel,
+  defaultPosition: "center",
+  // One click away under "+ Add panel": numbers matter once the cell runs for real.
   defaultOpen: false,
 });

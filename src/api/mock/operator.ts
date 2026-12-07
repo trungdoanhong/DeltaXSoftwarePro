@@ -3,6 +3,7 @@
 // OWNER: ui-operator.
 
 import type { OperatorInput, OperatorSetup, ProgramMeta } from "../types";
+import { noteRunStarted, noteStop } from "./production";
 import { programsMock } from "./programs";
 import { readJson, writeJson } from "./project/storage";
 import { db, fail, type OperatorApi } from "./state";
@@ -171,11 +172,15 @@ export const operatorMock: OperatorApi = {
     }
     const started = [];
     for (const meta of list) started.push(await programsMock.runProgram(meta.id));
+    const { setup } = load();
+    const product = setup.products.find((p) => p.id === setup.product);
+    noteRunStarted(product ? { id: product.id, name: product.name } : null, list.map((p) => p.id), "operator");
     return started;
   },
 
   async operatorStop() {
     const { list } = await runList();
+    noteStop(list.map((p) => p.id), "operator", false);
     for (const meta of list) if (running(meta.id)) await programsMock.stopProgram(meta.id);
   },
 

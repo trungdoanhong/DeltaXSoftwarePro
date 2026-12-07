@@ -15,6 +15,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   show, values the operator may change within limits, a camera picture and the programs'
   messages. Optional: open it when the app starts, and a PIN to leave it. Set it up with
   **Operator → Set up operator screen…**; saved in the project. AI control cannot use it.
+- **Production panel** (+ Add panel → Production): the app now keeps a journal of the cell in
+  the project — every Run (product, start, end, parts, how it ended, where it was started
+  from) and every fault with the time until its reset. The panel shows totals for the shift,
+  the day or the last 7 or 30 days, a line per product, and saves the runs or the faults as a
+  CSV file. Set the variable that counts parts and the shift start times with the gear in
+  the panel. The journal survives a restart and a power cut.
+- The operator screen shows the totals of the shift (or of today): parts, running time,
+  faults.
 - Settings → AI control: **Copy the install prompt**. Sent to an AI assistant (Claude Code,
   Codex, Claude Desktop, Cursor, Gemini CLI…), it makes the assistant add the app's MCP
   server to itself and check the connection; nothing secret is in it.

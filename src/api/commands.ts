@@ -40,6 +40,9 @@ import type {
   OperatorSetup,
   PortInfo,
   ProbeResult,
+  ProductionReport,
+  ProductionSetup,
+  ProductionTable,
   ProfileInfo,
   ProgramDoc,
   ProgramId,
@@ -190,6 +193,17 @@ export interface Api {
   operatorStop(): Promise<void>;
   /** Change one of the values the operator may change, within its limits. */
   operatorSetValue(variable: string, value: number): Promise<void>;
+
+  // ── production (the journal of runs and faults, kept in the project) ──
+  productionSetup(): Promise<ProductionSetup>;
+  /** What is counted and when shifts start. */
+  setProductionSetup(setup: ProductionSetup): Promise<ProductionSetup>;
+  /** What the cell did between `from` (included) and `to` (excluded), ms since the epoch. */
+  productionReport(from: number, to: number): Promise<ProductionReport>;
+  /** Save one table of that period as a CSV file; times at `utcOffsetMin` minutes from UTC. */
+  exportProduction(dest: string, table: ProductionTable, from: number, to: number, utcOffsetMin: number): Promise<void>;
+  /** Start the history over (only from the app; refused with `busy` while the cell runs). */
+  clearProduction(): Promise<void>;
 
   // ── variables ──
   listVars(prefix?: string): Promise<VarEntry[]>;
@@ -385,6 +399,13 @@ export const api: Api = {
   operatorRun: () => invoke("operator_run"),
   operatorStop: () => invoke("operator_stop"),
   operatorSetValue: (variable, value) => invoke("operator_set_value", { var: variable, value }),
+
+  productionSetup: () => invoke("production_setup"),
+  setProductionSetup: (setup) => invoke("set_production_setup", { setup }),
+  productionReport: (from, to) => invoke("production_report", { from, to }),
+  exportProduction: (dest, table, from, to, utcOffsetMin) =>
+    invoke("export_production", { dest, table, from, to, utcOffsetMin }),
+  clearProduction: () => invoke("clear_production"),
 
   listVars: (prefix) => invoke("list_vars", { prefix: prefix ?? null }),
   setVar: (name, value, persistent) => invoke("set_var", { name, value, persistent }),

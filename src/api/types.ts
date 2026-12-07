@@ -716,6 +716,91 @@ export interface OperatorInput {
   step: number | null;
 }
 
+// ───────────── production ─────────────
+
+/** Where a command to run or stop the cell came from. */
+export type Door = "operator" | "app" | "ai" | "remote" | "system";
+
+/** How a run ended. `halted`: STOP; `failed`: a script error; `interrupted`: the project
+ * or the app was closed while it ran. */
+export type RunEnd = "finished" | "stopped" | "halted" | "failed" | "fault" | "interrupted";
+
+/** What the project counts and when its shifts start (`production.json`). */
+export interface ProductionSetup {
+  /** The number variable the programs raise for every part (without `#`); null: no count. */
+  countVar: string | null;
+  /** Shift starts in minutes after midnight, in order; empty: no shifts. */
+  shifts: number[];
+}
+
+/** One Run of the cell (Run on the operator screen, or Run project). */
+export interface ProductionRun {
+  id: number;
+  /** Id of the product made; null: the project's start list. */
+  product: string | null;
+  /** The product's name when the run started; empty without a product. */
+  name: string;
+  programs: ProgramId[];
+  /** Who started it. */
+  door: Door;
+  startedAt: number;
+  /** null while it runs. */
+  endedAt: number | null;
+  end: RunEnd | null;
+  /** Who stopped it, when someone did and the core knows who. */
+  endedBy: Door | null;
+  /** Parts counted over the whole run; null: nothing was counted then. */
+  count: number | null;
+  /** The part of `count` made inside the report's period. */
+  countInRange: number | null;
+  /** Why it ended in `failed` or `fault`. */
+  message: string | null;
+}
+
+export interface ProductionFault {
+  at: number;
+  /** An ErrorCode (`timeout`, `disconnected`, …). */
+  code: string;
+  message: string;
+  device: DeviceId | null;
+  program: ProgramId | null;
+  /** The run it stopped. */
+  run: number | null;
+  /** null: not reset yet. */
+  resetAt: number | null;
+}
+
+/** Totals of a period, for one product or for everything. */
+export interface ProductionTotal {
+  product: string | null;
+  name: string;
+  runs: number;
+  /** Time programs ran inside the period, ms. */
+  runMs: number;
+  /** null: nothing was counted. */
+  count: number | null;
+  faults: number;
+  /** From those faults to their reset (to now for one not reset), ms. */
+  faultMs: number;
+}
+
+/** What the cell did between `from` (included) and `to` (excluded). */
+export interface ProductionReport {
+  from: number;
+  to: number;
+  total: ProductionTotal;
+  /** One line per product made in the period. */
+  products: ProductionTotal[];
+  /** Newest first. */
+  runs: ProductionRun[];
+  /** Newest first. */
+  faults: ProductionFault[];
+  /** A table was cut to its newest entries; the totals count everything. */
+  truncated: boolean;
+}
+
+export type ProductionTable = "runs" | "faults";
+
 // ───────────── legacy import ─────────────
 
 export interface LegacyProject {
@@ -1226,4 +1311,6 @@ export type CoreEvent =
   | { kind: "project"; project: ProjectInfo }
   | { kind: "settings"; settings: Settings }
   | { kind: "mcpStatus"; status: McpStatus }
-  | { kind: "mcpActivity"; activity: McpActivity };
+  | { kind: "mcpActivity"; activity: McpActivity }
+  /** The production journal changed: ask for the report again. */
+  | { kind: "production" };

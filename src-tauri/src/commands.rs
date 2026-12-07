@@ -19,9 +19,9 @@ use deltax_core::{
     DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, DeviceReconnect, Engine,
     Error, FollowRequest, FollowTarget, JogHoldRequest, JogLease, LegacyImportReport,
     LegacyImportRequest, LegacyScan, LinkConfig, LogPage, LogQuery, McpStatus, NewDevice,
-    OperatorSetup, PortInfo, ProbeResult, ProfileInfo, ProgramDoc, ProgramId, ProgramMeta,
-    ProjectInfo, RecentProject, ReferenceItem, RunOptions, Settings, ValidateResult, VarEntry,
-    VarValue, WorkerInfo,
+    OperatorSetup, PortInfo, ProbeResult, ProductionReport, ProductionSetup, ProductionTable,
+    ProfileInfo, ProgramDoc, ProgramId, ProgramMeta, ProjectInfo, RecentProject, ReferenceItem,
+    RunOptions, Settings, ValidateResult, VarEntry, VarValue, WorkerInfo,
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
@@ -550,6 +550,53 @@ pub async fn operator_set_value(engine: Eng<'_>, var: String, value: f64) -> Cmd
     blocking(&engine, move |e| e.operator_set_value(&var, value, MANUAL)).await
 }
 
+// ───────────────────────────── production ─────────────────────────────
+
+#[tauri::command]
+pub async fn production_setup(engine: Eng<'_>) -> Cmd<ProductionSetup> {
+    Ok(engine.production_setup())
+}
+
+#[tauri::command]
+pub async fn set_production_setup(engine: Eng<'_>, setup: ProductionSetup) -> Cmd<ProductionSetup> {
+    blocking(&engine, move |e| e.set_production_setup(setup, MANUAL)).await
+}
+
+/// `from` and `to` are milliseconds since the epoch (JavaScript numbers).
+#[tauri::command]
+pub async fn production_report(engine: Eng<'_>, from: f64, to: f64) -> Cmd<ProductionReport> {
+    blocking(&engine, move |e| {
+        Ok(e.production_report(from.max(0.0) as u64, to.max(0.0) as u64))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn export_production(
+    engine: Eng<'_>,
+    dest: String,
+    table: ProductionTable,
+    from: f64,
+    to: f64,
+    utc_offset_min: i32,
+) -> Cmd<()> {
+    blocking(&engine, move |e| {
+        e.export_production(
+            &dest,
+            table,
+            from.max(0.0) as u64,
+            to.max(0.0) as u64,
+            utc_offset_min,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn clear_production(engine: Eng<'_>) -> Cmd<()> {
+    blocking(&engine, move |e| e.clear_production(MANUAL)).await
+}
+
 // ───────────────────────────── variables ─────────────────────────────
 
 #[tauri::command]
@@ -870,6 +917,11 @@ registered![
     operator_run,
     operator_stop,
     operator_set_value,
+    production_setup,
+    set_production_setup,
+    production_report,
+    export_production,
+    clear_production,
     list_vars,
     set_var,
     delete_var,

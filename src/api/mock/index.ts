@@ -2,6 +2,7 @@
 import type { Api } from "../commands";
 import { devicesMock } from "./devices";
 import { operatorMock } from "./operator";
+import { productionMock } from "./production";
 import { programsMock } from "./programs";
 import { projectMock } from "./project";
 import { subscribe } from "./state";
@@ -15,4 +16,5 @@ export const mockApi: Api = {
   ...programsMock,
   ...visionMock,
   ...operatorMock,
+  ...productionMock,
 };

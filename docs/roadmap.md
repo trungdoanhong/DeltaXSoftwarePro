@@ -1,0 +1,74 @@
+# Roadmap: from a stand-alone cell to a production line
+
+Approved on 2026-12-07. This plan closes the gaps between what Delta X Software Pro does
+today and what common automation jobs need. Each stage ends in something usable and in a
+test session on real hardware.
+
+## Five rules that keep the app consistent
+
+1. **Everything connected to the cell is a device of the project.** A PLC, a barcode reader
+   or a scale sits in the same Devices list as a robot: it has a name, a connection state
+   and a place in the cell's faults. No loose functions in GScript.
+2. **One set of operator commands, several doors.** The operator screen, a PLC and a phone
+   all call the same Run / Stop / Home / choose product commands. Each door has its own
+   switch, off by default, like "Allow AI control".
+3. **Helpers produce GScript you can see.** Tray patterns, SVG/DXF import and app templates
+   create programs or point lists the engineer can read and change. There is one way to
+   program.
+4. **One place for each thing.** Devices = what is connected. Programs = logic. Operator
+   screen = running. Production = numbers. Settings → control rights = who may control.
+5. **Every stage ends with a session on real hardware.** What was not tried on a real
+   machine is written down as not tried.
+
+## Stages
+
+| Stage | What | Done when | Size |
+|---|---|---|---|
+| **1. Production data** | A journal kept in the project (runs, stops, faults, which door gave the command). Each Run is a record: product, start, end, count, how it ended. A **Production** panel: today / shift, fault history, CSV export. The operator screen shows the totals of the shift. | Run two products, cause one fault, export a CSV with the right numbers; nothing is lost over a restart. | Small |
+| **2. Line connection** | (a) **Modbus TCP/RTU** device with a table of named signals, read and written by name in GScript. (b) **Text device** over TCP or serial (barcode reader, scale). (c) **PLC door**: the cell is a Modbus server; the PLC presses Run / Stop and reads Running / Fault / Count. (d) Inputs as external Start / Stop buttons and as a watched emergency-stop signal. | With a simulated PLC in the tests, then with a real one: the PLC runs and stops the cell; a program waits for a PLC signal and picks. | Large |
+| **3. Path tools** | **Tray / pallet**: teach three corners, give rows and columns, get a list of points. **SVG / DXF import** to a path (drawing, glue), previewed in the workspace view, usable with `SYNC` on a belt. | A 4×6 tray without writing a formula; an SVG logo drawn on the simulator and on a robot. | Medium |
+| **4. Roles and remote access** | Two roles: **Operator** and **Engineer** (an engineer password instead of the single PIN). **Remote door**: the same interface in the browser of a phone or laptop on the same network, paired with a code, opening on the operator screen. Runs without a screen on a Pi. | A Pi without a screen: a phone opens the operator screen and can Run / Stop; without pairing it cannot get in. | Large |
+| **5. Fast set-up** | **App templates** when a project is made: pick and place, sorting by camera, picking from a belt, tray filling. Each asks a few questions and creates the devices, programs and operator screen. | A newcomer sets up a sorting cell on the simulator in 10 minutes without writing a line. | Medium |
+| **6. Measured on real machines** | Tracking error against belt speed on Delta X 2 and 3; several robots on one belt; the real protocol of Delta X 1 and Delta X S; Windows and Linux builds with hardware. The results go into the docs as numbers that can be published. | A measured table "belt speed → error"; a test record for each model. | Medium, needs the machines |
+
+Stage 6 is not only at the end: the test session of every stage collects part of it.
+
+## Status
+
+| Stage | State |
+|---|---|
+| 1. Production data | Built (2026-12-07). Checked with simulated devices: two products and Run project, a device fault, a restart, the CSV export. **Not tried on a real machine yet.** |
+| 2 – 6 | Not started. |
+
+What stage 1 decided, for the stages after it:
+
+- A *run* is the cell started as a whole (Run on the operator screen, Run project). A single
+  program started from the editor is a test and is not written down.
+- Every run records its *door* (`operator`, `app`, `ai`, `remote`, `system`). A new door of
+  stage 2 or 4 adds a value here and calls the same engine commands.
+- The journal is `.production.jsonl` in the project folder, one entry per line, only
+  appended to. It is hidden so that a project file carries the setup (`production.json`) to
+  another cell, not the history.
+
+## Later, or not planned
+
+- **Later, when a customer needs it:** OPC UA, MQTT, block programming, plugins, a 3D
+  simulation of the whole cell, traceability by product code.
+- **Not planned:** 3D printing. Laser marking uses the path tools of stage 3 with an output
+  switched on and off.
+- **Software cannot replace it:** rated safety. Stage 2 only watches an emergency-stop
+  signal; a cell still needs a hardware stop circuit.
+- **Wi-Fi hotspot on a Pi:** set aside; it would join stage 4.
+
+## Why this order
+
+- Stage 1 is small and continues the operator screen. Its journal is the base for stage 2
+  (commands from a PLC are written to it) and stage 4 (who did what).
+- Stage 2 is what blocks putting a cell into a real line.
+- Stage 5 comes after stages 2 and 3 because the templates use their devices and tools.
+
+## Open decisions
+
+1. Which PLC brands do customers use most? Modbus TCP comes first because nearly every PLC
+   has it.
+2. Remote access in stage 4 serves the interface to browsers on the local network.

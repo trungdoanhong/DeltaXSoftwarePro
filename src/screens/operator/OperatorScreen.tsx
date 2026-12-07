@@ -14,6 +14,7 @@ import {
 } from "@tabler/icons-react";
 import { api } from "../../api";
 import { errorText } from "../../components/format";
+import { ProductionCard } from "../../features/production/ProductionCard";
 import { stopEverything, useStop } from "../../features/stop/stop";
 import { clockTime } from "../../features/ui/platform";
 import { useT } from "../../i18n";
@@ -90,6 +91,7 @@ export function OperatorScreen() {
           <DeviceChips devices={devices} />
         </section>
         <section className="op-col op-info">
+          <ProductionCard />
           <ValuesCard values={setup?.values ?? []} />
           <InputsCard inputs={setup?.inputs ?? []} />
           {setup?.camera && <CameraCard job={setup.camera} />}

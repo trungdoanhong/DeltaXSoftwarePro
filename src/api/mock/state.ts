@@ -56,7 +56,11 @@ export type OperatorKeys =
   | "operatorSetup" | "setOperatorSetup" | "setOperatorPin" | "checkOperatorPin"
   | "operatorSelectProduct" | "operatorRun" | "operatorStop" | "operatorSetValue";
 
+export type ProductionKeys =
+  | "productionSetup" | "setProductionSetup" | "productionReport" | "exportProduction" | "clearProduction";
+
 export type DevicesApi = Pick<Api, DeviceKeys>;
+export type ProductionApi = Pick<Api, ProductionKeys>;
 export type OperatorApi = Pick<Api, OperatorKeys>;
 export type VisionApi = Pick<Api, VisionKeys>;
 export type ProgramsApi = Pick<Api, ProgramKeys>;

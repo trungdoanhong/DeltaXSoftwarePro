@@ -16,6 +16,7 @@
 
 mod links;
 pub mod operator;
+pub mod production;
 mod reconnect;
 mod tracking_ext;
 mod tracks;
@@ -73,6 +74,8 @@ pub struct Engine {
     scripts: Arc<vision_ext::VisionExtension>,
     /// What the operator screen of the open project shows.
     operator: operator::OperatorStore,
+    /// The production journal of the open project.
+    production: production::ProductionStore,
     mcp_status: Mutex<McpStatus>,
     /// "Allow AI control" for this run only, never saved (`deltax-pro mcp --headless
     /// --allow-control`).
@@ -116,6 +119,8 @@ impl Engine {
         vision.open(Path::new(&project.info().path));
         let operator = operator::OperatorStore::new();
         operator.open(Path::new(&project.info().path));
+        let production = production::ProductionStore::new(bus.clone());
+        production.open(Path::new(&project.info().path), now_ms());
         vision.drive_practice_belt(vision_ext::practice_belt_drive(&vision, &devices));
         let scripts = Arc::new(vision_ext::VisionExtension::new(
             vision.clone(),
@@ -130,7 +135,7 @@ impl Engine {
             extensions: vec![scripts.clone()],
         });
         let mcp = settings.get().mcp;
-        Ok(Arc::new(Self {
+        let engine = Arc::new(Self {
             data_dir,
             projects_dir,
             _ports: deltax_link::PortWatcher::spawn(bus.clone()),
@@ -144,6 +149,7 @@ impl Engine {
             vision,
             scripts,
             operator,
+            production,
             mcp_status: Mutex::new(McpStatus {
                 enabled: mcp.enabled,
                 allow_control: mcp.allow_control,
@@ -151,7 +157,9 @@ impl Engine {
                 ..McpStatus::default()
             }),
             control_this_run: AtomicBool::new(false),
-        }))
+        });
+        engine.watch_production();
+        Ok(engine)
     }
 
     pub fn bus(&self) -> Bus {
@@ -716,6 +724,7 @@ impl Engine {
 
     /// The STOP button: stop every device and every program. Always allowed.
     pub async fn stop_all(&self, origin: CommandOrigin) {
+        self.production.note_stop(None, Door::from(&origin), true);
         tokio::join!(self.devices.stop_all(origin), self.workers.stop_all());
     }
 
@@ -927,7 +936,11 @@ impl Engine {
                 "No program is set to start with Run project yet: choose them first.",
             ));
         }
-        self.run_list(&list, "Run project", origin).await
+        let door = Door::from(&origin);
+        let baseline = self.count_now();
+        let started = self.run_list(&list, "Run project", origin).await?;
+        self.begin_production_run(None, &list, door, baseline);
+        Ok(started)
     }
 
     /// Start `list` in order, each program with its own device; `what` names the action in
@@ -1098,7 +1111,11 @@ impl Engine {
                 "Nothing is set to run yet: the engineer chooses the programs first.",
             ));
         }
-        self.run_list(&list, &what, origin).await
+        let product = self.operator.current_product().map(|p| (p.id, p.name));
+        let baseline = self.count_now();
+        let started = self.run_list(&list, &what, origin).await?;
+        self.begin_production_run(product, &list, Door::Operator, baseline);
+        Ok(started)
     }
 
     /// **Stop** on the operator screen: stop the programs Run started, and only those. A
@@ -1107,6 +1124,8 @@ impl Engine {
     pub async fn operator_stop(&self, origin: CommandOrigin) -> Result<()> {
         Self::ensure_in_app(&origin, "stop the cell from the operator screen")?;
         let (list, _) = self.operator_programs()?;
+        let ids: Vec<ProgramId> = list.iter().map(|p| p.id.clone()).collect();
+        self.production.note_stop(Some(&ids), Door::Operator, false);
         for program in &list {
             if self
                 .workers
@@ -1132,6 +1151,183 @@ impl Engine {
         operator::check_input(&input, value)?;
         let persistent = self.get_var(var).map(|v| v.persistent).unwrap_or(true);
         self.project.set(var, VarValue::Number(value), persistent)
+    }
+
+    // ───────────────────────────── production ─────────────────────────────
+    //
+    // A **Run** of the cell (Run on the operator screen, Run project) is one line of the
+    // journal; a single program started from the editor is a test and is not. The journal
+    // itself is in `production.rs`; here is what ties it to programs, faults and variables.
+
+    /// What the project counts and when its shifts start.
+    pub fn production_setup(&self) -> ProductionSetup {
+        self.production.setup()
+    }
+
+    pub fn set_production_setup(
+        &self,
+        setup: ProductionSetup,
+        origin: CommandOrigin,
+    ) -> Result<ProductionSetup> {
+        self.ensure_control_allowed(&origin)?;
+        self.production.set_setup(setup)
+    }
+
+    /// What the cell did between `from` (included) and `to` (excluded), ms since the epoch.
+    pub fn production_report(&self, from: u64, to: u64) -> ProductionReport {
+        self.production.report(now_ms(), from, to)
+    }
+
+    /// Save one table of that period as a CSV file at `dest`, with times at
+    /// `utc_offset_min` minutes from UTC.
+    pub fn export_production(
+        &self,
+        dest: &str,
+        table: ProductionTable,
+        from: u64,
+        to: u64,
+        utc_offset_min: i32,
+    ) -> Result<()> {
+        let mut dest = PathBuf::from(dest);
+        if dest.extension().is_none() {
+            dest.set_extension("csv");
+        }
+        self.production
+            .export_csv(now_ms(), &dest, table, from, to, utc_offset_min)
+    }
+
+    /// Start the production history over. Only someone at the app can.
+    pub fn clear_production(&self, origin: CommandOrigin) -> Result<()> {
+        Self::ensure_in_app(&origin, "clear the production history")?;
+        self.production.clear(now_ms())
+    }
+
+    /// The count variable's value now, when one is set and holds a number.
+    fn count_now(&self) -> Option<f64> {
+        let var = self.production.count_var()?;
+        match self.get_var(&var).ok()?.value {
+            VarValue::Number(n) => Some(n),
+            _ => None,
+        }
+    }
+
+    fn begin_production_run(
+        &self,
+        product: Option<(String, String)>,
+        list: &[ProgramMeta],
+        door: Door,
+        baseline: Option<f64>,
+    ) {
+        let programs = list.iter().map(|p| p.id.clone()).collect();
+        self.production
+            .begin_run(now_ms(), product, programs, door, baseline);
+        // A program that ended before the run was written down told nobody.
+        self.settle_runs();
+    }
+
+    /// Close every run of the journal whose programs have all stopped.
+    fn settle_runs(&self) {
+        for (run, programs) in self.production.active() {
+            let workers: Vec<Option<WorkerInfo>> =
+                programs.iter().map(|p| self.workers.get(p)).collect();
+            if workers.iter().flatten().any(|w| w.state.is_active()) {
+                continue;
+            }
+            let mut worst = production::RunWorst::Finished;
+            let mut message = None;
+            let why = |w: &WorkerInfo| {
+                w.error
+                    .as_ref()
+                    .map(|e| format!("{}, line {}: {} ({})", w.program, e.line, e.message, e.code))
+            };
+            for worker in &workers {
+                match worker.as_ref().map(|w| w.state) {
+                    Some(WorkerState::Faulted) => {
+                        if worst != production::RunWorst::Fault {
+                            message = worker.as_ref().and_then(why);
+                        }
+                        worst = production::RunWorst::Fault;
+                    }
+                    Some(WorkerState::Failed) => {
+                        if !matches!(
+                            worst,
+                            production::RunWorst::Fault | production::RunWorst::Failed
+                        ) {
+                            worst = production::RunWorst::Failed;
+                            message = worker.as_ref().and_then(why);
+                        }
+                    }
+                    Some(WorkerState::Completed) => {}
+                    // Stopped before its end (or forgotten with its project).
+                    _ => {
+                        if worst == production::RunWorst::Finished {
+                            worst = production::RunWorst::Stopped;
+                        }
+                    }
+                }
+            }
+            // Changes of a variable are told in batches: the last parts may not have been
+            // told yet, but the variable has them.
+            if let Some(n) = self.count_now() {
+                self.production.count_changed(now_ms(), n);
+            }
+            self.production.end_run(now_ms(), run, worst, message);
+        }
+    }
+
+    /// Keep the journal in step with the cell: programs ending, faults, the count.
+    fn watch_production(self: &Arc<Self>) {
+        let engine = Arc::downgrade(self);
+        let mut events = self.bus.subscribe();
+        tokio::spawn(async move {
+            loop {
+                let event = events.recv().await;
+                let Some(engine) = engine.upgrade() else {
+                    break;
+                };
+                match event {
+                    Ok(CoreEvent::Worker { worker }) if !worker.state.is_active() => {
+                        engine.settle_runs();
+                    }
+                    Ok(CoreEvent::Cell { cell }) => {
+                        engine.production.cell_changed(now_ms(), &cell);
+                    }
+                    Ok(CoreEvent::Vars { changed, .. }) => {
+                        if !engine.production.is_running() {
+                            continue;
+                        }
+                        let Some(var) = engine.production.count_var() else {
+                            continue;
+                        };
+                        if let Some(VarValue::Number(n)) =
+                            changed.iter().find(|v| v.name == var).map(|v| &v.value)
+                        {
+                            engine.production.count_changed(now_ms(), *n);
+                        }
+                    }
+                    Ok(_) => {}
+                    // Events were missed: look at how things stand now.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        engine.settle_runs();
+                        engine
+                            .production
+                            .cell_changed(now_ms(), &engine.devices.cell_state());
+                        if let Some(n) = engine.count_now() {
+                            engine.production.count_changed(now_ms(), n);
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    /// The project or the app closes: stop what runs and close the journal's open lines.
+    async fn close_production(&self) {
+        self.production.note_stop(None, Door::System, false);
+        self.workers.stop_all().await;
+        self.settle_runs();
+        self.production.close(now_ms());
     }
 
     // ───────────────────────────── variables ─────────────────────────────
@@ -1398,13 +1594,14 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<ProjectInfo> {
         self.ensure_control_allowed(&origin)?;
-        self.workers.stop_all().await;
+        self.close_production().await;
         let info = self
             .project
             .create(name, parent_dir.as_deref().map(Path::new))?;
         self.devices.replace_all(self.project.devices()).await;
         self.vision.open(Path::new(&info.path));
         self.operator.open(Path::new(&info.path));
+        self.production.open(Path::new(&info.path), now_ms());
         self.scripts.forget_trackings();
         Ok(info)
     }
@@ -1422,11 +1619,12 @@ impl Engine {
         if is_file {
             folder = deltax_project::unpack_project(&folder, &self.projects_dir)?;
         }
-        self.workers.stop_all().await;
+        self.close_production().await;
         let info = self.project.open(&folder)?;
         self.devices.replace_all(self.project.devices()).await;
         self.vision.open(Path::new(&info.path));
         self.operator.open(Path::new(&info.path));
+        self.production.open(Path::new(&info.path), now_ms());
         self.scripts.forget_trackings();
         Ok(info)
     }
@@ -1469,11 +1667,13 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<LegacyImportReport> {
         self.ensure_control_allowed(&origin)?;
-        self.workers.stop_all().await;
+        self.close_production().await;
         let report = legacy::import(&self.project, &request)?;
         self.devices.replace_all(self.project.devices()).await;
         self.vision.open(Path::new(&self.project.info().path));
         self.operator.open(Path::new(&self.project.info().path));
+        self.production
+            .open(Path::new(&self.project.info().path), now_ms());
         self.scripts.forget_trackings();
         Ok(report)
     }
@@ -1487,7 +1687,7 @@ impl Engine {
 
     /// Stop programs and devices, close links, save. Bounded to a few seconds.
     pub async fn shutdown(&self) {
-        self.workers.stop_all().await;
+        self.close_production().await;
         self.vision.stop_detectors();
         self.devices.shutdown().await;
         if let Err(e) = self.project.flush() {

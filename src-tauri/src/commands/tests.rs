@@ -612,6 +612,41 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     shell.ok("operator_stop", json!({}));
     shell.ok("set_operator_setup", json!({ "setup": {} }));
 
+    // ── production ──
+    let production = shell.ok(
+        "set_production_setup",
+        json!({ "setup": { "countVar": "#made", "shifts": [840, 360] } }),
+    );
+    assert_eq!(production["countVar"], "made");
+    assert_eq!(production["shifts"], json!([360, 840]));
+    assert_eq!(shell.ok("production_setup", json!({})), production);
+    assert_eq!(
+        shell.rejected(
+            "set_production_setup",
+            json!({ "setup": { "countVar": null, "shifts": [1440] } })
+        ),
+        "invalidArgument"
+    );
+    let report = shell.ok(
+        "production_report",
+        json!({ "from": 0, "to": 4_102_444_800_000u64 }),
+    );
+    assert!(report["runs"].is_array());
+    assert!(report["total"]["runs"].is_number());
+    let csv = shell.path("runs.csv");
+    shell.ok(
+        "export_production",
+        json!({ "dest": csv, "table": "runs", "from": 0, "to": 4_102_444_800_000u64, "utcOffsetMin": 420 }),
+    );
+    assert!(std::fs::read_to_string(&csv)
+        .unwrap()
+        .contains("Run,Product,Started"));
+    shell.ok("clear_production", json!({}));
+    shell.ok(
+        "set_production_setup",
+        json!({ "setup": { "countVar": null, "shifts": [] } }),
+    );
+
     // ── variables ──
     shell.ok(
         "set_var",

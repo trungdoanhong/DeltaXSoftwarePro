@@ -39,6 +39,7 @@ import { toApiError } from "../errors";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
 import { RobotSim, createSim, unknownState, type Sim, type SimError, type SimStep } from "./devices/sim";
+import { noteStop } from "./production";
 import { db, delay, emit, fail, now, pushLog, type DevicesApi } from "./state";
 
 /** Robots drop lines longer than 80 characters (docs/product-brief.md §6.1). */
@@ -952,6 +953,7 @@ export const devicesMock: DevicesApi = {
   },
 
   async stopAll() {
+    noteStop(null, "app", true);
     for (const id of db.devices.keys()) halt(id, "cancelled by Stop", true);
     await stopPrograms();
   },
@@ -1095,7 +1097,8 @@ function seedDemo() {
 }
 
 if (typeof window !== "undefined") {
-  (window as unknown as { __mock?: typeof mockDevTools }).__mock = mockDevTools;
+  const host = window as unknown as { __mock?: Record<string, unknown> };
+  host.__mock = Object.assign(host.__mock ?? {}, mockDevTools);
   // After a hot reload the runtimes are gone: nothing can still be connected.
   for (const [id, info] of db.devices) {
     if (info.connection !== "disconnected" && !runtimes.get(id)?.sim) {

@@ -21,6 +21,7 @@ import type {
   WorkerInfo,
   WorkerState,
 } from "../types";
+import { noteRunStarted } from "./production";
 import { validateGScript } from "./programs/checker";
 import { ScriptError } from "./programs/expr";
 import { referenceItems } from "./programs/reference";
@@ -429,6 +430,7 @@ export const programsMock: ProgramsApi = {
     }
     const started: WorkerInfo[] = [];
     for (const meta of list) started.push(await programsMock.runProgram(meta.id));
+    noteRunStarted(null, list.map((p) => p.id), "app");
     return started;
   },
 

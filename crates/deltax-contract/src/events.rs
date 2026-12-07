@@ -70,6 +70,9 @@ pub enum CoreEvent {
     McpActivity {
         activity: McpActivity,
     },
+    /// The production journal changed (a run started or ended, a fault, the count, the
+    /// setup): ask for the report again.
+    Production {},
 }
 
 /// Cheap-to-clone broadcast bus. Slow subscribers lag (and are told how many events they

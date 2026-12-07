@@ -485,6 +485,238 @@ async fn the_operator_screen_runs_the_chosen_product_and_changes_only_allowed_va
     engine.shutdown().await;
 }
 
+/// Makes two parts and ends.
+const MAKE_TWO: &str = "G28\n#made = #made + 1\ndelay(50)\n#made = #made + 1\n";
+/// Makes parts until it is stopped.
+const MAKE_ON: &str =
+    "G28\nG01 Z-280\nLABEL NEXT\nG01 X10\nG01 X-10\n#made = #made + 1\nJUMP NEXT\n";
+
+async fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    loop {
+        if let Some(found) = check() {
+            return found;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for: {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_production_journal_keeps_runs_counts_and_faults_over_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let bench = Arc::new(Bench::default());
+    let engine = engine(dir.path(), bench.clone()).await;
+    belt_cell(&engine, &bench).await;
+    let robot = device(&engine, "Delta X 2").config.id;
+    let manual = || CommandOrigin::Manual;
+    let all = |engine: &Engine| engine.production_report(0, u64::MAX);
+    let ended = |engine: &Engine, runs: usize| {
+        let report = engine.production_report(0, u64::MAX);
+        (report.runs.len() == runs && report.runs[0].end.is_some()).then_some(report)
+    };
+
+    let round = engine
+        .create_program("Round", Some(MAKE_TWO.into()), manual())
+        .unwrap();
+    let square = engine
+        .create_program("Square", Some(MAKE_ON.into()), manual())
+        .unwrap();
+    for id in [&round.id, &square.id] {
+        engine
+            .set_program_device(id, Some(robot.clone()), manual())
+            .unwrap();
+    }
+    engine
+        .set_var("made", VarValue::Number(7.0), true, manual())
+        .unwrap();
+    // AI may not change what is counted while AI control is off.
+    let ai = engine
+        .set_production_setup(ProductionSetup::default(), CommandOrigin::Mcp)
+        .expect_err("AI control is off");
+    assert_eq!(ai.code, ErrorCode::ControlDisabled);
+    let setup = engine
+        .set_production_setup(
+            ProductionSetup {
+                count_var: Some("#made".into()),
+                shifts: vec![14 * 60, 6 * 60],
+            },
+            manual(),
+        )
+        .unwrap();
+    assert_eq!(setup.count_var.as_deref(), Some("made"));
+    let product = |name: &str, program: &str| OperatorProduct {
+        id: String::new(),
+        name: name.into(),
+        programs: vec![program.to_string()],
+    };
+    engine
+        .set_operator_setup(
+            OperatorSetup {
+                products: vec![
+                    product("Round cakes", &round.id),
+                    product("Square cakes", &square.id),
+                ],
+                ..Default::default()
+            },
+            manual(),
+        )
+        .unwrap();
+
+    // A single program started from the editor is a test, not production.
+    engine
+        .run_program(&round.id, RunOptions::default(), manual())
+        .unwrap();
+    eventually("the test run to end", || {
+        engine
+            .list_workers()
+            .iter()
+            .all(|w| !w.state.is_active())
+            .then_some(())
+    })
+    .await;
+    assert!(all(&engine).runs.is_empty());
+
+    // 1. The operator makes round cakes: the program makes two and ends.
+    engine.operator_run(manual()).await.expect("runs");
+    let report = eventually("the first run to end", || ended(&engine, 1)).await;
+    let first = &report.runs[0];
+    assert_eq!(first.name, "Round cakes");
+    assert_eq!(first.product.as_deref(), Some("product-1"));
+    assert_eq!(first.door, Door::Operator);
+    assert_eq!(first.end, Some(RunEnd::Finished));
+    assert_eq!(first.count, Some(2.0));
+    assert_eq!(first.programs, vec![round.id.clone()]);
+
+    // 2. Run project from the workbench, halted with STOP.
+    engine
+        .set_project_start_list(vec![square.id.clone()], manual())
+        .unwrap();
+    engine.run_project(manual()).await.expect("runs");
+    eventually("a part to be made", || {
+        (all(&engine).runs[0].count? >= 1.0).then_some(())
+    })
+    .await;
+    assert_eq!(all(&engine).runs[0].end, None);
+    let clear = engine.clear_production(manual()).expect_err("running");
+    assert_eq!(clear.code, ErrorCode::Busy);
+    engine.stop_all(manual()).await;
+    let report = eventually("the second run to end", || ended(&engine, 2)).await;
+    let second = &report.runs[0];
+    assert_eq!(second.product, None);
+    assert_eq!(second.door, Door::App);
+    assert_eq!(second.end, Some(RunEnd::Halted));
+    assert_eq!(second.ended_by, Some(Door::App));
+    let made_second = second.count.expect("counted");
+    assert!(made_second >= 1.0);
+
+    // 3. The operator makes square cakes; the robot stops answering.
+    engine
+        .device_action(&robot, DeviceAction::Home, manual())
+        .await
+        .expect("homes after STOP");
+    engine
+        .operator_select_product("product-2", manual())
+        .unwrap();
+    engine.operator_run(manual()).await.expect("runs");
+    eventually("a part to be made", || {
+        (all(&engine).runs[0].count? >= 1.0).then_some(())
+    })
+    .await;
+    for sim in bench.opened.lock().unwrap().iter() {
+        sim.inject(deltax_sim::Fault::DropAcks { count: 1 });
+    }
+    let report = eventually("the third run to end", || ended(&engine, 3)).await;
+    let third = &report.runs[0];
+    assert_eq!(third.name, "Square cakes");
+    assert_eq!(third.end, Some(RunEnd::Fault));
+    assert!(third.message.is_some());
+    let fault = eventually("the fault to be written", || {
+        all(&engine).faults.first().cloned()
+    })
+    .await;
+    assert_eq!(fault.run, Some(third.id));
+    assert_eq!(fault.reset_at, None);
+    for sim in bench.opened.lock().unwrap().iter() {
+        sim.inject(deltax_sim::Fault::Clear);
+    }
+    for id in engine.cell_state().quarantined {
+        engine
+            .cell_recover_device(&id, manual())
+            .await
+            .expect("recovers");
+    }
+    engine.cell_reset_fault(true, manual()).expect("reset");
+    let before = eventually("the reset to be written", || {
+        let report = all(&engine);
+        report.faults[0].reset_at.is_some().then_some(report)
+    })
+    .await;
+
+    // The numbers: three runs, two products and the start list, one fault.
+    assert_eq!(before.total.runs, 3);
+    assert_eq!(before.total.faults, 1);
+    let made_third = before.runs[0].count.expect("counted");
+    assert_eq!(before.total.count, Some(2.0 + made_second + made_third));
+    let names: Vec<_> = before.products.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, vec!["Round cakes", "", "Square cakes"]);
+    assert_eq!(before.products[2].faults, 1);
+    assert_eq!(before.products[0].count, Some(2.0));
+
+    // The export has one line per run, with the same numbers.
+    let csv = dir.path().join("runs");
+    engine
+        .export_production(
+            csv.to_str().unwrap(),
+            ProductionTable::Runs,
+            0,
+            u64::MAX,
+            7 * 60,
+        )
+        .unwrap();
+    let text = std::fs::read_to_string(csv.with_extension("csv")).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 4);
+    assert!(lines[1].starts_with("1,Round cakes,"));
+    assert!(lines[1].contains(",2,2,finished,operator screen,,"));
+    assert!(lines[2].contains(",STOP,workbench,workbench,"));
+    assert!(lines[3].starts_with("3,Square cakes,"));
+    assert!(lines[3].contains(",fault,operator screen,,"));
+
+    // Nothing is lost when the app closes and opens again.
+    engine.shutdown().await;
+    drop(engine);
+    let engine = engine_again(dir.path(), bench.clone()).await;
+    let after = all(&engine);
+    assert_eq!(after.runs, before.runs);
+    assert_eq!(after.faults, before.faults);
+    assert_eq!(after.total.count, before.total.count);
+    assert_eq!(engine.production_setup(), setup);
+
+    // A project file carries the setup to another cell, not this cell's history.
+    let file = dir.path().join("cell.dxproject");
+    engine.export_project(file.to_str().unwrap()).unwrap();
+    engine
+        .open_project(file.to_str().unwrap(), manual())
+        .await
+        .expect("opens the copy");
+    assert_eq!(engine.production_setup(), setup);
+    assert!(all(&engine).runs.is_empty());
+
+    // Clearing starts the history over; only someone at the app can.
+    engine
+        .run_project(manual())
+        .await
+        .expect_err("not connected");
+    let ai = engine.clear_production(CommandOrigin::Mcp).expect_err("AI");
+    assert_eq!(ai.code, ErrorCode::ConfirmRequired);
+    engine.clear_production(manual()).unwrap();
+    engine.shutdown().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_project_file_opens_on_another_computer_with_its_programs_and_devices() {
     let here = tempfile::tempdir().unwrap();
