@@ -8,7 +8,7 @@ Read before changing anything:
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): data flow, the frontend contract, who owns which paths.
 - [docs/product-brief.md](docs/product-brief.md): what the product is for (approved by the owner).
-- [docs/roadmap.md](docs/roadmap.md): the six stages, their consistency rules and the status of
+- [docs/roadmap.md](docs/roadmap.md): the stages, their consistency rules and the status of
   each. Do not re-plan: work stage by stage, and start a stage only when the owner says so.
   Update its Status table when a stage is built.
 - [docs/release.md](docs/release.md) before any release.

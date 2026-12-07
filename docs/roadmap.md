@@ -30,6 +30,7 @@ test session on real hardware.
 | **4. Roles and remote access** | Two roles: **Operator** and **Engineer** (an engineer password instead of the single PIN). **Remote door**: the same interface in the browser of a phone or laptop on the same network, paired with a code, opening on the operator screen. Runs without a screen on a Pi. | A Pi without a screen: a phone opens the operator screen and can Run / Stop; without pairing it cannot get in. | Large |
 | **5. Fast set-up** | **App templates** when a project is made: pick and place, sorting by camera, picking from a belt, tray filling. Each asks a few questions and creates the devices, programs and operator screen. | A newcomer sets up a sorting cell on the simulator in 10 minutes without writing a line. | Medium |
 | **6. Measured on real machines** | Tracking error against belt speed on Delta X 2 and 3; several robots on one belt; the real protocol of Delta X 1 and Delta X S; Windows and Linux builds with hardware. The results go into the docs as numbers that can be published. | A measured table "belt speed → error"; a test record for each model. | Medium, needs the machines |
+| **7. Cell map** | The Workspace view shows the whole cell in the robot's coordinates, not only the robot: the belt with its direction and the window the robot picks in, the area the camera sees and the parts it finds now, trays and bins by name, next to the reach, the tool and the taught points it shows today. Display only: it adds no command and moves nothing. | On the simulator, then on a real cell with a camera and a belt: a part the camera finds is drawn where the robot then picks it; when a pick misses, the view shows whether the camera, the belt or a taught point is off. | Medium |
 
 Stage 6 is not only at the end: the test session of every stage collects part of it.
 
@@ -43,6 +44,7 @@ Stage 6 is not only at the end: the test session of every stage collects part of
 | 4. Roles and remote access | Built (2026-12-07). Checked on this Mac with the app running without a window (`deltax-pro serve`, a development build) and a browser on the same computer at phone size: without pairing every call and the event stream are refused; paired with the printed code, the browser opens the operator screen and homes, runs and stops a simulated Delta X 3, and the journal records the door `remote`; an operator is refused Run program, jogging and the door's switch; the engineer password set with `deltax-pro remote password` opens the workbench in the browser; with the app stopped the page says that the connection is lost, and it comes back by itself, still paired, when the app is started again. The tests cover pairing, the levels of every command, reconnecting and unpairing. The pairing screen and Settings → Access were looked at with the mock backend. **Not tried yet: a real Raspberry Pi without a screen, a real phone over Wi-Fi, the door opened from the app's window and in a release build (embedded interface), Windows and Linux, a real robot run from a phone, starting at power-on as a service.** |
 | 5. Fast set-up | Built (2026-12-07). Checked in the tests with the simulated Delta X 3 and the practice camera, each cell built the way the wizard builds it and run from the operator screen: pick and place runs until Stop and is journalled with its count; sorting puts the 11 parts of the practice table each into the bin of its kind (picks within 0.02 mm of the part); picking from the belt takes 20 parts in a row off the running belt (within 0.06 mm; the one part that was past the window before the robot was homed is counted as missed); a 3×4 tray is filled place by place and the run ends; the same program on a robot that is not a simulator stops at its first line and nothing moves. The wizard was gone through with the mock backend (English and Vietnamese, light and dark, a narrow window): a sorting cell and a belt cell were made and run from the operator screen, a tray that does not fit is refused, and a cell without the simulator lists what to do on a real robot. With the real core (the app running without a window on this Mac, a development build, a browser on the same computer as engineer): New project → *Sort with a camera* → Create the cell made the simulated robot, the Vision job, the points, the program and the operator screen; Home and Run on the operator screen sorted 6 parts in 36 s, and Stop ended the run. **Not tried yet: a newcomer timed against the 10 minutes, any template on a real robot, a real camera or a real belt, the wizard on Windows and Linux.** |
 | 6 | Not started. |
+| 7. Cell map | Not started. Added on 2026-12-07, after a look at what the Workspace view shows (the robot only). |
 
 What stage 1 decided, for the stages after it:
 
@@ -63,6 +65,10 @@ What stage 1 decided, for the stages after it:
 - **Software cannot replace it:** rated safety. Stage 2 only watches an emergency-stop
   signal; a cell still needs a hardware stop circuit.
 - **Wi-Fi hotspot on a Pi:** set aside; it would join stage 4.
+- **The Workspace view after stage 7:** a dry run of a program in the view before the robot
+  runs it, the true shape of the reach instead of a cylinder, moving taught points and tray
+  corners in the view. Keep-out zones are a safety function of the core and need their own
+  design and hardware session.
 
 ## Why this order
 
@@ -70,6 +76,9 @@ What stage 1 decided, for the stages after it:
   (commands from a PLC are written to it) and stage 4 (who did what).
 - Stage 2 is what blocks putting a cell into a real line.
 - Stage 5 comes after stages 2 and 3 because the templates use their devices and tools.
+- Stage 7 comes after the hardware sessions that stages 1 to 5 still owe: it only shows what
+  Vision and the belt already know, and those sessions decide what the map must make
+  visible.
 
 ## Open decisions
 
