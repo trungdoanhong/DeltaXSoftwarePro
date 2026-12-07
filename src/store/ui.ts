@@ -19,7 +19,7 @@ export interface Toast {
 }
 
 /** Sections of the settings dialog. */
-export type SettingsSection = "general" | "safety" | "ai" | "about";
+export type SettingsSection = "general" | "safety" | "ai" | "line" | "about";
 
 export interface UiState {
   /** `operator`: the locked screen for the people who run the cell. */

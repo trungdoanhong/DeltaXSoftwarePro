@@ -541,5 +541,27 @@
     "tools": [],
     "travel": null,
     "workspace": null
+  },
+  {
+    "analogInputs": 0,
+    "axes": [],
+    "baud": 9600,
+    "conveyorModes": [],
+    "description": "A PLC, a remote I/O module or another device that speaks Modbus TCP or Modbus RTU. You name its signals; programs read them as #io0.Name and write them with the line io0 Name=value.",
+    "digitalInputs": 0,
+    "digitalOutputs": 0,
+    "docsUrl": null,
+    "endEffectors": [],
+    "family": "signals",
+    "id": "modbus-io",
+    "kind": "io",
+    "motion": null,
+    "name": "PLC / I/O module",
+    "pwmOutputs": 0,
+    "simulated": true,
+    "tcp": null,
+    "tools": [],
+    "travel": null,
+    "workspace": null
   }
 ]

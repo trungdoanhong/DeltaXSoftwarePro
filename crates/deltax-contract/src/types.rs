@@ -66,6 +66,8 @@ pub struct Settings {
     pub console: ConsoleSettings,
     /// Changed only through the dedicated `mcp_*` calls, never through `set_settings`.
     pub mcp: McpSettings,
+    /// Changed only through `set_line_settings`, never through `set_settings`.
+    pub line: LineSettings,
     pub updates: UpdateSettings,
     /// The first-run "import from Delta X Software" offer was answered.
     pub legacy_import_offered: bool,
@@ -242,6 +244,29 @@ pub enum LinkConfig {
     Simulated {
         model: String,
     },
+    /// A Modbus TCP server (a PLC, an I/O module). `unit` is the unit id (1 on most).
+    ModbusTcp {
+        host: String,
+        port: u16,
+        unit: u8,
+    },
+    /// A Modbus RTU device on a serial port (RS-485 adapter): 8 data bits, one stop bit.
+    ModbusRtu {
+        port: String,
+        baud: u32,
+        parity: Parity,
+        unit: u8,
+    },
+}
+
+/// Parity of a serial line.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Parity {
+    #[default]
+    None,
+    Even,
+    Odd,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -277,8 +302,11 @@ pub enum DeviceKind {
     Conveyor,
     Encoder,
     Slider,
-    /// Any line-based device without a profile (raw console + scripts only).
+    /// Any line-based device without a profile (raw console + scripts only): a barcode
+    /// reader, a scale.
     Generic,
+    /// A PLC or an I/O module: a table of named signals (Modbus).
+    Io,
 }
 
 impl DeviceKind {
@@ -290,6 +318,7 @@ impl DeviceKind {
             DeviceKind::Encoder => "encoder",
             DeviceKind::Slider => "slider",
             DeviceKind::Generic => "device",
+            DeviceKind::Io => "io",
         }
     }
 }
@@ -472,6 +501,9 @@ pub struct DeviceOptions {
     /// Z the robot retracts to before long travels started by the app.
     pub safe_z: Option<f64>,
     pub end_effector: EndEffectorKind,
+    /// The signals of a PLC or an I/O module (`DeviceKind::Io`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signals: Option<SignalTable>,
 }
 
 /// The USB adapter a serial device was last connected through. Port names follow the
@@ -765,6 +797,12 @@ pub struct DeviceState {
     pub conveyor: Option<ConveyorState>,
     pub encoder: Option<EncoderState>,
     pub slider: Option<SliderState>,
+    /// The signals of a PLC or an I/O module, as last read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signals: Option<SignalsState>,
+    /// What a device without a profile said by itself (a barcode, a weight).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<TextState>,
 }
 
 /// Live snapshot of a device, sent whole in every `device` event.
@@ -973,6 +1011,12 @@ pub enum DeviceAction {
         accel: Option<f64>,
     },
     SliderRelease,
+    // -- PLC, I/O module
+    /// Write one signal of the device's table, by name (a coil or a holding register).
+    WriteSignal {
+        name: String,
+        value: f64,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -1401,6 +1445,209 @@ pub struct OperatorInput {
     pub step: Option<f64>,
 }
 
+// ───────────────────────────── Line connection ─────────────────────────────
+
+/// Where a signal lives in a Modbus device.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum SignalArea {
+    /// One bit, read and written (function codes 1, 5).
+    Coil,
+    /// One bit, read only (function code 2).
+    DiscreteInput,
+    /// 16-bit words, read and written (function codes 3, 6, 16).
+    HoldingRegister,
+    /// 16-bit words, read only (function code 4).
+    InputRegister,
+}
+
+impl SignalArea {
+    pub fn writable(self) -> bool {
+        matches!(self, SignalArea::Coil | SignalArea::HoldingRegister)
+    }
+
+    pub fn is_bit(self) -> bool {
+        matches!(self, SignalArea::Coil | SignalArea::DiscreteInput)
+    }
+}
+
+/// How the words of a register signal are read. Bit areas are always [`SignalData::Bit`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum SignalData {
+    Bit,
+    #[default]
+    U16,
+    I16,
+    /// Two registers.
+    U32,
+    I32,
+    /// Two registers, IEEE 754.
+    F32,
+}
+
+impl SignalData {
+    /// Registers (or bits) the value takes.
+    pub fn words(self) -> u16 {
+        match self {
+            SignalData::Bit | SignalData::U16 | SignalData::I16 => 1,
+            SignalData::U32 | SignalData::I32 | SignalData::F32 => 2,
+        }
+    }
+}
+
+/// One named signal of a PLC or an I/O module. Programs read it as `#<device>.<name>` and
+/// write it with a line to the device, `<device> <name>=<value>`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SignalDef {
+    /// A letter, then letters, digits and `_`; unique in the device, case ignored.
+    pub name: String,
+    pub area: SignalArea,
+    /// Address on the wire, from 0 (register 40001 of a PLC manual is holding register 0).
+    pub address: u16,
+    #[serde(default)]
+    pub data: SignalData,
+    /// The value programs see is the raw value times this (0.1 for tenths). `None` = 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+}
+
+/// The signals of one device and how they are read.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SignalTable {
+    /// How often every signal is read, in ms (20 – 10 000).
+    pub poll_ms: u32,
+    /// 32-bit values have their low word first (many PLCs), not the high word.
+    pub low_word_first: bool,
+    pub signals: Vec<SignalDef>,
+}
+
+impl Default for SignalTable {
+    fn default() -> Self {
+        Self {
+            poll_ms: 100,
+            low_word_first: false,
+            signals: Vec::new(),
+        }
+    }
+}
+
+/// The signals of a connected PLC or I/O module, by name. A signal that was not read yet is
+/// missing.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SignalsState {
+    pub values: BTreeMap<String, f64>,
+}
+
+/// The last line a device without a profile sent by itself.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TextState {
+    pub line: Option<String>,
+    /// Lines received by themselves in this connection.
+    pub count: u64,
+    pub at: Option<u64>,
+}
+
+/// Who else may run and stop the cell on this computer. Off by default, like AI control.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LineSettings {
+    /// The PLC door: the app answers as a Modbus TCP server on `plc_port`, on every network
+    /// of this computer. A PLC writes Run, Stop and Home and reads the state of the cell.
+    pub plc_door: bool,
+    pub plc_port: u16,
+    /// Only this address may use the door (the PLC's). `None` = any address.
+    pub plc_only_from: Option<String>,
+}
+
+impl Default for LineSettings {
+    fn default() -> Self {
+        Self {
+            plc_door: false,
+            // 502 needs administrator rights on Linux and macOS.
+            plc_port: 1502,
+            plc_only_from: None,
+        }
+    }
+}
+
+/// Buttons and the emergency-stop signal of the cell, kept with the project
+/// (`line.json`). A signal is `<device>.<name>`: a signal of a PLC or I/O module
+/// (`io0.Start`) or a digital input of a robot (`robot0.I2`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LineSetup {
+    /// Runs the cell when it goes from 0 to 1, like Run on the operator screen.
+    pub start: Option<String>,
+    /// Stops the cell when it goes from 0 to 1.
+    pub stop: Option<String>,
+    /// Watched all the time: the cell stops and faults when it says "pressed", and cannot
+    /// run while it does or while it cannot be read.
+    pub estop: Option<String>,
+    /// The emergency-stop signal is 1 while everything is fine (a normally closed contact:
+    /// a broken wire reads as pressed). `false`: 1 means pressed.
+    pub estop_ok_high: bool,
+}
+
+impl Default for LineSetup {
+    fn default() -> Self {
+        Self {
+            start: None,
+            stop: None,
+            estop: None,
+            estop_ok_high: true,
+        }
+    }
+}
+
+/// What a button or the emergency-stop signal reads now.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LineInput {
+    /// The signal, as set up (`io0.Start`).
+    pub signal: String,
+    /// `None`: not readable (the device is not connected, or has no such signal).
+    pub value: Option<f64>,
+    /// Why it cannot be read or used, in English.
+    pub problem: Option<String>,
+}
+
+/// One command a PLC or a button gave.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LineCommand {
+    pub at: u64,
+    pub door: Door,
+    /// `run`, `stop`, `home`, `product 2`, `emergency stop`.
+    pub what: String,
+    /// Why it was refused; `None` when it was done.
+    pub error: Option<Error>,
+}
+
+/// Live state of the line connection: the PLC door and the buttons.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LineStatus {
+    /// The PLC door answers on `plc_port`.
+    pub plc_listening: bool,
+    pub plc_port: u16,
+    /// Why the door could not open (the port is taken…).
+    pub plc_error: Option<String>,
+    /// Addresses of the PLCs connected now.
+    pub plc_clients: Vec<String>,
+    pub start: Option<LineInput>,
+    pub stop: Option<LineInput>,
+    pub estop: Option<LineInput>,
+    /// The emergency stop reads "pressed", or cannot be read.
+    pub estop_active: bool,
+    /// The last commands from a PLC or a button, newest first (at most 20).
+    pub commands: Vec<LineCommand>,
+}
+
 // ───────────────────────────── Production ─────────────────────────────
 
 /// Where a command to run or stop the cell came from. Every door calls the same commands;
@@ -1418,6 +1665,10 @@ pub enum Door {
     Remote,
     /// The app itself: the project or the app was closed.
     System,
+    /// A PLC through the PLC door (the cell as a Modbus server).
+    Plc,
+    /// A Start or Stop button, or the emergency-stop signal, wired to an input.
+    Button,
 }
 
 impl From<&CommandOrigin> for Door {

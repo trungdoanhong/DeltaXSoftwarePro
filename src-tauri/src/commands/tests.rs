@@ -647,6 +647,49 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         json!({ "setup": { "countVar": null, "shifts": [] } }),
     );
 
+    // ── line connection ──
+    let line = shell.ok(
+        "set_line_setup",
+        json!({ "setup": { "start": " io0.Start ", "stop": null, "estop": null, "estopOkHigh": true } }),
+    );
+    assert_eq!(line["start"], "io0.Start");
+    assert_eq!(shell.ok("line_setup", json!({})), line);
+    assert_eq!(
+        shell.rejected(
+            "set_line_setup",
+            json!({ "setup": { "start": "Start", "stop": null, "estop": null, "estopOkHigh": true } })
+        ),
+        "invalidArgument"
+    );
+    let status = shell.ok("line_status", json!({}));
+    assert_eq!(status["plcListening"], false);
+    assert_eq!(status["start"]["signal"], "io0.Start");
+    shell.ok(
+        "set_line_setup",
+        json!({ "setup": { "start": null, "stop": null, "estop": null, "estopOkHigh": true } }),
+    );
+    // The door stays shut here: the test opens no port.
+    let settings = shell.ok(
+        "set_line_settings",
+        json!({ "line": { "plcDoor": false, "plcPort": 1600, "plcOnlyFrom": " 192.168.1.10 " } }),
+    );
+    assert_eq!(settings["line"]["plcPort"], 1600);
+    assert_eq!(settings["line"]["plcOnlyFrom"], "192.168.1.10");
+    assert_eq!(
+        shell.rejected(
+            "set_line_settings",
+            json!({ "line": { "plcDoor": false, "plcPort": 80, "plcOnlyFrom": null } })
+        ),
+        "invalidArgument"
+    );
+    assert_eq!(
+        shell.rejected(
+            "set_device_signals",
+            json!({ "id": "nothing0", "table": { "pollMs": 100, "lowWordFirst": false, "signals": [] } })
+        ),
+        "notFound"
+    );
+
     // ── variables ──
     shell.ok(
         "set_var",

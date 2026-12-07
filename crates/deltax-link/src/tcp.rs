@@ -26,6 +26,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// stopped reading.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const READ_BUF: usize = 4096;
+/// How long a line that ends with `\r` alone waits for a `\n` before it is delivered.
+const CR_QUIET: Duration = Duration::from_millis(30);
 /// Lines waiting for the owner of the link. When it is full the reader stops reading and
 /// TCP flow control holds the sender back.
 const EVENT_QUEUE: usize = 1024;
@@ -324,10 +326,29 @@ async fn read_until_closed(
     let mut buf = vec![0u8; READ_BUF];
     let mut lines = Vec::new();
     loop {
+        // A line that ends with `\r` alone (a barcode reader) is complete once the
+        // connection has been quiet for a moment.
+        let waiting = splitter.ends_with_cr();
+        let quiet = async move {
+            if waiting {
+                tokio::time::sleep(CR_QUIET).await
+            } else {
+                std::future::pending::<()>().await
+            }
+        };
         tokio::select! {
             biased;
             _ = left_open(state) => return None,
             _ = events.closed() => return None,
+            _ = quiet => {
+                let at = now_ms();
+                splitter.idle(|text| lines.push(text));
+                for text in lines.drain(..) {
+                    if events.send(LinkEvent::Line { text, at }).await.is_err() {
+                        return None;
+                    }
+                }
+            }
             read = stream.read(&mut buf) => match read {
                 Ok(0) => return Some(lost(format!("{target} closed the connection"))),
                 Ok(n) => {

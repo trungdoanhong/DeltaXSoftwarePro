@@ -59,7 +59,10 @@ export type OperatorKeys =
 export type ProductionKeys =
   | "productionSetup" | "setProductionSetup" | "productionReport" | "exportProduction" | "clearProduction";
 
+export type LineKeys = "lineSetup" | "setLineSetup" | "lineStatus" | "setLineSettings" | "setDeviceSignals";
+
 export type DevicesApi = Pick<Api, DeviceKeys>;
+export type LineApi = Pick<Api, LineKeys>;
 export type ProductionApi = Pick<Api, ProductionKeys>;
 export type OperatorApi = Pick<Api, OperatorKeys>;
 export type VisionApi = Pick<Api, VisionKeys>;
@@ -122,6 +125,7 @@ export function defaultSettings(): Settings {
     jog: { steps: [0.1, 1, 5, 10, 50], step: 5, feed: 100, holdFeed: 20 },
     console: { timestamps: true, showSystem: false },
     mcp: { enabled: false, allowControl: false, port: 38440 },
+    line: { plcDoor: false, plcPort: 1502, plcOnlyFrom: null },
     updates: { autoCheck: true },
     legacyImportOffered: false,
     safetyIntroDone: false,

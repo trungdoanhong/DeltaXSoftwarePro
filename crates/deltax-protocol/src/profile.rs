@@ -70,6 +70,7 @@ pub(crate) enum KindDef {
     Encoder,
     Slider,
     Generic,
+    Io,
 }
 
 impl From<KindDef> for DeviceKind {
@@ -80,6 +81,7 @@ impl From<KindDef> for DeviceKind {
             KindDef::Encoder => DeviceKind::Encoder,
             KindDef::Slider => DeviceKind::Slider,
             KindDef::Generic => DeviceKind::Generic,
+            KindDef::Io => DeviceKind::Io,
         }
     }
 }

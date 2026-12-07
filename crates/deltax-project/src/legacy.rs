@@ -610,7 +610,8 @@ impl Legacy {
                 })),
                 DeviceKind::Encoder => encoder_profile(get("EncoderType")),
                 DeviceKind::Slider => ("slider-x", None),
-                DeviceKind::Generic => (GENERIC_PROFILE, None),
+                // The legacy app had no PLC devices: `device_kind` never gives this.
+                DeviceKind::Generic | DeviceKind::Io => (GENERIC_PROFILE, None),
             };
             let baud = get("COM.Baudrate")
                 .and_then(number_of)
@@ -863,7 +864,7 @@ fn friendly_name(id: &str, kind: DeviceKind) -> String {
         DeviceKind::Conveyor => "Conveyor",
         DeviceKind::Encoder => "Encoder",
         DeviceKind::Slider => "Slider",
-        DeviceKind::Generic => "External device",
+        DeviceKind::Generic | DeviceKind::Io => "External device",
     };
     format!("{label} {}", u64::from(device_order(id).1) + 1)
 }
@@ -1008,6 +1009,8 @@ fn link_text(link: &LinkConfig) -> String {
         LinkConfig::Serial { port, baud } => format!("{port} @{baud}"),
         LinkConfig::Tcp { host, port } => format!("{host}:{port} (TCP)"),
         LinkConfig::Simulated { .. } => "the built-in simulator".to_string(),
+        LinkConfig::ModbusTcp { host, port, .. } => format!("{host}:{port} (Modbus TCP)"),
+        LinkConfig::ModbusRtu { port, baud, .. } => format!("{port} @{baud} (Modbus RTU)"),
     }
 }
 

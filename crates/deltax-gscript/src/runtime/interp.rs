@@ -125,6 +125,11 @@ impl Routing {
     /// Make `device` the default of its family and the target of plain G-code.
     fn select(&mut self, device: &str) {
         let lower = device.to_ascii_lowercase();
+        // A PLC or I/O module takes signal lines only (`io0 Done=1`): writing to it never
+        // makes it the target of the G-code that follows.
+        if device_kind_prefix(&lower) == Some("io") {
+            return;
+        }
         if lower.contains("robot") {
             self.robot = lower.clone();
         } else if lower.contains("conveyor") {
@@ -274,7 +279,46 @@ fn response_text(replies: &[String]) -> String {
         .unwrap_or_default()
 }
 
-/// A field of a live device (`robot0.X`, `conveyor0.Speed`), when the device knows it.
+/// `I2` → digital input 2, `A0` → analog input 0.
+fn io_point(field: &str) -> Option<(bool, u8)> {
+    let analog = match field.as_bytes().first()? {
+        b'I' => false,
+        b'A' => true,
+        _ => return None,
+    };
+    let digits = &field[1..];
+    (!digits.is_empty() && digits.len() <= 3 && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| digits.parse().ok())
+        .flatten()
+        .map(|index| (analog, index))
+}
+
+/// The first number written in `line` (`"ST,GS,+  12.50 kg"` → 12.5), as a scale sends it.
+fn first_number(line: &str) -> Option<f64> {
+    let bytes = line.as_bytes();
+    let mut start = 0;
+    while start < bytes.len() {
+        if !bytes[start].is_ascii_digit() {
+            start += 1;
+            continue;
+        }
+        let mut end = start;
+        let mut dot = false;
+        while end < bytes.len() && (bytes[end].is_ascii_digit() || (bytes[end] == b'.' && !dot)) {
+            dot |= bytes[end] == b'.';
+            end += 1;
+        }
+        // The sign may stand apart from the digits ("+  12.50", "- 3").
+        let before = line[..start].trim_end();
+        let negative = before.ends_with('-');
+        let value: f64 = line[start..end].trim_end_matches('.').parse().ok()?;
+        return Some(if negative { -value } else { value });
+    }
+    None
+}
+
+/// A field of a live device (`robot0.X`, `conveyor0.Speed`, a signal `io0.Start`, the last
+/// line of a text device `device0.Text`), when the device knows it.
 fn device_field(info: &DeviceInfo, field: &str) -> Option<VarValue> {
     let field = field.to_ascii_uppercase();
     let number = |value: Option<f64>| value.map(VarValue::Number);
@@ -282,6 +326,29 @@ fn device_field(info: &DeviceInfo, field: &str) -> Option<VarValue> {
         return Some(VarValue::Bool(
             info.connection == ConnectionState::Connected,
         ));
+    }
+    // What a device says is trusted only while it is connected: a signal of a PLC that is
+    // gone reads as nothing, and a condition on it stops the program instead of going on
+    // with the last value.
+    if info.connection == ConnectionState::Connected {
+        if let Some(signals) = &info.state.signals {
+            let found = signals
+                .values
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(&field));
+            if let Some((_, value)) = found {
+                return Some(VarValue::Number(*value));
+            }
+        }
+        if let Some(text) = &info.state.text {
+            let line = text.line.as_deref().unwrap_or("");
+            match field.as_str() {
+                "TEXT" => return Some(VarValue::Text(line.to_string())),
+                "COUNT" => return Some(VarValue::Number(text.count as f64)),
+                "VALUE" => return first_number(line).map(VarValue::Number),
+                _ => {}
+            }
+        }
     }
     if let Some(robot) = &info.state.robot {
         let position = robot.position.as_ref();
@@ -308,7 +375,15 @@ fn device_field(info: &DeviceInfo, field: &str) -> Option<VarValue> {
             "MOVING" => Some(VarValue::Bool(robot.moving)),
             "MOTORSENABLED" => robot.motors_enabled.map(VarValue::Bool),
             "ABSOLUTE" => Some(VarValue::Bool(robot.absolute)),
-            _ => None,
+            // An input as the robot last reported it (`robot0.I2`, `robot0.A0`).
+            _ => io_point(&field).and_then(|(analog, index)| {
+                robot
+                    .inputs
+                    .iter()
+                    .find(|p| p.analog == analog && p.index == index)
+                    .and_then(|p| p.value)
+                    .map(VarValue::Number)
+            }),
         };
         if found.is_some() {
             return found;

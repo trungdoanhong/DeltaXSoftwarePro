@@ -1,0 +1,14 @@
+# A PLC or an I/O module that speaks Modbus (TCP, or RTU on a serial line). It has no
+# commands of its own: the user gives it a table of named signals, the app reads them all
+# the time and writes them by name. The lines seen in the console are the app's own
+# (`<signal>=<value>`, `<signal>?`), not something the device sends.
+
+id = "modbus-io"
+name = "PLC / I/O module"
+kind = "io"
+family = "signals"
+description = "A PLC, a remote I/O module or another device that speaks Modbus TCP or Modbus RTU. You name its signals; programs read them as #io0.Name and write them with the line io0 Name=value."
+# The usual speed of Modbus RTU devices as they leave the factory.
+baud = 9600
+# The simulated module wires each output back to the input of the same number.
+simulated = true

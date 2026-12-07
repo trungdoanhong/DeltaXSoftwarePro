@@ -7,8 +7,9 @@ use crate::line::{check_verbatim_line, parse};
 use crate::profile::{CompletionDef, ProfileFile};
 use crate::table::{classify, InFlight, NoEffect, ReplyMatch};
 use deltax_contract::{
-    CommandClass, Completion, DeviceAction, DeviceIdentity, DeviceOptions, DeviceState, EncodeCtx,
-    LineClass, Outgoing, ProbeStep, ProfileInfo, Protocol, ReferenceItem, Result, SafetySettings,
+    now_ms, CommandClass, Completion, DeviceAction, DeviceIdentity, DeviceOptions, DeviceState,
+    EncodeCtx, LineClass, Outgoing, ProbeStep, ProfileInfo, Protocol, ReferenceItem, Result,
+    SafetySettings, TextState,
 };
 
 pub(crate) struct Generic {
@@ -37,7 +38,10 @@ impl Protocol for Generic {
     }
 
     fn initial_state(&self) -> DeviceState {
-        DeviceState::default()
+        DeviceState {
+            text: Some(TextState::default()),
+            ..DeviceState::default()
+        }
     }
 
     fn handshake(&self) -> ProbeStep {
@@ -88,9 +92,15 @@ impl Protocol for Generic {
 
     fn on_sent(&self, _state: &mut DeviceState, _line: &str) {}
 
-    fn on_line(&self, _state: &mut DeviceState, in_flight: Option<&str>, line: &str) -> LineClass {
+    fn on_line(&self, state: &mut DeviceState, in_flight: Option<&str>, line: &str) -> LineClass {
         let text = line.trim();
         if in_flight.is_none() {
+            // What the device says by itself is what it is there for: a barcode that was
+            // read, a weight. Programs see the last line and how many came.
+            let said = state.text.get_or_insert_with(TextState::default);
+            said.line = Some(text.to_string());
+            said.count += 1;
+            said.at = Some(now_ms());
             return LineClass::Unsolicited;
         }
         let flight = self.base.in_flight(in_flight);

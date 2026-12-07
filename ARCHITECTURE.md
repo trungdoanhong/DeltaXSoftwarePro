@@ -29,7 +29,8 @@ scope and the "hard truths" the app must match. This file is how the code is org
 Cargo.toml                    workspace (version 1.0.0-beta.1, Apache-2.0)
 crates/
   deltax-contract/   ★ types.rs, error.rs, events.rs (Bus), ports.rs (traits, memory_link)
-  deltax-link/         serial + TCP line links, port list, hot-plug watcher
+  deltax-link/         serial + TCP line links, port list, hot-plug watcher, Modbus (client
+                       gateway, server, simulated module)
   deltax-protocol/     sans-IO device dialects: profiles (data) + families (code), kinematics
   deltax-device/       sessions, command broker, cell supervisor, device log, hold-to-jog
   deltax-gscript/      GScript analyzer, reference, multi-worker runtime
@@ -136,6 +137,28 @@ only the typed Home action clears it, by sending `Emergency:Resume` as its first
 Connecting sends questions only, so it never resumes a robot behind the operator's back;
 absolute mode and the cautious motion setup are part of Home.
 
+## The line connection
+
+- **A PLC or I/O module is a device like any other** (kind `io`, profile `modbus-io`,
+  protocol family `signals`). Its link is a *gateway* in `deltax-link/src/modbus`: it speaks
+  Modbus to the device and the text lines of `deltax_contract::signal_lines` to the rest of
+  the app (`DEF`, `POLL`, `Name=value`, `Name?`, `Ok`, `Error:`). So the broker, the log, the
+  console, the cell's faults and the simulator work for it without special cases.
+- **GScript has no functions for signals.** A program reads `#io0.Name`, `#device0.Text`,
+  `#robot0.I0` (device fields, only while the device is connected) and writes with a device
+  line, `io0 Name=value`, which waits for `Ok` like any command.
+- **The PLC door** (`deltax-core/src/line.rs`, `deltax_core::plc` for the register map) is a
+  Modbus TCP server. What a PLC writes becomes a `LineAsk` on a channel to one engine task,
+  which calls the same engine commands as the operator screen (`run_cell`, `stop_cell`,
+  `home_cell`) with `Door::Plc`. Buttons use the same path with `Door::Button`. The door is a
+  setting of the computer (`Settings.line`, changed only by `set_line_settings`, never by
+  `set_settings`); buttons and the emergency-stop signal are the project's (`line.json`).
+- **The emergency-stop signal** raises a cell fault (`ErrorCode::EmergencyStop`) when it
+  reads pressed, and when it cannot be read while the cell runs; `run_program` and
+  `cell_reset_fault` refuse while it is active. It is a software stop.
+- Not done: the app does not stop the cell when the PLC disconnects (the PLC can watch the
+  heartbeat register), and STOP does not change the outputs of an I/O module.
+
 ## Frontend contract
 
 - `src/api/types.ts` mirrors `deltax-contract` (camelCase, tagged unions on `type`, events on
@@ -174,9 +197,10 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **shell** | `src-tauri/**` |
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
 | **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
-| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
 | **ui-operator** | `src/screens/operator/**`, `src/api/mock/operator.ts`, `src/i18n/operator.ts` |
 | **ui-production** | `src/panels/production/**`, `src/features/production/**`, `src/api/mock/production.ts`, `src/i18n/production.ts` |
+| **ui-line** | `src/features/line/**`, `src/api/mock/line.ts`, `src/api/mock/devices/ioSim.ts`, `src/i18n/line.ts` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
 
 ## Rules for parallel work

@@ -57,7 +57,9 @@ impl LinkOpener for Bench {
                     Error::new(ErrorCode::NotFound, format!("{port} is not plugged in"))
                 })?,
             LinkConfig::Simulated { model } => model.clone(),
-            LinkConfig::Tcp { .. } => return Err(Error::unsupported("no network here")),
+            LinkConfig::Tcp { .. }
+            | LinkConfig::ModbusTcp { .. }
+            | LinkConfig::ModbusRtu { .. } => return Err(Error::unsupported("no network here")),
         };
         let sim = Simulator::spawn(&model, SimOptions::default())?;
         let link = sim.connect();

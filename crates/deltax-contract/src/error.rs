@@ -43,6 +43,8 @@ pub enum ErrorCode {
     /// The robot's software stop is latched (after Stop): it takes only queries until the
     /// operator homes it again.
     Stopped,
+    /// The emergency-stop signal of the cell is pressed, or cannot be read.
+    EmergencyStop,
     OutOfWorkspace,
     // -- scripts
     /// The program has blocking diagnostics (GS1xxx).

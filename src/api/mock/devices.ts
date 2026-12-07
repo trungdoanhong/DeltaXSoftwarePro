@@ -34,10 +34,12 @@ import type {
   NewDevice,
   ProbeResult,
   ProfileInfo,
+  SignalTable,
 } from "../types";
 import { toApiError } from "../errors";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
+import { IoSim, cleanTable } from "./devices/ioSim";
 import { RobotSim, createSim, unknownState, type Sim, type SimError, type SimStep } from "./devices/sim";
 import { noteStop } from "./production";
 import { db, delay, emit, fail, now, pushLog, type DevicesApi } from "./state";
@@ -155,6 +157,8 @@ function note(device: DeviceId | null, text: string, dir: LogLine["dir"] = "info
 function describeLink(link: LinkConfig): string {
   if (link.type === "serial") return link.port;
   if (link.type === "tcp") return `${link.host}:${link.port}`;
+  if (link.type === "modbusTcp") return `Modbus TCP ${link.host}:${link.port} unit ${link.unit}`;
+  if (link.type === "modbusRtu") return `Modbus RTU ${link.port} unit ${link.unit}`;
   return `simulated ${link.model}`;
 }
 
@@ -162,6 +166,8 @@ function sameLink(a: LinkConfig, b: LinkConfig): boolean {
   if (a.type === "serial" && b.type === "serial") return a.port === b.port;
   if (a.type === "tcp" && b.type === "tcp") return a.host === b.host && a.port === b.port;
   if (a.type === "simulated" && b.type === "simulated") return a.model === b.model;
+  if (a.type === "modbusTcp" && b.type === "modbusTcp") return a.host === b.host && a.port === b.port && a.unit === b.unit;
+  if (a.type === "modbusRtu" && b.type === "modbusRtu") return a.port === b.port && a.unit === b.unit;
   return false;
 }
 
@@ -444,6 +450,18 @@ function resolveLink(link: LinkConfig, wanted: string | null): ProfileInfo | Sim
     }
     return findProfile(wanted ?? "delta-x-3") ?? findProfile("delta-x-3")!;
   }
+  if (link.type === "modbusTcp") {
+    if (!link.host.trim() || /^(bad|offline|unreachable)/i.test(link.host)) {
+      return { code: "timeout", message: `no answer from ${link.host || "(no host)"}:${link.port}` };
+    }
+    return findProfile("modbus-io")!;
+  }
+  if (link.type === "modbusRtu") {
+    if (!findPort(link.port)) {
+      return { code: "notFound", message: `serial port ${link.port} was not found (No such file or directory)` };
+    }
+    return findProfile("modbus-io")!;
+  }
   const port = findPort(link.port);
   // The core's wording (see `missingPort` in src/components/format.ts).
   if (!port) return { code: "notFound", message: `serial port ${link.port} was not found (No such file or directory)` };
@@ -512,7 +530,7 @@ async function connect(id: DeviceId): Promise<DeviceInfo> {
   const found = resolveLink(info.config.link, info.config.profile);
   if (isError(found)) return giveUp({ code: found.code, message: found.message });
 
-  rt.sim = createSim(profile);
+  rt.sim = createSim(profile, undefined, info.config.options);
   publish(id, { connection: "identifying" });
   try {
     for (const line of rt.sim.handshake()) {
@@ -690,6 +708,24 @@ function clearLog(device?: DeviceId) {
 }
 
 // ───────────────────────────── the slice ─────────────────────────────
+
+/** Replace the signal table of a PLC or I/O module (the mock's module takes it at once). */
+export function replaceSignals(id: DeviceId, table: SignalTable): DeviceInfo {
+  const info = need(id);
+  if (info.config.kind !== "io") {
+    return fail("unsupported", `${info.config.name} has no signal table: only a PLC or I/O module has one`);
+  }
+  if (db.cell.mode === "autoRunning") fail("busy", "Stop the cell before changing the signals of a device.");
+  let clean: SignalTable;
+  try {
+    clean = cleanTable(table);
+  } catch (e) {
+    return fail("invalidArgument", isApiError(e) ? e.message : String(e));
+  }
+  const sim = runtime(id).sim;
+  if (sim instanceof IoSim) sim.setTable(clean);
+  return publish(id, { config: { ...info.config, options: { ...info.config.options, signals: clean } } });
+}
 
 export const devicesMock: DevicesApi = {
   listPorts: async () => mockPorts.map((p) => p.info),

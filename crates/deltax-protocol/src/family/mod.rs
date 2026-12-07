@@ -7,6 +7,7 @@ pub(crate) mod delta_x3;
 pub(crate) mod delta_xs;
 pub(crate) mod generic;
 pub(crate) mod robot;
+pub(crate) mod signals;
 pub(crate) mod slider;
 
 use crate::line::{check_wire_line, parse, Parsed};
@@ -52,6 +53,12 @@ pub(crate) fn build(file: &ProfileFile) -> std::result::Result<Arc<dyn Protocol>
             Ok(Arc::new(slider::Slider::new(file)?))
         }
         "generic" => Ok(Arc::new(generic::Generic::new(file)?)),
+        "signals" => {
+            if kind != DeviceKind::Io {
+                return wrong_kind();
+            }
+            Ok(Arc::new(signals::Signals::new(file)?))
+        }
         other => Err(format!("unknown family `{other}`")),
     }
 }
@@ -113,6 +120,7 @@ pub(crate) fn action_name(action: &DeviceAction) -> &'static str {
         DeviceAction::SliderHome => "slider home",
         DeviceAction::SliderMoveTo { .. } => "slider move",
         DeviceAction::SliderRelease => "slider release",
+        DeviceAction::WriteSignal { .. } => "write signal",
     }
 }
 

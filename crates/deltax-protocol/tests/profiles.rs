@@ -11,7 +11,7 @@ use deltax_contract::{
 };
 use std::collections::BTreeSet;
 
-const IDS: [&str; 10] = [
+const IDS: [&str; 11] = [
     "delta-x-3",
     "delta-x-2",
     "delta-x-s-d400",
@@ -22,6 +22,7 @@ const IDS: [&str; 10] = [
     "x-encoder",
     "slider-x",
     "generic",
+    "modbus-io",
 ];
 
 #[test]
@@ -40,8 +41,15 @@ fn every_profile_loads_once_in_a_stable_order() {
     assert!(registry.get("").is_none());
 
     // The line limits the other test files rely on name exactly these profiles.
+    // The PLC profile is not among them: its lines never reach a device (its link turns
+    // them into Modbus requests), so no device limits their length.
     let limited: Vec<&str> = LINE_LIMITS.iter().map(|(id, _)| *id).collect();
-    assert_eq!(limited, IDS);
+    let with_lines: Vec<&str> = IDS
+        .iter()
+        .copied()
+        .filter(|id| *id != "modbus-io")
+        .collect();
+    assert_eq!(limited, with_lines);
 }
 
 struct Expected {
@@ -255,7 +263,13 @@ fn profile_info_is_sane() {
             info.description.len() > 20,
             "{id}: the description is shown to the user"
         );
-        assert_eq!(info.baud, 115_200, "{id}");
+        // Modbus RTU devices leave the factory at 9600.
+        let baud = if info.kind == DeviceKind::Io {
+            9_600
+        } else {
+            115_200
+        };
+        assert_eq!(info.baud, baud, "{id}");
         if let Some(url) = &info.docs_url {
             assert!(url.starts_with("https://docs.deltaxrobot.com/"), "{id}");
         }
@@ -524,6 +538,8 @@ fn initial_state_has_exactly_the_part_of_the_kind() {
             state.conveyor.is_some(),
             state.encoder.is_some(),
             state.slider.is_some(),
+            state.signals.is_some(),
+            state.text.is_some(),
         ];
         let wanted = [
             info.kind == DeviceKind::Robot,
@@ -533,6 +549,8 @@ fn initial_state_has_exactly_the_part_of_the_kind() {
             info.kind == DeviceKind::Encoder
                 || ["x-conveyor", "desktop-conveyor"].contains(&info.id.as_str()),
             info.kind == DeviceKind::Slider,
+            info.kind == DeviceKind::Io,
+            info.kind == DeviceKind::Generic,
         ];
         assert_eq!(parts, wanted, "{}", info.id);
 

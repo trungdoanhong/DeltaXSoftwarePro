@@ -13,6 +13,7 @@ import { useApp, useDevice, useDevices, useProfile } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
 import "./ControlPanel.css";
+import { SignalsControl, TextControl } from "../../features/line/SignalsControl";
 import { ConveyorControl, EncoderControl, GenericControl, SliderControl } from "./OtherControls";
 import { PortMissing } from "./PortMissing";
 import { RobotControl } from "./RobotControl";
@@ -168,7 +169,8 @@ interface KindProps {
 }
 
 function KindControl({ device, profile, cell, settings, actions }: KindProps) {
-  const { robot, conveyor, encoder, slider } = device.state;
+  const { robot, conveyor, encoder, slider, text } = device.state;
+  if (device.config.kind === "io") return <SignalsControl device={device} cell={cell} actions={actions} />;
   if (robot) {
     return <RobotControl device={device} profile={profile} robot={robot} cell={cell} settings={settings} actions={actions} />;
   }
@@ -191,6 +193,7 @@ function KindControl({ device, profile, cell, settings, actions }: KindProps) {
       <SliderControl device={device} profile={profile} cell={cell} actions={actions} slider={slider} settings={settings} />
     );
   }
+  if (text) return <TextControl device={device} text={text} />;
   return <GenericControl />;
 }
 

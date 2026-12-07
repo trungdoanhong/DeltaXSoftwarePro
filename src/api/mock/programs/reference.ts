@@ -246,6 +246,10 @@ const DEVICE_ROWS: Record<DeviceKind, Row[]> = {
   encoder: ENCODER_ROWS,
   slider: SLIDER_ROWS,
   generic: [],
+  io: [
+    ["Signal=value", "<signal>=<value>", "Write a signal and wait until the device has it.", "Picked=1"],
+    ["Signal?", "<signal>?", "Read a signal now.", "PartReady?"],
+  ],
 };
 
 function items(rows: Row[], category: ReferenceItem["category"], profile: string | null): ReferenceItem[] {

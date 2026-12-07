@@ -71,6 +71,10 @@ const EMBEDDED: &[(&str, &str)] = &[
         "generic.toml",
         include_str!("../../../profiles/generic.toml"),
     ),
+    (
+        "modbus-io.toml",
+        include_str!("../../../profiles/modbus-io.toml"),
+    ),
 ];
 
 /// How a profile is recognised from what a device says about itself.

@@ -134,7 +134,8 @@ impl Slider {
             | DeviceAction::ConveyorMoveTo { .. }
             | DeviceAction::EncoderRead
             | DeviceAction::EncoderReset
-            | DeviceAction::EncoderAutoReport { .. } => Err(wrong_action(&self.base.info, action)),
+            | DeviceAction::EncoderAutoReport { .. }
+            | DeviceAction::WriteSignal { .. } => Err(wrong_action(&self.base.info, action)),
         }
     }
 }

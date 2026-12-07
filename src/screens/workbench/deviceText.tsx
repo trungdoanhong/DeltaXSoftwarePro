@@ -1,6 +1,6 @@
 // How a device is named, drawn and described in the rail and its dialogs.
 // OWNER: ui-workspace.
-import { IconArrowsHorizontal, IconCpu, IconGauge, IconPlayerTrackNext, IconRobot } from "@tabler/icons-react";
+import { IconArrowsHorizontal, IconCpu, IconGauge, IconPlayerTrackNext, IconPlugConnected, IconRobot } from "@tabler/icons-react";
 import type { ComponentType } from "react";
 import type { ConnectionState, DeviceInfo, DeviceKind, LinkConfig, ProgramMeta } from "../../api/types";
 
@@ -12,6 +12,7 @@ export const KIND_ICON: Record<DeviceKind, IconType> = {
   encoder: IconGauge,
   slider: IconArrowsHorizontal,
   generic: IconCpu,
+  io: IconPlugConnected,
 };
 
 /** Short, human description of where a device is reached. */
@@ -24,6 +25,10 @@ export function linkText(link: LinkConfig, simulatedLabel: string): string {
       return `${link.host}:${link.port}`;
     case "simulated":
       return simulatedLabel;
+    case "modbusTcp":
+      return `${link.host}:${link.port} · ${link.unit}`;
+    case "modbusRtu":
+      return `${link.port.split("/").pop() || link.port} · ${link.unit}`;
   }
 }
 

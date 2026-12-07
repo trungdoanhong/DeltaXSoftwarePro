@@ -305,7 +305,8 @@ the same way. A program that starts with `G28` does what Home does, so you can r
 straight away.
 
 STOP is a software stop. **It is not an emergency stop**: it depends on the computer, the
-cable and the firmware. Your cell needs its own emergency stop.
+cable and the firmware. Your cell needs its own emergency stop. STOP also leaves the outputs
+of a PLC or I/O module as they are (section 12).
 
 ### Faults
 
@@ -1045,7 +1046,138 @@ with an empty history.
 
 ---
 
-## 12. Projects
+## 12. The line: PLC, I/O, readers and buttons
+
+A cell rarely stands alone. This part connects it to what is around it: a PLC or an I/O
+module (Modbus), a barcode reader or a scale (lines of text), a PLC that runs the cell, and
+push buttons wired to an input. Everything connected is a device in the **Devices** list,
+like a robot.
+
+### A PLC or an I/O module (Modbus)
+
+1. **+ Add device → PLC / I/O**. Choose **Network (Modbus TCP)** and enter the address, the
+   port (502 unless the device says otherwise) and the unit; or **Serial line (Modbus RTU)**
+   with the port, the speed, the parity and the unit. The unit is the station number set in
+   the device (also called slave ID), usually 1.
+2. The device's Control panel says **No signals yet**. Press **Set up signals** and give a
+   name to every address the cell uses:
+
+   | Column | Meaning |
+   |---|---|
+   | Name | A letter, then letters, digits and `_`. Programs use this name. |
+   | Kind | *Output bit (coil)* and *Holding register* can be written; *Input bit* and *Input register* can only be read. |
+   | Address | From 0. Many PLC manuals count from 1 with a prefix: 40001 is holding register 0, 30001 input register 0, 10001 input bit 0, 00001 coil 0. |
+   | Value | For registers: 16 or 32 bits, with or without sign, or a 32-bit decimal number. Tick *low word first* if 32-bit values come out wrong. |
+   | Scale | The program sees the raw value times this: 0.1 for a value sent in tenths. |
+
+3. The Control panel now shows every signal live. A switch or a field writes the ones that
+   can be written. The app reads all signals again every 100 ms (changeable in the table).
+
+In a program (`io0` is the device's id, shown when you rename it):
+
+```gcode
+waitUntil(#io0.PartReady == 1, 60000)   ; wait for a signal, at most 60 s
+G01 X0 Y0 Z-360
+io0 Gripper=1                           ; write a signal and wait until the device has it
+#made = #made + 1
+io0 Made=[#made]                        ; the value can be an expression
+IF #io0.Connected == 0 THEN logMessage("the PLC is not connected")
+```
+
+- `#io0.Name` is the value as last read. While the device is not connected it has no value:
+  a condition on it stops the program instead of going on with an old value.
+- A line `io0 Name=value` waits for the device's answer. Writing a read-only signal, or to a
+  device that is not connected, stops the program with the reason.
+- **STOP does not change the outputs of an I/O module.** A lamp or a valve you switched on
+  stays on. If something must switch off when the cell stops, wire it through the machine's
+  safety circuit, or switch it off in the program.
+
+The **Simulator** tab has a simulated PLC / I/O module to try this without hardware: each
+output is wired back to the input with the same number.
+
+### A barcode reader, a scale, a sensor (lines of text)
+
+**+ Add device → Reader / scale**, over a serial port (choose the speed set in the device,
+often 9600) or over the network. The device must send one line per reading, ended by Enter
+(CR or LF). Its Control panel shows the last line and how many lines have come.
+
+```gcode
+#n = #device0.Count
+waitUntil(#device0.Count > #n, 10000)   ; wait for the next reading
+#code = #device0.Text                   ; the whole line, e.g. a barcode
+#weight = #device0.Value                ; the first number in the line, e.g. "ST,GS, 12.5 g" → 12.5
+```
+
+To send a line to such a device, write it after the device's id: `device0 T` (many scales
+answer `T` by taring).
+
+### Letting a PLC run the cell (the PLC door)
+
+**Settings → Line control → Let a PLC run this cell.** The app then answers as a Modbus TCP
+server on the port shown (1502 unless you change it) and the PLC is the client. Like AI
+control, the door is off until you open it, and it belongs to this computer, not to the
+project.
+
+A command is given when its coil goes from 0 to 1. All addresses start at 0.
+
+| Area | Address | Meaning |
+|---|---|---|
+| Coil (PLC writes) | 0 | **Run**: start the cell |
+| | 1 | **Stop**: stop the cell |
+| | 2 | **Home**: home every connected robot (only while the cell is ready) |
+| | 16–31 | Free bits for programs: `#PLC.In0` … `#PLC.In15` |
+| Input bit (PLC reads) | 0 | Ready: the cell can be started |
+| | 1 | Running |
+| | 2 | Fault |
+| | 3 | A robot must be homed first |
+| | 4 | The emergency stop is pressed or cannot be read |
+| | 16–31 | Free bits written by programs: `#PLC.Out0` … `#PLC.Out15` |
+| Holding register (PLC writes) | 0 | Product for the next Run, counted from 1 in the order of the operator screen |
+| | 16–31 | Free words for programs: `#PLC.InWord0` … `#PLC.InWord15` |
+| Input register (PLC reads) | 0 | State: 0 not ready, 1 ready, 2 running, 3 fault |
+| | 1–2 | Parts made (the count of the Production panel), 32 bits, high word first |
+| | 3 | Product chosen now (0: none) |
+| | 6 | Heartbeat: seconds since the app started |
+| | 16–31 | Free words written by programs: `#PLC.OutWord0` … `#PLC.OutWord15` |
+
+- **Run** does what Run on the operator screen does: the programs of the chosen product, or
+  the project's start list when it has no products. **Stop** does what Stop there does.
+- A fault can only be reset at the computer, after someone has looked at the cell. The PLC
+  sees the Fault bit and waits.
+- The free bits and words are ordinary variables: `waitUntil(#PLC.In0 == 1, 60000)`,
+  `#PLC.Out0 = 1`.
+- Every command of the PLC is in the production journal with the door *PLC*, and the last
+  ones are listed on the settings page with the reason when one was refused.
+- **Modbus has no password.** Anything on the same network can connect. Keep the cell on the
+  machine network and enter the PLC's address under **Only from this address**.
+- The cell keeps running when the PLC disconnects. If the line must stop then, let the PLC
+  watch the heartbeat and the Running bit and decide; if the cell must stop when the PLC is
+  gone, have the program check a free bit the PLC keeps writing.
+
+### Start and Stop buttons, and the emergency stop
+
+**Settings → Line control → Buttons and emergency stop.** These are kept with the project.
+A signal is written `device.signal`: `io0.Start` for a signal of a PLC or I/O module,
+`robot0.I2` for a digital input of a robot.
+
+- **Start button** and **Stop button** act when their signal goes from 0 to 1, exactly like
+  Run and Stop on the operator screen.
+- **Emergency-stop signal** is watched all the time. Pressed: the programs stop and the cell
+  goes into a fault that names the signal; it can be reset once the button is released. If
+  the signal cannot be read (the device is disconnected, the name is wrong), the cell cannot
+  be started, and a running cell stops with a fault.
+- **Contact**: choose *1 = fine (normally closed)* whenever you can. A broken wire then
+  reads as pressed.
+- A robot's input works as a button only on robots that report their inputs by themselves
+  (Delta X 3 and Delta X S). The page says so when a robot cannot.
+
+This emergency-stop signal stops the programs and the robots **through software**. It does
+not replace the hardware emergency-stop circuit that cuts the power of the machine: wire
+that circuit first, and give the app a spare contact of it so that the app knows.
+
+---
+
+## 13. Projects
 
 - **Start screen**: the open project (what is in it, rename), **New project**, **Open
   folder…**, **Open project file…** and the other recent projects.
@@ -1059,7 +1191,7 @@ with an empty history.
 
 ---
 
-## 13. Settings
+## 14. Settings
 
 Open **Settings** with the gear at the top right.
 
@@ -1068,6 +1200,7 @@ Open **Settings** with the gear at the top right.
 | General | Language (English, Tiếng Việt), light or dark theme, jog steps. |
 | Safety | Home before moving, cautious motion after homing, **speed limit**, time limits, automatic port checking. |
 | AI control | The built-in server for AI assistants (see below). |
+| Line control | The PLC door, the Start and Stop buttons and the emergency-stop signal (section 12). |
 | About | Version and updates. |
 
 **Updates**: release builds look for a newer version shortly after starting. A new version is
@@ -1076,7 +1209,7 @@ or a program runs, because the app restarts.
 
 ---
 
-## 14. AI control
+## 15. AI control
 
 The app can let an AI assistant (such as Claude) look at your devices, programs and logs,
 and, if you allow it, act.
@@ -1096,7 +1229,7 @@ never change its own access. The speed limit applies to it too.
 
 ---
 
-## 15. Troubleshooting
+## 16. Troubleshooting
 
 | What you see | What to try |
 |---|---|

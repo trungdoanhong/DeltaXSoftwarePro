@@ -1,8 +1,8 @@
-// Settings dialog (General, Safety, AI control, About). Shown when ui.settingsOpen, on top
+// Settings dialog (General, Safety, AI control, Line control, About). Shown when ui.settingsOpen, on top
 // of whichever screen is showing. Every change applies and saves at once; Esc closes.
 // OWNER: ui-workspace.
 import type { ReactNode } from "react";
-import { IconAdjustments, IconInfoCircle, IconShieldCheck, IconSparkles } from "@tabler/icons-react";
+import { IconAdjustments, IconInfoCircle, IconPlugConnected, IconShieldCheck, IconSparkles } from "@tabler/icons-react";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui, useUi, type SettingsSection } from "../../store/ui";
@@ -10,6 +10,7 @@ import { Dialog } from "../ui/Dialog";
 import { AboutSection } from "./AboutSection";
 import { AiSection } from "./AiSection";
 import { GeneralSection } from "./GeneralSection";
+import { LineSection } from "../line/LineSection";
 import { SafetySection } from "./SafetySection";
 import "./settings.css";
 
@@ -17,6 +18,7 @@ const SECTIONS: { id: SettingsSection; titleKey: string; icon: ReactNode }[] = [
   { id: "general", titleKey: "settings.general", icon: <IconAdjustments size={16} /> },
   { id: "safety", titleKey: "settings.safety", icon: <IconShieldCheck size={16} /> },
   { id: "ai", titleKey: "settings.ai", icon: <IconSparkles size={16} /> },
+  { id: "line", titleKey: "settings.line", icon: <IconPlugConnected size={16} /> },
   { id: "about", titleKey: "settings.about", icon: <IconInfoCircle size={16} /> },
 ];
 
@@ -52,6 +54,7 @@ export function SettingsModal() {
               {section === "general" && <GeneralSection settings={settings} />}
               {section === "safety" && <SafetySection settings={settings} />}
               {section === "ai" && <AiSection />}
+              {section === "line" && <LineSection settings={settings} />}
               {section === "about" && <AboutSection />}
             </>
           )}

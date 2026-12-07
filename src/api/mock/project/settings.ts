@@ -74,9 +74,19 @@ export function sanitizeSettings(stored: unknown, defaults: Settings): Settings 
       showSystem: bool(con.showSystem, defaults.console.showSystem),
     },
     mcp: defaults.mcp,
+    line: sanitizeLine(stored.line, defaults.line),
     updates: { autoCheck: bool(updates.autoCheck, defaults.updates.autoCheck) },
     legacyImportOffered: bool(stored.legacyImportOffered, defaults.legacyImportOffered),
     safetyIntroDone: bool(stored.safetyIntroDone, defaults.safetyIntroDone),
+  };
+}
+
+function sanitizeLine(stored: unknown, defaults: Settings["line"]): Settings["line"] {
+  if (!isObj(stored)) return defaults;
+  return {
+    plcDoor: bool(stored.plcDoor, defaults.plcDoor),
+    plcPort: num(stored.plcPort, defaults.plcPort, 1024, 65535),
+    plcOnlyFrom: typeof stored.plcOnlyFrom === "string" && stored.plcOnlyFrom.trim() ? stored.plcOnlyFrom.trim() : null,
   };
 }
 

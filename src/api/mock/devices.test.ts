@@ -59,7 +59,7 @@ afterEach(async () => {
 describe("discovery", () => {
   it("offers the profiles the UI builds its panels from", async () => {
     const ids = (await api.listProfiles()).map((p) => p.id);
-    expect(ids).toEqual(["delta-x-3", "delta-x-2", "delta-x-s-d400", "delta-x-s-d600", "delta-x-s-d800", "x-conveyor", "desktop-conveyor", "x-encoder", "slider-x", "generic"]);
+    expect(ids).toEqual(["delta-x-3", "delta-x-2", "delta-x-s-d400", "delta-x-s-d600", "delta-x-s-d800", "x-conveyor", "desktop-conveyor", "x-encoder", "slider-x", "generic", "modbus-io"]);
   });
 
   it("lists two ports, one recognised as a Delta X 3", async () => {

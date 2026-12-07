@@ -38,7 +38,8 @@ Stage 6 is not only at the end: the test session of every stage collects part of
 | Stage | State |
 |---|---|
 | 1. Production data | Built (2026-12-07). Checked with simulated devices: two products and Run project, a device fault, a restart, the CSV export. **Not tried on a real machine yet.** |
-| 2 – 6 | Not started. |
+| 2. Line connection | Built (2026-12-07). Checked in the tests with a Modbus TCP server and client on this computer and the robot simulators: a PLC runs, stops and homes the cell and chooses the product; a program waits for a PLC signal, "picks" and reports the count; Start / Stop buttons and the emergency stop on an I/O signal and on a robot input; a barcode reader and a scale line. The screens were looked at with the mock backend. **Not tried yet: a real PLC, a real I/O module, Modbus RTU on a real serial line, a real barcode reader or scale, real buttons.** |
+| 3 – 6 | Not started. |
 
 What stage 1 decided, for the stages after it:
 
@@ -72,3 +73,15 @@ What stage 1 decided, for the stages after it:
 1. Which PLC brands do customers use most? Modbus TCP comes first because nearly every PLC
    has it.
 2. Remote access in stage 4 serves the interface to browsers on the local network.
+
+What stage 2 decided, for the stages after it:
+
+- Signals have no functions in GScript: a program reads `#io0.Name` and writes with the
+  device line `io0 Name=value`. A new kind of device brings fields and lines, not functions.
+- A door is a switch of this computer (`Settings.line`, like AI control); what a door is
+  wired to (buttons, the emergency-stop signal) belongs to the project (`line.json`).
+- PLC Run is the operator's Run: the chosen product's programs, else the start list. A PLC
+  cannot reset a fault.
+- Open questions for the real-hardware session: which PLC brands customers use (word order
+  of 32-bit values, address offsets), whether the cell should stop by itself when the PLC
+  disconnects, and whether STOP should switch off chosen outputs of an I/O module.

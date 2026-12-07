@@ -1409,12 +1409,25 @@ fn generic_session() {
         assert_eq!(out.completion, Completion::Reply);
         assert_eq!(out.timeout_ms, 5000);
     }
+    // Answers to commands are not what the device says by itself.
+    assert_eq!(s.rig.state, before);
     assert_eq!(s.hear("boot complete"), LineClass::Unsolicited);
+    assert_eq!(s.hear(" 8934567890123 "), LineClass::Unsolicited);
 
-    // No typed action, nothing to stop, no state.
+    // No typed action, nothing to stop, no state but the last line the device sent by
+    // itself (a barcode, a weight) and how many came.
     assert_eq!(s.rig.refusal(&DeviceAction::Home), ErrorCode::Unsupported);
     assert!(s.rig.protocol.stop_lines().is_empty());
     s.rig.protocol.on_uncertain(&mut s.rig.state);
-    assert_eq!(s.rig.state, before);
+    let said = s
+        .rig
+        .state
+        .text
+        .clone()
+        .expect("a generic device has a text state");
+    assert_eq!(said.line.as_deref(), Some("8934567890123"));
+    assert_eq!(said.count, 2);
+    assert!(said.at.is_some());
+    assert_eq!(before.text, Some(deltax_contract::TextState::default()));
     assert!(protocol.reference().is_empty());
 }

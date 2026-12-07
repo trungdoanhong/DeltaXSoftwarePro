@@ -31,6 +31,9 @@ import type {
   LegacyImportReport,
   LegacyImportRequest,
   LegacyScan,
+  LineSettings,
+  LineSetup,
+  LineStatus,
   LinkConfig,
   LogPage,
   LogQuery,
@@ -52,6 +55,7 @@ import type {
   ReferenceItem,
   RunOptions,
   Settings,
+  SignalTable,
   TeachBox,
   TeachProposal,
   UpdateCheck,
@@ -204,6 +208,18 @@ export interface Api {
   exportProduction(dest: string, table: ProductionTable, from: number, to: number, utcOffsetMin: number): Promise<void>;
   /** Start the history over (only from the app; refused with `busy` while the cell runs). */
   clearProduction(): Promise<void>;
+
+  // line connection
+  /** The buttons and the emergency-stop signal of the open project. */
+  lineSetup(): Promise<LineSetup>;
+  /** Refused while the cell runs. */
+  setLineSetup(setup: LineSetup): Promise<LineSetup>;
+  /** The PLC door, the buttons and the emergency stop as they are now (see the `line` event). */
+  lineStatus(): Promise<LineStatus>;
+  /** Open, move or close the PLC door. Only this call changes it. */
+  setLineSettings(line: LineSettings): Promise<Settings>;
+  /** Replace the signal table of a PLC or I/O module; a connected one is reconnected. */
+  setDeviceSignals(id: DeviceId, table: SignalTable): Promise<DeviceInfo>;
 
   // ── variables ──
   listVars(prefix?: string): Promise<VarEntry[]>;
@@ -406,6 +422,11 @@ export const api: Api = {
   exportProduction: (dest, table, from, to, utcOffsetMin) =>
     invoke("export_production", { dest, table, from, to, utcOffsetMin }),
   clearProduction: () => invoke("clear_production"),
+  lineSetup: () => invoke("line_setup"),
+  setLineSetup: (setup) => invoke("set_line_setup", { setup }),
+  lineStatus: () => invoke("line_status"),
+  setLineSettings: (line) => invoke("set_line_settings", { line }),
+  setDeviceSignals: (id, table) => invoke("set_device_signals", { id, table }),
 
   listVars: (prefix) => invoke("list_vars", { prefix: prefix ?? null }),
   setVar: (name, value, persistent) => invoke("set_var", { name, value, persistent }),

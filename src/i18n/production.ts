@@ -64,6 +64,8 @@ export const production: Dicts = {
     "production.door.ai": "AI",
     "production.door.remote": "Remote",
     "production.door.system": "App",
+    "production.door.plc": "PLC",
+    "production.door.button": "Button",
 
     // ── export ──
     "production.export": "CSV",
@@ -155,6 +157,8 @@ export const production: Dicts = {
     "production.door.ai": "AI",
     "production.door.remote": "Từ xa",
     "production.door.system": "Phần mềm",
+    "production.door.plc": "PLC",
+    "production.door.button": "Nút bấm",
 
     "production.export": "CSV",
     "production.export.runs": "Lưu các lượt chạy thành tệp CSV",

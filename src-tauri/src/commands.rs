@@ -27,6 +27,7 @@ use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
     ExternalState, FrameOptions, TeachBox, TeachProposal, VisionFrame, VisionJob, VisionState,
 };
+use deltax_core::{LineSettings, LineSetup, LineStatus, SignalTable};
 use deltax_mcp::{McpController, ToolSummary};
 use std::future::Future;
 use std::sync::Arc;
@@ -597,6 +598,38 @@ pub async fn clear_production(engine: Eng<'_>) -> Cmd<()> {
     blocking(&engine, move |e| e.clear_production(MANUAL)).await
 }
 
+// ───────────────────────────── line connection ─────────────────────────────
+
+#[tauri::command]
+pub async fn line_setup(engine: Eng<'_>) -> Cmd<LineSetup> {
+    Ok(engine.line_setup())
+}
+
+#[tauri::command]
+pub async fn set_line_setup(engine: Eng<'_>, setup: LineSetup) -> Cmd<LineSetup> {
+    blocking(&engine, move |e| e.set_line_setup(setup, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn line_status(engine: Eng<'_>) -> Cmd<LineStatus> {
+    Ok(engine.line_status())
+}
+
+/// Open, move or close the PLC door. Only this command changes it: `set_settings` does not.
+#[tauri::command]
+pub async fn set_line_settings(engine: Eng<'_>, line: LineSettings) -> Cmd<Settings> {
+    engine.set_line_settings(line, MANUAL).await
+}
+
+#[tauri::command]
+pub async fn set_device_signals(
+    engine: Eng<'_>,
+    id: DeviceId,
+    table: SignalTable,
+) -> Cmd<DeviceInfo> {
+    engine.set_device_signals(&id, table, MANUAL).await
+}
+
 // ───────────────────────────── variables ─────────────────────────────
 
 #[tauri::command]
@@ -922,6 +955,11 @@ registered![
     production_report,
     export_production,
     clear_production,
+    line_setup,
+    set_line_setup,
+    line_status,
+    set_line_settings,
+    set_device_signals,
     list_vars,
     set_var,
     delete_var,

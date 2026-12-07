@@ -30,6 +30,7 @@ export type ErrorCode =
   | "cellAuto"
   | "notHomed"
   | "stopped"
+  | "emergencyStop"
   | "outOfWorkspace"
   | "scriptInvalid"
   | "scriptFault"
@@ -73,6 +74,8 @@ export interface Settings {
   console: ConsoleSettings;
   /** Read-only here: changed through the `mcp*` calls, `setSettings` ignores it. */
   mcp: McpSettings;
+  /** Read-only here: changed through `setLineSettings`, `setSettings` ignores it. */
+  line: LineSettings;
   updates: UpdateSettings;
   legacyImportOffered: boolean;
   /** The safety checklist before the first connection to a real device was confirmed. */
@@ -109,6 +112,15 @@ export interface McpSettings {
   port: number;
 }
 
+/** Who else may run and stop the cell on this computer. Off by default, like AI control. */
+export interface LineSettings {
+  /** The PLC door: the app answers as a Modbus TCP server on `plcPort`. */
+  plcDoor: boolean;
+  plcPort: number;
+  /** Only this address may use the door (the PLC's). `null` = any address. */
+  plcOnlyFrom: string | null;
+}
+
 export interface UpdateSettings {
   autoCheck: boolean;
 }
@@ -143,7 +155,13 @@ export interface McpToolSummary {
 export type LinkConfig =
   | { type: "serial"; port: string; baud: number }
   | { type: "tcp"; host: string; port: number }
-  | { type: "simulated"; model: string };
+  | { type: "simulated"; model: string }
+  /** A Modbus TCP server (a PLC, an I/O module). `unit` is the unit id (1 on most). */
+  | { type: "modbusTcp"; host: string; port: number; unit: number }
+  /** A Modbus RTU device on a serial port (RS-485 adapter): 8 data bits, one stop bit. */
+  | { type: "modbusRtu"; port: string; baud: number; parity: Parity; unit: number };
+
+export type Parity = "none" | "even" | "odd";
 
 export type PortKind = "usb" | "bluetooth" | "builtin" | "virtual" | "unknown";
 
@@ -158,7 +176,8 @@ export interface PortInfo {
   product: string | null;
 }
 
-export type DeviceKind = "robot" | "conveyor" | "encoder" | "slider" | "generic";
+/** `io`: a PLC or I/O module with a table of named signals. `generic`: any text device. */
+export type DeviceKind = "robot" | "conveyor" | "encoder" | "slider" | "generic" | "io";
 
 export interface DeviceIdentity {
   handshake: string;
@@ -264,6 +283,8 @@ export interface DeviceOptions {
   workspace: Workspace | null;
   safeZ: number | null;
   endEffector: EndEffectorKind;
+  /** The signals of a PLC or an I/O module (kind `io`). Changed with `setDeviceSignals`. */
+  signals?: SignalTable;
 }
 
 /** The USB adapter a serial device was last connected through (remembered by the core). */
@@ -400,6 +421,10 @@ export interface DeviceState {
   conveyor: ConveyorState | null;
   encoder: EncoderState | null;
   slider: SliderState | null;
+  /** The signals of a PLC or an I/O module, as last read. */
+  signals?: SignalsState;
+  /** What a text device said by itself (a barcode, a weight). */
+  text?: TextState;
 }
 
 export interface DeviceInfo {
@@ -472,6 +497,8 @@ export type DeviceAction =
   | { type: "selectEndEffector"; kind: EndEffectorKind }
   | { type: "setOutput"; index: number; analog: boolean; value: number }
   | { type: "readInputs" }
+  /** Write a signal of a PLC or an I/O module by its name. */
+  | { type: "writeSignal"; name: string; value: number }
   | { type: "setMotors"; enabled: boolean }
   | { type: "queryPosition" }
   | { type: "conveyorSetMode"; mode: ConveyorMode }
@@ -719,7 +746,7 @@ export interface OperatorInput {
 // ───────────── production ─────────────
 
 /** Where a command to run or stop the cell came from. */
-export type Door = "operator" | "app" | "ai" | "remote" | "system";
+export type Door = "operator" | "app" | "ai" | "remote" | "system" | "plc" | "button";
 
 /** How a run ended. `halted`: STOP; `failed`: a script error; `interrupted`: the project
  * or the app was closed while it ran. */
@@ -1294,6 +1321,92 @@ export interface ExternalDetectorInfo {
   problem: string | null;
 }
 
+// ───────────── line connection ─────────────
+
+/** Where a signal lives in a Modbus device. Coils and holding registers can be written. */
+export type SignalArea = "coil" | "discreteInput" | "holdingRegister" | "inputRegister";
+
+/** How the words of a register signal are read. Bit areas are always `bit`. */
+export type SignalData = "bit" | "u16" | "i16" | "u32" | "i32" | "f32";
+
+/** One named signal. Programs read it as `#io0.Name` and write it with `io0 Name=value`. */
+export interface SignalDef {
+  /** A letter, then letters, digits and `_`; unique in the device, case ignored. */
+  name: string;
+  area: SignalArea;
+  /** Address on the wire, from 0 (register 40001 of a PLC manual is holding register 0). */
+  address: number;
+  data: SignalData;
+  /** The value programs see is the raw value times this (0.1 for tenths). */
+  scale?: number;
+}
+
+export interface SignalTable {
+  /** How often every signal is read, in ms (20 – 10 000). */
+  pollMs: number;
+  /** 32-bit values have their low word first. */
+  lowWordFirst: boolean;
+  signals: SignalDef[];
+}
+
+/** Signals by name. A signal that was not read yet is missing. */
+export interface SignalsState {
+  values: Record<string, number>;
+}
+
+export interface TextState {
+  line: string | null;
+  /** Lines received by themselves in this connection. */
+  count: number;
+  at: number | null;
+}
+
+/** Buttons and the emergency-stop signal of the cell, kept with the project. A signal is
+ *  `<device>.<name>`: `io0.Start`, or a digital input of a robot, `robot0.I2`. */
+export interface LineSetup {
+  /** Runs the cell when it goes from 0 to 1. */
+  start: string | null;
+  /** Stops the cell when it goes from 0 to 1. */
+  stop: string | null;
+  /** Watched all the time: pressed stops and faults the cell; unreadable keeps it from running. */
+  estop: string | null;
+  /** The emergency-stop signal is 1 while everything is fine (normally closed contact). */
+  estopOkHigh: boolean;
+}
+
+export interface LineInput {
+  signal: string;
+  /** `null`: not readable. */
+  value: number | null;
+  /** Why it cannot be read, in English. */
+  problem: string | null;
+}
+
+export interface LineCommand {
+  at: number;
+  door: Door;
+  /** `run`, `stop`, `home`, `product 2`, `emergency stop`. */
+  what: string;
+  /** Why it was refused; `null` when it was done. */
+  error: ApiError | null;
+}
+
+export interface LineStatus {
+  plcListening: boolean;
+  plcPort: number;
+  /** Why the door could not open (the port is taken…). */
+  plcError: string | null;
+  /** Addresses of the PLCs connected now. */
+  plcClients: string[];
+  start: LineInput | null;
+  stop: LineInput | null;
+  estop: LineInput | null;
+  /** The emergency stop reads "pressed", or cannot be read. */
+  estopActive: boolean;
+  /** The last commands from a PLC or a button, newest first. */
+  commands: LineCommand[];
+}
+
 // ───────────── events ─────────────
 
 export type CoreEvent =
@@ -1313,4 +1426,6 @@ export type CoreEvent =
   | { kind: "mcpStatus"; status: McpStatus }
   | { kind: "mcpActivity"; activity: McpActivity }
   /** The production journal changed: ask for the report again. */
-  | { kind: "production" };
+  | { kind: "production" }
+  /** The PLC door, a button or the emergency stop changed: ask for the line status again. */
+  | { kind: "line" };

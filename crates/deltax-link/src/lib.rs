@@ -4,6 +4,7 @@
 //! only through the lead ("contract issue").
 
 mod framing;
+pub mod modbus;
 mod ports;
 mod serial;
 mod tcp;
@@ -14,8 +15,10 @@ use deltax_contract::{Bus, Error, LinkConfig, LinkOpener, OpenLink, PortInfo, Re
 use std::sync::Arc;
 
 /// Opens real links: [`LinkConfig::Serial`] (8N1, no flow control, DTR/RTS left as the OS
-/// opens them) and [`LinkConfig::Tcp`]. [`LinkConfig::Simulated`] is refused with
-/// `unsupported` — the engine handles simulated links.
+/// opens them), [`LinkConfig::Tcp`], and the Modbus links ([`LinkConfig::ModbusTcp`],
+/// [`LinkConfig::ModbusRtu`]), which speak the lines of `deltax_contract::signal_lines`.
+/// [`LinkConfig::Simulated`] is refused with `unsupported` — the engine handles simulated
+/// links.
 ///
 /// Framing: outgoing lines get `\n`; incoming bytes are split on `\n`, a trailing `\r` is
 /// removed, empty lines are dropped, invalid UTF-8 is replaced lossily, and a line longer than
@@ -43,6 +46,15 @@ impl LinkOpener for SystemLinks {
         match config {
             LinkConfig::Serial { port, baud } => serial::open(port, *baud).await,
             LinkConfig::Tcp { host, port } => tcp::open(host, *port).await,
+            LinkConfig::ModbusTcp { host, port, unit } => {
+                modbus::open_tcp(host, *port, *unit).await
+            }
+            LinkConfig::ModbusRtu {
+                port,
+                baud,
+                parity,
+                unit,
+            } => modbus::open_rtu(port, *baud, *parity, *unit).await,
             LinkConfig::Simulated { model } => Err(Error::unsupported(format!(
                 "simulated device \"{model}\" is not a system link: the engine opens simulators"
             ))),

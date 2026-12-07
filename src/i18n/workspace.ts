@@ -152,6 +152,25 @@ export const workspace: Dicts = {
     "device.add.simulator.intro": "A simulated device behaves like the real one, without hardware. Nothing is sent to a real device.",
     "device.add.simulator.none": "This version has no simulators.",
     "device.add.done": "{name} is connected",
+    "settings.line": "Line control",
+    "palette.settings.line": "Settings: Line control",
+    "device.add.plc": "PLC / I/O",
+    "device.add.text": "Reader / scale",
+    "device.add.plc.intro":
+      "A PLC, a remote I/O module or any other device that speaks Modbus. After it is connected you give its signals names, and programs read and write them by name.",
+    "device.add.text.intro":
+      "A device that sends lines of text by itself: a barcode reader, a scale, a sensor with a serial output. Programs read the last line it sent.",
+    "device.add.text.hint": "Use the speed set in the device (9600 is the most common). Each line must end with Enter (CR or LF).",
+    "device.modbus.tcp": "Network (Modbus TCP)",
+    "device.modbus.rtu": "Serial line (Modbus RTU)",
+    "device.modbus.unit": "Unit",
+    "device.modbus.unit.hint": "Unit is the station number set in the device (also called slave ID). Most devices leave the factory as 1.",
+    "device.modbus.parity": "Parity",
+    "device.modbus.parity.none": "None",
+    "device.modbus.parity.even": "Even",
+    "device.modbus.parity.odd": "Odd",
+    "device.error.unit": "The unit must be a whole number from 0 to 255.",
+    "device.error.noPort": "No serial port was found. Plug the adapter in first.",
 
     // ── fault banner ──
     "fault.title": "Fault: everything was stopped",
@@ -541,6 +560,25 @@ export const workspace: Dicts = {
     "device.add.simulator.intro": "Thiết bị giả lập hoạt động như thiết bị thật mà không cần phần cứng. Không có lệnh nào được gửi tới thiết bị thật.",
     "device.add.simulator.none": "Phiên bản này chưa có thiết bị giả lập.",
     "device.add.done": "{name} đã kết nối",
+    "settings.line": "Dây chuyền",
+    "palette.settings.line": "Cài đặt: Dây chuyền",
+    "device.add.plc": "PLC / I/O",
+    "device.add.text": "Đầu đọc / cân",
+    "device.add.plc.intro":
+      "PLC, mô-đun I/O từ xa hoặc bất kỳ thiết bị nào nói Modbus. Sau khi kết nối, bạn đặt tên cho các tín hiệu của nó, rồi chương trình đọc và ghi tín hiệu theo tên.",
+    "device.add.text.intro":
+      "Thiết bị tự gửi về từng dòng chữ: đầu đọc mã vạch, cân, cảm biến có ngõ ra serial. Chương trình đọc dòng mới nhất mà nó gửi.",
+    "device.add.text.hint": "Dùng đúng tốc độ đã đặt trong thiết bị (9600 là phổ biến nhất). Mỗi dòng phải kết thúc bằng Enter (CR hoặc LF).",
+    "device.modbus.tcp": "Mạng (Modbus TCP)",
+    "device.modbus.rtu": "Đường serial (Modbus RTU)",
+    "device.modbus.unit": "Unit",
+    "device.modbus.unit.hint": "Unit là số trạm đặt trong thiết bị (còn gọi là slave ID). Phần lớn thiết bị xuất xưởng là 1.",
+    "device.modbus.parity": "Parity",
+    "device.modbus.parity.none": "Không",
+    "device.modbus.parity.even": "Chẵn",
+    "device.modbus.parity.odd": "Lẻ",
+    "device.error.unit": "Unit phải là số nguyên từ 0 đến 255.",
+    "device.error.noPort": "Không thấy cổng serial nào. Hãy cắm bộ chuyển đổi trước.",
 
     // ── fault banner ──
     "fault.title": "Có lỗi: mọi thứ đã được dừng",

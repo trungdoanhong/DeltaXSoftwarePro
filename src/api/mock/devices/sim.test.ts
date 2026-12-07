@@ -331,6 +331,8 @@ describe("createSim / unknownState", () => {
       conveyor: null,
       encoder: null,
       slider: null,
+      text: { line: null, count: 0, at: null },
     });
+    expect(unknownState(findProfile("modbus-io")!, "none").signals).toEqual({ values: {} });
   });
 });

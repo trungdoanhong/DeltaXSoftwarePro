@@ -11,6 +11,7 @@ import type {
   DeviceAction,
   DeviceIdentity,
   DeviceKind,
+  DeviceOptions,
   DeviceState,
   EndEffectorKind,
   ErrorCode,
@@ -19,6 +20,7 @@ import type {
   Position,
   ProfileInfo,
 } from "../../types";
+import { IoSim } from "./ioSim";
 import { END_EFFECTOR_CODES, SLIDER_TRAVEL_MM, endEffectorFromCode } from "./profiles";
 
 export interface SimError {
@@ -1286,7 +1288,7 @@ export class GenericSim implements Sim {
   untrust() {}
 
   state(): DeviceState {
-    return emptyState();
+    return { ...emptyState(), text: { line: null, count: 0, at: null } };
   }
 
   reportEveryMs() {
@@ -1315,8 +1317,10 @@ function invalid(message: string): SimError {
   return { code: "invalidArgument", message };
 }
 
-export function createSim(profile: ProfileInfo, now: () => number = Date.now): Sim {
+export function createSim(profile: ProfileInfo, now: () => number = Date.now, options?: DeviceOptions): Sim {
   switch (profile.kind) {
+    case "io":
+      return new IoSim(options?.signals ?? { pollMs: 100, lowWordFirst: false, signals: [] }, now);
     case "robot":
       return new RobotSim(profile, now);
     case "conveyor":
@@ -1364,6 +1368,12 @@ export function unknownState(profile: ProfileInfo, tool: EndEffectorKind): Devic
       break;
     case "slider":
       state.slider = { homed: "unknown", position: null, speed: null, accel: null, moving: false };
+      break;
+    case "io":
+      state.signals = { values: {} };
+      break;
+    case "generic":
+      state.text = { line: null, count: 0, at: null };
       break;
   }
   return state;

@@ -73,6 +73,9 @@ pub enum CoreEvent {
     /// The production journal changed (a run started or ended, a fault, the count, the
     /// setup): ask for the report again.
     Production {},
+    /// The line connection changed (the PLC door, a button, the emergency stop, a command
+    /// from one of them): ask for `line_status` again.
+    Line {},
 }
 
 /// Cheap-to-clone broadcast bus. Slow subscribers lag (and are told how many events they

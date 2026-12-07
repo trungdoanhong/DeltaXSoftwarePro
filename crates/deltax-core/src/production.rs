@@ -929,6 +929,8 @@ fn door_name(door: Door) -> &'static str {
         Door::Ai => "AI",
         Door::Remote => "remote",
         Door::System => "app",
+        Door::Plc => "PLC",
+        Door::Button => "button",
     }
 }
 

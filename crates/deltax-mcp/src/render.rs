@@ -130,6 +130,12 @@ pub(crate) fn link_text(link: &LinkConfig) -> String {
         LinkConfig::Serial { port, baud } => format!("serial {port} @ {baud}"),
         LinkConfig::Tcp { host, port } => format!("tcp {host}:{port}"),
         LinkConfig::Simulated { model } => format!("simulated {model}"),
+        LinkConfig::ModbusTcp { host, port, unit } => {
+            format!("modbus tcp {host}:{port} unit {unit}")
+        }
+        LinkConfig::ModbusRtu {
+            port, baud, unit, ..
+        } => format!("modbus rtu {port} @ {baud} unit {unit}"),
     }
 }
 
@@ -198,6 +204,12 @@ pub(crate) fn device_brief(info: &DeviceInfo) -> Value {
     }
     if let Some(encoder) = &info.state.encoder {
         m.insert("encoder".into(), compact(encoder));
+    }
+    if let Some(signals) = &info.state.signals {
+        m.insert("signals".into(), compact(&signals.values));
+    }
+    if let Some(text) = info.state.text.as_ref().filter(|text| text.line.is_some()) {
+        m.insert("text".into(), compact(text));
     }
     if let Some(slider) = &info.state.slider {
         m.insert("slider".into(), compact(slider));
@@ -278,6 +290,7 @@ pub(crate) fn kind_text(kind: DeviceKind) -> &'static str {
         DeviceKind::Encoder => "encoder",
         DeviceKind::Slider => "slider",
         DeviceKind::Generic => "generic device",
+        DeviceKind::Io => "PLC or I/O module",
     }
 }
 

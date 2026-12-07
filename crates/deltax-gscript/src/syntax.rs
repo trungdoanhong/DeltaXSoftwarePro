@@ -879,6 +879,12 @@ pub fn device_kind_prefix(token: &str) -> Option<&'static str> {
     ["robot", "conveyor", "encoder", "slider", "device"]
         .into_iter()
         .find(|prefix| strip_keyword(token, prefix).is_some())
+        // `io` is short enough to start other words: it is a device only before its number.
+        .or_else(|| {
+            strip_keyword(token, "io")
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+                .then_some("io")
+        })
 }
 
 /// `KEYWORD <name>`: the name (without `#`, upper case) and its byte offset.

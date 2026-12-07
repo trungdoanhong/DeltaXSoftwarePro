@@ -1432,7 +1432,8 @@ impl Robot {
             | DeviceAction::EncoderAutoReport { .. }
             | DeviceAction::SliderHome
             | DeviceAction::SliderMoveTo { .. }
-            | DeviceAction::SliderRelease => Err(wrong_action(info, action)),
+            | DeviceAction::SliderRelease
+            | DeviceAction::WriteSignal { .. } => Err(wrong_action(info, action)),
         }
     }
 

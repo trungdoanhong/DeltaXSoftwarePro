@@ -117,6 +117,7 @@ function registerShellActions() {
     { section: "general", keywords: ["preferences", "options", "jog", "console", "cài đặt", "tuỳ chọn"], shortcut: modShortcut(",") },
     { section: "safety", keywords: ["timeout", "homing", "home", "an toàn", "về gốc"] },
     { section: "ai", keywords: ["mcp", "claude", "assistant", "token", "ai", "trợ lý"] },
+    { section: "line", keywords: ["plc", "modbus", "button", "emergency", "estop", "start", "stop", "nút", "dừng khẩn"] },
     { section: "about", keywords: ["version", "licence", "license", "docs", "phiên bản", "giấy phép"] },
   ];
   for (const { section, keywords, shortcut } of sections) {

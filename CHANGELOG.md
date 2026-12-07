@@ -23,6 +23,25 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   the panel. The journal survives a restart and a power cut.
 - The operator screen shows the totals of the shift (or of today): parts, running time,
   faults.
+- **PLC and I/O modules (Modbus TCP and RTU)**: + Add device → PLC / I/O. Give its addresses
+  names in a signal table; the Control panel shows them live and writes the ones that can be
+  written. Programs read a signal as `#io0.Name`, write it with the line `io0 Name=value` and
+  wait for it with `waitUntil(#io0.PartReady == 1, 60000)`. A simulated module is in the
+  Simulator tab.
+- **Text devices** (barcode reader, scale): + Add device → Reader / scale, over a serial port
+  or the network. Programs read the last line as `#device0.Text`, the first number in it as
+  `#device0.Value` and the number of lines as `#device0.Count`. Digital and analog inputs of
+  a robot read as `#robot0.I0` / `#robot0.A0`.
+- **PLC door** (Settings → Line control, off by default): the app answers as a Modbus TCP
+  server. A PLC presses Run, Stop and Home, chooses the product and reads Ready, Running,
+  Fault, the count and a heartbeat; 16 free bits and words each way are the variables
+  `#PLC.In0`, `#PLC.Out0`, `#PLC.InWord0`, `#PLC.OutWord0`… The register map is on the
+  settings page and in the user guide.
+- **Start and Stop buttons and a watched emergency-stop signal** on a signal of a PLC or I/O
+  module or on a robot input (Settings → Line control, kept with the project). A pressed
+  emergency stop stops the programs and faults the cell; a signal that cannot be read keeps
+  the cell from running. It does not replace a hardware emergency-stop circuit.
+- The production journal records the new doors *PLC* and *Button*.
 - Settings → AI control: **Copy the install prompt**. Sent to an AI assistant (Claude Code,
   Codex, Claude Desktop, Cursor, Gemini CLI…), it makes the assistant add the app's MCP
   server to itself and check the connection; nothing secret is in it.

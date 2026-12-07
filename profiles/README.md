@@ -19,7 +19,8 @@ models of a dialect is data in the profile.
 | `desktop-conveyor.toml` | Desktop Conveyor, firmware 1.x | `x-conveyor` | conveyor |
 | `x-encoder.toml` | The X Conveyor board used as an encoder | `x-conveyor` | encoder |
 | `slider-x.toml` | Slider X | `slider-x` | slider |
-| `generic.toml` | Any device that talks in text lines | `generic` | generic |
+| `generic.toml` | Any device that talks in text lines (a barcode reader, a scale) | `generic` | generic |
+| `modbus-io.toml` | A PLC or I/O module that speaks Modbus | `signals` | io |
 
 The command descriptions come from `docs/reference/devices/*.md`. Where those documents
 disagree or say nothing, `docs/reference/devices/README.md` decides; every value that does
@@ -43,8 +44,8 @@ differently) needs a new family in `crates/deltax-protocol/src/family/`.
 |---|---|---|
 | `id` | yes | Stable identifier, equal to the file name without `.toml`. |
 | `name` | yes | Name shown to the user. |
-| `kind` | yes | `robot`, `conveyor`, `encoder`, `slider` or `generic`. |
-| `family` | yes | `delta-x3`, `delta-x2`, `delta-xs`, `x-conveyor`, `slider-x` or `generic`. |
+| `kind` | yes | `robot`, `conveyor`, `encoder`, `slider`, `generic` or `io`. |
+| `family` | yes | `delta-x3`, `delta-x2`, `delta-xs`, `x-conveyor`, `slider-x`, `generic` or `signals`. |
 | `description` | yes | One or two sentences for the device picker. |
 | `docs_url` | no | The maker's page for this model. |
 | `baud` | yes | Serial speed. |

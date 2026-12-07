@@ -22,6 +22,14 @@ export function parseTcpPort(text: string): number | null {
   return port >= 1 && port <= 65535 ? port : null;
 }
 
+/** A Modbus unit (slave) number typed by the user, or null when it is not 0…255. */
+export function parseUnit(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d{1,3}$/.test(trimmed)) return null;
+  const unit = Number(trimmed);
+  return unit <= 255 ? unit : null;
+}
+
 /** Why a device name cannot be used, as an i18n key; null when it is fine. */
 export function deviceNameProblem(text: string, taken: string[]): string | null {
   const name = text.trim();

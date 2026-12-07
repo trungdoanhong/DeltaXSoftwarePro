@@ -4,13 +4,13 @@ import { useId, useState } from "react";
 import { IconAlertTriangle, IconInfoCircle } from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, DeviceInfo, LinkConfig } from "../../api/types";
+import type { ApiError, DeviceInfo, LinkConfig, Parity } from "../../api/types";
 import { Segmented } from "../../features/ui/controls";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
 import { useApp, useProfile } from "../../store/app";
 import { ui } from "../../store/ui";
-import { BAUD_RATES, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, parseTcpPort } from "./deviceForm";
+import { BAUD_RATES, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, parseTcpPort, parseUnit } from "./deviceForm";
 
 function errorText(t: (key: string) => string, error: ApiError): string {
   const key = `error.${error.code}`;
@@ -105,31 +105,40 @@ type LinkType = "serial" | "tcp";
 
 export function EditLinkDialog({ device, onClose }: { device: DeviceInfo; onClose(): void }) {
   const t = useT();
-  const ids = { port: useId(), baud: useId(), host: useId(), tcpPort: useId() };
+  const ids = { port: useId(), baud: useId(), host: useId(), tcpPort: useId(), unit: useId(), parity: useId() };
   const ports = useApp((s) => s.ports);
   const profile = useProfile(device.config.profile);
   const link = device.config.link;
   const simulated = link.type === "simulated";
   const live = device.connection !== "disconnected";
 
-  const [type, setType] = useState<LinkType>(link.type === "tcp" ? "tcp" : "serial");
-  const [port, setPort] = useState(link.type === "serial" ? link.port : (ports[0]?.name ?? ""));
-  const [baud, setBaud] = useState(link.type === "serial" ? link.baud : (profile?.baud ?? 115200));
-  const [host, setHost] = useState(link.type === "tcp" ? link.host : (profile?.tcp?.host ?? ""));
-  const [tcpPort, setTcpPort] = useState(String(link.type === "tcp" ? link.port : (profile?.tcp?.port ?? 8844)));
+  // A PLC or I/O module speaks Modbus on the same two kinds of connection.
+  const modbus = device.config.kind === "io";
+  const overTcp = link.type === "tcp" || link.type === "modbusTcp";
+  const overSerial = link.type === "serial" || link.type === "modbusRtu";
+  const [type, setType] = useState<LinkType>(overTcp ? "tcp" : "serial");
+  const [port, setPort] = useState(overSerial ? link.port : (ports[0]?.name ?? ""));
+  const [baud, setBaud] = useState(overSerial ? link.baud : (profile?.baud ?? 115200));
+  const [host, setHost] = useState(overTcp ? link.host : (profile?.tcp?.host ?? ""));
+  const [tcpPort, setTcpPort] = useState(String(overTcp ? link.port : modbus ? 502 : (profile?.tcp?.port ?? 8844)));
+  const [unit, setUnit] = useState(String(link.type === "modbusTcp" || link.type === "modbusRtu" ? link.unit : 1));
+  const [parity, setParity] = useState<Parity>(link.type === "modbusRtu" ? link.parity : "none");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
   const hostError = type === "tcp" ? hostProblem(host) : null;
   const tcpPortValue = parseTcpPort(tcpPort);
-  const next: LinkConfig | null =
-    type === "serial"
-      ? port
-        ? { type: "serial", port, baud }
-        : null
-      : hostError === null && tcpPortValue !== null
-        ? { type: "tcp", host: host.trim(), port: tcpPortValue }
-        : null;
+  const unitValue = parseUnit(unit);
+  const addressOk = type === "serial" ? port !== "" : hostError === null && tcpPortValue !== null;
+  let next: LinkConfig | null = null;
+  if (addressOk && modbus && unitValue !== null) {
+    next =
+      type === "serial"
+        ? { type: "modbusRtu", port, baud, parity, unit: unitValue }
+        : { type: "modbusTcp", host: host.trim(), port: tcpPortValue ?? 502, unit: unitValue };
+  } else if (addressOk && !modbus) {
+    next = type === "serial" ? { type: "serial", port, baud } : { type: "tcp", host: host.trim(), port: tcpPortValue ?? 0 };
+  }
   const unchanged = next !== null && JSON.stringify(next) === JSON.stringify(link);
   const bauds = BAUD_RATES.includes(baud) ? BAUD_RATES : [...BAUD_RATES, baud].sort((a, b) => a - b);
   const portKnown = ports.some((p) => p.name === port);
@@ -199,8 +208,8 @@ export function EditLinkDialog({ device, onClose }: { device: DeviceInfo; onClos
           label={t("device.link.type")}
           value={type}
           options={[
-            { value: "serial", label: t("device.link.serial") },
-            { value: "tcp", label: t("device.link.tcp") },
+            { value: "serial", label: t(modbus ? "device.modbus.rtu" : "device.link.serial") },
+            { value: "tcp", label: t(modbus ? "device.modbus.tcp" : "device.link.tcp") },
           ]}
           onChange={(value) => {
             setType(value);
@@ -259,6 +268,34 @@ export function EditLinkDialog({ device, onClose }: { device: DeviceInfo; onClos
             </div>
           </div>
         )}
+        {modbus && (
+          <div className="wb-form-row">
+            <div className="field wb-field-port">
+              <label htmlFor={ids.unit}>{t("device.modbus.unit")}</label>
+              <input
+                id={ids.unit}
+                className="input"
+                inputMode="numeric"
+                value={unit}
+                autoComplete="off"
+                onChange={(e) => setUnit(e.target.value)}
+              />
+            </div>
+            {type === "serial" && (
+              <div className="field">
+                <label htmlFor={ids.parity}>{t("device.modbus.parity")}</label>
+                <select id={ids.parity} className="select" value={parity} onChange={(e) => setParity(e.target.value as Parity)}>
+                  {(["none", "even", "odd"] as Parity[]).map((p) => (
+                    <option key={p} value={p}>
+                      {t(`device.modbus.parity.${p}`)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+        {modbus && unit.trim() !== "" && unitValue === null && <div className="ws-field-error">{t("device.error.unit")}</div>}
         {type === "tcp" && host.trim() !== "" && hostError && <div className="ws-field-error">{t(hostError)}</div>}
         {type === "tcp" && tcpPort.trim() !== "" && tcpPortValue === null && (
           <div className="ws-field-error">{t("device.error.port")}</div>

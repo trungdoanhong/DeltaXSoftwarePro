@@ -1,7 +1,8 @@
-// "+ Add device": three ways in — a port the app detected, a network address, or a
-// simulator. Each one connects and selects the device; the dialog closes on success.
+// "+ Add device": the ways in — a port the app detected, a network address, a PLC or I/O
+// module, a text device, or a simulator. Each one connects and selects the device; the
+// dialog closes on success.
 // OWNER: ui-workspace.
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { IconAlertTriangle, IconLoader2, IconPlugConnected, IconRefresh, IconUsb } from "@tabler/icons-react";
 import { api } from "../../api";
 import { isDeclined } from "../../api/connectGate";
@@ -12,10 +13,11 @@ import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
+import { Modbus, TextDevice, type WayProps } from "./AddLineDevice";
 import { hostProblem, parseTcpPort } from "./deviceForm";
 import { KIND_ICON } from "./deviceText";
 
-type Way = "detected" | "network" | "simulator";
+type Way = "detected" | "network" | "plc" | "text" | "simulator";
 
 function errorText(t: (key: string) => string, error: ApiError): string {
   const key = `error.${error.code}`;
@@ -54,7 +56,7 @@ export function AddDeviceDialog({ onClose }: { onClose(): void }) {
     ) : null;
 
   return (
-    <Dialog open title={t("device.add.title")} onClose={onClose} busy={busy !== ""} width={620} className="wb-add">
+    <Dialog open title={t("device.add.title")} onClose={onClose} busy={busy !== ""} width={660} className="wb-add">
       <div className="wb-add-ways">
         <Segmented<Way>
           label={t("device.add.way")}
@@ -62,6 +64,8 @@ export function AddDeviceDialog({ onClose }: { onClose(): void }) {
           options={[
             { value: "detected", label: t("device.add.detected") },
             { value: "network", label: t("device.add.network") },
+            { value: "plc", label: t("device.add.plc") },
+            { value: "text", label: t("device.add.text") },
             { value: "simulator", label: t("device.add.simulator") },
           ]}
           onChange={(value) => {
@@ -73,15 +77,11 @@ export function AddDeviceDialog({ onClose }: { onClose(): void }) {
       </div>
       {way === "detected" && <Detected busy={busy} connect={connect} failure={failure} onShow={onClose} />}
       {way === "network" && <Network busy={busy} connect={connect} failure={failure} />}
+      {way === "plc" && <Modbus busy={busy} connect={connect} failure={failure} />}
+      {way === "text" && <TextDevice busy={busy} connect={connect} failure={failure} />}
       {way === "simulator" && <Simulator busy={busy} connect={connect} failure={failure} />}
     </Dialog>
   );
-}
-
-interface WayProps {
-  busy: string;
-  connect(key: string, attempt: () => Promise<DeviceInfo>): Promise<void>;
-  failure(key: string): ReactNode;
 }
 
 // ── detected ports ──

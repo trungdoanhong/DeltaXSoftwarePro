@@ -636,7 +636,8 @@ impl LinkOpener for FakeLinks {
         }
         let port = match config {
             LinkConfig::Serial { port, .. } => port.clone(),
-            LinkConfig::Tcp { host, .. } => host.clone(),
+            LinkConfig::Tcp { host, .. } | LinkConfig::ModbusTcp { host, .. } => host.clone(),
+            LinkConfig::ModbusRtu { port, .. } => port.clone(),
             LinkConfig::Simulated { model } => model.clone(),
         };
         let (link, mut peer) = memory_link(format!("fake {port}"));

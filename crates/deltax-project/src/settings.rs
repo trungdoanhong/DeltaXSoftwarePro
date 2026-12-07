@@ -1,7 +1,9 @@
 //! App-wide settings in `<data_dir>/settings.json`.
 
 use crate::fsio::{self, JsonFile};
-use deltax_contract::{Bus, CoreEvent, Error, ErrorCode, McpSettings, Result, Settings};
+use deltax_contract::{
+    Bus, CoreEvent, Error, ErrorCode, LineSettings, McpSettings, Result, Settings,
+};
 use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
 
@@ -41,12 +43,15 @@ impl SettingsStore {
         self.current.lock().clone()
     }
 
-    /// Replace everything **except** `settings.mcp`, which is kept as stored. Validates
-    /// (positive timeouts, non-empty jog steps). Saves and emits `settings`.
+    /// Replace everything **except** `settings.mcp` and `settings.line`, which are kept as
+    /// stored: who else may control the cell changes only through [`Self::set_mcp`] and
+    /// [`Self::set_line`]. Validates (positive timeouts, non-empty jog steps). Saves and
+    /// emits `settings`.
     pub fn set(&self, settings: Settings) -> Result<Settings> {
         let mut current = self.current.lock();
         let mut next = settings;
         next.mcp = current.mcp.clone();
+        next.line = current.line.clone();
         validate(&next)?;
         self.store(&mut current, next)
     }
@@ -62,6 +67,35 @@ impl SettingsStore {
         let mut current = self.current.lock();
         let mut next = current.clone();
         next.mcp = mcp;
+        self.store(&mut current, next)
+    }
+
+    /// Replace only `settings.line` (the PLC door). Saves and emits `settings`.
+    pub fn set_line(&self, line: LineSettings) -> Result<Settings> {
+        if line.plc_port < MIN_MCP_PORT {
+            return Err(fsio::invalid(format!(
+                "The PLC door's port must be {MIN_MCP_PORT} or higher, got {} (ports below \
+                 need administrator rights)",
+                line.plc_port
+            )));
+        }
+        let mut line = line;
+        line.plc_only_from = match line.plc_only_from.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(address) => Some(
+                address
+                    .parse::<std::net::IpAddr>()
+                    .map_err(|_| {
+                        fsio::invalid(format!(
+                            "\"{address}\" is not an IP address (for example 192.168.1.10)"
+                        ))
+                    })?
+                    .to_string(),
+            ),
+        };
+        let mut current = self.current.lock();
+        let mut next = current.clone();
+        next.line = line;
         self.store(&mut current, next)
     }
 

@@ -236,18 +236,24 @@ pub(crate) async fn open(port: &str, baud: u32) -> Result<OpenLink> {
 
 // ───────────────────────────── opening ─────────────────────────────
 
-/// Opens the port and a second handle for writing.
-fn open_port(name: &str, baud: u32) -> Result<(Box<dyn SerialPort>, Box<dyn SerialPort>)> {
+/// Opens the port: 8 data bits, one stop bit, no flow control. Reads give up after
+/// `timeout`. Also used by the Modbus RTU link.
+pub(crate) fn open_raw(
+    name: &str,
+    baud: u32,
+    parity: serialport::Parity,
+    timeout: Duration,
+) -> Result<Box<dyn SerialPort>> {
     // DTR is not requested either way: the port keeps what the OS does on open.
     let builder = serialport::new(name, baud)
         .data_bits(serialport::DataBits::Eight)
-        .parity(serialport::Parity::None)
+        .parity(parity)
         .stop_bits(serialport::StopBits::One)
         .flow_control(serialport::FlowControl::None)
-        .timeout(IO_TIMEOUT);
+        .timeout(timeout);
 
-    let reader = match builder.clone().open() {
-        Ok(port) => port,
+    match builder.clone().open() {
+        Ok(port) => Ok(port),
         // Pseudo terminals (virtual ports, socat, the simulator) reject the macOS baud rate
         // ioctl. A baud rate means nothing to them, so open without setting it.
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -256,10 +262,15 @@ fn open_port(name: &str, baud: u32) -> Result<(Box<dyn SerialPort>, Box<dyn Seri
             builder
                 .baud_rate(0)
                 .open()
-                .map_err(|e| open_error(&e, name))?
+                .map_err(|e| open_error(&e, name))
         }
-        Err(e) => return Err(open_error(&e, name)),
-    };
+        Err(e) => Err(open_error(&e, name)),
+    }
+}
+
+/// Opens the port and a second handle for writing.
+fn open_port(name: &str, baud: u32) -> Result<(Box<dyn SerialPort>, Box<dyn SerialPort>)> {
+    let reader = open_raw(name, baud, serialport::Parity::None, IO_TIMEOUT)?;
     let writer = reader.try_clone().map_err(|e| {
         Error::new(
             ErrorCode::Io,
@@ -458,7 +469,20 @@ fn read_until_closed(
                 if matches!(
                     e.kind(),
                     IoKind::TimedOut | IoKind::WouldBlock | IoKind::Interrupted
-                ) => {}
+                ) =>
+            {
+                // Nothing came for a whole read timeout: a line that ends with `\r` alone
+                // (a barcode reader) is complete.
+                if e.kind() == IoKind::TimedOut && splitter.ends_with_cr() {
+                    let at = now_ms();
+                    splitter.idle(|text| lines.push(text));
+                    for text in lines.drain(..) {
+                        if !deliver(shared, events, LinkEvent::Line { text, at }) {
+                            return None;
+                        }
+                    }
+                }
+            }
             Err(e) => return Some(shared.lost(e)),
         }
     }

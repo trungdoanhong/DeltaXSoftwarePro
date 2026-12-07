@@ -13,7 +13,8 @@ pub(crate) const MAX_LINE: usize = 4096;
 ///   (nothing is thrown away, memory stays bounded when a device sends garbage without
 ///   line ends, e.g. at a wrong baud rate).
 ///
-/// Bytes after the last `\n` stay pending until their terminator arrives.
+/// Bytes after the last `\n` stay pending until their terminator arrives, or until the line
+/// ends with `\r` and stays quiet ([`LineSplitter::idle`]).
 #[derive(Default)]
 pub(crate) struct LineSplitter {
     pending: Vec<u8>,
@@ -53,6 +54,21 @@ impl LineSplitter {
             self.flush(emit);
         }
         self.pending.extend_from_slice(part);
+    }
+
+    /// The line has been quiet for a while. A device that ends its lines with `\r` alone (many
+    /// barcode readers) never sends the `\n` the splitter waits for: its line is delivered
+    /// now. A `\n` that still comes afterwards is an empty line, which is dropped.
+    pub(crate) fn idle(&mut self, mut emit: impl FnMut(String)) {
+        if self.pending.last() == Some(&b'\r') {
+            self.pending.pop();
+            self.flush(&mut emit);
+        }
+    }
+
+    /// A line waits for its end and looks finished: [`Self::idle`] would deliver it.
+    pub(crate) fn ends_with_cr(&self) -> bool {
+        self.pending.last() == Some(&b'\r')
     }
 
     fn flush(&mut self, emit: &mut impl FnMut(String)) {
@@ -161,6 +177,25 @@ mod tests {
             assert!(splitter.pending.len() <= MAX_LINE);
         }
         assert_eq!(count, 100_000 / MAX_LINE);
+    }
+
+    #[test]
+    fn a_quiet_line_that_ends_with_cr_is_delivered() {
+        let mut splitter = LineSplitter::new();
+        let mut lines = Vec::new();
+        splitter.push(b"8934567890123\r", |line| lines.push(line));
+        assert!(lines.is_empty() && splitter.ends_with_cr());
+        splitter.idle(|line| lines.push(line));
+        assert_eq!(lines, ["8934567890123"]);
+        // The `\n` of a slow CRLF is an empty line.
+        splitter.push(b"\nnext\r", |line| lines.push(line));
+        splitter.idle(|line| lines.push(line));
+        assert_eq!(lines, ["8934567890123", "next"]);
+        // Nothing happens to a line that is not finished.
+        splitter.push(b"half", |line| lines.push(line));
+        splitter.idle(|line| lines.push(line));
+        assert_eq!(lines.len(), 2);
+        assert!(!splitter.ends_with_cr());
     }
 
     #[test]
