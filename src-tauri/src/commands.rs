@@ -916,8 +916,12 @@ pub async fn vision_practice(
     belt: Option<bool>,
     checks: Option<bool>,
     codes: Option<bool>,
+    shiny: Option<bool>,
 ) -> Cmd<VisionJob> {
     let belt = belt.unwrap_or(false);
+    if shiny.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_shiny(MANUAL)).await;
+    }
     if codes.unwrap_or(false) {
         return blocking(&engine, move |e| e.vision_practice_codes(MANUAL)).await;
     }

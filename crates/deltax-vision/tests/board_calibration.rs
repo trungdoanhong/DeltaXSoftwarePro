@@ -305,7 +305,7 @@ fn parts_far_from_a_tilted_camera_keep_their_size_in_mm() {
         part.width = 65.0;
         part.length = 65.0;
         part.tolerance = 0.6;
-        detect::find_part(&frame, &part, window, 1.0, None)
+        detect::find_part(&frame, &part, window, 1.0, None, false)
             .into_iter()
             .min_by(|a, b| {
                 let d = |f: &FoundPart| (f.u - near[0]).hypot(f.v - near[1]);
@@ -316,16 +316,17 @@ fn parts_far_from_a_tilted_camera_keep_their_size_in_mm() {
     part.width = taught.width;
     part.length = taught.length;
     part.tolerance = 0.1;
-    let in_pixels = detect::find_part(&frame, &part, window, 1.0, Some(&mapping))
+    let in_pixels = detect::find_part(&frame, &part, window, 1.0, Some(&mapping), false)
         .into_iter()
         .filter(|f| f.unclear.is_none())
         .count();
 
     part.size_mm = Some([20.0, 20.0]);
-    let in_mm: Vec<FoundPart> = detect::find_part(&frame, &part, window, 1.0, Some(&mapping))
-        .into_iter()
-        .filter(|f| f.unclear.is_none())
-        .collect();
+    let in_mm: Vec<FoundPart> =
+        detect::find_part(&frame, &part, window, 1.0, Some(&mapping), false)
+            .into_iter()
+            .filter(|f| f.unclear.is_none())
+            .collect();
     println!(
         "taught near the camera ({:.1} × {:.1} px): {in_pixels} of 3 by pixels, {} of 3 by mm",
         taught.width,
@@ -356,13 +357,13 @@ fn parts_far_from_a_tilted_camera_keep_their_size_in_mm() {
         measured.iter().all(|s| (s - 20.0).abs() < 1.0),
         "measured {measured:?} for a 20 mm disc"
     );
-    let found = detect::find_part(&frame, &part, window, 1.0, Some(&mapping))
+    let found = detect::find_part(&frame, &part, window, 1.0, Some(&mapping), false)
         .into_iter()
         .filter(|f| f.unclear.is_none())
         .count();
     assert_eq!(found, 3, "taught before calibration, found by mm after it");
     // Without a calibration it stays in pixels, as taught.
-    let uncalibrated = detect::find_part(&frame, &part, window, 1.0, None)
+    let uncalibrated = detect::find_part(&frame, &part, window, 1.0, None, false)
         .into_iter()
         .filter(|f| f.unclear.is_none())
         .count();

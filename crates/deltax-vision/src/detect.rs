@@ -304,6 +304,8 @@ pub fn fold_angle(degrees: f64) -> f64 {
 pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<FoundPart> {
     let scale = job_scale(frame, job);
     let window = Window::of(frame, job.region.as_ref(), scale);
+    let prepared = prepared(frame, job, scale, None);
+    let frame: &Frame = &prepared;
     // Each find with whether its part was taught by colour.
     let mut found: Vec<(FoundPart, bool)> = Vec::new();
     let own = |p: &&VisionPart| p.enabled && !matches!(p.finder, Finder::External { .. });
@@ -360,7 +362,7 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
                 find_shape(frame, part, window, scale, min_score, checks)
             }
             _ => {
-                let mut parts = find_part(frame, part, window, scale, mapping);
+                let mut parts = find_part(frame, part, window, scale, mapping, job.light.backlight);
                 if part.checks.iter().any(|c| c.enabled) {
                     for p in parts.iter_mut().filter(|p| p.unclear.is_none()) {
                         let results = inspect::check_size(part, p, mapping);
@@ -537,14 +539,43 @@ pub fn part_mm(part: &VisionPart, scale: f64, mapping: &Mapping) -> Option<[f64;
         .then_some(size)
 }
 
+/// The picture parts are looked for in: with the job's `light.glare`, small burnt-out spots
+/// (reflections, smaller than a quarter of the smallest part, or of `sample` pixels) filled
+/// in from what surrounds them.
+pub fn prepared<'a>(
+    frame: &'a Frame,
+    job: &VisionJob,
+    scale: f64,
+    sample: Option<f64>,
+) -> std::borrow::Cow<'a, Frame> {
+    if !job.light.glare {
+        return std::borrow::Cow::Borrowed(frame);
+    }
+    let smallest = job
+        .parts
+        .iter()
+        .filter(|p| p.enabled && p.width > 0.0 && p.length > 0.0)
+        .map(|p| p.width * p.length * scale * scale)
+        .chain(sample)
+        .fold(f64::INFINITY, f64::min);
+    let spot = if smallest.is_finite() {
+        smallest / 4.0
+    } else {
+        (frame.width as f64 * frame.height as f64) / 400.0
+    };
+    std::borrow::Cow::Owned(crate::light::deglare(frame, spot as usize))
+}
+
 /// The blobs of one part inside `window`. With `mapping` and the part's size in mm (taught,
-/// or measured where it was taught), sizes are compared in mm.
+/// or measured where it was taught), sizes are compared in mm. With `fill`, what a blob
+/// encloses is part of it (clear parts on a backlight).
 pub fn find_part(
     frame: &Frame,
     part: &VisionPart,
     window: Window,
     scale: f64,
     mapping: Option<&Mapping>,
+    fill: bool,
 ) -> Vec<FoundPart> {
     let in_px = (
         (part.width * scale).max(1.0),
@@ -558,8 +589,11 @@ pub fn find_part(
     let want_area = want_w * want_l;
     let tolerance = part.tolerance.clamp(0.02, 0.95);
     let min_area = ((in_px.0 * in_px.1 * 0.05) as usize).max(12);
-    let mask = mask(frame, &part.finder, window);
+    let mut mask = mask(frame, &part.finder, window);
     let (w, h) = (window.width(), window.height());
+    if fill {
+        crate::light::fill_holes(&mut mask, w, h);
+    }
     let mut out = Vec::new();
     for blob in blobs(&mask, w, h, min_area) {
         let (blob_w, blob_l) = match sizing {
@@ -685,6 +719,7 @@ mod tests {
             output: JobOutput::default(),
             belt: None,
             detector: None,
+            light: Default::default(),
         }
     }
 

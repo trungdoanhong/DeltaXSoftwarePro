@@ -131,7 +131,7 @@ fn parts_are_found_where_they_are() {
         assert_eq!(found.name, item.kind);
         worst = worst.max(off);
         let (length, width) = match item.shape {
-            Shape::Disc(d) => (d, d),
+            Shape::Disc(d) | Shape::Clear(d) => (d, d),
             Shape::Bar(l, w) => (l, w),
             Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => (l, w),
             Shape::Plate(p) => (p.length, p.width),

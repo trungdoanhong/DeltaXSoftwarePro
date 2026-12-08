@@ -26,6 +26,9 @@ pub enum Shape {
     Plate(Plate),
     /// A white label with a printed code: number `n` of [`printed_codes`].
     Label(u8),
+    /// A clear disc on a backlight, diameter mm: a dark rim, the light passing through
+    /// inside (its colour).
+    Clear(f64),
 }
 
 /// A code printed on a practice label.
@@ -200,7 +203,7 @@ impl Shape {
             (d >= 0.0).then_some(d)
         };
         match *self {
-            Shape::Disc(d) => {
+            Shape::Disc(d) | Shape::Clear(d) => {
                 let left = d / 2.0 - along.hypot(across);
                 (left >= 0.0).then_some(left)
             }
@@ -280,7 +283,7 @@ impl Shape {
     /// Farthest any of it is from its centre, mm.
     pub fn reach(&self) -> f64 {
         match *self {
-            Shape::Disc(d) => d / 2.0,
+            Shape::Disc(d) | Shape::Clear(d) => d / 2.0,
             Shape::Bar(l, w) | Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => {
                 (l / 2.0).hypot(w / 2.0)
             }
@@ -300,6 +303,11 @@ impl Shape {
             Shape::Bracket(..) | Shape::Tab(..) | Shape::Plate(..) if depth < RIM_MM => {
                 color.map(|c| (c as f64 * 0.62) as u8)
             }
+            // The edge of a clear part bends the light away: dark, fading inwards.
+            Shape::Clear(_) if depth < CLEAR_RIM_MM => {
+                let k = 0.3 + 0.7 * (depth / CLEAR_RIM_MM).powi(2);
+                color.map(|c| (c as f64 * k) as u8)
+            }
             _ => color,
         }
     }
@@ -312,6 +320,22 @@ pub(crate) const PAPER: [u8; 3] = [236, 236, 230];
 
 /// Width of the dark rim of brackets and tabs, mm.
 const RIM_MM: f64 = 0.6;
+/// Width of the dark rim of a clear part on a backlight, mm.
+const CLEAR_RIM_MM: f64 = 1.6;
+
+/// A reflection on a glossy part: brighter than the camera can show at the usual exposure.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glint {
+    /// The part it is on (index into `Scene::items`): it shows only on the part.
+    pub item: usize,
+    /// Where on the part, mm along its direction and across it from its centre.
+    pub along: f64,
+    pub across: f64,
+    /// Radius, mm.
+    pub radius: f64,
+    /// Light added at its middle, in pixel levels at the usual exposure.
+    pub peak: f64,
+}
 
 /// The practice chessboard: inner corners across, down, and the square side in mm.
 pub const PRACTICE_BOARD: (u32, u32, f64) = (9, 6, 15.0);
@@ -347,6 +371,8 @@ pub struct Scene {
     table: Frame,
     /// The table and the parts, without the tool.
     base: Frame,
+    /// Reflections on glossy parts, added to the picture as the exposure says.
+    pub glints: Vec<Glint>,
 }
 
 pub(crate) const RED: [u8; 3] = [208, 52, 44];
@@ -360,6 +386,10 @@ const SHEET: [u8; 3] = [156, 158, 161];
 /// The plates of the checking practice: light metal on the dark table.
 const METAL: [u8; 3] = [184, 186, 182];
 const TOOL: [u8; 3] = [250, 204, 21];
+/// The backlight of the clear practice, what shows through a clear part, and an opaque one.
+const BACKLIGHT: [u8; 3] = [236, 238, 240];
+const THROUGH: [u8; 3] = [212, 216, 220];
+const OPAQUE: [u8; 3] = [64, 66, 70];
 
 impl Default for Scene {
     fn default() -> Self {
@@ -421,9 +451,163 @@ impl Scene {
             table_color: TABLE,
             table: Frame::filled(1, 1, TABLE),
             base: Frame::filled(1, 1, TABLE),
+            glints: Vec::new(),
         };
         scene.draw();
         scene
+    }
+
+    /// The practice camera over glossy parts on the table: red discs and blue bars whose
+    /// reflections burn out at the usual exposure, some in the middle, some on the edge, and
+    /// matte ones of the same kinds to compare. To practise leaving glare out, and HDR.
+    pub fn glossy() -> Self {
+        let item = |kind, shape, x, y, angle, color| SceneItem {
+            kind,
+            shape,
+            x,
+            y,
+            angle,
+            color,
+            touching: false,
+        };
+        let disc = Shape::Disc(20.0);
+        let bar = Shape::Bar(32.0, 12.0);
+        let items = vec![
+            item("Red disc", disc, -70.0, 42.0, 0.0, RED),
+            item("Red disc", disc, -30.0, 48.0, 0.0, RED),
+            item("Red disc", disc, 12.0, 40.0, 0.0, RED),
+            item("Red disc", disc, 55.0, 45.0, 0.0, RED),
+            item("Blue bar", bar, -62.0, -2.0, 30.0, BLUE),
+            item("Blue bar", bar, 0.0, 2.0, -55.0, BLUE),
+            // Matte, to compare.
+            item("Red disc", disc, -60.0, -45.0, 0.0, RED),
+            item("Red disc", disc, 50.0, -42.0, 0.0, RED),
+            item("Blue bar", bar, 45.0, 0.0, 75.0, BLUE),
+            item("Blue bar", bar, -10.0, -44.0, 10.0, BLUE),
+        ];
+        let glint = |item, along, across, radius| Glint {
+            item,
+            along,
+            across,
+            radius,
+            peak: 520.0,
+        };
+        let glints = vec![
+            glint(0, 0.0, 0.0, 2.5),
+            glint(1, 4.0, 3.0, 3.0),
+            // On the edge: the reflection cuts into the outline.
+            glint(2, 8.0, 0.0, 3.0),
+            glint(3, -5.0, 5.5, 3.5),
+            glint(4, 9.0, 2.0, 3.0),
+            glint(5, -13.0, 0.0, 3.0),
+        ];
+        let mut scene = Self {
+            items,
+            glints,
+            ..Self::new()
+        };
+        scene.draw();
+        scene
+    }
+
+    /// The practice camera over a backlight: clear discs, seen only by their dark rim
+    /// around the light that passes through them, and opaque discs of the same size to
+    /// compare. To practise finding clear parts.
+    pub fn clear() -> Self {
+        let item = |kind, shape, x, y| SceneItem {
+            kind,
+            shape,
+            x,
+            y,
+            angle: 0.0,
+            color: THROUGH,
+            touching: false,
+        };
+        let clear = Shape::Clear(18.0);
+        let mut items = vec![
+            item("Clear disc", clear, -65.0, 40.0),
+            item("Clear disc", clear, -20.0, 45.0),
+            item("Clear disc", clear, 30.0, 38.0),
+            item("Clear disc", clear, 70.0, 0.0),
+            item("Clear disc", clear, -45.0, -10.0),
+            item("Clear disc", clear, 10.0, -42.0),
+        ];
+        for (x, y, angle) in [
+            (15.0, 5.0, 20.0),
+            (-75.0, -45.0, -40.0),
+            (60.0, -45.0, 90.0),
+        ] {
+            items.push(SceneItem {
+                shape: Shape::Bar(30.0, 10.0),
+                color: OPAQUE,
+                angle,
+                ..item("Dark bar", clear, x, y)
+            });
+        }
+        let mut scene = Self {
+            items,
+            table_color: BACKLIGHT,
+            ..Self::new()
+        };
+        scene.draw();
+        scene
+    }
+
+    /// The picture as the camera shows it at `exposure` times the usual one: the parts, and
+    /// the reflections that burn out at the usual exposure.
+    pub fn render_exposed(&self, tool: Option<[f64; 2]>, exposure: f64) -> Frame {
+        let mut frame = self.base.clone();
+        if (exposure - 1.0).abs() > 1e-9 || !self.glints.is_empty() {
+            let mut light: Vec<f32> = frame.rgb.iter().map(|&c| c as f32).collect();
+            self.add_glints(&mut light);
+            for (out, value) in frame.rgb.iter_mut().zip(light) {
+                *out = (value as f64 * exposure).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        self.paint_tool(&mut frame, tool);
+        frame
+    }
+
+    fn add_glints(&self, light: &mut [f32]) {
+        for glint in &self.glints {
+            let Some(item) = self.items.get(glint.item) else {
+                continue;
+            };
+            let (c, s) = (item.angle.to_radians().cos(), item.angle.to_radians().sin());
+            let (gx, gy) = (
+                item.x + glint.along * c - glint.across * s,
+                item.y + glint.along * s + glint.across * c,
+            );
+            let [u, v] = self.to_pixel(gx, gy);
+            let reach = 2.0 * glint.radius / self.mm_per_px;
+            let (x0, x1) = (
+                (u - reach).floor().max(0.0) as u32,
+                (u + reach).ceil() as u32,
+            );
+            let (y0, y1) = (
+                (v - reach).floor().max(0.0) as u32,
+                (v + reach).ceil() as u32,
+            );
+            for py in y0..y1.min(self.height) {
+                for px in x0..x1.min(self.width) {
+                    let [rx, ry] = self.to_robot(px as f64, py as f64);
+                    let (dx, dy) = (rx - item.x, ry - item.y);
+                    if item
+                        .shape
+                        .depth(dx * c + dy * s, -dx * s + dy * c)
+                        .is_none()
+                    {
+                        continue;
+                    }
+                    let d = (rx - gx).hypot(ry - gy) / glint.radius;
+                    let add = (glint.peak * (-2.0 * d * d).exp()) as f32;
+                    let i = (py as usize * self.width as usize + px as usize) * 3;
+                    for k in 0..3 {
+                        light[i + k] += add;
+                    }
+                }
+            }
+        }
     }
 
     /// The practice camera over a light table with parts of nearly its colour that only
@@ -597,6 +781,9 @@ impl Scene {
 
     /// The picture, with the robot's tool at `tool` (robot X, Y) when given and in view.
     pub fn render(&self, tool: Option<[f64; 2]>) -> Frame {
+        if !self.glints.is_empty() {
+            return self.render_exposed(tool, 1.0);
+        }
         let mut frame = self.base.clone();
         self.paint_tool(&mut frame, tool);
         frame

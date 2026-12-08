@@ -1068,6 +1068,43 @@ belt, the same, with 19 pictures over 750 mm (38 at 20 mm/s, one a second). **No
 on a real camera, sensor or strobe**: the line names and the strobe setting differ from one
 maker to another.
 
+#### Shiny and clear parts
+
+Glossy parts (metal, polished plastic, wet or coated parts) throw back the light as bright
+spots that burn out to pure white: the part looks cut, split or off centre. Clear parts
+(glass, clear plastic) hardly show on a plain table. Get the light right first; the app's
+options help with what remains. **Light** in step 1 (Image):
+
+| Parts | Light and filters first | Then in the app |
+| --- | --- | --- |
+| Glossy, curved (cans, bolts, polished parts) | A diffuse light: a dome, or a ring behind a diffuser sheet; a polarizer on the lens and one on the light, crossed | **Leave out glare** |
+| Glossy, flat (sheet metal, foil) | Light from low on the side, or a coaxial light | **Leave out glare** |
+| Clear (glass, clear plastic) | A backlight under the parts: a light panel under a frosted plate | **Backlight**, find the parts **by brightness, darker** |
+| Bright and dark in one picture | Even light; lower the exposure until nothing burns out | **HDR** (an industrial camera) |
+
+- **Leave out glare (glossy parts)**: small burnt-out spots, a quarter of the smallest part
+  or less, are filled in from around them before parts are looked for. A large burnt-out
+  area is left as it is: that is light to fix, not a reflection.
+- **Backlight (clear parts)**: on a backlight a clear part shows as a dark rim (its edge
+  bends the light away) around the light that passes through it. Find the parts **by
+  brightness, darker**: the rim is found, and what it encloses counts as part of the part,
+  so a clear disc is found as a disc, with its size. Opaque parts on the backlight are
+  dark all over and found the same way: give them their own size to tell them apart.
+- **HDR: merge three exposures**: each picture is merged from three, at a quarter of the
+  exposure set, the exposure set and four times it, so bright and dark areas both keep
+  their detail. It needs an exposure on the camera (step 1), takes three times as long, and
+  is for parts that stand still. A reflection merged this way is no longer burnt out, but
+  it is still white, not the part's colour: for reflections, **Leave out glare** without
+  HDR is the better choice.
+
+**Try shiny and clear parts** on the Vision tab sets up two jobs: **Glossy practice** (red
+discs and blue bars with reflections, some on their edge, and matte ones to compare,
+taught from the matte ones) and **Clear practice** (clear discs on a backlight, with dark
+bars to leave out). Measured on them: with glare left out, every glossy part found, each
+once, the worst 0.39 mm from its centre (0.72 mm with the glare left in); every clear disc
+found within 0.01 mm of its centre at its true size (none without **Backlight**); HDR left
+none of the 3026 burnt-out pixels. **Not tried yet on real parts or a real camera.**
+
 ### Parts found by an external detector (YOLO…)
 
 When parts do not stand out by colour or brightness (mixed products, printed boxes, parts on

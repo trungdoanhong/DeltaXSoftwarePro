@@ -65,6 +65,10 @@ pub struct CameraSettings {
     /// Gain, in the camera's unit (dB on most cameras).
     #[serde(default)]
     pub gain: Option<f64>,
+    /// Each picture merged from three exposures (a quarter, the one set, four times it), for
+    /// scenes with burnt-out and dark areas. Needs an exposure; three times slower.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hdr: bool,
 }
 
 /// One pair "this pixel is this robot position".
@@ -702,6 +706,29 @@ pub struct VisionJob {
     /// way only: with a detector every part is `Finder::External`, without one none is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detector: Option<Detector>,
+    /// How the parts are lit: glossy parts, clear parts on a backlight.
+    #[serde(default, skip_serializing_if = "Light::is_plain")]
+    pub light: Light,
+}
+
+/// How the parts of a job are lit.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Light {
+    /// Glossy parts: a small burnt-out spot (a reflection, smaller than a quarter of the
+    /// smallest part) is filled in from what surrounds it before parts are looked for.
+    #[serde(default)]
+    pub glare: bool,
+    /// Clear parts on a backlight: what a part found by colour or brightness encloses (the
+    /// light through a clear part inside its dark rim) is part of it.
+    #[serde(default)]
+    pub backlight: bool,
+}
+
+impl Light {
+    pub fn is_plain(&self) -> bool {
+        *self == Light::default()
+    }
 }
 
 /// A program outside the app that finds the parts (Python + YOLO, OpenCV, C#…).

@@ -51,10 +51,15 @@ import {
 export const SIM_CAMERA = "sim";
 export const SIM_BELT_CAMERA = "sim:belt";
 export const SIM_CODES_CAMERA = "sim:codes";
+/** The core's glossy and clear practice cameras; the mock draws its practice table on both. */
+export const SIM_SHINY_CAMERA = "sim:shiny";
+export const SIM_CLEAR_CAMERA = "sim:clear";
 export const PRACTICE_JOB = "Practice";
 export const BELT_PRACTICE_JOB = "Belt practice";
 export const CHECKS_PRACTICE_JOB = "Checks practice";
 export const CODES_PRACTICE_JOB = "Codes practice";
+export const GLOSSY_PRACTICE_JOB = "Glossy practice";
+export const CLEAR_PRACTICE_JOB = "Clear practice";
 /** When the practice belt started (mock clock, ms). */
 const beltStart = now();
 const beltTime = (at: number) => (at - beltStart) / 1000;
@@ -78,7 +83,8 @@ const stores = new Map<string, Store>();
 let frames = 0;
 /** The practice cameras show the chessboard instead of parts. */
 let practiceBoard = false;
-const practiceCamera = (camera: string) => camera === SIM_CAMERA || camera === SIM_BELT_CAMERA || camera === SIM_CODES_CAMERA;
+const practiceCamera = (camera: string) =>
+  [SIM_CAMERA, SIM_BELT_CAMERA, SIM_CODES_CAMERA, SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA].includes(camera);
 
 /** The mock's industrial cameras: one ready, one outside the computer's network. */
 export const MOCK_GIGE = "gige:MOCK01";
@@ -914,6 +920,11 @@ function teachShape(
 }
 
 function practice(belt: boolean): VisionJob {
+  return saveJob(practiceJob(belt));
+}
+
+/** The practice job, not saved yet. */
+function practiceJob(belt: boolean): VisionJob {
   const name = belt ? BELT_PRACTICE_JOB : PRACTICE_JOB;
   const camera = belt ? SIM_BELT_CAMERA : SIM_CAMERA;
   const existing = store().jobs.find((j) => j.name === name);
@@ -943,7 +954,7 @@ function practice(belt: boolean): VisionJob {
     job.belt = { velocity: [...BELT_VELOCITY], encoder: null, encoderScale: 1 };
     job.output = { list: "BeltParts", order: "firstToLeave", maxParts: null };
   }
-  return saveJob(job);
+  return job;
 }
 
 /** Calibrates a practice camera on four marks of the table, as the core's practice does. */
@@ -1040,6 +1051,23 @@ function practiceCodes(): VisionJob {
   });
 }
 
+/**
+ * The shiny and clear practice: the practice parts with their glare left out, and on a
+ * backlight. The mock draws its plain practice table for both; the core draws reflections
+ * and clear parts. Gives back the glossy job.
+ */
+function practiceShiny(): VisionJob {
+  const base = practiceJob(false);
+  const make = (name: string, camera: string, list: string, light: { glare: boolean; backlight: boolean }) => {
+    calibratePractice(camera);
+    const existing = store().jobs.find((j) => j.name === name);
+    return saveJob({ ...base, id: existing?.id ?? "", name, camera, light, output: { ...base.output, list } });
+  };
+  const glossy = make(GLOSSY_PRACTICE_JOB, SIM_SHINY_CAMERA, "Glossy", { glare: true, backlight: false });
+  make(CLEAR_PRACTICE_JOB, SIM_CLEAR_CAMERA, "Clear", { glare: false, backlight: true });
+  return glossy;
+}
+
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 export const visionMock: VisionApi = {
@@ -1049,6 +1077,8 @@ export const visionMock: VisionApi = {
       { id: SIM_CAMERA, name: "Practice camera", kind: "simulated" },
       { id: SIM_BELT_CAMERA, name: "Practice belt", kind: "simulated" },
       { id: SIM_CODES_CAMERA, name: "Practice codes", kind: "simulated" },
+      { id: SIM_SHINY_CAMERA, name: "Practice glossy", kind: "simulated" },
+      { id: SIM_CLEAR_CAMERA, name: "Practice clear", kind: "simulated" },
     ];
     cameras.push(...industrial);
     for (const job of s.jobs) {
@@ -1159,8 +1189,8 @@ export const visionMock: VisionApi = {
     const { time: _time, belt: _belt, ...detection } = mockDetect(name);
     return copy(detection);
   },
-  visionPractice: async (belt, checks, codes) =>
-    codes ? practiceCodes() : checks ? practiceChecks() : practice(belt ?? false),
+  visionPractice: async (belt, checks, codes, shiny) =>
+    shiny ? practiceShiny() : codes ? practiceCodes() : checks ? practiceChecks() : practice(belt ?? false),
   visionFindBoard: async (camera, spec) => {
     await delay(40);
     // No corner count: the board's size is read from the picture, as the core does.
@@ -1214,9 +1244,11 @@ export const visionMock: VisionApi = {
     if (settings.exposureUs != null && !(Number.isFinite(settings.exposureUs) && settings.exposureUs > 0))
       fail("invalidArgument", "The exposure must be more than 0 µs.");
     if (settings.gain != null && !Number.isFinite(settings.gain)) fail("invalidArgument", "The gain must be a number.");
+    if (settings.hdr && settings.exposureUs == null && !practiceCamera(settings.camera))
+      fail("invalidArgument", "HDR takes three pictures around the exposure set: give the camera an exposure first.");
     const s = store();
     s.cameraSettings = s.cameraSettings.filter((c) => c.camera !== settings.camera);
-    if (settings.exposureUs != null || settings.gain != null) s.cameraSettings.push(copy(settings));
+    if (settings.exposureUs != null || settings.gain != null || settings.hdr) s.cameraSettings.push(copy(settings));
     return visionMock.visionState();
   },
   visionCameraTakeAddress: async (camera) => {

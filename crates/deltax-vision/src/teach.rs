@@ -23,6 +23,10 @@ pub const MIN_SCORE: f64 = 0.7;
 /// `sample.by` says; without, by its look when it stands out from the table, else by its
 /// outline.
 pub fn propose(frame: &Frame, job: &VisionJob, sample: TeachBox) -> Result<TeachProposal> {
+    // Reflections on the sample are filled in as detection will fill them.
+    let area = sample.width * sample.height;
+    let prepared = crate::detect::prepared(frame, job, job_scale(frame, job), Some(area));
+    let frame: &Frame = &prepared;
     match sample.by {
         Some(TeachBy::Look) => propose_look(frame, job, &sample),
         Some(TeachBy::Shape) => propose_shape(frame, job, &sample),
@@ -182,7 +186,7 @@ fn propose_look(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<Tea
         ..new_part(job)
     };
     let window = Window::of(frame, job.region.as_ref(), scale);
-    let found = find_part(frame, &part, window, scale, None)
+    let found = find_part(frame, &part, window, scale, None, job.light.backlight)
         .iter()
         .filter(|f| f.unclear.is_none())
         .count() as u32;
@@ -349,6 +353,7 @@ mod tests {
             output: JobOutput::default(),
             belt: None,
             detector: None,
+            light: Default::default(),
         }
     }
 

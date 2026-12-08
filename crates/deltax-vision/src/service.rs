@@ -11,6 +11,7 @@ use crate::calib;
 use crate::detect;
 use crate::external;
 use crate::frame::Frame;
+use crate::light;
 use crate::scene::Scene;
 use crate::teach;
 use base64::Engine as _;
@@ -38,6 +39,10 @@ pub const SIM_SHAPES_CAMERA: &str = "sim:shapes";
 pub const SIM_CHECKS_CAMERA: &str = "sim:checks";
 /// The practice camera over labels with printed codes.
 pub const SIM_CODES_CAMERA: &str = "sim:codes";
+/// The practice camera over glossy parts whose reflections burn out.
+pub const SIM_SHINY_CAMERA: &str = "sim:shiny";
+/// The practice camera over clear parts on a backlight.
+pub const SIM_CLEAR_CAMERA: &str = "sim:clear";
 const FILE: &str = "vision.json";
 /// Name of the job [`VisionService::practice`] makes.
 pub const PRACTICE_JOB: &str = "Practice";
@@ -47,6 +52,10 @@ pub const BELT_PRACTICE_JOB: &str = "Belt practice";
 pub const CHECKS_PRACTICE_JOB: &str = "Checks practice";
 /// The job made by "Try reading codes": the labels of the codes practice camera.
 pub const CODES_PRACTICE_JOB: &str = "Codes practice";
+/// The jobs made by "Try shiny and clear parts": glossy parts with their glare left out,
+/// and clear parts on a backlight.
+pub const GLOSSY_PRACTICE_JOB: &str = "Glossy practice";
+pub const CLEAR_PRACTICE_JOB: &str = "Clear practice";
 
 /// True for the ids of industrial cameras (GigE Vision, USB3 Vision).
 pub fn is_industrial(camera: &str) -> bool {
@@ -96,6 +105,8 @@ pub fn is_practice_camera(camera: &str) -> bool {
         || camera == SIM_SHAPES_CAMERA
         || camera == SIM_CHECKS_CAMERA
         || camera == SIM_CODES_CAMERA
+        || camera == SIM_SHINY_CAMERA
+        || camera == SIM_CLEAR_CAMERA
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -157,6 +168,8 @@ pub struct VisionService {
     checks: Scene,
     /// The labels of the codes practice camera.
     codes: Scene,
+    glossy: Scene,
+    clear: Scene,
     /// When the practice belt started.
     belt_started: tokio::time::Instant,
     belt_drive: Mutex<Option<BeltDrive>>,
@@ -193,6 +206,8 @@ impl VisionService {
             shapes: Scene::shapes(),
             checks: Scene::checks(),
             codes: Scene::codes(),
+            glossy: Scene::glossy(),
+            clear: Scene::clear(),
             belt_started: tokio::time::Instant::now(),
             belt_drive: Mutex::new(None),
             practice_board: std::sync::atomic::AtomicBool::new(false),
@@ -243,6 +258,14 @@ impl VisionService {
     /// What the codes practice camera shows.
     pub fn codes_scene(&self) -> &Scene {
         &self.codes
+    }
+
+    pub fn glossy_scene(&self) -> &Scene {
+        &self.glossy
+    }
+
+    pub fn clear_scene(&self) -> &Scene {
+        &self.clear
     }
 
     /// The parts on the practice belt at `at` (tests compare where a robot picks with this).
@@ -514,6 +537,18 @@ impl VisionService {
                 kind: CameraKind::Simulated,
                 ..CameraInfo::default()
             },
+            CameraInfo {
+                id: SIM_SHINY_CAMERA.to_string(),
+                name: "Practice glossy".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
+            CameraInfo {
+                id: SIM_CLEAR_CAMERA.to_string(),
+                name: "Practice clear".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
         ];
         cameras.extend(
             self.virtual_cameras
@@ -604,6 +639,11 @@ impl VisionService {
                 return Err(Error::invalid("The gain must be a number."));
             }
         }
+        if settings.hdr && settings.exposure_us.is_none() && !is_practice_camera(&settings.camera) {
+            return Err(Error::invalid(
+                "HDR takes three pictures around the exposure set: give the camera an exposure first.",
+            ));
+        }
         // A value the camera is known not to take is refused here, saying what it takes,
         // rather than by the camera at its next picture.
         #[cfg(feature = "industrial")]
@@ -632,7 +672,7 @@ impl VisionService {
             let mut inner = self.inner.lock();
             let list = &mut inner.stored.camera_settings;
             let at = list.iter().position(|s| s.camera == settings.camera);
-            let empty = settings.exposure_us.is_none() && settings.gain.is_none();
+            let empty = settings.exposure_us.is_none() && settings.gain.is_none() && !settings.hdr;
             match (at, empty) {
                 (Some(i), true) => {
                     list.remove(i);
@@ -1047,11 +1087,17 @@ impl VisionService {
                 return Ok(proposal);
             }
             let window = detect::Window::of(&shot.frame, job.region.as_ref(), scale);
-            proposal.found =
-                detect::find_part(&shot.frame, &proposal.part, window, scale, Some(&mapping))
-                    .iter()
-                    .filter(|f| f.unclear.is_none())
-                    .count() as u32;
+            proposal.found = detect::find_part(
+                &detect::prepared(&shot.frame, &job, scale, None),
+                &proposal.part,
+                window,
+                scale,
+                Some(&mapping),
+                job.light.backlight,
+            )
+            .iter()
+            .filter(|f| f.unclear.is_none())
+            .count() as u32;
             if proposal.found == 0 {
                 proposal.quality = TeachQuality::Poor;
             }
@@ -1334,6 +1380,7 @@ impl VisionService {
             output: JobOutput::default(),
             belt: None,
             detector: None,
+            light: Default::default(),
         };
         if belt {
             job.belt = Some(Belt {
@@ -1549,6 +1596,101 @@ impl VisionService {
         self.save_job(job)
     }
 
+    /// The shiny and clear practice: glossy discs and bars taught from matte samples and
+    /// found with their glare left out, and clear discs found on a backlight by their dark
+    /// rim, filled in. Both cameras calibrated. Gives back the glossy job.
+    pub fn practice_shiny(&self) -> Result<VisionJob> {
+        let scene = &self.glossy;
+        let frame = scene.render(None);
+        let mut job = VisionJob {
+            id: self
+                .job(GLOSSY_PRACTICE_JOB)
+                .map(|j| j.id)
+                .unwrap_or_default(),
+            name: GLOSSY_PRACTICE_JOB.to_string(),
+            camera: Some(SIM_SHINY_CAMERA.to_string()),
+            image_size: Some([frame.width, frame.height]),
+            output: JobOutput {
+                list: "Glossy".to_string(),
+                ..JobOutput::default()
+            },
+            light: Light {
+                glare: true,
+                backlight: false,
+            },
+            ..VisionJob::default()
+        };
+        // Taught from the matte ones, as from a clean sample.
+        let glinting: Vec<usize> = scene.glints.iter().map(|g| g.item).collect();
+        let mut kinds: Vec<&str> = Vec::new();
+        for (i, item) in scene.items.iter().enumerate() {
+            if glinting.contains(&i) || kinds.contains(&item.kind) {
+                continue;
+            }
+            kinds.push(item.kind);
+            let reach = item.shape.reach() / scene.mm_per_px + 6.0;
+            let [u, v] = scene.to_pixel(item.x, item.y);
+            let sample = TeachBox {
+                x: u - reach,
+                y: v - reach,
+                width: 2.0 * reach,
+                height: 2.0 * reach,
+                ..Default::default()
+            };
+            let mut part = teach::propose(&frame, &job, sample)?.part;
+            part.name = item.kind.to_string();
+            job.parts.push(part);
+        }
+        let mut calibration = scene.calibration();
+        calibration.updated_ms = Some(now_ms());
+        self.set_calibration(SIM_SHINY_CAMERA, calibration)?;
+        let glossy = self.save_job(job)?;
+
+        let scene = &self.clear;
+        let frame = scene.render(None);
+        let px = 18.0 / scene.mm_per_px;
+        let job = VisionJob {
+            id: self
+                .job(CLEAR_PRACTICE_JOB)
+                .map(|j| j.id)
+                .unwrap_or_default(),
+            name: CLEAR_PRACTICE_JOB.to_string(),
+            camera: Some(SIM_CLEAR_CAMERA.to_string()),
+            image_size: Some([frame.width, frame.height]),
+            output: JobOutput {
+                list: "Clear".to_string(),
+                ..JobOutput::default()
+            },
+            light: Light {
+                glare: false,
+                backlight: true,
+            },
+            parts: vec![VisionPart {
+                id: 1,
+                name: "Clear disc".to_string(),
+                color: "#06b6d4".to_string(),
+                // The rim is what shows: darker than the light through the part and around.
+                finder: Finder::Brightness {
+                    brighter: false,
+                    threshold: 0.5,
+                },
+                shape: PartShape::Circle,
+                width: px,
+                length: px,
+                tolerance: 0.2,
+                size_mm: Some([18.0, 18.0]),
+                enabled: true,
+                ..VisionPart::default()
+            }],
+            ..VisionJob::default()
+        };
+        let mut calibration = scene.calibration();
+        calibration.updated_ms = Some(now_ms());
+        self.set_calibration(SIM_CLEAR_CAMERA, calibration)?;
+        self.save_job(job)?;
+        Ok(glossy)
+    }
+
     fn shoot(&self, job: &str, tool: Option<[f64; 2]>) -> Result<(VisionJob, String, Arc<Shot>)> {
         let mut job = self.job(job)?;
         let camera = job
@@ -1641,6 +1783,21 @@ impl VisionService {
         if camera == SIM_CODES_CAMERA {
             return Ok(self.codes.render(tool));
         }
+        if camera == SIM_SHINY_CAMERA || camera == SIM_CLEAR_CAMERA {
+            let scene = if camera == SIM_SHINY_CAMERA {
+                &self.glossy
+            } else {
+                &self.clear
+            };
+            if self.settings_of(camera).is_some_and(|s| s.hdr) {
+                let frames: Vec<Frame> = light::HDR_EXPOSURES
+                    .iter()
+                    .map(|&k| scene.render_exposed(tool, k))
+                    .collect();
+                return light::fuse(&frames);
+            }
+            return Ok(scene.render(tool));
+        }
         if camera == SIM_BELT_CAMERA {
             return Ok(belt::render(&self.scene, self.belt_run(at), tool));
         }
@@ -1652,7 +1809,7 @@ impl VisionService {
         }
         if is_industrial(camera) {
             #[cfg(feature = "industrial")]
-            return self.industrial.grab(camera, self.settings_of(camera));
+            return self.grab_industrial(camera);
             #[cfg(not(feature = "industrial"))]
             return Err(Error::unsupported(
                 "industrial cameras are not part of this build",
@@ -1666,6 +1823,36 @@ impl VisionService {
         {
             Err(Error::unsupported("cameras are not part of this build"))
         }
+    }
+
+    /// A picture of an industrial camera; with HDR, merged from three exposures around the
+    /// one set (each kept inside what the camera takes).
+    #[cfg(feature = "industrial")]
+    fn grab_industrial(&self, camera: &str) -> Result<Frame> {
+        let settings = self.settings_of(camera);
+        let hdr = settings
+            .as_ref()
+            .filter(|s| s.hdr)
+            .and_then(|s| s.exposure_us.map(|us| (s.clone(), us)));
+        let Some((settings, us)) = hdr else {
+            return self.industrial.grab(camera, settings);
+        };
+        let range = self.industrial.limits(camera).exposure;
+        let mut frames = Vec::with_capacity(light::HDR_EXPOSURES.len());
+        for k in light::HDR_EXPOSURES {
+            let mut exposure = us * k;
+            if let Some([min, max]) = range {
+                exposure = exposure.clamp(min, max);
+            }
+            let one = CameraSettings {
+                exposure_us: Some(exposure),
+                ..settings.clone()
+            };
+            frames.push(self.industrial.grab(camera, Some(one))?);
+        }
+        // Put the camera back on the exposure set.
+        let _ = self.industrial.grab(camera, Some(settings));
+        light::fuse(&frames)
     }
 
     fn picture_file(&self, path: &str) -> Result<Frame> {

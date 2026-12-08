@@ -343,6 +343,16 @@ keeps, and on the practice belt makes them from a simulated sensor (`belt::cross
 picture enters the table with its own moment and belt travel
 (`crates/deltax-core/tests/vision_trigger.rs`).
 
+**Light.** `VisionJob::light` (`Light { glare, backlight }`) and `CameraSettings::hdr` are
+`light.rs` in `deltax-vision`. `detect::prepared` deglares the frame before anything looks
+at it (burnt-out spots of at most a quarter of the smallest part's area, filled from the
+outside in); `find_part` fills the holes of the mask (`fill_holes`, a flood from the border)
+when `backlight` is on. `fuse` merges exposures with well-exposedness weights; the service
+takes them on an industrial camera (exposure × `HDR_EXPOSURES`, kept inside the camera's
+range) or from the practice scenes (`Scene::render_exposed`, which adds the `glints` above
+what the camera shows). The practice cameras `sim:shiny` (`Scene::glossy`) and `sim:clear`
+(`Scene::clear`, `Shape::Clear`) are for the tests (`crates/deltax-vision/tests/shiny.rs`).
+
 **Codes.** A part found by `Finder::Code { kinds }` reads printed codes instead of blobs:
 `codes/` in `deltax-vision`, pure Rust. `locate.rs` finds busy patches of edges, thresholds
 each, fits the smallest rectangle around its dark modules and samples a grid at each

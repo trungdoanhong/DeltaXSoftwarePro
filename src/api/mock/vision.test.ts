@@ -4,14 +4,18 @@ import {
   BELT_PRACTICE_JOB,
   beltPartsAt,
   CHECKS_PRACTICE_JOB,
+  CLEAR_PRACTICE_JOB,
   CODES_PRACTICE_JOB,
+  GLOSSY_PRACTICE_JOB,
   MOCK_GIGE,
   MOCK_GIGE_OFF,
   mockDetect,
   PRACTICE_JOB,
   SIM_BELT_CAMERA,
   SIM_CAMERA,
+  SIM_CLEAR_CAMERA,
   SIM_CODES_CAMERA,
+  SIM_SHINY_CAMERA,
   visionMock as api,
 } from "./vision";
 import { NEW_DETECTOR, partForType } from "../../panels/vision/model";
@@ -481,6 +485,29 @@ describe("mock vision slice", () => {
     expect((await rejection(api.visionSaveJob({ ...job, parts: [{ ...qr, finder: { kind: "code", kinds: [] } }] }))).code).toBe("invalidArgument");
     const check = { id: 1, name: "Surface", kind: { type: "compare" as const, area: null, threshold: 40 }, min: null, max: 1, enabled: true };
     expect((await rejection(api.visionSaveJob({ ...job, parts: [{ ...qr, checks: [check] }] }))).code).toBe("invalidArgument");
+  });
+
+  it("makes the glossy and clear practice jobs, with their light, and keeps HDR for a camera", async () => {
+    const before = (await api.visionState()).jobs.length;
+    const glossy = await api.visionPractice(false, false, false, true);
+    expect(glossy.name).toBe(GLOSSY_PRACTICE_JOB);
+    expect(glossy.camera).toBe(SIM_SHINY_CAMERA);
+    expect(glossy.light).toEqual({ glare: true, backlight: false });
+    const state = await api.visionState();
+    const clear = state.jobs.find((j) => j.name === CLEAR_PRACTICE_JOB)!;
+    expect(clear.camera).toBe(SIM_CLEAR_CAMERA);
+    expect(clear.light).toEqual({ glare: false, backlight: true });
+    expect(state.cameras.map((c) => c.id)).toEqual(expect.arrayContaining([SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA]));
+    // The two jobs only: nothing else is left behind.
+    expect(state.jobs.length - before).toBe(2);
+    expect((await api.visionFrame(GLOSSY_PRACTICE_JOB, { image: false })).found.length).toBeGreaterThan(0);
+    // Made again, the same jobs.
+    expect((await api.visionPractice(false, false, false, true)).id).toBe(glossy.id);
+    // HDR: kept for a practice camera on its own, refused for an industrial one without an exposure.
+    const kept = await api.visionSetCameraSettings({ camera: SIM_SHINY_CAMERA, exposureUs: null, gain: null, hdr: true });
+    expect(kept.cameraSettings.find((c) => c.camera === SIM_SHINY_CAMERA)?.hdr).toBe(true);
+    const refused = await rejection(api.visionSetCameraSettings({ camera: MOCK_GIGE, exposureUs: null, gain: null, hdr: true }));
+    expect(refused.code).toBe("invalidArgument");
   });
 
   it("sample pictures for trying a detector are numbered by job", async () => {

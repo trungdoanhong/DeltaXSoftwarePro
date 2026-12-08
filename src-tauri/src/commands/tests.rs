@@ -823,7 +823,7 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // ── vision: the practice camera needs no hardware ──
     let practice = shell.ok(
         "vision_practice",
-        json!({ "belt": false, "checks": false, "codes": false }),
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false }),
     );
     assert!(
         practice["belt"].is_null(),
@@ -831,12 +831,12 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     );
     let belt = shell.ok(
         "vision_practice",
-        json!({ "belt": true, "checks": false, "codes": false }),
+        json!({ "belt": true, "checks": false, "codes": false, "shiny": false }),
     );
     assert_eq!(belt["belt"]["velocity"][0], 30.0);
     let checks = shell.ok(
         "vision_practice",
-        json!({ "belt": false, "checks": true, "codes": false }),
+        json!({ "belt": false, "checks": true, "codes": false, "shiny": false }),
     );
     assert_eq!(checks["camera"], "sim:checks");
     let checked = shell.ok("vision_detect", json!({ "job": checks["id"] }));
@@ -849,9 +849,15 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert_eq!(failed, 5, "{checked}");
     let codes = shell.ok(
         "vision_practice",
-        json!({ "belt": false, "checks": false, "codes": true }),
+        json!({ "belt": false, "checks": false, "codes": true, "shiny": false }),
     );
     assert_eq!(codes["camera"], "sim:codes");
+    let glossy = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": true }),
+    );
+    assert_eq!(glossy["camera"], "sim:shiny");
+    assert_eq!(glossy["light"]["glare"], true);
     let read = shell.ok("vision_detect", json!({ "job": codes["id"] }));
     let texts: Vec<&str> = read["parts"]
         .as_array()

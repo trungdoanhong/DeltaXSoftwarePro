@@ -2036,6 +2036,13 @@ impl Engine {
         self.vision.practice_codes()
     }
 
+    /// Make the ready-made jobs on the glossy and clear practice cameras (glare left out,
+    /// backlight); gives back the glossy one.
+    pub fn vision_practice_shiny(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_shiny()
+    }
+
     // ───────────────────────────── project ─────────────────────────────
 
     pub fn project_info(&self) -> ProjectInfo {

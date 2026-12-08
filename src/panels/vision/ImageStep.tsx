@@ -2,7 +2,7 @@
 // OWNER: ui-vision.
 import { IconRefresh } from "@tabler/icons-react";
 import { api } from "../../api";
-import type { CameraInfo, CameraSettings, VisionFrame, VisionJob } from "../../api/types";
+import type { CameraInfo, CameraSettings, Light, VisionFrame, VisionJob } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { CommitNumber } from "./fields";
@@ -50,7 +50,19 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   ].filter(Boolean);
   const change = (patch: Partial<CameraSettings>) =>
     job.camera &&
-    setSettings({ camera: job.camera, exposureUs: settings?.exposureUs ?? null, gain: settings?.gain ?? null, ...patch });
+    setSettings({
+      camera: job.camera,
+      exposureUs: settings?.exposureUs ?? null,
+      gain: settings?.gain ?? null,
+      hdr: settings?.hdr ?? false,
+      ...patch,
+    });
+  const light = job.light ?? { glare: false, backlight: false };
+  const setLight = (patch: Partial<Light>) => saveJob({ ...job, light: { ...light, ...patch } });
+  // HDR merges three exposures around the one set: an industrial camera with an exposure,
+  // or the practice cameras over shiny and clear parts.
+  const practiceLight = job.camera === "sim:shiny" || job.camera === "sim:clear";
+  const hdrAllowed = practiceLight || (industrial && settings?.exposureUs != null);
 
   const choose = async (value: string) => {
     if (value !== FILE) return saveJob({ ...job, camera: value || null, region: null });
@@ -138,7 +150,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
               width="120px"
               placeholder={t("vision.image.cameraValue")}
               label={t("vision.image.exposure")}
-              onCommit={(v) => change({ exposureUs: v })}
+              onCommit={(v) => change(v == null ? { exposureUs: null, hdr: false } : { exposureUs: v })}
             />
             <span className="small">{t("vision.image.gain")}</span>
             <CommitNumber
@@ -171,6 +183,33 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
       ) : null}
       {frame && frame.sharpness < 12 ? <p className="vis-note warn">{t("vision.image.sharpness.low")}</p> : null}
       {frame && frame.clipped > 3 ? <p className="vis-note warn">{t("vision.image.clipped.high")}</p> : null}
+
+      {job.camera ? (
+        <div className="field">
+          <span className="label">{t("vision.image.light")}</span>
+          <label className="row small" title={t("vision.image.light.glare.hint")}>
+            <input type="checkbox" checked={light.glare} onChange={(e) => setLight({ glare: e.target.checked })} />
+            {t("vision.image.light.glare")}
+          </label>
+          <label className="row small" title={t("vision.image.light.backlight.hint")}>
+            <input type="checkbox" checked={light.backlight} onChange={(e) => setLight({ backlight: e.target.checked })} />
+            {t("vision.image.light.backlight")}
+          </label>
+          {industrial || practiceLight ? (
+            <label className="row small" title={t("vision.image.light.hdr.hint")}>
+              <input
+                type="checkbox"
+                checked={settings?.hdr ?? false}
+                disabled={!hdrAllowed && !settings?.hdr}
+                onChange={(e) => change({ hdr: e.target.checked })}
+              />
+              {t("vision.image.light.hdr")}
+            </label>
+          ) : null}
+          {industrial && !hdrAllowed ? <p className="vis-note">{t("vision.image.light.hdr.needsExposure")}</p> : null}
+          <p className="vis-note">{t("vision.image.light.hint")}</p>
+        </div>
+      ) : null}
 
       <div className="field">
         <span className="label">{t("vision.image.region")}</span>

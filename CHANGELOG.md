@@ -9,6 +9,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: shiny and clear parts.** Under **Light** in the Image step, **Leave out glare**
+  fills small burnt-out reflections in before parts are looked for, **Backlight** finds a
+  clear part on a backlight by its dark rim and counts what it encloses, and **HDR** merges
+  each picture from three exposures (an industrial camera with an exposure set). The user
+  guide has a light and filter table. **Try shiny and clear parts** sets up two practice
+  jobs, on new practice cameras **Practice glossy** and **Practice clear**. Not yet tried on
+  a real camera.
+
 - **Vision: pictures on a trigger.** Under **Pictures** in the Output step, a belt job can
   take its pictures every so many mm of belt travel, or when a sensor fires an industrial
   camera's input line, with an output line flashing a strobe during the exposure. Every

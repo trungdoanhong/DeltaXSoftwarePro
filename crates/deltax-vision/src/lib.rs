@@ -29,6 +29,7 @@ pub mod http;
 mod industrial;
 pub mod inspect;
 pub mod launch;
+pub mod light;
 pub mod scene;
 mod service;
 pub mod shape;
@@ -38,6 +39,7 @@ pub use frame::Frame;
 pub use scene::Scene;
 pub use service::{
     is_industrial, is_practice_camera, BeltDrive, CameraSource, Sighting, TriggerCursor,
-    VisionService, BELT_PRACTICE_JOB, CHECKS_PRACTICE_JOB, CODES_PRACTICE_JOB, PRACTICE_JOB,
-    SIM_BELT_CAMERA, SIM_CAMERA, SIM_CHECKS_CAMERA, SIM_CODES_CAMERA, SIM_SHAPES_CAMERA,
+    VisionService, BELT_PRACTICE_JOB, CHECKS_PRACTICE_JOB, CLEAR_PRACTICE_JOB, CODES_PRACTICE_JOB,
+    GLOSSY_PRACTICE_JOB, PRACTICE_JOB, SIM_BELT_CAMERA, SIM_CAMERA, SIM_CHECKS_CAMERA,
+    SIM_CLEAR_CAMERA, SIM_CODES_CAMERA, SIM_SHAPES_CAMERA, SIM_SHINY_CAMERA,
 };

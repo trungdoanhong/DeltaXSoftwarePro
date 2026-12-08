@@ -969,6 +969,11 @@ export interface CameraSettings {
   exposureUs: number | null;
   /** Gain, in the camera's unit (dB on most cameras). */
   gain: number | null;
+  /**
+   * Each picture merged from three exposures (a quarter, the one set, four times it), for
+   * scenes with burnt-out and dark areas. Needs an exposure on an industrial camera.
+   */
+  hdr?: boolean;
 }
 
 /** One pair "this pixel is this robot position". */
@@ -1257,6 +1262,16 @@ export interface VisionJob {
   belt: Belt | null;
   /** Who finds the parts; absent = the app, by colour or brightness. One way per job. */
   detector?: Detector | null;
+  /** How the parts are lit; absent = plain light. */
+  light?: Light;
+}
+
+/** How the parts of a job are lit. */
+export interface Light {
+  /** Glossy parts: small burnt-out spots (reflections) are filled in before parts are looked for. */
+  glare: boolean;
+  /** Clear parts on a backlight: what a part found by colour or brightness encloses is part of it. */
+  backlight: boolean;
 }
 
 /** A program outside the app that finds the parts: a small HTTP server (the Delta X Detector API). */
