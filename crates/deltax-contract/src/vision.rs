@@ -806,6 +806,9 @@ pub struct BinPick {
     pub clearance: f64,
     /// A height difference this large separates two parts.
     pub step: f64,
+    /// The most a part's top may be tilted from level for the tool to take it, degrees;
+    /// `None`: any tilt.
+    pub max_tilt: Option<f64>,
     /// The lens of a depth picture file (`depth:` cameras); a 3D camera's program sends it
     /// with each picture.
     pub lens: Option<DepthLens>,
@@ -828,6 +831,7 @@ impl Default for BinPick {
             tool_radius: 8.0,
             clearance: 3.0,
             step: 5.0,
+            max_tilt: None,
             lens: None,
             points: Vec::new(),
             fit: None,
@@ -1046,6 +1050,8 @@ pub enum Unclear {
     Covered,
     /// In a bin: the tool would touch a wall or a higher part to take it.
     OutOfReach,
+    /// In a bin: its top is tilted more than the tool can take (`BinPick::max_tilt`).
+    Tilted,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -1093,6 +1099,13 @@ pub struct FoundPart {
     /// Robot Z of its top, mm: parts in a bin (`VisionJob::bin`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub z: Option<f64>,
+    /// How far its top is tilted from level, degrees: parts in a bin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt: Option<f64>,
+    /// Which way its top faces when tilted: the robot direction its top leans towards,
+    /// degrees from robot X (the top's high side is opposite). Parts in a bin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lean: Option<f64>,
     #[serde(default)]
     pub width_mm: Option<f64>,
     #[serde(default)]

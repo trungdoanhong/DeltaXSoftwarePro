@@ -557,22 +557,51 @@ pub fn find(
         }
         let mut heights: Vec<f64> = cells.iter().map(|&i| grid.z[i]).collect();
         heights.sort_by(f64::total_cmp);
-        let top = heights[heights.len() / 2];
         // The floor of the bin is no part.
-        if top < bin.floor_z + step / 2.0 {
+        if heights[heights.len() / 2] < bin.floor_z + step / 2.0 {
             continue;
         }
-        // Measured on the points of its top themselves, not on the cells: a cell across its
-        // edge would make it look bigger.
-        let points: Vec<[f64; 2]> = grid
+        // Its top is a plane, level or tilted: fitted on the points of the top themselves,
+        // not on the cells (a cell across its edge would make it look bigger), without the
+        // points of a side seen at a slant.
+        let own: Vec<(usize, [f64; 3])> = grid
             .samples
             .iter()
-            .filter(|(i, p)| label[*i] == id && p[2] > top - link)
-            .map(|(_, p)| [p[0], p[1]])
+            .filter(|(i, _)| label[*i] == id)
+            .copied()
             .collect();
-        let pad = to_camera(fit, [bin.x, bin.y, top])[2] / depth.lens.fx;
-        let surface = Surface::of(&points, pad);
-        // Something higher along its edge lies on it.
+        let xyz: Vec<[f64; 3]> = own.iter().map(|(_, p)| *p).collect();
+        let Some(plane) = Plane::fit(&xyz, link) else {
+            continue;
+        };
+        let on_plane = |p: &[f64; 3]| (p[2] - plane.at(p[0], p[1])).abs() <= plane.band;
+        let points: Vec<[f64; 2]> = xyz
+            .iter()
+            .filter(|p| on_plane(p))
+            .map(|p| [p[0], p[1]])
+            .collect();
+        if points.len() < 3 {
+            continue;
+        }
+        // The cells of the top itself: a side seen at a slant that joins it without a step
+        // (the raised end of a tilted part) is flooded with it but is not its top.
+        let mut top_cells: Vec<usize> = own
+            .iter()
+            .filter(|(_, p)| on_plane(p))
+            .map(|(i, _)| *i)
+            .collect();
+        top_cells.sort_unstable();
+        top_cells.dedup();
+        let middle_z = plane.at(
+            points.iter().map(|p| p[0]).sum::<f64>() / points.len().max(1) as f64,
+            points.iter().map(|p| p[1]).sum::<f64>() / points.len().max(1) as f64,
+        );
+        let pad = to_camera(fit, [bin.x, bin.y, middle_z])[2] / depth.lens.fx;
+        let surface = Surface::on(&points, pad, &plane);
+        let top = plane.at(surface.a, surface.b);
+        // Seen from above a tilted top looks smaller than it is.
+        let area = top_cells.len() as f64 * CELL_MM * CELL_MM / plane.cos();
+        // Something higher than its top along its edge lies on it.
         let mut edge = 0usize;
         let mut under = 0usize;
         for &i in &cells {
@@ -581,7 +610,11 @@ pub fn find(
             for j in neighbours(i, na, nb) {
                 if label[j] != id {
                     border = true;
-                    if grid.z[j] > top + step {
+                    let (a, b) = (
+                        ((j % na) as f64 + 0.5) * CELL_MM,
+                        ((j / na) as f64 + 0.5) * CELL_MM,
+                    );
+                    if grid.z[j] > plane.at(a, b) + step {
                         higher = true;
                     }
                 }
@@ -604,6 +637,7 @@ pub fn find(
                     found.push(make(
                         part,
                         &surface,
+                        &plane,
                         top,
                         bin,
                         fit,
@@ -619,6 +653,7 @@ pub fn find(
                 found.push(make(
                     part,
                     &surface,
+                    &plane,
                     top,
                     bin,
                     fit,
@@ -633,10 +668,14 @@ pub fn find(
             Some(Unclear::Covered)
         } else if !reaches(&grid, &label, id, &surface, top, bin) {
             Some(Unclear::OutOfReach)
+        } else if bin.max_tilt.is_some_and(|most| plane.tilt() > most) {
+            Some(Unclear::Tilted)
         } else {
             None
         };
-        found.push(make(part, &surface, top, bin, fit, depth, &grid, unclear));
+        found.push(make(
+            part, &surface, &plane, top, bin, fit, depth, &grid, unclear,
+        ));
     }
     found.sort_by(|a, b| {
         (a.unclear.is_some(), -a.z.unwrap_or(0.0))
@@ -644,6 +683,165 @@ pub fn find(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     found
+}
+
+/// The plane of a part's top in the bin's frame: z = p·a + q·b + r.
+struct Plane {
+    p: f64,
+    q: f64,
+    r: f64,
+    /// How far a point of the top may be from it, mm: what it was last fitted on.
+    band: f64,
+}
+
+/// Planes through three points tried to seed a top's plane.
+const PLANE_TRIES: usize = 200;
+
+impl Plane {
+    /// The plane most of `points` (a, b, z) lie on: seeded by the plane through three of
+    /// them that has the most points within half of `near` (a side seen at a slant may join
+    /// the top at a crease, with no step to cut it off), then fitted by least squares on the
+    /// points near it, within `near` or three of their spreads, four times.
+    fn fit(points: &[[f64; 3]], near: f64) -> Option<Self> {
+        if points.len() < 3 {
+            return None;
+        }
+        let seed_band = 0.5 * near;
+        // Counted on a thousand points at most: enough to tell the top from a side.
+        let stride = (points.len() / 1000).max(1);
+        let mut rng = 0x9e37_79b9_7f4a_7c15_u64 ^ points.len() as u64;
+        let mut pick = || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            points[(rng % points.len() as u64) as usize]
+        };
+        let mut best: Option<(usize, Self)> = None;
+        for _ in 0..PLANE_TRIES {
+            let (a, b, c) = (pick(), pick(), pick());
+            let n = cross(sub(b, a), sub(c, a));
+            // n[2] is twice the area of the three seen from above: too close or in a line.
+            if n[2].abs() < 20.0 {
+                continue;
+            }
+            let (p, q) = (-n[0] / n[2], -n[1] / n[2]);
+            let plane = Self {
+                p,
+                q,
+                r: a[2] - p * a[0] - q * a[1],
+                band: seed_band,
+            };
+            // Steeper than 70°: the side of a part, not a top a tool takes.
+            if plane.slope() > 2.75 {
+                continue;
+            }
+            let count = points
+                .iter()
+                .step_by(stride)
+                .filter(|x| (x[2] - plane.at(x[0], x[1])).abs() <= seed_band)
+                .count();
+            if best.as_ref().is_none_or(|(most, _)| count > *most) {
+                best = Some((count, plane));
+            }
+        }
+        let mut keep: Vec<bool> = match &best {
+            Some((_, seed)) => points
+                .iter()
+                .map(|x| (x[2] - seed.at(x[0], x[1])).abs() <= seed_band)
+                .collect(),
+            None => vec![true; points.len()],
+        };
+        let mut plane = None;
+        for _ in 0..4 {
+            let kept: Vec<&[f64; 3]> = points
+                .iter()
+                .zip(&keep)
+                .filter(|(_, k)| **k)
+                .map(|(p, _)| p)
+                .collect();
+            if kept.len() < 3 {
+                break;
+            }
+            // Centred, so a bin far from the origin solves as well as one at it.
+            let n = kept.len() as f64;
+            let (ma, mb, mz) = kept.iter().fold((0.0, 0.0, 0.0), |s, p| {
+                (s.0 + p[0] / n, s.1 + p[1] / n, s.2 + p[2] / n)
+            });
+            let (mut saa, mut sab, mut sbb, mut saz, mut sbz) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for p in &kept {
+                let (a, b, z) = (p[0] - ma, p[1] - mb, p[2] - mz);
+                saa += a * a;
+                sab += a * b;
+                sbb += b * b;
+                saz += a * z;
+                sbz += b * z;
+            }
+            let det = saa * sbb - sab * sab;
+            if det.abs() < 1e-9 {
+                break;
+            }
+            let pp = (saz * sbb - sbz * sab) / det;
+            let qq = (sbz * saa - saz * sab) / det;
+            let mut fitted = Self {
+                p: pp,
+                q: qq,
+                r: mz - pp * ma - qq * mb,
+                band: near,
+            };
+            let off: Vec<f64> = points
+                .iter()
+                .map(|x| (x[2] - fitted.at(x[0], x[1])).abs())
+                .collect();
+            let mut sorted: Vec<f64> = off
+                .iter()
+                .zip(&keep)
+                .filter(|(_, k)| **k)
+                .map(|(o, _)| *o)
+                .collect();
+            sorted.sort_by(f64::total_cmp);
+            let spread = 1.4826 * sorted[sorted.len() / 2];
+            let limit = near.min((3.0 * spread).max(0.3));
+            keep = off.iter().map(|o| *o <= limit).collect();
+            fitted.band = limit;
+            plane = Some(fitted);
+        }
+        plane
+    }
+
+    fn at(&self, a: f64, b: f64) -> f64 {
+        self.p * a + self.q * b + self.r
+    }
+
+    /// How steep it is: the rise per mm across the level.
+    fn slope(&self) -> f64 {
+        self.p.hypot(self.q)
+    }
+
+    /// Its tilt from level, degrees.
+    fn tilt(&self) -> f64 {
+        self.slope().atan().to_degrees()
+    }
+
+    fn cos(&self) -> f64 {
+        1.0 / (1.0 + self.slope().powi(2)).sqrt()
+    }
+
+    /// The way its top faces, degrees in the bin's frame: downhill.
+    fn lean(&self) -> f64 {
+        (-self.q).atan2(-self.p).to_degrees()
+    }
+
+    /// A point of the level (a, b) moved as if the plane were laid flat: stretched along its
+    /// slope by `k` (`1 / cos` to lay it flat, `cos` to stand it up again).
+    fn stretched(&self, [a, b]: [f64; 2], k: f64) -> [f64; 2] {
+        let s = self.slope();
+        if s < 1e-6 {
+            return [a, b];
+        }
+        let (ea, eb) = (self.p / s, self.q / s);
+        let along = a * ea + b * eb;
+        [a + ea * along * (k - 1.0), b + eb * along * (k - 1.0)]
+    }
 }
 
 /// A surface of the height grid: its middle, the way it lies and its size, in the bin's frame.
@@ -657,6 +855,19 @@ struct Surface {
 }
 
 impl Surface {
+    /// From the points of a top (a, b) on `plane`, measured as laid flat: its size is the
+    /// top's own, its middle and its turn as seen from above.
+    fn on(points: &[[f64; 2]], pad: f64, plane: &Plane) -> Self {
+        let k = 1.0 / plane.cos();
+        let flat: Vec<[f64; 2]> = points.iter().map(|&p| plane.stretched(p, k)).collect();
+        let mut s = Self::of(&flat, pad);
+        [s.a, s.b] = plane.stretched([s.a, s.b], 1.0 / k);
+        let (sin, cos) = s.turn.to_radians().sin_cos();
+        let way = plane.stretched([cos, sin], 1.0 / k);
+        s.turn = way[1].atan2(way[0]).to_degrees();
+        s
+    }
+
     /// From the points of a top (a, b), each standing for `pad` mm around it.
     fn of(points: &[[f64; 2]], pad: f64) -> Self {
         let n = points.len().max(1) as f64;
@@ -746,6 +957,7 @@ fn reaches(
 fn make(
     part: &VisionPart,
     s: &Surface,
+    plane: &Plane,
     top: f64,
     bin: &BinPick,
     fit: &DepthFit,
@@ -788,6 +1000,12 @@ fn make(
         x: Some(x),
         y: Some(y),
         z: Some(top),
+        tilt: Some((plane.tilt() * 100.0).round() / 100.0),
+        lean: Some(if plane.tilt() < 0.5 {
+            0.0
+        } else {
+            ((bin.angle + plane.lean() + 180.0).rem_euclid(360.0) - 180.0).round()
+        }),
         width_mm: Some(s.width),
         length_mm: Some(s.length),
         angle_robot: Some(angle),
@@ -797,35 +1015,52 @@ fn make(
 
 // ───────────────────────────── the practice bin ─────────────────────────────
 
-/// A box of the practice pile, lying flat: its top's middle, its turn and its size, mm.
+/// A box of the practice pile: its top's middle, its turn and its size, mm, and how far its
+/// top is tilted (its end along `angle` raised).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PileBox {
     pub x: f64,
     pub y: f64,
     /// Its top.
     pub z: f64,
-    /// Direction of its long side, degrees from robot X.
+    /// Direction of its long side, degrees from robot X: uphill when it is tilted.
     pub angle: f64,
     pub length: f64,
     pub width: f64,
     pub height: f64,
+    /// Degrees from level; 0 lying flat.
+    pub tilt: f64,
 }
 
 impl PileBox {
+    /// Its long side as seen from above.
+    fn seen_length(&self) -> f64 {
+        self.length * self.tilt.to_radians().cos()
+    }
+
+    /// The robot direction its top faces, degrees from robot X (downhill); 0 lying flat.
+    pub fn lean(&self) -> f64 {
+        if self.tilt.abs() < 1e-9 {
+            0.0
+        } else {
+            (self.angle + 360.0).rem_euclid(360.0) - 180.0
+        }
+    }
+
     fn contains(&self, x: f64, y: f64, margin: f64) -> bool {
         let (s, c) = self.angle.to_radians().sin_cos();
         let (dx, dy) = (x - self.x, y - self.y);
-        (dx * c + dy * s).abs() <= self.length / 2.0 + margin
+        (dx * c + dy * s).abs() <= self.seen_length() / 2.0 + margin
             && (-dx * s + dy * c).abs() <= self.width / 2.0 + margin
     }
 
-    /// Points spread over its footprint.
+    /// Points spread over its top as seen from above.
     fn footprint(&self, n: usize) -> Vec<[f64; 2]> {
         let (s, c) = self.angle.to_radians().sin_cos();
         let mut out = Vec::with_capacity(n * n);
         for i in 0..n {
             for j in 0..n {
-                let a = (i as f64 / (n - 1) as f64 - 0.5) * self.length;
+                let a = (i as f64 / (n - 1) as f64 - 0.5) * self.seen_length();
                 let b = (j as f64 / (n - 1) as f64 - 0.5) * self.width;
                 out.push([self.x + a * c - b * s, self.y + a * s + b * c]);
             }
@@ -834,26 +1069,52 @@ impl PileBox {
     }
 }
 
-/// A solid in the practice scene: a box turned about Z, between two heights.
+/// A solid in the practice scene: a box, turned about Z and tilted.
 #[derive(Clone, Copy)]
 struct Solid {
-    x: f64,
-    y: f64,
-    angle: f64,
-    half: [f64; 2],
-    z0: f64,
-    z1: f64,
+    /// Its middle.
+    centre: [f64; 3],
+    /// Its own axes: along its length, across, and up from its bottom.
+    axes: [[f64; 3]; 3],
+    half: [f64; 3],
 }
 
 impl Solid {
+    /// A box turned `angle` about Z, between two heights.
+    fn level(x: f64, y: f64, angle: f64, half: [f64; 2], z0: f64, z1: f64) -> Self {
+        Self::tilted(
+            x,
+            y,
+            angle,
+            0.0,
+            [half[0], half[1], (z1 - z0) / 2.0],
+            (z0 + z1) / 2.0,
+        )
+    }
+
+    /// A box turned `angle` about Z, its end along `angle` raised `tilt` degrees, its middle
+    /// at (x, y, z).
+    fn tilted(x: f64, y: f64, angle: f64, tilt: f64, half: [f64; 3], z: f64) -> Self {
+        let (sa, ca) = angle.to_radians().sin_cos();
+        let (st, ct) = tilt.to_radians().sin_cos();
+        let along = [ca * ct, sa * ct, st];
+        let across = [-sa, ca, 0.0];
+        let up = cross(along, across);
+        Self {
+            centre: [x, y, z],
+            axes: [along, across, up],
+            half,
+        }
+    }
+
     /// Where the ray from `o` along `d` first enters it.
     fn hit(&self, o: [f64; 3], d: [f64; 3]) -> Option<f64> {
-        let (s, c) = self.angle.to_radians().sin_cos();
-        let (ox, oy) = (o[0] - self.x, o[1] - self.y);
-        let lo = [ox * c + oy * s, -ox * s + oy * c, o[2]];
-        let ld = [d[0] * c + d[1] * s, -d[0] * s + d[1] * c, d[2]];
-        let min = [-self.half[0], -self.half[1], self.z0];
-        let max = [self.half[0], self.half[1], self.z1];
+        let rel = sub(o, self.centre);
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let lo = self.axes.map(|axis| dot(rel, axis));
+        let ld = self.axes.map(|axis| dot(d, axis));
+        let min = self.half.map(|h| -h);
+        let max = self.half;
         let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
         for k in 0..3 {
             if ld[k].abs() < 1e-12 {
@@ -907,6 +1168,7 @@ impl Pile {
             tool_radius: 8.0,
             clearance: 3.0,
             step: 5.0,
+            max_tilt: Some(30.0),
             ..BinPick::default()
         };
         let camera = camera_pose([12.0, -6.0, 60.0], 3.0, 90.0);
@@ -926,6 +1188,67 @@ impl Pile {
         };
         pile.drop_boxes(14, 0x5eed_b1a5);
         pile.bin.fit = Some(pile.camera.clone());
+        pile
+    }
+
+    /// A bin of boxes some of which lean on others: four boxes lying on the floor in a row,
+    /// each with a box propped on its long side (one end on it, the other on the floor),
+    /// tilted from 22° to 37°, and two more lying flat.
+    pub fn tilted() -> Self {
+        let mut pile = Self::practice();
+        pile.boxes.clear();
+        let [l, w, h] = PILE_PART;
+        let floor = pile.bin.floor_z;
+        let flat = |x: f64, y: f64, angle: f64| PileBox {
+            x,
+            y,
+            z: floor + h,
+            angle,
+            length: l,
+            width: w,
+            height: h,
+            tilt: 0.0,
+        };
+        // Each box on the floor (middle, turn), the side the box propped on it lies (degrees
+        // from its long side) and how far that box reaches past the edge it rests on.
+        let bases = [
+            (-75.0, -15.0, 4.0, 90.0, 0.0),
+            (-25.0, 15.0, -6.0, -90.0, 6.0),
+            (25.0, -15.0, 8.0, 90.0, 11.0),
+            (75.0, 15.0, -3.0, -90.0, 15.0),
+        ];
+        for (x, y, angle, side, o) in bases {
+            let b = flat(x, y, angle);
+            let rise = b.z - floor;
+            let tilt = (rise / (l - o)).asin();
+            let way = b.angle + side;
+            let (sa, ca) = way.to_radians().sin_cos();
+            // The edge of `b` it rests on: the middle of its long side.
+            let reach = b.width / 2.0;
+            let edge = [b.x - ca * reach, b.y - sa * reach, b.z];
+            let (st, ct) = tilt.sin_cos();
+            let along = [ca * ct, sa * ct, st];
+            // The middle of its bottom, then of its top.
+            let bottom = [
+                edge[0] + along[0] * (o - l / 2.0),
+                edge[1] + along[1] * (o - l / 2.0),
+                edge[2] + along[2] * (o - l / 2.0),
+            ];
+            let up = cross(along, [-sa, ca, 0.0]);
+            pile.boxes.push(b);
+            pile.boxes.push(PileBox {
+                x: bottom[0] + up[0] * h,
+                y: bottom[1] + up[1] * h,
+                z: bottom[2] + up[2] * h,
+                angle: way,
+                length: l,
+                width: w,
+                height: h,
+                tilt: tilt.to_degrees(),
+            });
+        }
+        pile.boxes.push(flat(-25.0, -52.0, 2.0));
+        pile.boxes.push(flat(26.0, 52.0, -5.0));
         pile
     }
 
@@ -954,6 +1277,7 @@ impl Pile {
                 length: l,
                 width: w,
                 height: h,
+                tilt: 0.0,
             };
             let points = candidate.footprint(6);
             let under = |p: &[f64; 2]| {
@@ -1000,46 +1324,51 @@ impl Pile {
         let at = |a: f64, w: f64| [b.x + a * c - w * s, b.y + a * s + w * c];
         let wall = |a: f64, w: f64, half: [f64; 2]| {
             let [x, y] = at(a, w);
-            Solid {
-                x,
-                y,
-                angle: b.angle,
-                half,
-                z0: floor_under,
-                z1: b.top_z,
-            }
+            Solid::level(x, y, b.angle, half, floor_under, b.top_z)
         };
         let mut solids = vec![
             // The table.
-            Solid {
-                x: b.x,
-                y: b.y,
-                angle: 0.0,
-                half: [2000.0, 2000.0],
-                z0: floor_under - 50.0,
-                z1: floor_under,
-            },
+            Solid::level(
+                b.x,
+                b.y,
+                0.0,
+                [2000.0, 2000.0],
+                floor_under - 50.0,
+                floor_under,
+            ),
             // The floor of the bin.
-            Solid {
-                x: b.x,
-                y: b.y,
-                angle: b.angle,
-                half: [hl + WALL, hw + WALL],
-                z0: floor_under,
-                z1: b.floor_z,
-            },
+            Solid::level(
+                b.x,
+                b.y,
+                b.angle,
+                [hl + WALL, hw + WALL],
+                floor_under,
+                b.floor_z,
+            ),
             wall(hl + WALL / 2.0, 0.0, [WALL / 2.0, hw + WALL]),
             wall(-hl - WALL / 2.0, 0.0, [WALL / 2.0, hw + WALL]),
             wall(0.0, hw + WALL / 2.0, [hl + WALL, WALL / 2.0]),
             wall(0.0, -hw - WALL / 2.0, [hl + WALL, WALL / 2.0]),
         ];
-        solids.extend(self.boxes.iter().map(|p| Solid {
-            x: p.x,
-            y: p.y,
-            angle: p.angle,
-            half: [p.length / 2.0, p.width / 2.0],
-            z0: p.z - p.height,
-            z1: p.z,
+        solids.extend(self.boxes.iter().map(|p| {
+            // From the middle of its top down half its height, square to its top.
+            let s = Solid::tilted(
+                p.x,
+                p.y,
+                p.angle,
+                p.tilt,
+                [p.length / 2.0, p.width / 2.0, p.height / 2.0],
+                p.z,
+            );
+            let up = s.axes[2];
+            Solid {
+                centre: [
+                    p.x - up[0] * p.height / 2.0,
+                    p.y - up[1] * p.height / 2.0,
+                    p.z - up[2] * p.height / 2.0,
+                ],
+                ..s
+            }
         }));
         solids
     }

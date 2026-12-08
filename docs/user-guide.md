@@ -1190,7 +1190,12 @@ those the tool can reach straight down without touching the bin's wall or a part
   | `depth` | Base64 of the depths: 16-bit little-endian, row by row from the top, 0 = not measured |
 
   Most 3D cameras (structured light, stereo, time of flight) come with a library that gives
-  exactly this; a short program around it answers the app.
+  exactly this; a short program around it answers the app. One comes with the app,
+  `examples/depth/deltax_depth_bridge.py` (Python 3): `--realsense` for an Intel RealSense
+  (`pip install pyrealsense2`), `--orbbec` for an Orbbec (`pip install pyorbbecsdk`), or
+  `--file bin.png` / `--folder pictures/` for depth pictures saved by any camera, with the
+  lens given as `--fx --fy --cx --cy --mm-per-unit` or in a JSON file beside each picture. It
+  answers at `http://127.0.0.1:8850`; `--try` prints what one picture holds.
 
 The picture shows the depth in colour: near surfaces light and warm, far ones dark.
 
@@ -1199,21 +1204,29 @@ The picture shows the depth in colour: near surfaces light and warm, far ones da
 - **Bin**: X and Y of the middle of its inside, its width and length, how it is turned, all
   in robot coordinates; **Floor Z** (the inside floor) and **Rim Z** (the top of its walls).
 - **Tool**: the **radius** of the gripper or suction cup, the **clearance** to keep around
-  it, and the **part height**, the least step between a part and what it lies on.
+  it, the **part height**, the least step between a part and what it lies on, and **Tilt at
+  most**: a part whose top leans more than this (degrees from level) is not given; leave it
+  empty when the tool takes any tilt.
 - **Each part**: the **width and length of its top** as seen from above, with a
   **tolerance** (how much bigger or smaller a top may be and still count).
 
 On the picture, parts that can be picked are outlined; the others are dashed and **unclear**:
-**covered** (another part lies on it) or **out of reach** (the tool would touch the wall or a
-higher part beside it).
+**covered** (another part lies on it), **out of reach** (the tool would touch the wall or a
+higher part beside it) or **tilted** more than the tool takes.
+
+The top of each part is measured as a plane: a part leaning on another is found with its true
+size, and gives how far its top is **tilted** from level and the way it faces (**Lean**, the
+robot direction its top leans towards; the high side is opposite).
 
 **3. Calibration.** Touch three or more points with the tool where the camera sees them (the
 corners of the bin's rim are good, spread out and not in a line): click the point on the
 picture, move the robot onto it, then **Add point**. The app places the camera in robot
 coordinates from them and says how well the points agree; above 2 mm, touch them again.
 
-**4. Output.** The list is in **Highest first** order. Each part gives X, Y, its turn A and
-**Z, the height of its top**.
+**4. Output.** The list is in **Highest first** order. Each part gives X, Y, its turn A,
+**Z, the height of its top**, **Tilt** (degrees from level) and **Lean** (the direction its top
+faces, degrees from robot X; 0 when level). A wrist that turns can use them to come square onto
+a leaning part.
 
 **5. Run.** Move sideways only above the walls, come down above the part's top first, then
 onto it, and take a new picture after each pick, as the pile changes. **Create a pick program**
@@ -1254,9 +1267,10 @@ Measured on it: of the fourteen boxes, the eight on top found, each top within 0
 height and 2° of its turn, three left out as covered or out of reach; picking the highest box
 each time emptied the bin, all fourteen, the worst 0.21 mm from a box's middle and 0.09 mm in
 Z. A program run on the simulator emptied it without the tool touching a wall. Touched points
-0.3 mm off still placed the camera within 0.5 mm. **Not done: parts lying tilted (the turn is
-about Z only; a tilted top is found but not tilted to). Not tried yet on a real 3D camera or a
-real bin.**
+0.3 mm off still placed the camera within 0.5 mm. On a pile where boxes lean on others
+(measured in the tests, see the roadmap) each top's tilt came within 0.1°, and no part
+tilted beyond the tool was given. **Not done: the pick program does not turn the tool to a
+tilted top. Not tried yet on a real 3D camera or a real bin.**
 
 ### Parts found by an external detector (YOLO…)
 

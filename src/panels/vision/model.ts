@@ -452,6 +452,7 @@ export const defaultBin = (): BinPick => ({
   toolRadius: 8,
   clearance: 3,
   step: 5,
+  maxTilt: null,
   lens: null,
   points: [],
   fit: null,

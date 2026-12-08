@@ -377,9 +377,16 @@ what the camera shows). The practice cameras `sim:shiny` (`Scene::glossy`) and `
 (`Pile::render`), a 16-bit PNG (`depth:<path>`) or a 3D camera's program (`3d:<url>`,
 `GET /depth`, `DepthMap::from_api`); the shot keeps it beside the picture. `fit` places the
 camera on the robot from the touched points (Horn's quaternion method); `find` builds a
-height grid in the bin's frame, floods it into surfaces, measures each on the depth samples,
-and marks `Unclear::Covered` and `Unclear::OutOfReach` (tool radius plus clearance against the
-walls and higher cells). Parts come back `PickOrder::Highest` with `FoundPart::z`. The bin is
+height grid in the bin's frame, floods it into surfaces, fits a plane to each top's depth
+samples (`Plane`: seeded by the three-point plane most samples lie near, since the raised end
+of a tilted part joins its top at a crease with no step, then refined by least squares on the
+samples near it), measures the top laid flat (true size,
+middle and turn seen from above), and marks `Unclear::Covered`, `Unclear::OutOfReach` (tool
+radius plus clearance against the walls and higher cells) and `Unclear::Tilted` (steeper than
+`BinPick::max_tilt`). Parts come back `PickOrder::Highest` with `FoundPart::z`, `tilt` and
+`lean` (programs: `Z`, `Tilt`, `Lean`). `Pile::tilted` has boxes propped on others for the
+tests (`crates/deltax-vision/tests/bin_tilt.rs`); `examples/depth/deltax_depth_bridge.py`
+answers the 3D API for RealSense, Orbbec and depth files. The bin is
 checked and fitted in `save_job`; `depth_point` answers the calibration step's clicks
 (`crates/deltax-vision/tests/bin.rs`, `crates/deltax-core/tests/vision.rs`).
 

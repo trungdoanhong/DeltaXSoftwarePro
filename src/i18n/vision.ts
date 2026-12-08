@@ -50,6 +50,7 @@ export const vision: Dicts = {
     "vision.unclear.atEdge": "Cut off by the edge of the picture",
     "vision.unclear.covered": "Covered: another part lies on it",
     "vision.unclear.outOfReach": "Out of reach: the tool would hit the wall or a part beside it",
+    "vision.unclear.tilted": "Tilted more than the tool takes",
 
     // ── step 1: image ──
     "vision.image.camera": "Camera",
@@ -552,7 +553,8 @@ export const vision: Dicts = {
     "vision.bin.toolRadius": "Radius",
     "vision.bin.clearance": "Clearance",
     "vision.bin.step": "Part height",
-    "vision.bin.tool.hint": "The tool is a cylinder of this radius coming straight down. Clearance is kept around it. Part height is the least step between a part and what it lies on.",
+    "vision.bin.maxTilt": "Tilt at most",
+    "vision.bin.tool.hint": "The tool is a cylinder of this radius coming straight down. Clearance is kept around it. Part height is the least step between a part and what it lies on. Tilt at most: a part whose top leans more is not given (empty: any tilt).",
     "vision.bin.lens": "Lens of the depth picture",
     "vision.bin.unit": "One depth unit",
     "vision.bin.lens.hint": "fx, fy, cx, cy from the camera's maker or its calibration, in pixels; one depth unit is how many millimetres a step of 1 in the PNG is.",
@@ -626,6 +628,7 @@ export const vision: Dicts = {
     "vision.unclear.atEdge": "Bị mép ảnh cắt mất",
     "vision.unclear.covered": "Bị đè: có vật khác nằm lên trên",
     "vision.unclear.outOfReach": "Không gắp được: dụng cụ sẽ chạm thành thùng hoặc vật bên cạnh",
+    "vision.unclear.tilted": "Nghiêng quá mức dụng cụ gắp được",
 
     // ── step 1: image ──
     "vision.image.camera": "Camera",
@@ -1128,7 +1131,8 @@ export const vision: Dicts = {
     "vision.bin.toolRadius": "Bán kính",
     "vision.bin.clearance": "Khoảng hở",
     "vision.bin.step": "Độ cao vật",
-    "vision.bin.tool.hint": "Dụng cụ là một hình trụ bán kính này đi thẳng xuống. Khoảng hở được giữ quanh nó. Độ cao vật là bậc nhỏ nhất giữa một vật và thứ nó nằm lên.",
+    "vision.bin.maxTilt": "Nghiêng tối đa",
+    "vision.bin.tool.hint": "Dụng cụ là một hình trụ bán kính này đi thẳng xuống. Khoảng hở được giữ quanh nó. Độ cao vật là bậc nhỏ nhất giữa một vật và thứ nó nằm lên. Nghiêng tối đa: vật có mặt trên nghiêng hơn thế không được đưa ra (để trống: nghiêng bao nhiêu cũng được).",
     "vision.bin.lens": "Ống kính của ảnh chiều sâu",
     "vision.bin.unit": "Một đơn vị chiều sâu",
     "vision.bin.lens.hint": "fx, fy, cx, cy lấy từ nhà sản xuất camera hoặc từ hiệu chuẩn của nó, tính bằng pixel; một đơn vị chiều sâu là bước 1 trong file PNG bằng bao nhiêu milimét.",

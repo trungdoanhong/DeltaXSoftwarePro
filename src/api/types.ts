@@ -1395,6 +1395,8 @@ export interface BinPick {
   clearance: number;
   /** A height difference this large separates two parts. */
   step: number;
+  /** The most a part's top may be tilted from level for the tool to take it, degrees; null: any tilt. */
+  maxTilt: number | null;
   /** The lens of a depth picture file. */
   lens: DepthLens | null;
   /** Points touched with the tool to calibrate the depth camera. */
@@ -1487,7 +1489,7 @@ export type PictureTrigger =
   | { kind: "travel"; mm: number }
   | { kind: "line"; line: number; falling?: boolean; strobe?: number | null };
 
-export type Unclear = "tooBig" | "atEdge" | "covered" | "outOfReach";
+export type Unclear = "tooBig" | "atEdge" | "covered" | "outOfReach" | "tilted";
 
 export interface FoundPart {
   part: number;
@@ -1516,6 +1518,10 @@ export interface FoundPart {
   y: number | null;
   /** Robot Z of its top, mm: parts in a bin. */
   z?: number | null;
+  /** How far its top is tilted from level, degrees: parts in a bin. */
+  tilt?: number | null;
+  /** The robot direction its tilted top faces (downhill), degrees from robot X: parts in a bin. */
+  lean?: number | null;
   widthMm: number | null;
   lengthMm: number | null;
   angleRobot: number | null;

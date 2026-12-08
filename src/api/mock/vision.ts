@@ -1240,7 +1240,7 @@ function practiceCodes(): VisionJob {
 }
 
 /** The boxes of the mock's practice bin: where they lie, their top, and why one may not be taken. */
-const MOCK_PILE: { x: number; y: number; z: number; angle: number; unclear?: Unclear }[] = [
+const MOCK_PILE: { x: number; y: number; z: number; angle: number; tilt?: number; lean?: number; unclear?: Unclear }[] = [
   { x: -14, y: 41, z: -355, angle: -74 },
   { x: -63, y: -21, z: -355, angle: -25 },
   { x: -58.5, y: 15, z: -370, angle: -24 },
@@ -1251,6 +1251,7 @@ const MOCK_PILE: { x: number; y: number; z: number; angle: number; unclear?: Unc
   { x: 79, y: -54, z: -385, angle: 55 },
   { x: -51, y: -28, z: -370, angle: 73, unclear: "covered" },
   { x: 60, y: 19, z: -385, angle: -8, unclear: "covered" },
+  { x: 95, y: 30, z: -377, angle: 90, tilt: 34, lean: -90 },
 ];
 const BIN_BOX = [40, 25];
 
@@ -1294,6 +1295,11 @@ function binFound(job: VisionJob): FoundPart[] {
   if (!part || !job.bin) return [];
   const calibrated = job.bin.fit !== null;
   return [...MOCK_PILE]
+    .map((b) => {
+      const tilt = b.tilt ?? 0;
+      const steep = job.bin?.maxTilt != null && tilt > job.bin.maxTilt;
+      return { ...b, tilt, unclear: b.unclear ?? (steep ? ("tilted" as const) : undefined) };
+    })
     .sort((a, b) => Number(Boolean(a.unclear)) - Number(Boolean(b.unclear)) || b.z - a.z)
     .map((b) => {
       const [u, v] = toPixel(b.x, b.y);
@@ -1311,6 +1317,8 @@ function binFound(job: VisionJob): FoundPart[] {
         x: calibrated ? b.x : null,
         y: calibrated ? b.y : null,
         z: calibrated ? b.z : null,
+        tilt: b.tilt,
+        lean: b.lean ?? 0,
         widthMm: calibrated ? BIN_BOX[1] : null,
         lengthMm: calibrated ? BIN_BOX[0] : null,
         angleRobot: calibrated ? b.angle : null,
@@ -1336,7 +1344,7 @@ function practiceBin(): VisionJob {
     parts: [{ ...topPart(1, "Box", "#f59e0b"), sizeMm: [25, 40] }],
     output: { list: "Bin", order: "highest", maxParts: null },
     belt: null,
-    bin: { ...defaultBin(), width: 160, length: 220, points: [corner(-90, -60), corner(90, -60), corner(90, 60), corner(-90, 60)] },
+    bin: { ...defaultBin(), width: 160, length: 220, maxTilt: 30, points: [corner(-90, -60), corner(90, -60), corner(90, 60), corner(-90, 60)] },
   });
 }
 

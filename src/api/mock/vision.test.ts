@@ -576,6 +576,13 @@ describe("mock vision slice", () => {
     // Highest first, each with its height.
     const heights = clear.map((f) => f.z!);
     expect(heights).toEqual([...heights].sort((a, b) => b - a));
+    // A box leaning on another, steeper than the tool takes, is not given; level ones are.
+    const steep = found.filter((f) => f.unclear === "tilted");
+    expect(steep.map((f) => f.tilt)).toEqual([34]);
+    expect(clear.every((f) => f.tilt === 0)).toBe(true);
+    const anyTilt = await api.visionSaveJob({ ...job, bin: { ...job.bin!, maxTilt: null } });
+    expect((await api.visionFrame(anyTilt.id, { image: false })).found.some((f) => f.tilt === 34 && !f.unclear)).toBe(true);
+    await api.visionSaveJob(job);
     // A spot on the picture: where the depth camera sees it.
     const [, , depth] = await api.visionDepthPoint(job.id, [320, 240]);
     expect(depth).toBeGreaterThan(0);

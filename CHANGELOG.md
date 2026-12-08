@@ -9,6 +9,13 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: tilted parts in a bin, and real 3D cameras.** The top of each part in a bin is
+  measured as a plane, so a part leaning on another is found with its true size and gives
+  **Tilt** and **Lean** (the way its top faces). **Tilt at most**, in the Tool settings,
+  keeps a part leaning more than the tool takes out of the list (*unclear: tilted*). A small
+  bridge program, `examples/depth/deltax_depth_bridge.py`, serves an Intel RealSense, an
+  Orbbec or saved depth pictures to the app. Not yet tried on a real 3D camera.
+
 - **Vision: defects learned from good parts.** A new check for parts found by their shape,
   **Defects (learned)**, learns how good parts look and how much they vary from a few good
   ones (click each on the picture, or learn every part shown); anything outside that

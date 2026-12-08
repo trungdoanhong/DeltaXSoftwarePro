@@ -394,6 +394,11 @@ fn row(part: &FoundPart) -> VarValue {
     if let Some(z) = part.z {
         map.insert("Z".to_string(), number(z));
     }
+    // A part in a bin: how far its top is tilted, and the way it faces.
+    if let Some(tilt) = part.tilt {
+        map.insert("Tilt".to_string(), number(tilt));
+        map.insert("Lean".to_string(), number(part.lean.unwrap_or(0.0)));
+    }
     map.insert("W".to_string(), number(part.width_mm.unwrap_or(0.0)));
     map.insert("L".to_string(), number(part.length_mm.unwrap_or(0.0)));
     map.insert("U".to_string(), number(part.u));

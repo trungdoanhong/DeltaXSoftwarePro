@@ -71,6 +71,19 @@ export function BinSection({ job, bin, saveJob, counts }: SectionProps) {
           {num("toolRadius", t("vision.bin.toolRadius"), 0)}
           {num("clearance", t("vision.bin.clearance"), 0)}
           {num("step", t("vision.bin.step"), 0.5)}
+          <label className="vis-bin-field">
+            <span className="small">{t("vision.bin.maxTilt")}</span>
+            <CommitNumber
+              value={bin.maxTilt ?? null}
+              optional
+              min={0}
+              max={89}
+              unit="°"
+              width="100px"
+              label={t("vision.bin.maxTilt")}
+              onCommit={(maxTilt) => setBin({ maxTilt })}
+            />
+          </label>
         </div>
         <p className="vis-note">{t("vision.bin.tool.hint")}</p>
       </div>
