@@ -2,8 +2,9 @@
 
 A plugin adds a tool to the app: a page with its own controls that reads the project and
 writes taught points and programs, which the user then reads and runs. It never moves a
-device. **Delta X Art** (`art/`) is the first one. Plugins reach users as a file or through
-the plugin store ([The store](#the-store)).
+device. **Delta X Art** (`art/`) is the first one and **Delta X Touch** (`touch/`,
+[below](#delta-x-touch)) the second. Plugins reach users as a file or through the plugin
+store ([The store](#the-store)).
 
 ## The file
 
@@ -88,6 +89,37 @@ the build of `devhost/` as it is now, and its example writes programs the app's 
 check accepts. Its `GSCRIPT.md` is the app's reference
 (`UPDATE_FIXTURES=1 cargo test -p deltax-core --test plugin_starter` writes it again).
 Change the SDK in `starter/sdk/index.ts`; `sdk/index.ts` here re-exports it.
+
+## Delta X Touch
+
+`touch/`: a robot with a touch pen (a stylus with a spring tip) becomes a finger for testing
+phones and touch screens.
+
+- **Screen**: the pen is taken to three spots of the screen and taught at each; with the
+  pixel of each spot the page knows where every pixel is on the robot, tilt included.
+  Several devices in a jig are a tray: teach the same spot on the next device.
+- **Script**: taps, double taps, long presses, swipes and drags are laid on a screenshot by
+  clicking it; waits, typed text (a QWERTY keyboard found from its q, p and space keys),
+  repeated blocks and camera checks (a vision job that must find something, pass, or read a
+  text) are added as steps.
+- **Tests**: an accuracy grid, lines for linearity, and an endurance run on one spot.
+- **Report**: the phone's touch log of an accuracy or a line test (a file or pasted text)
+  is measured against the plan: the error of each touch in mm, touches not felt, touches
+  felt without a touch, pass or fail.
+
+The program keeps the steps in the screen's pixels (`Tap(540, 1200)`) and the screen's
+corners as variables, so a taught screen can be corrected in the program. It stops at
+`#Checked` until the heights are checked, pushes at most 1 mm into the screen and travels
+above every device. `crates/deltax-core/tests/plugin_touch.rs` runs
+`fixtures/plugins/touch-script.gscript` (written by the plugin's tests) on the simulated
+robot.
+
+**The phone's side.** `touch/recorder.html` is a page of its own for the device under
+test: it shows the size of its screen and the X and Y of each touch (the pixels to teach
+the screen with), records every touch and saves the log as CSV (`type,x,y,t`). The plugin
+carries it as text (Report tab → *The recorder page for the phone*) for the user to copy
+into a file and open on the phone. The report also reads any CSV with `x` and `y` columns
+and the text of `adb shell getevent -lt` (with the scale from its units to pixels).
 
 ## The store
 

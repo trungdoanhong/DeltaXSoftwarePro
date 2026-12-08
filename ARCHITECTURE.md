@@ -609,7 +609,11 @@ check on every program it saves. Its script is `plugins/devhost/host.ts` built i
 `plugins/` into `plugins/<name>/dist/<name>-<version>.dxplugin` with the kit's scripts
 (`plugins/README.md`); `plugins/devhost/kit.test.ts` keeps the kit in step with the app. Delta X Art (`plugins/art`) is the first: patterns, photos and SVG on
 paper placed or taught by three corners, one pen or several. `crates/deltax-core/tests/plugin_drawing.rs`
-runs its two-pen program on the simulated robot.
+runs its two-pen program on the simulated robot. Delta X Touch (`plugins/touch`) is the
+second: a touch pen on a phone's screen found by three taught spots, a script of touches
+laid on a screenshot, ready-made tests, and a report from the phone's touch log (its
+recorder page, `plugins/touch/recorder.html`, runs on the phone, not in the app).
+`crates/deltax-core/tests/plugin_touch.rs` runs its fixture program on the simulated robot.
 
 **The store.** `store/` of this repository, read by the app from GitHub
 (`raw.githubusercontent.com/…/main/store/`), is the plugin store: `index.json`

@@ -1,0 +1,15 @@
+{
+  "id": "com.deltaxrobot.touch",
+  "version": "0.1.0",
+  "sdk": 1,
+  "name": { "en": "Delta X Touch", "vi": "Delta X Touch" },
+  "description": {
+    "en": "Turns a robot with a touch pen into a finger for testing phones and touch screens: taps, swipes and typing laid out on a screenshot, accuracy, line and endurance tests, camera checks, and a report from the phone's touch log.",
+    "vi": "Biến robot gắn bút cảm ứng thành ngón tay để kiểm thử điện thoại và màn hình cảm ứng: chạm, vuốt, gõ chữ đặt trên ảnh chụp màn hình, bài test độ chính xác, đường thẳng và độ bền, kiểm tra bằng camera, và báo cáo từ nhật ký chạm của điện thoại."
+  },
+  "author": "Delta X Robotics",
+  "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+  "license": "Apache-2.0",
+  "namespace": "Touch",
+  "permissions": ["project.read", "points.write", "programs.write"]
+}

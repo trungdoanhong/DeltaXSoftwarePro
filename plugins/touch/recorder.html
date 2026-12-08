@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Delta X Touch recorder</title>
+<!--
+  The phone's side of Delta X Touch: open this page on the device under test (from any web
+  server, or the file itself), go full screen and start recording. Every touch is written
+  down in the page's own pixels; the CSV it saves is what the plugin's Report tab reads.
+
+  Teach the screen in the plugin with the numbers THIS page shows (touch three spots, type
+  the X and Y shown for each), and give the plugin the size shown at the top as the
+  screen's size: then the robot's pixels and the log's pixels are the same ones.
+
+  While recording, the whole screen is the test area. Two fingers at once bring the menu
+  back (a robot has one pen); so do leaving full screen and Esc on a keyboard.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f14; color: #e6edf3; font: 15px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #menu { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; background: rgba(11, 15, 20, .92); padding: 24px; text-align: center; }
+  #menu.hidden { display: none; }
+  h1 { font-size: 20px; margin: 0; }
+  p { margin: 0; color: #9da7b3; max-width: 34em; }
+  button { font: inherit; padding: 12px 20px; border-radius: 10px; border: 1px solid #30363d; background: #161b22; color: inherit; min-width: 220px; }
+  button.go { background: #0f766e; border-color: #0f766e; font-weight: 600; }
+  #now { position: fixed; left: 0; right: 0; top: 8px; text-align: center; font: 600 22px ui-monospace, Menlo, monospace; color: #7ee787; pointer-events: none; text-shadow: 0 0 6px #000; }
+  #count { position: fixed; left: 0; right: 0; bottom: 8px; text-align: center; color: #9da7b3; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="pad"></canvas>
+<div id="now"></div>
+<div id="count"></div>
+<div id="menu">
+  <h1>Delta X Touch recorder</h1>
+  <p id="size"></p>
+  <p id="help"></p>
+  <button class="go" id="record"></button>
+  <button id="save"></button>
+  <button id="copy"></button>
+  <button id="clear"></button>
+  <p id="state"></p>
+</div>
+<script>
+(() => {
+  const vi = (navigator.language || "").toLowerCase().startsWith("vi");
+  const T = vi
+    ? { size: "Kích thước màn hình của trang này: {w} × {h}", help: "Nhập kích thước này vào plugin, và dạy màn hình bằng các số X, Y trang này hiện khi bạn chạm. Khi đang ghi, chạm hai ngón cùng lúc để mở lại bảng này.", record: "Toàn màn hình và ghi", save: "Lưu CSV", copy: "Chép CSV", clear: "Xoá nhật ký", state: "{n} lần chạm đã ghi", copied: "Đã chép", none: "Chưa có gì để lưu" }
+    : { size: "This page's screen size: {w} × {h}", help: "Give the plugin this size, and teach the screen with the X and Y this page shows when you touch it. While recording, two fingers at once bring this panel back.", record: "Full screen and record", save: "Save the CSV", copy: "Copy the CSV", clear: "Clear the log", state: "{n} touches recorded", copied: "Copied", none: "Nothing to save yet" };
+  const $ = (id) => document.getElementById(id);
+  const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]);
+  const KEY = "dx-touch-log";
+  let rows = [];
+  try { rows = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { rows = []; }
+  let recording = false;
+  const down = new Map();
+  const pad = $("pad");
+  const ctx = pad.getContext("2d");
+  const ratio = () => window.devicePixelRatio || 1;
+  const px = (e) => [Math.round(e.clientX * ratio()), Math.round(e.clientY * ratio())];
+  const touches = () => rows.filter((r) => r[0] === "down").length;
+
+  function layout() {
+    pad.width = Math.round(innerWidth * ratio());
+    pad.height = Math.round(innerHeight * ratio());
+    $("size").textContent = fill(T.size, { w: pad.width, h: pad.height });
+    $("state").textContent = fill(T.state, { n: touches() });
+  }
+  function show(menu) {
+    $("menu").classList.toggle("hidden", !menu);
+    recording = !menu;
+    layout();
+  }
+  function note(type, e) {
+    const [x, y] = px(e);
+    rows.push([type, x, y, Math.round(e.timeStamp)]);
+    $("now").textContent = `X ${x}   Y ${y}`;
+    $("count").textContent = fill(T.state, { n: touches() });
+    ctx.fillStyle = type === "down" ? "#f97316" : "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(x, y, type === "down" ? 9 * ratio() : 3 * ratio(), 0, 7);
+    ctx.fill();
+  }
+  function csv() {
+    return "type,x,y,t\n" + rows.map((r) => r.join(",")).join("\n") + "\n";
+  }
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch { /* full: the log stays in memory */ } };
+
+  pad.addEventListener("pointerdown", (e) => {
+    down.set(e.pointerId, true);
+    // Two fingers at once: the person, not the pen. The first finger's touch is not the test's.
+    if (down.size >= 2) {
+      if (recording) while (rows.length && rows.pop()[0] !== "down");
+      return show(true);
+    }
+    if (recording) note("down", e);
+  });
+  pad.addEventListener("pointermove", (e) => { if (recording && down.has(e.pointerId) && down.size === 1) note("move", e); });
+  for (const type of ["pointerup", "pointercancel"]) {
+    pad.addEventListener(type, (e) => {
+      if (recording && down.has(e.pointerId) && down.size === 1) { note("up", e); keep(); }
+      down.delete(e.pointerId);
+    });
+  }
+  $("record").onclick = () => {
+    // Full screen where the browser gives it; recording starts either way.
+    try { Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: "hide" })).catch(() => {}); } catch { /* not offered here */ }
+    setTimeout(() => show(false), 400);
+  };
+  $("save").onclick = () => {
+    if (!rows.length) return ($("state").textContent = T.none);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv()], { type: "text/csv" }));
+    a.download = "touch-log.csv";
+    a.click();
+  };
+  $("copy").onclick = async () => {
+    if (!rows.length) return ($("state").textContent = T.none);
+    try { await navigator.clipboard.writeText(csv()); $("state").textContent = T.copied; } catch { /* no clipboard here: use Save */ }
+  };
+  $("clear").onclick = () => { rows = []; keep(); ctx.clearRect(0, 0, pad.width, pad.height); layout(); };
+  for (const id of ["record", "save", "copy", "clear"]) $(id).textContent = T[id];
+  $("help").textContent = T.help;
+  // Leaving full screen (the Back gesture) or Esc on a keyboard brings the panel back too.
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && recording) show(true); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && recording) show(true); });
+  addEventListener("resize", layout);
+  layout();
+})();
+</script>
+</body>
+</html>

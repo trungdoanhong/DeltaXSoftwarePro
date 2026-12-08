@@ -1,0 +1,159 @@
+; Delta X Touch: a script of 10 steps on Phone A.
+; Check the heights, the push and the speeds on your machine with a pen that has a spring tip, then change #Checked = 0 to #Checked = 1.
+#Checked = 0
+
+#Hover = 5             ; mm above the screen between touches
+#Press = 0.3           ; mm the pen is pushed into the screen: no more than its spring tip gives
+#Lift = 1.5            ; mm the pen lifts between the two taps of a double tap
+#Speed = 150           ; mm/s between touches
+#TouchSpeed = 30       ; mm/s going down to the screen and up
+#TapMs = 60            ; ms a tap stays down
+#GapMs = 80            ; ms between the two taps of a double tap
+#Loops = 1             ; times the whole script runs
+#SafeZ = -373.5        ; height the tool travels at
+
+; The screen (1080 x 2400 pixels) on the robot, mm: its top left corner (A), top right (B) and bottom left (C)
+#W = 1080
+#H = 2400
+#AX = -35
+#AY = 75
+#AZ = -400
+#BX = 35
+#BY = 75
+#BZ = -399
+#CX = -35
+#CY = -75
+#CZ = -401
+
+#TrayCols = 2          ; devices in a row
+#TrayRows = 1          ; rows of devices
+; From one device to the next in a row, mm
+#ColDX = 80
+#ColDY = 0
+#ColDZ = 0.5
+; From one row of devices to the next, mm
+#RowDX = 0
+#RowDY = 0
+#RowDZ = 0
+
+; The device being tested, as a shift from the first one
+#DevX = 0
+#DevY = 0
+#DevZ = 0
+#High = 1
+
+assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the heights, the push and the speeds first, then set #Checked = 1")
+assert(#Press >= 0 AND #Press <= 1, "The push is too deep for a screen: at most 1 mm, with a spring tip")
+assert(#Hover >= 2, "The hover is too low: at least 2 mm")
+assert(#SafeZ >= -398.5 + #Hover, "SafeZ is not above the screen: raise it")
+
+; A pixel of the screen as a place on the robot: #TX, #TY, #TZ
+FUNCTION Spot(px, py)
+    #TX = #AX + (#BX - #AX) * #px / #W + (#CX - #AX) * #py / #H + #DevX
+    #TY = #AY + (#BY - #AY) * #px / #W + (#CY - #AY) * #py / #H + #DevY
+    #TZ = #AZ + (#BZ - #AZ) * #px / #W + (#CZ - #AZ) * #py / #H + #DevZ
+ENDFUNCTION
+
+; Go over a pixel; after travelling high, come over it at that height first
+FUNCTION Over(px, py)
+    Spot(#px, #py)
+    IF #High == 1
+        G01 X[#TX] Y[#TY] Z[#SafeZ] F[#Speed]
+        #High = 0
+    ENDIF
+    G01 X[#TX] Y[#TY] Z[#TZ + #Hover] F[#Speed]
+ENDFUNCTION
+
+FUNCTION Away()
+    G01 Z[#SafeZ] F[#Speed]
+    #High = 1
+ENDFUNCTION
+
+FUNCTION Down()
+    G01 Z[#TZ - #Press] F[#TouchSpeed]
+ENDFUNCTION
+
+FUNCTION Up()
+    G01 Z[#TZ + #Hover] F[#TouchSpeed]
+ENDFUNCTION
+
+FUNCTION Tap(px, py)
+    Over(#px, #py)
+    Down()
+    G04 P[#TapMs]
+    Up()
+ENDFUNCTION
+
+FUNCTION DoubleTap(px, py)
+    Over(#px, #py)
+    Down()
+    G04 P[#TapMs]
+    G01 Z[#TZ + #Lift] F[#TouchSpeed]
+    G04 P[#GapMs]
+    Down()
+    G04 P[#TapMs]
+    Up()
+ENDFUNCTION
+
+FUNCTION LongPress(px, py, ms)
+    Over(#px, #py)
+    Down()
+    G04 P[#ms]
+    Up()
+ENDFUNCTION
+
+FUNCTION Slide(qx, qy, ms)
+    LOCAL #fromX = #TX
+    LOCAL #fromY = #TY
+    LOCAL #fromZ = #TZ
+    Spot(#qx, #qy)
+    LOCAL #far = #sqrt((#TX - #fromX) ^ 2 + (#TY - #fromY) ^ 2 + (#TZ - #fromZ) ^ 2)
+    LOCAL #feed = #round(#max(1, #far * 1000 / #max(1, #ms)))
+    G01 X[#TX] Y[#TY] Z[#TZ - #Press] F[#feed]
+ENDFUNCTION
+
+FUNCTION Swipe(px, py, qx, qy, ms)
+    Over(#px, #py)
+    Down()
+    Slide(#qx, #qy, #ms)
+    Up()
+ENDFUNCTION
+
+FUNCTION Drag(px, py, qx, qy, hold, ms)
+    Over(#px, #py)
+    Down()
+    G04 P[#hold]
+    Slide(#qx, #qy, #ms)
+    G04 P[#TapMs]
+    Up()
+ENDFUNCTION
+
+G28                    ; home first
+Away()
+FOR #Loop = 1 TO #Loops
+    FOR #TrayRow = 0 TO (#TrayRows - 1)
+        FOR #TrayCol = 0 TO (#TrayCols - 1)
+            ; the next device
+            #DevX = #TrayCol * #ColDX + #TrayRow * #RowDX
+            #DevY = #TrayCol * #ColDY + #TrayRow * #RowDY
+            #DevZ = #TrayCol * #ColDZ + #TrayRow * #RowDZ
+            Away()
+            Tap(540, 1200)
+            DoubleTap(200, 400)
+            LongPress(800, 600, 300)
+            Swipe(540, 1800, 540, 600, 300)
+            Drag(200, 2000, 900, 2000, 200, 400)
+            G04 P50
+            ; type: "hi a"
+            Tap(647, 1860)
+            Tap(807, 1700)
+            Tap(540, 2180)
+            Tap(113, 1860)
+            FOR #Again8 = 1 TO 2
+                Tap(100, 100)
+            ENDFOR
+        ENDFOR
+    ENDFOR
+ENDFOR
+Away()
+logMessage("The touch script is done")

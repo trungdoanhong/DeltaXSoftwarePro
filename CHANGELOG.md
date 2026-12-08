@@ -115,6 +115,16 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   three corners, a tilted sheet followed point by point; one to three pens, the robot
   waiting over the corner of the sheet while you change the pen; a preview, the ink and the
   time, then one program in the editor.
+- **Delta X Touch**, the second plugin (`plugins/touch`): a robot with a touch pen becomes
+  a finger for testing phones and touch screens. Teach three spots of the screen and the
+  plugin knows where every pixel is, tilt included; lay taps, double taps, long presses,
+  swipes, drags, waits and typed text on a screenshot; repeat blocks; have a vision job
+  check the screen between steps; test several devices in a jig. Ready-made tests: an
+  accuracy grid, lines, an endurance run. A recorder page for the phone logs every touch,
+  and the report measures that log against the test: the error of each touch in mm,
+  touches not felt, pass or fail. The plugin writes one program to read and run; it is
+  not in the store yet (install `delta-x-touch-0.1.0.dxplugin` from a file). Tried on the
+  simulator only.
 - **The plugin store** (Plugins panel, tab **Store**): plugins reviewed by Delta X, installed
   in one click after seeing what they may do. The app checks the store's signed list and that
   each file is the one the list names; a new version is offered as an update and installed

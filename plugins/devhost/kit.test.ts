@@ -51,12 +51,13 @@ describe("the starter kit's check", () => {
     expect(check.NAMESPACE.source).toBe(PLUGIN_NAMESPACE.source);
   });
 
-  it("passes the example and Delta X Art", async () => {
+  it("passes the example, Delta X Art and Delta X Touch", async () => {
     const { checkPlugin } = await load("check.mjs");
     const example = checkPlugin(kit);
     expect(example.errors).toEqual([]);
     expect(example.warnings).toEqual([]);
     expect(checkPlugin(join(root, "plugins", "art")).errors).toEqual([]);
+    expect(checkPlugin(join(root, "plugins", "touch")).errors).toEqual([]);
   });
 
   it("finds what the app or its sealed frame would refuse", async () => {

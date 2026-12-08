@@ -12,6 +12,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["plugins/starter/scripts/dev.mjs"],
       "port": 5199
+    },
+    {
+      "name": "plugin-touch",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["PORT=5198", "node", "plugins/starter/scripts/dev.mjs", "plugins/touch"],
+      "port": 5198
     }
   ]
 }
