@@ -797,6 +797,16 @@ export interface OperatorProduct {
   id: string;
   name: string;
   programs: ProgramId[];
+  /** What a code on the part or the tray, or a PLC, gives for this product (`selectProduct`); empty: none. */
+  code: string;
+  /** The Vision job each role names for this product: `detect("Top camera")` gets the chosen product's job. */
+  jobs: ProductJob[];
+}
+
+/** A role the programs ask for, and the Vision job (its id) it is for one product. */
+export interface ProductJob {
+  role: string;
+  job: string;
 }
 
 export interface OperatorValue {
@@ -822,7 +832,7 @@ export type Door = "operator" | "app" | "ai" | "remote" | "system" | "plc" | "bu
 
 /** How a run ended. `halted`: STOP; `failed`: a script error; `interrupted`: the project
  * or the app was closed while it ran. */
-export type RunEnd = "finished" | "stopped" | "halted" | "failed" | "fault" | "interrupted";
+export type RunEnd = "finished" | "stopped" | "halted" | "failed" | "fault" | "interrupted" | "changeover";
 
 /** What the project counts and when its shifts start (`production.json`). */
 export interface ProductionSetup {
@@ -854,6 +864,77 @@ export interface ProductionRun {
   countInRange: number | null;
   /** Why it ended in `failed` or `fault`. */
   message: string | null;
+  /** Parts its programs wrote down (`logPart`), and how many of them failed. */
+  parts: number;
+  failed: number;
+}
+
+/** One part a program wrote down with `logPart` during a run. */
+export interface ProductionPart {
+  at: number;
+  run: number;
+  /** The Vision job that found it, by name. */
+  job: string;
+  /** Its kind (the part's name in the job). */
+  label: string;
+  /** null: its kind has no checks. */
+  pass: boolean | null;
+  /** The checks it failed, by name. */
+  failed?: string[];
+  /** A printed code read: its kind and what it says. */
+  code?: string;
+  text?: string;
+  /** Each value its checks measured, with the check's limits. */
+  values?: PartValue[];
+  x?: number;
+  y?: number;
+  /** The picture of a failed part, relative to the project folder. */
+  picture?: string;
+}
+
+export interface PartValue {
+  name: string;
+  value: number;
+  min?: number;
+  max?: number;
+}
+
+/** The parts written down in a period. */
+export interface ProductionQuality {
+  parts: number;
+  passed: number;
+  failed: number;
+  codes: number;
+  /** Each failed check and how many parts failed it, most first. */
+  reasons: RejectReason[];
+  /** One line per job, kind and check. */
+  stats: MeasureStat[];
+}
+
+export interface RejectReason {
+  job: string;
+  label: string;
+  check: string;
+  count: number;
+}
+
+/** The spread of one value over the parts of a period. */
+export interface MeasureStat {
+  job: string;
+  label: string;
+  check: string;
+  count: number;
+  mean: number;
+  /** Standard deviation of the sample. */
+  spread: number;
+  min: number;
+  max: number;
+  low: number | null;
+  high: number | null;
+  /** Distance from the mean to the nearer limit in three spreads; null without a limit or spread. */
+  cpk: number | null;
+  /** The latest values, oldest first (at most 200). */
+  recent: number[];
 }
 
 export interface ProductionFault {
@@ -896,9 +977,13 @@ export interface ProductionReport {
   faults: ProductionFault[];
   /** A table was cut to its newest entries; the totals count everything. */
   truncated: boolean;
+  /** The parts programs wrote down in the period. */
+  quality: ProductionQuality;
+  /** Those parts, newest first. */
+  parts: ProductionPart[];
 }
 
-export type ProductionTable = "runs" | "faults";
+export type ProductionTable = "runs" | "faults" | "parts";
 
 // ───────────── legacy import ─────────────
 
@@ -969,6 +1054,11 @@ export interface CameraSettings {
   exposureUs: number | null;
   /** Gain, in the camera's unit (dB on most cameras). */
   gain: number | null;
+  /**
+   * Each picture merged from three exposures (a quarter, the one set, four times it), for
+   * scenes with burnt-out and dark areas. Needs an exposure on an industrial camera.
+   */
+  hdr?: boolean;
 }
 
 /** One pair "this pixel is this robot position". */
@@ -1102,6 +1192,12 @@ export interface Calibration {
   /** Worked out by the core; null with fewer than 2 fit points. */
   fit: CalibrationFit | null;
   updatedMs: number | null;
+  /**
+   * The camera rides on the robot, looking down: where the robot stood (X, Y, Z, mm) for the
+   * calibration's picture. Pictures are taken at that Z; parts move with the robot. Absent: a
+   * fixed camera.
+   */
+  onArm?: [number, number, number] | null;
 }
 
 export interface CameraSetup {
@@ -1116,8 +1212,19 @@ export type Finder =
   /** Found by its outline (`VisionPart.model`), turned any way; `minScore` (0–1): the share of the
    *  outline that must be seen. */
   | { kind: "shape"; minScore: number }
+  /** A printed code of one of `kinds`, read with its text, turned any way. Size and tolerance are not used. */
+  | { kind: "code"; kinds: CodeKind[] }
+  /** A printed line of text (`VisionPart.font`) that reads in `format`: `9` a digit, `A` a letter,
+   *  `*` any character, `\x` the character x, anything else itself; empty: any line of taught
+   *  characters. `minScore` (0–1): how much each character must look like its taught one. */
+  | { kind: "text"; format: string; minScore: number }
   /** Found by the job's external detector: the objects it reports with this type (its class number). */
-  | { kind: "external"; type: number };
+  | { kind: "external"; type: number }
+  /** On top of the pile in a bin, by the size of its top (`sizeMm`, `tolerance`): a job with a `bin`. */
+  | { kind: "top" };
+
+/** The printed codes a job can read. `ean13` also reads UPC-A codes when `upcA` is not asked for. */
+export type CodeKind = "qr" | "dataMatrix" | "code128" | "ean13" | "upcA" | "code39";
 
 export type PartShape = "any" | "circle";
 
@@ -1144,6 +1251,109 @@ export interface VisionPart {
   enabled: boolean;
   /** The outline of a part found by its shape. */
   model?: ShapeModel | null;
+  /** What is checked on every part of this kind found: each then passes or fails. */
+  checks?: PartCheck[];
+  /** The characters taught for a part found as text. */
+  font?: TextFont | null;
+  /** Kinds that look alike, all found as this part, told apart by examples named on the picture. */
+  kinds?: PartKinds | null;
+}
+
+/** The kinds a part is sorted into, learned in the app from named examples. */
+export interface PartKinds {
+  names: string[];
+  samples: KindSample[];
+  /** Null until trained after the last change: parts then get no kind. */
+  trained?: KindModel | null;
+  /** The share of the nearest examples that must agree, 0.5–1; below it the part is unclear. */
+  minAgree: number;
+}
+
+export interface KindSample {
+  kind: string;
+  features: number[];
+}
+
+export interface KindModel {
+  mean: number[];
+  scale: number[];
+  usual: number;
+  /** The share of the examples the others put in another kind, each left out in turn. */
+  error: number;
+  samples: number;
+  trainedMs: number;
+}
+
+/** The characters a text part knows. */
+export interface TextFont {
+  /** Height of a line of capitals, pixels of the image the job was taught on. */
+  height: number;
+  /** The ink is darker than the label. */
+  dark: boolean;
+  glyphs: TextGlyph[];
+}
+
+/** One character's picture: 12 × 16 cells row by row, each a darkness 0–f. */
+export interface TextGlyph {
+  ch: string;
+  cells: string;
+}
+
+/** One thing checked on every part of a kind. Positions are pixels of the part's sample. */
+export interface PartCheck {
+  /** Unique among the part's checks, never reused. */
+  id: number;
+  /** Shown on the picture and to programs (`#VisionLists.<list>.<n>.Checks.<name>`). */
+  name: string;
+  kind: CheckKind;
+  /** Smallest and largest value that passes; null: no limit on that side. */
+  min: number | null;
+  max: number | null;
+  enabled: boolean;
+}
+
+/** What a check measures: mm on a calibrated camera, else frame pixels. */
+export type CheckKind =
+  /** The short or long side of a part found by colour or brightness. */
+  | { type: "width" }
+  | { type: "length" }
+  /** From the first to the last edge along a line across the part, sample pixels. */
+  | { type: "distance"; from: [number, number]; to: [number, number] }
+  /** The diameter of a round hole or boss in an area; its centre within `maxOffset` of where it is on the sample. */
+  | { type: "circle"; area: VisionRegion; maxOffset: number | null }
+  /** How much an area looks like it does on the good sample, 0–100 %. */
+  | { type: "present"; area: VisionRegion }
+  /** Spots that differ from the good sample: the largest, mm² (px² uncalibrated). */
+  | { type: "compare"; area: VisionRegion | null; threshold: number }
+  /** Spots outside how good parts vary, learned from good parts: a pixel counts when further from their mean than `tolerance` times their spread. */
+  | { type: "learned"; area: VisionRegion | null; tolerance: number; look: LearnedLook | null };
+
+/** How good parts look, learned one at a time: the mean and spread at each sample pixel (grey PNGs, base64). */
+export interface LearnedLook {
+  /** How many good parts were learned. */
+  parts: number;
+  mean: string;
+  /** A quarter of a grey level a step. */
+  spread: string;
+}
+
+export type CheckUnit = "mm" | "px" | "percent" | "mm2" | "px2";
+export type CheckFail = "low" | "high" | "notFound" | "moved" | "notLearned";
+
+/** The outcome of one check on one part. */
+export interface CheckResult {
+  check: number;
+  name: string;
+  /** null when nothing could be measured (`fail` is then notFound). */
+  value: number | null;
+  unit: CheckUnit;
+  fail: CheckFail | null;
+  /** What to draw, frame pixels: a distance's two edges, a circle's centre, an area's corners. */
+  points?: [number, number][];
+  /** Radius of a circle found, frame pixels. */
+  radius?: number | null;
+  /** Spots that differ, frame pixels: [u, v, radius], largest first. */
+  spots?: [number, number, number][];
 }
 
 /** The outline a part found by its shape was taught with. Sample pixels unless said. */
@@ -1182,13 +1392,15 @@ export interface VisionRegion {
   height: number;
 }
 
-export type PickOrder = "nearestRobot" | "byX" | "byY" | "largest" | "firstToLeave";
+export type PickOrder = "nearestRobot" | "byX" | "byY" | "largest" | "highest" | "firstToLeave";
 
 export interface JobOutput {
   /** Programs read `#VisionLists.<list>`. */
   list: string;
   order: PickOrder;
   maxParts: number | null;
+  /** Keep the picture of each failed part a program writes down (`logPart`) in a run. */
+  keepFailed?: boolean;
 }
 
 export interface VisionJob {
@@ -1204,6 +1416,68 @@ export interface VisionJob {
   belt: Belt | null;
   /** Who finds the parts; absent = the app, by colour or brightness. One way per job. */
   detector?: Detector | null;
+  /** How the parts are lit; absent = plain light. */
+  light?: Light;
+  /** The parts lie in a bin, seen by a depth camera; its parts are found on top of the pile. */
+  bin?: BinPick | null;
+  /** Cameras besides `camera` over other parts of the same area, each calibrated: a part two see is listed once. */
+  moreCameras?: string[];
+}
+
+/** Picking from a bin with a depth camera, robot mm. */
+export interface BinPick {
+  /** The inside of the bin: its middle, size across (`width`) and along (`length`, in the direction `angle`). */
+  x: number;
+  y: number;
+  width: number;
+  length: number;
+  angle: number;
+  floorZ: number;
+  /** The top of its walls. */
+  topZ: number;
+  /** Radius of what goes into the bin around the pick point, and how far it keeps from walls and higher parts. */
+  toolRadius: number;
+  clearance: number;
+  /** A height difference this large separates two parts. */
+  step: number;
+  /** The most a part's top may be tilted from level for the tool to take it, degrees; null: any tilt. */
+  maxTilt: number | null;
+  /** The lens of a depth picture file. */
+  lens: DepthLens | null;
+  /** Points touched with the tool to calibrate the depth camera. */
+  points: DepthPoint[];
+  /** Where the camera sits on the robot, fitted from `points` (three or more) when saved. */
+  fit: DepthFit | null;
+}
+
+export interface DepthLens {
+  fx: number;
+  fy: number;
+  cx: number;
+  cy: number;
+  mmPerUnit: number;
+}
+
+export interface DepthPoint {
+  /** The pixel it was seen at, and the camera point there, mm. */
+  pixel: [number, number];
+  camera: [number, number, number];
+  /** The tool's position when it touched it, robot mm. */
+  robot: [number, number, number];
+}
+
+export interface DepthFit {
+  rotation: [[number, number, number], [number, number, number], [number, number, number]];
+  translation: [number, number, number];
+  rmsMm: number;
+}
+
+/** How the parts of a job are lit. */
+export interface Light {
+  /** Glossy parts: small burnt-out spots (reflections) are filled in before parts are looked for. */
+  glare: boolean;
+  /** Clear parts on a backlight: what a part found by colour or brightness encloses is part of it. */
+  backlight: boolean;
 }
 
 /** A program outside the app that finds the parts: a small HTTP server (the Delta X Detector API). */
@@ -1245,9 +1519,22 @@ export interface Belt {
   conveyor?: DeviceId | null;
   /** How long before the app gets a picture the camera took it, ms (a robot behind its parts by d mm at v mm/s needs d / v × 1000 more). */
   pictureDelayMs?: number;
+  /** When the camera takes its pictures; absent = when a program asks. */
+  pictures?: PictureTrigger;
 }
 
-export type Unclear = "tooBig" | "atEdge";
+/**
+ * When the camera of a job on a belt takes its pictures: when a program asks; every `mm` of
+ * belt travel (at least once a second); or when the camera's input line `Line<line>` fires
+ * (a sensor), its output line `Line<strobe>` on during the exposure. The practice belt has a
+ * simulated sensor across the middle of its picture.
+ */
+export type PictureTrigger =
+  | { kind: "asked" }
+  | { kind: "travel"; mm: number }
+  | { kind: "line"; line: number; falling?: boolean; strobe?: number | null };
+
+export type Unclear = "tooBig" | "atEdge" | "covered" | "outOfReach" | "tilted" | "kind";
 
 export interface FoundPart {
   part: number;
@@ -1274,11 +1561,30 @@ export interface FoundPart {
   /** Robot coordinates, mm; null while the camera is not calibrated. */
   x: number | null;
   y: number | null;
+  /** Robot Z of its top, mm: parts in a bin. */
+  z?: number | null;
+  /** How far its top is tilted from level, degrees: parts in a bin. */
+  tilt?: number | null;
+  /** The robot direction its tilted top faces (downhill), degrees from robot X: parts in a bin. */
+  lean?: number | null;
   widthMm: number | null;
   lengthMm: number | null;
   angleRobot: number | null;
   /** `boxCentre` in robot coordinates, mm. */
   boxCentreMm?: [number, number] | null;
+  /** Whether it passed every check of its kind; absent: nothing checked. */
+  pass?: boolean | null;
+  /** The outcome of each check, in the order of the part's checks. */
+  checks?: CheckResult[];
+  /** The text of a printed code read (a part found by a code finder). */
+  text?: string | null;
+  /** Which kind of code it is. */
+  code?: CodeKind | null;
+  /** The code's corners as read, frame pixels: top left, top right, bottom right, bottom left. */
+  corners?: [[number, number], [number, number], [number, number], [number, number]] | null;
+  /** The kind it was sorted into, and the share of the nearest examples that agreed. */
+  kind?: string | null;
+  kindScore?: number | null;
 }
 
 export interface FrameOptions {
@@ -1338,9 +1644,13 @@ export interface TeachBox {
   by?: TeachBy | null;
   /** For a part found by its shape: areas inside the box whose edges are not the part, frame pixels. */
   ignore?: VisionRegion[];
+  /** For text: what the line in the box says. */
+  text?: string | null;
+  /** For text: the part whose characters the sample adds to; absent: a new part. */
+  part?: number | null;
 }
 
-export type TeachBy = "look" | "shape";
+export type TeachBy = "look" | "shape" | "text";
 
 export type TeachQuality = "good" | "fair" | "poor";
 
@@ -1548,6 +1858,8 @@ export type CoreEvent =
   | { kind: "production" }
   /** The PLC door, a button or the emergency stop changed: ask for the line status again. */
   | { kind: "line" }
+  /** The product chosen changed (the operator, a PLC, a program): ask for the operator setup again. */
+  | { kind: "operator" }
   /** The installed plugins changed (installed, removed, turned on or off, withdrawn by the store). */
   | { kind: "plugins" };
 

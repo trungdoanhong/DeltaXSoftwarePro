@@ -8,6 +8,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+base64 = "0.22"
 deltax-contract.workspace = true
 deltax-link.workspace = true
 deltax-protocol.workspace = true
@@ -31,7 +32,6 @@ getrandom.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 minisign-verify = "0.3"
-base64 = "0.22"
 
 [dev-dependencies]
 tempfile.workspace = true

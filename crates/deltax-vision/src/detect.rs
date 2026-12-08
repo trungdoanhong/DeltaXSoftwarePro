@@ -9,8 +9,11 @@
 
 use crate::calib::Mapping;
 use crate::frame::{hsv, hue_distance, luma, Frame};
+use crate::inspect;
 use crate::shape;
-use deltax_contract::{Finder, FoundPart, PartShape, Unclear, VisionJob, VisionPart, VisionRegion};
+use deltax_contract::{
+    CodeKind, Finder, FoundPart, PartShape, Unclear, VisionJob, VisionPart, VisionRegion,
+};
 
 /// One connected area of a mask.
 #[derive(Clone, Debug, PartialEq)]
@@ -108,8 +111,13 @@ pub fn matches(finder: &Finder, pixel: [u8; 3]) -> bool {
                 level <= threshold
             }
         }
-        // Found by their outline, or by the job's external detector: not pixel by pixel.
-        Finder::Shape { .. } | Finder::External { .. } => false,
+        // Found by their outline, as codes, or by the job's external detector: not pixel by
+        // pixel.
+        Finder::Shape { .. }
+        | Finder::Code { .. }
+        | Finder::Text { .. }
+        | Finder::External { .. }
+        | Finder::Top => false,
     }
 }
 
@@ -300,15 +308,89 @@ pub fn fold_angle(degrees: f64) -> f64 {
 pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<FoundPart> {
     let scale = job_scale(frame, job);
     let window = Window::of(frame, job.region.as_ref(), scale);
+    let prepared = prepared(frame, job, scale, None);
+    let frame: &Frame = &prepared;
     // Each find with whether its part was taught by colour.
     let mut found: Vec<(FoundPart, bool)> = Vec::new();
     let own = |p: &&VisionPart| p.enabled && !matches!(p.finder, Finder::External { .. });
-    for part in job.parts.iter().filter(own) {
+    // The picture in grey, for the checks of parts found by their shape: made once.
+    let mut picture: Option<shape::Gray> = None;
+    // Printed codes: read once for every part that reads them, each code given to the
+    // first part of its kind.
+    let readers: Vec<&VisionPart> = job
+        .parts
+        .iter()
+        .filter(own)
+        .filter(|p| matches!(p.finder, Finder::Code { .. }))
+        .collect();
+    let mut codes = Vec::new();
+    if !readers.is_empty() {
+        let kinds: Vec<CodeKind> = CodeKind::ALL
+            .into_iter()
+            .filter(|&k| {
+                readers
+                    .iter()
+                    .any(|p| matches!(p.finder, Finder::Code { kinds } if kinds.contains(k)))
+            })
+            .collect();
+        let gray = shape::Gray::of(frame, window);
+        for code in crate::codes::read(&gray, &kinds) {
+            let Some(part) = readers
+                .iter()
+                .find(|p| matches!(p.finder, Finder::Code { kinds } if kinds.contains(code.kind)))
+            else {
+                continue;
+            };
+            codes.push(code_part(part, &code, window, mapping));
+        }
+    }
+    // Printed text: each text part reads the lines of its own format.
+    for part in job
+        .parts
+        .iter()
+        .filter(own)
+        .filter(|p| matches!(p.finder, Finder::Text { .. }))
+    {
+        let (Finder::Text { format, min_score }, Some(font)) = (&part.finder, &part.font) else {
+            continue;
+        };
+        let font = crate::ocr::Font::of(font, scale);
+        let gray = shape::Gray::of(frame, window);
+        for line in crate::ocr::read(&gray, &font, format, *min_score) {
+            codes.push(text_part(part, &line, window, mapping));
+        }
+    }
+    for part in job
+        .parts
+        .iter()
+        .filter(own)
+        .filter(|p| !matches!(p.finder, Finder::Code { .. } | Finder::Text { .. }))
+    {
         // A colour or an outline says more than brightness alone.
         let by_color = matches!(part.finder, Finder::Color { .. } | Finder::Shape { .. });
         let candidates = match part.finder {
-            Finder::Shape { min_score } => find_shape(frame, part, window, scale, min_score),
-            _ => find_part(frame, part, window, scale, mapping),
+            Finder::Shape { min_score } => {
+                let checks = inspect::Inspector::new(part).map(|inspector| {
+                    let picture =
+                        picture.get_or_insert_with(|| shape::Gray::of(frame, Window::whole(frame)));
+                    Checks {
+                        inspector,
+                        picture,
+                        mapping,
+                    }
+                });
+                find_shape(frame, part, window, scale, min_score, checks)
+            }
+            _ => {
+                let mut parts = find_part(frame, part, window, scale, mapping, job.light.backlight);
+                if part.checks.iter().any(|c| c.enabled) {
+                    for p in parts.iter_mut().filter(|p| p.unclear.is_none()) {
+                        let results = inspect::check_size(part, p, mapping);
+                        inspect::passed(p, results);
+                    }
+                }
+                parts
+            }
         };
         for candidate in candidates {
             // Two parts may claim the same blob: the better fit keeps it.
@@ -325,7 +407,73 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
             }
         }
     }
-    found.into_iter().map(|(part, _)| part).collect()
+    let mut all: Vec<FoundPart> = found.into_iter().map(|(part, _)| part).collect();
+    all.extend(codes);
+    all
+}
+
+/// A code read, as a part found: at its middle, turned the way it reads.
+fn code_part(
+    part: &VisionPart,
+    code: &crate::codes::Code,
+    window: Window,
+    mapping: Option<&Mapping>,
+) -> FoundPart {
+    let shift = |p: [f64; 2]| [p[0] + window.x0 as f64, p[1] + window.y0 as f64];
+    let corners = code.corners.map(shift);
+    let [u, v] = shift(code.centre());
+    let (along, across) = code.size();
+    let angle = code.angle();
+    let mut found = FoundPart {
+        part: part.id,
+        name: part.name.clone(),
+        u,
+        v,
+        width: along.min(across),
+        length: along.max(across),
+        angle: Some(angle),
+        angle_period: Some(360.0),
+        score: 1.0,
+        confidence: 1.0,
+        text: Some(code.text.clone()),
+        code: Some(code.kind),
+        corners: Some(corners),
+        ..Default::default()
+    };
+    if let Some(m) = mapping {
+        // On the table: the corners where the robot sees them.
+        let [a, b, _, d] = corners.map(|p| m.apply(p));
+        let (top, side) = (
+            (b[0] - a[0]).hypot(b[1] - a[1]),
+            (d[0] - a[0]).hypot(d[1] - a[1]),
+        );
+        let [x, y] = m.apply([u, v]);
+        found.x = Some(x);
+        found.y = Some(y);
+        found.width_mm = Some(top.min(side));
+        found.length_mm = Some(top.max(side));
+        found.angle_robot = Some((b[1] - a[1]).atan2(b[0] - a[0]).to_degrees());
+    }
+    found
+}
+
+/// A line of text read, as a part found: at its middle, turned the way it reads.
+fn text_part(
+    part: &VisionPart,
+    line: &crate::ocr::Line,
+    window: Window,
+    mapping: Option<&Mapping>,
+) -> FoundPart {
+    let as_code = crate::codes::Code {
+        kind: CodeKind::Qr,
+        text: line.text.clone(),
+        corners: line.corners,
+    };
+    let mut found = code_part(part, &as_code, window, mapping);
+    found.code = None;
+    found.score = line.score;
+    found.confidence = line.score;
+    found
 }
 
 /// The middle of a find's box (its pick point may be elsewhere).
@@ -345,14 +493,24 @@ fn better(a: &(FoundPart, bool), b: &(FoundPart, bool)) -> bool {
     }
 }
 
-/// The parts like `part` (found by its outline) inside `window`. A part whose outline runs
-/// out of the window is unclear: what is outside was not seen.
+/// What checking the parts of a kind found by their shape needs.
+pub struct Checks<'a> {
+    pub inspector: inspect::Inspector<'a>,
+    /// The frame in grey.
+    pub picture: &'a shape::Gray,
+    pub mapping: Option<&'a Mapping>,
+}
+
+/// The parts like `part` (found by its outline) inside `window`, each checked when `checks`
+/// is given. A part whose outline runs out of the window is unclear: what is outside was
+/// not seen, so it is not checked either.
 pub fn find_shape(
     frame: &Frame,
     part: &VisionPart,
     window: Window,
     scale: f64,
     min_score: f64,
+    checks: Option<Checks>,
 ) -> Vec<FoundPart> {
     let Some(model) = &part.model else {
         return Vec::new();
@@ -367,7 +525,7 @@ pub fn find_shape(
         .into_iter()
         .map(|m| {
             let pick = prepared.pick_at(&m);
-            FoundPart {
+            let mut found = FoundPart {
                 part: part.id,
                 name: part.name.clone(),
                 u: pick.map_or(m.u, |p| p[0]),
@@ -380,7 +538,15 @@ pub fn find_shape(
                 score: m.score,
                 unclear: m.cut.then_some(Unclear::AtEdge),
                 ..FoundPart::default()
+            };
+            if let (Some(checks), false) = (&checks, m.cut) {
+                let pose = inspect::Pose::new(&m, model, scale);
+                let results = checks
+                    .inspector
+                    .check_shape(checks.picture, &pose, checks.mapping);
+                inspect::passed(&mut found, results);
             }
+            found
         })
         .collect()
 }
@@ -412,14 +578,43 @@ pub fn part_mm(part: &VisionPart, scale: f64, mapping: &Mapping) -> Option<[f64;
         .then_some(size)
 }
 
+/// The picture parts are looked for in: with the job's `light.glare`, small burnt-out spots
+/// (reflections, smaller than a quarter of the smallest part, or of `sample` pixels) filled
+/// in from what surrounds them.
+pub fn prepared<'a>(
+    frame: &'a Frame,
+    job: &VisionJob,
+    scale: f64,
+    sample: Option<f64>,
+) -> std::borrow::Cow<'a, Frame> {
+    if !job.light.glare {
+        return std::borrow::Cow::Borrowed(frame);
+    }
+    let smallest = job
+        .parts
+        .iter()
+        .filter(|p| p.enabled && p.width > 0.0 && p.length > 0.0)
+        .map(|p| p.width * p.length * scale * scale)
+        .chain(sample)
+        .fold(f64::INFINITY, f64::min);
+    let spot = if smallest.is_finite() {
+        smallest / 4.0
+    } else {
+        (frame.width as f64 * frame.height as f64) / 400.0
+    };
+    std::borrow::Cow::Owned(crate::light::deglare(frame, spot as usize))
+}
+
 /// The blobs of one part inside `window`. With `mapping` and the part's size in mm (taught,
-/// or measured where it was taught), sizes are compared in mm.
+/// or measured where it was taught), sizes are compared in mm. With `fill`, what a blob
+/// encloses is part of it (clear parts on a backlight).
 pub fn find_part(
     frame: &Frame,
     part: &VisionPart,
     window: Window,
     scale: f64,
     mapping: Option<&Mapping>,
+    fill: bool,
 ) -> Vec<FoundPart> {
     let in_px = (
         (part.width * scale).max(1.0),
@@ -433,8 +628,11 @@ pub fn find_part(
     let want_area = want_w * want_l;
     let tolerance = part.tolerance.clamp(0.02, 0.95);
     let min_area = ((in_px.0 * in_px.1 * 0.05) as usize).max(12);
-    let mask = mask(frame, &part.finder, window);
+    let mut mask = mask(frame, &part.finder, window);
     let (w, h) = (window.width(), window.height());
+    if fill {
+        crate::light::fill_holes(&mut mask, w, h);
+    }
     let mut out = Vec::new();
     for blob in blobs(&mask, w, h, min_area) {
         let (blob_w, blob_l) = match sizing {
@@ -545,6 +743,9 @@ mod tests {
             taught_at: None,
             enabled: true,
             model: None,
+            checks: Vec::new(),
+            font: None,
+            kinds: None,
         }
     }
 
@@ -559,6 +760,9 @@ mod tests {
             output: JobOutput::default(),
             belt: None,
             detector: None,
+            light: Default::default(),
+            bin: None,
+            more_cameras: Vec::new(),
         }
     }
 

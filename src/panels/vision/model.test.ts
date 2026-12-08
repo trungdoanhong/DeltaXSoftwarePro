@@ -11,6 +11,10 @@ import type {
 } from "../../api/types";
 import {
   beltMoves,
+  CODE_KINDS,
+  codeReader,
+  readsCodes,
+  hasTriggerLine,
   beltWindow,
   boxOf,
   countFound,
@@ -275,6 +279,12 @@ describe("vision job helpers", () => {
     // Taught again by its look: the look measured, no outline.
     const look = part({ finder: { kind: "brightness", brighter: true, threshold: 0.6 } });
     expect(reteach(old, look)).toMatchObject({ finder: look.finder, model: null });
+    // Checks drawn on the old sample go with it; a width stays on a part found by its look.
+    const line = { type: "distance" as const, from: [1, 1] as [number, number], to: [40, 1] as [number, number] };
+    const checked = { ...old, checks: [{ id: 1, name: "Gap", kind: line, min: null, max: null, enabled: true }] };
+    expect(reteach(checked, proposal).checks).toEqual([]);
+    const width = { id: 2, name: "Width", kind: { type: "width" as const }, min: 9, max: 11, enabled: true };
+    expect(reteach({ ...part(), checks: [width] }, look).checks).toEqual([width]);
   });
 
   it("puts the pick point where a part is clicked, and turns it with every part found", () => {
@@ -318,10 +328,41 @@ describe("vision job helpers", () => {
       'readDetection("Found", 0, "P")',
       "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
     ]);
+    // Parts that are checked: only a good one is picked.
+    const part = { ...partForType(job, 0, "bolt"), checks: [{ id: 1, name: "Length", kind: { type: "length" as const }, min: 10, max: 12, enabled: true }] };
+    expect(usageLines({ ...job, parts: [part] }).slice(3)).toEqual([
+      'logPart("P")',
+      "IF #VisionItems.P.Pass == 1",
+      "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "ELSE",
+      "    #Why = #VisionItems.P.Failed",
+      "ENDIF",
+    ]);
+    expect(usageLines({ ...job, parts: [{ ...part, checks: [{ ...part.checks[0], enabled: false }] }] })[3]).toBe("G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]");
+  });
+});
+
+describe("reading codes", () => {
+  it("a new code part reads every kind, is named apart and is never taught again", () => {
+    const job = emptyJob("Labels");
+    const first = codeReader(job);
+    expect(first).toMatchObject({ id: 1, name: "Codes", finder: { kind: "code", kinds: CODE_KINDS }, width: 0, length: 0 });
+    const second = codeReader({ ...job, parts: [first] });
+    expect(second).toMatchObject({ id: 2, name: "Codes 2" });
+    expect(needsTeachingAgain(first, 0.5)).toBe(false);
+    // The program it suggests keeps each code's text.
+    expect(readsCodes([first])).toBe(true);
+    expect(readsCodes([{ ...first, enabled: false }])).toBe(false);
+    expect(usageLines({ ...job, parts: [first] })).toContain("#Label = #VisionItems.P.Text");
   });
 });
 
 describe("vision on a belt", () => {
+  it("only an industrial camera or the practice belt takes pictures on a trigger", () => {
+    expect(["gige:A1", "u3v:B2", "sim:belt"].map(hasTriggerLine)).toEqual([true, true, true]);
+    expect(["sim", "cam:0", "file:/a.png", null].map(hasTriggerLine)).toEqual([false, false, false, false]);
+  });
+
   it("waits along the axis the belt runs, the way it runs", () => {
     expect(beltMoves(null)).toBe(false);
     expect(beltMoves({ velocity: [0, 0] as [number, number], encoder: null, encoderScale: 1 })).toBe(false);

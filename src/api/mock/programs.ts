@@ -21,6 +21,7 @@ import type {
   WorkerInfo,
   WorkerState,
 } from "../types";
+import { roleJob, selectProductBy } from "./operator";
 import { noteRunStarted } from "./production";
 import { validateGScript } from "./programs/checker";
 import { ScriptError } from "./programs/expr";
@@ -254,7 +255,9 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
     doc.source,
     {
       getVar: (name) => db.vars.get(name)?.value ?? deviceField(name),
-      detect: async (job, list) => mockDetect(job, list),
+      // A role of the products (operator setup) means the chosen product's job.
+      detect: async (job, list) => mockDetect(roleJob(job) ?? job, list),
+      selectProduct: (key) => selectProductBy(key),
       setVar: (name, value) => writeVar(name, value),
       varNames: () => db.vars.keys(),
       output: (level, line, text) => output(id, level, line, text),

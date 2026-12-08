@@ -2,18 +2,36 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, VisionJob } from "../types";
 import {
   BELT_PRACTICE_JOB,
+  BIN_PRACTICE_JOB,
   beltPartsAt,
+  CHECKS_PRACTICE_JOB,
+  CLEAR_PRACTICE_JOB,
+  CODES_PRACTICE_JOB,
+  GLOSSY_PRACTICE_JOB,
   MOCK_GIGE,
   MOCK_GIGE_OFF,
   mockDetect,
   PRACTICE_JOB,
   SIM_BELT_CAMERA,
+  SIM_BIN_CAMERA,
   SIM_CAMERA,
+  SIM_CLEAR_CAMERA,
+  SIM_CODES_CAMERA,
+  SIM_SHINY_CAMERA,
   visionMock as api,
+  SIM_TEXT_CAMERA,
+  TEXT_PRACTICE_JOB,
+  ARM_PRACTICE_JOB,
+  SIM_ARM_CAMERA,
+  SIM_LEFT_CAMERA,
+  SIM_RIGHT_CAMERA,
+  WIDE_PRACTICE_JOB,
+  KINDS_PRACTICE_JOB,
+  SIM_KINDS_CAMERA,
 } from "./vision";
-import { NEW_DETECTOR, partForType } from "../../panels/vision/model";
+import { formatFits, formatNeeds, NEW_DETECTOR, partForType, suggestFormat } from "../../panels/vision/model";
 import { beltWay, fitCalibration } from "./vision/calib";
-import { boardToRobot, SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
+import { boardToRobot, CODE_LABELS, SCENE_ITEMS, TEXT_LABELS, textLineOnScreen, toPixel, toRobot } from "./vision/scene";
 
 async function rejection(promise: Promise<unknown>): Promise<ApiError> {
   try {
@@ -414,6 +432,179 @@ describe("mock vision slice", () => {
     expect((await rejection(api.visionCreateDetector(plain.id))).code).toBe("invalidArgument");
   });
 
+  it("the checking practice passes the good bars and fails the scratched one for its surface", async () => {
+    const job = await api.visionPractice(false, true);
+    expect(job.name).toBe(CHECKS_PRACTICE_JOB);
+    expect(job.parts[0].checks?.map((c) => c.name)).toEqual(["Length", "End", "Surface"]);
+    const seen = await api.visionDetect(CHECKS_PRACTICE_JOB);
+    expect(seen.parts).toHaveLength(3);
+    const failed = seen.parts.filter((p) => p.pass === false);
+    expect(failed).toHaveLength(1);
+    const scratched = SCENE_ITEMS.find((i) => i.scratched)!;
+    expect(Math.hypot(failed[0].x! - scratched.x, failed[0].y! - scratched.y)).toBeLessThan(0.01);
+    expect(failed[0].checks?.filter((c) => c.fail).map((c) => [c.name, c.fail])).toEqual([["Surface", "high"]]);
+    for (const part of seen.parts) {
+      const length = part.checks!.find((c) => c.name === "Length")!;
+      expect(length.unit).toBe("mm");
+      expect(length.value!).toBeCloseTo(32, 1);
+      expect(length.points).toHaveLength(2);
+    }
+    // Checks switched off are not measured; a hole that is not there is not found.
+    const hole = { id: 4, name: "Hole", kind: { type: "circle" as const, area: { x: 60, y: 60, width: 30, height: 30 }, maxOffset: null }, min: 5, max: 6, enabled: true };
+    const part = job.parts[0];
+    await api.visionSaveJob({ ...job, parts: [{ ...part, checks: [...part.checks!.map((c) => ({ ...c, enabled: false })), hole] }] });
+    const again = await api.visionDetect(CHECKS_PRACTICE_JOB);
+    expect(again.parts.every((p) => p.pass === false && p.checks?.length === 1 && p.checks[0].fail === "notFound")).toBe(true);
+  });
+
+  it("a check learned from good parts says so until two are learned, then fails the scratched bar", async () => {
+    const job = await api.visionPractice(false, true);
+    const part = job.parts[0];
+    const defects = { id: 9, name: "Defects", kind: { type: "learned" as const, area: null, tolerance: 5, look: null }, min: null, max: 1, enabled: true };
+    const saved = await api.visionSaveJob({ ...job, parts: [{ ...part, checks: [...part.checks!.map((c) => ({ ...c, enabled: false })), defects] }] });
+    const before = await api.visionDetect(CHECKS_PRACTICE_JOB);
+    expect(before.parts.every((p) => p.checks?.[0].fail === "notLearned")).toBe(true);
+    // One good bar clicked on the picture, then every bar shown.
+    const frame = await api.visionFrame(saved.id, { detect: true });
+    // Not learned yet, every bar fails: the first one shown is clicked.
+    const good = frame.found.find((f) => f.part === part.id)!;
+    const one = await api.visionLearnCheck(saved.id, part.id, 9, [good.u, good.v]);
+    expect(one.parts[0].checks?.find((c) => c.id === 9)?.kind).toMatchObject({ look: { parts: 1 } });
+    expect((await rejection(api.visionLearnCheck(saved.id, part.id, 9, [3, 3]))).code).toBe("invalidArgument");
+    expect((await rejection(api.visionLearnCheck(saved.id, part.id, 1, null))).code).toBe("invalidArgument");
+    const all = await api.visionLearnCheck(saved.id, part.id, 9, null);
+    expect(all.parts[0].checks?.find((c) => c.id === 9)?.kind).toMatchObject({ look: { parts: 4 } });
+    const after = await api.visionDetect(CHECKS_PRACTICE_JOB);
+    expect(after.parts.filter((p) => p.pass === false)).toHaveLength(1);
+  });
+
+  it("a belt job takes its pictures every so many mm or on a sensor, where the camera has one", async () => {
+    const job = await api.visionPractice(true);
+    const belt = job.belt!;
+    const travel = await api.visionSaveJob({ ...job, belt: { ...belt, pictures: { kind: "travel", mm: 40 } } });
+    expect(travel.belt?.pictures).toEqual({ kind: "travel", mm: 40 });
+    expect((await rejection(api.visionSaveJob({ ...job, belt: { ...belt, pictures: { kind: "travel", mm: 0 } } }))).code).toBe("invalidArgument");
+    const sensor = { kind: "line" as const, line: 0, falling: false, strobe: 1 };
+    expect((await api.visionSaveJob({ ...job, belt: { ...belt, pictures: sensor } })).belt?.pictures).toEqual(sensor);
+    expect((await rejection(api.visionSaveJob({ ...job, belt: { ...belt, pictures: { ...sensor, strobe: 0 } } }))).code).toBe("invalidArgument");
+    // The table camera has no input line.
+    const table = { ...job, camera: SIM_CAMERA, belt: { ...belt, pictures: sensor } };
+    expect((await rejection(api.visionSaveJob(table))).code).toBe("invalidArgument");
+  });
+
+  it("the codes practice reads every label with its text, where it lies and which way it reads", async () => {
+    const job = await api.visionPractice(false, false, true);
+    expect(job.name).toBe(CODES_PRACTICE_JOB);
+    expect(job.camera).toBe(SIM_CODES_CAMERA);
+    expect(job.parts.map((p) => p.name)).toEqual(["Square codes", "Barcodes"]);
+    const frame = await api.visionFrame(CODES_PRACTICE_JOB, { image: false });
+    expect(frame.found).toHaveLength(CODE_LABELS.length);
+    for (const label of CODE_LABELS) {
+      const read = frame.found.find((f) => f.text === label.text)!;
+      expect(read.code).toBe(label.kind);
+      expect(read.name).toBe(label.kind === "qr" || label.kind === "dataMatrix" ? "Square codes" : "Barcodes");
+      expect(Math.hypot(read.x! - label.x, read.y! - label.y)).toBeLessThan(0.01);
+      expect(read.corners).toHaveLength(4);
+      // The top left corner to the top right one is the way it reads.
+      const [a, b] = read.corners!;
+      const way = (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI;
+      expect(Math.abs(((way - read.angle! + 540) % 360) - 180)).toBeLessThan(0.5);
+    }
+    // A part reads only its kinds; no kind at all, or a check on a code, is refused.
+    const qr = { ...job.parts[0], finder: { kind: "code" as const, kinds: ["qr" as const] } };
+    await api.visionSaveJob({ ...job, parts: [qr] });
+    expect((await api.visionFrame(CODES_PRACTICE_JOB, { image: false })).found.map((f) => f.code)).toEqual(["qr", "qr", "qr"]);
+    expect((await rejection(api.visionSaveJob({ ...job, parts: [{ ...qr, finder: { kind: "code", kinds: [] } }] }))).code).toBe("invalidArgument");
+    const check = { id: 1, name: "Surface", kind: { type: "compare" as const, area: null, threshold: 40 }, min: null, max: 1, enabled: true };
+    expect((await rejection(api.visionSaveJob({ ...job, parts: [{ ...qr, checks: [check] }] }))).code).toBe("invalidArgument");
+  });
+
+  it("the text practice reads each lot number and date, not the scratched or missing one", async () => {
+    const job = await api.visionPractice(false, false, false, false, false, true);
+    expect(job.name).toBe(TEXT_PRACTICE_JOB);
+    expect(job.camera).toBe(SIM_TEXT_CAMERA);
+    expect(job.parts.map((p) => p.name)).toEqual(["Lot", "Expiry"]);
+    const frame = await api.visionFrame(TEXT_PRACTICE_JOB, { image: false });
+    expect(frame.found.map((f) => f.text).sort()).toEqual(
+      ["LOT 4471-B", "LOT 4471-B", "LOT 4472-A", "LOT 4472-A", "LOT 5509-C", "LOT 5509-C", "EXP 2027-03-18", "EXP 2027-03-18", "EXP 2027-04-02", "EXP 2026-11-30"].sort(),
+    );
+    expect(frame.found.every((f) => f.code === null && f.corners?.length === 4)).toBe(true);
+    // A line taught from a box round it: its format, and how many lines of it read.
+    const date = textLineOnScreen(TEXT_LABELS[0], 1);
+    const box = { x: date.u - date.length / 2 - 6, y: date.v - date.height, width: date.length + 12, height: 2 * date.height };
+    const fresh = await api.visionSaveJob({ ...job, id: "", name: "Dates", parts: [] });
+    const taught = await api.visionTeach(fresh.id, { ...box, by: "text", text: "EXP 2027-03-18" });
+    expect(taught.part.finder).toEqual({ kind: "text", format: "EXP 9999-99-99", minScore: 0.75 });
+    expect(taught.found).toBe(2);
+    expect((await rejection(api.visionTeach(fresh.id, { ...box, by: "text", text: "EXP 2027" }))).code).toBe("invalidArgument");
+    // A format naming a character not taught is refused.
+    const wrong = { ...taught.part, finder: { kind: "text" as const, format: "BBD 9999", minScore: 0.75 } };
+    expect((await rejection(api.visionSaveJob({ ...fresh, parts: [wrong] }))).message).toContain("not taught");
+    // Formats.
+    expect(suggestFormat("LOT 4471-A")).toBe("LOT 9999-\\A");
+    expect(formatNeeds("LOT 9999-\\A")).toEqual(["L", "O", "T", "-", "A"]);
+    expect(formatFits("LOT 9999-A", "LOT 4471-B")).toBe(true);
+    expect(formatFits("LOT 9999-A", "LOT 44Z1-B")).toBe(false);
+  });
+
+  it("makes the glossy and clear practice jobs, with their light, and keeps HDR for a camera", async () => {
+    const before = (await api.visionState()).jobs.length;
+    const glossy = await api.visionPractice(false, false, false, true);
+    expect(glossy.name).toBe(GLOSSY_PRACTICE_JOB);
+    expect(glossy.camera).toBe(SIM_SHINY_CAMERA);
+    expect(glossy.light).toEqual({ glare: true, backlight: false });
+    const state = await api.visionState();
+    const clear = state.jobs.find((j) => j.name === CLEAR_PRACTICE_JOB)!;
+    expect(clear.camera).toBe(SIM_CLEAR_CAMERA);
+    expect(clear.light).toEqual({ glare: false, backlight: true });
+    expect(state.cameras.map((c) => c.id)).toEqual(expect.arrayContaining([SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA]));
+    // The two jobs only: nothing else is left behind.
+    expect(state.jobs.length - before).toBe(2);
+    expect((await api.visionFrame(GLOSSY_PRACTICE_JOB, { image: false })).found.length).toBeGreaterThan(0);
+    // Made again, the same jobs.
+    expect((await api.visionPractice(false, false, false, true)).id).toBe(glossy.id);
+    // HDR: kept for a practice camera on its own, refused for an industrial one without an exposure.
+    const kept = await api.visionSetCameraSettings({ camera: SIM_SHINY_CAMERA, exposureUs: null, gain: null, hdr: true });
+    expect(kept.cameraSettings.find((c) => c.camera === SIM_SHINY_CAMERA)?.hdr).toBe(true);
+    const refused = await rejection(api.visionSetCameraSettings({ camera: MOCK_GIGE, exposureUs: null, gain: null, hdr: true }));
+    expect(refused.code).toBe("invalidArgument");
+  });
+
+  it("makes the bin practice: parts on top, highest first, covered ones unclear, calibrated from touched points", async () => {
+    const job = await api.visionPractice(false, false, false, false, true);
+    expect(job.name).toBe(BIN_PRACTICE_JOB);
+    expect(job.camera).toBe(SIM_BIN_CAMERA);
+    expect(job.output.order).toBe("highest");
+    expect(job.bin?.fit).not.toBeNull();
+    const found = (await api.visionFrame(BIN_PRACTICE_JOB, { image: false })).found;
+    const clear = found.filter((f) => !f.unclear);
+    expect(clear.length).toBeGreaterThan(0);
+    expect(found.filter((f) => f.unclear === "covered").length).toBeGreaterThan(0);
+    // Highest first, each with its height.
+    const heights = clear.map((f) => f.z!);
+    expect(heights).toEqual([...heights].sort((a, b) => b - a));
+    // A box leaning on another, steeper than the tool takes, is not given; level ones are.
+    const steep = found.filter((f) => f.unclear === "tilted");
+    expect(steep.map((f) => f.tilt)).toEqual([34]);
+    expect(clear.every((f) => f.tilt === 0)).toBe(true);
+    const anyTilt = await api.visionSaveJob({ ...job, bin: { ...job.bin!, maxTilt: null } });
+    expect((await api.visionFrame(anyTilt.id, { image: false })).found.some((f) => f.tilt === 34 && !f.unclear)).toBe(true);
+    await api.visionSaveJob(job);
+    // A spot on the picture: where the depth camera sees it.
+    const [, , depth] = await api.visionDepthPoint(job.id, [320, 240]);
+    expect(depth).toBeGreaterThan(0);
+    // Two points do not calibrate; a part drawn as a sample, or not found by its top, is refused.
+    const two = await api.visionSaveJob({ ...job, bin: { ...job.bin!, points: job.bin!.points.slice(0, 2) } });
+    expect(two.bin?.fit).toBeNull();
+    expect((await rejection(api.visionTeach(job.id, { x: 10, y: 10, width: 40, height: 40 }))).code).toBe("invalidArgument");
+    const plain = { ...job.parts[0], finder: { kind: "brightness" as const, brighter: true, threshold: 128 } };
+    expect((await rejection(api.visionSaveJob({ ...job, parts: [plain] }))).code).toBe("invalidArgument");
+    // Made again, the same job; a plain camera has no depth.
+    expect((await api.visionPractice(false, false, false, false, true)).id).toBe(job.id);
+    const flat = await api.visionPractice();
+    expect((await rejection(api.visionDepthPoint(flat.id, [10, 10]))).code).toBe("invalidArgument");
+  });
+
   it("sample pictures for trying a detector are numbered by job", async () => {
     await api.visionPractice();
     const made = await api.visionSaveJob({ ...blank("Phân loại màu"), detector: NEW_DETECTOR });
@@ -421,5 +612,60 @@ describe("mock vision slice", () => {
     expect(await api.visionSaveDetectorSample(made.id)).toBe("detectors/samples/phân-loại-màu-2.jpg");
     const plain = await api.visionSaveJob(blank("Plain sample"));
     expect((await rejection(api.visionSaveDetectorSample(plain.id))).code).toBe("invalidArgument");
+  });
+
+  it("makes the wide table practice: a camera on the arm, and two cameras side by side", async () => {
+    const arm = await api.visionPractice(false, false, false, false, false, false, true);
+    expect(arm.name).toBe(ARM_PRACTICE_JOB);
+    expect(arm.camera).toBe(SIM_ARM_CAMERA);
+    const state = await api.visionState();
+    const onArm = state.setups.find((s) => s.camera === SIM_ARM_CAMERA)?.calibration;
+    expect(onArm?.onArm).toEqual([0, 0, -340]);
+    expect(onArm?.fit).not.toBeNull();
+    const wide = state.jobs.find((j) => j.name === WIDE_PRACTICE_JOB)!;
+    expect(wide.camera).toBe(SIM_LEFT_CAMERA);
+    expect(wide.moreCameras).toEqual([SIM_RIGHT_CAMERA]);
+    expect(state.setups.some((s) => s.camera === SIM_RIGHT_CAMERA && s.calibration.fit)).toBe(true);
+    // Each camera once, never the job's own; not on a belt.
+    const same = await api.visionSaveJob({ ...wide, moreCameras: [SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA, SIM_RIGHT_CAMERA, " "] });
+    expect(same.moreCameras).toEqual([SIM_RIGHT_CAMERA]);
+    const belt = await api.visionPractice(true);
+    const refused = await rejection(api.visionSaveJob({ ...belt, moreCameras: [SIM_RIGHT_CAMERA] }));
+    expect(refused.message).toMatch(/belt/);
+  });
+
+  it("sorts look-alike parts into kinds named on the picture, once trained", async () => {
+    const job = await api.visionPractice(false, false, false, false, false, false, false, true);
+    expect(job.name).toBe(KINDS_PRACTICE_JOB);
+    expect(job.camera).toBe(SIM_KINDS_CAMERA);
+    const kinds = job.parts[0].kinds!;
+    expect(kinds.names).toEqual(["Blank", "Dimple", "Ring", "Dot", "Slot"]);
+    expect(kinds.trained?.samples).toBe(24);
+    const seen = await api.visionDetect(job.id);
+    expect(seen.parts.length).toBeGreaterThan(0);
+    expect(seen.parts.every((p) => typeof p.kind === "string" && kinds.names.includes(p.kind))).toBe(true);
+    // An example named on the picture: training is asked again, and no kind is given till then.
+    const frame = await api.visionFrame(job.id);
+    const disc = frame.found.find((f) => f.part === job.parts[0].id && !f.unclear)!;
+    const named = await api.visionAddKindExample(job.id, job.parts[0].id, "Odd", [disc.u, disc.v]);
+    expect(named.parts[0].kinds?.names).toContain("Odd");
+    expect(named.parts[0].kinds?.trained).toBeNull();
+    expect((await api.visionDetect(job.id)).parts.every((p) => p.kind == null)).toBe(true);
+    expect((await rejection(api.visionTrainKinds(job.id, job.parts[0].id))).message).toMatch(/Odd/);
+    expect((await rejection(api.visionAddKindExample(job.id, job.parts[0].id, "Odd", [2, 2]))).message).toMatch(/click/);
+    // Kinds renamed and removed with their examples; codes are not sorted.
+    const renamed = await api.visionSaveJob({
+      ...named,
+      parts: named.parts.map((p, n) => (n === 0 ? { ...p, kinds: { ...p.kinds!, names: p.kinds!.names.filter((k) => k !== "Odd") } } : p)),
+    });
+    expect(renamed.parts[0].kinds?.samples.length).toBe(24);
+    const trained = await api.visionTrainKinds(job.id, job.parts[0].id);
+    expect(trained.parts[0].kinds?.trained?.samples).toBe(24);
+    expect(await api.visionPracticeLayout()).toBeGreaterThan(2);
+    const codes = await api.visionPractice(false, false, true);
+    const refused = await rejection(
+      api.visionSaveJob({ ...codes, parts: codes.parts.map((p) => ({ ...p, kinds: { names: ["A", "B"], samples: [], trained: null, minAgree: 0.66 } })) }),
+    );
+    expect(refused.message).toMatch(/not sorted into kinds/);
   });
 });

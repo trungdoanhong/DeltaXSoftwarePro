@@ -541,7 +541,22 @@
   width: var(--h-control);
 }
 .ops-row-product {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.6fr) auto;
+}
+.ops-row-job {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+}
+.ops-role {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ops-row-role {
   grid-template-columns: minmax(0, 1fr) auto;
+}
+.ops-subheading {
+  margin: var(--gap-sm) 0 0;
+  font-size: var(--font-size-sm);
 }
 .ops-row-pin {
   grid-template-columns: 180px auto auto;

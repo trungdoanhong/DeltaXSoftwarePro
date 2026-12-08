@@ -96,4 +96,58 @@ describe("mock production slice", () => {
     await api.clearProduction();
     expect((await all()).total.runs).toBe(0);
   });
+
+  it("changes the product while the cell runs: the new product's job, and the run ends as a changeover", async () => {
+    const practice = await api.visionPractice();
+    expect(practice.parts.length).toBeGreaterThanOrEqual(2);
+    const only = async (keep: number) =>
+      api.visionSaveJob({ ...practice, id: "", name: `t-only-${keep}`, parts: practice.parts.map((p, i) => ({ ...p, enabled: i === keep })) });
+    const [first, second] = [await only(0), await only(1)];
+    const look = 'detect("Parts camera", "Parts")\nreadDetection("Parts", 0, "P")\n';
+    const id = await program(
+      "t-changeover",
+      `${look}#t.first = #VisionItems.P.Label\nselectProduct("CODE-B")\n${look}#t.second = #VisionItems.P.Label\n`,
+    );
+    const other = await program("t-other", "delay(10)\n");
+    const product = (name: string, code: string, programs: string[], job: string) => ({
+      id: "",
+      name,
+      code,
+      programs,
+      jobs: [{ role: "Parts camera", job }],
+    });
+    const base = await api.operatorSetup();
+    try {
+      // Every product names a job for each role.
+      const missing = await rejection(
+        api.setOperatorSetup({ ...base, products: [product("A", "", [id], first.id), { ...product("B", "", [id], second.id), jobs: [] }] }),
+      );
+      expect(missing.message).toContain("Parts camera");
+      await api.setOperatorSetup({
+        ...base,
+        products: [product("A", "", [id], first.id), product("B", "CODE-B", [id], second.id), product("C", "", [other], first.id)],
+        product: null,
+      });
+      await api.operatorRun();
+      const report = await eventually(async () => {
+        const r = await all();
+        return r.runs.length === 2 && r.runs.every((run) => run.end) ? r : null;
+      });
+      const runs = [...report.runs].sort((a, b) => a.id - b.id).map((r) => [r.name, r.end]);
+      expect(runs).toEqual([
+        ["A", "changeover"],
+        ["B", "finished"],
+      ]);
+      const label = (name: string) => db.vars.get(name)?.value;
+      expect(label("t.first")).toEqual({ type: "text", value: practice.parts[0].name });
+      expect(label("t.second")).toEqual({ type: "text", value: practice.parts[1].name });
+      expect((await api.operatorSetup()).product).toBe("product-2");
+    } finally {
+      await api.setOperatorSetup(base);
+      await api.visionDeleteJob(first.id);
+      await api.visionDeleteJob(second.id);
+      db.vars.delete("t.first");
+      db.vars.delete("t.second");
+    }
+  });
 });

@@ -134,6 +134,14 @@ impl Mapping {
         }
     }
 
+    /// The same mapping for a camera moved `by` (robot mm) without turning: every pixel
+    /// lands `by` further.
+    pub fn shifted(mut self, by: [f64; 2]) -> Self {
+        let t = [[1.0, 0.0, by[0]], [0.0, 1.0, by[1]], [0.0, 0.0, 1.0]];
+        self.matrix = mul(&t, &self.matrix);
+        self
+    }
+
     /// Robot position (mm) of frame pixel `p`.
     pub fn apply(&self, p: [f64; 2]) -> [f64; 2] {
         apply(&self.matrix, self.ideal(p))

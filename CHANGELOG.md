@@ -9,6 +9,101 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: `detect` and HDR on a camera fired by a sensor.** On a belt job whose camera a
+  sensor fires, `detect` now takes the newest picture the sensor fired since its last call
+  (waiting for the next when none came), so a program looping on `detect` gets one picture
+  per part. HDR now works on such a camera too: the two other exposures are taken right
+  after the sensor fires. Tried on the simulator only.
+
+- **Vision: kinds of look-alike parts.** Parts found alike (same size and colour) are
+  sorted by their details into kinds learned in the app: name the kinds, click a few
+  examples of each on the picture, train. Programs read `Kind`; a part like none of the
+  kinds is left unclear. **Try telling look-alike parts apart** makes the practice. Tried
+  on the practice camera only.
+
+- **Vision: a camera on the robot's arm, and several cameras in one job.** A camera fixed
+  to the robot is calibrated once with the robot at a height (**The camera rides on the
+  robot**); then every picture taken at that height gives the parts in robot coordinates
+  wherever the robot looked from. A job may add up to three **More cameras** over the same
+  table: one picture of each, and a part two cameras see is listed once. **Try a camera on
+  the arm, and two cameras** makes both practices. Tried on the simulator only.
+
+- **Product changeover.** In the operator setup each product names the Vision jobs its
+  programs use: a program asks for `detect("Parts camera")` and gets the chosen product's
+  job, so changing the product changes what the camera looks for without editing the
+  program. The product changes by the operator, by a PLC (its number), or by a program that
+  read a code on the part or the tray (`selectProduct`, with the codes set per product).
+  While the cell runs it changes only to a product with the same programs, and the
+  Production panel starts a new run for it. Not yet tried on a real cell.
+
+- **Vision: tilted parts in a bin, and real 3D cameras.** The top of each part in a bin is
+  measured as a plane, so a part leaning on another is found with its true size and gives
+  **Tilt** and **Lean** (the way its top faces). **Tilt at most**, in the Tool settings,
+  keeps a part leaning more than the tool takes out of the list (*unclear: tilted*). A small
+  bridge program, `examples/depth/deltax_depth_bridge.py`, serves an Intel RealSense, an
+  Orbbec or saved depth pictures to the app. Not yet tried on a real 3D camera.
+
+- **Vision: defects learned from good parts.** A new check for parts found by their shape,
+  **Defects (learned)**, learns how good parts look and how much they vary from a few good
+  ones (click each on the picture, or learn every part shown); anything outside that
+  variation is a defect, with its size and place. No bad part is needed, and a lamp that is
+  brighter, dimmer or lower on one side is matched before parts are judged. Not yet tried on
+  a real camera.
+
+- **Vision: printed text and larger codes.** In the Parts step, **Read text** teaches a part
+  that reads printed lines such as lot numbers and dates: drag a box round one line and type
+  what it says; more characters are taught the same way. A **format** (`9` a digit, `A` a
+  letter, the rest itself) says what each line must be, so look-alike characters are told
+  apart and a line that does not fit is not read. Lines are read turned any way; programs
+  get the line in `Text`. **Try reading printed text** sets up a job on the new practice
+  camera **Practice text**. Codes: QR codes of every version (up to 177 × 177 modules) and
+  rectangular Data Matrix are read too. Not yet tried on a real camera.
+
+- **Production: every part written down.** `logPart("P")` after `readDetection` writes a
+  checked part or a read code in the production journal while the cell runs. The
+  Production panel then shows how many parts passed and failed, why parts failed, the mean,
+  spread and **Cpk** of each measurement with its latest values against the limits, and
+  every part (CSV too). **Keep pictures of failed parts** (Output step) saves each failed
+  part's picture with the part outlined, and **Find a part by its code** searches the whole
+  journal for a lot number or a serial. Not yet tried on a real line.
+
+- **Vision: picking from a bin.** A job on a depth camera (the new **Practice bin (3D)**, a
+  16-bit depth picture file, or a 3D camera's program answering the Delta X 3D API) finds the
+  parts on top of a pile by the size of their top and gives only those the tool reaches
+  without touching the wall or a part beside them, highest first, each with the Z of its
+  top. The camera is calibrated from three or more points touched with the tool.
+  **Try picking from a bin** sets up a practice job. Not yet tried on a real 3D camera.
+
+- **Vision: shiny and clear parts.** Under **Light** in the Image step, **Leave out glare**
+  fills small burnt-out reflections in before parts are looked for, **Backlight** finds a
+  clear part on a backlight by its dark rim and counts what it encloses, and **HDR** merges
+  each picture from three exposures (an industrial camera with an exposure set). The user
+  guide has a light and filter table. **Try shiny and clear parts** sets up two practice
+  jobs, on new practice cameras **Practice glossy** and **Practice clear**. Not yet tried on
+  a real camera.
+
+- **Vision: pictures on a trigger.** Under **Pictures** in the Output step, a belt job can
+  take its pictures every so many mm of belt travel, or when a sensor fires an industrial
+  camera's input line, with an output line flashing a strobe during the exposure. Every
+  triggered picture is kept and stamped with the moment it was taken, and
+  `captureAndDetect` takes them in, in order: on a fast belt no part is missed and none is
+  listed twice. The practice belt has a simulated sensor. Not yet tried on a real camera.
+- **Vision: read codes.** In the Parts step, **Read codes** adds a part that reads QR
+  codes, Data Matrix and the barcodes Code 128, EAN-13, UPC-A and Code 39, turned any way,
+  with their text: nothing to teach. Programs read `Text` and `Code` (its kind) to sort or
+  check by the code. A new practice camera, **Practice codes**, has nine labels, and **Try
+  reading codes** sets up a job for them. Written in the app (no library), not yet tried on
+  a real camera.
+- **Vision: check parts.** Under each part in the Parts step, **Checks** measures every
+  part found and passes or fails it. On the good sample of a part found by its shape, draw
+  a **Distance** (edge to edge along a line), a **Hole** (diameter, and how far it moved), a
+  **Present** area (how much it looks like the sample) or **Spots** (scratches, dents, dirt:
+  the largest spot that differs from the sample); a part found by colour checks its
+  **Width** and **Length**. Each check has limits; the picture says Pass or Fail with the
+  checks drawn on each part, and programs read `Pass`, `Failed`, `Checked` and
+  `Checks.<name>` to push a bad part aside, count it or tell a PLC. A new practice camera,
+  **Practice checks**, has good and bad metal plates, and **Try checking parts** sets up a
+  job for them.
 - **Plugins** (panel **Plugins**). A plugin adds a tool to the app: install it from one
   `.dxplugin` file after seeing what it may do, turn it off, remove it. It runs in a sealed
   page with no network and never moves a device: it reads the project and writes taught
@@ -60,6 +155,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Changed
 
+- **Vision, finding by shape**: a part that looks alike turned half round (a plate with a
+  hole at one end and a mark at the other) is no longer found the wrong way round.
 - **Delta X S**: the profiles of the three sizes now give the arm lengths and the joint
   limits of the robot's firmware, so the app also refuses a position the arms cannot reach
   (a few corners at the top edge of the D400 and D600 workspaces). Not tried on a real robot.

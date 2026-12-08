@@ -233,3 +233,42 @@
 .prod-foot-error {
   margin-right: auto;
 }
+
+/* Parts written down: the trend of a value against its limits, a failed part's picture. */
+.prod-trend {
+  display: block;
+}
+.prod-trend polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.prod-trend .limit {
+  stroke: var(--danger);
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+}
+.prod-trend circle {
+  fill: var(--danger);
+}
+.prod-filter {
+  margin: var(--gap-sm) 0;
+}
+.prod-picture {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radius);
+}
+.prod-find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+
+/* A part's job name wraps between words, never inside one. */
+.prod-table .prod-part {
+  min-width: 12ch;
+}
+.prod-table .prod-part .prod-message {
+  overflow-wrap: normal;
+}

@@ -54,10 +54,24 @@ const EMPTY: OperatorSetup = {
   hasPin: false,
 };
 
+/** Every role any product names, in the order they first appear. */
+function rolesOf(products: readonly OperatorProduct[]): string[] {
+  const roles: string[] = [];
+  for (const p of products) for (const j of p.jobs ?? []) if (!roles.some((r) => r.toLowerCase() === j.role.toLowerCase())) roles.push(j.role);
+  return roles;
+}
+
 function toDraft(setup: OperatorSetup): Draft {
+  // Each product's jobs follow the roles by place, so a role is edited once for all.
+  const roles = rolesOf(setup.products);
   return {
     title: setup.title,
-    products: setup.products.map((p) => ({ ...p, programs: [...p.programs] })),
+    products: setup.products.map((p) => ({
+      ...p,
+      code: p.code ?? "",
+      programs: [...p.programs],
+      jobs: roles.map((role) => ({ role, job: (p.jobs ?? []).find((j) => j.role.toLowerCase() === role.toLowerCase())?.job ?? "" })),
+    })),
     product: setup.product,
     values: setup.values.map((v) => ({ ...v })),
     inputs: setup.inputs.map((i) => ({
@@ -90,7 +104,7 @@ function fromDraft(draft: Draft, hasPin: boolean): { setup: OperatorSetup } | { 
   return {
     setup: {
       title: draft.title.trim(),
-      products: draft.products.map((p) => ({ ...p, name: p.name.trim() })),
+      products: draft.products.map((p) => ({ ...p, name: p.name.trim(), code: p.code.trim(), jobs: p.jobs.map((j) => ({ ...j, role: j.role.trim() })) })),
       product: draft.product,
       values: draft.values.map((v) => ({ var: v.var.trim(), label: v.label.trim(), unit: v.unit.trim() })),
       inputs,
@@ -200,7 +214,7 @@ export function OperatorSetupDialog() {
           />
         </label>
 
-        <Products draft={draft} programs={programList} onChange={(products) => patch({ products })} />
+        <Products draft={draft} programs={programList} jobs={jobs} onChange={(products) => patch({ products })} />
 
         <section className="ops-section">
           <h3 className="ops-heading">{t("op.setup.values")}</h3>
@@ -305,15 +319,21 @@ export function OperatorSetupDialog() {
 function Products({
   draft,
   programs,
+  jobs,
   onChange,
 }: {
   draft: Draft;
   programs: ProgramMeta[];
+  jobs: VisionJob[];
   onChange(products: OperatorProduct[]): void;
 }) {
   const t = useT();
   const set = (n: number, next: Partial<OperatorProduct>) => onChange(draft.products.map((p, i) => (i === n ? { ...p, ...next } : p)));
   const byId = new Map(programs.map((p) => [p.id, p]));
+  // Roles are kept by place in every product's jobs (see toDraft).
+  const roles = draft.products[0]?.jobs.map((j) => j.role) ?? [];
+  const eachJobs = (change: (jobs: OperatorProduct["jobs"]) => OperatorProduct["jobs"]) =>
+    onChange(draft.products.map((p) => ({ ...p, jobs: change(p.jobs) })));
 
   return (
     <section className="ops-section">
@@ -338,6 +358,16 @@ function Products({
                 value={product.name}
                 maxLength={60}
                 onChange={(e) => set(n, { name: e.target.value })}
+              />
+              <input
+                className="ops-text"
+                placeholder={t("op.setup.product.code")}
+                aria-label={t("op.setup.product.code")}
+                title={t("op.setup.product.codeHint")}
+                value={product.code}
+                maxLength={60}
+                spellCheck={false}
+                onChange={(e) => set(n, { code: e.target.value })}
               />
               <RemoveButton label={t("op.setup.product.remove")} onClick={() => onChange(draft.products.filter((_, i) => i !== n))} />
             </div>
@@ -371,14 +401,61 @@ function Products({
                 </li>
               ))}
             </ol>
+            {roles.length > 0 && (
+              <>
+                <div className="ops-label">{t("op.setup.product.jobs")}</div>
+                {product.jobs.map((job, r) => (
+                  <label key={r} className="ops-row ops-row-job">
+                    <span className="ops-role">{job.role || t("op.setup.role.unnamed")}</span>
+                    <select
+                      className="ops-text"
+                      value={job.job}
+                      onChange={(e) => set(n, { jobs: product.jobs.map((j, i) => (i === r ? { ...j, job: e.target.value } : j)) })}
+                    >
+                      <option value="">{t("op.setup.role.pick")}</option>
+                      {jobs.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name || v.id}
+                        </option>
+                      ))}
+                      {job.job && !jobs.some((v) => v.id === job.job) && <option value={job.job}>{job.job}</option>}
+                    </select>
+                  </label>
+                ))}
+              </>
+            )}
           </div>
         );
       })}
       <AddButton
         label={t("op.setup.product.add")}
         disabled={draft.products.length >= 20}
-        onClick={() => onChange([...draft.products, { id: "", name: "", programs: [] }])}
+        onClick={() => onChange([...draft.products, { id: "", name: "", programs: [], code: "", jobs: roles.map((role) => ({ role, job: "" })) }])}
       />
+      {draft.products.length > 0 && (
+        <>
+          <h4 className="ops-subheading">{t("op.setup.roles")}</h4>
+          <p className="ops-hint">{t("op.setup.rolesHint")}</p>
+          {roles.map((role, r) => (
+            <div key={r} className="ops-row ops-row-role">
+              <input
+                className="ops-text"
+                placeholder={t("op.setup.role.name")}
+                aria-label={t("op.setup.role.name")}
+                value={role}
+                maxLength={60}
+                onChange={(e) => eachJobs((list) => list.map((j, i) => (i === r ? { ...j, role: e.target.value } : j)))}
+              />
+              <RemoveButton label={t("op.setup.role.remove")} onClick={() => eachJobs((list) => list.filter((_, i) => i !== r))} />
+            </div>
+          ))}
+          <AddButton
+            label={t("op.setup.role.add")}
+            disabled={roles.length >= 8}
+            onClick={() => eachJobs((list) => [...list, { role: "", job: "" }])}
+          />
+        </>
+      )}
     </section>
   );
 }

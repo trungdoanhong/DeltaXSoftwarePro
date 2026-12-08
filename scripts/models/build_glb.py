@@ -55,13 +55,13 @@ def moving_patterns(cfg):
 
 
 def borrow(cfg, work):
-    """Add to <id>.raw.json the parts its CAD leaves out, taken from a sibling's dump.
+    """Add to <id>.raw.json the parts its CAD leaves out, taken from another file of the robot.
 
-    cfg["borrow"] = {"from": <id of a model dumped into the same work folder>, "parts":
-    [patterns], "outward": mm}. Both CADs must share one frame. Each part found is moved
-    "outward" mm away from the centre along the arm it sits by: a bigger size of a robot
-    keeps its gearboxes and only spreads them apart. Runs before cull.py, so the parts it
-    adds hide what they cover. Running it again replaces what it added before.
+    cfg["borrow"] = {"step": <STEP file name, next to the main one>, "parts": [patterns]}.
+    build.sh dumps that file to <id>.borrow.raw.json. Both files must draw the robot in one
+    frame: enough bodies must sit at the same place in both, or the build stops. The parts
+    found are added as they are. Runs before cull.py, so they hide what they cover. Running it
+    again replaces what it added before.
     """
     spec = cfg.get("borrow")
     if not spec:
@@ -70,23 +70,16 @@ def borrow(cfg, work):
     raw_path = work / f"{cfg['id']}.raw.json"
     raw = load(raw_path)
     leaves = [leaf for leaf in raw["leaves"] if not leaf["name"].startswith("borrowed:")]
-    frame = Frame(cfg)
-    added = 0
-    for leaf in load(work / f"{spec['from']}.raw.json")["leaves"]:
-        if not matches(spec["parts"], name_of(leaf)):
-            continue
-        bb = np.array(leaf["bb"], dtype=float)
-        x, y, _ = frame.point((bb[:3] + bb[3:]) / 2)
-        heading = math.degrees(math.atan2(y, x))
-        arm = min(ARM_DIRECTIONS, key=lambda a: abs((heading - a + 180) % 360 - 180))
-        robot_shift = spec["outward"] * np.array([math.cos(math.radians(arm)), math.sin(math.radians(arm)), 0.0])
-        shift = frame.rows.T @ robot_shift
-        faces = [{**f, "p": (np.asarray(f["p"], dtype=float) + shift).round(4).tolist()} for f in leaf["faces"]]
-        leaves.append({**leaf, "name": f"borrowed:{leaf['name']}", "bb": (bb + np.tile(shift, 2)).tolist(), "faces": faces})
-        added += 1
+    source = load(work / f"{cfg['id']}.borrow.raw.json")["leaves"]
+    ours = np.array([leaf["bb"] for leaf in leaves], dtype=float)
+    shared = sum(np.abs(ours - np.array(leaf["bb"], dtype=float)).max(axis=1).min() < 0.6 for leaf in source)
+    if shared < 20:
+        raise SystemExit(f"borrow: only {shared} bodies of {spec['step']} sit where the main file has them: not one frame")
+    taken = [leaf for leaf in source if matches(spec["parts"], name_of(leaf))]
+    leaves += [{**leaf, "name": f"borrowed:{leaf['name']}"} for leaf in taken]
     raw["leaves"] = leaves
     raw_path.write_text(json.dumps(raw))
-    return added
+    return len(taken)
 
 
 def name_of(leaf):
@@ -95,6 +88,21 @@ def name_of(leaf):
 
 def matches(patterns, text):
     return any(re.search(p, text) for p in patterns)
+
+
+def kept(cfg, leaves):
+    """The parts the model is made of: those the config drops left out, and of a part the
+    assembly holds twice in the same place, one copy. cull.py sees only these, so a part left
+    out cannot hide one that stays."""
+    drop = cfg["parts"].get("drop", [])
+    out, seen = [], set()
+    for leaf in leaves:
+        key = (tuple(round(v, 1) for v in leaf["bb"]), sum(len(f["t"]) for f in leaf["faces"]))
+        if key in seen or matches(drop, name_of(leaf)):
+            continue
+        seen.add(key)
+        out.append(leaf)
+    return out
 
 
 class Frame:
@@ -221,22 +229,12 @@ def main():
     if (work / f"{cfg['id']}.hidden.json").exists():
         hidden = set(load(work / f"{cfg['id']}.hidden.json"))
     frame = Frame(cfg)
-    # Some assemblies hold the same part twice in the same place: keep one.
-    leaves, seen, doubles = [], set(), 0
-    for leaf in raw["leaves"]:
-        key = (tuple(round(v, 1) for v in leaf["bb"]), sum(len(f["t"]) for f in leaf["faces"]))
-        if key in seen:
-            doubles += 1
-            continue
-        seen.add(key)
-        leaves.append(leaf)
+    leaves = kept(cfg, raw["leaves"])
 
     rules = cfg["parts"]
     elbow_balls, wrist_balls = [], []
     for leaf in leaves:
         name = name_of(leaf)
-        if matches(rules.get("drop", []), name):
-            continue
         at = ball_centre if cfg.get("ballFit") else centre
         if matches(rules["elbowBall"], name):
             elbow_balls.append(at(leaf, frame))
@@ -249,14 +247,11 @@ def main():
 
     groups = {}  # node name -> list of leaves
     kinds = {}  # node name -> (kind, extra)
-    dropped = doubles
+    dropped = len(raw["leaves"]) - len(leaves)
     loose = []  # parts that ride on the nearest rod (rod ends, pins)
     shaft_ends = {"top": [], "bottom": []}
     for leaf in leaves:
         name = name_of(leaf)
-        if matches(rules.get("drop", []), name):
-            dropped += 1
-            continue
         c = centre(leaf, frame)
         if matches(rules.get("shaftTop", []), name):
             shaft_ends["top"].append(c)

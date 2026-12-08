@@ -14,10 +14,11 @@ scripts/models/build.sh scripts/models/delta-x-s-d800.json "<path>/Delta X S V5 
 The Delta X S files are the company's assemblies on Google Drive (folder "Delta X S"). The
 three sizes are one robot with longer or shorter arms and base: they share
 `delta-x-s.json`, and each size's config (`"extends"`) gives only its id, its base size and
-where its file puts the robot. Build the D600 before the D800, into the same work folder:
-the D800 file has no gearbox covers and borrows the D600's (`borrow`: the parts are copied
-from the D600's dump and moved `outward` mm along their arm, 37.5 mm for the D800's wider
-base; it runs before `cull.py`, so the covers hide what they cover).
+where its file puts the robot. The D800 file has no gearbox covers and no shell on its
+electrics box: `borrow` takes them from the older "Delta X S V5 D800 v1 2026-05-15 161236.step",
+which must sit next to the main file. That file draws the robot in the same frame but has no
+part names, so the config picks its bodies by their numbers; the build stops if the two files
+do not share a frame. It runs before `cull.py`, so the borrowed parts hide what they cover.
 
 They need FreeCAD and Blender in `/Applications` and `python3` with numpy. Nothing is
 downloaded.
@@ -26,7 +27,9 @@ downloaded.
    colours and cuts it into triangles: finer on large curved parts, coarser on springs,
    pulley teeth and small hardware (the `extract` rules of the config).
 2. `cull.py` (Blender) casts rays from 200 directions and leaves out the parts that no ray
-   reaches (nuts inside a plate, pulleys inside the gearbox). Parts that move are kept.
+   reaches (nuts inside a plate, pulleys inside the gearbox). Parts that move are kept. It
+   sees only the parts the model keeps (`parts.drop` and exact doubles left out), so a
+   dropped copy cannot hide the part it overlaps.
 3. `build_glb.py` puts the parts in the robot's frame (mm, Z up, origin at the centre of the
    shoulder plane, arm 1 towards −Y), groups them into the bodies that move (base, three
    arms, six rods, springs, platform), measures the arm geometry and the arm angles of the
@@ -42,7 +45,8 @@ its parts are picked by number). Loose parts within `platformBelow` mm above the
 on the platform. The Delta X S also has `shaftUpper` and `shaftLower`, the two halves of
 the telescopic shaft of its fourth axis, and `shaftTop` / `shaftBottom`, its universal
 joints. `axisU` and `axisV` pick, among the parts below the platform, the wrist of the
-fifth and sixth axes (on the D800 file): they become their own bodies, which move with the
+fifth and sixth axes (on the D800 file, whose `Truc5_6` assembly is kept and whose loose
+second copy of the wrist is dropped; the D600 file has only a lone stepper there, dropped too): they become their own bodies, which move with the
 platform and are drawn only when the robot's **Axes** count includes them (the shaft goes
 with W). The build prints the measured geometry: check that `rf`, `re` and `e` match the
 profile, then run `npm test` (`rig.test.ts` checks that the rods stay joined in every pose).

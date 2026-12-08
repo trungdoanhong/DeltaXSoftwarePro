@@ -19,7 +19,10 @@
 //! Positions are where the part is at the moment of the command (`.Time`, device clock), in
 //! the coordinates of the job's calibration: `SYNC #P.Belt AT #P.Time` follows it from
 //! there. The camera takes no pictures by itself: `pauseCamera` and `resumeCamera` are
-//! accepted and do nothing.
+//! accepted and do nothing. A belt job may say when its pictures are taken
+//! (`Belt::pictures`): every so many mm of belt travel (`captureAndDetect` waits for it), or
+//! when the camera's input line fires (`captureAndDetect` takes in every picture the line
+//! fired since its last call, each where the belt had the parts at that moment).
 
 use crate::tracks::{Area, Plane, Sighted, Table, Track, View};
 use crate::vision_ext::{
@@ -27,8 +30,9 @@ use crate::vision_ext::{
     VisionExtension,
 };
 use deltax_contract::*;
-use deltax_vision::calib;
+use deltax_vision::{calib, Sighting, TriggerCursor};
 use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
 
 /// Names programs call, lower-case.
 pub(crate) const NAMES: [&str; 16] = [
@@ -55,6 +59,14 @@ pub(crate) const NAMES: [&str; 16] = [
 const MAX_VISION_AGE_S: f64 = 2.0;
 /// How long a claim lasts when the program does not say, ms.
 const DEFAULT_LEASE_MS: f64 = 30_000.0;
+/// How long `captureAndDetect` waits for a camera's input line to fire before it returns
+/// with no picture.
+const TRIGGER_WAIT: Duration = Duration::from_millis(200);
+/// How often meanwhile it looks.
+const TRIGGER_LOOK: Duration = Duration::from_millis(5);
+/// The longest `captureAndDetect` waits for the belt to run its travel between pictures: a
+/// standing belt still gets a picture this often.
+const TRAVEL_WAIT_AT_MOST: Duration = Duration::from_secs(1);
 
 /// Which table a command means.
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +110,10 @@ struct Entry {
     newest: Option<f64>,
     /// The name of a list made by hand, as the program wrote it.
     list: String,
+    /// The pictures of a camera that waits for its input line handed over so far.
+    cursor: TriggerCursor,
+    /// How far the belt had run when the newest picture was taken, belt mm.
+    pictured_travel: Option<f64>,
 }
 
 /// Every table, and the one each program used last.
@@ -345,6 +361,7 @@ impl VisionExtension {
                 })
             }
             Some(VarValue::Text(name)) if !name.trim().is_empty() => {
+                let name = self.job_named(name)?;
                 let name = name.trim();
                 let job = jobs
                     .iter()
@@ -632,39 +649,130 @@ impl VisionExtension {
     async fn capture_into(&self, program: &str, source: &Source, job: &str) -> Result<()> {
         // Turns the encoder's reports on when the belt has one.
         let ride = self.belt_of(job, program).await?;
-        let (vision, tool) = (self.vision.clone(), sim_tool(&self.devices));
-        let asked = job.to_string();
-        let sighting = blocking(move || vision.sight(&asked, tool)).await?;
-        let got = self.devices.clock_at(sighting.at);
-        let taken = ride.as_ref().map_or(got, |ride| ride.pictured(got));
-        let travel = match &ride {
-            Some(ride) => self.travel(ride, taken)?,
-            None => 0.0,
+        let tool = sim_tool(&self.devices);
+        let pictures = ride.as_ref().map_or(PictureTrigger::Asked, |r| r.pictures);
+        let sightings = match (pictures, &ride) {
+            (PictureTrigger::Line { .. }, Some(_)) => self.triggered(source, job, tool).await?,
+            (PictureTrigger::Travel { mm }, Some(ride)) => {
+                self.wait_travel(source, ride, mm).await?;
+                vec![self.sight_now(job, tool).await?]
+            }
+            _ => vec![self.sight_now(job, tool).await?],
         };
-        let seen: Vec<Sighted> = sighting
-            .detection
-            .parts
-            .iter()
-            .filter_map(sighted)
-            .collect();
+        // Each picture where the belt had the parts when it was taken.
+        let mut pictured = Vec::with_capacity(sightings.len());
+        for sighting in sightings {
+            let got = self.devices.clock_at(sighting.at);
+            let taken = ride.as_ref().map_or(got, |ride| ride.pictured(got));
+            let travel = match &ride {
+                Some(ride) => self.travel(ride, taken)?,
+                None => 0.0,
+            };
+            pictured.push((sighting, taken, travel));
+        }
         let now = self.devices.clock_s();
         let velocity = self.belt_velocity(&ride, now);
         let mut all = self.tracking.lock();
         let entry = entry(&mut all, source, &ride);
-        // Two programs taking pictures of one belt: an older picture that comes late would
-        // move the parts back.
-        if entry.newest.is_none_or(|newest| taken >= newest) {
-            entry.newest = Some(taken);
-            let table = &mut entry.table;
-            table.observe(&seen, travel, now, Some(&View(sighting.view)));
-            table.frame_id = sighting.detection.frame_id;
-            table.frames += 1;
-            table.pictured_at = Some(now);
-            table.latency_ms = (now - taken) * 1000.0;
-            table.fault.clear();
+        for (sighting, taken, travel) in pictured {
+            let seen: Vec<Sighted> = sighting
+                .detection
+                .parts
+                .iter()
+                .filter_map(sighted)
+                .collect();
+            // Two programs taking pictures of one belt: an older picture that comes late
+            // would move the parts back.
+            if entry.newest.is_none_or(|newest| taken >= newest) {
+                entry.newest = Some(taken);
+                entry.pictured_travel = Some(travel);
+                let table = &mut entry.table;
+                table.observe(&seen, travel, now, Some(&View(sighting.view)));
+                table.frame_id = sighting.detection.frame_id;
+                table.frames += 1;
+                table.pictured_at = Some(now);
+                table.latency_ms = (now - taken) * 1000.0;
+                table.fault.clear();
+            }
+        }
+        if matches!(pictures, PictureTrigger::Line { .. }) {
+            // The camera listened: no picture only means no part passed its sensor.
+            entry.table.pictured_at = Some(now);
+            entry.table.fault.clear();
         }
         let (status, travel) = self.health(entry, &ride, now);
         self.publish(source, entry, status, travel, velocity, now)
+    }
+
+    /// A picture taken now.
+    async fn sight_now(&self, job: &str, tool: Option<[f64; 2]>) -> Result<Sighting> {
+        let (vision, asked) = (self.vision.clone(), job.to_string());
+        blocking(move || vision.sight(&asked, tool)).await
+    }
+
+    /// The pictures the camera's input line fired since the table's last look, oldest
+    /// first. Waits a moment for one when none came.
+    async fn triggered(
+        &self,
+        source: &Source,
+        job: &str,
+        tool: Option<[f64; 2]>,
+    ) -> Result<Vec<Sighting>> {
+        let key = source.key();
+        let until = tokio::time::Instant::now() + TRIGGER_WAIT;
+        loop {
+            let cursor = self
+                .tracking
+                .lock()
+                .tables
+                .get(&key)
+                .map_or_else(TriggerCursor::default, |e| e.cursor);
+            let (vision, asked) = (self.vision.clone(), job.to_string());
+            let (found, cursor) = blocking(move || {
+                let mut cursor = cursor;
+                vision
+                    .sight_triggered(&asked, tool, &mut cursor)
+                    .map(|found| (found, cursor))
+            })
+            .await?;
+            self.tracking
+                .lock()
+                .tables
+                .entry(key.clone())
+                .or_default()
+                .cursor = cursor;
+            if !found.is_empty() || tokio::time::Instant::now() >= until {
+                return Ok(found);
+            }
+            tokio::time::sleep(TRIGGER_LOOK).await;
+        }
+    }
+
+    /// Wait until the belt has run `mm` since the table's newest picture, or
+    /// [`TRAVEL_WAIT_AT_MOST`] when it stands.
+    async fn wait_travel(&self, source: &Source, ride: &BeltRide, mm: f64) -> Result<()> {
+        let key = source.key();
+        let started = tokio::time::Instant::now();
+        loop {
+            let last = self
+                .tracking
+                .lock()
+                .tables
+                .get(&key)
+                .and_then(|e| e.pictured_travel);
+            let Some(last) = last else {
+                return Ok(());
+            };
+            let now = self.devices.clock_s();
+            let left = mm - (self.travel(ride, now)? - last).abs();
+            if left <= 0.0 || started.elapsed() >= TRAVEL_WAIT_AT_MOST {
+                return Ok(());
+            }
+            let v = self.velocity(ride, now);
+            let speed = v[0].hypot(v[1]);
+            let wait = if speed > 1e-6 { left / speed } else { 0.05 };
+            tokio::time::sleep(Duration::from_secs_f64(wait.clamp(0.001, 0.05))).await;
+        }
     }
 
     /// `claimObject(t, #result, owner, minX, maxX, minY, maxY[, type[, leaseMs]])`.
@@ -953,7 +1061,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
         item(
             "captureAndDetect",
             "captureAndDetect(t)",
-            &format!("Take a picture with a vision job and bring the table of its parts up to date: each part gets a number (UID) it keeps while the belt carries it, and may be claimed once two pictures in a row have shown it. The table shows as #<list>.Count, #<list>.0.X, .Y, .A, .UID, .Type, .State … (the job's list name) and #Tracking.<n>.State, .LastCommittedFrameId …. Run it in a loop, in one program only. {T}"),
+            &format!("Take a picture with a vision job and bring the table of its parts up to date: each part gets a number (UID) it keeps while the belt carries it, and may be claimed once two pictures in a row have shown it. The table shows as #<list>.Count, #<list>.0.X, .Y, .A, .UID, .Type, .State … (the job's list name) and #Tracking.<n>.State, .LastCommittedFrameId …. Run it in a loop, in one program only. A job set to take its pictures every so many mm of belt waits for the belt to run that far; one set to take them when a sensor fires takes in every picture since the last call (it waits up to 0.2 s for one). {T}"),
             "LABEL LOOK\ncaptureAndDetect(\"Belt practice\")\ndelay(20)\nJUMP LOOK",
         ),
         item(

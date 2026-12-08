@@ -5,9 +5,13 @@
 
 import type {
   Calibration,
+  CodeKind,
   CameraInfo,
+  CheckResult,
+  CheckUnit,
   CameraSettings,
   CameraSetup,
+  DepthPoint,
   Detection,
   DetectorRun,
   DetectorStart,
@@ -18,11 +22,13 @@ import type {
   ShapeModel,
   TeachBox,
   TeachProposal,
+  Unclear,
   VisionJob,
   VisionPart,
   VisionRegion,
 } from "../types";
 import { db, delay, fail, now, type VisionApi } from "./state";
+import { defaultBin, formatFits, formatNeeds, isDepthCamera, knownChars, suggestFormat, topPart } from "../../panels/vision/model";
 import { applyMatrix, boardCalibration, solved } from "./vision/calib";
 import {
   angleOnScreen,
@@ -32,9 +38,16 @@ import {
   BELT_VELOCITY,
   beltItems,
   beltPicture,
+  CODE_LABELS,
+  renderCodes,
+  renderTexts,
+  TEXT_LABELS,
+  textLineOnScreen,
   renderItems,
   renderScene,
+  sampleOf,
   SCENE,
+  SCRATCH,
   SCENE_ITEMS,
   sizePx,
   toPixel,
@@ -43,8 +56,38 @@ import {
 
 export const SIM_CAMERA = "sim";
 export const SIM_BELT_CAMERA = "sim:belt";
+export const SIM_CODES_CAMERA = "sim:codes";
+export const SIM_TEXT_CAMERA = "sim:text";
+/** The core's glossy and clear practice cameras; the mock draws its practice table on both. */
+export const SIM_SHINY_CAMERA = "sim:shiny";
+export const SIM_CLEAR_CAMERA = "sim:clear";
+/** The core's practice depth camera over a bin: the mock draws its boxes from above. */
+export const SIM_BIN_CAMERA = "sim:bin";
+/** The core's camera on the arm and two cameras side by side over a wide table; the mock draws its practice table on each. */
+export const SIM_ARM_CAMERA = "sim:arm";
+export const SIM_LEFT_CAMERA = "sim:left";
+export const SIM_RIGHT_CAMERA = "sim:right";
+export const ARM_PRACTICE_JOB = "Arm practice";
+export const WIDE_PRACTICE_JOB = "Two cameras practice";
+/** The core's look-alike discs, told apart by the marks pressed into them; the mock draws its practice table. */
+export const SIM_KINDS_CAMERA = "sim:kinds";
+export const KINDS_PRACTICE_JOB = "Kinds practice";
+/** The kinds of the practice discs, as the core's practice names them. */
+const PRACTICE_KINDS = ["Blank", "Dimple", "Ring", "Dot", "Slot"];
+/** The most kinds a part is sorted into. */
+const MAX_KINDS = 12;
+/** The look-alike practice's layout: the mock deals the kinds out anew for each. */
+let kindsLayout = 2;
+/** Where the practice robot stood when the arm camera was calibrated, mm. */
+const PRACTICE_ARM_AT: [number, number, number] = [0, 0, -340];
 export const PRACTICE_JOB = "Practice";
 export const BELT_PRACTICE_JOB = "Belt practice";
+export const CHECKS_PRACTICE_JOB = "Checks practice";
+export const CODES_PRACTICE_JOB = "Codes practice";
+export const TEXT_PRACTICE_JOB = "Text practice";
+export const GLOSSY_PRACTICE_JOB = "Glossy practice";
+export const CLEAR_PRACTICE_JOB = "Clear practice";
+export const BIN_PRACTICE_JOB = "Bin practice";
 /** When the practice belt started (mock clock, ms). */
 const beltStart = now();
 const beltTime = (at: number) => (at - beltStart) / 1000;
@@ -68,7 +111,10 @@ const stores = new Map<string, Store>();
 let frames = 0;
 /** The practice cameras show the chessboard instead of parts. */
 let practiceBoard = false;
-const practiceCamera = (camera: string) => camera === SIM_CAMERA || camera === SIM_BELT_CAMERA;
+const practiceCamera = (camera: string) =>
+  [SIM_CAMERA, SIM_BELT_CAMERA, SIM_CODES_CAMERA, SIM_TEXT_CAMERA, SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA, SIM_ARM_CAMERA, SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA, SIM_KINDS_CAMERA].includes(
+    camera,
+  );
 
 /** The mock's industrial cameras: one ready, one outside the computer's network. */
 export const MOCK_GIGE = "gige:MOCK01";
@@ -102,6 +148,11 @@ function store(): Store {
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/** The vision job with this id, if the project has it. */
+export function mockJobById(id: string): VisionJob | undefined {
+  return store().jobs.find((j) => j.id === id);
+}
+
 function jobOf(job: string): VisionJob {
   const jobs = store().jobs;
   const wanted = job.trim().toLowerCase();
@@ -128,7 +179,7 @@ export function hsv([r8, g8, b8]: [number, number, number]): [number, number, nu
 const luma = ([r, g, b]: [number, number, number]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
 function accepts(finder: Finder, color: [number, number, number]): boolean {
-  if (finder.kind === "external") return false;
+  if (finder.kind === "external" || finder.kind === "code" || finder.kind === "text" || finder.kind === "top") return false;
   // A part found by its outline does not care about colour.
   if (finder.kind === "shape") return true;
   if (finder.kind === "brightness") {
@@ -228,9 +279,96 @@ function pickAt(model: ShapeModel, middle: [number, number], angle: number, scal
   return [middle[0] + dx * c + dy * s, middle[1] - dx * s + dy * c];
 }
 
+// ── checks ──
+
+/**
+ * What the checks of `kind` measure on `found` (lying as `item`), as the core measures them on
+ * pixels: a distance from edge to edge of the part along the line drawn, a likeness of 97 %
+ * where the part is, no hole (the practice parts have none), and the spot of a scratched bar.
+ */
+function checked(kind: VisionPart, found: FoundPart, item: SceneItem, scale: number, calibration: Calibration | undefined): FoundPart {
+  const checks = (kind.checks ?? []).filter((c) => c.enabled);
+  if (checks.length === 0) return found;
+  const mmPerPx = calibration?.fit?.mmPerPx ?? null;
+  const len: CheckUnit = mmPerPx ? "mm" : "px";
+  const size = sizePx(item);
+  const model = kind.finder.kind === "shape" ? kind.model : null;
+  // Sample pixels to frame pixels, as Pose::frame does it.
+  const k = model ? model.pixel * scale : 1;
+  const [mu, mv] = toPixel(item.x, item.y);
+  const turn = model ? ((angleOnScreen(item.angle) - model.angle) * Math.PI) / 180 : 0;
+  const [c, s] = [Math.cos(turn), Math.sin(turn)];
+  const frame = (p: [number, number]): [number, number] => {
+    if (!model) return p;
+    const [dx, dy] = [(p[0] - model.centre[0]) * k, (p[1] - model.centre[1]) * k];
+    return [mu + dx * c + dy * s, mv - dx * s + dy * c];
+  };
+  const corners = (a: VisionRegion): [number, number][] =>
+    [
+      [a.x, a.y],
+      [a.x + a.width, a.y],
+      [a.x + a.width, a.y + a.height],
+      [a.x, a.y + a.height],
+    ].map((p) => frame(p as [number, number]));
+  const whole = model ? model.area : null;
+  const results: CheckResult[] = checks.map((check) => {
+    const out = (value: number | null, unit: CheckUnit, extra: Partial<CheckResult> = {}): CheckResult => {
+      const fail = value == null ? "notFound" : check.min != null && value < check.min ? "low" : check.max != null && value > check.max ? "high" : null;
+      return { check: check.id, name: check.name, value, unit, fail, ...extra };
+    };
+    const mm = (px: number) => round3(mmPerPx ? px * mmPerPx : px);
+    const kd = check.kind;
+    switch (kd.type) {
+      case "width":
+        return out(mm(found.width), len);
+      case "length":
+        return out(mm(found.length), len);
+      case "distance": {
+        if (!model) return out(null, len);
+        // Through the middle, the line meets the part's sides at this length.
+        const [a, b] = [frame(kd.from), frame(kd.to)];
+        const along = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const [ux, uy] = [(b[0] - a[0]) / along, (b[1] - a[1]) / along];
+        const axis = (angleOnScreen(item.angle) * Math.PI) / 180;
+        const cos = Math.abs(ux * Math.cos(axis) - uy * Math.sin(axis));
+        const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
+        const extent = Math.min(cos > 1e-6 ? size.length / cos : Infinity, sin > 1e-6 ? size.width / sin : Infinity);
+        if (!(extent < along)) return out(null, len, { points: [a, b] });
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const ends: [number, number][] = [
+          [mid[0] - (ux * extent) / 2, mid[1] - (uy * extent) / 2],
+          [mid[0] + (ux * extent) / 2, mid[1] + (uy * extent) / 2],
+        ];
+        return out(mm(extent), len, { points: ends });
+      }
+      case "circle":
+        return out(null, len, { points: [frame([kd.area.x + kd.area.width / 2, kd.area.y + kd.area.height / 2])] });
+      case "present":
+        return out(97, "percent", { points: corners(kd.area) });
+      case "learned":
+      case "compare": {
+        // Learned from good parts, it finds the scratch as comparing does.
+        if (kd.type === "learned" && (kd.look?.parts ?? 0) < 2) return { check: check.id, name: check.name, value: null, unit: mmPerPx ? "mm2" : "px2", fail: "notLearned" };
+        const area = kd.area ?? whole;
+        const unit: CheckUnit = mmPerPx ? "mm2" : "px2";
+        // The scratch crosses the part's middle: it counts where the area holds that middle.
+        const middle = model?.centre ?? [0, 0];
+        const holds = !area || (middle[0] >= area.x && middle[0] <= area.x + area.width && middle[1] >= area.y && middle[1] <= area.y + area.height);
+        if (!item.scratched || !holds) return out(0, unit, { points: area ? corners(area) : [], spots: [] });
+        const px2 = (Math.hypot(2 * SCRATCH.half, size.width - 6 / SCENE.mmPerPx) * 0.6) / SCENE.mmPerPx;
+        const value = round3(mmPerPx ? px2 * mmPerPx * mmPerPx : px2);
+        return out(value, unit, { points: area ? corners(area) : [], spots: [[mu, mv, Math.hypot(SCRATCH.half, size.width / 2 - 3 / SCENE.mmPerPx)]] });
+      }
+    }
+  });
+  return { ...found, pass: results.every((r) => r.fail === null), checks: results };
+}
+
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
 /** What the job's camera sees at `at` (mock clock, ms). */
 function itemsOf(job: VisionJob, at: number): readonly SceneItem[] {
-  return job.camera === SIM_BELT_CAMERA ? beltItems(beltTime(at)) : SCENE_ITEMS;
+  return job.camera === SIM_BELT_CAMERA ? beltItems(beltTime(at)) : job.camera === SIM_CODES_CAMERA || job.camera === SIM_TEXT_CAMERA ? [] : SCENE_ITEMS;
 }
 
 /** True when part of `item` is outside the picture: it rides in or out of view. */
@@ -396,6 +534,7 @@ function detected(job: VisionJob, at: number): { found: FoundPart[]; ignored: Ig
 }
 
 function find(job: VisionJob, at: number = now()): FoundPart[] {
+  if (job.bin) return binFound(job);
   if (job.detector) {
     if (!detectorConnected(job)) fail("notConnected", NO_DETECTOR(job));
     return detected(job, at).found;
@@ -411,7 +550,7 @@ function find(job: VisionJob, at: number = now()): FoundPart[] {
   const calibration = store().setups.find((s) => s.camera === job.camera)?.calibration;
   const found: FoundPart[] = [];
   const items = itemsOf(job, at);
-  for (const item of items.filter((i) => !i.touching)) {
+  for (const [index, item] of items.filter((i) => !i.touching).entries()) {
     const [u, v] = toPixel(item.x, item.y);
     if (!inRegion(u, v) || u < 0 || v < 0 || u > SCENE.width || v > SCENE.height) continue;
     const best = job.parts
@@ -420,7 +559,10 @@ function find(job: VisionJob, at: number = now()): FoundPart[] {
       .filter((c): c is FoundPart => c !== null)
       .sort((a, b) => b.score - a.score)[0];
     // A part the edge cuts is never clear: its centre would be off.
-    if (best) found.push(located(cut(item) ? { ...best, unclear: "atEdge" } : best, calibration));
+    if (!best) continue;
+    const part = located(cut(item) ? { ...best, unclear: "atEdge" } : best, calibration);
+    const kind = job.parts.find((p) => p.id === part.part);
+    found.push(sorted(kind, kind && !part.unclear ? checked(kind, part, item, scale, calibration) : part, index));
   }
   // The pair that touches reads as one blob, twice as long as a part.
   const pair = items.filter((i) => i.touching);
@@ -455,6 +597,181 @@ function find(job: VisionJob, at: number = now()): FoundPart[] {
         ),
       );
     }
+  }
+  return [...found, ...codesFound(job, inRegion, calibration), ...textsFound(job, job.parts, inRegion, calibration)];
+}
+
+/**
+ * A part found, given its kind when its part is sorted into trained kinds. The mock sees no
+ * marks: it deals the kinds out by the item's place and the practice layout, and one part in
+ * seven is not sure.
+ */
+function sorted(part: VisionPart | undefined, found: FoundPart, index: number): FoundPart {
+  const kinds = part?.kinds;
+  if (!kinds?.trained || found.unclear) return found;
+  const deal = index + kindsLayout;
+  if (deal % 7 === 6) return { ...found, unclear: "kind", kindScore: 0.5 };
+  return { ...found, kind: kinds.names[deal % kinds.names.length], kindScore: 1 };
+}
+
+/** Checks the kinds of a part as the core does: names trimmed and once, examples of named kinds only. */
+function checkKinds(part: VisionPart) {
+  const kinds = part.kinds;
+  if (!kinds) return;
+  if (part.finder.kind === "code" || part.finder.kind === "text" || part.finder.kind === "top")
+    fail("invalidArgument", `Part "${part.name}" is a code, a line of text or a part in a bin: it is not sorted into kinds.`);
+  const names: string[] = [];
+  for (const name of kinds.names.map((n) => n.trim())) if (name && !names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name);
+  if (names.length > MAX_KINDS) fail("invalidArgument", `A part is sorted into at most ${MAX_KINDS} kinds.`);
+  const before = kinds.samples.length;
+  kinds.samples = kinds.samples.flatMap((s) => {
+    const name = names.find((n) => n.toLowerCase() === s.kind.trim().toLowerCase());
+    return name ? [{ ...s, kind: name }] : [];
+  });
+  if (kinds.trained && (kinds.trained.samples !== kinds.samples.length || before !== kinds.samples.length)) kinds.trained = null;
+  kinds.minAgree = Number.isFinite(kinds.minAgree) ? Math.min(1, Math.max(0.5, kinds.minAgree)) : 0.66;
+  kinds.names = names;
+  if (!names.length) part.kinds = null;
+}
+
+/** Trains a part's kinds: two kinds or more, two examples of each. The mock's are always told apart. */
+function trainKinds(part: VisionPart): VisionPart {
+  const kinds = part.kinds;
+  if (!kinds) fail("invalidArgument", `Part "${part.name}" has no kinds: name them first.`);
+  for (const name of kinds.names) {
+    const n = kinds.samples.filter((s) => s.kind === name).length;
+    if (n < 2) fail("invalidArgument", `Give at least two examples of “${name}” (it has ${n}).`);
+  }
+  if (kinds.names.length < 2) fail("invalidArgument", "Name two kinds or more to tell apart.");
+  const trained = { mean: [], scale: [], usual: 0.1, error: 0, samples: kinds.samples.length, trainedMs: now() };
+  return { ...part, kinds: { ...kinds, trained } };
+}
+
+/**
+ * The look-alike practice: the practice table on its own camera, the red discs sorted into
+ * the core's five kinds, examples named and trained.
+ */
+function practiceKinds(): VisionJob {
+  const base = practiceJob(false);
+  calibratePractice(SIM_KINDS_CAMERA);
+  const existing = store().jobs.find((j) => j.name === KINDS_PRACTICE_JOB);
+  const samples = Array.from({ length: 24 }, (_, n) => ({ kind: PRACTICE_KINDS[n % PRACTICE_KINDS.length], features: [] }));
+  const parts = base.parts.map((p, n) =>
+    n === 0 ? trainKinds({ ...p, kinds: { names: [...PRACTICE_KINDS], samples, trained: null, minAgree: 0.66 } }) : { ...p, enabled: false },
+  );
+  return saveJob({ ...base, id: existing?.id ?? "", name: KINDS_PRACTICE_JOB, camera: SIM_KINDS_CAMERA, parts, output: { ...base.output, list: "Kinds" } });
+}
+
+/** Whether `part` reads `text`: its format fits and it knows every character. */
+const reads = (part: VisionPart, text: string) =>
+  part.finder.kind === "text" && formatFits(part.finder.format, text) && [...text].every((c) => c === " " || knownChars(part).includes(c));
+
+/**
+ * The lines the text practice camera shows, read by `parts`: each line by every text part
+ * whose format fits it and that knows its characters, as the core does. A scratched line and
+ * a line never printed are not read. The mock knows what it printed.
+ */
+function textsFound(
+  job: VisionJob,
+  parts: readonly VisionPart[],
+  inRegion: (u: number, v: number) => boolean,
+  calibration: Calibration | undefined,
+): FoundPart[] {
+  const readers = parts.filter((p) => p.enabled && p.finder.kind === "text");
+  if (job.camera !== SIM_TEXT_CAMERA || !readers.length) return [];
+  const found: FoundPart[] = [];
+  for (const label of TEXT_LABELS) {
+    label.lines.forEach((text, n) => {
+      if (!text || (n === 1 && label.scratched)) return;
+      const line = textLineOnScreen(label, n);
+      if (!inRegion(line.u, line.v)) return;
+      const a = (line.turn * Math.PI) / 180;
+      const [along, across] = [line.length + 0.2 * line.height, 1.2 * line.height];
+      const corner = (s: number, t: number): [number, number] => [
+        round1(line.u + (s * Math.cos(a) * along) / 2 + (t * Math.sin(a) * across) / 2),
+        round1(line.v - (s * Math.sin(a) * along) / 2 + (t * Math.cos(a) * across) / 2),
+      ];
+      for (const part of readers.filter((p) => reads(p, text))) {
+        found.push(
+          located(
+            {
+              part: part.id,
+              name: part.name,
+              u: round1(line.u),
+              v: round1(line.v),
+              width: across,
+              length: along,
+              angle: fold(line.turn, 360),
+              anglePeriod: 360,
+              score: 0.93,
+              unclear: null,
+              x: null,
+              y: null,
+              widthMm: null,
+              lengthMm: null,
+              angleRobot: null,
+              text,
+              code: null,
+              corners: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)],
+            },
+            calibration,
+          ),
+        );
+      }
+    });
+  }
+  return found;
+}
+
+/**
+ * The labels the codes practice camera shows, read by the job's code parts: each label by the
+ * first part of its kind, as the core does. The mock knows what it printed.
+ */
+function codesFound(
+  job: VisionJob,
+  inRegion: (u: number, v: number) => boolean,
+  calibration: Calibration | undefined,
+): FoundPart[] {
+  const readers = job.parts.filter((p) => p.enabled && p.finder.kind === "code");
+  if (job.camera !== SIM_CODES_CAMERA || !readers.length) return [];
+  const found: FoundPart[] = [];
+  for (const label of CODE_LABELS) {
+    const part = readers.find((p) => p.finder.kind === "code" && p.finder.kinds.includes(label.kind));
+    const [u, v] = toPixel(label.x, label.y);
+    if (!part || !inRegion(u, v)) continue;
+    const turn = angleOnScreen(label.angle);
+    const a = (turn * Math.PI) / 180;
+    const [along, across] = [label.along / SCENE.mmPerPx, label.across / SCENE.mmPerPx];
+    // Along the way it reads, and down from its top (screen v grows downwards).
+    const corner = (s: number, t: number): [number, number] => [
+      round1(u + (s * Math.cos(a) * along) / 2 + (t * Math.sin(a) * across) / 2),
+      round1(v - (s * Math.sin(a) * along) / 2 + (t * Math.cos(a) * across) / 2),
+    ];
+    found.push(
+      located(
+        {
+          part: part.id,
+          name: part.name,
+          u,
+          v,
+          width: Math.min(along, across),
+          length: Math.max(along, across),
+          angle: fold(turn, 360),
+          anglePeriod: 360,
+          score: 1,
+          unclear: null,
+          x: null,
+          y: null,
+          widthMm: null,
+          lengthMm: null,
+          angleRobot: null,
+          text: label.text,
+          code: label.kind,
+          corners: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)],
+        },
+        calibration,
+      ),
+    );
   }
   return found;
 }
@@ -509,7 +826,12 @@ function onlyNew(key: string, parts: FoundPart[], velocity: [number, number], t:
 export function mockDetect(name: string, list?: string | null): MockDetection {
   const job = jobOf(name);
   const camera = cameraOf(job);
-  if (!store().setups.find((s) => s.camera === camera)?.calibration.fit) {
+  if (job.bin && !job.bin.fit)
+    fail(
+      "invalidArgument",
+      `The depth camera of vision job "${job.name}" is not calibrated: touch three points or more with the tool in step Calibration.`,
+    );
+  if (!job.bin && !store().setups.find((s) => s.camera === camera)?.calibration.fit) {
     fail(
       "invalidArgument",
       `The camera of vision job "${job.name}" is not calibrated, so it cannot give robot positions. Open Vision, step Calibration.`,
@@ -529,6 +851,8 @@ export function mockDetect(name: string, list?: string | null): MockDetection {
         return f.y ?? 0;
       case "largest":
         return -(f.width * f.length);
+      case "highest":
+        return -(f.z ?? 0);
       default:
         return Math.hypot(f.x ?? 0, f.y ?? 0);
     }
@@ -568,9 +892,48 @@ function saveJob(input: VisionJob): VisionJob {
   if (!/^[A-Za-z0-9_]+$/.test(job.output.list)) {
     fail("invalidArgument", "The list name can only have letters, digits and _ (programs read it as #VisionLists.<name>).");
   }
+  const pictures = job.belt?.pictures;
+  if (pictures?.kind === "travel" && !(pictures.mm >= 1 && pictures.mm <= 10000))
+    fail("invalidArgument", "Give the belt travel between two pictures, from 1 to 10000 mm.");
+  if (pictures?.kind === "line") {
+    if (pictures.line > 15 || (pictures.strobe ?? 0) > 15) fail("invalidArgument", "A camera's lines are numbered from 0 to 15 (Line0, Line1 …).");
+    if (pictures.strobe === pictures.line) fail("invalidArgument", "The strobe needs an output line of its own, not the trigger's input line.");
+    const camera = job.camera ?? "";
+    if (camera && !camera.startsWith("gige:") && !camera.startsWith("u3v:") && camera !== SIM_BELT_CAMERA)
+      fail(
+        "invalidArgument",
+        'Only an industrial camera has an input line to take pictures on a trigger (the practice belt has a simulated sensor). Choose "When a program asks" or "Every … mm of belt" for this camera.',
+      );
+  }
+  // Other cameras: each once, not its own, only for parts that stay put.
+  const more = [...new Set((job.moreCameras ?? []).map((c) => c.trim()).filter((c) => c && c !== job.camera))];
+  if (more.length > 3) fail("invalidArgument", "A job takes at most 3 more cameras.");
+  if (more.length && job.belt) fail("invalidArgument", "A job on a belt follows the pictures of one camera: make one job for each camera.");
+  if (more.length && (job.bin || more.some(isDepthCamera)))
+    fail("invalidArgument", "Picking from a bin uses one depth camera: more cameras are for pictures.");
+  if (more.length) job.moreCameras = more;
+  else delete job.moreCameras;
   if (job.detector?.url != null) {
     const url = job.detector.url.trim();
     job.detector.url = url ? normalizeDetectorUrl(url) : null;
+  }
+  if (job.bin) {
+    const bin = job.bin;
+    if (job.camera && !isDepthCamera(job.camera))
+      fail("invalidArgument", "Picking from a bin needs a depth camera: the practice bin, a depth picture file or a 3D camera (step Image).");
+    if (job.camera?.startsWith("depth:") && !bin.lens)
+      fail("invalidArgument", "A depth picture file needs the depth camera's lens: fx, fy, cx and cy (pixels) and the mm in one unit.");
+    if (!(bin.width > 0 && bin.length > 0)) fail("invalidArgument", "Give the inside of the bin: its width and length, more than 0 mm.");
+    if (!(bin.topZ > bin.floorZ)) fail("invalidArgument", "The top of the bin's walls is above its floor: give a higher Z for the top.");
+    // The mock does not fit: three points or more give a calibration a little off.
+    bin.fit = bin.points.length >= 3 ? { rotation: [[1, 0, 0], [0, -1, 0], [0, 0, -1]], translation: [0, 0, 60], rmsMm: 0.04 * bin.points.length } : null;
+    for (const part of job.parts) {
+      if (part.finder.kind !== "top") fail("invalidArgument", `Part "${part.name}": the parts of a bin job are found on top of the pile, by the size of their top.`);
+      if (!part.sizeMm || !(part.sizeMm[0] > 0 && part.sizeMm[1] > 0))
+        fail("invalidArgument", `Part "${part.name}" is found on top of a pile: give the size of its top in mm.`);
+    }
+  } else if (job.parts.some((p) => p.finder.kind === "top")) {
+    fail("invalidArgument", "A part found on top of a pile needs a bin: choose a depth camera in step Image.");
   }
   const ids = new Set<number>();
   for (const part of job.parts) {
@@ -584,12 +947,30 @@ function saveJob(input: VisionJob): VisionJob {
           ? `Part "${part.name}" is found by an external detector, but the job has none. Choose "External detector" for the job, or find the part by colour or brightness.`
           : `Part "${part.name}" is found by colour or brightness, but the job's parts are found by its external detector. A job finds its parts one way: make a second job on the same camera for the other way.`,
       );
+    if (part.finder.kind === "code") {
+      if (!part.finder.kinds.length) fail("invalidArgument", `Part "${part.name}": choose at least one kind of code to read.`);
+      if (part.checks?.length) fail("invalidArgument", `Part "${part.name}": a code is read, not checked.`);
+      checkKinds(part);
+      continue;
+    }
+    if (part.finder.kind === "text") {
+      if (!part.font?.glyphs.length) fail("invalidArgument", `Part "${part.name}" reads text but no characters were taught: draw a box round a line of text in step Parts and type what it says.`);
+      const missing = formatNeeds(part.finder.format).filter((c) => !knownChars(part).includes(c));
+      if (missing.length)
+        fail("invalidArgument", `Part "${part.name}": the format needs ${missing.map((c) => `"${c}"`).join(", ")}, not taught yet. Teach a sample that shows it, or change the format.`);
+      if (!(part.finder.minScore >= 0.3 && part.finder.minScore <= 1)) fail("invalidArgument", `Part "${part.name}": how alike each character must be is 30 to 100 %.`);
+      if (part.checks?.length) fail("invalidArgument", `Part "${part.name}": text is read, not checked.`);
+      checkKinds(part);
+      continue;
+    }
     if (part.finder.kind === "external") {
       const type = part.finder.type;
       if (part.enabled && job.parts.some((p) => p !== part && p.enabled && p.finder.kind === "external" && p.finder.type === type))
         fail("invalidArgument", `Two parts use type ${type} of the external detector: give each part its own type.`);
+      checkKinds(part);
       continue;
     }
+    checkKinds(part);
     if (!(part.width > 0 && part.length > 0)) fail("invalidArgument", `Part "${part.name}" has no size.`);
     if (part.width > part.length) [part.width, part.length] = [part.length, part.width];
     part.tolerance = Math.min(0.95, Math.max(0.02, part.tolerance));
@@ -669,6 +1050,7 @@ function outlineOf(item: SceneItem, ignore: readonly VisionRegion[]): [number, n
 }
 
 function teach(job: VisionJob, box: TeachBox): TeachProposal {
+  if (box.by === "text") return teachText(job, box);
   if (box.width < 6 || box.height < 6) fail("invalidArgument", "Draw a box around one part: this box is too small.");
   const [cu, cv] = [box.x + box.width / 2, box.y + box.height / 2];
   const inside = itemsOf(job, now())
@@ -706,7 +1088,7 @@ function teach(job: VisionJob, box: TeachBox): TeachProposal {
   return { part, found, quality: found > 0 ? "good" : "poor" };
 }
 
-/** The sample taught by its outline, as the core does it; the mock keeps no picture of it. */
+/** The sample taught by its outline, as the core does it, with a grey picture of it where there is a canvas. */
 function teachShape(
   job: VisionJob,
   box: TeachBox,
@@ -722,7 +1104,7 @@ function teachShape(
   const turns = turnsOf(item);
   const angle = turns === 0 ? 0 : fold(angleOnScreen(item.angle));
   const model: ShapeModel = {
-    sample: "",
+    sample: sampleOf(box),
     pixel: 1 / scale,
     area: { x: 0, y: 0, width: box.width, height: box.height },
     ignore: ignore.map((r) => ({ ...r, x: r.x - box.x, y: r.y - box.y })),
@@ -746,6 +1128,11 @@ function teachShape(
 }
 
 function practice(belt: boolean): VisionJob {
+  return saveJob(practiceJob(belt));
+}
+
+/** The practice job, not saved yet. */
+function practiceJob(belt: boolean): VisionJob {
   const name = belt ? BELT_PRACTICE_JOB : PRACTICE_JOB;
   const camera = belt ? SIM_BELT_CAMERA : SIM_CAMERA;
   const existing = store().jobs.find((j) => j.name === name);
@@ -769,6 +1156,17 @@ function practice(belt: boolean): VisionJob {
     const proposal = teach(job, { x: u - half, y: v - half, width: 2 * half, height: 2 * half });
     job.parts.push({ ...proposal.part, name: item.name });
   }
+  calibratePractice(camera);
+  if (belt) {
+    job.camera = camera;
+    job.belt = { velocity: [...BELT_VELOCITY], encoder: null, encoderScale: 1 };
+    job.output = { list: "BeltParts", order: "firstToLeave", maxParts: null };
+  }
+  return job;
+}
+
+/** Calibrates a practice camera on four marks of the table, as the core's practice does. */
+function calibratePractice(camera: string) {
   const corners: [number, number][] = [
     [-60, -40],
     [60, -40],
@@ -784,13 +1182,307 @@ function practice(belt: boolean): VisionJob {
     fit: null,
     updatedMs: null,
   });
-  if (belt) {
-    job.camera = camera;
-    job.belt = { velocity: [...BELT_VELOCITY], encoder: null, encoderScale: 1 };
-    job.output = { list: "BeltParts", order: "firstToLeave", maxParts: null };
-  }
+}
+
+/**
+ * The checking practice: the blue bar taught by its shape, its length, one end and its surface
+ * checked. One of the three bars is scratched and fails its surface check.
+ */
+function practiceChecks(): VisionJob {
+  calibratePractice(SIM_CAMERA);
+  const existing = store().jobs.find((j) => j.name === CHECKS_PRACTICE_JOB);
+  const job: VisionJob = {
+    id: existing?.id ?? "",
+    name: CHECKS_PRACTICE_JOB,
+    camera: SIM_CAMERA,
+    imageSize: [SCENE.width, SCENE.height],
+    region: null,
+    parts: [],
+    output: { list: "Bars", order: "nearestRobot", maxParts: null },
+    belt: null,
+  };
+  const item = SCENE_ITEMS.find((i) => i.name === "Blue bar" && !i.scratched)!;
+  const [u, v] = toPixel(item.x, item.y);
+  const half = sizePx(item).length / 2 + 12;
+  const proposal = teach(job, { x: u - half, y: v - half, width: 2 * half, height: 2 * half, by: "shape" });
+  const model = proposal.part.model!;
+  const size = sizePx(item);
+  // Sample pixels along the bar and across it.
+  const a = (model.angle * Math.PI) / 180;
+  const at = (along: number, across: number): [number, number] => [
+    round1(model.centre[0] + along * Math.cos(a) + across * Math.sin(a)),
+    round1(model.centre[1] - along * Math.sin(a) + across * Math.cos(a)),
+  ];
+  const end = at(size.length / 2 - 14, 0);
+  const lengthMm = size.length * SCENE.mmPerPx;
+  job.parts.push({
+    ...proposal.part,
+    name: "Blue bar",
+    finder: { kind: "shape", minScore: 0.6 },
+    checks: [
+      { id: 1, name: "Length", kind: { type: "distance", from: at(-size.length / 2 - 12, 0), to: at(size.length / 2 + 12, 0) }, min: lengthMm - 0.5, max: lengthMm + 0.5, enabled: true },
+      { id: 2, name: "End", kind: { type: "present", area: { x: end[0] - 10, y: end[1] - 10, width: 20, height: 20 } }, min: 70, max: null, enabled: true },
+      { id: 3, name: "Surface", kind: { type: "compare", area: null, threshold: 40 }, min: null, max: 1, enabled: true },
+    ],
+  });
   return saveJob(job);
 }
+
+/** A line of text taught from a box round it, as the core does: a new part reading its format, or more characters for `box.part`. */
+function teachText(job: VisionJob, box: TeachBox): TeachProposal {
+  const text = (box.text ?? "").trim();
+  if (!text) fail("invalidArgument", "Type what the line in the box says.");
+  if (box.width < 12 || box.height < 8) fail("invalidArgument", "Draw a box around one line of text: this box is too small.");
+  const inBox = (u: number, v: number) => u >= box.x && u <= box.x + box.width && v >= box.y && v <= box.y + box.height;
+  const lines =
+    job.camera === SIM_TEXT_CAMERA
+      ? TEXT_LABELS.flatMap((label) => label.lines.map((line, n) => ({ line, at: textLineOnScreen(label, n), scratched: n === 1 && label.scratched })))
+          .filter((l) => l.line && inBox(l.at.u, l.at.v))
+      : [];
+  if (!lines.length) fail("invalidArgument", "No text in the box.");
+  if (lines.length > 1) fail("invalidArgument", `${lines.length} lines were found in the box: draw it round one line, with nothing else in it.`);
+  const [{ line, at, scratched }] = lines;
+  if (scratched) fail("invalidArgument", "This line is too damaged to learn from: draw the box round a clean one.");
+  const wanted = [...text].filter((c) => c !== " ");
+  const has = [...line].filter((c) => c !== " ");
+  if (wanted.join("") !== has.join(""))
+    fail("invalidArgument", `${has.length} characters were found in the box, the text has ${wanted.length}: draw the box round one line, with nothing else in it, and type exactly what it says.`);
+  const scale = job.imageSize ? SCENE.width / job.imageSize[0] : 1;
+  const existing = box.part != null ? job.parts.find((p) => p.id === box.part && p.finder.kind === "text") : undefined;
+  if (box.part != null && !existing) fail("invalidArgument", "That part does not read text.");
+  const id = existing?.id ?? Math.max(0, ...job.parts.map((p) => p.id)) + 1;
+  const glyphs = [...(existing?.font?.glyphs ?? [])];
+  for (const ch of new Set(wanted)) if (!glyphs.some((g) => g.ch === ch)) glyphs.push({ ch, cells: "8".repeat(12 * 16) });
+  const part: VisionPart = {
+    ...(existing ?? {
+      id,
+      name: `Text ${id}`,
+      color: COLORS[(id - 1) % COLORS.length],
+      finder: { kind: "text", format: suggestFormat(text), minScore: 0.75 },
+      shape: "any",
+      tolerance: 0.25,
+      sizeMm: null,
+      enabled: true,
+    }),
+    width: at.height / scale,
+    length: Math.max(box.width, box.height) / scale,
+    font: { height: at.height / scale, dark: true, glyphs },
+  };
+  const found = textsFound(job, [part], () => true, undefined).length;
+  return { part, found, quality: found > 0 ? "good" : "poor" };
+}
+
+/** The text practice: the labels camera, one part reading lot numbers and one reading dates, from one font. */
+function practiceText(): VisionJob {
+  calibratePractice(SIM_TEXT_CAMERA);
+  const existing = store().jobs.find((j) => j.name === TEXT_PRACTICE_JOB);
+  const height = (7 * 0.75) / SCENE.mmPerPx;
+  const glyphs = [..."LOT4471-BEXP20273185629AC"]
+    .filter((c, i, all) => all.indexOf(c) === i)
+    .map((ch) => ({ ch, cells: "8".repeat(12 * 16) }));
+  const reader = (id: number, name: string, color: string, format: string): VisionPart => ({
+    id,
+    name,
+    color,
+    finder: { kind: "text", format, minScore: 0.75 },
+    shape: "any",
+    width: height,
+    length: 0,
+    tolerance: 0.25,
+    sizeMm: null,
+    enabled: true,
+    font: { height, dark: true, glyphs },
+  });
+  return saveJob({
+    id: existing?.id ?? "",
+    name: TEXT_PRACTICE_JOB,
+    camera: SIM_TEXT_CAMERA,
+    imageSize: [SCENE.width, SCENE.height],
+    region: null,
+    parts: [reader(1, "Lot", "#22c55e", "LOT 9999-A"), reader(2, "Expiry", "#3b82f6", "EXP 9999-99-99")],
+    output: { list: "Labels", order: "nearestRobot", maxParts: null },
+    belt: null,
+  });
+}
+
+/** The codes practice: the labels camera, one part for square codes and one for barcodes. */
+function practiceCodes(): VisionJob {
+  calibratePractice(SIM_CODES_CAMERA);
+  const existing = store().jobs.find((j) => j.name === CODES_PRACTICE_JOB);
+  const reader = (id: number, name: string, color: string, kinds: CodeKind[]): VisionPart => ({
+    id,
+    name,
+    color,
+    finder: { kind: "code", kinds },
+    shape: "any",
+    width: 0,
+    length: 0,
+    tolerance: 0.25,
+    sizeMm: null,
+    enabled: true,
+  });
+  return saveJob({
+    id: existing?.id ?? "",
+    name: CODES_PRACTICE_JOB,
+    camera: SIM_CODES_CAMERA,
+    imageSize: [SCENE.width, SCENE.height],
+    region: null,
+    parts: [
+      reader(1, "Square codes", "#22c55e", ["qr", "dataMatrix"]),
+      reader(2, "Barcodes", "#3b82f6", ["code128", "ean13", "upcA", "code39"]),
+    ],
+    output: { list: "Codes", order: "nearestRobot", maxParts: null },
+    belt: null,
+  });
+}
+
+/** The boxes of the mock's practice bin: where they lie, their top, and why one may not be taken. */
+const MOCK_PILE: { x: number; y: number; z: number; angle: number; tilt?: number; lean?: number; unclear?: Unclear }[] = [
+  { x: -14, y: 41, z: -355, angle: -74 },
+  { x: -63, y: -21, z: -355, angle: -25 },
+  { x: -58.5, y: 15, z: -370, angle: -24 },
+  { x: 57.5, y: -3, z: -370, angle: -7 },
+  { x: 14, y: -13.5, z: -385, angle: 26 },
+  { x: -22, y: -48, z: -385, angle: 64 },
+  { x: 35, y: 53, z: -385, angle: -6 },
+  { x: 79, y: -54, z: -385, angle: 55 },
+  { x: -51, y: -28, z: -370, angle: 73, unclear: "covered" },
+  { x: 60, y: 19, z: -385, angle: -8, unclear: "covered" },
+  { x: 95, y: 30, z: -377, angle: 90, tilt: 34, lean: -90 },
+];
+const BIN_BOX = [40, 25];
+
+/** The mock's practice bin as the depth camera shows it: higher boxes lighter. */
+function binPicture(): SceneItem[] {
+  const shade = (z: number): [number, number, number] => {
+    const t = Math.min(1, Math.max(0, (z + 400) / 50));
+    return [Math.round(30 + 200 * t), Math.round(90 + 140 * t), Math.round(140 - 40 * t)];
+  };
+  const wall = (x: number, y: number, l: number, w: number): SceneItem => ({
+    name: "Wall",
+    shape: { kind: "bar", length: l, width: w },
+    x,
+    y,
+    angle: 0,
+    color: [240, 236, 120],
+    touching: false,
+  });
+  return [
+    wall(0, 83, 232, 6),
+    wall(0, -83, 232, 6),
+    wall(113, 0, 6, 172),
+    wall(-113, 0, 6, 172),
+    ...[...MOCK_PILE]
+      .sort((a, b) => a.z - b.z)
+      .map((b) => ({
+        name: "Box",
+        shape: { kind: "bar" as const, length: BIN_BOX[0], width: BIN_BOX[1] },
+        x: b.x,
+        y: b.y,
+        angle: b.angle,
+        color: shade(b.z),
+        touching: false,
+      })),
+  ];
+}
+
+/** The parts the mock's bin job finds: the boxes on top, highest first. */
+function binFound(job: VisionJob): FoundPart[] {
+  const part = job.parts.find((p) => p.enabled && p.finder.kind === "top");
+  if (!part || !job.bin) return [];
+  const calibrated = job.bin.fit !== null;
+  return [...MOCK_PILE]
+    .map((b) => {
+      const tilt = b.tilt ?? 0;
+      const steep = job.bin?.maxTilt != null && tilt > job.bin.maxTilt;
+      return { ...b, tilt, unclear: b.unclear ?? (steep ? ("tilted" as const) : undefined) };
+    })
+    .sort((a, b) => Number(Boolean(a.unclear)) - Number(Boolean(b.unclear)) || b.z - a.z)
+    .map((b) => {
+      const [u, v] = toPixel(b.x, b.y);
+      return {
+        part: part.id,
+        name: part.name,
+        u,
+        v,
+        width: BIN_BOX[1] / SCENE.mmPerPx,
+        length: BIN_BOX[0] / SCENE.mmPerPx,
+        angle: fold(angleOnScreen(b.angle)),
+        anglePeriod: 180,
+        score: 0.97,
+        unclear: b.unclear ?? null,
+        x: calibrated ? b.x : null,
+        y: calibrated ? b.y : null,
+        z: calibrated ? b.z : null,
+        tilt: b.tilt,
+        lean: b.lean ?? 0,
+        widthMm: calibrated ? BIN_BOX[1] : null,
+        lengthMm: calibrated ? BIN_BOX[0] : null,
+        angleRobot: calibrated ? b.angle : null,
+      };
+    });
+}
+
+/** The bin practice: the mock's bin, its boxes found by the size of their top, the depth camera calibrated. */
+function practiceBin(): VisionJob {
+  const existing = store().jobs.find((j) => j.name === BIN_PRACTICE_JOB);
+  // Spots on the bin's floor near its corners, inside the mock's picture (the core touches the rim).
+  const corner = (x: number, y: number): DepthPoint => ({
+    pixel: toPixel(x, y),
+    camera: [x, -y, 460],
+    robot: [x, y, -400],
+  });
+  return saveJob({
+    id: existing?.id ?? "",
+    name: BIN_PRACTICE_JOB,
+    camera: SIM_BIN_CAMERA,
+    imageSize: [SCENE.width, SCENE.height],
+    region: null,
+    parts: [{ ...topPart(1, "Box", "#f59e0b"), sizeMm: [25, 40] }],
+    output: { list: "Bin", order: "highest", maxParts: null },
+    belt: null,
+    bin: { ...defaultBin(), width: 160, length: 220, maxTilt: 30, points: [corner(-90, -60), corner(90, -60), corner(90, 60), corner(-90, 60)] },
+  });
+}
+
+/**
+ * The shiny and clear practice: the practice parts with their glare left out, and on a
+ * backlight. The mock draws its plain practice table for both; the core draws reflections
+ * and clear parts. Gives back the glossy job.
+ */
+function practiceShiny(): VisionJob {
+  const base = practiceJob(false);
+  const make = (name: string, camera: string, list: string, light: { glare: boolean; backlight: boolean }) => {
+    calibratePractice(camera);
+    const existing = store().jobs.find((j) => j.name === name);
+    return saveJob({ ...base, id: existing?.id ?? "", name, camera, light, output: { ...base.output, list } });
+  };
+  const glossy = make(GLOSSY_PRACTICE_JOB, SIM_SHINY_CAMERA, "Glossy", { glare: true, backlight: false });
+  make(CLEAR_PRACTICE_JOB, SIM_CLEAR_CAMERA, "Clear", { glare: false, backlight: true });
+  return glossy;
+}
+
+/**
+ * The wide table practice: a job on the camera on the arm (calibrated with the robot at
+ * Z −340) and one on two cameras side by side. The mock draws its practice table on each
+ * camera; the core draws the wide table and lists a part two cameras see once. Gives back
+ * the arm job.
+ */
+function practiceWide(): VisionJob {
+  const base = practiceJob(false);
+  const make = (name: string, camera: string, list: string, more: string[]) => {
+    const existing = store().jobs.find((j) => j.name === name);
+    return saveJob({ ...base, id: existing?.id ?? "", name, camera, moreCameras: more, output: { ...base.output, list } });
+  };
+  for (const camera of [SIM_ARM_CAMERA, SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA]) calibratePractice(camera);
+  const setup = store().setups.find((s) => s.camera === SIM_ARM_CAMERA);
+  if (setup) setup.calibration.onArm = [...PRACTICE_ARM_AT];
+  const arm = make(ARM_PRACTICE_JOB, SIM_ARM_CAMERA, "ArmParts", []);
+  make(WIDE_PRACTICE_JOB, SIM_LEFT_CAMERA, "WideParts", [SIM_RIGHT_CAMERA]);
+  return arm;
+}
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
 
 export const visionMock: VisionApi = {
   visionState: async () => {
@@ -798,6 +1490,15 @@ export const visionMock: VisionApi = {
     const cameras: CameraInfo[] = [
       { id: SIM_CAMERA, name: "Practice camera", kind: "simulated" },
       { id: SIM_BELT_CAMERA, name: "Practice belt", kind: "simulated" },
+      { id: SIM_CODES_CAMERA, name: "Practice codes", kind: "simulated" },
+      { id: SIM_TEXT_CAMERA, name: "Practice text", kind: "simulated" },
+      { id: SIM_SHINY_CAMERA, name: "Practice glossy", kind: "simulated" },
+      { id: SIM_CLEAR_CAMERA, name: "Practice clear", kind: "simulated" },
+      { id: SIM_BIN_CAMERA, name: "Practice bin (3D)", kind: "simulated" },
+      { id: SIM_ARM_CAMERA, name: "Practice on the arm", kind: "simulated" },
+      { id: SIM_LEFT_CAMERA, name: "Practice wide, left", kind: "simulated" },
+      { id: SIM_RIGHT_CAMERA, name: "Practice wide, right", kind: "simulated" },
+      { id: SIM_KINDS_CAMERA, name: "Practice look-alikes", kind: "simulated" },
     ];
     cameras.push(...industrial);
     for (const job of s.jobs) {
@@ -858,7 +1559,7 @@ export const visionMock: VisionApi = {
         `Camera ${away.name} has address ${away.address}, outside this computer's network ${away.offNetwork}. Give it an address in the camera list (Vision, step Image).`,
       );
     if (!job.imageSize) job.imageSize = [SCENE.width, SCENE.height];
-    const calibrated = Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
+    const calibrated = job.bin ? job.bin.fit !== null : Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
     const at = now();
     const board = practiceBoard && practiceCamera(camera);
     const picture =
@@ -868,6 +1569,12 @@ export const visionMock: VisionApi = {
           ? renderBoard(tool(), options?.maxWidth)
           : camera === SIM_BELT_CAMERA
           ? renderItems(beltPicture(beltTime(at)), tool(), options?.maxWidth)
+          : camera === SIM_CODES_CAMERA
+          ? renderCodes(tool(), options?.maxWidth)
+          : camera === SIM_TEXT_CAMERA
+          ? renderTexts(tool(), options?.maxWidth)
+          : camera === SIM_BIN_CAMERA
+          ? renderItems(binPicture(), null, options?.maxWidth)
           : renderScene(tool(), options?.maxWidth);
     const looking = options?.detect !== false && !board;
     // The panel still shows the picture when the detector cannot answer.
@@ -899,14 +1606,78 @@ export const visionMock: VisionApi = {
   visionBeltPosition: async (name) => beltRun(jobOf(name), now()),
   visionTeach: async (name, sample) => {
     await delay(30);
+    if (jobOf(name).bin) fail("invalidArgument", "The parts of this job are in a bin: give the size of a part's top in step Parts instead of drawing a sample.");
     return teach(jobOf(name), sample);
+  },
+  visionLearnCheck: async (name, partId, checkId, at) => {
+    await delay(30);
+    const job = jobOf(name);
+    const part = job.parts.find((p) => p.id === partId);
+    if (!part) fail("notFound", `part ${partId} of vision job "${job.name}"`);
+    const check = part.checks?.find((c) => c.id === checkId);
+    if (part.finder.kind !== "shape" || !check || check.kind.type !== "learned")
+      fail("invalidArgument", `Part "${part.name}" has no check learned from good parts with number ${checkId}.`);
+    const kind = check.kind;
+    const seen = find(job).filter((f) => f.part === partId && !f.unclear);
+    const picked = at ? seen.filter((f) => Math.hypot(f.u - at[0], f.v - at[1]) <= Math.max(8, Math.hypot(f.width, f.length) / 2)).slice(0, 1) : seen;
+    if (!picked.length)
+      fail("invalidArgument", at ? `No "${part.name}" was found there: click the middle of a good one found whole on the picture.` : `No "${part.name}" was found whole on the picture: put a good one under the camera and take a picture.`);
+    const look = { parts: (kind.look?.parts ?? 0) + picked.length, mean: kind.look?.mean ?? "", spread: kind.look?.spread ?? "" };
+    const learned = { ...check, kind: { ...kind, look } };
+    return saveJob({ ...job, parts: job.parts.map((p) => (p.id === partId ? { ...p, checks: p.checks?.map((c) => (c.id === checkId ? learned : c)) } : p)) });
   },
   visionDetect: async (name) => {
     await delay(30);
     const { time: _time, belt: _belt, ...detection } = mockDetect(name);
     return copy(detection);
   },
-  visionPractice: async (belt) => practice(belt ?? false),
+  visionAddKindExample: async (name, partId, kindName, at) => {
+    await delay(30);
+    const job = jobOf(name);
+    const part = job.parts.find((p) => p.id === partId);
+    if (!part) fail("notFound", `part ${partId} of vision job "${job.name}"`);
+    const kind = kindName.trim();
+    if (!kind) fail("invalidArgument", "Give the kind a name.");
+    // Found as the part, whatever its kind.
+    const plain = { ...job, parts: job.parts.map((p) => ({ ...p, kinds: null })) };
+    const hit = find(plain).find((f) => f.part === partId && !f.unclear && Math.hypot(f.u - at[0], f.v - at[1]) <= Math.max(8, Math.hypot(f.width, f.length) / 2));
+    if (!hit) fail("invalidArgument", `No "${part.name}" was found whole there: click the middle of one found on the picture.`);
+    const kinds = part.kinds ?? { names: [], samples: [], trained: null, minAgree: 0.66 };
+    const known = kinds.names.find((n) => n.toLowerCase() === kind.toLowerCase());
+    const next = {
+      ...kinds,
+      names: known ? kinds.names : [...kinds.names, kind],
+      samples: [...kinds.samples, { kind: known ?? kind, features: [] }],
+      trained: null,
+    };
+    return saveJob({ ...job, parts: job.parts.map((p) => (p.id === partId ? { ...p, kinds: next } : p)) });
+  },
+  visionTrainKinds: async (name, partId) => {
+    await delay(30);
+    const job = jobOf(name);
+    const part = job.parts.find((p) => p.id === partId);
+    if (!part) fail("notFound", `part ${partId} of vision job "${job.name}"`);
+    const trained = trainKinds(part);
+    return saveJob({ ...job, parts: job.parts.map((p) => (p.id === partId ? trained : p)) });
+  },
+  visionPracticeLayout: async () => ++kindsLayout,
+  visionPractice: async (belt, checks, codes, shiny, bin, text, wide, kinds) => {
+    if (kinds) return practiceKinds();
+    if (wide) return practiceWide();
+    if (text) return practiceText();
+    if (bin) return practiceBin();
+    if (shiny) return practiceShiny();
+    if (codes) return practiceCodes();
+    if (checks) return practiceChecks();
+    return practice(belt ?? false);
+  },
+  visionDepthPoint: async (name, pixel) => {
+    const job = jobOf(name);
+    if (!isDepthCamera(job.camera)) fail("invalidArgument", `Vision job "${job.name}" has no depth camera.`);
+    // A camera 450 mm above the floor, 580 px focal length, looking straight down.
+    const d = 450;
+    return [((pixel[0] - 320) * d) / 580, ((pixel[1] - 240) * d) / 580, d];
+  },
   visionFindBoard: async (camera, spec) => {
     await delay(40);
     // No corner count: the board's size is read from the picture, as the core does.
@@ -960,9 +1731,11 @@ export const visionMock: VisionApi = {
     if (settings.exposureUs != null && !(Number.isFinite(settings.exposureUs) && settings.exposureUs > 0))
       fail("invalidArgument", "The exposure must be more than 0 µs.");
     if (settings.gain != null && !Number.isFinite(settings.gain)) fail("invalidArgument", "The gain must be a number.");
+    if (settings.hdr && settings.exposureUs == null && !practiceCamera(settings.camera))
+      fail("invalidArgument", "HDR takes three pictures around the exposure set: give the camera an exposure first.");
     const s = store();
     s.cameraSettings = s.cameraSettings.filter((c) => c.camera !== settings.camera);
-    if (settings.exposureUs != null || settings.gain != null) s.cameraSettings.push(copy(settings));
+    if (settings.exposureUs != null || settings.gain != null || settings.hdr) s.cameraSettings.push(copy(settings));
     return visionMock.visionState();
   },
   visionCameraTakeAddress: async (camera) => {

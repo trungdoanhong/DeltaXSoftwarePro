@@ -399,6 +399,14 @@ export function CalibrationStep(props: Props) {
 
       {needed > 0 && !byTool ? <p className="vis-note">{t("vision.calib.need", { n: needed })}</p> : null}
 
+      {!job.belt && !job.bin ? (
+        <ArmCard
+          onArm={cal.onArm ?? null}
+          here={position && trusted ? [round2(position.x), round2(position.y), round2(position.z)] : null}
+          set={(onArm) => change(cal.points, { onArm })}
+        />
+      ) : null}
+
       {fit && quality ? (
         <div className="card vis-fit">
           <div className="row">
@@ -450,6 +458,59 @@ export function CalibrationStep(props: Props) {
             {sure ? t("vision.calib.clearSure") : t(cal.board ? "vision.calib.clearAll" : "vision.calib.clear")}
           </button>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A camera that rides on the robot: where the robot stood for the calibration's picture. Its
+ * pictures are then taken at that height, and the parts move with the robot.
+ */
+function ArmCard(props: {
+  onArm: [number, number, number] | null;
+  /** Where the robot is now, when it knows. */
+  here: [number, number, number] | null;
+  set: (onArm: [number, number, number] | null) => void;
+}) {
+  const { onArm, here, set } = props;
+  const t = useT();
+  const axis = (k: 0 | 1 | 2, name: string) => (
+    <label className="row small">
+      <span>{name}</span>
+      <CommitNumber
+        value={onArm ? onArm[k] : null}
+        unit="mm"
+        width="96px"
+        label={t("vision.calib.arm.axis", { axis: name })}
+        onCommit={(v) => {
+          if (!onArm || v === null) return;
+          const next: [number, number, number] = [...onArm];
+          next[k] = v;
+          set(next);
+        }}
+      />
+    </label>
+  );
+  return (
+    <div className="card vis-arm">
+      <label className="row small">
+        <input type="checkbox" checked={onArm !== null} onChange={(e) => set(e.target.checked ? (here ?? [0, 0, 0]) : null)} />
+        <strong>{t("vision.calib.arm")}</strong>
+      </label>
+      {onArm ? (
+        <>
+          <span className="small muted">{t("vision.calib.arm.where")}</span>
+          <div className="row vis-wrap">
+            {axis(0, "X")}
+            {axis(1, "Y")}
+            {axis(2, "Z")}
+            <button type="button" className="btn sm" disabled={!here} onClick={() => here && set(here)}>
+              {t("vision.calib.arm.here")}
+            </button>
+          </div>
+          <p className="vis-note">{t("vision.calib.arm.hint")}</p>
+        </>
       ) : null}
     </div>
   );

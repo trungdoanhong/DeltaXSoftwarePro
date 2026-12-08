@@ -548,7 +548,19 @@ with their model and serial number.
 
 Fix the camera firmly, ideally looking straight down at the table. A camera that looks at
 an angle, or has a wide lens, works too with the chessboard calibration (step 2). If the
-camera moves afterwards, calibrate again.
+camera moves afterwards, calibrate again. A camera fixed to the robot's arm is the
+exception: see *A camera on the robot's arm* in step 2.
+
+**More cameras.** A table wider than one picture can be watched by two or more cameras side
+by side in one job: under **More cameras**, **Add a camera…** adds one (up to three besides
+the first). Calibrate each camera in its own picture, with the same robot. A picture of the
+job is then one picture of each camera; the parts of all of them come in one list, and a
+part two cameras both see (where their pictures overlap) is listed once. Use cameras of the
+same kind at the same height: the parts are taught on the first camera's picture, and the
+**search area** applies to that picture only (the others are looked at whole). A job on a
+belt or in a bin keeps one camera: make one job for each camera. **Try a camera on the arm,
+and two cameras** makes *Two cameras practice*: a wide practice table seen by two practice
+cameras, each already calibrated.
 
 ### 2. Calibration
 
@@ -645,6 +657,23 @@ coordinates, which the app uses in place of the one typed in step 4; there you o
 belt's speed. A part the camera sees is then carried along that line, so a small turn in the
 touches does not move the pick: it comes back to where P3 and P4 were touched.
 
+**A camera on the robot's arm.** A camera fixed to the robot, looking down, sees a different
+part of the table wherever the robot stands. Tick **The camera rides on the robot** and:
+
+1. Home the robot and take it to where it will take its pictures from: the height (Z)
+   matters, the place does not. Press **Where the robot is now**: X, Y and Z are kept.
+2. Take the picture there (untick **Live** to keep it) and click every mark on it **before
+   the robot moves**.
+3. Then jog the tool onto each mark and add it, as above.
+
+Afterwards a program takes the picture with the robot standing still at that same Z (within
+0.5 mm), anywhere over the table: each part comes in robot coordinates, moved by as much as
+the robot moved since the calibration. A picture at another height, while the robot moves,
+or before it is homed gives no positions and says why. With several robots connected,
+calibrate with the robot the camera rides on. **Try a camera on the arm, and two cameras**
+makes *Arm practice*: a practice camera that follows a connected simulated robot over a
+table wider than its picture, calibrated with the robot at Z −340.
+
 **Several robots on one camera.** Choose the other robot in the **Robot** list and touch the
 marks again with it. On a belt, **Use the marks of …** copies the marks clicked for the
 first robot, so only the touches are new. Programs then get the parts in the coordinates of
@@ -717,11 +746,196 @@ taught with an older version of the app shows *size still in pixels*: press **Te
 and drag a box around one of them. Its Type number, name, colour and shape stay; the size and
 tolerance are new.
 
+#### Checking parts
+
+A part can be **checked** as well as found: measured, looked over, and then passed or
+failed. Open **Checks** under the part in the Parts step.
+
+For a part found by its **shape**, checks are drawn on its good sample: choose a tool, then
+drag on the sample. Each check moves and turns with every part found.
+
+- **Distance**: drag a line across the part. The length is from the first edge to the last
+  edge along that line, for example a part's length or the width of a slot. Draw the line a
+  little beyond the edges.
+- **Hole**: drag a box around a round hole or boss. Its diameter is measured; **Moved at
+  most** also fails a part whose hole is not where it is on the sample.
+- **Present**: drag a box around something that must be there (a mark, a clip, a label). It
+  gives how much the area looks like the sample, 0–100 %; 70 % at least by default.
+- **Spots here** and **Spots anywhere**: the area, or the whole part, compared with the
+  sample. Scratches, dents and dirt show as spots; the value is the largest spot, in mm²
+  (1 mm² at most by default). **Difference** sets how much a pixel must differ to count;
+  edges are allowed a little more, so a part that is a fraction of a pixel off is not a
+  spot.
+- **Defects (learned)**: the whole part compared with what several good parts look like,
+  learned from the good parts themselves. Press **Learn a good part** and click a good part
+  on the picture, or **Learn every part shown** while only good parts are under the camera;
+  learn a few, under the lights the line will see (morning, evening, the lamp moved). At
+  each point the check knows the good parts' brightness and how much it varies; on a part
+  being checked the light is matched first (brighter, dimmer, brighter on one side), then a
+  point further from the good parts than **Spreads allowed** times their variation (5 by
+  default) is part of a defect. The value is the largest defect in mm², as for spots. No bad
+  part is needed. Until two good parts are learned the check fails with *not learned yet*;
+  **Forget** starts again (do so after teaching the part again).
+
+For a part found by **colour or brightness**, **Width** and **Length** check its size. They
+are measured on its blob, which is less exact (about ±0.5 mm on the practice camera):
+leave room in the limits.
+
+Each check has a **smallest** and a **largest** value that passes (leave one empty for no
+limit) and can be switched off. **On the picture** shows what the last picture measured,
+and why it failed: too small, too large, nothing to measure, moved, or not learned yet. Lengths are in mm on
+a calibrated camera, in pixels otherwise. On the picture each part says **Pass** or
+**Fail**, with its checks drawn on it; a failed part is still listed, with its position, so
+a program can push it aside.
+
+A bad part looks less like the good one than a good part does: if a bad part is no longer
+found at all, lower **Outline must match at least** under Fine-tune (60 % suits most
+checked parts). Teaching the part again by its shape removes the checks drawn on its old
+sample, as they would no longer be in the same place.
+
+In a program, after `readDetection`:
+
+```
+IF #VisionItems.P.Pass == 1          ; every check passed
+    ; … pick it and place it with the good parts …
+ELSE
+    #Why = #VisionItems.P.Failed      ; the names of the checks that failed, e.g. "Hole, Surface"
+    ; … push it into the reject bin, count it, tell the PLC …
+ENDIF
+#Length = #VisionItems.P.Checks.Length   ; the value one check measured
+logPart("P")                             ; write the part in the production journal
+```
+
+`Checked` is 1 when the part has checks. A check's name becomes its variable name: letters
+and digits are kept, anything else becomes `_`.
+
+The camera list has **Practice checks**: nine metal plates, four good and five each with one
+fault (no hole, a small hole, short, scratched, no mark). **Try checking parts** sets up a
+job that checks them: length, hole, mark and surface. On that camera the length was
+measured to within 0.03 mm and the hole to within 0.01 mm. Checks have not yet been tried on
+a real camera: lighting, focus and a sharp picture matter far more there.
+
+#### Kinds of look-alike parts
+
+Some parts are found alike, the same size and colour, but are of different kinds: discs
+with a ring, a dot or a slot pressed into them, caps with different marks. **Kinds**, under
+a part in the Parts step, sorts them by their details. You name the kinds and show a few of
+each; the app learns from them, with nothing to install:
+
+1. Type a kind's name under **Kinds** and **Add** it, for every kind.
+2. Click **Click examples** beside a kind, then click the middle of each part of that kind
+   on the picture. Each click adds an example (the part must be found whole there). Click
+   the button again when done. Two examples of each kind is the least; five or more from
+   different pictures, turned different ways, is better.
+3. Click **Train**. The app says how many examples it learned from and the share of them it
+   would put in another kind, each left out in turn: near 0 % is good; above 10 %, add
+   examples of the kinds it mixes up, or improve the light.
+
+Each part found then has its kind, written under it on the picture. A part that looks like
+none of the kinds taught, or that the app is not sure about, is *unclear* (not sure which
+kind) and is not given to the program. Adding, renaming or removing examples asks for
+training again: until then parts are given no kind.
+
+In a program, after `readDetection`, `#VisionItems.P.Kind` is the kind's name and
+`#VisionItems.P.KindScore` how many of the nearest examples agreed (0.66 to 1):
+
+```
+IF #VisionItems.P.Kind == "Ring"
+    ; … place it with the rings …
+ENDIF
+```
+
+The camera list has **Practice look-alikes**: twelve brass discs, alike but for the marks
+pressed into them (blank, dimple, ring, dot, slot). **Try telling look-alike parts apart**
+sets up a job with the five kinds already taught; **Lay out other parts** under Kinds lays
+the discs out anew, to see how it does on pictures it has never seen. Kinds have not yet
+been tried on a real camera.
+
+#### Reading codes
+
+A job can read printed codes, with their text: **QR codes**, **Data Matrix**, and the
+barcodes **Code 128**, **EAN-13**, **UPC-A** and **Code 39**. In the Parts step press
+**Read codes**: it adds a part that reads codes, with no box to draw and nothing to teach.
+Codes are read turned any way, anywhere in the search area.
+
+Under **Fine-tune**, tick only the kinds your labels use: fewer kinds, fewer surprises. Two
+code parts can split the kinds, for example one for square codes and one for barcodes; a
+code goes to the first part that reads its kind. A code part has no checks. Under the part
+the step lists what the last picture read.
+
+On the picture each code is outlined, with a thicker line along its top (the way it reads)
+and its text. Its position is the code's centre and `A` is the way it reads, over a whole
+turn for a square code; a barcode reads the same from either end. In a program, after
+`readDetection`:
+
+```
+#Label = #VisionItems.P.Text            ; what the code says
+IF #VisionItems.P.Code == "QR"          ; QR, DataMatrix, Code128, EAN13, UPCA or Code39
+    ; … put it with the boxes …
+ENDIF
+```
+
+The camera list has **Practice codes**: nine labels, QR codes, Data Matrix and barcodes,
+turned every way, some small, one with a blot and one scratched. **Try reading codes** sets
+up a job that reads them all. The app reads QR codes of every version, up to 177 × 177
+modules, and Data Matrix square (up to 44 × 44) and rectangular (8 × 18 to 16 × 48). On the
+practice camera the smallest square module read was 2.4 pixels and the narrowest bar 1.6
+pixels; in the tests a version 40 QR code read at 2.2 pixels a module. Smaller was not tried.
+Dates and lot numbers printed in letters are read by a text part (next section).
+`logPart("P")` after `readDetection` writes the code's text in the production
+journal, where it can be searched later (see *Every part written down*). Codes have not yet been
+read on a real camera: a sharp picture, even light and no glare on the label matter most.
+
+#### Reading printed text
+
+A job can read lines of printed characters, such as a lot number or a date printed by an
+inkjet coder or a thermal printer. The app learns the characters from your own labels:
+
+1. In the Parts step press **Read text**, then drag a box around **one line** on the picture,
+   with a little room around it and nothing else in it.
+2. Type what the line says, exactly, and press **Teach**. The app cuts the line into its
+   characters and keeps a picture of each. A wrong box or text is refused with what to do;
+   the box stays so you can correct the text.
+3. The proposal shows the **format** the line suggests and how many lines of that format it
+   reads on the picture. Name the part and add it.
+4. Characters it has not seen yet are taught the same way: under **Fine-tune**, **Teach more
+   characters**, and box a line that shows them. Up to three samples of each character are
+   kept, so teaching a few labels makes reading steadier.
+
+The **format** says what each place of a line must be: `9` a digit, `A` a letter, `*` any
+character, `\x` the character x itself (`\A` is the letter A), anything else itself. Spaces
+only show where the gaps are. `LOT 9999-A` reads `LOT 4471-B` but not `LOT 44Z1-B`; a line
+that does not fit is not read at all. So a part for lot numbers and a part for dates can share
+a label: each reads only its own lines. A character the format names must have been taught.
+**How alike each character must be** (75 % at first) is the bar every character of a line
+must pass; a smudged or scratched character lowers it and the line is left out.
+
+On the picture each line read is outlined, with a thicker line along its top (the way it
+reads); lines are read turned any way, upside down too. The position is the middle of the
+line and `A` the way it reads. Under the part the step lists what the last picture read, with
+the score. In a program, after `readDetection`, `#VisionItems.P.Text` is the line read.
+A line that cannot be read is missing from the list: count the lines to find a missing or
+damaged print. `logPart("P")` writes the text in the production journal.
+
+The camera list has **Practice text**: six labels with a lot line and a date line printed in
+dots, three straight and three turned (one upside down), one date scratched and one never
+printed. **Try reading printed text** sets up a job with a part for lots and one for dates.
+
+Characters are compared as pictures: it works for one printer and one font at a time, as on a
+production line, not for handwriting or for any font. Characters that look alike (`0` and
+`O`, `8` and `B`, `1` and `I`) are told apart by the format. Text has not yet been read on a
+real camera: a sharp picture with the line at least about 20 pixels high, and light that does
+not shine back off the label, matter most.
+
 ### 4. Output
 
 Choose the **list name** programs will read, the **order** of the parts (nearest to the
 robot's centre, by X, by Y, or largest first) and, if you want, the most parts to return.
 **Take a picture and list the parts** shows exactly what a program would get.
+
+A job whose parts have checks also has **Keep pictures of failed parts**: every part a
+program writes down with `logPart` that failed a check is saved as a picture, the part
+outlined in red, for the Production panel (see *Every part written down*).
 
 If the parts ride on a conveyor, tick **The parts ride on a conveyor** and give the belt
 speed along robot X and Y in mm/s (see *Parts on a running conveyor* below). The order
@@ -751,7 +965,8 @@ ENDFOR
   different every way round), `Type` (the
   part's number), `Label` (its name), `W` and `L` (short and long side, mm), `Confidence`
   (0–1, how sure an external detector is; 1 for parts the app finds itself). `Found` is 0
-  when there is no part with that index.
+  when there is no part with that index. A checked part also has `Pass`, `Failed` and
+  `Checks.<name>` (see *Checking parts* above).
 - If the job does not exist, the camera gives no picture or is not calibrated, the program
   stops there with the reason.
 
@@ -945,6 +1160,195 @@ Conveyor with an X Encoder, the camera calibrated with each through marks that r
 picked 8 parts out of 8, each robot from its own coordinates, the worst 0.31 mm from its
 centre. **Try it with one real robot first, at a low belt speed with the vacuum
 off, then with two.**
+
+#### Pictures on a trigger
+
+On a fast belt a program that takes pictures as fast as it loops may take them too late or
+too seldom. Under **Pictures** in step 4, a belt job can take them another way. This applies
+to `captureAndDetect`; `detect` still takes its picture when it is called.
+
+- **When the program asks** (as before): each `captureAndDetect` takes a picture at once.
+- **Every … mm of belt**: `captureAndDetect` waits until the belt has run that far since the
+  last picture, from the encoder (or the conveyor, or the speed typed in), then takes one.
+  A slow or standing belt still gets a picture every second, so the list never goes stale.
+  To have every part in two pictures or more, keep the distance at most half the picture's
+  length along the belt less a part's length.
+- **When a sensor fires the camera**: an industrial camera takes the picture when its input
+  line fires. Wire a sensor across the belt (or a robot output) to the camera's input,
+  give its **Input line** number (Line0, Line1 … as the camera's manual names them) and
+  whether it fires on the **rising** or **falling edge**. With a **Strobe output line**, the
+  camera switches that output on while the picture is exposed, to flash a light. Every
+  picture is kept (the last 64) and stamped with the moment it was taken;
+  `captureAndDetect` hands them over in order, so on a fast belt no part is missed and none
+  is listed twice. Between parts it waits a fifth of a second for the sensor, then returns:
+  run it in a loop as before. While a program follows the belt, the Vision panel shows the
+  last picture the sensor fired. `detect` (without following the belt) takes the newest
+  picture the sensor fired since the program's last `detect` of that job, the first time
+  one fired up to two seconds before; when none came since, it waits for the next, up to
+  10 s, then stops the program with a message. A program that loops on `detect` gets one
+  picture for each part that passes the sensor, the parts carried along with the belt from
+  the moment the picture was taken.
+
+The practice belt has a simulated sensor across the middle of its picture: choose **When a
+sensor fires the camera** for the **Belt practice** job to try it. Measured on the practice
+belt run by a simulated X Conveyor at 20, 60 and 150 mm/s, ten parts each time: with the
+sensor, one picture for each part that passed, every part listed, each once; every 40 mm of
+belt, the same, with 19 pictures over 750 mm (38 at 20 mm/s, one a second). A program looping
+on `detect` at 30 and 90 mm/s got eight pictures in a row exactly one part apart (2.5 s and
+0.83 s), none twice. **Not tried yet on a real camera, sensor or strobe**: the line names
+and the strobe setting differ from one maker to another.
+
+#### Shiny and clear parts
+
+Glossy parts (metal, polished plastic, wet or coated parts) throw back the light as bright
+spots that burn out to pure white: the part looks cut, split or off centre. Clear parts
+(glass, clear plastic) hardly show on a plain table. Get the light right first; the app's
+options help with what remains. **Light** in step 1 (Image):
+
+| Parts | Light and filters first | Then in the app |
+| --- | --- | --- |
+| Glossy, curved (cans, bolts, polished parts) | A diffuse light: a dome, or a ring behind a diffuser sheet; a polarizer on the lens and one on the light, crossed | **Leave out glare** |
+| Glossy, flat (sheet metal, foil) | Light from low on the side, or a coaxial light | **Leave out glare** |
+| Clear (glass, clear plastic) | A backlight under the parts: a light panel under a frosted plate | **Backlight**, find the parts **by brightness, darker** |
+| Bright and dark in one picture | Even light; lower the exposure until nothing burns out | **HDR** (an industrial camera) |
+
+- **Leave out glare (glossy parts)**: small burnt-out spots, a quarter of the smallest part
+  or less, are filled in from around them before parts are looked for. A large burnt-out
+  area is left as it is: that is light to fix, not a reflection.
+- **Backlight (clear parts)**: on a backlight a clear part shows as a dark rim (its edge
+  bends the light away) around the light that passes through it. Find the parts **by
+  brightness, darker**: the rim is found, and what it encloses counts as part of the part,
+  so a clear disc is found as a disc, with its size. Opaque parts on the backlight are
+  dark all over and found the same way: give them their own size to tell them apart.
+- **HDR: merge three exposures**: each picture is merged from three, at a quarter of the
+  exposure set, the exposure set and four times it, so bright and dark areas both keep
+  their detail. It needs an exposure on the camera (step 1), takes three times as long, and
+  is for parts that stand still. A reflection merged this way is no longer burnt out, but
+  it is still white, not the part's colour: for reflections, **Leave out glare** without
+  HDR is the better choice. Merged pictures look different (a white part on a dark belt
+  turns grey, the dark belt lighter): teach the parts with HDR on.
+  On a camera that **a sensor fires** (step Output), the sensor fires the exposure set and
+  the camera takes the quarter and the four times right after it, fired by the app; the
+  three are merged into the picture of that moment. The parts must stay still for those
+  few milliseconds (a part stopped at the sensor, or a slow belt), and a sensor that fires
+  again meanwhile is missed. The camera must take a trigger from software
+  (`TriggerSoftware`); if it cannot, the picture fails and says so.
+
+**Try shiny and clear parts** on the Vision tab sets up two jobs: **Glossy practice** (red
+discs and blue bars with reflections, some on their edge, and matte ones to compare,
+taught from the matte ones) and **Clear practice** (clear discs on a backlight, with dark
+bars to leave out). Measured on them: with glare left out, every glossy part found, each
+once, the worst 0.39 mm from its centre (0.72 mm with the glare left in); every clear disc
+found within 0.01 mm of its centre at its true size (none without **Backlight**); HDR left
+none of the 3026 burnt-out pixels. **Not tried yet on real parts or a real camera.**
+
+#### Picking from a bin
+
+Parts poured into a bin lie on one another, turned any way, with nothing to tell them apart
+from above but their height. A **depth camera** (a 3D camera) sees how high everything is:
+the app finds the parts **on top of the pile**, by the size of their top, and gives only
+those the tool can reach straight down without touching the bin's wall or a part beside it,
+**the highest first**.
+
+**1. Image.** Choose a depth camera:
+
+- **Practice bin (3D)**: a drawn bin of fourteen boxes, to try everything without a camera.
+- **A depth picture file (16-bit PNG)…**: a depth picture saved by a 3D camera's own
+  program. Each pixel is the distance from the camera, in depth units; 0 means not
+  measured. Give the lens in step Parts.
+- **A 3D camera (Delta X 3D API)…**: type the address of the program that runs the camera,
+  e.g. `http://192.168.1.50:8850`. Each picture is asked for with `GET /depth`; the answer is
+  JSON:
+
+  | Key | What |
+  | --- | --- |
+  | `width`, `height` | Size of the depth picture, pixels |
+  | `fx`, `fy`, `cx`, `cy` | The lens: focal lengths and centre, pixels |
+  | `mmPerUnit` | Millimetres in one depth unit (1 when left out) |
+  | `depth` | Base64 of the depths: 16-bit little-endian, row by row from the top, 0 = not measured |
+
+  Most 3D cameras (structured light, stereo, time of flight) come with a library that gives
+  exactly this; a short program around it answers the app. One comes with the app,
+  `examples/depth/deltax_depth_bridge.py` (Python 3): `--realsense` for an Intel RealSense
+  (`pip install pyrealsense2`), `--orbbec` for an Orbbec (`pip install pyorbbecsdk`), or
+  `--file bin.png` / `--folder pictures/` for depth pictures saved by any camera, with the
+  lens given as `--fx --fy --cx --cy --mm-per-unit` or in a JSON file beside each picture. It
+  answers at `http://127.0.0.1:8850`; `--try` prints what one picture holds.
+
+The picture shows the depth in colour: near surfaces light and warm, far ones dark.
+
+**2. Parts.** No sample to draw: give
+
+- **Bin**: X and Y of the middle of its inside, its width and length, how it is turned, all
+  in robot coordinates; **Floor Z** (the inside floor) and **Rim Z** (the top of its walls).
+- **Tool**: the **radius** of the gripper or suction cup, the **clearance** to keep around
+  it, the **part height**, the least step between a part and what it lies on, and **Tilt at
+  most**: a part whose top leans more than this (degrees from level) is not given; leave it
+  empty when the tool takes any tilt.
+- **Each part**: the **width and length of its top** as seen from above, with a
+  **tolerance** (how much bigger or smaller a top may be and still count).
+
+On the picture, parts that can be picked are outlined; the others are dashed and **unclear**:
+**covered** (another part lies on it), **out of reach** (the tool would touch the wall or a
+higher part beside it) or **tilted** more than the tool takes.
+
+The top of each part is measured as a plane: a part leaning on another is found with its true
+size, and gives how far its top is **tilted** from level and the way it faces (**Lean**, the
+robot direction its top leans towards; the high side is opposite).
+
+**3. Calibration.** Touch three or more points with the tool where the camera sees them (the
+corners of the bin's rim are good, spread out and not in a line): click the point on the
+picture, move the robot onto it, then **Add point**. The app places the camera in robot
+coordinates from them and says how well the points agree; above 2 mm, touch them again.
+
+**4. Output.** The list is in **Highest first** order. Each part gives X, Y, its turn A,
+**Z, the height of its top**, **Tilt** (degrees from level) and **Lean** (the direction its top
+faces, degrees from robot X; 0 when level). A wrist that turns can use them to come square onto
+a leaning part.
+
+**5. Run.** Move sideways only above the walls, come down above the part's top first, then
+onto it, and take a new picture after each pick, as the pile changes. **Create a pick program**
+writes this for the job, shortened here; the vacuum lines are those of your robot's tool, and
+it waits until you have checked its heights and set `#Checked = 1`:
+
+```
+#Place.X = 0
+#Place.Y = -135
+#SafeZ = -320
+#Above = 20
+G28
+G01 Z[#SafeZ] F100
+#Left = 1
+WHILE #Left == 1
+    detect("Bin practice", "Bin")
+    readDetection("Bin", 0, "P")
+    IF #VisionItems.P.Found == 1
+        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]
+        G01 Z[#VisionItems.P.Z + #Above]
+        G01 Z[#VisionItems.P.Z]
+        M03
+        G04 P300
+        G01 Z[#SafeZ]
+        G01 X[#Place.X] Y[#Place.Y]
+        M05
+    ELSE
+        #Left = 0
+    ENDIF
+ENDWHILE
+```
+
+When no part is found but some are unclear, parts are left that cannot be picked now (covered
+or against a wall): shake the bin, or tip it.
+
+**Try picking from a bin** on the Vision tab sets up the **Bin practice** job, calibrated.
+Measured on it: of the fourteen boxes, the eight on top found, each top within 0.5 mm of its
+height and 2° of its turn, three left out as covered or out of reach; picking the highest box
+each time emptied the bin, all fourteen, the worst 0.21 mm from a box's middle and 0.09 mm in
+Z. A program run on the simulator emptied it without the tool touching a wall. Touched points
+0.3 mm off still placed the camera within 0.5 mm. On a pile where boxes lean on others
+(measured in the tests, see the roadmap) each top's tilt came within 0.1°, and no part
+tilted beyond the tool was given. **Not done: the pick program does not turn the tool to a
+tilted top. Not tried yet on a real 3D camera or a real bin.**
 
 ### Parts found by an external detector (YOLO…)
 
@@ -1158,7 +1562,12 @@ values the engineer chose. Everything else (panels, programs, settings) stays ou
 - **Heading**: the name shown at the top; empty uses the project's name.
 - **Products**: what the cell can make. Each product starts its programs in the order you
   give. The operator picks the product before pressing Run. Without products, Run starts the
-  programs of *Run project*.
+  programs of *Run project*. A product may have a **code**: what a code printed on the part
+  or the tray says for it.
+- **Vision jobs by product**: a name your programs use in place of a Vision job, for example
+  `detect("Parts camera", "Parts")`, and for each product the job it means. Changing the
+  product then changes what the camera looks for, with the same program. Every product
+  names a job for each such name.
 - **Values to show**: variables your programs update, such as a counter (`#Count`). The
   operator only reads them.
 - **Values the operator may change**: number variables, each with a minimum, a maximum and
@@ -1167,6 +1576,22 @@ values the engineer chose. Everything else (panels, programs, settings) stays ou
 - **Camera**: the picture of a vision job, with the parts it finds.
 - **Open the operator screen when the app starts with this project**: for a cell that should
   come up ready to run after power-on.
+
+**Changing the product.** The operator chooses it on the screen while the cell is stopped; a
+PLC writes its number
+(section 12); a program that read a code calls `selectProduct` with the code's text:
+
+```
+detect("Tray code", "Codes")
+readDetection("Codes", 0, "C")
+selectProduct(#VisionItems.C.Text)     ; the product with this code (or name, or number)
+detect("Parts camera", "Parts")        ; the new product's job
+```
+
+While the cell runs, the product can change only to one that runs the same programs: the
+programs go on, and the Production panel ends the run (*Product changed*) and starts one of
+the new product. A product with other programs waits until the cell is stopped. A code no
+product has stops the program with the code in its message.
 
 Leaving the operator screen asks for the **engineer password** when one is set (Settings →
 Access, section 16). A project made with an earlier version may still have a PIN: it is
@@ -1249,6 +1674,51 @@ running time and the parts made inside it (to the minute).
 The setup (`production.json`) travels with the project. The journal itself
 (`.production.jsonl`) stays on this computer: a project file opened on another cell starts
 with an empty history.
+
+### Every part written down (traceability)
+
+A program that checks parts or reads codes can write each part in the journal with
+`logPart`, right after `readDetection`:
+
+```
+readDetection("Found", 0, "P")
+logPart("P")                    ; the part, its checks, its values and its code's text
+IF #VisionItems.P.Pass == 1
+    ; … pick it …
+ENDIF
+```
+
+`logPart` writes only while the cell runs (**Run** or **Run project**); a program started
+from the editor is a test and nothing is written. It stops with an error when the item was
+not found. Each line has the time, the run, the job and the part, Pass or Fail with the
+names of the failed checks, every value measured with its limits, the code's kind and text,
+and where the part was.
+
+The Production panel then adds **Parts written down**:
+
+- **Parts**, how many **passed** (of those checked) and how many **failed**, and how many
+  codes were read.
+- **Why parts failed**: each failed check with how many parts it failed, most first. A part
+  that failed two checks is counted under both.
+- **Measurements**: for each value measured, how many, the mean, the spread (σ), the limits,
+  the **Cpk** and the latest 200 values against the limits (out of limits in red). Cpk is how
+  far the nearest limit is from the mean, in three spreads: 1.33 and up is a capable
+  process (green), 1 to 1.33 is tight (orange), below 1 makes rejects (red). It needs at
+  least two values and both or one limit.
+- The parts themselves, newest first (the 100 newest; the **CSV** has every one). **Only
+  failed parts** hides the rest.
+
+**Keep pictures of failed parts** (Output step of the job) saves each failed part's picture
+with the part outlined in red, in the project folder under `.failed-parts`; the picture
+button in the parts table shows it. The newest 2000 are kept.
+
+**Find a part by its code** searches the whole journal, not only the period, for parts whose
+code's text holds what you type, for example a lot number: when it was made, in which run,
+whether it passed.
+
+On the practice camera **Practice checks**, a run of 18 plates wrote 18 parts, 5 failed, with
+each failed plate's picture saved and its reasons counted. Not yet tried on a real camera
+or a real production line.
 
 ---
 
@@ -1341,7 +1811,7 @@ A command is given when its coil goes from 0 to 1. All addresses start at 0.
 | | 3 | A robot must be homed first |
 | | 4 | The emergency stop is pressed or cannot be read |
 | | 16–31 | Free bits written by programs: `#PLC.Out0` … `#PLC.Out15` |
-| Holding register (PLC writes) | 0 | Product for the next Run, counted from 1 in the order of the operator screen |
+| Holding register (PLC writes) | 0 | Product, counted from 1 in the order of the operator screen (while the cell runs, only one with the same programs) |
 | | 16–31 | Free words for programs: `#PLC.InWord0` … `#PLC.InWord15` |
 | Input register (PLC reads) | 0 | State: 0 not ready, 1 ready, 2 running, 3 fault |
 | | 1–2 | Parts made (the count of the Production panel), 32 bits, high word first |

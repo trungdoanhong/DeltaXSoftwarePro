@@ -24,9 +24,16 @@ export interface Vision {
   reload: () => Promise<void>;
   /** Save a job (create it when its id is empty). Resolves with the saved job, or null. */
   saveJob: (job: VisionJob) => Promise<VisionJob | null>;
+  /** Learn good parts into a check learned from good parts: the part found nearest `at` (frame pixels), or every part shown. */
+  learnCheck: (job: string, part: number, check: number, at: [number, number] | null) => Promise<VisionJob | null>;
+  /** Name the part found at `at` (frame pixels) an example of `kind`. */
+  addKindExample: (job: string, part: number, kind: string, at: [number, number]) => Promise<VisionJob | null>;
+  /** Train a part's kinds on their examples. */
+  trainKinds: (job: string, part: number) => Promise<VisionJob | null>;
   deleteJob: (id: string) => Promise<void>;
   setCalibration: (camera: string, calibration: Calibration) => Promise<void>;
-  practice: (belt?: boolean) => Promise<VisionJob | null>;
+  /** Make a ready-made practice job: on the table, on the belt, checking plates, reading codes, shiny parts, a bin, reading text, a camera on the arm and two cameras, or look-alike kinds. */
+  practice: (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean, text?: boolean, wide?: boolean, kinds?: boolean) => Promise<VisionJob | null>;
   /** Show the chessboard on the practice cameras (or the parts again). */
   practiceBoard: (on: boolean) => Promise<void>;
   /** True while industrial cameras are being searched for. */
@@ -97,6 +104,36 @@ export function useVision(): Vision {
     [reload],
   );
 
+  // A call that saves the job in the core: in turn with the saves, the job shown replaced.
+  const jobCall = useCallback((call: () => Promise<VisionJob>) => {
+    // An older save answering later must not put back the job without what this call changed.
+    ++newest.current;
+    const done = queue.current.then(async () => {
+      try {
+        const saved = await call();
+        setState((s) => (s ? { ...s, jobs: s.jobs.map((j) => (j.id === saved.id ? saved : j)) } : s));
+        setRevision((n) => n + 1);
+        return saved;
+      } catch (e) {
+        ui.toastError(e);
+        return null;
+      }
+    });
+    queue.current = done;
+    return done;
+  }, []);
+  const addKindExample = useCallback(
+    (job: string, part: number, kind: string, at: [number, number]) => jobCall(() => api.visionAddKindExample(job, part, kind, at)),
+    [jobCall],
+  );
+  const trainKinds = useCallback((job: string, part: number) => jobCall(() => api.visionTrainKinds(job, part)), [jobCall]);
+
+  // Good parts learned into a check; the job comes back saved with what was learned.
+  const learnCheck = useCallback(
+    (job: string, part: number, check: number, at: [number, number] | null) => jobCall(() => api.visionLearnCheck(job, part, check, at)),
+    [jobCall],
+  );
+
   const deleteJob = useCallback(
     async (id: string) => {
       try {
@@ -126,9 +163,9 @@ export function useVision(): Vision {
     [reload],
   );
 
-  const practice = useCallback(async (belt?: boolean) => {
+  const practice = useCallback(async (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean, text?: boolean, wide?: boolean, kinds?: boolean) => {
     try {
-      const job = await api.visionPractice(belt);
+      const job = await api.visionPractice(belt, checks, codes, shiny, bin, text, wide, kinds);
       await reload();
       setRevision((n) => n + 1);
       return job;
@@ -188,6 +225,9 @@ export function useVision(): Vision {
     revision,
     reload,
     saveJob,
+    learnCheck,
+    addKindExample,
+    trainKinds,
     deleteJob,
     setCalibration,
     practice,

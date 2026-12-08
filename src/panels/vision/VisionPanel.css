@@ -279,6 +279,34 @@
 .vis-pick.taught {
   color: #facc15;
 }
+/* What a check measured on a part: bright on any picture, green passed, red failed. */
+.vis-check-result {
+  fill: none;
+  stroke-width: 1.8;
+}
+.vis-check-result.ok {
+  stroke: #4ade80;
+}
+.vis-check-result.bad {
+  stroke: #f87171;
+}
+.vis-check-result circle:not(.spot) {
+  fill: none;
+}
+.vis-check-result .spot {
+  fill: rgba(248, 113, 113, 0.25);
+  stroke: #f87171;
+}
+.vis-check-result.ok .spot {
+  fill: rgba(74, 222, 128, 0.2);
+  stroke: #4ade80;
+}
+.vis-found text.vis-verdict.ok {
+  fill: #4ade80;
+}
+.vis-found text.vis-verdict.bad {
+  fill: #f87171;
+}
 /* An area of the sample left out of its outline. */
 .vis-left-out,
 .vis-draft.vis-left-out {
@@ -293,6 +321,82 @@
 }
 
 /* ── step content ── */
+/* The checks of a part, and its good sample to draw them on. */
+.vis-checks-part,
+.vis-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.vis-check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.vis-check[data-off="true"] {
+  opacity: 0.6;
+}
+.vis-check-now {
+  flex-wrap: wrap;
+}
+.vis-check-var {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.vis-check-why {
+  color: var(--danger);
+}
+.vis-sample {
+  position: relative;
+  max-width: 100%;
+  background: #000;
+  border-radius: var(--radius);
+  overflow: hidden;
+  touch-action: none;
+}
+.vis-sample img,
+.vis-sample svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  user-select: none;
+}
+.vis-sample[data-drawing] svg {
+  cursor: crosshair;
+}
+.vis-check-mark {
+  fill: none;
+  stroke: #22d3ee;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.vis-check-mark * {
+  vector-effect: non-scaling-stroke;
+}
+.vis-check-mark .faint {
+  stroke-opacity: 0.45;
+}
+.vis-check-mark circle {
+  fill: none;
+}
+.vis-check-mark[data-off="true"] {
+  stroke-opacity: 0.4;
+}
+.vis-sample .vis-draft {
+  vector-effect: non-scaling-stroke;
+}
 .vis-pick-point {
   display: flex;
   flex-direction: column;
@@ -402,6 +506,11 @@
 .vis-tune > :nth-child(even) {
   justify-self: end;
 }
+.vis-text-tune {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
 .vis-point {
   display: flex;
   align-items: center;
@@ -430,6 +539,11 @@
   min-width: 62px;
   text-align: right;
   color: var(--text-2);
+}
+.vis-arm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
 }
 .vis-fit {
   display: flex;
@@ -613,4 +727,81 @@
 }
 .vis-form textarea {
   align-self: stretch;
+}
+
+/* Codes read */
+.vis-code-top {
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+.vis-code-text {
+  fill: currentColor;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.65);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+.vis-code-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vis-code-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vis-code-list code {
+  overflow-wrap: anywhere;
+}
+
+/* A bin job: the bin's, the tool's and a part's numbers, each with its name above. */
+.vis-bin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--gap-sm) var(--gap-md);
+}
+.vis-bin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.vis-bin-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+
+/* The kinds of a part: names with their examples, training, what the picture shows. */
+.vis-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-kind-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.vis-kind-list li {
+  flex-wrap: wrap;
+}
+.vis-kind-list .input,
+.vis-kinds form .input {
+  flex: 1 1 8rem;
+  min-width: 6rem;
+}
+.vis-kind-list .chip {
+  white-space: nowrap;
+}
+.vis-found text.vis-kind {
+  font-weight: 600;
 }

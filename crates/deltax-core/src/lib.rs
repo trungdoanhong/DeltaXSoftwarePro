@@ -81,9 +81,9 @@ pub struct Engine {
     /// The engineer password of this installation.
     access: access::AccessStore,
     /// What the operator screen of the open project shows.
-    operator: operator::OperatorStore,
+    operator: Arc<operator::OperatorStore>,
     /// The production journal of the open project.
-    production: production::ProductionStore,
+    production: Arc<production::ProductionStore>,
     /// Who else may run and stop the cell: the PLC door, buttons, the emergency stop.
     line: Arc<line::Line>,
     /// The plugins installed on this computer.
@@ -131,17 +131,20 @@ impl Engine {
         // project itself.
         vision.use_detector_approvals(data_dir.join(DETECTOR_APPROVALS));
         vision.open(Path::new(&project.info().path));
-        let operator = operator::OperatorStore::new();
+        let operator = Arc::new(operator::OperatorStore::new());
         operator.open(Path::new(&project.info().path));
-        let production = production::ProductionStore::new(bus.clone());
+        let production = Arc::new(production::ProductionStore::new(bus.clone()));
         production.open(Path::new(&project.info().path), now_ms());
         let line = Arc::new(line::Line::new());
         line.open(Path::new(&project.info().path));
         vision.drive_practice_belt(vision_ext::practice_belt_drive(&vision, &devices));
+        vision.use_robot_position(vision_ext::robot_position(&devices));
         let scripts = Arc::new(vision_ext::VisionExtension::new(
             vision.clone(),
             devices.clone(),
             project.clone(),
+            production.clone(),
+            operator.clone(),
         ));
         let workers = WorkerPool::new(RuntimeContext {
             bus: bus.clone(),
@@ -184,6 +187,7 @@ impl Engine {
             }),
             control_this_run: AtomicBool::new(false),
         });
+        engine.scripts.set_engine(Arc::downgrade(&engine));
         engine.watch_production();
         engine.watch_line();
         Ok(engine)
@@ -1173,7 +1177,23 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<OperatorSetup> {
         Self::ensure_in_app(&origin, "set up the operator screen")?;
-        self.operator.set_setup(setup, &self.project.programs())
+        let jobs = self.vision.jobs();
+        for product in &setup.products {
+            for job in &product.jobs {
+                if !job.job.trim().is_empty() && !jobs.iter().any(|j| j.id == job.job) {
+                    return Err(Error::not_found(format!(
+                        "the Vision job “{}” of “{}” names for “{}”",
+                        job.job, product.name, job.role
+                    )));
+                }
+            }
+        }
+        let before = self.operator.setup().product;
+        let setup = self.operator.set_setup(setup, &self.project.programs())?;
+        if setup.product != before {
+            self.bus.emit(CoreEvent::Operator {});
+        }
+        Ok(setup)
     }
 
     /// Set the PIN that leaving the operator screen asks for (4 to 8 digits), or remove it.
@@ -1227,20 +1247,74 @@ impl Engine {
         self.select_product(id)
     }
 
-    /// Choose the product, for every door.
-    fn select_product(&self, id: &str) -> Result<OperatorSetup> {
+    /// Choose the product, for every door: the operator, a PLC, a program
+    /// (`selectProduct`). While the cell runs, only a product that runs the same programs:
+    /// the run ends as a changeover and a run of the new product goes on with them; the
+    /// programs get the new product's Vision jobs from their next picture.
+    pub(crate) fn select_product(&self, id: &str) -> Result<OperatorSetup> {
+        let setup = self.operator.setup();
+        let next = setup
+            .products
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| Error::not_found(format!("product {id}")))?;
+        if setup.product.as_deref() == Some(id) {
+            return Ok(setup);
+        }
+        let mut runs = Vec::new();
         if let Ok((list, _)) = self.operator_programs() {
             if list
                 .iter()
                 .any(|p| self.workers.get(&p.id).is_some_and(|w| w.state.is_active()))
             {
-                return Err(Error::new(
-                    ErrorCode::Busy,
-                    "Stop the cell before choosing another product.",
-                ));
+                let now: std::collections::BTreeSet<&str> =
+                    list.iter().map(|p| p.id.as_str()).collect();
+                let then: std::collections::BTreeSet<&str> =
+                    next.programs.iter().map(String::as_str).collect();
+                if now != then {
+                    return Err(Error::new(
+                        ErrorCode::Busy,
+                        format!(
+                            "Stop the cell before choosing “{}”: it runs other programs.",
+                            next.name
+                        ),
+                    ));
+                }
+                runs = self
+                    .production
+                    .active()
+                    .into_iter()
+                    .filter(|(_, programs)| programs.iter().any(|p| now.contains(p.as_str())))
+                    .map(|(run, _)| run)
+                    .collect();
             }
         }
-        self.operator.select_product(id)
+        let chosen = self.operator.select_product(id)?;
+        let baseline = self.count_now();
+        for run in runs {
+            self.production.changeover(
+                now_ms(),
+                run,
+                (next.id.clone(), next.name.clone()),
+                baseline,
+            );
+        }
+        self.bus.emit(CoreEvent::Operator {});
+        Ok(chosen)
+    }
+
+    /// Product number `n` (from 1) in the order of the operator setup.
+    pub(crate) fn product_number(&self, n: usize) -> Result<OperatorProduct> {
+        let setup = self.operator.setup();
+        n.checked_sub(1)
+            .and_then(|i| setup.products.get(i))
+            .cloned()
+            .ok_or_else(|| {
+                Error::not_found(format!(
+                    "product {n}: the project has {}",
+                    setup.products.len()
+                ))
+            })
     }
 
     /// **Run** on the operator screen: start the chosen product's programs (or the start
@@ -1442,16 +1516,9 @@ impl Engine {
                 self.stop_cell(door).await;
                 Ok(())
             }
-            line::LineAsk::Product(number) => {
-                let setup = self.operator.setup();
-                match setup.products.get(number as usize - 1) {
-                    Some(product) => self.select_product(&product.id).map(|_| ()),
-                    None => Err(Error::not_found(format!(
-                        "product {number}: the project has {}",
-                        setup.products.len()
-                    ))),
-                }
-            }
+            line::LineAsk::Product(number) => self
+                .product_number(number as usize)
+                .and_then(|product| self.select_product(&product.id).map(|_| ())),
             line::LineAsk::Home => {
                 // Homing takes seconds: Stop and the emergency stop are not kept waiting.
                 let engine = self.clone();
@@ -1649,6 +1716,37 @@ impl Engine {
         }
         self.production
             .export_csv(now_ms(), &dest, table, from, to, utc_offset_min)
+    }
+
+    /// The parts written down whose code's text holds `text` (case ignored), newest first.
+    pub fn production_find_parts(&self, text: &str) -> Vec<ProductionPart> {
+        self.production.find_parts(text)
+    }
+
+    /// The picture of a failed part (`ProductionPart::picture`), as a `data:` URL of a JPEG.
+    pub fn production_picture(&self, path: &str) -> Result<String> {
+        let dir = self
+            .production
+            .dir()
+            .ok_or_else(|| Error::not_found("No project is open."))?;
+        let relative = std::path::Path::new(path);
+        // Only the pictures the journal keeps: no way out of their folder.
+        let inside = relative.starts_with(vision_ext::FAILED_PICTURES)
+            && relative
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+            && relative.extension().is_some_and(|e| e == "jpg");
+        if !inside {
+            return Err(Error::invalid("That is not the picture of a failed part."));
+        }
+        let bytes = std::fs::read(dir.join(relative)).map_err(|_| {
+            Error::not_found("This picture is no longer kept (only the latest 2000 are).")
+        })?;
+        use base64::Engine as _;
+        Ok(format!(
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ))
     }
 
     /// Start the production history over. Only someone at the app can.
@@ -1965,6 +2063,48 @@ impl Engine {
         vision_ext::blocking(move || vision.teach(&job, sample, tool)).await
     }
 
+    /// Learn good parts into a check learned from good parts, on the picture last shown: the
+    /// part found nearest `at` (frame pixels), or every part found whole. Saves the job.
+    pub async fn vision_learn_check(
+        &self,
+        job: &str,
+        part: u32,
+        check: u32,
+        at: Option<[f64; 2]>,
+        origin: CommandOrigin,
+    ) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        let (vision, job) = (self.vision.clone(), job.to_string());
+        vision_ext::blocking(move || vision.learn_check(&job, part, check, at)).await
+    }
+
+    /// Name the part found nearest `at` (frame pixels of the picture last shown) as an
+    /// example of `kind`. The kinds are then to be trained again. Saves the job.
+    pub async fn vision_add_kind_example(
+        &self,
+        job: &str,
+        part: u32,
+        kind: &str,
+        at: [f64; 2],
+        origin: CommandOrigin,
+    ) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        let (vision, job, kind) = (self.vision.clone(), job.to_string(), kind.to_string());
+        vision_ext::blocking(move || vision.add_kind_example(&job, part, &kind, at)).await
+    }
+
+    /// Train the kinds of `part` on their examples; the job then sorts its parts into them.
+    pub async fn vision_train_kinds(
+        &self,
+        job: &str,
+        part: u32,
+        origin: CommandOrigin,
+    ) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        let (vision, job) = (self.vision.clone(), job.to_string());
+        vision_ext::blocking(move || vision.train_kinds(&job, part)).await
+    }
+
     /// What a program's `detect` gets: the parts that may be picked, in pick order, in robot
     /// coordinates.
     pub async fn vision_detect(&self, job: &str) -> Result<Detection> {
@@ -2009,6 +2149,18 @@ impl Engine {
         Ok(self.vision.state())
     }
 
+    /// Lay the look-alike practice discs out anew: a new picture to try the kinds on.
+    pub fn vision_practice_layout(&self, origin: CommandOrigin) -> Result<u64> {
+        self.ensure_control_allowed(&origin)?;
+        Ok(self.vision.next_practice_layout())
+    }
+
+    /// Make the ready-made job sorting look-alike brass discs into five kinds, trained.
+    pub fn vision_practice_kinds(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_kinds()
+    }
+
     /// Where the parts on the practice belt are at `at` (tests compare picks with it).
     pub fn practice_belt_parts(
         &self,
@@ -2028,6 +2180,62 @@ impl Engine {
     pub fn vision_practice(&self, belt: bool, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
         self.vision.practice(belt)
+    }
+
+    /// Make the ready-made job on the checking practice camera: a good plate taught with
+    /// four checks, the camera calibrated.
+    pub fn vision_practice_checks(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_checks()
+    }
+
+    pub fn vision_practice_codes(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_codes()
+    }
+
+    /// Make the ready-made job on the text practice camera: the lot number and the date of
+    /// each label read, the characters taught from three labels, the camera calibrated.
+    pub fn vision_practice_text(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_text()
+    }
+
+    /// Make the ready-made job on the practice bin (filled again, its depth camera
+    /// calibrated): boxes found on top of the pile, highest first.
+    pub fn vision_practice_bin(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_bin()
+    }
+
+    /// The practice bin as it is now: its boxes, where they lie.
+    pub fn practice_pile(&self) -> deltax_vision::bin::Pile {
+        self.vision.practice_pile()
+    }
+
+    /// Take the highest box of the practice bin under robot (x, y), as a tool picks it.
+    pub fn practice_bin_take(&self, x: f64, y: f64) -> Option<deltax_vision::bin::PileBox> {
+        self.vision.practice_bin_take(x, y)
+    }
+
+    /// Where the depth camera of `job` sees `pixel` of its last picture, camera mm: a point
+    /// to touch with the tool to calibrate it.
+    pub fn vision_depth_point(&self, job: &str, pixel: [f64; 2]) -> Result<[f64; 3]> {
+        self.vision.depth_point(job, pixel)
+    }
+
+    /// Make the ready-made jobs on the glossy and clear practice cameras (glare left out,
+    /// backlight); gives back the glossy one.
+    pub fn vision_practice_shiny(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_shiny()
+    }
+
+    /// Make the ready-made jobs over the wide practice table: the camera on the arm, and
+    /// two cameras side by side; gives back the one on the arm.
+    pub fn vision_practice_wide(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_wide()
     }
 
     // ───────────────────────────── project ─────────────────────────────

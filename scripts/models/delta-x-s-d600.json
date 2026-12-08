@@ -1,5 +1,12 @@
 {
   "extends": "delta-x-s.json",
   "id": "delta-x-s-d600",
-  "f": 380.58
+  "f": 380.58,
+  "parts": {
+    "_comment": "drop: the shared list, and a lone axis 5 stepper hanging under the platform with nothing of its wrist around it.",
+    "drop": [
+      "screw_iso|Bulong Ren",
+      "^Stepper 42x50$"
+    ]
+  }
 }

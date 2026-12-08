@@ -77,7 +77,7 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
 
   const setup = await api.setOperatorSetup({
     ...(await api.operatorSetup()),
-    products: [{ id: "", name: plan.operator.product, programs: [program.id] }],
+    products: [{ id: "", name: plan.operator.product, programs: [program.id], code: "", jobs: [] }],
     product: null,
     values: plan.operator.values,
     inputs: plan.operator.inputs,

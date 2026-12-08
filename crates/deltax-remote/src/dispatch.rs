@@ -66,6 +66,8 @@ const READ: &[&str] = &[
     "check_operator_pin",
     "production_setup",
     "production_report",
+    "production_find_parts",
+    "production_picture",
     "line_setup",
     "line_status",
     "list_vars",
@@ -193,6 +195,8 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "production_setup",
     "set_production_setup",
     "production_report",
+    "production_find_parts",
+    "production_picture",
     "clear_production",
     "line_setup",
     "set_line_setup",
@@ -219,8 +223,13 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "vision_set_calibration",
     "vision_frame",
     "vision_teach",
+    "vision_learn_check",
+    "vision_add_kind_example",
+    "vision_train_kinds",
+    "vision_practice_layout",
     "vision_detect",
     "vision_practice",
+    "vision_depth_point",
     "vision_find_board",
     "vision_measure_belt",
     "vision_belt_position",
@@ -647,6 +656,18 @@ pub(crate) async fn dispatch(
             };
             reply(done)
         }
+        "production_find_parts" => {
+            let text: String = arg(&mut raw, "text")?;
+            let done: Result<Vec<ProductionPart>> =
+                { blocking(engine, move |e| Ok(e.production_find_parts(&text))).await };
+            reply(done)
+        }
+        "production_picture" => {
+            let path: String = arg(&mut raw, "path")?;
+            let done: Result<String> =
+                { blocking(engine, move |e| e.production_picture(&path)).await };
+            reply(done)
+        }
         "clear_production" => {
             let done: Result<()> = { blocking(engine, move |e| e.clear_production(ORIGIN)).await };
             reply(done)
@@ -809,6 +830,18 @@ pub(crate) async fn dispatch(
             let done: Result<TeachProposal> = { engine.vision_teach(&job, sample).await };
             reply(done)
         }
+        "vision_learn_check" => {
+            let job: String = arg(&mut raw, "job")?;
+            let part: u32 = arg(&mut raw, "part")?;
+            let check: u32 = arg(&mut raw, "check")?;
+            let at: Option<[f64; 2]> = arg(&mut raw, "at")?;
+            let done: Result<VisionJob> = {
+                engine
+                    .vision_learn_check(&job, part, check, at, ORIGIN)
+                    .await
+            };
+            reply(done)
+        }
         "vision_detect" => {
             let job: String = arg(&mut raw, "job")?;
             let done: Result<Detection> = { engine.vision_detect(&job).await };
@@ -816,10 +849,40 @@ pub(crate) async fn dispatch(
         }
         "vision_practice" => {
             let belt: Option<bool> = arg(&mut raw, "belt")?;
+            let checks: Option<bool> = arg(&mut raw, "checks")?;
+            let codes: Option<bool> = arg(&mut raw, "codes")?;
+            let shiny: Option<bool> = arg(&mut raw, "shiny")?;
+            let bin: Option<bool> = arg(&mut raw, "bin")?;
+            let text: Option<bool> = arg(&mut raw, "text")?;
+            let wide: Option<bool> = arg(&mut raw, "wide")?;
+            let kinds: Option<bool> = arg(&mut raw, "kinds")?;
             let done: Result<VisionJob> = {
                 let belt = belt.unwrap_or(false);
-                blocking(engine, move |e| e.vision_practice(belt, ORIGIN)).await
+                if kinds.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_kinds(ORIGIN)).await
+                } else if wide.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_wide(ORIGIN)).await
+                } else if text.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_text(ORIGIN)).await
+                } else if bin.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_bin(ORIGIN)).await
+                } else if shiny.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_shiny(ORIGIN)).await
+                } else if codes.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_codes(ORIGIN)).await
+                } else if checks.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_checks(ORIGIN)).await
+                } else {
+                    blocking(engine, move |e| e.vision_practice(belt, ORIGIN)).await
+                }
             };
+            reply(done)
+        }
+        "vision_depth_point" => {
+            let job: String = arg(&mut raw, "job")?;
+            let pixel: [f64; 2] = arg(&mut raw, "pixel")?;
+            let done: Result<[f64; 3]> =
+                { blocking(engine, move |e| e.vision_depth_point(&job, pixel)).await };
             reply(done)
         }
         "vision_find_board" => {
@@ -841,6 +904,29 @@ pub(crate) async fn dispatch(
         "vision_belt_position" => {
             let job: String = arg(&mut raw, "job")?;
             let done: Result<Option<f64>> = { engine.vision_belt_position(&job).await };
+            reply(done)
+        }
+        "vision_add_kind_example" => {
+            let job: String = arg(&mut raw, "job")?;
+            let part: u32 = arg(&mut raw, "part")?;
+            let kind: String = arg(&mut raw, "kind")?;
+            let at: [f64; 2] = arg(&mut raw, "at")?;
+            let done: Result<VisionJob> = {
+                engine
+                    .vision_add_kind_example(&job, part, &kind, at, ORIGIN)
+                    .await
+            };
+            reply(done)
+        }
+        "vision_train_kinds" => {
+            let job: String = arg(&mut raw, "job")?;
+            let part: u32 = arg(&mut raw, "part")?;
+            let done: Result<VisionJob> = { engine.vision_train_kinds(&job, part, ORIGIN).await };
+            reply(done)
+        }
+        "vision_practice_layout" => {
+            let done: Result<u64> =
+                { blocking(engine, move |e| e.vision_practice_layout(ORIGIN)).await };
             reply(done)
         }
         "vision_practice_board" => {

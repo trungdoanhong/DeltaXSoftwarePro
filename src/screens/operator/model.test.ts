@@ -28,8 +28,8 @@ function worker(program: string, state: WorkerState, startedAt = 1000): WorkerIn
 const setup = (over: Partial<OperatorSetup> = {}): OperatorSetup => ({
   title: "",
   products: [
-    { id: "p1", name: "Round", programs: ["round"] },
-    { id: "p2", name: "Square", programs: ["square", "belt"] },
+    { id: "p1", name: "Round", programs: ["round"], code: "", jobs: [] },
+    { id: "p2", name: "Square", programs: ["square", "belt"], code: "", jobs: [] },
   ],
   product: "p1",
   values: [],
@@ -67,7 +67,7 @@ describe("what Run starts", () => {
   });
 
   it("names programs that are no longer in the project", () => {
-    const view = operatorView(input({ setup: setup({ products: [{ id: "p1", name: "Round", programs: ["gone"] }] }) }));
+    const view = operatorView(input({ setup: setup({ products: [{ id: "p1", name: "Round", programs: ["gone"], code: "", jobs: [] }] }) }));
     expect(view.missing).toEqual(["gone"]);
     expect(view.phase).toBe("nothingToRun");
   });

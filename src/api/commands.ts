@@ -48,6 +48,7 @@ import type {
   OperatorSetup,
   PortInfo,
   ProbeResult,
+  ProductionPart,
   ProductionReport,
   ProductionSetup,
   ProductionTable,
@@ -231,6 +232,10 @@ export interface Api {
   setProductionSetup(setup: ProductionSetup): Promise<ProductionSetup>;
   /** What the cell did between `from` (included) and `to` (excluded), ms since the epoch. */
   productionReport(from: number, to: number): Promise<ProductionReport>;
+  /** The parts written down whose code's text holds `text` (case ignored), newest first. */
+  productionFindParts(text: string): Promise<ProductionPart[]>;
+  /** The picture of a failed part, as a `data:` URL. */
+  productionPicture(path: string): Promise<string>;
   /** Save one table of that period as a CSV file; times at `utcOffsetMin` minutes from UTC. */
   exportProduction(dest: string, table: ProductionTable, from: number, to: number, utcOffsetMin: number): Promise<void>;
   /** Start the history over (only from the app; refused with `busy` while the cell runs). */
@@ -292,10 +297,20 @@ export interface Api {
   visionFrame(job: string, options?: FrameOptions): Promise<VisionFrame>;
   /** What the sample in the box would be as a part of the job. Saves nothing. */
   visionTeach(job: string, sample: TeachBox): Promise<TeachProposal>;
+  /** Learn good parts into a check learned from good parts, on the picture last shown: the part found nearest `at` (frame pixels), or every part found whole. Saves the job. */
+  visionLearnCheck(job: string, part: number, check: number, at: [number, number] | null): Promise<VisionJob>;
   /** What a program's `detect` gets: parts that may be picked, in pick order, robot mm. */
   visionDetect(job: string): Promise<Detection>;
-  /** The ready-made practice job; with `belt`, on the practice belt. */
-  visionPractice(belt?: boolean): Promise<VisionJob>;
+  /** The ready-made practice job: on the practice table, on the belt, checking plates or reading codes. */
+  visionPractice(belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean, text?: boolean, wide?: boolean, kinds?: boolean): Promise<VisionJob>;
+  /** Name the part found nearest `at` (frame pixels of the picture last shown) as an example of `kind`. */
+  visionAddKindExample(job: string, part: number, kind: string, at: [number, number]): Promise<VisionJob>;
+  /** Train the kinds of a part on their examples. */
+  visionTrainKinds(job: string, part: number): Promise<VisionJob>;
+  /** Lay the look-alike practice discs out anew; answers the layout's number. */
+  visionPracticeLayout(): Promise<number>;
+  /** Where the depth camera of `job` sees `pixel` of its last picture, camera mm. */
+  visionDepthPoint(job: string, pixel: [number, number]): Promise<[number, number, number]>;
   /** Find a printed chessboard in a picture of the camera. Saves nothing. */
   visionFindBoard(camera: string, spec: BoardSpec): Promise<BoardCalibration>;
   /** Show a chessboard on the practice cameras instead of parts. */
@@ -484,6 +499,8 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   productionSetup: () => invoke("production_setup"),
   setProductionSetup: (setup) => invoke("set_production_setup", { setup }),
   productionReport: (from, to) => invoke("production_report", { from, to }),
+  productionFindParts: (text) => invoke("production_find_parts", { text }),
+  productionPicture: (path) => invoke("production_picture", { path }),
   exportProduction: (dest, table, from, to, utcOffsetMin) =>
     invoke("export_production", { dest, table, from, to, utcOffsetMin }),
   clearProduction: () => invoke("clear_production"),
@@ -518,8 +535,23 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   visionSetCalibration: (camera, calibration) => invoke("vision_set_calibration", { camera, calibration }),
   visionFrame: (job, options) => invoke("vision_frame", { job, options: options ?? null }),
   visionTeach: (job, sample) => invoke("vision_teach", { job, sample }),
+  visionLearnCheck: (job, part, check, at) => invoke("vision_learn_check", { job, part, check, at }),
   visionDetect: (job) => invoke("vision_detect", { job }),
-  visionPractice: (belt) => invoke("vision_practice", { belt: belt ?? false }),
+  visionAddKindExample: (job, part, kind, at) => invoke("vision_add_kind_example", { job, part, kind, at }),
+  visionTrainKinds: (job, part) => invoke("vision_train_kinds", { job, part }),
+  visionPracticeLayout: () => invoke("vision_practice_layout"),
+  visionPractice: (belt, checks, codes, shiny, bin, text, wide, kinds) =>
+    invoke("vision_practice", {
+      belt: belt ?? false,
+      checks: checks ?? false,
+      codes: codes ?? false,
+      shiny: shiny ?? false,
+      bin: bin ?? false,
+      text: text ?? false,
+      wide: wide ?? false,
+      kinds: kinds ?? false,
+    }),
+  visionDepthPoint: (job, pixel) => invoke("vision_depth_point", { job, pixel }),
   visionFindBoard: (camera, spec) => invoke("vision_find_board", { camera, spec }),
   visionPracticeBoard: (on) => invoke("vision_practice_board", { on }),
   visionMeasureBelt: (job, seconds) => invoke("vision_measure_belt", { job, seconds: seconds ?? null }),

@@ -208,9 +208,16 @@ fn with_timeout(vision: &VisionService, mut job: VisionJob, ms: u32) -> VisionJo
 
 fn sides(item: &SceneItem) -> (f64, f64) {
     match item.shape {
-        Shape::Disc(d) => (d, d),
+        Shape::Disc(d) | Shape::Clear(d) => (d, d),
+        Shape::Look(_) => (
+            deltax_vision::scene::LOOK_DISC,
+            deltax_vision::scene::LOOK_DISC,
+        ),
         Shape::Bar(l, w) => (l, w),
         Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => (l, w),
+        Shape::Plate(p) => (p.length, p.width),
+        Shape::Label(n) => deltax_vision::scene::printed_codes()[n as usize].label(),
+        Shape::Printed(n) => deltax_vision::scene::printed_texts()[n as usize].label(),
     }
 }
 

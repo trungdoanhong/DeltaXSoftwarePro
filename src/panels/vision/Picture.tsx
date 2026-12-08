@@ -2,7 +2,7 @@
 // calibration points. Everything drawn is in frame pixels; dragging gives a box and a click
 // gives a point, both in frame pixels too. OWNER: ui-vision.
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
-import type { CalibrationPoint, FoundPart, IgnoredObject, TeachBox, VisionFrame, VisionPart, VisionRegion } from "../../api/types";
+import type { CalibrationPoint, CheckResult, FoundPart, IgnoredObject, TeachBox, VisionFrame, VisionPart, VisionRegion } from "../../api/types";
 import { useT } from "../../i18n";
 import { boxOf, isBox, isRound, middleOf, outline, toFramePoint, type PictureBox } from "./model";
 
@@ -33,6 +33,8 @@ interface Props {
   leftOut?: readonly VisionRegion[];
   /** The box being dragged is an area to leave out. */
   leaving?: boolean;
+  /** A box drawn and kept while something is asked about it (the line of text whose words are typed), frame pixels. */
+  held?: VisionRegion | null;
   /** Where the sample being taught is picked, when not at its middle, frame pixels. */
   pick?: [number, number] | null;
   /** What the pointer does: drag a box, click a point, or nothing. */
@@ -47,7 +49,7 @@ interface Props {
 
 export function Picture(props: Props) {
   const { frame, parts, found, ignored = [], confidence = false, region, markers, pending, corners = [], mode, onBox, onPoint, size, children } = props;
-  const { outline: edges = [], leftOut = [], leaving = false, pick = null } = props;
+  const { outline: edges = [], leftOut = [], leaving = false, pick = null, held = null } = props;
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
   // Frame pixels per screen pixel, to draw text and marks at a steady size.
@@ -126,7 +128,9 @@ export function Picture(props: Props) {
           const box = { ...f, u, v };
           return (
             <g key={i} className={f.unclear ? "vis-found unclear" : "vis-found"} style={{ color }}>
-              {shape(box)}
+              {/* A printed line shows its own text: only a code's text is written by it. */}
+              {f.corners ? <CodeMark corners={f.corners} text={f.code ? (f.text ?? "") : ""} size={text} /> : shape(box)}
+              {f.corners && !f.code && f.text ? <title>{f.text}</title> : null}
               <circle className="vis-centre" cx={f.u} cy={f.v} r={2.2 * zoom} />
               {f.boxCentre ? <path className="vis-pick" d={cross([f.u, f.v])} /> : null}
               {confidence ? (
@@ -134,7 +138,19 @@ export function Picture(props: Props) {
                   {percent(f.confidence ?? 1)}
                 </text>
               ) : null}
-              <title>{f.unclear ? t(`vision.unclear.${f.unclear}`) : f.name}</title>
+              {f.checks?.map((c) => <CheckMark key={c.check} result={c} zoom={zoom} />)}
+              {f.pass != null ? (
+                <text className={f.pass ? "vis-verdict ok" : "vis-verdict bad"} x={u - f.length / 2} y={labelY(box)} fontSize={text * 1.1}>
+                  {f.pass ? t("vision.checks.pass") : t("vision.checks.fail")}
+                </text>
+              ) : null}
+              {/* The kind it was sorted into, under it (its checks' verdict is above). */}
+              {f.kind ? (
+                <text className="vis-kind" x={u - f.length / 2} y={v + Math.hypot(f.width, f.length) / 2 + text} fontSize={text}>
+                  {f.kind}
+                </text>
+              ) : null}
+              <title>{f.unclear ? t(`vision.unclear.${f.unclear}`) : checkTitle(f)}</title>
             </g>
           );
         })}
@@ -163,6 +179,7 @@ export function Picture(props: Props) {
           </g>
         ) : null}
 
+        {held ? <rect className="vis-draft" x={held.x} y={held.y} width={held.width} height={held.height} /> : null}
         {leftOut.map((r, i) => (
           <rect key={`o${i}`} className="vis-left-out" x={r.x} y={r.y} width={r.width} height={r.height} />
         ))}
@@ -185,3 +202,52 @@ export function Picture(props: Props) {
 }
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+/** A part's name with the checks it failed. */
+function checkTitle(f: FoundPart): string {
+  const failed = (f.checks ?? []).filter((c) => c.fail).map((c) => c.name);
+  const name = f.kind ? `${f.name} · ${f.kind}` : f.name;
+  return failed.length ? `${name}: ${failed.join(", ")}` : name;
+}
+
+/** What one check measured, drawn where it was measured: green when it passed, red when not. */
+/** A code read: its outline, a bar along the side it reads from, and its text above it. */
+function CodeMark({ corners, text, size }: { corners: [number, number][]; text: string; size: number }) {
+  const [a, b] = corners;
+  const shown = text.length > 28 ? `${text.slice(0, 27)}…` : text;
+  const top = Math.min(...corners.map((c) => c[1]));
+  const left = Math.min(...corners.map((c) => c[0]));
+  return (
+    <>
+      <polygon points={corners.map((c) => c.join(",")).join(" ")} />
+      <line className="vis-code-top" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
+      {shown ? (
+        <text className="vis-code-text" x={left} y={top - size * 0.4} fontSize={size * 1.05}>
+          {shown}
+        </text>
+      ) : null}
+    </>
+  );
+}
+
+function CheckMark({ result, zoom }: { result: CheckResult; zoom: number }) {
+  const points = result.points ?? [];
+  const state = result.fail ? "bad" : "ok";
+  return (
+    <g className={`vis-check-result ${state}`}>
+      {points.length === 2 ? (
+        <>
+          <line x1={points[0][0]} y1={points[0][1]} x2={points[1][0]} y2={points[1][1]} />
+          {points.map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r={2 * zoom} />
+          ))}
+        </>
+      ) : null}
+      {points.length === 1 && result.radius ? <circle cx={points[0][0]} cy={points[0][1]} r={result.radius} /> : null}
+      {points.length === 4 ? <polygon points={points.map(([x, y]) => `${x},${y}`).join(" ")} /> : null}
+      {(result.spots ?? []).map(([x, y, r], i) => (
+        <circle key={`s${i}`} className="spot" cx={x} cy={y} r={Math.max(r, 3 * zoom)} />
+      ))}
+    </g>
+  );
+}

@@ -7,13 +7,17 @@
 //! closed again. The library runs small runtimes of its own, which may not run inside the
 //! app's: everything here happens on threads of its own.
 //!
+//! A camera may instead wait for its input line (a sensor fires the exposure): its thread
+//! then keeps every picture, numbered and stamped when it arrived, until a program reads it.
+//!
 //! The cameras on the network are searched for in the background (a GigE search is a
 //! broadcast that takes most of a second); the list is what the last search found.
 
 use crate::frame::Frame;
+use crate::light;
 use deltax_contract::{CameraInfo, CameraKind, CameraSettings, Error, ErrorCode, Result};
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -67,10 +71,70 @@ pub struct Limits {
 
 type LimitsOf = Arc<Mutex<HashMap<String, Limits>>>;
 
-/// What a camera thread is asked: a picture, taken with these settings.
+/// Pictures kept from a camera that waits for its input line.
+const KEEP_TRIGGERED: usize = 64;
+/// How often a camera that waits for its input line is looked at for new pictures.
+const TRIGGER_POLL: Duration = Duration::from_millis(2);
+
+/// The camera's input line fires the exposure; `strobe`, an output line, is on while it lasts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineTrigger {
+    pub line: u8,
+    pub falling: bool,
+    pub strobe: Option<u8>,
+}
+
+/// A picture as the camera thread hands it over: its number on this camera, and when it
+/// arrived.
+#[derive(Clone, Debug)]
+pub struct Taken {
+    pub seq: u64,
+    pub frame: Frame,
+    pub at: Instant,
+}
+
+/// What a camera thread is asked: a picture taken with these settings now (no `trigger`),
+/// or the pictures its input line fired after picture `after` (`None`: the newest only).
 struct Request {
     settings: Option<CameraSettings>,
-    reply: mpsc::Sender<Result<Frame>>,
+    trigger: Option<LineTrigger>,
+    after: Option<u64>,
+    reply: mpsc::Sender<Result<Vec<Taken>>>,
+}
+
+/// The pictures a camera's input line fired, newest last, the oldest dropped past
+/// [`KEEP_TRIGGERED`].
+#[derive(Default)]
+struct Kept {
+    next: u64,
+    pictures: VecDeque<Taken>,
+}
+
+impl Kept {
+    fn push(&mut self, frame: Frame, at: Instant) {
+        self.next += 1;
+        self.pictures.push_back(Taken {
+            seq: self.next,
+            frame,
+            at,
+        });
+        while self.pictures.len() > KEEP_TRIGGERED {
+            self.pictures.pop_front();
+        }
+    }
+
+    /// The pictures after number `after`, or the newest one alone.
+    fn after(&self, after: Option<u64>) -> Vec<Taken> {
+        match after {
+            Some(seen) => self
+                .pictures
+                .iter()
+                .filter(|t| t.seq > seen)
+                .cloned()
+                .collect(),
+            None => self.pictures.back().cloned().into_iter().collect(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -150,11 +214,39 @@ impl Industrial {
     /// A fresh picture from camera `id`, taken with `settings` (set on the camera first when
     /// they changed).
     pub fn grab(&self, id: &str, settings: Option<CameraSettings>) -> Result<Frame> {
+        self.ask(id, settings, None, None)?
+            .pop()
+            .map(|t| t.frame)
+            .ok_or_else(|| unavailable("The camera sent no picture."))
+    }
+
+    /// The pictures camera `id` took when its input line fired, after picture `after`
+    /// (`None`: the newest one, if any). The first call sets the camera to wait for the line;
+    /// a call of [`Industrial::grab`] sets it running free again.
+    pub fn triggered(
+        &self,
+        id: &str,
+        settings: Option<CameraSettings>,
+        trigger: LineTrigger,
+        after: Option<u64>,
+    ) -> Result<Vec<Taken>> {
+        self.ask(id, settings, Some(trigger), after)
+    }
+
+    fn ask(
+        &self,
+        id: &str,
+        settings: Option<CameraSettings>,
+        trigger: Option<LineTrigger>,
+        after: Option<u64>,
+    ) -> Result<Vec<Taken>> {
         for attempt in 0..2 {
             let worker = self.worker(id);
             let (tx, rx) = mpsc::channel();
             let request = Request {
                 settings: settings.clone(),
+                trigger,
+                after,
                 reply: tx,
             };
             if worker.send(request).is_err() {
@@ -592,37 +684,88 @@ fn serve<T: RegisterIo, S: Frames>(
         .map_err(|e| camera_error("start taking pictures", e))?;
     tracing::info!(camera = id, "industrial camera open");
     let mut applied: Option<CameraSettings> = None;
+    let mut armed: Option<LineTrigger> = None;
+    let mut kept = Kept::default();
     let mut last_request = Instant::now();
     let ended = loop {
-        match requests.recv_timeout(Duration::from_millis(20)) {
+        let wait = if armed.is_some() {
+            TRIGGER_POLL
+        } else {
+            Duration::from_millis(20)
+        };
+        match requests.recv_timeout(wait) {
             Ok(first) => {
                 last_request = Instant::now();
                 let mut waiting = vec![first];
                 waiting.extend(requests.try_iter());
                 let wanted = waiting.last().and_then(|r| r.settings.clone());
+                let trigger = waiting.last().and_then(|r| r.trigger);
                 let mut result = Ok(());
+                if trigger != armed {
+                    result = arm(&mut camera, trigger);
+                    // A failed change leaves the camera running free.
+                    armed = if result.is_ok() { trigger } else { None };
+                    kept = Kept::default();
+                    drain(&mut frames);
+                }
                 if let Some(settings) = wanted.as_ref().filter(|w| Some(*w) != applied.as_ref()) {
-                    result = apply(&mut camera, settings);
+                    result = result.and_then(|()| apply(&mut camera, settings));
                     if result.is_ok() {
                         applied = wanted.clone();
-                        // A picture already being exposed keeps the old values.
-                        let _ = fresh(&mut frames);
+                        if armed.is_none() {
+                            // A picture already being exposed keeps the old values.
+                            let _ = fresh(&mut frames);
+                        }
                     }
+                }
+                if let Some(trigger) = armed {
+                    let hdr = hdr_of(applied.as_ref(), trigger, &takes);
+                    let collected =
+                        result.and_then(|()| collect(&mut camera, &mut frames, &mut kept, hdr));
+                    let failed =
+                        matches!(&collected, Err(e) if e.code != ErrorCode::InvalidArgument);
+                    for request in waiting {
+                        let _ = request
+                            .reply
+                            .send(collected.clone().map(|()| kept.after(request.after)));
+                    }
+                    if failed {
+                        break collected;
+                    }
+                    continue;
                 }
                 let result = result.and_then(|()| {
                     drain(&mut frames);
                     fresh(&mut frames)
                 });
                 let failed = matches!(&result, Err(e) if e.code != ErrorCode::InvalidArgument);
+                let taken = result.map(|frame| {
+                    vec![Taken {
+                        seq: 0,
+                        frame,
+                        at: Instant::now(),
+                    }]
+                });
                 for request in waiting {
-                    let _ = request.reply.send(result.clone());
+                    let _ = request.reply.send(taken.clone());
                 }
                 if failed {
-                    break result.map(|_| ());
+                    break taken.map(|_| ());
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                drain(&mut frames);
+                if let Some(trigger) = armed {
+                    let hdr = hdr_of(applied.as_ref(), trigger, &takes);
+                    if let Err(e) = collect(&mut camera, &mut frames, &mut kept, hdr) {
+                        // A camera that cannot take the two more exposures keeps waiting
+                        // for its line; the program is told at its next picture.
+                        if e.code != ErrorCode::InvalidArgument {
+                            break Err(e);
+                        }
+                    }
+                } else {
+                    drain(&mut frames);
+                }
                 if last_request.elapsed() > IDLE {
                     break Ok(());
                 }
@@ -631,8 +774,176 @@ fn serve<T: RegisterIo, S: Frames>(
         }
     };
     let _ = camera.acquisition_stop();
+    if armed.is_some() {
+        let _ = camera.set_enum("TriggerMode", "Off");
+    }
     tracing::info!(camera = id, "industrial camera closed");
     ended
+}
+
+/// Set the camera to wait for its input line (`Some`) or to run free (`None`). Taking
+/// pictures stops meanwhile: some cameras refuse a trigger change while they run.
+fn arm<T: RegisterIo>(camera: &mut Camera<T>, trigger: Option<LineTrigger>) -> Result<()> {
+    let _ = camera.acquisition_stop();
+    let set = (|| -> Result<()> {
+        let Some(t) = trigger else {
+            let _ = camera.set_enum("TriggerMode", "Off");
+            return Ok(());
+        };
+        let line = format!("Line{}", t.line);
+        let _ = camera.set_enum("TriggerSelector", "FrameStart");
+        camera.set_enum("TriggerSource", &line).map_err(|e| {
+            Error::invalid(format!(
+                "The camera cannot take its trigger from {line} ({e}). See in its manual which line is its input."
+            ))
+        })?;
+        let edge = if t.falling {
+            "FallingEdge"
+        } else {
+            "RisingEdge"
+        };
+        let _ = camera.set_enum("TriggerActivation", edge);
+        camera.set_enum("TriggerMode", "On").map_err(|e| {
+            Error::invalid(format!("The camera refuses to wait for a trigger ({e})."))
+        })?;
+        if let Some(strobe) = t.strobe {
+            let out = format!("Line{strobe}");
+            let refused = |e: GenicamError| {
+                Error::invalid(format!(
+                    "The camera cannot use {out} as a strobe output ({e}). See in its manual which line is an output."
+                ))
+            };
+            camera.set_enum("LineSelector", &out).map_err(refused)?;
+            camera.set_enum("LineMode", "Output").map_err(refused)?;
+            camera
+                .set_enum("LineSource", "ExposureActive")
+                .map_err(refused)?;
+        }
+        Ok(())
+    })();
+    if set.is_err() {
+        let _ = camera.set_enum("TriggerMode", "Off");
+    }
+    camera
+        .acquisition_start()
+        .map_err(|e| camera_error("start taking pictures", e))?;
+    set
+}
+
+/// HDR on a camera that waits for its input line: the exposure set (µs), what the camera
+/// takes, and the line to wait for again after the two more exposures.
+#[derive(Clone)]
+struct TriggeredHdr {
+    us: f64,
+    range: Option<[f64; 2]>,
+    line: String,
+}
+
+fn hdr_of(
+    applied: Option<&CameraSettings>,
+    trigger: LineTrigger,
+    takes: &Limits,
+) -> Option<TriggeredHdr> {
+    let settings = applied.filter(|s| s.hdr)?;
+    Some(TriggeredHdr {
+        us: settings.exposure_us?,
+        range: takes.exposure,
+        line: format!("Line{}", trigger.line),
+    })
+}
+
+/// Keep the pictures that arrived since the last look, stamped now. With `hdr`, the camera
+/// takes two more exposures right after each (a quarter and four times the one set, fired by
+/// software), merged with it: the parts must stay still for those few milliseconds.
+fn collect<T: RegisterIo>(
+    camera: &mut Camera<T>,
+    frames: &mut impl Frames,
+    kept: &mut Kept,
+    hdr: Option<TriggeredHdr>,
+) -> Result<()> {
+    loop {
+        match frames.next(Duration::ZERO) {
+            Ok(Some(frame)) if frame.is_complete() && frame.width > 0 && frame.height > 0 => {
+                let at = Instant::now();
+                match frame.to_rgb8() {
+                    Ok(rgb) => {
+                        let fired = Frame::new(frame.width, frame.height, rgb)?;
+                        let picture = match &hdr {
+                            Some(hdr) => merged(camera, frames, fired, hdr)?,
+                            None => fired,
+                        };
+                        kept.push(picture, at)
+                    }
+                    Err(e) => {
+                        return Err(unavailable(format!(
+                            "The camera sends pictures as {:?}, which the app cannot read ({e}). Choose another pixel format in its maker's tool, for example Mono8, BayerRG8 or RGB8.",
+                            frame.pixel_format
+                        )))
+                    }
+                }
+            }
+            // A picture with packets missing is lost: the next trigger brings another.
+            Ok(Some(_)) => continue,
+            Ok(None) | Err(GenicamError::Timeout(_)) => return Ok(()),
+            Err(e) => return Err(camera_error("send a picture", e)),
+        }
+    }
+}
+
+/// The picture `fired` by the input line merged with two more exposures taken by software
+/// right after it; the camera then waits for its line again at the exposure set. A trigger
+/// that comes meanwhile is lost.
+fn merged<T: RegisterIo>(
+    camera: &mut Camera<T>,
+    frames: &mut impl Frames,
+    fired: Frame,
+    hdr: &TriggeredHdr,
+) -> Result<Frame> {
+    let exposure = |k: f64| {
+        let us = hdr.us * k;
+        hdr.range.map_or(us, |[min, max]| us.clamp(min, max))
+    };
+    let mut more = || -> Result<Vec<Frame>> {
+        trigger_source(camera, "Software").map_err(|e| {
+            Error::invalid(format!(
+                "HDR on a triggered camera takes two more exposures fired by software, and this camera cannot be fired by software ({e}). Turn HDR off, or leave out glare instead."
+            ))
+        })?;
+        let mut taken = Vec::with_capacity(2);
+        for k in [light::HDR_EXPOSURES[0], light::HDR_EXPOSURES[2]] {
+            camera
+                .set_exposure_time(exposure(k))
+                .map_err(|e| camera_error("change its exposure", e))?;
+            camera
+                .execute_command("TriggerSoftware")
+                .map_err(|e| camera_error("take a picture fired by software", e))?;
+            taken.push(fresh(frames)?);
+        }
+        Ok(taken)
+    };
+    let taken = more();
+    // Back to the line, at the exposure set, whatever happened.
+    let _ = camera.set_exposure_time(hdr.us);
+    trigger_source(camera, &hdr.line).map_err(|e| camera_error("wait for its line again", e))?;
+    let mut taken = taken?;
+    let four = taken.pop().expect("two exposures");
+    let quarter = taken.pop().expect("two exposures");
+    light::fuse(&[quarter, fired, four])
+}
+
+/// Take the trigger from `source`: at once, or, on a camera that refuses while it runs, with
+/// its pictures stopped meanwhile.
+fn trigger_source<T: RegisterIo>(
+    camera: &mut Camera<T>,
+    source: &str,
+) -> std::result::Result<(), GenicamError> {
+    if camera.set_enum("TriggerSource", source).is_ok() {
+        return Ok(());
+    }
+    let _ = camera.acquisition_stop();
+    let set = camera.set_enum("TriggerSource", source);
+    camera.acquisition_start()?;
+    set
 }
 
 /// Throw away the pictures that came before now.
@@ -717,6 +1028,35 @@ pub fn refused(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kept_pictures_are_handed_over_once_each_in_order() {
+        let mut kept = Kept::default();
+        assert!(kept.after(None).is_empty());
+        let frame = Frame::new(2, 1, vec![0; 6]).unwrap();
+        for _ in 0..3 {
+            kept.push(frame.clone(), Instant::now());
+        }
+        assert_eq!(
+            kept.after(None).iter().map(|t| t.seq).collect::<Vec<_>>(),
+            [3]
+        );
+        assert_eq!(
+            kept.after(Some(1))
+                .iter()
+                .map(|t| t.seq)
+                .collect::<Vec<_>>(),
+            [2, 3]
+        );
+        assert!(kept.after(Some(3)).is_empty());
+        for _ in 0..KEEP_TRIGGERED {
+            kept.push(frame.clone(), Instant::now());
+        }
+        // Too many unread: the oldest are dropped, the numbers go on.
+        let all = kept.after(Some(0));
+        assert_eq!(all.len(), KEEP_TRIGGERED);
+        assert_eq!(all.last().unwrap().seq, 3 + KEEP_TRIGGERED as u64);
+    }
 
     #[test]
     fn addresses_offered_stay_in_the_network() {

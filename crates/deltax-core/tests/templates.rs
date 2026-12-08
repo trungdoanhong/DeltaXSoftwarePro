@@ -190,6 +190,7 @@ impl Cell {
             id: String::new(),
             name: text(&plan["operator"]["product"], "product").to_string(),
             programs: vec![program.id.clone()],
+            ..OperatorProduct::default()
         }];
         setup.product = None;
         setup.values = serde_json::from_value(plan["operator"]["values"].clone()).expect("values");

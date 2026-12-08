@@ -12,6 +12,7 @@ import { useT } from "../../i18n";
 import { useDevices } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
+import { BinCalibration, BinSection } from "./BinStep";
 import { CalibrationStep } from "./CalibrationStep";
 import { CommitText } from "./fields";
 import { ImageStep } from "./ImageStep";
@@ -56,6 +57,13 @@ export function VisionPanel(_props: PanelProps) {
   // The sample of the proposal shown, as it was taught: teaching it again starts from it.
   const [sample, setSample] = useState<TeachBox | null>(null);
   const [leavingOut, setLeavingOut] = useState(false);
+  // Reading text: the next box drawn is a line of text, for a new part or more characters for one.
+  const [textFor, setTextFor] = useState<number | "new" | null>(null);
+  // A check learned from good parts waiting for a good part to be clicked on the picture.
+  const [learning, setLearning] = useState<{ part: number; check: number } | null>(null);
+  // The kind whose examples the next clicks on the picture name.
+  const [naming, setNaming] = useState<{ part: number; kind: string } | null>(null);
+  const [textBox, setTextBox] = useState<TeachBox | null>(null);
   // The part whose pick point the next click on the picture sets: one of the job's, or the proposal ("new").
   const [placing, setPlacing] = useState<number | "new" | null>(null);
   const [pending, setPending] = useState<[number, number] | null>(null);
@@ -106,6 +114,10 @@ export function VisionPanel(_props: PanelProps) {
     setSample(null);
     setLeavingOut(false);
     setPlacing(null);
+    setTextFor(null);
+    setTextBox(null);
+    setLearning(null);
+    setNaming(null);
     setPending(null);
     setSure(false);
     const current = vision.state?.jobs.find((j) => j.id === jobId);
@@ -117,6 +129,10 @@ export function VisionPanel(_props: PanelProps) {
     setStep(next);
     setDrawing(false);
     setPlacing(null);
+    setTextFor(null);
+    setTextBox(null);
+    setLearning(null);
+    setNaming(null);
     setPending(null);
   };
 
@@ -126,9 +142,9 @@ export function VisionPanel(_props: PanelProps) {
     setBusy(false);
     if (saved) setSelected(saved.id);
   };
-  const practice = async (belt?: boolean) => {
+  const practice = async (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean, text?: boolean, wide?: boolean, kinds?: boolean) => {
     setBusy(true);
-    const made = await vision.practice(belt);
+    const made = await vision.practice(belt, checks, codes, shiny, bin, text, wide, kinds);
     setBusy(false);
     if (made) setSelected(made.id);
   };
@@ -153,6 +169,27 @@ export function VisionPanel(_props: PanelProps) {
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => void practice(true)}>
             {t("vision.empty.belt")}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, true)}>
+            {t("vision.empty.checks")}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, true)}>
+            {t("vision.empty.codes")}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, false, false, true)}>
+            {t("vision.empty.readText")}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, true)}>
+            {t("vision.empty.shiny")}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, false, true)}>
+            {t("vision.empty.bin")}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, false, false, false, true)}>
+            {t("vision.empty.wide")}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, false, false, false, false, true)}>
+            {t("vision.empty.kinds")}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => void create()}>
             <IconPlus size={15} aria-hidden />
@@ -181,8 +218,11 @@ export function VisionPanel(_props: PanelProps) {
   const region: VisionRegion | null = job.region
     ? { x: job.region.x * jobZoom, y: job.region.y * jobZoom, width: job.region.width * jobZoom, height: job.region.height * jobZoom }
     : null;
+  const bin = job.bin ?? null;
   const markers: Marker[] =
-    step === "calibration"
+    step === "calibration" && bin
+      ? bin.points.map((p, n) => ({ image: p.pixel, robot: [p.robot[0], p.robot[1]] as [number, number], check: false, label: `${n + 1}` }))
+      : step === "calibration"
       ? [
           ...(calibration?.points ?? []).map((p) => ({ ...p, image: [p.image[0] * calZoom, p.image[1] * calZoom] as [number, number] })),
           // The tool's P1 and P2, labelled with their placement.
@@ -200,8 +240,14 @@ export function VisionPanel(_props: PanelProps) {
   const boardZoom = frame && board ? frame.width / board.imageSize[0] : 1;
   const corners: [number, number][] = board ? board.corners.map(([u, v]) => [u * boardZoom, v * boardZoom]) : [];
   const placingPick = step === "parts" && placing !== null;
+  const learningAt = step === "parts" && learning !== null;
+  const namingAt = step === "parts" && naming !== null;
   const mode =
-    placingPick || step === "calibration" ? "point" : (step === "parts" && !job.detector) || (step === "image" && drawing) ? "box" : "none";
+    placingPick || learningAt || namingAt || step === "calibration"
+      ? "point"
+      : (step === "parts" && !job.detector && !bin) || (step === "image" && drawing)
+        ? "box"
+        : "none";
 
   const onBox = async (box: TeachBox) => {
     if (step === "image") {
@@ -212,6 +258,12 @@ export function VisionPanel(_props: PanelProps) {
       });
       return;
     }
+    // A line of text: taught once what it says is typed.
+    if (textFor !== null) {
+      setProposal(null);
+      setTextBox(box);
+      return;
+    }
     // A box drawn while leaving out: an area of the sample whose edges are not the part.
     if (leavingOut && sample && proposal) {
       setLeavingOut(false);
@@ -220,16 +272,73 @@ export function VisionPanel(_props: PanelProps) {
     }
     await teach(box);
   };
-  const teach = async (box: TeachBox) => {
+  const teach = async (box: TeachBox): Promise<boolean> => {
     setTeaching(true);
     try {
       setProposal(await api.visionTeach(job.id, box));
       setSample(box);
+      return true;
     } catch (e) {
       ui.toastError(e);
+      return false;
     } finally {
       setTeaching(false);
     }
+  };
+  // The line in the box taught with what it says; a wrong box or text is said, and the box stays.
+  const teachText = async (text: string) => {
+    if (!textBox || textFor === null) return;
+    if (await teach({ ...textBox, by: "text", text, part: textFor === "new" ? null : textFor })) {
+      setTextBox(null);
+      setTextFor(null);
+    }
+  };
+  const readText = (target: number | "new" | null) => {
+    setProposal(null);
+    setTextBox(null);
+    setTextFor(target);
+    setLeavingOut(false);
+    setPlacing(null);
+    setLearning(null);
+  };
+  // Good parts learned into a check: every part on the picture, or the next one clicked.
+  const learn = (part: number, check: number, every: boolean) => {
+    if (every) {
+      setLearning(null);
+      void vision.learnCheck(job.id, part, check, null);
+      return;
+    }
+    setPlacing(null);
+    setLeavingOut(false);
+    setTextFor(null);
+    setTextBox(null);
+    setNaming(null);
+    setLearning(learning?.part === part && learning.check === check ? null : { part, check });
+  };
+  // Examples of a kind named on the picture: each click names the part there; naming goes on.
+  const name = (next: { part: number; kind: string } | null) => {
+    setPlacing(null);
+    setLeavingOut(false);
+    setTextFor(null);
+    setTextBox(null);
+    setLearning(null);
+    setNaming(next);
+  };
+  const nameAt = (at: [number, number]) => {
+    if (naming) void vision.addKindExample(job.id, naming.part, naming.kind, at);
+  };
+  const layOut =
+    job.camera === "sim:kinds"
+      ? () =>
+          void api
+            .visionPracticeLayout()
+            .then(() => picture.shoot())
+            .catch((e: unknown) => ui.toastError(e))
+      : null;
+  const learnAt = (at: [number, number]) => {
+    if (!learning) return;
+    setLearning(null);
+    void vision.learnCheck(job.id, learning.part, learning.check, at);
   };
   // The sample taught again by its look or by its shape; its left-out areas only count by shape.
   const teachBy = (by: TeachBy) => {
@@ -376,10 +485,11 @@ export function VisionPanel(_props: PanelProps) {
                 outline={step === "parts" ? (proposal?.edges ?? []) : []}
                 leftOut={step === "parts" && proposal ? (sample?.ignore ?? []) : []}
                 leaving={step === "parts" && leavingOut}
+                held={step === "parts" ? textBox : null}
                 pick={proposalPick}
                 size={size}
                 onBox={(box) => void onBox(box)}
-                onPoint={placingPick ? placePick : setPending}
+                onPoint={namingAt ? nameAt : learningAt ? learnAt : placingPick ? placePick : setPending}
               />
             ) : (
               <div className="vis-blank">
@@ -418,6 +528,8 @@ export function VisionPanel(_props: PanelProps) {
               setSettings={(settings) => void vision.setCameraSettings(settings)}
               takeAddress={(camera) => void vision.takeAddress(camera)}
             />
+          ) : step === "parts" && bin ? (
+            <BinSection job={job} bin={bin} saveJob={saveJob} counts={counts.byPart} />
           ) : step === "parts" ? (
             <PartsStep
               job={job}
@@ -439,13 +551,37 @@ export function VisionPanel(_props: PanelProps) {
                 setPlacing(null);
                 setLeavingOut(on);
               }}
+              textFor={textFor}
+              textBox={textBox !== null}
+              readText={readText}
+              learning={learning}
+              learn={learn}
+              naming={naming}
+              setNaming={name}
+              trainKinds={(part) => void vision.trainKinds(job.id, part)}
+              layOut={layOut}
+              teachText={(text) => void teachText(text)}
               leftOut={sample?.ignore?.length ?? 0}
               clearLeftOut={() => sample && void teach({ ...sample, ignore: [] })}
               placing={placing}
               setPlacing={(next) => {
                 setLeavingOut(false);
+                setLearning(null);
+                setNaming(null);
                 setPlacing(next);
               }}
+            />
+          ) : step === "calibration" && bin ? (
+            <BinCalibration
+              job={job}
+              bin={bin}
+              saveJob={saveJob}
+              robots={robots}
+              robot={calDevice}
+              setRobot={setCalRobot}
+              frame={frame}
+              pending={pending}
+              setPending={setPending}
             />
           ) : step === "calibration" ? (
             job.camera ? (

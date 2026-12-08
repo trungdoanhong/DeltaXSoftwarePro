@@ -48,6 +48,8 @@ export interface RunnerHost {
   /** Take a picture with a vision job; reject with `{ code, message }` like the API does. */
   /** A picture of a vision job; on a belt also when it was taken (s) and the belt velocity. */
   detect?(job: string, list?: string | null): Promise<Detection & { time?: number; belt?: [number, number] | null }>;
+  /** Choose the product by its name, code or number; reject like the API does. */
+  selectProduct?(key: string | number): Promise<void>;
 }
 
 export interface RunnerOptions {
@@ -797,6 +799,27 @@ export class ToyRunner {
         this.host.setVar(`VisionItems.${item}`, { type: "map", value });
         return;
       }
+      case "selectproduct": {
+        if (!this.host.selectProduct) throw new ScriptError("GSR1402", `${name} is not available here.`);
+        const value = await this.eval(args[0] ?? "", frame);
+        const key = typeof value === "number" ? value : formatValue(value);
+        try {
+          await this.host.selectProduct(key);
+        } catch (e) {
+          const message = (e as { message?: string })?.message;
+          if (typeof message !== "string" || e instanceof ScriptError) throw e;
+          throw new ScriptError("GSR1002", `selectproduct failed: ${message}`);
+        }
+        return;
+      }
+      case "logpart": {
+        // The core writes the part down in the run's journal; the mock only checks there is one.
+        const item = formatValue(await this.eval(args[0] ?? "", frame));
+        const stored = this.host.getVar(`VisionItems.${item}`);
+        const found = stored?.type === "map" && stored.value.Found?.type === "number" && stored.value.Found.value === 1;
+        if (!found) throw new ScriptError("GSR1001", `There is no part #VisionItems.${item}: read one with readDetection first.`);
+        return;
+      }
       case "waitforpart": {
         const item = formatValue(await this.eval(args[0] ?? "", frame));
         const axis = formatValue(await this.eval(args[1] ?? "", frame)).toUpperCase();
@@ -929,6 +952,8 @@ function detectionRow(part: FoundPart): VarValue {
       AngleKnown: num(part.angleRobot == null ? 0 : 1),
       A: num(part.angleRobot ?? 0),
       Ignored: num(0),
+      // A part found in a bin: the height of its top.
+      ...(part.z == null ? {} : { Z: num(part.z) }),
     },
   };
 }

@@ -5,8 +5,11 @@
 //! detect("Job", "Parts")              takes a picture with vision job "Job" and fills
 //!                                      #VisionLists.Parts.Count, .Status, .FrameId …
 //!                                      #VisionLists.Parts.0.X  .Y  .A  .Type  .Label …
+//!                                      checked parts: .Pass .Failed .Checks.<name>
+//!                                      codes read: .Text .Code (QR, DataMatrix, Code128 …)
 //! readDetection("Parts", #i, "P")     copies row #i to #VisionItems.P (.Found = 1 or 0)
 //! waitForPart("P", "X", from[, to])   on a belt: waits until part P reaches `from`
+//! logPart("P")                        writes part P down in the run's production journal
 //! ```
 //!
 //! On a job whose parts ride a conveyor, a picture lists only the parts no earlier picture
@@ -45,6 +48,10 @@ struct Seen {
 /// Pictures a listed part may be missing from (hidden by the robot, cut by the edge)
 /// before it is forgotten.
 const MISSES_TO_FORGET: u32 = 3;
+/// How long `detect` waits for a camera that takes its pictures when its input line fires.
+pub(crate) const FIRED_WAIT: Duration = Duration::from_secs(10);
+/// How often `detect` looks for a picture the line fired meanwhile.
+const FIRED_LOOK: Duration = Duration::from_millis(10);
 /// Forgotten after this long anyway, s.
 const SEEN_FOR_AT_MOST_S: f64 = 120.0;
 /// `waitForPart` waits at most this long, s.
@@ -66,6 +73,8 @@ pub(crate) struct BeltRide {
     pub ride: Ride,
     /// How long before the app gets a picture the camera took it, s.
     pub delay_s: f64,
+    /// When the camera takes its pictures.
+    pub pictures: PictureTrigger,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +122,7 @@ impl BeltRide {
             direction,
             ride,
             delay_s,
+            pictures: belt.pictures,
         })
     }
 
@@ -171,6 +181,63 @@ pub(crate) fn practice_belt_drive(
     })
 }
 
+/// Where a robot stands, for a camera on its arm: the robot named, or the only connected
+/// one. Only a position the robot is sure of, standing still.
+pub(crate) fn robot_position(devices: &Arc<DeviceManager>) -> deltax_vision::RobotAt {
+    let devices = Arc::downgrade(devices);
+    Arc::new(move |robot: Option<&str>| {
+        let none = || Error::new(ErrorCode::NotFound, "No robot is connected.");
+        let devices = devices.upgrade().ok_or_else(none)?;
+        let robots: Vec<_> = devices
+            .devices()
+            .into_iter()
+            .filter(|d| d.state.robot.is_some())
+            .filter(|d| match robot {
+                Some(id) => d.config.id == id,
+                // Without a robot named, the one connected.
+                None => d.connection == ConnectionState::Connected,
+            })
+            .collect();
+        let device = match (robots.as_slice(), robot) {
+            ([one], _) => one,
+            ([], Some(id)) => {
+                return Err(Error::new(
+                    ErrorCode::NotFound,
+                    format!("The robot {id} of the camera's calibration is not in the project."),
+                ))
+            }
+            ([], None) => return Err(none()),
+            (_, _) => return Err(Error::invalid(
+                "Several robots are connected: calibrate the camera with the robot it rides on.",
+            )),
+        };
+        let name = &device.config.name;
+        if device.connection != ConnectionState::Connected {
+            return Err(Error::new(
+                ErrorCode::NotConnected,
+                format!("{name} is not connected."),
+            ));
+        }
+        let state = device.state.robot.as_ref().ok_or_else(none)?;
+        let position = match (&state.position, state.position_trusted) {
+            (Some(p), true) => p,
+            _ => {
+                return Err(Error::new(
+                    ErrorCode::NotHomed,
+                    format!("{name} does not know where it is: home it first."),
+                ))
+            }
+        };
+        if state.moving {
+            return Err(Error::new(
+                ErrorCode::Busy,
+                format!("{name} is moving: take the picture once it stands still."),
+            ));
+        }
+        Ok([position.x, position.y, position.z])
+    })
+}
+
 /// Where the tool of a connected simulated robot is (X, Y): the practice camera shows it.
 pub(crate) fn sim_tool(devices: &DeviceManager) -> Option<[f64; 2]> {
     devices.devices().into_iter().find_map(|device| {
@@ -200,6 +267,16 @@ pub(crate) struct VisionExtension {
     seen: Mutex<HashMap<String, Vec<Seen>>>,
     /// The parts on each belt that programs share (`captureAndDetect`, `claimObject` …).
     pub(crate) tracking: Mutex<crate::tracking_ext::Trackings>,
+    /// Where `logPart` writes.
+    pub production: Arc<crate::production::ProductionStore>,
+    /// Pictures of failed parts written so far this session (to prune the folder now and then).
+    pictures: std::sync::atomic::AtomicU64,
+    /// The products, and the Vision job each names for a role (`detect("Top camera")`).
+    operator: Arc<crate::operator::OperatorStore>,
+    /// The engine, for `selectProduct` (set once it exists).
+    engine: std::sync::OnceLock<std::sync::Weak<crate::Engine>>,
+    /// Where `detect` is in the pictures of each job whose camera waits for its input line.
+    fired: Mutex<HashMap<String, deltax_vision::TriggerCursor>>,
 }
 
 impl VisionExtension {
@@ -207,6 +284,8 @@ impl VisionExtension {
         vision: Arc<VisionService>,
         devices: Arc<DeviceManager>,
         vars: Arc<dyn VarStore>,
+        production: Arc<crate::production::ProductionStore>,
+        operator: Arc<crate::operator::OperatorStore>,
     ) -> Self {
         Self {
             vision,
@@ -214,12 +293,69 @@ impl VisionExtension {
             vars,
             seen: Mutex::new(HashMap::new()),
             tracking: Mutex::new(crate::tracking_ext::Trackings::default()),
+            production,
+            pictures: std::sync::atomic::AtomicU64::new(0),
+            operator,
+            engine: std::sync::OnceLock::new(),
+            fired: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub(crate) fn set_engine(&self, engine: std::sync::Weak<crate::Engine>) {
+        let _ = self.engine.set(engine);
+    }
+
+    /// The Vision job a program means by `asked`: the job the product chosen now names for
+    /// that role, else the job of that name.
+    pub(crate) fn job_named(&self, asked: &str) -> Result<String> {
+        match self.operator.job_for(asked) {
+            None => Ok(asked.to_string()),
+            Some((id, product)) => self.vision.job(&id).map(|job| job.name).map_err(|_| {
+                Error::not_found(format!(
+                    "the Vision job “{product}” names for “{}”: it is no longer in the project",
+                    asked.trim()
+                ))
+            }),
+        }
+    }
+
+    /// `selectProduct(product)`: the product by its name, its code or its number (from 1, in
+    /// the order of the operator setup).
+    fn select_product(&self, args: &[VarValue]) -> Result<VarValue> {
+        let usage = "selectProduct needs a product: its name, its code or its number (from 1): selectProduct(#VisionItems.P.Text)";
+        let engine = self
+            .engine
+            .get()
+            .and_then(|e| e.upgrade())
+            .ok_or_else(|| Error::unsupported("products cannot be chosen here"))?;
+        let product = match args.first() {
+            Some(VarValue::Number(n)) if n.is_finite() && *n >= 1.0 && n.fract() == 0.0 => {
+                engine.product_number(*n as usize)?
+            }
+            value => {
+                let key = text(value).ok_or_else(|| Error::invalid(usage))?;
+                self.operator.product_for(&key).ok_or_else(|| {
+                    Error::invalid(format!("No product has the name or the code “{key}”."))
+                })?
+            }
+        };
+        engine.select_product(&product.id)?;
+        Ok(VarValue::Text(product.name))
     }
 }
 
 /// Names programs call, lower-case.
-const VISION_NAMES: [&str; 3] = ["detect", "readdetection", "waitforpart"];
+const VISION_NAMES: [&str; 5] = [
+    "detect",
+    "readdetection",
+    "waitforpart",
+    "logpart",
+    "selectproduct",
+];
+
+/// The folder of the project where pictures of failed parts go, and how many it keeps.
+pub(crate) const FAILED_PICTURES: &str = ".failed-parts";
+const KEEP_PICTURES: usize = 2000;
 
 /// Every name the vision extension handles: its own and the tracking commands.
 pub(crate) fn names() -> Vec<String> {
@@ -236,7 +372,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             name: "detect".into(),
             category: ReferenceCategory::Primitive,
             signature: "detect(\"job\", \"list\")".into(),
-            summary: "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order. Without \"list\" the job's own list name is used. On a job whose parts ride a conveyor, only parts no earlier picture listed are given, each with .Time (when the picture was taken) and .Belt (the belt velocity) for SYNC … AT.".into(),
+            summary: "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order. A part whose kind is checked also has .Pass (1 passed, 0 failed), .Failed (the names of the checks it failed) and .Checks.<name> (each value measured); a printed code read has .Text (what it says) and .Code (QR, DataMatrix, Code128, EAN13, UPCA or Code39). Without \"list\" the job's own list name is used. \"job\" may be a role the products name (operator setup): the job of the product chosen now. On a job whose parts ride a conveyor, only parts no earlier picture listed are given, each with .Time (when the picture was taken) and .Belt (the belt velocity) for SYNC … AT.".into(),
             example: Some("detect(\"Practice\", \"Parts\")\n#n = #VisionLists.Parts.Count".into()),
             profile: None,
         },
@@ -244,7 +380,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             name: "readDetection".into(),
             category: ReferenceCategory::Primitive,
             signature: "readDetection(\"list\", index, \"item\")".into(),
-            summary: "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label, .Confidence (and .Time, .Belt on a conveyor).".into(),
+            summary: "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label, .Confidence (and .Z, the top of a part in a bin; .Time, .Belt on a conveyor).".into(),
             example: Some("readDetection(\"Parts\", #i, \"P\")\nG01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]".into()),
             profile: None,
         },
@@ -254,6 +390,22 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             signature: "waitForPart(\"item\", \"X\" | \"Y\", from[, to])".into(),
             summary: "On a conveyor: wait until part #VisionItems.<item> has ridden to `from` along robot X or Y (by the belt encoder when the job has one), then put where it is now into its X, Y and Time. #VisionItems.<item>.Missed becomes 1 when it is already past `to`: too late to pick.".into(),
             example: Some("waitForPart(\"P\", \"X\", -60, 40)\nIF #VisionItems.P.Missed == 0\n  SYNC #VisionItems.P.Belt AT #VisionItems.P.Time\n  G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]\nENDIF".into()),
+            profile: None,
+        },
+        ReferenceItem {
+            name: "logPart".into(),
+            category: ReferenceCategory::Primitive,
+            signature: "logPart(\"item\")".into(),
+            summary: "Write part #VisionItems.<item> down in the production journal of the run: its kind, pass or fail and the checks it failed, the code's text, each value measured, where it was (and the picture of a failed part, when its job keeps them). Call it once for each part the program is done with. A program started from the editor is a test: nothing is written.".into(),
+            example: Some("readDetection(\"Plates\", 0, \"P\")\nlogPart(\"P\")".into()),
+            profile: None,
+        },
+        ReferenceItem {
+            name: "selectProduct".into(),
+            category: ReferenceCategory::Primitive,
+            signature: "selectProduct(product)".into(),
+            summary: "Choose the product the cell makes: its name, its code (set in the operator setup) or its number (from 1). From then on a Vision job asked for by a role of the products (detect(\"Top camera\")) is the new product's. While the cell runs, only a product that runs the same programs can be chosen: the run ends as a changeover and the next one goes on.".into(),
+            example: Some("detect(\"Tray code\", \"Codes\")\nreadDetection(\"Codes\", 0, \"C\")\nIF #VisionItems.C.Found == 1\n  selectProduct(#VisionItems.C.Text)\nENDIF\ndetect(\"Parts camera\", \"Parts\")".into()),
             profile: None,
         },
     ]
@@ -365,6 +517,15 @@ fn row(part: &FoundPart) -> VarValue {
     map.insert("Confidence".to_string(), number(part.confidence));
     map.insert("X".to_string(), number(part.x.unwrap_or(0.0)));
     map.insert("Y".to_string(), number(part.y.unwrap_or(0.0)));
+    // A part in a bin: the robot Z of its top.
+    if let Some(z) = part.z {
+        map.insert("Z".to_string(), number(z));
+    }
+    // A part in a bin: how far its top is tilted, and the way it faces.
+    if let Some(tilt) = part.tilt {
+        map.insert("Tilt".to_string(), number(tilt));
+        map.insert("Lean".to_string(), number(part.lean.unwrap_or(0.0)));
+    }
     map.insert("W".to_string(), number(part.width_mm.unwrap_or(0.0)));
     map.insert("L".to_string(), number(part.length_mm.unwrap_or(0.0)));
     map.insert("U".to_string(), number(part.u));
@@ -376,6 +537,44 @@ fn row(part: &FoundPart) -> VarValue {
     );
     map.insert("A".to_string(), number(part.angle_robot.unwrap_or(0.0)));
     map.insert("Ignored".to_string(), VarValue::Number(0.0));
+    // Checked parts: whether it passed, which checks failed, and each value by name.
+    map.insert(
+        "Pass".to_string(),
+        VarValue::Number((part.pass != Some(false)) as u8 as f64),
+    );
+    map.insert(
+        "Checked".to_string(),
+        VarValue::Number(part.pass.is_some() as u8 as f64),
+    );
+    let failed: Vec<&str> = part
+        .checks
+        .iter()
+        .filter(|c| c.fail.is_some())
+        .map(|c| c.name.as_str())
+        .collect();
+    map.insert("Failed".to_string(), VarValue::Text(failed.join(", ")));
+    if !part.checks.is_empty() {
+        let values = part
+            .checks
+            .iter()
+            .map(|c| (check_key(&c.name), number(c.value.unwrap_or(0.0))))
+            .collect();
+        map.insert("Checks".to_string(), VarValue::Map(values));
+    }
+    // A part sorted into kinds: its kind, and the share of the examples that agreed.
+    if let Some(kind) = &part.kind {
+        map.insert("Kind".to_string(), VarValue::Text(kind.clone()));
+        map.insert(
+            "KindScore".to_string(),
+            number(part.kind_score.unwrap_or(0.0)),
+        );
+    }
+    // A code read: its text and its kind.
+    if let Some(text) = &part.text {
+        map.insert("Text".to_string(), VarValue::Text(text.clone()));
+        let kind = part.code.map(|k| k.name()).unwrap_or_default();
+        map.insert("Code".to_string(), VarValue::Text(kind.to_string()));
+    }
     VarValue::Map(map)
 }
 
@@ -569,36 +768,28 @@ impl VisionExtension {
         let job = text(args.first()).ok_or_else(|| {
             Error::invalid("detect needs the name of a vision job: detect(\"Job\", \"Parts\")")
         })?;
+        let job = self.job_named(&job)?;
         let asked_list = text(args.get(1));
-        let (vision, tool) = (self.vision.clone(), sim_tool(&self.devices));
-        let job_name = job.clone();
-        let result = match self.belt_of(&job, program).await {
-            Err(error) => Err(error),
-            Ok(ride) => blocking(move || {
-                let found = vision.job(&job_name)?;
-                let practice = found
-                    .camera
-                    .as_deref()
-                    .is_some_and(|c| is_practice_camera(c) || c.starts_with("file:"));
-                vision
-                    .detect_stamped(&job_name, tool)
-                    .map(|(d, at)| (d, at, practice, found))
-            })
-            .await
-            .and_then(|(detection, at, practice, found)| {
-                let got = self.devices.clock_at(at);
-                let time = ride.as_ref().map_or(got, |ride| ride.pictured(got));
-                let belt = match ride {
-                    Some(ride) => {
-                        let travel = self.travel(&ride, time)?;
-                        let velocity = self.velocity(&ride, time);
-                        Some((ride, travel, velocity))
-                    }
-                    None => None,
-                };
-                Ok((detection, time, practice, found, belt))
-            }),
-        };
+        let tool = sim_tool(&self.devices);
+        let result =
+            match self.belt_of(&job, program).await {
+                Err(error) => Err(error),
+                Ok(ride) => self.picture_for(&job, tool).await.and_then(
+                    |(detection, at, practice, found)| {
+                        let got = self.devices.clock_at(at);
+                        let time = ride.as_ref().map_or(got, |ride| ride.pictured(got));
+                        let belt = match ride {
+                            Some(ride) => {
+                                let travel = self.travel(&ride, time)?;
+                                let velocity = self.velocity(&ride, time);
+                                Some((ride, travel, velocity))
+                            }
+                            None => None,
+                        };
+                        Ok((detection, time, practice, found, belt))
+                    },
+                ),
+            };
         let list = asked_list
             .clone()
             .or_else(|| result.as_ref().ok().map(|(d, ..)| d.list.clone()))
@@ -630,7 +821,7 @@ impl VisionExtension {
                 );
                 let frame = VarValue::Number(detection.frame_id as f64);
                 map.insert("FrameId".to_string(), frame.clone());
-                map.insert("Frame".to_string(), frame);
+                map.insert("Frame".to_string(), frame.clone());
                 map.insert(
                     "CaptureNs".to_string(),
                     VarValue::Number(detection.captured_ms as f64 * 1e6),
@@ -649,6 +840,8 @@ impl VisionExtension {
                         unreachable!("a row is a map")
                     };
                     fields.insert("Time".to_string(), moment(time));
+                    fields.insert("FrameId".to_string(), frame.clone());
+                    fields.insert("JobName".to_string(), VarValue::Text(found.name.clone()));
                     if let Some((_, travel, velocity)) = &belt {
                         fields.insert("Belt".to_string(), belt_value(*velocity));
                         fields.insert("Travel".to_string(), number(*travel));
@@ -699,6 +892,117 @@ impl VisionExtension {
         };
         map.insert("Index".to_string(), VarValue::Number(index as f64));
         self.put(&format!("VisionItems.{item}"), VarValue::Map(map))?;
+        Ok(VarValue::Null)
+    }
+
+    /// `logPart("P")`: write the part down in the journal of the run `program` belongs to.
+    async fn log_part(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
+        let usage = "logPart needs the name of a part read with readDetection: logPart(\"P\")";
+        let item = text(args.first()).ok_or_else(|| Error::invalid(usage))?;
+        let fields = match self.vars.get(&format!("VisionItems.{item}")) {
+            Some(VarValue::Map(map)) if number_of(map.get("Found")) == Some(1.0) => map,
+            _ => {
+                return Err(Error::invalid(format!(
+                    "there is no part #{item}: read one with readDetection first"
+                )))
+            }
+        };
+        // A program started from the editor is a test: nothing is written down.
+        let Some(run) = self.production.run_of(program) else {
+            return Ok(VarValue::Null);
+        };
+        let job_name = text(fields.get("JobName"))
+            .or_else(|| text(fields.get("Job")))
+            .unwrap_or_default();
+        let job = self.vision.job(&job_name).ok();
+        // A part sorted into kinds is written down by its kind.
+        let label = text(fields.get("Kind"))
+            .or_else(|| text(fields.get("Label")))
+            .unwrap_or_default();
+        let kind = number_of(fields.get("Type")).map(|n| n as u32);
+        let checked = number_of(fields.get("Checked")) == Some(1.0);
+        let pass = checked.then(|| number_of(fields.get("Pass")) == Some(1.0));
+        let failed_text = text(fields.get("Failed")).unwrap_or_default();
+        // The checks of the part's kind, for their names and limits.
+        let checks = job
+            .as_ref()
+            .and_then(|j| j.parts.iter().find(|p| Some(p.id) == kind))
+            .map(|p| p.checks.clone())
+            .unwrap_or_default();
+        let failed: Vec<String> = match checks.is_empty() {
+            false => checks
+                .iter()
+                .filter(|c| failed_text.split(", ").any(|f| f == c.name))
+                .map(|c| c.name.clone())
+                .collect(),
+            true if failed_text.is_empty() => Vec::new(),
+            true => failed_text.split(", ").map(str::to_string).collect(),
+        };
+        let measured = match fields.get("Checks") {
+            Some(VarValue::Map(map)) => map.clone(),
+            _ => BTreeMap::new(),
+        };
+        let values = checks
+            .iter()
+            .filter_map(|c| {
+                let value = number_of(measured.get(&check_key(&c.name)))?;
+                Some(PartValue {
+                    name: c.name.clone(),
+                    value,
+                    min: c.min,
+                    max: c.max,
+                })
+            })
+            .collect();
+        let at = now_ms();
+        let mut part = ProductionPart {
+            at,
+            run,
+            job: job.as_ref().map_or(job_name, |j| j.name.clone()),
+            label,
+            pass,
+            failed,
+            code: text(fields.get("Code")),
+            text: text(fields.get("Text")),
+            values,
+            x: number_of(fields.get("X")),
+            y: number_of(fields.get("Y")),
+            picture: None,
+        };
+        let keep = job.as_ref().is_some_and(|j| j.output.keep_failed);
+        if let (Some(false), true, Some(dir), Some(frame)) = (
+            pass,
+            keep,
+            self.production.dir(),
+            number_of(fields.get("FrameId")),
+        ) {
+            let n = self
+                .pictures
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let relative = format!("{FAILED_PICTURES}/run-{run}/{at}-{n}.jpg");
+            let spot = [
+                number_of(fields.get("U")).unwrap_or(0.0),
+                number_of(fields.get("V")).unwrap_or(0.0),
+            ];
+            let (vision, dest) = (self.vision.clone(), dir.join(&relative));
+            let saved = blocking(move || {
+                let saved = vision.save_part_picture(frame as u64, spot, &dest)?;
+                if n % 50 == 49 {
+                    prune_pictures(&dir.join(FAILED_PICTURES), KEEP_PICTURES);
+                }
+                Ok(saved)
+            })
+            .await;
+            match saved {
+                Ok(true) => part.picture = Some(relative),
+                Ok(false) => {}
+                // A picture that cannot be written never stops the cell.
+                Err(e) => {
+                    tracing::warn!(error = %e.message, "a failed part's picture was not kept")
+                }
+            }
+        }
+        self.production.log_part(part);
         Ok(VarValue::Null)
     }
 
@@ -790,6 +1094,58 @@ impl VisionExtension {
     }
 }
 
+impl VisionExtension {
+    /// The picture `detect` takes: a new one, or, from a camera that waits for its input
+    /// line, the newest the line fired since the job's last `detect` (the first: one fired a
+    /// moment before), waiting up to [`FIRED_WAIT`] for one. With whether the camera is a
+    /// practice one, and the job.
+    async fn picture_for(
+        &self,
+        job: &str,
+        tool: Option<[f64; 2]>,
+    ) -> Result<(Detection, tokio::time::Instant, bool, VisionJob)> {
+        let found = self.vision.job(job)?;
+        let practice = found
+            .camera
+            .as_deref()
+            .is_some_and(|c| is_practice_camera(c) || c.starts_with("file:"));
+        if !self.vision.waits_for_line(job)? {
+            let (vision, asked) = (self.vision.clone(), job.to_string());
+            let (detection, at) = blocking(move || vision.detect_stamped(&asked, tool)).await?;
+            return Ok((detection, at, practice, found));
+        }
+        let until = tokio::time::Instant::now() + FIRED_WAIT;
+        loop {
+            let cursor = self
+                .fired
+                .lock()
+                .get(&found.id)
+                .copied()
+                .unwrap_or_default();
+            let (vision, asked) = (self.vision.clone(), job.to_string());
+            let (seen, cursor) = blocking(move || {
+                let mut cursor = cursor;
+                vision
+                    .sight_fired(&asked, tool, &mut cursor)
+                    .map(|seen| (seen, cursor))
+            })
+            .await?;
+            self.fired.lock().insert(found.id.clone(), cursor);
+            if let Some(seen) = seen {
+                return Ok((seen.detection, seen.at, practice, found));
+            }
+            if tokio::time::Instant::now() >= until {
+                return Err(Error::timeout(format!(
+                    "No picture in {} s: the camera of vision job \"{}\" takes one when its input line fires (a part passing its sensor).",
+                    FIRED_WAIT.as_secs(),
+                    found.name
+                )));
+            }
+            tokio::time::sleep(FIRED_LOOK).await;
+        }
+    }
+}
+
 #[async_trait]
 impl ScriptExtension for VisionExtension {
     fn names(&self) -> Vec<String> {
@@ -823,12 +1179,47 @@ impl VisionExtension {
             "detect" => self.detect(program, args).await,
             "readdetection" => self.read_detection(args),
             "waitforpart" => self.wait_for_part(args).await,
+            "logpart" => self.log_part(program, args).await,
+            "selectproduct" => self.select_product(args),
             other if crate::tracking_ext::NAMES.contains(&other) => {
                 self.tracking_call(program, robot, other, args).await
             }
             other => Err(Error::unsupported(format!(
                 "{other} is not a vision command"
             ))),
+        }
+    }
+}
+
+/// Keep the newest `keep` pictures under `folder` (one folder per run), deleting the rest.
+pub(crate) fn prune_pictures(folder: &std::path::Path, keep: usize) {
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
+    let Ok(runs) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for run in runs.flatten() {
+        let Ok(entries) = std::fs::read_dir(run.path()) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let modified = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            files.push((modified, entry.path()));
+        }
+    }
+    if files.len() <= keep {
+        return;
+    }
+    files.sort();
+    for (_, path) in &files[..files.len() - keep] {
+        let _ = std::fs::remove_file(path);
+    }
+    // Run folders left empty go too.
+    if let Ok(runs) = std::fs::read_dir(folder) {
+        for run in runs.flatten() {
+            let _ = std::fs::remove_dir(run.path());
         }
     }
 }

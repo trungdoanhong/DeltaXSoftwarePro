@@ -48,7 +48,7 @@ export type ProjectKeys =
 
 export type VisionKeys =
   | "visionState" | "visionDetectors" | "visionAllowDetector" | "visionCreateDetector" | "visionSaveDetectorSample" | "visionRunDetector" | "visionSaveJob" | "visionDeleteJob" | "visionSetCalibration"
-  | "visionFrame" | "visionTeach" | "visionDetect" | "visionPractice"
+  | "visionFrame" | "visionTeach" | "visionLearnCheck" | "visionAddKindExample" | "visionTrainKinds" | "visionPracticeLayout" | "visionDetect" | "visionPractice" | "visionDepthPoint"
   | "visionFindBoard" | "visionPracticeBoard" | "visionMeasureBelt" | "visionBeltPosition"
   | "visionFindCameras" | "visionSetCameraSettings" | "visionCameraTakeAddress";
 
@@ -57,7 +57,8 @@ export type OperatorKeys =
   | "operatorSelectProduct" | "operatorRun" | "operatorStop" | "operatorSetValue";
 
 export type ProductionKeys =
-  | "productionSetup" | "setProductionSetup" | "productionReport" | "exportProduction" | "clearProduction";
+  | "productionSetup" | "setProductionSetup" | "productionReport" | "productionFindParts" | "productionPicture"
+  | "exportProduction" | "clearProduction";
 
 export type LineKeys = "lineSetup" | "setLineSetup" | "lineStatus" | "setLineSettings" | "setDeviceSignals";
 

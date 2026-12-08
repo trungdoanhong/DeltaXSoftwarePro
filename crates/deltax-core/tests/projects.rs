@@ -411,6 +411,7 @@ async fn the_operator_screen_runs_the_chosen_product_and_changes_only_allowed_va
         id: String::new(),
         name: name.into(),
         programs: vec![program.to_string()],
+        ..OperatorProduct::default()
     };
     let setup = engine
         .set_operator_setup(
@@ -554,6 +555,7 @@ async fn the_production_journal_keeps_runs_counts_and_faults_over_a_restart() {
         id: String::new(),
         name: name.into(),
         programs: vec![program.to_string()],
+        ..OperatorProduct::default()
     };
     engine
         .set_operator_setup(

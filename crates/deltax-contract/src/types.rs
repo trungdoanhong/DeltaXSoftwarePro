@@ -1520,8 +1520,9 @@ pub struct OperatorSetup {
     pub has_pin: bool,
 }
 
-/// One thing the cell makes: the programs to start for it, in order, each on its own device.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+/// One thing the cell makes: the programs to start for it, in order, each on its own device,
+/// and the Vision jobs its programs use.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorProduct {
     /// Stable id; given by the core when empty.
@@ -1529,6 +1530,24 @@ pub struct OperatorProduct {
     pub id: String,
     pub name: String,
     pub programs: Vec<ProgramId>,
+    /// What a code on the part or the tray, or a PLC, gives for this product
+    /// (`selectProduct`); empty: none.
+    #[serde(default)]
+    pub code: String,
+    /// The Vision job each role names for this product: a program that asks for the role
+    /// (`detect("Top camera")`) gets the job of the product chosen now.
+    #[serde(default)]
+    pub jobs: Vec<ProductJob>,
+}
+
+/// A role the programs ask for, and the Vision job it is for one product.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductJob {
+    /// The name programs use, in place of a job's name.
+    pub role: String,
+    /// The Vision job's id.
+    pub job: String,
 }
 
 /// A variable the operator sees.
@@ -1812,6 +1831,8 @@ pub enum RunEnd {
     Fault,
     /// The project or the app was closed while it ran.
     Interrupted,
+    /// The product changed while it ran (its programs go on, in the next run).
+    Changeover,
 }
 
 /// What the project counts and when its shifts start. Chosen by the engineer.
@@ -1849,6 +1870,105 @@ pub struct ProductionRun {
     pub count_in_range: Option<f64>,
     /// Why it ended in `failed` or `fault`.
     pub message: Option<String>,
+    /// Parts its programs wrote down (`logPart`), and how many of them failed.
+    #[serde(default)]
+    pub parts: u32,
+    #[serde(default)]
+    pub failed: u32,
+}
+
+/// One part a program wrote down with `logPart` during a run, from the journal.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionPart {
+    pub at: u64,
+    pub run: u64,
+    /// The Vision job that found it, by name.
+    pub job: String,
+    /// Its kind (the part's name in the job).
+    pub label: String,
+    /// `None`: the kind has no checks.
+    pub pass: Option<bool>,
+    /// The checks it failed, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<String>,
+    /// A printed code read: its kind (QR, DataMatrix …) and what it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Each value its checks measured, with the check's limits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<PartValue>,
+    /// Where it was, robot mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    /// The picture of a failed part, relative to the project folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+}
+
+/// One value a check measured on a part, with its limits.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PartValue {
+    pub name: String,
+    pub value: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The parts written down in a period: how many passed, why the others failed, and the
+/// spread of each value measured.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionQuality {
+    pub parts: u64,
+    /// Parts whose kind is checked: passed and failed.
+    pub passed: u64,
+    pub failed: u64,
+    /// Codes read.
+    pub codes: u64,
+    /// Each failed check and how many parts failed it, most first.
+    pub reasons: Vec<RejectReason>,
+    /// One line per job, kind and check.
+    pub stats: Vec<MeasureStat>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RejectReason {
+    pub job: String,
+    pub label: String,
+    pub check: String,
+    pub count: u64,
+}
+
+/// The spread of one value over the parts of a period.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MeasureStat {
+    pub job: String,
+    pub label: String,
+    pub check: String,
+    pub count: u64,
+    pub mean: f64,
+    /// Standard deviation of the sample.
+    pub spread: f64,
+    pub min: f64,
+    pub max: f64,
+    /// The check's limits (the last ones written down).
+    pub low: Option<f64>,
+    pub high: Option<f64>,
+    /// Process capability: the distance from the mean to the nearer limit in three
+    /// spreads. `None` without a limit or without spread.
+    pub cpk: Option<f64>,
+    /// The latest values, oldest first (at most 200), for a chart.
+    pub recent: Vec<f64>,
 }
 
 /// One fault of the cell, from the journal.
@@ -1900,6 +2020,12 @@ pub struct ProductionReport {
     pub faults: Vec<ProductionFault>,
     /// `runs` or `faults` was cut to its newest entries; the totals count everything.
     pub truncated: bool,
+    /// The parts programs wrote down in the period (`logPart`).
+    #[serde(default)]
+    pub quality: ProductionQuality,
+    /// Those parts, newest first (cut like `runs`).
+    #[serde(default)]
+    pub parts: Vec<ProductionPart>,
 }
 
 /// Which table an export writes.
@@ -1908,6 +2034,8 @@ pub struct ProductionReport {
 pub enum ProductionTable {
     Runs,
     Faults,
+    /// The parts programs wrote down.
+    Parts,
 }
 
 // ───────────────────────────── Legacy import ─────────────────────────────

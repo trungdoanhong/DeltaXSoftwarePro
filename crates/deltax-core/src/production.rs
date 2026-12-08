@@ -32,6 +32,12 @@ const MAX_SHIFTS: usize = 6;
 const MAX_VAR_BYTES: usize = 200;
 /// Rows of each table in a report (an export has them all).
 const REPORT_ROWS: usize = 500;
+/// Parts written down kept in memory, the newest (the journal keeps them all).
+const PARTS_IN_MEMORY: usize = 200_000;
+/// Values of a measurement a report draws.
+const RECENT_VALUES: usize = 200;
+/// Parts a search for a code's text gives at most.
+const FOUND_PARTS: usize = 500;
 
 /// One line of the journal.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -77,6 +83,11 @@ enum Entry {
     },
     /// The operator reset the fault: every fault before it is over.
     FaultReset { at: u64 },
+    /// A program of a run wrote a part down (`logPart`).
+    Part {
+        #[serde(flatten)]
+        part: ProductionPart,
+    },
 }
 
 impl Entry {
@@ -87,6 +98,7 @@ impl Entry {
             | Entry::RunEnded { at, .. }
             | Entry::Fault { at, .. }
             | Entry::FaultReset { at } => *at,
+            Entry::Part { part } => part.at,
         }
     }
 }
@@ -132,6 +144,9 @@ struct Run {
     /// The count so far at moments of the run, in time order (the last one is the total).
     points: Vec<(u64, f64)>,
     live: Option<Live>,
+    /// Parts its programs wrote down, and of those the ones that failed.
+    parts: u32,
+    failed: u32,
 }
 
 impl Run {
@@ -174,6 +189,8 @@ struct Inner {
     file: Option<File>,
     write_failed: bool,
     pinged_at: u64,
+    /// The parts written down, oldest first (the newest [`PARTS_IN_MEMORY`]).
+    parts: std::collections::VecDeque<ProductionPart>,
 }
 
 impl Inner {
@@ -202,6 +219,8 @@ impl Inner {
                     message: None,
                     points: Vec::new(),
                     live: None,
+                    parts: 0,
+                    failed: 0,
                 });
             }
             Entry::Progress { at, run, count } => {
@@ -250,6 +269,16 @@ impl Inner {
                     }
                     fault.reset_at = Some(*at);
                 }
+            }
+            Entry::Part { part } => {
+                if let Some(run) = self.run_mut(part.run) {
+                    run.parts += 1;
+                    run.failed += u32::from(part.pass == Some(false));
+                }
+                if self.parts.len() >= PARTS_IN_MEMORY {
+                    self.parts.pop_front();
+                }
+                self.parts.push_back(part.clone());
             }
         }
     }
@@ -486,6 +515,39 @@ impl ProductionStore {
         run
     }
 
+    /// The product changed while run `id` ran: it ends as a changeover, and a run of
+    /// `product` (id and name) goes on with the same programs, from the same door.
+    /// `baseline` is the count variable's value now. The new run's id, if `id` was running.
+    pub fn changeover(
+        &self,
+        now: u64,
+        id: u64,
+        product: (String, String),
+        baseline: Option<f64>,
+    ) -> Option<u64> {
+        let (programs, door) = {
+            let mut inner = self.inner.lock();
+            let index = inner.run_index(id)?;
+            let live = inner.runs[index].live.take()?;
+            inner.active.retain(|&i| i != index);
+            let at = now.max(inner.runs[index].started_at);
+            inner.record(
+                Entry::RunEnded {
+                    at,
+                    run: id,
+                    end: RunEnd::Changeover,
+                    by: None,
+                    count: live.counting.then_some(live.count),
+                    message: None,
+                },
+                true,
+            );
+            let run = &inner.runs[index];
+            (run.programs.clone(), run.door)
+        };
+        Some(self.begin_run(now, Some(product), programs, door, baseline))
+    }
+
     /// The runs still running, each with its programs.
     pub fn active(&self) -> Vec<(u64, Vec<ProgramId>)> {
         let inner = self.inner.lock();
@@ -670,6 +732,7 @@ impl ProductionStore {
         let text = match table {
             ProductionTable::Runs => runs_csv(&report, now, utc_offset_min),
             ProductionTable::Faults => faults_csv(&report, now, utc_offset_min),
+            ProductionTable::Parts => parts_csv(&report, utc_offset_min),
         };
         std::fs::write(dest, text)?;
         Ok(())
@@ -694,12 +757,68 @@ impl ProductionStore {
         }
         inner.runs.clear();
         inner.faults.clear();
+        inner.parts.clear();
         inner.next_run = 1;
         // A fault still shown by the cell belongs to the history that was cleared.
         inner.opened_at = now;
         drop(inner);
         self.ping();
         Ok(())
+    }
+
+    /// The run that `program` belongs to, while it runs.
+    pub fn run_of(&self, program: &str) -> Option<u64> {
+        let inner = self.inner.lock();
+        inner
+            .active
+            .iter()
+            .map(|&i| &inner.runs[i])
+            .find(|r| r.programs.iter().any(|p| p == program))
+            .map(|r| r.id)
+    }
+
+    /// The project folder, where pictures of failed parts go.
+    pub fn dir(&self) -> Option<PathBuf> {
+        self.inner.lock().dir.clone()
+    }
+
+    /// Write down a part a program of run `part.run` is done with.
+    pub fn log_part(&self, part: ProductionPart) {
+        self.inner.lock().record(Entry::Part { part }, false);
+        self.ping_now();
+    }
+
+    /// The parts written down whose code's text holds `text` (case ignored), newest first.
+    pub fn find_parts(&self, text: &str) -> Vec<ProductionPart> {
+        let wanted = text.trim().to_lowercase();
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        self.inner
+            .lock()
+            .parts
+            .iter()
+            .rev()
+            .filter(|p| {
+                p.text
+                    .as_deref()
+                    .is_some_and(|t| t.to_lowercase().contains(&wanted))
+            })
+            .take(FOUND_PARTS)
+            .cloned()
+            .collect()
+    }
+
+    /// Tell the UI, at most every [`PING_MS`].
+    fn ping_now(&self) {
+        let now = deltax_contract::now_ms();
+        let mut inner = self.inner.lock();
+        if now.saturating_sub(inner.pinged_at) < PING_MS {
+            return;
+        }
+        inner.pinged_at = now;
+        drop(inner);
+        self.ping();
     }
 
     fn ping(&self) {
@@ -809,6 +928,8 @@ fn report(inner: &Inner, now: u64, from: u64, to: u64, rows: Option<usize>) -> P
             count: run.count(now),
             count_in_range: in_range,
             message: run.message.clone(),
+            parts: run.parts,
+            failed: run.failed,
         });
     }
     for fault in &inner.faults {
@@ -832,11 +953,19 @@ fn report(inner: &Inner, now: u64, from: u64, to: u64, rows: Option<usize>) -> P
     }
     runs.reverse();
     faults.reverse();
+    let in_period: Vec<&ProductionPart> = inner
+        .parts
+        .iter()
+        .filter(|p| p.at >= from && p.at < to)
+        .collect();
+    let quality = quality(&in_period);
+    let mut parts: Vec<ProductionPart> = in_period.into_iter().rev().cloned().collect();
     let mut truncated = false;
     if let Some(rows) = rows {
-        truncated = runs.len() > rows || faults.len() > rows;
+        truncated = runs.len() > rows || faults.len() > rows || parts.len() > rows;
         runs.truncate(rows);
         faults.truncate(rows);
+        parts.truncate(rows);
     }
     ProductionReport {
         from,
@@ -846,6 +975,104 @@ fn report(inner: &Inner, now: u64, from: u64, to: u64, rows: Option<usize>) -> P
         runs,
         faults,
         truncated,
+        quality,
+        parts,
+    }
+}
+
+/// The values of one measurement (job, kind, check), with the last limits written.
+type Series = ((String, String, String), Vec<f64>, Option<f64>, Option<f64>);
+
+/// Pass and fail, the reasons, and the spread of each value over `parts` (oldest first).
+fn quality(parts: &[&ProductionPart]) -> ProductionQuality {
+    let mut out = ProductionQuality {
+        parts: parts.len() as u64,
+        ..ProductionQuality::default()
+    };
+    let mut reasons: Vec<RejectReason> = Vec::new();
+    // Values by job, kind and check, in the order first seen; the last limits written.
+    let mut series: Vec<Series> = Vec::new();
+    for part in parts {
+        match part.pass {
+            Some(true) => out.passed += 1,
+            Some(false) => out.failed += 1,
+            None => {}
+        }
+        out.codes += u64::from(part.text.is_some());
+        for check in &part.failed {
+            match reasons
+                .iter_mut()
+                .find(|r| r.job == part.job && r.label == part.label && r.check == *check)
+            {
+                Some(reason) => reason.count += 1,
+                None => reasons.push(RejectReason {
+                    job: part.job.clone(),
+                    label: part.label.clone(),
+                    check: check.clone(),
+                    count: 1,
+                }),
+            }
+        }
+        for value in part.values.iter().filter(|v| v.value.is_finite()) {
+            let key = (part.job.clone(), part.label.clone(), value.name.clone());
+            match series.iter_mut().find(|s| s.0 == key) {
+                Some(line) => {
+                    line.1.push(value.value);
+                    (line.2, line.3) = (value.min, value.max);
+                }
+                None => series.push((key, vec![value.value], value.min, value.max)),
+            }
+        }
+    }
+    reasons.sort_by_key(|r| std::cmp::Reverse(r.count));
+    out.reasons = reasons;
+    out.stats = series
+        .into_iter()
+        .map(|((job, label, check), values, low, high)| {
+            let (mean, spread) = mean_spread(&values);
+            MeasureStat {
+                job,
+                label,
+                check,
+                count: values.len() as u64,
+                mean,
+                spread,
+                min: values.iter().copied().fold(f64::INFINITY, f64::min),
+                max: values.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                low,
+                high,
+                cpk: cpk(mean, spread, low, high),
+                recent: values[values.len().saturating_sub(RECENT_VALUES)..].to_vec(),
+            }
+        })
+        .collect();
+    out
+}
+
+/// The mean and the sample standard deviation.
+fn mean_spread(values: &[f64]) -> (f64, f64) {
+    let n = values.len() as f64;
+    if values.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mean = values.iter().sum::<f64>() / n;
+    if values.len() < 2 {
+        return (mean, 0.0);
+    }
+    let var = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
+    (mean, var.sqrt())
+}
+
+/// Cpk: how many three-spreads there are from the mean to the nearer limit.
+fn cpk(mean: f64, spread: f64, low: Option<f64>, high: Option<f64>) -> Option<f64> {
+    if spread.is_nan() || spread <= 0.0 {
+        return None;
+    }
+    let up = high.map(|h| (h - mean) / (3.0 * spread));
+    let down = low.map(|l| (mean - l) / (3.0 * spread));
+    match (up, down) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
     }
 }
 
@@ -880,6 +1107,7 @@ fn runs_csv(report: &ProductionReport, now: u64, offset: i32) -> String {
                 Some(RunEnd::Failed) => "script error",
                 Some(RunEnd::Fault) => "fault",
                 Some(RunEnd::Interrupted) => "interrupted",
+                Some(RunEnd::Changeover) => "changeover",
             }
             .to_string(),
             door_name(run.door).to_string(),
@@ -915,6 +1143,40 @@ fn faults_csv(report: &ProductionReport, now: u64, offset: i32) -> String {
                 .map(|t| local_time(t, offset))
                 .unwrap_or_default(),
             seconds(fault.reset_at.unwrap_or(now).saturating_sub(fault.at)),
+        ];
+        out.push_str(&cells.join(","));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+fn parts_csv(report: &ProductionReport, offset: i32) -> String {
+    let mut out = String::from(BOM);
+    out.push_str("Time,Run,Job,Kind,Result,Failed checks,Code,Text,X,Y,Values,Picture\r\n");
+    for part in report.parts.iter().rev() {
+        let values: Vec<String> = part
+            .values
+            .iter()
+            .map(|v| format!("{}={}", v.name, number(v.value)))
+            .collect();
+        let cells = [
+            local_time(part.at, offset),
+            part.run.to_string(),
+            text_cell(&part.job),
+            text_cell(&part.label),
+            match part.pass {
+                Some(true) => "pass",
+                Some(false) => "fail",
+                None => "",
+            }
+            .to_string(),
+            text_cell(&part.failed.join("; ")),
+            text_cell(part.code.as_deref().unwrap_or_default()),
+            text_cell(part.text.as_deref().unwrap_or_default()),
+            part.x.map(number).unwrap_or_default(),
+            part.y.map(number).unwrap_or_default(),
+            text_cell(&values.join("; ")),
+            text_cell(part.picture.as_deref().unwrap_or_default()),
         ];
         out.push_str(&cells.join(","));
         out.push_str("\r\n");

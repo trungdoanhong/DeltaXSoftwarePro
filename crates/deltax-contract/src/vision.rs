@@ -65,6 +65,10 @@ pub struct CameraSettings {
     /// Gain, in the camera's unit (dB on most cameras).
     #[serde(default)]
     pub gain: Option<f64>,
+    /// Each picture merged from three exposures (a quarter, the one set, four times it), for
+    /// scenes with burnt-out and dark areas. Needs an exposure; three times slower.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hdr: bool,
 }
 
 /// One pair "this pixel is this robot position".
@@ -284,6 +288,11 @@ pub struct Calibration {
     pub fit: Option<CalibrationFit>,
     #[serde(default)]
     pub updated_ms: Option<u64>,
+    /// The camera rides on the robot (`robot`), looking down: where the robot stood (X, Y, Z,
+    /// mm) when the calibration's picture was taken. A picture taken with the robot elsewhere
+    /// at the same Z gives parts moved by as much as the robot moved. `None`: a fixed camera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_arm: Option<[f64; 3]>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -295,7 +304,7 @@ pub struct CameraSetup {
 }
 
 /// How a part is told apart from the background.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Finder {
     /// By colour. Hue in degrees (0–360), the rest 0–1.
@@ -314,12 +323,102 @@ pub enum Finder {
     /// share of the outline that must be seen for a part to count.
     #[serde(rename_all = "camelCase")]
     Shape { min_score: f64 },
+    /// A printed code of one of `kinds`, read with its text: QR codes, Data Matrix and
+    /// barcodes, turned any way. The part's size and tolerance are not used.
+    #[serde(rename_all = "camelCase")]
+    Code { kinds: CodeSet },
+    /// A line of printed text (a lot number, a date, a serial), read with the font taught
+    /// on samples (`VisionPart::font`), turned any way. `format`: `9` a digit, `A` a
+    /// letter, `*` any character, a space a space, `\` before a character that character,
+    /// any other character itself; empty: any line of taught characters. `min_score`
+    /// (0–1): how much each character must look like its taught one.
+    #[serde(rename_all = "camelCase")]
+    Text { format: String, min_score: f64 },
+    /// On top of the pile in a bin, by the size of its top (`size_mm`, `tolerance`): the
+    /// parts of a job with a `bin`, seen by a depth camera.
+    Top,
     /// By the job's external detector: the objects it reports with this `type` (the
     /// detector's own class number, e.g. a YOLO class). Only in a job with a `detector`.
     External {
         #[serde(rename = "type")]
         class: i32,
     },
+}
+
+/// The printed codes a job can read.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum CodeKind {
+    Qr,
+    DataMatrix,
+    Code128,
+    /// EAN-13; also UPC-A when that is not asked for on its own.
+    Ean13,
+    /// UPC-A: the EAN-13 codes that start with 0, given as 12 digits.
+    UpcA,
+    Code39,
+}
+
+impl CodeKind {
+    /// Every kind, in the order the app lists them.
+    pub const ALL: [CodeKind; 6] = [
+        CodeKind::Qr,
+        CodeKind::DataMatrix,
+        CodeKind::Code128,
+        CodeKind::Ean13,
+        CodeKind::UpcA,
+        CodeKind::Code39,
+    ];
+
+    /// The name programs see (`#VisionItems.P.Code`).
+    pub fn name(self) -> &'static str {
+        match self {
+            CodeKind::Qr => "QR",
+            CodeKind::DataMatrix => "DataMatrix",
+            CodeKind::Code128 => "Code128",
+            CodeKind::Ean13 => "EAN13",
+            CodeKind::UpcA => "UPCA",
+            CodeKind::Code39 => "Code39",
+        }
+    }
+}
+
+/// A set of code kinds, written as a list (`["qr", "code128"]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct CodeSet(u8);
+
+impl CodeSet {
+    pub fn of(kinds: &[CodeKind]) -> Self {
+        Self(kinds.iter().fold(0, |acc, &k| acc | 1 << k as u8))
+    }
+
+    pub fn contains(self, kind: CodeKind) -> bool {
+        self.0 & (1 << kind as u8) != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The kinds, in the order of `CodeKind::ALL`.
+    pub fn kinds(self) -> Vec<CodeKind> {
+        CodeKind::ALL
+            .into_iter()
+            .filter(|&k| self.contains(k))
+            .collect()
+    }
+}
+
+impl Serialize for CodeSet {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.kinds().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for CodeSet {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::of(&Vec::<CodeKind>::deserialize(deserializer)?))
+    }
 }
 
 impl Default for Finder {
@@ -372,6 +471,239 @@ pub struct VisionPart {
     /// The outline of a part found by its shape (`Finder::Shape`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ShapeModel>,
+    /// What is checked on every part of this kind found: each part then passes or fails.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<PartCheck>,
+    /// The characters taught for a part found as text (`Finder::Text`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<TextFont>,
+    /// Kinds that look alike, all found as this part, told apart by examples the user named
+    /// (`FoundPart::kind`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<PartKinds>,
+}
+
+/// The kinds a part is sorted into, learned in the app from examples.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PartKinds {
+    /// The kinds' names, in the order they are shown.
+    pub names: Vec<String>,
+    /// The examples: parts found on pictures and named.
+    #[serde(default)]
+    pub samples: Vec<KindSample>,
+    /// The examples measured against each other; `None` until trained after the last
+    /// change: parts are then given no kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trained: Option<KindModel>,
+    /// The share of the nearest examples that must agree for a part to be given their kind,
+    /// 0.5 to 1; below it the part is unclear.
+    #[serde(default = "two_thirds")]
+    pub min_agree: f64,
+}
+
+fn two_thirds() -> f64 {
+    0.66
+}
+
+/// One named example: what the part looked like (the same however it lay turned).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KindSample {
+    pub kind: String,
+    pub features: Vec<f32>,
+}
+
+/// What training measured.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KindModel {
+    /// The middle of the examples' descriptions, and how each number is weighed (all alike:
+    /// every number is a share of the part's brightness).
+    pub mean: Vec<f32>,
+    pub scale: Vec<f32>,
+    /// How far an example usually is from the nearest of its own kind.
+    pub usual: f64,
+    /// The share of the examples the others put in another kind, each left out in turn.
+    pub error: f64,
+    /// How many examples it was trained on.
+    pub samples: u32,
+    pub trained_ms: u64,
+}
+
+/// The characters a text part was taught, each from a sample.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TextFont {
+    /// Height of a line of capitals, pixels of the image the job was taught on.
+    pub height: f64,
+    /// The ink is darker than the label.
+    pub dark: bool,
+    pub glyphs: Vec<TextGlyph>,
+}
+
+/// One character's picture.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TextGlyph {
+    /// The character.
+    pub ch: String,
+    /// Its picture, 12 × 16 cells row by row, each a darkness 0–f.
+    pub cells: String,
+}
+
+/// One thing checked on every part of a kind. Positions are pixels of the part's sample
+/// (`ShapeModel::sample`): each part found is turned onto its sample before it is measured.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PartCheck {
+    /// Unique among the part's checks, never reused.
+    pub id: u32,
+    /// Shown on the picture and to programs (`#VisionLists.<list>.<n>.Checks.<name>`).
+    pub name: String,
+    pub kind: CheckKind,
+    /// Smallest and largest value that passes; `None`: no limit on that side.
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+/// What a check measures. Lengths are in mm on a calibrated camera, else in pixels of the
+/// frame.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum CheckKind {
+    /// The short side of a part found by colour or brightness.
+    Width,
+    /// The long side of a part found by colour or brightness.
+    Length,
+    /// From the first to the last edge met along a line drawn across the part, sample
+    /// pixels.
+    Distance { from: [f64; 2], to: [f64; 2] },
+    /// The diameter of a round hole or boss inside an area of the sample. Its centre must
+    /// lie within `max_offset` of where it is on the sample.
+    #[serde(rename_all = "camelCase")]
+    Circle {
+        area: VisionRegion,
+        #[serde(default)]
+        max_offset: Option<f64>,
+    },
+    /// How much an area looks like it does on the good sample, 0–100 %: something there
+    /// or missing (a screw, a label, a print).
+    Present { area: VisionRegion },
+    /// Spots that differ from the good sample (a scratch, a chip, a stain): the value is
+    /// the area of the largest, mm² (pixels² without a calibration). `threshold`: grey levels
+    /// a pixel must differ by to count. `area`: where to look; `None`: the whole part.
+    Compare {
+        #[serde(default)]
+        area: Option<VisionRegion>,
+        #[serde(default = "spot_threshold")]
+        threshold: f64,
+    },
+    /// Spots outside the way good parts vary (a scratch, a chip, a stain), learned from
+    /// several good parts: the value is the area of the largest, mm² (pixels² without a
+    /// calibration). A pixel counts when it is further from the good parts' mean than
+    /// `tolerance` times their spread there. `area`: where to look; `None`: the whole part.
+    /// `look`: what was learned; `None` until a good part has been learned.
+    Learned {
+        #[serde(default)]
+        area: Option<VisionRegion>,
+        #[serde(default = "learned_tolerance")]
+        tolerance: f64,
+        #[serde(default)]
+        look: Option<LearnedLook>,
+    },
+}
+
+fn spot_threshold() -> f64 {
+    40.0
+}
+
+fn learned_tolerance() -> f64 {
+    5.0
+}
+
+/// How good parts look, learned one part at a time on the part's sample: at each sample
+/// pixel the mean brightness of the good parts and how much it varies between them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnedLook {
+    /// How many good parts were learned.
+    pub parts: u32,
+    /// The mean, a grey PNG of the sample's size, base64.
+    pub mean: String,
+    /// The spread (standard deviation), a grey PNG, base64: a quarter of a grey level a step.
+    pub spread: String,
+}
+
+/// The name a check's value has in a program (`#VisionLists.<list>.<n>.Checks.<key>`): its
+/// name with every character a variable name cannot hold made `_`.
+pub fn check_key(name: &str) -> String {
+    let key: String = name
+        .trim()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if key.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("_{key}")
+    } else {
+        key
+    }
+}
+
+/// The unit of a check's value.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CheckUnit {
+    Mm,
+    Px,
+    Percent,
+    Mm2,
+    Px2,
+}
+
+/// Why a check failed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CheckFail {
+    /// Below its smallest value.
+    Low,
+    /// Above its largest value.
+    High,
+    /// Nothing to measure was found there (no edge, no circle).
+    NotFound,
+    /// The circle is too far from where it is on the sample.
+    Moved,
+    /// No good part has been learned yet (two at least).
+    NotLearned,
+}
+
+/// The outcome of one check on one part.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckResult {
+    /// `PartCheck::id`.
+    pub check: u32,
+    pub name: String,
+    /// `None` when nothing could be measured (`fail` is then `notFound`).
+    #[serde(default)]
+    pub value: Option<f64>,
+    pub unit: CheckUnit,
+    #[serde(default)]
+    pub fail: Option<CheckFail>,
+    /// What to draw, frame pixels: the two edges of a distance, the centre of a circle, the
+    /// four corners of an area.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<[f64; 2]>,
+    /// Radius of a circle found, frame pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+    /// Spots that differ, frame pixels: centre and radius of each, largest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<[f64; 3]>,
 }
 
 /// The outline a part found by its shape was taught with: the sample itself, so the outline
@@ -443,6 +775,8 @@ pub enum PickOrder {
     ByY,
     /// Biggest first.
     Largest,
+    /// Highest first (a bin: the top of the pile first).
+    Highest,
     /// On a conveyor: the part furthest along the belt first, the one that leaves soonest.
     FirstToLeave,
 }
@@ -457,6 +791,9 @@ pub struct JobOutput {
     /// At most this many parts per picture.
     #[serde(default)]
     pub max_parts: Option<u32>,
+    /// Keep the picture of each failed part a program writes down (`logPart`) in a run.
+    #[serde(default)]
+    pub keep_failed: bool,
 }
 
 impl Default for JobOutput {
@@ -465,6 +802,7 @@ impl Default for JobOutput {
             list: "Parts".to_string(),
             order: PickOrder::default(),
             max_parts: None,
+            keep_failed: false,
         }
     }
 }
@@ -497,6 +835,124 @@ pub struct VisionJob {
     /// way only: with a detector every part is `Finder::External`, without one none is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detector: Option<Detector>,
+    /// How the parts are lit: glossy parts, clear parts on a backlight.
+    #[serde(default, skip_serializing_if = "Light::is_plain")]
+    pub light: Light,
+    /// The parts lie in a bin, seen by a depth camera: the bin, the tool and the camera's
+    /// place on the robot. Its parts are `Finder::Top`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bin: Option<BinPick>,
+    /// Cameras besides `camera` that look at other parts of the same area (a wide belt, a
+    /// large table), each calibrated: a picture of the job is one of each, and a part two of
+    /// them see is listed once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_cameras: Vec<String>,
+}
+
+/// Picking from a bin with a depth camera, robot mm.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BinPick {
+    /// The inside of the bin: its middle, its size across (`width`) and along (`length`,
+    /// in the direction `angle`, degrees from robot X), its floor and the top of its walls.
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub length: f64,
+    pub angle: f64,
+    pub floor_z: f64,
+    pub top_z: f64,
+    /// Radius of what goes into the bin around the pick point (a suction cup, gripper
+    /// fingers), and how far it keeps from the walls and from higher parts.
+    pub tool_radius: f64,
+    pub clearance: f64,
+    /// A height difference this large separates two parts.
+    pub step: f64,
+    /// The most a part's top may be tilted from level for the tool to take it, degrees;
+    /// `None`: any tilt.
+    pub max_tilt: Option<f64>,
+    /// The lens of a depth picture file (`depth:` cameras); a 3D camera's program sends it
+    /// with each picture.
+    pub lens: Option<DepthLens>,
+    /// Points touched with the tool: where the camera saw each and where the tool was.
+    pub points: Vec<DepthPoint>,
+    /// Where the camera sits on the robot, fitted from `points` when they are saved.
+    pub fit: Option<DepthFit>,
+}
+
+impl Default for BinPick {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            width: 200.0,
+            length: 300.0,
+            angle: 0.0,
+            floor_z: -400.0,
+            top_z: -340.0,
+            tool_radius: 8.0,
+            clearance: 3.0,
+            step: 5.0,
+            max_tilt: None,
+            lens: None,
+            points: Vec::new(),
+            fit: None,
+        }
+    }
+}
+
+/// How a depth camera's pixels become rays: focal lengths and centre in pixels, and the mm in
+/// one unit of a depth picture.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DepthLens {
+    pub fx: f64,
+    pub fy: f64,
+    pub cx: f64,
+    pub cy: f64,
+    #[serde(default = "one")]
+    pub mm_per_unit: f64,
+}
+
+/// One point touched to calibrate a depth camera.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DepthPoint {
+    /// The pixel it was seen at, and the camera point there, mm.
+    pub pixel: [f64; 2],
+    pub camera: [f64; 3],
+    /// The tool's position when it touched it, robot mm.
+    pub robot: [f64; 3],
+}
+
+/// The depth camera's place: robot = rotation × camera + translation (mm), and how far the
+/// points touched are from it on average.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DepthFit {
+    pub rotation: [[f64; 3]; 3],
+    pub translation: [f64; 3],
+    pub rms_mm: f64,
+}
+
+/// How the parts of a job are lit.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Light {
+    /// Glossy parts: a small burnt-out spot (a reflection, smaller than a quarter of the
+    /// smallest part) is filled in from what surrounds it before parts are looked for.
+    #[serde(default)]
+    pub glare: bool,
+    /// Clear parts on a backlight: what a part found by colour or brightness encloses (the
+    /// light through a clear part inside its dark rim) is part of it.
+    #[serde(default)]
+    pub backlight: bool,
+}
+
+impl Light {
+    pub fn is_plain(&self) -> bool {
+        *self == Light::default()
+    }
 }
 
 /// A program outside the app that finds the parts (Python + YOLO, OpenCV, C#…).
@@ -597,6 +1053,43 @@ pub struct Belt {
     /// belt at v mm/s needs d / v × 1000 ms more.
     #[serde(default)]
     pub picture_delay_ms: f64,
+    /// When the camera takes its pictures.
+    #[serde(default, skip_serializing_if = "PictureTrigger::is_asked")]
+    pub pictures: PictureTrigger,
+}
+
+/// When the camera of a job on a belt takes its pictures.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PictureTrigger {
+    /// When a program asks (`captureAndDetect`), as often as it loops.
+    #[default]
+    Asked,
+    /// Every `mm` of belt travel: `captureAndDetect` waits until the belt has run that far
+    /// since the last picture, or a second has passed (a slow or standing belt still gets a
+    /// picture every second, so the list stays fresh).
+    Travel { mm: f64 },
+    /// The camera's input line `Line<line>` fires the exposure (a sensor, or a robot output
+    /// wired to it); with `strobe`, its output line `Line<strobe>` is on while the picture is
+    /// exposed. Every picture is kept until a program reads it. On the practice belt a
+    /// simulated sensor fires as each part passes the middle of the picture.
+    Line {
+        line: u8,
+        #[serde(default)]
+        falling: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        strobe: Option<u8>,
+    },
+}
+
+impl PictureTrigger {
+    pub fn is_asked(&self) -> bool {
+        matches!(self, PictureTrigger::Asked)
+    }
 }
 
 fn one() -> f64 {
@@ -615,6 +1108,14 @@ pub enum Unclear {
     TooBig,
     /// Cut by the edge of the image or of the region.
     AtEdge,
+    /// In a bin: another part lies on it.
+    Covered,
+    /// In a bin: the tool would touch a wall or a higher part to take it.
+    OutOfReach,
+    /// In a bin: its top is tilted more than the tool can take (`BinPick::max_tilt`).
+    Tilted,
+    /// Its kind is not sure: the nearest examples disagree, or it is like none of them.
+    Kind,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -659,6 +1160,16 @@ pub struct FoundPart {
     pub x: Option<f64>,
     #[serde(default)]
     pub y: Option<f64>,
+    /// Robot Z of its top, mm: parts in a bin (`VisionJob::bin`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<f64>,
+    /// How far its top is tilted from level, degrees: parts in a bin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt: Option<f64>,
+    /// Which way its top faces when tilted: the robot direction its top leans towards,
+    /// degrees from robot X (the top's high side is opposite). Parts in a bin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lean: Option<f64>,
     #[serde(default)]
     pub width_mm: Option<f64>,
     #[serde(default)]
@@ -670,6 +1181,29 @@ pub struct FoundPart {
     /// `box_centre` in robot coordinates, mm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub box_centre_mm: Option<[f64; 2]>,
+    /// Whether it passed every check of its kind; `None`: its kind checks nothing (or it is
+    /// unclear, and was not checked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<bool>,
+    /// The outcome of each check, in the order of the part's checks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckResult>,
+    /// The text of a printed code read (a part found by `Finder::Code`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Which kind of code it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<CodeKind>,
+    /// The corners of the code as read, frame pixels: its top left, top right, bottom
+    /// right and bottom left (a barcode reads from its left side).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corners: Option<[[f64; 2]; 4]>,
+    /// The kind it was sorted into (`VisionPart::kinds`), and the share of the nearest
+    /// examples that agreed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind_score: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -784,6 +1318,13 @@ pub struct TeachBox {
     /// frame pixels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore: Vec<VisionRegion>,
+    /// For text: what the line in the box says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// For text: the part of the job whose font the sample adds to (`VisionPart::id`);
+    /// `None` makes a new part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -793,6 +1334,8 @@ pub enum TeachBy {
     Look,
     /// Its outline.
     Shape,
+    /// The characters of the line of text in the box.
+    Text,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]

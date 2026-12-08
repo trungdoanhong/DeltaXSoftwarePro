@@ -78,6 +78,22 @@ pub fn parts_after(run: f64) -> Vec<BeltPart> {
         .collect()
 }
 
+/// Belt runs (mm) in `(from, to]` at which a part's centre passes robot X `x`: where a
+/// sensor across the belt there fires.
+pub fn crossings(x: f64, from: f64, to: f64) -> Vec<f64> {
+    if !(from.is_finite() && to.is_finite()) || to <= from {
+        return Vec::new();
+    }
+    // Part i is at x once the belt has run x − START_X + i × SPACING_MM.
+    let first = x - START_X;
+    let i0 = ((from - first) / SPACING_MM).floor().max(0.0) as u64;
+    (i0..)
+        .map(|i| first + i as f64 * SPACING_MM)
+        .skip_while(|&r| r <= from)
+        .take_while(|&r| r <= to)
+        .collect()
+}
+
 /// The picture of the belt once it has run `run` mm, with the tool when given.
 pub fn render(scene: &Scene, run: f64, tool: Option<[f64; 2]>) -> Frame {
     let mut items: Vec<SceneItem> = EDGES_Y
@@ -115,6 +131,25 @@ mod tests {
             .iter()
             .all(|p| p.item.x <= END_X && p.item.x >= START_X));
         assert!(much.len() >= 3 && much.len() <= 4, "{}", much.len());
+    }
+
+    #[test]
+    fn a_sensor_fires_once_for_each_part_as_its_centre_passes() {
+        let runs = crossings(0.0, 0.0, 400.0);
+        // The first part reaches X 0 after 125 mm, then one every 75 mm.
+        assert_eq!(runs, [125.0, 200.0, 275.0, 350.0]);
+        for &r in &runs {
+            let at: Vec<_> = parts_after(r)
+                .into_iter()
+                .filter(|p| p.item.x.abs() < 1e-9)
+                .collect();
+            assert_eq!(at.len(), 1, "{r}");
+        }
+        // Split in two, the same crossings: none twice, none lost.
+        let mut halves = crossings(0.0, 0.0, 200.0);
+        halves.extend(crossings(0.0, 200.0, 400.0));
+        assert_eq!(halves, runs);
+        assert!(crossings(0.0, 50.0, 50.0).is_empty());
     }
 
     #[test]

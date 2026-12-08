@@ -700,7 +700,11 @@ async fn the_programs_in_the_guide_have_no_problems() {
         .step_by(2)
         .filter(|block| block.starts_with('\n'))
         .collect();
-    assert_eq!(programs.len(), 3, "look, pick, and the older form");
+    assert_eq!(
+        programs.len(),
+        4,
+        "look, pick, the older form, and picking from a bin"
+    );
     for program in programs {
         let found = engine.gscript_validate(program);
         let problems: Vec<_> = found

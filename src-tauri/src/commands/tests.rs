@@ -726,6 +726,15 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert!(std::fs::read_to_string(&csv)
         .unwrap()
         .contains("Run,Product,Started"));
+    assert!(report["quality"]["parts"].is_number());
+    assert_eq!(
+        shell.ok("production_find_parts", json!({ "text": "LOT" })),
+        json!([])
+    );
+    assert_eq!(
+        shell.rejected("production_picture", json!({ "path": "production.json" })),
+        "invalidArgument"
+    );
     shell.ok("clear_production", json!({}));
     shell.ok(
         "set_production_setup",
@@ -821,13 +830,112 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert_eq!(unpacked["name"], "Renamed");
 
     // ── vision: the practice camera needs no hardware ──
-    let practice = shell.ok("vision_practice", json!({ "belt": false }));
+    let practice = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": false, "text": false, "wide": false, "kinds": false }),
+    );
     assert!(
         practice["belt"].is_null(),
         "the practice table stands still"
     );
-    let belt = shell.ok("vision_practice", json!({ "belt": true }));
+    let belt = shell.ok(
+        "vision_practice",
+        json!({ "belt": true, "checks": false, "codes": false, "shiny": false, "bin": false, "text": false, "wide": false, "kinds": false }),
+    );
     assert_eq!(belt["belt"]["velocity"][0], 30.0);
+    let checks = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": true, "codes": false, "shiny": false, "bin": false, "text": false, "wide": false, "kinds": false }),
+    );
+    assert_eq!(checks["camera"], "sim:checks");
+    let checked = shell.ok("vision_detect", json!({ "job": checks["id"] }));
+    let failed = checked["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["pass"] == false)
+        .count();
+    assert_eq!(failed, 5, "{checked}");
+    // The Length check is drawn, not learned from good parts.
+    assert_eq!(
+        shell.rejected(
+            "vision_learn_check",
+            json!({ "job": checks["id"], "part": 1, "check": 1, "at": null })
+        ),
+        "invalidArgument"
+    );
+    let codes = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": true, "shiny": false, "bin": false, "text": false, "wide": false, "kinds": false }),
+    );
+    assert_eq!(codes["camera"], "sim:codes");
+    let glossy = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": true, "bin": false, "text": false, "wide": false, "kinds": false }),
+    );
+    assert_eq!(glossy["camera"], "sim:shiny");
+    assert_eq!(glossy["light"]["glare"], true);
+    let bin = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": true, "text": false, "wide": false, "kinds": false }),
+    );
+    assert_eq!(bin["camera"], "sim:bin");
+    let text = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": false, "text": true, "wide": false, "kinds": false }),
+    );
+    assert_eq!(text["camera"], "sim:text");
+    let arm = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": false, "text": false, "wide": true, "kinds": false }),
+    );
+    assert_eq!(arm["camera"], "sim:arm");
+    let kinds = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": false, "text": false, "wide": false, "kinds": true }),
+    );
+    assert_eq!(kinds["camera"], "sim:kinds");
+    let trained = shell.ok(
+        "vision_train_kinds",
+        json!({ "job": kinds["id"], "part": 1 }),
+    );
+    assert!(
+        trained["parts"][0]["kinds"]["trained"]["error"].is_number(),
+        "{trained}"
+    );
+    let sorted = shell.ok("vision_detect", json!({ "job": kinds["id"] }));
+    assert!(sorted["parts"][0]["kind"].is_string(), "{sorted}");
+    let first = &sorted["parts"][0];
+    let named = shell.ok(
+        "vision_add_kind_example",
+        json!({ "job": kinds["id"], "part": 1, "kind": "Slot", "at": [first["u"], first["v"]] }),
+    );
+    let named = &named["parts"][0]["kinds"];
+    assert_eq!(
+        named["samples"].as_array().map(Vec::len),
+        Some(25),
+        "{named}"
+    );
+    assert!(named["trained"].is_null(), "{named}");
+    assert_eq!(shell.ok("vision_practice_layout", json!({})), 3);
+    let taken = shell.ok("vision_detect", json!({ "job": bin["id"] }));
+    assert!(taken["parts"][0]["z"].as_f64().is_some(), "{taken}");
+    let point = shell.ok(
+        "vision_depth_point",
+        json!({ "job": bin["id"], "pixel": [320.0, 240.0] }),
+    );
+    assert!(point[2].as_f64().unwrap() > 0.0, "{point}");
+    let read = shell.ok("vision_detect", json!({ "job": codes["id"] }));
+    let texts: Vec<&str> = read["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["text"].as_str())
+        .collect();
+    assert!(
+        texts.contains(&"DX-2026-0001") && texts.contains(&"4006381333931"),
+        "{read}"
+    );
     // Half a second of a debug build's slow practice pictures may not follow a part long
     // enough: a measurement, or a plain "invalid" saying why (the measuring is tested in
     // deltax-vision).

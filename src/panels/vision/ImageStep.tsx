@@ -1,15 +1,20 @@
 // Step 1 — Image: which camera, how good its picture is, and where on it to look.
 // OWNER: ui-vision.
-import { IconRefresh } from "@tabler/icons-react";
+import { IconRefresh, IconTrash } from "@tabler/icons-react";
+import { useState } from "react";
 import { api } from "../../api";
-import type { CameraInfo, CameraSettings, VisionFrame, VisionJob } from "../../api/types";
+import type { CameraInfo, CameraSettings, Light, VisionFrame, VisionJob } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { CommitNumber } from "./fields";
-import { standIns } from "./model";
+import { isDepthCamera, standIns, withCamera } from "./model";
 
 const FILE = "__file__";
+const DEPTH_FILE = "__depth__";
+const DEPTH_API = "__3d__";
 const PICTURES = ["png", "jpg", "jpeg", "bmp"];
+/** The most cameras a job adds to its own (as the core takes). */
+const MAX_MORE_CAMERAS = 3;
 
 interface Props {
   job: VisionJob;
@@ -50,17 +55,51 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   ].filter(Boolean);
   const change = (patch: Partial<CameraSettings>) =>
     job.camera &&
-    setSettings({ camera: job.camera, exposureUs: settings?.exposureUs ?? null, gain: settings?.gain ?? null, ...patch });
+    setSettings({
+      camera: job.camera,
+      exposureUs: settings?.exposureUs ?? null,
+      gain: settings?.gain ?? null,
+      hdr: settings?.hdr ?? false,
+      ...patch,
+    });
+  const light = job.light ?? { glare: false, backlight: false };
+  const setLight = (patch: Partial<Light>) => saveJob({ ...job, light: { ...light, ...patch } });
+  // HDR merges three exposures around the one set: an industrial camera with an exposure,
+  // or the practice cameras over shiny and clear parts.
+  const practiceLight = job.camera === "sim:shiny" || job.camera === "sim:clear";
+  const hdrAllowed = practiceLight || (industrial && settings?.exposureUs != null);
 
+  // The address of a 3D camera being typed (Delta X 3D API), or null.
+  const [address, setAddress] = useState<string | null>(null);
+  const depth = isDepthCamera(job.camera);
   const choose = async (value: string) => {
-    if (value !== FILE) return saveJob({ ...job, camera: value || null, region: null });
+    setAddress(null);
+    if (value === DEPTH_API) return setAddress(job.camera?.startsWith("3d:") ? job.camera.slice(3) : "http://");
+    if (value !== FILE && value !== DEPTH_FILE) return saveJob(withCamera(job, value || null));
     try {
-      const [path] = await api.pickFiles({ extensions: PICTURES });
-      if (path) saveJob({ ...job, camera: `file:${path}`, region: null });
+      const [path] = await api.pickFiles({ extensions: value === FILE ? PICTURES : ["png"] });
+      if (path) saveJob(withCamera(job, `${value === FILE ? "file" : "depth"}:${path}`));
     } catch (e) {
       ui.toastError(e);
     }
   };
+  const useAddress = () => {
+    const url = address?.trim() ?? "";
+    if (!/^https?:\/\/./.test(url)) return;
+    saveJob(withCamera(job, `3d:${url}`));
+    setAddress(null);
+  };
+
+  // Other cameras over the same area: for parts that stay put, pictures, not depth.
+  const more = job.moreCameras ?? [];
+  const canAdd = Boolean(job.camera) && !depth && !job.belt && !job.bin;
+  const others = cameras.filter((c) => c.id !== job.camera && !isDepthCamera(c.id) && c.kind !== "file");
+  const nameOf = (id: string) => {
+    const known = cameras.find((c) => c.id === id);
+    return known ? label(known) : `${id.replace(/^(usb|gige|u3v):/, "")} · ${t("vision.image.missing.short")}`;
+  };
+  const toggleMore = (id: string, on: boolean) =>
+    saveJob({ ...job, moreCameras: on ? [...more.filter((c) => c !== id), id] : more.filter((c) => c !== id) });
 
   const region = job.region;
   return (
@@ -75,8 +114,10 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
                 {label(c)}
               </option>
             ))}
-            {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file|gige|u3v):/, "")}</option> : null}
+            {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file|gige|u3v|depth|3d):/, "")}</option> : null}
             <option value={FILE}>{t("vision.image.file")}</option>
+            <option value={DEPTH_FILE}>{t("vision.image.depthFile")}</option>
+            <option value={DEPTH_API}>{t("vision.image.depthApi")}</option>
           </select>
           <button
             type="button"
@@ -92,6 +133,36 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
         </div>
         {searching ? <p className="vis-note">{t("vision.image.searching")}</p> : null}
       </div>
+
+      {address !== null ? (
+        <form
+          className="field"
+          onSubmit={(e) => {
+            e.preventDefault();
+            useAddress();
+          }}
+        >
+          <label htmlFor="vis-3d-address">{t("vision.image.depthApi.address")}</label>
+          <div className="row">
+            <input
+              id="vis-3d-address"
+              className="input grow mono"
+              value={address}
+              spellCheck={false}
+              autoFocus
+              onChange={(e) => setAddress(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setAddress(null);
+              }}
+            />
+            <button type="submit" className="btn sm primary" disabled={!/^https?:\/\/./.test(address.trim())}>
+              {t("vision.image.depthApi.use")}
+            </button>
+          </div>
+          <p className="vis-note">{t("vision.image.depthApi.hint")}</p>
+        </form>
+      ) : null}
+      {depth ? <p className="vis-note">{t("vision.image.depth.hint")}</p> : null}
 
       {instead && camera ? (
         <div className="field">
@@ -121,6 +192,38 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
         </div>
       ) : null}
 
+      {canAdd && (others.length > 0 || more.length > 0) ? (
+        <div className="field">
+          <span className="label">{t("vision.image.more")}</span>
+          {more.map((id) => (
+            <div key={id} className="row">
+              <span className="small grow">{nameOf(id)}</span>
+              <button type="button" className="btn icon ghost" title={t("vision.image.more.remove")} aria-label={t("vision.image.more.remove")} onClick={() => toggleMore(id, false)}>
+                <IconTrash size={15} aria-hidden />
+              </button>
+            </div>
+          ))}
+          {more.length < MAX_MORE_CAMERAS && others.some((c) => !more.includes(c.id)) ? (
+            <select
+              className="select"
+              aria-label={t("vision.image.more.add")}
+              value=""
+              onChange={(e) => e.target.value && toggleMore(e.target.value, true)}
+            >
+              <option value="">{t("vision.image.more.add")}</option>
+              {others
+                .filter((c) => !more.includes(c.id))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {label(c)}
+                  </option>
+                ))}
+            </select>
+          ) : null}
+          <p className="vis-note">{t("vision.image.more.hint")}</p>
+        </div>
+      ) : null}
+
       {industrial && job.camera ? (
         <div className="field">
           <span className="label">{t("vision.image.industrial")}</span>
@@ -138,7 +241,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
               width="120px"
               placeholder={t("vision.image.cameraValue")}
               label={t("vision.image.exposure")}
-              onCommit={(v) => change({ exposureUs: v })}
+              onCommit={(v) => change(v == null ? { exposureUs: null, hdr: false } : { exposureUs: v })}
             />
             <span className="small">{t("vision.image.gain")}</span>
             <CommitNumber
@@ -171,6 +274,33 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
       ) : null}
       {frame && frame.sharpness < 12 ? <p className="vis-note warn">{t("vision.image.sharpness.low")}</p> : null}
       {frame && frame.clipped > 3 ? <p className="vis-note warn">{t("vision.image.clipped.high")}</p> : null}
+
+      {job.camera && !depth ? (
+        <div className="field">
+          <span className="label">{t("vision.image.light")}</span>
+          <label className="row small" title={t("vision.image.light.glare.hint")}>
+            <input type="checkbox" checked={light.glare} onChange={(e) => setLight({ glare: e.target.checked })} />
+            {t("vision.image.light.glare")}
+          </label>
+          <label className="row small" title={t("vision.image.light.backlight.hint")}>
+            <input type="checkbox" checked={light.backlight} onChange={(e) => setLight({ backlight: e.target.checked })} />
+            {t("vision.image.light.backlight")}
+          </label>
+          {industrial || practiceLight ? (
+            <label className="row small" title={t("vision.image.light.hdr.hint")}>
+              <input
+                type="checkbox"
+                checked={settings?.hdr ?? false}
+                disabled={!hdrAllowed && !settings?.hdr}
+                onChange={(e) => change({ hdr: e.target.checked })}
+              />
+              {t("vision.image.light.hdr")}
+            </label>
+          ) : null}
+          {industrial && !hdrAllowed ? <p className="vis-note">{t("vision.image.light.hdr.needsExposure")}</p> : null}
+          <p className="vis-note">{t("vision.image.light.hint")}</p>
+        </div>
+      ) : null}
 
       <div className="field">
         <span className="label">{t("vision.image.region")}</span>

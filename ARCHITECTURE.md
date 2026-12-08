@@ -159,6 +159,15 @@ absolute mode and the cautious motion setup are part of Home.
 - **The emergency-stop signal** raises a cell fault (`ErrorCode::EmergencyStop`) when it
   reads pressed, and when it cannot be read while the cell runs; `run_program` and
   `cell_reset_fault` refuse while it is active. It is a software stop.
+- **Products and their Vision jobs** (`operator.json`, `deltax-core/src/operator.rs`): each
+  `OperatorProduct` names a job for every role (`ProductJob`; every product names one for each
+  role, checked on save). `VisionExtension::job_named` turns a role a program asks for
+  (`detect`, the tracking commands) into the chosen product's job, so a program never names a
+  product's job. `Engine::select_product` is the one way to change the product, for every
+  door (operator, PLC register, the program command `selectProduct` by name, code or number):
+  while the cell runs only to a product with the same programs, and then the journal ends the
+  run as `RunEnd::Changeover` and starts the new product's (`ProductionStore::changeover`).
+  `CoreEvent::Operator` tells the UI.
 - Not done: the app does not stop the cell when the PLC disconnects (the PLC can watch the
   heartbeat register), and STOP does not change the outputs of an I/O module.
 
@@ -322,6 +331,107 @@ GScript extension, which writes `VisionLists.<list>` and `VisionItems.<item>` th
 path — teach, calibrate, detect, pick — runs in tests without hardware
 (`crates/deltax-vision/tests/accuracy.rs`, `crates/deltax-core/tests/vision.rs`).
 
+**Checks.** A part may carry `checks` (`PartCheck`, contract `vision.rs`); `inspect.rs`
+measures them. Checks of a part found by its shape are drawn in pixels of its good sample:
+each match's pose (`inspect::Pose`, the same transform as the pick point) maps them onto the
+frame, where edges, circles, likeness and spots are measured on the frame's grey picture,
+then turned into mm by the calibration (`calib::Mapping`). Width and length of a part found
+by colour come from its blob. A found part then has `pass` and one `CheckResult` per check
+switched on; `vision_ext` gives programs `Pass`, `Checked`, `Failed` and `Checks.<name>`.
+`inspect::validate` refuses, on save, a check that cannot be measured.
+A `learned` check keeps what good parts look like in the job (`LearnedLook`: the number of
+parts, and a mean and a spread per sample pixel as grey PNGs); `VisionService::learn_check`
+(`vision_learn_check`) lays the good parts found on the last picture onto the sample, matches
+their light to what was learned (`inspect::Light`, a gain that changes evenly across the part
+and an offset, fitted without the pixels far off) and adds them (Welford's mean and
+variance). A pixel is a defect beyond `tolerance` spreads (the sensor's noise at least) plus
+half the edge allowance. The practice camera
+`sim:checks` (`scene.rs`, `Shape::Plate`) has good and bad plates for the tests
+(`crates/deltax-vision/tests/checks.rs`).
+
+Traceability: `logPart("P")` (`vision_ext`) writes a `ProductionPart` (pass, failed checks,
+values with limits, code and text, position) to the production journal
+(`production.rs`, `Entry::Part`), only when the calling program belongs to an active run
+(`ProductionStore::run_of`). The report adds `ProductionQuality` (reasons, mean, spread and
+Cpk per measurement) for the period; `production_find_parts` searches the parts kept in
+memory (the newest 200 000). With `JobOutput.keep_failed`, the service keeps the last 24
+pictures it handed out (`VisionService::given`) so a failed part's picture can be saved
+after the program judged it: `save_part_picture` draws its box and writes a JPEG under
+`<project>/.failed-parts/`, pruned to the newest 2000. `production_picture` reads one back
+as a data URL and refuses any path outside that folder.
+
+**Pictures on a trigger.** `Belt::pictures` (`PictureTrigger`) says when a belt job's camera
+takes its pictures. `Travel` is the core's: `captureAndDetect` waits until the table's belt
+travel since its newest picture reaches the distance (or a second). `Line` is the camera's:
+`industrial.rs` arms the camera (TriggerSource, TriggerActivation, and a strobe line on
+ExposureActive) and keeps the pictures it sends, numbered, in its thread;
+`VisionService::sight_triggered` hands over those after a `TriggerCursor`, which the table
+keeps, and on the practice belt makes them from a simulated sensor (`belt::crossings`). Each
+picture enters the table with its own moment and belt travel
+(`crates/deltax-core/tests/vision_trigger.rs`). A program's `detect` on such a job takes
+`VisionService::sight_fired` instead of a new picture: the newest fired since the job's own
+`TriggerCursor` (kept by `VisionExtension::fired`; the first one fired up to
+`FIRED_LOOK_BACK` before), the extension waiting up to `FIRED_WAIT` on tokio's clock
+(`crates/deltax-core/tests/vision_detect_fired.rs`). With `CameraSettings::hdr`, a camera
+armed on its line takes two more exposures right after each fired picture
+(`industrial::merged`: TriggerSource Software, TriggerSoftware at a quarter and four times,
+then back to the line) and keeps them merged; the practice belt merges exposures of its own
+pictures (`light::exposed`).
+
+**Light.** `VisionJob::light` (`Light { glare, backlight }`) and `CameraSettings::hdr` are
+`light.rs` in `deltax-vision`. `detect::prepared` deglares the frame before anything looks
+at it (burnt-out spots of at most a quarter of the smallest part's area, filled from the
+outside in); `find_part` fills the holes of the mask (`fill_holes`, a flood from the border)
+when `backlight` is on. `fuse` merges exposures with well-exposedness weights; the service
+takes them on an industrial camera (exposure × `HDR_EXPOSURES`, kept inside the camera's
+range) or from the practice scenes (`Scene::render_exposed`, which adds the `glints` above
+what the camera shows). The practice cameras `sim:shiny` (`Scene::glossy`) and `sim:clear`
+(`Scene::clear`, `Shape::Clear`) are for the tests (`crates/deltax-vision/tests/shiny.rs`).
+
+**Bins.** `VisionJob::bin` (`BinPick`: the bin, the tool, the depth lens, the touched
+`DepthPoint`s and their `DepthFit`) turns a job into bin picking; its parts are
+`Finder::Top`. `bin.rs` in `deltax-vision`: a `DepthMap` comes from the practice pile
+(`Pile::render`), a 16-bit PNG (`depth:<path>`) or a 3D camera's program (`3d:<url>`,
+`GET /depth`, `DepthMap::from_api`); the shot keeps it beside the picture. `fit` places the
+camera on the robot from the touched points (Horn's quaternion method); `find` builds a
+height grid in the bin's frame, floods it into surfaces, fits a plane to each top's depth
+samples (`Plane`: seeded by the three-point plane most samples lie near, since the raised end
+of a tilted part joins its top at a crease with no step, then refined by least squares on the
+samples near it), measures the top laid flat (true size,
+middle and turn seen from above), and marks `Unclear::Covered`, `Unclear::OutOfReach` (tool
+radius plus clearance against the walls and higher cells) and `Unclear::Tilted` (steeper than
+`BinPick::max_tilt`). Parts come back `PickOrder::Highest` with `FoundPart::z`, `tilt` and
+`lean` (programs: `Z`, `Tilt`, `Lean`). `Pile::tilted` has boxes propped on others for the
+tests (`crates/deltax-vision/tests/bin_tilt.rs`); `examples/depth/deltax_depth_bridge.py`
+answers the 3D API for RealSense, Orbbec and depth files. The bin is
+checked and fitted in `save_job`; `depth_point` answers the calibration step's clicks
+(`crates/deltax-vision/tests/bin.rs`, `crates/deltax-core/tests/vision.rs`).
+
+**Codes.** A part found by `Finder::Code { kinds }` reads printed codes instead of blobs:
+`codes/` in `deltax-vision`, pure Rust. `locate.rs` finds busy patches of edges, thresholds
+each, fits the smallest rectangle around its dark modules and samples a grid at each
+candidate size, four ways round (1D codes are read along scan lines instead); `qr.rs`,
+`dm.rs` and `linear.rs` decode, `rs.rs` corrects errors (Reed–Solomon over GF(256)). The
+codes of a picture are read once for all code parts and each goes to the first part of its
+kind. A found code carries `text`, `code` and its four `corners`; `vision_ext` gives programs
+`Text` and `Code`. The practice camera `sim:codes` (`scene.rs`, `Shape::Label`) prints codes
+made by the same modules (`crates/deltax-vision/tests/codes.rs`). QR runs to version 40 (its
+block and alignment tables in `qr.rs`), Data Matrix to the six rectangular sizes too
+(`dm::SIZES`); a candidate that is not square is sampled only at oblong sizes near its ratio.
+
+**Printed text.** A part found by `Finder::Text { format, min_score }` reads lines of printed
+characters (`ocr.rs`, pure Rust, no model file). Its `VisionPart.font` holds the characters
+taught: each a 12 × 16 picture of darkness (up to three samples), learned from a box drawn
+round one line and the text typed for it (`TeachBy::Text`, `TeachBox.text`, `TeachBox.part`
+adds to a part). Reading divides each pixel by the lightest within 1.3 line heights in each of
+the four directions, the least of the four (ink is ringed by paper, the table beside a label is
+not), finds characters as blobs, gathers them into lines along their middles, levels each line
+by its own ink, cuts it into characters on the column profile and matches each against the
+characters the format allows at that place, both ways round; the line is kept when its worst
+character is `min_score` alike. `print.rs` is the 5 × 7 dot font of the practice camera
+`sim:text` (`Shape::Printed`, `crates/deltax-vision/tests/text.rs`). A text part's found line
+carries `text`, no `code`, and its `corners`.
+
 **Moving belts.** One clock ties camera and robot together: `DeviceManager::clock_s()`
 (tokio `Instant` seconds since the manager started) is the `now_s` the robot tracking plans
 on, and `clock_at(instant)` converts the moment a picture was taken. A job with
@@ -385,6 +495,32 @@ further on. `calib::solved` takes the way `v` (robot mm per belt mm, `belt_way`)
 moves each touched point back to where it was pictured (`r − v·(belt_robot − belt_image)`)
 and fits as usual; `CalibrationFit.belt = v`. `BeltRide::carried(v)` then replaces the typed
 direction and scales the travel by |v|. Marks clicked but not touched wait outside the fit.
+
+**Cameras on the arm and several cameras.** `Calibration::on_arm` is where the robot stood
+for the calibration's picture: `VisionService::fit_now` shifts the mapping by the robot's
+move since (`Mapping::shifted`, a translation before the fit), asking the engine where the
+robot is through `RobotAt` (`vision_ext::robot_position`: the calibration's robot or the
+only connected one, homed, still); a Z further than `ARM_Z_TOLERANCE` from the calibration's
+is refused. `VisionJob::more_cameras` adds cameras to a job: `sighting` takes one shot of
+each (`shot_from`), locates on each whole picture with its own fit, drops a part of the same
+kind closer than half its short side to one already listed (`same_part`), and sorts them
+together; the view is the box round all views. Belt and bin jobs keep one camera
+(`check_more_cameras`). The practice cameras `sim:arm`, `sim:left` and `sim:right` look at
+`Scene::wide` from where the robot is, or from fixed places (`crates/deltax-vision/tests/
+wide.rs`, `crates/deltax-core/tests/vision_arm.rs`).
+
+**Kinds.** `VisionPart.kinds` sorts the parts a finder finds alike into kinds learned in the
+app (`crates/deltax-vision/src/kinds.rs`, pure Rust). `describe` measures a part in rings
+round its middle (its box centre for a shape): per ring the mean brightness against the
+part's own, the strength of waves 1–6 round the ring (so a turn changes nothing) and its
+colour ratios. `train` keeps the examples, their middle and how far an example usually is
+from its own kind, and the share each left out in turn would put in another kind;
+`classify` votes the three nearest examples and calls a part known only within 2.5 times
+that usual distance. `locate` sorts the clear parts before mapping them (`sort_kinds`):
+unknown or below `min_agree` is `Unclear::Kind`. Examples are named on the last shot
+(`add_kind_example`, the kinds stripped so every part is found), and any change of the
+examples drops the trained model (`check_kinds`). Practice: `sim:kinds`, `Scene::kinds`
+(`crates/deltax-vision/tests/kinds.rs`, `crates/deltax-core/tests/vision_kinds.rs`).
 
 **One calibration per robot.** A camera keeps a calibration per robot (`Calibration.robot`;
 one without a robot matches any). The first is the primary: the table is in its robot's

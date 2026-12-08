@@ -21,9 +21,9 @@ use deltax_core::{
     DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, DeviceReconnect, Engine,
     Error, FollowRequest, FollowTarget, JogHoldRequest, JogLease, LegacyImportReport,
     LegacyImportRequest, LegacyScan, LinkConfig, LogPage, LogQuery, McpStatus, NewDevice,
-    OperatorSetup, PortInfo, ProbeResult, ProductionReport, ProductionSetup, ProductionTable,
-    ProfileInfo, ProgramDoc, ProgramId, ProgramMeta, ProjectInfo, RecentProject, ReferenceItem,
-    RunOptions, Settings, ValidateResult, VarEntry, VarValue, WorkerInfo,
+    OperatorSetup, PortInfo, ProbeResult, ProductionPart, ProductionReport, ProductionSetup,
+    ProductionTable, ProfileInfo, ProgramDoc, ProgramId, ProgramMeta, ProjectInfo, RecentProject,
+    ReferenceItem, RunOptions, Settings, ValidateResult, VarEntry, VarValue, WorkerInfo,
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
@@ -714,6 +714,16 @@ pub async fn export_production(
 }
 
 #[tauri::command]
+pub async fn production_find_parts(engine: Eng<'_>, text: String) -> Cmd<Vec<ProductionPart>> {
+    blocking(&engine, move |e| Ok(e.production_find_parts(&text))).await
+}
+
+#[tauri::command]
+pub async fn production_picture(engine: Eng<'_>, path: String) -> Cmd<String> {
+    blocking(&engine, move |e| e.production_picture(&path)).await
+}
+
+#[tauri::command]
 pub async fn clear_production(engine: Eng<'_>) -> Cmd<()> {
     blocking(&engine, move |e| e.clear_production(MANUAL)).await
 }
@@ -906,14 +916,88 @@ pub async fn vision_teach(engine: Eng<'_>, job: String, sample: TeachBox) -> Cmd
 }
 
 #[tauri::command]
+pub async fn vision_learn_check(
+    engine: Eng<'_>,
+    job: String,
+    part: u32,
+    check: u32,
+    at: Option<[f64; 2]>,
+) -> Cmd<VisionJob> {
+    engine
+        .vision_learn_check(&job, part, check, at, MANUAL)
+        .await
+}
+
+#[tauri::command]
+pub async fn vision_add_kind_example(
+    engine: Eng<'_>,
+    job: String,
+    part: u32,
+    kind: String,
+    at: [f64; 2],
+) -> Cmd<VisionJob> {
+    engine
+        .vision_add_kind_example(&job, part, &kind, at, MANUAL)
+        .await
+}
+
+#[tauri::command]
+pub async fn vision_train_kinds(engine: Eng<'_>, job: String, part: u32) -> Cmd<VisionJob> {
+    engine.vision_train_kinds(&job, part, MANUAL).await
+}
+
+#[tauri::command]
+pub async fn vision_practice_layout(engine: Eng<'_>) -> Cmd<u64> {
+    blocking(&engine, move |e| e.vision_practice_layout(MANUAL)).await
+}
+
+#[tauri::command]
 pub async fn vision_detect(engine: Eng<'_>, job: String) -> Cmd<Detection> {
     engine.vision_detect(&job).await
 }
 
+// One flag per practice, as the window sends them.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
-pub async fn vision_practice(engine: Eng<'_>, belt: Option<bool>) -> Cmd<VisionJob> {
+pub async fn vision_practice(
+    engine: Eng<'_>,
+    belt: Option<bool>,
+    checks: Option<bool>,
+    codes: Option<bool>,
+    shiny: Option<bool>,
+    bin: Option<bool>,
+    text: Option<bool>,
+    wide: Option<bool>,
+    kinds: Option<bool>,
+) -> Cmd<VisionJob> {
     let belt = belt.unwrap_or(false);
+    if kinds.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_kinds(MANUAL)).await;
+    }
+    if wide.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_wide(MANUAL)).await;
+    }
+    if text.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_text(MANUAL)).await;
+    }
+    if bin.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_bin(MANUAL)).await;
+    }
+    if shiny.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_shiny(MANUAL)).await;
+    }
+    if codes.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_codes(MANUAL)).await;
+    }
+    if checks.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_checks(MANUAL)).await;
+    }
     blocking(&engine, move |e| e.vision_practice(belt, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn vision_depth_point(engine: Eng<'_>, job: String, pixel: [f64; 2]) -> Cmd<[f64; 3]> {
+    blocking(&engine, move |e| e.vision_depth_point(&job, pixel)).await
 }
 
 #[tauri::command]
@@ -1143,6 +1227,8 @@ registered![
     set_production_setup,
     production_report,
     export_production,
+    production_find_parts,
+    production_picture,
     clear_production,
     line_setup,
     set_line_setup,
@@ -1172,8 +1258,13 @@ registered![
     vision_set_calibration,
     vision_frame,
     vision_teach,
+    vision_learn_check,
+    vision_add_kind_example,
+    vision_train_kinds,
+    vision_practice_layout,
     vision_detect,
     vision_practice,
+    vision_depth_point,
     vision_find_board,
     vision_practice_board,
     vision_measure_belt,

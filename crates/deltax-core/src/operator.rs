@@ -16,6 +16,8 @@ const FILE: &str = "operator.json";
 const MAX_TITLE_CHARS: usize = 100;
 const MAX_NAME_CHARS: usize = 60;
 const MAX_PRODUCTS: usize = 20;
+/// Vision jobs one product may name.
+const MAX_ROLES: usize = 8;
 const MAX_VALUES: usize = 24;
 const MAX_INPUTS: usize = 12;
 const PIN_DIGITS: std::ops::RangeInclusive<usize> = 4..=8;
@@ -129,6 +131,38 @@ impl OperatorStore {
         Ok(self.setup())
     }
 
+    /// The product `key` means: its id, its name or its code (case ignored).
+    pub fn product_for(&self, key: &str) -> Option<OperatorProduct> {
+        let key = key.trim();
+        if key.is_empty() {
+            return None;
+        }
+        let inner = self.inner.lock();
+        let products = &inner.stored.setup.products;
+        products
+            .iter()
+            .find(|p| p.id == key)
+            .or_else(|| products.iter().find(|p| p.name.eq_ignore_ascii_case(key)))
+            .or_else(|| {
+                products
+                    .iter()
+                    .find(|p| !p.code.is_empty() && p.code.eq_ignore_ascii_case(key))
+            })
+            .cloned()
+    }
+
+    /// The Vision job (its id) the product chosen now names for `role`, with the product's
+    /// name; `None` when `role` is no role of the products (then it is a job's own name).
+    pub fn job_for(&self, role: &str) -> Option<(String, String)> {
+        let product = self.current_product()?;
+        let role = role.trim();
+        product
+            .jobs
+            .iter()
+            .find(|j| j.role.eq_ignore_ascii_case(role))
+            .map(|j| (j.job.clone(), product.name.clone()))
+    }
+
     /// The product chosen now, if the project has products.
     pub fn current_product(&self) -> Option<OperatorProduct> {
         let inner = self.inner.lock();
@@ -191,6 +225,7 @@ fn checked(mut setup: OperatorSetup, programs: &[ProgramMeta]) -> Result<Operato
     }
     let mut ids = BTreeSet::new();
     let mut names = BTreeSet::new();
+    let mut codes = BTreeSet::new();
     for product in &mut setup.products {
         product.name = product.name.trim().to_string();
         if product.name.is_empty() {
@@ -214,6 +249,53 @@ fn checked(mut setup: OperatorSetup, programs: &[ProgramMeta]) -> Result<Operato
                 product.name
             )));
         }
+        product.code = product.code.trim().to_string();
+        if product.code.chars().count() > MAX_NAME_CHARS {
+            return Err(Error::invalid(format!(
+                "The code of “{}” is longer than {MAX_NAME_CHARS} characters.",
+                product.name
+            )));
+        }
+        if !product.code.is_empty() && !codes.insert(product.code.to_lowercase()) {
+            return Err(Error::invalid(format!(
+                "Two products have the code “{}”.",
+                product.code
+            )));
+        }
+        if product.jobs.len() > MAX_ROLES {
+            return Err(Error::invalid(format!(
+                "“{}” names more than {MAX_ROLES} Vision jobs.",
+                product.name
+            )));
+        }
+        let mut roles = BTreeSet::new();
+        for job in &mut product.jobs {
+            job.role = job.role.trim().to_string();
+            if job.role.is_empty() {
+                return Err(Error::invalid(format!(
+                    "A Vision job of “{}” has no name for the programs.",
+                    product.name
+                )));
+            }
+            if job.role.chars().count() > MAX_NAME_CHARS {
+                return Err(Error::invalid(format!(
+                    "“{}” is longer than {MAX_NAME_CHARS} characters.",
+                    job.role
+                )));
+            }
+            if job.job.trim().is_empty() {
+                return Err(Error::invalid(format!(
+                    "“{}” of “{}” names no Vision job.",
+                    job.role, product.name
+                )));
+            }
+            if !roles.insert(job.role.to_lowercase()) {
+                return Err(Error::invalid(format!(
+                    "“{}” names two Vision jobs for “{}”.",
+                    product.name, job.role
+                )));
+            }
+        }
         let mut seen = BTreeSet::new();
         for id in &product.programs {
             if !programs.iter().any(|p| p.id == *id) {
@@ -231,6 +313,29 @@ fn checked(mut setup: OperatorSetup, programs: &[ProgramMeta]) -> Result<Operato
                 "Two products have the id {}.",
                 product.id
             )));
+        }
+    }
+    // A program asking for a role must get a job whatever the product: every product
+    // names one for each role.
+    let roles: BTreeSet<String> = setup
+        .products
+        .iter()
+        .flat_map(|p| p.jobs.iter().map(|j| j.role.to_lowercase()))
+        .collect();
+    for product in &setup.products {
+        for role in &roles {
+            if !product.jobs.iter().any(|j| j.role.to_lowercase() == *role) {
+                let shown = setup
+                    .products
+                    .iter()
+                    .flat_map(|p| &p.jobs)
+                    .find(|j| j.role.to_lowercase() == *role)
+                    .map_or(role.as_str(), |j| j.role.as_str());
+                return Err(Error::invalid(format!(
+                    "“{}” names no Vision job for “{shown}”: every product names one for each.",
+                    product.name
+                )));
+            }
         }
     }
     // Ids for new products: the first free `product-N`.
@@ -341,6 +446,7 @@ mod tests {
             id: String::new(),
             name: name.into(),
             programs: programs.iter().map(|p| p.to_string()).collect(),
+            ..OperatorProduct::default()
         }
     }
 

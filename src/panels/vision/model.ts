@@ -2,6 +2,7 @@
 // no API calls: everything here is tested on its own. OWNER: ui-vision.
 import type {
   Belt,
+  BinPick,
   Calibration,
   CalibrationFit,
   CalibrationPoint,
@@ -15,9 +16,11 @@ import type {
   IgnoredObject,
   ShapeModel,
   TeachBox,
+  CodeKind,
   VisionJob,
   VisionPart,
 } from "../../api/types";
+import { hasChecks } from "./checks";
 
 export type StepId = "image" | "parts" | "calibration" | "output" | "run";
 // Calibration before parts: a part taught on a calibrated camera is measured in mm, so the
@@ -97,8 +100,12 @@ export function stepStates(
 ): Record<StepId, StepState> {
   const image: StepState = !job.camera ? "todo" : pictureFailed ? "warn" : "done";
   const parts: StepState = job.parts.some((p) => p.enabled) ? "done" : "todo";
-  const fit = setup?.calibration.fit ?? null;
-  const calibration: StepState = !fit ? "todo" : fitQuality(fit) === "poor" ? "warn" : "done";
+  // A bin job's depth camera is calibrated in the job itself (more than 2 mm off on average is poor).
+  const binFit = job.bin ? job.bin.fit : null;
+  const cameraFit = job.bin ? null : (setup?.calibration.fit ?? null);
+  const fit = binFit ?? cameraFit;
+  const poor = binFit ? binFit.rmsMm > 2 : cameraFit ? fitQuality(cameraFit) === "poor" : false;
+  const calibration: StepState = !fit ? "todo" : poor ? "warn" : "done";
   const output: StepState = LIST_NAME.test(job.output.list) ? "done" : "warn";
   const usable = image === "done" && parts === "done" && fit !== null && output === "done";
   const run: StepState = !usable ? "todo" : calibration === "warn" ? "warn" : "done";
@@ -201,17 +208,92 @@ export function partSize(part: VisionPart, scale: number | null): { width: numbe
  * before the app kept where, so its size cannot be measured in mm. Teaching it again fixes it.
  */
 export function needsTeachingAgain(part: VisionPart, scale: number | null): boolean {
-  return scale !== null && part.finder.kind !== "external" && !part.sizeMm && !part.taughtAt;
+  return scale !== null && !["external", "code", "text"].includes(part.finder.kind) && !part.sizeMm && !part.taughtAt;
 }
+
+/** Every kind of code, in the order the app lists them. */
+export const CODE_KINDS: CodeKind[] = ["qr", "dataMatrix", "code128", "ean13", "upcA", "code39"];
+
+/** A new part of `job` that reads printed codes of every kind. */
+export function codeReader(job: VisionJob): VisionPart {
+  const id = Math.max(0, ...job.parts.map((p) => p.id)) + 1;
+  const taken = new Set(job.parts.map((p) => p.name.toLowerCase()));
+  let name = "Codes";
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `Codes ${n}`;
+  return {
+    id,
+    name,
+    color: PART_COLORS[(id - 1) % PART_COLORS.length],
+    finder: { kind: "code", kinds: [...CODE_KINDS] },
+    shape: "any",
+    width: 0,
+    length: 0,
+    tolerance: 0.25,
+    sizeMm: null,
+    enabled: true,
+  };
+}
+
+/** One place of a text format: what may stand there. */
+type Slot = { kind: "digit" } | { kind: "letter" } | { kind: "any" } | { kind: "is"; ch: string };
+
+/** A text format's places, spaces left out (a space only says where the gaps are). */
+function slotsOf(format: string): Slot[] {
+  const slots: Slot[] = [];
+  const chars = [...format];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === " ") continue;
+    if (c === "\\" && i + 1 < chars.length) slots.push({ kind: "is", ch: chars[++i] });
+    else if (c === "9") slots.push({ kind: "digit" });
+    else if (c === "A") slots.push({ kind: "letter" });
+    else if (c === "*") slots.push({ kind: "any" });
+    else slots.push({ kind: "is", ch: c });
+  }
+  return slots;
+}
+
+/** The format a sample's text suggests: each digit a `9`, the format's own signs written `\A`. */
+export function suggestFormat(text: string): string {
+  return [...text.trim()].map((c) => (/[0-9]/.test(c) ? "9" : "A*\\".includes(c) ? `\\${c}` : c)).join("");
+}
+
+/** The characters a format names itself: each must be taught. */
+export function formatNeeds(format: string): string[] {
+  const out: string[] = [];
+  for (const slot of slotsOf(format)) if (slot.kind === "is" && !out.includes(slot.ch)) out.push(slot.ch);
+  return out;
+}
+
+/** Whether `text` reads in `format` (any text when the format is empty). */
+export function formatFits(format: string, text: string): boolean {
+  const slots = slotsOf(format);
+  const chars = [...text].filter((c) => c !== " ");
+  if (!slots.length) return chars.length > 0;
+  return (
+    slots.length === chars.length &&
+    slots.every((slot, i) => {
+      const c = chars[i];
+      return slot.kind === "digit" ? /[0-9]/.test(c) : slot.kind === "letter" ? /[A-Z]/i.test(c) : slot.kind === "any" ? true : c === slot.ch;
+    })
+  );
+}
+
+/** The characters a text part knows, in the order taught. */
+export const knownChars = (part: VisionPart): string[] => [...new Set((part.font?.glyphs ?? []).map((g) => g.ch))];
 
 /**
  * `part` taught again from `proposal`: the new size, where it was taught and the usual
  * tolerance; its number (programs use it), name, colour, shape and colour tuning are kept.
  * Taught by its shape, the outline is new too, and how closely it must match is kept.
+ * Checks drawn on the old sample go with it (they would land elsewhere on the new one); a
+ * width or a length stays while the part is still found by its look.
  */
 export function reteach(part: VisionPart, proposal: VisionPart): VisionPart {
+  const bySize = (part.checks ?? []).filter((c) => c.kind.type === "width" || c.kind.type === "length");
   const sized = {
     ...part,
+    ...(part.checks ? { checks: proposal.finder.kind === "shape" ? [] : bySize } : {}),
     width: proposal.width,
     length: proposal.length,
     sizeMm: proposal.sizeMm,
@@ -333,13 +415,80 @@ export function usageLines(job: VisionJob): string[] {
       "SYNC OFF",
     ];
   }
-  return [
-    detectLine(job),
-    `#Count = #VisionLists.${list}.Count`,
-    `readDetection("${list}", 0, "P")`,
-    "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
-  ];
+  const lines = [detectLine(job), `#Count = #VisionLists.${list}.Count`, `readDetection("${list}", 0, "P")`];
+  // From a bin: the highest part first, down onto its top from above the walls.
+  if (job.bin)
+    return [
+      detectLine(job),
+      `readDetection("${list}", 0, "P")`,
+      "IF #VisionItems.P.Found == 1",
+      "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "    G01 Z[#VisionItems.P.Z + 20]",
+      "    G01 Z[#VisionItems.P.Z]",
+      "ENDIF",
+    ];
+  // A job that checks its parts picks the good ones; a failed one says which check failed.
+  // Each part is written down in the run's journal (its result, values and code).
+  if (hasChecks(job.parts))
+    return [...lines, "logPart(\"P\")", "IF #VisionItems.P.Pass == 1", "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", "ELSE", "    #Why = #VisionItems.P.Failed", "ENDIF"];
+  // A job that reads codes hands each one's text to the program.
+  if (readsCodes(job.parts)) return [...lines, "logPart(\"P\")", "#Label = #VisionItems.P.Text", "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
+  return [...lines, "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
 }
+
+/** Whether `camera` is a depth camera: the practice bin, a depth picture file, a 3D camera's program. */
+export const isDepthCamera = (camera: string | null | undefined) =>
+  !!camera && (camera === "sim:bin" || camera.startsWith("depth:") || camera.startsWith("3d:"));
+
+/** A new bin, as the core fills one in: 300 × 200 mm around the robot's centre. */
+export const defaultBin = (): BinPick => ({
+  x: 0,
+  y: 0,
+  width: 200,
+  length: 300,
+  angle: 0,
+  floorZ: -400,
+  topZ: -340,
+  toolRadius: 8,
+  clearance: 3,
+  step: 5,
+  maxTilt: null,
+  lens: null,
+  points: [],
+  fit: null,
+});
+
+/** A part found on top of a pile, by the size of its top (mm). */
+export const topPart = (id: number, name: string, color: string): VisionPart => ({
+  id,
+  name,
+  color,
+  finder: { kind: "top" },
+  shape: "any",
+  width: 25,
+  length: 40,
+  tolerance: 0.2,
+  sizeMm: [25, 40],
+  enabled: true,
+});
+
+/** The job with `camera`: a depth camera makes it a bin job (parts on top of a pile), another camera a plain one. */
+export function withCamera(job: VisionJob, camera: string | null): VisionJob {
+  const next = { ...job, camera, region: null };
+  if (isDepthCamera(camera)) {
+    const parts = job.parts.filter((p) => p.finder.kind === "top");
+    return { ...next, bin: job.bin ?? defaultBin(), detector: null, belt: null, parts, output: { ...job.output, order: job.bin ? job.output.order : "highest" } };
+  }
+  if (!job.bin) return next;
+  return { ...next, bin: null, parts: job.parts.filter((p) => p.finder.kind !== "top"), output: { ...job.output, order: job.output.order === "highest" ? "nearestRobot" : job.output.order } };
+}
+
+/** Whether `camera` has an input line to take pictures on a trigger (the practice belt has a simulated sensor). */
+export const hasTriggerLine = (camera: string | null | undefined) =>
+  !!camera && (camera.startsWith("gige:") || camera.startsWith("u3v:") || camera === "sim:belt");
+
+/** Whether a part of `parts` reads printed codes or printed text: each part found has a text. */
+export const readsCodes = (parts: readonly VisionPart[]) => parts.some((p) => p.enabled && (p.finder.kind === "code" || p.finder.kind === "text"));
 
 /** A box on the picture, frame pixels: a found part or an object the detector reported. */
 export type PictureBox = Pick<FoundPart, "u" | "v" | "width" | "length" | "angle">;
