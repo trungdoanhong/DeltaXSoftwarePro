@@ -6,7 +6,8 @@ Usage: python3 build_glb.py <model config .json> <work folder> <output .glb>
 The work folder holds what the earlier steps wrote: <id>.raw.json (extract_step.py) and
 <id>.hidden.json (cull.py). The config names the parts to leave out, how CAD axes map to the robot's
 (X, Y, Z in mm, origin at the centre of the shoulder plane, Z up) and which parts move with
-what. The output holds one node per moving body, in the pose the CAD was drawn in, and in
+what. A config may name another in "extends" and change only what differs (the sizes of one
+robot share one). The output holds one node per moving body, in the pose the CAD was drawn in, and in
 the scene's extras the rig the app needs to pose it: the measured arm geometry, the arm
 angles of the drawn pose, the ball joints of every rod and where every spring sits.
 
@@ -28,6 +29,29 @@ ARM_DIRECTIONS = [-90.0, 30.0, 150.0]  # degrees: arm 1 points to -Y, then 120°
 
 def load(path):
     return json.loads(Path(path).read_text())
+
+
+def load_config(path):
+    """A model config, with the config it extends merged under it (one level of dicts deep)."""
+    path = Path(path)
+    cfg = load(path)
+    base = cfg.pop("extends", None)
+    if not base:
+        return cfg
+    merged = load_config(path.parent / base)
+    for key, value in cfg.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = {**merged[key], **value}
+        else:
+            merged[key] = value
+    return merged
+
+
+def moving_patterns(cfg):
+    """The part patterns of everything that moves (cull.py never hides these)."""
+    parts = cfg["parts"]
+    keys = ["arm", "rod", "rodPart", "platform", "spring", "shaftUpper", "shaftLower"]
+    return [p for k in keys for p in parts.get(k, [])]
 
 
 def name_of(leaf):
@@ -53,8 +77,27 @@ class Frame:
         return np.asarray(v, dtype=float) @ self.rows.T
 
 
-def leaf_mesh(leaf, frame):
-    """All faces of a leaf in the robot frame: list of (colour, positions, normals, triangles)."""
+def cluster(p, n, t, cell):
+    """Merge the vertices in each `cell`-sized cube into one: far fewer triangles where a part
+    has many small faces (threads, teeth), much the same shape where it has none."""
+    keys = np.floor(p / cell).astype(np.int64)
+    _, inverse = np.unique(keys, axis=0, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    count = np.bincount(inverse)
+    q = np.stack([np.bincount(inverse, weights=p[:, k]) / count for k in range(3)], axis=1)
+    m = np.stack([np.bincount(inverse, weights=n[:, k]) for k in range(3)], axis=1)
+    length = np.linalg.norm(m, axis=1, keepdims=True)
+    length[length == 0] = 1.0
+    t = inverse[t]
+    t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+    if len(t):
+        t = t[np.unique(np.sort(t, axis=1), axis=0, return_index=True)[1]]
+    return q, m / length, t
+
+
+def leaf_mesh(leaf, frame, cell=None):
+    """All faces of a leaf in the robot frame: list of (colour, positions, normals, triangles).
+    With `cell` (mm), vertices closer than that are merged first (see cluster)."""
     out = []
     for face in leaf["faces"]:
         p = frame.point(np.array(face["p"], dtype=float))
@@ -78,6 +121,10 @@ def leaf_mesh(leaf, frame):
         length = np.linalg.norm(n, axis=1, keepdims=True)
         length[length == 0] = 1.0
         n = n / length
+        if cell:
+            p, n, t = cluster(p, n, t, cell)
+            if len(t) == 0:
+                continue
         out.append((tuple(face["c"]), p, n, t))
     return out
 
@@ -90,13 +137,38 @@ def centre(leaf, frame):
     return (allp.min(axis=0) + allp.max(axis=0)) / 2
 
 
+def ball_centre(leaf, frame):
+    """Centre of the ball of a ball stud: the spherical face that fits best, else the box centre."""
+    best = None
+    for face in leaf["faces"]:
+        p = frame.point(np.array(face["p"], dtype=float))
+        if len(p) < 12:
+            continue
+        # |x - c|^2 = r^2  ->  2 x.c + (r^2 - |c|^2) = |x|^2, least squares in c and the constant.
+        a = np.hstack([2 * p, np.ones((len(p), 1))])
+        sol = np.linalg.lstsq(a, (p * p).sum(axis=1), rcond=None)[0]
+        c = sol[:3]
+        r2 = sol[3] + c @ c
+        if r2 <= 0:
+            continue
+        r = math.sqrt(r2)
+        rms = float(np.sqrt(np.mean((np.linalg.norm(p - c, axis=1) - r) ** 2)))
+        if 2 <= r <= 20 and rms < 0.02 * r and (best is None or len(p) > best[0]):
+            best = (len(p), c)
+    return best[1] if best is not None else centre(leaf, frame)
+
+
 def arm_of(point):
     angle = math.degrees(math.atan2(point[1], point[0]))
     diffs = [abs((angle - d + 180) % 360 - 180) for d in ARM_DIRECTIONS]
     return int(np.argmin(diffs))
 
 
-def material_for(colour, cfg):
+def material_for(colour, cfg, name=""):
+    # By part name first ("partMaterials"): parts that share a CAD colour but not a look.
+    for rule in cfg.get("partMaterials", []):
+        if re.search(rule["match"], name):
+            return next(m for m in cfg["materials"] if m["name"] == rule["use"])
     key = "%.3f,%.3f,%.3f" % colour
     for rule in cfg["materials"]:
         target = rule["match"]
@@ -108,36 +180,58 @@ def material_for(colour, cfg):
 def main():
     np.seterr(all="ignore")  # numpy's matmul on macOS warns spuriously; results are checked below
     cfg_path, work, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-    cfg = load(cfg_path)
+    cfg = load_config(cfg_path)
     raw = load(work / f"{cfg['id']}.raw.json")
     hidden = set()
     if (work / f"{cfg['id']}.hidden.json").exists():
         hidden = set(load(work / f"{cfg['id']}.hidden.json"))
     frame = Frame(cfg)
-    leaves = raw["leaves"]
+    # Some assemblies hold the same part twice in the same place: keep one.
+    leaves, seen, doubles = [], set(), 0
+    for leaf in raw["leaves"]:
+        key = (tuple(round(v, 1) for v in leaf["bb"]), sum(len(f["t"]) for f in leaf["faces"]))
+        if key in seen:
+            doubles += 1
+            continue
+        seen.add(key)
+        leaves.append(leaf)
 
     rules = cfg["parts"]
     elbow_balls, wrist_balls = [], []
+    for leaf in leaves:
+        name = name_of(leaf)
+        if matches(rules.get("drop", []), name):
+            continue
+        at = ball_centre if cfg.get("ballFit") else centre
+        if matches(rules["elbowBall"], name):
+            elbow_balls.append(at(leaf, frame))
+        if matches(rules["wristBall"], name):
+            wrist_balls.append(at(leaf, frame))
+    # Loose parts this close above the platform's joints, or lower, ride on the platform.
+    below = None
+    if "platformBelow" in cfg and wrist_balls:
+        below = float(np.mean([b[2] for b in wrist_balls])) + cfg["platformBelow"]
+
     groups = {}  # node name -> list of leaves
     kinds = {}  # node name -> (kind, extra)
-    dropped = 0
+    dropped = doubles
     loose = []  # parts that ride on the nearest rod (rod ends, pins)
+    shaft_ends = {"top": [], "bottom": []}
     for leaf in leaves:
         name = name_of(leaf)
         if matches(rules.get("drop", []), name):
             dropped += 1
             continue
         c = centre(leaf, frame)
-        if matches(rules["elbowBall"], name):
-            elbow_balls.append(c)
-        if matches(rules["wristBall"], name):
-            wrist_balls.append(c)
+        if matches(rules.get("shaftTop", []), name):
+            shaft_ends["top"].append(c)
+        if matches(rules.get("shaftBottom", []), name):
+            shaft_ends["bottom"].append(c)
         if matches(rules["platform"], name):
             node = "platform"
             kinds[node] = ("platform", None)
         elif matches(rules["arm"], name):
-            group = leaf["path"][-1] if len(leaf["path"]) > 1 else f"{arm_of(c)}"
-            node = f"arm:{group}"
+            node = f"arm:{arm_of(c)}"
             kinds.setdefault(node, ("arm", None))
         elif matches(rules["rod"], name):
             group = leaf["path"][-1] if len(leaf["path"]) > 1 else leaf["label"]
@@ -147,11 +241,21 @@ def main():
             loose.append(leaf)
             continue
         elif matches(rules["spring"], name):
-            node = f"spring:{leaf['label']}"
+            group = leaf["path"][-1] if len(leaf["path"]) > 1 else leaf["label"]
+            node = f"spring:{group}"
             kinds.setdefault(node, ("spring", None))
+        elif matches(rules.get("shaftUpper", []), name):
+            node = "shaftUpper"
+            kinds[node] = ("shaft", None)
+        elif matches(rules.get("shaftLower", []), name):
+            node = "shaftLower"
+            kinds[node] = ("shaft", None)
         elif leaf["name"] in hidden:
             dropped += 1
             continue
+        elif below is not None and c[2] < below:
+            node = "platform"
+            kinds[node] = ("platform", None)
         else:
             node = "base"
             kinds[node] = ("base", None)
@@ -186,8 +290,9 @@ def main():
     for b in elbow_balls:
         elbows[arm_of(b)].append(b)
     wrists = [[] for _ in range(3)]
+    middle = wrist_balls.mean(axis=0)  # the platform may be drawn off the robot's axis
     for b in wrist_balls:
-        wrists[arm_of(b)].append(b)
+        wrists[arm_of(b - middle)].append(b)
     elbow_mid = [np.mean(e, axis=0) for e in elbows]
     wrist_mid = [np.mean(w, axis=0) for w in wrists]
     platform0 = np.mean(wrist_mid, axis=0)
@@ -228,10 +333,17 @@ def main():
             line = wrist_mid[k] - elbow_mid[k]
             s = float((c - elbow_mid[k]) @ line / (line @ line))
             index = sum(1 for x in springs if x["arm"] == k)
-            names[node] = f"spring{k + 1}{'ab'[index]}"
+            names[node] = f"spring{k + 1}{'abcdefgh'[index]}"
             springs.append({"node": names[node], "arm": k, "s": round(s, 4)})
     names["platform"] = "platform"
     names["base"] = "base"
+    shafts = []
+    if "shaftUpper" in kinds:
+        assert "shaftLower" in kinds and shaft_ends["top"] and shaft_ends["bottom"], "a shaft needs both halves and both joints"
+        names["shaftUpper"], names["shaftLower"] = "shaft-upper", "shaft-lower"
+        top = np.mean(shaft_ends["top"], axis=0)
+        bottom = np.mean(shaft_ends["bottom"], axis=0)
+        shafts.append({"upper": "shaft-upper", "lower": "shaft-lower", "top": top.round(3).tolist(), "bottom": bottom.round(3).tolist()})
 
     rig = {
         "geometry": {
@@ -246,6 +358,10 @@ def main():
         "rods": rods,
         "springs": springs,
     }
+    if shafts:
+        rig["shafts"] = shafts
+    if "toolDrop" in cfg:
+        rig["toolDrop"] = cfg["toolDrop"]
 
     # ── meshes: one per node, one primitive per material ──
     materials, mat_index = [], {}
@@ -256,8 +372,9 @@ def main():
             continue
         by_mat = {}
         for leaf in groups[node]:
-            for colour, p, n, t in leaf_mesh(leaf, frame):
-                mat = material_for(colour, cfg)
+            cell = next((r["cell"] for r in cfg.get("simplify", []) if re.search(r["match"], name_of(leaf))), None)
+            for colour, p, n, t in leaf_mesh(leaf, frame, cell):
+                mat = material_for(colour, cfg, name_of(leaf))
                 if mat["name"] not in mat_index:
                     mat_index[mat["name"]] = len(materials)
                     materials.append(mat)

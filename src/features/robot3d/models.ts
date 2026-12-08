@@ -3,16 +3,25 @@
 // OWNER: ui-robot3d.
 import deltaX2 from "./models/delta-x-2.glb?url";
 import deltaX3 from "./models/delta-x-3.glb?url";
+import deltaXsD400 from "./models/delta-x-s-d400.glb?url";
+import deltaXsD600 from "./models/delta-x-s-d600.glb?url";
+import deltaXsD800 from "./models/delta-x-s-d800.glb?url";
 
 /** Model file (in ./models) of each profile. */
 export const MODEL_FILES: Record<string, string> = {
   "delta-x-2": "delta-x-2.glb",
   "delta-x-3": "delta-x-3.glb",
+  "delta-x-s-d400": "delta-x-s-d400.glb",
+  "delta-x-s-d600": "delta-x-s-d600.glb",
+  "delta-x-s-d800": "delta-x-s-d800.glb",
 };
 
 const URLS: Record<string, string> = {
   "delta-x-2": deltaX2,
   "delta-x-3": deltaX3,
+  "delta-x-s-d400": deltaXsD400,
+  "delta-x-s-d600": deltaXsD600,
+  "delta-x-s-d800": deltaXsD800,
 };
 
 /** Where the app loads the model of a profile from; null when the profile has none. */

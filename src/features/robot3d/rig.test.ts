@@ -77,7 +77,8 @@ describe("the robot models", () => {
         for (const m of posed.nodes.values()) {
           [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1].forEach((v, i) => expect(Math.abs(m[i] - v)).toBeLessThan(i >= 12 ? 0.5 : 0.005));
         }
-        posed.theta.forEach((t, k) => expect(t).toBeCloseTo(rig.theta0[k], 2));
+        // Within 0.05°: the arm lengths measured on the CAD differ by a few hundredths of a mm.
+        posed.theta.forEach((t, k) => expect(t).toBeCloseTo(rig.theta0[k], 1));
       });
 
       it("keep every rod joined to its arm and to the platform", () => {
@@ -101,6 +102,30 @@ describe("the robot models", () => {
             const bottom: Vec3 = [rod.bottom[0] + move[0], rod.bottom[1] + move[1], rod.bottom[2] + move[2]];
             expect(near(apply(m, rod.bottom), bottom, 0.25), `${rod.node} at ${place}`).toBe(true);
           }
+        }
+      });
+
+      it("keep the wrist shaft joined to the base and to the platform", () => {
+        for (const shaft of rig.shafts ?? []) {
+          const place: Vec3 = [rig.platform0[0] + 80, rig.platform0[1] - 60, rig.platform0[2] - 50];
+          const posed = pose(rig, place)!;
+          const move: Vec3 = [place[0] - rig.platform0[0], place[1] - rig.platform0[1], place[2] - rig.platform0[2]];
+          const upper = posed.nodes.get(shaft.upper)!;
+          const lower = posed.nodes.get(shaft.lower)!;
+          const bottom: Vec3 = [shaft.bottom[0] + move[0], shaft.bottom[1] + move[1], shaft.bottom[2] + move[2]];
+          // The upper half turns about the joint on the base; the lower one rides on the platform.
+          expect(near(apply(upper, shaft.top), shaft.top, 1e-6)).toBe(true);
+          expect(near(apply(lower, shaft.bottom), bottom, 1e-6)).toBe(true);
+          // Both halves point from one joint to the other.
+          const along = (m: number[]): Vec3 => {
+            const [x, y, z] = apply(m, shaft.bottom).map((v, i) => v - apply(m, shaft.top)[i]);
+            const l = Math.hypot(x, y, z);
+            return [x / l, y / l, z / l];
+          };
+          const d: Vec3 = [bottom[0] - shaft.top[0], bottom[1] - shaft.top[1], bottom[2] - shaft.top[2]];
+          const l = Math.hypot(...d);
+          expect(near(along(upper), [d[0] / l, d[1] / l, d[2] / l], 1e-9)).toBe(true);
+          expect(near(along(lower), [d[0] / l, d[1] / l, d[2] / l], 1e-9)).toBe(true);
         }
       });
 

@@ -1,0 +1,337 @@
+{
+  "_comment": "Delta X S V5, shared by the three sizes (delta-x-s-d400/d600/d800.json give the id, the base size f and the STEP file's differences). The CAD is drawn with Z up, the centre of the shoulder plane at (164.1, 210.5, 165) and arm 1 towards -Y. The robot's own Z starts 193.5 mm above the shoulders (the profile's Z offset), and the point it reports is the centre of the platform's joints: no tool drop.",
+  "extract": {
+    "linear": 0.35,
+    "angular": 0.8,
+    "rules": [
+      {
+        "match": "/Loxo\\d*$",
+        "linear": 2.0,
+        "angular": 1.8
+      },
+      {
+        "match": "KeoLoXo|LotNhom|probe|Nut|Washer",
+        "linear": 2.0,
+        "angular": 2.5
+      },
+      {
+        "match": "HTD3M|GT2_|Belt|Pully|Pulley|GearBox|gearbox|ZZ|Bearing|NSK|LM6",
+        "linear": 1.5,
+        "angular": 2.0
+      },
+      {
+        "match": "Mat Nhom Jack Cam|W5500|Ethernet|Radxa|Encoder|Stepper|STEPPER|ISL60|Brake|Cam Bien|Axis ?\\d box|LibBox|Mach Dien",
+        "linear": 1.5,
+        "angular": 2.0
+      },
+      {
+        "match": "RodEnd|Cardan|KepObi|Mat Bich|Sliding|Ga Truc",
+        "linear": 0.6,
+        "angular": 1.1
+      }
+    ]
+  },
+  "origin": [
+    164.1,
+    210.5,
+    165.0
+  ],
+  "axes": [
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0
+    ],
+    [
+      0,
+      0,
+      1
+    ]
+  ],
+  "toolDrop": 0,
+  "platformBelow": 30,
+  "parts": {
+    "elbowBall": [
+      "^RB_RF[^/]*/RodEnd Ball"
+    ],
+    "wristBall": [
+      "^Moving Base/RodEnd Ball"
+    ],
+    "platform": [
+      "^Moving Base/",
+      "^KepObiTruc4(_1|_2)?$",
+      "^Cardan 004$",
+      "^B6706ZZ"
+    ],
+    "arm": [
+      "^RB_RF",
+      "^Mat Bich Truc Chinh\\d*$"
+    ],
+    "rod": [
+      "^RB_RE"
+    ],
+    "spring": [
+      "^Lo Xo Keo RE",
+      "^Bo Keo Lo Xo"
+    ],
+    "shaftUpper": [
+      "^Cardan 001$",
+      "^Sliding(_2)?$",
+      "^LM6LUU(001)?$",
+      "^inox_6mm(001)?$"
+    ],
+    "shaftLower": [
+      "^Cardan 00[23]$",
+      "^Sliding_1$",
+      "^LM6LUU002$",
+      "^inox_6mm _1$"
+    ],
+    "shaftTop": [
+      "^Cardan 2$"
+    ],
+    "shaftBottom": [
+      "^Cardan 003$"
+    ],
+    "drop": [
+      "screw_iso|Bulong Ren"
+    ]
+  },
+  "partMaterials": [
+    {
+      "match": "HTD3M|Belt_tension Moi[^/]*/(?!Inox)",
+      "use": "belt"
+    },
+    {
+      "match": "Stepper|STEPPER|ISL60",
+      "use": "motor"
+    }
+  ],
+  "materials": [
+    {
+      "name": "aluminium",
+      "match": [
+        0.898,
+        0.918,
+        0.929
+      ],
+      "colour": [
+        0.8,
+        0.81,
+        0.83
+      ],
+      "metal": 0.75,
+      "rough": 0.32
+    },
+    {
+      "name": "aluminium-arm",
+      "match": [
+        0.894,
+        0.914,
+        0.929
+      ],
+      "colour": [
+        0.8,
+        0.81,
+        0.83
+      ],
+      "metal": 0.75,
+      "rough": 0.32
+    },
+    {
+      "name": "steel",
+      "match": [
+        0.792,
+        0.82,
+        0.933
+      ],
+      "colour": [
+        0.7,
+        0.72,
+        0.75
+      ],
+      "metal": 0.85,
+      "rough": 0.3
+    },
+    {
+      "name": "steel-2",
+      "match": [
+        0.502,
+        0.502,
+        0.502
+      ],
+      "colour": [
+        0.7,
+        0.72,
+        0.75
+      ],
+      "metal": 0.85,
+      "rough": 0.3
+    },
+    {
+      "name": "steel-3",
+      "match": [
+        0.753,
+        0.753,
+        0.753
+      ],
+      "colour": [
+        0.7,
+        0.72,
+        0.75
+      ],
+      "metal": 0.85,
+      "rough": 0.3
+    },
+    {
+      "name": "steel-4",
+      "match": [
+        0.851,
+        0.851,
+        0.851
+      ],
+      "colour": [
+        0.7,
+        0.72,
+        0.75
+      ],
+      "metal": 0.85,
+      "rough": 0.3
+    },
+    {
+      "name": "steel-5",
+      "match": [
+        0.627,
+        0.627,
+        0.627
+      ],
+      "colour": [
+        0.7,
+        0.72,
+        0.75
+      ],
+      "metal": 0.85,
+      "rough": 0.3
+    },
+    {
+      "name": "ball",
+      "match": [
+        0.647,
+        0.62,
+        0.588
+      ],
+      "colour": [
+        0.78,
+        0.78,
+        0.8
+      ],
+      "metal": 0.9,
+      "rough": 0.22
+    },
+    {
+      "name": "spacer",
+      "match": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "colour": [
+        0.8,
+        0.81,
+        0.83
+      ],
+      "metal": 0.75,
+      "rough": 0.32
+    },
+    {
+      "name": "carbon",
+      "match": [
+        0.2,
+        0.2,
+        0.2
+      ],
+      "colour": [
+        0.06,
+        0.065,
+        0.07
+      ],
+      "metal": 0.2,
+      "rough": 0.38
+    },
+    {
+      "name": "panel",
+      "match": [
+        0.0,
+        0.502,
+        0.502
+      ],
+      "colour": [
+        0.16,
+        0.17,
+        0.18
+      ],
+      "metal": 0.5,
+      "rough": 0.4
+    },
+    {
+      "name": "dark",
+      "match": [
+        0.251,
+        0.251,
+        0.251
+      ],
+      "colour": [
+        0.12,
+        0.12,
+        0.13
+      ],
+      "metal": 0.2,
+      "rough": 0.5
+    },
+    {
+      "name": "belt",
+      "match": [
+        -9,
+        -9,
+        -9
+      ],
+      "colour": [
+        0.08,
+        0.08,
+        0.085
+      ],
+      "metal": 0.0,
+      "rough": 0.8
+    },
+    {
+      "name": "motor",
+      "match": [
+        -9,
+        -9,
+        -9
+      ],
+      "colour": [
+        0.11,
+        0.11,
+        0.12
+      ],
+      "metal": 0.3,
+      "rough": 0.45
+    }
+  ],
+  "ballFit": true,
+  "simplify": [
+    {
+      "match": "KeoLoXo",
+      "cell": 1.5
+    },
+    {
+      "match": "HTD3M|GT2_|Pulley gearbox|ISL60|Mat Nhom Jack Cam",
+      "cell": 1.2
+    }
+  ]
+}

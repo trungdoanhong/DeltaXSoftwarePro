@@ -221,10 +221,11 @@ Mở panel **Workspace**, bấm **3D**. Khung 3D chỉ vẽ, không gửi gì t�
 
 | # | Việc làm | Mong đợi | Kết quả |
 |---|---|---|---|
-| J1 | Delta X 2 và Delta X 3 sau Home: đứng trước robot, so với hình (nút **Nhìn từ trước**) | Tay 1 (hướng −Y) trên hình là đúng tay 1 của robot thật; hộp điện, nút bấm, đầu nối nằm đúng phía. **Chưa thử: hướng thân robot so với tay 1 chỉ suy ra từ file CAD** | |
+| J1 | Delta X 2, Delta X 3 và Delta X S (cỡ đang có) sau Home: đứng trước robot, so với hình (nút **Nhìn từ trước**) | Tay 1 (hướng −Y) trên hình là đúng tay 1 của robot thật; hộp điện, nút bấm, đầu nối nằm đúng phía. **Chưa thử: hướng thân robot so với tay 1 chỉ suy ra từ file CAD** | |
 | J2 | Jog X+, Y+, Z− từng 50 mm | Bàn di động trên hình đi đúng chiều với robot thật; tay và thanh nghiêng giống thật | |
 | J3 | Chạy một chương trình gắp đặt nhanh | Hình đi theo robot, không giật, không chậm hơn robot quá nửa giây | |
 | J4 | Delta X 3 có đầu hút: so chiều dài đoạn công cụ trên hình với đầu hút thật | Chấm đầu công cụ trên hình nằm ở chỗ đầu hút thật (Z offset 68 mm của profile) | |
+| J5 | Delta X S: Home, rồi `G01 Z` xuống giữa vùng làm việc; so độ cao bàn di động trên hình với máy thật | Hình và máy thật cùng độ cao: profile lấy Z từ đỉnh robot (khớp vai thấp hơn 193,5 mm). Trục 4 (ống lồng) trên hình co duỗi theo bàn di động | |
 
 ## Sau buổi thử
 

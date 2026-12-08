@@ -1,5 +1,6 @@
 // How the 3D model of a delta robot is posed: the arm angles for a platform position and
-// the transform of every moving body (arms, rods, springs, platform). Pure math, no
+// the transform of every moving body (arms, rods, springs, platform, the shaft of a wrist
+// axis). Pure math, no
 // three.js, so it can be checked in the tests.
 //
 // The model is drawn in the robot's frame (mm, Z up, origin at the centre of the shoulder
@@ -32,6 +33,17 @@ export interface DeltaRig {
   arms: { node: string; arm: number }[];
   rods: { node: string; arm: number; top: Vec3; bottom: Vec3 }[];
   springs: { node: string; arm: number; s: number }[];
+  /**
+   * A shaft that stretches from a joint on the base (`top`) to one on the platform (`bottom`),
+   * as the wrist axis of a Delta X S: the `upper` node turns about the top joint, the `lower`
+   * one rides on the platform and turns about the bottom joint, both along the shaft.
+   */
+  shafts?: { upper: string; lower: string; top: Vec3; bottom: Vec3 }[];
+  /**
+   * How far below the platform's joints the point the robot reports lies. Missing: the
+   * profile's Z offset (the robot's Z is measured from the shoulder plane).
+   */
+  toolDrop?: number;
 }
 
 const TAN30 = Math.tan(Math.PI / 6);
@@ -191,6 +203,12 @@ export function pose(rig: DeltaRig, platform: Vec3): Posed | null {
     if (e.n === 0) continue;
     const at = (top: Vec3, bottom: Vec3) => add(scale(top, (1 - spring.s) / e.n), scale(bottom, spring.s / e.n));
     nodes.set(spring.node, translation(sub(at(e.top, e.bottom), at(e.top0, e.bottom0))));
+  }
+  for (const shaft of rig.shafts ?? []) {
+    const bottom = add(shaft.bottom, move);
+    const along = turn(sub(shaft.bottom, shaft.top), sub(bottom, shaft.top));
+    nodes.set(shaft.upper, multiply(translation(shaft.top), multiply(along, translation(scale(shaft.top, -1)))));
+    nodes.set(shaft.lower, multiply(translation(bottom), multiply(along, translation(scale(shaft.bottom, -1)))));
   }
   return { nodes, theta };
 }

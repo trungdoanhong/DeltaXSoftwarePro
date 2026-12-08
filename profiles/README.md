@@ -406,8 +406,8 @@ Delta X 2
 
 Delta X S V5 (D400, D600, D800)
 
-There is no firmware review for this model: every value below is [assumed] and should be
-checked on a real robot.
+There is no firmware review for this model: every value below is [assumed], or [firmware] (read
+from the defaults in the robot's firmware source), and should be checked on a real robot.
 
 | Value | Source |
 |---|---|
@@ -415,6 +415,7 @@ checked on a real robot.
 | Z = 0 at the top of the robot; workspace Z −751 to −568 (D400), −829 to −618 (D600), −968 to −728 (D800) | [assumed] the site gives the reach drawing (depth below the robot and heights) but no G-code Z. The D400 uses the drawn 183 mm, not the text's 200 mm. |
 | Workspace radius 160 / 220 / 320 mm | The bottom radius of the drawing, so the narrowing bottom of the volume is never left. |
 | Vacuum on digital output D0 | [assumed] the model has no end-effector command; change `tool_output` and the tool lines to your wiring. |
+| Geometry: f 340.58 / 380.58 / 511.15, e 120, rf 211.97 / 242.22 / 291.77, re 516.3 / 586 / 735.5, Z offset 193.5, joint limits −34.5° to 80° (D400, D600) and −44.5° to 85° (D800) | [firmware] the defaults of the Delta X S firmware for each size; the site does not publish them. To confirm on hardware. |
 | Line length 79 | [assumed] the value of the other Delta X robots. |
 | Motion defaults F1500 A15000 J550000 S100 E100; jerk limit 10 000 000, start and end speed up to 3000 | [assumed] the defaults are the page's example; the page gives only the 3 m/s and 50 m/s² limits. |
 | Shortest move 0.1 mm; whole-number motion words | [assumed]. |

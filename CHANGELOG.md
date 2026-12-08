@@ -27,7 +27,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   way round, so a program can put every part down facing one way. **Leave out an area**
   drops edges that are not the part; Fine-tune sets how much of the outline must match. A
   new practice camera, **Practice shapes**, shows grey parts on a grey table to try it.
-- **Workspace view: the robot in 3D** (button **3D**, Delta X 2 and Delta X 3). The robot
+- **Workspace view: the robot in 3D** (button **3D**, Delta X 2, Delta X 3 and the three
+  sizes of Delta X S, with the shaft of its fourth axis). The robot
   is drawn from its CAD, with its real arms, rods and platform, posed where it is now and
   moving with it, inside its reach and with the taught points. Drag to turn the view, wheel
   to zoom, double-click for the front view. It only draws: nothing is sent to a device.
@@ -45,6 +46,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Changed
 
+- **Delta X S**: the profiles of the three sizes now give the arm lengths and the joint
+  limits of the robot's firmware, so the app also refuses a position the arms cannot reach
+  (a few corners at the top edge of the D400 and D600 workspaces). Not tried on a real robot.
 - **Operator screen**: a Run whose program stops on an error no longer looks like a good
   start. A red band says which program stopped, at which line and why, and to tell the
   engineer, until the next Run; the totals count such Runs as *Stopped by an error*.

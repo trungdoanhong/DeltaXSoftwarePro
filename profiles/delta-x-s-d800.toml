@@ -129,5 +129,14 @@ pwm_set = "M03 P{index} W{value}"
 pwm_max = 255.0
 read_inputs = "M07"
 
-# No [robot.geometry]: the arm lengths of this model are not published, so only the
-# workspace is checked.
+# [firmware] the arm lengths and joint limits of this size in the Delta X S firmware's
+# defaults (the site does not publish them). z_offset is the firmware's base offset
+# (188.5 + 5 mm); with it, Home lies at about Z-734, just below the workspace top.
+[robot.geometry]
+f = 511.15
+e = 120.0
+rf = 291.77
+re = 735.5
+z_offset = 193.5
+theta_min = -44.5
+theta_max = 85.0

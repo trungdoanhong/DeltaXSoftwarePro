@@ -241,7 +241,15 @@
       "vacuum"
     ],
     "family": "delta-xs",
-    "geometry": null,
+    "geometry": {
+      "e": 120.0,
+      "f": 340.58,
+      "re": 516.3,
+      "rf": 211.97,
+      "thetaMax": 80.0,
+      "thetaMin": -34.5,
+      "zOffset": 193.5
+    },
     "id": "delta-x-s-d400",
     "kind": "robot",
     "motion": {
@@ -311,7 +319,15 @@
       "vacuum"
     ],
     "family": "delta-xs",
-    "geometry": null,
+    "geometry": {
+      "e": 120.0,
+      "f": 380.58,
+      "re": 586.0,
+      "rf": 242.22,
+      "thetaMax": 80.0,
+      "thetaMin": -34.5,
+      "zOffset": 193.5
+    },
     "id": "delta-x-s-d600",
     "kind": "robot",
     "motion": {
@@ -381,7 +397,15 @@
       "vacuum"
     ],
     "family": "delta-xs",
-    "geometry": null,
+    "geometry": {
+      "e": 120.0,
+      "f": 511.15,
+      "re": 735.5,
+      "rf": 291.77,
+      "thetaMax": 85.0,
+      "thetaMin": -44.5,
+      "zOffset": 193.5
+    },
     "id": "delta-x-s-d800",
     "kind": "robot",
     "motion": {

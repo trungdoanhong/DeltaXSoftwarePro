@@ -6,27 +6,30 @@
 # Needs FreeCAD (reads the STEP with its colours) and Blender (finds hidden parts) in
 # /Applications, and python3 with numpy. Writes src/features/robot3d/models/<id>.glb.
 set -eu
+export PYTHONDONTWRITEBYTECODE=1  # no __pycache__ next to the scripts
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 config=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 step=$2
 work=${3:-${TMPDIR:-/tmp}/deltax-models}
 mkdir -p "$work"
-id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$config")
+id=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config; print(load_config(sys.argv[2])["id"])' "$here" "$config")
 freecad=${FREECAD:-/Applications/FreeCAD.app/Contents/MacOS/FreeCAD}
 blender=${BLENDER:-$(ls -d /Applications/Blender*.app 2>/dev/null | sort | tail -1)/Contents/MacOS/Blender}
 
-python3 - "$config" "$step" "$work/$id.raw.json" > "$work/$id.extract.json" <<'PY'
+python3 - "$here" "$config" "$step" "$work/$id.raw.json" > "$work/$id.extract.json" <<'PY'
 import json, sys
-cfg = json.load(open(sys.argv[1]))
-print(json.dumps({**cfg["extract"], "step": sys.argv[2], "out": sys.argv[3]}))
+sys.path.insert(0, sys.argv[1])
+from build_glb import load_config
+cfg = load_config(sys.argv[2])
+print(json.dumps({**cfg["extract"], "step": sys.argv[3], "out": sys.argv[4]}))
 PY
 echo "1/3 reading $step"
 DX_CFG="$work/$id.extract.json" QT_QPA_PLATFORM=offscreen "$freecad" "$here/extract_step.py" > "$work/$id.freecad.log" 2>&1 || true
 tail -1 "$work/$id.raw.json.log" | grep -q '^OK$' || { cat "$work/$id.raw.json.log"; exit 1; }
 
 echo "2/3 finding hidden parts"
-moving=$(python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["parts"]; print("\n".join(c["arm"]+c["rod"]+c.get("rodPart",[])+c["platform"]+c["spring"]))' "$config")
+moving=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config, moving_patterns; print("\n".join(moving_patterns(load_config(sys.argv[2]))))' "$here" "$config")
 # shellcheck disable=SC2086
 (IFS='
 '; "$blender" -b --python "$here/cull.py" -- "$work/$id.raw.json" "$work/$id.hidden.json" $moving) | grep -E 'hidden$|parts hidden'

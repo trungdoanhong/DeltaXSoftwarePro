@@ -6,7 +6,15 @@ scripts turn a STEP file into `src/features/robot3d/models/<profile id>.glb`:
 ```bash
 scripts/models/build.sh scripts/models/delta-x-2.json "<path>/Delta X 2 robot.STEP"
 scripts/models/build.sh scripts/models/delta-x-3.json "<path>/Delta X 3 Preview (3).STEP"
+scripts/models/build.sh scripts/models/delta-x-s-d400.json "<path>/Delta X S V5 D400 v19 2026-08-10 172334.step"
+scripts/models/build.sh scripts/models/delta-x-s-d600.json "<path>/Delta X S V5 D600 v1 2026-09-10 144926.step"
+scripts/models/build.sh scripts/models/delta-x-s-d800.json "<path>/Delta X S V5 D800 v3 2026-08-12 083229.step"
 ```
+
+The Delta X S files are the company's assemblies on Google Drive (folder "Delta X S"). The
+three sizes are one robot with longer or shorter arms and base: they share
+`delta-x-s.json`, and each size's config (`"extends"`) gives only its id, its base size and
+where its file puts the robot.
 
 They need FreeCAD and Blender in `/Applications` and `python3` with numpy. Nothing is
 downloaded.
@@ -23,13 +31,20 @@ downloaded.
    the scene's extras; `src/features/robot3d/rig.ts` reads it.
 
 Each config says how CAD axes map to the robot's (`origin`, `axes`), the base size `f`, the
-material of each CAD colour, and which parts are which (`parts`, regular expressions on
-`<sub-assembly>/<part>`; the Delta X 3 file has no part names, so its parts are picked by
-number). The build prints the measured geometry: check that `rf`, `re` and `e` match the
+material of each CAD colour (or of a part, `partMaterials`, when parts share a colour but
+not a look), how far below the platform's joints the reported point lies (`toolDrop`;
+missing means the profile's Z offset is a tool), and which parts are which (`parts`,
+regular expressions on `<sub-assembly>/<part>`; the Delta X 3 file has no part names, so
+its parts are picked by number). Loose parts within `platformBelow` mm above the platform's joints, or lower, ride
+on the platform. The Delta X S also has `shaftUpper` and `shaftLower`, the two halves of
+the telescopic shaft of its fourth axis, and `shaftTop` / `shaftBottom`, its universal
+joints. The build prints the measured geometry: check that `rf`, `re` and `e` match the
 profile, then run `npm test` (`rig.test.ts` checks that the rods stay joined in every pose).
 
 Known differences: the Delta X 3 file puts the shoulders 89.5 mm from the centre (`f` 310),
 the profile 83.7 mm (`f` 290); the Delta X 2 file has a platform of `e` 105, the profile
 106.7. The model is posed with its own geometry; the platform is placed where the profile
 puts it. Which side of the robot faces −Y was taken from the CAD (Delta X 2) or chosen
-(Delta X 3) and has not been compared with a real robot.
+(Delta X 3) and has not been compared with a real robot. The Delta X S files match the
+firmware's arm lengths within 0.6 mm and put the shoulders 192.5 mm below the top of the
+robot (the firmware says 193.5).

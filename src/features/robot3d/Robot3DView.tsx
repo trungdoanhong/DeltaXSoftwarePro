@@ -167,6 +167,7 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
     const frame = () => {
       const box = new THREE.Box3();
       if (s.robot) box.expandByObject(s.robot);
+      helpers.updateMatrixWorld(true);
       // The robot and its reach; the floor around them may run out of the picture.
       for (const child of helpers.children) if (!child.userData.floor) box.expandByObject(child);
       if (box.isEmpty()) box.set(new THREE.Vector3(-300, -300, -500), new THREE.Vector3(300, 300, 100));
@@ -234,8 +235,8 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
           latest.current.outside = !reached;
           latest.current.setOutside(!reached);
         }
-        // The tool hangs the profile's Z offset below the platform's joints.
-        tool.position.set(s.shown[0], s.shown[1], s.shown[2] - zOffset);
+        // The point the robot reports lies the model's tool drop below the platform's joints.
+        tool.position.set(s.shown[0], s.shown[1], s.shown[2] - (s.rig?.toolDrop ?? zOffset));
         tool.visible = p != null;
       }
       renderer.render(scene, camera);
@@ -389,14 +390,19 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
     );
     dot.renderOrder = 10;
     s.tool.add(dot);
+    // The scene is in the model's frame (origin in the shoulder plane). The robot's own
+    // coordinates start higher by what the Z offset is not spent on a tool: the reach and the
+    // taught points move up with them.
     const zOffset = geometry?.zOffset ?? 0;
-    if (zOffset > 5) {
+    const drop = s.rig?.toolDrop ?? zOffset;
+    s.helpers.position.z = zOffset - drop;
+    if (drop > 5) {
       const stub = new THREE.Mesh(
-        new THREE.CylinderGeometry(6, 6, zOffset, 24),
+        new THREE.CylinderGeometry(6, 6, drop, 24),
         new THREE.MeshStandardMaterial({ color: 0x8b8f96, metalness: 0.6, roughness: 0.35 }),
       );
       stub.rotation.x = Math.PI / 2;
-      stub.position.z = zOffset / 2;
+      stub.position.z = drop / 2;
       s.tool.add(stub);
     }
     s.wake();

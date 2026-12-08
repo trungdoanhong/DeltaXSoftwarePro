@@ -468,8 +468,9 @@ millimetres:
   carried past the pick window before the robot could go;
 - **the trays**: the outline and the name of every list of places.
 
-With **3D** on (Delta X 2 and Delta X 3), the panel draws the robot itself in 3D instead of
-the two views: the base, the three arms, the six rods and the platform, posed where the
+With **3D** on (Delta X 2, Delta X 3 and the three sizes of Delta X S), the panel draws the
+robot itself in 3D instead of the two views: the base, the three arms, the six rods and the
+platform (on a Delta X S, also the shaft that turns its fourth axis), posed where the
 robot is now and following it as it moves, inside the frame of its reach, with the taught
 points and a dot on the tool. Drag to turn the view, drag with the right button (or with
 Shift) to move it, use the wheel to zoom, and double-click or press **Front view** to look
