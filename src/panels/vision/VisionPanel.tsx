@@ -12,6 +12,7 @@ import { useT } from "../../i18n";
 import { useDevices } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
+import { BinCalibration, BinSection } from "./BinStep";
 import { CalibrationStep } from "./CalibrationStep";
 import { CommitText } from "./fields";
 import { ImageStep } from "./ImageStep";
@@ -126,9 +127,9 @@ export function VisionPanel(_props: PanelProps) {
     setBusy(false);
     if (saved) setSelected(saved.id);
   };
-  const practice = async (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean) => {
+  const practice = async (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean) => {
     setBusy(true);
-    const made = await vision.practice(belt, checks, codes, shiny);
+    const made = await vision.practice(belt, checks, codes, shiny, bin);
     setBusy(false);
     if (made) setSelected(made.id);
   };
@@ -163,6 +164,9 @@ export function VisionPanel(_props: PanelProps) {
           <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, true)}>
             {t("vision.empty.shiny")}
           </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, false, true)}>
+            {t("vision.empty.bin")}
+          </button>
           <button type="button" className="btn" disabled={busy} onClick={() => void create()}>
             <IconPlus size={15} aria-hidden />
             {t("vision.empty.new")}
@@ -190,8 +194,11 @@ export function VisionPanel(_props: PanelProps) {
   const region: VisionRegion | null = job.region
     ? { x: job.region.x * jobZoom, y: job.region.y * jobZoom, width: job.region.width * jobZoom, height: job.region.height * jobZoom }
     : null;
+  const bin = job.bin ?? null;
   const markers: Marker[] =
-    step === "calibration"
+    step === "calibration" && bin
+      ? bin.points.map((p, n) => ({ image: p.pixel, robot: [p.robot[0], p.robot[1]] as [number, number], check: false, label: `${n + 1}` }))
+      : step === "calibration"
       ? [
           ...(calibration?.points ?? []).map((p) => ({ ...p, image: [p.image[0] * calZoom, p.image[1] * calZoom] as [number, number] })),
           // The tool's P1 and P2, labelled with their placement.
@@ -210,7 +217,11 @@ export function VisionPanel(_props: PanelProps) {
   const corners: [number, number][] = board ? board.corners.map(([u, v]) => [u * boardZoom, v * boardZoom]) : [];
   const placingPick = step === "parts" && placing !== null;
   const mode =
-    placingPick || step === "calibration" ? "point" : (step === "parts" && !job.detector) || (step === "image" && drawing) ? "box" : "none";
+    placingPick || step === "calibration"
+      ? "point"
+      : (step === "parts" && !job.detector && !bin) || (step === "image" && drawing)
+        ? "box"
+        : "none";
 
   const onBox = async (box: TeachBox) => {
     if (step === "image") {
@@ -427,6 +438,8 @@ export function VisionPanel(_props: PanelProps) {
               setSettings={(settings) => void vision.setCameraSettings(settings)}
               takeAddress={(camera) => void vision.takeAddress(camera)}
             />
+          ) : step === "parts" && bin ? (
+            <BinSection job={job} bin={bin} saveJob={saveJob} counts={counts.byPart} />
           ) : step === "parts" ? (
             <PartsStep
               job={job}
@@ -455,6 +468,18 @@ export function VisionPanel(_props: PanelProps) {
                 setLeavingOut(false);
                 setPlacing(next);
               }}
+            />
+          ) : step === "calibration" && bin ? (
+            <BinCalibration
+              job={job}
+              bin={bin}
+              saveJob={saveJob}
+              robots={robots}
+              robot={calDevice}
+              setRobot={setCalRobot}
+              frame={frame}
+              pending={pending}
+              setPending={setPending}
             />
           ) : step === "calibration" ? (
             job.camera ? (

@@ -9,6 +9,13 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: picking from a bin.** A job on a depth camera (the new **Practice bin (3D)**, a
+  16-bit depth picture file, or a 3D camera's program answering the Delta X 3D API) finds the
+  parts on top of a pile by the size of their top and gives only those the tool reaches
+  without touching the wall or a part beside them, highest first, each with the Z of its
+  top. The camera is calibrated from three or more points touched with the tool.
+  **Try picking from a bin** sets up a practice job. Not yet tried on a real 3D camera.
+
 - **Vision: shiny and clear parts.** Under **Light** in the Image step, **Leave out glare**
   fills small burnt-out reflections in before parts are looked for, **Backlight** finds a
   clear part on a backlight by its dark rim and counts what it encloses, and **HDR** merges

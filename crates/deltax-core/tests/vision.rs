@@ -393,3 +393,96 @@ async fn a_program_sorts_parts_by_the_codes_printed_on_them() {
     assert!((number(&engine, "Lot") - 62.0).abs() < 0.5);
     engine.shutdown().await;
 }
+
+const PICK_FROM_BIN: &str = r#"
+#Safe = -330
+G28
+G01 Z[#Safe] F400
+detect("Bin practice", "Bin")
+readDetection("Bin", 0, "P")
+#Found = #VisionItems.P.Found
+IF #Found == 1
+    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]
+    G01 Z[#VisionItems.P.Z + 20]
+    G01 Z[#VisionItems.P.Z]
+    #Took.X = #VisionItems.P.X
+    #Took.Y = #VisionItems.P.Y
+    #Took.Z = #VisionItems.P.Z
+    G01 Z[#Safe]
+ENDIF
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_empties_the_practice_bin_without_touching_its_walls() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    let checked = engine.gscript_validate(PICK_FROM_BIN);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    let job = engine
+        .vision_practice_bin(CommandOrigin::Manual)
+        .expect("bin practice job");
+    let bin = job.bin.expect("a bin");
+    let count = engine.practice_pile().boxes.len();
+    let (_sim, id) = fast_robot(&engine, "delta-x-3").await;
+    let program = engine
+        .create_program(
+            "bin",
+            Some(PICK_FROM_BIN.to_string()),
+            CommandOrigin::Manual,
+        )
+        .expect("program saved");
+    let keep = bin.tool_radius + bin.clearance;
+    for n in 0..=count {
+        let pile = engine.practice_pile();
+        engine
+            .run_program(
+                &program.id,
+                RunOptions {
+                    default_device: Some(id.clone()),
+                    from_line: None,
+                },
+                CommandOrigin::Manual,
+            )
+            .expect("program starts");
+        let ended = finished(&engine, &program.id).await;
+        assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+        if n == count {
+            assert_eq!(number(&engine, "Found"), 0.0, "the bin is empty");
+            break;
+        }
+        assert_eq!(number(&engine, "Found"), 1.0, "a box to take after {n}");
+        let (x, y, z) = (
+            number(&engine, "Took.X"),
+            number(&engine, "Took.Y"),
+            number(&engine, "Took.Z"),
+        );
+        // The robot went down onto a box nothing lay on, clear of the walls.
+        let on_top = pile.uncovered();
+        let (b, off) = on_top
+            .iter()
+            .map(|b| (b, (b.x - x).hypot(b.y - y)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .expect("a box on top");
+        assert!(
+            off < 1.0 && (z - b.z).abs() < 0.5,
+            "pick {n}: {off:.2} mm, Z {z:.2} for {b:?}"
+        );
+        assert!(
+            (x - bin.x).abs() <= bin.length / 2.0 - keep + 0.5
+                && (y - bin.y).abs() <= bin.width / 2.0 - keep + 0.5,
+            "pick {n} at {x:.1}, {y:.1} is too close to a wall"
+        );
+        let at = engine
+            .get_device(&id)
+            .expect("device")
+            .state
+            .robot
+            .expect("robot")
+            .position
+            .expect("position");
+        assert!((at.x - x).abs() < 0.05 && (at.y - y).abs() < 0.05 && (at.z + 330.0).abs() < 0.05);
+        engine.practice_bin_take(x, y).expect("a box taken");
+    }
+    assert!(engine.practice_pile().boxes.is_empty());
+    engine.shutdown().await;
+}

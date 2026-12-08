@@ -2036,6 +2036,29 @@ impl Engine {
         self.vision.practice_codes()
     }
 
+    /// Make the ready-made job on the practice bin (filled again, its depth camera
+    /// calibrated): boxes found on top of the pile, highest first.
+    pub fn vision_practice_bin(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_bin()
+    }
+
+    /// The practice bin as it is now: its boxes, where they lie.
+    pub fn practice_pile(&self) -> deltax_vision::bin::Pile {
+        self.vision.practice_pile()
+    }
+
+    /// Take the highest box of the practice bin under robot (x, y), as a tool picks it.
+    pub fn practice_bin_take(&self, x: f64, y: f64) -> Option<deltax_vision::bin::PileBox> {
+        self.vision.practice_bin_take(x, y)
+    }
+
+    /// Where the depth camera of `job` sees `pixel` of its last picture, camera mm: a point
+    /// to touch with the tool to calibrate it.
+    pub fn vision_depth_point(&self, job: &str, pixel: [f64; 2]) -> Result<[f64; 3]> {
+        self.vision.depth_point(job, pixel)
+    }
+
     /// Make the ready-made jobs on the glossy and clear practice cameras (glare left out,
     /// backlight); gives back the glossy one.
     pub fn vision_practice_shiny(&self, origin: CommandOrigin) -> Result<VisionJob> {

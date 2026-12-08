@@ -249,7 +249,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             name: "readDetection".into(),
             category: ReferenceCategory::Primitive,
             signature: "readDetection(\"list\", index, \"item\")".into(),
-            summary: "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label, .Confidence (and .Time, .Belt on a conveyor).".into(),
+            summary: "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label, .Confidence (and .Z, the top of a part in a bin; .Time, .Belt on a conveyor).".into(),
             example: Some("readDetection(\"Parts\", #i, \"P\")\nG01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]".into()),
             profile: None,
         },
@@ -370,6 +370,10 @@ fn row(part: &FoundPart) -> VarValue {
     map.insert("Confidence".to_string(), number(part.confidence));
     map.insert("X".to_string(), number(part.x.unwrap_or(0.0)));
     map.insert("Y".to_string(), number(part.y.unwrap_or(0.0)));
+    // A part in a bin: the robot Z of its top.
+    if let Some(z) = part.z {
+        map.insert("Z".to_string(), number(z));
+    }
     map.insert("W".to_string(), number(part.width_mm.unwrap_or(0.0)));
     map.insert("L".to_string(), number(part.length_mm.unwrap_or(0.0)));
     map.insert("U".to_string(), number(part.u));

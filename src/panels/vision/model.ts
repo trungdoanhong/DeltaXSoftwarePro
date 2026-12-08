@@ -2,6 +2,7 @@
 // no API calls: everything here is tested on its own. OWNER: ui-vision.
 import type {
   Belt,
+  BinPick,
   Calibration,
   CalibrationFit,
   CalibrationPoint,
@@ -99,8 +100,12 @@ export function stepStates(
 ): Record<StepId, StepState> {
   const image: StepState = !job.camera ? "todo" : pictureFailed ? "warn" : "done";
   const parts: StepState = job.parts.some((p) => p.enabled) ? "done" : "todo";
-  const fit = setup?.calibration.fit ?? null;
-  const calibration: StepState = !fit ? "todo" : fitQuality(fit) === "poor" ? "warn" : "done";
+  // A bin job's depth camera is calibrated in the job itself (more than 2 mm off on average is poor).
+  const binFit = job.bin ? job.bin.fit : null;
+  const cameraFit = job.bin ? null : (setup?.calibration.fit ?? null);
+  const fit = binFit ?? cameraFit;
+  const poor = binFit ? binFit.rmsMm > 2 : cameraFit ? fitQuality(cameraFit) === "poor" : false;
+  const calibration: StepState = !fit ? "todo" : poor ? "warn" : "done";
   const output: StepState = LIST_NAME.test(job.output.list) ? "done" : "warn";
   const usable = image === "done" && parts === "done" && fit !== null && output === "done";
   const run: StepState = !usable ? "todo" : calibration === "warn" ? "warn" : "done";
@@ -363,11 +368,68 @@ export function usageLines(job: VisionJob): string[] {
     ];
   }
   const lines = [detectLine(job), `#Count = #VisionLists.${list}.Count`, `readDetection("${list}", 0, "P")`];
+  // From a bin: the highest part first, down onto its top from above the walls.
+  if (job.bin)
+    return [
+      detectLine(job),
+      `readDetection("${list}", 0, "P")`,
+      "IF #VisionItems.P.Found == 1",
+      "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "    G01 Z[#VisionItems.P.Z + 20]",
+      "    G01 Z[#VisionItems.P.Z]",
+      "ENDIF",
+    ];
   // A job that checks its parts picks the good ones; a failed one says which check failed.
   if (hasChecks(job.parts)) return [...lines, "IF #VisionItems.P.Pass == 1", "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", "ELSE", "    #Why = #VisionItems.P.Failed", "ENDIF"];
   // A job that reads codes hands each one's text to the program.
   if (readsCodes(job.parts)) return [...lines, "#Label = #VisionItems.P.Text", "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
   return [...lines, "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
+}
+
+/** Whether `camera` is a depth camera: the practice bin, a depth picture file, a 3D camera's program. */
+export const isDepthCamera = (camera: string | null | undefined) =>
+  !!camera && (camera === "sim:bin" || camera.startsWith("depth:") || camera.startsWith("3d:"));
+
+/** A new bin, as the core fills one in: 300 × 200 mm around the robot's centre. */
+export const defaultBin = (): BinPick => ({
+  x: 0,
+  y: 0,
+  width: 200,
+  length: 300,
+  angle: 0,
+  floorZ: -400,
+  topZ: -340,
+  toolRadius: 8,
+  clearance: 3,
+  step: 5,
+  lens: null,
+  points: [],
+  fit: null,
+});
+
+/** A part found on top of a pile, by the size of its top (mm). */
+export const topPart = (id: number, name: string, color: string): VisionPart => ({
+  id,
+  name,
+  color,
+  finder: { kind: "top" },
+  shape: "any",
+  width: 25,
+  length: 40,
+  tolerance: 0.2,
+  sizeMm: [25, 40],
+  enabled: true,
+});
+
+/** The job with `camera`: a depth camera makes it a bin job (parts on top of a pile), another camera a plain one. */
+export function withCamera(job: VisionJob, camera: string | null): VisionJob {
+  const next = { ...job, camera, region: null };
+  if (isDepthCamera(camera)) {
+    const parts = job.parts.filter((p) => p.finder.kind === "top");
+    return { ...next, bin: job.bin ?? defaultBin(), detector: null, belt: null, parts, output: { ...job.output, order: job.bin ? job.output.order : "highest" } };
+  }
+  if (!job.bin) return next;
+  return { ...next, bin: null, parts: job.parts.filter((p) => p.finder.kind !== "top"), output: { ...job.output, order: job.output.order === "highest" ? "nearestRobot" : job.output.order } };
 }
 
 /** Whether `camera` has an input line to take pictures on a trigger (the practice belt has a simulated sensor). */

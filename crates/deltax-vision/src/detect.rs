@@ -113,7 +113,7 @@ pub fn matches(finder: &Finder, pixel: [u8; 3]) -> bool {
         }
         // Found by their outline, as codes, or by the job's external detector: not pixel by
         // pixel.
-        Finder::Shape { .. } | Finder::Code { .. } | Finder::External { .. } => false,
+        Finder::Shape { .. } | Finder::Code { .. } | Finder::External { .. } | Finder::Top => false,
     }
 }
 
@@ -720,6 +720,7 @@ mod tests {
             belt: None,
             detector: None,
             light: Default::default(),
+            bin: None,
         }
     }
 

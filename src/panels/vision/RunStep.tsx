@@ -6,7 +6,7 @@ import { useT } from "../../i18n";
 import { programInsert } from "../../store/programInsert";
 import { ui } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
-import { visionBeltExample, visionExample } from "../program/examples";
+import { visionBeltExample, visionBinExample, visionExample } from "../program/examples";
 import { newProgramWith } from "../program/programActions";
 import { hasChecks } from "./checks";
 import { beltMoves, beltWindow, detectLine, readsCodes, usageLines, type StepId, type StepState } from "./model";
@@ -40,7 +40,11 @@ export function RunStep({ job, states, goTo }: Props) {
   };
   const create = async () => {
     const source = { job: job.name, list: job.output.list };
-    const made = beltMoves(job.belt)
+    const made = job.bin
+      ? await newProgramWith(t("program.example.visionBin.name"), (robot) =>
+          visionBinExample(t, robot, { ...source, safeZ: Math.round(job.bin!.topZ + 20) }),
+        )
+      : beltMoves(job.belt)
       ? await newProgramWith(t("program.example.visionBelt.name"), (robot) =>
           visionBeltExample(t, robot, { ...source, window: beltWindow(job.belt!) }),
         )
@@ -76,6 +80,7 @@ export function RunStep({ job, states, goTo }: Props) {
         <p className="vis-note">{t(beltMoves(job.belt) ? "vision.run.use.beltHint" : "vision.run.use.hint")}</p>
         {hasChecks(job.parts) ? <p className="vis-note">{t("vision.run.use.checksHint")}</p> : null}
         {readsCodes(job.parts) ? <p className="vis-note">{t("vision.run.use.codesHint")}</p> : null}
+        {job.bin ? <p className="vis-note">{t("vision.run.use.binHint")}</p> : null}
         <div className="row vis-wrap">
           <button type="button" className="btn sm" onClick={() => void copy()}>
             {copied ? t("common.copied") : t("common.copy")}

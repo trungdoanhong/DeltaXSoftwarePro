@@ -917,8 +917,12 @@ pub async fn vision_practice(
     checks: Option<bool>,
     codes: Option<bool>,
     shiny: Option<bool>,
+    bin: Option<bool>,
 ) -> Cmd<VisionJob> {
     let belt = belt.unwrap_or(false);
+    if bin.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_bin(MANUAL)).await;
+    }
     if shiny.unwrap_or(false) {
         return blocking(&engine, move |e| e.vision_practice_shiny(MANUAL)).await;
     }
@@ -929,6 +933,11 @@ pub async fn vision_practice(
         return blocking(&engine, move |e| e.vision_practice_checks(MANUAL)).await;
     }
     blocking(&engine, move |e| e.vision_practice(belt, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn vision_depth_point(engine: Eng<'_>, job: String, pixel: [f64; 2]) -> Cmd<[f64; 3]> {
+    blocking(&engine, move |e| e.vision_depth_point(&job, pixel)).await
 }
 
 #[tauri::command]
@@ -1172,6 +1181,7 @@ registered![
     vision_teach,
     vision_detect,
     vision_practice,
+    vision_depth_point,
     vision_find_board,
     vision_practice_board,
     vision_measure_belt,

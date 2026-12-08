@@ -11,6 +11,7 @@ import type {
   CheckUnit,
   CameraSettings,
   CameraSetup,
+  DepthPoint,
   Detection,
   DetectorRun,
   DetectorStart,
@@ -21,11 +22,13 @@ import type {
   ShapeModel,
   TeachBox,
   TeachProposal,
+  Unclear,
   VisionJob,
   VisionPart,
   VisionRegion,
 } from "../types";
 import { db, delay, fail, now, type VisionApi } from "./state";
+import { defaultBin, isDepthCamera, topPart } from "../../panels/vision/model";
 import { applyMatrix, boardCalibration, solved } from "./vision/calib";
 import {
   angleOnScreen,
@@ -54,12 +57,15 @@ export const SIM_CODES_CAMERA = "sim:codes";
 /** The core's glossy and clear practice cameras; the mock draws its practice table on both. */
 export const SIM_SHINY_CAMERA = "sim:shiny";
 export const SIM_CLEAR_CAMERA = "sim:clear";
+/** The core's practice depth camera over a bin: the mock draws its boxes from above. */
+export const SIM_BIN_CAMERA = "sim:bin";
 export const PRACTICE_JOB = "Practice";
 export const BELT_PRACTICE_JOB = "Belt practice";
 export const CHECKS_PRACTICE_JOB = "Checks practice";
 export const CODES_PRACTICE_JOB = "Codes practice";
 export const GLOSSY_PRACTICE_JOB = "Glossy practice";
 export const CLEAR_PRACTICE_JOB = "Clear practice";
+export const BIN_PRACTICE_JOB = "Bin practice";
 /** When the practice belt started (mock clock, ms). */
 const beltStart = now();
 const beltTime = (at: number) => (at - beltStart) / 1000;
@@ -144,7 +150,7 @@ export function hsv([r8, g8, b8]: [number, number, number]): [number, number, nu
 const luma = ([r, g, b]: [number, number, number]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
 function accepts(finder: Finder, color: [number, number, number]): boolean {
-  if (finder.kind === "external" || finder.kind === "code") return false;
+  if (finder.kind === "external" || finder.kind === "code" || finder.kind === "top") return false;
   // A part found by its outline does not care about colour.
   if (finder.kind === "shape") return true;
   if (finder.kind === "brightness") {
@@ -496,6 +502,7 @@ function detected(job: VisionJob, at: number): { found: FoundPart[]; ignored: Ig
 }
 
 function find(job: VisionJob, at: number = now()): FoundPart[] {
+  if (job.bin) return binFound(job);
   if (job.detector) {
     if (!detectorConnected(job)) fail("notConnected", NO_DETECTOR(job));
     return detected(job, at).found;
@@ -665,7 +672,12 @@ function onlyNew(key: string, parts: FoundPart[], velocity: [number, number], t:
 export function mockDetect(name: string, list?: string | null): MockDetection {
   const job = jobOf(name);
   const camera = cameraOf(job);
-  if (!store().setups.find((s) => s.camera === camera)?.calibration.fit) {
+  if (job.bin && !job.bin.fit)
+    fail(
+      "invalidArgument",
+      `The depth camera of vision job "${job.name}" is not calibrated: touch three points or more with the tool in step Calibration.`,
+    );
+  if (!job.bin && !store().setups.find((s) => s.camera === camera)?.calibration.fit) {
     fail(
       "invalidArgument",
       `The camera of vision job "${job.name}" is not calibrated, so it cannot give robot positions. Open Vision, step Calibration.`,
@@ -685,6 +697,8 @@ export function mockDetect(name: string, list?: string | null): MockDetection {
         return f.y ?? 0;
       case "largest":
         return -(f.width * f.length);
+      case "highest":
+        return -(f.z ?? 0);
       default:
         return Math.hypot(f.x ?? 0, f.y ?? 0);
     }
@@ -740,6 +754,24 @@ function saveJob(input: VisionJob): VisionJob {
   if (job.detector?.url != null) {
     const url = job.detector.url.trim();
     job.detector.url = url ? normalizeDetectorUrl(url) : null;
+  }
+  if (job.bin) {
+    const bin = job.bin;
+    if (job.camera && !isDepthCamera(job.camera))
+      fail("invalidArgument", "Picking from a bin needs a depth camera: the practice bin, a depth picture file or a 3D camera (step Image).");
+    if (job.camera?.startsWith("depth:") && !bin.lens)
+      fail("invalidArgument", "A depth picture file needs the depth camera's lens: fx, fy, cx and cy (pixels) and the mm in one unit.");
+    if (!(bin.width > 0 && bin.length > 0)) fail("invalidArgument", "Give the inside of the bin: its width and length, more than 0 mm.");
+    if (!(bin.topZ > bin.floorZ)) fail("invalidArgument", "The top of the bin's walls is above its floor: give a higher Z for the top.");
+    // The mock does not fit: three points or more give a calibration a little off.
+    bin.fit = bin.points.length >= 3 ? { rotation: [[1, 0, 0], [0, -1, 0], [0, 0, -1]], translation: [0, 0, 60], rmsMm: 0.04 * bin.points.length } : null;
+    for (const part of job.parts) {
+      if (part.finder.kind !== "top") fail("invalidArgument", `Part "${part.name}": the parts of a bin job are found on top of the pile, by the size of their top.`);
+      if (!part.sizeMm || !(part.sizeMm[0] > 0 && part.sizeMm[1] > 0))
+        fail("invalidArgument", `Part "${part.name}" is found on top of a pile: give the size of its top in mm.`);
+    }
+  } else if (job.parts.some((p) => p.finder.kind === "top")) {
+    fail("invalidArgument", "A part found on top of a pile needs a bin: choose a depth camera in step Image.");
   }
   const ids = new Set<number>();
   for (const part of job.parts) {
@@ -1051,6 +1083,107 @@ function practiceCodes(): VisionJob {
   });
 }
 
+/** The boxes of the mock's practice bin: where they lie, their top, and why one may not be taken. */
+const MOCK_PILE: { x: number; y: number; z: number; angle: number; unclear?: Unclear }[] = [
+  { x: -14, y: 41, z: -355, angle: -74 },
+  { x: -63, y: -21, z: -355, angle: -25 },
+  { x: -58.5, y: 15, z: -370, angle: -24 },
+  { x: 57.5, y: -3, z: -370, angle: -7 },
+  { x: 14, y: -13.5, z: -385, angle: 26 },
+  { x: -22, y: -48, z: -385, angle: 64 },
+  { x: 35, y: 53, z: -385, angle: -6 },
+  { x: 79, y: -54, z: -385, angle: 55 },
+  { x: -51, y: -28, z: -370, angle: 73, unclear: "covered" },
+  { x: 60, y: 19, z: -385, angle: -8, unclear: "covered" },
+];
+const BIN_BOX = [40, 25];
+
+/** The mock's practice bin as the depth camera shows it: higher boxes lighter. */
+function binPicture(): SceneItem[] {
+  const shade = (z: number): [number, number, number] => {
+    const t = Math.min(1, Math.max(0, (z + 400) / 50));
+    return [Math.round(30 + 200 * t), Math.round(90 + 140 * t), Math.round(140 - 40 * t)];
+  };
+  const wall = (x: number, y: number, l: number, w: number): SceneItem => ({
+    name: "Wall",
+    shape: { kind: "bar", length: l, width: w },
+    x,
+    y,
+    angle: 0,
+    color: [240, 236, 120],
+    touching: false,
+  });
+  return [
+    wall(0, 83, 232, 6),
+    wall(0, -83, 232, 6),
+    wall(113, 0, 6, 172),
+    wall(-113, 0, 6, 172),
+    ...[...MOCK_PILE]
+      .sort((a, b) => a.z - b.z)
+      .map((b) => ({
+        name: "Box",
+        shape: { kind: "bar" as const, length: BIN_BOX[0], width: BIN_BOX[1] },
+        x: b.x,
+        y: b.y,
+        angle: b.angle,
+        color: shade(b.z),
+        touching: false,
+      })),
+  ];
+}
+
+/** The parts the mock's bin job finds: the boxes on top, highest first. */
+function binFound(job: VisionJob): FoundPart[] {
+  const part = job.parts.find((p) => p.enabled && p.finder.kind === "top");
+  if (!part || !job.bin) return [];
+  const calibrated = job.bin.fit !== null;
+  return [...MOCK_PILE]
+    .sort((a, b) => Number(Boolean(a.unclear)) - Number(Boolean(b.unclear)) || b.z - a.z)
+    .map((b) => {
+      const [u, v] = toPixel(b.x, b.y);
+      return {
+        part: part.id,
+        name: part.name,
+        u,
+        v,
+        width: BIN_BOX[1] / SCENE.mmPerPx,
+        length: BIN_BOX[0] / SCENE.mmPerPx,
+        angle: fold(angleOnScreen(b.angle)),
+        anglePeriod: 180,
+        score: 0.97,
+        unclear: b.unclear ?? null,
+        x: calibrated ? b.x : null,
+        y: calibrated ? b.y : null,
+        z: calibrated ? b.z : null,
+        widthMm: calibrated ? BIN_BOX[1] : null,
+        lengthMm: calibrated ? BIN_BOX[0] : null,
+        angleRobot: calibrated ? b.angle : null,
+      };
+    });
+}
+
+/** The bin practice: the mock's bin, its boxes found by the size of their top, the depth camera calibrated. */
+function practiceBin(): VisionJob {
+  const existing = store().jobs.find((j) => j.name === BIN_PRACTICE_JOB);
+  // Spots on the bin's floor near its corners, inside the mock's picture (the core touches the rim).
+  const corner = (x: number, y: number): DepthPoint => ({
+    pixel: toPixel(x, y),
+    camera: [x, -y, 460],
+    robot: [x, y, -400],
+  });
+  return saveJob({
+    id: existing?.id ?? "",
+    name: BIN_PRACTICE_JOB,
+    camera: SIM_BIN_CAMERA,
+    imageSize: [SCENE.width, SCENE.height],
+    region: null,
+    parts: [{ ...topPart(1, "Box", "#f59e0b"), sizeMm: [25, 40] }],
+    output: { list: "Bin", order: "highest", maxParts: null },
+    belt: null,
+    bin: { ...defaultBin(), width: 160, length: 220, points: [corner(-90, -60), corner(90, -60), corner(90, 60), corner(-90, 60)] },
+  });
+}
+
 /**
  * The shiny and clear practice: the practice parts with their glare left out, and on a
  * backlight. The mock draws its plain practice table for both; the core draws reflections
@@ -1079,6 +1212,7 @@ export const visionMock: VisionApi = {
       { id: SIM_CODES_CAMERA, name: "Practice codes", kind: "simulated" },
       { id: SIM_SHINY_CAMERA, name: "Practice glossy", kind: "simulated" },
       { id: SIM_CLEAR_CAMERA, name: "Practice clear", kind: "simulated" },
+      { id: SIM_BIN_CAMERA, name: "Practice bin (3D)", kind: "simulated" },
     ];
     cameras.push(...industrial);
     for (const job of s.jobs) {
@@ -1139,7 +1273,7 @@ export const visionMock: VisionApi = {
         `Camera ${away.name} has address ${away.address}, outside this computer's network ${away.offNetwork}. Give it an address in the camera list (Vision, step Image).`,
       );
     if (!job.imageSize) job.imageSize = [SCENE.width, SCENE.height];
-    const calibrated = Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
+    const calibrated = job.bin ? job.bin.fit !== null : Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
     const at = now();
     const board = practiceBoard && practiceCamera(camera);
     const picture =
@@ -1151,6 +1285,8 @@ export const visionMock: VisionApi = {
           ? renderItems(beltPicture(beltTime(at)), tool(), options?.maxWidth)
           : camera === SIM_CODES_CAMERA
           ? renderCodes(tool(), options?.maxWidth)
+          : camera === SIM_BIN_CAMERA
+          ? renderItems(binPicture(), null, options?.maxWidth)
           : renderScene(tool(), options?.maxWidth);
     const looking = options?.detect !== false && !board;
     // The panel still shows the picture when the detector cannot answer.
@@ -1182,6 +1318,7 @@ export const visionMock: VisionApi = {
   visionBeltPosition: async (name) => beltRun(jobOf(name), now()),
   visionTeach: async (name, sample) => {
     await delay(30);
+    if (jobOf(name).bin) fail("invalidArgument", "The parts of this job are in a bin: give the size of a part's top in step Parts instead of drawing a sample.");
     return teach(jobOf(name), sample);
   },
   visionDetect: async (name) => {
@@ -1189,8 +1326,15 @@ export const visionMock: VisionApi = {
     const { time: _time, belt: _belt, ...detection } = mockDetect(name);
     return copy(detection);
   },
-  visionPractice: async (belt, checks, codes, shiny) =>
-    shiny ? practiceShiny() : codes ? practiceCodes() : checks ? practiceChecks() : practice(belt ?? false),
+  visionPractice: async (belt, checks, codes, shiny, bin) =>
+    bin ? practiceBin() : shiny ? practiceShiny() : codes ? practiceCodes() : checks ? practiceChecks() : practice(belt ?? false),
+  visionDepthPoint: async (name, pixel) => {
+    const job = jobOf(name);
+    if (!isDepthCamera(job.camera)) fail("invalidArgument", `Vision job "${job.name}" has no depth camera.`);
+    // A camera 450 mm above the floor, 580 px focal length, looking straight down.
+    const d = 450;
+    return [((pixel[0] - 320) * d) / 580, ((pixel[1] - 240) * d) / 580, d];
+  },
   visionFindBoard: async (camera, spec) => {
     await delay(40);
     // No corner count: the board's size is read from the picture, as the core does.

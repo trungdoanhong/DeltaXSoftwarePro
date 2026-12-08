@@ -294,7 +294,9 @@ export interface Api {
   /** What a program's `detect` gets: parts that may be picked, in pick order, robot mm. */
   visionDetect(job: string): Promise<Detection>;
   /** The ready-made practice job: on the practice table, on the belt, checking plates or reading codes. */
-  visionPractice(belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean): Promise<VisionJob>;
+  visionPractice(belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean): Promise<VisionJob>;
+  /** Where the depth camera of `job` sees `pixel` of its last picture, camera mm. */
+  visionDepthPoint(job: string, pixel: [number, number]): Promise<[number, number, number]>;
   /** Find a printed chessboard in a picture of the camera. Saves nothing. */
   visionFindBoard(camera: string, spec: BoardSpec): Promise<BoardCalibration>;
   /** Show a chessboard on the practice cameras instead of parts. */
@@ -512,8 +514,15 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   visionFrame: (job, options) => invoke("vision_frame", { job, options: options ?? null }),
   visionTeach: (job, sample) => invoke("vision_teach", { job, sample }),
   visionDetect: (job) => invoke("vision_detect", { job }),
-  visionPractice: (belt, checks, codes, shiny) =>
-    invoke("vision_practice", { belt: belt ?? false, checks: checks ?? false, codes: codes ?? false, shiny: shiny ?? false }),
+  visionPractice: (belt, checks, codes, shiny, bin) =>
+    invoke("vision_practice", {
+      belt: belt ?? false,
+      checks: checks ?? false,
+      codes: codes ?? false,
+      shiny: shiny ?? false,
+      bin: bin ?? false,
+    }),
+  visionDepthPoint: (job, pixel) => invoke("vision_depth_point", { job, pixel }),
   visionFindBoard: (camera, spec) => invoke("vision_find_board", { camera, spec }),
   visionPracticeBoard: (on) => invoke("vision_practice_board", { on }),
   visionMeasureBelt: (job, seconds) => invoke("vision_measure_belt", { job, seconds: seconds ?? null }),

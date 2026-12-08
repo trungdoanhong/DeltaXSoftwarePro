@@ -77,6 +77,7 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
           <input
             type="checkbox"
             checked={job.belt !== null}
+            disabled={job.bin != null}
             onChange={(e) =>
               saveJob(
                 e.target.checked
@@ -221,7 +222,7 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
           value={output.order}
           onChange={(e) => saveJob({ ...job, output: { ...output, order: e.target.value as PickOrder } })}
         >
-          {(job.belt ? [...ORDERS, "firstToLeave" as const] : ORDERS).map((order) => (
+          {(job.bin ? ["highest" as const, ...ORDERS] : job.belt ? [...ORDERS, "firstToLeave" as const] : ORDERS).map((order) => (
             <option key={order} value={order}>
               {t(`vision.output.order.${order}`)}
             </option>

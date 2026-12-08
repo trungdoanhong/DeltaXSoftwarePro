@@ -353,6 +353,18 @@ range) or from the practice scenes (`Scene::render_exposed`, which adds the `gli
 what the camera shows). The practice cameras `sim:shiny` (`Scene::glossy`) and `sim:clear`
 (`Scene::clear`, `Shape::Clear`) are for the tests (`crates/deltax-vision/tests/shiny.rs`).
 
+**Bins.** `VisionJob::bin` (`BinPick`: the bin, the tool, the depth lens, the touched
+`DepthPoint`s and their `DepthFit`) turns a job into bin picking; its parts are
+`Finder::Top`. `bin.rs` in `deltax-vision`: a `DepthMap` comes from the practice pile
+(`Pile::render`), a 16-bit PNG (`depth:<path>`) or a 3D camera's program (`3d:<url>`,
+`GET /depth`, `DepthMap::from_api`); the shot keeps it beside the picture. `fit` places the
+camera on the robot from the touched points (Horn's quaternion method); `find` builds a
+height grid in the bin's frame, floods it into surfaces, measures each on the depth samples,
+and marks `Unclear::Covered` and `Unclear::OutOfReach` (tool radius plus clearance against the
+walls and higher cells). Parts come back `PickOrder::Highest` with `FoundPart::z`. The bin is
+checked and fitted in `save_job`; `depth_point` answers the calibration step's clicks
+(`crates/deltax-vision/tests/bin.rs`, `crates/deltax-core/tests/vision.rs`).
+
 **Codes.** A part found by `Finder::Code { kinds }` reads printed codes instead of blobs:
 `codes/` in `deltax-vision`, pure Rust. `locate.rs` finds busy patches of edges, thresholds
 each, fits the smallest rectangle around its dark modules and samples a grid at each

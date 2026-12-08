@@ -322,6 +322,9 @@ pub enum Finder {
     /// barcodes, turned any way. The part's size and tolerance are not used.
     #[serde(rename_all = "camelCase")]
     Code { kinds: CodeSet },
+    /// On top of the pile in a bin, by the size of its top (`size_mm`, `tolerance`): the
+    /// parts of a job with a `bin`, seen by a depth camera.
+    Top,
     /// By the job's external detector: the objects it reports with this `type` (the
     /// detector's own class number, e.g. a YOLO class). Only in a job with a `detector`.
     External {
@@ -652,6 +655,8 @@ pub enum PickOrder {
     ByY,
     /// Biggest first.
     Largest,
+    /// Highest first (a bin: the top of the pile first).
+    Highest,
     /// On a conveyor: the part furthest along the belt first, the one that leaves soonest.
     FirstToLeave,
 }
@@ -709,6 +714,92 @@ pub struct VisionJob {
     /// How the parts are lit: glossy parts, clear parts on a backlight.
     #[serde(default, skip_serializing_if = "Light::is_plain")]
     pub light: Light,
+    /// The parts lie in a bin, seen by a depth camera: the bin, the tool and the camera's
+    /// place on the robot. Its parts are `Finder::Top`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bin: Option<BinPick>,
+}
+
+/// Picking from a bin with a depth camera, robot mm.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BinPick {
+    /// The inside of the bin: its middle, its size across (`width`) and along (`length`,
+    /// in the direction `angle`, degrees from robot X), its floor and the top of its walls.
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub length: f64,
+    pub angle: f64,
+    pub floor_z: f64,
+    pub top_z: f64,
+    /// Radius of what goes into the bin around the pick point (a suction cup, gripper
+    /// fingers), and how far it keeps from the walls and from higher parts.
+    pub tool_radius: f64,
+    pub clearance: f64,
+    /// A height difference this large separates two parts.
+    pub step: f64,
+    /// The lens of a depth picture file (`depth:` cameras); a 3D camera's program sends it
+    /// with each picture.
+    pub lens: Option<DepthLens>,
+    /// Points touched with the tool: where the camera saw each and where the tool was.
+    pub points: Vec<DepthPoint>,
+    /// Where the camera sits on the robot, fitted from `points` when they are saved.
+    pub fit: Option<DepthFit>,
+}
+
+impl Default for BinPick {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            width: 200.0,
+            length: 300.0,
+            angle: 0.0,
+            floor_z: -400.0,
+            top_z: -340.0,
+            tool_radius: 8.0,
+            clearance: 3.0,
+            step: 5.0,
+            lens: None,
+            points: Vec::new(),
+            fit: None,
+        }
+    }
+}
+
+/// How a depth camera's pixels become rays: focal lengths and centre in pixels, and the mm in
+/// one unit of a depth picture.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DepthLens {
+    pub fx: f64,
+    pub fy: f64,
+    pub cx: f64,
+    pub cy: f64,
+    #[serde(default = "one")]
+    pub mm_per_unit: f64,
+}
+
+/// One point touched to calibrate a depth camera.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DepthPoint {
+    /// The pixel it was seen at, and the camera point there, mm.
+    pub pixel: [f64; 2],
+    pub camera: [f64; 3],
+    /// The tool's position when it touched it, robot mm.
+    pub robot: [f64; 3],
+}
+
+/// The depth camera's place: robot = rotation × camera + translation (mm), and how far the
+/// points touched are from it on average.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DepthFit {
+    pub rotation: [[f64; 3]; 3],
+    pub translation: [f64; 3],
+    pub rms_mm: f64,
 }
 
 /// How the parts of a job are lit.
@@ -884,6 +975,10 @@ pub enum Unclear {
     TooBig,
     /// Cut by the edge of the image or of the region.
     AtEdge,
+    /// In a bin: another part lies on it.
+    Covered,
+    /// In a bin: the tool would touch a wall or a higher part to take it.
+    OutOfReach,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -928,6 +1023,9 @@ pub struct FoundPart {
     pub x: Option<f64>,
     #[serde(default)]
     pub y: Option<f64>,
+    /// Robot Z of its top, mm: parts in a bin (`VisionJob::bin`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<f64>,
     #[serde(default)]
     pub width_mm: Option<f64>,
     #[serde(default)]

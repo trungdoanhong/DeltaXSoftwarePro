@@ -70,7 +70,7 @@ export const PRIMITIVES: PrimitiveSpec[] = [
     "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order.",
     'detect("Practice", "Parts")'),
   primitive("readDetection", "readDetection(\"list\", index, \"item\")", 3, 3, "GS1917",
-    "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label (and .Time, .Belt on a conveyor).",
+    "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label (and .Z, the top of a part in a bin; .Time, .Belt on a conveyor).",
     'readDetection("Parts", #i, "P")'),
   primitive("waitForPart", "waitForPart(\"item\", \"X\" | \"Y\", from[, to])", 3, 4, "GS1917",
     "On a conveyor: wait until part #VisionItems.<item> has ridden to `from` along robot X or Y (by the belt encoder when the job has one), then put where it is now into its X, Y and Time. #VisionItems.<item>.Missed becomes 1 when it is already past `to`: too late to pick.",

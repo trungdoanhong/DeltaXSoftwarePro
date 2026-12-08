@@ -1105,6 +1105,100 @@ once, the worst 0.39 mm from its centre (0.72 mm with the glare left in); every 
 found within 0.01 mm of its centre at its true size (none without **Backlight**); HDR left
 none of the 3026 burnt-out pixels. **Not tried yet on real parts or a real camera.**
 
+#### Picking from a bin
+
+Parts poured into a bin lie on one another, turned any way, with nothing to tell them apart
+from above but their height. A **depth camera** (a 3D camera) sees how high everything is:
+the app finds the parts **on top of the pile**, by the size of their top, and gives only
+those the tool can reach straight down without touching the bin's wall or a part beside it,
+**the highest first**.
+
+**1. Image.** Choose a depth camera:
+
+- **Practice bin (3D)**: a drawn bin of fourteen boxes, to try everything without a camera.
+- **A depth picture file (16-bit PNG)…**: a depth picture saved by a 3D camera's own
+  program. Each pixel is the distance from the camera, in depth units; 0 means not
+  measured. Give the lens in step Parts.
+- **A 3D camera (Delta X 3D API)…**: type the address of the program that runs the camera,
+  e.g. `http://192.168.1.50:8850`. Each picture is asked for with `GET /depth`; the answer is
+  JSON:
+
+  | Key | What |
+  | --- | --- |
+  | `width`, `height` | Size of the depth picture, pixels |
+  | `fx`, `fy`, `cx`, `cy` | The lens: focal lengths and centre, pixels |
+  | `mmPerUnit` | Millimetres in one depth unit (1 when left out) |
+  | `depth` | Base64 of the depths: 16-bit little-endian, row by row from the top, 0 = not measured |
+
+  Most 3D cameras (structured light, stereo, time of flight) come with a library that gives
+  exactly this; a short program around it answers the app.
+
+The picture shows the depth in colour: near surfaces light and warm, far ones dark.
+
+**2. Parts.** No sample to draw: give
+
+- **Bin**: X and Y of the middle of its inside, its width and length, how it is turned, all
+  in robot coordinates; **Floor Z** (the inside floor) and **Rim Z** (the top of its walls).
+- **Tool**: the **radius** of the gripper or suction cup, the **clearance** to keep around
+  it, and the **part height**, the least step between a part and what it lies on.
+- **Each part**: the **width and length of its top** as seen from above, with a
+  **tolerance** (how much bigger or smaller a top may be and still count).
+
+On the picture, parts that can be picked are outlined; the others are dashed and **unclear**:
+**covered** (another part lies on it) or **out of reach** (the tool would touch the wall or a
+higher part beside it).
+
+**3. Calibration.** Touch three or more points with the tool where the camera sees them (the
+corners of the bin's rim are good, spread out and not in a line): click the point on the
+picture, move the robot onto it, then **Add point**. The app places the camera in robot
+coordinates from them and says how well the points agree; above 2 mm, touch them again.
+
+**4. Output.** The list is in **Highest first** order. Each part gives X, Y, its turn A and
+**Z, the height of its top**.
+
+**5. Run.** Move sideways only above the walls, come down above the part's top first, then
+onto it, and take a new picture after each pick, as the pile changes. **Create a pick program**
+writes this for the job, shortened here; the vacuum lines are those of your robot's tool, and
+it waits until you have checked its heights and set `#Checked = 1`:
+
+```
+#Place.X = 0
+#Place.Y = -135
+#SafeZ = -320
+#Above = 20
+G28
+G01 Z[#SafeZ] F100
+#Left = 1
+WHILE #Left == 1
+    detect("Bin practice", "Bin")
+    readDetection("Bin", 0, "P")
+    IF #VisionItems.P.Found == 1
+        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]
+        G01 Z[#VisionItems.P.Z + #Above]
+        G01 Z[#VisionItems.P.Z]
+        M03
+        G04 P300
+        G01 Z[#SafeZ]
+        G01 X[#Place.X] Y[#Place.Y]
+        M05
+    ELSE
+        #Left = 0
+    ENDIF
+ENDWHILE
+```
+
+When no part is found but some are unclear, parts are left that cannot be picked now (covered
+or against a wall): shake the bin, or tip it.
+
+**Try picking from a bin** on the Vision tab sets up the **Bin practice** job, calibrated.
+Measured on it: of the fourteen boxes, the eight on top found, each top within 0.5 mm of its
+height and 2° of its turn, three left out as covered or out of reach; picking the highest box
+each time emptied the bin, all fourteen, the worst 0.21 mm from a box's middle and 0.09 mm in
+Z. A program run on the simulator emptied it without the tool touching a wall. Touched points
+0.3 mm off still placed the camera within 0.5 mm. **Not done: parts lying tilted (the turn is
+about Z only; a tilted top is found but not tilted to). Not tried yet on a real 3D camera or a
+real bin.**
+
 ### Parts found by an external detector (YOLO…)
 
 When parts do not stand out by colour or brightness (mixed products, printed boxes, parts on

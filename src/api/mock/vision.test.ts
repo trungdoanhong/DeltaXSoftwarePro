@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, VisionJob } from "../types";
 import {
   BELT_PRACTICE_JOB,
+  BIN_PRACTICE_JOB,
   beltPartsAt,
   CHECKS_PRACTICE_JOB,
   CLEAR_PRACTICE_JOB,
@@ -12,6 +13,7 @@ import {
   mockDetect,
   PRACTICE_JOB,
   SIM_BELT_CAMERA,
+  SIM_BIN_CAMERA,
   SIM_CAMERA,
   SIM_CLEAR_CAMERA,
   SIM_CODES_CAMERA,
@@ -508,6 +510,34 @@ describe("mock vision slice", () => {
     expect(kept.cameraSettings.find((c) => c.camera === SIM_SHINY_CAMERA)?.hdr).toBe(true);
     const refused = await rejection(api.visionSetCameraSettings({ camera: MOCK_GIGE, exposureUs: null, gain: null, hdr: true }));
     expect(refused.code).toBe("invalidArgument");
+  });
+
+  it("makes the bin practice: parts on top, highest first, covered ones unclear, calibrated from touched points", async () => {
+    const job = await api.visionPractice(false, false, false, false, true);
+    expect(job.name).toBe(BIN_PRACTICE_JOB);
+    expect(job.camera).toBe(SIM_BIN_CAMERA);
+    expect(job.output.order).toBe("highest");
+    expect(job.bin?.fit).not.toBeNull();
+    const found = (await api.visionFrame(BIN_PRACTICE_JOB, { image: false })).found;
+    const clear = found.filter((f) => !f.unclear);
+    expect(clear.length).toBeGreaterThan(0);
+    expect(found.filter((f) => f.unclear === "covered").length).toBeGreaterThan(0);
+    // Highest first, each with its height.
+    const heights = clear.map((f) => f.z!);
+    expect(heights).toEqual([...heights].sort((a, b) => b - a));
+    // A spot on the picture: where the depth camera sees it.
+    const [, , depth] = await api.visionDepthPoint(job.id, [320, 240]);
+    expect(depth).toBeGreaterThan(0);
+    // Two points do not calibrate; a part drawn as a sample, or not found by its top, is refused.
+    const two = await api.visionSaveJob({ ...job, bin: { ...job.bin!, points: job.bin!.points.slice(0, 2) } });
+    expect(two.bin?.fit).toBeNull();
+    expect((await rejection(api.visionTeach(job.id, { x: 10, y: 10, width: 40, height: 40 }))).code).toBe("invalidArgument");
+    const plain = { ...job.parts[0], finder: { kind: "brightness" as const, brighter: true, threshold: 128 } };
+    expect((await rejection(api.visionSaveJob({ ...job, parts: [plain] }))).code).toBe("invalidArgument");
+    // Made again, the same job; a plain camera has no depth.
+    expect((await api.visionPractice(false, false, false, false, true)).id).toBe(job.id);
+    const flat = await api.visionPractice();
+    expect((await rejection(api.visionDepthPoint(flat.id, [10, 10]))).code).toBe("invalidArgument");
   });
 
   it("sample pictures for trying a detector are numbered by job", async () => {

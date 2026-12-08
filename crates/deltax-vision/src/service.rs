@@ -7,6 +7,7 @@
 
 use crate::belt;
 use crate::belt_speed;
+use crate::bin;
 use crate::calib;
 use crate::detect;
 use crate::external;
@@ -43,6 +44,8 @@ pub const SIM_CODES_CAMERA: &str = "sim:codes";
 pub const SIM_SHINY_CAMERA: &str = "sim:shiny";
 /// The practice camera over clear parts on a backlight.
 pub const SIM_CLEAR_CAMERA: &str = "sim:clear";
+/// The practice depth camera over a bin with a pile of boxes.
+pub const SIM_BIN_CAMERA: &str = "sim:bin";
 const FILE: &str = "vision.json";
 /// Name of the job [`VisionService::practice`] makes.
 pub const PRACTICE_JOB: &str = "Practice";
@@ -56,6 +59,14 @@ pub const CODES_PRACTICE_JOB: &str = "Codes practice";
 /// and clear parts on a backlight.
 pub const GLOSSY_PRACTICE_JOB: &str = "Glossy practice";
 pub const CLEAR_PRACTICE_JOB: &str = "Clear practice";
+/// The job made by "Try picking from a bin": the boxes of the practice bin.
+pub const BIN_PRACTICE_JOB: &str = "Bin practice";
+
+/// True for depth cameras: the practice bin, a 16-bit depth picture file (`depth:<path>`)
+/// and a 3D camera's own program answering the Delta X 3D API (`3d:<address>`).
+pub fn is_depth_camera(camera: &str) -> bool {
+    camera == SIM_BIN_CAMERA || camera.starts_with("depth:") || camera.starts_with("3d:")
+}
 
 /// True for the ids of industrial cameras (GigE Vision, USB3 Vision).
 pub fn is_industrial(camera: &str) -> bool {
@@ -134,6 +145,8 @@ struct Shot {
     captured_ms: u64,
     /// When, on tokio's clock (the devices' clock).
     at: tokio::time::Instant,
+    /// What a depth camera measured; `frame` is it drawn to look at.
+    depth: Option<Arc<bin::DepthMap>>,
 }
 
 /// One picture taken for a program.
@@ -170,6 +183,8 @@ pub struct VisionService {
     codes: Scene,
     glossy: Scene,
     clear: Scene,
+    /// The practice bin, emptied as a program picks from it.
+    pile: Mutex<bin::Pile>,
     /// When the practice belt started.
     belt_started: tokio::time::Instant,
     belt_drive: Mutex<Option<BeltDrive>>,
@@ -208,6 +223,7 @@ impl VisionService {
             codes: Scene::codes(),
             glossy: Scene::glossy(),
             clear: Scene::clear(),
+            pile: Mutex::new(bin::Pile::practice()),
             belt_started: tokio::time::Instant::now(),
             belt_drive: Mutex::new(None),
             practice_board: std::sync::atomic::AtomicBool::new(false),
@@ -734,6 +750,7 @@ impl VisionService {
         if let Some(belt) = &job.belt {
             check_pictures(belt.pictures, job.camera.as_deref())?;
         }
+        check_bin(&mut job)?;
         let mut seen = Vec::new();
         let mut classes = Vec::new();
         if let Some(Detector::External(detector)) = &mut job.detector {
@@ -806,6 +823,32 @@ impl VisionService {
                     part.finder = Finder::Shape {
                         min_score: min_score.clamp(0.3, 0.99),
                     };
+                }
+                (Finder::Top, false) => {
+                    let Some([w, l]) = part.size_mm.filter(|[w, l]| *w > 0.0 && *l > 0.0) else {
+                        return Err(Error::invalid(format!(
+                            "Part \"{}\" is found on top of a pile: give the size of its top in mm.",
+                            part.name
+                        )));
+                    };
+                    if job.bin.is_none() {
+                        return Err(Error::invalid(format!(
+                            "Part \"{}\" is found on top of a pile, but the job has no bin.",
+                            part.name
+                        )));
+                    }
+                    let (w, l) = (w.min(l), w.max(l));
+                    part.size_mm = Some([w, l]);
+                    part.width = w;
+                    part.length = l;
+                    part.tolerance = part.tolerance.clamp(0.02, 0.95);
+                    continue;
+                }
+                (_, false) if job.bin.is_some() => {
+                    return Err(Error::invalid(format!(
+                        "Part \"{}\": the parts of a bin job are found on top of the pile, by the size of their top.",
+                        part.name
+                    )));
                 }
                 (Finder::Code { .. }, false) => {
                     // A code is read whatever its size.
@@ -1018,7 +1061,10 @@ impl VisionService {
             took_ms,
             sharpness: shot.frame.sharpness(),
             clipped: shot.frame.clipped(),
-            calibrated: fit.is_some(),
+            calibrated: match &job.bin {
+                Some(pick) => pick.fit.is_some(),
+                None => fit.is_some(),
+            },
             captured_ms: shot.captured_ms,
             belt: None,
             problem,
@@ -1057,6 +1103,12 @@ impl VisionService {
         if found.detector.is_some() {
             return Err(Error::invalid(format!(
                 "The parts of vision job \"{}\" are found by its external detector: add a part for each type the detector reports instead of drawing a sample.",
+                found.name
+            )));
+        }
+        if found.bin.is_some() {
+            return Err(Error::invalid(format!(
+                "The parts of vision job \"{}\" are in a bin: give the size of a part's top in step Parts instead of drawing a sample.",
                 found.name
             )));
         }
@@ -1232,6 +1284,7 @@ impl VisionService {
                     captured_ms: now_ms().saturating_sub(ago),
                     at: hi,
                     frame: belt::render(&self.scene, run, tool),
+                    depth: None,
                 })
             })
             .collect()
@@ -1245,17 +1298,22 @@ impl VisionService {
             captured_ms: now_ms().saturating_sub(ago.as_millis() as u64),
             at: tokio::time::Instant::from_std(taken.at),
             frame: taken.frame,
+            depth: None,
         })
     }
 
     fn sighting(&self, job: VisionJob, camera: &str, shot: &Shot) -> Result<Sighting> {
-        let fit = self.fit_for(camera, &shot.frame).ok_or_else(|| {
-            Error::invalid(format!(
-                "The camera of vision job \"{}\" is not calibrated, so it cannot give robot positions. Open Vision, step Calibration.",
-                job.name
-            ))
-        })?;
-        let (all, _) = self.locate(shot, &job, Some(&fit), true)?;
+        // A bin job has the depth camera's own calibration (checked by `locate`).
+        let fit = match &job.bin {
+            Some(_) => None,
+            None => Some(self.fit_for(camera, &shot.frame).ok_or_else(|| {
+                Error::invalid(format!(
+                    "The camera of vision job \"{}\" is not calibrated, so it cannot give robot positions. Open Vision, step Calibration.",
+                    job.name
+                ))
+            })?),
+        };
+        let (all, _) = self.locate(shot, &job, fit.as_ref(), true)?;
         let unclear = all.iter().filter(|f| f.unclear.is_some()).count() as u32;
         let mut parts: Vec<FoundPart> = all.into_iter().filter(|f| f.unclear.is_none()).collect();
         let key = |f: &FoundPart| -> f64 {
@@ -1265,6 +1323,7 @@ impl VisionService {
                 PickOrder::ByX => x,
                 PickOrder::ByY => y,
                 PickOrder::Largest => -(f.width * f.length),
+                PickOrder::Highest => -f.z.unwrap_or(0.0),
                 PickOrder::FirstToLeave => match &job.belt {
                     // Furthest along the belt first.
                     Some(belt) if belt.velocity[0].hypot(belt.velocity[1]) > 0.0 => {
@@ -1279,18 +1338,25 @@ impl VisionService {
         if let (Some(max), None) = (job.output.max_parts, &job.belt) {
             parts.truncate(max as usize);
         }
-        let window = detect::Window::of(
-            &shot.frame,
-            job.region.as_ref(),
-            detect::job_scale(&shot.frame, &job),
-        );
-        let corner = |u: u32, v: u32| fit.apply([u as f64, v as f64]);
-        let view = [
-            corner(window.x0, window.y0),
-            corner(window.x1, window.y0),
-            corner(window.x1, window.y1),
-            corner(window.x0, window.y1),
-        ];
+        let view = match (&job.bin, &fit) {
+            (_, Some(fit)) => {
+                let window = detect::Window::of(
+                    &shot.frame,
+                    job.region.as_ref(),
+                    detect::job_scale(&shot.frame, &job),
+                );
+                let corner = |u: u32, v: u32| fit.apply([u as f64, v as f64]);
+                [
+                    corner(window.x0, window.y0),
+                    corner(window.x1, window.y0),
+                    corner(window.x1, window.y1),
+                    corner(window.x0, window.y1),
+                ]
+            }
+            // The inside of the bin.
+            (Some(pick), None) => bin_corners(pick),
+            (None, None) => unreachable!("a job without a bin has a calibration here"),
+        };
         let detection = Detection {
             list: job.output.list.clone(),
             job: job.id.clone(),
@@ -1381,6 +1447,7 @@ impl VisionService {
             belt: None,
             detector: None,
             light: Default::default(),
+            bin: None,
         };
         if belt {
             job.belt = Some(Belt {
@@ -1691,6 +1758,70 @@ impl VisionService {
         Ok(glossy)
     }
 
+    /// The bin practice: the practice bin filled again, its boxes found on top of the pile
+    /// by the size of their top, the depth camera calibrated on four points of the bin's rim.
+    pub fn practice_bin(&self) -> Result<VisionJob> {
+        let pile = bin::Pile::practice();
+        let mut pick = pile.bin.clone();
+        pick.points = pile.touch_points();
+        let [l, w, _] = bin::PILE_PART;
+        let job = VisionJob {
+            id: self.job(BIN_PRACTICE_JOB).map(|j| j.id).unwrap_or_default(),
+            name: BIN_PRACTICE_JOB.to_string(),
+            camera: Some(SIM_BIN_CAMERA.to_string()),
+            image_size: Some([pile.width, pile.height]),
+            output: JobOutput {
+                list: "Bin".to_string(),
+                order: PickOrder::Highest,
+                max_parts: None,
+            },
+            parts: vec![VisionPart {
+                id: 1,
+                name: "Box".to_string(),
+                color: "#f59e0b".to_string(),
+                finder: Finder::Top,
+                width: w,
+                length: l,
+                tolerance: 0.2,
+                size_mm: Some([w, l]),
+                enabled: true,
+                ..VisionPart::default()
+            }],
+            bin: Some(pick),
+            ..VisionJob::default()
+        };
+        *self.pile.lock() = pile;
+        self.save_job(job)
+    }
+
+    /// The practice bin as it is now (tests compare what is found with it).
+    pub fn practice_pile(&self) -> bin::Pile {
+        self.pile.lock().clone()
+    }
+
+    /// Take the highest box of the practice bin under robot (x, y), as a tool picks it.
+    pub fn practice_bin_take(&self, x: f64, y: f64) -> Option<bin::PileBox> {
+        self.pile.lock().take(x, y)
+    }
+
+    /// Where the job's depth camera sees pixel `pixel` of its last picture, camera mm: a
+    /// point to touch with the tool to calibrate it.
+    pub fn depth_point(&self, job: &str, pixel: [f64; 2]) -> Result<[f64; 3]> {
+        let job = self.job(job)?;
+        let camera = job.camera.clone().unwrap_or_default();
+        let last = self.last.lock().get(&camera).cloned();
+        let shot = match last {
+            Some(shot) if shot.depth.is_some() => shot,
+            _ => self.shoot(&job.name, None)?.2,
+        };
+        let depth = shot.depth.as_ref().ok_or_else(|| {
+            Error::invalid(format!("Vision job \"{}\" has no depth camera.", job.name))
+        })?;
+        depth.point(pixel[0], pixel[1]).ok_or_else(|| {
+            Error::invalid("The depth camera measured nothing there: choose a point it sees (not black on the picture).")
+        })
+    }
+
     fn shoot(&self, job: &str, tool: Option<[f64; 2]>) -> Result<(VisionJob, String, Arc<Shot>)> {
         let mut job = self.job(job)?;
         let camera = job
@@ -1737,7 +1868,12 @@ impl VisionService {
             self.last.lock().insert(camera.clone(), shot.clone());
             return Ok((job, camera, shot));
         }
-        let frame = self.capture(&camera, tool, before)?;
+        let (frame, depth) = if is_depth_camera(&camera) {
+            let depth = self.depth_picture(&camera, &job)?;
+            (depth.picture(), Some(Arc::new(depth)))
+        } else {
+            (self.capture(&camera, tool, before)?, None)
+        };
         let at = if camera == SIM_BELT_CAMERA || self.virtual_camera(&camera).is_some() {
             before
         } else {
@@ -1748,6 +1884,7 @@ impl VisionService {
             captured_ms: now_ms(),
             at,
             frame,
+            depth,
         });
         self.last.lock().insert(camera.clone(), shot.clone());
         if job.image_size.is_none() {
@@ -1760,6 +1897,56 @@ impl VisionService {
             }
         }
         Ok((job, camera, shot))
+    }
+
+    /// A depth camera's picture: the practice bin, a depth picture file (with the job's
+    /// lens), or a 3D camera's program asked over HTTP (`GET <address>/depth`).
+    fn depth_picture(&self, camera: &str, job: &VisionJob) -> Result<bin::DepthMap> {
+        if camera == SIM_BIN_CAMERA {
+            return Ok(self.pile.lock().render());
+        }
+        if let Some(path) = camera.strip_prefix("depth:") {
+            let lens = job.bin.as_ref().and_then(|b| b.lens.clone()).ok_or_else(|| {
+                Error::invalid(format!(
+                    "Vision job \"{}\" reads a depth picture file: give the depth camera's lens (fx, fy, cx, cy) in step Parts, under Bin.",
+                    job.name
+                ))
+            })?;
+            let bytes = std::fs::read(path)
+                .map_err(|e| Error::not_found(format!("depth picture {path}: {e}")))?;
+            return bin::DepthMap::decode_png(&bytes, lens);
+        }
+        if let Some(address) = camera.strip_prefix("3d:") {
+            let url = crate::http::Url::parse(address.trim())
+                .map_err(|why| Error::invalid(format!("The 3D camera's address {why}.")))?;
+            let answer = crate::http::request(
+                &url,
+                "GET",
+                "/depth",
+                None,
+                std::time::Duration::from_secs(5),
+            )
+            .and_then(|answer| {
+                if answer.status == 200 {
+                    Ok(answer)
+                } else {
+                    Err(crate::http::Failure::Connect(format!("it answered HTTP {}", answer.status)))
+                }
+            })
+            .map_err(|failure| {
+                Error::new(
+                    ErrorCode::NotConnected,
+                    format!(
+                        "The 3D camera's program at {url} does not answer: {failure}. Start it (it answers GET /depth, the Delta X 3D API)."
+                    ),
+                )
+            })?;
+            let value: serde_json::Value = serde_json::from_slice(&answer.body).map_err(|_| {
+                Error::invalid("The 3D camera's program did not answer with JSON (Delta X 3D API).")
+            })?;
+            return bin::DepthMap::from_api(&value);
+        }
+        Err(Error::invalid(format!("{camera} is not a depth camera")))
     }
 
     fn capture(
@@ -1912,6 +2099,21 @@ impl VisionService {
         fit: Option<&calib::Mapping>,
         for_program: bool,
     ) -> Result<(Vec<FoundPart>, Vec<IgnoredObject>)> {
+        if let Some(pick) = &job.bin {
+            let depth = shot.depth.as_ref().ok_or_else(|| {
+                Error::invalid(format!(
+                    "Vision job \"{}\" picks from a bin: choose a depth camera for it in step Image.",
+                    job.name
+                ))
+            })?;
+            let fit = pick.fit.as_ref().ok_or_else(|| {
+                Error::invalid(format!(
+                    "The depth camera of vision job \"{}\" is not calibrated: touch three points or more with the tool in step Calibration.",
+                    job.name
+                ))
+            })?;
+            return Ok((bin::find(depth, pick, fit, &job.parts), Vec::new()));
+        }
         let (found, ignored) = match &job.detector {
             None => (detect::find(&shot.frame, job, fit), Vec::new()),
             Some(Detector::External(detector)) => {
@@ -2058,6 +2260,79 @@ fn now_ms() -> u64 {
 }
 
 /// `found` with robot coordinates when there is a calibration.
+/// The four inner corners of a bin, robot mm, in order around it.
+fn bin_corners(pick: &BinPick) -> [[f64; 2]; 4] {
+    let (s, c) = pick.angle.to_radians().sin_cos();
+    let (hl, hw) = (pick.length / 2.0, pick.width / 2.0);
+    let at = |a: f64, w: f64| [pick.x + a * c - w * s, pick.y + a * s + w * c];
+    [at(-hl, -hw), at(hl, -hw), at(hl, hw), at(-hl, hw)]
+}
+
+/// Refuse a bin that cannot be, and fit the depth camera's place from the points touched.
+fn check_bin(job: &mut VisionJob) -> Result<()> {
+    let Some(pick) = job.bin.as_mut() else {
+        return Ok(());
+    };
+    if job.detector.is_some() || job.belt.is_some() {
+        return Err(Error::invalid(
+            "A bin job finds its parts on the depth picture itself: it has no external detector and no belt.",
+        ));
+    }
+    if let Some(camera) = job.camera.as_deref().filter(|c| !c.is_empty()) {
+        if !is_depth_camera(camera) {
+            return Err(Error::invalid(
+                "Picking from a bin needs a depth camera: the practice bin, a depth picture file or a 3D camera (step Image).",
+            ));
+        }
+        if camera.starts_with("depth:") && pick.lens.is_none() {
+            return Err(Error::invalid(
+                "A depth picture file needs the depth camera's lens: fx, fy, cx and cy (pixels) and the mm in one unit.",
+            ));
+        }
+    }
+    let numbers = [
+        pick.x,
+        pick.y,
+        pick.width,
+        pick.length,
+        pick.angle,
+        pick.floor_z,
+        pick.top_z,
+        pick.tool_radius,
+        pick.clearance,
+        pick.step,
+    ];
+    if numbers.iter().any(|v| !v.is_finite()) {
+        return Err(Error::invalid(
+            "Every size of the bin and the tool is a number.",
+        ));
+    }
+    if pick.width <= 0.0 || pick.length <= 0.0 {
+        return Err(Error::invalid(
+            "Give the inside of the bin: its width and length, more than 0 mm.",
+        ));
+    }
+    if pick.top_z <= pick.floor_z {
+        return Err(Error::invalid(
+            "The top of the bin's walls is above its floor: give a higher Z for the top.",
+        ));
+    }
+    if pick.tool_radius < 0.0 || pick.clearance < 0.0 || pick.step <= 0.0 {
+        return Err(Error::invalid(
+            "The tool's radius and its clearance are 0 mm or more, and the height step between parts more than 0 mm.",
+        ));
+    }
+    if let Some(lens) = &pick.lens {
+        bin::DepthMap::new(1, 1, vec![0.0], lens.clone())?;
+    }
+    pick.fit = if pick.points.len() >= 3 {
+        Some(bin::fit(&pick.points)?)
+    } else {
+        None
+    };
+    Ok(())
+}
+
 fn in_robot_mm(mut found: Vec<FoundPart>, fit: Option<&calib::Mapping>) -> Vec<FoundPart> {
     let Some(m) = fit else {
         return found;

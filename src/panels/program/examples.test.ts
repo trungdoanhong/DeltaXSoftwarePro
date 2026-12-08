@@ -5,7 +5,7 @@ import { ToyRunner, type RunnerHost } from "../../api/mock/programs/runner";
 import { mockDetect, visionMock } from "../../api/mock/vision";
 import { SCENE_ITEMS } from "../../api/mock/vision/scene";
 import { program } from "../../i18n/program";
-import { EXAMPLES, exampleSource, pickPositions, vacuumLines, visionBeltExample, visionExample, type ExampleRobot } from "./examples";
+import { EXAMPLES, exampleSource, pickPositions, vacuumLines, visionBeltExample, visionBinExample, visionExample, type ExampleRobot } from "./examples";
 import { deviceUse } from "./runGate";
 
 const languages = ["en", "vi"] as const;
@@ -383,5 +383,60 @@ describe("the pick-from-a-moving-belt example", () => {
     expect(source).toContain("#From = 80");
     expect(source).toContain('waitForPart("P", "Y", #From, #To)');
     expect(validateGScript(source).diagnostics).toEqual([]);
+  });
+});
+
+describe("the pick-from-a-bin example", () => {
+  /** A camera over a bin of three boxes: each picture gives the highest one left, then none. */
+  function binCamera() {
+    const tops = [
+      { x: 12, y: -8, z: -355 },
+      { x: -30, y: 20, z: -370 },
+      { x: 40, y: 35, z: -385 },
+    ];
+    let pictures = 0;
+    const camera: Partial<RunnerHost> = {
+      detect: async () => {
+        pictures++;
+        const top = tops.shift();
+        return {
+          job: "job-1", list: "Bin", frameId: pictures, capturedMs: Date.now(), unclear: top ? 0 : 1,
+          parts: top
+            ? [{ part: 1, name: "Box", u: 0, v: 0, width: 100, length: 160, angle: 0, score: 1, unclear: null, x: top.x, y: top.y, z: top.z, widthMm: 25, lengthMm: 40, angleRobot: 0 }]
+            : [],
+        };
+      },
+    };
+    return camera;
+  }
+
+  it("stops before it takes a picture or sends anything until the positions are checked", async () => {
+    for (const lang of languages) {
+      const source = visionBinExample(translator(lang), robot, { job: "Bin practice", list: "Bin", safeZ: -320 });
+      expect(validateGScript(source).diagnostics).toEqual([]);
+      const { result, sent } = await run(source, binCamera());
+      expect(result.outcome).toBe("failed");
+      expect(sent).toEqual([]);
+    }
+  });
+
+  it("takes a new picture for each part, comes down above its top, then onto it, and back over the walls", async () => {
+    const source = visionBinExample(translator("en"), robot, { job: "Bin practice", list: "Bin", safeZ: -320 })
+      .replace("#Checked = 0", "#Checked = 1")
+      .replaceAll("G04 P300", "G04 P0");
+    const { result, sent, vars } = await run(source, binCamera());
+    expect(result).toEqual({ outcome: "completed" });
+    expect(vars.get("Picked")).toEqual({ type: "number", value: 3 });
+    expect(sent.filter((text) => text === "M03")).toHaveLength(3);
+    // Over the first box, 20 mm above its top, onto it, then back up above the walls.
+    const over = sent.indexOf("G01 X12 Y-8");
+    expect(sent.slice(over, over + 5)).toEqual(["G01 X12 Y-8", "G01 Z-335", "G01 Z-355", "M03", "G01 Z-320"]);
+    // Every move sideways is made at the travel height.
+    let z = Number.NaN;
+    for (const text of sent) {
+      const down = /^G01 Z(-?[\d.]+)/.exec(text);
+      if (down) z = Number(down[1]);
+      if (/^G01 X/.test(text)) expect(z).toBe(-320);
+    }
   });
 });

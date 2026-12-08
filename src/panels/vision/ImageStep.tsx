@@ -1,14 +1,17 @@
 // Step 1 — Image: which camera, how good its picture is, and where on it to look.
 // OWNER: ui-vision.
 import { IconRefresh } from "@tabler/icons-react";
+import { useState } from "react";
 import { api } from "../../api";
 import type { CameraInfo, CameraSettings, Light, VisionFrame, VisionJob } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { CommitNumber } from "./fields";
-import { standIns } from "./model";
+import { isDepthCamera, standIns, withCamera } from "./model";
 
 const FILE = "__file__";
+const DEPTH_FILE = "__depth__";
+const DEPTH_API = "__3d__";
 const PICTURES = ["png", "jpg", "jpeg", "bmp"];
 
 interface Props {
@@ -64,14 +67,25 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   const practiceLight = job.camera === "sim:shiny" || job.camera === "sim:clear";
   const hdrAllowed = practiceLight || (industrial && settings?.exposureUs != null);
 
+  // The address of a 3D camera being typed (Delta X 3D API), or null.
+  const [address, setAddress] = useState<string | null>(null);
+  const depth = isDepthCamera(job.camera);
   const choose = async (value: string) => {
-    if (value !== FILE) return saveJob({ ...job, camera: value || null, region: null });
+    setAddress(null);
+    if (value === DEPTH_API) return setAddress(job.camera?.startsWith("3d:") ? job.camera.slice(3) : "http://");
+    if (value !== FILE && value !== DEPTH_FILE) return saveJob(withCamera(job, value || null));
     try {
-      const [path] = await api.pickFiles({ extensions: PICTURES });
-      if (path) saveJob({ ...job, camera: `file:${path}`, region: null });
+      const [path] = await api.pickFiles({ extensions: value === FILE ? PICTURES : ["png"] });
+      if (path) saveJob(withCamera(job, `${value === FILE ? "file" : "depth"}:${path}`));
     } catch (e) {
       ui.toastError(e);
     }
+  };
+  const useAddress = () => {
+    const url = address?.trim() ?? "";
+    if (!/^https?:\/\/./.test(url)) return;
+    saveJob(withCamera(job, `3d:${url}`));
+    setAddress(null);
   };
 
   const region = job.region;
@@ -87,8 +101,10 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
                 {label(c)}
               </option>
             ))}
-            {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file|gige|u3v):/, "")}</option> : null}
+            {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file|gige|u3v|depth|3d):/, "")}</option> : null}
             <option value={FILE}>{t("vision.image.file")}</option>
+            <option value={DEPTH_FILE}>{t("vision.image.depthFile")}</option>
+            <option value={DEPTH_API}>{t("vision.image.depthApi")}</option>
           </select>
           <button
             type="button"
@@ -104,6 +120,36 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
         </div>
         {searching ? <p className="vis-note">{t("vision.image.searching")}</p> : null}
       </div>
+
+      {address !== null ? (
+        <form
+          className="field"
+          onSubmit={(e) => {
+            e.preventDefault();
+            useAddress();
+          }}
+        >
+          <label htmlFor="vis-3d-address">{t("vision.image.depthApi.address")}</label>
+          <div className="row">
+            <input
+              id="vis-3d-address"
+              className="input grow mono"
+              value={address}
+              spellCheck={false}
+              autoFocus
+              onChange={(e) => setAddress(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setAddress(null);
+              }}
+            />
+            <button type="submit" className="btn sm primary" disabled={!/^https?:\/\/./.test(address.trim())}>
+              {t("vision.image.depthApi.use")}
+            </button>
+          </div>
+          <p className="vis-note">{t("vision.image.depthApi.hint")}</p>
+        </form>
+      ) : null}
+      {depth ? <p className="vis-note">{t("vision.image.depth.hint")}</p> : null}
 
       {instead && camera ? (
         <div className="field">
@@ -184,7 +230,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
       {frame && frame.sharpness < 12 ? <p className="vis-note warn">{t("vision.image.sharpness.low")}</p> : null}
       {frame && frame.clipped > 3 ? <p className="vis-note warn">{t("vision.image.clipped.high")}</p> : null}
 
-      {job.camera ? (
+      {job.camera && !depth ? (
         <div className="field">
           <span className="label">{t("vision.image.light")}</span>
           <label className="row small" title={t("vision.image.light.glare.hint")}>

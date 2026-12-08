@@ -354,6 +354,7 @@ mod tests {
             belt: None,
             detector: None,
             light: Default::default(),
+            bin: None,
         }
     }
 

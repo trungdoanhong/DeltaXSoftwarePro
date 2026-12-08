@@ -376,6 +376,59 @@ export function visionBeltExample(
   ].join("\n");
 }
 
+/**
+ * Pick parts out of a bin that a Vision job sees with a depth camera. The pile changes with
+ * each pick, so each part is taken from a new picture: the highest the tool can reach. The
+ * tool comes down above the part's top, then onto it, and goes back up above the walls.
+ */
+export function visionBinExample(t: Translate, robot: ExampleRobot | null, source: VisionSource & { safeZ: number }): string {
+  const vacuum = vacuumLines(robot?.tools ?? []);
+  const radius = robot?.workspace?.radius ?? 0;
+  const list = source.list;
+  return [
+    `; ${t("program.example.visionBin.c1")}`,
+    `; ${t("program.example.visionBin.c2", { job: source.job })}`,
+    `; ${t("program.example.vision.c3")}`,
+    `; ${t("program.example.vision.c4")}`,
+    "#Checked = 0",
+    "",
+    line("#Place.X = 0", t("program.example.visionBin.place")),
+    `#Place.Y = ${-Math.round((radius * 0.8) / 5) * 5}`,
+    line(`#SafeZ = ${source.safeZ}`, t("program.example.visionBin.safeZ")),
+    line("#Above = 20", t("program.example.visionBin.above")),
+    line("#Speed = 100", t("program.example.pick.speed")),
+    "",
+    `assert(#Checked == 1, "${t("program.example.pick.assert")}")`,
+    "",
+    line("G28", t("program.example.pick.home")),
+    line("G01 Z[#SafeZ] F[#Speed]", t("program.example.move.up")),
+    "#Picked = 0",
+    "#Left = 1",
+    "WHILE #Left == 1",
+    `    ; ${t("program.example.visionBin.look")}`,
+    `    detect("${source.job}", "${list}")`,
+    `    readDetection("${list}", 0, "P")`,
+    "    IF #VisionItems.P.Found == 1",
+    line("        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", t("program.example.move.over")),
+    line("        G01 Z[#VisionItems.P.Z + #Above]", t("program.example.visionBin.overTop")),
+    line("        G01 Z[#VisionItems.P.Z]", t("program.example.visionBin.onTop")),
+    `        ${line(vacuum.on, t("program.example.pick.on"))}`,
+    line("        G04 P300", t("program.example.move.wait", { ms: 300 })),
+    line("        G01 Z[#SafeZ]", t("program.example.visionBin.up")),
+    `        ; ${t("program.example.pick.place")}`,
+    line("        G01 X[#Place.X] Y[#Place.Y]", t("program.example.move.toPlace")),
+    `        ${line(vacuum.off, t("program.example.pick.off"))}`,
+    "        #Picked = #Picked + 1",
+    "    ELSE",
+    `        ${line("#Left = 0", t("program.example.visionBin.none"))}`,
+    "    ENDIF",
+    "ENDWHILE",
+    "",
+    `logMessage("${t("program.example.visionBin.done")}")`,
+    "",
+  ].join("\n");
+}
+
 /** The text of an example, with comments in the current language, written for `robot`. */
 export function exampleSource(id: ExampleId, t: Translate, robot: ExampleRobot | null = null): string {
   if (id === "count") return countExample(t);

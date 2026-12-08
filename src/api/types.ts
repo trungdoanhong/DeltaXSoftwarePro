@@ -1124,7 +1124,9 @@ export type Finder =
   /** A printed code of one of `kinds`, read with its text, turned any way. Size and tolerance are not used. */
   | { kind: "code"; kinds: CodeKind[] }
   /** Found by the job's external detector: the objects it reports with this type (its class number). */
-  | { kind: "external"; type: number };
+  | { kind: "external"; type: number }
+  /** On top of the pile in a bin, by the size of its top (`sizeMm`, `tolerance`): a job with a `bin`. */
+  | { kind: "top" };
 
 /** The printed codes a job can read. `ean13` also reads UPC-A codes when `upcA` is not asked for. */
 export type CodeKind = "qr" | "dataMatrix" | "code128" | "ean13" | "upcA" | "code39";
@@ -1240,7 +1242,7 @@ export interface VisionRegion {
   height: number;
 }
 
-export type PickOrder = "nearestRobot" | "byX" | "byY" | "largest" | "firstToLeave";
+export type PickOrder = "nearestRobot" | "byX" | "byY" | "largest" | "highest" | "firstToLeave";
 
 export interface JobOutput {
   /** Programs read `#VisionLists.<list>`. */
@@ -1264,6 +1266,54 @@ export interface VisionJob {
   detector?: Detector | null;
   /** How the parts are lit; absent = plain light. */
   light?: Light;
+  /** The parts lie in a bin, seen by a depth camera; its parts are found on top of the pile. */
+  bin?: BinPick | null;
+}
+
+/** Picking from a bin with a depth camera, robot mm. */
+export interface BinPick {
+  /** The inside of the bin: its middle, size across (`width`) and along (`length`, in the direction `angle`). */
+  x: number;
+  y: number;
+  width: number;
+  length: number;
+  angle: number;
+  floorZ: number;
+  /** The top of its walls. */
+  topZ: number;
+  /** Radius of what goes into the bin around the pick point, and how far it keeps from walls and higher parts. */
+  toolRadius: number;
+  clearance: number;
+  /** A height difference this large separates two parts. */
+  step: number;
+  /** The lens of a depth picture file. */
+  lens: DepthLens | null;
+  /** Points touched with the tool to calibrate the depth camera. */
+  points: DepthPoint[];
+  /** Where the camera sits on the robot, fitted from `points` (three or more) when saved. */
+  fit: DepthFit | null;
+}
+
+export interface DepthLens {
+  fx: number;
+  fy: number;
+  cx: number;
+  cy: number;
+  mmPerUnit: number;
+}
+
+export interface DepthPoint {
+  /** The pixel it was seen at, and the camera point there, mm. */
+  pixel: [number, number];
+  camera: [number, number, number];
+  /** The tool's position when it touched it, robot mm. */
+  robot: [number, number, number];
+}
+
+export interface DepthFit {
+  rotation: [[number, number, number], [number, number, number], [number, number, number]];
+  translation: [number, number, number];
+  rmsMm: number;
 }
 
 /** How the parts of a job are lit. */
@@ -1328,7 +1378,7 @@ export type PictureTrigger =
   | { kind: "travel"; mm: number }
   | { kind: "line"; line: number; falling?: boolean; strobe?: number | null };
 
-export type Unclear = "tooBig" | "atEdge";
+export type Unclear = "tooBig" | "atEdge" | "covered" | "outOfReach";
 
 export interface FoundPart {
   part: number;
@@ -1355,6 +1405,8 @@ export interface FoundPart {
   /** Robot coordinates, mm; null while the camera is not calibrated. */
   x: number | null;
   y: number | null;
+  /** Robot Z of its top, mm: parts in a bin. */
+  z?: number | null;
   widthMm: number | null;
   lengthMm: number | null;
   angleRobot: number | null;

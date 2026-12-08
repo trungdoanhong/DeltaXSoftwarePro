@@ -218,6 +218,7 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "vision_teach",
     "vision_detect",
     "vision_practice",
+    "vision_depth_point",
     "vision_find_board",
     "vision_measure_belt",
     "vision_belt_position",
@@ -816,9 +817,12 @@ pub(crate) async fn dispatch(
             let checks: Option<bool> = arg(&mut raw, "checks")?;
             let codes: Option<bool> = arg(&mut raw, "codes")?;
             let shiny: Option<bool> = arg(&mut raw, "shiny")?;
+            let bin: Option<bool> = arg(&mut raw, "bin")?;
             let done: Result<VisionJob> = {
                 let belt = belt.unwrap_or(false);
-                if shiny.unwrap_or(false) {
+                if bin.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_bin(ORIGIN)).await
+                } else if shiny.unwrap_or(false) {
                     blocking(engine, move |e| e.vision_practice_shiny(ORIGIN)).await
                 } else if codes.unwrap_or(false) {
                     blocking(engine, move |e| e.vision_practice_codes(ORIGIN)).await
@@ -828,6 +832,13 @@ pub(crate) async fn dispatch(
                     blocking(engine, move |e| e.vision_practice(belt, ORIGIN)).await
                 }
             };
+            reply(done)
+        }
+        "vision_depth_point" => {
+            let job: String = arg(&mut raw, "job")?;
+            let pixel: [f64; 2] = arg(&mut raw, "pixel")?;
+            let done: Result<[f64; 3]> =
+                { blocking(engine, move |e| e.vision_depth_point(&job, pixel)).await };
             reply(done)
         }
         "vision_find_board" => {

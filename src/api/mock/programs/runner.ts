@@ -929,6 +929,8 @@ function detectionRow(part: FoundPart): VarValue {
       AngleKnown: num(part.angleRobot == null ? 0 : 1),
       A: num(part.angleRobot ?? 0),
       Ignored: num(0),
+      // A part found in a bin: the height of its top.
+      ...(part.z == null ? {} : { Z: num(part.z) }),
     },
   };
 }
