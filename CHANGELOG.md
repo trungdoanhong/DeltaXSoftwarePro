@@ -199,6 +199,18 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   after a failed command (was "held"), *main window* (was "workbench"); Add device shows
   short port names.
 
+### Fixed
+
+- **Delta X 3: jogging down right after Home.** A real Delta X 3 homes at about Z −291,
+  where the app's model of the arms already puts them past their angle limit; the first
+  moves down went, then the app refused the next one ("needs arm 1 at −37.0 degrees")
+  and the robot stayed put. A move that brings the arms closer to their limits is no
+  longer refused, as was already the case for the workspace heights. Not tried on the robot yet.
+- **Delta X 3: holding a jog button no longer judders.** With the cautious
+  motion Home sets (start and end speed 0), the robot came to rest after every 2 mm
+  segment. Held segments now start and end near the hold speed (at most 20 mm/s), and the
+  working values are put back when the button is let go. Tried on the simulator only.
+
 ## [1.0.0-beta.3] - 2026-12-07
 
 ### Added

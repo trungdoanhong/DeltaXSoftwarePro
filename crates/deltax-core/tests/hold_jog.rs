@@ -1,4 +1,4 @@
-//! Hold-to-jog on the Delta X 2 simulator: the robot moves gently and evenly while the
+//! Hold-to-jog on the Delta X 2 and Delta X 3 simulators: the robot moves gently and evenly while the
 //! button is held, and stops right after it is released.
 
 use async_trait::async_trait;
@@ -25,6 +25,14 @@ impl LinkOpener for KeepSims {
 /// A homed Delta X 2 at rest at X −60 Y 0 Z −280 that has run one move at 100 mm/s, so
 /// its working speed is known to be 100.
 async fn robot() -> (tempfile::TempDir, Arc<Engine>, Simulator, String) {
+    robot_of("delta-x-2", &["G28", "G01 Z-280 F100", "G01 X-60 Y0"]).await
+}
+
+/// A simulated `model` after `lines`, at rest.
+async fn robot_of(
+    model: &str,
+    lines: &[&str],
+) -> (tempfile::TempDir, Arc<Engine>, Simulator, String) {
     let dir = tempfile::tempdir().unwrap();
     let sims = Arc::new(KeepSims(Mutex::new(Vec::new())));
     let engine = Engine::with_links(
@@ -35,11 +43,11 @@ async fn robot() -> (tempfile::TempDir, Arc<Engine>, Simulator, String) {
     .await
     .unwrap();
     let robot = engine
-        .start_demo(Some("delta-x-2".into()), CommandOrigin::Manual)
+        .start_demo(Some(model.into()), CommandOrigin::Manual)
         .await
         .unwrap();
     let id = robot.config.id.clone();
-    for line in ["G28", "G01 Z-280 F100", "G01 X-60 Y0"] {
+    for line in lines {
         engine
             .send_command_wait(&id, line, CommandOrigin::Manual, None)
             .await
@@ -173,6 +181,56 @@ async fn a_hold_moves_evenly_and_stops_soon() {
             (x_of(&sim) + 60.0).abs() < 0.01,
             "from X {from:.1}, at X {:.1} after 0.7 s",
             x_of(&sim)
+        );
+    }
+}
+
+fn working_edges(engine: &Engine, id: &str) -> (Option<f64>, Option<f64>) {
+    let info = engine
+        .list_devices()
+        .into_iter()
+        .find(|d| d.config.id == id)
+        .unwrap();
+    let motion = info.state.robot.map(|r| r.motion).unwrap_or_default();
+    (motion.start_speed, motion.end_speed)
+}
+
+/// A Delta X 3 set up as Home sets it with cautious motion (`S0 E0`), whose move lines
+/// carry their start and end speed: the held segments start and end near the hold speed,
+/// so the tool keeps moving instead of coming to rest every segment (seen on a real robot
+/// on 2026-12-08), and the working edge speeds are put back after the hold.
+#[tokio::test(start_paused = true)]
+async fn a_delta_x_3_hold_does_not_judder() {
+    for delay in [0, 10] {
+        let (_dir, engine, sim, id) = robot_of(
+            "delta-x-3",
+            &[
+                "G28",
+                "G01 Z-330 F100",
+                "G01 X-60 Y0",
+                "M210 F100 A1000 J10000 S0 E0",
+            ],
+        )
+        .await;
+        assert_eq!(working_edges(&engine, &id), (Some(0.0), Some(0.0)));
+        sim.inject(Fault::DelayReplies { ms: delay });
+        let h = hold(&engine, &sim, &id, 20.0, 2_000).await;
+        println!(
+            "X3 replies +{delay} ms: {:.1} mm/s, slowest 100 ms {:.1} mm/s, {:.1} mm after release",
+            h.speed, h.slowest, h.after_release
+        );
+        assert!(h.speed > 17.0, "speed {:.2}", h.speed);
+        assert!(h.slowest > 15.0, "slowest 100 ms {:.2} mm/s", h.slowest);
+        assert!(
+            h.after_release <= 2.5,
+            "{:.2} mm after release",
+            h.after_release
+        );
+        assert_eq!(working_feed(&engine, &id), Some(100.0));
+        assert_eq!(
+            working_edges(&engine, &id),
+            (Some(0.0), Some(0.0)),
+            "the working edge speeds are back"
         );
     }
 }
