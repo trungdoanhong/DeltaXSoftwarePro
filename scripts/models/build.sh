@@ -40,10 +40,13 @@ fi
 rm -rf "$here/__pycache__"  # FreeCAD's Python writes one next to extract_step.py all the same
 
 echo "2/3 finding hidden parts"
+# only the parts the model keeps: one the config drops must not hide one that stays
+python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config, kept; raw = json.load(open(sys.argv[3])); print(json.dumps({**raw, "leaves": kept(load_config(sys.argv[2]), raw["leaves"])}))' \
+  "$here" "$config" "$work/$id.raw.json" > "$work/$id.kept.raw.json"
 moving=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config, moving_patterns; print("\n".join(moving_patterns(load_config(sys.argv[2]))))' "$here" "$config")
 # shellcheck disable=SC2086
 (IFS='
-'; "$blender" -b --python "$here/cull.py" -- "$work/$id.raw.json" "$work/$id.hidden.json" $moving) | grep -E 'hidden$|parts hidden'
+'; "$blender" -b --python "$here/cull.py" -- "$work/$id.kept.raw.json" "$work/$id.hidden.json" $moving) | grep -E 'hidden$|parts hidden'
 
 echo "3/3 building the model"
 python3 "$here/build_glb.py" "$config" "$work" "$repo/src/features/robot3d/models/$id.glb"

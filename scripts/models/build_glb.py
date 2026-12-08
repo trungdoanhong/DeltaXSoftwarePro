@@ -90,6 +90,21 @@ def matches(patterns, text):
     return any(re.search(p, text) for p in patterns)
 
 
+def kept(cfg, leaves):
+    """The parts the model is made of: those the config drops left out, and of a part the
+    assembly holds twice in the same place, one copy. cull.py sees only these, so a part left
+    out cannot hide one that stays."""
+    drop = cfg["parts"].get("drop", [])
+    out, seen = [], set()
+    for leaf in leaves:
+        key = (tuple(round(v, 1) for v in leaf["bb"]), sum(len(f["t"]) for f in leaf["faces"]))
+        if key in seen or matches(drop, name_of(leaf)):
+            continue
+        seen.add(key)
+        out.append(leaf)
+    return out
+
+
 class Frame:
     """CAD coordinates to robot coordinates."""
 
@@ -214,22 +229,12 @@ def main():
     if (work / f"{cfg['id']}.hidden.json").exists():
         hidden = set(load(work / f"{cfg['id']}.hidden.json"))
     frame = Frame(cfg)
-    # Some assemblies hold the same part twice in the same place: keep one.
-    leaves, seen, doubles = [], set(), 0
-    for leaf in raw["leaves"]:
-        key = (tuple(round(v, 1) for v in leaf["bb"]), sum(len(f["t"]) for f in leaf["faces"]))
-        if key in seen:
-            doubles += 1
-            continue
-        seen.add(key)
-        leaves.append(leaf)
+    leaves = kept(cfg, raw["leaves"])
 
     rules = cfg["parts"]
     elbow_balls, wrist_balls = [], []
     for leaf in leaves:
         name = name_of(leaf)
-        if matches(rules.get("drop", []), name):
-            continue
         at = ball_centre if cfg.get("ballFit") else centre
         if matches(rules["elbowBall"], name):
             elbow_balls.append(at(leaf, frame))
@@ -242,14 +247,11 @@ def main():
 
     groups = {}  # node name -> list of leaves
     kinds = {}  # node name -> (kind, extra)
-    dropped = doubles
+    dropped = len(raw["leaves"]) - len(leaves)
     loose = []  # parts that ride on the nearest rod (rod ends, pins)
     shaft_ends = {"top": [], "bottom": []}
     for leaf in leaves:
         name = name_of(leaf)
-        if matches(rules.get("drop", []), name):
-            dropped += 1
-            continue
         c = centre(leaf, frame)
         if matches(rules.get("shaftTop", []), name):
             shaft_ends["top"].append(c)

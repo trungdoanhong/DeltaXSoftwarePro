@@ -27,7 +27,9 @@ downloaded.
    colours and cuts it into triangles: finer on large curved parts, coarser on springs,
    pulley teeth and small hardware (the `extract` rules of the config).
 2. `cull.py` (Blender) casts rays from 200 directions and leaves out the parts that no ray
-   reaches (nuts inside a plate, pulleys inside the gearbox). Parts that move are kept.
+   reaches (nuts inside a plate, pulleys inside the gearbox). Parts that move are kept. It
+   sees only the parts the model keeps (`parts.drop` and exact doubles left out), so a
+   dropped copy cannot hide the part it overlaps.
 3. `build_glb.py` puts the parts in the robot's frame (mm, Z up, origin at the centre of the
    shoulder plane, arm 1 towards −Y), groups them into the bodies that move (base, three
    arms, six rods, springs, platform), measures the arm geometry and the arm angles of the
@@ -43,7 +45,8 @@ its parts are picked by number). Loose parts within `platformBelow` mm above the
 on the platform. The Delta X S also has `shaftUpper` and `shaftLower`, the two halves of
 the telescopic shaft of its fourth axis, and `shaftTop` / `shaftBottom`, its universal
 joints. `axisU` and `axisV` pick, among the parts below the platform, the wrist of the
-fifth and sixth axes (on the D800 file): they become their own bodies, which move with the
+fifth and sixth axes (on the D800 file, whose `Truc5_6` assembly is kept and whose loose
+second copy of the wrist is dropped; the D600 file has only a lone stepper there, dropped too): they become their own bodies, which move with the
 platform and are drawn only when the robot's **Axes** count includes them (the shaft goes
 with W). The build prints the measured geometry: check that `rf`, `re` and `e` match the
 profile, then run `npm test` (`rig.test.ts` checks that the rods stay joined in every pose).
