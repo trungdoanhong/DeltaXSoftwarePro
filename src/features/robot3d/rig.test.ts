@@ -129,6 +129,15 @@ describe("the robot models", () => {
         }
       });
 
+      it("carry the parts of a wrist axis with the platform", () => {
+        const place: Vec3 = [rig.platform0[0] - 70, rig.platform0[1] + 40, rig.platform0[2] - 30];
+        const posed = pose(rig, place)!;
+        for (const part of rig.axisParts ?? []) {
+          expect(["w", "u", "v"]).toContain(part.axis);
+          expect(posed.nodes.get(part.node)).toEqual(posed.nodes.get("platform"));
+        }
+      });
+
       it("cannot be posed out of reach", () => {
         expect(pose(rig, [0, 0, -2000])).toBeNull();
       });

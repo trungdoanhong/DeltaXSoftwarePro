@@ -129,6 +129,7 @@ fn fixture(ascii_only: bool) -> Vec<u8> {
     ini.var("project0.robot1.COM.ConnectOnStartup", "true", "bool");
     ini.var("project0.robot1.Model", "2", "int");
     ini.var("project0.robot1.DisplayName", "Máy gắp", "QString");
+    ini.var("project0.robot1.DOF", "1", "int");
     ini.var("project0.robot2.COM.Name", "COM9", "QString");
     ini.var("project0.robot3.COM.Name", "auto", "QString");
     ini.var("project0.robot3.COM.LastSerialPort", "COM7", "QString");
@@ -243,6 +244,8 @@ fn expected_devices() -> Vec<DeviceConfig> {
         tcp("192.168.1.20", 5000),
     );
     robot1.auto_connect = true;
+    // The legacy DOF choice 1: W only. Robots without one keep every axis of their model.
+    robot1.options.extra_axes = Some(1);
     vec![
         device(
             "robot0",
@@ -1316,6 +1319,7 @@ fn import_creates_the_expected_project_and_never_touches_the_source() {
     for name in [
         "robot0.COM.Name",
         "robot0.Model",
+        "robot1.DOF",
         "DisplayName",
         "Devices.Inventory",
     ] {

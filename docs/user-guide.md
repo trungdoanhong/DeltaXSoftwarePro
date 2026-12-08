@@ -118,6 +118,11 @@ and say why.
 - With the control panel selected you can use the keyboard: **← →** move X, **↑ ↓** move Y,
   **Page Up / Page Down** move Z. The keys do nothing while you are typing in a field.
 - Extra axes (W, U…) have their own buttons on models that have them.
+- **Axes** says how many axes this robot has fitted: 3 (X, Y, Z), then W, U and V in that
+  order, up to every axis of the model (6 on a Delta X S). The position, the jog buttons,
+  **Go to a position** and the 3D view then show only those. Each robot of the project
+  keeps its own choice. It sends nothing to the robot: an axis is enabled on the robot
+  itself. Until you choose, every axis of the model is shown.
 
 ### Tool
 
@@ -470,7 +475,8 @@ millimetres:
 
 With **3D** on (Delta X 2, Delta X 3 and the three sizes of Delta X S), the panel draws the
 robot itself in 3D instead of the two views: the base, the three arms, the six rods and the
-platform (on a Delta X S, also the shaft that turns its fourth axis), posed where the
+platform (on a Delta X S, also the shaft that turns its fourth axis and, on the D800, the
+wrist of its fifth and sixth, each drawn only when **Axes** counts it), posed where the
 robot is now and following it as it moves, inside the frame of its reach, with the taught
 points and a dot on the tool. Drag to turn the view, drag with the right button (or with
 Shift) to move it, use the wheel to zoom, and double-click or press **Front view** to look

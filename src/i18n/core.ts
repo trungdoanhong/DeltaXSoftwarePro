@@ -169,6 +169,10 @@ export const core: Dicts = {
     "control.jog.buttonHint": "{axis}: click for one step, hold to keep moving",
     "control.jog.step": "Step",
     "control.jog.feed": "Jog speed",
+    "control.axes": "Axes",
+    "control.axes.hint":
+      "How many axes this robot has fitted: the app shows only those, here and in 3D. Nothing is sent to the robot: an axis is enabled on the robot itself.",
+    "control.axes.option": "{count} axes: {axes}",
     "control.jog.hint":
       "Click for one step, hold to keep moving. With this panel selected, the keys work too: ← → for X, ↑ ↓ for Y, Page Up and Page Down for Z.",
 
@@ -513,6 +517,10 @@ export const core: Dicts = {
     "control.jog.buttonHint": "{axis}: bấm để đi một bước, giữ để chạy liên tục",
     "control.jog.step": "Bước",
     "control.jog.feed": "Tốc độ jog",
+    "control.axes": "Số trục",
+    "control.axes.hint":
+      "Robot này đang lắp bao nhiêu trục: app chỉ hiện những trục đó, ở đây và trên hình 3D. Không gửi gì tới robot: trục được bật trên chính robot.",
+    "control.axes.option": "{count} trục: {axes}",
     "control.jog.hint":
       "Bấm để đi một bước, giữ để chạy liên tục. Khi bảng này đang được chọn, có thể dùng phím: ← → cho trục X, ↑ ↓ cho trục Y, Page Up và Page Down cho trục Z.",
 

@@ -350,6 +350,11 @@ export interface DeviceOptions {
   workspace: Workspace | null;
   safeZ: number | null;
   endEffector: EndEffectorKind;
+  /**
+   * How many of the profile's extra axes (W, U, V, in that order) the robot has fitted: the
+   * app shows only those. Missing or null: all of them. Nothing is sent to the device.
+   */
+  extraAxes?: number | null;
   /** The signals of a PLC or an I/O module (kind `io`). Changed with `setDeviceSignals`. */
   signals?: SignalTable;
 }

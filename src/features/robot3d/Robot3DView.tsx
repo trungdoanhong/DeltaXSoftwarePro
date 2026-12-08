@@ -11,7 +11,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
-import type { RobotGeometry, Workspace } from "../../api/types";
+import type { Axis, RobotGeometry, Workspace } from "../../api/types";
 import { useT } from "../../i18n";
 import { modelUrl } from "./models";
 import { platformAt, pose, readRig, type DeltaRig, type Vec3 } from "./rig";
@@ -27,6 +27,8 @@ export interface Robot3DProps {
   /** The robot's reach; null when its profile gives none. */
   ws: Workspace | null;
   points: { name: string; point: { x: number; y: number; z: number } }[];
+  /** The axes the robot has fitted: the parts of the others (a wrist shaft, a wrist) are hidden. */
+  axes: readonly Axis[];
 }
 
 type Status = "loading" | "ready" | "noModel" | "noWebgl" | "failed";
@@ -64,6 +66,18 @@ function darkTheme(): boolean {
   return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 }
 
+/** Hide the parts of the axes the robot has not fitted: the shafts turn W, the others say. */
+function showFitted(robot: THREE.Object3D, rig: DeltaRig, axes: readonly Axis[]) {
+  const parts = [
+    ...(rig.shafts ?? []).flatMap((shaft) => [shaft.upper, shaft.lower].map((node) => ({ node, axis: "w" as Axis }))),
+    ...(rig.axisParts ?? []),
+  ];
+  for (const { node, axis } of parts) {
+    const object = robot.getObjectByName(node);
+    if (object) object.visible = axes.includes(axis);
+  }
+}
+
 /** Everything the drawing needs between React renders. */
 interface Stage {
   renderer: THREE.WebGLRenderer;
@@ -82,7 +96,7 @@ interface Stage {
   frame: () => void;
 }
 
-export default function Robot3DView({ profile, profileName, geometry, pos, ws, points }: Robot3DProps) {
+export default function Robot3DView({ profile, profileName, geometry, pos, ws, points, axes }: Robot3DProps) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -90,8 +104,8 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
   const [error, setError] = useState("");
   const [outside, setOutside] = useState(false);
   const [theme, setTheme] = useState(0);
-  const latest = useRef({ pos, geometry, outside: false, setOutside });
-  latest.current = { ...latest.current, pos, geometry, setOutside };
+  const latest = useRef({ pos, geometry, axes, outside: false, setOutside });
+  latest.current = { ...latest.current, pos, geometry, axes, setOutside };
 
   // ── the scene, once per model ──
   useEffect(() => {
@@ -269,11 +283,12 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
         const robot = gltf.scene.clone(true);
         const rig = readRig(gltf.scene.userData);
         if (!rig) throw new Error("the model has no arm rig");
+        // Every body the rig poses gets its matrix from the pose, not from position/rotation.
+        const posed = new Set(pose(rig, rig.platform0)?.nodes.keys() ?? []);
         robot.traverse((node) => {
-          if (node.name && (node.name === "platform" || rig.arms.some((a) => a.node === node.name) || rig.rods.some((r) => r.node === node.name) || rig.springs.some((x) => x.node === node.name))) {
-            node.matrixAutoUpdate = false;
-          }
+          if (node.name && posed.has(node.name)) node.matrixAutoUpdate = false;
         });
+        showFitted(robot, rig, latest.current.axes);
         s.robot = robot;
         s.rig = rig;
         s.shown = null;
@@ -307,6 +322,15 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
     // The labels' text follows the language through the effect below; the scene is per model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile]);
+
+  // ── the fitted axes: show the parts of those only ──
+  const axesKey = axes.join("");
+  useEffect(() => {
+    const s = stage.current;
+    if (!s?.robot || !s.rig) return;
+    showFitted(s.robot, s.rig, latest.current.axes);
+    s.wake();
+  }, [axesKey, status]);
 
   // ── the theme: redraw the helpers in its colours ──
   useEffect(() => {

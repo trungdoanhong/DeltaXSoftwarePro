@@ -558,7 +558,7 @@ impl Legacy {
                 || rest == "DisplayName"
                 || matches!(
                     (kind, rest),
-                    (DeviceKind::Robot, "Model")
+                    (DeviceKind::Robot, "Model" | "DOF")
                         | (DeviceKind::Conveyor, "ConveyorType")
                         | (DeviceKind::Encoder, "EncoderType")
                 );
@@ -666,7 +666,16 @@ impl Legacy {
                 profile: profile.to_string(),
                 link,
                 auto_connect: get("COM.ConnectOnStartup").is_some_and(is_true),
-                options: DeviceOptions::default(),
+                options: DeviceOptions {
+                    // The legacy "DOF" choice: how many of W, U, V the robot has (0–3).
+                    extra_axes: match kind {
+                        DeviceKind::Robot => get("DOF")
+                            .and_then(number_of)
+                            .map(|n| n.clamp(0.0, 3.0) as u8),
+                        _ => None,
+                    },
+                    ..DeviceOptions::default()
+                },
                 usb: None,
             });
         }

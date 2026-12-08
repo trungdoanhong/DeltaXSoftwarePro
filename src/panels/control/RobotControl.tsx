@@ -16,7 +16,10 @@ import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
 import { formatCoord, formatPlain, inRange } from "../../components/format";
 import { updateSettings } from "../../components/settings";
+import { api } from "../../api";
 import { useT } from "../../i18n";
+import { ui } from "../../store/ui";
+import { axisCounts, fittedAxes } from "./axes";
 import { JogPad } from "./JogPad";
 import { PointsSection } from "./PointsSection";
 import { GoToSection, IoSection, MotionSection, MotorsSection } from "./RobotSections";
@@ -49,6 +52,16 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   const positionReason = reason(readBlock(block));
   const readReason = reason(readBlock(ctlBlock));
 
+  // The axes the robot has fitted (the user's choice, W, U, V in that order): only those are
+  // shown. Changing it sends nothing to the robot.
+  const axes = fittedAxes(profile, device.config.options);
+  const shown = axes === profile.axes ? profile : { ...profile, axes };
+  const counts = axisCounts(profile);
+  const setAxisCount = (count: number) => {
+    const options = { ...device.config.options, extraAxes: count - counts[0] };
+    api.updateDevice({ ...device.config, options }).catch((e: unknown) => ui.toastError(e));
+  };
+
   // Jog step and feed: used at once, saved to the settings when they settle.
   const maxFeed = profile.motion?.max.feed ?? undefined;
   const [feed, setFeed] = useState<number | null>(settings.jog.feed);
@@ -66,8 +79,8 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   // Keyboard jogging: only while focus is inside this panel, never while typing. The keys are
   // heard on the whole panel (header included), which is an ancestor of this component.
   const rootRef = useRef<HTMLDivElement>(null);
-  const keys = useRef({ axes: profile.axes, blocked: moveBlock != null, jog });
-  keys.current = { axes: profile.axes, blocked: moveBlock != null, jog };
+  const keys = useRef({ axes, blocked: moveBlock != null, jog });
+  keys.current = { axes, blocked: moveBlock != null, jog };
   useEffect(() => {
     const panel = rootRef.current?.closest<HTMLElement>(".ctl");
     if (!panel) return;
@@ -110,7 +123,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
     <div className="ctl-robot" ref={rootRef}>
       <section className="ctl-position" aria-label={t("control.position")}>
         <div className="ctl-coords">
-          {profile.axes.map((axis) => {
+          {axes.map((axis) => {
             const value = robot.position?.[axis];
             return (
               <div key={axis} className="ctl-coord" data-known={value != null}>
@@ -166,7 +179,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
             ) : null}
           </div>
 
-          <JogPad axes={profile.axes} jog={jog} reason={moveReason} />
+          <JogPad axes={axes} jog={jog} reason={moveReason} />
           {jog.outOfReach ? (
             <p className="ctl-note ctl-reach" role="alert">
               {t("error.outOfWorkspace")}
@@ -206,6 +219,24 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
                 title={maxFeed != null ? t("control.rangeUpTo", { max: formatPlain(maxFeed) }) : undefined}
               />
             </div>
+            {counts.length > 1 ? (
+              <div className="ctl-field" title={t("control.axes.hint")}>
+                <span className="label">{t("control.axes")}</span>
+                <Segmented
+                  label={t("control.axes")}
+                  options={counts.map((count) => ({
+                    value: count,
+                    label: String(count),
+                    title: t("control.axes.option", {
+                      count,
+                      axes: fittedAxes(profile, { extraAxes: count - counts[0] }).join(" ").toUpperCase(),
+                    }),
+                  }))}
+                  value={axes.length}
+                  onChange={setAxisCount}
+                />
+              </div>
+            ) : null}
           </div>
           <p className="ctl-hint">
             <IconKeyboard size={14} aria-hidden />
@@ -222,7 +253,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         <PointsSection robot={robot} moveReason={moveReason} actions={actions} />
       </Collapsible>
       <Collapsible id={`${id}.goto`} title={t("control.goto.title")}>
-        <GoToSection profile={profile} robot={robot} reason={moveReason} actions={actions} />
+        <GoToSection profile={shown} robot={robot} reason={moveReason} actions={actions} />
       </Collapsible>
       {profile.motion ? (
         <Collapsible

@@ -610,6 +610,11 @@ pub struct DeviceOptions {
     /// Z the robot retracts to before long travels started by the app.
     pub safe_z: Option<f64>,
     pub end_effector: EndEffectorKind,
+    /// How many of the profile's extra axes (W, U, V, in that order) this robot has fitted:
+    /// the app shows only those. `None`: all of them. Nothing is sent to the device: a Delta
+    /// X S enables its axes with its own commands (`M60`–`M62`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_axes: Option<u8>,
     /// The signals of a PLC or an I/O module (`DeviceKind::Io`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signals: Option<SignalTable>,

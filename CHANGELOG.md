@@ -30,10 +30,16 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   off the part); the point turns with every part found. A new practice camera, **Practice
   shapes**, shows grey parts on a grey table to try it.
 - **Workspace view: the robot in 3D** (button **3D**, Delta X 2, Delta X 3 and the three
-  sizes of Delta X S, with the shaft of its fourth axis). The robot
+  sizes of Delta X S, with the shaft of its fourth axis and, on the D800, the wrist of its
+  fifth and sixth). The robot
   is drawn from its CAD, with its real arms, rods and platform, posed where it is now and
   moving with it, inside its reach and with the taught points. Drag to turn the view, wheel
   to zoom, double-click for the front view. It only draws: nothing is sent to a device.
+- **The axes a robot has** (Control panel, **Axes**: from 3 up to every axis of the model,
+  6 on a Delta X S). The position, the jog buttons, *Go to a position* and the 3D view show only
+  the axes the robot has fitted (W, then U, then V); each robot of the project keeps its
+  own. Nothing is sent to the robot. A project imported from Delta X Software keeps its
+  DOF choice.
 - **Workspace view: the cell** (button **Cell**). The view from above now also draws what
   is around the robot, in the robot's millimetres: the frame each camera sees, the belt
   and the way it runs, the pick window of the open program, the parts of the last picture

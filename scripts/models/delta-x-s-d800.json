@@ -1,5 +1,11 @@
 {
   "extends": "delta-x-s.json",
   "id": "delta-x-s-d800",
-  "f": 511.15
+  "f": 511.15,
+  "borrow": {
+    "_comment": "The D800 CAD has no gearbox covers. The D600's fit: same gearboxes, 37.5 mm further out (f 511.15 vs 380.58).",
+    "from": "delta-x-s-d600",
+    "parts": ["^GearBox Pulley(00[12])?$"],
+    "outward": 37.5
+  }
 }

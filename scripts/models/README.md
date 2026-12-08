@@ -8,13 +8,16 @@ scripts/models/build.sh scripts/models/delta-x-2.json "<path>/Delta X 2 robot.ST
 scripts/models/build.sh scripts/models/delta-x-3.json "<path>/Delta X 3 Preview (3).STEP"
 scripts/models/build.sh scripts/models/delta-x-s-d400.json "<path>/Delta X S V5 D400 v19 2026-08-10 172334.step"
 scripts/models/build.sh scripts/models/delta-x-s-d600.json "<path>/Delta X S V5 D600 v1 2026-09-10 144926.step"
-scripts/models/build.sh scripts/models/delta-x-s-d800.json "<path>/Delta X S V5 D800 v3 2026-08-12 083229.step"
+scripts/models/build.sh scripts/models/delta-x-s-d800.json "<path>/Delta X S V5 D800 v5 2026-08-10 172036.step"
 ```
 
 The Delta X S files are the company's assemblies on Google Drive (folder "Delta X S"). The
 three sizes are one robot with longer or shorter arms and base: they share
 `delta-x-s.json`, and each size's config (`"extends"`) gives only its id, its base size and
-where its file puts the robot.
+where its file puts the robot. Build the D600 before the D800, into the same work folder:
+the D800 file has no gearbox covers and borrows the D600's (`borrow`: the parts are copied
+from the D600's dump and moved `outward` mm along their arm, 37.5 mm for the D800's wider
+base; it runs before `cull.py`, so the covers hide what they cover).
 
 They need FreeCAD and Blender in `/Applications` and `python3` with numpy. Nothing is
 downloaded.
@@ -38,7 +41,10 @@ regular expressions on `<sub-assembly>/<part>`; the Delta X 3 file has no part n
 its parts are picked by number). Loose parts within `platformBelow` mm above the platform's joints, or lower, ride
 on the platform. The Delta X S also has `shaftUpper` and `shaftLower`, the two halves of
 the telescopic shaft of its fourth axis, and `shaftTop` / `shaftBottom`, its universal
-joints. The build prints the measured geometry: check that `rf`, `re` and `e` match the
+joints. `axisU` and `axisV` pick, among the parts below the platform, the wrist of the
+fifth and sixth axes (on the D800 file): they become their own bodies, which move with the
+platform and are drawn only when the robot's **Axes** count includes them (the shaft goes
+with W). The build prints the measured geometry: check that `rf`, `re` and `e` match the
 profile, then run `npm test` (`rig.test.ts` checks that the rods stay joined in every pose).
 
 Known differences: the Delta X 3 file puts the shoulders 89.5 mm from the centre (`f` 310),

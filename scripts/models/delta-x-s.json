@@ -91,6 +91,26 @@
       "^LM6LUU002$",
       "^inox_6mm _1$"
     ],
+    "axisV": [
+      "Axis 6 box",
+      "^Ga Truc 6$",
+      "^Truc5_6/Ga Truc 001$",
+      "GT2_60T_8_Truc",
+      "^Mat Bich Truc6$",
+      "^Truc5_6/Mat Bich Truc001$"
+    ],
+    "axisU": [
+      "Axis ?5",
+      "^Truc5_6/",
+      "Truc 5",
+      "Cam Bien Truc",
+      "Stepper 42x",
+      "Pully",
+      "GT2_20T",
+      "probe_4mm",
+      "Bearing 8_",
+      "6801ZZ"
+    ],
     "shaftTop": [
       "^Cardan 2$"
     ],

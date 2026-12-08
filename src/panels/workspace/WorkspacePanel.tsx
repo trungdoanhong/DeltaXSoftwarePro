@@ -50,6 +50,7 @@ import { useApp, useDevices, useProfile } from "../../store/app";
 import { programInsert } from "../../store/programInsert";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
+import { fittedAxes } from "../control/axes";
 import { controlBlock, deviceBlock, motionBlock } from "../control/guard";
 import { moveLine, nextPointName, taughtPoints, type TaughtPoint } from "../control/points";
 import { useDeviceActions } from "../control/useDeviceActions";
@@ -594,6 +595,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             pos={pos}
             ws={ws}
             points={points}
+            axes={profile ? fittedAxes(profile, device.config.options) : []}
           />
         </Suspense>
       ) : null}

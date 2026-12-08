@@ -54,6 +54,41 @@ def moving_patterns(cfg):
     return [p for k in keys for p in parts.get(k, [])]
 
 
+def borrow(cfg, work):
+    """Add to <id>.raw.json the parts its CAD leaves out, taken from a sibling's dump.
+
+    cfg["borrow"] = {"from": <id of a model dumped into the same work folder>, "parts":
+    [patterns], "outward": mm}. Both CADs must share one frame. Each part found is moved
+    "outward" mm away from the centre along the arm it sits by: a bigger size of a robot
+    keeps its gearboxes and only spreads them apart. Runs before cull.py, so the parts it
+    adds hide what they cover. Running it again replaces what it added before.
+    """
+    spec = cfg.get("borrow")
+    if not spec:
+        return 0
+    work = Path(work)
+    raw_path = work / f"{cfg['id']}.raw.json"
+    raw = load(raw_path)
+    leaves = [leaf for leaf in raw["leaves"] if not leaf["name"].startswith("borrowed:")]
+    frame = Frame(cfg)
+    added = 0
+    for leaf in load(work / f"{spec['from']}.raw.json")["leaves"]:
+        if not matches(spec["parts"], name_of(leaf)):
+            continue
+        bb = np.array(leaf["bb"], dtype=float)
+        x, y, _ = frame.point((bb[:3] + bb[3:]) / 2)
+        heading = math.degrees(math.atan2(y, x))
+        arm = min(ARM_DIRECTIONS, key=lambda a: abs((heading - a + 180) % 360 - 180))
+        robot_shift = spec["outward"] * np.array([math.cos(math.radians(arm)), math.sin(math.radians(arm)), 0.0])
+        shift = frame.rows.T @ robot_shift
+        faces = [{**f, "p": (np.asarray(f["p"], dtype=float) + shift).round(4).tolist()} for f in leaf["faces"]]
+        leaves.append({**leaf, "name": f"borrowed:{leaf['name']}", "bb": (bb + np.tile(shift, 2)).tolist(), "faces": faces})
+        added += 1
+    raw["leaves"] = leaves
+    raw_path.write_text(json.dumps(raw))
+    return added
+
+
 def name_of(leaf):
     return "/".join(leaf["path"][1:] + [leaf["label"]])
 
@@ -254,8 +289,10 @@ def main():
             dropped += 1
             continue
         elif below is not None and c[2] < below:
-            node = "platform"
-            kinds[node] = ("platform", None)
+            # A wrist hanging from the platform: its parts belong to an extra axis (axisU, axisV).
+            axis = next((a for a in "vuw" if matches(rules.get(f"axis{a.upper()}", []), name)), None)
+            node = f"axis-{axis}" if axis else "platform"
+            kinds[node] = ("axisPart", axis) if axis else ("platform", None)
         else:
             node = "base"
             kinds[node] = ("base", None)
@@ -337,6 +374,11 @@ def main():
             springs.append({"node": names[node], "arm": k, "s": round(s, 4)})
     names["platform"] = "platform"
     names["base"] = "base"
+    axis_parts = []
+    for node, (kind, axis) in sorted(kinds.items()):
+        if kind == "axisPart":
+            names[node] = node
+            axis_parts.append({"node": node, "axis": axis})
     shafts = []
     if "shaftUpper" in kinds:
         assert "shaftLower" in kinds and shaft_ends["top"] and shaft_ends["bottom"], "a shaft needs both halves and both joints"
@@ -360,6 +402,8 @@ def main():
     }
     if shafts:
         rig["shafts"] = shafts
+    if axis_parts:
+        rig["axisParts"] = axis_parts
     if "toolDrop" in cfg:
         rig["toolDrop"] = cfg["toolDrop"]
 

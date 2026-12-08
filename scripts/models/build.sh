@@ -27,6 +27,8 @@ PY
 echo "1/3 reading $step"
 DX_CFG="$work/$id.extract.json" QT_QPA_PLATFORM=offscreen "$freecad" "$here/extract_step.py" > "$work/$id.freecad.log" 2>&1 || true
 tail -1 "$work/$id.raw.json.log" | grep -q '^OK$' || { cat "$work/$id.raw.json.log"; exit 1; }
+# parts the CAD leaves out, taken from a sibling built earlier into the same work folder
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config, borrow; n = borrow(load_config(sys.argv[2]), sys.argv[3]); n and print(f"    {n} parts borrowed")' "$here" "$config" "$work"
 
 echo "2/3 finding hidden parts"
 moving=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config, moving_patterns; print("\n".join(moving_patterns(load_config(sys.argv[2]))))' "$here" "$config")

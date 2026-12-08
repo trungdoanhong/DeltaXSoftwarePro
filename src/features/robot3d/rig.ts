@@ -8,6 +8,7 @@
 // scripts/models/build_glb.py, gives the arm geometry measured on the CAD, the arm angles of
 // that pose and the ball joints of every rod.
 // OWNER: ui-robot3d.
+import type { Axis } from "../../api/types";
 
 export type Vec3 = [number, number, number];
 /** A 4×4 matrix, column-major (as three.js `Matrix4.fromArray` reads it). */
@@ -39,6 +40,12 @@ export interface DeltaRig {
    * one rides on the platform and turns about the bottom joint, both along the shaft.
    */
   shafts?: { upper: string; lower: string; top: Vec3; bottom: Vec3 }[];
+  /**
+   * Bodies that hang from the platform and belong to one extra axis (the wrist of a Delta
+   * X S with 5 or 6 axes): they move with the platform and are drawn only while that axis
+   * is fitted. The shafts belong to W.
+   */
+  axisParts?: { node: string; axis: Axis }[];
   /**
    * How far below the platform's joints the point the robot reports lies. Missing: the
    * profile's Z offset (the robot's Z is measured from the shoulder plane).
@@ -210,6 +217,7 @@ export function pose(rig: DeltaRig, platform: Vec3): Posed | null {
     nodes.set(shaft.upper, multiply(translation(shaft.top), multiply(along, translation(scale(shaft.top, -1)))));
     nodes.set(shaft.lower, multiply(translation(bottom), multiply(along, translation(scale(shaft.bottom, -1)))));
   }
+  for (const part of rig.axisParts ?? []) nodes.set(part.node, translation(move));
   return { nodes, theta };
 }
 
