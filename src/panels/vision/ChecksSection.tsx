@@ -15,6 +15,7 @@ import {
   kindFor,
   latestResult,
   newCheck,
+  partsLearned,
   passCount,
   pngSize,
   showValue,
@@ -35,13 +36,17 @@ interface Props {
   found: readonly FoundPart[];
   /** The camera is calibrated: lengths are mm. */
   calibrated: boolean;
+  /** The check learned from good parts waiting for a good part clicked on the picture. */
+  learning: number | null;
+  /** Learn good parts into a check: every part on the picture, or the next one clicked. */
+  learn: (check: number, every: boolean) => void;
   onChange: (checks: PartCheck[]) => void;
 }
 
 /** Width of the sample on screen, CSS pixels at most. */
 const SAMPLE_WIDTH = 300;
 
-export function ChecksSection({ jobId, part, list, found, calibrated, onChange }: Props) {
+export function ChecksSection({ jobId, part, list, found, calibrated, learning, learn, onChange }: Props) {
   const t = useT();
   const checks = part.checks ?? [];
   const byShape = part.finder.kind === "shape" && Boolean(part.model);
@@ -101,6 +106,8 @@ export function ChecksSection({ jobId, part, list, found, calibrated, onChange }
               calibrated={calibrated}
               result={latestResult(found, part.id, check.id)}
               names={checks.filter((c) => c.id !== check.id).map((c) => c.name.toLowerCase())}
+              learning={learning === check.id}
+              learn={(every) => learn(check.id, every)}
               onChange={(patch) => change(check.id, patch)}
               onDelete={() => onChange(checks.filter((c) => c.id !== check.id))}
             />
@@ -118,11 +125,13 @@ function CheckRow(props: {
   result: ReturnType<typeof latestResult>;
   /** The names the part's other checks use, lowercase. */
   names: string[];
+  learning: boolean;
+  learn: (every: boolean) => void;
   onChange: (patch: Partial<PartCheck>) => void;
   onDelete: () => void;
 }) {
   const t = useT();
-  const { check, list, calibrated, result, names, onChange, onDelete } = props;
+  const { check, list, calibrated, result, names, learning, learn, onChange, onDelete } = props;
   const unit = result?.unit ?? unitOf(check.kind, calibrated);
   const label = UNIT_LABEL[unit];
   const state = !result ? "" : result.fail ? "bad" : "ok";
@@ -183,7 +192,43 @@ function CheckRow(props: {
             />
           </>
         ) : null}
+        {kind.type === "learned" ? (
+          <>
+            <span className="label" title={t("vision.checks.tolerance.hint")}>
+              {t("vision.checks.tolerance")}
+            </span>
+            <CommitNumber
+              value={kind.tolerance}
+              min={1}
+              max={20}
+              width="104px"
+              label={t("vision.checks.tolerance")}
+              onCommit={(tolerance) => tolerance !== null && onChange({ kind: { ...kind, tolerance } })}
+            />
+          </>
+        ) : null}
       </div>
+      {kind.type === "learned" ? (
+        <>
+          <div className="row vis-wrap">
+            <span className={partsLearned(kind) >= 2 ? "chip ok" : "chip warn"}>
+              {partsLearned(kind) ? t("vision.checks.learned.count", { n: partsLearned(kind) }) : t("vision.checks.learned.none")}
+            </span>
+            <button type="button" className="btn sm" aria-pressed={learning} title={t("vision.checks.learned.pickHint")} onClick={() => learn(false)}>
+              {t("vision.checks.learned.pick")}
+            </button>
+            <button type="button" className="btn sm" title={t("vision.checks.learned.allHint")} onClick={() => learn(true)}>
+              {t("vision.checks.learned.all")}
+            </button>
+            {kind.look ? (
+              <button type="button" className="btn sm ghost" onClick={() => onChange({ kind: { ...kind, look: null } })}>
+                {t("vision.checks.learned.forget")}
+              </button>
+            ) : null}
+          </div>
+          {learning ? <p className="vis-note">{t("vision.checks.learned.click")}</p> : null}
+        </>
+      ) : null}
       <div className="row vis-check-now">
         <span className="small muted">{t("vision.checks.now")}</span>
         <span className={`chip ${state}`}>{result ? showValue(result.value, unit) : t("vision.checks.notSeen")}</span>
@@ -270,9 +315,10 @@ function Mark({ kind, zoom }: { kind: CheckKind; zoom: number }) {
       );
     }
     case "present":
-    case "compare": {
+    case "compare":
+    case "learned": {
       const a = kind.area;
-      return a ? <rect x={a.x} y={a.y} width={a.width} height={a.height} strokeDasharray={kind.type === "compare" ? `${4 * zoom} ${3 * zoom}` : undefined} /> : null;
+      return a ? <rect x={a.x} y={a.y} width={a.width} height={a.height} strokeDasharray={kind.type === "present" ? undefined : `${4 * zoom} ${3 * zoom}`} /> : null;
     }
     default:
       return null;

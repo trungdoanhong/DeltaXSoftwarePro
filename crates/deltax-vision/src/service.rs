@@ -12,8 +12,10 @@ use crate::calib;
 use crate::detect;
 use crate::external;
 use crate::frame::Frame;
+use crate::inspect;
 use crate::light;
 use crate::scene::Scene;
+use crate::shape;
 use crate::teach;
 use base64::Engine as _;
 use deltax_contract::*;
@@ -199,6 +201,8 @@ pub struct VisionService {
     belt_drive: Mutex<Option<BeltDrive>>,
     /// The practice cameras show the practice chessboard instead of the table.
     practice_board: std::sync::atomic::AtomicBool,
+    /// The lamp over the checking practice camera.
+    checks_lamp: Mutex<crate::scene::Lamp>,
     frames: AtomicU64,
     /// The last picture of every camera: what the user is looking at when they teach.
     last: Mutex<HashMap<String, Arc<Shot>>>,
@@ -240,6 +244,7 @@ impl VisionService {
             belt_started: tokio::time::Instant::now(),
             belt_drive: Mutex::new(None),
             practice_board: std::sync::atomic::AtomicBool::new(false),
+            checks_lamp: Mutex::new(crate::scene::Lamp::SAME),
             frames: AtomicU64::new(0),
             last: Mutex::new(HashMap::new()),
             given: Mutex::new(std::collections::VecDeque::new()),
@@ -319,6 +324,12 @@ impl VisionService {
     /// take it away.
     pub fn show_practice_board(&self, on: bool) {
         self.practice_board.store(on, Ordering::Relaxed);
+    }
+
+    /// Put another lamp over the checking practice camera (to practise checking when the
+    /// light changes).
+    pub fn set_checks_lamp(&self, lamp: crate::scene::Lamp) {
+        *self.checks_lamp.lock() = lamp;
     }
 
     pub fn practice_board_shown(&self) -> bool {
@@ -1180,6 +1191,80 @@ impl VisionService {
             }
         }
         Ok(proposal)
+    }
+
+    /// Learn good parts into check `check` of part `part` (a check learned from good parts),
+    /// on the picture the user is looking at: the part found nearest `at` (frame pixels),
+    /// or every part found whole when `at` is `None`. The job is saved with what was learned.
+    pub fn learn_check(
+        &self,
+        job: &str,
+        part: u32,
+        check: u32,
+        at: Option<[f64; 2]>,
+    ) -> Result<VisionJob> {
+        let mut found = self.job(job)?;
+        let seen = found
+            .camera
+            .as_ref()
+            .and_then(|camera| self.last.lock().get(camera).cloned());
+        let shot = match seen {
+            Some(shot) => shot,
+            None => self.shoot(job, None)?.2,
+        };
+        let frame = &shot.frame;
+        let index = found
+            .parts
+            .iter()
+            .position(|p| p.id == part)
+            .ok_or_else(|| {
+                Error::not_found(format!("part {part} of vision job \"{}\"", found.name))
+            })?;
+        let target = &found.parts[index];
+        let (Finder::Shape { min_score }, Some(model)) = (&target.finder, &target.model) else {
+            return Err(Error::invalid(format!(
+                "Part \"{}\" is not found by its shape: teach it by its outline to learn its good parts.",
+                target.name
+            )));
+        };
+        let scale = detect::job_scale(frame, &found);
+        let window = detect::Window::of(frame, found.region.as_ref(), scale);
+        let prepared = shape::Prepared::new(model, model.pixel * scale)?;
+        let mut matches: Vec<shape::Match> = shape::search(frame, window, &prepared, *min_score)
+            .into_iter()
+            .filter(|m| !m.cut)
+            .collect();
+        if let Some([u, v]) = at {
+            let reach = (target.width.hypot(target.length) / 2.0 * scale).max(8.0);
+            matches.retain(|m| (m.u - u).hypot(m.v - v) <= reach);
+            matches.sort_by(|a, b| {
+                (a.u - u)
+                    .hypot(a.v - v)
+                    .total_cmp(&(b.u - u).hypot(b.v - v))
+            });
+            matches.truncate(1);
+            if matches.is_empty() {
+                return Err(Error::invalid(format!(
+                    "No \"{}\" was found there: click the middle of a good one found whole on the picture.",
+                    target.name
+                )));
+            }
+        }
+        let poses: Vec<inspect::Pose> = matches
+            .iter()
+            .map(|m| inspect::Pose::new(m, model, scale))
+            .collect();
+        let picture = shape::Gray::of(frame, detect::Window::whole(frame));
+        let look = inspect::learn(target, check, &picture, &poses)?;
+        if let Some(CheckKind::Learned { look: kept, .. }) = found.parts[index]
+            .checks
+            .iter_mut()
+            .find(|c| c.id == check)
+            .map(|c| &mut c.kind)
+        {
+            *kept = Some(look);
+        }
+        self.save_job(found)
     }
 
     /// What a program gets: a new picture, the parts that may be picked, in pick order, in
@@ -2125,7 +2210,11 @@ impl VisionService {
             return Ok(self.shapes.render(tool));
         }
         if camera == SIM_CHECKS_CAMERA {
-            return Ok(self.checks.render(tool));
+            let lamp = *self.checks_lamp.lock();
+            if lamp == crate::scene::Lamp::SAME {
+                return Ok(self.checks.render(tool));
+            }
+            return Ok(self.checks.render_lit(tool, lamp));
         }
         if camera == SIM_CODES_CAMERA {
             return Ok(self.codes.render(tool));

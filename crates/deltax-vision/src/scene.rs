@@ -495,6 +495,24 @@ pub struct SceneItem {
     pub touching: bool,
 }
 
+/// A lamp over a practice camera other than the one it was set up with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lamp {
+    /// Brighter (above 1) or dimmer.
+    pub gain: f64,
+    /// How much brighter at the right and at the bottom edge than in the middle, a share
+    /// (negative: darker).
+    pub slope: [f64; 2],
+}
+
+impl Lamp {
+    /// The lamp the practice was set up with.
+    pub const SAME: Lamp = Lamp {
+        gain: 1.0,
+        slope: [0.0, 0.0],
+    };
+}
+
 pub struct Scene {
     pub width: u32,
     pub height: u32,
@@ -959,6 +977,30 @@ impl Scene {
         }
         let mut frame = self.base.clone();
         self.paint_tool(&mut frame, tool);
+        frame
+    }
+
+    /// The picture under another lamp: brighter or dimmer by `lamp.gain`, and brighter
+    /// towards one side by `lamp.slope` (the share it changes by from the middle of the
+    /// picture to its right and its bottom edge). To practise checking when the light
+    /// changes.
+    pub fn render_lit(&self, tool: Option<[f64; 2]>, lamp: Lamp) -> Frame {
+        let mut frame = self.render(tool);
+        let (hw, hh) = (self.width as f64 / 2.0, self.height as f64 / 2.0);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let k = lamp.gain
+                    * (1.0
+                        + lamp.slope[0] * (x as f64 - hw) / hw
+                        + lamp.slope[1] * (y as f64 - hh) / hh);
+                let c = frame.pixel(x, y);
+                frame.set(
+                    x,
+                    y,
+                    c.map(|c| (c as f64 * k).round().clamp(0.0, 255.0) as u8),
+                );
+            }
+        }
         frame
     }
 

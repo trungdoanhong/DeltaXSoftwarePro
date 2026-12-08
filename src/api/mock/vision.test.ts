@@ -450,6 +450,27 @@ describe("mock vision slice", () => {
     expect(again.parts.every((p) => p.pass === false && p.checks?.length === 1 && p.checks[0].fail === "notFound")).toBe(true);
   });
 
+  it("a check learned from good parts says so until two are learned, then fails the scratched bar", async () => {
+    const job = await api.visionPractice(false, true);
+    const part = job.parts[0];
+    const defects = { id: 9, name: "Defects", kind: { type: "learned" as const, area: null, tolerance: 5, look: null }, min: null, max: 1, enabled: true };
+    const saved = await api.visionSaveJob({ ...job, parts: [{ ...part, checks: [...part.checks!.map((c) => ({ ...c, enabled: false })), defects] }] });
+    const before = await api.visionDetect(CHECKS_PRACTICE_JOB);
+    expect(before.parts.every((p) => p.checks?.[0].fail === "notLearned")).toBe(true);
+    // One good bar clicked on the picture, then every bar shown.
+    const frame = await api.visionFrame(saved.id, { detect: true });
+    // Not learned yet, every bar fails: the first one shown is clicked.
+    const good = frame.found.find((f) => f.part === part.id)!;
+    const one = await api.visionLearnCheck(saved.id, part.id, 9, [good.u, good.v]);
+    expect(one.parts[0].checks?.find((c) => c.id === 9)?.kind).toMatchObject({ look: { parts: 1 } });
+    expect((await rejection(api.visionLearnCheck(saved.id, part.id, 9, [3, 3]))).code).toBe("invalidArgument");
+    expect((await rejection(api.visionLearnCheck(saved.id, part.id, 1, null))).code).toBe("invalidArgument");
+    const all = await api.visionLearnCheck(saved.id, part.id, 9, null);
+    expect(all.parts[0].checks?.find((c) => c.id === 9)?.kind).toMatchObject({ look: { parts: 4 } });
+    const after = await api.visionDetect(CHECKS_PRACTICE_JOB);
+    expect(after.parts.filter((p) => p.pass === false)).toHaveLength(1);
+  });
+
   it("a belt job takes its pictures every so many mm or on a sensor, where the camera has one", async () => {
     const job = await api.visionPractice(true);
     const belt = job.belt!;

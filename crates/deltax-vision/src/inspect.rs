@@ -7,7 +7,8 @@
 //!   distance: edges along a line  ─────────┤
 //!   circle:   edges along rays, fitted ────┤──▶ value (mm, %, mm²) ─▶ within limits?
 //!   present:  likeness to the sample ──────┤
-//!   compare:  spots that differ from it ───┘
+//!   compare:  spots that differ from it ───┤
+//!   learned:  spots outside how good parts vary ┘
 //! ```
 //!
 //! A check is drawn on the sample, so it follows the part however it lies. Lengths are
@@ -17,8 +18,8 @@
 use crate::calib::Mapping;
 use crate::shape::{Grad, Gray, Match};
 use deltax_contract::{
-    CheckFail, CheckKind, CheckResult, CheckUnit, Error, Finder, FoundPart, PartCheck, Result,
-    ShapeModel, VisionPart, VisionRegion,
+    CheckFail, CheckKind, CheckResult, CheckUnit, Error, Finder, FoundPart, LearnedLook, PartCheck,
+    Result, ShapeModel, VisionPart, VisionRegion,
 };
 
 /// A pixel compared: sample x and y, the edge allowance, sample and frame brightness.
@@ -245,6 +246,11 @@ enum Prepared {
     Circle(Option<([f64; 2], f64)>),
     /// The sample pixels of the area compared (`compare`) and the allowance at each.
     Pixels(Vec<(usize, usize, f32)>),
+    /// What good parts look like (`learned`): the pixels looked at, and at each the good
+    /// parts' mean and how far a good part may be from it, grey levels.
+    Learned(Vec<(usize, usize, f32, f32)>),
+    /// Fewer than two good parts learned, or learned on another sample.
+    NotLearned,
 }
 
 /// The checks of one part, made ready for its sample.
@@ -294,6 +300,21 @@ impl<'a> Inspector<'a> {
                     }
                     Prepared::Pixels(pixels)
                 }
+                (
+                    CheckKind::Learned {
+                        area,
+                        tolerance,
+                        look,
+                    },
+                    Some(model),
+                ) => {
+                    let Some(good) = look.as_ref().and_then(|l| Good::read(l, &sample)) else {
+                        return Prepared::NotLearned;
+                    };
+                    let inside = inside.get_or_insert_with(|| part_inside(&sample, model));
+                    let allowance = allowance.get_or_insert_with(|| edge_allowance(&sample));
+                    Prepared::Learned(good.limits(inside, allowance, area.as_ref(), *tolerance))
+                }
                 _ => Prepared::None,
             })
             .collect();
@@ -326,6 +347,14 @@ impl<'a> Inspector<'a> {
                 (CheckKind::Present { area }, _) => self.present(check, picture, pose, area),
                 (CheckKind::Compare { threshold, .. }, Prepared::Pixels(pixels)) => {
                     self.compare(check, picture, pose, mapping, pixels, *threshold)
+                }
+                (CheckKind::Learned { .. }, Prepared::Learned(pixels)) => {
+                    self.learned(check, picture, pose, mapping, pixels)
+                }
+                (CheckKind::Learned { .. }, Prepared::NotLearned) => {
+                    let mut result = blank(check, area_unit(mapping));
+                    result.fail = Some(CheckFail::NotLearned);
+                    result
                 }
                 // Width and length are measured on parts found by colour or brightness.
                 _ => continue,
@@ -454,12 +483,7 @@ impl<'a> Inspector<'a> {
         pixels: &[(usize, usize, f32)],
         threshold: f64,
     ) -> CheckResult {
-        let unit = if mapping.is_some() {
-            CheckUnit::Mm2
-        } else {
-            CheckUnit::Px2
-        };
-        let mut result = blank(check, unit);
+        let mut result = blank(check, area_unit(mapping));
         let mut values: Vec<Px> = Vec::with_capacity(pixels.len());
         for &(x, y, allow) in pixels {
             let p = pose.frame([x as f64, y as f64]);
@@ -494,31 +518,382 @@ impl<'a> Inspector<'a> {
                 bad[y * w + x] = true;
             }
         }
-        let mut spots = Vec::new();
-        for (pixels, sx, sy) in components(&bad, w, h) {
-            // A pixel alone is noise.
-            if pixels < 2 {
-                continue;
-            }
-            let c = [sx / pixels as f64, sy / pixels as f64];
-            let at = pose.frame(c);
-            let frame_px = pixels as f64 * pose.k * pose.k;
-            let area = match mapping {
-                Some(m) => frame_px * m.mm_per_px(at).powi(2),
-                None => frame_px,
-            };
-            spots.push((area, at, (frame_px / std::f64::consts::PI).sqrt().max(1.5)));
-        }
-        spots.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let largest = spots.first().map_or(0.0, |s| s.0);
-        result.spots = spots
-            .iter()
-            .take(20)
-            .map(|(_, at, r)| [at[0], at[1], *r])
-            .collect();
-        judge(check, &mut result, largest);
+        spotted(check, &mut result, &bad, w, h, pose, mapping);
         result
     }
+
+    /// The part laid on what good parts look like: the light matched first (brighter,
+    /// dimmer, brighter on one side), then every pixel further from the good parts' mean
+    /// than they vary is a defect.
+    fn learned(
+        &self,
+        check: &PartCheck,
+        picture: &Gray,
+        pose: &Pose,
+        mapping: Option<&Mapping>,
+        pixels: &[(usize, usize, f32, f32)],
+    ) -> CheckResult {
+        let mut result = blank(check, area_unit(mapping));
+        let mut seen = Vec::with_capacity(pixels.len());
+        for &(x, y, mean, limit) in pixels {
+            let p = pose.frame([x as f64, y as f64]);
+            if let Some(f) = read_as_sample(picture, pose, p) {
+                seen.push(Seen {
+                    x,
+                    y,
+                    f,
+                    mean,
+                    limit,
+                });
+            }
+        }
+        if seen.len() < 9 {
+            result.fail = Some(CheckFail::NotFound);
+            return result;
+        }
+        let light = Light::fit(&seen, self.sample.w, self.sample.h);
+        let (w, h) = (self.sample.w, self.sample.h);
+        let mut bad = vec![false; w * h];
+        for s in &seen {
+            if (light.apply(s.f, s.x, s.y) - s.mean).abs() > s.limit {
+                bad[s.y * w + s.x] = true;
+            }
+        }
+        spotted(check, &mut result, &bad, w, h, pose, mapping);
+        result
+    }
+}
+
+/// The spots of `bad` sample pixels (two pixels at least), the largest first, measured on
+/// the frame: the check's value is the area of the largest.
+fn spotted(
+    check: &PartCheck,
+    result: &mut CheckResult,
+    bad: &[bool],
+    w: usize,
+    h: usize,
+    pose: &Pose,
+    mapping: Option<&Mapping>,
+) {
+    let mut spots = Vec::new();
+    for (pixels, sx, sy) in components(bad, w, h) {
+        // A pixel alone is noise.
+        if pixels < 2 {
+            continue;
+        }
+        let c = [sx / pixels as f64, sy / pixels as f64];
+        let at = pose.frame(c);
+        let frame_px = pixels as f64 * pose.k * pose.k;
+        let area = match mapping {
+            Some(m) => frame_px * m.mm_per_px(at).powi(2),
+            None => frame_px,
+        };
+        spots.push((area, at, (frame_px / std::f64::consts::PI).sqrt().max(1.5)));
+    }
+    spots.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let largest = spots.first().map_or(0.0, |s| s.0);
+    result.spots = spots
+        .iter()
+        .take(20)
+        .map(|(_, at, r)| [at[0], at[1], *r])
+        .collect();
+    judge(check, result, largest);
+}
+
+fn area_unit(mapping: Option<&Mapping>) -> CheckUnit {
+    if mapping.is_some() {
+        CheckUnit::Mm2
+    } else {
+        CheckUnit::Px2
+    }
+}
+
+// ───────────────────────────── learned from good parts ─────────────────────────────
+
+/// Grey levels a good part varies by however many are learned: the sensor's own noise.
+const NOISE: f32 = 3.0;
+/// The share of the edge allowance kept when good parts are learned: their spread already
+/// holds how far an edge moves, but a handful of parts does not show every way it can.
+const EDGE_SHARE: f32 = 0.5;
+/// A spread is kept in steps of a quarter of a grey level.
+const SPREAD_STEP: f32 = 0.25;
+
+/// What good parts look like at each sample pixel: their mean and spread, and how many.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Good {
+    pub parts: u32,
+    pub mean: Gray,
+    /// Standard deviation over the parts learned (the population's), grey levels.
+    pub spread: Gray,
+}
+
+impl Good {
+    /// What `look` holds, when it was learned on `sample` (the same size) from two parts at
+    /// least.
+    fn read(look: &LearnedLook, sample: &Gray) -> Option<Self> {
+        let good = Self::of(look).ok()?;
+        (good.parts >= 2 && good.mean.w == sample.w && good.mean.h == sample.h).then_some(good)
+    }
+
+    fn of(look: &LearnedLook) -> Result<Self> {
+        let mean = Gray::from_base64_png(&look.mean)?;
+        let mut spread = Gray::from_base64_png(&look.spread)?;
+        if (spread.w, spread.h) != (mean.w, mean.h) {
+            return Err(Error::invalid(
+                "what was learned of the good parts is damaged: forget it and learn again",
+            ));
+        }
+        for v in &mut spread.px {
+            *v *= SPREAD_STEP;
+        }
+        Ok(Self {
+            parts: look.parts,
+            mean,
+            spread,
+        })
+    }
+
+    pub fn look(&self) -> Result<LearnedLook> {
+        let spread = Gray {
+            w: self.spread.w,
+            h: self.spread.h,
+            px: self.spread.px.iter().map(|v| v / SPREAD_STEP).collect(),
+        };
+        Ok(LearnedLook {
+            parts: self.parts,
+            mean: self.mean.to_base64_png()?,
+            spread: spread.to_base64_png()?,
+        })
+    }
+
+    /// The pixels looked at (inside the part and the area) with their mean and how far a
+    /// good part may be from it: `tolerance` spreads (taken over the parts learned, the
+    /// sensor's noise at least), and part of the edge allowance.
+    fn limits(
+        &self,
+        inside: &[bool],
+        allowance: &[f32],
+        area: Option<&VisionRegion>,
+        tolerance: f64,
+    ) -> Vec<(usize, usize, f32, f32)> {
+        let (w, n) = (self.mean.w, self.parts as f32);
+        // The spread of a few parts says less than it seems: taken as of a sample of them.
+        let unbiased = (n / (n - 1.0).max(1.0)).sqrt();
+        let mut out = Vec::new();
+        for (i, &inside) in inside.iter().enumerate() {
+            let (x, y) = (i % w, i / w);
+            if !inside || !area.is_none_or(|a| contains(a, (x as f64, y as f64))) {
+                continue;
+            }
+            let spread = (self.spread.px[i] * unbiased).hypot(NOISE);
+            let limit = tolerance as f32 * spread + EDGE_SHARE * allowance[i];
+            out.push((x, y, self.mean.px[i], limit));
+        }
+        out
+    }
+}
+
+/// A pixel of a part laid on the good look: where, what the frame shows, the good mean and
+/// how far from it a good part may be.
+struct Seen {
+    x: usize,
+    y: usize,
+    f: f32,
+    mean: f32,
+    limit: f32,
+}
+
+/// The light on a part against the light the good parts were learned under: a gain that
+/// changes evenly across the part and an offset (`g0 + gx·x + gy·y) · f + o`, x and y from
+/// −1 to 1 across the sample.
+struct Light {
+    g: [f64; 3],
+    o: f64,
+    half: [f64; 2],
+}
+
+impl Light {
+    /// Fitted by least squares, then again without the pixels far off (the defects).
+    fn fit(seen: &[Seen], w: usize, h: usize) -> Self {
+        let half = [w as f64 / 2.0, h as f64 / 2.0];
+        let mut light = Self {
+            g: [1.0, 0.0, 0.0],
+            o: 0.0,
+            half,
+        };
+        let mut keep: Vec<bool> = vec![true; seen.len()];
+        for round in 0..3 {
+            let mut a = [[0.0; 4]; 4];
+            let mut b = [0.0; 4];
+            for (s, _) in seen.iter().zip(&keep).filter(|(_, k)| **k) {
+                let (x, y) = light.xy(s.x, s.y);
+                let f = s.f as f64;
+                let row = [f, x * f, y * f, 1.0];
+                let weight = 1.0 / (s.limit as f64).max(1.0).powi(2);
+                for i in 0..4 {
+                    for j in 0..4 {
+                        a[i][j] += weight * row[i] * row[j];
+                    }
+                    b[i] += weight * row[i] * s.mean as f64;
+                }
+            }
+            let Some(p) = solve4(a, b) else {
+                break;
+            };
+            light.g = [p[0], p[1], p[2]];
+            light.o = p[3];
+            if round == 2 {
+                break;
+            }
+            for (k, s) in keep.iter_mut().zip(seen) {
+                *k = (light.apply(s.f, s.x, s.y) - s.mean).abs() <= s.limit;
+            }
+            if keep.iter().filter(|&&k| k).count() < seen.len() / 2 {
+                // Most of it is off: no light makes it good, keep the fit of all of it.
+                keep.fill(true);
+            }
+        }
+        // A lamp at most four times brighter or dimmer.
+        if !(0.25..=4.0).contains(&light.g[0]) {
+            light.g = [1.0, 0.0, 0.0];
+            light.o = 0.0;
+        }
+        light
+    }
+
+    fn xy(&self, x: usize, y: usize) -> (f64, f64) {
+        (
+            (x as f64 - self.half[0]) / self.half[0],
+            (y as f64 - self.half[1]) / self.half[1],
+        )
+    }
+
+    fn apply(&self, f: f32, x: usize, y: usize) -> f32 {
+        let (x, y) = self.xy(x, y);
+        ((self.g[0] + self.g[1] * x + self.g[2] * y) * f as f64 + self.o) as f32
+    }
+}
+
+/// Solve the 4 × 4 system `a · p = b` (Gaussian elimination with pivoting).
+fn solve4(mut a: [[f64; 4]; 4], mut b: [f64; 4]) -> Option<[f64; 4]> {
+    for col in 0..4 {
+        let pivot = (col..4).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
+        if a[pivot][col].abs() < 1e-9 {
+            return None;
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        let top = a[col];
+        for row in col + 1..4 {
+            let k = a[row][col] / top[col];
+            for (x, t) in a[row].iter_mut().zip(top).skip(col) {
+                *x -= k * t;
+            }
+            b[row] -= k * b[col];
+        }
+    }
+    let mut p = [0.0; 4];
+    for row in (0..4).rev() {
+        let rest: f64 = (row + 1..4).map(|c| a[row][c] * p[c]).sum();
+        p[row] = (b[row] - rest) / a[row][row];
+    }
+    Some(p)
+}
+
+/// Learn the good parts at `poses` on `picture` into check `check` of `part` (a `learned`
+/// check of a part found by its shape): each is laid on the sample, its light matched to
+/// what was learned so far, and added to the mean and spread.
+pub fn learn(part: &VisionPart, check: u32, picture: &Gray, poses: &[Pose]) -> Result<LearnedLook> {
+    let Some(model) = &part.model else {
+        return Err(Error::invalid(format!(
+            "Part \"{}\" is not found by its shape: teach it by its outline to learn its good parts.",
+            part.name
+        )));
+    };
+    let Some(CheckKind::Learned { area, look, .. }) =
+        part.checks.iter().find(|c| c.id == check).map(|c| &c.kind)
+    else {
+        return Err(Error::invalid(format!(
+            "Part \"{}\" has no check learned from good parts with number {check}.",
+            part.name
+        )));
+    };
+    if poses.is_empty() {
+        return Err(Error::invalid(format!(
+            "No \"{}\" was found whole on the picture: put a good one under the camera and take a picture.",
+            part.name
+        )));
+    }
+    let sample = Gray::from_base64_png(&model.sample)?;
+    let (w, h) = (sample.w, sample.h);
+    let mut good = match look.as_ref().map(Good::of).transpose()? {
+        Some(good) if (good.mean.w, good.mean.h) == (w, h) && good.parts > 0 => good,
+        _ => Good {
+            parts: 0,
+            mean: Gray {
+                w,
+                h,
+                px: vec![0.0; w * h],
+            },
+            spread: Gray {
+                w,
+                h,
+                px: vec![0.0; w * h],
+            },
+        },
+    };
+    let inside = part_inside(&sample, model);
+    let allowance = edge_allowance(&sample);
+    let pixels: Vec<usize> = (0..w * h)
+        .filter(|&i| {
+            inside[i]
+                && area
+                    .as_ref()
+                    .is_none_or(|a| contains(a, ((i % w) as f64, (i / w) as f64)))
+        })
+        .collect();
+    for pose in poses {
+        let mut seen = Vec::with_capacity(pixels.len());
+        for &i in &pixels {
+            let (x, y) = (i % w, i / w);
+            let p = pose.frame([x as f64, y as f64]);
+            let Some(f) = read_as_sample(picture, pose, p) else {
+                continue;
+            };
+            let limit = if good.parts == 0 {
+                f32::INFINITY
+            } else {
+                (5.0 * good.spread.px[i].hypot(NOISE)) + EDGE_SHARE * allowance[i]
+            };
+            seen.push(Seen {
+                x,
+                y,
+                f,
+                mean: good.mean.px[i],
+                limit,
+            });
+        }
+        if seen.len() * 10 < pixels.len() * 9 {
+            return Err(Error::invalid(format!(
+                "A \"{}\" is partly out of the picture: learn from parts the camera sees whole.",
+                part.name
+            )));
+        }
+        let light = (good.parts > 0).then(|| Light::fit(&seen, w, h));
+        let n = good.parts as f32;
+        for s in &seen {
+            let f = light.as_ref().map_or(s.f, |l| l.apply(s.f, s.x, s.y));
+            let i = s.y * w + s.x;
+            // Welford: the new mean, and the spread with this part in it.
+            let mean = good.mean.px[i];
+            let next = mean + (f - mean) / (n + 1.0);
+            let m2 = good.spread.px[i].powi(2) * n + (f - mean) * (f - next);
+            good.mean.px[i] = next;
+            good.spread.px[i] = (m2 / (n + 1.0)).max(0.0).sqrt();
+        }
+        good.parts += 1;
+    }
+    good.look()
 }
 
 /// Refuse checks that cannot be measured on `part`, with what to do about it.
@@ -639,6 +1014,16 @@ pub fn validate(part: &VisionPart) -> Result<()> {
             CheckKind::Present { area } => fine(area),
             CheckKind::Compare { area, threshold } => {
                 area.as_ref().is_none_or(fine) && threshold.is_finite() && *threshold > 0.0
+            }
+            CheckKind::Learned {
+                area, tolerance, ..
+            } => {
+                if !(1.0..=20.0).contains(tolerance) {
+                    return Err(say(
+                        "how far a part may be from the good ones is between 1 and 20 spreads.",
+                    ));
+                }
+                area.as_ref().is_none_or(fine)
             }
         };
         if !ok {

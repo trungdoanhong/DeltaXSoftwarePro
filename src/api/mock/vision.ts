@@ -321,7 +321,10 @@ function checked(kind: VisionPart, found: FoundPart, item: SceneItem, scale: num
         return out(null, len, { points: [frame([kd.area.x + kd.area.width / 2, kd.area.y + kd.area.height / 2])] });
       case "present":
         return out(97, "percent", { points: corners(kd.area) });
+      case "learned":
       case "compare": {
+        // Learned from good parts, it finds the scratch as comparing does.
+        if (kd.type === "learned" && (kd.look?.parts ?? 0) < 2) return { check: check.id, name: check.name, value: null, unit: mmPerPx ? "mm2" : "px2", fail: "notLearned" };
         const area = kd.area ?? whole;
         const unit: CheckUnit = mmPerPx ? "mm2" : "px2";
         // The scratch crosses the part's middle: it counts where the area holds that middle.
@@ -1476,6 +1479,23 @@ export const visionMock: VisionApi = {
     await delay(30);
     if (jobOf(name).bin) fail("invalidArgument", "The parts of this job are in a bin: give the size of a part's top in step Parts instead of drawing a sample.");
     return teach(jobOf(name), sample);
+  },
+  visionLearnCheck: async (name, partId, checkId, at) => {
+    await delay(30);
+    const job = jobOf(name);
+    const part = job.parts.find((p) => p.id === partId);
+    if (!part) fail("notFound", `part ${partId} of vision job "${job.name}"`);
+    const check = part.checks?.find((c) => c.id === checkId);
+    if (part.finder.kind !== "shape" || !check || check.kind.type !== "learned")
+      fail("invalidArgument", `Part "${part.name}" has no check learned from good parts with number ${checkId}.`);
+    const kind = check.kind;
+    const seen = find(job).filter((f) => f.part === partId && !f.unclear);
+    const picked = at ? seen.filter((f) => Math.hypot(f.u - at[0], f.v - at[1]) <= Math.max(8, Math.hypot(f.width, f.length) / 2)).slice(0, 1) : seen;
+    if (!picked.length)
+      fail("invalidArgument", at ? `No "${part.name}" was found there: click the middle of a good one found whole on the picture.` : `No "${part.name}" was found whole on the picture: put a good one under the camera and take a picture.`);
+    const look = { parts: (kind.look?.parts ?? 0) + picked.length, mean: kind.look?.mean ?? "", spread: kind.look?.spread ?? "" };
+    const learned = { ...check, kind: { ...kind, look } };
+    return saveJob({ ...job, parts: job.parts.map((p) => (p.id === partId ? { ...p, checks: p.checks?.map((c) => (c.id === checkId ? learned : c)) } : p)) });
   },
   visionDetect: async (name) => {
     await delay(30);

@@ -546,10 +546,40 @@ pub enum CheckKind {
         #[serde(default = "spot_threshold")]
         threshold: f64,
     },
+    /// Spots outside the way good parts vary (a scratch, a chip, a stain), learned from
+    /// several good parts: the value is the area of the largest, mm² (pixels² without a
+    /// calibration). A pixel counts when it is further from the good parts' mean than
+    /// `tolerance` times their spread there. `area`: where to look; `None`: the whole part.
+    /// `look`: what was learned; `None` until a good part has been learned.
+    Learned {
+        #[serde(default)]
+        area: Option<VisionRegion>,
+        #[serde(default = "learned_tolerance")]
+        tolerance: f64,
+        #[serde(default)]
+        look: Option<LearnedLook>,
+    },
 }
 
 fn spot_threshold() -> f64 {
     40.0
+}
+
+fn learned_tolerance() -> f64 {
+    5.0
+}
+
+/// How good parts look, learned one part at a time on the part's sample: at each sample
+/// pixel the mean brightness of the good parts and how much it varies between them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnedLook {
+    /// How many good parts were learned.
+    pub parts: u32,
+    /// The mean, a grey PNG of the sample's size, base64.
+    pub mean: String,
+    /// The spread (standard deviation), a grey PNG, base64: a quarter of a grey level a step.
+    pub spread: String,
 }
 
 /// The name a check's value has in a program (`#VisionLists.<list>.<n>.Checks.<key>`): its
@@ -590,6 +620,8 @@ pub enum CheckFail {
     NotFound,
     /// The circle is too far from where it is on the sample.
     Moved,
+    /// No good part has been learned yet (two at least).
+    NotLearned,
 }
 
 /// The outcome of one check on one part.

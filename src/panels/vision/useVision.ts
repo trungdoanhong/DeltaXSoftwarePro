@@ -24,6 +24,8 @@ export interface Vision {
   reload: () => Promise<void>;
   /** Save a job (create it when its id is empty). Resolves with the saved job, or null. */
   saveJob: (job: VisionJob) => Promise<VisionJob | null>;
+  /** Learn good parts into a check learned from good parts: the part found nearest `at` (frame pixels), or every part shown. */
+  learnCheck: (job: string, part: number, check: number, at: [number, number] | null) => Promise<VisionJob | null>;
   deleteJob: (id: string) => Promise<void>;
   setCalibration: (camera: string, calibration: Calibration) => Promise<void>;
   /** Make a ready-made practice job: on the table, on the belt, checking plates, reading codes, shiny parts, a bin or reading text. */
@@ -97,6 +99,25 @@ export function useVision(): Vision {
     },
     [reload],
   );
+
+  // Good parts learned into a check; the job comes back saved with what was learned.
+  const learnCheck = useCallback((job: string, part: number, check: number, at: [number, number] | null) => {
+    // An older save answering later must not put back the check without it.
+    ++newest.current;
+    const done = queue.current.then(async () => {
+      try {
+        const saved = await api.visionLearnCheck(job, part, check, at);
+        setState((s) => (s ? { ...s, jobs: s.jobs.map((j) => (j.id === saved.id ? saved : j)) } : s));
+        setRevision((n) => n + 1);
+        return saved;
+      } catch (e) {
+        ui.toastError(e);
+        return null;
+      }
+    });
+    queue.current = done;
+    return done;
+  }, []);
 
   const deleteJob = useCallback(
     async (id: string) => {
@@ -189,6 +210,7 @@ export function useVision(): Vision {
     revision,
     reload,
     saveJob,
+    learnCheck,
     deleteJob,
     setCalibration,
     practice,

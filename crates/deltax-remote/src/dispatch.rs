@@ -220,6 +220,7 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "vision_set_calibration",
     "vision_frame",
     "vision_teach",
+    "vision_learn_check",
     "vision_detect",
     "vision_practice",
     "vision_depth_point",
@@ -821,6 +822,18 @@ pub(crate) async fn dispatch(
             let job: String = arg(&mut raw, "job")?;
             let sample: TeachBox = arg(&mut raw, "sample")?;
             let done: Result<TeachProposal> = { engine.vision_teach(&job, sample).await };
+            reply(done)
+        }
+        "vision_learn_check" => {
+            let job: String = arg(&mut raw, "job")?;
+            let part: u32 = arg(&mut raw, "part")?;
+            let check: u32 = arg(&mut raw, "check")?;
+            let at: Option<[f64; 2]> = arg(&mut raw, "at")?;
+            let done: Result<VisionJob> = {
+                engine
+                    .vision_learn_check(&job, part, check, at, ORIGIN)
+                    .await
+            };
             reply(done)
         }
         "vision_detect" => {

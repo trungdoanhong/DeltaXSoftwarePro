@@ -296,6 +296,8 @@ export interface Api {
   visionFrame(job: string, options?: FrameOptions): Promise<VisionFrame>;
   /** What the sample in the box would be as a part of the job. Saves nothing. */
   visionTeach(job: string, sample: TeachBox): Promise<TeachProposal>;
+  /** Learn good parts into a check learned from good parts, on the picture last shown: the part found nearest `at` (frame pixels), or every part found whole. Saves the job. */
+  visionLearnCheck(job: string, part: number, check: number, at: [number, number] | null): Promise<VisionJob>;
   /** What a program's `detect` gets: parts that may be picked, in pick order, robot mm. */
   visionDetect(job: string): Promise<Detection>;
   /** The ready-made practice job: on the practice table, on the belt, checking plates or reading codes. */
@@ -520,6 +522,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   visionSetCalibration: (camera, calibration) => invoke("vision_set_calibration", { camera, calibration }),
   visionFrame: (job, options) => invoke("vision_frame", { job, options: options ?? null }),
   visionTeach: (job, sample) => invoke("vision_teach", { job, sample }),
+  visionLearnCheck: (job, part, check, at) => invoke("vision_learn_check", { job, part, check, at }),
   visionDetect: (job) => invoke("vision_detect", { job }),
   visionPractice: (belt, checks, codes, shiny, bin, text) =>
     invoke("vision_practice", {

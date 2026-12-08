@@ -9,6 +9,13 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: defects learned from good parts.** A new check for parts found by their shape,
+  **Defects (learned)**, learns how good parts look and how much they vary from a few good
+  ones (click each on the picture, or learn every part shown); anything outside that
+  variation is a defect, with its size and place. No bad part is needed, and a lamp that is
+  brighter, dimmer or lower on one side is matched before parts are judged. Not yet tried on
+  a real camera.
+
 - **Vision: printed text and larger codes.** In the Parts step, **Read text** teaches a part
   that reads printed lines such as lot numbers and dates: drag a box round one line and type
   what it says; more characters are taught the same way. A **format** (`9` a digit, `A` a

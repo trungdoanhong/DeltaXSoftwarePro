@@ -1991,6 +1991,21 @@ impl Engine {
         vision_ext::blocking(move || vision.teach(&job, sample, tool)).await
     }
 
+    /// Learn good parts into a check learned from good parts, on the picture last shown: the
+    /// part found nearest `at` (frame pixels), or every part found whole. Saves the job.
+    pub async fn vision_learn_check(
+        &self,
+        job: &str,
+        part: u32,
+        check: u32,
+        at: Option<[f64; 2]>,
+        origin: CommandOrigin,
+    ) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        let (vision, job) = (self.vision.clone(), job.to_string());
+        vision_ext::blocking(move || vision.learn_check(&job, part, check, at)).await
+    }
+
     /// What a program's `detect` gets: the parts that may be picked, in pick order, in robot
     /// coordinates.
     pub async fn vision_detect(&self, job: &str) -> Result<Detection> {

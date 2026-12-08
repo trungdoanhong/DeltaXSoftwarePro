@@ -59,6 +59,8 @@ export function VisionPanel(_props: PanelProps) {
   const [leavingOut, setLeavingOut] = useState(false);
   // Reading text: the next box drawn is a line of text, for a new part or more characters for one.
   const [textFor, setTextFor] = useState<number | "new" | null>(null);
+  // A check learned from good parts waiting for a good part to be clicked on the picture.
+  const [learning, setLearning] = useState<{ part: number; check: number } | null>(null);
   const [textBox, setTextBox] = useState<TeachBox | null>(null);
   // The part whose pick point the next click on the picture sets: one of the job's, or the proposal ("new").
   const [placing, setPlacing] = useState<number | "new" | null>(null);
@@ -112,6 +114,7 @@ export function VisionPanel(_props: PanelProps) {
     setPlacing(null);
     setTextFor(null);
     setTextBox(null);
+    setLearning(null);
     setPending(null);
     setSure(false);
     const current = vision.state?.jobs.find((j) => j.id === jobId);
@@ -125,6 +128,7 @@ export function VisionPanel(_props: PanelProps) {
     setPlacing(null);
     setTextFor(null);
     setTextBox(null);
+    setLearning(null);
     setPending(null);
   };
 
@@ -226,8 +230,9 @@ export function VisionPanel(_props: PanelProps) {
   const boardZoom = frame && board ? frame.width / board.imageSize[0] : 1;
   const corners: [number, number][] = board ? board.corners.map(([u, v]) => [u * boardZoom, v * boardZoom]) : [];
   const placingPick = step === "parts" && placing !== null;
+  const learningAt = step === "parts" && learning !== null;
   const mode =
-    placingPick || step === "calibration"
+    placingPick || learningAt || step === "calibration"
       ? "point"
       : (step === "parts" && !job.detector && !bin) || (step === "image" && drawing)
         ? "box"
@@ -283,6 +288,25 @@ export function VisionPanel(_props: PanelProps) {
     setTextFor(target);
     setLeavingOut(false);
     setPlacing(null);
+    setLearning(null);
+  };
+  // Good parts learned into a check: every part on the picture, or the next one clicked.
+  const learn = (part: number, check: number, every: boolean) => {
+    if (every) {
+      setLearning(null);
+      void vision.learnCheck(job.id, part, check, null);
+      return;
+    }
+    setPlacing(null);
+    setLeavingOut(false);
+    setTextFor(null);
+    setTextBox(null);
+    setLearning(learning?.part === part && learning.check === check ? null : { part, check });
+  };
+  const learnAt = (at: [number, number]) => {
+    if (!learning) return;
+    setLearning(null);
+    void vision.learnCheck(job.id, learning.part, learning.check, at);
   };
   // The sample taught again by its look or by its shape; its left-out areas only count by shape.
   const teachBy = (by: TeachBy) => {
@@ -433,7 +457,7 @@ export function VisionPanel(_props: PanelProps) {
                 pick={proposalPick}
                 size={size}
                 onBox={(box) => void onBox(box)}
-                onPoint={placingPick ? placePick : setPending}
+                onPoint={learningAt ? learnAt : placingPick ? placePick : setPending}
               />
             ) : (
               <div className="vis-blank">
@@ -498,12 +522,15 @@ export function VisionPanel(_props: PanelProps) {
               textFor={textFor}
               textBox={textBox !== null}
               readText={readText}
+              learning={learning}
+              learn={learn}
               teachText={(text) => void teachText(text)}
               leftOut={sample?.ignore?.length ?? 0}
               clearLeftOut={() => sample && void teach({ ...sample, ignore: [] })}
               placing={placing}
               setPlacing={(next) => {
                 setLeavingOut(false);
+                setLearning(null);
                 setPlacing(next);
               }}
             />

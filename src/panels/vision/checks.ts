@@ -5,9 +5,9 @@ import type { CheckKind, CheckResult, CheckUnit, FoundPart, PartCheck, VisionPar
 type Xy = [number, number];
 
 /** The kinds of check one part can have: drawn on its sample when found by its shape, its size otherwise. */
-export type CheckTool = "distance" | "circle" | "present" | "compare" | "compareAll" | "width" | "length";
+export type CheckTool = "distance" | "circle" | "present" | "compare" | "compareAll" | "learned" | "width" | "length";
 
-export const SHAPE_TOOLS: CheckTool[] = ["distance", "circle", "present", "compare", "compareAll"];
+export const SHAPE_TOOLS: CheckTool[] = ["distance", "circle", "present", "compare", "compareAll", "learned"];
 export const LOOK_TOOLS: CheckTool[] = ["width", "length"];
 
 /** Whether a tool is drawn as a line, as a box, or not at all (added at once). */
@@ -38,6 +38,8 @@ export function kindFor(tool: CheckTool, drawn: { from: Xy; to: Xy } | null): Ch
       return { type: "length" };
     case "compareAll":
       return { type: "compare", area: null, threshold: 40 };
+    case "learned":
+      return { type: "learned", area: null, tolerance: 5, look: null };
     case "distance": {
       if (!drawn || Math.hypot(drawn.to[0] - drawn.from[0], drawn.to[1] - drawn.from[1]) < 3) return null;
       return { type: "distance", from: drawn.from.map(round1) as Xy, to: drawn.to.map(round1) as Xy };
@@ -64,6 +66,7 @@ const NAMES: Record<CheckKind["type"], string> = {
   circle: "Hole",
   present: "Present",
   compare: "Surface",
+  learned: "Defects",
 };
 
 /**
@@ -80,14 +83,14 @@ export function newCheck(part: VisionPart, kind: CheckKind, calibrated: boolean)
   let name = base;
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base}${n}`;
   const min = kind.type === "present" ? 70 : null;
-  const max = kind.type === "compare" ? (calibrated ? 1 : 16) : null;
+  const max = kind.type === "compare" || kind.type === "learned" ? (calibrated ? 1 : 16) : null;
   return { id, name, kind, min, max, enabled: true };
 }
 
 /** The unit shown after a check's value and limits. */
 export function unitOf(kind: CheckKind, calibrated: boolean): CheckUnit {
   if (kind.type === "present") return "percent";
-  if (kind.type === "compare") return calibrated ? "mm2" : "px2";
+  if (kind.type === "compare" || kind.type === "learned") return calibrated ? "mm2" : "px2";
   return calibrated ? "mm" : "px";
 }
 
@@ -142,6 +145,9 @@ export function pngSize(base64: string): { width: number; height: number } | nul
     return null;
   }
 }
+
+/** How many good parts a check learned from good parts has learned (0 for any other check). */
+export const partsLearned = (kind: CheckKind): number => (kind.type === "learned" ? (kind.look?.parts ?? 0) : 0);
 
 /** Whether a part of the job checks something. */
 export function hasChecks(parts: readonly VisionPart[]): boolean {

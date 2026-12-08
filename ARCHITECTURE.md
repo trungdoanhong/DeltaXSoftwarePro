@@ -329,7 +329,14 @@ frame, where edges, circles, likeness and spots are measured on the frame's grey
 then turned into mm by the calibration (`calib::Mapping`). Width and length of a part found
 by colour come from its blob. A found part then has `pass` and one `CheckResult` per check
 switched on; `vision_ext` gives programs `Pass`, `Checked`, `Failed` and `Checks.<name>`.
-`inspect::validate` refuses, on save, a check that cannot be measured. The practice camera
+`inspect::validate` refuses, on save, a check that cannot be measured.
+A `learned` check keeps what good parts look like in the job (`LearnedLook`: the number of
+parts, and a mean and a spread per sample pixel as grey PNGs); `VisionService::learn_check`
+(`vision_learn_check`) lays the good parts found on the last picture onto the sample, matches
+their light to what was learned (`inspect::Light`, a gain that changes evenly across the part
+and an offset, fitted without the pixels far off) and adds them (Welford's mean and
+variance). A pixel is a defect beyond `tolerance` spreads (the sensor's noise at least) plus
+half the edge allowance. The practice camera
 `sim:checks` (`scene.rs`, `Shape::Plate`) has good and bad plates for the tests
 (`crates/deltax-vision/tests/checks.rs`).
 

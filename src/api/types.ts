@@ -1281,10 +1281,21 @@ export type CheckKind =
   /** How much an area looks like it does on the good sample, 0–100 %. */
   | { type: "present"; area: VisionRegion }
   /** Spots that differ from the good sample: the largest, mm² (px² uncalibrated). */
-  | { type: "compare"; area: VisionRegion | null; threshold: number };
+  | { type: "compare"; area: VisionRegion | null; threshold: number }
+  /** Spots outside how good parts vary, learned from good parts: a pixel counts when further from their mean than `tolerance` times their spread. */
+  | { type: "learned"; area: VisionRegion | null; tolerance: number; look: LearnedLook | null };
+
+/** How good parts look, learned one at a time: the mean and spread at each sample pixel (grey PNGs, base64). */
+export interface LearnedLook {
+  /** How many good parts were learned. */
+  parts: number;
+  mean: string;
+  /** A quarter of a grey level a step. */
+  spread: string;
+}
 
 export type CheckUnit = "mm" | "px" | "percent" | "mm2" | "px2";
-export type CheckFail = "low" | "high" | "notFound" | "moved";
+export type CheckFail = "low" | "high" | "notFound" | "moved" | "notLearned";
 
 /** The outcome of one check on one part. */
 export interface CheckResult {

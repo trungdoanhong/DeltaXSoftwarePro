@@ -737,6 +737,16 @@ drag on the sample. Each check moves and turns with every part found.
   (1 mm² at most by default). **Difference** sets how much a pixel must differ to count;
   edges are allowed a little more, so a part that is a fraction of a pixel off is not a
   spot.
+- **Defects (learned)**: the whole part compared with what several good parts look like,
+  learned from the good parts themselves. Press **Learn a good part** and click a good part
+  on the picture, or **Learn every part shown** while only good parts are under the camera;
+  learn a few, under the lights the line will see (morning, evening, the lamp moved). At
+  each point the check knows the good parts' brightness and how much it varies; on a part
+  being checked the light is matched first (brighter, dimmer, brighter on one side), then a
+  point further from the good parts than **Spreads allowed** times their variation (5 by
+  default) is part of a defect. The value is the largest defect in mm², as for spots. No bad
+  part is needed. Until two good parts are learned the check fails with *not learned yet*;
+  **Forget** starts again (do so after teaching the part again).
 
 For a part found by **colour or brightness**, **Width** and **Length** check its size. They
 are measured on its blob, which is less exact (about ±0.5 mm on the practice camera):
@@ -744,7 +754,7 @@ leave room in the limits.
 
 Each check has a **smallest** and a **largest** value that passes (leave one empty for no
 limit) and can be switched off. **On the picture** shows what the last picture measured,
-and why it failed: too small, too large, nothing to measure, or moved. Lengths are in mm on
+and why it failed: too small, too large, nothing to measure, moved, or not learned yet. Lengths are in mm on
 a calibrated camera, in pixels otherwise. On the picture each part says **Pass** or
 **Fail**, with its checks drawn on it; a failed part is still listed, with its position, so
 a program can push it aside.

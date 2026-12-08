@@ -916,6 +916,19 @@ pub async fn vision_teach(engine: Eng<'_>, job: String, sample: TeachBox) -> Cmd
 }
 
 #[tauri::command]
+pub async fn vision_learn_check(
+    engine: Eng<'_>,
+    job: String,
+    part: u32,
+    check: u32,
+    at: Option<[f64; 2]>,
+) -> Cmd<VisionJob> {
+    engine
+        .vision_learn_check(&job, part, check, at, MANUAL)
+        .await
+}
+
+#[tauri::command]
 pub async fn vision_detect(engine: Eng<'_>, job: String) -> Cmd<Detection> {
     engine.vision_detect(&job).await
 }
@@ -1195,6 +1208,7 @@ registered![
     vision_set_calibration,
     vision_frame,
     vision_teach,
+    vision_learn_check,
     vision_detect,
     vision_practice,
     vision_depth_point,

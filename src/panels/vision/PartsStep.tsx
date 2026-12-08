@@ -51,6 +51,10 @@ interface Props {
   textBox: boolean;
   readText: (target: number | "new" | null) => void;
   teachText: (text: string) => void;
+  /** The check learned from good parts waiting for a good part clicked on the picture. */
+  learning: { part: number; check: number } | null;
+  /** Learn good parts into a check: every part on the picture, or the next one clicked. */
+  learn: (part: number, check: number, every: boolean) => void;
 }
 
 const QUALITY = { good: "ok", fair: "warn", poor: "bad" } as const;
@@ -58,7 +62,7 @@ const percent = (share: number) => Math.round(share * 100);
 
 export function PartsStep(props: Props) {
   const { job, scale, counts, proposal, teaching, setProposal, saveJob, saveJobNow, external, setExternal, frame, shoot, canShoot } = props;
-  const { teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, placing, setPlacing, textFor, textBox, readText, teachText } = props;
+  const { teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, placing, setPlacing, textFor, textBox, readText, teachText, learning, learn } = props;
   const t = useT();
   const detector = job.detector ?? null;
   const info = detector ? detectorFor(job, external) : null;
@@ -245,6 +249,8 @@ export function PartsStep(props: Props) {
                   list={job.output.list}
                   found={frame?.found ?? []}
                   calibrated={scale !== null}
+                  learning={learning?.part === part.id ? learning.check : null}
+                  learn={(check, every) => learn(part.id, check, every)}
                   onChange={(checks) => change(part.id, { checks })}
                 />
               )}
