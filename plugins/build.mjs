@@ -1,23 +1,25 @@
-// Build the plugins of this folder into `.dxplugin` files.
+// Build the plugins of this folder into `.dxplugin` files, and the stand-in app of the
+// starter kit.
 //
-//   npm run plugins            every plugin (a folder with a plugin.json)
+//   npm run plugins            every plugin (a folder with a plugin.json), and the stand-in
 //   npm run plugins -- art     one of them
 //
-// A plugin folder holds `plugin.json` (the manifest), `index.html` (the page, with a
-// `<!-- SCRIPT -->` mark where its code goes), `src/main.ts` and an optional `icon.svg`.
-// The code is bundled into one script and put inside the page: a plugin page loads
-// nothing from anywhere. The file is written to `<folder>/dist/<name>-<version>.dxplugin`.
+// Each plugin is checked and packed by the starter kit's own scripts
+// (`starter/scripts/build.mjs`), the ones authors use: one way to make a plugin file. The
+// stand-in (`devhost/host.ts`, the app's own handling of plugin calls) is bundled into
+// `starter/dev/host.js`, which authors get with the kit.
 
 import { build } from "vite";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { pack } from "./starter/scripts/build.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
-const FORMAT = "dxplugin/1";
-const MARK = "<!-- SCRIPT -->";
+export const HOST_OUT = join(root, "starter", "dev", "host.js");
 
-async function bundle(entry) {
+/** The stand-in's script, as `npm run plugins` writes it. */
+export async function buildHost() {
   const result = await build({
     configFile: false,
     logLevel: "warn",
@@ -25,46 +27,36 @@ async function bundle(entry) {
       write: false,
       minify: true,
       target: "es2022",
-      lib: { entry, formats: ["iife"], name: "plugin" },
+      lib: { entry: join(root, "devhost", "host.ts"), formats: ["iife"], name: "dxDevHost" },
     },
   });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => r.output);
   const chunk = outputs.find((o) => o.type === "chunk");
-  if (!chunk) throw new Error(`${entry}: no script came out`);
-  return chunk.code;
+  if (!chunk) throw new Error("devhost: no script came out");
+  return `// Generated from plugins/devhost/host.ts by \`npm run plugins\` in Delta X Software Pro. Do not edit.\n${chunk.code}`;
 }
 
-async function pack(folder) {
-  const dir = join(root, folder);
-  const manifest = JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8"));
-  const shell = readFileSync(join(dir, "index.html"), "utf8");
-  if (!shell.includes(MARK)) throw new Error(`${folder}/index.html has no ${MARK}`);
-  const code = await bundle(join(dir, "src", "main.ts"));
-  // Nothing in the script may end the <script> element early.
-  const page = shell.replace(MARK, () => `<script>${code.replace(/<\/(script)/gi, "<\\/$1")}</script>`);
-  const iconPath = join(dir, "icon.svg");
-  const file = {
-    format: FORMAT,
-    manifest,
-    ...(existsSync(iconPath) ? { icon: readFileSync(iconPath, "utf8").trim() } : {}),
-    page,
-  };
-  const slug = manifest.name.en.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const out = join(dir, "dist");
-  rmSync(out, { recursive: true, force: true });
-  mkdirSync(out, { recursive: true });
-  const target = join(out, `${slug}-${manifest.version}.dxplugin`);
-  writeFileSync(target, JSON.stringify(file));
-  console.log(`${folder}: ${target.slice(root.length + 1)} (${Math.round(JSON.stringify(file).length / 1024)} KB)`);
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const wanted = process.argv.slice(2);
+  const folders = readdirSync(root, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(root, d.name, "plugin.json")))
+    .map((d) => d.name)
+    .filter((name) => wanted.length === 0 || wanted.includes(name));
+  if (folders.length === 0) {
+    console.error(wanted.length ? `no plugin named ${wanted.join(", ")}` : "no plugin here");
+    process.exit(1);
+  }
+  if (wanted.length === 0) {
+    writeFileSync(HOST_OUT, await buildHost());
+    console.log(`devhost: ${relative(root, HOST_OUT)}`);
+  }
+  for (const folder of folders) {
+    try {
+      const target = await pack(join(root, folder), { quiet: true });
+      console.log(`${folder}: ${relative(root, target)}`);
+    } catch (e) {
+      console.error(`${folder}: ${e instanceof Error ? e.message : e}`);
+      process.exitCode = 1;
+    }
+  }
 }
-
-const wanted = process.argv.slice(2);
-const folders = readdirSync(root, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && existsSync(join(root, d.name, "plugin.json")))
-  .map((d) => d.name)
-  .filter((name) => wanted.length === 0 || wanted.includes(name));
-if (folders.length === 0) {
-  console.error(wanted.length ? `no plugin named ${wanted.join(", ")}` : "no plugin here");
-  process.exit(1);
-}
-for (const folder of folders) await pack(folder);

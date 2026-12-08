@@ -6,6 +6,12 @@
       "runtimeExecutable": "npx",
       "runtimeArgs": ["vite", "--port", "1420", "--strictPort"],
       "port": 1420
+    },
+    {
+      "name": "plugin-starter",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["plugins/starter/scripts/dev.mjs"],
+      "port": 5199
     }
   ]
 }

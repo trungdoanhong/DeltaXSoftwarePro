@@ -83,6 +83,8 @@ async function loadStore(fresh: boolean) {
 
 /** Where authors learn how to get a plugin into the store. */
 const AUTHOR_GUIDE = "https://github.com/trungdoanhong/DeltaXSoftwarePro/blob/main/plugins/README.md";
+/** The starter kit for making a plugin, with an AI assistant or by hand. */
+const STARTER_KIT = "https://github.com/trungdoanhong/DeltaXSoftwarePro/tree/main/plugins/starter";
 
 /** Open the page of a plugin in a tab of its own. */
 export function openPlugin(plugin: PluginInfo, lang: string) {
@@ -466,6 +468,11 @@ function Manager() {
           )}
           <div className="plg-list">
             {list?.map((p) => <PluginCard key={p.manifest.id} plugin={p} onRemove={() => setRemoving(p)} />)}
+          </div>
+          <div>
+            <button className="btn ghost small" onClick={() => void api.openExternal(STARTER_KIT).catch(ui.toastError)}>
+              <IconExternalLink size={14} stroke={1.8} aria-hidden /> {t("plugins.make")}
+            </button>
           </div>
         </>
       ) : (

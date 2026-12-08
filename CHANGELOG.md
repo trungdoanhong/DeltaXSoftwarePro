@@ -121,6 +121,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   only when you choose. A plugin the store withdraws is turned off on every computer that
   reads the list, with the reason, and cannot be turned on again. Plugin authors: see
   `plugins/README.md` for the SDK and how to get a plugin into the store.
+- **Make your own plugin, with an AI assistant** (Plugins panel → *Make your own plugin*):
+  the plugin starter kit (`plugins/starter`, `npx degit trungdoanhong/DeltaXSoftwarePro/plugins/starter my-plugin`)
+  needs no copy of the app. Open it in Claude Code, Codex or Cursor and say what you want:
+  its `AGENTS.md` gives the assistant the rules, the calls and how programs must be
+  written. `npm run dev` runs the plugin in a stand-in for the app, sealed as in the app,
+  answering its calls the way the app does on a sample project and checking every program
+  it saves; `npm run check` finds what the app would refuse; `npm run build` makes the
+  `.dxplugin` file.
 - **Vision: find parts by their shape.** In the Parts step, set **Find by** to **Shape** in
   the proposal: the app teaches the part's outline (drawn on the picture) and finds it
   whatever its colour and the light, at any turn, touching another part or partly hidden.

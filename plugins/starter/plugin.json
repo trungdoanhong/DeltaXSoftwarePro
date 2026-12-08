@@ -1,0 +1,14 @@
+{
+  "id": "com.example.square",
+  "version": "0.1.0",
+  "sdk": 1,
+  "name": { "en": "Square path", "vi": "Đường vuông" },
+  "description": {
+    "en": "Writes a program that traces a square at a height you choose, centred where you taught it. The example plugin of the starter kit: change it into your own.",
+    "vi": "Viết chương trình đi theo một hình vuông ở độ cao bạn chọn, quanh tâm bạn đã dạy. Plugin mẫu của bộ khởi đầu: hãy sửa nó thành plugin của bạn."
+  },
+  "author": "Your name",
+  "license": "MIT",
+  "namespace": "Square",
+  "permissions": ["project.read", "points.write", "programs.write"]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "Sample project",
+  "robots": [
+    {
+      "id": "robot0",
+      "name": "Delta X 3",
+      "model": "delta-x-3",
+      "modelName": "Delta X 3",
+      "connected": true,
+      "simulated": true,
+      "homed": true,
+      "workspace": { "radius": 170, "zMin": -518, "zMax": -300 },
+      "position": { "x": 0, "y": 0, "z": -360 }
+    },
+    {
+      "id": "robot1",
+      "name": "Delta X 2 on the line",
+      "model": "delta-x-2",
+      "modelName": "Delta X 2",
+      "connected": false,
+      "simulated": false,
+      "homed": false,
+      "workspace": { "radius": 160, "zMin": -450, "zMax": -235 },
+      "position": null
+    }
+  ],
+  "points": [{ "name": "Pick", "x": 40, "y": -20, "z": -420 }],
+  "programs": [{ "name": "Main", "source": "; The user's own program: a plugin may not replace it.\nG28\n" }]
+}

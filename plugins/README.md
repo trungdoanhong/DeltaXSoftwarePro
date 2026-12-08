@@ -59,18 +59,35 @@ computer: AI clients and the remote door cannot install or call them.
 
 ## Making one
 
-A plugin folder here holds `plugin.json` (the manifest), `index.html` (the page, with a
+**Authors start from the starter kit, [`starter/`](starter/)**: the example plugin *Square
+path*, the SDK, a stand-in for the app that runs the page in a browser and answers its calls
+as the app does, a check, a build, and a guide written for AI assistants
+([`starter/AGENTS.md`](starter/AGENTS.md)). It needs no copy of the app:
+
+```bash
+npx degit trungdoanhong/DeltaXSoftwarePro/plugins/starter my-plugin
+```
+
+Here, a plugin folder holds `plugin.json` (the manifest), `index.html` (the page, with a
 `<!-- SCRIPT -->` mark where the code goes), `src/main.ts` and an optional `icon.svg`.
 
 ```bash
 npm run plugins
 ```
 
-bundles each folder into `<folder>/dist/<name>-<version>.dxplugin` (`npm run plugins -- art`
-for one). Install that file from the app's Plugins panel. In the browser preview of the app
-(`npx vite`), **Install from file** offers the files built here.
+checks and bundles each folder into `<folder>/dist/<name>-<version>.dxplugin` with the
+kit's own scripts (`starter/scripts`), and builds the kit's stand-in app
+(`devhost/host.ts` → `starter/dev/host.js`, committed: authors get it with the kit).
+`npm run plugins -- art` builds one plugin. Install a file from the app's Plugins panel. In
+the browser preview of the app (`npx vite`), **Install from file** offers the files built
+here. Tests next to the code (`*.test.ts`) run with the app's: `npm test`.
 
-Tests next to the code (`src/*.test.ts`) run with the app's: `npm test`.
+**The kit stays in step with the app** (`devhost/kit.test.ts`): its check knows the app's
+rules (`src/features/plugins/calls.ts`), its stand-in serves the app's page policy and is
+the build of `devhost/` as it is now, and its example writes programs the app's GScript
+check accepts. Its `GSCRIPT.md` is the app's reference
+(`UPDATE_FIXTURES=1 cargo test -p deltax-core --test plugin_starter` writes it again).
+Change the SDK in `starter/sdk/index.ts`; `sdk/index.ts` here re-exports it.
 
 ## The store
 

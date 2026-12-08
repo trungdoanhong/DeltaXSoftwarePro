@@ -18,6 +18,13 @@ export const MAX_MESSAGE = 16 * 1024 * 1024;
 /** Points a plugin's drawing program may have: more than the app's own dialog allows. */
 export const MAX_PLUGIN_POINTS = 8 * MAX_POINTS;
 
+/** Tokens of `styles/tokens.css` a page gets (as `--dx-<token>`), to look like the app. */
+export const PAGE_COLORS = [
+  "bg", "bg-sunken", "bg-elev", "bg-hover", "bg-selected", "border", "border-strong",
+  "text", "text-2", "text-3", "accent", "accent-fg", "accent-bg",
+  "success", "warning", "danger", "font-ui", "font-mono", "radius",
+] as const;
+
 export interface PluginRequest {
   dx: typeof DX;
   id: number;

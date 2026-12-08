@@ -256,7 +256,7 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **ui-robot3d** | `src/features/robot3d/**` (the robot drawn in 3D in the workspace view, posed from the tool position with the profile's arm geometry; three.js, loaded only when the view is opened; display only), `src/i18n/robot3d.ts`, `scripts/models/**` (makes the models from the robots' STEP files with FreeCAD and Blender) |
 | **ui-templates** | `src/features/templates/**` (the New project wizard and its four cell templates: a plan of taught points, one GScript program and the operator screen, put into the new project through the existing `Api`; nothing a user could not make by hand), `src/i18n/templates.ts`, `fixtures/templates/**` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
-| **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the plugin SDK, the build script, the store script and the plugins made here: Delta X Art), `store/**` (the plugin store the app reads) |
+| **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the starter kit with the plugin SDK, its stand-in app, the build and store scripts and the plugins made here: Delta X Art), `store/**` (the plugin store the app reads) |
 
 ## Rules for parallel work
 
@@ -596,9 +596,18 @@ tells the page the language, theme and colours (`event: "context"`) and that the
 changed (`event: "project"`: robots added, connected or homed, points taught). Esc in the
 page is sent as `app.stop`, which is STOP.
 
-**Making one.** `plugins/sdk` is what a page imports (`connect()`); `npm run plugins` bundles
-each folder of `plugins/` into `plugins/<name>/dist/<name>-<version>.dxplugin`
-(`plugins/README.md`). Delta X Art (`plugins/art`) is the first: patterns, photos and SVG on
+**Making one.** Authors start from the starter kit, `plugins/starter`, which needs no copy
+of the app: the SDK a page imports (`sdk/index.ts`, `connect()`), an example plugin, the
+`check` / `build` / `dev` scripts, a guide for AI assistants (`AGENTS.md`, `CLAUDE.md`) and
+the GScript reference (`GSCRIPT.md`, written from `Engine::gscript_reference` by
+`crates/deltax-core/tests/plugin_starter.rs`). `npm run dev` there is a stand-in for the app:
+the page in the same sealed frame with the app's page policy, its calls answered by the
+app's own code (`bridge.ts`, and `src/features/plugins/calls.ts`, the core's checks in
+TypeScript, which the browser mock uses too) on a sample project, and the mock's GScript
+check on every program it saves. Its script is `plugins/devhost/host.ts` built into
+`plugins/starter/dev/host.js` by `npm run plugins`, which also packs each folder of
+`plugins/` into `plugins/<name>/dist/<name>-<version>.dxplugin` with the kit's scripts
+(`plugins/README.md`); `plugins/devhost/kit.test.ts` keeps the kit in step with the app. Delta X Art (`plugins/art`) is the first: patterns, photos and SVG on
 paper placed or taught by three corners, one pen or several. `crates/deltax-core/tests/plugin_drawing.rs`
 runs its two-pen program on the simulated robot.
 

@@ -15,19 +15,12 @@ import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
 import { stopEverything } from "../stop/stop";
-import { DX, answer, parseRequest, type Host, type PluginContext } from "./bridge";
-
-/** Tokens of `styles/tokens.css` a page gets, to look like the app. */
-const COLORS = [
-  "bg", "bg-sunken", "bg-elev", "bg-hover", "bg-selected", "border", "border-strong",
-  "text", "text-2", "text-3", "accent", "accent-fg", "accent-bg",
-  "success", "warning", "danger", "font-ui", "font-mono", "radius",
-];
+import { DX, PAGE_COLORS, answer, parseRequest, type Host, type PluginContext } from "./bridge";
 
 function currentColors(): { theme: "light" | "dark"; colors: Record<string, string> } {
   const style = getComputedStyle(document.documentElement);
   const colors: Record<string, string> = {};
-  for (const name of COLORS) colors[name] = style.getPropertyValue(`--${name}`).trim();
+  for (const name of PAGE_COLORS) colors[name] = style.getPropertyValue(`--${name}`).trim();
   return { theme: style.colorScheme.includes("dark") ? "dark" : "light", colors };
 }
 

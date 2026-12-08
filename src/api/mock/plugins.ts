@@ -7,7 +7,7 @@
 // sample (reviewed), and withdraws "Old tracer": install old-tracer.dxplugin from a file, then
 // open the store, and it is turned off. OWNER: lead (contract).
 
-import type { ProgramMeta, Workspace } from "../types";
+import type { Workspace } from "../types";
 import {
   PLUGIN_FILE_FORMAT,
   PLUGIN_PERMISSIONS,
@@ -24,6 +24,7 @@ import {
 import { devicesMock } from "./devices";
 import { programsMock } from "./programs";
 import { db, emit, fail, type PluginsApi } from "./state";
+import { PLUGIN_ID as ID, PLUGIN_NAMESPACE as NAMESPACE, PLUGIN_VERSION as VERSION, pluginCoreCall, type ProjectAccess } from "../../features/plugins/calls";
 
 /** Built plugin files of this repository, by file name. Empty until `npm run plugins`. */
 const BUILT = import.meta.glob("../../../plugins/*/dist/*.dxplugin", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
@@ -109,22 +110,6 @@ interface Installed {
 
 const installed = new Map<string, Installed>();
 const storage = new Map<string, unknown>();
-
-const ID = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
-const VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/;
-const NAMESPACE = /^[A-Z][A-Za-z0-9]{1,15}$/;
-const MARK = "; Made by the plugin ";
-
-export function programMark(id: string): string {
-  return `${MARK}${id}. Saving it again from the plugin replaces this program.`;
-}
-
-function madeBy(source: string, id: string): boolean {
-  const first = (source.split("\n")[0] ?? "").trim();
-  if (!first.startsWith(MARK + id)) return false;
-  const rest = first.slice(MARK.length + id.length);
-  return rest === "" || rest === "." || rest.startsWith(". ");
-}
 
 function read(path: string): { manifest: PluginManifest; icon?: string; page: string; sha256: string } {
   const text = mockPluginFiles()[path];
@@ -302,28 +287,23 @@ async function projectView() {
   return { name: db.project.name, robots, points };
 }
 
-async function saveProgram(id: string, params: { name?: unknown; source?: unknown; device?: unknown }): Promise<ProgramMeta> {
-  const name = typeof params.name === "string" ? params.name.trim() : "";
-  if (!name || name.length > 80) fail("invalidArgument", "a program name is 1 to 80 characters");
-  if (typeof params.source !== "string") fail("invalidArgument", "programs.save: source is a text");
-  const device = typeof params.device === "string" ? params.device : null;
-  if (device && !db.devices.has(device)) fail("notFound", `device ${device} not found`);
-  const source = `${programMark(id)}\n${params.source}`;
-  const existing = (await programsMock.listPrograms()).find((p) => p.name.trim().toLowerCase() === name.toLowerCase());
-  let meta: ProgramMeta;
-  if (existing) {
-    const doc = await programsMock.getProgram(existing.id);
-    if (!madeBy(doc.source, id)) fail("conflict", `the program "${name}" was not made by this plugin; choose another name`);
-    if ([...db.workers.values()].some((w) => w.program === existing.id && !["idle", "completed", "failed", "faulted"].includes(w.state))) {
-      fail("busy", `program ${existing.id} is running; stop it first`);
-    }
-    meta = await programsMock.saveProgram(existing.id, source);
-  } else {
-    meta = await programsMock.createProgram(name, source);
-  }
-  if (device && meta.defaultDevice !== device) meta = await programsMock.setProgramDevice(meta.id, device);
-  return meta;
-}
+/** The mock project as a plugin's calls reach it. */
+const project: ProjectAccess = {
+  key: () => db.project.path ?? "",
+  view: projectView,
+  hasDevice: (id) => db.devices.has(id),
+  setPoint: (name, x, y, z) => programsMock.setVar(name, { type: "point3", value: { x, y, z } }, true).then(() => undefined),
+  findProgram: async (name) => {
+    const found = (await programsMock.listPrograms()).find((p) => p.name.trim().toLowerCase() === name.toLowerCase());
+    return found ? { id: found.id, source: (await programsMock.getProgram(found.id)).source } : null;
+  },
+  isRunning: (programId) =>
+    [...db.workers.values()].some((w) => w.program === programId && !["idle", "completed", "failed", "faulted"].includes(w.state)),
+  createProgram: (name, source) => programsMock.createProgram(name, source),
+  saveProgram: (id, source) => programsMock.saveProgram(id, source),
+  setProgramDevice: (id, device) => programsMock.setProgramDevice(id, device),
+  storage,
+};
 
 export const pluginsMock: PluginsApi = {
   pluginList: async () => sorted(),
@@ -366,42 +346,6 @@ export const pluginsMock: PluginsApi = {
   pluginCall: async (id, method, params) => {
     const plugin = get(id);
     if (!plugin.info.enabled) fail("permissionDenied", `plugin ${id} is turned off`);
-    const needs = (permission: PluginPermission) => {
-      if (!plugin.info.manifest.permissions.includes(permission)) {
-        fail("permissionDenied", `plugin ${id} was not given "${permission}", which ${method} needs`);
-      }
-    };
-    const p = (params ?? {}) as Record<string, unknown>;
-    switch (method) {
-      case "project.info":
-        needs("project.read");
-        return projectView();
-      case "points.save": {
-        needs("points.write");
-        const name = String(p.name ?? "");
-        const ns = plugin.info.manifest.namespace;
-        const ours = name.length > ns.length && name.slice(0, ns.length).toLowerCase() === ns.toLowerCase();
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name.length > 40 || !ours) {
-          fail("invalidArgument", `${JSON.stringify(name)}: a plugin's point is named ${ns}… with letters, digits and _`);
-        }
-        const [x, y, z] = [p.x, p.y, p.z].map(Number);
-        if (![x, y, z].every(Number.isFinite)) fail("invalidArgument", "a point needs finite x, y and z");
-        await programsMock.setVar(name, { type: "point3", value: { x, y, z } }, true);
-        return null;
-      }
-      case "programs.save":
-        needs("programs.write");
-        return saveProgram(id, p);
-      case "storage.get":
-        return storage.get(`${db.project.path}|${id}`) ?? null;
-      case "storage.set": {
-        const value = p.value ?? null;
-        if (JSON.stringify(value).length > 1024 * 1024) fail("invalidArgument", "a plugin keeps at most 1 MB per project");
-        storage.set(`${db.project.path}|${id}`, structuredClone(value));
-        return null;
-      }
-      default:
-        return fail("unsupported", `${JSON.stringify(method)} is not a plugin call`);
-    }
+    return pluginCoreCall(plugin.info.manifest, method, params, project);
   },
 };
