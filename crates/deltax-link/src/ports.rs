@@ -26,6 +26,7 @@ fn build_port_list(raw: Vec<SerialPortInfo>, macos: bool) -> Vec<PortInfo> {
         // and `/dev/cu.X` (call-out). Only the call-out name is useful to talk to a device.
         .filter(|p| !macos || p.port_name.starts_with("/dev/cu."))
         .filter(|p| !macos || !is_mac_system_port(&p.port_name))
+        .filter(|p| !is_board_console(&p.port_name))
         .filter(|p| !p.port_name.is_empty() && seen.insert(p.port_name.clone()))
         .map(to_port_info)
         .collect();
@@ -43,6 +44,16 @@ fn is_mac_system_port(name: &str) -> bool {
         .unwrap_or(base)
         .to_ascii_lowercase();
     base == "bluetooth-incoming-port" || base == "debug-console" || base.starts_with("wlan-debug")
+}
+
+/// The debug console of a single-board computer: `ttyFIQ0` on Rockchip boards (Radxa
+/// ROCK, Orange Pi 5…) carries the boot log and a login shell, and only root may open it. No
+/// device can be on it, so it is left out of every list (and so never probed); on a
+/// Radxa ROCK 5C the start screen showed it as a device the system refused.
+fn is_board_console(name: &str) -> bool {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    base.strip_prefix("ttyFIQ")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn to_port_info(p: SerialPortInfo) -> PortInfo {
@@ -377,6 +388,23 @@ mod tests {
         assert_eq!(ports[5].kind, PortKind::Builtin);
         assert_eq!(ports[6].kind, PortKind::Builtin);
         assert_eq!(ports[6].label, "ttyS0");
+    }
+
+    /// A Radxa ROCK 5C lists its Rockchip debug console next to the USB adapters.
+    #[test]
+    fn board_consoles_are_left_out() {
+        let raw = vec![
+            plain("/dev/ttyFIQ0", SerialPortType::Unknown),
+            usb("/dev/ttyUSB0", 0x1A86, 0x7523, None, None),
+            plain("/dev/ttyS4", SerialPortType::Unknown),
+            plain("/dev/ttyFIQ", SerialPortType::Unknown),
+        ];
+        let ports = build_port_list(raw, false);
+        assert_eq!(names(&ports), ["/dev/ttyUSB0", "/dev/ttyFIQ", "/dev/ttyS4"]);
+        assert!(is_board_console("/dev/ttyFIQ0"));
+        assert!(is_board_console("ttyFIQ12"));
+        assert!(!is_board_console("/dev/ttyFIQx"));
+        assert!(!is_board_console("/dev/ttyS0"));
     }
 
     #[test]
