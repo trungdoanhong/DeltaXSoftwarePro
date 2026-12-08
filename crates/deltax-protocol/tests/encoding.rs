@@ -1773,3 +1773,32 @@ fn a_jog_puts_the_working_speed_back() {
     };
     assert_eq!(rig.lines(&same), ["G91", "G01 X5 F200", "G90"]);
 }
+
+/// A real Delta X 3 (firmware V1.02) reports `0.00,-0.00,-291.28` right after `G28`
+/// (2026-12-08), where the geometry model puts the arms near −48°, past the −35.5° limit,
+/// down to about Z −302.6. Moves that bring the arms closer to the limit are not refused, so
+/// the tool can be jogged down from home in any step; moves away from it still are.
+#[test]
+fn a_delta_x_3_jogs_down_from_its_real_home() {
+    let home = "0.00,-0.00,-291.28";
+    for step in [-2.0, -10.0, -50.0] {
+        let rig = Rig::homed_robot("delta-x-3", home);
+        let lines = rig.encode(&jog(Z, step));
+        assert!(lines.is_ok(), "Z{step}: {lines:?}");
+    }
+    // Just under the top of the workspace, still past the limit in the model: down goes.
+    let rig = Rig::homed_robot("delta-x-3", "0.00,0.00,-299.28");
+    assert!(rig.encode(&jog(Z, -2.0)).is_ok());
+    assert!(rig.encode(&move_to(&[(Z, -301.28)])).is_ok());
+    // Further from the limit than where it stands: refused.
+    assert_eq!(rig.refusal(&jog(Z, 2.0)), OutOfWorkspace);
+    let rig = Rig::homed_robot("delta-x-3", "0.00,0.00,-301.28");
+    assert_eq!(rig.refusal(&jog(X, 20.0)), OutOfWorkspace);
+    assert_eq!(rig.refusal(&jog(Z, 1.0)), OutOfWorkspace);
+    // From inside the reach, a point past the limit is refused as before.
+    let rig = x3();
+    assert_eq!(
+        rig.refusal(&move_to(&[(X, 0.0), (Y, 0.0), (Z, -301.0)])),
+        OutOfWorkspace
+    );
+}

@@ -154,6 +154,10 @@ const AXIS_NAMES: [&str; 6] = ["X", "Y", "Z", "W", "U", "V"];
 /// Slack on the joint limits (degrees): the home pose sits on the limit.
 const THETA_TOLERANCE: f64 = 0.25;
 
+/// Highest start and end speed (mm/s) of a held jog segment on a robot whose move lines
+/// carry them: the speed the tool may start from or come to rest from at once.
+const HOLD_EDGE_MAX: f64 = 20.0;
+
 /// Entry of `robot.home` that stands for the motion setup of the session.
 const MOTION_SETUP: &str = "{motion}";
 
@@ -701,12 +705,52 @@ impl Robot {
             travel.to[1],
             travel.to[2],
         ) {
-            self.check_reach(geometry, x, y, z)?;
+            let from = match (travel.from[0], travel.from[1], travel.from[2]) {
+                (Some(fx), Some(fy), Some(fz)) => Some((fx, fy, fz)),
+                _ => None,
+            };
+            self.check_reach(geometry, from, x, y, z)?;
         }
         Ok(())
     }
 
-    fn check_reach(&self, geometry: &Geometry, x: f64, y: f64, z: f64) -> Result<()> {
+    /// Refuse a target the arms cannot reach or that needs an arm beyond its angle limits.
+    /// Like the workspace ranges, a move that brings the arms closer to their limits is
+    /// never refused: the geometry is a model, and a robot whose own home lies a little
+    /// beyond it (a Delta X 3 homes near Z−291, where the model puts the arms past −35.5°)
+    /// must be able to move away from it.
+    fn check_reach(
+        &self,
+        geometry: &Geometry,
+        from: Option<(f64, f64, f64)>,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> Result<()> {
+        let beyond = |angles: &[f64; 3]| {
+            angles
+                .iter()
+                .map(|angle| {
+                    violation(
+                        *angle,
+                        geometry
+                            .theta_min
+                            .map_or(f64::NEG_INFINITY, |min| min - THETA_TOLERANCE),
+                        geometry
+                            .theta_max
+                            .map_or(f64::INFINITY, |max| max + THETA_TOLERANCE),
+                    )
+                })
+                .fold(0.0, f64::max)
+        };
+        if let (Some((fx, fy, fz)), Some(to)) = (from, inverse(&geometry.delta, x, y, z)) {
+            let target = beyond(&to);
+            let closer = inverse(&geometry.delta, fx, fy, fz)
+                .is_some_and(|start| target > 0.0 && target < beyond(&start));
+            if closer {
+                return Ok(());
+            }
+        }
         let Some(angles) = inverse(&geometry.delta, x, y, z) else {
             return Err(outside(
                 "XYZ",
@@ -1663,8 +1707,21 @@ impl Protocol for Robot {
             return self.encode(action, ctx);
         };
         let step = self.jog_step(*axis, *distance)?;
+        // Where the move line carries its own start and end speed (Delta X 3), a held
+        // segment starts and ends near the hold's speed, so the robot does not come to rest
+        // between segments (with the cautious S0 E0 it would stop every 0.1 s and judder).
+        // The edges stay at most HOLD_EDGE_MAX: a release still stops the tool from a walk.
+        let edge = self
+            .dialect
+            .edges_on_move_line()
+            .then(|| feed.or(robot.motion.feed))
+            .flatten()
+            .filter(|f| f.is_finite() && *f > 0.0)
+            .map(|f| f.min(HOLD_EDGE_MAX));
         let motion = MotionParams {
             feed: *feed,
+            start_speed: edge,
+            end_speed: edge,
             ..MotionParams::default()
         };
         self.check_motion(&motion)?;
