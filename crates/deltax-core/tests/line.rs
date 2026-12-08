@@ -236,16 +236,18 @@ async fn open_door(engine: &Engine) -> u16 {
     status.plc_port
 }
 
-/// The cell's program: for every part the PLC announces, pick it, say so and count it.
+/// The cell's program: for every part the PLC announces, pick it, count it and say so.
+/// The count goes out before Picked: each signal write is answered before the next line
+/// runs, so a PLC that reads the count when it sees Picked reads the new count.
 const PICK_ON_SIGNAL: &str = "\
 G28
 WHILE 1
     waitUntil(#io0.PartReady == 1, 60000)
     G01 X0 Y0 Z-360
     G01 X0 Y0 Z-340
-    io0 Picked=1
     #made = #made + 1
     io0 Made=[#made]
+    io0 Picked=1
     waitUntil(#io0.PartReady == 0, 60000)
     io0 Picked=0
 ENDWHILE
