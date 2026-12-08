@@ -226,7 +226,7 @@ Mở panel **Workspace**, bấm **3D**. Khung 3D chỉ vẽ, không gửi gì t�
 | J3 | Chạy một chương trình gắp đặt nhanh | Hình đi theo robot, không giật, không chậm hơn robot quá nửa giây | |
 | J4 | Delta X 3 có đầu hút: so chiều dài đoạn công cụ trên hình với đầu hút thật | Chấm đầu công cụ trên hình nằm ở chỗ đầu hút thật (Z offset 68 mm của profile) | |
 | J5 | Delta X S: Home, rồi `G01 Z` xuống giữa vùng làm việc; so độ cao bàn di động trên hình với máy thật | Hình và máy thật cùng độ cao: profile lấy Z từ đỉnh robot (khớp vai thấp hơn 193,5 mm). Trục 4 (ống lồng) trên hình co duỗi theo bàn di động | |
-| J6 | Delta X S: trong bảng Điều khiển chọn **Số trục** đúng với robot (3 đến 6) | Chỉ hiện các trục robot có (vị trí, nút jog, Đi tới một vị trí, hình 3D); robot không nhận lệnh nào khi đổi. Trên D800, vỏ hộp số trên hình giống vỏ thật: **vỏ mượn từ CAD D600, dời ra 37,5 mm, chưa so với máy thật** | |
+| J6 | Delta X S: trong bảng Điều khiển chọn **Số trục** đúng với robot (3 đến 6) | Chỉ hiện các trục robot có (vị trí, nút jog, Đi tới một vị trí, hình 3D); robot không nhận lệnh nào khi đổi. Trên D800, vỏ hộp số trên hình giống vỏ thật: **vỏ mượn từ CAD D600, mỗi vỏ dời theo hộp số của nó, chưa so với máy thật**; hộp điện ở giữa vẽ theo CAD D800 (CAD này không có vỏ hộp) | |
 
 ## Sau buổi thử
 

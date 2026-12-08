@@ -16,8 +16,9 @@ three sizes are one robot with longer or shorter arms and base: they share
 `delta-x-s.json`, and each size's config (`"extends"`) gives only its id, its base size and
 where its file puts the robot. Build the D600 before the D800, into the same work folder:
 the D800 file has no gearbox covers and borrows the D600's (`borrow`: the parts are copied
-from the D600's dump and moved `outward` mm along their arm, 37.5 mm for the D800's wider
-base; it runs before `cull.py`, so the covers hide what they cover).
+from the D600's dump, and each moves as the nearest part both files have moved, so a cover
+follows its own gearbox to the D800's wider base; it runs before `cull.py`, so the covers
+hide what they cover).
 
 They need FreeCAD and Blender in `/Applications` and `python3` with numpy. Nothing is
 downloaded.

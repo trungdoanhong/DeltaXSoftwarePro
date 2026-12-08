@@ -2,10 +2,13 @@
   "extends": "delta-x-s.json",
   "id": "delta-x-s-d800",
   "f": 511.15,
+  "parts": {
+    "_comment": "drop: the shared list, and an old stepper the CAD left beside the ISL60 servo that replaced it on arm 1, outside the gearbox.",
+    "drop": ["screw_iso|Bulong Ren", "^STEPPER MOTOR_Domyślna$"]
+  },
   "borrow": {
-    "_comment": "The D800 CAD has no gearbox covers. The D600's fit: same gearboxes, 37.5 mm further out (f 511.15 vs 380.58).",
+    "_comment": "The D800 CAD has no gearbox covers. The D600's fit: same gearboxes, each moved as its own pulleys moved (f 511.15 vs 380.58).",
     "from": "delta-x-s-d600",
-    "parts": ["^GearBox Pulley(00[12])?$"],
-    "outward": 37.5
+    "parts": ["^GearBox Pulley(00[12])?$"]
   }
 }
