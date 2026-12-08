@@ -24,7 +24,9 @@ pub fn deglare(frame: &Frame, max_spot: usize) -> Frame {
     let (w, h) = (frame.width as usize, frame.height as usize);
     let burnt: Vec<bool> = frame
         .rgb
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|p| p[0].max(p[1]).max(p[2]) >= BURNT)
         .collect();
     if !burnt.iter().any(|&b| b) {
@@ -194,7 +196,9 @@ pub fn fuse(frames: &[Frame]) -> Result<Frame> {
 pub fn burnt_out(frame: &Frame) -> usize {
     frame
         .rgb
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .filter(|p| p[0].max(p[1]).max(p[2]) >= BURNT)
         .count()
 }

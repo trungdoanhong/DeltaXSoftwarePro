@@ -159,8 +159,10 @@ impl DepthMap {
             )));
         }
         let depth = bytes
-            .chunks_exact(2)
-            .map(|b| (u16::from_le_bytes([b[0], b[1]]) as f64 * lens.mm_per_unit) as f32)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| (u16::from_le_bytes(*b) as f64 * lens.mm_per_unit) as f32)
             .collect();
         Self::new(width, height, depth, lens)
     }
