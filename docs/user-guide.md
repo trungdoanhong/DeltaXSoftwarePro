@@ -802,12 +802,55 @@ ENDIF
 
 The camera list has **Practice codes**: nine labels, QR codes, Data Matrix and barcodes,
 turned every way, some small, one with a blot and one scratched. **Try reading codes** sets
-up a job that reads them all. The app reads QR codes up to version 10 (57 × 57 modules)
-and square Data Matrix up to 44 × 44 modules. On the practice camera the smallest square
-module read was 2.4 pixels and the narrowest bar 1.6 pixels; smaller was not tried. It does not read printed text (dates, lot numbers written in
-letters). `logPart("P")` after `readDetection` writes the code's text in the production
+up a job that reads them all. The app reads QR codes of every version, up to 177 × 177
+modules, and Data Matrix square (up to 44 × 44) and rectangular (8 × 18 to 16 × 48). On the
+practice camera the smallest square module read was 2.4 pixels and the narrowest bar 1.6
+pixels; in the tests a version 40 QR code read at 2.2 pixels a module. Smaller was not tried.
+Dates and lot numbers printed in letters are read by a text part (next section).
+`logPart("P")` after `readDetection` writes the code's text in the production
 journal, where it can be searched later (see *Every part written down*). Codes have not yet been
 read on a real camera: a sharp picture, even light and no glare on the label matter most.
+
+#### Reading printed text
+
+A job can read lines of printed characters, such as a lot number or a date printed by an
+inkjet coder or a thermal printer. The app learns the characters from your own labels:
+
+1. In the Parts step press **Read text**, then drag a box around **one line** on the picture,
+   with a little room around it and nothing else in it.
+2. Type what the line says, exactly, and press **Teach**. The app cuts the line into its
+   characters and keeps a picture of each. A wrong box or text is refused with what to do;
+   the box stays so you can correct the text.
+3. The proposal shows the **format** the line suggests and how many lines of that format it
+   reads on the picture. Name the part and add it.
+4. Characters it has not seen yet are taught the same way: under **Fine-tune**, **Teach more
+   characters**, and box a line that shows them. Up to three samples of each character are
+   kept, so teaching a few labels makes reading steadier.
+
+The **format** says what each place of a line must be: `9` a digit, `A` a letter, `*` any
+character, `\x` the character x itself (`\A` is the letter A), anything else itself. Spaces
+only show where the gaps are. `LOT 9999-A` reads `LOT 4471-B` but not `LOT 44Z1-B`; a line
+that does not fit is not read at all. So a part for lot numbers and a part for dates can share
+a label: each reads only its own lines. A character the format names must have been taught.
+**How alike each character must be** (75 % at first) is the bar every character of a line
+must pass; a smudged or scratched character lowers it and the line is left out.
+
+On the picture each line read is outlined, with a thicker line along its top (the way it
+reads); lines are read turned any way, upside down too. The position is the middle of the
+line and `A` the way it reads. Under the part the step lists what the last picture read, with
+the score. In a program, after `readDetection`, `#VisionItems.P.Text` is the line read.
+A line that cannot be read is missing from the list: count the lines to find a missing or
+damaged print. `logPart("P")` writes the text in the production journal.
+
+The camera list has **Practice text**: six labels with a lot line and a date line printed in
+dots, three straight and three turned (one upside down), one date scratched and one never
+printed. **Try reading printed text** sets up a job with a part for lots and one for dates.
+
+Characters are compared as pictures: it works for one printer and one font at a time, as on a
+production line, not for handwriting or for any font. Characters that look alike (`0` and
+`O`, `8` and `B`, `1` and `I`) are told apart by the format. Text has not yet been read on a
+real camera: a sharp picture with the line at least about 20 pixels high, and light that does
+not shine back off the label, matter most.
 
 ### 4. Output
 

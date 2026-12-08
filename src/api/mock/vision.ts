@@ -28,7 +28,7 @@ import type {
   VisionRegion,
 } from "../types";
 import { db, delay, fail, now, type VisionApi } from "./state";
-import { defaultBin, isDepthCamera, topPart } from "../../panels/vision/model";
+import { defaultBin, formatFits, formatNeeds, isDepthCamera, knownChars, suggestFormat, topPart } from "../../panels/vision/model";
 import { applyMatrix, boardCalibration, solved } from "./vision/calib";
 import {
   angleOnScreen,
@@ -40,6 +40,9 @@ import {
   beltPicture,
   CODE_LABELS,
   renderCodes,
+  renderTexts,
+  TEXT_LABELS,
+  textLineOnScreen,
   renderItems,
   renderScene,
   sampleOf,
@@ -54,6 +57,7 @@ import {
 export const SIM_CAMERA = "sim";
 export const SIM_BELT_CAMERA = "sim:belt";
 export const SIM_CODES_CAMERA = "sim:codes";
+export const SIM_TEXT_CAMERA = "sim:text";
 /** The core's glossy and clear practice cameras; the mock draws its practice table on both. */
 export const SIM_SHINY_CAMERA = "sim:shiny";
 export const SIM_CLEAR_CAMERA = "sim:clear";
@@ -63,6 +67,7 @@ export const PRACTICE_JOB = "Practice";
 export const BELT_PRACTICE_JOB = "Belt practice";
 export const CHECKS_PRACTICE_JOB = "Checks practice";
 export const CODES_PRACTICE_JOB = "Codes practice";
+export const TEXT_PRACTICE_JOB = "Text practice";
 export const GLOSSY_PRACTICE_JOB = "Glossy practice";
 export const CLEAR_PRACTICE_JOB = "Clear practice";
 export const BIN_PRACTICE_JOB = "Bin practice";
@@ -90,7 +95,7 @@ let frames = 0;
 /** The practice cameras show the chessboard instead of parts. */
 let practiceBoard = false;
 const practiceCamera = (camera: string) =>
-  [SIM_CAMERA, SIM_BELT_CAMERA, SIM_CODES_CAMERA, SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA].includes(camera);
+  [SIM_CAMERA, SIM_BELT_CAMERA, SIM_CODES_CAMERA, SIM_TEXT_CAMERA, SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA].includes(camera);
 
 /** The mock's industrial cameras: one ready, one outside the computer's network. */
 export const MOCK_GIGE = "gige:MOCK01";
@@ -150,7 +155,7 @@ export function hsv([r8, g8, b8]: [number, number, number]): [number, number, nu
 const luma = ([r, g, b]: [number, number, number]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
 function accepts(finder: Finder, color: [number, number, number]): boolean {
-  if (finder.kind === "external" || finder.kind === "code" || finder.kind === "top") return false;
+  if (finder.kind === "external" || finder.kind === "code" || finder.kind === "text" || finder.kind === "top") return false;
   // A part found by its outline does not care about colour.
   if (finder.kind === "shape") return true;
   if (finder.kind === "brightness") {
@@ -336,7 +341,7 @@ const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /** What the job's camera sees at `at` (mock clock, ms). */
 function itemsOf(job: VisionJob, at: number): readonly SceneItem[] {
-  return job.camera === SIM_BELT_CAMERA ? beltItems(beltTime(at)) : job.camera === SIM_CODES_CAMERA ? [] : SCENE_ITEMS;
+  return job.camera === SIM_BELT_CAMERA ? beltItems(beltTime(at)) : job.camera === SIM_CODES_CAMERA || job.camera === SIM_TEXT_CAMERA ? [] : SCENE_ITEMS;
 }
 
 /** True when part of `item` is outside the picture: it rides in or out of view. */
@@ -566,7 +571,68 @@ function find(job: VisionJob, at: number = now()): FoundPart[] {
       );
     }
   }
-  return [...found, ...codesFound(job, inRegion, calibration)];
+  return [...found, ...codesFound(job, inRegion, calibration), ...textsFound(job, job.parts, inRegion, calibration)];
+}
+
+/** Whether `part` reads `text`: its format fits and it knows every character. */
+const reads = (part: VisionPart, text: string) =>
+  part.finder.kind === "text" && formatFits(part.finder.format, text) && [...text].every((c) => c === " " || knownChars(part).includes(c));
+
+/**
+ * The lines the text practice camera shows, read by `parts`: each line by every text part
+ * whose format fits it and that knows its characters, as the core does. A scratched line and
+ * a line never printed are not read. The mock knows what it printed.
+ */
+function textsFound(
+  job: VisionJob,
+  parts: readonly VisionPart[],
+  inRegion: (u: number, v: number) => boolean,
+  calibration: Calibration | undefined,
+): FoundPart[] {
+  const readers = parts.filter((p) => p.enabled && p.finder.kind === "text");
+  if (job.camera !== SIM_TEXT_CAMERA || !readers.length) return [];
+  const found: FoundPart[] = [];
+  for (const label of TEXT_LABELS) {
+    label.lines.forEach((text, n) => {
+      if (!text || (n === 1 && label.scratched)) return;
+      const line = textLineOnScreen(label, n);
+      if (!inRegion(line.u, line.v)) return;
+      const a = (line.turn * Math.PI) / 180;
+      const [along, across] = [line.length + 0.2 * line.height, 1.2 * line.height];
+      const corner = (s: number, t: number): [number, number] => [
+        round1(line.u + (s * Math.cos(a) * along) / 2 + (t * Math.sin(a) * across) / 2),
+        round1(line.v - (s * Math.sin(a) * along) / 2 + (t * Math.cos(a) * across) / 2),
+      ];
+      for (const part of readers.filter((p) => reads(p, text))) {
+        found.push(
+          located(
+            {
+              part: part.id,
+              name: part.name,
+              u: round1(line.u),
+              v: round1(line.v),
+              width: across,
+              length: along,
+              angle: fold(line.turn, 360),
+              anglePeriod: 360,
+              score: 0.93,
+              unclear: null,
+              x: null,
+              y: null,
+              widthMm: null,
+              lengthMm: null,
+              angleRobot: null,
+              text,
+              code: null,
+              corners: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)],
+            },
+            calibration,
+          ),
+        );
+      }
+    });
+  }
+  return found;
 }
 
 /**
@@ -790,6 +856,15 @@ function saveJob(input: VisionJob): VisionJob {
       if (part.checks?.length) fail("invalidArgument", `Part "${part.name}": a code is read, not checked.`);
       continue;
     }
+    if (part.finder.kind === "text") {
+      if (!part.font?.glyphs.length) fail("invalidArgument", `Part "${part.name}" reads text but no characters were taught: draw a box round a line of text in step Parts and type what it says.`);
+      const missing = formatNeeds(part.finder.format).filter((c) => !knownChars(part).includes(c));
+      if (missing.length)
+        fail("invalidArgument", `Part "${part.name}": the format needs ${missing.map((c) => `"${c}"`).join(", ")}, not taught yet. Teach a sample that shows it, or change the format.`);
+      if (!(part.finder.minScore >= 0.3 && part.finder.minScore <= 1)) fail("invalidArgument", `Part "${part.name}": how alike each character must be is 30 to 100 %.`);
+      if (part.checks?.length) fail("invalidArgument", `Part "${part.name}": text is read, not checked.`);
+      continue;
+    }
     if (part.finder.kind === "external") {
       const type = part.finder.type;
       if (part.enabled && job.parts.some((p) => p !== part && p.enabled && p.finder.kind === "external" && p.finder.type === type))
@@ -875,6 +950,7 @@ function outlineOf(item: SceneItem, ignore: readonly VisionRegion[]): [number, n
 }
 
 function teach(job: VisionJob, box: TeachBox): TeachProposal {
+  if (box.by === "text") return teachText(job, box);
   if (box.width < 6 || box.height < 6) fail("invalidArgument", "Draw a box around one part: this box is too small.");
   const [cu, cv] = [box.x + box.width / 2, box.y + box.height / 2];
   const inside = itemsOf(job, now())
@@ -1052,6 +1128,83 @@ function practiceChecks(): VisionJob {
   return saveJob(job);
 }
 
+/** A line of text taught from a box round it, as the core does: a new part reading its format, or more characters for `box.part`. */
+function teachText(job: VisionJob, box: TeachBox): TeachProposal {
+  const text = (box.text ?? "").trim();
+  if (!text) fail("invalidArgument", "Type what the line in the box says.");
+  if (box.width < 12 || box.height < 8) fail("invalidArgument", "Draw a box around one line of text: this box is too small.");
+  const inBox = (u: number, v: number) => u >= box.x && u <= box.x + box.width && v >= box.y && v <= box.y + box.height;
+  const lines =
+    job.camera === SIM_TEXT_CAMERA
+      ? TEXT_LABELS.flatMap((label) => label.lines.map((line, n) => ({ line, at: textLineOnScreen(label, n), scratched: n === 1 && label.scratched })))
+          .filter((l) => l.line && inBox(l.at.u, l.at.v))
+      : [];
+  if (!lines.length) fail("invalidArgument", "No text in the box.");
+  if (lines.length > 1) fail("invalidArgument", `${lines.length} lines were found in the box: draw it round one line, with nothing else in it.`);
+  const [{ line, at, scratched }] = lines;
+  if (scratched) fail("invalidArgument", "This line is too damaged to learn from: draw the box round a clean one.");
+  const wanted = [...text].filter((c) => c !== " ");
+  const has = [...line].filter((c) => c !== " ");
+  if (wanted.join("") !== has.join(""))
+    fail("invalidArgument", `${has.length} characters were found in the box, the text has ${wanted.length}: draw the box round one line, with nothing else in it, and type exactly what it says.`);
+  const scale = job.imageSize ? SCENE.width / job.imageSize[0] : 1;
+  const existing = box.part != null ? job.parts.find((p) => p.id === box.part && p.finder.kind === "text") : undefined;
+  if (box.part != null && !existing) fail("invalidArgument", "That part does not read text.");
+  const id = existing?.id ?? Math.max(0, ...job.parts.map((p) => p.id)) + 1;
+  const glyphs = [...(existing?.font?.glyphs ?? [])];
+  for (const ch of new Set(wanted)) if (!glyphs.some((g) => g.ch === ch)) glyphs.push({ ch, cells: "8".repeat(12 * 16) });
+  const part: VisionPart = {
+    ...(existing ?? {
+      id,
+      name: `Text ${id}`,
+      color: COLORS[(id - 1) % COLORS.length],
+      finder: { kind: "text", format: suggestFormat(text), minScore: 0.75 },
+      shape: "any",
+      tolerance: 0.25,
+      sizeMm: null,
+      enabled: true,
+    }),
+    width: at.height / scale,
+    length: Math.max(box.width, box.height) / scale,
+    font: { height: at.height / scale, dark: true, glyphs },
+  };
+  const found = textsFound(job, [part], () => true, undefined).length;
+  return { part, found, quality: found > 0 ? "good" : "poor" };
+}
+
+/** The text practice: the labels camera, one part reading lot numbers and one reading dates, from one font. */
+function practiceText(): VisionJob {
+  calibratePractice(SIM_TEXT_CAMERA);
+  const existing = store().jobs.find((j) => j.name === TEXT_PRACTICE_JOB);
+  const height = (7 * 0.75) / SCENE.mmPerPx;
+  const glyphs = [..."LOT4471-BEXP20273185629AC"]
+    .filter((c, i, all) => all.indexOf(c) === i)
+    .map((ch) => ({ ch, cells: "8".repeat(12 * 16) }));
+  const reader = (id: number, name: string, color: string, format: string): VisionPart => ({
+    id,
+    name,
+    color,
+    finder: { kind: "text", format, minScore: 0.75 },
+    shape: "any",
+    width: height,
+    length: 0,
+    tolerance: 0.25,
+    sizeMm: null,
+    enabled: true,
+    font: { height, dark: true, glyphs },
+  });
+  return saveJob({
+    id: existing?.id ?? "",
+    name: TEXT_PRACTICE_JOB,
+    camera: SIM_TEXT_CAMERA,
+    imageSize: [SCENE.width, SCENE.height],
+    region: null,
+    parts: [reader(1, "Lot", "#22c55e", "LOT 9999-A"), reader(2, "Expiry", "#3b82f6", "EXP 9999-99-99")],
+    output: { list: "Labels", order: "nearestRobot", maxParts: null },
+    belt: null,
+  });
+}
+
 /** The codes practice: the labels camera, one part for square codes and one for barcodes. */
 function practiceCodes(): VisionJob {
   calibratePractice(SIM_CODES_CAMERA);
@@ -1210,6 +1363,7 @@ export const visionMock: VisionApi = {
       { id: SIM_CAMERA, name: "Practice camera", kind: "simulated" },
       { id: SIM_BELT_CAMERA, name: "Practice belt", kind: "simulated" },
       { id: SIM_CODES_CAMERA, name: "Practice codes", kind: "simulated" },
+      { id: SIM_TEXT_CAMERA, name: "Practice text", kind: "simulated" },
       { id: SIM_SHINY_CAMERA, name: "Practice glossy", kind: "simulated" },
       { id: SIM_CLEAR_CAMERA, name: "Practice clear", kind: "simulated" },
       { id: SIM_BIN_CAMERA, name: "Practice bin (3D)", kind: "simulated" },
@@ -1285,6 +1439,8 @@ export const visionMock: VisionApi = {
           ? renderItems(beltPicture(beltTime(at)), tool(), options?.maxWidth)
           : camera === SIM_CODES_CAMERA
           ? renderCodes(tool(), options?.maxWidth)
+          : camera === SIM_TEXT_CAMERA
+          ? renderTexts(tool(), options?.maxWidth)
           : camera === SIM_BIN_CAMERA
           ? renderItems(binPicture(), null, options?.maxWidth)
           : renderScene(tool(), options?.maxWidth);
@@ -1326,8 +1482,18 @@ export const visionMock: VisionApi = {
     const { time: _time, belt: _belt, ...detection } = mockDetect(name);
     return copy(detection);
   },
-  visionPractice: async (belt, checks, codes, shiny, bin) =>
-    bin ? practiceBin() : shiny ? practiceShiny() : codes ? practiceCodes() : checks ? practiceChecks() : practice(belt ?? false),
+  visionPractice: async (belt, checks, codes, shiny, bin, text) =>
+    text
+      ? practiceText()
+      : bin
+        ? practiceBin()
+        : shiny
+          ? practiceShiny()
+          : codes
+            ? practiceCodes()
+            : checks
+              ? practiceChecks()
+              : practice(belt ?? false),
   visionDepthPoint: async (name, pixel) => {
     const job = jobOf(name);
     if (!isDepthCamera(job.camera)) fail("invalidArgument", `Vision job "${job.name}" has no depth camera.`);

@@ -1533,7 +1533,7 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
         ],
     )
     .await;
-    let finders: Vec<_> = job.parts.iter().map(|p| p.finder).collect();
+    let finders: Vec<_> = job.parts.iter().map(|p| p.finder.clone()).collect();
     println!("taught {finders:?}");
     assert!(
         matches!(finders[0], Finder::Brightness { .. }),

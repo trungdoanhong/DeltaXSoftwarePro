@@ -1,10 +1,10 @@
-//! QR codes, versions 1 to 10 (21 to 57 modules): made (for the practice scene) and read
+//! QR codes, versions 1 to 40 (21 to 177 modules): made (for the practice scene) and read
 //! from a grid of modules. Placement, masks and the format and version bits follow
 //! ISO/IEC 18004.
 
 use super::{rs, Grid};
 
-/// Error correction levels in the order of `BLOCKS`.
+/// Error correction levels in the order of `EC_PER_BLOCK`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
     L = 0,
@@ -26,89 +26,85 @@ impl Level {
 }
 
 /// The highest version read and made.
-pub const MAX_VERSION: usize = 10;
+pub const MAX_VERSION: usize = 40;
 
-/// Per version (1–10) and level (L, M, Q, H): check codewords per block, then the blocks of
-/// the first group and their data codewords, then those of the second group.
-/// Check codewords per block, then blocks and data codewords of each of the two groups.
-type Blocks = (u8, u8, u8, u8, u8);
-
-const BLOCKS: [[Blocks; 4]; MAX_VERSION] = [
+/// Check codewords in each block, per level (L, M, Q, H) and version (ISO/IEC 18004,
+/// table 9).
+const EC_PER_BLOCK: [[u8; MAX_VERSION]; 4] = [
     [
-        (7, 1, 19, 0, 0),
-        (10, 1, 16, 0, 0),
-        (13, 1, 13, 0, 0),
-        (17, 1, 9, 0, 0),
+        7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30,
+        30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
     ],
     [
-        (10, 1, 34, 0, 0),
-        (16, 1, 28, 0, 0),
-        (22, 1, 22, 0, 0),
-        (28, 1, 16, 0, 0),
+        10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28,
+        28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28,
     ],
     [
-        (15, 1, 55, 0, 0),
-        (26, 1, 44, 0, 0),
-        (18, 2, 17, 0, 0),
-        (22, 2, 13, 0, 0),
+        13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24, 20, 30, 24, 28, 28, 26, 30, 28, 30, 30,
+        30, 30, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
     ],
     [
-        (20, 1, 80, 0, 0),
-        (18, 2, 32, 0, 0),
-        (26, 2, 24, 0, 0),
-        (16, 4, 9, 0, 0),
-    ],
-    [
-        (26, 1, 108, 0, 0),
-        (24, 2, 43, 0, 0),
-        (18, 2, 15, 2, 16),
-        (22, 2, 11, 2, 12),
-    ],
-    [
-        (18, 2, 68, 0, 0),
-        (16, 4, 27, 0, 0),
-        (24, 4, 19, 0, 0),
-        (28, 4, 15, 0, 0),
-    ],
-    [
-        (20, 2, 78, 0, 0),
-        (18, 4, 31, 0, 0),
-        (18, 2, 14, 4, 15),
-        (26, 4, 13, 1, 14),
-    ],
-    [
-        (24, 2, 97, 0, 0),
-        (22, 2, 38, 2, 39),
-        (22, 4, 18, 2, 19),
-        (26, 4, 14, 2, 15),
-    ],
-    [
-        (30, 2, 116, 0, 0),
-        (22, 3, 36, 2, 37),
-        (20, 4, 16, 4, 17),
-        (24, 4, 12, 4, 13),
-    ],
-    [
-        (18, 2, 68, 2, 69),
-        (26, 4, 43, 1, 44),
-        (24, 6, 19, 2, 20),
-        (28, 6, 15, 2, 16),
+        17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24, 30,
+        30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
     ],
 ];
 
-/// Centres of the alignment patterns along each side, per version.
-const ALIGN: [&[usize]; MAX_VERSION] = [
-    &[],
-    &[6, 18],
-    &[6, 22],
-    &[6, 26],
-    &[6, 30],
-    &[6, 34],
-    &[6, 22, 38],
-    &[6, 24, 42],
-    &[6, 26, 46],
-    &[6, 28, 50],
+/// Blocks, per level and version.
+const BLOCK_COUNT: [[u8; MAX_VERSION]; 4] = [
+    [
+        1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13,
+        14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25,
+    ],
+    [
+        1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23,
+        25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49,
+    ],
+    [
+        1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 10, 12, 16, 12, 17, 16, 18, 21, 20, 23, 23, 25, 27, 29,
+        34, 34, 35, 38, 40, 43, 45, 48, 51, 53, 56, 59, 62, 65, 68,
+    ],
+    [
+        1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25, 25, 34, 30, 32, 35,
+        37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81,
+    ],
 ];
+
+/// Centres of the alignment patterns along each side, per version: from 6 to the side
+/// less 7, evenly spaced but for the first gap.
+fn align(version: usize) -> &'static [usize] {
+    static TABLE: std::sync::OnceLock<Vec<Vec<usize>>> = std::sync::OnceLock::new();
+    &TABLE.get_or_init(|| {
+        (1..=MAX_VERSION)
+            .map(|v| {
+                if v == 1 {
+                    return Vec::new();
+                }
+                let count = v / 7 + 2;
+                let step = (v * 8 + count * 3 + 5) / (count * 4 - 4) * 2;
+                let mut out = vec![6];
+                let last = size(v) - 7;
+                for k in (0..count - 1).rev() {
+                    out.push(last - k * step);
+                }
+                out
+            })
+            .collect()
+    })[version - 1]
+}
+
+/// Codewords a symbol of `version` holds (its modules that are not fixed, by eight).
+fn raw_codewords(version: usize) -> usize {
+    let v = version;
+    let mut modules = (16 * v + 128) * v + 64;
+    if v >= 2 {
+        let count = v / 7 + 2;
+        modules -= (25 * count - 10) * count - 55;
+        if v >= 7 {
+            modules -= 36;
+        }
+    }
+    modules / 8
+}
 
 const ALNUM: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
@@ -131,7 +127,7 @@ fn is_function(version: usize, r: usize, c: usize) -> bool {
     if finder || r == 6 || c == 6 {
         return true;
     }
-    let align = ALIGN[version - 1];
+    let align = align(version);
     for (i, &ar) in align.iter().enumerate() {
         for (j, &ac) in align.iter().enumerate() {
             let last = align.len() - 1;
@@ -248,32 +244,46 @@ fn data_places(version: usize) -> Vec<(usize, usize)> {
 
 /// Bits of a character count in `mode` (numeric, alphanumeric, byte, kanji) for `version`.
 fn count_bits(mode: u32, version: usize) -> usize {
-    let big = version >= 10;
-    match (mode, big) {
-        (1, false) => 10,
-        (1, true) => 12,
-        (2, false) => 9,
-        (2, true) => 11,
-        (4, false) => 8,
-        (4, true) => 16,
-        (8, false) => 8,
-        _ => 10,
-    }
+    let size = match version {
+        1..=9 => 0,
+        10..=26 => 1,
+        _ => 2,
+    };
+    let bits = match mode {
+        1 => [10, 12, 14],
+        2 => [9, 11, 13],
+        4 => [8, 16, 16],
+        _ => [8, 10, 12],
+    };
+    bits[size]
 }
 
+/// Check codewords per block, and the data codewords of each block: the first blocks one
+/// codeword shorter when they do not share the codewords out evenly.
 fn block_sizes(version: usize, level: Level) -> (usize, Vec<usize>) {
-    let (ec, n1, d1, n2, d2) = BLOCKS[version - 1][level as usize];
-    let mut sizes = vec![d1 as usize; n1 as usize];
-    sizes.extend(std::iter::repeat_n(d2 as usize, n2 as usize));
-    (ec as usize, sizes)
+    let ec = EC_PER_BLOCK[level as usize][version - 1] as usize;
+    let blocks = BLOCK_COUNT[level as usize][version - 1] as usize;
+    let raw = raw_codewords(version);
+    let short = blocks - raw % blocks;
+    let short_len = raw / blocks;
+    let sizes = (0..blocks)
+        .map(|b| {
+            if b < short {
+                short_len - ec
+            } else {
+                short_len + 1 - ec
+            }
+        })
+        .collect();
+    (ec, sizes)
 }
 
 // ── reading ──
 
 /// The text of a QR code sampled as `grid` (row 0 at the top, read the right way round).
 pub fn read(grid: &Grid) -> Option<String> {
-    let version = version_of(grid.n)?;
-    let n = grid.n;
+    let n = grid.side()?;
+    let version = version_of(n)?;
     // Format: the closest of the 32 valid patterns to either copy.
     let copies = format_places(n).map(|places| {
         places
@@ -454,7 +464,7 @@ fn parse(data: &[u8], version: usize) -> Option<String> {
 // ── making ──
 
 /// A QR code of `text` (byte mode) at `level`, the smallest version it fits; `None` when it
-/// needs more than version 10.
+/// needs more than version 40.
 pub fn make(text: &str, level: Level) -> Option<Grid> {
     let data = text.as_bytes();
     let version = (1..=MAX_VERSION).find(|&v| {
@@ -557,7 +567,7 @@ fn draw_fixed(grid: &mut Grid, version: usize) {
         grid.set(6, i, i % 2 == 0);
         grid.set(i, 6, i % 2 == 0);
     }
-    let align = ALIGN[version - 1];
+    let align = align(version);
     let last = align.len().saturating_sub(1);
     for (i, &ar) in align.iter().enumerate() {
         for (j, &ac) in align.iter().enumerate() {
@@ -586,7 +596,7 @@ fn draw_fixed(grid: &mut Grid, version: usize) {
 
 /// Runs of five or more alike, 2 × 2 blocks and an uneven share of dark (rules 1, 2, 4).
 fn penalty(g: &Grid) -> u32 {
-    let n = g.n;
+    let n = g.cols;
     let mut score = 0u32;
     for line in 0..n {
         for across in [false, true] {
@@ -622,10 +632,9 @@ fn penalty(g: &Grid) -> u32 {
 
 /// How well `grid` shows the fixed patterns of a QR code of its size, 0–1.
 pub fn likeness(grid: &Grid) -> f64 {
-    if version_of(grid.n).is_none() {
+    let Some(n) = grid.side().filter(|&n| version_of(n).is_some()) else {
         return 0.0;
-    }
-    let n = grid.n;
+    };
     let (mut same, mut all) = (0usize, 0usize);
     let mut check = |r: usize, c: usize, dark: bool| {
         all += 1;
@@ -664,11 +673,23 @@ mod tests {
         assert_eq!(format_bits(Level::M, 0), 0b101010000010010);
         assert_eq!(format_bits(Level::L, 4), 0b110011000101111);
         assert_eq!(version_bits(7), 0b000111110010010100);
+        // Data codewords of the largest symbols, as the standard lists them.
+        let data = |v, l| block_sizes(v, l).1.iter().sum::<usize>();
+        assert_eq!(data(40, Level::L), 2956);
+        assert_eq!(data(40, Level::M), 2334);
+        assert_eq!(data(40, Level::Q), 1666);
+        assert_eq!(data(40, Level::H), 1276);
+        assert_eq!(data(15, Level::Q), 295);
+        assert_eq!(data(10, Level::M), 216);
+        assert_eq!(align(32), &[6, 34, 60, 86, 112, 138]);
+        assert_eq!(align(36), &[6, 24, 50, 76, 102, 128, 154]);
+        assert_eq!(version_bits(40), 0b101000110001101001);
         // Every version has as many data modules as its codewords need.
         for v in 1..=MAX_VERSION {
             let (ec, sizes) = block_sizes(v, Level::M);
             let codewords: usize = sizes.iter().map(|d| d + ec).sum();
             let modules = data_places(v).len();
+            assert_eq!(codewords, modules / 8, "version {v}");
             assert!(
                 modules >= codewords * 8 && modules - codewords * 8 < 8,
                 "version {v}: {modules} modules for {codewords} codewords"
@@ -679,7 +700,7 @@ mod tests {
     #[test]
     fn a_made_code_reads_back_at_every_level_and_length() {
         for level in [Level::L, Level::M, Level::Q, Level::H] {
-            for len in [1, 5, 17, 40, 90] {
+            for len in [1, 5, 17, 40, 90, 300, 1200, 2900] {
                 let text: String = (0..len)
                     .map(|i| (b'A' + (i * 7 % 26) as u8) as char)
                     .collect();

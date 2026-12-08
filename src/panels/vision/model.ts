@@ -208,7 +208,7 @@ export function partSize(part: VisionPart, scale: number | null): { width: numbe
  * before the app kept where, so its size cannot be measured in mm. Teaching it again fixes it.
  */
 export function needsTeachingAgain(part: VisionPart, scale: number | null): boolean {
-  return scale !== null && part.finder.kind !== "external" && part.finder.kind !== "code" && !part.sizeMm && !part.taughtAt;
+  return scale !== null && !["external", "code", "text"].includes(part.finder.kind) && !part.sizeMm && !part.taughtAt;
 }
 
 /** Every kind of code, in the order the app lists them. */
@@ -233,6 +233,54 @@ export function codeReader(job: VisionJob): VisionPart {
     enabled: true,
   };
 }
+
+/** One place of a text format: what may stand there. */
+type Slot = { kind: "digit" } | { kind: "letter" } | { kind: "any" } | { kind: "is"; ch: string };
+
+/** A text format's places, spaces left out (a space only says where the gaps are). */
+function slotsOf(format: string): Slot[] {
+  const slots: Slot[] = [];
+  const chars = [...format];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === " ") continue;
+    if (c === "\\" && i + 1 < chars.length) slots.push({ kind: "is", ch: chars[++i] });
+    else if (c === "9") slots.push({ kind: "digit" });
+    else if (c === "A") slots.push({ kind: "letter" });
+    else if (c === "*") slots.push({ kind: "any" });
+    else slots.push({ kind: "is", ch: c });
+  }
+  return slots;
+}
+
+/** The format a sample's text suggests: each digit a `9`, the format's own signs written `\A`. */
+export function suggestFormat(text: string): string {
+  return [...text.trim()].map((c) => (/[0-9]/.test(c) ? "9" : "A*\\".includes(c) ? `\\${c}` : c)).join("");
+}
+
+/** The characters a format names itself: each must be taught. */
+export function formatNeeds(format: string): string[] {
+  const out: string[] = [];
+  for (const slot of slotsOf(format)) if (slot.kind === "is" && !out.includes(slot.ch)) out.push(slot.ch);
+  return out;
+}
+
+/** Whether `text` reads in `format` (any text when the format is empty). */
+export function formatFits(format: string, text: string): boolean {
+  const slots = slotsOf(format);
+  const chars = [...text].filter((c) => c !== " ");
+  if (!slots.length) return chars.length > 0;
+  return (
+    slots.length === chars.length &&
+    slots.every((slot, i) => {
+      const c = chars[i];
+      return slot.kind === "digit" ? /[0-9]/.test(c) : slot.kind === "letter" ? /[A-Z]/i.test(c) : slot.kind === "any" ? true : c === slot.ch;
+    })
+  );
+}
+
+/** The characters a text part knows, in the order taught. */
+export const knownChars = (part: VisionPart): string[] => [...new Set((part.font?.glyphs ?? []).map((g) => g.ch))];
 
 /**
  * `part` taught again from `proposal`: the new size, where it was taught and the usual
@@ -438,8 +486,8 @@ export function withCamera(job: VisionJob, camera: string | null): VisionJob {
 export const hasTriggerLine = (camera: string | null | undefined) =>
   !!camera && (camera.startsWith("gige:") || camera.startsWith("u3v:") || camera === "sim:belt");
 
-/** Whether a part of `parts` reads printed codes. */
-export const readsCodes = (parts: readonly VisionPart[]) => parts.some((p) => p.enabled && p.finder.kind === "code");
+/** Whether a part of `parts` reads printed codes or printed text: each part found has a text. */
+export const readsCodes = (parts: readonly VisionPart[]) => parts.some((p) => p.enabled && (p.finder.kind === "code" || p.finder.kind === "text"));
 
 /** A box on the picture, frame pixels: a found part or an object the detector reported. */
 export type PictureBox = Pick<FoundPart, "u" | "v" | "width" | "length" | "angle">;

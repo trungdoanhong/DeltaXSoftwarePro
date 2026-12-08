@@ -5,7 +5,7 @@
 
 use crate::detect::{blobs, find_part, find_shape, job_scale, mask, matches, Blob, Window};
 use crate::frame::{hsv, luma, Frame};
-use crate::shape;
+use crate::{ocr, shape};
 use deltax_contract::{
     Error, Finder, PartShape, Result, TaughtAt, TeachBox, TeachBy, TeachProposal, TeachQuality,
     VisionJob, VisionPart,
@@ -30,6 +30,7 @@ pub fn propose(frame: &Frame, job: &VisionJob, sample: TeachBox) -> Result<Teach
     match sample.by {
         Some(TeachBy::Look) => propose_look(frame, job, &sample),
         Some(TeachBy::Shape) => propose_shape(frame, job, &sample),
+        Some(TeachBy::Text) => propose_text(frame, job, &sample),
         None => {
             let look = propose_look(frame, job, &sample)?;
             if look.quality != TeachQuality::Poor {
@@ -87,6 +88,70 @@ fn propose_shape(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<Te
         found,
         quality,
         edges: taught.edges,
+    })
+}
+
+/// Least likeness of each character of a line read as text, unless the user says other.
+pub const TEXT_SCORE: f64 = 0.75;
+
+/// The line of text in the box, its characters taught as `sample.text` says: a new text
+/// part, or more characters for the text part `sample.part`.
+fn propose_text(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<TeachProposal> {
+    let text = sample.text.as_deref().unwrap_or("").trim();
+    if text.is_empty() {
+        return Err(Error::invalid("Type what the line in the box says."));
+    }
+    let inside = clip(frame, sample.x, sample.y, sample.width, sample.height)
+        .filter(|w| w.width() >= 12 && w.height() >= 8)
+        .ok_or_else(|| {
+            Error::invalid("Draw a box around one line of text: this box is too small.")
+        })?;
+    let scale = job_scale(frame, job);
+    let existing = match sample.part {
+        Some(id) => Some(
+            job.parts
+                .iter()
+                .find(|p| p.id == id && matches!(p.finder, Finder::Text { .. }))
+                .ok_or_else(|| Error::invalid("That part does not read text."))?
+                .clone(),
+        ),
+        None => None,
+    };
+    let before = existing
+        .as_ref()
+        .and_then(|p| p.font.as_ref())
+        .map(|f| ocr::Font::of(f, scale));
+    let gray = shape::Gray::of(frame, inside);
+    let font = ocr::teach(&gray, text, before.as_ref()).map_err(Error::invalid)?;
+    let mut part = existing.unwrap_or_else(|| {
+        let mut part = new_part(job);
+        part.name = format!("Text {}", part.id);
+        part.finder = Finder::Text {
+            format: ocr::suggest_format(text),
+            min_score: TEXT_SCORE,
+        };
+        part
+    });
+    part.width = font.height / scale;
+    part.length = sample.width.max(sample.height) / scale;
+    part.font = Some(font.stored(scale));
+    // How many lines of its format the picture shows.
+    let (format, min_score) = match &part.finder {
+        Finder::Text { format, min_score } => (format.clone(), *min_score),
+        _ => (String::new(), TEXT_SCORE),
+    };
+    let window = Window::of(frame, job.region.as_ref(), scale);
+    let found = ocr::read(&shape::Gray::of(frame, window), &font, &format, min_score).len() as u32;
+    let quality = if found == 0 {
+        TeachQuality::Poor
+    } else {
+        TeachQuality::Good
+    };
+    Ok(TeachProposal {
+        part,
+        found,
+        quality,
+        edges: Vec::new(),
     })
 }
 

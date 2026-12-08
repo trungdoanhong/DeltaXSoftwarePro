@@ -136,6 +136,7 @@ fn parts_are_found_where_they_are() {
             Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => (l, w),
             Shape::Plate(p) => (p.length, p.width),
             Shape::Label(n) => deltax_vision::scene::printed_codes()[n as usize].label(),
+            Shape::Printed(n) => deltax_vision::scene::printed_texts()[n as usize].label(),
         };
         let size_off = (found.length_mm.unwrap() - length)
             .abs()

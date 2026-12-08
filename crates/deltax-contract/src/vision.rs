@@ -299,7 +299,7 @@ pub struct CameraSetup {
 }
 
 /// How a part is told apart from the background.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Finder {
     /// By colour. Hue in degrees (0–360), the rest 0–1.
@@ -322,6 +322,13 @@ pub enum Finder {
     /// barcodes, turned any way. The part's size and tolerance are not used.
     #[serde(rename_all = "camelCase")]
     Code { kinds: CodeSet },
+    /// A line of printed text (a lot number, a date, a serial), read with the font taught
+    /// on samples (`VisionPart::font`), turned any way. `format`: `9` a digit, `A` a
+    /// letter, `*` any character, a space a space, `\` before a character that character,
+    /// any other character itself; empty: any line of taught characters. `min_score`
+    /// (0–1): how much each character must look like its taught one.
+    #[serde(rename_all = "camelCase")]
+    Text { format: String, min_score: f64 },
     /// On top of the pile in a bin, by the size of its top (`size_mm`, `tolerance`): the
     /// parts of a job with a `bin`, seen by a depth camera.
     Top,
@@ -462,6 +469,30 @@ pub struct VisionPart {
     /// What is checked on every part of this kind found: each part then passes or fails.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<PartCheck>,
+    /// The characters taught for a part found as text (`Finder::Text`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<TextFont>,
+}
+
+/// The characters a text part was taught, each from a sample.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TextFont {
+    /// Height of a line of capitals, pixels of the image the job was taught on.
+    pub height: f64,
+    /// The ink is darker than the label.
+    pub dark: bool,
+    pub glyphs: Vec<TextGlyph>,
+}
+
+/// One character's picture.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TextGlyph {
+    /// The character.
+    pub ch: String,
+    /// Its picture, 12 × 16 cells row by row, each a darkness 0–f.
+    pub cells: String,
 }
 
 /// One thing checked on every part of a kind. Positions are pixels of the part's sample
@@ -1172,6 +1203,13 @@ pub struct TeachBox {
     /// frame pixels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore: Vec<VisionRegion>,
+    /// For text: what the line in the box says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// For text: the part of the job whose font the sample adds to (`VisionPart::id`);
+    /// `None` makes a new part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1181,6 +1219,8 @@ pub enum TeachBy {
     Look,
     /// Its outline.
     Shape,
+    /// The characters of the line of text in the box.
+    Text,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]

@@ -928,8 +928,12 @@ pub async fn vision_practice(
     codes: Option<bool>,
     shiny: Option<bool>,
     bin: Option<bool>,
+    text: Option<bool>,
 ) -> Cmd<VisionJob> {
     let belt = belt.unwrap_or(false);
+    if text.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_text(MANUAL)).await;
+    }
     if bin.unwrap_or(false) {
         return blocking(&engine, move |e| e.vision_practice_bin(MANUAL)).await;
     }

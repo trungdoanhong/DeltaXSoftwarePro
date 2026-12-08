@@ -113,7 +113,11 @@ pub fn matches(finder: &Finder, pixel: [u8; 3]) -> bool {
         }
         // Found by their outline, as codes, or by the job's external detector: not pixel by
         // pixel.
-        Finder::Shape { .. } | Finder::Code { .. } | Finder::External { .. } | Finder::Top => false,
+        Finder::Shape { .. }
+        | Finder::Code { .. }
+        | Finder::Text { .. }
+        | Finder::External { .. }
+        | Finder::Top => false,
     }
 }
 
@@ -340,11 +344,27 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
             codes.push(code_part(part, &code, window, mapping));
         }
     }
+    // Printed text: each text part reads the lines of its own format.
     for part in job
         .parts
         .iter()
         .filter(own)
-        .filter(|p| !matches!(p.finder, Finder::Code { .. }))
+        .filter(|p| matches!(p.finder, Finder::Text { .. }))
+    {
+        let (Finder::Text { format, min_score }, Some(font)) = (&part.finder, &part.font) else {
+            continue;
+        };
+        let font = crate::ocr::Font::of(font, scale);
+        let gray = shape::Gray::of(frame, window);
+        for line in crate::ocr::read(&gray, &font, format, *min_score) {
+            codes.push(text_part(part, &line, window, mapping));
+        }
+    }
+    for part in job
+        .parts
+        .iter()
+        .filter(own)
+        .filter(|p| !matches!(p.finder, Finder::Code { .. } | Finder::Text { .. }))
     {
         // A colour or an outline says more than brightness alone.
         let by_color = matches!(part.finder, Finder::Color { .. } | Finder::Shape { .. });
@@ -434,6 +454,25 @@ fn code_part(
         found.length_mm = Some(top.max(side));
         found.angle_robot = Some((b[1] - a[1]).atan2(b[0] - a[0]).to_degrees());
     }
+    found
+}
+
+/// A line of text read, as a part found: at its middle, turned the way it reads.
+fn text_part(
+    part: &VisionPart,
+    line: &crate::ocr::Line,
+    window: Window,
+    mapping: Option<&Mapping>,
+) -> FoundPart {
+    let as_code = crate::codes::Code {
+        kind: CodeKind::Qr,
+        text: line.text.clone(),
+        corners: line.corners,
+    };
+    let mut found = code_part(part, &as_code, window, mapping);
+    found.code = None;
+    found.score = line.score;
+    found.confidence = line.score;
     found
 }
 
@@ -705,6 +744,7 @@ mod tests {
             enabled: true,
             model: None,
             checks: Vec::new(),
+            font: None,
         }
     }
 

@@ -9,6 +9,15 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: printed text and larger codes.** In the Parts step, **Read text** teaches a part
+  that reads printed lines such as lot numbers and dates: drag a box round one line and type
+  what it says; more characters are taught the same way. A **format** (`9` a digit, `A` a
+  letter, the rest itself) says what each line must be, so look-alike characters are told
+  apart and a line that does not fit is not read. Lines are read turned any way; programs
+  get the line in `Text`. **Try reading printed text** sets up a job on the new practice
+  camera **Practice text**. Codes: QR codes of every version (up to 177 × 177 modules) and
+  rectangular Data Matrix are read too. Not yet tried on a real camera.
+
 - **Production: every part written down.** `logPart("P")` after `readDetection` writes a
   checked part or a read code in the production journal while the cell runs. The
   Production panel then shows how many parts passed and failed, why parts failed, the mean,

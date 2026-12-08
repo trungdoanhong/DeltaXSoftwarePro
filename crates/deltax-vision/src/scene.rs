@@ -29,6 +29,131 @@ pub enum Shape {
     /// A clear disc on a backlight, diameter mm: a dark rim, the light passing through
     /// inside (its colour).
     Clear(f64),
+    /// A white label with a lot line and a date line printed on it: number `n` of
+    /// [`printed_texts`].
+    Printed(u8),
+}
+
+/// A practice label with two lines printed in 5 × 7 dots, as an inkjet coder prints them.
+pub struct PrintedText {
+    /// The lot line and the date line; an empty line is not printed (a misprint).
+    pub lines: [&'static str; 2],
+    /// Pitch of the dots, mm.
+    pub dot: f64,
+    /// A light scratch across the date line: where along it it starts, and how long it
+    /// is, mm.
+    pub scratch: Option<(f64, f64)>,
+}
+
+/// Margin round the text of a printed label, mm.
+const TEXT_MARGIN: f64 = 3.0;
+
+impl PrintedText {
+    /// The longest line, in dots.
+    fn cols(&self) -> usize {
+        self.lines
+            .iter()
+            .map(|l| crate::print::line(l).0)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Length and width of the label, mm.
+    pub fn label(&self) -> (f64, f64) {
+        let rows = 2 * crate::print::ROWS + 3;
+        (
+            self.cols() as f64 * self.dot + 2.0 * TEXT_MARGIN,
+            rows as f64 * self.dot + 2.0 * TEXT_MARGIN,
+        )
+    }
+
+    /// The middle of line `n` from the middle of the label, mm (along, across; across is
+    /// up).
+    pub fn line_centre(&self, n: usize) -> (f64, f64) {
+        let (cols, _) = crate::print::line(self.lines[n]);
+        let width = self.cols() as f64 * self.dot;
+        let along = -width / 2.0 + cols as f64 * self.dot / 2.0;
+        let rows = (2 * crate::print::ROWS + 3) as f64 * self.dot;
+        let top =
+            rows / 2.0 - (n as f64 * 10.0 * self.dot) - crate::print::ROWS as f64 * self.dot / 2.0;
+        (along, top)
+    }
+
+    /// Ink at (`along`, `across`) mm from the middle of the label (across is up).
+    fn dark_at(&self, along: f64, across: f64) -> bool {
+        let width = self.cols() as f64 * self.dot;
+        let rows = (2 * crate::print::ROWS + 3) as f64 * self.dot;
+        let (x, y) = (along + width / 2.0, rows / 2.0 - across);
+        if x < 0.0 || y < 0.0 {
+            return false;
+        }
+        let (col, row) = ((x / self.dot) as usize, (y / self.dot) as usize);
+        // Where in its dot's cell the point is.
+        let (fx, fy) = (
+            x / self.dot - col as f64 - 0.5,
+            y / self.dot - row as f64 - 0.5,
+        );
+        let (n, row) = match row {
+            r if r < crate::print::ROWS => (0, r),
+            r if (10..10 + crate::print::ROWS).contains(&r) => (1, r - 10),
+            _ => return false,
+        };
+        if n == 1 {
+            if let Some((from, length)) = self.scratch {
+                let a = along - (-width / 2.0);
+                let mid = rows / 2.0 - 13.5 * self.dot;
+                if a >= from && a <= from + length && (across - mid - 0.15 * (a - from)).abs() < 1.1
+                {
+                    return false;
+                }
+            }
+        }
+        let (cols, dark) = crate::print::line(self.lines[n]);
+        if col >= cols || !dark[row * cols + col] {
+            return false;
+        }
+        // A round dot in its cell, nearly touching the next.
+        fx.hypot(fy) < 0.48
+    }
+}
+
+/// The labels of the text practice: two batches, a later one, a date scratched away and a
+/// date not printed.
+pub fn printed_texts() -> &'static [PrintedText] {
+    const DOT: f64 = 0.75;
+    static TEXTS: [PrintedText; 6] = [
+        PrintedText {
+            lines: ["LOT 4471-B", "EXP 2027-03-18"],
+            dot: DOT,
+            scratch: None,
+        },
+        PrintedText {
+            lines: ["LOT 4471-B", "EXP 2027-03-18"],
+            dot: DOT,
+            scratch: None,
+        },
+        PrintedText {
+            lines: ["LOT 4472-A", "EXP 2027-04-02"],
+            dot: DOT,
+            scratch: None,
+        },
+        PrintedText {
+            lines: ["LOT 4472-A", "EXP 2027-04-02"],
+            dot: DOT,
+            scratch: Some((14.0, 12.0)),
+        },
+        PrintedText {
+            lines: ["LOT 5509-C", "EXP 2026-11-30"],
+            dot: DOT,
+            scratch: None,
+        },
+        PrintedText {
+            lines: ["LOT 5509-C", ""],
+            dot: DOT,
+            scratch: None,
+        },
+    ];
+    &TEXTS
 }
 
 /// A code printed on a practice label.
@@ -116,8 +241,8 @@ pub fn printed_codes() -> &'static [PrintedCode] {
             PrintedCode {
                 kind,
                 text,
-                cols: grid.n,
-                rows: grid.n,
+                cols: grid.cols,
+                rows: grid.rows,
                 dark: grid.dark,
                 module,
                 bars: 0.0,
@@ -226,6 +351,10 @@ impl Shape {
                 let (l, w) = printed_codes()[n as usize].label();
                 rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0)
             }
+            Shape::Printed(n) => {
+                let (l, w) = printed_texts()[n as usize].label();
+                rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0)
+            }
             Shape::Plate(p) => {
                 let (l, w) = (p.length, p.width);
                 let mut plate = rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0)?;
@@ -253,6 +382,13 @@ impl Shape {
         let base = self.color_at(color, depth);
         if let Shape::Label(n) = *self {
             return Some(if printed_codes()[n as usize].dark_at(along, across) {
+                INK
+            } else {
+                base
+            });
+        }
+        if let Shape::Printed(n) = *self {
+            return Some(if printed_texts()[n as usize].dark_at(along, across) {
                 INK
             } else {
                 base
@@ -290,6 +426,10 @@ impl Shape {
             Shape::Plate(p) => (p.length / 2.0).hypot(p.width / 2.0),
             Shape::Label(n) => {
                 let (l, w) = printed_codes()[n as usize].label();
+                (l / 2.0).hypot(w / 2.0)
+            }
+            Shape::Printed(n) => {
+                let (l, w) = printed_texts()[n as usize].label();
                 (l / 2.0).hypot(w / 2.0)
             }
         }
@@ -710,6 +850,39 @@ impl Scene {
     /// The practice camera over printed labels, nine of them turned every way: QR codes (one
     /// small, one with a blot), Data Matrix (one scratched), Code 128, EAN-13, UPC-A and
     /// Code 39. To practise reading codes.
+    /// The text practice: six labels, three lying straight (to teach from) and three
+    /// turned.
+    pub fn texts() -> Self {
+        let places = [
+            // Straight on the picture (the camera is turned 2°): the samples to teach.
+            (-45.0, 45.0, 2.0),
+            (50.0, 45.0, 25.0),
+            (-45.0, 0.0, 2.0),
+            (50.0, 0.0, 180.0),
+            (-45.0, -45.0, 2.0),
+            (50.0, -45.0, -140.0),
+        ];
+        let items = printed_texts()
+            .iter()
+            .enumerate()
+            .map(|(n, label)| SceneItem {
+                kind: label.lines[0],
+                shape: Shape::Printed(n as u8),
+                x: places[n].0,
+                y: places[n].1,
+                angle: places[n].2,
+                color: PAPER,
+                touching: false,
+            })
+            .collect();
+        let mut scene = Self {
+            items,
+            ..Self::new()
+        };
+        scene.draw();
+        scene
+    }
+
     pub fn codes() -> Self {
         let turns = [20.0, -35.0, 70.0, 8.0, 110.0, -150.0, 183.0, 60.0, -100.0];
         let places = [

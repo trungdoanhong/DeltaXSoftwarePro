@@ -1,28 +1,98 @@
-//! Data Matrix (ECC 200), square symbols 10 × 10 to 44 × 44: made (for the practice scene)
-//! and read from a grid of modules. Placement and encodation follow ISO/IEC 16022.
+//! Data Matrix (ECC 200), square symbols 10 × 10 to 44 × 44 and the six oblong ones
+//! (8 × 18 to 16 × 48): made (for the practice scene) and read from a grid of modules.
+//! Placement and encodation follow ISO/IEC 16022.
 
 use super::{rs, Grid};
 
-/// Square symbols: modules across, data modules across one region, regions across, data
-/// codewords, check codewords (one block each).
-pub const SIZES: [(usize, usize, usize, usize, usize); 13] = [
-    (10, 8, 1, 3, 5),
-    (12, 10, 1, 5, 7),
-    (14, 12, 1, 8, 10),
-    (16, 14, 1, 12, 12),
-    (18, 16, 1, 18, 14),
-    (20, 18, 1, 22, 18),
-    (22, 20, 1, 30, 20),
-    (24, 22, 1, 36, 24),
-    (26, 24, 1, 44, 28),
-    (32, 14, 2, 62, 36),
-    (36, 16, 2, 86, 42),
-    (40, 18, 2, 114, 48),
-    (44, 20, 2, 144, 56),
+/// A symbol size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Size {
+    /// Modules down and across.
+    pub rows: usize,
+    pub cols: usize,
+    /// Data modules of one region, down and across.
+    pub region_rows: usize,
+    pub region_cols: usize,
+    /// Regions down and across.
+    pub down: usize,
+    pub across: usize,
+    /// Data codewords and check codewords (one block each).
+    pub data: usize,
+    pub ecc: usize,
+}
+
+const fn square(n: usize, region: usize, regions: usize, data: usize, ecc: usize) -> Size {
+    Size {
+        rows: n,
+        cols: n,
+        region_rows: region,
+        region_cols: region,
+        down: regions,
+        across: regions,
+        data,
+        ecc,
+    }
+}
+
+const fn oblong(
+    rows: usize,
+    cols: usize,
+    region_cols: usize,
+    across: usize,
+    data: usize,
+    ecc: usize,
+) -> Size {
+    Size {
+        rows,
+        cols,
+        region_rows: rows - 2,
+        region_cols,
+        down: 1,
+        across,
+        data,
+        ecc,
+    }
+}
+
+/// Every size read, squares first, each list from the smallest.
+pub const SIZES: [Size; 19] = [
+    square(10, 8, 1, 3, 5),
+    square(12, 10, 1, 5, 7),
+    square(14, 12, 1, 8, 10),
+    square(16, 14, 1, 12, 12),
+    square(18, 16, 1, 18, 14),
+    square(20, 18, 1, 22, 18),
+    square(22, 20, 1, 30, 20),
+    square(24, 22, 1, 36, 24),
+    square(26, 24, 1, 44, 28),
+    square(32, 14, 2, 62, 36),
+    square(36, 16, 2, 86, 42),
+    square(40, 18, 2, 114, 48),
+    square(44, 20, 2, 144, 56),
+    oblong(8, 18, 16, 1, 5, 7),
+    oblong(8, 32, 14, 2, 10, 11),
+    oblong(12, 26, 24, 1, 16, 14),
+    oblong(12, 36, 16, 2, 22, 18),
+    oblong(16, 36, 16, 2, 32, 24),
+    oblong(16, 48, 22, 2, 49, 28),
 ];
 
-fn size_of(n: usize) -> Option<(usize, usize, usize, usize, usize)> {
-    SIZES.iter().copied().find(|s| s.0 == n)
+impl Size {
+    pub fn is_square(&self) -> bool {
+        self.rows == self.cols
+    }
+
+    /// Rows and columns of its mapping matrix (the data modules of all its regions).
+    fn matrix(&self) -> (usize, usize) {
+        (self.down * self.region_rows, self.across * self.region_cols)
+    }
+}
+
+fn size_of(rows: usize, cols: usize) -> Option<Size> {
+    SIZES
+        .iter()
+        .copied()
+        .find(|s| s.rows == rows && s.cols == cols)
 }
 
 /// What a module of the symbol is: a fixed one, or (row, column) of the mapping matrix.
@@ -31,30 +101,34 @@ enum Module {
     Data(usize, usize),
 }
 
-fn module(dr: usize, r: usize, c: usize) -> Module {
-    let full = dr + 2;
-    let (rr, ir) = (r / full, r % full);
-    let (rc, ic) = (c / full, c % full);
-    if ic == 0 || ir == full - 1 {
+fn module(size: &Size, r: usize, c: usize) -> Module {
+    let (full_r, full_c) = (size.region_rows + 2, size.region_cols + 2);
+    let (rr, ir) = (r / full_r, r % full_r);
+    let (rc, ic) = (c / full_c, c % full_c);
+    if ic == 0 || ir == full_r - 1 {
         Module::Fixed(true)
     } else if ir == 0 {
         Module::Fixed(ic % 2 == 0)
-    } else if ic == full - 1 {
+    } else if ic == full_c - 1 {
         Module::Fixed(ir % 2 == 1)
     } else {
-        Module::Data(rr * dr + ir - 1, rc * dr + ic - 1)
+        Module::Data(
+            rr * size.region_rows + ir - 1,
+            rc * size.region_cols + ic - 1,
+        )
     }
 }
 
-/// Which codeword bit each module of an `m` × `m` mapping matrix holds: (codeword, bit
-/// 0–7 from the most significant), or `None` for the fixed corner of some sizes.
-fn placement(m: usize) -> Vec<Option<(usize, u8)>> {
+/// Which codeword bit each module of a `rows` × `cols` mapping matrix holds: (codeword,
+/// bit 0–7 from the most significant), or `None` for the fixed corner of some sizes.
+fn placement(rows: usize, cols: usize) -> Vec<Option<(usize, u8)>> {
     let mut p = Placer {
-        n: m as isize,
-        cells: vec![None; m * m],
-        done: vec![false; m * m],
+        rows: rows as isize,
+        cols: cols as isize,
+        cells: vec![None; rows * cols],
+        done: vec![false; rows * cols],
     };
-    let (nrow, ncol) = (p.n, p.n);
+    let (nrow, ncol) = (p.rows, p.cols);
     let (mut row, mut col, mut chr) = (4isize, 0isize, 0usize);
     loop {
         if row == nrow && col == 0 {
@@ -110,7 +184,8 @@ fn placement(m: usize) -> Vec<Option<(usize, u8)>> {
 
 /// The mapping matrix as the placement fills it.
 struct Placer {
-    n: isize,
+    rows: isize,
+    cols: isize,
     cells: Vec<Option<(usize, u8)>>,
     done: Vec<bool>,
 }
@@ -118,16 +193,16 @@ struct Placer {
 impl Placer {
     /// Bit `bit` of codeword `chr` at (`row`, `col`), wrapped round the matrix's edges.
     fn put(&mut self, mut row: isize, mut col: isize, chr: usize, bit: u8) {
-        let n = self.n;
+        let (rows, cols) = (self.rows, self.cols);
         if row < 0 {
-            row += n;
-            col += 4 - ((n + 4) % 8);
+            row += rows;
+            col += 4 - ((rows + 4) % 8);
         }
         if col < 0 {
-            col += n;
-            row += 4 - ((n + 4) % 8);
+            col += cols;
+            row += 4 - ((cols + 4) % 8);
         }
-        let i = (row * n + col) as usize;
+        let i = (row * cols + col) as usize;
         self.cells[i] = Some((chr, bit));
         self.done[i] = true;
     }
@@ -146,7 +221,7 @@ impl Placer {
 
     /// One of the four corner shapes.
     fn corner(&mut self, which: u8, chr: usize) {
-        let (r, c) = (self.n, self.n);
+        let (r, c) = (self.rows, self.cols);
         let places: [(isize, isize); 8] = match which {
             1 => [
                 (r - 1, 0),
@@ -199,18 +274,19 @@ impl Placer {
 
 /// The text of a Data Matrix sampled as `grid` (the solid L at the left and the bottom).
 pub fn read(grid: &Grid) -> Option<String> {
-    let (n, dr, regions, data_len, ecc) = size_of(grid.n)?;
-    let m = dr * regions;
-    let mut mapping = vec![false; m * m];
-    for r in 0..n {
-        for c in 0..n {
-            if let Module::Data(mr, mc) = module(dr, r, c) {
-                mapping[mr * m + mc] = grid.at(r, c);
+    let size = size_of(grid.rows, grid.cols)?;
+    let (mr, mc) = size.matrix();
+    let (data_len, ecc) = (size.data, size.ecc);
+    let mut mapping = vec![false; mr * mc];
+    for r in 0..size.rows {
+        for c in 0..size.cols {
+            if let Module::Data(r2, c2) = module(&size, r, c) {
+                mapping[r2 * mc + c2] = grid.at(r, c);
             }
         }
     }
     let mut codewords = vec![0u8; data_len + ecc];
-    for (i, cell) in placement(m).into_iter().enumerate() {
+    for (i, cell) in placement(mr, mc).into_iter().enumerate() {
         if let Some((chr, bit)) = cell {
             if chr < codewords.len() && mapping[i] {
                 codewords[chr] |= 0x80 >> bit;
@@ -402,6 +478,16 @@ fn edifact(cw: &[u8], mut i: usize, out: &mut Vec<u8>) -> usize {
 /// A Data Matrix of `text` (ASCII encodation), the smallest square that holds it; `None`
 /// when it needs more than 44 × 44.
 pub fn make(text: &str) -> Option<Grid> {
+    make_in(text, true)
+}
+
+/// The same in the smallest oblong symbol that holds it; `None` when it needs more than
+/// 16 × 48.
+pub fn make_oblong(text: &str) -> Option<Grid> {
+    make_in(text, false)
+}
+
+fn make_in(text: &str, square: bool) -> Option<Grid> {
     let bytes = text.as_bytes();
     let mut data = Vec::new();
     let mut i = 0;
@@ -420,7 +506,11 @@ pub fn make(text: &str) -> Option<Grid> {
         }
         i += 1;
     }
-    let (n, dr, regions, capacity, ecc) = SIZES.iter().copied().find(|s| s.3 >= data.len())?;
+    let size = SIZES
+        .iter()
+        .copied()
+        .find(|s| s.is_square() == square && s.data >= data.len())?;
+    let (capacity, ecc) = (size.data, size.ecc);
     if data.len() < capacity {
         data.push(129);
     }
@@ -434,25 +524,25 @@ pub fn make(text: &str) -> Option<Grid> {
     }
     let mut codewords = data.clone();
     codewords.extend(rs::data_matrix().encode(&data, ecc));
-    let m = dr * regions;
-    let mut mapping = vec![false; m * m];
-    let cells = placement(m);
+    let (mr, mc) = size.matrix();
+    let mut mapping = vec![false; mr * mc];
+    let cells = placement(mr, mc);
     for (k, cell) in cells.iter().enumerate() {
         if let Some((chr, bit)) = *cell {
             mapping[k] = codewords[chr] & (0x80 >> bit) != 0;
         }
     }
     // The fixed pattern of an unfilled corner.
-    if cells[m * m - 1].is_none() {
-        mapping[m * m - 1] = true;
-        mapping[(m - 2) * m + m - 2] = true;
+    if cells[mr * mc - 1].is_none() {
+        mapping[mr * mc - 1] = true;
+        mapping[(mr - 2) * mc + mc - 2] = true;
     }
-    let mut grid = Grid::new(n);
-    for r in 0..n {
-        for c in 0..n {
-            let dark = match module(dr, r, c) {
+    let mut grid = Grid::oblong(size.rows, size.cols);
+    for r in 0..size.rows {
+        for c in 0..size.cols {
+            let dark = match module(&size, r, c) {
                 Module::Fixed(d) => d,
-                Module::Data(mr, mc) => mapping[mr * m + mc],
+                Module::Data(r2, c2) => mapping[r2 * mc + c2],
             };
             grid.set(r, c, dark);
         }
@@ -462,13 +552,13 @@ pub fn make(text: &str) -> Option<Grid> {
 
 /// How well `grid` shows the finder and timing of a Data Matrix of its size, 0–1.
 pub fn likeness(grid: &Grid) -> f64 {
-    let Some((n, dr, ..)) = size_of(grid.n) else {
+    let Some(size) = size_of(grid.rows, grid.cols) else {
         return 0.0;
     };
     let (mut same, mut all) = (0usize, 0usize);
-    for r in 0..n {
-        for c in 0..n {
-            if let Module::Fixed(dark) = module(dr, r, c) {
+    for r in 0..size.rows {
+        for c in 0..size.cols {
+            if let Module::Fixed(dark) = module(&size, r, c) {
                 all += 1;
                 same += (grid.at(r, c) == dark) as usize;
             }
@@ -483,12 +573,15 @@ mod tests {
 
     #[test]
     fn every_size_places_its_codewords_once() {
-        for &(n, dr, regions, data, ecc) in &SIZES {
-            let m = dr * regions;
-            let cells = placement(m);
-            let mut seen = vec![0u8; data + ecc];
+        for size in &SIZES {
+            let (mr, mc) = size.matrix();
+            let cells = placement(mr, mc);
+            let n = format!("{}×{}", size.rows, size.cols);
+            let total = size.data + size.ecc;
+            assert_eq!(mr * mc / 8, total, "{n}");
+            let mut seen = vec![0u8; total];
             for (chr, _) in cells.iter().flatten() {
-                assert!(*chr < data + ecc, "{n}: codeword {chr} of {}", data + ecc);
+                assert!(*chr < total, "{n}: codeword {chr} of {total}");
                 seen[*chr] += 1;
             }
             assert!(seen.iter().all(|&s| s == 8), "{n}: {seen:?}");
@@ -507,8 +600,34 @@ mod tests {
         }
         let digits = make("0123456789012").unwrap();
         // Six digit pairs and one digit: seven codewords, a 14 × 14 symbol.
-        assert_eq!(digits.n, 14);
+        assert_eq!(digits.cols, 14);
         assert_eq!(read(&digits).as_deref(), Some("0123456789012"));
+    }
+
+    #[test]
+    fn an_oblong_symbol_reads_back_at_every_size() {
+        let mut seen = Vec::new();
+        for len in [1, 6, 12, 20, 30, 45] {
+            let text: String = (0..len)
+                .map(|i| (b'A' + (i * 3 % 26) as u8) as char)
+                .collect();
+            let grid = make_oblong(&text).unwrap();
+            assert!(grid.rows < grid.cols);
+            assert!((likeness(&grid) - 1.0).abs() < 1e-9);
+            assert_eq!(read(&grid).as_deref(), Some(text.as_str()), "{len}");
+            seen.push((grid.rows, grid.cols));
+        }
+        assert_eq!(
+            seen,
+            [(8, 18), (8, 32), (12, 26), (12, 36), (16, 36), (16, 48)]
+        );
+        // A damaged one still reads.
+        let mut grid = make_oblong("2026-12-08 L17").unwrap();
+        for (r, c) in [(3, 5), (4, 9), (6, 14)] {
+            let v = grid.at(r, c);
+            grid.set(r, c, !v);
+        }
+        assert_eq!(read(&grid).as_deref(), Some("2026-12-08 L17"));
     }
 
     #[test]

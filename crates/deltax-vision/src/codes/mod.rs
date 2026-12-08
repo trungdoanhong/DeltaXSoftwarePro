@@ -12,29 +12,42 @@ pub mod rs;
 use crate::shape::Gray;
 use deltax_contract::CodeKind;
 
-/// A square grid of modules, row 0 at the top, `true` for dark.
+/// A grid of modules, row 0 at the top, `true` for dark: square for a QR code, square or
+/// oblong for a Data Matrix.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grid {
-    pub n: usize,
+    pub rows: usize,
+    pub cols: usize,
     pub dark: Vec<bool>,
 }
 
 impl Grid {
+    /// A square grid, `n` modules across.
     pub fn new(n: usize) -> Self {
+        Self::oblong(n, n)
+    }
+
+    pub fn oblong(rows: usize, cols: usize) -> Self {
         Self {
-            n,
-            dark: vec![false; n * n],
+            rows,
+            cols,
+            dark: vec![false; rows * cols],
         }
+    }
+
+    /// Modules across a square grid; `None` for an oblong one.
+    pub fn side(&self) -> Option<usize> {
+        (self.rows == self.cols).then_some(self.cols)
     }
 
     #[inline]
     pub fn at(&self, r: usize, c: usize) -> bool {
-        self.dark[r * self.n + c]
+        self.dark[r * self.cols + c]
     }
 
     #[inline]
     pub fn set(&mut self, r: usize, c: usize, dark: bool) {
-        self.dark[r * self.n + c] = dark;
+        self.dark[r * self.cols + c] = dark;
     }
 }
 

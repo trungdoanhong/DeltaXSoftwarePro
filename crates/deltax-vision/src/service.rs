@@ -40,6 +40,8 @@ pub const SIM_SHAPES_CAMERA: &str = "sim:shapes";
 pub const SIM_CHECKS_CAMERA: &str = "sim:checks";
 /// The practice camera over labels with printed codes.
 pub const SIM_CODES_CAMERA: &str = "sim:codes";
+/// The practice camera over labels with a lot number and a date printed on them.
+pub const SIM_TEXT_CAMERA: &str = "sim:text";
 /// The practice camera over glossy parts whose reflections burn out.
 pub const SIM_SHINY_CAMERA: &str = "sim:shiny";
 /// The practice camera over clear parts on a backlight.
@@ -55,6 +57,8 @@ pub const BELT_PRACTICE_JOB: &str = "Belt practice";
 pub const CHECKS_PRACTICE_JOB: &str = "Checks practice";
 /// The job made by "Try reading codes": the labels of the codes practice camera.
 pub const CODES_PRACTICE_JOB: &str = "Codes practice";
+/// Name of the job [`VisionService::practice_text`] makes.
+pub const TEXT_PRACTICE_JOB: &str = "Text practice";
 /// The jobs made by "Try shiny and clear parts": glossy parts with their glare left out,
 /// and clear parts on a backlight.
 pub const GLOSSY_PRACTICE_JOB: &str = "Glossy practice";
@@ -116,6 +120,7 @@ pub fn is_practice_camera(camera: &str) -> bool {
         || camera == SIM_SHAPES_CAMERA
         || camera == SIM_CHECKS_CAMERA
         || camera == SIM_CODES_CAMERA
+        || camera == SIM_TEXT_CAMERA
         || camera == SIM_SHINY_CAMERA
         || camera == SIM_CLEAR_CAMERA
 }
@@ -184,6 +189,7 @@ pub struct VisionService {
     checks: Scene,
     /// The labels of the codes practice camera.
     codes: Scene,
+    texts: Scene,
     glossy: Scene,
     clear: Scene,
     /// The practice bin, emptied as a program picks from it.
@@ -227,6 +233,7 @@ impl VisionService {
             shapes: Scene::shapes(),
             checks: Scene::checks(),
             codes: Scene::codes(),
+            texts: Scene::texts(),
             glossy: Scene::glossy(),
             clear: Scene::clear(),
             pile: Mutex::new(bin::Pile::practice()),
@@ -281,6 +288,11 @@ impl VisionService {
     /// What the codes practice camera shows.
     pub fn codes_scene(&self) -> &Scene {
         &self.codes
+    }
+
+    /// What the text practice camera shows.
+    pub fn texts_scene(&self) -> &Scene {
+        &self.texts
     }
 
     pub fn glossy_scene(&self) -> &Scene {
@@ -561,6 +573,12 @@ impl VisionService {
                 ..CameraInfo::default()
             },
             CameraInfo {
+                id: SIM_TEXT_CAMERA.to_string(),
+                name: "Practice text".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
+            CameraInfo {
                 id: SIM_SHINY_CAMERA.to_string(),
                 name: "Practice glossy".to_string(),
                 kind: CameraKind::Simulated,
@@ -783,7 +801,7 @@ impl VisionService {
             }
             seen.push(part.id);
             crate::inspect::validate(part)?;
-            match (part.finder, job.detector.is_some()) {
+            match (part.finder.clone(), job.detector.is_some()) {
                 (Finder::External { class }, true) => {
                     if part.enabled && classes.contains(&class) {
                         return Err(Error::invalid(format!(
@@ -857,8 +875,8 @@ impl VisionService {
                         part.name
                     )));
                 }
-                (Finder::Code { .. }, false) => {
-                    // A code is read whatever its size.
+                (Finder::Code { .. } | Finder::Text { .. }, false) => {
+                    // A code or a line of text is read whatever its size.
                     part.width = part.width.max(0.0);
                     part.length = part.length.max(0.0);
                     continue;
@@ -1721,6 +1739,89 @@ impl VisionService {
         self.save_job(job)
     }
 
+    /// The box round line `line` (0 the lot, 1 the date) of label `label` of the text
+    /// practice camera, frame pixels: a sample to teach from on the labels lying straight.
+    pub fn practice_text_box(&self, label: usize, line: usize) -> TeachBox {
+        let scene = &self.texts;
+        let item = &scene.items[label];
+        let printed = &crate::scene::printed_texts()[label];
+        let (along, across) = printed.line_centre(line);
+        let (c, s) = (item.angle.to_radians().cos(), item.angle.to_radians().sin());
+        let centre = scene.to_pixel(
+            item.x + along * c - across * s,
+            item.y + along * s + across * c,
+        );
+        let (cols, _) = crate::print::line(printed.lines[line]);
+        let (length, height) = (
+            cols as f64 * printed.dot / scene.mm_per_px + 8.0,
+            crate::print::ROWS as f64 * printed.dot / scene.mm_per_px + 6.0,
+        );
+        TeachBox {
+            x: centre[0] - length / 2.0,
+            y: centre[1] - height / 2.0,
+            width: length,
+            height,
+            by: Some(TeachBy::Text),
+            text: Some(printed.lines[line].to_string()),
+            ..TeachBox::default()
+        }
+    }
+
+    /// The text practice: the lot number and the expiry date of the labels of the text
+    /// practice camera, read by two parts whose characters were taught from the lines of
+    /// the three labels lying straight, on a calibrated camera.
+    pub fn practice_text(&self) -> Result<VisionJob> {
+        let frame = self.texts.render(None);
+        let mut font: Option<crate::ocr::Font> = None;
+        for (label, line) in [(0, 0), (0, 1), (2, 0), (4, 0), (4, 1)] {
+            let sample = self.practice_text_box(label, line);
+            let window = detect::Window {
+                x0: sample.x.round() as u32,
+                y0: sample.y.round() as u32,
+                x1: (sample.x + sample.width).round() as u32,
+                y1: (sample.y + sample.height).round() as u32,
+            };
+            let gray = crate::shape::Gray::of(&frame, window);
+            let text = sample.text.unwrap_or_default();
+            font = Some(crate::ocr::teach(&gray, &text, font.as_ref()).map_err(Error::invalid)?);
+        }
+        let font = font.map(|f| f.stored(1.0));
+        let reader = |id: u32, name: &str, color: &str, format: &str| VisionPart {
+            id,
+            name: name.to_string(),
+            color: color.to_string(),
+            finder: Finder::Text {
+                format: format.to_string(),
+                min_score: crate::teach::TEXT_SCORE,
+            },
+            font: font.clone(),
+            enabled: true,
+            ..VisionPart::default()
+        };
+        let job = VisionJob {
+            id: self
+                .job(TEXT_PRACTICE_JOB)
+                .map(|j| j.id)
+                .unwrap_or_default(),
+            name: TEXT_PRACTICE_JOB.to_string(),
+            camera: Some(SIM_TEXT_CAMERA.to_string()),
+            image_size: Some([frame.width, frame.height]),
+            output: JobOutput {
+                list: "Labels".to_string(),
+                ..JobOutput::default()
+            },
+            parts: vec![
+                reader(1, "Lot", "#22c55e", "LOT 9999-A"),
+                reader(2, "Expiry", "#3b82f6", "EXP 9999-99-99"),
+            ],
+            ..VisionJob::default()
+        };
+        let mut calibration = self.texts.calibration();
+        calibration.updated_ms = Some(now_ms());
+        self.set_calibration(SIM_TEXT_CAMERA, calibration)?;
+        self.save_job(job)
+    }
+
     /// The shiny and clear practice: glossy discs and bars taught from matte samples and
     /// found with their glare left out, and clear discs found on a backlight by their dark
     /// rim, filled in. Both cameras calibrated. Gives back the glossy job.
@@ -2028,6 +2129,9 @@ impl VisionService {
         }
         if camera == SIM_CODES_CAMERA {
             return Ok(self.codes.render(tool));
+        }
+        if camera == SIM_TEXT_CAMERA {
+            return Ok(self.texts.render(tool));
         }
         if camera == SIM_SHINY_CAMERA || camera == SIM_CLEAR_CAMERA {
             let scene = if camera == SIM_SHINY_CAMERA {

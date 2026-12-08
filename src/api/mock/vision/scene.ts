@@ -299,6 +299,108 @@ function drawCodes(): HTMLCanvasElement | null {
   return canvas;
 }
 
+/** A label of the text practice camera: a lot line and a date line printed in 5 × 7 dots. */
+export interface TextLabel {
+  /** The lot line and the date line; an empty line was not printed (a misprint). */
+  lines: [string, string];
+  x: number;
+  y: number;
+  angle: number;
+  /** A scratch across the date line: it cannot be read. */
+  scratched?: boolean;
+}
+
+/** Pitch of the printed dots, mm. */
+export const TEXT_DOT = 0.75;
+const TEXT_MARGIN = 3;
+
+/** The labels of the text practice camera, as the core lays them out. */
+export const TEXT_LABELS: TextLabel[] = [
+  { lines: ["LOT 4471-B", "EXP 2027-03-18"], x: -45, y: 45, angle: 2 },
+  { lines: ["LOT 4471-B", "EXP 2027-03-18"], x: 50, y: 45, angle: 25 },
+  { lines: ["LOT 4472-A", "EXP 2027-04-02"], x: -45, y: 0, angle: 2 },
+  { lines: ["LOT 4472-A", "EXP 2027-04-02"], x: 50, y: 0, angle: 180, scratched: true },
+  { lines: ["LOT 5509-C", "EXP 2026-11-30"], x: -45, y: -45, angle: 2 },
+  { lines: ["LOT 5509-C", ""], x: 50, y: -45, angle: -140 },
+];
+
+/** Dots across a printed line: six a character, less the light one after the last. */
+const dotsOf = (line: string) => Math.max(0, line.length * 6 - 1);
+
+/** A label's length and width, mm. */
+export function textLabelSize(label: TextLabel): [number, number] {
+  const cols = Math.max(...label.lines.map(dotsOf));
+  return [cols * TEXT_DOT + 2 * TEXT_MARGIN, 17 * TEXT_DOT + 2 * TEXT_MARGIN];
+}
+
+/** The middle of line `n` from the middle of its label, mm: along it, and across (up). */
+export function textLineCentre(label: TextLabel, n: number): [number, number] {
+  const width = Math.max(...label.lines.map(dotsOf)) * TEXT_DOT;
+  const along = -width / 2 + (dotsOf(label.lines[n]) * TEXT_DOT) / 2;
+  const across = (17 * TEXT_DOT) / 2 - n * 10 * TEXT_DOT - (7 * TEXT_DOT) / 2;
+  return [along, across];
+}
+
+/** Line `n` of `label` on the picture: its middle, the way it reads (screen degrees), its length and height, pixels. */
+export function textLineOnScreen(label: TextLabel, n: number): { u: number; v: number; turn: number; length: number; height: number } {
+  const [along, across] = textLineCentre(label, n);
+  const a = rad(label.angle);
+  const [x, y] = [label.x + along * Math.cos(a) - across * Math.sin(a), label.y + along * Math.sin(a) + across * Math.cos(a)];
+  const [u, v] = toPixel(x, y);
+  return { u, v, turn: angleOnScreen(label.angle), length: (dotsOf(label.lines[n]) * TEXT_DOT) / SCENE.mmPerPx, height: (7 * TEXT_DOT) / SCENE.mmPerPx };
+}
+
+let textsBase: HTMLCanvasElement | null = null;
+
+/** The text practice camera, as base64 JPEG. */
+export function renderTexts(tool: [number, number] | null, maxWidth?: number | null): string {
+  textsBase ??= drawTexts();
+  return textsBase ? finish(textsBase, tool, maxWidth) : "";
+}
+
+function drawTexts(): HTMLCanvasElement | null {
+  const canvas = drawTable([]);
+  const g = canvas?.getContext("2d");
+  if (!canvas || !g) return null;
+  const k = 1 / SCENE.mmPerPx;
+  for (const label of TEXT_LABELS) {
+    const [u, v] = toPixel(label.x, label.y);
+    const [l, w] = textLabelSize(label);
+    g.save();
+    g.translate(u, v);
+    g.rotate(-rad(angleOnScreen(label.angle)));
+    g.fillStyle = "rgb(236, 236, 230)";
+    g.fillRect((-l / 2) * k, (-w / 2) * k, l * k, w * k);
+    g.fillStyle = "rgb(28, 30, 36)";
+    g.textBaseline = "middle";
+    g.textAlign = "left";
+    label.lines.forEach((line, n) => {
+      if (!line) return;
+      const [along, across] = textLineCentre(label, n);
+      const length = dotsOf(line) * TEXT_DOT;
+      g.font = `bold ${7 * TEXT_DOT * 1.35 * k}px "Courier New", monospace`;
+      const drawn = g.measureText(line).width;
+      g.save();
+      g.translate((along - length / 2) * k, -across * k);
+      g.scale((length * k) / Math.max(drawn, 1), 1);
+      g.fillText(line, 0, 0);
+      g.restore();
+    });
+    if (label.scratched) {
+      const [along, across] = textLineCentre(label, 1);
+      g.strokeStyle = "rgb(236, 236, 230)";
+      g.lineWidth = 2.2 * k;
+      g.beginPath();
+      g.moveTo((along - 18) * k, (-across - 2) * k);
+      g.lineTo((along + 6) * k, (-across + 2) * k);
+      g.stroke();
+    }
+    g.restore();
+  }
+  return canvas;
+}
+
+
 /** The printed chessboard of the practice cameras: inner corners and square size, as in the core. */
 export const PRACTICE_BOARD = { cols: 9, rows: 6, squareMm: 15, turn: 4 };
 

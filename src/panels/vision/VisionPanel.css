@@ -506,6 +506,11 @@
 .vis-tune > :nth-child(even) {
   justify-self: end;
 }
+.vis-text-tune {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
 .vis-point {
   display: flex;
   align-items: center;

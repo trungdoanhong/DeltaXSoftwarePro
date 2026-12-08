@@ -525,6 +525,37 @@ impl<'a> Inspector<'a> {
 pub fn validate(part: &VisionPart) -> Result<()> {
     let by_shape = matches!(part.finder, Finder::Shape { .. });
     let external = matches!(part.finder, Finder::External { .. });
+    if let Finder::Text { format, min_score } = &part.finder {
+        let Some(font) = part.font.as_ref().filter(|f| !f.glyphs.is_empty()) else {
+            return Err(Error::invalid(format!(
+                "Part \"{}\": teach its characters first: draw a box around a line of text and type what it says.",
+                part.name
+            )));
+        };
+        let known: Vec<&str> = font.glyphs.iter().map(|g| g.ch.as_str()).collect();
+        let missing: String = crate::ocr::format_needs(format)
+            .into_iter()
+            .filter(|c| !known.contains(&c.to_string().as_str()))
+            .collect();
+        if !missing.is_empty() {
+            return Err(Error::invalid(format!(
+                "Part \"{}\": the format names \"{missing}\", not taught yet: teach a sample that shows it, or put * there.",
+                part.name
+            )));
+        }
+        if !(0.3..=1.0).contains(min_score) {
+            return Err(Error::invalid(format!(
+                "Part \"{}\": the least likeness of a character is between 30 % and 100 %.",
+                part.name
+            )));
+        }
+        if !part.checks.is_empty() {
+            return Err(Error::invalid(format!(
+                "Part \"{}\": text is read, not checked.",
+                part.name
+            )));
+        }
+    }
     if let Finder::Code { kinds } = part.finder {
         if kinds.is_empty() {
             return Err(Error::invalid(format!(
@@ -1217,24 +1248,24 @@ mod validation {
             from: [0.0, 0.0],
             to: [20.0, 0.0],
         };
-        assert!(validate(&part(shape, line.clone(), "Length")).is_ok());
-        assert!(validate(&part(look, line, "Length")).is_err());
-        assert!(validate(&part(shape, CheckKind::Width, "Width")).is_err());
-        assert!(validate(&part(look, CheckKind::Width, "Width")).is_ok());
-        assert!(validate(&part(look, CheckKind::Width, "  ")).is_err());
+        assert!(validate(&part(shape.clone(), line.clone(), "Length")).is_ok());
+        assert!(validate(&part(look.clone(), line, "Length")).is_err());
+        assert!(validate(&part(shape.clone(), CheckKind::Width, "Width")).is_err());
+        assert!(validate(&part(look.clone(), CheckKind::Width, "Width")).is_ok());
+        assert!(validate(&part(look.clone(), CheckKind::Width, "  ")).is_err());
         let tiny = CheckKind::Distance {
             from: [3.0, 3.0],
             to: [4.0, 3.0],
         };
-        assert!(validate(&part(shape, tiny, "Gap")).is_err());
-        let mut two = part(look, CheckKind::Width, "Size");
+        assert!(validate(&part(shape.clone(), tiny, "Gap")).is_err());
+        let mut two = part(look.clone(), CheckKind::Width, "Size");
         two.checks.push(PartCheck {
             id: 2,
             name: "size".into(),
             ..two.checks[0].clone()
         });
         assert!(validate(&two).is_err(), "two checks with one name");
-        let mut upside = part(look, CheckKind::Width, "Width");
+        let mut upside = part(look.clone(), CheckKind::Width, "Width");
         upside.checks[0].min = Some(5.0);
         upside.checks[0].max = Some(4.0);
         assert!(validate(&upside).is_err());

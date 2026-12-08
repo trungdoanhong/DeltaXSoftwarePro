@@ -31,6 +31,8 @@ mod industrial;
 pub mod inspect;
 pub mod launch;
 pub mod light;
+pub mod ocr;
+pub mod print;
 pub mod scene;
 mod service;
 pub mod shape;
@@ -43,5 +45,5 @@ pub use service::{
     TriggerCursor, VisionService, BELT_PRACTICE_JOB, BIN_PRACTICE_JOB, CHECKS_PRACTICE_JOB,
     CLEAR_PRACTICE_JOB, CODES_PRACTICE_JOB, GLOSSY_PRACTICE_JOB, PRACTICE_JOB, SIM_BELT_CAMERA,
     SIM_BIN_CAMERA, SIM_CAMERA, SIM_CHECKS_CAMERA, SIM_CLEAR_CAMERA, SIM_CODES_CAMERA,
-    SIM_SHAPES_CAMERA, SIM_SHINY_CAMERA,
+    SIM_SHAPES_CAMERA, SIM_SHINY_CAMERA, SIM_TEXT_CAMERA, TEXT_PRACTICE_JOB,
 };

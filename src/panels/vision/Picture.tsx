@@ -33,6 +33,8 @@ interface Props {
   leftOut?: readonly VisionRegion[];
   /** The box being dragged is an area to leave out. */
   leaving?: boolean;
+  /** A box drawn and kept while something is asked about it (the line of text whose words are typed), frame pixels. */
+  held?: VisionRegion | null;
   /** Where the sample being taught is picked, when not at its middle, frame pixels. */
   pick?: [number, number] | null;
   /** What the pointer does: drag a box, click a point, or nothing. */
@@ -47,7 +49,7 @@ interface Props {
 
 export function Picture(props: Props) {
   const { frame, parts, found, ignored = [], confidence = false, region, markers, pending, corners = [], mode, onBox, onPoint, size, children } = props;
-  const { outline: edges = [], leftOut = [], leaving = false, pick = null } = props;
+  const { outline: edges = [], leftOut = [], leaving = false, pick = null, held = null } = props;
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
   // Frame pixels per screen pixel, to draw text and marks at a steady size.
@@ -126,7 +128,9 @@ export function Picture(props: Props) {
           const box = { ...f, u, v };
           return (
             <g key={i} className={f.unclear ? "vis-found unclear" : "vis-found"} style={{ color }}>
-              {f.corners ? <CodeMark corners={f.corners} text={f.text ?? ""} size={text} /> : shape(box)}
+              {/* A printed line shows its own text: only a code's text is written by it. */}
+              {f.corners ? <CodeMark corners={f.corners} text={f.code ? (f.text ?? "") : ""} size={text} /> : shape(box)}
+              {f.corners && !f.code && f.text ? <title>{f.text}</title> : null}
               <circle className="vis-centre" cx={f.u} cy={f.v} r={2.2 * zoom} />
               {f.boxCentre ? <path className="vis-pick" d={cross([f.u, f.v])} /> : null}
               {confidence ? (
@@ -169,6 +173,7 @@ export function Picture(props: Props) {
           </g>
         ) : null}
 
+        {held ? <rect className="vis-draft" x={held.x} y={held.y} width={held.width} height={held.height} /> : null}
         {leftOut.map((r, i) => (
           <rect key={`o${i}`} className="vis-left-out" x={r.x} y={r.y} width={r.width} height={r.height} />
         ))}
@@ -209,9 +214,11 @@ function CodeMark({ corners, text, size }: { corners: [number, number][]; text: 
     <>
       <polygon points={corners.map((c) => c.join(",")).join(" ")} />
       <line className="vis-code-top" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
-      <text className="vis-code-text" x={left} y={top - size * 0.4} fontSize={size * 1.05}>
-        {shown}
-      </text>
+      {shown ? (
+        <text className="vis-code-text" x={left} y={top - size * 0.4} fontSize={size * 1.05}>
+          {shown}
+        </text>
+      ) : null}
     </>
   );
 }

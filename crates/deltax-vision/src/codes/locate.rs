@@ -161,13 +161,20 @@ fn read_candidate(g: &Gray, c: &Candidate, kinds: &[CodeKind]) -> Option<Code> {
     let square = a.min(b) / a.max(b) > 0.75;
     let want = |k: CodeKind| kinds.contains(&k);
     if square && want(CodeKind::Qr) {
-        let sizes: Vec<usize> = (1..=qr::MAX_VERSION).map(qr::size).collect();
+        let sizes: Vec<(usize, usize)> = (1..=qr::MAX_VERSION)
+            .map(|v| (qr::size(v), qr::size(v)))
+            .collect();
         if let Some(code) = read_grid(g, c, &sizes, qr::likeness, qr::read, CodeKind::Qr) {
             return Some(code);
         }
     }
-    if square && want(CodeKind::DataMatrix) {
-        let sizes: Vec<usize> = dm::SIZES.iter().map(|s| s.0).collect();
+    if want(CodeKind::DataMatrix) {
+        // A square candidate tries the square sizes, an oblong one the oblong sizes.
+        let sizes: Vec<(usize, usize)> = dm::SIZES
+            .iter()
+            .filter(|s| s.is_square() == square)
+            .map(|s| (s.rows, s.cols))
+            .collect();
         if let Some(code) = read_grid(g, c, &sizes, dm::likeness, dm::read, CodeKind::DataMatrix) {
             return Some(code);
         }
@@ -198,22 +205,31 @@ fn ways(corners: &[Pt; 4]) -> [(Pt, Pt, Pt); 4] {
     })
 }
 
+/// The likeliest of `sizes` (rows, columns) and ways round, read. The columns run along
+/// the top: an oblong symbol only the ways round whose top is its long side, about as
+/// much longer as the size is.
 fn read_grid(
     g: &Gray,
     c: &Candidate,
-    sizes: &[usize],
+    sizes: &[(usize, usize)],
     likeness: fn(&Grid) -> f64,
     read: fn(&Grid) -> Option<String>,
     kind: CodeKind,
 ) -> Option<Code> {
-    let side = dist(c.corners[0], c.corners[1]).min(dist(c.corners[0], c.corners[3]));
     let mut tries: Vec<(f64, Grid, (Pt, Pt, Pt))> = Vec::new();
-    for &n in sizes {
-        if side / (n as f64) < MIN_MODULE {
-            continue;
-        }
+    for &(rows, cols) in sizes {
         for way in ways(&c.corners) {
-            let grid = sample(g, way, n, c.threshold);
+            let (top, side) = (dist([0.0, 0.0], way.1), dist([0.0, 0.0], way.2));
+            if top / (cols as f64) < MIN_MODULE || side / (rows as f64) < MIN_MODULE {
+                continue;
+            }
+            if rows != cols {
+                let (seen, wanted) = (top / side, cols as f64 / rows as f64);
+                if (seen / wanted - 1.0).abs() > 0.25 {
+                    continue;
+                }
+            }
+            let grid = sample(g, way, rows, cols, c.threshold);
             let score = likeness(&grid);
             if score >= 0.8 {
                 tries.push((score, grid, way));
@@ -233,16 +249,16 @@ fn read_grid(
     None
 }
 
-/// The grid of `n` × `n` modules of the rectangle `o` + `u`, `v`: each module from five
-/// points around its middle.
-fn sample(g: &Gray, (o, u, v): (Pt, Pt, Pt), n: usize, threshold: f32) -> Grid {
-    let mut grid = Grid::new(n);
-    let k = 1.0 / n as f64;
-    for r in 0..n {
-        for col in 0..n {
+/// The grid of `rows` × `cols` modules of the rectangle `o` + `u` (along the columns),
+/// `v` (down the rows): each module from five points around its middle.
+fn sample(g: &Gray, (o, u, v): (Pt, Pt, Pt), rows: usize, cols: usize, threshold: f32) -> Grid {
+    let mut grid = Grid::oblong(rows, cols);
+    let (kc, kr) = (1.0 / cols as f64, 1.0 / rows as f64);
+    for r in 0..rows {
+        for col in 0..cols {
             let mut sum = 0.0;
             for (dc, dr) in [(0.0, 0.0), (-0.2, 0.0), (0.2, 0.0), (0.0, -0.2), (0.0, 0.2)] {
-                let (fc, fr) = ((col as f64 + 0.5 + dc) * k, (r as f64 + 0.5 + dr) * k);
+                let (fc, fr) = ((col as f64 + 0.5 + dc) * kc, (r as f64 + 0.5 + dr) * kr);
                 sum += gray_at(
                     g,
                     [o[0] + fc * u[0] + fr * v[0], o[1] + fc * u[1] + fr * v[1]],
@@ -504,7 +520,7 @@ mod tests {
     /// A picture `w` × `h` of a mid-grey table with a white label holding `grid`, `module`
     /// pixels per module, its middle at `centre`, turned `turn` degrees on screen.
     fn picture(grid: &Grid, module: f64, centre: Pt, turn: f64, w: usize, h: usize) -> Gray {
-        let n = grid.n as f64;
+        let (nc, nr) = (grid.cols as f64, grid.rows as f64);
         let quiet = 4.0;
         let (c, s) = (turn.to_radians().cos(), turn.to_radians().sin());
         let mut px = vec![60f32; w * h];
@@ -514,11 +530,11 @@ mod tests {
                 for (sx, sy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
                     let (dx, dy) = (x as f64 + sx - centre[0], y as f64 + sy - centre[1]);
                     // Into the code's own axes (turned back).
-                    let a = (dx * c - dy * s) / module + n / 2.0;
-                    let b = (dx * s + dy * c) / module + n / 2.0;
-                    sum += if a < -quiet || b < -quiet || a >= n + quiet || b >= n + quiet {
+                    let a = (dx * c - dy * s) / module + nc / 2.0;
+                    let b = (dx * s + dy * c) / module + nr / 2.0;
+                    sum += if a < -quiet || b < -quiet || a >= nc + quiet || b >= nr + quiet {
                         60.0
-                    } else if a < 0.0 || b < 0.0 || a >= n || b >= n {
+                    } else if a < 0.0 || b < 0.0 || a >= nc || b >= nr {
                         235.0
                     } else if grid.at(b as usize, a as usize) {
                         25.0
@@ -549,6 +565,48 @@ mod tests {
                 assert!(
                     off.abs() < 3.0,
                     "{kind:?} at {turn}° read at {}°",
+                    codes[0].angle()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn large_qr_codes_and_oblong_data_matrix_are_read() {
+        // Version 23 and version 40 QR codes (105 and 177 modules), 2.6 and 2.2 pixels a
+        // module.
+        let long: String = (0..1000)
+            .map(|i| (b'A' + (i * 11 % 26) as u8) as char)
+            .collect();
+        let longest: String = (0..2900)
+            .map(|i| (b'a' + (i * 7 % 26) as u8) as char)
+            .collect();
+        for (text, module, turn, size) in [
+            (long.as_str(), 2.6, 21.0, 460),
+            (longest.as_str(), 2.2, -8.0, 520),
+        ] {
+            let grid = qr::make(text, qr::Level::L).unwrap();
+            assert_eq!(grid.cols, if text.len() == 2900 { 177 } else { 105 });
+            let g = picture(&grid, module, [size as f64 / 2.0; 2], turn, size, size);
+            let codes = read(&g, &[CodeKind::Qr]);
+            assert_eq!(codes.len(), 1, "{} modules: {codes:?}", grid.cols);
+            assert_eq!(codes[0].text, text, "{} modules", grid.cols);
+        }
+        // Oblong Data Matrix, turned every way, read the right way round.
+        for text in ["L17", "2026-12-08 L17", "SN 000123456789AB"] {
+            let grid = dm::make_oblong(text).unwrap();
+            for turn in [0.0, 35.0, 90.0, -120.0, 180.0] {
+                let g = picture(&grid, 3.0, [110.0, 100.0], turn, 220, 200);
+                let codes = read(&g, &CodeKind::ALL);
+                assert_eq!(codes.len(), 1, "{text} at {turn}°: {codes:?}");
+                assert_eq!(
+                    (codes[0].kind, codes[0].text.as_str()),
+                    (CodeKind::DataMatrix, text)
+                );
+                let off = (codes[0].angle() - turn + 540.0).rem_euclid(360.0) - 180.0;
+                assert!(
+                    off.abs() < 3.0,
+                    "{text} at {turn}° read at {}°",
                     codes[0].angle()
                 );
             }

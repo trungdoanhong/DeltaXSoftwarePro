@@ -2068,6 +2068,13 @@ impl Engine {
         self.vision.practice_codes()
     }
 
+    /// Make the ready-made job on the text practice camera: the lot number and the date of
+    /// each label read, the characters taught from three labels, the camera calibrated.
+    pub fn vision_practice_text(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_text()
+    }
+
     /// Make the ready-made job on the practice bin (filled again, its depth camera
     /// calibrated): boxes found on top of the pile, highest first.
     pub fn vision_practice_bin(&self, origin: CommandOrigin) -> Result<VisionJob> {

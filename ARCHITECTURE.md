@@ -384,7 +384,22 @@ candidate size, four ways round (1D codes are read along scan lines instead); `q
 codes of a picture are read once for all code parts and each goes to the first part of its
 kind. A found code carries `text`, `code` and its four `corners`; `vision_ext` gives programs
 `Text` and `Code`. The practice camera `sim:codes` (`scene.rs`, `Shape::Label`) prints codes
-made by the same modules (`crates/deltax-vision/tests/codes.rs`).
+made by the same modules (`crates/deltax-vision/tests/codes.rs`). QR runs to version 40 (its
+block and alignment tables in `qr.rs`), Data Matrix to the six rectangular sizes too
+(`dm::SIZES`); a candidate that is not square is sampled only at oblong sizes near its ratio.
+
+**Printed text.** A part found by `Finder::Text { format, min_score }` reads lines of printed
+characters (`ocr.rs`, pure Rust, no model file). Its `VisionPart.font` holds the characters
+taught: each a 12 × 16 picture of darkness (up to three samples), learned from a box drawn
+round one line and the text typed for it (`TeachBy::Text`, `TeachBox.text`, `TeachBox.part`
+adds to a part). Reading divides each pixel by the lightest within 1.3 line heights in each of
+the four directions, the least of the four (ink is ringed by paper, the table beside a label is
+not), finds characters as blobs, gathers them into lines along their middles, levels each line
+by its own ink, cuts it into characters on the column profile and matches each against the
+characters the format allows at that place, both ways round; the line is kept when its worst
+character is `min_score` alike. `print.rs` is the 5 × 7 dot font of the practice camera
+`sim:text` (`Shape::Printed`, `crates/deltax-vision/tests/text.rs`). A text part's found line
+carries `text`, no `code`, and its `corners`.
 
 **Moving belts.** One clock ties camera and robot together: `DeviceManager::clock_s()`
 (tokio `Instant` seconds since the manager started) is the `now_s` the robot tracking plans

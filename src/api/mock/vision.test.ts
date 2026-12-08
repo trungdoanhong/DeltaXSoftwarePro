@@ -19,10 +19,12 @@ import {
   SIM_CODES_CAMERA,
   SIM_SHINY_CAMERA,
   visionMock as api,
+  SIM_TEXT_CAMERA,
+  TEXT_PRACTICE_JOB,
 } from "./vision";
-import { NEW_DETECTOR, partForType } from "../../panels/vision/model";
+import { formatFits, formatNeeds, NEW_DETECTOR, partForType, suggestFormat } from "../../panels/vision/model";
 import { beltWay, fitCalibration } from "./vision/calib";
-import { boardToRobot, CODE_LABELS, SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
+import { boardToRobot, CODE_LABELS, SCENE_ITEMS, TEXT_LABELS, textLineOnScreen, toPixel, toRobot } from "./vision/scene";
 
 async function rejection(promise: Promise<unknown>): Promise<ApiError> {
   try {
@@ -487,6 +489,34 @@ describe("mock vision slice", () => {
     expect((await rejection(api.visionSaveJob({ ...job, parts: [{ ...qr, finder: { kind: "code", kinds: [] } }] }))).code).toBe("invalidArgument");
     const check = { id: 1, name: "Surface", kind: { type: "compare" as const, area: null, threshold: 40 }, min: null, max: 1, enabled: true };
     expect((await rejection(api.visionSaveJob({ ...job, parts: [{ ...qr, checks: [check] }] }))).code).toBe("invalidArgument");
+  });
+
+  it("the text practice reads each lot number and date, not the scratched or missing one", async () => {
+    const job = await api.visionPractice(false, false, false, false, false, true);
+    expect(job.name).toBe(TEXT_PRACTICE_JOB);
+    expect(job.camera).toBe(SIM_TEXT_CAMERA);
+    expect(job.parts.map((p) => p.name)).toEqual(["Lot", "Expiry"]);
+    const frame = await api.visionFrame(TEXT_PRACTICE_JOB, { image: false });
+    expect(frame.found.map((f) => f.text).sort()).toEqual(
+      ["LOT 4471-B", "LOT 4471-B", "LOT 4472-A", "LOT 4472-A", "LOT 5509-C", "LOT 5509-C", "EXP 2027-03-18", "EXP 2027-03-18", "EXP 2027-04-02", "EXP 2026-11-30"].sort(),
+    );
+    expect(frame.found.every((f) => f.code === null && f.corners?.length === 4)).toBe(true);
+    // A line taught from a box round it: its format, and how many lines of it read.
+    const date = textLineOnScreen(TEXT_LABELS[0], 1);
+    const box = { x: date.u - date.length / 2 - 6, y: date.v - date.height, width: date.length + 12, height: 2 * date.height };
+    const fresh = await api.visionSaveJob({ ...job, id: "", name: "Dates", parts: [] });
+    const taught = await api.visionTeach(fresh.id, { ...box, by: "text", text: "EXP 2027-03-18" });
+    expect(taught.part.finder).toEqual({ kind: "text", format: "EXP 9999-99-99", minScore: 0.75 });
+    expect(taught.found).toBe(2);
+    expect((await rejection(api.visionTeach(fresh.id, { ...box, by: "text", text: "EXP 2027" }))).code).toBe("invalidArgument");
+    // A format naming a character not taught is refused.
+    const wrong = { ...taught.part, finder: { kind: "text" as const, format: "BBD 9999", minScore: 0.75 } };
+    expect((await rejection(api.visionSaveJob({ ...fresh, parts: [wrong] }))).message).toContain("not taught");
+    // Formats.
+    expect(suggestFormat("LOT 4471-A")).toBe("LOT 9999-\\A");
+    expect(formatNeeds("LOT 9999-\\A")).toEqual(["L", "O", "T", "-", "A"]);
+    expect(formatFits("LOT 9999-A", "LOT 4471-B")).toBe(true);
+    expect(formatFits("LOT 9999-A", "LOT 44Z1-B")).toBe(false);
   });
 
   it("makes the glossy and clear practice jobs, with their light, and keeps HDR for a camera", async () => {

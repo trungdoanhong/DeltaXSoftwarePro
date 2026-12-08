@@ -11,7 +11,7 @@ import { useT } from "../../i18n";
 import { DetectorSamples, DetectorSettings, DetectorStatus, DetectorTypes, DetectorWhere, MethodSwitch } from "./DetectorSection";
 import { ChecksSection } from "./ChecksSection";
 import { CommitNumber, CommitText } from "./fields";
-import { CODE_KINDS, codeReader, detectorFor, detectorTypes, needsTeachingAgain, partSize, reteach } from "./model";
+import { CODE_KINDS, codeReader, detectorFor, detectorTypes, knownChars, needsTeachingAgain, partSize, reteach } from "./model";
 
 interface Props {
   job: VisionJob;
@@ -45,6 +45,12 @@ interface Props {
   /** The part whose pick point the next click on the picture sets (one of the job's, or the proposal: "new"). */
   placing: number | "new" | null;
   setPlacing: (placing: number | "new" | null) => void;
+  /** Reading text: the next box drawn is a line, for a new part or more characters for one. */
+  textFor: number | "new" | null;
+  /** A line was boxed: what it says is asked for. */
+  textBox: boolean;
+  readText: (target: number | "new" | null) => void;
+  teachText: (text: string) => void;
 }
 
 const QUALITY = { good: "ok", fair: "warn", poor: "bad" } as const;
@@ -52,7 +58,7 @@ const percent = (share: number) => Math.round(share * 100);
 
 export function PartsStep(props: Props) {
   const { job, scale, counts, proposal, teaching, setProposal, saveJob, saveJobNow, external, setExternal, frame, shoot, canShoot } = props;
-  const { teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, placing, setPlacing } = props;
+  const { teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, placing, setPlacing, textFor, textBox, readText, teachText } = props;
   const t = useT();
   const detector = job.detector ?? null;
   const info = detector ? detectorFor(job, external) : null;
@@ -74,6 +80,15 @@ export function PartsStep(props: Props) {
           <DetectorSamples job={job} />
           <DetectorSettings job={job} detector={detector} saveJob={saveJob} />
         </>
+      ) : textFor !== null ? (
+        <TextSample
+          key={`${textFor}-${textBox}`}
+          target={textFor === "new" ? null : (job.parts.find((p) => p.id === textFor) ?? null)}
+          boxed={textBox}
+          teaching={teaching}
+          onTeach={teachText}
+          onCancel={() => readText(null)}
+        />
       ) : again ? (
         <div className="vis-note lead row">
           <span className="grow">{t("vision.parts.again.draw", { name: again.name })}</span>
@@ -94,6 +109,9 @@ export function PartsStep(props: Props) {
           <button type="button" className="btn sm" title={t("vision.codes.add.hint")} onClick={() => saveJob({ ...job, parts: [...job.parts, codeReader(job)] })}>
             {t("vision.codes.add")}
           </button>
+          <button type="button" className="btn sm" title={t("vision.text.add.hint")} onClick={() => readText("new")}>
+            {t("vision.text.add")}
+          </button>
         </div>
       )}
       {scale === null && !detector ? <p className="vis-note warn">{t("vision.parts.uncalibrated")}</p> : null}
@@ -101,9 +119,9 @@ export function PartsStep(props: Props) {
 
       {proposal ? (
         <ProposalCard
-          key={again ? `again-${again.id}` : "new"}
+          key={again ? `again-${again.id}` : `new-${proposal.part.id}`}
           proposal={proposal}
-          again={again}
+          again={again ?? (proposal.part.finder.kind === "text" ? (job.parts.find((p) => p.id === proposal.part.id) ?? null) : null)}
           teaching={teaching}
           teachBy={teachBy}
           leavingOut={leavingOut}
@@ -114,7 +132,9 @@ export function PartsStep(props: Props) {
           setPlacing={(on) => setPlacing(on ? "new" : null)}
           setPick={(pick) => proposal.part.model && setProposal({ ...proposal, part: { ...proposal.part, model: { ...proposal.part.model, pick } } })}
           onAdd={(name) => {
-            if (again) saveJob({ ...job, parts: job.parts.map((p) => (p.id === again.id ? reteach(p, proposal.part) : p)) });
+            const more = proposal.part.finder.kind === "text" && job.parts.some((p) => p.id === proposal.part.id);
+            if (more) saveJob({ ...job, parts: job.parts.map((p) => (p.id === proposal.part.id ? { ...p, font: proposal.part.font, width: proposal.part.width } : p)) });
+            else if (again) saveJob({ ...job, parts: job.parts.map((p) => (p.id === again.id ? reteach(p, proposal.part) : p)) });
             else saveJob({ ...job, parts: [...job.parts, { ...proposal.part, name }] });
             setProposal(null);
             setAgainId(null);
@@ -166,6 +186,11 @@ export function PartsStep(props: Props) {
                   <span className="small muted">{t("vision.detector.type", { n: part.finder.type })}</span>
                 ) : part.finder.kind === "code" ? (
                   <span className="chip">{t("vision.codes.chip")}</span>
+                ) : part.finder.kind === "text" ? (
+                  <>
+                    <span className="chip">{t("vision.text.chip")}</span>
+                    {part.finder.format ? <code className="small">{part.finder.format}</code> : null}
+                  </>
                 ) : (
                   <span className="mono small">{t("vision.parts.size", { w: size.width, l: size.length, unit: size.unit })}</span>
                 )}
@@ -195,6 +220,8 @@ export function PartsStep(props: Props) {
                   <ExternalTuning type={part.finder.type} onChange={(patch) => change(part.id, patch)} />
                 ) : part.finder.kind === "code" ? (
                   <CodeKinds kinds={part.finder.kinds} onChange={(kinds) => change(part.id, { finder: { kind: "code", kinds } })} />
+                ) : part.finder.kind === "text" ? (
+                  <TextSettings part={part} onChange={(patch) => change(part.id, patch)} onMore={() => readText(part.id)} />
                 ) : (
                   <>
                     <Tuning part={part} onChange={(patch) => change(part.id, patch)} />
@@ -210,8 +237,8 @@ export function PartsStep(props: Props) {
                   </>
                 )}
               </Collapsible>
-              {part.finder.kind === "code" ? <CodesFound part={part} found={frame?.found ?? []} /> : null}
-              {part.finder.kind === "external" || part.finder.kind === "code" ? null : (
+              {part.finder.kind === "code" || part.finder.kind === "text" ? <CodesFound part={part} found={frame?.found ?? []} /> : null}
+              {part.finder.kind === "external" || part.finder.kind === "code" || part.finder.kind === "text" ? null : (
                 <ChecksSection
                   jobId={job.id}
                   part={part}
@@ -250,6 +277,7 @@ function ProposalCard(props: {
   const { proposal, again, teaching, teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, placing, setPlacing, setPick, onAdd, onDiscard } = props;
   const model = proposal.part.model;
   const byShape = proposal.part.finder.kind === "shape";
+  const text = proposal.part.finder.kind === "text" ? proposal.part.finder : null;
   const turns = proposal.part.model?.turns ?? 1;
   const [name, setName] = useState(again?.name ?? proposal.part.name);
   return (
@@ -262,10 +290,22 @@ function ProposalCard(props: {
     >
       <div className="row">
         <span className="vis-dot" style={{ background: again?.color ?? proposal.part.color }} aria-hidden />
-        <strong>{again ? t("vision.parts.again.title", { name: again.name }) : t("vision.parts.proposal")}</strong>
-        <span className={`chip ${QUALITY[proposal.quality]}`}>{t(`vision.parts.quality.${proposal.quality}`)}</span>
+        <strong>
+          {again ? t(text ? "vision.text.moreTitle" : "vision.parts.again.title", { name: again.name }) : t("vision.parts.proposal")}
+        </strong>
+        {text ? null : <span className={`chip ${QUALITY[proposal.quality]}`}>{t(`vision.parts.quality.${proposal.quality}`)}</span>}
       </div>
-      <span className="small muted">{t("vision.parts.proposal.found", { n: proposal.found })}</span>
+      <span className="small muted">{t(text ? "vision.text.found" : "vision.parts.proposal.found", { n: proposal.found })}</span>
+      {text ? (
+        <>
+          {text.format ? (
+            <span className="small">
+              {t("vision.text.format")}: <code>{text.format}</code>
+            </span>
+          ) : null}
+          <span className="small muted">{t("vision.text.known", { chars: knownChars(proposal.part).join(" ") })}</span>
+        </>
+      ) : (
       <div className="row">
         <span className="small">{t("vision.parts.findBy")}</span>
         <Segmented<TeachBy>
@@ -282,6 +322,7 @@ function ProposalCard(props: {
           }}
         />
       </div>
+      )}
       {byShape ? (
         <>
           <span className="small muted">{t(`vision.parts.turns.${turns}`)}</span>
@@ -309,10 +350,12 @@ function ProposalCard(props: {
         </>
       ) : null}
       {proposal.quality === "poor" ? (
-        <p className="vis-note warn">{t(byShape ? "vision.parts.proposal.poorShapeHint" : "vision.parts.proposal.poorHint")}</p>
+        <p className="vis-note warn">
+          {t(text ? "vision.text.poorHint" : byShape ? "vision.parts.proposal.poorShapeHint" : "vision.parts.proposal.poorHint")}
+        </p>
       ) : null}
       {again ? (
-        <p className="vis-note">{t("vision.parts.again.keeps", { id: again.id })}</p>
+        text ? null : <p className="vis-note">{t("vision.parts.again.keeps", { id: again.id })}</p>
       ) : (
         <input
           className="input"
@@ -327,7 +370,7 @@ function ProposalCard(props: {
       )}
       <div className="row">
         <button type="submit" className="btn primary sm" disabled={!name.trim()}>
-          {again ? t("vision.parts.again.save") : t("vision.parts.add")}
+          {again ? t(text ? "vision.text.save" : "vision.parts.again.save") : t("vision.parts.add")}
         </button>
         <button type="button" className="btn ghost sm" onClick={onDiscard}>
           {t("vision.parts.discard")}
@@ -507,25 +550,117 @@ function CodeKinds({ kinds, onChange }: { kinds: CodeKind[]; onChange: (kinds: C
   );
 }
 
-/** What a code reader read on the picture shown, and how a program uses it. */
+/** What a code or text reader read on the picture shown, and how a program uses it. */
 function CodesFound({ part, found }: { part: VisionPart; found: readonly FoundPart[] }) {
   const t = useT();
   const read = found.filter((f) => f.part === part.id && f.text != null);
+  const text = part.finder.kind === "text";
   return (
     <div className="vis-codes-found">
       {read.length === 0 ? (
-        <p className="vis-note">{t("vision.codes.none")}</p>
+        <p className="vis-note">{t(text ? "vision.text.none" : "vision.codes.none")}</p>
       ) : (
         <ul className="vis-code-list">
           {read.map((f, i) => (
             <li key={i} className="row small">
-              <span className="chip">{f.code ? t(`vision.codes.kind.${f.code}`) : "?"}</span>
+              {f.code ? <span className="chip">{t(`vision.codes.kind.${f.code}`)}</span> : null}
               <code className="selectable grow">{f.text}</code>
+              {text ? <span className="muted">{percent(f.score)} %</span> : null}
             </li>
           ))}
         </ul>
       )}
-      <p className="vis-note">{t("vision.codes.use")}</p>
+      <p className="vis-note">{t(text ? "vision.text.use" : "vision.codes.use")}</p>
+    </div>
+  );
+}
+
+/** Reading text: a box to draw round one line, then what it says. */
+function TextSample(props: {
+  /** The part the line adds characters to; null: a new part. */
+  target: VisionPart | null;
+  boxed: boolean;
+  teaching: boolean;
+  onTeach: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  const { target, boxed, teaching, onTeach, onCancel } = props;
+  const [text, setText] = useState("");
+  return (
+    <form
+      className="card vis-proposal"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim()) onTeach(text.trim());
+      }}
+    >
+      <p className="vis-note lead">{target ? t("vision.text.drawMore", { name: target.name }) : t("vision.text.draw")}</p>
+      {boxed ? (
+        <>
+          <label className="label" htmlFor="vis-text-say">
+            {t("vision.text.say")}
+          </label>
+          <input
+            id="vis-text-say"
+            className="input mono"
+            type="text"
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            value={text}
+            onChange={(e) => setText(e.target.value.toUpperCase())}
+          />
+        </>
+      ) : null}
+      <div className="row">
+        {boxed ? (
+          <button type="submit" className="btn primary sm" disabled={!text.trim() || teaching}>
+            {t("vision.text.teach")}
+          </button>
+        ) : null}
+        <button type="button" className="btn ghost sm" onClick={onCancel}>
+          {t("vision.parts.discard")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** A text part: the format its lines read in, how alike each character must be, and the characters it knows. */
+function TextSettings({ part, onChange, onMore }: { part: VisionPart; onChange: (patch: Partial<VisionPart>) => void; onMore: () => void }) {
+  const t = useT();
+  if (part.finder.kind !== "text") return null;
+  const finder = part.finder;
+  return (
+    <div className="vis-text-tune">
+      <div className="vis-tune">
+        <span className="label">{t("vision.text.format")}</span>
+        <CommitText
+          className="input mono"
+          width="160px"
+          value={finder.format}
+          label={t("vision.text.format")}
+          onCommit={(format) => onChange({ finder: { ...finder, format: format.trim() } })}
+        />
+        <span className="label">{t("vision.text.minScore")}</span>
+        <CommitNumber
+          value={percent(finder.minScore)}
+          min={30}
+          max={100}
+          unit="%"
+          width="80px"
+          label={t("vision.text.minScore")}
+          onCommit={(v) => v !== null && onChange({ finder: { ...finder, minScore: v / 100 } })}
+        />
+      </div>
+      <p className="vis-note">{t("vision.text.format.hint")}</p>
+      <p className="vis-note">{t("vision.text.known", { chars: knownChars(part).join(" ") })}</p>
+      <div className="row">
+        <button type="button" className="btn sm" onClick={onMore}>
+          {t("vision.text.more")}
+        </button>
+      </div>
     </div>
   );
 }

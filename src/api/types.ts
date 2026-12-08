@@ -1198,6 +1198,10 @@ export type Finder =
   | { kind: "shape"; minScore: number }
   /** A printed code of one of `kinds`, read with its text, turned any way. Size and tolerance are not used. */
   | { kind: "code"; kinds: CodeKind[] }
+  /** A printed line of text (`VisionPart.font`) that reads in `format`: `9` a digit, `A` a letter,
+   *  `*` any character, `\x` the character x, anything else itself; empty: any line of taught
+   *  characters. `minScore` (0–1): how much each character must look like its taught one. */
+  | { kind: "text"; format: string; minScore: number }
   /** Found by the job's external detector: the objects it reports with this type (its class number). */
   | { kind: "external"; type: number }
   /** On top of the pile in a bin, by the size of its top (`sizeMm`, `tolerance`): a job with a `bin`. */
@@ -1233,6 +1237,23 @@ export interface VisionPart {
   model?: ShapeModel | null;
   /** What is checked on every part of this kind found: each then passes or fails. */
   checks?: PartCheck[];
+  /** The characters taught for a part found as text. */
+  font?: TextFont | null;
+}
+
+/** The characters a text part knows. */
+export interface TextFont {
+  /** Height of a line of capitals, pixels of the image the job was taught on. */
+  height: number;
+  /** The ink is darker than the label. */
+  dark: boolean;
+  glyphs: TextGlyph[];
+}
+
+/** One character's picture: 12 × 16 cells row by row, each a darkness 0–f. */
+export interface TextGlyph {
+  ch: string;
+  cells: string;
 }
 
 /** One thing checked on every part of a kind. Positions are pixels of the part's sample. */
@@ -1558,9 +1579,13 @@ export interface TeachBox {
   by?: TeachBy | null;
   /** For a part found by its shape: areas inside the box whose edges are not the part, frame pixels. */
   ignore?: VisionRegion[];
+  /** For text: what the line in the box says. */
+  text?: string | null;
+  /** For text: the part whose characters the sample adds to; absent: a new part. */
+  part?: number | null;
 }
 
-export type TeachBy = "look" | "shape";
+export type TeachBy = "look" | "shape" | "text";
 
 export type TeachQuality = "good" | "fair" | "poor";
 
