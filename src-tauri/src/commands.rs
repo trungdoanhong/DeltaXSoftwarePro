@@ -512,6 +512,14 @@ pub async fn gscript_validate(engine: Eng<'_>, source: String) -> Cmd<ValidateRe
 }
 
 #[tauri::command]
+pub async fn dry_run(
+    engine: Eng<'_>,
+    request: deltax_core::dry_run::DryRunRequest,
+) -> Cmd<deltax_core::dry_run::DryRunReport> {
+    engine.dry_run(request).await
+}
+
+#[tauri::command]
 pub async fn gscript_reference(
     engine: Eng<'_>,
     profile: Option<String>,
@@ -1199,6 +1207,7 @@ registered![
     cell_reset_fault,
     cell_recover_device,
     gscript_validate,
+    dry_run,
     gscript_reference,
     list_programs,
     get_program,

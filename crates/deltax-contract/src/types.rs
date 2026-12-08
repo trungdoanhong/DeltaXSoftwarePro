@@ -618,6 +618,63 @@ pub struct DeviceOptions {
     /// The signals of a PLC or an I/O module (`DeviceKind::Io`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signals: Option<SignalTable>,
+    /// A robot: the surface under it (the table, the belt), mm in its Z. A dry run reports a
+    /// tool that goes lower. Nothing is sent to the robot and a real run is not stopped by it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_z: Option<f64>,
+    /// A robot: things in its reach the tool must keep out of below their top (a feeder, a
+    /// camera stand, a fence), in its X, Y and Z. A dry run reports a tool that goes in; like
+    /// `table_z`, they do not stop a real run.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keep_out: Vec<KeepOut>,
+}
+
+/// The most keep-out boxes a robot has.
+pub const MAX_KEEP_OUT: usize = 20;
+
+/// A box standing on the table, robot mm: from `x_min` to `x_max`, `y_min` to `y_max`, up to
+/// `top_z`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepOut {
+    pub name: String,
+    pub x_min: f64,
+    pub x_max: f64,
+    pub y_min: f64,
+    pub y_max: f64,
+    pub top_z: f64,
+}
+
+impl DeviceOptions {
+    /// Refuse a table height or keep-out boxes that cannot be: not numbers, a box without
+    /// size or name, too many.
+    pub fn check_cell(&self) -> crate::Result<()> {
+        if self.table_z.is_some_and(|z| !z.is_finite()) {
+            return Err(crate::Error::invalid(
+                "The table height must be a number (mm).",
+            ));
+        }
+        if self.keep_out.len() > MAX_KEEP_OUT {
+            return Err(crate::Error::invalid(format!(
+                "A robot has at most {MAX_KEEP_OUT} keep-out boxes."
+            )));
+        }
+        for b in &self.keep_out {
+            let name = b.name.trim();
+            if name.is_empty() || name.chars().count() > 40 {
+                return Err(crate::Error::invalid(
+                    "Give each keep-out box a name of 1 to 40 characters.",
+                ));
+            }
+            let numbers = [b.x_min, b.x_max, b.y_min, b.y_max, b.top_z];
+            if numbers.iter().any(|v| !v.is_finite()) || b.x_min >= b.x_max || b.y_min >= b.y_max {
+                return Err(crate::Error::invalid(format!(
+                    "Keep-out box \"{name}\": X from must be less than X to, and Y from less than Y to."
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The USB adapter a serial device was last connected through. Port names follow the

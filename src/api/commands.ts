@@ -24,9 +24,12 @@ import type {
   DeviceId,
   DeviceInfo,
   DeviceReconnect,
-  FrameOptions,
+  DryRunReport,
+  DryRunRequest,
+  ExternalState,
   FollowRequest,
   FollowTarget,
+  FrameOptions,
   JogHoldRequest,
   JogLease,
   LegacyImportReport,
@@ -37,15 +40,15 @@ import type {
   LineStatus,
   LinkConfig,
   LogPage,
-  PluginFrameSource,
-  PluginInfo,
-  PluginPreview,
-  PluginStoreView,
   LogQuery,
   McpStatus,
   McpToolSummary,
   NewDevice,
   OperatorSetup,
+  PluginFrameSource,
+  PluginInfo,
+  PluginPreview,
+  PluginStoreView,
   PortInfo,
   ProbeResult,
   ProductionPart,
@@ -72,7 +75,6 @@ import type {
   VisionFrame,
   VisionJob,
   VisionState,
-  ExternalState,
   WorkerInfo,
 } from "./types";
 
@@ -186,6 +188,11 @@ export interface Api {
 
   // ── GScript & programs ──
   gscriptValidate(source: string): Promise<ValidateResult>;
+  /**
+   * Play a saved program or a text on a simulated twin of the cell and say how it went. The
+   * app, its project and its devices are left as they were. One at a time (`busy`).
+   */
+  dryRun(request: DryRunRequest): Promise<DryRunReport>;
   gscriptReference(profile?: string): Promise<ReferenceItem[]>;
   listPrograms(): Promise<ProgramMeta[]>;
   getProgram(id: ProgramId): Promise<ProgramDoc>;
@@ -469,6 +476,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   cellRecoverDevice: (id) => invoke("cell_recover_device", { id }),
 
   gscriptValidate: (source) => invoke("gscript_validate", { source }),
+  dryRun: (request) => invoke("dry_run", { request }),
   gscriptReference: (profile) => invoke("gscript_reference", { profile: profile ?? null }),
   listPrograms: () => invoke("list_programs"),
   getProgram: (id) => invoke("get_program", { id }),

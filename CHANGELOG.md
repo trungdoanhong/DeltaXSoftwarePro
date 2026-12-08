@@ -14,8 +14,16 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   robots homed where the real ones stand, much faster than real time. It answers how the
   run ended and on which line, the cycle time, where each robot went, how often its tool
   came on, what the program printed and the variables it changed. Nothing in the app
-  changes and no robot moves, so it works without "Allow AI control". Real cameras, the
-  PLC and collisions with the cell are not part of it. Tried on the simulator only.
+  changes and no robot moves, so it works without "Allow AI control". Real cameras and the
+  PLC are not part of it. Tried on the simulator only.
+- **Dry run in the program editor.** A **Dry run** button next to Run tries the program as it
+  is in the editor on the simulated cell, and a *Dry run* tab under the editor says how it
+  ended, the cycle time, each robot's travel and how often its tool or outputs came on, and
+  any collision, with a link to its line. The real robots do not move.
+- **Obstacles for dry runs.** In the Control panel, *Obstacles* takes the table height under
+  a robot and keep-out boxes (a feeder, a camera stand). A dry run, in the app or by an AI
+  assistant, reports a tool that goes below the table, into a box or into a vision bin's
+  wall or floor, with the line. They are not sent to the robot and do not stop a real run.
 
 - **Vision: `detect` and HDR on a camera fired by a sensor.** On a belt job whose camera a
   sensor fires, `detect` now takes the newest picture the sensor fired since its last call

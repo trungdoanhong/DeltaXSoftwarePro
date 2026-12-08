@@ -169,6 +169,7 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "cell_reset_fault",
     "cell_recover_device",
     "gscript_validate",
+    "dry_run",
     "gscript_reference",
     "list_programs",
     "get_program",
@@ -489,6 +490,12 @@ pub(crate) async fn dispatch(
             let source: String = arg(&mut raw, "source")?;
             let done: Result<ValidateResult> =
                 { blocking(engine, move |e| Ok(e.gscript_validate(&source))).await };
+            reply(done)
+        }
+        "dry_run" => {
+            let request: deltax_core::dry_run::DryRunRequest = arg(&mut raw, "request")?;
+            let done: Result<deltax_core::dry_run::DryRunReport> =
+                { engine.dry_run(request).await };
             reply(done)
         }
         "gscript_reference" => {

@@ -394,5 +394,112 @@ async fn a_delta_x_s_is_played_too() {
     );
     // It has outputs, not one tool: how often "the tool" came on is not said.
     assert_eq!(travel.tool_on, None);
+    assert_eq!(travel.outputs_on, Some(0));
+
+    // Its outputs are counted, each time one is switched on, however briefly.
+    let report = engine
+        .dry_run(DryRunRequest {
+            homed: Some(true),
+            ..text("M03 D0 W1\nM05 D0\nM03 D0 D1 W1\nM05 D0 D1\n")
+        })
+        .await
+        .unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    assert_eq!(robot(&report).outputs_on, Some(3), "{report:?}");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tool_going_into_the_table_a_keep_out_box_or_a_bin_is_reported() {
+    let (_dir, engine, id) = app().await;
+    let homed = |source: String| DryRunRequest {
+        homed: Some(true),
+        ..text(&source)
+    };
+
+    // Nothing known about the cell: nothing to run into.
+    let low = "G01 X0 Y0 Z-370 F200\nG01 Z-395\nG01 Z-370\nG01 X100 Z-380\n".to_string();
+    let report = engine.dry_run(homed(low.clone())).await.unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    assert!(report.collisions.is_empty(), "{report:?}");
+
+    // A table at -390 and a feeder standing up to -360 between X 20 and 60.
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.table_z = Some(-390.0);
+    config.options.keep_out = vec![KeepOut {
+        name: "Feeder".into(),
+        x_min: 20.0,
+        x_max: 60.0,
+        y_min: -20.0,
+        y_max: 20.0,
+        top_z: -360.0,
+    }];
+    engine.update_device(config.clone(), manual()).unwrap();
+    let report = engine.dry_run(homed(low)).await.unwrap();
+    // A collision does not stop the run: the robot does not know about it either.
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    assert_eq!(report.collisions.len(), 2, "{report:?}");
+    let table = &report.collisions[0];
+    assert_eq!(table.with, DryRunObstacle::Table);
+    assert_eq!(table.line, Some(2), "{table:?}");
+    assert!(near(table.depth_mm, 5.0), "{table:?}");
+    assert_eq!(table.times, 1);
+    let feeder = &report.collisions[1];
+    assert_eq!(feeder.with, DryRunObstacle::KeepOut);
+    assert_eq!(feeder.name.as_deref(), Some("Feeder"));
+    assert_eq!(feeder.line, Some(4), "{feeder:?}");
+    assert!((19.9..21.5).contains(&feeder.at.x), "{feeder:?}");
+    // The move goes down as it goes right: at X 60, where it leaves the box, Z is -376.
+    assert!((15.5..16.5).contains(&feeder.depth_mm), "{feeder:?}");
+
+    // Over the feeder's top, and touching the table without pushing into it: nothing.
+    let report = engine
+        .dry_run(homed(
+            "G01 X0 Y0 Z-355 F200\nG01 X100\nG01 Z-390.5\nG01 Z-355\n".into(),
+        ))
+        .await
+        .unwrap();
+    assert!(report.collisions.is_empty(), "{report:?}");
+
+    // A box that cannot be is refused.
+    config.options.keep_out[0].x_max = 10.0;
+    assert!(engine.update_device(config.clone(), manual()).is_err());
+    config.options.keep_out.clear();
+    config.options.table_z = None;
+    engine.update_device(config, manual()).unwrap();
+
+    // The practice bin: down to its floor and through its wall.
+    let job = engine.vision_practice_bin(manual()).unwrap();
+    let bin = job.bin.unwrap();
+    assert_eq!(bin.angle, 0.0, "the test walks along X");
+    let over = bin.top_z + 10.0;
+    let report = engine
+        .dry_run(homed(format!(
+            "G01 X{x} Y{y} Z{over} F200\nG01 Z{floor}\nG01 Z{under}\nG01 Z{over}\nG01 Z{inside}\nG01 X{out}\n",
+            x = bin.x,
+            y = bin.y,
+            floor = bin.floor_z,
+            under = bin.floor_z - 4.0,
+            inside = bin.top_z - 10.0,
+            out = bin.x + bin.length / 2.0 + 20.0,
+        )))
+        .await
+        .unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    let kinds: Vec<(DryRunObstacle, Option<u32>)> =
+        report.collisions.iter().map(|c| (c.with, c.line)).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (DryRunObstacle::BinFloor, Some(3)),
+            (DryRunObstacle::BinWall, Some(6))
+        ],
+        "{report:?}"
+    );
+    assert!(near(report.collisions[0].depth_mm, 4.0), "{report:?}");
+    assert_eq!(
+        report.collisions[0].name.as_deref(),
+        Some(job.name.as_str())
+    );
     engine.shutdown().await;
 }

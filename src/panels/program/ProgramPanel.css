@@ -157,7 +157,8 @@
 }
 /* A narrow panel keeps the wand alone. */
 @container pg (max-width: 560px) {
-  .pg-make-label {
+  .pg-make-label,
+  .pg-dry-run-text {
     display: none;
   }
 }
@@ -306,6 +307,12 @@
   align-items: stretch;
   height: 100%;
   min-width: 0;
+  /* A narrow panel scrolls its tabs instead of running them under the buttons. */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pg-bottom-tab {
+  flex: none;
 }
 .pg-bottom-tab {
   display: inline-flex;
@@ -496,6 +503,95 @@ button.pg-output-line:hover {
   background: var(--bg-hover);
 }
 
+/* ── dry run report ── */
+.pg-dry {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0 var(--gap-xs);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+.pg-dry-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-xs) var(--gap-sm);
+  padding: 4px var(--gap-sm);
+}
+.pg-dry-head.ok svg:first-child {
+  color: var(--success);
+}
+.pg-dry-head.warn svg:first-child {
+  color: var(--warning);
+}
+.pg-dry-head.bad svg:first-child {
+  color: var(--danger);
+}
+.pg-dry-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.pg-dry-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gap-sm);
+  padding: 2px var(--gap-sm);
+}
+.pg-dry-row.mono {
+  font-family: var(--font-mono);
+}
+.pg-dry-row.warning .pg-dry-text {
+  color: var(--warning);
+}
+.pg-dry-row.error .pg-dry-text {
+  color: var(--danger);
+}
+.pg-dry-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pg-dry-name {
+  flex: none;
+  max-width: 40%;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pg-dry-line {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+.pg-dry-line:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.pg-dry-section {
+  margin-top: var(--gap-xs);
+}
+.pg-dry-label {
+  padding: 2px var(--gap-sm);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pg-dry-foot {
+  margin: var(--gap-xs) var(--gap-sm) 0;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
 /* ── no programs yet ── */
 .pg-empty {
   flex: 1 1 auto;

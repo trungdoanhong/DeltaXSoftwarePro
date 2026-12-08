@@ -21,7 +21,7 @@ use crate::render::{
     output_json, position_text, program_json, short, tag, var_from_json, var_json, var_text,
     worker_json, worker_line, Keep, HARD_LIMIT_BYTES, MAX_OUTPUT_BYTES,
 };
-use deltax_core::dry_run::{DryRunReport, DryRunRequest, DryRunVerdict};
+use deltax_core::dry_run::{DryRunObstacle, DryRunReport, DryRunRequest, DryRunVerdict};
 use deltax_core::{
     now_ms, ActionOutcome, CommandOrigin, CommandRecord, ConnectionState, CoreEvent, DeviceAction,
     DeviceInfo, DeviceKind, Engine, Error, ErrorCode, HomeState, LinkConfig, LogQuery, McpActivity,
@@ -2219,7 +2219,7 @@ impl DeltaXMcp {
     }
 
     #[tool(
-        description = "Try a GScript text (source) or a saved program (program) on a simulated twin of the cell, without moving anything: a copy of the project in which every robot, conveyor, encoder, slider and I/O module the simulators can play is a simulator, homed and where the real one stands when the real one is homed (see homed). Its clock runs as fast as the computer allows: minutes of a program take a moment, and the report gives the cycle time. Returns how it ended (completed, failed, faulted, invalid, timeLimit, tooSlow) with the error and its line, the simulated time, each robot's travel (start, end, the box the tool stayed in, distance, how often the tool came on on a Delta X 2 or 3, time moving, and its path when asked), the lines each device was sent, the errors devices answered, what the program printed and the variables it changed. The app, its project and its devices are left as they were. Not played: real cameras and external detectors (practice cameras and picture files are), the PLC door, the emergency-stop signal, devices without a simulator, and collisions with anything in the cell: check heights against the cell yourself. One dry run at a time.",
+        description = "Try a GScript text (source) or a saved program (program) on a simulated twin of the cell, without moving anything: a copy of the project in which every robot, conveyor, encoder, slider and I/O module the simulators can play is a simulator, homed and where the real one stands when the real one is homed (see homed). Its clock runs as fast as the computer allows: minutes of a program take a moment, and the report gives the cycle time. Returns how it ended (completed, failed, faulted, invalid, timeLimit, tooSlow) with the error and its line, the simulated time, each robot's travel (start, end, the box the tool stayed in, distance, how often the tool came on on a Delta X 2 or 3, time moving, and its path when asked), the lines each device was sent, the errors devices answered, what the program printed and the variables it changed. The app, its project and its devices are left as they were. Not played: real cameras and external detectors (practice cameras and picture files are), the PLC door, the emergency-stop signal, devices without a simulator, and anything in the cell the project does not describe. Collisions are reported (collisions) with what the project knows: each robot's table height and keep-out boxes (get_device shows them in its options: tableZ, keepOut) and the bins of vision jobs; ask the user for the rest. One dry run at a time.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn dry_run(&self, Parameters(p): Parameters<DryRunArgs>) -> CallToolResult {
@@ -2477,6 +2477,35 @@ fn dry_run_summary(report: &DryRunReport) -> String {
             on_line(report.line)
         ),
     };
+    if let Some(first) = report.collisions.first() {
+        let what = match first.with {
+            DryRunObstacle::Table => "the table".to_string(),
+            DryRunObstacle::KeepOut => format!(
+                "keep-out box \"{}\"",
+                first.name.as_deref().unwrap_or_default()
+            ),
+            DryRunObstacle::BinWall => format!(
+                "the wall of bin \"{}\"",
+                first.name.as_deref().unwrap_or_default()
+            ),
+            DryRunObstacle::BinFloor => format!(
+                "the floor of bin \"{}\"",
+                first.name.as_deref().unwrap_or_default()
+            ),
+        };
+        let line = first
+            .line
+            .map(|l| format!(" on line {l}"))
+            .unwrap_or_default();
+        text.push_str(&format!(
+            ". COLLISION: {} went {} mm into {what}{line}",
+            first.device,
+            num(first.depth_mm)
+        ));
+        if report.collisions.len() > 1 {
+            text.push_str(&format!(" (and {} more)", report.collisions.len() - 1));
+        }
+    }
     if !report.notes.is_empty() {
         text.push_str(&format!(
             ". {} note(s) on what the twin does not play",

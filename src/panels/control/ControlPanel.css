@@ -411,6 +411,21 @@
   flex: 1 1 200px;
 }
 
+/* ── obstacles ── */
+.ctl-cell-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  margin: 0;
+  padding: var(--gap-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.ctl-cell-name {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
 /* ── inputs and outputs ── */
 .ctl-io {
   gap: var(--gap-lg);

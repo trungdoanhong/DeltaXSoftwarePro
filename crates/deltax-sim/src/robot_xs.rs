@@ -376,6 +376,8 @@ struct Counters {
     overlong_lines: u64,
     lines_lost_while_booting: u64,
     queue_cleared: u64,
+    /// Times a command switched an output on (from off), counted per output.
+    outputs_switched_on: u64,
 }
 
 pub(crate) struct RobotXs {
@@ -587,7 +589,13 @@ impl RobotXs {
                 break;
             };
             self.counters.commands_executed += 1;
+            let before = self.duty;
             self.execute(t, &cmd, out);
+            self.counters.outputs_switched_on += before
+                .iter()
+                .zip(self.duty.iter())
+                .filter(|(was, now)| **was <= 0.0 && **now > 0.0)
+                .count() as u64;
         }
     }
 
@@ -891,6 +899,7 @@ impl Device for RobotXs {
             "inputs": { "digital": self.digital_in, "analog": self.analog_in },
             "queueLength": self.queue.len() + usize::from(self.active.is_some()),
             "robot": {
+                "outputsSwitchedOn": self.counters.outputs_switched_on,
                 "commandsExecuted": self.counters.commands_executed,
                 "movesCompleted": self.counters.moves_completed,
                 "errors": self.counters.errors,

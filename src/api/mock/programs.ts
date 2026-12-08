@@ -24,6 +24,7 @@ import type {
 import { roleJob, selectProductBy } from "./operator";
 import { noteRunStarted } from "./production";
 import { validateGScript } from "./programs/checker";
+import { mockDryRun } from "./programs/dryRun";
 import { ScriptError } from "./programs/expr";
 import { referenceItems } from "./programs/reference";
 import { ToyRunner, type RunOutcome } from "./programs/runner";
@@ -321,6 +322,24 @@ export const programsMock: ProgramsApi = {
   async gscriptValidate(source) {
     await delay(30);
     return validateGScript(source);
+  },
+
+  async dryRun(request) {
+    await delay(400);
+    let source = request.source ?? null;
+    let device = request.device ?? null;
+    if (request.program != null) {
+      const doc = db.programs.get(request.program);
+      if (!doc) fail("notFound", `There is no program "${request.program}".`);
+      source = doc.source;
+      device ??= doc.meta.defaultDevice;
+    }
+    if (source == null || (request.program != null) === (request.source != null)) {
+      fail("invalidArgument", "Give a program or a source, not both.");
+    }
+    const robots = [...db.devices.values()].filter((d) => d.config.kind === "robot");
+    const robot = robots.find((d) => d.config.id === device) ?? robots[0] ?? null;
+    return mockDryRun(request, source, robot);
   },
 
   async gscriptReference(profile) {

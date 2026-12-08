@@ -575,6 +575,11 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // ── GScript & programs ──
     let checked = shell.ok("gscript_validate", json!({ "source": "G28\n" }));
     assert!(checked.is_object());
+    let dry = shell.ok(
+        "dry_run",
+        json!({ "request": { "source": "#A = 1 + 2\n", "homed": true } }),
+    );
+    assert_eq!(dry["verdict"], "completed");
     let reference = shell.ok("gscript_reference", json!({ "profile": null }));
     assert!(!reference.as_array().expect("reference").is_empty());
     let program = shell.ok("create_program", json!({ "name": "Pick", "source": null }));

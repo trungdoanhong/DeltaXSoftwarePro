@@ -21,6 +21,7 @@ import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { axisCounts, fittedAxes } from "./axes";
 import { JogPad } from "./JogPad";
+import { CellSection } from "./CellSection";
 import { PointsSection } from "./PointsSection";
 import { GoToSection, IoSection, MotionSection, MotorsSection } from "./RobotSections";
 import { controlBlock, deviceBlock, motionBlock, readBlock, stepLabel, toolRange } from "./guard";
@@ -275,6 +276,17 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         hint={robot.motorsEnabled == null ? undefined : t(robot.motorsEnabled ? "common.on" : "common.off")}
       >
         <MotorsSection robot={robot} reason={blockReason} actions={actions} />
+      </Collapsible>
+      <Collapsible
+        id={`${id}.cell`}
+        title={t("control.cell.title")}
+        hint={
+          (device.config.options.keepOut?.length ?? 0) > 0 || device.config.options.tableZ != null
+            ? t("control.cell.count", { n: (device.config.options.keepOut?.length ?? 0) + (device.config.options.tableZ != null ? 1 : 0) })
+            : undefined
+        }
+      >
+        <CellSection device={device} robot={robot} />
       </Collapsible>
     </div>
   );

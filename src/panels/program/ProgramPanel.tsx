@@ -7,6 +7,7 @@ import {
   IconChevronUp,
   IconCode,
   IconFileVector,
+  IconFlask,
   IconGridDots,
   IconFileImport,
   IconInfoCircle,
@@ -31,7 +32,7 @@ import {
   type RefObject,
 } from "react";
 import { api } from "../../api";
-import type { ProgramId, ProgramMeta, ReferenceItem, WorkerInfo } from "../../api/types";
+import type { DryRunReport, ProgramId, ProgramMeta, ReferenceItem, WorkerInfo } from "../../api/types";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
@@ -46,6 +47,7 @@ import { hasErrors, type SessionSnapshot } from "./docSession";
 import { EXAMPLES, type ExampleId } from "./examples";
 import { pathsUi } from "../../features/paths/pathsUi";
 import { GScriptEditor, type EditorHandle, type EditorText } from "./GScriptEditor";
+import { DryRunPane } from "./DryRunPane";
 import { OutputPane } from "./OutputPane";
 import { ConfirmDialog, PopMenu } from "./Overlays";
 import { ProblemsList } from "./ProblemsList";
@@ -85,8 +87,10 @@ function loadReference(profile: string | null): Promise<ReferenceItem[]> {
 
 // ── what the bottom pane looked like, kept while the panel is closed ──
 
-type BottomTab = "problems" | "output";
+type BottomTab = "problems" | "output" | "dryRun";
 const bottomMemory = { tab: "problems" as BottomTab, open: true, height: 170 };
+/** Each program's last dry run, kept while the app is open. */
+const dryRuns = new Map<ProgramId, DryRunReport>();
 
 /** The state to name: a program that ran and was stopped is "stopped", not "idle". */
 function stateLabel(worker: WorkerInfo | undefined): WorkerInfo["state"] | "stopped" {
@@ -305,6 +309,28 @@ function ProgramView({ meta, editor }: ViewProps) {
   );
   const stop = useCallback(() => void stopProgram(meta.id), [meta.id]);
 
+  // ── dry run: the text as it is in the editor, on a simulated twin; nothing real moves ──
+
+  const [dry, setDry] = useState<{ program: ProgramId; report: DryRunReport | null; running: boolean }>({
+    program: meta.id,
+    report: dryRuns.get(meta.id) ?? null,
+    running: false,
+  });
+  const dryHere = dry.program === meta.id ? dry : { program: meta.id, report: dryRuns.get(meta.id) ?? null, running: false };
+  const dryRun = useCallback(async () => {
+    const program = meta.id;
+    setBottom({ tab: "dryRun", open: true });
+    setDry({ program, report: dryRuns.get(program) ?? null, running: true });
+    try {
+      const report = await api.dryRun({ source: session.getSnapshot().source, device: target ?? null });
+      dryRuns.set(program, report);
+      setDry((now) => (now.program === program ? { program, report, running: false } : now));
+    } catch (e) {
+      ui.toastError(e);
+      setDry((now) => (now.program === program ? { ...now, running: false } : now));
+    }
+  }, [meta.id, session, setBottom, target]);
+
   // F5 / Shift+F5 while the focus is anywhere in this panel.
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== "F5" || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -373,6 +399,9 @@ function ProgramView({ meta, editor }: ViewProps) {
     handle.addEventListener("pointercancel", end);
   };
 
+  const dryTrouble = dryHere.report
+    ? (dryHere.report.collisions?.length ?? 0) + (dryHere.report.verdict === "completed" ? 0 : 1)
+    : 0;
   const blank = snapshot.status !== "loading" && snapshot.status !== "failed" && snapshot.source.trim() === "";
   const showBlock = block && !running && !blank && block.reason !== "running" && block.reason !== "conflict" && block.reason !== "loading";
   const deviceMissing = meta.defaultDevice !== null && !devicesById[meta.defaultDevice];
@@ -390,6 +419,16 @@ function ProgramView({ meta, editor }: ViewProps) {
         >
           <IconPlayerPlayFilled size={14} aria-hidden />
           {t("common.run")}
+        </button>
+        <button
+          type="button"
+          className="btn pg-dry-run"
+          disabled={running || dryHere.running || blank || snapshot.status === "loading" || snapshot.status === "failed"}
+          title={t("program.dry.hint")}
+          onClick={() => void dryRun()}
+        >
+          {dryHere.running ? <Spinner size={14} /> : <IconFlask size={14} aria-hidden />}
+          <span className="pg-dry-run-text">{t("program.dry.button")}</span>
         </button>
         <button
           type="button"
@@ -562,6 +601,16 @@ function ProgramView({ meta, editor }: ViewProps) {
             >
               {t("program.output.title")}
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={bottom.open && bottom.tab === "dryRun"}
+              className="pg-bottom-tab"
+              onClick={() => setBottom({ tab: "dryRun", open: !(bottom.open && bottom.tab === "dryRun") })}
+            >
+              {t("program.dry.title")}
+              {dryTrouble > 0 ? <span className="pg-count bad">{dryTrouble}</span> : null}
+            </button>
           </div>
           <span className="grow" />
           {bottom.open && bottom.tab === "output" ? (
@@ -590,6 +639,8 @@ function ProgramView({ meta, editor }: ViewProps) {
           <div className="pg-bottom-body" role="tabpanel">
             {bottom.tab === "problems" ? (
               <ProblemsList diagnostics={snapshot.diagnostics} pending={snapshot.checkedVersion < 0} onJump={jump} />
+            ) : bottom.tab === "dryRun" ? (
+              <DryRunPane report={dryHere.report} running={dryHere.running} onJump={jump} />
             ) : (
               <OutputPane program={meta.id} onJump={jump} />
             )}

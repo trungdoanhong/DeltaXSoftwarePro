@@ -495,6 +495,7 @@ impl Engine {
 
     pub fn update_device(&self, config: DeviceConfig, origin: CommandOrigin) -> Result<DeviceInfo> {
         self.ensure_control_allowed(&origin)?;
+        config.options.check_cell()?;
         let info = self.devices.update(config)?;
         self.persist_devices()?;
         Ok(info)

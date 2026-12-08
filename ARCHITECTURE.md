@@ -195,8 +195,19 @@ changes, so it is a read tool and needs no "Allow AI control".
   in, distance, time moving, an optional path; the X2/X3 simulators count tool switches
   themselves (`toolSwitchedOn`), so a switch shorter than a sample counts. Device lines and
   errors, the program's output and the changed variables come from the twin's bus and store.
-- Not played: collisions with anything in the cell, real cameras, the PLC door, devices
-  without a simulator. One dry run at a time (`busy`).
+- **Collisions** are checked against what the project describes, nothing else: each robot's
+  `DeviceOptions::table_z` and `keep_out` boxes (robot mm; dry runs only, never sent to the
+  robot, refused by `check_cell` when they cannot be) and the bins of vision jobs whose camera
+  is calibrated for that robot (or of every job, with one robot): walls with the tool's radius,
+  the floor. The way between two samples is checked every millimetre; each obstacle (and a
+  bin's wall and floor apart) is reported once, with the first line and point, the deepest and
+  how often. A collision does not stop the run.
+- A Delta X S has outputs, not one tool: its simulator counts outputs switched on
+  (`outputsSwitchedOn`).
+- The program editor's **Dry run** button sends the editor's text (saved or not) and shows the
+  report in a third tab under the editor; the remote door allows it to the engineer.
+- Not played: real cameras, the PLC door, devices without a simulator, obstacles the project
+  does not describe. One dry run at a time (`busy`).
 
 ## Roles and the remote door
 

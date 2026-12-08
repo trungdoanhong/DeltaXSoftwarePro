@@ -118,11 +118,48 @@ pub struct DryRunRobot {
     /// Delta X S has outputs, not one tool.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_on: Option<u32>,
+    /// A Delta X S: how often a command switched one of its outputs on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outputs_on: Option<u32>,
     /// How long it moved (ms).
     pub moving_ms: u64,
     pub homed_at_start: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub path: Vec<DryRunPoint>,
+}
+
+/// What the tool ran into.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DryRunObstacle {
+    /// Below the robot's table height.
+    Table,
+    /// Into one of the robot's keep-out boxes.
+    KeepOut,
+    /// Into the wall of a vision job's bin (the tool's radius counted).
+    BinWall,
+    /// Below the floor of a vision job's bin.
+    BinFloor,
+}
+
+/// A robot's tool going where the cell has something.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DryRunCollision {
+    pub device: DeviceId,
+    pub with: DryRunObstacle,
+    /// The keep-out box, or the vision job of the bin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The program's line when it first went in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    /// Where and when (ms from the start) it first went in.
+    pub at: DryRunPoint,
+    /// How far in it went at the deepest (mm).
+    pub depth_mm: f64,
+    /// How many times it went in.
+    pub times: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -172,6 +209,11 @@ pub struct DryRunReport {
     /// Real time the dry run took, the twin's setup included.
     pub real_ms: u64,
     pub devices: Vec<DryRunDevice>,
+    /// Where a tool went into the table, a keep-out box or a bin, as far as the project
+    /// says where they are (each robot's table height and keep-out boxes, the vision jobs'
+    /// bins). Nothing else in the cell is known.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub collisions: Vec<DryRunCollision>,
     /// What the program printed, newest last.
     pub output: Vec<DryRunOutput>,
     #[serde(skip_serializing_if = "is_zero")]
@@ -377,6 +419,8 @@ struct Pose {
     /// Times a command switched the tool on, since the simulator started (a robot with one
     /// tool).
     switched_on: Option<u64>,
+    /// Times a command switched an output on (a Delta X S).
+    outputs_on: Option<u64>,
     moving: bool,
 }
 
@@ -390,12 +434,224 @@ fn pose(sim: &Simulator) -> Option<Pose> {
         at: [p["x"].as_f64()?, p["y"].as_f64()?, p["z"].as_f64()?],
         tool: snap["outputs"]["tool"].as_bool().unwrap_or(false),
         switched_on: snap["robot"]["toolSwitchedOn"].as_u64(),
+        outputs_on: snap["robot"]["outputsSwitchedOn"].as_u64(),
         moving: snap["moving"].as_bool().unwrap_or(false),
     })
 }
 
+/// How far below a surface the tool may go before it counts (a pen, a spring tip), mm.
+const SURFACE_TOLERANCE_MM: f64 = 1.0;
+/// How thick a bin's wall is taken to be, mm (the project gives only its inside).
+const BIN_WALL_MM: f64 = 5.0;
+/// A segment between two samples is checked at least every this many mm.
+const CHECK_STEP_MM: f64 = 1.0;
+
+/// Something in the cell, robot mm.
+#[derive(Clone, Debug)]
+enum Obstacle {
+    Table {
+        z: f64,
+    },
+    Box {
+        name: String,
+        x: [f64; 2],
+        y: [f64; 2],
+        top: f64,
+    },
+    Bin {
+        job: String,
+        centre: [f64; 2],
+        /// Half its length (along `angle`) and half its width.
+        half: [f64; 2],
+        /// cos and sin of its angle.
+        turn: [f64; 2],
+        floor: f64,
+        top: f64,
+        radius: f64,
+    },
+}
+
+impl Obstacle {
+    /// What the tool at `at` runs into here, and how deep (mm).
+    fn hit(&self, at: [f64; 3]) -> Option<(DryRunObstacle, f64)> {
+        let [x, y, z] = at;
+        match self {
+            Obstacle::Table { z: table } => {
+                let depth = table - z;
+                (depth > SURFACE_TOLERANCE_MM).then_some((DryRunObstacle::Table, depth))
+            }
+            Obstacle::Box {
+                x: bx, y: by, top, ..
+            } => {
+                let inside = (bx[0]..=bx[1]).contains(&x) && (by[0]..=by[1]).contains(&y);
+                (inside && z < *top).then(|| (DryRunObstacle::KeepOut, top - z))
+            }
+            Obstacle::Bin {
+                centre,
+                half,
+                turn,
+                floor,
+                top,
+                radius,
+                ..
+            } => {
+                if z >= *top {
+                    return None;
+                }
+                let (dx, dy) = (x - centre[0], y - centre[1]);
+                // Along the bin's length and across it.
+                let u = (dx * turn[0] + dy * turn[1]).abs();
+                let v = (-dx * turn[1] + dy * turn[0]).abs();
+                let inside = u <= half[0] && v <= half[1];
+                if inside {
+                    let to_wall = (half[0] - u).min(half[1] - v);
+                    if to_wall < *radius {
+                        return Some((DryRunObstacle::BinWall, radius - to_wall));
+                    }
+                    let depth = floor - z;
+                    return (depth > SURFACE_TOLERANCE_MM)
+                        .then_some((DryRunObstacle::BinFloor, depth));
+                }
+                let out = ((u - half[0]).max(0.0)).hypot((v - half[1]).max(0.0));
+                (out < radius + BIN_WALL_MM).then(|| (DryRunObstacle::BinWall, top - z))
+            }
+        }
+    }
+
+    fn name(&self) -> Option<String> {
+        match self {
+            Obstacle::Table { .. } => None,
+            Obstacle::Box { name, .. } => Some(name.clone()),
+            Obstacle::Bin { job, .. } => Some(job.clone()),
+        }
+    }
+}
+
+/// What the project says is around each robot: its table height and keep-out boxes, and the
+/// bins of the vision jobs whose camera is calibrated for it (or of every job, with one robot).
+fn obstacles(engine: &Engine, robots: &[DeviceConfig]) -> HashMap<DeviceId, Vec<Obstacle>> {
+    let mut out: HashMap<DeviceId, Vec<Obstacle>> = HashMap::new();
+    for robot in robots {
+        let list = out.entry(robot.id.clone()).or_default();
+        if let Some(z) = robot.options.table_z {
+            list.push(Obstacle::Table { z });
+        }
+        for b in &robot.options.keep_out {
+            list.push(Obstacle::Box {
+                name: b.name.clone(),
+                x: [b.x_min, b.x_max],
+                y: [b.y_min, b.y_max],
+                top: b.top_z,
+            });
+        }
+    }
+    for job in engine.vision.jobs() {
+        let Some(bin) = &job.bin else { continue };
+        let calibrated = job
+            .camera
+            .as_deref()
+            .and_then(|c| engine.vision.calibration(c))
+            .and_then(|c| c.robot);
+        let owner = match calibrated {
+            Some(robot) => Some(robot),
+            None if robots.len() == 1 => Some(robots[0].id.clone()),
+            None => None,
+        };
+        let Some(list) = owner.and_then(|id| out.get_mut(&id)) else {
+            continue;
+        };
+        let angle = bin.angle.to_radians();
+        list.push(Obstacle::Bin {
+            job: job.name.clone(),
+            centre: [bin.x, bin.y],
+            half: [bin.length / 2.0, bin.width / 2.0],
+            turn: [angle.cos(), angle.sin()],
+            floor: bin.floor_z,
+            top: bin.top_z,
+            radius: bin.tool_radius.max(0.0),
+        });
+    }
+    out
+}
+
+/// A robot's collisions as they are found: one per obstacle and kind (a bin's wall and its
+/// floor are two).
+struct Hits {
+    obstacles: Vec<Obstacle>,
+    /// In the order they were first found.
+    found: Vec<((usize, DryRunObstacle), DryRunCollision)>,
+    /// What the tool is in now.
+    inside: Vec<(usize, DryRunObstacle)>,
+}
+
+impl Hits {
+    fn new(obstacles: Vec<Obstacle>) -> Self {
+        Self {
+            obstacles,
+            found: Vec::new(),
+            inside: Vec::new(),
+        }
+    }
+
+    /// Check the way from `from` to `to` (one sample to the next).
+    fn check(
+        &mut self,
+        device: &str,
+        from: [f64; 3],
+        to: [f64; 3],
+        t: Duration,
+        line: Option<u32>,
+    ) {
+        if self.obstacles.is_empty() {
+            return;
+        }
+        let steps = (distance(from, to) / CHECK_STEP_MM).ceil().max(1.0) as usize;
+        for step in 1..=steps {
+            let k = step as f64 / steps as f64;
+            let at = [
+                from[0] + (to[0] - from[0]) * k,
+                from[1] + (to[1] - from[1]) * k,
+                from[2] + (to[2] - from[2]) * k,
+            ];
+            let mut now = Vec::new();
+            for (i, obstacle) in self.obstacles.iter().enumerate() {
+                let Some((with, depth)) = obstacle.hit(at) else {
+                    continue;
+                };
+                let key = (i, with);
+                let depth = round(depth, 2);
+                let entered = !self.inside.contains(&key);
+                now.push(key);
+                match self.found.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, found)) => {
+                        found.depth_mm = found.depth_mm.max(depth);
+                        if entered {
+                            found.times += 1;
+                        }
+                    }
+                    None => self.found.push((
+                        key,
+                        DryRunCollision {
+                            device: device.to_string(),
+                            with,
+                            name: obstacle.name(),
+                            line,
+                            at: point(at, Some(t), None),
+                            depth_mm: depth,
+                            times: 1,
+                        },
+                    )),
+                }
+            }
+            self.inside = now;
+        }
+    }
+}
+
 /// A robot's travel as it is sampled.
 struct Track {
+    device: DeviceId,
+    hits: Hits,
     start: [f64; 3],
     last: [f64; 3],
     min: [f64; 3],
@@ -405,6 +661,8 @@ struct Track {
     /// The simulator's count of tool switches when the run started, and now.
     tool_on_before: Option<u64>,
     tool_on: Option<u64>,
+    outputs_on_before: Option<u64>,
+    outputs_on: Option<u64>,
     moving: Duration,
     homed: bool,
     path: Vec<DryRunPoint>,
@@ -412,8 +670,10 @@ struct Track {
 }
 
 impl Track {
-    fn new(first: &Pose, homed: bool) -> Self {
+    fn new(device: &str, first: &Pose, homed: bool, obstacles: Vec<Obstacle>) -> Self {
         Self {
+            device: device.to_string(),
+            hits: Hits::new(obstacles),
             start: first.at,
             last: first.at,
             min: first.at,
@@ -422,6 +682,8 @@ impl Track {
             tool: first.tool,
             tool_on_before: first.switched_on,
             tool_on: first.switched_on,
+            outputs_on_before: first.outputs_on,
+            outputs_on: first.outputs_on,
             moving: Duration::ZERO,
             homed,
             path: Vec::new(),
@@ -429,7 +691,8 @@ impl Track {
         }
     }
 
-    fn add(&mut self, pose: &Pose, t: Duration, keep_path: bool) {
+    fn add(&mut self, pose: &Pose, t: Duration, keep_path: bool, line: Option<u32>) {
+        self.hits.check(&self.device, self.last, pose.at, t, line);
         let d = distance(self.last, pose.at);
         self.travel += d;
         for i in 0..3 {
@@ -438,6 +701,7 @@ impl Track {
         }
         self.tool = pose.tool;
         self.tool_on = pose.switched_on;
+        self.outputs_on = pose.outputs_on;
         if pose.moving {
             self.moving += SAMPLE;
         }
@@ -452,6 +716,13 @@ impl Track {
                 self.path.push(point(pose.at, Some(t), Some(pose.tool)));
             }
         }
+    }
+
+    fn collisions(&mut self) -> Vec<DryRunCollision> {
+        std::mem::take(&mut self.hits.found)
+            .into_iter()
+            .map(|(_, found)| found)
+            .collect()
     }
 
     fn report(mut self, keep_path: bool, end: Duration) -> DryRunRobot {
@@ -474,6 +745,10 @@ impl Track {
             tool_on: self
                 .tool_on
                 .zip(self.tool_on_before)
+                .map(|(now, before)| now.saturating_sub(before) as u32),
+            outputs_on: self
+                .outputs_on
+                .zip(self.outputs_on_before)
                 .map(|(now, before)| now.saturating_sub(before) as u32),
             moving_ms: self.moving.as_millis() as u64,
             homed_at_start: self.homed,
@@ -721,11 +996,21 @@ async fn play(
         .map(|v| (v.name, v.value))
         .collect();
     let mut events = engine.subscribe();
+    let robots: Vec<DeviceConfig> = devices
+        .iter()
+        .filter(|(c, _, _)| c.kind == DeviceKind::Robot)
+        .map(|(c, _, _)| c.clone())
+        .collect();
+    let mut around = obstacles(engine, &robots);
     let mut tracks: HashMap<DeviceId, Track> = HashMap::new();
     for (config, simulated, homed) in &devices {
         if let (true, Some(sim)) = (*simulated, links.sim(&config.id)) {
             if let Some(first) = pose(&sim) {
-                tracks.insert(config.id.clone(), Track::new(&first, *homed));
+                let things = around.remove(&config.id).unwrap_or_default();
+                tracks.insert(
+                    config.id.clone(),
+                    Track::new(&config.id, &first, *homed, things),
+                );
             }
         }
     }
@@ -801,13 +1086,15 @@ async fn play(
     let keep_path = plan.request.path;
     while verdict.is_none() {
         let t = start.elapsed();
+        let worker = engine.list_workers().into_iter().find(|w| w.program == id);
+        let line_now = worker.as_ref().and_then(|w| w.line).or(ended_line);
         for (device, track) in tracks.iter_mut() {
             if let Some(pose) = links.sim(device).as_ref().and_then(pose) {
-                track.add(&pose, t, keep_path);
+                track.add(&pose, t, keep_path, line_now);
             }
         }
         drain(&mut events);
-        if let Some(worker) = engine.list_workers().into_iter().find(|w| w.program == id) {
+        if let Some(worker) = worker {
             if !worker.state.is_active() && worker.finished_at.is_some() {
                 ended_line = worker.line;
                 verdict = Some(match worker.state {
@@ -836,7 +1123,7 @@ async fn play(
     // Where the run left each robot.
     for (device, track) in tracks.iter_mut() {
         if let Some(pose) = links.sim(device).as_ref().and_then(pose) {
-            track.add(&pose, elapsed, keep_path);
+            track.add(&pose, elapsed, keep_path, ended_line);
         }
     }
     if matches!(
@@ -868,6 +1155,11 @@ async fn play(
     let variables_omitted = variables.len().saturating_sub(MAX_VARIABLES);
     variables.truncate(MAX_VARIABLES);
 
+    let mut collisions: Vec<DryRunCollision> = tracks
+        .values_mut()
+        .flat_map(|track| track.collisions())
+        .collect();
+    collisions.sort_by_key(|c| c.at.t_ms);
     let devices = devices
         .into_iter()
         .map(|(config, simulated, _)| DryRunDevice {
@@ -889,6 +1181,7 @@ async fn play(
         simulated_ms: elapsed.as_millis() as u64,
         real_ms: real.elapsed().as_millis() as u64,
         devices,
+        collisions,
         output: output.into(),
         output_omitted,
         variables,
@@ -937,6 +1230,35 @@ mod tests {
         assert_eq!(sim_model("modbus-io").as_deref(), Some("modbus-io"));
         assert_eq!(sim_model("generic"), None);
         assert_eq!(sim_model("desktop-conveyor"), None);
+    }
+
+    #[test]
+    fn a_turned_bin_has_its_walls_where_it_is_turned() {
+        // 200 long along Y (turned 90°), 100 wide along X, tool radius 5.
+        let angle = 90f64.to_radians();
+        let bin = Obstacle::Bin {
+            job: "Bin".into(),
+            centre: [10.0, 20.0],
+            half: [100.0, 50.0],
+            turn: [angle.cos(), angle.sin()],
+            floor: -400.0,
+            top: -340.0,
+            radius: 5.0,
+        };
+        let kind = |at: [f64; 3]| bin.hit(at).map(|(k, _)| k);
+        // Inside, away from the walls, above the floor: free.
+        assert_eq!(kind([10.0, 110.0, -390.0]), None);
+        assert_eq!(kind([50.0, 20.0, -390.0]), None);
+        // Near the long side's wall (X 60), near the short side's (Y 120).
+        assert_eq!(kind([57.0, 20.0, -390.0]), Some(DryRunObstacle::BinWall));
+        assert_eq!(kind([10.0, 117.0, -390.0]), Some(DryRunObstacle::BinWall));
+        // On the wall from outside, and far outside.
+        assert_eq!(kind([63.0, 20.0, -390.0]), Some(DryRunObstacle::BinWall));
+        assert_eq!(kind([90.0, 20.0, -390.0]), None);
+        // Above the walls: free anywhere; below the floor: the floor.
+        assert_eq!(kind([60.0, 20.0, -339.0]), None);
+        assert_eq!(kind([10.0, 20.0, -400.5]), None);
+        assert_eq!(kind([10.0, 20.0, -402.0]), Some(DryRunObstacle::BinFloor));
     }
 
     #[test]

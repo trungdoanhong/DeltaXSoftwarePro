@@ -357,6 +357,23 @@ export interface DeviceOptions {
   extraAxes?: number | null;
   /** The signals of a PLC or an I/O module (kind `io`). Changed with `setDeviceSignals`. */
   signals?: SignalTable;
+  /**
+   * A robot: the surface under it (the table, the belt), mm in its Z. A dry run reports a tool
+   * that goes lower. Nothing is sent to the robot and a real run is not stopped by it.
+   */
+  tableZ?: number | null;
+  /** A robot: boxes the tool must keep out of below their top (at most 20). Like `tableZ`. */
+  keepOut?: KeepOut[];
+}
+
+/** A box standing on the table, robot mm. */
+export interface KeepOut {
+  name: string;
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+  topZ: number;
 }
 
 /** The USB adapter a serial device was last connected through (remembered by the core). */
@@ -654,6 +671,82 @@ export interface Diagnostic {
 export interface ValidateResult {
   ok: boolean;
   diagnostics: Diagnostic[];
+}
+
+// ── dry runs (a program played on a simulated twin of the cell) ──
+
+export interface DryRunRequest {
+  /** A saved program's id, or `source`. */
+  program?: ProgramId | null;
+  source?: string | null;
+  device?: DeviceId | null;
+  /** Simulated seconds allowed (default 300, at most 3600). */
+  maxSeconds?: number | null;
+  /** Missing: as the real robots are; true: all homed at home; false: none homed. */
+  homed?: boolean | null;
+  path?: boolean;
+}
+
+export type DryRunVerdict = "completed" | "failed" | "faulted" | "invalid" | "timeLimit" | "tooSlow";
+export type DryRunObstacle = "table" | "keepOut" | "binWall" | "binFloor";
+
+export interface DryRunPoint {
+  tMs?: number;
+  x: number;
+  y: number;
+  z: number;
+  tool?: boolean;
+}
+
+export interface DryRunRobot {
+  start: DryRunPoint;
+  end: DryRunPoint;
+  min: DryRunPoint;
+  max: DryRunPoint;
+  travelMm: number;
+  /** Delta X 2 and 3. */
+  toolOn?: number;
+  /** Delta X S. */
+  outputsOn?: number;
+  movingMs: number;
+  homedAtStart: boolean;
+  path?: DryRunPoint[];
+}
+
+export interface DryRunDevice {
+  id: DeviceId;
+  name: string;
+  profile: string;
+  simulated: boolean;
+  linesSent: number;
+  robot?: DryRunRobot;
+}
+
+export interface DryRunCollision {
+  device: DeviceId;
+  with: DryRunObstacle;
+  name?: string;
+  line?: number;
+  at: DryRunPoint;
+  depthMm: number;
+  times: number;
+}
+
+export interface DryRunReport {
+  verdict: DryRunVerdict;
+  error?: { code: string; message: string; line?: number };
+  line?: number;
+  simulatedMs: number;
+  realMs: number;
+  devices: DryRunDevice[];
+  collisions?: DryRunCollision[];
+  output: { level: OutputLevel; line?: number; text: string }[];
+  outputOmitted?: number;
+  variables: { name: string; before?: VarValue; after: VarValue }[];
+  variablesOmitted?: number;
+  problems?: string[];
+  diagnostics?: Diagnostic[];
+  notes?: string[];
 }
 
 export type ReferenceCategory = "keyword" | "primitive" | "function" | "deviceCommand";

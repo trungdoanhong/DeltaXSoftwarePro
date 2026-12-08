@@ -208,6 +208,13 @@ ENDFOR
 - The line that runs is highlighted. Output and errors appear under the editor; click an
   error to jump to its line.
 - Right-click a line number to **Run from line n**.
+- **Dry run** (the flask next to Run) tries the program as it is in the editor on a simulated
+  copy of the cell: the real robots do not move. The *Dry run* tab under the editor says
+  whether it ran to the end, the cycle time, how far each robot went and how often its tool
+  came on, and any collision; click a line to go there. Collisions are checked only against
+  what you described: the table height and keep-out boxes in the Control panel's
+  **Obstacles** section, and the bins of vision jobs. A real robot can take a little longer
+  than the dry run's cycle time.
 - While a program runs, manual control of its devices is blocked, so a jog cannot collide
   with the program.
 - Several programs can run at the same time, one per robot. Programs can coordinate through

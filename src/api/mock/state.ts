@@ -32,7 +32,7 @@ export type DeviceKeys =
   | "logQuery" | "logClear" | "cellState" | "cellResetFault" | "cellRecoverDevice";
 
 export type ProgramKeys =
-  | "gscriptValidate" | "gscriptReference"
+  | "gscriptValidate" | "dryRun" | "gscriptReference"
   | "listPrograms" | "getProgram" | "createProgram" | "importProgram" | "saveProgram"
   | "setProgramDevice" | "renameProgram" | "deleteProgram"
   | "listWorkers" | "runProgram" | "stopProgram" | "stopAllPrograms"
