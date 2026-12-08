@@ -40,6 +40,7 @@ import type {
   PluginFrameSource,
   PluginInfo,
   PluginPreview,
+  PluginStoreView,
   LogQuery,
   McpStatus,
   McpToolSummary,
@@ -338,6 +339,12 @@ export interface Api {
   pluginSetEnabled(id: string, enabled: boolean): Promise<PluginInfo>;
   /** Remove a plugin; what it wrote (points, programs) stays. */
   pluginUninstall(id: string): Promise<void>;
+  /** What the plugin store offers; with `refresh`, its signed list is read again first. */
+  pluginStore(refresh: boolean): Promise<PluginStoreView>;
+  /** Fetch a plugin of the store, checked against its list: what installing it would grant. */
+  pluginStoreInspect(id: string): Promise<PluginPreview>;
+  /** Install or update a plugin from the store (shown first with `pluginStoreInspect`). */
+  pluginStoreInstall(id: string): Promise<PluginInfo>;
   /** A call from a plugin's page; the core checks the plugin's permissions. */
   pluginCall(id: string, method: string, params: unknown): Promise<unknown>;
   /** Where the sealed frame of a plugin that is on gets its page. */
@@ -561,6 +568,9 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   pluginInstall: (path) => invoke("plugin_install", { path }),
   pluginSetEnabled: (id, enabled) => invoke("plugin_set_enabled", { id, enabled }),
   pluginUninstall: (id) => invoke("plugin_uninstall", { id }),
+  pluginStore: (refresh) => invoke("plugin_store", { refresh }),
+  pluginStoreInspect: (id) => invoke("plugin_store_inspect", { id }),
+  pluginStoreInstall: (id) => invoke("plugin_store_install", { id }),
   pluginCall: (id, method, params) => invoke("plugin_call", { id, method, params: params ?? null }),
 
   ...native,

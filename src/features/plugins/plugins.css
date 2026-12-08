@@ -140,6 +140,55 @@
   color: var(--warning);
 }
 
+.plg-ok,
+.plg-bad {
+  display: flex;
+  gap: var(--gap-sm);
+  align-items: flex-start;
+  padding: var(--gap-sm) var(--gap-md);
+  border-radius: var(--radius);
+}
+
+.plg-ok {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.plg-bad {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.plg-ok svg,
+.plg-bad svg,
+.plg-warn svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.plg-source.plg-reviewed,
+.plg-tier {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
+.plg-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  white-space: nowrap;
+}
+
+.plg-tier-official {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.plg-status {
+  margin-top: calc(-1 * var(--gap-sm));
+}
+
 .plg-hash {
   overflow-wrap: anywhere;
 }

@@ -12,6 +12,7 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "plugins": "node plugins/build.mjs",
+    "store": "node plugins/store.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

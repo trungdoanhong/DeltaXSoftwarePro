@@ -13,6 +13,9 @@
 //!   programs. It replaces only programs whose first line still names it, never one that is
 //!   running, and it has no call that reaches a device.
 //! - What a plugin keeps for a project (the paper, the pens) is `<project>/plugins/<id>.json`.
+//! - The store's list may withdraw a plugin ([`PluginStore::apply_withdrawals`]): it is turned
+//!   off, cannot be turned on, and that version cannot be installed again, from the store or
+//!   from a file. See `plugin_market.rs`.
 
 use crate::Engine;
 use deltax_contract::*;
@@ -53,7 +56,7 @@ fn made_by(source: &str, id: &str) -> bool {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PluginFile {
+pub(crate) struct PluginFile {
     format: String,
     manifest: RawManifest,
     #[serde(default)]
@@ -63,7 +66,7 @@ struct PluginFile {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawManifest {
+pub(crate) struct RawManifest {
     id: String,
     version: String,
     sdk: u32,
@@ -87,7 +90,7 @@ pub(crate) struct Package {
     pub sha256: String,
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -165,7 +168,7 @@ fn texts(
     Ok(out)
 }
 
-fn manifest(raw: RawManifest) -> Result<PluginManifest> {
+pub(crate) fn manifest(raw: RawManifest) -> Result<PluginManifest> {
     if !valid_id(&raw.id) {
         return Err(Error::invalid(format!(
             "{:?} is not a plugin id (lowercase, with dots: com.example.drawing)",
@@ -239,7 +242,7 @@ fn manifest(raw: RawManifest) -> Result<PluginManifest> {
     })
 }
 
-fn icon(icon: Option<String>) -> Result<Option<String>> {
+pub(crate) fn icon(icon: Option<String>) -> Result<Option<String>> {
     let Some(icon) = icon.map(|i| i.trim().to_string()).filter(|i| !i.is_empty()) else {
         return Ok(None);
     };
@@ -286,12 +289,27 @@ pub(crate) struct PluginStore {
     dir: PathBuf,
     /// One install, removal or switch at a time.
     lock: parking_lot::Mutex<()>,
+    /// What the store's list withdraws, as last read.
+    withdrawn: parking_lot::RwLock<Vec<PluginWithdrawal>>,
+}
+
+fn withdrawn_error(id: &str, version: &str, w: &PluginWithdrawal) -> Error {
+    Error::new(
+        ErrorCode::PermissionDenied,
+        format!(
+            "the plugin store withdrew {id} {version}: {}",
+            w.reason
+                .get("en")
+                .map(String::as_str)
+                .unwrap_or("no reason given")
+        ),
+    )
 }
 
 const INFO_FILE: &str = "plugin.json";
 const PAGE_FILE: &str = "index.html";
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path.parent().ok_or_else(|| Error::internal("no folder"))?;
     std::fs::create_dir_all(dir)?;
     let mut suffix = [0u8; 6];
@@ -309,6 +327,7 @@ impl PluginStore {
         Self {
             dir: data_dir.join("plugins"),
             lock: parking_lot::Mutex::new(()),
+            withdrawn: parking_lot::RwLock::new(Vec::new()),
         }
     }
 
@@ -370,11 +389,27 @@ impl PluginStore {
         Ok(std::fs::read(path)?)
     }
 
+    /// The withdrawal that covers this version of this plugin, if any.
+    fn withdrawal(&self, id: &str, version: &str) -> Option<PluginWithdrawal> {
+        self.withdrawn
+            .read()
+            .iter()
+            .find(|w| w.covers(id, version))
+            .cloned()
+    }
+
     pub fn inspect(&self, path: &str) -> Result<PluginPreview> {
-        let package = read_package(&Self::read_file(path)?)?;
-        let installed = self.get(&package.manifest.id).ok();
-        let new_permissions = package
-            .manifest
+        self.preview(read_package(&Self::read_file(path)?)?, None)
+    }
+
+    /// What installing `package` would grant. `tier` is set for a plugin from the store.
+    pub fn preview(&self, package: Package, tier: Option<PluginTier>) -> Result<PluginPreview> {
+        let m = &package.manifest;
+        if let Some(w) = self.withdrawal(&m.id, &m.version) {
+            return Err(withdrawn_error(&m.id, &m.version, &w));
+        }
+        let installed = self.get(&m.id).ok();
+        let new_permissions = m
             .permissions
             .iter()
             .copied()
@@ -387,27 +422,50 @@ impl PluginStore {
         Ok(PluginPreview {
             size: package.page.len() as u64,
             manifest: package.manifest,
-            source: PluginSource::File,
+            source: if tier.is_some() {
+                PluginSource::Store
+            } else {
+                PluginSource::File
+            },
             sha256: package.sha256,
             icon: package.icon,
             installed: installed.map(|i| i.manifest.version),
             new_permissions,
+            tier,
         })
     }
 
     pub fn install(&self, path: &str) -> Result<PluginInfo> {
-        let package = read_package(&Self::read_file(path)?)?;
+        self.install_package(read_package(&Self::read_file(path)?)?, None)
+    }
+
+    /// Install `package`, replacing any installed version. `tier` is set for a plugin from
+    /// the store.
+    pub fn install_package(
+        &self,
+        package: Package,
+        tier: Option<PluginTier>,
+    ) -> Result<PluginInfo> {
         let _guard = self.lock.lock();
         let id = package.manifest.id.clone();
+        if let Some(w) = self.withdrawal(&id, &package.manifest.version) {
+            return Err(withdrawn_error(&id, &package.manifest.version, &w));
+        }
         let enabled = self.get(&id).map(|old| old.enabled).unwrap_or(true);
         let info = PluginInfo {
             size: package.page.len() as u64,
             manifest: package.manifest,
             enabled,
             installed_at: now_ms(),
-            source: PluginSource::File,
+            source: if tier.is_some() {
+                PluginSource::Store
+            } else {
+                PluginSource::File
+            },
             sha256: package.sha256,
             icon: package.icon,
+            tier,
+            withdrawn: None,
         };
         // Write the new version beside the old one, then swap the folders.
         let folder = self.folder(&id)?;
@@ -431,9 +489,46 @@ impl PluginStore {
         Ok(info)
     }
 
+    /// Take the store's list of withdrawn plugins: an installed plugin it covers is turned
+    /// off and marked; one it no longer covers loses the mark (and stays off until the user
+    /// turns it on). Returns whether any installed plugin changed.
+    pub fn apply_withdrawals(&self, withdrawn: Vec<PluginWithdrawal>) -> bool {
+        *self.withdrawn.write() = withdrawn;
+        let _guard = self.lock.lock();
+        let mut changed = false;
+        for mut info in self.list() {
+            let now = self.withdrawal(&info.manifest.id, &info.manifest.version);
+            if now == info.withdrawn {
+                continue;
+            }
+            if now.is_some() {
+                tracing::warn!(
+                    "the plugin store withdrew {} {}: turned off",
+                    info.manifest.id,
+                    info.manifest.version
+                );
+                info.enabled = false;
+            }
+            info.withdrawn = now;
+            let saved = self.folder(&info.manifest.id).and_then(|folder| {
+                write_atomic(&folder.join(INFO_FILE), &serde_json::to_vec_pretty(&info)?)
+            });
+            match saved {
+                Ok(()) => changed = true,
+                Err(e) => tracing::warn!("plugin {}: {e}", info.manifest.id),
+            }
+        }
+        changed
+    }
+
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<PluginInfo> {
         let _guard = self.lock.lock();
         let mut info = self.get(id)?;
+        if enabled {
+            if let Some(w) = &info.withdrawn {
+                return Err(withdrawn_error(id, &info.manifest.version, w));
+            }
+        }
         info.enabled = enabled;
         write_atomic(
             &self.folder(id)?.join(INFO_FILE),
@@ -514,7 +609,9 @@ impl Engine {
     /// what it asks for. Only the person at the computer can.
     pub fn plugin_install(&self, path: &str, origin: CommandOrigin) -> Result<PluginInfo> {
         only_at_the_computer(&origin)?;
-        self.plugins.install(path)
+        let info = self.plugins.install(path)?;
+        self.bus.emit(CoreEvent::Plugins {});
+        Ok(info)
     }
 
     pub fn plugin_set_enabled(
@@ -524,13 +621,17 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<PluginInfo> {
         only_at_the_computer(&origin)?;
-        self.plugins.set_enabled(id, enabled)
+        let info = self.plugins.set_enabled(id, enabled)?;
+        self.bus.emit(CoreEvent::Plugins {});
+        Ok(info)
     }
 
     /// Remove a plugin. What it wrote (points, programs, its project files) stays.
     pub fn plugin_uninstall(&self, id: &str, origin: CommandOrigin) -> Result<()> {
         only_at_the_computer(&origin)?;
-        self.plugins.uninstall(id)
+        self.plugins.uninstall(id)?;
+        self.bus.emit(CoreEvent::Plugins {});
+        Ok(())
     }
 
     /// The page of a plugin that is on, for the frame that shows it.
@@ -739,7 +840,7 @@ impl Engine {
 
 /// Plugins are installed and run by the person at the computer: not by AI clients, not
 /// through the remote door, not by programs.
-fn only_at_the_computer(origin: &CommandOrigin) -> Result<()> {
+pub(crate) fn only_at_the_computer(origin: &CommandOrigin) -> Result<()> {
     match origin {
         CommandOrigin::Manual => Ok(()),
         _ => Err(Error::new(

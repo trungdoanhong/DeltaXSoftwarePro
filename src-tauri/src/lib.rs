@@ -169,10 +169,22 @@ fn start(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
             }
         };
         tracing::info!(data_dir = %data_dir.display(), "engine ready");
+        // A debug build can be pointed at another plugin store (a folder of test plugins
+        // signed with a test key); a release build always uses the app's own.
+        #[cfg(debug_assertions)]
+        if let (Ok(url), Ok(public_key)) = (
+            std::env::var("DELTAX_STORE_URL"),
+            std::env::var("DELTAX_STORE_KEY"),
+        ) {
+            tracing::info!(%url, "plugin store of this debug run");
+            engine.set_plugin_store(deltax_core::plugin_market::StoreAddress { url, public_key });
+        }
         handle.manage(engine.clone());
         handle.manage(start_mcp(&engine));
         handle.manage(start_remote(&engine, &handle));
         let _ = ready.send(Some(Ok(())));
+        // Read the plugin store's list once a day, so a plugin it withdraws is turned off.
+        engine.plugin_store_check().await;
         // Devices marked auto-connect: the window asks for them (`connect_project_devices`)
         // once it is up, and again after each project switch, to show what was not found.
     });

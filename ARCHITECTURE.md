@@ -256,7 +256,7 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **ui-robot3d** | `src/features/robot3d/**` (the robot drawn in 3D in the workspace view, posed from the tool position with the profile's arm geometry; three.js, loaded only when the view is opened; display only), `src/i18n/robot3d.ts`, `scripts/models/**` (makes the models from the robots' STEP files with FreeCAD and Blender) |
 | **ui-templates** | `src/features/templates/**` (the New project wizard and its four cell templates: a plan of taught points, one GScript program and the operator screen, put into the new project through the existing `Api`; nothing a user could not make by hand), `src/i18n/templates.ts`, `fixtures/templates/**` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
-| **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the plugin SDK, the build script and the plugins made here: Delta X Art) |
+| **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the plugin SDK, the build script, the store script and the plugins made here: Delta X Art), `store/**` (the plugin store the app reads) |
 
 ## Rules for parallel work
 
@@ -601,3 +601,25 @@ each folder of `plugins/` into `plugins/<name>/dist/<name>-<version>.dxplugin`
 (`plugins/README.md`). Delta X Art (`plugins/art`) is the first: patterns, photos and SVG on
 paper placed or taught by three corners, one pen or several. `crates/deltax-core/tests/plugin_drawing.rs`
 runs its two-pen program on the simulated robot.
+
+**The store.** `store/` of this repository, read by the app from GitHub
+(`raw.githubusercontent.com/…/main/store/`), is the plugin store: `index.json`
+(`format: "dxstore/1"`), its signature `index.json.sig` and the files `plugins/*.dxplugin`.
+It is changed by hand: `store.json` says which plugins are in and which are withdrawn,
+`npm run store` writes `index.json` from it, and the owner signs that with the store's own
+minisign key (`npx tauri signer sign`; not the update key). The app holds the public key
+(`STORE_PUBLIC_KEY`, `deltax-core/src/plugin_market.rs`); without one the store says it is
+not set up. A list is believed only if its signature checks and its `sequence` is not lower
+than the last one read (the same number with other bytes is refused too), so an old list
+cannot bring a withdrawn plugin back. A file is believed only if its SHA-256 and size are
+the ones the list gives and its manifest is the one the list shows. The list is read when
+the Store tab opens or Check again is pressed, and once a day at start; the last one is kept
+in `<data_dir>/store/` (with the files downloaded, by hash) and applied when the core starts,
+offline too. A withdrawn plugin (`PluginWithdrawal`: an id, versions or all, a reason) is
+turned off, cannot be turned on, and its version cannot be installed again, from the store
+or from a file; it can be removed. Installing from the store is like installing a file
+(the permissions shown first, only at the computer) and marks the plugin `source: store`
+with its tier (`official`, made by Delta X; `reviewed`). Every change to the plugins sends
+`CoreEvent::Plugins`. Debug builds read `DELTAX_STORE_URL` / `DELTAX_STORE_KEY` to try a
+store before it is published (`file://` works). `crates/deltax-core/tests/plugin_store.rs`
+runs it on the two signed test stores of `fixtures/`.

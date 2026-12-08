@@ -1,0 +1,15 @@
+{
+  "plugins": {
+    "com.deltaxrobot.art": { "tier": "official" },
+    "com.example.hello": { "tier": "reviewed" }
+  },
+  "withdrawn": [
+    {
+      "id": "com.example.bad",
+      "reason": {
+        "en": "It overwrites programs it did not make.",
+        "vi": "Nó ghi đè các chương trình không phải do nó tạo."
+      }
+    }
+  ]
+}

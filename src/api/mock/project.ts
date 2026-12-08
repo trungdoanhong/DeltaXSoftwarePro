@@ -89,6 +89,7 @@ let legacyInstalled = true;
 
 const FAKE_FOLDERS = [`${PROJECTS_DIR}/Conveyor sorting`, `${PROJECTS_DIR}/Palletizing demo`, "/mock/Desktop/Drawing tests"];
 let folderIndex = 0;
+let pluginPick = 0;
 
 export const projectMock: ProjectApi = {
   appInfo: async () => ({
@@ -202,7 +203,11 @@ export const projectMock: ProjectApi = {
   pickFiles: async (options) => {
     const extensions = options?.extensions ?? [];
     if (extensions.includes("dxproject")) return ["/mock/Downloads/Belt cell.dxproject"];
-    if (extensions.includes("dxplugin")) return Object.keys(mockPluginFiles()).slice(0, 1);
+    if (extensions.includes("dxplugin")) {
+      // Each pick offers the next file: Art, the sample, then the plugin the mock store withdraws.
+      const files = Object.keys(mockPluginFiles());
+      return [files[pluginPick++ % files.length]];
+    }
     if (extensions.includes("ini")) return ["/mock/Backup/DeltaRobotSoftware/settings.ini"];
     const programs = ["/mock/Documents/Delta X programs/pick-place.gcode", "/mock/Documents/Delta X programs/palletize.gscript"];
     const wanted = extensions.length ? programs.filter((p) => extensions.some((e) => p.endsWith(`.${e}`))) : programs;

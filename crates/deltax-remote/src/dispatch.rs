@@ -127,6 +127,9 @@ pub(crate) const LOCAL: &[&str] = &[
     "plugin_install",
     "plugin_set_enabled",
     "plugin_uninstall",
+    "plugin_store",
+    "plugin_store_inspect",
+    "plugin_store_install",
     "plugin_call",
 ];
 

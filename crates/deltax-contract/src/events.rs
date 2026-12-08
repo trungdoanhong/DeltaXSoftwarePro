@@ -79,6 +79,9 @@ pub enum CoreEvent {
     /// The product chosen changed (the operator, a PLC, a program): ask for
     /// `operator_setup` again.
     Operator {},
+    /// The installed plugins changed (installed, removed, turned on or off, withdrawn by the
+    /// store): ask for `plugin_list` again.
+    Plugins {},
 }
 
 /// Cheap-to-clone broadcast bus. Slow subscribers lag (and are told how many events they

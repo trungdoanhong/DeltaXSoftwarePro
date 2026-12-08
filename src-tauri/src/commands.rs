@@ -30,7 +30,7 @@ use deltax_core::{
     ExternalState, FrameOptions, TeachBox, TeachProposal, VisionFrame, VisionJob, VisionState,
 };
 use deltax_core::{LineSettings, LineSetup, LineStatus, SignalTable};
-use deltax_core::{PluginInfo, PluginPreview};
+use deltax_core::{PluginInfo, PluginPreview, PluginStoreView};
 use deltax_mcp::{McpController, ToolSummary};
 use deltax_remote::RemoteController;
 use std::future::Future;
@@ -1096,6 +1096,23 @@ pub async fn plugin_uninstall(engine: Eng<'_>, id: String) -> Cmd<()> {
     blocking(&engine, move |e| e.plugin_uninstall(&id, MANUAL)).await
 }
 
+/// What the plugin store offers; with `refresh`, its list is read again first.
+#[tauri::command]
+pub async fn plugin_store(engine: Eng<'_>, refresh: bool) -> Cmd<PluginStoreView> {
+    engine.plugin_store(refresh).await
+}
+
+/// Fetch a plugin of the store and say what installing it would grant.
+#[tauri::command]
+pub async fn plugin_store_inspect(engine: Eng<'_>, id: String) -> Cmd<PluginPreview> {
+    engine.plugin_store_inspect(&id).await
+}
+
+#[tauri::command]
+pub async fn plugin_store_install(engine: Eng<'_>, id: String) -> Cmd<PluginInfo> {
+    engine.plugin_store_install(&id, MANUAL).await
+}
+
 /// A call from the page of plugin `id`, passed on by the frame that shows it. The engine
 /// checks the plugin's permissions.
 #[tauri::command]
@@ -1262,6 +1279,9 @@ registered![
     plugin_install,
     plugin_set_enabled,
     plugin_uninstall,
+    plugin_store,
+    plugin_store_inspect,
+    plugin_store_install,
     plugin_call,
 ];
 

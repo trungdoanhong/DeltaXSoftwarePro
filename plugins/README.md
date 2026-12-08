@@ -2,7 +2,8 @@
 
 A plugin adds a tool to the app: a page with its own controls that reads the project and
 writes taught points and programs, which the user then reads and runs. It never moves a
-device. **Delta X Art** (`art/`) is the first one.
+device. **Delta X Art** (`art/`) is the first one. Plugins reach users as a file or through
+the plugin store ([The store](#the-store)).
 
 ## The file
 
@@ -70,3 +71,71 @@ for one). Install that file from the app's Plugins panel. In the browser preview
 (`npx vite`), **Install from file** offers the files built here.
 
 Tests next to the code (`src/*.test.ts`) run with the app's: `npm test`.
+
+## The store
+
+The app's Plugins panel has a **Store** tab: the plugins Delta X reviewed, kept in
+[`store/`](../store) of this repository. The app reads the store's list (`index.json`), checks
+its signature (`index.json.sig`) against the store's key built into the app, and installs a
+plugin only if its file is the one the list names (SHA-256 and size). Plugins from the store
+are marked **Official** (made by Delta X) or **Reviewed** (made by someone else and reviewed);
+a file installed by hand stays "not reviewed".
+
+The app reads the list when the user opens the Store tab or presses Check again, and once a day
+when it starts. It never installs a new version by itself: the store shows **Update to …** and
+the user installs it, seeing any new permission first.
+
+### Getting a plugin into the store
+
+1. Build the file (`npm run plugins`) and try it from a file in the app.
+2. Open a pull request that adds it as `store/plugins/<id>-<version>.dxplugin` and adds its id
+   to `store/store.json` with `"tier": "reviewed"`. Say what it does and how you tried it.
+3. A reviewer reads the page's code and checks:
+   - it asks only for the permissions it uses, and its namespace and program names are its own;
+   - the programs it writes are readable GScript, start safe (the simulator check of the
+     templates, no motion before the user's own points) and stay inside the robot's reach;
+   - it does what its description says, in English and Vietnamese if it has both;
+   - it loads nothing from anywhere (the frame would refuse it anyway) and hides no code
+     (no packed or encoded scripts the reviewer cannot read).
+4. The reviewer runs `npm run store`, signs the list and merges.
+
+A new version is the same: add the new file (keep the old one), run `npm run store`, sign.
+
+### Withdrawing a plugin
+
+Add it to `withdrawn` in `store/store.json`, with the versions (none means every version) and
+why, in English and if possible Vietnamese:
+
+```json
+"withdrawn": [
+  { "id": "com.example.tracer", "versions": ["1.0.0"], "reason": { "en": "It overwrites programs it did not make.", "vi": "…" } }
+]
+```
+
+Remove it from `plugins` if no version is left, run `npm run store`, sign and push. Each app
+turns it off the next time it reads the list (at the latest a day later, at its start): the
+plugin cannot be turned on again or installed again in that version, from the store or from a
+file. Every list has a larger `sequence` than the one before, and the app refuses a list older
+than the one it has, so an old signed list cannot bring a withdrawn plugin back.
+
+### Signing the list
+
+The store's key is `~/.tauri/deltax-store.key` on the computer of whoever publishes the store,
+made once with `npx tauri signer generate -w ~/.tauri/deltax-store.key`. Its public half (the
+`.pub` file) is `STORE_PUBLIC_KEY` in `crates/deltax-core/src/plugin_market.rs`; it is not the
+key that signs the app's updates. After `npm run store`:
+
+```bash
+npx tauri signer sign -f ~/.tauri/deltax-store.key store/index.json
+```
+
+writes `store/index.json.sig`. Commit both. `npm run store -- --check` fails if the list is not
+the one the files make.
+
+### Trying a store before publishing it
+
+A debug build of the app reads another store when it is started with `DELTAX_STORE_URL` (a
+`file:///…/` folder or an `https://` address) and `DELTAX_STORE_KEY` (the `.pub` text of the
+key that signed it). `fixtures/store` is a test store signed with the test key next to it
+(`npm run store -- --dir fixtures/store --sign-test-key fixtures/store/test-only.key`). A
+release build always reads the app's own store.

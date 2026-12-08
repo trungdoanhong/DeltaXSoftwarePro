@@ -18,6 +18,7 @@ pub mod access;
 mod line;
 mod links;
 pub mod operator;
+pub mod plugin_market;
 pub mod plugins;
 pub mod production;
 mod reconnect;
@@ -87,6 +88,7 @@ pub struct Engine {
     line: Arc<line::Line>,
     /// The plugins installed on this computer.
     plugins: plugins::PluginStore,
+    market: plugin_market::Market,
     started: std::time::Instant,
     mcp_status: Mutex<McpStatus>,
     /// "Allow AI control" for this run only, never saved (`deltax-pro mcp --headless
@@ -154,9 +156,13 @@ impl Engine {
         let mcp = settings.get().mcp;
         let access = access::AccessStore::load(&data_dir);
         let plugins = plugins::PluginStore::new(&data_dir);
+        // The store's last list read, and what it withdraws, also while offline.
+        let market = plugin_market::Market::new(&data_dir, plugin_market::StoreAddress::official());
+        plugins.apply_withdrawals(market.withdrawn());
         let engine = Arc::new(Self {
             access,
             plugins,
+            market,
             data_dir,
             projects_dir,
             _ports: deltax_link::PortWatcher::spawn(bus.clone()),

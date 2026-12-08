@@ -1,0 +1,8 @@
+{
+  "plugins": {
+    "com.deltaxrobot.art": { "tier": "official" },
+    "com.example.bad": { "tier": "reviewed" },
+    "com.example.hello": { "tier": "reviewed" }
+  },
+  "withdrawn": []
+}

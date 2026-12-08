@@ -1859,6 +1859,8 @@ export type CoreEvent =
   /** The PLC door, a button or the emergency stop changed: ask for the line status again. */
   | { kind: "line" }
   /** The product chosen changed (the operator, a PLC, a program): ask for the operator setup again. */
-  | { kind: "operator" };
+  | { kind: "operator" }
+  /** The installed plugins changed (installed, removed, turned on or off, withdrawn by the store). */
+  | { kind: "plugins" };
 
 export * from "./pluginTypes";
