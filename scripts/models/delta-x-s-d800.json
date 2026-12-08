@@ -7,8 +7,8 @@
     "drop": ["screw_iso|Bulong Ren", "^STEPPER MOTOR_Domyślna$"]
   },
   "borrow": {
-    "_comment": "The D800 CAD has no gearbox covers. The D600's fit: same gearboxes, each moved as its own pulleys moved (f 511.15 vs 380.58).",
-    "from": "delta-x-s-d600",
-    "parts": ["^GearBox Pulley(00[12])?$"]
+    "_comment": "The main file has no gearbox covers and no shell on the electrics box. The older 'D800 v1' file has both, in the same frame, as unnamed bodies: D904-D906 the covers, D908, D981 and D982 the box.",
+    "step": "Delta X S V5 D800 v1 2026-05-15 161236.step",
+    "parts": ["^Delta X S V5 D9(0[4568]|8[12])$"]
   }
 }

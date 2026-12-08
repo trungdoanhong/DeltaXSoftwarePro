@@ -14,11 +14,11 @@ scripts/models/build.sh scripts/models/delta-x-s-d800.json "<path>/Delta X S V5 
 The Delta X S files are the company's assemblies on Google Drive (folder "Delta X S"). The
 three sizes are one robot with longer or shorter arms and base: they share
 `delta-x-s.json`, and each size's config (`"extends"`) gives only its id, its base size and
-where its file puts the robot. Build the D600 before the D800, into the same work folder:
-the D800 file has no gearbox covers and borrows the D600's (`borrow`: the parts are copied
-from the D600's dump, and each moves as the nearest part both files have moved, so a cover
-follows its own gearbox to the D800's wider base; it runs before `cull.py`, so the covers
-hide what they cover).
+where its file puts the robot. The D800 file has no gearbox covers and no shell on its
+electrics box: `borrow` takes them from the older "Delta X S V5 D800 v1 2026-05-15 161236.step",
+which must sit next to the main file. That file draws the robot in the same frame but has no
+part names, so the config picks its bodies by their numbers; the build stops if the two files
+do not share a frame. It runs before `cull.py`, so the borrowed parts hide what they cover.
 
 They need FreeCAD and Blender in `/Applications` and `python3` with numpy. Nothing is
 downloaded.
