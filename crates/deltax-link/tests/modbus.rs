@@ -9,7 +9,6 @@ use deltax_link::modbus::server::{ModbusServer, ServerOptions};
 use deltax_link::modbus::sim::MemoryBank;
 use deltax_link::SystemLinks;
 use std::sync::Arc;
-use std::time::Duration;
 
 async fn plc() -> (Arc<MemoryBank>, ModbusServer) {
     let bank = Arc::new(MemoryBank::new(200));
@@ -246,7 +245,7 @@ mod rtu {
         while unsafe { libc::ttyname_r(slave.as_raw_fd(), buf.as_mut_ptr(), buf.len()) } != 0 {
             tries += 1;
             assert!(tries < 200, "ttyname_r keeps failing");
-            std::thread::sleep(Duration::from_millis(1));
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         // SAFETY: ttyname_r NUL-terminated the buffer on success.
         let path = unsafe { CStr::from_ptr(buf.as_ptr()) }
