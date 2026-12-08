@@ -102,12 +102,28 @@ pub struct PrintedText {
 /// Margin round the text of a printed label, mm.
 const TEXT_MARGIN: f64 = 3.0;
 
+/// The dots of every line of the practice labels, made once: a label is painted point by
+/// point, and making a line's dots for each point made the text practice take seconds to
+/// build (and the app as long to start).
+fn printed_dots(text: &'static str) -> &'static (usize, Vec<bool>) {
+    static DOTS: std::sync::OnceLock<std::collections::HashMap<&'static str, (usize, Vec<bool>)>> =
+        std::sync::OnceLock::new();
+    let dots = DOTS.get_or_init(|| {
+        printed_texts()
+            .iter()
+            .flat_map(|label| label.lines)
+            .map(|line| (line, crate::print::line(line)))
+            .collect()
+    });
+    &dots[text]
+}
+
 impl PrintedText {
     /// The longest line, in dots.
     fn cols(&self) -> usize {
         self.lines
             .iter()
-            .map(|l| crate::print::line(l).0)
+            .map(|l| printed_dots(l).0)
             .max()
             .unwrap_or(0)
     }
@@ -124,7 +140,7 @@ impl PrintedText {
     /// The middle of line `n` from the middle of the label, mm (along, across; across is
     /// up).
     pub fn line_centre(&self, n: usize) -> (f64, f64) {
-        let (cols, _) = crate::print::line(self.lines[n]);
+        let (cols, _) = *printed_dots(self.lines[n]);
         let width = self.cols() as f64 * self.dot;
         let along = -width / 2.0 + cols as f64 * self.dot / 2.0;
         let rows = (2 * crate::print::ROWS + 3) as f64 * self.dot;
@@ -162,7 +178,8 @@ impl PrintedText {
                 }
             }
         }
-        let (cols, dark) = crate::print::line(self.lines[n]);
+        let (cols, dark) = printed_dots(self.lines[n]);
+        let cols = *cols;
         if col >= cols || !dark[row * cols + col] {
             return false;
         }

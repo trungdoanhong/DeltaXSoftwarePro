@@ -206,6 +206,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   moves down went, then the app refused the next one ("needs arm 1 at −37.0 degrees")
   and the robot stayed put. A move that brings the arms closer to their limits is no
   longer refused, as was already the case for the workspace heights. Not tried on the robot yet.
+- **The app starts in under a second again.** The printed-text practice was built when the
+  app started and took about 6 s, during which the window said it was starting. It now
+  takes about 0.1 s (measured on an M-series Mac, release build).
 - **Delta X 3: holding a jog button no longer judders.** With the cautious
   motion Home sets (start and end speed 0), the robot came to rest after every 2 mm
   segment. Held segments now start and end near the hold speed (at most 20 mm/s), and the
