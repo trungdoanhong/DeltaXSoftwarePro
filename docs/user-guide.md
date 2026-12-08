@@ -1182,15 +1182,21 @@ to `captureAndDetect`; `detect` still takes its picture when it is called.
   `captureAndDetect` hands them over in order, so on a fast belt no part is missed and none
   is listed twice. Between parts it waits a fifth of a second for the sensor, then returns:
   run it in a loop as before. While a program follows the belt, the Vision panel shows the
-  last picture the sensor fired.
+  last picture the sensor fired. `detect` (without following the belt) takes the newest
+  picture the sensor fired since the program's last `detect` of that job, the first time
+  one fired up to two seconds before; when none came since, it waits for the next, up to
+  10 s, then stops the program with a message. A program that loops on `detect` gets one
+  picture for each part that passes the sensor, the parts carried along with the belt from
+  the moment the picture was taken.
 
 The practice belt has a simulated sensor across the middle of its picture: choose **When a
 sensor fires the camera** for the **Belt practice** job to try it. Measured on the practice
 belt run by a simulated X Conveyor at 20, 60 and 150 mm/s, ten parts each time: with the
 sensor, one picture for each part that passed, every part listed, each once; every 40 mm of
-belt, the same, with 19 pictures over 750 mm (38 at 20 mm/s, one a second). **Not tried yet
-on a real camera, sensor or strobe**: the line names and the strobe setting differ from one
-maker to another.
+belt, the same, with 19 pictures over 750 mm (38 at 20 mm/s, one a second). A program looping
+on `detect` at 30 and 90 mm/s got eight pictures in a row exactly one part apart (2.5 s and
+0.83 s), none twice. **Not tried yet on a real camera, sensor or strobe**: the line names
+and the strobe setting differ from one maker to another.
 
 #### Shiny and clear parts
 
@@ -1219,7 +1225,14 @@ options help with what remains. **Light** in step 1 (Image):
   their detail. It needs an exposure on the camera (step 1), takes three times as long, and
   is for parts that stand still. A reflection merged this way is no longer burnt out, but
   it is still white, not the part's colour: for reflections, **Leave out glare** without
-  HDR is the better choice.
+  HDR is the better choice. Merged pictures look different (a white part on a dark belt
+  turns grey, the dark belt lighter): teach the parts with HDR on.
+  On a camera that **a sensor fires** (step Output), the sensor fires the exposure set and
+  the camera takes the quarter and the four times right after it, fired by the app; the
+  three are merged into the picture of that moment. The parts must stay still for those
+  few milliseconds (a part stopped at the sensor, or a slow belt), and a sensor that fires
+  again meanwhile is missed. The camera must take a trigger from software
+  (`TriggerSoftware`); if it cannot, the picture fails and says so.
 
 **Try shiny and clear parts** on the Vision tab sets up two jobs: **Glossy practice** (red
 discs and blue bars with reflections, some on their edge, and matte ones to compare,

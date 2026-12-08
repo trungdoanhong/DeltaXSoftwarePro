@@ -9,6 +9,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: `detect` and HDR on a camera fired by a sensor.** On a belt job whose camera a
+  sensor fires, `detect` now takes the newest picture the sensor fired since its last call
+  (waiting for the next when none came), so a program looping on `detect` gets one picture
+  per part. HDR now works on such a camera too: the two other exposures are taken right
+  after the sensor fires. Tried on the simulator only.
+
 - **Vision: kinds of look-alike parts.** Parts found alike (same size and colour) are
   sorted by their details into kinds learned in the app: name the kinds, click a few
   examples of each on the picture, train. Programs read `Kind`; a part like none of the

@@ -100,6 +100,9 @@ pub const WIDE_PRACTICE_JOB: &str = "Two cameras practice";
 pub const KINDS_PRACTICE_JOB: &str = "Kinds practice";
 /// The most kinds a part is sorted into.
 pub const MAX_KINDS: usize = 12;
+/// The first `detect` of a job whose camera waits for its input line takes a picture the
+/// line fired at most this long before.
+pub const FIRED_LOOK_BACK: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// True for depth cameras: the practice bin, a 16-bit depth picture file (`depth:<path>`)
 /// and a 3D camera's own program answering the Delta X 3D API (`3d:<address>`).
@@ -699,14 +702,14 @@ impl VisionService {
                 ..CameraInfo::default()
             },
             CameraInfo {
-                id: SIM_ARM_CAMERA.to_string(),
-                name: "Practice on the arm".to_string(),
+                id: SIM_KINDS_CAMERA.to_string(),
+                name: "Practice look-alikes".to_string(),
                 kind: CameraKind::Simulated,
                 ..CameraInfo::default()
             },
             CameraInfo {
-                id: SIM_KINDS_CAMERA.to_string(),
-                name: "Practice look-alikes".to_string(),
+                id: SIM_ARM_CAMERA.to_string(),
+                name: "Practice on the arm".to_string(),
                 kind: CameraKind::Simulated,
                 ..CameraInfo::default()
             },
@@ -1570,6 +1573,51 @@ impl VisionService {
         tool: Option<[f64; 2]>,
         cursor: &mut TriggerCursor,
     ) -> Result<Vec<Sighting>> {
+        let (job, camera, shots) = self.fired(job, tool, cursor, false)?;
+        let mut sightings = Vec::new();
+        for shot in shots {
+            self.last.lock().insert(camera.clone(), shot.clone());
+            sightings.push(self.sighting(job.clone(), &camera, &shot, None)?);
+        }
+        Ok(sightings)
+    }
+
+    /// What a program's `detect` takes when the camera of `job` waits for its input line:
+    /// the newest picture the line fired since `cursor` (on the first call, one fired in the
+    /// last [`FIRED_LOOK_BACK`]), and `cursor` moved past every one fired meanwhile. `None`:
+    /// none fired since.
+    pub fn sight_fired(
+        &self,
+        job: &str,
+        tool: Option<[f64; 2]>,
+        cursor: &mut TriggerCursor,
+    ) -> Result<Option<Sighting>> {
+        let (job, camera, shots) = self.fired(job, tool, cursor, true)?;
+        let Some(shot) = shots.into_iter().last() else {
+            return Ok(None);
+        };
+        self.last.lock().insert(camera.clone(), shot.clone());
+        self.sighting(job, &camera, &shot, None).map(Some)
+    }
+
+    /// Whether the camera of `job` takes its pictures when its input line fires.
+    pub fn waits_for_line(&self, job: &str) -> Result<bool> {
+        Ok(matches!(
+            self.job(job)?.belt.map(|b| b.pictures),
+            Some(PictureTrigger::Line { .. })
+        ))
+    }
+
+    /// The pictures the input line of `job`'s camera fired since `cursor`, oldest first,
+    /// `cursor` moved past them. A first call hands over nothing (it sets the camera to
+    /// wait), or with `look_back` what fired in the last [`FIRED_LOOK_BACK`].
+    fn fired(
+        &self,
+        job: &str,
+        tool: Option<[f64; 2]>,
+        cursor: &mut TriggerCursor,
+        look_back: bool,
+    ) -> Result<(VisionJob, String, Vec<Arc<Shot>>)> {
         let job = self.job(job)?;
         let Some(PictureTrigger::Line {
             line,
@@ -1586,8 +1634,9 @@ impl VisionService {
         let shots = if camera == SIM_BELT_CAMERA {
             let _ = (line, falling, strobe);
             let now = tokio::time::Instant::now();
-            match cursor.at.replace(now) {
-                Some(since) => self.sensor_shots(since, now, tool),
+            let back = look_back.then(|| now.checked_sub(FIRED_LOOK_BACK).unwrap_or(now));
+            match cursor.at.replace(now).or(back) {
+                Some(since) => self.sensor_shots(since, now, tool, look_back)?,
                 None => Vec::new(),
             }
         } else if is_industrial(&camera) {
@@ -1606,12 +1655,13 @@ impl VisionService {
                     Some(cursor.seq.unwrap_or(0)),
                 )?;
                 cursor.seq = Some(taken.last().map_or(cursor.seq.unwrap_or(0), |t| t.seq));
-                if first {
-                    // Pictures kept before this program came are not its own.
-                    Vec::new()
-                } else {
-                    taken.into_iter().map(|t| self.shot_of(t)).collect()
-                }
+                taken
+                    .into_iter()
+                    // Pictures kept before this program came are not its own, but `detect`
+                    // takes one fired just before it asked.
+                    .filter(|t| !first || (look_back && t.at.elapsed() <= FIRED_LOOK_BACK))
+                    .map(|t| self.shot_of(t))
+                    .collect()
             }
             #[cfg(not(feature = "industrial"))]
             {
@@ -1625,25 +1675,25 @@ impl VisionService {
                 job.name
             )));
         };
-        let mut sightings = Vec::new();
-        for shot in shots {
-            self.last.lock().insert(camera.clone(), shot.clone());
-            sightings.push(self.sighting(job.clone(), &camera, &shot, None)?);
-        }
-        Ok(sightings)
+        Ok((job, camera, shots))
     }
 
     /// The practice belt's sensor: one picture as each part's centre passes the middle of
-    /// the picture between `since` and `until`, taken at that moment.
+    /// the picture between `since` and `until` (or the last one only), taken at that moment;
+    /// with HDR, merged from three exposures taken then.
     fn sensor_shots(
         &self,
         since: tokio::time::Instant,
         until: tokio::time::Instant,
         tool: Option<[f64; 2]>,
-    ) -> Vec<Arc<Shot>> {
+        newest_only: bool,
+    ) -> Result<Vec<Arc<Shot>>> {
         let (from, to) = (self.belt_run(since), self.belt_run(until));
-        belt::crossings(self.scene.centre[0], from, to)
-            .into_iter()
+        let mut runs = belt::crossings(self.scene.centre[0], from, to);
+        if newest_only && runs.len() > 1 {
+            runs.drain(..runs.len() - 1);
+        }
+        runs.into_iter()
             .map(|run| {
                 // The belt only runs forward: halve the time until it had run that far.
                 let (mut lo, mut hi) = (since, until);
@@ -1656,15 +1706,30 @@ impl VisionService {
                     }
                 }
                 let ago = (until - hi).as_millis() as u64;
-                Arc::new(Shot {
+                let frame =
+                    self.practice_hdr(SIM_BELT_CAMERA, belt::render(&self.scene, run, tool))?;
+                Ok(Arc::new(Shot {
                     frame_id: self.frames.fetch_add(1, Ordering::Relaxed) + 1,
                     captured_ms: now_ms().saturating_sub(ago),
                     at: hi,
-                    frame: belt::render(&self.scene, run, tool),
+                    frame,
                     depth: None,
-                })
+                }))
             })
             .collect()
+    }
+
+    /// A practice camera's picture `frame` as it shows it: with HDR on, merged from three
+    /// exposures of it.
+    fn practice_hdr(&self, camera: &str, frame: Frame) -> Result<Frame> {
+        if !self.settings_of(camera).is_some_and(|s| s.hdr) {
+            return Ok(frame);
+        }
+        let frames: Vec<Frame> = light::HDR_EXPOSURES
+            .iter()
+            .map(|&k| light::exposed(&frame, k))
+            .collect();
+        light::fuse(&frames)
     }
 
     #[cfg(feature = "industrial")]
@@ -2725,7 +2790,7 @@ impl VisionService {
             return Ok(scene.render(tool));
         }
         if camera == SIM_BELT_CAMERA {
-            return Ok(belt::render(&self.scene, self.belt_run(at), tool));
+            return self.practice_hdr(camera, belt::render(&self.scene, self.belt_run(at), tool));
         }
         if let Some(path) = camera.strip_prefix("file:") {
             return self.picture_file(path);

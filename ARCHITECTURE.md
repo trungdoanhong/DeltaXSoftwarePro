@@ -368,7 +368,15 @@ ExposureActive) and keeps the pictures it sends, numbered, in its thread;
 `VisionService::sight_triggered` hands over those after a `TriggerCursor`, which the table
 keeps, and on the practice belt makes them from a simulated sensor (`belt::crossings`). Each
 picture enters the table with its own moment and belt travel
-(`crates/deltax-core/tests/vision_trigger.rs`).
+(`crates/deltax-core/tests/vision_trigger.rs`). A program's `detect` on such a job takes
+`VisionService::sight_fired` instead of a new picture: the newest fired since the job's own
+`TriggerCursor` (kept by `VisionExtension::fired`; the first one fired up to
+`FIRED_LOOK_BACK` before), the extension waiting up to `FIRED_WAIT` on tokio's clock
+(`crates/deltax-core/tests/vision_detect_fired.rs`). With `CameraSettings::hdr`, a camera
+armed on its line takes two more exposures right after each fired picture
+(`industrial::merged`: TriggerSource Software, TriggerSoftware at a quarter and four times,
+then back to the line) and keeps them merged; the practice belt merges exposures of its own
+pictures (`light::exposed`).
 
 **Light.** `VisionJob::light` (`Light { glare, backlight }`) and `CameraSettings::hdr` are
 `light.rs` in `deltax-vision`. `detect::prepared` deglares the frame before anything looks

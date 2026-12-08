@@ -146,6 +146,17 @@ pub fn fill_holes(mask: &mut [u8], w: usize, h: usize) {
     }
 }
 
+/// `frame` as the camera would show it at `k` times its exposure: every channel `k` times as
+/// bright, what goes past white burnt out. (The practice cameras' way to take an exposure of
+/// a picture they drew at the usual one.)
+pub fn exposed(frame: &Frame, k: f64) -> Frame {
+    let mut out = frame.clone();
+    for c in out.rgb.iter_mut() {
+        *c = (*c as f64 * k).round().clamp(0.0, 255.0) as u8;
+    }
+    out
+}
+
 /// One picture from exposures of the same scene: each pixel a mean of the exposures,
 /// weighted by how well each shows it (best halfway between black and burnt out).
 pub fn fuse(frames: &[Frame]) -> Result<Frame> {

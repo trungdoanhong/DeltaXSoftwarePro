@@ -48,6 +48,10 @@ struct Seen {
 /// Pictures a listed part may be missing from (hidden by the robot, cut by the edge)
 /// before it is forgotten.
 const MISSES_TO_FORGET: u32 = 3;
+/// How long `detect` waits for a camera that takes its pictures when its input line fires.
+pub(crate) const FIRED_WAIT: Duration = Duration::from_secs(10);
+/// How often `detect` looks for a picture the line fired meanwhile.
+const FIRED_LOOK: Duration = Duration::from_millis(10);
 /// Forgotten after this long anyway, s.
 const SEEN_FOR_AT_MOST_S: f64 = 120.0;
 /// `waitForPart` waits at most this long, s.
@@ -271,6 +275,8 @@ pub(crate) struct VisionExtension {
     operator: Arc<crate::operator::OperatorStore>,
     /// The engine, for `selectProduct` (set once it exists).
     engine: std::sync::OnceLock<std::sync::Weak<crate::Engine>>,
+    /// Where `detect` is in the pictures of each job whose camera waits for its input line.
+    fired: Mutex<HashMap<String, deltax_vision::TriggerCursor>>,
 }
 
 impl VisionExtension {
@@ -291,6 +297,7 @@ impl VisionExtension {
             pictures: std::sync::atomic::AtomicU64::new(0),
             operator,
             engine: std::sync::OnceLock::new(),
+            fired: Mutex::new(HashMap::new()),
         }
     }
 
@@ -763,35 +770,26 @@ impl VisionExtension {
         })?;
         let job = self.job_named(&job)?;
         let asked_list = text(args.get(1));
-        let (vision, tool) = (self.vision.clone(), sim_tool(&self.devices));
-        let job_name = job.clone();
-        let result = match self.belt_of(&job, program).await {
-            Err(error) => Err(error),
-            Ok(ride) => blocking(move || {
-                let found = vision.job(&job_name)?;
-                let practice = found
-                    .camera
-                    .as_deref()
-                    .is_some_and(|c| is_practice_camera(c) || c.starts_with("file:"));
-                vision
-                    .detect_stamped(&job_name, tool)
-                    .map(|(d, at)| (d, at, practice, found))
-            })
-            .await
-            .and_then(|(detection, at, practice, found)| {
-                let got = self.devices.clock_at(at);
-                let time = ride.as_ref().map_or(got, |ride| ride.pictured(got));
-                let belt = match ride {
-                    Some(ride) => {
-                        let travel = self.travel(&ride, time)?;
-                        let velocity = self.velocity(&ride, time);
-                        Some((ride, travel, velocity))
-                    }
-                    None => None,
-                };
-                Ok((detection, time, practice, found, belt))
-            }),
-        };
+        let tool = sim_tool(&self.devices);
+        let result =
+            match self.belt_of(&job, program).await {
+                Err(error) => Err(error),
+                Ok(ride) => self.picture_for(&job, tool).await.and_then(
+                    |(detection, at, practice, found)| {
+                        let got = self.devices.clock_at(at);
+                        let time = ride.as_ref().map_or(got, |ride| ride.pictured(got));
+                        let belt = match ride {
+                            Some(ride) => {
+                                let travel = self.travel(&ride, time)?;
+                                let velocity = self.velocity(&ride, time);
+                                Some((ride, travel, velocity))
+                            }
+                            None => None,
+                        };
+                        Ok((detection, time, practice, found, belt))
+                    },
+                ),
+            };
         let list = asked_list
             .clone()
             .or_else(|| result.as_ref().ok().map(|(d, ..)| d.list.clone()))
@@ -1093,6 +1091,58 @@ impl VisionExtension {
         fields.insert("Belt".to_string(), belt_value(self.velocity(&belt, now)));
         self.put(&name, VarValue::Map(fields))?;
         Ok(VarValue::Null)
+    }
+}
+
+impl VisionExtension {
+    /// The picture `detect` takes: a new one, or, from a camera that waits for its input
+    /// line, the newest the line fired since the job's last `detect` (the first: one fired a
+    /// moment before), waiting up to [`FIRED_WAIT`] for one. With whether the camera is a
+    /// practice one, and the job.
+    async fn picture_for(
+        &self,
+        job: &str,
+        tool: Option<[f64; 2]>,
+    ) -> Result<(Detection, tokio::time::Instant, bool, VisionJob)> {
+        let found = self.vision.job(job)?;
+        let practice = found
+            .camera
+            .as_deref()
+            .is_some_and(|c| is_practice_camera(c) || c.starts_with("file:"));
+        if !self.vision.waits_for_line(job)? {
+            let (vision, asked) = (self.vision.clone(), job.to_string());
+            let (detection, at) = blocking(move || vision.detect_stamped(&asked, tool)).await?;
+            return Ok((detection, at, practice, found));
+        }
+        let until = tokio::time::Instant::now() + FIRED_WAIT;
+        loop {
+            let cursor = self
+                .fired
+                .lock()
+                .get(&found.id)
+                .copied()
+                .unwrap_or_default();
+            let (vision, asked) = (self.vision.clone(), job.to_string());
+            let (seen, cursor) = blocking(move || {
+                let mut cursor = cursor;
+                vision
+                    .sight_fired(&asked, tool, &mut cursor)
+                    .map(|seen| (seen, cursor))
+            })
+            .await?;
+            self.fired.lock().insert(found.id.clone(), cursor);
+            if let Some(seen) = seen {
+                return Ok((seen.detection, seen.at, practice, found));
+            }
+            if tokio::time::Instant::now() >= until {
+                return Err(Error::timeout(format!(
+                    "No picture in {} s: the camera of vision job \"{}\" takes one when its input line fires (a part passing its sensor).",
+                    FIRED_WAIT.as_secs(),
+                    found.name
+                )));
+            }
+            tokio::time::sleep(FIRED_LOOK).await;
+        }
     }
 }
 
