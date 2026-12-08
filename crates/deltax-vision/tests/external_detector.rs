@@ -211,6 +211,7 @@ fn sides(item: &SceneItem) -> (f64, f64) {
         Shape::Disc(d) => (d, d),
         Shape::Bar(l, w) => (l, w),
         Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => (l, w),
+        Shape::Plate(p) => (p.length, p.width),
     }
 }
 

@@ -2,7 +2,7 @@
 // calibration points. Everything drawn is in frame pixels; dragging gives a box and a click
 // gives a point, both in frame pixels too. OWNER: ui-vision.
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
-import type { CalibrationPoint, FoundPart, IgnoredObject, TeachBox, VisionFrame, VisionPart, VisionRegion } from "../../api/types";
+import type { CalibrationPoint, CheckResult, FoundPart, IgnoredObject, TeachBox, VisionFrame, VisionPart, VisionRegion } from "../../api/types";
 import { useT } from "../../i18n";
 import { boxOf, isBox, isRound, middleOf, outline, toFramePoint, type PictureBox } from "./model";
 
@@ -134,7 +134,13 @@ export function Picture(props: Props) {
                   {percent(f.confidence ?? 1)}
                 </text>
               ) : null}
-              <title>{f.unclear ? t(`vision.unclear.${f.unclear}`) : f.name}</title>
+              {f.checks?.map((c) => <CheckMark key={c.check} result={c} zoom={zoom} />)}
+              {f.pass != null ? (
+                <text className={f.pass ? "vis-verdict ok" : "vis-verdict bad"} x={u - f.length / 2} y={labelY(box)} fontSize={text * 1.1}>
+                  {f.pass ? t("vision.checks.pass") : t("vision.checks.fail")}
+                </text>
+              ) : null}
+              <title>{f.unclear ? t(`vision.unclear.${f.unclear}`) : checkTitle(f)}</title>
             </g>
           );
         })}
@@ -185,3 +191,32 @@ export function Picture(props: Props) {
 }
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+/** A part's name with the checks it failed. */
+function checkTitle(f: FoundPart): string {
+  const failed = (f.checks ?? []).filter((c) => c.fail).map((c) => c.name);
+  return failed.length ? `${f.name}: ${failed.join(", ")}` : f.name;
+}
+
+/** What one check measured, drawn where it was measured: green when it passed, red when not. */
+function CheckMark({ result, zoom }: { result: CheckResult; zoom: number }) {
+  const points = result.points ?? [];
+  const state = result.fail ? "bad" : "ok";
+  return (
+    <g className={`vis-check-result ${state}`}>
+      {points.length === 2 ? (
+        <>
+          <line x1={points[0][0]} y1={points[0][1]} x2={points[1][0]} y2={points[1][1]} />
+          {points.map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r={2 * zoom} />
+          ))}
+        </>
+      ) : null}
+      {points.length === 1 && result.radius ? <circle cx={points[0][0]} cy={points[0][1]} r={result.radius} /> : null}
+      {points.length === 4 ? <polygon points={points.map(([x, y]) => `${x},${y}`).join(" ")} /> : null}
+      {(result.spots ?? []).map(([x, y, r], i) => (
+        <circle key={`s${i}`} className="spot" cx={x} cy={y} r={Math.max(r, 3 * zoom)} />
+      ))}
+    </g>
+  );
+}

@@ -6,6 +6,8 @@
 import type {
   Calibration,
   CameraInfo,
+  CheckResult,
+  CheckUnit,
   CameraSettings,
   CameraSetup,
   Detection,
@@ -34,7 +36,9 @@ import {
   beltPicture,
   renderItems,
   renderScene,
+  sampleOf,
   SCENE,
+  SCRATCH,
   SCENE_ITEMS,
   sizePx,
   toPixel,
@@ -45,6 +49,7 @@ export const SIM_CAMERA = "sim";
 export const SIM_BELT_CAMERA = "sim:belt";
 export const PRACTICE_JOB = "Practice";
 export const BELT_PRACTICE_JOB = "Belt practice";
+export const CHECKS_PRACTICE_JOB = "Checks practice";
 /** When the practice belt started (mock clock, ms). */
 const beltStart = now();
 const beltTime = (at: number) => (at - beltStart) / 1000;
@@ -227,6 +232,90 @@ function pickAt(model: ShapeModel, middle: [number, number], angle: number, scal
   const [c, s] = [Math.cos(a), Math.sin(a)];
   return [middle[0] + dx * c + dy * s, middle[1] - dx * s + dy * c];
 }
+
+// ── checks ──
+
+/**
+ * What the checks of `kind` measure on `found` (lying as `item`), as the core measures them on
+ * pixels: a distance from edge to edge of the part along the line drawn, a likeness of 97 %
+ * where the part is, no hole (the practice parts have none), and the spot of a scratched bar.
+ */
+function checked(kind: VisionPart, found: FoundPart, item: SceneItem, scale: number, calibration: Calibration | undefined): FoundPart {
+  const checks = (kind.checks ?? []).filter((c) => c.enabled);
+  if (checks.length === 0) return found;
+  const mmPerPx = calibration?.fit?.mmPerPx ?? null;
+  const len: CheckUnit = mmPerPx ? "mm" : "px";
+  const size = sizePx(item);
+  const model = kind.finder.kind === "shape" ? kind.model : null;
+  // Sample pixels to frame pixels, as Pose::frame does it.
+  const k = model ? model.pixel * scale : 1;
+  const [mu, mv] = toPixel(item.x, item.y);
+  const turn = model ? ((angleOnScreen(item.angle) - model.angle) * Math.PI) / 180 : 0;
+  const [c, s] = [Math.cos(turn), Math.sin(turn)];
+  const frame = (p: [number, number]): [number, number] => {
+    if (!model) return p;
+    const [dx, dy] = [(p[0] - model.centre[0]) * k, (p[1] - model.centre[1]) * k];
+    return [mu + dx * c + dy * s, mv - dx * s + dy * c];
+  };
+  const corners = (a: VisionRegion): [number, number][] =>
+    [
+      [a.x, a.y],
+      [a.x + a.width, a.y],
+      [a.x + a.width, a.y + a.height],
+      [a.x, a.y + a.height],
+    ].map((p) => frame(p as [number, number]));
+  const whole = model ? model.area : null;
+  const results: CheckResult[] = checks.map((check) => {
+    const out = (value: number | null, unit: CheckUnit, extra: Partial<CheckResult> = {}): CheckResult => {
+      const fail = value == null ? "notFound" : check.min != null && value < check.min ? "low" : check.max != null && value > check.max ? "high" : null;
+      return { check: check.id, name: check.name, value, unit, fail, ...extra };
+    };
+    const mm = (px: number) => round3(mmPerPx ? px * mmPerPx : px);
+    const kd = check.kind;
+    switch (kd.type) {
+      case "width":
+        return out(mm(found.width), len);
+      case "length":
+        return out(mm(found.length), len);
+      case "distance": {
+        if (!model) return out(null, len);
+        // Through the middle, the line meets the part's sides at this length.
+        const [a, b] = [frame(kd.from), frame(kd.to)];
+        const along = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const [ux, uy] = [(b[0] - a[0]) / along, (b[1] - a[1]) / along];
+        const axis = (angleOnScreen(item.angle) * Math.PI) / 180;
+        const cos = Math.abs(ux * Math.cos(axis) - uy * Math.sin(axis));
+        const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
+        const extent = Math.min(cos > 1e-6 ? size.length / cos : Infinity, sin > 1e-6 ? size.width / sin : Infinity);
+        if (!(extent < along)) return out(null, len, { points: [a, b] });
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const ends: [number, number][] = [
+          [mid[0] - (ux * extent) / 2, mid[1] - (uy * extent) / 2],
+          [mid[0] + (ux * extent) / 2, mid[1] + (uy * extent) / 2],
+        ];
+        return out(mm(extent), len, { points: ends });
+      }
+      case "circle":
+        return out(null, len, { points: [frame([kd.area.x + kd.area.width / 2, kd.area.y + kd.area.height / 2])] });
+      case "present":
+        return out(97, "percent", { points: corners(kd.area) });
+      case "compare": {
+        const area = kd.area ?? whole;
+        const unit: CheckUnit = mmPerPx ? "mm2" : "px2";
+        // The scratch crosses the part's middle: it counts where the area holds that middle.
+        const middle = model?.centre ?? [0, 0];
+        const holds = !area || (middle[0] >= area.x && middle[0] <= area.x + area.width && middle[1] >= area.y && middle[1] <= area.y + area.height);
+        if (!item.scratched || !holds) return out(0, unit, { points: area ? corners(area) : [], spots: [] });
+        const px2 = (Math.hypot(2 * SCRATCH.half, size.width - 6 / SCENE.mmPerPx) * 0.6) / SCENE.mmPerPx;
+        const value = round3(mmPerPx ? px2 * mmPerPx * mmPerPx : px2);
+        return out(value, unit, { points: area ? corners(area) : [], spots: [[mu, mv, Math.hypot(SCRATCH.half, size.width / 2 - 3 / SCENE.mmPerPx)]] });
+      }
+    }
+  });
+  return { ...found, pass: results.every((r) => r.fail === null), checks: results };
+}
+
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /** What the job's camera sees at `at` (mock clock, ms). */
 function itemsOf(job: VisionJob, at: number): readonly SceneItem[] {
@@ -420,7 +509,10 @@ function find(job: VisionJob, at: number = now()): FoundPart[] {
       .filter((c): c is FoundPart => c !== null)
       .sort((a, b) => b.score - a.score)[0];
     // A part the edge cuts is never clear: its centre would be off.
-    if (best) found.push(located(cut(item) ? { ...best, unclear: "atEdge" } : best, calibration));
+    if (!best) continue;
+    const part = located(cut(item) ? { ...best, unclear: "atEdge" } : best, calibration);
+    const kind = job.parts.find((p) => p.id === part.part);
+    found.push(kind && !part.unclear ? checked(kind, part, item, scale, calibration) : part);
   }
   // The pair that touches reads as one blob, twice as long as a part.
   const pair = items.filter((i) => i.touching);
@@ -706,7 +798,7 @@ function teach(job: VisionJob, box: TeachBox): TeachProposal {
   return { part, found, quality: found > 0 ? "good" : "poor" };
 }
 
-/** The sample taught by its outline, as the core does it; the mock keeps no picture of it. */
+/** The sample taught by its outline, as the core does it, with a grey picture of it where there is a canvas. */
 function teachShape(
   job: VisionJob,
   box: TeachBox,
@@ -722,7 +814,7 @@ function teachShape(
   const turns = turnsOf(item);
   const angle = turns === 0 ? 0 : fold(angleOnScreen(item.angle));
   const model: ShapeModel = {
-    sample: "",
+    sample: sampleOf(box),
     pixel: 1 / scale,
     area: { x: 0, y: 0, width: box.width, height: box.height },
     ignore: ignore.map((r) => ({ ...r, x: r.x - box.x, y: r.y - box.y })),
@@ -769,6 +861,17 @@ function practice(belt: boolean): VisionJob {
     const proposal = teach(job, { x: u - half, y: v - half, width: 2 * half, height: 2 * half });
     job.parts.push({ ...proposal.part, name: item.name });
   }
+  calibratePractice(camera);
+  if (belt) {
+    job.camera = camera;
+    job.belt = { velocity: [...BELT_VELOCITY], encoder: null, encoderScale: 1 };
+    job.output = { list: "BeltParts", order: "firstToLeave", maxParts: null };
+  }
+  return saveJob(job);
+}
+
+/** Calibrates a practice camera on four marks of the table, as the core's practice does. */
+function calibratePractice(camera: string) {
   const corners: [number, number][] = [
     [-60, -40],
     [60, -40],
@@ -784,13 +887,53 @@ function practice(belt: boolean): VisionJob {
     fit: null,
     updatedMs: null,
   });
-  if (belt) {
-    job.camera = camera;
-    job.belt = { velocity: [...BELT_VELOCITY], encoder: null, encoderScale: 1 };
-    job.output = { list: "BeltParts", order: "firstToLeave", maxParts: null };
-  }
+}
+
+/**
+ * The checking practice: the blue bar taught by its shape, its length, one end and its surface
+ * checked. One of the three bars is scratched and fails its surface check.
+ */
+function practiceChecks(): VisionJob {
+  calibratePractice(SIM_CAMERA);
+  const existing = store().jobs.find((j) => j.name === CHECKS_PRACTICE_JOB);
+  const job: VisionJob = {
+    id: existing?.id ?? "",
+    name: CHECKS_PRACTICE_JOB,
+    camera: SIM_CAMERA,
+    imageSize: [SCENE.width, SCENE.height],
+    region: null,
+    parts: [],
+    output: { list: "Bars", order: "nearestRobot", maxParts: null },
+    belt: null,
+  };
+  const item = SCENE_ITEMS.find((i) => i.name === "Blue bar" && !i.scratched)!;
+  const [u, v] = toPixel(item.x, item.y);
+  const half = sizePx(item).length / 2 + 12;
+  const proposal = teach(job, { x: u - half, y: v - half, width: 2 * half, height: 2 * half, by: "shape" });
+  const model = proposal.part.model!;
+  const size = sizePx(item);
+  // Sample pixels along the bar and across it.
+  const a = (model.angle * Math.PI) / 180;
+  const at = (along: number, across: number): [number, number] => [
+    round1(model.centre[0] + along * Math.cos(a) + across * Math.sin(a)),
+    round1(model.centre[1] - along * Math.sin(a) + across * Math.cos(a)),
+  ];
+  const end = at(size.length / 2 - 14, 0);
+  const lengthMm = size.length * SCENE.mmPerPx;
+  job.parts.push({
+    ...proposal.part,
+    name: "Blue bar",
+    finder: { kind: "shape", minScore: 0.6 },
+    checks: [
+      { id: 1, name: "Length", kind: { type: "distance", from: at(-size.length / 2 - 12, 0), to: at(size.length / 2 + 12, 0) }, min: lengthMm - 0.5, max: lengthMm + 0.5, enabled: true },
+      { id: 2, name: "End", kind: { type: "present", area: { x: end[0] - 10, y: end[1] - 10, width: 20, height: 20 } }, min: 70, max: null, enabled: true },
+      { id: 3, name: "Surface", kind: { type: "compare", area: null, threshold: 40 }, min: null, max: 1, enabled: true },
+    ],
+  });
   return saveJob(job);
 }
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
 
 export const visionMock: VisionApi = {
   visionState: async () => {
@@ -906,7 +1049,7 @@ export const visionMock: VisionApi = {
     const { time: _time, belt: _belt, ...detection } = mockDetect(name);
     return copy(detection);
   },
-  visionPractice: async (belt) => practice(belt ?? false),
+  visionPractice: async (belt, checks) => (checks ? practiceChecks() : practice(belt ?? false)),
   visionFindBoard: async (camera, spec) => {
     await delay(40);
     // No corner count: the board's size is read from the picture, as the core does.

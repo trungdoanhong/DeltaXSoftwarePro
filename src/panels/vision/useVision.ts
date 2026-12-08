@@ -26,7 +26,8 @@ export interface Vision {
   saveJob: (job: VisionJob) => Promise<VisionJob | null>;
   deleteJob: (id: string) => Promise<void>;
   setCalibration: (camera: string, calibration: Calibration) => Promise<void>;
-  practice: (belt?: boolean) => Promise<VisionJob | null>;
+  /** Make a ready-made practice job: on the table, on the belt, or checking plates. */
+  practice: (belt?: boolean, checks?: boolean) => Promise<VisionJob | null>;
   /** Show the chessboard on the practice cameras (or the parts again). */
   practiceBoard: (on: boolean) => Promise<void>;
   /** True while industrial cameras are being searched for. */
@@ -126,9 +127,9 @@ export function useVision(): Vision {
     [reload],
   );
 
-  const practice = useCallback(async (belt?: boolean) => {
+  const practice = useCallback(async (belt?: boolean, checks?: boolean) => {
     try {
-      const job = await api.visionPractice(belt);
+      const job = await api.visionPractice(belt, checks);
       await reload();
       setRevision((n) => n + 1);
       return job;

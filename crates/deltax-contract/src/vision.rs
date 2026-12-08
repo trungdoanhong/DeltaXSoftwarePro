@@ -372,6 +372,131 @@ pub struct VisionPart {
     /// The outline of a part found by its shape (`Finder::Shape`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ShapeModel>,
+    /// What is checked on every part of this kind found: each part then passes or fails.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<PartCheck>,
+}
+
+/// One thing checked on every part of a kind. Positions are pixels of the part's sample
+/// (`ShapeModel::sample`): each part found is turned onto its sample before it is measured.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PartCheck {
+    /// Unique among the part's checks, never reused.
+    pub id: u32,
+    /// Shown on the picture and to programs (`#VisionLists.<list>.<n>.Checks.<name>`).
+    pub name: String,
+    pub kind: CheckKind,
+    /// Smallest and largest value that passes; `None`: no limit on that side.
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+/// What a check measures. Lengths are in mm on a calibrated camera, else in pixels of the
+/// frame.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum CheckKind {
+    /// The short side of a part found by colour or brightness.
+    Width,
+    /// The long side of a part found by colour or brightness.
+    Length,
+    /// From the first to the last edge met along a line drawn across the part, sample
+    /// pixels.
+    Distance { from: [f64; 2], to: [f64; 2] },
+    /// The diameter of a round hole or boss inside an area of the sample. Its centre must
+    /// lie within `max_offset` of where it is on the sample.
+    #[serde(rename_all = "camelCase")]
+    Circle {
+        area: VisionRegion,
+        #[serde(default)]
+        max_offset: Option<f64>,
+    },
+    /// How much an area looks like it does on the good sample, 0–100 %: something there
+    /// or missing (a screw, a label, a print).
+    Present { area: VisionRegion },
+    /// Spots that differ from the good sample (a scratch, a chip, a stain): the value is
+    /// the area of the largest, mm² (pixels² without a calibration). `threshold`: grey levels
+    /// a pixel must differ by to count. `area`: where to look; `None`: the whole part.
+    Compare {
+        #[serde(default)]
+        area: Option<VisionRegion>,
+        #[serde(default = "spot_threshold")]
+        threshold: f64,
+    },
+}
+
+fn spot_threshold() -> f64 {
+    40.0
+}
+
+/// The name a check's value has in a program (`#VisionLists.<list>.<n>.Checks.<key>`): its
+/// name with every character a variable name cannot hold made `_`.
+pub fn check_key(name: &str) -> String {
+    let key: String = name
+        .trim()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if key.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("_{key}")
+    } else {
+        key
+    }
+}
+
+/// The unit of a check's value.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CheckUnit {
+    Mm,
+    Px,
+    Percent,
+    Mm2,
+    Px2,
+}
+
+/// Why a check failed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CheckFail {
+    /// Below its smallest value.
+    Low,
+    /// Above its largest value.
+    High,
+    /// Nothing to measure was found there (no edge, no circle).
+    NotFound,
+    /// The circle is too far from where it is on the sample.
+    Moved,
+}
+
+/// The outcome of one check on one part.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckResult {
+    /// `PartCheck::id`.
+    pub check: u32,
+    pub name: String,
+    /// `None` when nothing could be measured (`fail` is then `notFound`).
+    #[serde(default)]
+    pub value: Option<f64>,
+    pub unit: CheckUnit,
+    #[serde(default)]
+    pub fail: Option<CheckFail>,
+    /// What to draw, frame pixels: the two edges of a distance, the centre of a circle, the
+    /// four corners of an area.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<[f64; 2]>,
+    /// Radius of a circle found, frame pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+    /// Spots that differ, frame pixels: centre and radius of each, largest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<[f64; 3]>,
 }
 
 /// The outline a part found by its shape was taught with: the sample itself, so the outline
@@ -670,6 +795,13 @@ pub struct FoundPart {
     /// `box_centre` in robot coordinates, mm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub box_centre_mm: Option<[f64; 2]>,
+    /// Whether it passed every check of its kind; `None`: its kind checks nothing (or it is
+    /// unclear, and was not checked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<bool>,
+    /// The outcome of each check, in the order of the part's checks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckResult>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]

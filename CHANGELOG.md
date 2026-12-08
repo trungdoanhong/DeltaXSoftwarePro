@@ -9,6 +9,16 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: check parts.** Under each part in the Parts step, **Checks** measures every
+  part found and passes or fails it. On the good sample of a part found by its shape, draw
+  a **Distance** (edge to edge along a line), a **Hole** (diameter, and how far it moved), a
+  **Present** area (how much it looks like the sample) or **Spots** (scratches, dents, dirt:
+  the largest spot that differs from the sample); a part found by colour checks its
+  **Width** and **Length**. Each check has limits; the picture says Pass or Fail with the
+  checks drawn on each part, and programs read `Pass`, `Failed`, `Checked` and
+  `Checks.<name>` to push a bad part aside, count it or tell a PLC. A new practice camera,
+  **Practice checks**, has good and bad metal plates, and **Try checking parts** sets up a
+  job for them.
 - **Plugins** (panel **Plugins**). A plugin adds a tool to the app: install it from one
   `.dxplugin` file after seeing what it may do, turn it off, remove it. It runs in a sealed
   page with no network and never moves a device: it reads the project and writes taught
@@ -54,6 +64,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Changed
 
+- **Vision, finding by shape**: a part that looks alike turned half round (a plate with a
+  hole at one end and a mark at the other) is no longer found the wrong way round.
 - **Delta X S**: the profiles of the three sizes now give the arm lengths and the joint
   limits of the robot's firmware, so the app also refuses a position the arms cannot reach
   (a few corners at the top edge of the D400 and D600 workspaces). Not tried on a real robot.

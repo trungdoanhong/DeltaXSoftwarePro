@@ -16,6 +16,8 @@ export interface SceneItem {
   color: [number, number, number];
   /** Touches a neighbour: together they are one unclear blob. */
   touching: boolean;
+  /** A dark scratch across its top: a check comparing it with a good sample fails. */
+  scratched?: boolean;
 }
 
 export const SCENE = {
@@ -61,7 +63,7 @@ export const SCENE_ITEMS: SceneItem[] = [
   disc("Red disc", 20, 50, 45, RED),
   bar("Blue bar", 32, 12, -20, 12, 25, BLUE),
   bar("Blue bar", 32, 12, 22, 8, -40, BLUE),
-  bar("Blue bar", 32, 12, 62, 12, 80, BLUE),
+  { ...bar("Blue bar", 32, 12, 62, 12, 80, BLUE), scratched: true },
   disc("Green disc", 14, -60, -35, GREEN),
   disc("Green disc", 14, -28, -30, GREEN),
   bar("White block", 18, 18, 10, -38, 15, WHITE),
@@ -167,6 +169,14 @@ function drawTable(items: readonly SceneItem[]): HTMLCanvasElement | null {
     } else {
       g.fillRect(-size.length / 2, -size.width / 2, size.length, size.width);
     }
+    if (item.scratched) {
+      g.strokeStyle = "rgba(10, 16, 40, 0.75)";
+      g.lineWidth = 0.6 / SCENE.mmPerPx;
+      g.beginPath();
+      g.moveTo(-SCRATCH.half, -size.width / 2 + 3 / SCENE.mmPerPx);
+      g.lineTo(SCRATCH.half, size.width / 2 - 3 / SCENE.mmPerPx);
+      g.stroke();
+    }
     g.restore();
   }
   // Darker towards the corners, like a real lens.
@@ -176,6 +186,33 @@ function drawTable(items: readonly SceneItem[]): HTMLCanvasElement | null {
   g.fillStyle = shade;
   g.fillRect(0, 0, SCENE.width, SCENE.height);
   return canvas;
+}
+
+/** The scratch of a scratched bar: half its length along the bar, frame pixels. */
+export const SCRATCH = { half: 2 / SCENE.mmPerPx };
+
+/**
+ * The practice table inside `box` (frame pixels) as a grey PNG, base64: the good sample of a
+ * part taught by its shape, as the core keeps it. Empty where there is no canvas.
+ */
+export function sampleOf(box: { x: number; y: number; width: number; height: number }): string {
+  base ??= drawBase();
+  if (!base) return "";
+  const [w, h] = [Math.max(1, Math.round(box.width)), Math.max(1, Math.round(box.height))];
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d");
+  if (!g) return "";
+  g.drawImage(base, Math.round(box.x), Math.round(box.y), w, h, 0, 0, w, h);
+  const pixels = g.getImageData(0, 0, w, h);
+  const d = pixels.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const y = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+    d[i] = d[i + 1] = d[i + 2] = y;
+  }
+  g.putImageData(pixels, 0, 0);
+  return canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
 }
 
 /** The printed chessboard of the practice cameras: inner corners and square size, as in the core. */

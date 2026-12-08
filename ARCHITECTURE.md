@@ -322,6 +322,17 @@ GScript extension, which writes `VisionLists.<list>` and `VisionItems.<item>` th
 path — teach, calibrate, detect, pick — runs in tests without hardware
 (`crates/deltax-vision/tests/accuracy.rs`, `crates/deltax-core/tests/vision.rs`).
 
+**Checks.** A part may carry `checks` (`PartCheck`, contract `vision.rs`); `inspect.rs`
+measures them. Checks of a part found by its shape are drawn in pixels of its good sample:
+each match's pose (`inspect::Pose`, the same transform as the pick point) maps them onto the
+frame, where edges, circles, likeness and spots are measured on the frame's grey picture,
+then turned into mm by the calibration (`calib::Mapping`). Width and length of a part found
+by colour come from its blob. A found part then has `pass` and one `CheckResult` per check
+switched on; `vision_ext` gives programs `Pass`, `Checked`, `Failed` and `Checks.<name>`.
+`inspect::validate` refuses, on save, a check that cannot be measured. The practice camera
+`sim:checks` (`scene.rs`, `Shape::Plate`) has good and bad plates for the tests
+(`crates/deltax-vision/tests/checks.rs`).
+
 **Moving belts.** One clock ties camera and robot together: `DeviceManager::clock_s()`
 (tokio `Instant` seconds since the manager started) is the `now_s` the robot tracking plans
 on, and `clock_at(instant)` converts the moment a picture was taken. A job with

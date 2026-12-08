@@ -1144,6 +1144,54 @@ export interface VisionPart {
   enabled: boolean;
   /** The outline of a part found by its shape. */
   model?: ShapeModel | null;
+  /** What is checked on every part of this kind found: each then passes or fails. */
+  checks?: PartCheck[];
+}
+
+/** One thing checked on every part of a kind. Positions are pixels of the part's sample. */
+export interface PartCheck {
+  /** Unique among the part's checks, never reused. */
+  id: number;
+  /** Shown on the picture and to programs (`#VisionLists.<list>.<n>.Checks.<name>`). */
+  name: string;
+  kind: CheckKind;
+  /** Smallest and largest value that passes; null: no limit on that side. */
+  min: number | null;
+  max: number | null;
+  enabled: boolean;
+}
+
+/** What a check measures: mm on a calibrated camera, else frame pixels. */
+export type CheckKind =
+  /** The short or long side of a part found by colour or brightness. */
+  | { type: "width" }
+  | { type: "length" }
+  /** From the first to the last edge along a line across the part, sample pixels. */
+  | { type: "distance"; from: [number, number]; to: [number, number] }
+  /** The diameter of a round hole or boss in an area; its centre within `maxOffset` of where it is on the sample. */
+  | { type: "circle"; area: VisionRegion; maxOffset: number | null }
+  /** How much an area looks like it does on the good sample, 0–100 %. */
+  | { type: "present"; area: VisionRegion }
+  /** Spots that differ from the good sample: the largest, mm² (px² uncalibrated). */
+  | { type: "compare"; area: VisionRegion | null; threshold: number };
+
+export type CheckUnit = "mm" | "px" | "percent" | "mm2" | "px2";
+export type CheckFail = "low" | "high" | "notFound" | "moved";
+
+/** The outcome of one check on one part. */
+export interface CheckResult {
+  check: number;
+  name: string;
+  /** null when nothing could be measured (`fail` is then notFound). */
+  value: number | null;
+  unit: CheckUnit;
+  fail: CheckFail | null;
+  /** What to draw, frame pixels: a distance's two edges, a circle's centre, an area's corners. */
+  points?: [number, number][];
+  /** Radius of a circle found, frame pixels. */
+  radius?: number | null;
+  /** Spots that differ, frame pixels: [u, v, radius], largest first. */
+  spots?: [number, number, number][];
 }
 
 /** The outline a part found by its shape was taught with. Sample pixels unless said. */
@@ -1279,6 +1327,10 @@ export interface FoundPart {
   angleRobot: number | null;
   /** `boxCentre` in robot coordinates, mm. */
   boxCentreMm?: [number, number] | null;
+  /** Whether it passed every check of its kind; absent: nothing checked. */
+  pass?: boolean | null;
+  /** The outcome of each check, in the order of the part's checks. */
+  checks?: CheckResult[];
 }
 
 export interface FrameOptions {

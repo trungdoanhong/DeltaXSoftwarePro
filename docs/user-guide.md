@@ -717,6 +717,64 @@ taught with an older version of the app shows *size still in pixels*: press **Te
 and drag a box around one of them. Its Type number, name, colour and shape stay; the size and
 tolerance are new.
 
+#### Checking parts
+
+A part can be **checked** as well as found: measured, looked over, and then passed or
+failed. Open **Checks** under the part in the Parts step.
+
+For a part found by its **shape**, checks are drawn on its good sample: choose a tool, then
+drag on the sample. Each check moves and turns with every part found.
+
+- **Distance**: drag a line across the part. The length is from the first edge to the last
+  edge along that line, for example a part's length or the width of a slot. Draw the line a
+  little beyond the edges.
+- **Hole**: drag a box around a round hole or boss. Its diameter is measured; **Moved at
+  most** also fails a part whose hole is not where it is on the sample.
+- **Present**: drag a box around something that must be there (a mark, a clip, a label). It
+  gives how much the area looks like the sample, 0–100 %; 70 % at least by default.
+- **Spots here** and **Spots anywhere**: the area, or the whole part, compared with the
+  sample. Scratches, dents and dirt show as spots; the value is the largest spot, in mm²
+  (1 mm² at most by default). **Difference** sets how much a pixel must differ to count;
+  edges are allowed a little more, so a part that is a fraction of a pixel off is not a
+  spot.
+
+For a part found by **colour or brightness**, **Width** and **Length** check its size. They
+are measured on its blob, which is less exact (about ±0.5 mm on the practice camera):
+leave room in the limits.
+
+Each check has a **smallest** and a **largest** value that passes (leave one empty for no
+limit) and can be switched off. **On the picture** shows what the last picture measured,
+and why it failed: too small, too large, nothing to measure, or moved. Lengths are in mm on
+a calibrated camera, in pixels otherwise. On the picture each part says **Pass** or
+**Fail**, with its checks drawn on it; a failed part is still listed, with its position, so
+a program can push it aside.
+
+A bad part looks less like the good one than a good part does: if a bad part is no longer
+found at all, lower **Outline must match at least** under Fine-tune (60 % suits most
+checked parts). Teaching the part again by its shape removes the checks drawn on its old
+sample, as they would no longer be in the same place.
+
+In a program, after `readDetection`:
+
+```
+IF #VisionItems.P.Pass == 1          ; every check passed
+    ; … pick it and place it with the good parts …
+ELSE
+    #Why = #VisionItems.P.Failed      ; the names of the checks that failed, e.g. "Hole Surface"
+    ; … push it into the reject bin, count it, tell the PLC …
+ENDIF
+#Length = #VisionItems.P.Checks.Length   ; the value one check measured
+```
+
+`Checked` is 1 when the part has checks. A check's name becomes its variable name: letters
+and digits are kept, anything else becomes `_`.
+
+The camera list has **Practice checks**: nine metal plates, four good and five each with one
+fault (no hole, a small hole, short, scratched, no mark). **Try checking parts** sets up a
+job that checks them: length, hole, mark and surface. On that camera the length was
+measured to within 0.03 mm and the hole to within 0.01 mm. Checks have not yet been tried on
+a real camera: lighting, focus and a sharp picture matter far more there.
+
 ### 4. Output
 
 Choose the **list name** programs will read, the **order** of the parts (nearest to the
@@ -751,7 +809,8 @@ ENDFOR
   different every way round), `Type` (the
   part's number), `Label` (its name), `W` and `L` (short and long side, mm), `Confidence`
   (0–1, how sure an external detector is; 1 for parts the app finds itself). `Found` is 0
-  when there is no part with that index.
+  when there is no part with that index. A checked part also has `Pass`, `Failed` and
+  `Checks.<name>` (see *Checking parts* above).
 - If the job does not exist, the camera gives no picture or is not calibrated, the program
   stops there with the reason.
 

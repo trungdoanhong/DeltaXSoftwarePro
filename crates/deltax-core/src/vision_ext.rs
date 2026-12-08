@@ -5,6 +5,7 @@
 //! detect("Job", "Parts")              takes a picture with vision job "Job" and fills
 //!                                      #VisionLists.Parts.Count, .Status, .FrameId …
 //!                                      #VisionLists.Parts.0.X  .Y  .A  .Type  .Label …
+//!                                      checked parts: .Pass .Failed .Checks.<name>
 //! readDetection("Parts", #i, "P")     copies row #i to #VisionItems.P (.Found = 1 or 0)
 //! waitForPart("P", "X", from[, to])   on a belt: waits until part P reaches `from`
 //! ```
@@ -236,7 +237,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             name: "detect".into(),
             category: ReferenceCategory::Primitive,
             signature: "detect(\"job\", \"list\")".into(),
-            summary: "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order. Without \"list\" the job's own list name is used. On a job whose parts ride a conveyor, only parts no earlier picture listed are given, each with .Time (when the picture was taken) and .Belt (the belt velocity) for SYNC … AT.".into(),
+            summary: "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order. A part whose kind is checked also has .Pass (1 passed, 0 failed), .Failed (the names of the checks it failed) and .Checks.<name> (each value measured). Without \"list\" the job's own list name is used. On a job whose parts ride a conveyor, only parts no earlier picture listed are given, each with .Time (when the picture was taken) and .Belt (the belt velocity) for SYNC … AT.".into(),
             example: Some("detect(\"Practice\", \"Parts\")\n#n = #VisionLists.Parts.Count".into()),
             profile: None,
         },
@@ -376,6 +377,30 @@ fn row(part: &FoundPart) -> VarValue {
     );
     map.insert("A".to_string(), number(part.angle_robot.unwrap_or(0.0)));
     map.insert("Ignored".to_string(), VarValue::Number(0.0));
+    // Checked parts: whether it passed, which checks failed, and each value by name.
+    map.insert(
+        "Pass".to_string(),
+        VarValue::Number((part.pass != Some(false)) as u8 as f64),
+    );
+    map.insert(
+        "Checked".to_string(),
+        VarValue::Number(part.pass.is_some() as u8 as f64),
+    );
+    let failed: Vec<&str> = part
+        .checks
+        .iter()
+        .filter(|c| c.fail.is_some())
+        .map(|c| c.name.as_str())
+        .collect();
+    map.insert("Failed".to_string(), VarValue::Text(failed.join(", ")));
+    if !part.checks.is_empty() {
+        let values = part
+            .checks
+            .iter()
+            .map(|c| (check_key(&c.name), number(c.value.unwrap_or(0.0))))
+            .collect();
+        map.insert("Checks".to_string(), VarValue::Map(values));
+    }
     VarValue::Map(map)
 }
 

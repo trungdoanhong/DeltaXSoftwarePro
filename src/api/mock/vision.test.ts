@@ -3,6 +3,7 @@ import type { ApiError, VisionJob } from "../types";
 import {
   BELT_PRACTICE_JOB,
   beltPartsAt,
+  CHECKS_PRACTICE_JOB,
   MOCK_GIGE,
   MOCK_GIGE_OFF,
   mockDetect,
@@ -412,6 +413,31 @@ describe("mock vision slice", () => {
     // A job that finds its parts itself has no detector to create.
     const plain = await api.visionSaveJob(blank("Plain"));
     expect((await rejection(api.visionCreateDetector(plain.id))).code).toBe("invalidArgument");
+  });
+
+  it("the checking practice passes the good bars and fails the scratched one for its surface", async () => {
+    const job = await api.visionPractice(false, true);
+    expect(job.name).toBe(CHECKS_PRACTICE_JOB);
+    expect(job.parts[0].checks?.map((c) => c.name)).toEqual(["Length", "End", "Surface"]);
+    const seen = await api.visionDetect(CHECKS_PRACTICE_JOB);
+    expect(seen.parts).toHaveLength(3);
+    const failed = seen.parts.filter((p) => p.pass === false);
+    expect(failed).toHaveLength(1);
+    const scratched = SCENE_ITEMS.find((i) => i.scratched)!;
+    expect(Math.hypot(failed[0].x! - scratched.x, failed[0].y! - scratched.y)).toBeLessThan(0.01);
+    expect(failed[0].checks?.filter((c) => c.fail).map((c) => [c.name, c.fail])).toEqual([["Surface", "high"]]);
+    for (const part of seen.parts) {
+      const length = part.checks!.find((c) => c.name === "Length")!;
+      expect(length.unit).toBe("mm");
+      expect(length.value!).toBeCloseTo(32, 1);
+      expect(length.points).toHaveLength(2);
+    }
+    // Checks switched off are not measured; a hole that is not there is not found.
+    const hole = { id: 4, name: "Hole", kind: { type: "circle" as const, area: { x: 60, y: 60, width: 30, height: 30 }, maxOffset: null }, min: 5, max: 6, enabled: true };
+    const part = job.parts[0];
+    await api.visionSaveJob({ ...job, parts: [{ ...part, checks: [...part.checks!.map((c) => ({ ...c, enabled: false })), hole] }] });
+    const again = await api.visionDetect(CHECKS_PRACTICE_JOB);
+    expect(again.parts.every((p) => p.pass === false && p.checks?.length === 1 && p.checks[0].fail === "notFound")).toBe(true);
   });
 
   it("sample pictures for trying a detector are numbered by job", async () => {

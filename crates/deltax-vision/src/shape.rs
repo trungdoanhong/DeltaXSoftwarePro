@@ -170,7 +170,7 @@ impl Gray {
 
 /// The brightness slope of every pixel (Sobel, scaled so a sharp step of H grey levels
 /// gives about H). Border pixels have none.
-struct Grad {
+pub(crate) struct Grad {
     w: usize,
     h: usize,
     gx: Vec<f32>,
@@ -179,7 +179,7 @@ struct Grad {
 
 impl Grad {
     /// Of the picture smoothed first.
-    fn of(gray: &Gray) -> Self {
+    pub(crate) fn of(gray: &Gray) -> Self {
         let g = gray.smooth();
         let (w, h) = (g.w, g.h);
         let mut gx = vec![0f32; w * h];
@@ -207,7 +207,7 @@ impl Grad {
     }
 
     #[inline]
-    fn mag(&self, i: usize) -> f32 {
+    pub(crate) fn mag(&self, i: usize) -> f32 {
         self.gx[i].hypot(self.gy[i])
     }
 
@@ -655,15 +655,29 @@ fn search_gray(gray: &Gray, model: &Prepared, min_score: f64) -> Vec<Match> {
             .map(|i| -span / 2.0 + i as f64 * span / n as f64)
             .collect()
     };
+    // Per place, the best turn and the best one far from it: a part may look alike turned
+    // half round on the smallest level (a hole at one end, a mark at the other) and only
+    // the full size tells them apart, so both are followed down.
+    let far = |a: usize, b: usize| span > 0.0 && fold(turns[a] - turns[b], span).abs() > 45.0;
     let mut best = vec![(0f32, 0usize); field.w * field.h];
+    let mut rival = vec![(0f32, 0usize); field.w * field.h];
     for (ti, &turn) in turns.iter().enumerate() {
         let points = turned(&level.points, turn);
         for y in 0..field.h {
             for x in 0..field.w {
                 let s = score(field, &points, x as i32, y as i32, rough, 0.8);
-                let slot = &mut best[y * field.w + x];
-                if s > slot.0 {
-                    *slot = (s, ti);
+                let i = y * field.w + x;
+                let (top_score, top_turn) = best[i];
+                if s > top_score {
+                    if far(ti, top_turn) && top_score > rival[i].0 {
+                        rival[i] = (top_score, top_turn);
+                    }
+                    best[i] = (s, ti);
+                    if !far(ti, rival[i].1) {
+                        rival[i] = (0.0, 0);
+                    }
+                } else if far(ti, top_turn) && s > rival[i].0 {
+                    rival[i] = (s, ti);
                 }
             }
         }
@@ -696,11 +710,20 @@ fn search_gray(gray: &Gray, model: &Prepared, min_score: f64) -> Vec<Match> {
                     turn: turns[ti],
                     score: s,
                 });
+                let (rs, rt) = rival[y * field.w + x];
+                if rs >= rough {
+                    found.push(Candidate {
+                        x: x as f64,
+                        y: y as f64,
+                        turn: turns[rt],
+                        score: rs,
+                    });
+                }
             }
         }
     }
     let scale_top = (1usize << top) as f64;
-    found = apart(found, (model.short * 0.5 / scale_top).max(1.5), 500);
+    found = apart(found, (model.short * 0.5 / scale_top).max(1.5), span, 500);
 
     // Follow each one down to full size.
     for lv in (0..top).rev() {
@@ -715,6 +738,7 @@ fn search_gray(gray: &Gray, model: &Prepared, min_score: f64) -> Vec<Match> {
         found = apart(
             found,
             (model.short * 0.5 / (1usize << lv) as f64).max(1.5),
+            span,
             500,
         );
     }
@@ -775,15 +799,20 @@ fn search_gray(gray: &Gray, model: &Prepared, min_score: f64) -> Vec<Match> {
     kept
 }
 
-/// The best of `found` with none of the others within `reach`, at most `max`.
-fn apart(mut found: Vec<Candidate>, reach: f64, max: usize) -> Vec<Candidate> {
+/// The best of `found` with none of the others within `reach` turned about the same way
+/// (turns repeat every `span` degrees; 0: round), at most `max`.
+fn apart(mut found: Vec<Candidate>, reach: f64, span: f64, max: usize) -> Vec<Candidate> {
     found.sort_by(|a, b| b.score.total_cmp(&a.score));
     let mut kept: Vec<Candidate> = Vec::new();
     for c in found {
         if kept.len() >= max {
             break;
         }
-        if kept.iter().all(|k| (k.x - c.x).hypot(k.y - c.y) >= reach) {
+        let same = |k: &Candidate| {
+            (k.x - c.x).hypot(k.y - c.y) < reach
+                && (span == 0.0 || fold(k.turn - c.turn, span).abs() <= 45.0)
+        };
+        if !kept.iter().any(same) {
             kept.push(c);
         }
     }
@@ -939,7 +968,7 @@ fn edge_along(grad: &Grad, x: f64, y: f64, nx: f64, ny: f64, min_strength: f32) 
     Some((k as f64 + shift) * 0.75 - 3.0)
 }
 
-fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
+pub(crate) fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
     let det = |m: [[f64; 3]; 3]| {
         m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
             - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])

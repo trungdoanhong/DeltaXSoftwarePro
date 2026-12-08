@@ -911,8 +911,15 @@ pub async fn vision_detect(engine: Eng<'_>, job: String) -> Cmd<Detection> {
 }
 
 #[tauri::command]
-pub async fn vision_practice(engine: Eng<'_>, belt: Option<bool>) -> Cmd<VisionJob> {
+pub async fn vision_practice(
+    engine: Eng<'_>,
+    belt: Option<bool>,
+    checks: Option<bool>,
+) -> Cmd<VisionJob> {
     let belt = belt.unwrap_or(false);
+    if checks.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_checks(MANUAL)).await;
+    }
     blocking(&engine, move |e| e.vision_practice(belt, MANUAL)).await
 }
 

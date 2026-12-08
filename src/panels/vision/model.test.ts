@@ -275,6 +275,12 @@ describe("vision job helpers", () => {
     // Taught again by its look: the look measured, no outline.
     const look = part({ finder: { kind: "brightness", brighter: true, threshold: 0.6 } });
     expect(reteach(old, look)).toMatchObject({ finder: look.finder, model: null });
+    // Checks drawn on the old sample go with it; a width stays on a part found by its look.
+    const line = { type: "distance" as const, from: [1, 1] as [number, number], to: [40, 1] as [number, number] };
+    const checked = { ...old, checks: [{ id: 1, name: "Gap", kind: line, min: null, max: null, enabled: true }] };
+    expect(reteach(checked, proposal).checks).toEqual([]);
+    const width = { id: 2, name: "Width", kind: { type: "width" as const }, min: 9, max: 11, enabled: true };
+    expect(reteach({ ...part(), checks: [width] }, look).checks).toEqual([width]);
   });
 
   it("puts the pick point where a part is clicked, and turns it with every part found", () => {
@@ -318,6 +324,16 @@ describe("vision job helpers", () => {
       'readDetection("Found", 0, "P")',
       "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
     ]);
+    // Parts that are checked: only a good one is picked.
+    const part = { ...partForType(job, 0, "bolt"), checks: [{ id: 1, name: "Length", kind: { type: "length" as const }, min: 10, max: 12, enabled: true }] };
+    expect(usageLines({ ...job, parts: [part] }).slice(3)).toEqual([
+      "IF #VisionItems.P.Pass == 1",
+      "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "ELSE",
+      "    #Why = #VisionItems.P.Failed",
+      "ENDIF",
+    ]);
+    expect(usageLines({ ...job, parts: [{ ...part, checks: [{ ...part.checks[0], enabled: false }] }] })[3]).toBe("G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]");
   });
 });
 

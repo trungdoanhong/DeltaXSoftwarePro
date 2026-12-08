@@ -68,7 +68,7 @@ fn propose_shape(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<Te
     });
     part.model = Some(model);
     let window = Window::of(frame, job.region.as_ref(), scale);
-    let found = find_shape(frame, &part, window, scale, MIN_SCORE)
+    let found = find_shape(frame, &part, window, scale, MIN_SCORE, None)
         .iter()
         .filter(|f| f.unclear.is_none())
         .count() as u32;

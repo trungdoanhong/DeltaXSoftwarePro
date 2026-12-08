@@ -140,8 +140,8 @@ impl Patch {
     fn color_at(&self, p: [f64; 2]) -> Option<[u8; 3]> {
         let (dx, dy) = (p[0] - self.centre[0], p[1] - self.centre[1]);
         let (c, s) = (self.angle.to_radians().cos(), self.angle.to_radians().sin());
-        let depth = self.shape.depth(dx * c + dy * s, -dx * s + dy * c)?;
-        Some(self.shape.color_at(self.color, depth))
+        self.shape
+            .look(dx * c + dy * s, -dx * s + dy * c, self.color)
     }
 }
 

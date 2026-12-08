@@ -18,6 +18,7 @@ import type {
   VisionJob,
   VisionPart,
 } from "../../api/types";
+import { hasChecks } from "./checks";
 
 export type StepId = "image" | "parts" | "calibration" | "output" | "run";
 // Calibration before parts: a part taught on a calibrated camera is measured in mm, so the
@@ -208,10 +209,14 @@ export function needsTeachingAgain(part: VisionPart, scale: number | null): bool
  * `part` taught again from `proposal`: the new size, where it was taught and the usual
  * tolerance; its number (programs use it), name, colour, shape and colour tuning are kept.
  * Taught by its shape, the outline is new too, and how closely it must match is kept.
+ * Checks drawn on the old sample go with it (they would land elsewhere on the new one); a
+ * width or a length stays while the part is still found by its look.
  */
 export function reteach(part: VisionPart, proposal: VisionPart): VisionPart {
+  const bySize = (part.checks ?? []).filter((c) => c.kind.type === "width" || c.kind.type === "length");
   const sized = {
     ...part,
+    ...(part.checks ? { checks: proposal.finder.kind === "shape" ? [] : bySize } : {}),
     width: proposal.width,
     length: proposal.length,
     sizeMm: proposal.sizeMm,
@@ -333,12 +338,10 @@ export function usageLines(job: VisionJob): string[] {
       "SYNC OFF",
     ];
   }
-  return [
-    detectLine(job),
-    `#Count = #VisionLists.${list}.Count`,
-    `readDetection("${list}", 0, "P")`,
-    "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
-  ];
+  const lines = [detectLine(job), `#Count = #VisionLists.${list}.Count`, `readDetection("${list}", 0, "P")`];
+  // A job that checks its parts picks the good ones; a failed one says which check failed.
+  if (hasChecks(job.parts)) return [...lines, "IF #VisionItems.P.Pass == 1", "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", "ELSE", "    #Why = #VisionItems.P.Failed", "ENDIF"];
+  return [...lines, "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
 }
 
 /** A box on the picture, frame pixels: a found part or an object the detector reported. */

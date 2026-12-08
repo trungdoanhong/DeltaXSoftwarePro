@@ -26,6 +26,7 @@ pub mod frame;
 pub mod http;
 #[cfg(feature = "industrial")]
 mod industrial;
+pub mod inspect;
 pub mod launch;
 pub mod scene;
 mod service;
@@ -36,5 +37,6 @@ pub use frame::Frame;
 pub use scene::Scene;
 pub use service::{
     is_industrial, is_practice_camera, BeltDrive, CameraSource, Sighting, VisionService,
-    BELT_PRACTICE_JOB, PRACTICE_JOB, SIM_BELT_CAMERA, SIM_CAMERA, SIM_SHAPES_CAMERA,
+    BELT_PRACTICE_JOB, CHECKS_PRACTICE_JOB, PRACTICE_JOB, SIM_BELT_CAMERA, SIM_CAMERA,
+    SIM_CHECKS_CAMERA, SIM_SHAPES_CAMERA,
 };

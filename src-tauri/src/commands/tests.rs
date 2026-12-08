@@ -821,13 +821,23 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert_eq!(unpacked["name"], "Renamed");
 
     // ── vision: the practice camera needs no hardware ──
-    let practice = shell.ok("vision_practice", json!({ "belt": false }));
+    let practice = shell.ok("vision_practice", json!({ "belt": false, "checks": false }));
     assert!(
         practice["belt"].is_null(),
         "the practice table stands still"
     );
-    let belt = shell.ok("vision_practice", json!({ "belt": true }));
+    let belt = shell.ok("vision_practice", json!({ "belt": true, "checks": false }));
     assert_eq!(belt["belt"]["velocity"][0], 30.0);
+    let checks = shell.ok("vision_practice", json!({ "belt": false, "checks": true }));
+    assert_eq!(checks["camera"], "sim:checks");
+    let checked = shell.ok("vision_detect", json!({ "job": checks["id"] }));
+    let failed = checked["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["pass"] == false)
+        .count();
+    assert_eq!(failed, 5, "{checked}");
     // Half a second of a debug build's slow practice pictures may not follow a part long
     // enough: a measurement, or a plain "invalid" saying why (the measuring is tested in
     // deltax-vision).

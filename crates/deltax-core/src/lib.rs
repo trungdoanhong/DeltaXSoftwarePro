@@ -2024,6 +2024,13 @@ impl Engine {
         self.vision.practice(belt)
     }
 
+    /// Make the ready-made job on the checking practice camera: a good plate taught with
+    /// four checks, the camera calibrated.
+    pub fn vision_practice_checks(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_checks()
+    }
+
     // ───────────────────────────── project ─────────────────────────────
 
     pub fn project_info(&self) -> ProjectInfo {

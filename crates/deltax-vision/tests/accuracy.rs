@@ -134,6 +134,7 @@ fn parts_are_found_where_they_are() {
             Shape::Disc(d) => (d, d),
             Shape::Bar(l, w) => (l, w),
             Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => (l, w),
+            Shape::Plate(p) => (p.length, p.width),
         };
         let size_off = (found.length_mm.unwrap() - length)
             .abs()

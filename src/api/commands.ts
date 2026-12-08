@@ -294,7 +294,8 @@ export interface Api {
   /** What a program's `detect` gets: parts that may be picked, in pick order, robot mm. */
   visionDetect(job: string): Promise<Detection>;
   /** The ready-made practice job; with `belt`, on the practice belt. */
-  visionPractice(belt?: boolean): Promise<VisionJob>;
+  /** The ready-made practice job: on the practice table, on the belt, or checking plates. */
+  visionPractice(belt?: boolean, checks?: boolean): Promise<VisionJob>;
   /** Find a printed chessboard in a picture of the camera. Saves nothing. */
   visionFindBoard(camera: string, spec: BoardSpec): Promise<BoardCalibration>;
   /** Show a chessboard on the practice cameras instead of parts. */
@@ -512,7 +513,8 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   visionFrame: (job, options) => invoke("vision_frame", { job, options: options ?? null }),
   visionTeach: (job, sample) => invoke("vision_teach", { job, sample }),
   visionDetect: (job) => invoke("vision_detect", { job }),
-  visionPractice: (belt) => invoke("vision_practice", { belt: belt ?? false }),
+  visionPractice: (belt, checks) =>
+    invoke("vision_practice", { belt: belt ?? false, checks: checks ?? false }),
   visionFindBoard: (camera, spec) => invoke("vision_find_board", { camera, spec }),
   visionPracticeBoard: (on) => invoke("vision_practice_board", { on }),
   visionMeasureBelt: (job, seconds) => invoke("vision_measure_belt", { job, seconds: seconds ?? null }),

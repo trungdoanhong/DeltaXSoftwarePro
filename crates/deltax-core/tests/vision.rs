@@ -279,3 +279,64 @@ async fn vision_follows_the_project_and_ai_needs_permission_to_change_it() {
     assert!(proposal.found >= 1);
     engine.shutdown().await;
 }
+
+const SORT_CHECKED: &str = r#"
+#SafeZ = -340
+#PartZ = -380
+G28
+detect("Checks practice")
+#Good = 0
+#Rejected = 0
+FOR #i = 0 TO (#VisionLists.Plates.Count - 1)
+    readDetection("Plates", #i, "P")
+    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ]
+    IF #VisionItems.P.Pass == 1
+        #Good = #Good + 1
+    ELSE
+        #Rejected = #Rejected + 1
+        #Why = #VisionItems.P.Failed
+    ENDIF
+    #Length = #VisionItems.P.Checks.Length
+ENDFOR
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_sorts_the_plates_that_fail_their_checks() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    let checked = engine.gscript_validate(SORT_CHECKED);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    engine
+        .vision_practice_checks(CommandOrigin::Manual)
+        .expect("checks practice job");
+    let (_sim, id) = fast_robot(&engine, "delta-x-3").await;
+    let program = engine
+        .create_program(
+            "sort",
+            Some(SORT_CHECKED.to_string()),
+            CommandOrigin::Manual,
+        )
+        .expect("program saved");
+    engine
+        .run_program(
+            &program.id,
+            RunOptions {
+                default_device: Some(id.clone()),
+                from_line: None,
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("program starts");
+    let ended = finished(&engine, &program.id).await;
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    assert_eq!(number(&engine, "Good"), 4.0);
+    assert_eq!(number(&engine, "Rejected"), 5.0);
+    let length = number(&engine, "Length");
+    assert!((35.0..41.0).contains(&length), "{length}");
+    let why = engine.get_var("Why").expect("a reason").value;
+    assert!(
+        matches!(&why, VarValue::Text(t) if !t.is_empty()),
+        "{why:?}"
+    );
+    engine.shutdown().await;
+}

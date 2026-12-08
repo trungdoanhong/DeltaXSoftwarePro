@@ -34,11 +34,15 @@ pub const SIM_CAMERA: &str = "sim";
 pub const SIM_BELT_CAMERA: &str = "sim:belt";
 /// Id of the practice camera over parts the colour of the table (to find by their shape).
 pub const SIM_SHAPES_CAMERA: &str = "sim:shapes";
+/// The practice camera over plates to check, good and bad.
+pub const SIM_CHECKS_CAMERA: &str = "sim:checks";
 const FILE: &str = "vision.json";
 /// Name of the job [`VisionService::practice`] makes.
 pub const PRACTICE_JOB: &str = "Practice";
 /// Name of the job [`VisionService::practice`] makes for the practice belt.
 pub const BELT_PRACTICE_JOB: &str = "Belt practice";
+/// The job made by "Try checking parts": plates checked on the checking practice camera.
+pub const CHECKS_PRACTICE_JOB: &str = "Checks practice";
 
 /// True for the ids of industrial cameras (GigE Vision, USB3 Vision).
 pub fn is_industrial(camera: &str) -> bool {
@@ -47,7 +51,10 @@ pub fn is_industrial(camera: &str) -> bool {
 
 /// True for the cameras the app draws itself.
 pub fn is_practice_camera(camera: &str) -> bool {
-    camera == SIM_CAMERA || camera == SIM_BELT_CAMERA || camera == SIM_SHAPES_CAMERA
+    camera == SIM_CAMERA
+        || camera == SIM_BELT_CAMERA
+        || camera == SIM_SHAPES_CAMERA
+        || camera == SIM_CHECKS_CAMERA
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -95,6 +102,8 @@ pub struct VisionService {
     scene: Scene,
     /// The table of the shapes practice camera.
     shapes: Scene,
+    /// The table of the checking practice camera.
+    checks: Scene,
     /// When the practice belt started.
     belt_started: tokio::time::Instant,
     belt_drive: Mutex<Option<BeltDrive>>,
@@ -129,6 +138,7 @@ impl VisionService {
             inner: Mutex::new(Inner::default()),
             scene: Scene::new(),
             shapes: Scene::shapes(),
+            checks: Scene::checks(),
             belt_started: tokio::time::Instant::now(),
             belt_drive: Mutex::new(None),
             practice_board: std::sync::atomic::AtomicBool::new(false),
@@ -169,6 +179,11 @@ impl VisionService {
     /// What the shapes practice camera shows.
     pub fn shapes_scene(&self) -> &Scene {
         &self.shapes
+    }
+
+    /// What the checking practice camera shows.
+    pub fn checks_scene(&self) -> &Scene {
+        &self.checks
     }
 
     /// The parts on the practice belt at `at` (tests compare where a robot picks with this).
@@ -428,6 +443,12 @@ impl VisionService {
                 kind: CameraKind::Simulated,
                 ..CameraInfo::default()
             },
+            CameraInfo {
+                id: SIM_CHECKS_CAMERA.to_string(),
+                name: "Practice checks".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
         ];
         cameras.extend(
             self.virtual_cameras
@@ -629,6 +650,7 @@ impl VisionService {
                 return Err(Error::invalid("Every part needs its own number above 0."));
             }
             seen.push(part.id);
+            crate::inspect::validate(part)?;
             match (part.finder, job.detector.is_some()) {
                 (Finder::External { class }, true) => {
                     if part.enabled && classes.contains(&class) {
@@ -1157,6 +1179,127 @@ impl VisionService {
         self.save_job(job)
     }
 
+    /// A job on the checking practice camera, made the way a user would: a good plate taught
+    /// by its outline, with its length, its hole, its mark and its surface checked, and the
+    /// camera calibrated. Every bad plate then fails, every good one passes.
+    pub fn practice_checks(&self) -> Result<VisionJob> {
+        let scene = &self.checks;
+        let frame = scene.render(None);
+        let mut job = VisionJob {
+            id: self
+                .job(CHECKS_PRACTICE_JOB)
+                .map(|j| j.id)
+                .unwrap_or_default(),
+            name: CHECKS_PRACTICE_JOB.to_string(),
+            camera: Some(SIM_CHECKS_CAMERA.to_string()),
+            image_size: Some([frame.width, frame.height]),
+            output: JobOutput {
+                list: "Plates".to_string(),
+                ..JobOutput::default()
+            },
+            ..VisionJob::default()
+        };
+        let good = *scene
+            .items
+            .iter()
+            .find(|i| i.kind == "Good")
+            .ok_or_else(|| Error::internal("the checking practice has no good plate"))?;
+        let [u, v] = scene.to_pixel(good.x, good.y);
+        let reach = good.shape.reach() / scene.mm_per_px + 8.0;
+        let sample = TeachBox {
+            x: (u - reach).round(),
+            y: (v - reach).round(),
+            width: (2.0 * reach).round(),
+            height: (2.0 * reach).round(),
+            by: Some(TeachBy::Shape),
+            ..Default::default()
+        };
+        let mut part = teach::propose(&frame, &job, sample.clone())?.part;
+        let model = part
+            .model
+            .as_ref()
+            .ok_or_else(|| Error::internal("the practice plate has no outline"))?;
+        // Sample pixels are frame pixels less the corner of the crop (kept whole: k = 1).
+        let k = model.pixel;
+        let crop = [sample.x - model.area.x * k, sample.y - model.area.y * k];
+        let at = |along: f64, across: f64| {
+            let (s, c) = good.angle.to_radians().sin_cos();
+            let [u, v] = scene.to_pixel(
+                good.x + along * c - across * s,
+                good.y + along * s + across * c,
+            );
+            [(u - crop[0]) / k, (v - crop[1]) / k]
+        };
+        let square = |along: f64, side: f64| {
+            let [x, y] = at(along, 0.0);
+            let h = side / 2.0 / scene.mm_per_px / k;
+            VisionRegion {
+                x: x - h,
+                y: y - h,
+                width: 2.0 * h,
+                height: 2.0 * h,
+            }
+        };
+        let check = |id, name: &str, kind, min, max| PartCheck {
+            id,
+            name: name.to_string(),
+            kind,
+            min,
+            max,
+            enabled: true,
+        };
+        let hole_at = crate::scene::Plate::HOLE_AT;
+        part.name = "Plate".to_string();
+        // A bad plate looks less like the good one: found anyway, to be checked.
+        part.finder = Finder::Shape { min_score: 0.6 };
+        part.checks = vec![
+            check(
+                1,
+                "Length",
+                CheckKind::Distance {
+                    from: at(-24.0, -7.0),
+                    to: at(24.0, -7.0),
+                },
+                Some(39.5),
+                Some(40.5),
+            ),
+            check(
+                2,
+                "Hole",
+                CheckKind::Circle {
+                    area: square(hole_at, 13.0),
+                    max_offset: Some(0.5),
+                },
+                Some(7.6),
+                Some(8.4),
+            ),
+            check(
+                3,
+                "Mark",
+                CheckKind::Present {
+                    area: square(-hole_at, 9.0),
+                },
+                Some(70.0),
+                None,
+            ),
+            check(
+                4,
+                "Surface",
+                CheckKind::Compare {
+                    area: None,
+                    threshold: 40.0,
+                },
+                None,
+                Some(0.3),
+            ),
+        ];
+        job.parts.push(part);
+        let mut calibration = scene.calibration();
+        calibration.updated_ms = Some(now_ms());
+        self.set_calibration(SIM_CHECKS_CAMERA, calibration)?;
+        self.save_job(job)
+    }
+
     fn shoot(&self, job: &str, tool: Option<[f64; 2]>) -> Result<(VisionJob, String, Arc<Shot>)> {
         let mut job = self.job(job)?;
         let camera = job
@@ -1211,6 +1354,9 @@ impl VisionService {
         }
         if camera == SIM_SHAPES_CAMERA {
             return Ok(self.shapes.render(tool));
+        }
+        if camera == SIM_CHECKS_CAMERA {
+            return Ok(self.checks.render(tool));
         }
         if camera == SIM_BELT_CAMERA {
             return Ok(belt::render(&self.scene, self.belt_run(at), tool));
@@ -1708,6 +1854,28 @@ mod tests {
         let again = vision.practice(false).unwrap();
         assert_eq!(again.id, made.id);
         assert_eq!(vision.state().jobs.len(), 1);
+    }
+
+    #[test]
+    fn the_checking_practice_passes_the_good_plates_and_fails_the_bad_ones() {
+        let vision = VisionService::new();
+        let made = vision.practice_checks().unwrap();
+        assert_eq!(made.parts[0].checks.len(), 4);
+        let detection = vision.detect(CHECKS_PRACTICE_JOB, None).unwrap();
+        assert_eq!(detection.list, "Plates");
+        let passed = detection
+            .parts
+            .iter()
+            .filter(|p| p.pass == Some(true))
+            .count();
+        let failed = detection
+            .parts
+            .iter()
+            .filter(|p| p.pass == Some(false))
+            .count();
+        assert_eq!((passed, failed), (4, 5), "{:#?}", detection.parts);
+        let again = vision.practice_checks().unwrap();
+        assert_eq!(again.id, made.id);
     }
 
     #[test]

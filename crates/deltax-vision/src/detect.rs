@@ -9,6 +9,7 @@
 
 use crate::calib::Mapping;
 use crate::frame::{hsv, hue_distance, luma, Frame};
+use crate::inspect;
 use crate::shape;
 use deltax_contract::{Finder, FoundPart, PartShape, Unclear, VisionJob, VisionPart, VisionRegion};
 
@@ -303,12 +304,34 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
     // Each find with whether its part was taught by colour.
     let mut found: Vec<(FoundPart, bool)> = Vec::new();
     let own = |p: &&VisionPart| p.enabled && !matches!(p.finder, Finder::External { .. });
+    // The picture in grey, for the checks of parts found by their shape: made once.
+    let mut picture: Option<shape::Gray> = None;
     for part in job.parts.iter().filter(own) {
         // A colour or an outline says more than brightness alone.
         let by_color = matches!(part.finder, Finder::Color { .. } | Finder::Shape { .. });
         let candidates = match part.finder {
-            Finder::Shape { min_score } => find_shape(frame, part, window, scale, min_score),
-            _ => find_part(frame, part, window, scale, mapping),
+            Finder::Shape { min_score } => {
+                let checks = inspect::Inspector::new(part).map(|inspector| {
+                    let picture =
+                        picture.get_or_insert_with(|| shape::Gray::of(frame, Window::whole(frame)));
+                    Checks {
+                        inspector,
+                        picture,
+                        mapping,
+                    }
+                });
+                find_shape(frame, part, window, scale, min_score, checks)
+            }
+            _ => {
+                let mut parts = find_part(frame, part, window, scale, mapping);
+                if part.checks.iter().any(|c| c.enabled) {
+                    for p in parts.iter_mut().filter(|p| p.unclear.is_none()) {
+                        let results = inspect::check_size(part, p, mapping);
+                        inspect::passed(p, results);
+                    }
+                }
+                parts
+            }
         };
         for candidate in candidates {
             // Two parts may claim the same blob: the better fit keeps it.
@@ -345,14 +368,24 @@ fn better(a: &(FoundPart, bool), b: &(FoundPart, bool)) -> bool {
     }
 }
 
-/// The parts like `part` (found by its outline) inside `window`. A part whose outline runs
-/// out of the window is unclear: what is outside was not seen.
+/// What checking the parts of a kind found by their shape needs.
+pub struct Checks<'a> {
+    pub inspector: inspect::Inspector<'a>,
+    /// The frame in grey.
+    pub picture: &'a shape::Gray,
+    pub mapping: Option<&'a Mapping>,
+}
+
+/// The parts like `part` (found by its outline) inside `window`, each checked when `checks`
+/// is given. A part whose outline runs out of the window is unclear: what is outside was
+/// not seen, so it is not checked either.
 pub fn find_shape(
     frame: &Frame,
     part: &VisionPart,
     window: Window,
     scale: f64,
     min_score: f64,
+    checks: Option<Checks>,
 ) -> Vec<FoundPart> {
     let Some(model) = &part.model else {
         return Vec::new();
@@ -367,7 +400,7 @@ pub fn find_shape(
         .into_iter()
         .map(|m| {
             let pick = prepared.pick_at(&m);
-            FoundPart {
+            let mut found = FoundPart {
                 part: part.id,
                 name: part.name.clone(),
                 u: pick.map_or(m.u, |p| p[0]),
@@ -380,7 +413,15 @@ pub fn find_shape(
                 score: m.score,
                 unclear: m.cut.then_some(Unclear::AtEdge),
                 ..FoundPart::default()
+            };
+            if let (Some(checks), false) = (&checks, m.cut) {
+                let pose = inspect::Pose::new(&m, model, scale);
+                let results = checks
+                    .inspector
+                    .check_shape(checks.picture, &pose, checks.mapping);
+                inspect::passed(&mut found, results);
             }
+            found
         })
         .collect()
 }
@@ -545,6 +586,7 @@ mod tests {
             taught_at: None,
             enabled: true,
             model: None,
+            checks: Vec::new(),
         }
     }
 

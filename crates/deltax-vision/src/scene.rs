@@ -22,6 +22,41 @@ pub enum Shape {
     /// A plate, long side and short side, mm, with a round hole of the given diameter
     /// halfway from its centre to its front end.
     Tab(f64, f64, f64),
+    /// A plate to check, good or with something wrong.
+    Plate(Plate),
+}
+
+/// A plate of the checking practice: a hole `HOLE_AT` mm in front of its centre, a dark
+/// printed mark as far behind it, one back corner cut off; a bad one misses something or
+/// has a scratch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plate {
+    /// Long side and short side, mm.
+    pub length: f64,
+    pub width: f64,
+    /// Diameter of the hole, mm; 0: none.
+    pub hole: f64,
+    /// The printed mark is there.
+    pub mark: bool,
+    /// A scratch runs across it.
+    pub scratch: bool,
+}
+
+impl Plate {
+    /// A good plate: 40 × 24 mm, an 8 mm hole, its mark.
+    pub const GOOD: Plate = Plate {
+        length: 40.0,
+        width: 24.0,
+        hole: 8.0,
+        mark: true,
+        scratch: false,
+    };
+    /// Side of the square printed mark, mm.
+    pub const MARK: f64 = 7.0;
+    /// How far the hole is in front of the centre, and the mark behind it, mm.
+    pub const HOLE_AT: f64 = 10.0;
+    /// How much of the back left corner is cut off, mm along each side.
+    pub const CORNER: f64 = 6.0;
 }
 
 impl Shape {
@@ -52,7 +87,51 @@ impl Shape {
                 let rim = (along - l / 4.0).hypot(across) - hole / 2.0;
                 (rim >= 0.0).then_some(plate.min(rim))
             }
+            Shape::Plate(p) => {
+                let (l, w) = (p.length, p.width);
+                let mut plate = rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0)?;
+                // The cut corner: what is left of the line from 6 mm along the back side to
+                // 6 mm along the left side.
+                let cut = ((along + l / 2.0) + (w / 2.0 - across) - Plate::CORNER)
+                    / std::f64::consts::SQRT_2;
+                if cut < 0.0 {
+                    return None;
+                }
+                plate = plate.min(cut);
+                if p.hole <= 0.0 {
+                    return Some(plate);
+                }
+                let rim = (along - Plate::HOLE_AT).hypot(across) - p.hole / 2.0;
+                (rim >= 0.0).then_some(plate.min(rim))
+            }
         }
+    }
+
+    /// What colour the shape shows at a point (`along` its direction and `across` it, mm
+    /// from its centre), drawn in `color`; `None` outside it.
+    pub fn look(&self, along: f64, across: f64, color: [u8; 3]) -> Option<[u8; 3]> {
+        let depth = self.depth(along, across)?;
+        let base = self.color_at(color, depth);
+        let Shape::Plate(p) = self else {
+            return Some(base);
+        };
+        let dark = |k: f64| color.map(|c| (c as f64 * k) as u8);
+        let half = Plate::MARK / 2.0;
+        if p.mark && (along + Plate::HOLE_AT).abs() <= half && across.abs() <= half {
+            return Some(dark(0.32));
+        }
+        if p.scratch {
+            // From near one long side to near the other, between the mark and the hole.
+            let (a, b) = ([-1.5, -p.width / 2.0 + 3.0], [5.0, p.width / 2.0 - 3.0]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let t = (((along - a[0]) * dx + (across - a[1]) * dy) / (dx * dx + dy * dy))
+                .clamp(0.0, 1.0);
+            let off = (along - a[0] - t * dx).hypot(across - a[1] - t * dy);
+            if off <= 0.3 {
+                return Some(dark(0.5));
+            }
+        }
+        Some(base)
     }
 
     /// Farthest any of it is from its centre, mm.
@@ -62,6 +141,7 @@ impl Shape {
             Shape::Bar(l, w) | Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => {
                 (l / 2.0).hypot(w / 2.0)
             }
+            Shape::Plate(p) => (p.length / 2.0).hypot(p.width / 2.0),
         }
     }
 
@@ -70,7 +150,7 @@ impl Shape {
     /// the table.
     pub fn color_at(&self, color: [u8; 3], depth: f64) -> [u8; 3] {
         match self {
-            Shape::Bracket(..) | Shape::Tab(..) if depth < RIM_MM => {
+            Shape::Bracket(..) | Shape::Tab(..) | Shape::Plate(..) if depth < RIM_MM => {
                 color.map(|c| (c as f64 * 0.62) as u8)
             }
             _ => color,
@@ -125,6 +205,8 @@ const TABLE: [u8; 3] = [58, 60, 64];
 /// The table of the shapes practice, and its parts: 6 grey levels apart.
 const LIGHT_TABLE: [u8; 3] = [150, 152, 155];
 const SHEET: [u8; 3] = [156, 158, 161];
+/// The plates of the checking practice: light metal on the dark table.
+const METAL: [u8; 3] = [184, 186, 182];
 const TOOL: [u8; 3] = [250, 204, 21];
 
 impl Default for Scene {
@@ -223,6 +305,66 @@ impl Scene {
         let mut scene = Self {
             items,
             table_color: LIGHT_TABLE,
+            ..Self::new()
+        };
+        scene.draw();
+        scene
+    }
+
+    /// The practice camera over plates to check, nine of them, turned every way: four
+    /// good ones, and one each without its hole, with a small hole, too short, scratched,
+    /// without its mark. To practise checking parts.
+    pub fn checks() -> Self {
+        let item = |kind, plate, x, y, angle| SceneItem {
+            kind,
+            shape: Shape::Plate(plate),
+            x,
+            y,
+            angle,
+            color: METAL,
+            touching: false,
+        };
+        let good = Plate::GOOD;
+        let items = vec![
+            item("Good", good, -60.0, 45.0, 0.0),
+            item("Good", good, 0.0, 45.0, 140.0),
+            item("Good", good, 60.0, 45.0, -30.0),
+            item("Good", good, 0.0, 0.0, 95.0),
+            item("No hole", Plate { hole: 0.0, ..good }, -60.0, 0.0, 20.0),
+            item("Small hole", Plate { hole: 6.5, ..good }, 60.0, 0.0, -110.0),
+            item(
+                "Short",
+                Plate {
+                    length: 36.0,
+                    ..good
+                },
+                -60.0,
+                -45.0,
+                200.0,
+            ),
+            item(
+                "Scratched",
+                Plate {
+                    scratch: true,
+                    ..good
+                },
+                0.0,
+                -45.0,
+                60.0,
+            ),
+            item(
+                "No mark",
+                Plate {
+                    mark: false,
+                    ..good
+                },
+                60.0,
+                -45.0,
+                -15.0,
+            ),
+        ];
+        let mut scene = Self {
+            items,
             ..Self::new()
         };
         scene.draw();
@@ -351,8 +493,8 @@ impl Scene {
         for item in items {
             let (c, s) = (item.angle.to_radians().cos(), item.angle.to_radians().sin());
             self.paint(frame, item.x, item.y, item.shape.reach(), |dx, dy| {
-                let depth = item.shape.depth(dx * c + dy * s, -dx * s + dy * c)?;
-                Some(item.shape.color_at(item.color, depth))
+                item.shape
+                    .look(dx * c + dy * s, -dx * s + dy * c, item.color)
             });
         }
     }

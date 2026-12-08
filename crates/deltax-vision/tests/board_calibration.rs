@@ -296,6 +296,7 @@ fn parts_far_from_a_tilted_camera_keep_their_size_in_mm() {
         taught_at: None,
         enabled: true,
         model: None,
+        checks: Vec::new(),
     };
     // Taught in pixels on the near disc.
     let near = cam.pixel(centres[0]);

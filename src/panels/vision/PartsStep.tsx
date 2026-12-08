@@ -9,6 +9,7 @@ import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
 import { DetectorSamples, DetectorSettings, DetectorStatus, DetectorTypes, DetectorWhere, MethodSwitch } from "./DetectorSection";
+import { ChecksSection } from "./ChecksSection";
 import { CommitNumber, CommitText } from "./fields";
 import { detectorFor, detectorTypes, needsTeachingAgain, partSize, reteach } from "./model";
 
@@ -200,6 +201,16 @@ export function PartsStep(props: Props) {
                   </>
                 )}
               </Collapsible>
+              {part.finder.kind === "external" ? null : (
+                <ChecksSection
+                  jobId={job.id}
+                  part={part}
+                  list={job.output.list}
+                  found={frame?.found ?? []}
+                  calibrated={scale !== null}
+                  onChange={(checks) => change(part.id, { checks })}
+                />
+              )}
             </li>
           );
         })}
