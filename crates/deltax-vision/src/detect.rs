@@ -745,6 +745,7 @@ mod tests {
             model: None,
             checks: Vec::new(),
             font: None,
+            kinds: None,
         }
     }
 

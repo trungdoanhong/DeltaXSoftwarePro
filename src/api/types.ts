@@ -1255,6 +1255,33 @@ export interface VisionPart {
   checks?: PartCheck[];
   /** The characters taught for a part found as text. */
   font?: TextFont | null;
+  /** Kinds that look alike, all found as this part, told apart by examples named on the picture. */
+  kinds?: PartKinds | null;
+}
+
+/** The kinds a part is sorted into, learned in the app from named examples. */
+export interface PartKinds {
+  names: string[];
+  samples: KindSample[];
+  /** Null until trained after the last change: parts then get no kind. */
+  trained?: KindModel | null;
+  /** The share of the nearest examples that must agree, 0.5–1; below it the part is unclear. */
+  minAgree: number;
+}
+
+export interface KindSample {
+  kind: string;
+  features: number[];
+}
+
+export interface KindModel {
+  mean: number[];
+  scale: number[];
+  usual: number;
+  /** The share of the examples the others put in another kind, each left out in turn. */
+  error: number;
+  samples: number;
+  trainedMs: number;
 }
 
 /** The characters a text part knows. */
@@ -1507,7 +1534,7 @@ export type PictureTrigger =
   | { kind: "travel"; mm: number }
   | { kind: "line"; line: number; falling?: boolean; strobe?: number | null };
 
-export type Unclear = "tooBig" | "atEdge" | "covered" | "outOfReach" | "tilted";
+export type Unclear = "tooBig" | "atEdge" | "covered" | "outOfReach" | "tilted" | "kind";
 
 export interface FoundPart {
   part: number;
@@ -1555,6 +1582,9 @@ export interface FoundPart {
   code?: CodeKind | null;
   /** The code's corners as read, frame pixels: top left, top right, bottom right, bottom left. */
   corners?: [[number, number], [number, number], [number, number], [number, number]] | null;
+  /** The kind it was sorted into, and the share of the nearest examples that agreed. */
+  kind?: string | null;
+  kindScore?: number | null;
 }
 
 export interface FrameOptions {

@@ -71,6 +71,8 @@ const RIGHT_VIEW: ([f64; 2], f64) = ([75.0, -5.0], -1.5);
 /// A robot at a Z this far from the one an arm camera was calibrated at gives no positions:
 /// the camera sees the table bigger or smaller.
 pub const ARM_Z_TOLERANCE: f64 = 0.5;
+/// The practice camera over look-alike brass discs, laid out anew on request.
+pub const SIM_KINDS_CAMERA: &str = "sim:kinds";
 /// The most cameras a job adds to its own.
 pub const MAX_MORE_CAMERAS: usize = 3;
 const FILE: &str = "vision.json";
@@ -94,6 +96,10 @@ pub const BIN_PRACTICE_JOB: &str = "Bin practice";
 /// camera on the arm, and by two cameras side by side.
 pub const ARM_PRACTICE_JOB: &str = "Arm practice";
 pub const WIDE_PRACTICE_JOB: &str = "Two cameras practice";
+/// The job made by "Try telling look-alike parts apart".
+pub const KINDS_PRACTICE_JOB: &str = "Kinds practice";
+/// The most kinds a part is sorted into.
+pub const MAX_KINDS: usize = 12;
 
 /// True for depth cameras: the practice bin, a 16-bit depth picture file (`depth:<path>`)
 /// and a 3D camera's own program answering the Delta X 3D API (`3d:<address>`).
@@ -155,6 +161,7 @@ pub fn is_practice_camera(camera: &str) -> bool {
         || camera == SIM_ARM_CAMERA
         || camera == SIM_LEFT_CAMERA
         || camera == SIM_RIGHT_CAMERA
+        || camera == SIM_KINDS_CAMERA
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -228,6 +235,8 @@ pub struct VisionService {
     wide: Scene,
     /// Where a robot stands, for cameras on the arm (set by the engine).
     robot_at: Mutex<Option<RobotAt>>,
+    /// The look-alike discs as they lie now: which layout, and its scene.
+    kinds_layout: Mutex<(u64, Arc<Scene>)>,
     /// The practice bin, emptied as a program picks from it.
     pile: Mutex<bin::Pile>,
     /// When the practice belt started.
@@ -276,6 +285,7 @@ impl VisionService {
             clear: Scene::clear(),
             wide: Scene::wide(),
             robot_at: Mutex::new(None),
+            kinds_layout: Mutex::new((0, Arc::new(Scene::kinds(0)))),
             pile: Mutex::new(bin::Pile::practice()),
             belt_started: tokio::time::Instant::now(),
             belt_drive: Mutex::new(None),
@@ -361,6 +371,20 @@ impl VisionService {
             Some(at) => at(robot),
             None => Err(Error::new(ErrorCode::NotFound, "No robot is connected.")),
         }
+    }
+
+    /// The look-alike discs as the practice camera sees them now.
+    pub fn kinds_scene(&self) -> Arc<Scene> {
+        self.kinds_layout.lock().1.clone()
+    }
+
+    /// Lay the look-alike discs out anew (another layout, a new picture to try the kinds
+    /// on); answers which layout lies now.
+    pub fn next_practice_layout(&self) -> u64 {
+        let mut now = self.kinds_layout.lock();
+        let next = now.0 + 1;
+        *now = (next, Arc::new(Scene::kinds(next)));
+        next
     }
 
     /// The wide practice table.
@@ -681,6 +705,12 @@ impl VisionService {
                 ..CameraInfo::default()
             },
             CameraInfo {
+                id: SIM_KINDS_CAMERA.to_string(),
+                name: "Practice look-alikes".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
+            CameraInfo {
                 id: SIM_LEFT_CAMERA.to_string(),
                 name: "Practice wide, left".to_string(),
                 kind: CameraKind::Simulated,
@@ -904,6 +934,7 @@ impl VisionService {
             }
             seen.push(part.id);
             crate::inspect::validate(part)?;
+            check_kinds(part)?;
             match (part.finder.clone(), job.detector.is_some()) {
                 (Finder::External { class }, true) => {
                     if part.enabled && classes.contains(&class) {
@@ -1360,6 +1391,103 @@ impl VisionService {
         {
             *kept = Some(look);
         }
+        self.save_job(found)
+    }
+
+    /// Name the part of kind `part` found at `at` (frame pixels of the picture the user is
+    /// looking at) as an example of `kind` (a new kind is added to the part's kinds). The
+    /// kinds are to be trained again.
+    pub fn add_kind_example(
+        &self,
+        job: &str,
+        part: u32,
+        kind: &str,
+        at: [f64; 2],
+    ) -> Result<VisionJob> {
+        let kind = kind.trim();
+        if kind.is_empty() {
+            return Err(Error::invalid("Give the kind a name."));
+        }
+        let mut found = self.job(job)?;
+        let seen = found
+            .camera
+            .as_ref()
+            .and_then(|camera| self.last.lock().get(camera).cloned());
+        let shot = match seen {
+            Some(shot) => shot,
+            None => self.shoot(job, None)?.2,
+        };
+        let index = found
+            .parts
+            .iter()
+            .position(|p| p.id == part)
+            .ok_or_else(|| {
+                Error::not_found(format!("part {part} of vision job \"{}\"", found.name))
+            })?;
+        // The parts as found, before any kind is given them.
+        let mut plain = found.clone();
+        for p in &mut plain.parts {
+            p.kinds = None;
+        }
+        let (parts, _) = self.locate(&shot, &plain, None, false)?;
+        let target = &found.parts[index];
+        let reach = |f: &FoundPart| f.width.max(f.length) / 2.0 + 8.0;
+        let picked = parts
+            .iter()
+            .filter(|f| f.part == part && f.unclear.is_none())
+            .map(|f| (f, (f.u - at[0]).hypot(f.v - at[1])))
+            .filter(|(f, d)| *d <= reach(f))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(f, _)| f)
+            .ok_or_else(|| {
+                Error::invalid(format!(
+                    "No \"{}\" was found whole there: click the middle of one found on the picture.",
+                    target.name
+                ))
+            })?;
+        let (centre, radius) = kind_circle(picked);
+        let kinds = found.parts[index]
+            .kinds
+            .get_or_insert_with(PartKinds::default);
+        let name = match kinds.names.iter().find(|n| n.eq_ignore_ascii_case(kind)) {
+            Some(name) => name.clone(),
+            None if kinds.names.len() >= MAX_KINDS => {
+                return Err(Error::invalid(format!(
+                    "A part is sorted into at most {MAX_KINDS} kinds."
+                )))
+            }
+            None => {
+                kinds.names.push(kind.to_string());
+                kind.to_string()
+            }
+        };
+        if kinds.min_agree == 0.0 {
+            kinds.min_agree = 0.66;
+        }
+        kinds
+            .samples
+            .push(crate::kinds::example(&name, &shot.frame, centre, radius));
+        kinds.trained = None;
+        self.save_job(found)
+    }
+
+    /// Measure the examples of the kinds of `part` against each other (training): from then
+    /// on the parts found are given their kind. The result says the share of examples the
+    /// others put in another kind.
+    pub fn train_kinds(&self, job: &str, part: u32) -> Result<VisionJob> {
+        let mut found = self.job(job)?;
+        let target = found
+            .parts
+            .iter_mut()
+            .find(|p| p.id == part)
+            .ok_or_else(|| Error::not_found(format!("part {part} of vision job \"{job}\"")))?;
+        let name = target.name.clone();
+        let kinds = target.kinds.as_mut().ok_or_else(|| {
+            Error::invalid(format!(
+                "Part \"{name}\" has no kinds yet: name examples on the picture first."
+            ))
+        })?;
+        kinds.trained = Some(crate::kinds::train(kinds, now_ms()).map_err(Error::invalid)?);
         self.save_job(found)
     }
 
@@ -2160,6 +2288,89 @@ impl VisionService {
         Ok(glossy)
     }
 
+    /// The look-alike practice: brass discs of one size and colour found by their colour,
+    /// sorted into five kinds by their marks from examples named on two layouts, trained;
+    /// the practice camera then shows a layout not used for the examples.
+    pub fn practice_kinds(&self) -> Result<VisionJob> {
+        let first = Scene::kinds(0);
+        let frame = first.render(None);
+        let mut job = VisionJob {
+            id: self
+                .job(KINDS_PRACTICE_JOB)
+                .map(|j| j.id)
+                .unwrap_or_default(),
+            name: KINDS_PRACTICE_JOB.to_string(),
+            camera: Some(SIM_KINDS_CAMERA.to_string()),
+            image_size: Some([frame.width, frame.height]),
+            output: JobOutput {
+                list: "Kinds".to_string(),
+                ..JobOutput::default()
+            },
+            ..VisionJob::default()
+        };
+        // Taught on a disc with a ring: its colour, mark and all.
+        let ring = first
+            .items
+            .iter()
+            .find(|i| i.shape == crate::scene::Shape::Look(crate::scene::Look::Ring))
+            .ok_or_else(|| Error::internal("the practice has no ring"))?;
+        let reach = ring.shape.reach() / first.mm_per_px + 6.0;
+        let [u, v] = first.to_pixel(ring.x, ring.y);
+        let sample = TeachBox {
+            x: u - reach,
+            y: v - reach,
+            width: 2.0 * reach,
+            height: 2.0 * reach,
+            ..Default::default()
+        };
+        let mut part = teach::propose(&frame, &job, sample)?.part;
+        part.name = "Brass disc".to_string();
+        job.parts.push(part);
+        let mut kinds = PartKinds {
+            names: crate::scene::Look::TAUGHT
+                .iter()
+                .map(|l| l.name().to_string())
+                .collect(),
+            min_agree: 0.66,
+            ..PartKinds::default()
+        };
+        for layout in [0, 1] {
+            let scene = Scene::kinds(layout);
+            let frame = scene.render(None);
+            for f in detect::find(&frame, &job, None) {
+                if f.unclear.is_some() {
+                    continue;
+                }
+                let Some(item) = scene.items.iter().min_by(|a, b| {
+                    let d = |i: &crate::scene::SceneItem| {
+                        let [x, y] = scene.to_pixel(i.x, i.y);
+                        (x - f.u).hypot(y - f.v)
+                    };
+                    d(a).total_cmp(&d(b))
+                }) else {
+                    continue;
+                };
+                let (centre, radius) = kind_circle(&f);
+                kinds
+                    .samples
+                    .push(crate::kinds::example(item.kind, &frame, centre, radius));
+            }
+        }
+        kinds.trained = Some(crate::kinds::train(&kinds, now_ms()).map_err(Error::invalid)?);
+        job.parts[0].kinds = Some(kinds);
+        let mut calibration = first.calibration();
+        calibration.updated_ms = Some(now_ms());
+        self.set_calibration(SIM_KINDS_CAMERA, calibration)?;
+        // New pictures: a layout the examples were not taken from.
+        {
+            let mut now = self.kinds_layout.lock();
+            if now.0 < 2 {
+                *now = (2, Arc::new(Scene::kinds(2)));
+            }
+        }
+        self.save_job(job)
+    }
+
     /// The practice of a wide table: one job for the camera on the arm (calibrated with the
     /// robot at [`PRACTICE_ARM_AT`]: its parts follow the robot wherever it takes the
     /// picture from), one for two cameras side by side (each calibrated, a part both see
@@ -2490,6 +2701,9 @@ impl VisionService {
         if camera == SIM_TEXT_CAMERA {
             return Ok(self.texts.render(tool));
         }
+        if camera == SIM_KINDS_CAMERA {
+            return Ok(self.kinds_scene().render(tool));
+        }
         if let Some(scene) = self.wide_view(camera, tool) {
             // The camera on the arm does not see the tool it rides with.
             let tool = if camera == SIM_ARM_CAMERA { None } else { tool };
@@ -2676,12 +2890,13 @@ impl VisionService {
             })?;
             return Ok((bin::find(depth, pick, fit, &job.parts), Vec::new()));
         }
-        let (found, ignored) = match &job.detector {
+        let (mut found, ignored) = match &job.detector {
             None => (detect::find(&shot.frame, job, fit), Vec::new()),
             Some(Detector::External(detector)) => {
                 self.ask_detector(shot, job, detector, for_program)?
             }
         };
+        sort_kinds(&shot.frame, job, &mut found);
         Ok((in_robot_mm(found, fit), ignored))
     }
 
@@ -2848,6 +3063,97 @@ fn same_part(a: &FoundPart, b: &FoundPart, loose: bool) -> bool {
         5.0
     };
     a.part == b.part && (ax - bx).hypot(ay - by) < near
+}
+
+/// A part's kinds: named once each, examples only of those kinds, the training kept only
+/// while the examples are those it was trained on.
+fn check_kinds(part: &mut VisionPart) -> Result<()> {
+    let Some(kinds) = &mut part.kinds else {
+        return Ok(());
+    };
+    if matches!(
+        part.finder,
+        Finder::Code { .. } | Finder::Text { .. } | Finder::Top
+    ) {
+        return Err(Error::invalid(format!(
+            "Part \"{}\" is a code, a line of text or a part in a bin: it is not sorted into kinds.",
+            part.name
+        )));
+    }
+    let mut names: Vec<String> = Vec::new();
+    for name in kinds.names.iter().map(|n| n.trim()) {
+        if !name.is_empty() && !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            names.push(name.to_string());
+        }
+    }
+    if names.len() > MAX_KINDS {
+        return Err(Error::invalid(format!(
+            "A part is sorted into at most {MAX_KINDS} kinds."
+        )));
+    }
+    let before = kinds.samples.len();
+    kinds.samples.retain_mut(|s| {
+        match names.iter().find(|n| n.eq_ignore_ascii_case(s.kind.trim())) {
+            Some(name) => {
+                s.kind = name.clone();
+                true
+            }
+            None => false,
+        }
+    });
+    let stale = kinds.trained.as_ref().is_some_and(|m| {
+        m.samples as usize != kinds.samples.len() || before != kinds.samples.len()
+    });
+    if stale {
+        kinds.trained = None;
+    }
+    kinds.min_agree = if kinds.min_agree.is_finite() {
+        kinds.min_agree.clamp(0.5, 1.0)
+    } else {
+        0.66
+    };
+    kinds.names = names;
+    if kinds.names.is_empty() {
+        part.kinds = None;
+    }
+    Ok(())
+}
+
+/// The middle of a part found and how far it reaches, frame pixels: what its kind is
+/// read from.
+fn kind_circle(f: &FoundPart) -> ([f64; 2], f64) {
+    (
+        f.box_centre.unwrap_or([f.u, f.v]),
+        f.width.max(f.length) / 2.0,
+    )
+}
+
+/// Sort the parts found into their kinds (parts with trained kinds only); a part whose kind
+/// is not sure is unclear.
+fn sort_kinds(frame: &Frame, job: &VisionJob, found: &mut [FoundPart]) {
+    for f in found.iter_mut().filter(|f| f.unclear.is_none()) {
+        let Some(kinds) = job
+            .parts
+            .iter()
+            .find(|p| p.id == f.part)
+            .and_then(|p| p.kinds.as_ref())
+        else {
+            continue;
+        };
+        let Some(model) = &kinds.trained else {
+            continue;
+        };
+        let (centre, radius) = kind_circle(f);
+        let features = crate::kinds::describe(frame, centre, radius);
+        let Some(verdict) = crate::kinds::classify(kinds, model, &features) else {
+            continue;
+        };
+        f.kind_score = Some(verdict.score);
+        if !verdict.known || verdict.score < kinds.min_agree {
+            f.unclear = Some(Unclear::Kind);
+        }
+        f.kind = Some(verdict.kind);
+    }
 }
 
 /// A job's other cameras: named once each, not its own camera, not too many, and only

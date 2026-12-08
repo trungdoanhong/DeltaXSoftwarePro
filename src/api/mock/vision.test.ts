@@ -26,6 +26,8 @@ import {
   SIM_LEFT_CAMERA,
   SIM_RIGHT_CAMERA,
   WIDE_PRACTICE_JOB,
+  KINDS_PRACTICE_JOB,
+  SIM_KINDS_CAMERA,
 } from "./vision";
 import { formatFits, formatNeeds, NEW_DETECTOR, partForType, suggestFormat } from "../../panels/vision/model";
 import { beltWay, fitCalibration } from "./vision/calib";
@@ -630,5 +632,40 @@ describe("mock vision slice", () => {
     const belt = await api.visionPractice(true);
     const refused = await rejection(api.visionSaveJob({ ...belt, moreCameras: [SIM_RIGHT_CAMERA] }));
     expect(refused.message).toMatch(/belt/);
+  });
+
+  it("sorts look-alike parts into kinds named on the picture, once trained", async () => {
+    const job = await api.visionPractice(false, false, false, false, false, false, false, true);
+    expect(job.name).toBe(KINDS_PRACTICE_JOB);
+    expect(job.camera).toBe(SIM_KINDS_CAMERA);
+    const kinds = job.parts[0].kinds!;
+    expect(kinds.names).toEqual(["Blank", "Dimple", "Ring", "Dot", "Slot"]);
+    expect(kinds.trained?.samples).toBe(24);
+    const seen = await api.visionDetect(job.id);
+    expect(seen.parts.length).toBeGreaterThan(0);
+    expect(seen.parts.every((p) => typeof p.kind === "string" && kinds.names.includes(p.kind))).toBe(true);
+    // An example named on the picture: training is asked again, and no kind is given till then.
+    const frame = await api.visionFrame(job.id);
+    const disc = frame.found.find((f) => f.part === job.parts[0].id && !f.unclear)!;
+    const named = await api.visionAddKindExample(job.id, job.parts[0].id, "Odd", [disc.u, disc.v]);
+    expect(named.parts[0].kinds?.names).toContain("Odd");
+    expect(named.parts[0].kinds?.trained).toBeNull();
+    expect((await api.visionDetect(job.id)).parts.every((p) => p.kind == null)).toBe(true);
+    expect((await rejection(api.visionTrainKinds(job.id, job.parts[0].id))).message).toMatch(/Odd/);
+    expect((await rejection(api.visionAddKindExample(job.id, job.parts[0].id, "Odd", [2, 2]))).message).toMatch(/click/);
+    // Kinds renamed and removed with their examples; codes are not sorted.
+    const renamed = await api.visionSaveJob({
+      ...named,
+      parts: named.parts.map((p, n) => (n === 0 ? { ...p, kinds: { ...p.kinds!, names: p.kinds!.names.filter((k) => k !== "Odd") } } : p)),
+    });
+    expect(renamed.parts[0].kinds?.samples.length).toBe(24);
+    const trained = await api.visionTrainKinds(job.id, job.parts[0].id);
+    expect(trained.parts[0].kinds?.trained?.samples).toBe(24);
+    expect(await api.visionPracticeLayout()).toBeGreaterThan(2);
+    const codes = await api.visionPractice(false, false, true);
+    const refused = await rejection(
+      api.visionSaveJob({ ...codes, parts: codes.parts.map((p) => ({ ...p, kinds: { names: ["A", "B"], samples: [], trained: null, minAgree: 0.66 } })) }),
+    );
+    expect(refused.message).toMatch(/not sorted into kinds/);
   });
 });

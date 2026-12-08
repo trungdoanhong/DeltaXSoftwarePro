@@ -10,6 +10,7 @@ import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
 import { DetectorSamples, DetectorSettings, DetectorStatus, DetectorTypes, DetectorWhere, MethodSwitch } from "./DetectorSection";
 import { ChecksSection } from "./ChecksSection";
+import { KindsSection } from "./KindsSection";
 import { CommitNumber, CommitText } from "./fields";
 import { CODE_KINDS, codeReader, detectorFor, detectorTypes, knownChars, needsTeachingAgain, partSize, reteach } from "./model";
 
@@ -55,6 +56,12 @@ interface Props {
   learning: { part: number; check: number } | null;
   /** Learn good parts into a check: every part on the picture, or the next one clicked. */
   learn: (part: number, check: number, every: boolean) => void;
+  /** The kind whose examples the next clicks on the picture name. */
+  naming: { part: number; kind: string } | null;
+  setNaming: (naming: { part: number; kind: string } | null) => void;
+  trainKinds: (part: number) => void;
+  /** The look-alike practice camera: lay its parts out anew; null for other cameras. */
+  layOut: (() => void) | null;
 }
 
 const QUALITY = { good: "ok", fair: "warn", poor: "bad" } as const;
@@ -62,7 +69,7 @@ const percent = (share: number) => Math.round(share * 100);
 
 export function PartsStep(props: Props) {
   const { job, scale, counts, proposal, teaching, setProposal, saveJob, saveJobNow, external, setExternal, frame, shoot, canShoot } = props;
-  const { teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, placing, setPlacing, textFor, textBox, readText, teachText, learning, learn } = props;
+  const { teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, placing, setPlacing, textFor, textBox, readText, teachText, learning, learn, naming, setNaming, trainKinds, layOut } = props;
   const t = useT();
   const detector = job.detector ?? null;
   const info = detector ? detectorFor(job, external) : null;
@@ -252,6 +259,18 @@ export function PartsStep(props: Props) {
                   learning={learning?.part === part.id ? learning.check : null}
                   learn={(check, every) => learn(part.id, check, every)}
                   onChange={(checks) => change(part.id, { checks })}
+                />
+              )}
+              {part.finder.kind === "code" || part.finder.kind === "text" || part.finder.kind === "top" ? null : (
+                <KindsSection
+                  jobId={job.id}
+                  part={part}
+                  found={frame?.found ?? []}
+                  naming={naming?.part === part.id ? naming.kind : null}
+                  setNaming={(kind) => setNaming(kind === null ? null : { part: part.id, kind })}
+                  onChange={(kinds) => change(part.id, { kinds })}
+                  train={() => trainKinds(part.id)}
+                  layOut={layOut}
                 />
               )}
             </li>

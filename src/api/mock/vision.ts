@@ -69,6 +69,15 @@ export const SIM_LEFT_CAMERA = "sim:left";
 export const SIM_RIGHT_CAMERA = "sim:right";
 export const ARM_PRACTICE_JOB = "Arm practice";
 export const WIDE_PRACTICE_JOB = "Two cameras practice";
+/** The core's look-alike discs, told apart by the marks pressed into them; the mock draws its practice table. */
+export const SIM_KINDS_CAMERA = "sim:kinds";
+export const KINDS_PRACTICE_JOB = "Kinds practice";
+/** The kinds of the practice discs, as the core's practice names them. */
+const PRACTICE_KINDS = ["Blank", "Dimple", "Ring", "Dot", "Slot"];
+/** The most kinds a part is sorted into. */
+const MAX_KINDS = 12;
+/** The look-alike practice's layout: the mock deals the kinds out anew for each. */
+let kindsLayout = 2;
 /** Where the practice robot stood when the arm camera was calibrated, mm. */
 const PRACTICE_ARM_AT: [number, number, number] = [0, 0, -340];
 export const PRACTICE_JOB = "Practice";
@@ -103,7 +112,7 @@ let frames = 0;
 /** The practice cameras show the chessboard instead of parts. */
 let practiceBoard = false;
 const practiceCamera = (camera: string) =>
-  [SIM_CAMERA, SIM_BELT_CAMERA, SIM_CODES_CAMERA, SIM_TEXT_CAMERA, SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA, SIM_ARM_CAMERA, SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA].includes(
+  [SIM_CAMERA, SIM_BELT_CAMERA, SIM_CODES_CAMERA, SIM_TEXT_CAMERA, SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA, SIM_ARM_CAMERA, SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA, SIM_KINDS_CAMERA].includes(
     camera,
   );
 
@@ -541,7 +550,7 @@ function find(job: VisionJob, at: number = now()): FoundPart[] {
   const calibration = store().setups.find((s) => s.camera === job.camera)?.calibration;
   const found: FoundPart[] = [];
   const items = itemsOf(job, at);
-  for (const item of items.filter((i) => !i.touching)) {
+  for (const [index, item] of items.filter((i) => !i.touching).entries()) {
     const [u, v] = toPixel(item.x, item.y);
     if (!inRegion(u, v) || u < 0 || v < 0 || u > SCENE.width || v > SCENE.height) continue;
     const best = job.parts
@@ -553,7 +562,7 @@ function find(job: VisionJob, at: number = now()): FoundPart[] {
     if (!best) continue;
     const part = located(cut(item) ? { ...best, unclear: "atEdge" } : best, calibration);
     const kind = job.parts.find((p) => p.id === part.part);
-    found.push(kind && !part.unclear ? checked(kind, part, item, scale, calibration) : part);
+    found.push(sorted(kind, kind && !part.unclear ? checked(kind, part, item, scale, calibration) : part, index));
   }
   // The pair that touches reads as one blob, twice as long as a part.
   const pair = items.filter((i) => i.touching);
@@ -590,6 +599,67 @@ function find(job: VisionJob, at: number = now()): FoundPart[] {
     }
   }
   return [...found, ...codesFound(job, inRegion, calibration), ...textsFound(job, job.parts, inRegion, calibration)];
+}
+
+/**
+ * A part found, given its kind when its part is sorted into trained kinds. The mock sees no
+ * marks: it deals the kinds out by the item's place and the practice layout, and one part in
+ * seven is not sure.
+ */
+function sorted(part: VisionPart | undefined, found: FoundPart, index: number): FoundPart {
+  const kinds = part?.kinds;
+  if (!kinds?.trained || found.unclear) return found;
+  const deal = index + kindsLayout;
+  if (deal % 7 === 6) return { ...found, unclear: "kind", kindScore: 0.5 };
+  return { ...found, kind: kinds.names[deal % kinds.names.length], kindScore: 1 };
+}
+
+/** Checks the kinds of a part as the core does: names trimmed and once, examples of named kinds only. */
+function checkKinds(part: VisionPart) {
+  const kinds = part.kinds;
+  if (!kinds) return;
+  if (part.finder.kind === "code" || part.finder.kind === "text" || part.finder.kind === "top")
+    fail("invalidArgument", `Part "${part.name}" is a code, a line of text or a part in a bin: it is not sorted into kinds.`);
+  const names: string[] = [];
+  for (const name of kinds.names.map((n) => n.trim())) if (name && !names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name);
+  if (names.length > MAX_KINDS) fail("invalidArgument", `A part is sorted into at most ${MAX_KINDS} kinds.`);
+  const before = kinds.samples.length;
+  kinds.samples = kinds.samples.flatMap((s) => {
+    const name = names.find((n) => n.toLowerCase() === s.kind.trim().toLowerCase());
+    return name ? [{ ...s, kind: name }] : [];
+  });
+  if (kinds.trained && (kinds.trained.samples !== kinds.samples.length || before !== kinds.samples.length)) kinds.trained = null;
+  kinds.minAgree = Number.isFinite(kinds.minAgree) ? Math.min(1, Math.max(0.5, kinds.minAgree)) : 0.66;
+  kinds.names = names;
+  if (!names.length) part.kinds = null;
+}
+
+/** Trains a part's kinds: two kinds or more, two examples of each. The mock's are always told apart. */
+function trainKinds(part: VisionPart): VisionPart {
+  const kinds = part.kinds;
+  if (!kinds) fail("invalidArgument", `Part "${part.name}" has no kinds: name them first.`);
+  for (const name of kinds.names) {
+    const n = kinds.samples.filter((s) => s.kind === name).length;
+    if (n < 2) fail("invalidArgument", `Give at least two examples of “${name}” (it has ${n}).`);
+  }
+  if (kinds.names.length < 2) fail("invalidArgument", "Name two kinds or more to tell apart.");
+  const trained = { mean: [], scale: [], usual: 0.1, error: 0, samples: kinds.samples.length, trainedMs: now() };
+  return { ...part, kinds: { ...kinds, trained } };
+}
+
+/**
+ * The look-alike practice: the practice table on its own camera, the red discs sorted into
+ * the core's five kinds, examples named and trained.
+ */
+function practiceKinds(): VisionJob {
+  const base = practiceJob(false);
+  calibratePractice(SIM_KINDS_CAMERA);
+  const existing = store().jobs.find((j) => j.name === KINDS_PRACTICE_JOB);
+  const samples = Array.from({ length: 24 }, (_, n) => ({ kind: PRACTICE_KINDS[n % PRACTICE_KINDS.length], features: [] }));
+  const parts = base.parts.map((p, n) =>
+    n === 0 ? trainKinds({ ...p, kinds: { names: [...PRACTICE_KINDS], samples, trained: null, minAgree: 0.66 } }) : { ...p, enabled: false },
+  );
+  return saveJob({ ...base, id: existing?.id ?? "", name: KINDS_PRACTICE_JOB, camera: SIM_KINDS_CAMERA, parts, output: { ...base.output, list: "Kinds" } });
 }
 
 /** Whether `part` reads `text`: its format fits and it knows every character. */
@@ -880,6 +950,7 @@ function saveJob(input: VisionJob): VisionJob {
     if (part.finder.kind === "code") {
       if (!part.finder.kinds.length) fail("invalidArgument", `Part "${part.name}": choose at least one kind of code to read.`);
       if (part.checks?.length) fail("invalidArgument", `Part "${part.name}": a code is read, not checked.`);
+      checkKinds(part);
       continue;
     }
     if (part.finder.kind === "text") {
@@ -889,14 +960,17 @@ function saveJob(input: VisionJob): VisionJob {
         fail("invalidArgument", `Part "${part.name}": the format needs ${missing.map((c) => `"${c}"`).join(", ")}, not taught yet. Teach a sample that shows it, or change the format.`);
       if (!(part.finder.minScore >= 0.3 && part.finder.minScore <= 1)) fail("invalidArgument", `Part "${part.name}": how alike each character must be is 30 to 100 %.`);
       if (part.checks?.length) fail("invalidArgument", `Part "${part.name}": text is read, not checked.`);
+      checkKinds(part);
       continue;
     }
     if (part.finder.kind === "external") {
       const type = part.finder.type;
       if (part.enabled && job.parts.some((p) => p !== part && p.enabled && p.finder.kind === "external" && p.finder.type === type))
         fail("invalidArgument", `Two parts use type ${type} of the external detector: give each part its own type.`);
+      checkKinds(part);
       continue;
     }
+    checkKinds(part);
     if (!(part.width > 0 && part.length > 0)) fail("invalidArgument", `Part "${part.name}" has no size.`);
     if (part.width > part.length) [part.width, part.length] = [part.length, part.width];
     part.tolerance = Math.min(0.95, Math.max(0.02, part.tolerance));
@@ -1424,6 +1498,7 @@ export const visionMock: VisionApi = {
       { id: SIM_ARM_CAMERA, name: "Practice on the arm", kind: "simulated" },
       { id: SIM_LEFT_CAMERA, name: "Practice wide, left", kind: "simulated" },
       { id: SIM_RIGHT_CAMERA, name: "Practice wide, right", kind: "simulated" },
+      { id: SIM_KINDS_CAMERA, name: "Practice look-alikes", kind: "simulated" },
     ];
     cameras.push(...industrial);
     for (const job of s.jobs) {
@@ -1556,7 +1631,38 @@ export const visionMock: VisionApi = {
     const { time: _time, belt: _belt, ...detection } = mockDetect(name);
     return copy(detection);
   },
-  visionPractice: async (belt, checks, codes, shiny, bin, text, wide) => {
+  visionAddKindExample: async (name, partId, kindName, at) => {
+    await delay(30);
+    const job = jobOf(name);
+    const part = job.parts.find((p) => p.id === partId);
+    if (!part) fail("notFound", `part ${partId} of vision job "${job.name}"`);
+    const kind = kindName.trim();
+    if (!kind) fail("invalidArgument", "Give the kind a name.");
+    // Found as the part, whatever its kind.
+    const plain = { ...job, parts: job.parts.map((p) => ({ ...p, kinds: null })) };
+    const hit = find(plain).find((f) => f.part === partId && !f.unclear && Math.hypot(f.u - at[0], f.v - at[1]) <= Math.max(8, Math.hypot(f.width, f.length) / 2));
+    if (!hit) fail("invalidArgument", `No "${part.name}" was found whole there: click the middle of one found on the picture.`);
+    const kinds = part.kinds ?? { names: [], samples: [], trained: null, minAgree: 0.66 };
+    const known = kinds.names.find((n) => n.toLowerCase() === kind.toLowerCase());
+    const next = {
+      ...kinds,
+      names: known ? kinds.names : [...kinds.names, kind],
+      samples: [...kinds.samples, { kind: known ?? kind, features: [] }],
+      trained: null,
+    };
+    return saveJob({ ...job, parts: job.parts.map((p) => (p.id === partId ? { ...p, kinds: next } : p)) });
+  },
+  visionTrainKinds: async (name, partId) => {
+    await delay(30);
+    const job = jobOf(name);
+    const part = job.parts.find((p) => p.id === partId);
+    if (!part) fail("notFound", `part ${partId} of vision job "${job.name}"`);
+    const trained = trainKinds(part);
+    return saveJob({ ...job, parts: job.parts.map((p) => (p.id === partId ? trained : p)) });
+  },
+  visionPracticeLayout: async () => ++kindsLayout,
+  visionPractice: async (belt, checks, codes, shiny, bin, text, wide, kinds) => {
+    if (kinds) return practiceKinds();
     if (wide) return practiceWide();
     if (text) return practiceText();
     if (bin) return practiceBin();

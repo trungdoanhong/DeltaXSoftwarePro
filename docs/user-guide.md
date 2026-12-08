@@ -815,6 +815,42 @@ job that checks them: length, hole, mark and surface. On that camera the length 
 measured to within 0.03 mm and the hole to within 0.01 mm. Checks have not yet been tried on
 a real camera: lighting, focus and a sharp picture matter far more there.
 
+#### Kinds of look-alike parts
+
+Some parts are found alike, the same size and colour, but are of different kinds: discs
+with a ring, a dot or a slot pressed into them, caps with different marks. **Kinds**, under
+a part in the Parts step, sorts them by their details. You name the kinds and show a few of
+each; the app learns from them, with nothing to install:
+
+1. Type a kind's name under **Kinds** and **Add** it, for every kind.
+2. Click **Click examples** beside a kind, then click the middle of each part of that kind
+   on the picture. Each click adds an example (the part must be found whole there). Click
+   the button again when done. Two examples of each kind is the least; five or more from
+   different pictures, turned different ways, is better.
+3. Click **Train**. The app says how many examples it learned from and the share of them it
+   would put in another kind, each left out in turn: near 0 % is good; above 10 %, add
+   examples of the kinds it mixes up, or improve the light.
+
+Each part found then has its kind, written under it on the picture. A part that looks like
+none of the kinds taught, or that the app is not sure about, is *unclear* (not sure which
+kind) and is not given to the program. Adding, renaming or removing examples asks for
+training again: until then parts are given no kind.
+
+In a program, after `readDetection`, `#VisionItems.P.Kind` is the kind's name and
+`#VisionItems.P.KindScore` how many of the nearest examples agreed (0.66 to 1):
+
+```
+IF #VisionItems.P.Kind == "Ring"
+    ; … place it with the rings …
+ENDIF
+```
+
+The camera list has **Practice look-alikes**: twelve brass discs, alike but for the marks
+pressed into them (blank, dimple, ring, dot, slot). **Try telling look-alike parts apart**
+sets up a job with the five kinds already taught; **Lay out other parts** under Kinds lays
+the discs out anew, to see how it does on pictures it has never seen. Kinds have not yet
+been tried on a real camera.
+
 #### Reading codes
 
 A job can read printed codes, with their text: **QR codes**, **Data Matrix**, and the

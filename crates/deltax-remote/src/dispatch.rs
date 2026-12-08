@@ -221,6 +221,9 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "vision_frame",
     "vision_teach",
     "vision_learn_check",
+    "vision_add_kind_example",
+    "vision_train_kinds",
+    "vision_practice_layout",
     "vision_detect",
     "vision_practice",
     "vision_depth_point",
@@ -849,9 +852,12 @@ pub(crate) async fn dispatch(
             let bin: Option<bool> = arg(&mut raw, "bin")?;
             let text: Option<bool> = arg(&mut raw, "text")?;
             let wide: Option<bool> = arg(&mut raw, "wide")?;
+            let kinds: Option<bool> = arg(&mut raw, "kinds")?;
             let done: Result<VisionJob> = {
                 let belt = belt.unwrap_or(false);
-                if wide.unwrap_or(false) {
+                if kinds.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_kinds(ORIGIN)).await
+                } else if wide.unwrap_or(false) {
                     blocking(engine, move |e| e.vision_practice_wide(ORIGIN)).await
                 } else if text.unwrap_or(false) {
                     blocking(engine, move |e| e.vision_practice_text(ORIGIN)).await
@@ -895,6 +901,29 @@ pub(crate) async fn dispatch(
         "vision_belt_position" => {
             let job: String = arg(&mut raw, "job")?;
             let done: Result<Option<f64>> = { engine.vision_belt_position(&job).await };
+            reply(done)
+        }
+        "vision_add_kind_example" => {
+            let job: String = arg(&mut raw, "job")?;
+            let part: u32 = arg(&mut raw, "part")?;
+            let kind: String = arg(&mut raw, "kind")?;
+            let at: [f64; 2] = arg(&mut raw, "at")?;
+            let done: Result<VisionJob> = {
+                engine
+                    .vision_add_kind_example(&job, part, &kind, at, ORIGIN)
+                    .await
+            };
+            reply(done)
+        }
+        "vision_train_kinds" => {
+            let job: String = arg(&mut raw, "job")?;
+            let part: u32 = arg(&mut raw, "part")?;
+            let done: Result<VisionJob> = { engine.vision_train_kinds(&job, part, ORIGIN).await };
+            reply(done)
+        }
+        "vision_practice_layout" => {
+            let done: Result<u64> =
+                { blocking(engine, move |e| e.vision_practice_layout(ORIGIN)).await };
             reply(done)
         }
         "vision_practice_board" => {

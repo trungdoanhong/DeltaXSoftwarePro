@@ -477,6 +477,58 @@ pub struct VisionPart {
     /// The characters taught for a part found as text (`Finder::Text`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<TextFont>,
+    /// Kinds that look alike, all found as this part, told apart by examples the user named
+    /// (`FoundPart::kind`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<PartKinds>,
+}
+
+/// The kinds a part is sorted into, learned in the app from examples.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PartKinds {
+    /// The kinds' names, in the order they are shown.
+    pub names: Vec<String>,
+    /// The examples: parts found on pictures and named.
+    #[serde(default)]
+    pub samples: Vec<KindSample>,
+    /// The examples measured against each other; `None` until trained after the last
+    /// change: parts are then given no kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trained: Option<KindModel>,
+    /// The share of the nearest examples that must agree for a part to be given their kind,
+    /// 0.5 to 1; below it the part is unclear.
+    #[serde(default = "two_thirds")]
+    pub min_agree: f64,
+}
+
+fn two_thirds() -> f64 {
+    0.66
+}
+
+/// One named example: what the part looked like (the same however it lay turned).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KindSample {
+    pub kind: String,
+    pub features: Vec<f32>,
+}
+
+/// What training measured.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KindModel {
+    /// The middle of the examples' descriptions, and how each number is weighed (all alike:
+    /// every number is a share of the part's brightness).
+    pub mean: Vec<f32>,
+    pub scale: Vec<f32>,
+    /// How far an example usually is from the nearest of its own kind.
+    pub usual: f64,
+    /// The share of the examples the others put in another kind, each left out in turn.
+    pub error: f64,
+    /// How many examples it was trained on.
+    pub samples: u32,
+    pub trained_ms: u64,
 }
 
 /// The characters a text part was taught, each from a sample.
@@ -1062,6 +1114,8 @@ pub enum Unclear {
     OutOfReach,
     /// In a bin: its top is tilted more than the tool can take (`BinPick::max_tilt`).
     Tilted,
+    /// Its kind is not sure: the nearest examples disagree, or it is like none of them.
+    Kind,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -1144,6 +1198,12 @@ pub struct FoundPart {
     /// right and bottom left (a barcode reads from its left side).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corners: Option<[[f64; 2]; 4]>,
+    /// The kind it was sorted into (`VisionPart::kinds`), and the share of the nearest
+    /// examples that agreed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind_score: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]

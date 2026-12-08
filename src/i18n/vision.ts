@@ -18,7 +18,8 @@ export const vision: Dicts = {
     "vision.empty.shiny": "Try shiny and clear parts",
     "vision.empty.bin": "Try picking from a bin",
     "vision.empty.wide": "Try a camera on the arm, and two cameras",
-    "vision.empty.practiceHint": "No camera needed: a drawn table with parts, a belt that carries them past, plates to check, good and bad, labels with printed codes, labels with lot numbers and dates, glossy and clear parts, a bin of parts seen by a depth camera, or a table wider than one picture seen by a camera on the robot's arm and by two cameras side by side, already taught and calibrated.",
+    "vision.empty.kinds": "Try telling look-alike parts apart",
+    "vision.empty.practiceHint": "No camera needed: a drawn table with parts, a belt that carries them past, plates to check, good and bad, labels with printed codes, labels with lot numbers and dates, glossy and clear parts, a bin of parts seen by a depth camera, a table wider than one picture seen by a camera on the robot's arm and by two cameras side by side, or brass discs alike but for the marks pressed into them, already taught and calibrated.",
 
     // ── job bar ──
     "vision.job": "Job",
@@ -52,6 +53,7 @@ export const vision: Dicts = {
     "vision.unclear.covered": "Covered: another part lies on it",
     "vision.unclear.outOfReach": "Out of reach: the tool would hit the wall or a part beside it",
     "vision.unclear.tilted": "Tilted more than the tool takes",
+    "vision.unclear.kind": "Not sure which kind it is",
 
     // ── step 1: image ──
     "vision.image.camera": "Camera",
@@ -222,6 +224,27 @@ export const vision: Dicts = {
     "vision.checks.sample": "The good sample",
     "vision.checks.pass": "Pass",
     "vision.checks.fail": "Fail",
+    
+    // ── kinds ──
+    "vision.kinds.title": "Kinds",
+    "vision.kinds.titleCount": "Kinds ({n})",
+    "vision.kinds.hint": "Parts that look alike to the finder (same size and colour) are sorted by their details: name each kind, click a few of each on the picture, then train. Your program reads the kind of each part as Kind.",
+    "vision.kinds.name": "Kind name",
+    "vision.kinds.examples": "{n} examples",
+    "vision.kinds.nameOn": "Click examples",
+    "vision.kinds.nameHint": "Each part clicked on the picture is an example of {kind}",
+    "vision.kinds.clicking": "Click the middle of each {kind} on the picture. Click the button again when done.",
+    "vision.kinds.remove": "Remove this kind and its examples",
+    "vision.kinds.new": "New kind",
+    "vision.kinds.newPlaceholder": "Name of a kind, e.g. Ring",
+    "vision.kinds.add": "Add",
+    "vision.kinds.train": "Train",
+    "vision.kinds.layOut": "Lay out other parts",
+    "vision.kinds.needExamples": "Every kind needs at least 2 examples, and a part at least 2 kinds, before training.",
+    "vision.kinds.trained": "Trained on {n} examples: {pct} % of them, left out in turn, were put in another kind.",
+    "vision.kinds.untrained": "Examples changed: train again. Until then parts are given no kind.",
+    "vision.kinds.seen": "On the picture: {list}",
+    "vision.kinds.unsure": "{n} not sure",
     "vision.codes.add": "Read codes",
     "vision.codes.add.hint": "Add a part that reads printed codes (QR, Data Matrix, barcodes) with their text: no box to draw.",
     "vision.codes.chip": "Reads codes",
@@ -606,7 +629,8 @@ export const vision: Dicts = {
     "vision.empty.shiny": "Thử vật bóng và trong suốt",
     "vision.empty.bin": "Thử gắp vật trong thùng",
     "vision.empty.wide": "Thử camera gắn trên tay robot, và hai camera",
-    "vision.empty.practiceHint": "Không cần camera: một mặt bàn vẽ sẵn có các vật, một băng tải chở vật chạy qua, các tấm cần kiểm cả tốt lẫn lỗi, các nhãn in mã, các nhãn in số lô và hạn dùng, vật bóng và vật trong suốt, một thùng vật nhìn bằng camera chiều sâu, hoặc một mặt bàn rộng hơn một khung hình nhìn bằng camera gắn trên tay robot và bằng hai camera đặt cạnh nhau, đã dạy và hiệu chuẩn xong.",
+    "vision.empty.kinds": "Thử phân loại các vật giống nhau",
+    "vision.empty.practiceHint": "Không cần camera: một mặt bàn vẽ sẵn có các vật, một băng tải chở vật chạy qua, các tấm cần kiểm cả tốt lẫn lỗi, các nhãn in mã, các nhãn in số lô và hạn dùng, vật bóng và vật trong suốt, một thùng vật nhìn bằng camera chiều sâu, một mặt bàn rộng hơn một khung hình nhìn bằng camera gắn trên tay robot và bằng hai camera đặt cạnh nhau, hoặc các đĩa đồng giống hệt nhau chỉ khác dấu dập trên mặt, đã dạy và hiệu chuẩn xong.",
 
     // ── job bar ──
     "vision.job": "Job",
@@ -640,6 +664,7 @@ export const vision: Dicts = {
     "vision.unclear.covered": "Bị đè: có vật khác nằm lên trên",
     "vision.unclear.outOfReach": "Không gắp được: dụng cụ sẽ chạm thành thùng hoặc vật bên cạnh",
     "vision.unclear.tilted": "Nghiêng quá mức dụng cụ gắp được",
+    "vision.unclear.kind": "Chưa chắc là loại nào",
 
     // ── step 1: image ──
     "vision.image.camera": "Camera",
@@ -810,6 +835,27 @@ export const vision: Dicts = {
     "vision.checks.sample": "Mẫu tốt",
     "vision.checks.pass": "Đạt",
     "vision.checks.fail": "Lỗi",
+    
+    // ── kinds ──
+    "vision.kinds.title": "Phân loại",
+    "vision.kinds.titleCount": "Phân loại ({n})",
+    "vision.kinds.hint": "Các vật mà bộ tìm thấy giống nhau (cùng kích thước và màu) được phân loại theo chi tiết: đặt tên từng loại, nhấp vài vật mỗi loại trên ảnh, rồi huấn luyện. Chương trình đọc loại của mỗi vật qua Kind.",
+    "vision.kinds.name": "Tên loại",
+    "vision.kinds.examples": "{n} mẫu",
+    "vision.kinds.nameOn": "Nhấp chọn mẫu",
+    "vision.kinds.nameHint": "Mỗi vật nhấp trên ảnh là một mẫu của {kind}",
+    "vision.kinds.clicking": "Nhấp vào giữa từng vật {kind} trên ảnh. Nhấp lại nút khi xong.",
+    "vision.kinds.remove": "Xoá loại này cùng các mẫu của nó",
+    "vision.kinds.new": "Loại mới",
+    "vision.kinds.newPlaceholder": "Tên một loại, ví dụ Vòng",
+    "vision.kinds.add": "Thêm",
+    "vision.kinds.train": "Huấn luyện",
+    "vision.kinds.layOut": "Bày vật khác",
+    "vision.kinds.needExamples": "Mỗi loại cần ít nhất 2 mẫu, và một vật ít nhất 2 loại, rồi mới huấn luyện được.",
+    "vision.kinds.trained": "Đã huấn luyện trên {n} mẫu: lần lượt bỏ riêng từng mẫu ra, {pct} % bị xếp nhầm loại.",
+    "vision.kinds.untrained": "Mẫu đã đổi: hãy huấn luyện lại. Đến lúc đó các vật chưa được gán loại.",
+    "vision.kinds.seen": "Trên ảnh: {list}",
+    "vision.kinds.unsure": "{n} chưa chắc",
     "vision.codes.add": "Đọc mã",
     "vision.codes.add.hint": "Thêm một vật là mã in (QR, Data Matrix, mã vạch), đọc cả nội dung: không cần vẽ khung.",
     "vision.codes.chip": "Đọc mã",

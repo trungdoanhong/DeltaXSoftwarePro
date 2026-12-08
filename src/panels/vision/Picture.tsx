@@ -144,6 +144,12 @@ export function Picture(props: Props) {
                   {f.pass ? t("vision.checks.pass") : t("vision.checks.fail")}
                 </text>
               ) : null}
+              {/* The kind it was sorted into, under it (its checks' verdict is above). */}
+              {f.kind ? (
+                <text className="vis-kind" x={u - f.length / 2} y={v + Math.hypot(f.width, f.length) / 2 + text} fontSize={text}>
+                  {f.kind}
+                </text>
+              ) : null}
               <title>{f.unclear ? t(`vision.unclear.${f.unclear}`) : checkTitle(f)}</title>
             </g>
           );
@@ -200,7 +206,8 @@ const percent = (share: number) => `${Math.round(share * 100)}%`;
 /** A part's name with the checks it failed. */
 function checkTitle(f: FoundPart): string {
   const failed = (f.checks ?? []).filter((c) => c.fail).map((c) => c.name);
-  return failed.length ? `${f.name}: ${failed.join(", ")}` : f.name;
+  const name = f.kind ? `${f.name} · ${f.kind}` : f.name;
+  return failed.length ? `${name}: ${failed.join(", ")}` : name;
 }
 
 /** What one check measured, drawn where it was measured: green when it passed, red when not. */

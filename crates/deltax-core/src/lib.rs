@@ -2072,6 +2072,33 @@ impl Engine {
         vision_ext::blocking(move || vision.learn_check(&job, part, check, at)).await
     }
 
+    /// Name the part found nearest `at` (frame pixels of the picture last shown) as an
+    /// example of `kind`. The kinds are then to be trained again. Saves the job.
+    pub async fn vision_add_kind_example(
+        &self,
+        job: &str,
+        part: u32,
+        kind: &str,
+        at: [f64; 2],
+        origin: CommandOrigin,
+    ) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        let (vision, job, kind) = (self.vision.clone(), job.to_string(), kind.to_string());
+        vision_ext::blocking(move || vision.add_kind_example(&job, part, &kind, at)).await
+    }
+
+    /// Train the kinds of `part` on their examples; the job then sorts its parts into them.
+    pub async fn vision_train_kinds(
+        &self,
+        job: &str,
+        part: u32,
+        origin: CommandOrigin,
+    ) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        let (vision, job) = (self.vision.clone(), job.to_string());
+        vision_ext::blocking(move || vision.train_kinds(&job, part)).await
+    }
+
     /// What a program's `detect` gets: the parts that may be picked, in pick order, in robot
     /// coordinates.
     pub async fn vision_detect(&self, job: &str) -> Result<Detection> {
@@ -2114,6 +2141,18 @@ impl Engine {
         self.ensure_control_allowed(&origin)?;
         self.vision.show_practice_board(on);
         Ok(self.vision.state())
+    }
+
+    /// Lay the look-alike practice discs out anew: a new picture to try the kinds on.
+    pub fn vision_practice_layout(&self, origin: CommandOrigin) -> Result<u64> {
+        self.ensure_control_allowed(&origin)?;
+        Ok(self.vision.next_practice_layout())
+    }
+
+    /// Make the ready-made job sorting look-alike brass discs into five kinds, trained.
+    pub fn vision_practice_kinds(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_kinds()
     }
 
     /// Where the parts on the practice belt are at `at` (tests compare picks with it).

@@ -9,6 +9,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: kinds of look-alike parts.** Parts found alike (same size and colour) are
+  sorted by their details into kinds learned in the app: name the kinds, click a few
+  examples of each on the picture, train. Programs read `Kind`; a part like none of the
+  kinds is left unclear. **Try telling look-alike parts apart** makes the practice. Tried
+  on the practice camera only.
+
 - **Vision: a camera on the robot's arm, and several cameras in one job.** A camera fixed
   to the robot is calibrated once with the robot at a height (**The camera rides on the
   robot**); then every picture taken at that height gives the parts in robot coordinates

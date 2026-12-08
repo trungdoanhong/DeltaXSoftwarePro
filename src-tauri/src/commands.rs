@@ -929,6 +929,29 @@ pub async fn vision_learn_check(
 }
 
 #[tauri::command]
+pub async fn vision_add_kind_example(
+    engine: Eng<'_>,
+    job: String,
+    part: u32,
+    kind: String,
+    at: [f64; 2],
+) -> Cmd<VisionJob> {
+    engine
+        .vision_add_kind_example(&job, part, &kind, at, MANUAL)
+        .await
+}
+
+#[tauri::command]
+pub async fn vision_train_kinds(engine: Eng<'_>, job: String, part: u32) -> Cmd<VisionJob> {
+    engine.vision_train_kinds(&job, part, MANUAL).await
+}
+
+#[tauri::command]
+pub async fn vision_practice_layout(engine: Eng<'_>) -> Cmd<u64> {
+    blocking(&engine, move |e| e.vision_practice_layout(MANUAL)).await
+}
+
+#[tauri::command]
 pub async fn vision_detect(engine: Eng<'_>, job: String) -> Cmd<Detection> {
     engine.vision_detect(&job).await
 }
@@ -945,8 +968,12 @@ pub async fn vision_practice(
     bin: Option<bool>,
     text: Option<bool>,
     wide: Option<bool>,
+    kinds: Option<bool>,
 ) -> Cmd<VisionJob> {
     let belt = belt.unwrap_or(false);
+    if kinds.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_kinds(MANUAL)).await;
+    }
     if wide.unwrap_or(false) {
         return blocking(&engine, move |e| e.vision_practice_wide(MANUAL)).await;
     }
@@ -1215,6 +1242,9 @@ registered![
     vision_frame,
     vision_teach,
     vision_learn_check,
+    vision_add_kind_example,
+    vision_train_kinds,
+    vision_practice_layout,
     vision_detect,
     vision_practice,
     vision_depth_point,

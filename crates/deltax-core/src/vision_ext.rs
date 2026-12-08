@@ -554,6 +554,14 @@ fn row(part: &FoundPart) -> VarValue {
             .collect();
         map.insert("Checks".to_string(), VarValue::Map(values));
     }
+    // A part sorted into kinds: its kind, and the share of the examples that agreed.
+    if let Some(kind) = &part.kind {
+        map.insert("Kind".to_string(), VarValue::Text(kind.clone()));
+        map.insert(
+            "KindScore".to_string(),
+            number(part.kind_score.unwrap_or(0.0)),
+        );
+    }
     // A code read: its text and its kind.
     if let Some(text) = &part.text {
         map.insert("Text".to_string(), VarValue::Text(text.clone()));
@@ -909,7 +917,10 @@ impl VisionExtension {
             .or_else(|| text(fields.get("Job")))
             .unwrap_or_default();
         let job = self.vision.job(&job_name).ok();
-        let label = text(fields.get("Label")).unwrap_or_default();
+        // A part sorted into kinds is written down by its kind.
+        let label = text(fields.get("Kind"))
+            .or_else(|| text(fields.get("Label")))
+            .unwrap_or_default();
         let kind = number_of(fields.get("Type")).map(|n| n as u32);
         let checked = number_of(fields.get("Checked")) == Some(1.0);
         let pass = checked.then(|| number_of(fields.get("Pass")) == Some(1.0));

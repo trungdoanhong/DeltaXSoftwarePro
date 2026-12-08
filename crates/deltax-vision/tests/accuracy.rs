@@ -132,6 +132,10 @@ fn parts_are_found_where_they_are() {
         worst = worst.max(off);
         let (length, width) = match item.shape {
             Shape::Disc(d) | Shape::Clear(d) => (d, d),
+            Shape::Look(_) => (
+                deltax_vision::scene::LOOK_DISC,
+                deltax_vision::scene::LOOK_DISC,
+            ),
             Shape::Bar(l, w) => (l, w),
             Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => (l, w),
             Shape::Plate(p) => (p.length, p.width),

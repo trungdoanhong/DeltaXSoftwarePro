@@ -32,7 +32,61 @@ pub enum Shape {
     /// A white label with a lot line and a date line printed on it: number `n` of
     /// [`printed_texts`].
     Printed(u8),
+    /// A brass disc, [`LOOK_DISC`] mm across, with a darker mark pressed into it: kinds that
+    /// look alike.
+    Look(Look),
 }
+
+/// The marks of the look-alike practice discs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// No mark.
+    Blank,
+    /// A round dimple in the middle.
+    Dimple,
+    /// A groove round the middle.
+    Ring,
+    /// A small dot off the middle.
+    Dot,
+    /// A slot across the middle.
+    Slot,
+    /// Two dots: a kind nobody taught.
+    Twin,
+}
+
+impl Look {
+    /// The kinds taught in the practice, in order.
+    pub const TAUGHT: [Look; 5] = [Look::Blank, Look::Dimple, Look::Ring, Look::Dot, Look::Slot];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Look::Blank => "Blank",
+            Look::Dimple => "Dimple",
+            Look::Ring => "Ring",
+            Look::Dot => "Dot",
+            Look::Slot => "Slot",
+            Look::Twin => "Twin",
+        }
+    }
+
+    /// Whether the mark covers the point (`along`, `across`) mm from the middle.
+    fn marked(self, along: f64, across: f64) -> bool {
+        let r = along.hypot(across);
+        match self {
+            Look::Blank => false,
+            Look::Dimple => r <= 3.2,
+            Look::Ring => (6.0..=7.8).contains(&r),
+            Look::Dot => (along - 6.0).hypot(across) <= 2.0,
+            Look::Slot => along.abs() <= 6.5 && across.abs() <= 1.0,
+            Look::Twin => (along - 6.0).hypot(across) <= 2.0 || (along + 6.0).hypot(across) <= 2.0,
+        }
+    }
+}
+
+/// Diameter of the look-alike practice discs, mm.
+pub const LOOK_DISC: f64 = 24.0;
+/// The look-alike discs: brass.
+pub(crate) const BRASS: [u8; 3] = [198, 160, 82];
 
 /// A practice label with two lines printed in 5 × 7 dots, as an inkjet coder prints them.
 pub struct PrintedText {
@@ -332,6 +386,10 @@ impl Shape {
                 let left = d / 2.0 - along.hypot(across);
                 (left >= 0.0).then_some(left)
             }
+            Shape::Look(_) => {
+                let left = LOOK_DISC / 2.0 - along.hypot(across);
+                (left >= 0.0).then_some(left)
+            }
             Shape::Bar(l, w) => rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0),
             Shape::Bracket(long, short, arm) => {
                 let (a0, b0) = (-long / 2.0, -short / 2.0);
@@ -394,6 +452,14 @@ impl Shape {
                 base
             });
         }
+        if let Shape::Look(look) = *self {
+            // Pressed in: darker, the same colour.
+            return Some(if look.marked(along, across) {
+                base.map(|c| (c as f64 * 0.72) as u8)
+            } else {
+                base
+            });
+        }
         let Shape::Plate(p) = self else {
             return Some(base);
         };
@@ -420,6 +486,7 @@ impl Shape {
     pub fn reach(&self) -> f64 {
         match *self {
             Shape::Disc(d) | Shape::Clear(d) => d / 2.0,
+            Shape::Look(_) => LOOK_DISC / 2.0,
             Shape::Bar(l, w) | Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => {
                 (l / 2.0).hypot(w / 2.0)
             }
@@ -712,6 +779,69 @@ impl Scene {
                 item.shape.reach() / self.mm_per_px + margin,
             ),
         }
+    }
+
+    /// The look-alike practice: twelve brass discs of the same size and colour, each with
+    /// one of the marks of [`Look::TAUGHT`], laid out anew for every `layout` (turned any
+    /// way, a little off a grid, each a little lighter or darker). A colour finds them all;
+    /// only examples tell their kinds apart.
+    pub fn kinds(layout: u64) -> Self {
+        let mut seed = layout
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(0x2545_F491_4F6C_DD1D);
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        // Two of each kind, two more drawn at random, in a shuffled order.
+        let mut looks: Vec<Look> = Look::TAUGHT.iter().flat_map(|&l| [l, l]).collect();
+        for _ in 0..2 {
+            looks.push(Look::TAUGHT[(next() * 5.0) as usize % 5]);
+        }
+        for i in (1..looks.len()).rev() {
+            let j = (next() * (i + 1) as f64) as usize % (i + 1);
+            looks.swap(i, j);
+        }
+        let mut items = Vec::new();
+        for (i, look) in looks.into_iter().enumerate() {
+            let (col, row) = ((i % 4) as f64, (i / 4) as f64);
+            let x = -67.5 + 45.0 * col + (next() - 0.5) * 10.0;
+            let y = 40.0 - 40.0 * row + (next() - 0.5) * 8.0;
+            let shade = 0.94 + 0.12 * next();
+            items.push(SceneItem {
+                kind: look.name(),
+                shape: Shape::Look(look),
+                x,
+                y,
+                angle: next() * 360.0 - 180.0,
+                color: BRASS.map(|c| (c as f64 * shade).min(255.0) as u8),
+                touching: false,
+            });
+        }
+        let mut scene = Self {
+            width: 800,
+            height: 600,
+            mm_per_px: 0.25,
+            turn: 2.0,
+            centre: [0.0, 0.0],
+            items,
+            table_color: TABLE,
+            table: Frame::filled(1, 1, TABLE),
+            base: Frame::filled(1, 1, TABLE),
+            glints: Vec::new(),
+        };
+        scene.draw();
+        scene
+    }
+
+    /// The same camera over `items` instead (a scene drawn anew).
+    pub fn with_items(&self, items: Vec<SceneItem>) -> Self {
+        let mut scene = self.seen_from(self.centre, self.turn);
+        scene.items = items;
+        scene.draw();
+        scene
     }
 
     /// The practice camera over glossy parts on the table: red discs and blue bars whose

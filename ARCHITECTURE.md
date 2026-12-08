@@ -501,6 +501,19 @@ together; the view is the box round all views. Belt and bin jobs keep one camera
 `Scene::wide` from where the robot is, or from fixed places (`crates/deltax-vision/tests/
 wide.rs`, `crates/deltax-core/tests/vision_arm.rs`).
 
+**Kinds.** `VisionPart.kinds` sorts the parts a finder finds alike into kinds learned in the
+app (`crates/deltax-vision/src/kinds.rs`, pure Rust). `describe` measures a part in rings
+round its middle (its box centre for a shape): per ring the mean brightness against the
+part's own, the strength of waves 1–6 round the ring (so a turn changes nothing) and its
+colour ratios. `train` keeps the examples, their middle and how far an example usually is
+from its own kind, and the share each left out in turn would put in another kind;
+`classify` votes the three nearest examples and calls a part known only within 2.5 times
+that usual distance. `locate` sorts the clear parts before mapping them (`sort_kinds`):
+unknown or below `min_agree` is `Unclear::Kind`. Examples are named on the last shot
+(`add_kind_example`, the kinds stripped so every part is found), and any change of the
+examples drops the trained model (`check_kinds`). Practice: `sim:kinds`, `Scene::kinds`
+(`crates/deltax-vision/tests/kinds.rs`, `crates/deltax-core/tests/vision_kinds.rs`).
+
 **One calibration per robot.** A camera keeps a calibration per robot (`Calibration.robot`;
 one without a robot matches any). The first is the primary: the table is in its robot's
 frame. `ScriptExtension::call_for` passes the program's default robot to the extension, and
