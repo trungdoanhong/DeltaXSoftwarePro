@@ -9,6 +9,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Production: every part written down.** `logPart("P")` after `readDetection` writes a
+  checked part or a read code in the production journal while the cell runs. The
+  Production panel then shows how many parts passed and failed, why parts failed, the mean,
+  spread and **Cpk** of each measurement with its latest values against the limits, and
+  every part (CSV too). **Keep pictures of failed parts** (Output step) saves each failed
+  part's picture with the part outlined, and **Find a part by its code** searches the whole
+  journal for a lot number or a serial. Not yet tried on a real line.
+
 - **Vision: picking from a bin.** A job on a depth camera (the new **Practice bin (3D)**, a
   16-bit depth picture file, or a 3D camera's program answering the Delta X 3D API) finds the
   parts on top of a pile by the size of their top and gives only those the tool reaches

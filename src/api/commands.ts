@@ -47,6 +47,7 @@ import type {
   OperatorSetup,
   PortInfo,
   ProbeResult,
+  ProductionPart,
   ProductionReport,
   ProductionSetup,
   ProductionTable,
@@ -230,6 +231,10 @@ export interface Api {
   setProductionSetup(setup: ProductionSetup): Promise<ProductionSetup>;
   /** What the cell did between `from` (included) and `to` (excluded), ms since the epoch. */
   productionReport(from: number, to: number): Promise<ProductionReport>;
+  /** The parts written down whose code's text holds `text` (case ignored), newest first. */
+  productionFindParts(text: string): Promise<ProductionPart[]>;
+  /** The picture of a failed part, as a `data:` URL. */
+  productionPicture(path: string): Promise<string>;
   /** Save one table of that period as a CSV file; times at `utcOffsetMin` minutes from UTC. */
   exportProduction(dest: string, table: ProductionTable, from: number, to: number, utcOffsetMin: number): Promise<void>;
   /** Start the history over (only from the app; refused with `busy` while the cell runs). */
@@ -479,6 +484,8 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   productionSetup: () => invoke("production_setup"),
   setProductionSetup: (setup) => invoke("set_production_setup", { setup }),
   productionReport: (from, to) => invoke("production_report", { from, to }),
+  productionFindParts: (text) => invoke("production_find_parts", { text }),
+  productionPicture: (path) => invoke("production_picture", { path }),
   exportProduction: (dest, table, from, to, utcOffsetMin) =>
     invoke("export_production", { dest, table, from, to, utcOffsetMin }),
   clearProduction: () => invoke("clear_production"),

@@ -7,7 +7,10 @@
 import type {
   CellState,
   Door,
+  MeasureStat,
   ProductionFault,
+  ProductionPart,
+  ProductionQuality,
   ProductionReport,
   ProductionRun,
   ProductionSetup,
@@ -21,6 +24,8 @@ import { db, emit, fail, now, subscribe, type ProductionApi } from "./state";
 
 /** Rows of each table in a report. */
 const REPORT_ROWS = 500;
+/** Values of a measurement a report draws. */
+const RECENT_VALUES = 200;
 const ACTIVE = new Set(["validating", "running", "waitingForDevice", "waitingForTimer", "waitingForCondition", "stopping"]);
 
 interface Live {
@@ -50,6 +55,8 @@ interface Journal {
   setup: ProductionSetup;
   runs: StoredRun[];
   faults: ProductionFault[];
+  /** The parts programs wrote down (`logPart`), oldest first. */
+  parts: ProductionPart[];
   /** Faults raised before this moment belong to a history that was cleared. */
   since: number;
 }
@@ -57,7 +64,7 @@ interface Journal {
 const key = (path: string) => `deltax.mock.production:${path}`;
 
 let loadedFor: string | null = null;
-let journal: Journal = { setup: { countVar: null, shifts: [] }, runs: [], faults: [], since: 0 };
+let journal: Journal = { setup: { countVar: null, shifts: [] }, runs: [], faults: [], parts: [], since: 0 };
 /** What is known only while a run runs, by run id. */
 const live = new Map<number, Live>();
 
@@ -69,6 +76,7 @@ function open(): Journal {
     setup: { countVar: stored?.setup?.countVar ?? null, shifts: stored?.setup?.shifts ?? [] },
     runs: stored?.runs ?? [],
     faults: stored?.faults ?? [],
+    parts: stored?.parts ?? [],
     since: now(),
   };
   loadedFor = path;
@@ -83,7 +91,7 @@ function open(): Journal {
 }
 
 function save() {
-  writeJson(key(db.project.path), { setup: journal.setup, runs: journal.runs, faults: journal.faults });
+  writeJson(key(db.project.path), { setup: journal.setup, runs: journal.runs, faults: journal.faults, parts: journal.parts });
   emit({ kind: "production" });
 }
 
@@ -263,7 +271,14 @@ export function buildReport(j: Journal, at: number, from: number, to: number): P
       if (inRange !== null) sum.count = (sum.count ?? 0) + inRange;
     }
     const { points: _points, ...row } = run;
-    runs.push({ ...row, count: counted(run) ? countBefore(run, Infinity, at) : null, countInRange: inRange });
+    const logged = j.parts.filter((p) => p.run === run.id);
+    runs.push({
+      ...row,
+      count: counted(run) ? countBefore(run, Infinity, at) : null,
+      countInRange: inRange,
+      parts: logged.length,
+      failed: logged.filter((p) => p.pass === false).length,
+    });
   }
   const faults: ProductionFault[] = [];
   for (const fault of j.faults) {
@@ -281,8 +296,60 @@ export function buildReport(j: Journal, at: number, from: number, to: number): P
   }
   runs.reverse();
   faults.reverse();
-  const truncated = runs.length > REPORT_ROWS || faults.length > REPORT_ROWS;
-  return { from, to, total, products, runs: runs.slice(0, REPORT_ROWS), faults: faults.slice(0, REPORT_ROWS), truncated };
+  const inPeriod = j.parts.filter((p) => p.at >= from && p.at < to);
+  const parts = [...inPeriod].reverse();
+  const truncated = runs.length > REPORT_ROWS || faults.length > REPORT_ROWS || parts.length > REPORT_ROWS;
+  return {
+    from,
+    to,
+    total,
+    products,
+    runs: runs.slice(0, REPORT_ROWS),
+    faults: faults.slice(0, REPORT_ROWS),
+    truncated,
+    quality: quality(inPeriod),
+    parts: parts.slice(0, REPORT_ROWS),
+  };
+}
+
+/** Pass and fail, the reasons and the spread of each value over `parts` (oldest first), as the core counts them. */
+export function quality(parts: readonly ProductionPart[]): ProductionQuality {
+  const out: ProductionQuality = { parts: parts.length, passed: 0, failed: 0, codes: 0, reasons: [], stats: [] };
+  const series: { job: string; label: string; check: string; values: number[]; low: number | null; high: number | null }[] = [];
+  for (const part of parts) {
+    if (part.pass === true) out.passed++;
+    if (part.pass === false) out.failed++;
+    if (part.text !== undefined) out.codes++;
+    for (const check of part.failed ?? []) {
+      const reason = out.reasons.find((r) => r.job === part.job && r.label === part.label && r.check === check);
+      if (reason) reason.count++;
+      else out.reasons.push({ job: part.job, label: part.label, check, count: 1 });
+    }
+    for (const value of part.values ?? []) {
+      let line = series.find((s) => s.job === part.job && s.label === part.label && s.check === value.name);
+      if (!line) series.push((line = { job: part.job, label: part.label, check: value.name, values: [], low: null, high: null }));
+      line.values.push(value.value);
+      line.low = value.min ?? null;
+      line.high = value.max ?? null;
+    }
+  }
+  out.reasons.sort((a, b) => b.count - a.count);
+  out.stats = series.map(({ job, label, check, values, low, high }): MeasureStat => {
+    const n = values.length;
+    const mean = values.reduce((a, b) => a + b, 0) / n;
+    const spread = n < 2 ? 0 : Math.sqrt(values.reduce((a, v) => a + (v - mean) ** 2, 0) / (n - 1));
+    const up = high === null ? null : (high - mean) / (3 * spread);
+    const down = low === null ? null : (mean - low) / (3 * spread);
+    const cpk = !(spread > 0) ? null : up !== null && down !== null ? Math.min(up, down) : (up ?? down);
+    return { job, label, check, count: n, mean, spread, min: Math.min(...values), max: Math.max(...values), low, high, cpk, recent: values.slice(-RECENT_VALUES) };
+  });
+  return out;
+}
+
+/** A drawing of a failed part, as the core keeps its picture (the mock has no camera picture). */
+function mockPicture(part: ProductionPart): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#3a3d42"/><g transform="translate(320 240) rotate(-18)"><rect x="-90" y="-55" width="180" height="110" fill="#c9ccc7"/><circle cx="-45" cy="0" r="16" fill="#3a3d42"/><rect x="25" y="-18" width="34" height="34" fill="#3a3d42"/><rect x="-100" y="-65" width="200" height="130" fill="none" stroke="#e61e1e" stroke-width="4"/></g><text x="16" y="460" fill="#fff" font-family="sans-serif" font-size="16">${part.job} · ${(part.failed ?? []).join(", ")}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 export const productionMock: ProductionApi = {
@@ -301,6 +368,25 @@ export const productionMock: ProductionApi = {
     return buildReport(open(), now(), from, to);
   },
 
+  async productionFindParts(text) {
+    const wanted = text.trim().toLowerCase();
+    if (!wanted) return [];
+    return open()
+      .parts.filter((p) => p.text?.toLowerCase().includes(wanted))
+      .reverse()
+      .slice(0, 500)
+      .map((p) => ({ ...p }));
+  },
+
+  async productionPicture(path) {
+    if (!path.startsWith(".failed-parts/") || path.includes("..") || !path.endsWith(".jpg")) {
+      fail("invalidArgument", "That is not the picture of a failed part.");
+    }
+    const part = open().parts.find((p) => p.picture === path);
+    if (!part) fail("notFound", "This picture is no longer kept (only the latest 2000 are).");
+    return mockPicture(part);
+  },
+
   async exportProduction(dest, table, from, to) {
     const report = buildReport(open(), now(), from, to);
     console.info(`[mock] export ${report[table].length} ${table} of the production journal to ${dest}`);
@@ -311,6 +397,7 @@ export const productionMock: ProductionApi = {
     if (live.size > 0) fail("busy", "Stop the cell before clearing the production history.");
     j.runs = [];
     j.faults = [];
+    j.parts = [];
     j.since = now();
     save();
   },
@@ -327,6 +414,7 @@ export function seedDemoProduction(days = 3) {
   j.setup = { countVar: j.setup.countVar ?? "made", shifts: j.setup.shifts.length ? j.setup.shifts : [6 * 60, 14 * 60, 22 * 60] };
   j.runs = [];
   j.faults = [];
+  j.parts = [];
   let id = 1;
   const names = [
     { id: "product-1", name: "Round cakes" },
@@ -354,6 +442,7 @@ export function seedDemoProduction(days = 3) {
         message: faulty ? "robot0 did not answer `G01 X40 Y10 Z-290` in 5000 ms" : null,
         points: [[endedAt, count]],
       });
+      seedParts(j, id, startedAt, endedAt);
       if (faulty) {
         j.faults.push({
           at: endedAt,
@@ -377,6 +466,43 @@ if (typeof window !== "undefined") {
     /** `__mock.production()` — a few days of made-up runs and faults. */
     production: seedDemoProduction,
   });
+}
+
+/** Plates checked and labels read in run `run`: what `logPart` writes down. */
+function seedParts(j: Journal, run: number, from: number, to: number) {
+  const faults = ["Length", "Hole", "Surface", "Mark"];
+  const lots = ["LOT 4471-B", "LOT 4472-A", "LOT 4473-C"];
+  let seed = run * 7919;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const gauss = () => Math.sqrt(-2 * Math.log(random() || 1e-9)) * Math.cos(2 * Math.PI * random());
+  const n = 60;
+  for (let k = 0; k < n; k++) {
+    const at = Math.round(from + ((to - from) * (k + 0.5)) / n);
+    if (k % 6 === 5) {
+      const lot = lots[(run + k) % lots.length];
+      j.parts.push({ at, run, job: "Codes practice", label: "Label", pass: null, code: "DataMatrix", text: `${lot} ${String(k).padStart(3, "0")}`, x: 20, y: -10 });
+      continue;
+    }
+    const length = 40 + 0.03 * gauss() + (k % 23 === 22 ? -1.6 : 0);
+    const hole = 8 + 0.008 * gauss();
+    const failed = k % 23 === 22 ? ["Length", "Surface"] : random() < 0.04 ? [faults[1 + Math.floor(random() * 3)]] : [];
+    const at0 = at;
+    j.parts.push({
+      at: at0,
+      run,
+      job: "Checks practice",
+      label: "Plate",
+      pass: failed.length === 0,
+      failed,
+      values: [
+        { name: "Length", value: Math.round(length * 1000) / 1000, min: 39.9, max: 40.1 },
+        { name: "Hole", value: Math.round(hole * 1000) / 1000, min: 7.95, max: 8.05 },
+      ],
+      x: Math.round(random() * 1000) / 10 - 50,
+      y: Math.round(random() * 600) / 10 - 30,
+      picture: failed.length ? `.failed-parts/run-${run}/${at0}-${k}.jpg` : undefined,
+    });
+  }
 }
 
 /** Forget the journal of the open project (tests). */

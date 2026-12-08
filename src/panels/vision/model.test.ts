@@ -331,6 +331,7 @@ describe("vision job helpers", () => {
     // Parts that are checked: only a good one is picked.
     const part = { ...partForType(job, 0, "bolt"), checks: [{ id: 1, name: "Length", kind: { type: "length" as const }, min: 10, max: 12, enabled: true }] };
     expect(usageLines({ ...job, parts: [part] }).slice(3)).toEqual([
+      'logPart("P")',
       "IF #VisionItems.P.Pass == 1",
       "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
       "ELSE",

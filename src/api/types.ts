@@ -854,6 +854,77 @@ export interface ProductionRun {
   countInRange: number | null;
   /** Why it ended in `failed` or `fault`. */
   message: string | null;
+  /** Parts its programs wrote down (`logPart`), and how many of them failed. */
+  parts: number;
+  failed: number;
+}
+
+/** One part a program wrote down with `logPart` during a run. */
+export interface ProductionPart {
+  at: number;
+  run: number;
+  /** The Vision job that found it, by name. */
+  job: string;
+  /** Its kind (the part's name in the job). */
+  label: string;
+  /** null: its kind has no checks. */
+  pass: boolean | null;
+  /** The checks it failed, by name. */
+  failed?: string[];
+  /** A printed code read: its kind and what it says. */
+  code?: string;
+  text?: string;
+  /** Each value its checks measured, with the check's limits. */
+  values?: PartValue[];
+  x?: number;
+  y?: number;
+  /** The picture of a failed part, relative to the project folder. */
+  picture?: string;
+}
+
+export interface PartValue {
+  name: string;
+  value: number;
+  min?: number;
+  max?: number;
+}
+
+/** The parts written down in a period. */
+export interface ProductionQuality {
+  parts: number;
+  passed: number;
+  failed: number;
+  codes: number;
+  /** Each failed check and how many parts failed it, most first. */
+  reasons: RejectReason[];
+  /** One line per job, kind and check. */
+  stats: MeasureStat[];
+}
+
+export interface RejectReason {
+  job: string;
+  label: string;
+  check: string;
+  count: number;
+}
+
+/** The spread of one value over the parts of a period. */
+export interface MeasureStat {
+  job: string;
+  label: string;
+  check: string;
+  count: number;
+  mean: number;
+  /** Standard deviation of the sample. */
+  spread: number;
+  min: number;
+  max: number;
+  low: number | null;
+  high: number | null;
+  /** Distance from the mean to the nearer limit in three spreads; null without a limit or spread. */
+  cpk: number | null;
+  /** The latest values, oldest first (at most 200). */
+  recent: number[];
 }
 
 export interface ProductionFault {
@@ -896,9 +967,13 @@ export interface ProductionReport {
   faults: ProductionFault[];
   /** A table was cut to its newest entries; the totals count everything. */
   truncated: boolean;
+  /** The parts programs wrote down in the period. */
+  quality: ProductionQuality;
+  /** Those parts, newest first. */
+  parts: ProductionPart[];
 }
 
-export type ProductionTable = "runs" | "faults";
+export type ProductionTable = "runs" | "faults" | "parts";
 
 // ───────────── legacy import ─────────────
 
@@ -1249,6 +1324,8 @@ export interface JobOutput {
   list: string;
   order: PickOrder;
   maxParts: number | null;
+  /** Keep the picture of each failed part a program writes down (`logPart`) in a run. */
+  keepFailed?: boolean;
 }
 
 export interface VisionJob {

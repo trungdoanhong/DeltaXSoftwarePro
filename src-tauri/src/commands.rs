@@ -21,9 +21,9 @@ use deltax_core::{
     DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, DeviceReconnect, Engine,
     Error, FollowRequest, FollowTarget, JogHoldRequest, JogLease, LegacyImportReport,
     LegacyImportRequest, LegacyScan, LinkConfig, LogPage, LogQuery, McpStatus, NewDevice,
-    OperatorSetup, PortInfo, ProbeResult, ProductionReport, ProductionSetup, ProductionTable,
-    ProfileInfo, ProgramDoc, ProgramId, ProgramMeta, ProjectInfo, RecentProject, ReferenceItem,
-    RunOptions, Settings, ValidateResult, VarEntry, VarValue, WorkerInfo,
+    OperatorSetup, PortInfo, ProbeResult, ProductionPart, ProductionReport, ProductionSetup,
+    ProductionTable, ProfileInfo, ProgramDoc, ProgramId, ProgramMeta, ProjectInfo, RecentProject,
+    ReferenceItem, RunOptions, Settings, ValidateResult, VarEntry, VarValue, WorkerInfo,
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
@@ -714,6 +714,16 @@ pub async fn export_production(
 }
 
 #[tauri::command]
+pub async fn production_find_parts(engine: Eng<'_>, text: String) -> Cmd<Vec<ProductionPart>> {
+    blocking(&engine, move |e| Ok(e.production_find_parts(&text))).await
+}
+
+#[tauri::command]
+pub async fn production_picture(engine: Eng<'_>, path: String) -> Cmd<String> {
+    blocking(&engine, move |e| e.production_picture(&path)).await
+}
+
+#[tauri::command]
 pub async fn clear_production(engine: Eng<'_>) -> Cmd<()> {
     blocking(&engine, move |e| e.clear_production(MANUAL)).await
 }
@@ -1150,6 +1160,8 @@ registered![
     set_production_setup,
     production_report,
     export_production,
+    production_find_parts,
+    production_picture,
     clear_production,
     line_setup,
     set_line_setup,

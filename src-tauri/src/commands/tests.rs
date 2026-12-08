@@ -726,6 +726,15 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert!(std::fs::read_to_string(&csv)
         .unwrap()
         .contains("Run,Product,Started"));
+    assert!(report["quality"]["parts"].is_number());
+    assert_eq!(
+        shell.ok("production_find_parts", json!({ "text": "LOT" })),
+        json!([])
+    );
+    assert_eq!(
+        shell.rejected("production_picture", json!({ "path": "production.json" })),
+        "invalidArgument"
+    );
     shell.ok("clear_production", json!({}));
     shell.ok(
         "set_production_setup",

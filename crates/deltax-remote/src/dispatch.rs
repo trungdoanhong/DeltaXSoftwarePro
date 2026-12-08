@@ -66,6 +66,8 @@ const READ: &[&str] = &[
     "check_operator_pin",
     "production_setup",
     "production_report",
+    "production_find_parts",
+    "production_picture",
     "line_setup",
     "line_status",
     "list_vars",
@@ -190,6 +192,8 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "production_setup",
     "set_production_setup",
     "production_report",
+    "production_find_parts",
+    "production_picture",
     "clear_production",
     "line_setup",
     "set_line_setup",
@@ -643,6 +647,18 @@ pub(crate) async fn dispatch(
                 })
                 .await
             };
+            reply(done)
+        }
+        "production_find_parts" => {
+            let text: String = arg(&mut raw, "text")?;
+            let done: Result<Vec<ProductionPart>> =
+                { blocking(engine, move |e| Ok(e.production_find_parts(&text))).await };
+            reply(done)
+        }
+        "production_picture" => {
+            let path: String = arg(&mut raw, "path")?;
+            let done: Result<String> =
+                { blocking(engine, move |e| e.production_picture(&path)).await };
             reply(done)
         }
         "clear_production" => {

@@ -82,7 +82,7 @@ pub struct Engine {
     /// What the operator screen of the open project shows.
     operator: operator::OperatorStore,
     /// The production journal of the open project.
-    production: production::ProductionStore,
+    production: Arc<production::ProductionStore>,
     /// Who else may run and stop the cell: the PLC door, buttons, the emergency stop.
     line: Arc<line::Line>,
     /// The plugins installed on this computer.
@@ -131,7 +131,7 @@ impl Engine {
         vision.open(Path::new(&project.info().path));
         let operator = operator::OperatorStore::new();
         operator.open(Path::new(&project.info().path));
-        let production = production::ProductionStore::new(bus.clone());
+        let production = Arc::new(production::ProductionStore::new(bus.clone()));
         production.open(Path::new(&project.info().path), now_ms());
         let line = Arc::new(line::Line::new());
         line.open(Path::new(&project.info().path));
@@ -140,6 +140,7 @@ impl Engine {
             vision.clone(),
             devices.clone(),
             project.clone(),
+            production.clone(),
         ));
         let workers = WorkerPool::new(RuntimeContext {
             bus: bus.clone(),
@@ -1643,6 +1644,37 @@ impl Engine {
         }
         self.production
             .export_csv(now_ms(), &dest, table, from, to, utc_offset_min)
+    }
+
+    /// The parts written down whose code's text holds `text` (case ignored), newest first.
+    pub fn production_find_parts(&self, text: &str) -> Vec<ProductionPart> {
+        self.production.find_parts(text)
+    }
+
+    /// The picture of a failed part (`ProductionPart::picture`), as a `data:` URL of a JPEG.
+    pub fn production_picture(&self, path: &str) -> Result<String> {
+        let dir = self
+            .production
+            .dir()
+            .ok_or_else(|| Error::not_found("No project is open."))?;
+        let relative = std::path::Path::new(path);
+        // Only the pictures the journal keeps: no way out of their folder.
+        let inside = relative.starts_with(vision_ext::FAILED_PICTURES)
+            && relative
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+            && relative.extension().is_some_and(|e| e == "jpg");
+        if !inside {
+            return Err(Error::invalid("That is not the picture of a failed part."));
+        }
+        let bytes = std::fs::read(dir.join(relative)).map_err(|_| {
+            Error::not_found("This picture is no longer kept (only the latest 2000 are).")
+        })?;
+        use base64::Engine as _;
+        Ok(format!(
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ))
     }
 
     /// Start the production history over. Only someone at the app can.

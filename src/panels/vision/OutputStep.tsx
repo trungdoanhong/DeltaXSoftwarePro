@@ -8,6 +8,7 @@ import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord } from "../../components/format";
 import { useT } from "../../i18n";
 import { useDevices } from "../../store/app";
+import { hasChecks } from "./checks";
 import { CommitNumber, CommitText } from "./fields";
 import { addRound, averageVelocity, type MeasureTotal, NO_TOTAL, roundRange, STILL_MM_S, uneven } from "./beltMeasure";
 import { beltMoves, hasTriggerLine, LIST_NAME } from "./model";
@@ -229,6 +230,12 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
           ))}
         </select>
       </div>
+      {hasChecks(job.parts) ? (
+        <label className="row small" title={t("vision.output.keepFailed.hint")}>
+          <input type="checkbox" checked={output.keepFailed ?? false} onChange={(e) => saveJob({ ...job, output: { ...output, keepFailed: e.target.checked } })} />
+          {t("vision.output.keepFailed")}
+        </label>
+      ) : null}
       <div className="field">
         <label>{t("vision.output.max")}</label>
         <CommitNumber

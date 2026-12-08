@@ -380,9 +380,11 @@ export function usageLines(job: VisionJob): string[] {
       "ENDIF",
     ];
   // A job that checks its parts picks the good ones; a failed one says which check failed.
-  if (hasChecks(job.parts)) return [...lines, "IF #VisionItems.P.Pass == 1", "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", "ELSE", "    #Why = #VisionItems.P.Failed", "ENDIF"];
+  // Each part is written down in the run's journal (its result, values and code).
+  if (hasChecks(job.parts))
+    return [...lines, "logPart(\"P\")", "IF #VisionItems.P.Pass == 1", "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", "ELSE", "    #Why = #VisionItems.P.Failed", "ENDIF"];
   // A job that reads codes hands each one's text to the program.
-  if (readsCodes(job.parts)) return [...lines, "#Label = #VisionItems.P.Text", "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
+  if (readsCodes(job.parts)) return [...lines, "logPart(\"P\")", "#Label = #VisionItems.P.Text", "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
   return [...lines, "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
 }
 

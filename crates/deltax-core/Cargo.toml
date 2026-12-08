@@ -8,6 +8,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+base64 = "0.22"
 deltax-contract.workspace = true
 deltax-link.workspace = true
 deltax-protocol.workspace = true

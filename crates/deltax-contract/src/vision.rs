@@ -671,6 +671,9 @@ pub struct JobOutput {
     /// At most this many parts per picture.
     #[serde(default)]
     pub max_parts: Option<u32>,
+    /// Keep the picture of each failed part a program writes down (`logPart`) in a run.
+    #[serde(default)]
+    pub keep_failed: bool,
 }
 
 impl Default for JobOutput {
@@ -679,6 +682,7 @@ impl Default for JobOutput {
             list: "Parts".to_string(),
             order: PickOrder::default(),
             max_parts: None,
+            keep_failed: false,
         }
     }
 }

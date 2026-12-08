@@ -333,6 +333,17 @@ switched on; `vision_ext` gives programs `Pass`, `Checked`, `Failed` and `Checks
 `sim:checks` (`scene.rs`, `Shape::Plate`) has good and bad plates for the tests
 (`crates/deltax-vision/tests/checks.rs`).
 
+Traceability: `logPart("P")` (`vision_ext`) writes a `ProductionPart` (pass, failed checks,
+values with limits, code and text, position) to the production journal
+(`production.rs`, `Entry::Part`), only when the calling program belongs to an active run
+(`ProductionStore::run_of`). The report adds `ProductionQuality` (reasons, mean, spread and
+Cpk per measurement) for the period; `production_find_parts` searches the parts kept in
+memory (the newest 200 000). With `JobOutput.keep_failed`, the service keeps the last 24
+pictures it handed out (`VisionService::given`) so a failed part's picture can be saved
+after the program judged it: `save_part_picture` draws its box and writes a JPEG under
+`<project>/.failed-parts/`, pruned to the newest 2000. `production_picture` reads one back
+as a data URL and refuses any path outside that folder.
+
 **Pictures on a trigger.** `Belt::pictures` (`PictureTrigger`) says when a belt job's camera
 takes its pictures. `Travel` is the core's: `captureAndDetect` waits until the table's belt
 travel since its newest picture reaches the distance (or a second). `Line` is the camera's:

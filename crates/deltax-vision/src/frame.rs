@@ -33,6 +33,29 @@ impl Frame {
     }
 
     #[inline]
+    /// Draw a line `thick` pixels wide from `a` to `b` (pixels; outside parts are left out).
+    pub fn draw_line(&mut self, a: [f64; 2], b: [f64; 2], color: [u8; 3], thick: f64) {
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let steps = (len * 2.0).ceil().max(1.0) as usize;
+        let r = (thick / 2.0).max(0.5);
+        let ri = r.ceil() as i64;
+        for i in 0..=steps {
+            let t = i as f64 / steps as f64;
+            let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+            for dy in -ri..=ri {
+                for dx in -ri..=ri {
+                    if ((dx * dx + dy * dy) as f64) > r * r {
+                        continue;
+                    }
+                    let (px, py) = (x.round() as i64 + dx, y.round() as i64 + dy);
+                    if px >= 0 && py >= 0 && (px as u32) < self.width && (py as u32) < self.height {
+                        self.set(px as u32, py as u32, color);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn set(&mut self, x: u32, y: u32, color: [u8; 3]) {
         let i = (y as usize * self.width as usize + x as usize) * 3;
         self.rgb[i..i + 3].copy_from_slice(&color);

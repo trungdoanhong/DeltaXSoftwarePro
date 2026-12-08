@@ -138,6 +138,9 @@ struct Inner {
 /// A decoded picture file and when the file was last changed.
 type PictureFile = (Option<SystemTime>, Arc<Frame>);
 
+/// Pictures given to programs that are kept to draw a failed part on.
+const GIVEN_PICTURES: usize = 24;
+
 /// One picture taken.
 struct Shot {
     frame: Frame,
@@ -193,6 +196,9 @@ pub struct VisionService {
     frames: AtomicU64,
     /// The last picture of every camera: what the user is looking at when they teach.
     last: Mutex<HashMap<String, Arc<Shot>>>,
+    /// The latest pictures given to programs, with their parts, newest last: a part a
+    /// program writes down as failed is drawn on its own picture.
+    given: Mutex<std::collections::VecDeque<(Arc<Shot>, Vec<FoundPart>)>>,
     /// Decoded picture files, until the file changes.
     files: Mutex<HashMap<String, PictureFile>>,
     /// Cameras drawn by virtual cells: id → (name, source).
@@ -229,6 +235,7 @@ impl VisionService {
             practice_board: std::sync::atomic::AtomicBool::new(false),
             frames: AtomicU64::new(0),
             last: Mutex::new(HashMap::new()),
+            given: Mutex::new(std::collections::VecDeque::new()),
             files: Mutex::new(HashMap::new()),
             virtual_cameras: Mutex::new(Vec::new()),
             external: external::Detectors::new(),
@@ -1164,6 +1171,49 @@ impl VisionService {
             .map(|(detection, _)| detection)
     }
 
+    /// Write picture `frame_id` (one given to a program lately) to `dest` as a JPEG, with the
+    /// part at `at` (frame pixels) outlined in red. `false`: the picture is gone already.
+    pub fn save_part_picture(&self, frame_id: u64, at: [f64; 2], dest: &Path) -> Result<bool> {
+        let found = self
+            .given
+            .lock()
+            .iter()
+            .rev()
+            .find(|(shot, _)| shot.frame_id == frame_id)
+            .cloned();
+        let Some((shot, parts)) = found else {
+            return Ok(false);
+        };
+        let mut frame = shot.frame.clone();
+        let part = parts.iter().min_by(|a, b| {
+            let d = |p: &FoundPart| (p.u - at[0]).hypot(p.v - at[1]);
+            d(a).total_cmp(&d(b))
+        });
+        if let Some(part) = part {
+            let [cu, cv] = part.box_centre.unwrap_or([part.u, part.v]);
+            // On screen v grows downwards, the angle is counter-clockwise.
+            let a = part.angle.unwrap_or(0.0).to_radians();
+            let (c, s) = (a.cos(), -a.sin());
+            let (hl, hw) = (part.length / 2.0 + 4.0, part.width / 2.0 + 4.0);
+            let corner = |x: f64, y: f64| [cu + x * c - y * s, cv + x * s + y * c];
+            let box_ = [
+                corner(hl, hw),
+                corner(-hl, hw),
+                corner(-hl, -hw),
+                corner(hl, -hw),
+            ];
+            let thick = (frame.width.max(frame.height) as f64 / 300.0).max(2.0);
+            for k in 0..4 {
+                frame.draw_line(box_[k], box_[(k + 1) % 4], [230, 30, 30], thick);
+            }
+        }
+        if let Some(folder) = dest.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        std::fs::write(dest, frame.to_jpeg(85)?)?;
+        Ok(true)
+    }
+
     /// [`Self::detect`], and when the picture was taken on tokio's clock: a program on a
     /// moving belt follows each part from that moment.
     pub fn detect_stamped(
@@ -1302,7 +1352,7 @@ impl VisionService {
         })
     }
 
-    fn sighting(&self, job: VisionJob, camera: &str, shot: &Shot) -> Result<Sighting> {
+    fn sighting(&self, job: VisionJob, camera: &str, shot: &Arc<Shot>) -> Result<Sighting> {
         // A bin job has the depth camera's own calibration (checked by `locate`).
         let fit = match &job.bin {
             Some(_) => None,
@@ -1357,6 +1407,13 @@ impl VisionService {
             (Some(pick), None) => bin_corners(pick),
             (None, None) => unreachable!("a job without a bin has a calibration here"),
         };
+        {
+            let mut given = self.given.lock();
+            if given.len() >= GIVEN_PICTURES {
+                given.pop_front();
+            }
+            given.push_back((shot.clone(), parts.clone()));
+        }
         let detection = Detection {
             list: job.output.list.clone(),
             job: job.id.clone(),
@@ -1462,6 +1519,7 @@ impl VisionService {
                 list: "BeltParts".to_string(),
                 order: PickOrder::FirstToLeave,
                 max_parts: None,
+                keep_failed: false,
             };
         }
         let mut kinds: Vec<&str> = Vec::new();
@@ -1774,6 +1832,7 @@ impl VisionService {
                 list: "Bin".to_string(),
                 order: PickOrder::Highest,
                 max_parts: None,
+                keep_failed: false,
             },
             parts: vec![VisionPart {
                 id: 1,

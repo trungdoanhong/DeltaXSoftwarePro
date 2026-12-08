@@ -797,6 +797,14 @@ export class ToyRunner {
         this.host.setVar(`VisionItems.${item}`, { type: "map", value });
         return;
       }
+      case "logpart": {
+        // The core writes the part down in the run's journal; the mock only checks there is one.
+        const item = formatValue(await this.eval(args[0] ?? "", frame));
+        const stored = this.host.getVar(`VisionItems.${item}`);
+        const found = stored?.type === "map" && stored.value.Found?.type === "number" && stored.value.Found.value === 1;
+        if (!found) throw new ScriptError("GSR1001", `There is no part #VisionItems.${item}: read one with readDetection first.`);
+        return;
+      }
       case "waitforpart": {
         const item = formatValue(await this.eval(args[0] ?? "", frame));
         const axis = formatValue(await this.eval(args[1] ?? "", frame)).toUpperCase();

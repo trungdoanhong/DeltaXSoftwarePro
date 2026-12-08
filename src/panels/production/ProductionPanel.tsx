@@ -22,6 +22,7 @@ import {
   type PeriodKind,
 } from "../../features/production/model";
 import { ProductionSetupDialog } from "../../features/production/ProductionSetupDialog";
+import { FindCode, Quality } from "../../features/production/Quality";
 import { useProduction } from "../../features/production/useProduction";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
@@ -55,7 +56,7 @@ export function ProductionPanel(_props: PanelProps) {
       const day = new Date(period.from);
       const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
       const dest = await api.pickSaveFile({
-        title: t(table === "runs" ? "production.export.runs" : "production.export.faults"),
+        title: t(`production.export.${table}`),
         defaultName: `${project?.name ?? "production"} ${table} ${stamp}`,
         extension: "csv",
       });
@@ -101,6 +102,11 @@ export function ProductionPanel(_props: PanelProps) {
           >
             {report.runs.length === 0 ? <p className="muted">{t("production.runs.none")}</p> : <Runs runs={report.runs} period={period} now={now} />}
           </Section>
+          {report.quality.parts > 0 && (
+            <Section title={t("production.quality", { n: report.quality.parts })} action={() => void exportTable("parts")}>
+              <Quality quality={report.quality} parts={report.parts} period={period} />
+            </Section>
+          )}
           <Section
             title={t("production.faults", { n: report.total.faults })}
             action={report.faults.length > 0 ? () => void exportTable("faults") : undefined}
@@ -112,6 +118,9 @@ export function ProductionPanel(_props: PanelProps) {
             )}
           </Section>
           {report.truncated && <p className="prod-hint">{t("production.truncated")}</p>}
+          <Section title={t("production.find.title")}>
+            <FindCode period={period} />
+          </Section>
         </>
       )}
       <ProductionSetupDialog open={settingUp} setup={setup} onClose={() => setSettingUp(false)} />
@@ -210,6 +219,7 @@ function Runs({ runs, period, now }: { runs: ProductionRun[]; period: Period; no
             <th>{t("production.col.started")}</th>
             <th>{t("production.col.product")}</th>
             <th className="num">{t("production.col.count")}</th>
+            {runs.some((r) => r.parts > 0) && <th className="num">{t("production.col.failed")}</th>}
             <th className="num">{t("production.col.runTime")}</th>
             <th>{t("production.col.ended")}</th>
             <th>{t("production.col.door")}</th>
@@ -227,6 +237,18 @@ function Runs({ runs, period, now }: { runs: ProductionRun[]; period: Period; no
                   {count.text}
                   {count.whole && <span className="muted"> {t("production.count.of", { whole: count.whole })}</span>}
                 </td>
+                {runs.some((r) => r.parts > 0) && (
+                  <td className="num">
+                    {run.parts > 0 ? (
+                      <>
+                        {run.failed}
+                        <span className="muted"> / {run.parts}</span>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                )}
                 <td className="num">{duration(runTime(run, now))}</td>
                 <td>
                   <span className={`prod-end ${endTone(run.end)}`} title={run.message ?? undefined}>

@@ -9,6 +9,7 @@
 //!                                      codes read: .Text .Code (QR, DataMatrix, Code128 …)
 //! readDetection("Parts", #i, "P")     copies row #i to #VisionItems.P (.Found = 1 or 0)
 //! waitForPart("P", "X", from[, to])   on a belt: waits until part P reaches `from`
+//! logPart("P")                        writes part P down in the run's production journal
 //! ```
 //!
 //! On a job whose parts ride a conveyor, a picture lists only the parts no earlier picture
@@ -205,6 +206,10 @@ pub(crate) struct VisionExtension {
     seen: Mutex<HashMap<String, Vec<Seen>>>,
     /// The parts on each belt that programs share (`captureAndDetect`, `claimObject` …).
     pub(crate) tracking: Mutex<crate::tracking_ext::Trackings>,
+    /// Where `logPart` writes.
+    pub production: Arc<crate::production::ProductionStore>,
+    /// Pictures of failed parts written so far this session (to prune the folder now and then).
+    pictures: std::sync::atomic::AtomicU64,
 }
 
 impl VisionExtension {
@@ -212,6 +217,7 @@ impl VisionExtension {
         vision: Arc<VisionService>,
         devices: Arc<DeviceManager>,
         vars: Arc<dyn VarStore>,
+        production: Arc<crate::production::ProductionStore>,
     ) -> Self {
         Self {
             vision,
@@ -219,12 +225,18 @@ impl VisionExtension {
             vars,
             seen: Mutex::new(HashMap::new()),
             tracking: Mutex::new(crate::tracking_ext::Trackings::default()),
+            production,
+            pictures: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
 
 /// Names programs call, lower-case.
-const VISION_NAMES: [&str; 3] = ["detect", "readdetection", "waitforpart"];
+const VISION_NAMES: [&str; 4] = ["detect", "readdetection", "waitforpart", "logpart"];
+
+/// The folder of the project where pictures of failed parts go, and how many it keeps.
+pub(crate) const FAILED_PICTURES: &str = ".failed-parts";
+const KEEP_PICTURES: usize = 2000;
 
 /// Every name the vision extension handles: its own and the tracking commands.
 pub(crate) fn names() -> Vec<String> {
@@ -259,6 +271,14 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             signature: "waitForPart(\"item\", \"X\" | \"Y\", from[, to])".into(),
             summary: "On a conveyor: wait until part #VisionItems.<item> has ridden to `from` along robot X or Y (by the belt encoder when the job has one), then put where it is now into its X, Y and Time. #VisionItems.<item>.Missed becomes 1 when it is already past `to`: too late to pick.".into(),
             example: Some("waitForPart(\"P\", \"X\", -60, 40)\nIF #VisionItems.P.Missed == 0\n  SYNC #VisionItems.P.Belt AT #VisionItems.P.Time\n  G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]\nENDIF".into()),
+            profile: None,
+        },
+        ReferenceItem {
+            name: "logPart".into(),
+            category: ReferenceCategory::Primitive,
+            signature: "logPart(\"item\")".into(),
+            summary: "Write part #VisionItems.<item> down in the production journal of the run: its kind, pass or fail and the checks it failed, the code's text, each value measured, where it was (and the picture of a failed part, when its job keeps them). Call it once for each part the program is done with. A program started from the editor is a test: nothing is written.".into(),
+            example: Some("readDetection(\"Plates\", 0, \"P\")\nlogPart(\"P\")".into()),
             profile: None,
         },
     ]
@@ -669,7 +689,7 @@ impl VisionExtension {
                 );
                 let frame = VarValue::Number(detection.frame_id as f64);
                 map.insert("FrameId".to_string(), frame.clone());
-                map.insert("Frame".to_string(), frame);
+                map.insert("Frame".to_string(), frame.clone());
                 map.insert(
                     "CaptureNs".to_string(),
                     VarValue::Number(detection.captured_ms as f64 * 1e6),
@@ -688,6 +708,8 @@ impl VisionExtension {
                         unreachable!("a row is a map")
                     };
                     fields.insert("Time".to_string(), moment(time));
+                    fields.insert("FrameId".to_string(), frame.clone());
+                    fields.insert("JobName".to_string(), VarValue::Text(found.name.clone()));
                     if let Some((_, travel, velocity)) = &belt {
                         fields.insert("Belt".to_string(), belt_value(*velocity));
                         fields.insert("Travel".to_string(), number(*travel));
@@ -738,6 +760,114 @@ impl VisionExtension {
         };
         map.insert("Index".to_string(), VarValue::Number(index as f64));
         self.put(&format!("VisionItems.{item}"), VarValue::Map(map))?;
+        Ok(VarValue::Null)
+    }
+
+    /// `logPart("P")`: write the part down in the journal of the run `program` belongs to.
+    async fn log_part(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
+        let usage = "logPart needs the name of a part read with readDetection: logPart(\"P\")";
+        let item = text(args.first()).ok_or_else(|| Error::invalid(usage))?;
+        let fields = match self.vars.get(&format!("VisionItems.{item}")) {
+            Some(VarValue::Map(map)) if number_of(map.get("Found")) == Some(1.0) => map,
+            _ => {
+                return Err(Error::invalid(format!(
+                    "there is no part #{item}: read one with readDetection first"
+                )))
+            }
+        };
+        // A program started from the editor is a test: nothing is written down.
+        let Some(run) = self.production.run_of(program) else {
+            return Ok(VarValue::Null);
+        };
+        let job_name = text(fields.get("JobName"))
+            .or_else(|| text(fields.get("Job")))
+            .unwrap_or_default();
+        let job = self.vision.job(&job_name).ok();
+        let label = text(fields.get("Label")).unwrap_or_default();
+        let kind = number_of(fields.get("Type")).map(|n| n as u32);
+        let checked = number_of(fields.get("Checked")) == Some(1.0);
+        let pass = checked.then(|| number_of(fields.get("Pass")) == Some(1.0));
+        let failed_text = text(fields.get("Failed")).unwrap_or_default();
+        // The checks of the part's kind, for their names and limits.
+        let checks = job
+            .as_ref()
+            .and_then(|j| j.parts.iter().find(|p| Some(p.id) == kind))
+            .map(|p| p.checks.clone())
+            .unwrap_or_default();
+        let failed: Vec<String> = match checks.is_empty() {
+            false => checks
+                .iter()
+                .filter(|c| failed_text.split(", ").any(|f| f == c.name))
+                .map(|c| c.name.clone())
+                .collect(),
+            true if failed_text.is_empty() => Vec::new(),
+            true => failed_text.split(", ").map(str::to_string).collect(),
+        };
+        let measured = match fields.get("Checks") {
+            Some(VarValue::Map(map)) => map.clone(),
+            _ => BTreeMap::new(),
+        };
+        let values = checks
+            .iter()
+            .filter_map(|c| {
+                let value = number_of(measured.get(&check_key(&c.name)))?;
+                Some(PartValue {
+                    name: c.name.clone(),
+                    value,
+                    min: c.min,
+                    max: c.max,
+                })
+            })
+            .collect();
+        let at = now_ms();
+        let mut part = ProductionPart {
+            at,
+            run,
+            job: job.as_ref().map_or(job_name, |j| j.name.clone()),
+            label,
+            pass,
+            failed,
+            code: text(fields.get("Code")),
+            text: text(fields.get("Text")),
+            values,
+            x: number_of(fields.get("X")),
+            y: number_of(fields.get("Y")),
+            picture: None,
+        };
+        let keep = job.as_ref().is_some_and(|j| j.output.keep_failed);
+        if let (Some(false), true, Some(dir), Some(frame)) = (
+            pass,
+            keep,
+            self.production.dir(),
+            number_of(fields.get("FrameId")),
+        ) {
+            let n = self
+                .pictures
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let relative = format!("{FAILED_PICTURES}/run-{run}/{at}-{n}.jpg");
+            let spot = [
+                number_of(fields.get("U")).unwrap_or(0.0),
+                number_of(fields.get("V")).unwrap_or(0.0),
+            ];
+            let (vision, dest) = (self.vision.clone(), dir.join(&relative));
+            let saved = blocking(move || {
+                let saved = vision.save_part_picture(frame as u64, spot, &dest)?;
+                if n % 50 == 49 {
+                    prune_pictures(&dir.join(FAILED_PICTURES), KEEP_PICTURES);
+                }
+                Ok(saved)
+            })
+            .await;
+            match saved {
+                Ok(true) => part.picture = Some(relative),
+                Ok(false) => {}
+                // A picture that cannot be written never stops the cell.
+                Err(e) => {
+                    tracing::warn!(error = %e.message, "a failed part's picture was not kept")
+                }
+            }
+        }
+        self.production.log_part(part);
         Ok(VarValue::Null)
     }
 
@@ -862,12 +992,46 @@ impl VisionExtension {
             "detect" => self.detect(program, args).await,
             "readdetection" => self.read_detection(args),
             "waitforpart" => self.wait_for_part(args).await,
+            "logpart" => self.log_part(program, args).await,
             other if crate::tracking_ext::NAMES.contains(&other) => {
                 self.tracking_call(program, robot, other, args).await
             }
             other => Err(Error::unsupported(format!(
                 "{other} is not a vision command"
             ))),
+        }
+    }
+}
+
+/// Keep the newest `keep` pictures under `folder` (one folder per run), deleting the rest.
+pub(crate) fn prune_pictures(folder: &std::path::Path, keep: usize) {
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
+    let Ok(runs) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for run in runs.flatten() {
+        let Ok(entries) = std::fs::read_dir(run.path()) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let modified = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            files.push((modified, entry.path()));
+        }
+    }
+    if files.len() <= keep {
+        return;
+    }
+    files.sort();
+    for (_, path) in &files[..files.len() - keep] {
+        let _ = std::fs::remove_file(path);
+    }
+    // Run folders left empty go too.
+    if let Ok(runs) = std::fs::read_dir(folder) {
+        for run in runs.flatten() {
+            let _ = std::fs::remove_dir(run.path());
         }
     }
 }

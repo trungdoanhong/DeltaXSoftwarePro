@@ -764,6 +764,7 @@ ELSE
     ; … push it into the reject bin, count it, tell the PLC …
 ENDIF
 #Length = #VisionItems.P.Checks.Length   ; the value one check measured
+logPart("P")                             ; write the part in the production journal
 ```
 
 `Checked` is 1 when the part has checks. A check's name becomes its variable name: letters
@@ -804,7 +805,8 @@ turned every way, some small, one with a blot and one scratched. **Try reading c
 up a job that reads them all. The app reads QR codes up to version 10 (57 × 57 modules)
 and square Data Matrix up to 44 × 44 modules. On the practice camera the smallest square
 module read was 2.4 pixels and the narrowest bar 1.6 pixels; smaller was not tried. It does not read printed text (dates, lot numbers written in
-letters) and does not keep a code's text in the production journal. Codes have not yet been
+letters). `logPart("P")` after `readDetection` writes the code's text in the production
+journal, where it can be searched later (see *Every part written down*). Codes have not yet been
 read on a real camera: a sharp picture, even light and no glare on the label matter most.
 
 ### 4. Output
@@ -812,6 +814,10 @@ read on a real camera: a sharp picture, even light and no glare on the label mat
 Choose the **list name** programs will read, the **order** of the parts (nearest to the
 robot's centre, by X, by Y, or largest first) and, if you want, the most parts to return.
 **Take a picture and list the parts** shows exactly what a program would get.
+
+A job whose parts have checks also has **Keep pictures of failed parts**: every part a
+program writes down with `logPart` that failed a check is saved as a picture, the part
+outlined in red, for the Production panel (see *Every part written down*).
 
 If the parts ride on a conveyor, tick **The parts ride on a conveyor** and give the belt
 speed along robot X and Y in mm/s (see *Parts on a running conveyor* below). The order
@@ -1502,6 +1508,51 @@ running time and the parts made inside it (to the minute).
 The setup (`production.json`) travels with the project. The journal itself
 (`.production.jsonl`) stays on this computer: a project file opened on another cell starts
 with an empty history.
+
+### Every part written down (traceability)
+
+A program that checks parts or reads codes can write each part in the journal with
+`logPart`, right after `readDetection`:
+
+```
+readDetection("Found", 0, "P")
+logPart("P")                    ; the part, its checks, its values and its code's text
+IF #VisionItems.P.Pass == 1
+    ; … pick it …
+ENDIF
+```
+
+`logPart` writes only while the cell runs (**Run** or **Run project**); a program started
+from the editor is a test and nothing is written. It stops with an error when the item was
+not found. Each line has the time, the run, the job and the part, Pass or Fail with the
+names of the failed checks, every value measured with its limits, the code's kind and text,
+and where the part was.
+
+The Production panel then adds **Parts written down**:
+
+- **Parts**, how many **passed** (of those checked) and how many **failed**, and how many
+  codes were read.
+- **Why parts failed**: each failed check with how many parts it failed, most first. A part
+  that failed two checks is counted under both.
+- **Measurements**: for each value measured, how many, the mean, the spread (σ), the limits,
+  the **Cpk** and the latest 200 values against the limits (out of limits in red). Cpk is how
+  far the nearest limit is from the mean, in three spreads: 1.33 and up is a capable
+  process (green), 1 to 1.33 is tight (orange), below 1 makes rejects (red). It needs at
+  least two values and both or one limit.
+- The parts themselves, newest first (the 100 newest; the **CSV** has every one). **Only
+  failed parts** hides the rest.
+
+**Keep pictures of failed parts** (Output step of the job) saves each failed part's picture
+with the part outlined in red, in the project folder under `.failed-parts`; the picture
+button in the parts table shows it. The newest 2000 are kept.
+
+**Find a part by its code** searches the whole journal, not only the period, for parts whose
+code's text holds what you type, for example a lot number: when it was made, in which run,
+whether it passed.
+
+On the practice camera **Practice checks**, a run of 18 plates wrote 18 parts, 5 failed, with
+each failed plate's picture saved and its reasons counted. Not yet tried on a real camera
+or a real production line.
 
 ---
 

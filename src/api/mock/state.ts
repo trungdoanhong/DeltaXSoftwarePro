@@ -57,7 +57,8 @@ export type OperatorKeys =
   | "operatorSelectProduct" | "operatorRun" | "operatorStop" | "operatorSetValue";
 
 export type ProductionKeys =
-  | "productionSetup" | "setProductionSetup" | "productionReport" | "exportProduction" | "clearProduction";
+  | "productionSetup" | "setProductionSetup" | "productionReport" | "productionFindParts" | "productionPicture"
+  | "exportProduction" | "clearProduction";
 
 export type LineKeys = "lineSetup" | "setLineSetup" | "lineStatus" | "setLineSettings" | "setDeviceSignals";
 
