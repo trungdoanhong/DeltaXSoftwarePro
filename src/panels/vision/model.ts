@@ -13,6 +13,7 @@ import type {
   ExternalState,
   FoundPart,
   IgnoredObject,
+  ShapeModel,
   TeachBox,
   VisionJob,
   VisionPart,
@@ -224,6 +225,66 @@ export function reteach(part: VisionPart, proposal: VisionPart): VisionPart {
   // Taught by its look after its shape: the look the proposal measured.
   if (part.finder.kind === "shape") return { ...sized, finder: proposal.finder, shape: proposal.shape, model: null };
   return sized;
+}
+
+// ── the pick point of a part found by its shape ──
+
+type Xy = [number, number];
+
+/** The middle of a found part's box: it may be picked elsewhere. */
+export const middleOf = (found: FoundPart): Xy => found.boxCentre ?? [found.u, found.v];
+
+/** How far a part found by its shape is turned from its sample, degrees counter-clockwise on screen. */
+export const turnOf = (model: ShapeModel, found: FoundPart): number => (found.angle ?? model.angle) - model.angle;
+
+/**
+ * The pick point on a part's sample (sample pixels) for a click at `click` on a part of its
+ * kind lying with the middle of its box at `middle`, turned `turn` degrees from the sample
+ * (frame pixels; `zoom`: frame pixels per pixel of the job's image). Null when the click is
+ * outside the box the sample was taught in.
+ */
+export function pickOnSample(model: ShapeModel, click: Xy, middle: Xy, turn: number, zoom: number): Xy | null {
+  const k = model.pixel * zoom;
+  if (!(k > 0)) return null;
+  const a = (turn * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const [fx, fy] = [click[0] - middle[0], click[1] - middle[1]];
+  // Back from the picture to the sample: the turn the core lays the sample's points with, undone.
+  const x = model.centre[0] + (fx * c - fy * s) / k;
+  const y = model.centre[1] + (fx * s + fy * c) / k;
+  const { area } = model;
+  const inside = x >= area.x - 0.5 && y >= area.y - 0.5 && x < area.x + area.width - 0.5 && y < area.y + area.height - 0.5;
+  return inside ? [Math.round(x * 10) / 10, Math.round(y * 10) / 10] : null;
+}
+
+/**
+ * Where a sample's pick point lies on the picture (frame pixels) for a part lying with the
+ * middle of its box at `middle`, turned `turn` degrees. Null: it is picked at the middle (a
+ * round part always is).
+ */
+export function pickOnFrame(model: ShapeModel, middle: Xy, turn: number, zoom: number): Xy | null {
+  if (!model.pick || model.turns === 0) return null;
+  const k = model.pixel * zoom;
+  const [dx, dy] = [(model.pick[0] - model.centre[0]) * k, (model.pick[1] - model.centre[1]) * k];
+  const a = (turn * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  return [middle[0] + dx * c + dy * s, middle[1] - dx * s + dy * c];
+}
+
+/** The clear part of kind `part` whose box a click at `click` (frame pixels) is on or nearest to; null when none is near. */
+export function partAt(found: readonly FoundPart[], part: number, click: Xy): FoundPart | null {
+  let best: FoundPart | null = null;
+  let bestDistance = Infinity;
+  for (const f of found) {
+    if (f.part !== part || f.unclear) continue;
+    const [u, v] = middleOf(f);
+    const distance = Math.hypot(click[0] - u, click[1] - v);
+    if (distance <= Math.hypot(f.length, f.width) / 2 && distance < bestDistance) {
+      best = f;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 /** How many clear parts of each kind a picture shows, and how many unclear blobs. */

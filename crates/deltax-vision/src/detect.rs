@@ -314,7 +314,8 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
             // Two parts may claim the same blob: the better fit keeps it.
             let near = found.iter().position(|(other, _)| {
                 let reach = 0.5 * other.width.min(candidate.width);
-                (other.u - candidate.u).hypot(other.v - candidate.v) < reach
+                let ([ou, ov], [cu, cv]) = (middle(other), middle(&candidate));
+                (ou - cu).hypot(ov - cv) < reach
             });
             let candidate = (candidate, by_color);
             match near {
@@ -325,6 +326,11 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
         }
     }
     found.into_iter().map(|(part, _)| part).collect()
+}
+
+/// The middle of a find's box (its pick point may be elsewhere).
+fn middle(part: &FoundPart) -> [f64; 2] {
+    part.box_centre.unwrap_or([part.u, part.v])
 }
 
 /// Of two finds on one blob: a clear one before an unclear one; then a part taught by its
@@ -359,18 +365,22 @@ pub fn find_shape(
     let period = (model.turns > 0).then(|| 360.0 / model.turns as f64);
     shape::search(frame, window, &prepared, min_score)
         .into_iter()
-        .map(|m| FoundPart {
-            part: part.id,
-            name: part.name.clone(),
-            u: m.u,
-            v: m.v,
-            width: part.width * scale,
-            length: part.length * scale,
-            angle: period.map(|p| shape::fold(model.angle + m.turn, p)),
-            angle_period: period,
-            score: m.score,
-            unclear: m.cut.then_some(Unclear::AtEdge),
-            ..FoundPart::default()
+        .map(|m| {
+            let pick = prepared.pick_at(&m);
+            FoundPart {
+                part: part.id,
+                name: part.name.clone(),
+                u: pick.map_or(m.u, |p| p[0]),
+                v: pick.map_or(m.v, |p| p[1]),
+                box_centre: pick.map(|_| [m.u, m.v]),
+                width: part.width * scale,
+                length: part.length * scale,
+                angle: period.map(|p| shape::fold(model.angle + m.turn, p)),
+                angle_period: period,
+                score: m.score,
+                unclear: m.cut.then_some(Unclear::AtEdge),
+                ..FoundPart::default()
+            }
         })
         .collect()
 }

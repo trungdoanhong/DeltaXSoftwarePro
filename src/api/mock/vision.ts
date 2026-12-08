@@ -174,6 +174,7 @@ function located(part: FoundPart, calibration: Calibration | undefined): FoundPa
     widthMm: part.width * fit.mmPerPx,
     lengthMm: part.length * fit.mmPerPx,
   };
+  if (part.boxCentre) out.boxCentreMm = applyMatrix(fit.matrix, part.boxCentre[0], part.boxCentre[1]);
   if (part.angle != null) {
     const a = (part.angle * Math.PI) / 180;
     const [x2, y2] = applyMatrix(fit.matrix, part.u + Math.cos(a), part.v - Math.sin(a));
@@ -195,11 +196,13 @@ function candidate(part: VisionPart, item: SceneItem, scale: number): FoundPart 
   const [u, v] = toPixel(item.x, item.y);
   // By its shape a part's direction is known to a whole turn, or to the turn after which it looks the same.
   const period = part.finder.kind === "shape" && turns ? 360 / turns : null;
+  const pick = part.finder.kind === "shape" && part.model ? pickAt(part.model, [u, v], angleOnScreen(item.angle), scale) : null;
   return {
     part: part.id,
     name: part.name,
-    u,
-    v,
+    u: pick?.[0] ?? u,
+    v: pick?.[1] ?? v,
+    ...(pick ? { boxCentre: [u, v] as [number, number] } : {}),
     width: size.width,
     length: size.length,
     // Only a round part has no direction; a square keeps the one of its sides.
@@ -213,6 +216,16 @@ function candidate(part: VisionPart, item: SceneItem, scale: number): FoundPart 
     lengthMm: null,
     angleRobot: null,
   };
+}
+
+/** Where a part found by its shape lying at `middle` (frame pixels), its long side at `angle`, is picked; null: at its middle. */
+function pickAt(model: ShapeModel, middle: [number, number], angle: number, scale: number): [number, number] | null {
+  if (!model.pick || model.turns === 0) return null;
+  const k = model.pixel * scale;
+  const [dx, dy] = [(model.pick[0] - model.centre[0]) * k, (model.pick[1] - model.centre[1]) * k];
+  const a = ((angle - model.angle) * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  return [middle[0] + dx * c + dy * s, middle[1] - dx * s + dy * c];
 }
 
 /** What the job's camera sees at `at` (mock clock, ms). */

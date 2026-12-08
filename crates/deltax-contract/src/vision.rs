@@ -400,6 +400,11 @@ pub struct ShapeModel {
     /// How many times in one turn the part looks the same: 1 (front and back differ), 2
     /// (the same after half a turn), 4 (after a quarter turn), 0 (round: no direction).
     pub turns: u32,
+    /// Where the robot picks the part, sample pixels: turned with each part found, it is the
+    /// part's position. `None`: the middle of the box (`centre`), as for a round part,
+    /// whose pick point always is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<[f64; 2]>,
 }
 
 fn yes() -> bool {
@@ -618,9 +623,14 @@ pub struct FoundPart {
     /// `VisionPart::id`.
     pub part: u32,
     pub name: String,
-    /// Centre, pixels of the frame.
+    /// Where it is picked, pixels of the frame: the middle of its box, or the pick point
+    /// taught with a part found by its shape (`ShapeModel::pick`), turned with the part.
     pub u: f64,
     pub v: f64,
+    /// The middle of its box, pixels of the frame, when it is picked elsewhere (the size and
+    /// the angle are of the box around it); `None`: at `u`, `v`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub box_centre: Option<[f64; 2]>,
     /// Short and long side, pixels of the frame.
     pub width: f64,
     pub length: f64,
@@ -657,6 +667,9 @@ pub struct FoundPart {
     /// same range as `angle` (`angle_period`).
     #[serde(default)]
     pub angle_robot: Option<f64>,
+    /// `box_centre` in robot coordinates, mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub box_centre_mm: Option<[f64; 2]>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]

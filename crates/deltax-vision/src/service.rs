@@ -1447,10 +1447,12 @@ fn in_robot_mm(mut found: Vec<FoundPart>, fit: Option<&calib::Mapping>) -> Vec<F
         return found;
     };
     for part in &mut found {
-        let at = [part.u, part.v];
-        let [x, y] = m.apply(at);
+        let [x, y] = m.apply([part.u, part.v]);
         part.x = Some(x);
         part.y = Some(y);
+        // The size and the direction are of the box, measured at its middle.
+        let at = part.box_centre.unwrap_or([part.u, part.v]);
+        part.box_centre_mm = part.box_centre.map(|c| m.apply(c));
         match part.angle {
             Some(angle) => {
                 part.length_mm = Some(m.length_mm(at, angle, part.length));

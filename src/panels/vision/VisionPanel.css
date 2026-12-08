@@ -269,6 +269,16 @@
   stroke-linecap: round;
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
 }
+/* Where a part is picked, off the middle of its box. */
+.vis-pick {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+.vis-pick.taught {
+  color: #facc15;
+}
 /* An area of the sample left out of its outline. */
 .vis-left-out,
 .vis-draft.vis-left-out {
@@ -283,6 +293,20 @@
 }
 
 /* ── step content ── */
+.vis-pick-point {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-tune + .vis-pick-point {
+  margin-top: var(--gap-md);
+}
+/* A switch for what the next click or box on the picture does: on while it waits. */
+.vis-step .btn[aria-pressed="true"] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .vis-step {
   display: flex;
   flex-direction: column;

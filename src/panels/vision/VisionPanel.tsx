@@ -22,7 +22,12 @@ import {
   firstOpenStep,
   freeJobName,
   jobScale,
+  middleOf,
+  partAt,
+  pickOnFrame,
+  pickOnSample,
   setupOf,
+  turnOf,
   STEPS,
   stepStates,
   type StepId,
@@ -51,6 +56,8 @@ export function VisionPanel(_props: PanelProps) {
   // The sample of the proposal shown, as it was taught: teaching it again starts from it.
   const [sample, setSample] = useState<TeachBox | null>(null);
   const [leavingOut, setLeavingOut] = useState(false);
+  // The part whose pick point the next click on the picture sets: one of the job's, or the proposal ("new").
+  const [placing, setPlacing] = useState<number | "new" | null>(null);
   const [pending, setPending] = useState<[number, number] | null>(null);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -98,6 +105,7 @@ export function VisionPanel(_props: PanelProps) {
     setProposal(null);
     setSample(null);
     setLeavingOut(false);
+    setPlacing(null);
     setPending(null);
     setSure(false);
     const current = vision.state?.jobs.find((j) => j.id === jobId);
@@ -108,6 +116,7 @@ export function VisionPanel(_props: PanelProps) {
   const goTo = (next: StepId) => {
     setStep(next);
     setDrawing(false);
+    setPlacing(null);
     setPending(null);
   };
 
@@ -190,7 +199,9 @@ export function VisionPanel(_props: PanelProps) {
   const board = step === "calibration" ? calibration?.board : null;
   const boardZoom = frame && board ? frame.width / board.imageSize[0] : 1;
   const corners: [number, number][] = board ? board.corners.map(([u, v]) => [u * boardZoom, v * boardZoom]) : [];
-  const mode = (step === "parts" && !job.detector) || (step === "image" && drawing) ? "box" : step === "calibration" ? "point" : "none";
+  const placingPick = step === "parts" && placing !== null;
+  const mode =
+    placingPick || step === "calibration" ? "point" : (step === "parts" && !job.detector) || (step === "image" && drawing) ? "box" : "none";
 
   const onBox = async (box: TeachBox) => {
     if (step === "image") {
@@ -230,7 +241,35 @@ export function VisionPanel(_props: PanelProps) {
       setSample(null);
       setLeavingOut(false);
     }
+    if (placing === "new") setPlacing(null);
   };
+  // The pick point clicked on the sample taught, or on a part of its kind in the picture.
+  const placePick = (click: [number, number]) => {
+    if (placing === "new") {
+      const model = proposal?.part.model;
+      const at = proposal?.part.taughtAt;
+      if (!proposal || !model || !at) return setPlacing(null);
+      // The sample lies as it was taught: not turned.
+      const pick = pickOnSample(model, click, [at.u * jobZoom, at.v * jobZoom], 0, jobZoom);
+      if (!pick) return void ui.toast("warning", t("vision.parts.pick.outside"));
+      setProposal({ ...proposal, part: { ...proposal.part, model: { ...model, pick } } });
+      setPlacing(null);
+      return;
+    }
+    const part = job.parts.find((p) => p.id === placing);
+    const model = part?.model;
+    if (!part || !model) return setPlacing(null);
+    const on = partAt(frame?.found ?? [], part.id, click);
+    if (!on) return void ui.toast("warning", t("vision.parts.pick.noPart", { name: part.name }));
+    const pick = pickOnSample(model, click, middleOf(on), turnOf(model, on), jobZoom);
+    if (!pick) return void ui.toast("warning", t("vision.parts.pick.outside"));
+    saveJob({ ...job, parts: job.parts.map((p) => (p.id === part.id ? { ...p, model: { ...model, pick } } : p)) });
+    setPlacing(null);
+  };
+  const proposalModel = proposal?.part.model;
+  const proposalAt = proposal?.part.taughtAt;
+  const proposalPick =
+    step === "parts" && proposalModel && proposalAt ? pickOnFrame(proposalModel, [proposalAt.u * jobZoom, proposalAt.v * jobZoom], 0, jobZoom) : null;
 
   // As large as the room allows; in the narrow layout the width alone decides.
   const size = (() => {
@@ -337,9 +376,10 @@ export function VisionPanel(_props: PanelProps) {
                 outline={step === "parts" ? (proposal?.edges ?? []) : []}
                 leftOut={step === "parts" && proposal ? (sample?.ignore ?? []) : []}
                 leaving={step === "parts" && leavingOut}
+                pick={proposalPick}
                 size={size}
                 onBox={(box) => void onBox(box)}
-                onPoint={setPending}
+                onPoint={placingPick ? placePick : setPending}
               />
             ) : (
               <div className="vis-blank">
@@ -395,9 +435,17 @@ export function VisionPanel(_props: PanelProps) {
               canShoot={Boolean(job.camera)}
               teachBy={teachBy}
               leavingOut={leavingOut}
-              setLeavingOut={setLeavingOut}
+              setLeavingOut={(on) => {
+                setPlacing(null);
+                setLeavingOut(on);
+              }}
               leftOut={sample?.ignore?.length ?? 0}
               clearLeftOut={() => sample && void teach({ ...sample, ignore: [] })}
+              placing={placing}
+              setPlacing={(next) => {
+                setLeavingOut(false);
+                setPlacing(next);
+              }}
             />
           ) : step === "calibration" ? (
             job.camera ? (

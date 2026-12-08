@@ -1158,6 +1158,9 @@ export interface ShapeModel {
   angle: number;
   /** How many times in a turn it looks the same: 1, 2, 4, or 0 (round). */
   turns: number;
+  /** Where the robot picks it, turned with each part found; absent: the middle of the box
+   * (`centre`), always for a round part. */
+  pick?: [number, number] | null;
 }
 
 /** The taught sample: centre in pixels of the job's image, direction of its long side (degrees). */
@@ -1244,9 +1247,12 @@ export type Unclear = "tooBig" | "atEdge";
 export interface FoundPart {
   part: number;
   name: string;
-  /** Centre and sides, pixels of the frame. */
+  /** Where it is picked and its sides, pixels of the frame: the middle of its box, or the
+   * pick point taught with a part found by its shape. */
   u: number;
   v: number;
+  /** The middle of its box (frame pixels) when it is picked elsewhere; absent: at u, v. */
+  boxCentre?: [number, number] | null;
   width: number;
   length: number;
   /** Direction of the long side on screen, degrees counter-clockwise; null when round.
@@ -1266,6 +1272,8 @@ export interface FoundPart {
   widthMm: number | null;
   lengthMm: number | null;
   angleRobot: number | null;
+  /** `boxCentre` in robot coordinates, mm. */
+  boxCentreMm?: [number, number] | null;
 }
 
 export interface FrameOptions {

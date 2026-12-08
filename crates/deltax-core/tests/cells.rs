@@ -201,13 +201,15 @@ impl Stand {
     }
 }
 
-/// A part taken: by which robot, and how far the tool was from its centre.
+/// A part taken: by which robot, how far the tool was from where it is to be taken (its
+/// centre, or the grip point of its kind), and whether the tool was on it.
 #[derive(Clone, Copy, Debug)]
 #[allow(dead_code)] // printed
 struct Grab {
     robot: usize,
     part: usize,
     off_mm: f64,
+    on_part: bool,
 }
 
 struct World {
@@ -228,6 +230,9 @@ struct World {
     marks: Mutex<Vec<([f64; 2], f64)>>,
     /// Flat things lying still under everything else (a chessboard).
     sheet: Mutex<Vec<Patch>>,
+    /// Where parts of a kind are to be taken, mm along and across them from their centre;
+    /// a kind not listed, at its centre.
+    grips: Mutex<Vec<(usize, [f64; 2])>>,
 }
 
 impl World {
@@ -247,7 +252,24 @@ impl World {
             misses: Mutex::new(Vec::new()),
             marks: Mutex::new(Vec::new()),
             sheet: Mutex::new(Vec::new()),
+            grips: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Parts of `kind` are to be taken at `at` (mm along and across them from their centre).
+    fn grip(&self, kind: usize, at: [f64; 2]) {
+        self.grips.lock().unwrap().push((kind, at));
+    }
+
+    /// Where `part` is to be taken now, world X, Y.
+    fn grip_point(&self, part: &Part, now: f64) -> [f64; 2] {
+        let centre = self.position(part, now);
+        let grips = self.grips.lock().unwrap();
+        let Some(&(_, [a, b])) = grips.iter().find(|(k, _)| *k == part.kind) else {
+            return centre;
+        };
+        let (s, c) = part.angle.to_radians().sin_cos();
+        [centre[0] + a * c - b * s, centre[1] + a * s + b * c]
     }
 
     fn top(&self) -> f64 {
@@ -362,17 +384,26 @@ impl World {
             .enumerate()
             .filter(|(_, p)| p.held_by.is_none())
             .map(|(i, p)| {
-                let at = self.position(p, now);
+                let at = self.grip_point(p, now);
                 (i, (at[0] - tool[0]).hypot(at[1] - tool[1]))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1));
         match nearest {
             Some((i, off)) if reach && off < 6.0 => {
+                let part = &parts[i];
+                let [cx, cy] = self.position(part, now);
+                let (dx, dy) = (tool[0] - cx, tool[1] - cy);
+                let (s, c) = part.angle.to_radians().sin_cos();
+                let on_part = part
+                    .shape
+                    .depth(dx * c + dy * s, -dx * s + dy * c)
+                    .is_some();
                 parts[i].held_by = Some(robot);
                 self.grabs.lock().unwrap().push(Grab {
                     robot,
                     part: i,
                     off_mm: off,
+                    on_part,
                 });
             }
             _ => self
@@ -2223,6 +2254,8 @@ struct ShapeCell {
     conveyor: Option<String>,
     world: Arc<World>,
     stand: Stand,
+    view: Arc<View>,
+    job: VisionJob,
     _dir: tempfile::TempDir,
 }
 
@@ -2376,6 +2409,8 @@ async fn shape_cell(belt: bool) -> ShapeCell {
         conveyor,
         world,
         stand,
+        view,
+        job,
         _dir: dir,
     }
 }
@@ -2410,27 +2445,10 @@ fn facing(world: &World, count: usize) -> (f64, f64) {
     (spread, worst)
 }
 
-/// Brackets and tabs the colour of the table, lying every way: one picture, then each is
-/// taken with the tool turned to it and put down in a row with the tool turned back, so
-/// that every part of a kind faces the same way.
-#[tokio::test(start_paused = true)]
-async fn parts_found_by_their_shape_are_put_down_facing_one_way() {
-    let cell = shape_cell(false).await;
-    let (engine, world) = (&cell.engine, &cell.world);
-    let parts: [(usize, [f64; 2], f64); 8] = [
-        (0, [-80.0, 50.0], 0.0),
-        (0, [-20.0, 60.0], 135.0),
-        (0, [50.0, 45.0], -100.0),
-        (0, [-40.0, -10.0], 200.0),
-        (1, [30.0, -5.0], 75.0),
-        (1, [90.0, 0.0], -170.0),
-        (1, [-70.0, -60.0], 20.0),
-        (1, [20.0, -65.0], -45.0),
-    ];
-    for (kind, at, angle) in parts {
-        world.add(kind, [BRACKET, TAB][kind], SHEET, at, angle, false);
-    }
-    let program = format!(
+/// One picture, then each part taken with the tool turned to it and put down in a row with
+/// the tool turned back.
+fn put_down_program(world: &World) -> String {
+    format!(
         r#"; put every part down facing one way
 #SafeZ = {safe}
 #PickZ = {pick}
@@ -2455,7 +2473,30 @@ ENDFOR
         pick = world.top() - 0.5,
         grip = LINE_GRIP.0,
         drop = LINE_GRIP.1,
-    );
+    )
+}
+
+/// Brackets and tabs the colour of the table, lying every way: one picture, then each is
+/// taken with the tool turned to it and put down in a row with the tool turned back, so
+/// that every part of a kind faces the same way.
+#[tokio::test(start_paused = true)]
+async fn parts_found_by_their_shape_are_put_down_facing_one_way() {
+    let cell = shape_cell(false).await;
+    let (engine, world) = (&cell.engine, &cell.world);
+    let parts: [(usize, [f64; 2], f64); 8] = [
+        (0, [-80.0, 50.0], 0.0),
+        (0, [-20.0, 60.0], 135.0),
+        (0, [50.0, 45.0], -100.0),
+        (0, [-40.0, -10.0], 200.0),
+        (1, [30.0, -5.0], 75.0),
+        (1, [90.0, 0.0], -170.0),
+        (1, [-70.0, -60.0], 20.0),
+        (1, [20.0, -65.0], -45.0),
+    ];
+    for (kind, at, angle) in parts {
+        world.add(kind, [BRACKET, TAB][kind], SHEET, at, angle, false);
+    }
+    let program = put_down_program(world);
     let done = Arc::new(AtomicBool::new(false));
     let physics = world.run(vec![cell.stand.clone()], done.clone());
     let id = start(engine, "Place", &program, Some(&cell.robot));
@@ -2465,6 +2506,65 @@ ENDFOR
     assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
     let (spread, worst) = facing(world, parts.len());
     println!("table: facing within {spread:.2}°, worst pick {worst:.3} mm");
+    assert!(spread < 1.0, "parts of a kind face {spread:.2}° apart");
+    assert!(worst < 1.0, "a part was taken {worst:.2} mm off");
+    engine.shutdown().await;
+}
+
+/// The middle of a bracket's box is not on the L: taught to be taken where its arms meet,
+/// each bracket, lying any way, is taken there, and still put down facing the way of the
+/// others.
+#[tokio::test(start_paused = true)]
+async fn a_bracket_is_taken_at_the_pick_point_taught_on_it() {
+    let cell = shape_cell(false).await;
+    let (engine, world) = (&cell.engine, &cell.world);
+    // Where the arms meet, mm along and across the bracket from the middle of its box.
+    let corner = [-12.0, -6.0];
+    world.grip(0, corner);
+    // The point a user clicks on the sample: the bracket taught lay at (-60, 40), turned 20°.
+    let (s, c) = 20f64.to_radians().sin_cos();
+    let clicked = [
+        -60.0 + corner[0] * c - corner[1] * s,
+        40.0 + corner[0] * s + corner[1] * c,
+        world.top(),
+    ];
+    let pixel = cell.view.camera.project(clicked).expect("in view");
+    let mut job = cell.job.clone();
+    let bracket = job.parts.iter_mut().find(|p| p.name == "Bracket").unwrap();
+    let at = bracket.taught_at.expect("taught at");
+    let model = bracket.model.as_mut().expect("an outline");
+    model.pick = Some([
+        model.centre[0] + (pixel[0] - at.u) / model.pixel,
+        model.centre[1] + (pixel[1] - at.v) / model.pixel,
+    ]);
+    engine
+        .vision_save_job(job, CommandOrigin::Manual)
+        .expect("job saved");
+    let parts: [(usize, [f64; 2], f64); 8] = [
+        (0, [-80.0, 50.0], 0.0),
+        (0, [-20.0, 60.0], 135.0),
+        (0, [50.0, 45.0], -100.0),
+        (0, [-40.0, -10.0], 200.0),
+        (1, [30.0, -5.0], 75.0),
+        (1, [90.0, 0.0], -170.0),
+        (1, [-70.0, -60.0], 20.0),
+        (1, [20.0, -65.0], -45.0),
+    ];
+    for (kind, at, angle) in parts {
+        world.add(kind, [BRACKET, TAB][kind], SHEET, at, angle, false);
+    }
+    let program = put_down_program(world);
+    let done = Arc::new(AtomicBool::new(false));
+    let physics = world.run(vec![cell.stand.clone()], done.clone());
+    let id = start(engine, "Place", &program, Some(&cell.robot));
+    let worker = ended(engine, &[&id], 120).await.remove(0);
+    done.store(true, Ordering::Relaxed);
+    physics.await.unwrap();
+    assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
+    let grabs = world.grabs();
+    assert!(grabs.iter().all(|g| g.on_part), "{grabs:?}");
+    let (spread, worst) = facing(world, parts.len());
+    println!("pick point: facing within {spread:.2}°, worst pick {worst:.3} mm");
     assert!(spread < 1.0, "parts of a kind face {spread:.2}° apart");
     assert!(worst < 1.0, "a part was taken {worst:.2} mm off");
     engine.shutdown().await;

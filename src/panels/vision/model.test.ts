@@ -27,14 +27,19 @@ import {
   jobScale,
   needsTeachingAgain,
   outline,
+  partAt,
   partForType,
+  pickOnFrame,
+  pickOnSample,
   partSize,
   pointsNeeded,
   reteach,
+  middleOf,
   standIns,
   STEPS,
   stepStates,
   toFramePoint,
+  turnOf,
   usageLines,
   withDetector,
   NEW_DETECTOR,
@@ -270,6 +275,38 @@ describe("vision job helpers", () => {
     // Taught again by its look: the look measured, no outline.
     const look = part({ finder: { kind: "brightness", brighter: true, threshold: 0.6 } });
     expect(reteach(old, look)).toMatchObject({ finder: look.finder, model: null });
+  });
+
+  it("puts the pick point where a part is clicked, and turns it with every part found", () => {
+    // Sample pixels are half the job's pixels, the frame twice the job's image: k = 1.
+    const model = { sample: "", pixel: 0.5, area: { x: 10, y: 10, width: 80, height: 60 }, contrast: 20, centre: [50, 40] as [number, number], angle: 20, turns: 1 };
+    const zoom = 2;
+    // On the sample as taught (no turn): 15 px right of its middle.
+    expect(pickOnSample(model, [315, 200], [300, 200], 0, zoom)).toEqual([65, 40]);
+    // On a part found turned 90° counter-clockwise: a point above its middle is that same point.
+    const found: FoundPart = {
+      part: 3, name: "Bracket", u: 400, v: 300, width: 30, length: 60, angle: 110, anglePeriod: 360,
+      score: 0.95, unclear: null, x: null, y: null, widthMm: null, lengthMm: null, angleRobot: null,
+    };
+    const turn = turnOf(model, found);
+    expect(turn).toBe(90);
+    const pick = pickOnSample(model, [400, 285], middleOf(found), turn, zoom)!;
+    expect(pick[0]).toBeCloseTo(65);
+    expect(pick[1]).toBeCloseTo(40);
+    // And back: the core's way of laying it on a part turned 90°.
+    const back = pickOnFrame({ ...model, pick }, [400, 300], 90, zoom)!;
+    expect(back[0]).toBeCloseTo(400);
+    expect(back[1]).toBeCloseTo(285);
+    // Outside the box the sample was taught in; a round part is always picked at its middle.
+    expect(pickOnSample(model, [300, 260], [300, 200], 0, zoom)).toBeNull();
+    expect(pickOnFrame({ ...model, pick, turns: 0 }, [400, 300], 0, zoom)).toBeNull();
+    expect(pickOnFrame(model, [400, 300], 0, zoom)).toBeNull();
+    // The part clicked: its box's middle, not its pick point, decides.
+    const moved = { ...found, u: 400, v: 285, boxCentre: [400, 300] as [number, number] };
+    expect(middleOf(moved)).toEqual([400, 300]);
+    expect(partAt([moved, { ...found, part: 4 }], 3, [405, 310])).toBe(moved);
+    expect(partAt([moved], 3, [460, 300])).toBeNull();
+    expect(partAt([{ ...moved, unclear: "atEdge" }], 3, [400, 300])).toBeNull();
   });
 
   it("writes the lines a program uses", () => {

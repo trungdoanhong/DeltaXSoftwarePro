@@ -3,7 +3,7 @@
 // object it reports becomes a part. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
-import type { ExternalState, Finder, TeachBy, TeachProposal, VisionFrame, VisionJob, VisionPart } from "../../api/types";
+import type { ExternalState, Finder, ShapeModel, TeachBy, TeachProposal, VisionFrame, VisionJob, VisionPart } from "../../api/types";
 import { Collapsible } from "../../components/Collapsible";
 import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
@@ -41,6 +41,9 @@ interface Props {
   /** How many areas of the sample are left out; clearing them teaches it again. */
   leftOut: number;
   clearLeftOut: () => void;
+  /** The part whose pick point the next click on the picture sets (one of the job's, or the proposal: "new"). */
+  placing: number | "new" | null;
+  setPlacing: (placing: number | "new" | null) => void;
 }
 
 const QUALITY = { good: "ok", fair: "warn", poor: "bad" } as const;
@@ -48,7 +51,7 @@ const percent = (share: number) => Math.round(share * 100);
 
 export function PartsStep(props: Props) {
   const { job, scale, counts, proposal, teaching, setProposal, saveJob, saveJobNow, external, setExternal, frame, shoot, canShoot } = props;
-  const { teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut } = props;
+  const { teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, placing, setPlacing } = props;
   const t = useT();
   const detector = job.detector ?? null;
   const info = detector ? detectorFor(job, external) : null;
@@ -101,6 +104,9 @@ export function PartsStep(props: Props) {
           setLeavingOut={setLeavingOut}
           leftOut={leftOut}
           clearLeftOut={clearLeftOut}
+          placing={placing === "new"}
+          setPlacing={(on) => setPlacing(on ? "new" : null)}
+          setPick={(pick) => proposal.part.model && setProposal({ ...proposal, part: { ...proposal.part, model: { ...proposal.part.model, pick } } })}
           onAdd={(name) => {
             if (again) saveJob({ ...job, parts: job.parts.map((p) => (p.id === again.id ? reteach(p, proposal.part) : p)) });
             else saveJob({ ...job, parts: [...job.parts, { ...proposal.part, name }] });
@@ -180,7 +186,18 @@ export function PartsStep(props: Props) {
                 {part.finder.kind === "external" ? (
                   <ExternalTuning type={part.finder.type} onChange={(patch) => change(part.id, patch)} />
                 ) : (
-                  <Tuning part={part} onChange={(patch) => change(part.id, patch)} />
+                  <>
+                    <Tuning part={part} onChange={(patch) => change(part.id, patch)} />
+                    {part.finder.kind === "shape" && part.model ? (
+                      <PickPoint
+                        model={part.model}
+                        placing={placing === part.id}
+                        hint={t("vision.parts.pick.placeFound", { name: part.name })}
+                        setPlacing={(on) => setPlacing(on ? part.id : null)}
+                        reset={() => change(part.id, { model: { ...part.model!, pick: null } })}
+                      />
+                    ) : null}
+                  </>
                 )}
               </Collapsible>
             </li>
@@ -201,11 +218,16 @@ function ProposalCard(props: {
   setLeavingOut: (on: boolean) => void;
   leftOut: number;
   clearLeftOut: () => void;
+  /** The next click on the picture sets where the sample is picked. */
+  placing: boolean;
+  setPlacing: (on: boolean) => void;
+  setPick: (pick: [number, number] | null) => void;
   onAdd: (name: string) => void;
   onDiscard: () => void;
 }) {
   const t = useT();
-  const { proposal, again, teaching, teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, onAdd, onDiscard } = props;
+  const { proposal, again, teaching, teachBy, leavingOut, setLeavingOut, leftOut, clearLeftOut, placing, setPlacing, setPick, onAdd, onDiscard } = props;
+  const model = proposal.part.model;
   const byShape = proposal.part.finder.kind === "shape";
   const turns = proposal.part.model?.turns ?? 1;
   const [name, setName] = useState(again?.name ?? proposal.part.name);
@@ -253,6 +275,16 @@ function ProposalCard(props: {
               </button>
             ) : null}
           </div>
+          {model ? (
+            <PickPoint
+              model={model}
+              placing={placing}
+              disabled={teaching}
+              hint={t("vision.parts.pick.placeSample")}
+              setPlacing={setPlacing}
+              reset={() => setPick(null)}
+            />
+          ) : null}
         </>
       ) : null}
       {proposal.quality === "poor" ? (
@@ -281,6 +313,41 @@ function ProposalCard(props: {
         </button>
       </div>
     </form>
+  );
+}
+
+/** Where a part found by its shape is picked: the middle of its box, or a point set on the picture. A round part has no other. */
+function PickPoint(props: {
+  model: ShapeModel;
+  placing: boolean;
+  disabled?: boolean;
+  /** What to click while placing. */
+  hint: string;
+  setPlacing: (on: boolean) => void;
+  reset: () => void;
+}) {
+  const t = useT();
+  const { model, placing, disabled = false, hint, setPlacing, reset } = props;
+  if (model.turns === 0) return null;
+  const moved = Boolean(model.pick);
+  return (
+    <div className="vis-pick-point">
+      <div className="row" title={t("vision.parts.pick.why")}>
+        <span className="small">{t("vision.parts.pick")}</span>
+        <span className="small muted">{t(moved ? "vision.parts.pick.moved" : "vision.parts.pick.middle")}</span>
+      </div>
+      {placing ? <p className="vis-note">{hint}</p> : null}
+      <div className="row vis-wrap">
+        <button type="button" className="btn sm" aria-pressed={placing} disabled={disabled} onClick={() => setPlacing(!placing)}>
+          {t("vision.parts.pick.place")}
+        </button>
+        {moved ? (
+          <button type="button" className="btn ghost sm" disabled={disabled} onClick={reset}>
+            {t("vision.parts.pick.reset")}
+          </button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 

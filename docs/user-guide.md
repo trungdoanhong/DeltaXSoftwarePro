@@ -690,9 +690,15 @@ app proposes its shape by itself.)
 - **Outline must match at least** (Fine-tune, 70 % by default) is how much of the outline
   must land on edges in the picture. Lower it for parts often half hidden; raise it if
   something else is taken for the part.
-- The point given to the robot is the middle of the tightest box around the outline: for
-  an L, that point may not be on the part at all. Check that the gripper can take it
-  there.
+- **Pick point**: the point given to the robot (`X`, `Y`) is the middle of the tightest box
+  around the outline, which for an L or a ring is not on the part at all. Press **Set on
+  the picture** and click where the robot should take the part: on the sample while the
+  proposal is open, or later (under **Fine-tune**) on any part of that kind the picture
+  shows. The point turns with every part found, and a cross marks it; the box is still drawn
+  around the part. **Back to the middle** undoes it. A round part is always taken at its
+  middle. For a part that looks the same after half a turn, the robot takes it at the
+  point or at the one half a turn round, whichever its direction gives: the same place on
+  the part. The cell map still draws the part's box around that point.
 
 The camera list has **Practice shapes**: grey brackets and tabs, the colour of the table,
 some touching, to try this without a camera.

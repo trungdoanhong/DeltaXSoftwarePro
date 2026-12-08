@@ -25,8 +25,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   whatever its colour and the light, at any turn, touching another part or partly hidden.
   Its direction `A` is given over a whole turn (−180° to 180°) when it looks different every
   way round, so a program can put every part down facing one way. **Leave out an area**
-  drops edges that are not the part; Fine-tune sets how much of the outline must match. A
-  new practice camera, **Practice shapes**, shows grey parts on a grey table to try it.
+  drops edges that are not the part; Fine-tune sets how much of the outline must match.
+  **Pick point**: click on the part where the robot should take it (an L, whose middle is
+  off the part); the point turns with every part found. A new practice camera, **Practice
+  shapes**, shows grey parts on a grey table to try it.
 - **Workspace view: the robot in 3D** (button **3D**, Delta X 2, Delta X 3 and the three
   sizes of Delta X S, with the shaft of its fourth axis). The robot
   is drawn from its CAD, with its real arms, rods and platform, posed where it is now and

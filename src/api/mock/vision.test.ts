@@ -123,6 +123,15 @@ describe("mock vision slice", () => {
     const seen = mockDetect(saved.id);
     expect(seen.parts.length).toBe(3);
     expect(seen.parts.every((p) => p.anglePeriod === 180)).toBe(true);
+    // Picked 10 px along the sample from its middle: every bar is picked that far along its own length, its box still around its middle.
+    const model = proposal.part.model!;
+    const picked = await api.visionSaveJob({ ...saved, parts: [{ ...proposal.part, model: { ...model, pick: [model.centre[0] + 10, model.centre[1]] } }] });
+    const moved = mockDetect(picked.id);
+    expect(moved.parts.length).toBe(3);
+    for (const p of moved.parts) {
+      const [cu, cv] = p.boxCentre!;
+      expect(Math.hypot(p.u - cu, p.v - cv)).toBeCloseTo(10, 6);
+    }
     await api.visionDeleteJob(job.id);
   });
 

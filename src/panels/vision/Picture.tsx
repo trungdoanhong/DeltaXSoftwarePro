@@ -4,7 +4,7 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { CalibrationPoint, FoundPart, IgnoredObject, TeachBox, VisionFrame, VisionPart, VisionRegion } from "../../api/types";
 import { useT } from "../../i18n";
-import { boxOf, isBox, isRound, outline, toFramePoint, type PictureBox } from "./model";
+import { boxOf, isBox, isRound, middleOf, outline, toFramePoint, type PictureBox } from "./model";
 
 /** A calibration mark drawn on the picture; numbered by its place unless it has a label. */
 export type Marker = CalibrationPoint & { label?: string };
@@ -33,6 +33,8 @@ interface Props {
   leftOut?: readonly VisionRegion[];
   /** The box being dragged is an area to leave out. */
   leaving?: boolean;
+  /** Where the sample being taught is picked, when not at its middle, frame pixels. */
+  pick?: [number, number] | null;
   /** What the pointer does: drag a box, click a point, or nothing. */
   mode: "box" | "point" | "none";
   onBox?: (box: TeachBox) => void;
@@ -45,7 +47,7 @@ interface Props {
 
 export function Picture(props: Props) {
   const { frame, parts, found, ignored = [], confidence = false, region, markers, pending, corners = [], mode, onBox, onPoint, size, children } = props;
-  const { outline: edges = [], leftOut = [], leaving = false } = props;
+  const { outline: edges = [], leftOut = [], leaving = false, pick = null } = props;
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
   // Frame pixels per screen pixel, to draw text and marks at a steady size.
@@ -82,6 +84,8 @@ export function Picture(props: Props) {
   // Above the box, clear of a turned box's corners.
   const labelY = (b: PictureBox) => b.v - Math.hypot(b.width, b.length) / 2 - 3 * zoom;
   const draft = drag && mode === "box" ? boxOf(drag.from, drag.to) : null;
+  // A cross where a part is picked off the middle of its box.
+  const cross = ([u, v]: [number, number]) => `M${u - 6 * zoom} ${v}h${12 * zoom}M${u} ${v - 6 * zoom}v${12 * zoom}`;
 
   return (
     <div className="vis-pic" style={{ width: size.width, height: size.height }} data-mode={mode}>
@@ -118,12 +122,15 @@ export function Picture(props: Props) {
 
         {found.map((f, i) => {
           const color = f.unclear ? "var(--warning)" : colorOf(f.part);
+          const [u, v] = middleOf(f);
+          const box = { ...f, u, v };
           return (
             <g key={i} className={f.unclear ? "vis-found unclear" : "vis-found"} style={{ color }}>
-              {shape(f)}
+              {shape(box)}
               <circle className="vis-centre" cx={f.u} cy={f.v} r={2.2 * zoom} />
+              {f.boxCentre ? <path className="vis-pick" d={cross([f.u, f.v])} /> : null}
               {confidence ? (
-                <text x={f.u - f.length / 2} y={labelY(f)} fontSize={text}>
+                <text x={u - f.length / 2} y={labelY(box)} fontSize={text}>
                   {percent(f.confidence ?? 1)}
                 </text>
               ) : null}
@@ -161,6 +168,12 @@ export function Picture(props: Props) {
         ))}
         {/* One path of dots: a few hundred points stay cheap to draw. */}
         {edges.length ? <path className="vis-outline" d={edges.map(([u, v]) => `M${u} ${v}h0`).join("")} /> : null}
+        {pick ? (
+          <g className="vis-pick taught">
+            <circle cx={pick[0]} cy={pick[1]} r={4 * zoom} />
+            <path d={cross(pick)} />
+          </g>
+        ) : null}
 
         {draft ? (
           <rect className={leaving ? "vis-draft vis-left-out" : "vis-draft"} x={draft.x} y={draft.y} width={draft.width} height={draft.height} />

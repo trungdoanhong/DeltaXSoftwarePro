@@ -345,6 +345,9 @@ pub struct Prepared {
     turns: u32,
     /// Short side of the part, pixels of level 0.
     short: f64,
+    /// The pick point from the middle of the box, frame pixels, as the sample lay; `None`:
+    /// the middle.
+    pick: Option<[f64; 2]>,
 }
 
 /// At most this many outline points per level: enough for a fraction of a pixel.
@@ -361,6 +364,24 @@ impl Prepared {
             return Err(Error::invalid("the part's sample has no size"));
         }
         let sample = Gray::from_base64_png(&model.sample)?;
+        let pick = match model.pick {
+            // A round part has no direction to turn a point off its middle with.
+            Some(_) if model.turns == 0 => None,
+            Some([x, y]) => {
+                let on_sample = x.is_finite()
+                    && y.is_finite()
+                    && (-0.5..sample.w as f64 - 0.5).contains(&x)
+                    && (-0.5..sample.h as f64 - 0.5).contains(&y);
+                if !on_sample {
+                    return Err(Error::invalid(
+                        "the pick point is outside the sample: place it on the part again",
+                    ));
+                }
+                let [cx, cy] = model.centre;
+                Some([(x - cx) * frame_px, (y - cy) * frame_px])
+            }
+            None => None,
+        };
         // Search a frame much larger than the sample a whole number of times smaller, then
         // bring the sample to that size.
         let shrink = ((frame_px + 0.25).floor() as usize).max(1);
@@ -419,7 +440,17 @@ impl Prepared {
             min_strength: (contrast * 0.35).max(3.0),
             turns: model.turns,
             short,
+            pick,
         })
+    }
+
+    /// Where the robot picks the part found at `m`, frame pixels: the pick point taught,
+    /// turned with the part. `None`: the middle of its box, `m` itself.
+    pub fn pick_at(&self, m: &Match) -> Option<[f64; 2]> {
+        let [dx, dy] = self.pick?;
+        // As the outline's points are laid on the picture (see `exact_score`).
+        let (s, c) = m.turn.to_radians().sin_cos();
+        Some([m.u + dx * c + dy * s, m.v - dx * s + dy * c])
     }
 }
 
@@ -1060,6 +1091,7 @@ pub fn teach(frame: &Frame, sample: Window, ignore: &[VisionRegion]) -> Result<T
         centre,
         angle: crate::detect::fold_angle(angle),
         turns: 1,
+        pick: None,
     };
     model.turns = symmetry(&gray, &model)?;
     let to_frame = |p: [f64; 2]| {
@@ -1233,6 +1265,69 @@ mod tests {
         let taught = teach(frame, box_around(cx, cy, 42.0), &[]).expect("taught");
         let prepared = Prepared::new(&taught.model, taught.model.pixel).expect("prepared");
         (taught, prepared)
+    }
+
+    #[test]
+    fn the_pick_point_taught_on_an_arm_turns_with_the_part() {
+        let mut sample = Frame::filled(200, 200, [150, 150, 150]);
+        polygon(&mut sample, &ell(100.0, 100.0, 0.0), [70, 70, 70]);
+        noise(&mut sample);
+        let (mut taught, middle) = taught(&sample, 100.0, 100.0);
+        // The corner where the arms meet, off the middle of the L's box (which is not on
+        // the L at all).
+        let corner = [-23.0, -11.0];
+        let at = |c: [f64; 2]| {
+            let k = taught.model.pixel;
+            [
+                taught.model.centre[0] + (100.0 + c[0] - taught.centre[0]) / k,
+                taught.model.centre[1] + (100.0 + c[1] - taught.centre[1]) / k,
+            ]
+        };
+        taught.model.pick = Some(at(corner));
+        let model = Prepared::new(&taught.model, taught.model.pixel).expect("prepared");
+
+        let truth = [
+            (150.0, 120.0, 0.0),
+            (330.0, 130.0, 72.0),
+            (230.0, 300.0, -150.0),
+        ];
+        let mut frame = Frame::filled(460, 420, [150, 150, 150]);
+        for &(x, y, turn) in &truth {
+            polygon(&mut frame, &ell(x, y, turn), [70, 70, 70]);
+        }
+        noise(&mut frame);
+        let found = search(&frame, Window::whole(&frame), &model, 0.7);
+        assert_eq!(found.len(), truth.len(), "{found:?}");
+        for &(x, y, turn) in &truth {
+            let (s, c) = turn.to_radians().sin_cos();
+            let [px, py] = corner;
+            let want = [x + px * c + py * s, y - px * s + py * c];
+            let picks: Vec<[f64; 2]> = found.iter().filter_map(|m| model.pick_at(m)).collect();
+            let near = picks
+                .iter()
+                .map(|p| (p[0] - want[0]).hypot(p[1] - want[1]))
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                near < 0.3,
+                "{x},{y} turned {turn}: {near} px off, {picks:?}"
+            );
+        }
+        // Without one, the part is picked at the middle of its box.
+        assert!(found.iter().all(|m| middle.pick_at(m).is_none()));
+
+        // A round part has no direction: its pick point stays in the middle.
+        let round = ShapeModel {
+            turns: 0,
+            ..taught.model.clone()
+        };
+        let round = Prepared::new(&round, round.pixel).expect("prepared");
+        assert!(found.iter().all(|m| round.pick_at(m).is_none()));
+        // A point off the sample is refused.
+        let off = ShapeModel {
+            pick: Some([-40.0, 10.0]),
+            ..taught.model.clone()
+        };
+        assert!(Prepared::new(&off, off.pixel).is_err());
     }
 
     #[test]
