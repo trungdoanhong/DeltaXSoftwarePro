@@ -76,6 +76,9 @@ pub enum CoreEvent {
     /// The line connection changed (the PLC door, a button, the emergency stop, a command
     /// from one of them): ask for `line_status` again.
     Line {},
+    /// The installed plugins changed (installed, removed, turned on or off, withdrawn by the
+    /// store): ask for `plugin_list` again.
+    Plugins {},
 }
 
 /// Cheap-to-clone broadcast bus. Slow subscribers lag (and are told how many events they

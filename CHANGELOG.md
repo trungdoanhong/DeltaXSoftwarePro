@@ -20,6 +20,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   three corners, a tilted sheet followed point by point; one to three pens, the robot
   waiting over the corner of the sheet while you change the pen; a preview, the ink and the
   time, then one program in the editor.
+- **The plugin store** (Plugins panel, tab **Store**): plugins reviewed by Delta X, installed
+  in one click after seeing what they may do. The app checks the store's signed list and that
+  each file is the one the list names; a new version is offered as an update and installed
+  only when you choose. A plugin the store withdraws is turned off on every computer that
+  reads the list, with the reason, and cannot be turned on again. Plugin authors: see
+  `plugins/README.md` for the SDK and how to get a plugin into the store.
 - **Vision: find parts by their shape.** In the Parts step, set **Find by** to **Shape** in
   the proposal: the app teaches the part's outline (drawn on the picture) and finds it
   whatever its colour and the light, at any turn, touching another part or partly hidden.

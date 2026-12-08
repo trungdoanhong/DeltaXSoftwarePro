@@ -988,6 +988,31 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         "notFound"
     );
 
+    // ── the plugin store: the test store of `fixtures/store`, signed with its test key ──
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/store");
+    shell
+        .engine
+        .set_plugin_store(deltax_core::plugin_market::StoreAddress {
+            url: format!("file://{}", fixtures.display()),
+            public_key: std::fs::read_to_string(fixtures.join("test-only.key.pub"))
+                .expect("test key")
+                .trim()
+                .into(),
+        });
+    let store = shell.ok("plugin_store", json!({ "refresh": true }));
+    assert_eq!(store["sequence"], 2);
+    assert_eq!(store["plugins"][1]["manifest"]["id"], "com.example.hello");
+    assert_eq!(store["withdrawn"][0]["id"], "com.example.bad");
+    let preview = shell.ok("plugin_store_inspect", json!({ "id": "com.example.hello" }));
+    assert_eq!(preview["source"], "store");
+    assert_eq!(preview["tier"], "reviewed");
+    let installed = shell.ok("plugin_store_install", json!({ "id": "com.example.hello" }));
+    assert_eq!(installed["source"], "store");
+    assert_eq!(
+        shell.rejected("plugin_store_install", json!({ "id": "com.example.bad" })),
+        "notFound"
+    );
+
     // ── legacy import: an explicit path, never the real legacy settings of this machine ──
     let ini = shell.path("no-such-settings.ini");
     let _ = shell.call("import_legacy_scan", json!({ "path": ini }));

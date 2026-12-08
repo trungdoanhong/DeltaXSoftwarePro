@@ -8,6 +8,10 @@
 //! moves a device: like the other helpers it writes taught points and GScript programs the
 //! user reads and runs.
 //!
+//! The plugin store is a list of reviewed plugins kept on GitHub and signed with the store's
+//! key ([`PLUGIN_STORE_FORMAT`]). The app reads it when asked, installs from it, and turns
+//! off any installed plugin the list withdraws.
+//!
 //! Mirrored 1:1 in `src/api/types.ts` (camelCase).
 //!
 //! OWNER: lead (contract).
@@ -22,6 +26,8 @@ pub const PLUGIN_SDK: u32 = 1;
 pub const PLUGIN_FILE_FORMAT: &str = "dxplugin/1";
 /// Extension of a plugin file, without the dot.
 pub const PLUGIN_FILE_EXTENSION: &str = "dxplugin";
+/// `format` of the store's list (`index.json`).
+pub const PLUGIN_STORE_FORMAT: &str = "dxstore/1";
 
 /// What a plugin may do besides drawing its own page. Each is shown before installing.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -90,6 +96,37 @@ pub enum PluginSource {
     /// A file the user chose: nobody reviewed it.
     #[default]
     File,
+    /// The plugin store: reviewed, and checked against the store's signed list.
+    Store,
+}
+
+/// How a plugin of the store was reviewed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginTier {
+    /// Made by Delta X.
+    Official,
+    /// Made by someone else and reviewed by Delta X.
+    Reviewed,
+}
+
+/// A plugin the store's list withdraws: the app turns it off and it cannot be turned on.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginWithdrawal {
+    pub id: String,
+    /// The versions withdrawn; none means every version.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<String>,
+    /// Why, by language code; `en` is always there.
+    pub reason: BTreeMap<String, String>,
+}
+
+impl PluginWithdrawal {
+    /// Whether this withdraws `version` of plugin `id`.
+    pub fn covers(&self, id: &str, version: &str) -> bool {
+        self.id == id && (self.versions.is_empty() || self.versions.iter().any(|v| v == version))
+    }
 }
 
 /// A plugin installed on this computer.
@@ -109,6 +146,12 @@ pub struct PluginInfo {
     /// An SVG text or a `data:image/png;base64,…` URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// For a plugin from the store: how it was reviewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<PluginTier>,
+    /// Withdrawn by the store: turned off, and it stays off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawn: Option<PluginWithdrawal>,
 }
 
 /// A plugin file read before it is installed: what the user is asked to agree to.
@@ -127,6 +170,51 @@ pub struct PluginPreview {
     /// Permissions this file asks for that the installed version did not have (all of them
     /// for a new plugin).
     pub new_permissions: Vec<PluginPermission>,
+    /// For a plugin from the store: how it was reviewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<PluginTier>,
+}
+
+/// A plugin offered by the store.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StorePlugin {
+    pub manifest: PluginManifest,
+    pub tier: PluginTier,
+    /// SHA-256 of its file, hex: the file is refused unless it matches.
+    pub sha256: String,
+    /// Bytes of its file.
+    pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// When this version entered the store: `2026-12-08`.
+    pub published: String,
+    /// The version installed on this computer, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed: Option<String>,
+    /// The store has a newer version than the one installed.
+    pub update: bool,
+}
+
+/// What the store offers, as this computer last read it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginStoreView {
+    /// This build of the app knows the store's address and key.
+    pub configured: bool,
+    /// The list's number: each new list has a larger one, and an older list is refused.
+    pub sequence: u64,
+    /// When the list was last changed: `2026-12-08`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<String>,
+    /// When this computer last read it, in milliseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<u64>,
+    pub plugins: Vec<StorePlugin>,
+    pub withdrawn: Vec<PluginWithdrawal>,
+    /// Why the last attempt to read the list failed (the list shown is the one read before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[cfg(test)]
@@ -141,5 +229,22 @@ mod tests {
             assert_eq!(PluginPermission::parse(p.as_str()), Some(p));
         }
         assert_eq!(PluginPermission::parse("devices.control"), None);
+    }
+
+    #[test]
+    fn a_withdrawal_without_versions_covers_every_version() {
+        let all = PluginWithdrawal {
+            id: "com.example.a".into(),
+            versions: vec![],
+            reason: BTreeMap::from([("en".into(), "unsafe".into())]),
+        };
+        assert!(all.covers("com.example.a", "0.1.0"));
+        assert!(!all.covers("com.example.b", "0.1.0"));
+        let one = PluginWithdrawal {
+            versions: vec!["1.0.0".into()],
+            ..all
+        };
+        assert!(one.covers("com.example.a", "1.0.0"));
+        assert!(!one.covers("com.example.a", "1.0.1"));
     }
 }

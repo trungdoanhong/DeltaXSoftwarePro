@@ -1,0 +1,71 @@
+{
+  "format": "dxstore/1",
+  "sequence": 2,
+  "updated": "2026-12-09",
+  "plugins": [
+    {
+      "tier": "official",
+      "file": "plugins/com.deltaxrobot.art-0.1.0.dxplugin",
+      "sha256": "e78ff4c11557d7a3f6baad20ac0a595139153ea566e35c3876d04bd6fcdae2bb",
+      "size": 36527,
+      "published": "2026-12-08",
+      "manifest": {
+        "id": "com.deltaxrobot.art",
+        "version": "0.1.0",
+        "sdk": 1,
+        "name": {
+          "en": "Delta X Art",
+          "vi": "Delta X Art"
+        },
+        "description": {
+          "en": "Turns a robot with a pen into a drawing machine: patterns, a photo turned into lines or an SVG, on paper taught by three corners, with one pen or several.",
+          "vi": "Biến robot gắn bút thành máy vẽ: hoa văn, ảnh chuyển thành nét hoặc SVG, trên giấy dạy bằng ba góc, với một hay nhiều bút."
+        },
+        "author": "Delta X Robotics",
+        "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+        "license": "Apache-2.0",
+        "namespace": "Art",
+        "permissions": [
+          "project.read",
+          "points.write",
+          "programs.write"
+        ]
+      },
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#fff7ed\"/><g fill=\"none\" stroke-linecap=\"round\" stroke-width=\"2.2\"><path d=\"M12 44c6-14 14-22 22-22s10 8 4 14-16 4-14-4 12-12 22-6\" stroke=\"#1f2937\"/><path d=\"M14 50c10 2 26 2 38-4\" stroke=\"#dc2626\"/></g><path d=\"M44 10l8 8-14 14-9 2 2-9z\" fill=\"#2563eb\"/><path d=\"M31 25l8 8\" stroke=\"#fff7ed\" stroke-width=\"1.6\"/></svg>"
+    },
+    {
+      "tier": "reviewed",
+      "file": "plugins/com.example.hello-1.0.0.dxplugin",
+      "sha256": "1a39a52edde328abb716d59dfaaece65fadab3e84e6a736b345712e8a7b10c67",
+      "size": 464,
+      "published": "2026-12-08",
+      "manifest": {
+        "id": "com.example.hello",
+        "version": "1.0.0",
+        "sdk": 1,
+        "name": {
+          "en": "Hello"
+        },
+        "description": {
+          "en": "Hello, a plugin of the test store."
+        },
+        "author": "Test author",
+        "namespace": "Hello",
+        "permissions": [
+          "project.read",
+          "points.write"
+        ]
+      },
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>"
+    }
+  ],
+  "withdrawn": [
+    {
+      "id": "com.example.bad",
+      "reason": {
+        "en": "It overwrites programs it did not make.",
+        "vi": "Nó ghi đè các chương trình không phải do nó tạo."
+      }
+    }
+  ]
+}

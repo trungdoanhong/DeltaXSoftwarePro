@@ -1547,6 +1547,8 @@ export type CoreEvent =
   /** The production journal changed: ask for the report again. */
   | { kind: "production" }
   /** The PLC door, a button or the emergency stop changed: ask for the line status again. */
-  | { kind: "line" };
+  | { kind: "line" }
+  /** The installed plugins changed (installed, removed, turned on or off, withdrawn by the store). */
+  | { kind: "plugins" };
 
 export * from "./pluginTypes";
