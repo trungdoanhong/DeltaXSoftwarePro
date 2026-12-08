@@ -933,6 +933,8 @@ pub async fn vision_detect(engine: Eng<'_>, job: String) -> Cmd<Detection> {
     engine.vision_detect(&job).await
 }
 
+// One flag per practice, as the window sends them.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn vision_practice(
     engine: Eng<'_>,
@@ -942,8 +944,12 @@ pub async fn vision_practice(
     shiny: Option<bool>,
     bin: Option<bool>,
     text: Option<bool>,
+    wide: Option<bool>,
 ) -> Cmd<VisionJob> {
     let belt = belt.unwrap_or(false);
+    if wide.unwrap_or(false) {
+        return blocking(&engine, move |e| e.vision_practice_wide(MANUAL)).await;
+    }
     if text.unwrap_or(false) {
         return blocking(&engine, move |e| e.vision_practice_text(MANUAL)).await;
     }

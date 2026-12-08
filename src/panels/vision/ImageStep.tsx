@@ -1,6 +1,6 @@
 // Step 1 — Image: which camera, how good its picture is, and where on it to look.
 // OWNER: ui-vision.
-import { IconRefresh } from "@tabler/icons-react";
+import { IconRefresh, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import { api } from "../../api";
 import type { CameraInfo, CameraSettings, Light, VisionFrame, VisionJob } from "../../api/types";
@@ -13,6 +13,8 @@ const FILE = "__file__";
 const DEPTH_FILE = "__depth__";
 const DEPTH_API = "__3d__";
 const PICTURES = ["png", "jpg", "jpeg", "bmp"];
+/** The most cameras a job adds to its own (as the core takes). */
+const MAX_MORE_CAMERAS = 3;
 
 interface Props {
   job: VisionJob;
@@ -87,6 +89,17 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
     saveJob(withCamera(job, `3d:${url}`));
     setAddress(null);
   };
+
+  // Other cameras over the same area: for parts that stay put, pictures, not depth.
+  const more = job.moreCameras ?? [];
+  const canAdd = Boolean(job.camera) && !depth && !job.belt && !job.bin;
+  const others = cameras.filter((c) => c.id !== job.camera && !isDepthCamera(c.id) && c.kind !== "file");
+  const nameOf = (id: string) => {
+    const known = cameras.find((c) => c.id === id);
+    return known ? label(known) : `${id.replace(/^(usb|gige|u3v):/, "")} · ${t("vision.image.missing.short")}`;
+  };
+  const toggleMore = (id: string, on: boolean) =>
+    saveJob({ ...job, moreCameras: on ? [...more.filter((c) => c !== id), id] : more.filter((c) => c !== id) });
 
   const region = job.region;
   return (
@@ -176,6 +189,38 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
               {t("vision.image.takeAddress")}
             </button>
           </div>
+        </div>
+      ) : null}
+
+      {canAdd && (others.length > 0 || more.length > 0) ? (
+        <div className="field">
+          <span className="label">{t("vision.image.more")}</span>
+          {more.map((id) => (
+            <div key={id} className="row">
+              <span className="small grow">{nameOf(id)}</span>
+              <button type="button" className="btn icon ghost" title={t("vision.image.more.remove")} aria-label={t("vision.image.more.remove")} onClick={() => toggleMore(id, false)}>
+                <IconTrash size={15} aria-hidden />
+              </button>
+            </div>
+          ))}
+          {more.length < MAX_MORE_CAMERAS && others.some((c) => !more.includes(c.id)) ? (
+            <select
+              className="select"
+              aria-label={t("vision.image.more.add")}
+              value=""
+              onChange={(e) => e.target.value && toggleMore(e.target.value, true)}
+            >
+              <option value="">{t("vision.image.more.add")}</option>
+              {others
+                .filter((c) => !more.includes(c.id))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {label(c)}
+                  </option>
+                ))}
+            </select>
+          ) : null}
+          <p className="vis-note">{t("vision.image.more.hint")}</p>
         </div>
       ) : null}
 

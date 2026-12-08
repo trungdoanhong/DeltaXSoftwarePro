@@ -288,6 +288,11 @@ pub struct Calibration {
     pub fit: Option<CalibrationFit>,
     #[serde(default)]
     pub updated_ms: Option<u64>,
+    /// The camera rides on the robot (`robot`), looking down: where the robot stood (X, Y, Z,
+    /// mm) when the calibration's picture was taken. A picture taken with the robot elsewhere
+    /// at the same Z gives parts moved by as much as the robot moved. `None`: a fixed camera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_arm: Option<[f64; 3]>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -785,6 +790,11 @@ pub struct VisionJob {
     /// place on the robot. Its parts are `Finder::Top`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bin: Option<BinPick>,
+    /// Cameras besides `camera` that look at other parts of the same area (a wide belt, a
+    /// large table), each calibrated: a picture of the job is one of each, and a part two of
+    /// them see is listed once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_cameras: Vec<String>,
 }
 
 /// Picking from a bin with a depth camera, robot mm.

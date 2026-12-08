@@ -21,6 +21,11 @@ import {
   visionMock as api,
   SIM_TEXT_CAMERA,
   TEXT_PRACTICE_JOB,
+  ARM_PRACTICE_JOB,
+  SIM_ARM_CAMERA,
+  SIM_LEFT_CAMERA,
+  SIM_RIGHT_CAMERA,
+  WIDE_PRACTICE_JOB,
 } from "./vision";
 import { formatFits, formatNeeds, NEW_DETECTOR, partForType, suggestFormat } from "../../panels/vision/model";
 import { beltWay, fitCalibration } from "./vision/calib";
@@ -605,5 +610,25 @@ describe("mock vision slice", () => {
     expect(await api.visionSaveDetectorSample(made.id)).toBe("detectors/samples/phân-loại-màu-2.jpg");
     const plain = await api.visionSaveJob(blank("Plain sample"));
     expect((await rejection(api.visionSaveDetectorSample(plain.id))).code).toBe("invalidArgument");
+  });
+
+  it("makes the wide table practice: a camera on the arm, and two cameras side by side", async () => {
+    const arm = await api.visionPractice(false, false, false, false, false, false, true);
+    expect(arm.name).toBe(ARM_PRACTICE_JOB);
+    expect(arm.camera).toBe(SIM_ARM_CAMERA);
+    const state = await api.visionState();
+    const onArm = state.setups.find((s) => s.camera === SIM_ARM_CAMERA)?.calibration;
+    expect(onArm?.onArm).toEqual([0, 0, -340]);
+    expect(onArm?.fit).not.toBeNull();
+    const wide = state.jobs.find((j) => j.name === WIDE_PRACTICE_JOB)!;
+    expect(wide.camera).toBe(SIM_LEFT_CAMERA);
+    expect(wide.moreCameras).toEqual([SIM_RIGHT_CAMERA]);
+    expect(state.setups.some((s) => s.camera === SIM_RIGHT_CAMERA && s.calibration.fit)).toBe(true);
+    // Each camera once, never the job's own; not on a belt.
+    const same = await api.visionSaveJob({ ...wide, moreCameras: [SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA, SIM_RIGHT_CAMERA, " "] });
+    expect(same.moreCameras).toEqual([SIM_RIGHT_CAMERA]);
+    const belt = await api.visionPractice(true);
+    const refused = await rejection(api.visionSaveJob({ ...belt, moreCameras: [SIM_RIGHT_CAMERA] }));
+    expect(refused.message).toMatch(/belt/);
   });
 });

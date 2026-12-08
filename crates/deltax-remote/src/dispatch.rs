@@ -848,9 +848,12 @@ pub(crate) async fn dispatch(
             let shiny: Option<bool> = arg(&mut raw, "shiny")?;
             let bin: Option<bool> = arg(&mut raw, "bin")?;
             let text: Option<bool> = arg(&mut raw, "text")?;
+            let wide: Option<bool> = arg(&mut raw, "wide")?;
             let done: Result<VisionJob> = {
                 let belt = belt.unwrap_or(false);
-                if text.unwrap_or(false) {
+                if wide.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_wide(ORIGIN)).await
+                } else if text.unwrap_or(false) {
                     blocking(engine, move |e| e.vision_practice_text(ORIGIN)).await
                 } else if bin.unwrap_or(false) {
                     blocking(engine, move |e| e.vision_practice_bin(ORIGIN)).await

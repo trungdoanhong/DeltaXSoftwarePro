@@ -9,6 +9,13 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: a camera on the robot's arm, and several cameras in one job.** A camera fixed
+  to the robot is calibrated once with the robot at a height (**The camera rides on the
+  robot**); then every picture taken at that height gives the parts in robot coordinates
+  wherever the robot looked from. A job may add up to three **More cameras** over the same
+  table: one picture of each, and a part two cameras see is listed once. **Try a camera on
+  the arm, and two cameras** makes both practices. Tried on the simulator only.
+
 - **Product changeover.** In the operator setup each product names the Vision jobs its
   programs use: a program asks for `detect("Parts camera")` and gets the chosen product's
   job, so changing the product changes what the camera looks for without editing the

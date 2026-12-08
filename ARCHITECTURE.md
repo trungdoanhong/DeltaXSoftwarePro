@@ -488,6 +488,19 @@ moves each touched point back to where it was pictured (`r − v·(belt_robot �
 and fits as usual; `CalibrationFit.belt = v`. `BeltRide::carried(v)` then replaces the typed
 direction and scales the travel by |v|. Marks clicked but not touched wait outside the fit.
 
+**Cameras on the arm and several cameras.** `Calibration::on_arm` is where the robot stood
+for the calibration's picture: `VisionService::fit_now` shifts the mapping by the robot's
+move since (`Mapping::shifted`, a translation before the fit), asking the engine where the
+robot is through `RobotAt` (`vision_ext::robot_position`: the calibration's robot or the
+only connected one, homed, still); a Z further than `ARM_Z_TOLERANCE` from the calibration's
+is refused. `VisionJob::more_cameras` adds cameras to a job: `sighting` takes one shot of
+each (`shot_from`), locates on each whole picture with its own fit, drops a part of the same
+kind closer than half its short side to one already listed (`same_part`), and sorts them
+together; the view is the box round all views. Belt and bin jobs keep one camera
+(`check_more_cameras`). The practice cameras `sim:arm`, `sim:left` and `sim:right` look at
+`Scene::wide` from where the robot is, or from fixed places (`crates/deltax-vision/tests/
+wide.rs`, `crates/deltax-core/tests/vision_arm.rs`).
+
 **One calibration per robot.** A camera keeps a calibration per robot (`Calibration.robot`;
 one without a robot matches any). The first is the primary: the table is in its robot's
 frame. `ScriptExtension::call_for` passes the program's default robot to the extension, and

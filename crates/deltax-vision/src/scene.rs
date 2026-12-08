@@ -615,6 +615,105 @@ impl Scene {
         scene
     }
 
+    /// A table wider than one picture: discs and bars from X −150 to 150 and Y −50 to 40, mm.
+    /// A camera sees 200 × 150 mm of it at a time ([`Self::seen_from`]): a camera on the arm
+    /// looks from several places, two cameras side by side see it whole.
+    pub fn wide() -> Self {
+        let item = |kind, shape, x, y, angle, color| SceneItem {
+            kind,
+            shape,
+            x,
+            y,
+            angle,
+            color,
+            touching: false,
+        };
+        let disc = Shape::Disc(20.0);
+        let bar = Shape::Bar(32.0, 12.0);
+        let small = Shape::Disc(14.0);
+        let items = vec![
+            item("Red disc", disc, -140.0, 30.0, 0.0, RED),
+            item("Red disc", disc, -60.0, -40.0, 0.0, RED),
+            item("Red disc", disc, 10.0, 25.0, 0.0, RED),
+            item("Red disc", disc, 95.0, -35.0, 0.0, RED),
+            item("Red disc", disc, 140.0, 35.0, 0.0, RED),
+            item("Blue bar", bar, -140.0, -35.0, 30.0, BLUE),
+            item("Blue bar", bar, -95.0, 10.0, -20.0, BLUE),
+            item("Blue bar", bar, -20.0, -5.0, 70.0, BLUE),
+            item("Blue bar", bar, 55.0, 15.0, 10.0, BLUE),
+            item("Blue bar", bar, 130.0, -10.0, -45.0, BLUE),
+            item("Green disc", small, -100.0, -45.0, 0.0, GREEN),
+            item("Green disc", small, -45.0, 35.0, 0.0, GREEN),
+            item("Green disc", small, 15.0, -40.0, 0.0, GREEN),
+            item("Green disc", small, 60.0, -50.0, 0.0, GREEN),
+            item("Green disc", small, 90.0, 40.0, 0.0, GREEN),
+        ];
+        let mut scene = Self {
+            width: 800,
+            height: 600,
+            mm_per_px: 0.25,
+            turn: 0.0,
+            centre: [0.0, 0.0],
+            items,
+            table_color: TABLE,
+            table: Frame::filled(1, 1, TABLE),
+            base: Frame::filled(1, 1, TABLE),
+            glints: Vec::new(),
+        };
+        scene.draw();
+        scene
+    }
+
+    /// The same table seen by a camera whose picture's middle is over robot `centre`, turned
+    /// `turn` degrees: a camera on the arm, or one of several cameras over a large table.
+    pub fn seen_from(&self, centre: [f64; 2], turn: f64) -> Self {
+        let mut scene = Self {
+            width: self.width,
+            height: self.height,
+            mm_per_px: self.mm_per_px,
+            turn,
+            centre,
+            items: self.items.clone(),
+            table_color: self.table_color,
+            table: Frame::filled(1, 1, self.table_color),
+            base: Frame::filled(1, 1, self.table_color),
+            glints: self.glints.clone(),
+        };
+        scene.draw();
+        scene
+    }
+
+    /// Whether the whole of `item` is on the picture, `margin` pixels inside its edge.
+    pub fn shows(&self, item: &SceneItem, margin: f64) -> bool {
+        let inside = |[u, v]: [f64; 2], r: f64| {
+            u - r >= 0.0
+                && v - r >= 0.0
+                && u + r <= self.width as f64
+                && v + r <= self.height as f64
+        };
+        match item.shape {
+            Shape::Disc(d) => inside(
+                self.to_pixel(item.x, item.y),
+                d / 2.0 / self.mm_per_px + margin,
+            ),
+            // The corners of a bar.
+            Shape::Bar(long, short) => {
+                let (c, s) = (item.angle.to_radians().cos(), item.angle.to_radians().sin());
+                [[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0], [-1.0, -1.0]]
+                    .iter()
+                    .all(|[a, b]| {
+                        let (x, y) = (a * long / 2.0, b * short / 2.0);
+                        let corner = self.to_pixel(item.x + x * c - y * s, item.y + x * s + y * c);
+                        inside(corner, margin)
+                    })
+            }
+            _ => inside(
+                self.to_pixel(item.x, item.y),
+                item.shape.reach() / self.mm_per_px + margin,
+            ),
+        }
+    }
+
     /// The practice camera over glossy parts on the table: red discs and blue bars whose
     /// reflections burn out at the usual exposure, some in the middle, some on the edge, and
     /// matte ones of the same kinds to compare. To practise leaving glare out, and HDR.
@@ -1053,11 +1152,16 @@ impl Scene {
 
     /// The calibration a careful user would get: four robot positions and their pixels.
     pub fn calibration(&self) -> Calibration {
+        self.calibration_around([0.0, 0.0])
+    }
+
+    /// [`Self::calibration`] with the four marks around `middle` (robot mm).
+    pub fn calibration_around(&self, middle: [f64; 2]) -> Calibration {
         let points = [[-60.0, -40.0], [60.0, -40.0], [60.0, 40.0], [-60.0, 40.0]]
             .iter()
             .map(|&[x, y]| CalibrationPoint {
-                image: self.to_pixel(x, y),
-                robot: [x, y],
+                image: self.to_pixel(middle[0] + x, middle[1] + y),
+                robot: [middle[0] + x, middle[1] + y],
                 check: false,
                 ..Default::default()
             })

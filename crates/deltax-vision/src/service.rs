@@ -26,6 +26,10 @@ use serde::{Deserialize, Serialize};
 pub type BeltDrive = Arc<dyn Fn(tokio::time::Instant) -> Option<f64> + Send + Sync>;
 /// A camera that is not a device: it draws the picture of a moment itself (a virtual cell).
 pub type CameraSource = Arc<dyn Fn(tokio::time::Instant) -> Frame + Send + Sync>;
+/// Where a robot stands now (X, Y, Z, mm), for a camera that rides on it: the robot of the
+/// camera's calibration, or with `None` the only robot. An error says why it is not known
+/// (not homed, moving, no robot).
+pub type RobotAt = Arc<dyn Fn(Option<&str>) -> Result<[f64; 3]> + Send + Sync>;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -50,6 +54,25 @@ pub const SIM_SHINY_CAMERA: &str = "sim:shiny";
 pub const SIM_CLEAR_CAMERA: &str = "sim:clear";
 /// The practice depth camera over a bin with a pile of boxes.
 pub const SIM_BIN_CAMERA: &str = "sim:bin";
+/// The practice camera on the arm of the robot, over a table wider than one picture.
+pub const SIM_ARM_CAMERA: &str = "sim:arm";
+/// Two practice cameras side by side over the same wide table.
+pub const SIM_LEFT_CAMERA: &str = "sim:left";
+pub const SIM_RIGHT_CAMERA: &str = "sim:right";
+/// Where the practice robot stands when the arm camera is calibrated, and where it is taken
+/// to be when no simulated robot is connected (X, Y, Z, mm).
+pub const PRACTICE_ARM_AT: [f64; 3] = [0.0, 0.0, -340.0];
+/// Where the arm camera's picture is centred from the tool, mm.
+pub const ARM_MOUNT: [f64; 2] = [25.0, -10.0];
+/// Where the two side by side cameras look (the middle of their pictures, robot mm), and how
+/// each is turned, degrees.
+const LEFT_VIEW: ([f64; 2], f64) = ([-75.0, -5.0], 1.0);
+const RIGHT_VIEW: ([f64; 2], f64) = ([75.0, -5.0], -1.5);
+/// A robot at a Z this far from the one an arm camera was calibrated at gives no positions:
+/// the camera sees the table bigger or smaller.
+pub const ARM_Z_TOLERANCE: f64 = 0.5;
+/// The most cameras a job adds to its own.
+pub const MAX_MORE_CAMERAS: usize = 3;
 const FILE: &str = "vision.json";
 /// Name of the job [`VisionService::practice`] makes.
 pub const PRACTICE_JOB: &str = "Practice";
@@ -67,6 +90,10 @@ pub const GLOSSY_PRACTICE_JOB: &str = "Glossy practice";
 pub const CLEAR_PRACTICE_JOB: &str = "Clear practice";
 /// The job made by "Try picking from a bin": the boxes of the practice bin.
 pub const BIN_PRACTICE_JOB: &str = "Bin practice";
+/// The jobs made by "Try a camera on the arm and two cameras": the wide table seen by the
+/// camera on the arm, and by two cameras side by side.
+pub const ARM_PRACTICE_JOB: &str = "Arm practice";
+pub const WIDE_PRACTICE_JOB: &str = "Two cameras practice";
 
 /// True for depth cameras: the practice bin, a 16-bit depth picture file (`depth:<path>`)
 /// and a 3D camera's own program answering the Delta X 3D API (`3d:<address>`).
@@ -125,6 +152,9 @@ pub fn is_practice_camera(camera: &str) -> bool {
         || camera == SIM_TEXT_CAMERA
         || camera == SIM_SHINY_CAMERA
         || camera == SIM_CLEAR_CAMERA
+        || camera == SIM_ARM_CAMERA
+        || camera == SIM_LEFT_CAMERA
+        || camera == SIM_RIGHT_CAMERA
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -194,6 +224,10 @@ pub struct VisionService {
     texts: Scene,
     glossy: Scene,
     clear: Scene,
+    /// The wide table of the arm camera and of the two cameras side by side.
+    wide: Scene,
+    /// Where a robot stands, for cameras on the arm (set by the engine).
+    robot_at: Mutex<Option<RobotAt>>,
     /// The practice bin, emptied as a program picks from it.
     pile: Mutex<bin::Pile>,
     /// When the practice belt started.
@@ -240,6 +274,8 @@ impl VisionService {
             texts: Scene::texts(),
             glossy: Scene::glossy(),
             clear: Scene::clear(),
+            wide: Scene::wide(),
+            robot_at: Mutex::new(None),
             pile: Mutex::new(bin::Pile::practice()),
             belt_started: tokio::time::Instant::now(),
             belt_drive: Mutex::new(None),
@@ -311,6 +347,43 @@ impl VisionService {
     /// The parts on the practice belt at `at` (tests compare where a robot picks with this).
     pub fn belt_parts(&self, at: tokio::time::Instant) -> Vec<belt::BeltPart> {
         belt::parts_after(self.belt_run(at))
+    }
+
+    /// Where robots stand, for cameras on the arm: the engine answers from its devices.
+    pub fn use_robot_position(&self, robot_at: RobotAt) {
+        *self.robot_at.lock() = Some(robot_at);
+    }
+
+    /// Where `robot` (or the only robot) stands now; `NotFound` when there is no robot.
+    fn robot_now(&self, robot: Option<&str>) -> Result<[f64; 3]> {
+        let source = self.robot_at.lock().clone();
+        match source {
+            Some(at) => at(robot),
+            None => Err(Error::new(ErrorCode::NotFound, "No robot is connected.")),
+        }
+    }
+
+    /// The wide practice table.
+    pub fn wide_scene(&self) -> &Scene {
+        &self.wide
+    }
+
+    /// The wide table as `camera` sees it now (`tool`: where the simulated robot is).
+    pub fn wide_view(&self, camera: &str, tool: Option<[f64; 2]>) -> Option<Scene> {
+        let (centre, turn) = match camera {
+            SIM_ARM_CAMERA => {
+                // It follows the robot whose place gives its parts' positions.
+                let at = match self.robot_now(None) {
+                    Ok(p) => [p[0], p[1]],
+                    Err(_) => tool.unwrap_or([PRACTICE_ARM_AT[0], PRACTICE_ARM_AT[1]]),
+                };
+                ([at[0] + ARM_MOUNT[0], at[1] + ARM_MOUNT[1]], 0.0)
+            }
+            SIM_LEFT_CAMERA => LEFT_VIEW,
+            SIM_RIGHT_CAMERA => RIGHT_VIEW,
+            _ => return None,
+        };
+        Some(self.wide.seen_from(centre, turn))
     }
 
     /// Let the practice belt run as `drive` says (mm run at a moment; `None` = it does not
@@ -601,6 +674,24 @@ impl VisionService {
                 kind: CameraKind::Simulated,
                 ..CameraInfo::default()
             },
+            CameraInfo {
+                id: SIM_ARM_CAMERA.to_string(),
+                name: "Practice on the arm".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
+            CameraInfo {
+                id: SIM_LEFT_CAMERA.to_string(),
+                name: "Practice wide, left".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
+            CameraInfo {
+                id: SIM_RIGHT_CAMERA.to_string(),
+                name: "Practice wide, right".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
         ];
         cameras.extend(
             self.virtual_cameras
@@ -787,6 +878,7 @@ impl VisionService {
             check_pictures(belt.pictures, job.camera.as_deref())?;
         }
         check_bin(&mut job)?;
+        check_more_cameras(&mut job)?;
         let mut seen = Vec::new();
         let mut classes = Vec::new();
         if let Some(Detector::External(detector)) = &mut job.detector {
@@ -1064,8 +1156,12 @@ impl VisionService {
     ) -> Result<(VisionFrame, tokio::time::Instant)> {
         let (job, camera, shot) = self.shoot(job, tool)?;
         let started = Instant::now();
-        let fit = self.fit_for(&camera, &shot.frame);
         let mut problem = None;
+        // The picture still shows when a camera on the arm does not know where the robot is.
+        let fit = self.fit_now(&camera, &shot.frame).unwrap_or_else(|e| {
+            problem = Some(e.message);
+            None
+        });
         let (found, ignored) = if options.detect {
             // The panel still shows the picture when the detector cannot answer.
             self.locate(&shot, &job, fit.as_ref(), false)
@@ -1333,7 +1429,7 @@ impl VisionService {
     /// part that has left it).
     pub fn sight(&self, job: &str, tool: Option<[f64; 2]>) -> Result<Sighting> {
         let (job, camera, shot) = self.shoot(job, tool)?;
-        self.sighting(job, &camera, &shot)
+        self.sighting(job, &camera, &shot, tool)
     }
 
     /// The pictures the input line of `job`'s camera fired since `cursor`, oldest first, each
@@ -1404,7 +1500,7 @@ impl VisionService {
         let mut sightings = Vec::new();
         for shot in shots {
             self.last.lock().insert(camera.clone(), shot.clone());
-            sightings.push(self.sighting(job.clone(), &camera, &shot)?);
+            sightings.push(self.sighting(job.clone(), &camera, &shot, None)?);
         }
         Ok(sightings)
     }
@@ -1455,20 +1551,56 @@ impl VisionService {
         })
     }
 
-    fn sighting(&self, job: VisionJob, camera: &str, shot: &Arc<Shot>) -> Result<Sighting> {
+    fn sighting(
+        &self,
+        job: VisionJob,
+        camera: &str,
+        shot: &Arc<Shot>,
+        tool: Option<[f64; 2]>,
+    ) -> Result<Sighting> {
+        let not_calibrated = |camera: &str| {
+            Error::invalid(format!(
+                "The camera {camera} of vision job \"{}\" is not calibrated, so it cannot give robot positions. Open Vision, step Calibration.",
+                job.name
+            ))
+        };
         // A bin job has the depth camera's own calibration (checked by `locate`).
         let fit = match &job.bin {
             Some(_) => None,
-            None => Some(self.fit_for(camera, &shot.frame).ok_or_else(|| {
-                Error::invalid(format!(
-                    "The camera of vision job \"{}\" is not calibrated, so it cannot give robot positions. Open Vision, step Calibration.",
-                    job.name
-                ))
-            })?),
+            None => Some(
+                self.fit_now(camera, &shot.frame)?
+                    .ok_or_else(|| not_calibrated(camera))?,
+            ),
         };
         let (all, _) = self.locate(shot, &job, fit.as_ref(), true)?;
-        let unclear = all.iter().filter(|f| f.unclear.is_some()).count() as u32;
-        let mut parts: Vec<FoundPart> = all.into_iter().filter(|f| f.unclear.is_none()).collect();
+        let (mut unclear, mut parts): (Vec<FoundPart>, Vec<FoundPart>) =
+            all.into_iter().partition(|f| f.unclear.is_some());
+        let mut views = Vec::new();
+        // The job's other cameras: each its own picture, the whole of it (the search area is
+        // drawn on the first camera's picture). A part two cameras see is listed once.
+        let mut more_shots = Vec::new();
+        for other in &job.more_cameras {
+            let other_shot = self.shot_from(other, &job, tool)?;
+            let other_fit = self
+                .fit_now(other, &other_shot.frame)?
+                .ok_or_else(|| not_calibrated(other))?;
+            let whole = VisionJob {
+                region: None,
+                ..job.clone()
+            };
+            let (seen, _) = self.locate(&other_shot, &whole, Some(&other_fit), true)?;
+            let mut kept = Vec::new();
+            for part in seen {
+                if part.unclear.is_some() {
+                    unclear.push(part);
+                } else if !parts.iter().any(|p| same_part(p, &part, false)) {
+                    kept.push(part);
+                }
+            }
+            parts.extend(kept.iter().cloned());
+            views.push(view_of(&other_shot.frame, &whole, &other_fit));
+            more_shots.push((other_shot, kept));
+        }
         let key = |f: &FoundPart| -> f64 {
             let (x, y) = (f.x.unwrap_or(0.0), f.y.unwrap_or(0.0));
             match job.output.order {
@@ -1491,31 +1623,56 @@ impl VisionService {
         if let (Some(max), None) = (job.output.max_parts, &job.belt) {
             parts.truncate(max as usize);
         }
-        let view = match (&job.bin, &fit) {
-            (_, Some(fit)) => {
-                let window = detect::Window::of(
-                    &shot.frame,
-                    job.region.as_ref(),
-                    detect::job_scale(&shot.frame, &job),
-                );
-                let corner = |u: u32, v: u32| fit.apply([u as f64, v as f64]);
-                [
-                    corner(window.x0, window.y0),
-                    corner(window.x1, window.y0),
-                    corner(window.x1, window.y1),
-                    corner(window.x0, window.y1),
-                ]
+        // A part at the edge of one picture that another camera sees whole is not unclear.
+        let unclear = if job.more_cameras.is_empty() {
+            unclear.len() as u32
+        } else {
+            let mut doubtful: Vec<FoundPart> = Vec::new();
+            for part in unclear {
+                let near = |p: &FoundPart| same_part(p, &part, true);
+                if !parts.iter().any(near) && !doubtful.iter().any(near) {
+                    doubtful.push(part);
+                }
             }
+            doubtful.len() as u32
+        };
+        let mut view = match (&job.bin, &fit) {
+            (_, Some(fit)) => view_of(&shot.frame, &job, fit),
             // The inside of the bin.
             (Some(pick), None) => bin_corners(pick),
             (None, None) => unreachable!("a job without a bin has a calibration here"),
         };
+        if !views.is_empty() {
+            // Several cameras: the box round everything they look at.
+            views.push(view);
+            let all = views.iter().flatten();
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for p in all {
+                for k in 0..2 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            view = [
+                [lo[0], lo[1]],
+                [hi[0], lo[1]],
+                [hi[0], hi[1]],
+                [lo[0], hi[1]],
+            ];
+        }
         {
             let mut given = self.given.lock();
-            if given.len() >= GIVEN_PICTURES {
-                given.pop_front();
+            let first: Vec<FoundPart> = parts
+                .iter()
+                .filter(|p| !more_shots.iter().any(|(_, kept)| kept.contains(p)))
+                .cloned()
+                .collect();
+            for (one, its) in std::iter::once((shot.clone(), first)).chain(more_shots) {
+                if given.len() >= GIVEN_PICTURES {
+                    given.pop_front();
+                }
+                given.push_back((one, its));
             }
-            given.push_back((shot.clone(), parts.clone()));
         }
         let detection = Detection {
             list: job.output.list.clone(),
@@ -1560,7 +1717,7 @@ impl VisionService {
         let mut sightings = Vec::new();
         loop {
             let (job, camera, shot) = self.shoot(job, tool)?;
-            let fit = self.fit_for(&camera, &shot.frame).ok_or_else(|| {
+            let fit = self.fit_now(&camera, &shot.frame)?.ok_or_else(|| {
                 Error::invalid(format!(
                     "The camera of vision job \"{}\" is not calibrated: the belt speed is measured in robot mm. Open Vision, step Calibration.",
                     job.name
@@ -1608,6 +1765,7 @@ impl VisionService {
             detector: None,
             light: Default::default(),
             bin: None,
+            more_cameras: Vec::new(),
         };
         if belt {
             job.belt = Some(Belt {
@@ -2002,6 +2160,105 @@ impl VisionService {
         Ok(glossy)
     }
 
+    /// The practice of a wide table: one job for the camera on the arm (calibrated with the
+    /// robot at [`PRACTICE_ARM_AT`]: its parts follow the robot wherever it takes the
+    /// picture from), one for two cameras side by side (each calibrated, a part both see
+    /// listed once). Answers the job of the camera on the arm.
+    pub fn practice_wide(&self) -> Result<VisionJob> {
+        let arm = self.wide_job(
+            ARM_PRACTICE_JOB,
+            SIM_ARM_CAMERA,
+            [
+                PRACTICE_ARM_AT[0] + ARM_MOUNT[0],
+                PRACTICE_ARM_AT[1] + ARM_MOUNT[1],
+            ],
+            0.0,
+            "ArmParts",
+        )?;
+        let mut calibration = self.wide_calibration(SIM_ARM_CAMERA)?;
+        calibration.on_arm = Some(PRACTICE_ARM_AT);
+        self.set_calibration(SIM_ARM_CAMERA, calibration)?;
+        let arm = self.save_job(arm)?;
+        let (centre, turn) = LEFT_VIEW;
+        let mut wide = self.wide_job(
+            WIDE_PRACTICE_JOB,
+            SIM_LEFT_CAMERA,
+            centre,
+            turn,
+            "WideParts",
+        )?;
+        wide.more_cameras = vec![SIM_RIGHT_CAMERA.to_string()];
+        for camera in [SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA] {
+            let calibration = self.wide_calibration(camera)?;
+            self.set_calibration(camera, calibration)?;
+        }
+        self.save_job(wide)?;
+        Ok(arm)
+    }
+
+    /// The calibration of a camera over the wide table, its marks round the middle of its
+    /// picture (the camera on the arm: with the robot at [`PRACTICE_ARM_AT`]).
+    fn wide_calibration(&self, camera: &str) -> Result<Calibration> {
+        let (centre, turn) = match camera {
+            SIM_LEFT_CAMERA => LEFT_VIEW,
+            SIM_RIGHT_CAMERA => RIGHT_VIEW,
+            _ => (
+                [
+                    PRACTICE_ARM_AT[0] + ARM_MOUNT[0],
+                    PRACTICE_ARM_AT[1] + ARM_MOUNT[1],
+                ],
+                0.0,
+            ),
+        };
+        let mut calibration = self.wide.seen_from(centre, turn).calibration_around(centre);
+        calibration.updated_ms = Some(now_ms());
+        Ok(calibration)
+    }
+
+    /// A job over the wide table with its three kinds taught on the picture from `centre`.
+    fn wide_job(
+        &self,
+        name: &str,
+        camera: &str,
+        centre: [f64; 2],
+        turn: f64,
+        list: &str,
+    ) -> Result<VisionJob> {
+        let scene = self.wide.seen_from(centre, turn);
+        let frame = scene.render(None);
+        let mut job = VisionJob {
+            id: self.job(name).map(|j| j.id).unwrap_or_default(),
+            name: name.to_string(),
+            camera: Some(camera.to_string()),
+            image_size: Some([frame.width, frame.height]),
+            output: JobOutput {
+                list: list.to_string(),
+                ..JobOutput::default()
+            },
+            ..VisionJob::default()
+        };
+        let mut kinds: Vec<&str> = Vec::new();
+        for item in scene.items.iter().filter(|i| scene.shows(i, 8.0)) {
+            if kinds.contains(&item.kind) {
+                continue;
+            }
+            kinds.push(item.kind);
+            let reach = item.shape.reach() / scene.mm_per_px + 6.0;
+            let [u, v] = scene.to_pixel(item.x, item.y);
+            let sample = TeachBox {
+                x: u - reach,
+                y: v - reach,
+                width: 2.0 * reach,
+                height: 2.0 * reach,
+                ..Default::default()
+            };
+            let mut part = teach::propose(&frame, &job, sample)?.part;
+            part.name = item.kind.to_string();
+            job.parts.push(part);
+        }
+        Ok(job)
+    }
+
     /// The bin practice: the practice bin filled again, its boxes found on top of the pile
     /// by the size of their top, the depth camera calibrated on four points of the bin's rim.
     pub fn practice_bin(&self) -> Result<VisionJob> {
@@ -2079,9 +2336,6 @@ impl VisionService {
                     job.name
                 ))
             })?;
-        // The practice belt is drawn as it is at one moment; a camera's picture is stamped
-        // when it arrives (the newest frame it has).
-        let before = tokio::time::Instant::now();
         // A camera that waits for its input line shows the newest picture the line fired:
         // asking for one now would set it running free under the program that follows it.
         #[cfg(feature = "industrial")]
@@ -2113,13 +2367,36 @@ impl VisionService {
             self.last.lock().insert(camera.clone(), shot.clone());
             return Ok((job, camera, shot));
         }
-        let (frame, depth) = if is_depth_camera(&camera) {
-            let depth = self.depth_picture(&camera, &job)?;
+        let shot = self.shot_from(&camera, &job, tool)?;
+        if job.image_size.is_none() {
+            // The first picture sets the size the job's region and part sizes are in.
+            job.image_size = Some([shot.frame.width, shot.frame.height]);
+            let mut inner = self.inner.lock();
+            if let Some(slot) = inner.stored.jobs.iter_mut().find(|j| j.id == job.id) {
+                slot.image_size = job.image_size;
+                save(&inner)?;
+            }
+        }
+        Ok((job, camera, shot))
+    }
+
+    /// A new picture of `camera` for `job`, kept as the camera's last.
+    fn shot_from(
+        &self,
+        camera: &str,
+        job: &VisionJob,
+        tool: Option<[f64; 2]>,
+    ) -> Result<Arc<Shot>> {
+        // The practice belt is drawn as it is at one moment; a camera's picture is stamped
+        // when it arrives (the newest frame it has).
+        let before = tokio::time::Instant::now();
+        let (frame, depth) = if is_depth_camera(camera) {
+            let depth = self.depth_picture(camera, job)?;
             (depth.picture(), Some(Arc::new(depth)))
         } else {
-            (self.capture(&camera, tool, before)?, None)
+            (self.capture(camera, tool, before)?, None)
         };
-        let at = if camera == SIM_BELT_CAMERA || self.virtual_camera(&camera).is_some() {
+        let at = if camera == SIM_BELT_CAMERA || self.virtual_camera(camera).is_some() {
             before
         } else {
             tokio::time::Instant::now()
@@ -2131,17 +2408,8 @@ impl VisionService {
             frame,
             depth,
         });
-        self.last.lock().insert(camera.clone(), shot.clone());
-        if job.image_size.is_none() {
-            // The first picture sets the size the job's region and part sizes are in.
-            job.image_size = Some([shot.frame.width, shot.frame.height]);
-            let mut inner = self.inner.lock();
-            if let Some(slot) = inner.stored.jobs.iter_mut().find(|j| j.id == job.id) {
-                slot.image_size = job.image_size;
-                save(&inner)?;
-            }
-        }
-        Ok((job, camera, shot))
+        self.last.lock().insert(camera.to_string(), shot.clone());
+        Ok(shot)
     }
 
     /// A depth camera's picture: the practice bin, a depth picture file (with the job's
@@ -2221,6 +2489,11 @@ impl VisionService {
         }
         if camera == SIM_TEXT_CAMERA {
             return Ok(self.texts.render(tool));
+        }
+        if let Some(scene) = self.wide_view(camera, tool) {
+            // The camera on the arm does not see the tool it rides with.
+            let tool = if camera == SIM_ARM_CAMERA { None } else { tool };
+            return Ok(scene.render(tool));
         }
         if camera == SIM_SHINY_CAMERA || camera == SIM_CLEAR_CAMERA {
             let scene = if camera == SIM_SHINY_CAMERA {
@@ -2314,7 +2587,44 @@ impl VisionService {
         Ok(frame)
     }
 
-    /// Pixels of `frame` → robot mm, when the camera is calibrated.
+    /// Pixels of `frame` → robot mm now, when the camera is calibrated: for a camera on the
+    /// arm, moved by as much as the robot moved since the calibration. An error when the
+    /// robot's place is not known or it is at another height.
+    fn fit_now(&self, camera: &str, frame: &Frame) -> Result<Option<calib::Mapping>> {
+        let Some(fit) = self.fit_for(camera, frame) else {
+            return Ok(None);
+        };
+        let Some((on_arm, robot)) = self
+            .calibration(camera)
+            .and_then(|c| c.on_arm.map(|at| (at, c.robot)))
+        else {
+            return Ok(Some(fit));
+        };
+        let now = match self.robot_now(robot.as_deref()) {
+            Ok(now) => now,
+            // Practice without a robot: it stands where it was calibrated.
+            Err(e) if camera == SIM_ARM_CAMERA && e.code == ErrorCode::NotFound => PRACTICE_ARM_AT,
+            Err(e) => {
+                return Err(Error::new(
+                    e.code,
+                    format!(
+                        "The camera rides on the robot, so its parts need where the robot is: {}",
+                        e.message
+                    ),
+                ))
+            }
+        };
+        if (now[2] - on_arm[2]).abs() > ARM_Z_TOLERANCE {
+            return Err(Error::invalid(format!(
+                "The camera rides on the robot and was calibrated with the robot at Z {:.1} mm; the robot is at Z {:.1} mm. Take pictures at the calibration's height.",
+                on_arm[2], now[2]
+            )));
+        }
+        Ok(Some(fit.shifted([now[0] - on_arm[0], now[1] - on_arm[1]])))
+    }
+
+    /// Pixels of `frame` → robot mm, when the camera is calibrated (for a camera on the arm,
+    /// with the robot where it stood for the calibration).
     fn fit_for(&self, camera: &str, frame: &Frame) -> Option<calib::Mapping> {
         let inner = self.inner.lock();
         let calibration = &inner
@@ -2503,6 +2813,77 @@ const DETECTOR_HELPER: &str = include_str!("../../../examples/detectors/deltax_d
 const DETECTOR_TEMPLATE: &str = include_str!("../../../examples/detectors/my_detector.py");
 const DETECTOR_AGENTS: &str = include_str!("../../../examples/detectors/template/AGENTS.md");
 const DETECTOR_CLAUDE: &str = include_str!("../../../examples/detectors/template/CLAUDE.md");
+
+/// The corners of the area `job` looks at on `frame`, robot mm, in order around it.
+fn view_of(frame: &Frame, job: &VisionJob, fit: &calib::Mapping) -> [[f64; 2]; 4] {
+    let window = detect::Window::of(frame, job.region.as_ref(), detect::job_scale(frame, job));
+    let corner = |u: u32, v: u32| fit.apply([u as f64, v as f64]);
+    [
+        corner(window.x0, window.y0),
+        corner(window.x1, window.y0),
+        corner(window.x1, window.y1),
+        corner(window.x0, window.y1),
+    ]
+}
+
+/// Two cameras saw the same part: the same kind, closer than half its short side (`loose`:
+/// than the long side of `a`, for a part `b` cut by the edge of a picture).
+fn same_part(a: &FoundPart, b: &FoundPart, loose: bool) -> bool {
+    let (Some(ax), Some(ay), Some(bx), Some(by)) = (a.x, a.y, b.x, b.y) else {
+        return false;
+    };
+    let near = if loose {
+        // By the size of `a`, seen whole: `b` is cut by the edge of its picture.
+        [a.width_mm, a.length_mm]
+            .into_iter()
+            .flatten()
+            .fold(0.0, f64::max)
+    } else {
+        let sizes = [a.width_mm, a.length_mm, b.width_mm, b.length_mm];
+        0.5 * sizes.into_iter().flatten().fold(f64::MAX, f64::min)
+    };
+    let near = if near > 0.0 && near < f64::MAX {
+        near
+    } else {
+        5.0
+    };
+    a.part == b.part && (ax - bx).hypot(ay - by) < near
+}
+
+/// A job's other cameras: named once each, not its own camera, not too many, and only
+/// for parts that stay put (a belt follows one camera's pictures; a bin is one depth camera).
+fn check_more_cameras(job: &mut VisionJob) -> Result<()> {
+    let mut cameras: Vec<String> = Vec::new();
+    for camera in job.more_cameras.iter().map(|c| c.trim()) {
+        if camera.is_empty()
+            || job.camera.as_deref() == Some(camera)
+            || cameras.iter().any(|c| c == camera)
+        {
+            continue;
+        }
+        cameras.push(camera.to_string());
+    }
+    job.more_cameras = cameras;
+    if job.more_cameras.is_empty() {
+        return Ok(());
+    }
+    if job.more_cameras.len() > MAX_MORE_CAMERAS {
+        return Err(Error::invalid(format!(
+            "A job takes at most {MAX_MORE_CAMERAS} more cameras."
+        )));
+    }
+    if job.belt.is_some() {
+        return Err(Error::invalid(
+            "A job on a belt follows the pictures of one camera: make one job for each camera.",
+        ));
+    }
+    if job.bin.is_some() || job.more_cameras.iter().any(|c| is_depth_camera(c)) {
+        return Err(Error::invalid(
+            "Picking from a bin uses one depth camera: more cameras are for pictures.",
+        ));
+    }
+    Ok(())
+}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()

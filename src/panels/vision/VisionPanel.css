@@ -540,6 +540,11 @@
   text-align: right;
   color: var(--text-2);
 }
+.vis-arm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
 .vis-fit {
   display: flex;
   flex-direction: column;

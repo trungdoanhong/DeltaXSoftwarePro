@@ -28,8 +28,8 @@ export interface Vision {
   learnCheck: (job: string, part: number, check: number, at: [number, number] | null) => Promise<VisionJob | null>;
   deleteJob: (id: string) => Promise<void>;
   setCalibration: (camera: string, calibration: Calibration) => Promise<void>;
-  /** Make a ready-made practice job: on the table, on the belt, checking plates, reading codes, shiny parts, a bin or reading text. */
-  practice: (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean, text?: boolean) => Promise<VisionJob | null>;
+  /** Make a ready-made practice job: on the table, on the belt, checking plates, reading codes, shiny parts, a bin, reading text, or a camera on the arm and two cameras. */
+  practice: (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean, text?: boolean, wide?: boolean) => Promise<VisionJob | null>;
   /** Show the chessboard on the practice cameras (or the parts again). */
   practiceBoard: (on: boolean) => Promise<void>;
   /** True while industrial cameras are being searched for. */
@@ -148,9 +148,9 @@ export function useVision(): Vision {
     [reload],
   );
 
-  const practice = useCallback(async (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean, text?: boolean) => {
+  const practice = useCallback(async (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean, text?: boolean, wide?: boolean) => {
     try {
-      const job = await api.visionPractice(belt, checks, codes, shiny, bin, text);
+      const job = await api.visionPractice(belt, checks, codes, shiny, bin, text, wide);
       await reload();
       setRevision((n) => n + 1);
       return job;

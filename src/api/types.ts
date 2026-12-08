@@ -1192,6 +1192,12 @@ export interface Calibration {
   /** Worked out by the core; null with fewer than 2 fit points. */
   fit: CalibrationFit | null;
   updatedMs: number | null;
+  /**
+   * The camera rides on the robot, looking down: where the robot stood (X, Y, Z, mm) for the
+   * calibration's picture. Pictures are taken at that Z; parts move with the robot. Absent: a
+   * fixed camera.
+   */
+  onArm?: [number, number, number] | null;
 }
 
 export interface CameraSetup {
@@ -1387,6 +1393,8 @@ export interface VisionJob {
   light?: Light;
   /** The parts lie in a bin, seen by a depth camera; its parts are found on top of the pile. */
   bin?: BinPick | null;
+  /** Cameras besides `camera` over other parts of the same area, each calibrated: a part two see is listed once. */
+  moreCameras?: string[];
 }
 
 /** Picking from a bin with a depth camera, robot mm. */

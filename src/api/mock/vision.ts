@@ -63,6 +63,14 @@ export const SIM_SHINY_CAMERA = "sim:shiny";
 export const SIM_CLEAR_CAMERA = "sim:clear";
 /** The core's practice depth camera over a bin: the mock draws its boxes from above. */
 export const SIM_BIN_CAMERA = "sim:bin";
+/** The core's camera on the arm and two cameras side by side over a wide table; the mock draws its practice table on each. */
+export const SIM_ARM_CAMERA = "sim:arm";
+export const SIM_LEFT_CAMERA = "sim:left";
+export const SIM_RIGHT_CAMERA = "sim:right";
+export const ARM_PRACTICE_JOB = "Arm practice";
+export const WIDE_PRACTICE_JOB = "Two cameras practice";
+/** Where the practice robot stood when the arm camera was calibrated, mm. */
+const PRACTICE_ARM_AT: [number, number, number] = [0, 0, -340];
 export const PRACTICE_JOB = "Practice";
 export const BELT_PRACTICE_JOB = "Belt practice";
 export const CHECKS_PRACTICE_JOB = "Checks practice";
@@ -95,7 +103,9 @@ let frames = 0;
 /** The practice cameras show the chessboard instead of parts. */
 let practiceBoard = false;
 const practiceCamera = (camera: string) =>
-  [SIM_CAMERA, SIM_BELT_CAMERA, SIM_CODES_CAMERA, SIM_TEXT_CAMERA, SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA].includes(camera);
+  [SIM_CAMERA, SIM_BELT_CAMERA, SIM_CODES_CAMERA, SIM_TEXT_CAMERA, SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA, SIM_ARM_CAMERA, SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA].includes(
+    camera,
+  );
 
 /** The mock's industrial cameras: one ready, one outside the computer's network. */
 export const MOCK_GIGE = "gige:MOCK01";
@@ -825,6 +835,14 @@ function saveJob(input: VisionJob): VisionJob {
         'Only an industrial camera has an input line to take pictures on a trigger (the practice belt has a simulated sensor). Choose "When a program asks" or "Every … mm of belt" for this camera.',
       );
   }
+  // Other cameras: each once, not its own, only for parts that stay put.
+  const more = [...new Set((job.moreCameras ?? []).map((c) => c.trim()).filter((c) => c && c !== job.camera))];
+  if (more.length > 3) fail("invalidArgument", "A job takes at most 3 more cameras.");
+  if (more.length && job.belt) fail("invalidArgument", "A job on a belt follows the pictures of one camera: make one job for each camera.");
+  if (more.length && (job.bin || more.some(isDepthCamera)))
+    fail("invalidArgument", "Picking from a bin uses one depth camera: more cameras are for pictures.");
+  if (more.length) job.moreCameras = more;
+  else delete job.moreCameras;
   if (job.detector?.url != null) {
     const url = job.detector.url.trim();
     job.detector.url = url ? normalizeDetectorUrl(url) : null;
@@ -1370,6 +1388,26 @@ function practiceShiny(): VisionJob {
   return glossy;
 }
 
+/**
+ * The wide table practice: a job on the camera on the arm (calibrated with the robot at
+ * Z −340) and one on two cameras side by side. The mock draws its practice table on each
+ * camera; the core draws the wide table and lists a part two cameras see once. Gives back
+ * the arm job.
+ */
+function practiceWide(): VisionJob {
+  const base = practiceJob(false);
+  const make = (name: string, camera: string, list: string, more: string[]) => {
+    const existing = store().jobs.find((j) => j.name === name);
+    return saveJob({ ...base, id: existing?.id ?? "", name, camera, moreCameras: more, output: { ...base.output, list } });
+  };
+  for (const camera of [SIM_ARM_CAMERA, SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA]) calibratePractice(camera);
+  const setup = store().setups.find((s) => s.camera === SIM_ARM_CAMERA);
+  if (setup) setup.calibration.onArm = [...PRACTICE_ARM_AT];
+  const arm = make(ARM_PRACTICE_JOB, SIM_ARM_CAMERA, "ArmParts", []);
+  make(WIDE_PRACTICE_JOB, SIM_LEFT_CAMERA, "WideParts", [SIM_RIGHT_CAMERA]);
+  return arm;
+}
+
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 export const visionMock: VisionApi = {
@@ -1383,6 +1421,9 @@ export const visionMock: VisionApi = {
       { id: SIM_SHINY_CAMERA, name: "Practice glossy", kind: "simulated" },
       { id: SIM_CLEAR_CAMERA, name: "Practice clear", kind: "simulated" },
       { id: SIM_BIN_CAMERA, name: "Practice bin (3D)", kind: "simulated" },
+      { id: SIM_ARM_CAMERA, name: "Practice on the arm", kind: "simulated" },
+      { id: SIM_LEFT_CAMERA, name: "Practice wide, left", kind: "simulated" },
+      { id: SIM_RIGHT_CAMERA, name: "Practice wide, right", kind: "simulated" },
     ];
     cameras.push(...industrial);
     for (const job of s.jobs) {
@@ -1515,18 +1556,15 @@ export const visionMock: VisionApi = {
     const { time: _time, belt: _belt, ...detection } = mockDetect(name);
     return copy(detection);
   },
-  visionPractice: async (belt, checks, codes, shiny, bin, text) =>
-    text
-      ? practiceText()
-      : bin
-        ? practiceBin()
-        : shiny
-          ? practiceShiny()
-          : codes
-            ? practiceCodes()
-            : checks
-              ? practiceChecks()
-              : practice(belt ?? false),
+  visionPractice: async (belt, checks, codes, shiny, bin, text, wide) => {
+    if (wide) return practiceWide();
+    if (text) return practiceText();
+    if (bin) return practiceBin();
+    if (shiny) return practiceShiny();
+    if (codes) return practiceCodes();
+    if (checks) return practiceChecks();
+    return practice(belt ?? false);
+  },
   visionDepthPoint: async (name, pixel) => {
     const job = jobOf(name);
     if (!isDepthCamera(job.camera)) fail("invalidArgument", `Vision job "${job.name}" has no depth camera.`);

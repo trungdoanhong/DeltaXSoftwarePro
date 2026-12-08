@@ -177,6 +177,63 @@ pub(crate) fn practice_belt_drive(
     })
 }
 
+/// Where a robot stands, for a camera on its arm: the robot named, or the only connected
+/// one. Only a position the robot is sure of, standing still.
+pub(crate) fn robot_position(devices: &Arc<DeviceManager>) -> deltax_vision::RobotAt {
+    let devices = Arc::downgrade(devices);
+    Arc::new(move |robot: Option<&str>| {
+        let none = || Error::new(ErrorCode::NotFound, "No robot is connected.");
+        let devices = devices.upgrade().ok_or_else(none)?;
+        let robots: Vec<_> = devices
+            .devices()
+            .into_iter()
+            .filter(|d| d.state.robot.is_some())
+            .filter(|d| match robot {
+                Some(id) => d.config.id == id,
+                // Without a robot named, the one connected.
+                None => d.connection == ConnectionState::Connected,
+            })
+            .collect();
+        let device = match (robots.as_slice(), robot) {
+            ([one], _) => one,
+            ([], Some(id)) => {
+                return Err(Error::new(
+                    ErrorCode::NotFound,
+                    format!("The robot {id} of the camera's calibration is not in the project."),
+                ))
+            }
+            ([], None) => return Err(none()),
+            (_, _) => return Err(Error::invalid(
+                "Several robots are connected: calibrate the camera with the robot it rides on.",
+            )),
+        };
+        let name = &device.config.name;
+        if device.connection != ConnectionState::Connected {
+            return Err(Error::new(
+                ErrorCode::NotConnected,
+                format!("{name} is not connected."),
+            ));
+        }
+        let state = device.state.robot.as_ref().ok_or_else(none)?;
+        let position = match (&state.position, state.position_trusted) {
+            (Some(p), true) => p,
+            _ => {
+                return Err(Error::new(
+                    ErrorCode::NotHomed,
+                    format!("{name} does not know where it is: home it first."),
+                ))
+            }
+        };
+        if state.moving {
+            return Err(Error::new(
+                ErrorCode::Busy,
+                format!("{name} is moving: take the picture once it stands still."),
+            ));
+        }
+        Ok([position.x, position.y, position.z])
+    })
+}
+
 /// Where the tool of a connected simulated robot is (X, Y): the practice camera shows it.
 pub(crate) fn sim_tool(devices: &DeviceManager) -> Option<[f64; 2]> {
     devices.devices().into_iter().find_map(|device| {

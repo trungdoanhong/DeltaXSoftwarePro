@@ -761,6 +761,7 @@ mod tests {
             detector: None,
             light: Default::default(),
             bin: None,
+            more_cameras: Vec::new(),
         }
     }
 

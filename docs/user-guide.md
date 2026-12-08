@@ -548,7 +548,19 @@ with their model and serial number.
 
 Fix the camera firmly, ideally looking straight down at the table. A camera that looks at
 an angle, or has a wide lens, works too with the chessboard calibration (step 2). If the
-camera moves afterwards, calibrate again.
+camera moves afterwards, calibrate again. A camera fixed to the robot's arm is the
+exception: see *A camera on the robot's arm* in step 2.
+
+**More cameras.** A table wider than one picture can be watched by two or more cameras side
+by side in one job: under **More cameras**, **Add a camera…** adds one (up to three besides
+the first). Calibrate each camera in its own picture, with the same robot. A picture of the
+job is then one picture of each camera; the parts of all of them come in one list, and a
+part two cameras both see (where their pictures overlap) is listed once. Use cameras of the
+same kind at the same height: the parts are taught on the first camera's picture, and the
+**search area** applies to that picture only (the others are looked at whole). A job on a
+belt or in a bin keeps one camera: make one job for each camera. **Try a camera on the arm,
+and two cameras** makes *Two cameras practice*: a wide practice table seen by two practice
+cameras, each already calibrated.
 
 ### 2. Calibration
 
@@ -644,6 +656,23 @@ gap typed (a warning says which is off). The line P3 → P4 gives the belt's dir
 coordinates, which the app uses in place of the one typed in step 4; there you only give the
 belt's speed. A part the camera sees is then carried along that line, so a small turn in the
 touches does not move the pick: it comes back to where P3 and P4 were touched.
+
+**A camera on the robot's arm.** A camera fixed to the robot, looking down, sees a different
+part of the table wherever the robot stands. Tick **The camera rides on the robot** and:
+
+1. Home the robot and take it to where it will take its pictures from: the height (Z)
+   matters, the place does not. Press **Where the robot is now**: X, Y and Z are kept.
+2. Take the picture there (untick **Live** to keep it) and click every mark on it **before
+   the robot moves**.
+3. Then jog the tool onto each mark and add it, as above.
+
+Afterwards a program takes the picture with the robot standing still at that same Z (within
+0.5 mm), anywhere over the table: each part comes in robot coordinates, moved by as much as
+the robot moved since the calibration. A picture at another height, while the robot moves,
+or before it is homed gives no positions and says why. With several robots connected,
+calibrate with the robot the camera rides on. **Try a camera on the arm, and two cameras**
+makes *Arm practice*: a practice camera that follows a connected simulated robot over a
+table wider than its picture, calibrated with the robot at Z −340.
 
 **Several robots on one camera.** Choose the other robot in the **Robot** list and touch the
 marks again with it. On a belt, **Use the marks of …** copies the marks clicked for the

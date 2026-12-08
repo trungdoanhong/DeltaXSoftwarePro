@@ -136,6 +136,7 @@ impl Engine {
         let line = Arc::new(line::Line::new());
         line.open(Path::new(&project.info().path));
         vision.drive_practice_belt(vision_ext::practice_belt_drive(&vision, &devices));
+        vision.use_robot_position(vision_ext::robot_position(&devices));
         let scripts = Arc::new(vision_ext::VisionExtension::new(
             vision.clone(),
             devices.clone(),
@@ -2183,6 +2184,13 @@ impl Engine {
     pub fn vision_practice_shiny(&self, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
         self.vision.practice_shiny()
+    }
+
+    /// Make the ready-made jobs over the wide practice table: the camera on the arm, and
+    /// two cameras side by side; gives back the one on the arm.
+    pub fn vision_practice_wide(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_wide()
     }
 
     // ───────────────────────────── project ─────────────────────────────

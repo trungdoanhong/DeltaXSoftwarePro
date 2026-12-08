@@ -832,7 +832,7 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // ── vision: the practice camera needs no hardware ──
     let practice = shell.ok(
         "vision_practice",
-        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": false, "text": false }),
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": false, "text": false, "wide": false }),
     );
     assert!(
         practice["belt"].is_null(),
@@ -840,12 +840,12 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     );
     let belt = shell.ok(
         "vision_practice",
-        json!({ "belt": true, "checks": false, "codes": false, "shiny": false, "bin": false, "text": false }),
+        json!({ "belt": true, "checks": false, "codes": false, "shiny": false, "bin": false, "text": false, "wide": false }),
     );
     assert_eq!(belt["belt"]["velocity"][0], 30.0);
     let checks = shell.ok(
         "vision_practice",
-        json!({ "belt": false, "checks": true, "codes": false, "shiny": false, "bin": false, "text": false }),
+        json!({ "belt": false, "checks": true, "codes": false, "shiny": false, "bin": false, "text": false, "wide": false }),
     );
     assert_eq!(checks["camera"], "sim:checks");
     let checked = shell.ok("vision_detect", json!({ "job": checks["id"] }));
@@ -866,25 +866,30 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     );
     let codes = shell.ok(
         "vision_practice",
-        json!({ "belt": false, "checks": false, "codes": true, "shiny": false, "bin": false, "text": false }),
+        json!({ "belt": false, "checks": false, "codes": true, "shiny": false, "bin": false, "text": false, "wide": false }),
     );
     assert_eq!(codes["camera"], "sim:codes");
     let glossy = shell.ok(
         "vision_practice",
-        json!({ "belt": false, "checks": false, "codes": false, "shiny": true, "bin": false, "text": false }),
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": true, "bin": false, "text": false, "wide": false }),
     );
     assert_eq!(glossy["camera"], "sim:shiny");
     assert_eq!(glossy["light"]["glare"], true);
     let bin = shell.ok(
         "vision_practice",
-        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": true, "text": false }),
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": true, "text": false, "wide": false }),
     );
     assert_eq!(bin["camera"], "sim:bin");
     let text = shell.ok(
         "vision_practice",
-        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": false, "text": true }),
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": false, "text": true, "wide": false }),
     );
     assert_eq!(text["camera"], "sim:text");
+    let arm = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": false, "shiny": false, "bin": false, "text": false, "wide": true }),
+    );
+    assert_eq!(arm["camera"], "sim:arm");
     let taken = shell.ok("vision_detect", json!({ "job": bin["id"] }));
     assert!(taken["parts"][0]["z"].as_f64().is_some(), "{taken}");
     let point = shell.ok(
