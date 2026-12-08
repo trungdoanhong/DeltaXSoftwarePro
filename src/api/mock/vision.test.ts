@@ -4,17 +4,19 @@ import {
   BELT_PRACTICE_JOB,
   beltPartsAt,
   CHECKS_PRACTICE_JOB,
+  CODES_PRACTICE_JOB,
   MOCK_GIGE,
   MOCK_GIGE_OFF,
   mockDetect,
   PRACTICE_JOB,
   SIM_BELT_CAMERA,
   SIM_CAMERA,
+  SIM_CODES_CAMERA,
   visionMock as api,
 } from "./vision";
 import { NEW_DETECTOR, partForType } from "../../panels/vision/model";
 import { beltWay, fitCalibration } from "./vision/calib";
-import { boardToRobot, SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
+import { boardToRobot, CODE_LABELS, SCENE_ITEMS, toPixel, toRobot } from "./vision/scene";
 
 async function rejection(promise: Promise<unknown>): Promise<ApiError> {
   try {
@@ -438,6 +440,33 @@ describe("mock vision slice", () => {
     await api.visionSaveJob({ ...job, parts: [{ ...part, checks: [...part.checks!.map((c) => ({ ...c, enabled: false })), hole] }] });
     const again = await api.visionDetect(CHECKS_PRACTICE_JOB);
     expect(again.parts.every((p) => p.pass === false && p.checks?.length === 1 && p.checks[0].fail === "notFound")).toBe(true);
+  });
+
+  it("the codes practice reads every label with its text, where it lies and which way it reads", async () => {
+    const job = await api.visionPractice(false, false, true);
+    expect(job.name).toBe(CODES_PRACTICE_JOB);
+    expect(job.camera).toBe(SIM_CODES_CAMERA);
+    expect(job.parts.map((p) => p.name)).toEqual(["Square codes", "Barcodes"]);
+    const frame = await api.visionFrame(CODES_PRACTICE_JOB, { image: false });
+    expect(frame.found).toHaveLength(CODE_LABELS.length);
+    for (const label of CODE_LABELS) {
+      const read = frame.found.find((f) => f.text === label.text)!;
+      expect(read.code).toBe(label.kind);
+      expect(read.name).toBe(label.kind === "qr" || label.kind === "dataMatrix" ? "Square codes" : "Barcodes");
+      expect(Math.hypot(read.x! - label.x, read.y! - label.y)).toBeLessThan(0.01);
+      expect(read.corners).toHaveLength(4);
+      // The top left corner to the top right one is the way it reads.
+      const [a, b] = read.corners!;
+      const way = (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI;
+      expect(Math.abs(((way - read.angle! + 540) % 360) - 180)).toBeLessThan(0.5);
+    }
+    // A part reads only its kinds; no kind at all, or a check on a code, is refused.
+    const qr = { ...job.parts[0], finder: { kind: "code" as const, kinds: ["qr" as const] } };
+    await api.visionSaveJob({ ...job, parts: [qr] });
+    expect((await api.visionFrame(CODES_PRACTICE_JOB, { image: false })).found.map((f) => f.code)).toEqual(["qr", "qr", "qr"]);
+    expect((await rejection(api.visionSaveJob({ ...job, parts: [{ ...qr, finder: { kind: "code", kinds: [] } }] }))).code).toBe("invalidArgument");
+    const check = { id: 1, name: "Surface", kind: { type: "compare" as const, area: null, threshold: 40 }, min: null, max: 1, enabled: true };
+    expect((await rejection(api.visionSaveJob({ ...job, parts: [{ ...qr, checks: [check] }] }))).code).toBe("invalidArgument");
   });
 
   it("sample pictures for trying a detector are numbered by job", async () => {

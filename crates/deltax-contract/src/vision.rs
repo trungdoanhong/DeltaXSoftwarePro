@@ -314,12 +314,92 @@ pub enum Finder {
     /// share of the outline that must be seen for a part to count.
     #[serde(rename_all = "camelCase")]
     Shape { min_score: f64 },
+    /// A printed code of one of `kinds`, read with its text: QR codes, Data Matrix and
+    /// barcodes, turned any way. The part's size and tolerance are not used.
+    #[serde(rename_all = "camelCase")]
+    Code { kinds: CodeSet },
     /// By the job's external detector: the objects it reports with this `type` (the
     /// detector's own class number, e.g. a YOLO class). Only in a job with a `detector`.
     External {
         #[serde(rename = "type")]
         class: i32,
     },
+}
+
+/// The printed codes a job can read.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum CodeKind {
+    Qr,
+    DataMatrix,
+    Code128,
+    /// EAN-13; also UPC-A when that is not asked for on its own.
+    Ean13,
+    /// UPC-A: the EAN-13 codes that start with 0, given as 12 digits.
+    UpcA,
+    Code39,
+}
+
+impl CodeKind {
+    /// Every kind, in the order the app lists them.
+    pub const ALL: [CodeKind; 6] = [
+        CodeKind::Qr,
+        CodeKind::DataMatrix,
+        CodeKind::Code128,
+        CodeKind::Ean13,
+        CodeKind::UpcA,
+        CodeKind::Code39,
+    ];
+
+    /// The name programs see (`#VisionItems.P.Code`).
+    pub fn name(self) -> &'static str {
+        match self {
+            CodeKind::Qr => "QR",
+            CodeKind::DataMatrix => "DataMatrix",
+            CodeKind::Code128 => "Code128",
+            CodeKind::Ean13 => "EAN13",
+            CodeKind::UpcA => "UPCA",
+            CodeKind::Code39 => "Code39",
+        }
+    }
+}
+
+/// A set of code kinds, written as a list (`["qr", "code128"]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct CodeSet(u8);
+
+impl CodeSet {
+    pub fn of(kinds: &[CodeKind]) -> Self {
+        Self(kinds.iter().fold(0, |acc, &k| acc | 1 << k as u8))
+    }
+
+    pub fn contains(self, kind: CodeKind) -> bool {
+        self.0 & (1 << kind as u8) != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The kinds, in the order of `CodeKind::ALL`.
+    pub fn kinds(self) -> Vec<CodeKind> {
+        CodeKind::ALL
+            .into_iter()
+            .filter(|&k| self.contains(k))
+            .collect()
+    }
+}
+
+impl Serialize for CodeSet {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.kinds().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for CodeSet {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::of(&Vec::<CodeKind>::deserialize(deserializer)?))
+    }
 }
 
 impl Default for Finder {
@@ -802,6 +882,16 @@ pub struct FoundPart {
     /// The outcome of each check, in the order of the part's checks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<CheckResult>,
+    /// The text of a printed code read (a part found by `Finder::Code`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Which kind of code it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<CodeKind>,
+    /// The corners of the code as read, frame pixels: its top left, top right, bottom
+    /// right and bottom left (a barcode reads from its left side).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corners: Option<[[f64; 2]; 4]>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]

@@ -5,6 +5,7 @@
 
 import type {
   Calibration,
+  CodeKind,
   CameraInfo,
   CheckResult,
   CheckUnit,
@@ -34,6 +35,8 @@ import {
   BELT_VELOCITY,
   beltItems,
   beltPicture,
+  CODE_LABELS,
+  renderCodes,
   renderItems,
   renderScene,
   sampleOf,
@@ -47,9 +50,11 @@ import {
 
 export const SIM_CAMERA = "sim";
 export const SIM_BELT_CAMERA = "sim:belt";
+export const SIM_CODES_CAMERA = "sim:codes";
 export const PRACTICE_JOB = "Practice";
 export const BELT_PRACTICE_JOB = "Belt practice";
 export const CHECKS_PRACTICE_JOB = "Checks practice";
+export const CODES_PRACTICE_JOB = "Codes practice";
 /** When the practice belt started (mock clock, ms). */
 const beltStart = now();
 const beltTime = (at: number) => (at - beltStart) / 1000;
@@ -73,7 +78,7 @@ const stores = new Map<string, Store>();
 let frames = 0;
 /** The practice cameras show the chessboard instead of parts. */
 let practiceBoard = false;
-const practiceCamera = (camera: string) => camera === SIM_CAMERA || camera === SIM_BELT_CAMERA;
+const practiceCamera = (camera: string) => camera === SIM_CAMERA || camera === SIM_BELT_CAMERA || camera === SIM_CODES_CAMERA;
 
 /** The mock's industrial cameras: one ready, one outside the computer's network. */
 export const MOCK_GIGE = "gige:MOCK01";
@@ -133,7 +138,7 @@ export function hsv([r8, g8, b8]: [number, number, number]): [number, number, nu
 const luma = ([r, g, b]: [number, number, number]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
 function accepts(finder: Finder, color: [number, number, number]): boolean {
-  if (finder.kind === "external") return false;
+  if (finder.kind === "external" || finder.kind === "code") return false;
   // A part found by its outline does not care about colour.
   if (finder.kind === "shape") return true;
   if (finder.kind === "brightness") {
@@ -319,7 +324,7 @@ const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /** What the job's camera sees at `at` (mock clock, ms). */
 function itemsOf(job: VisionJob, at: number): readonly SceneItem[] {
-  return job.camera === SIM_BELT_CAMERA ? beltItems(beltTime(at)) : SCENE_ITEMS;
+  return job.camera === SIM_BELT_CAMERA ? beltItems(beltTime(at)) : job.camera === SIM_CODES_CAMERA ? [] : SCENE_ITEMS;
 }
 
 /** True when part of `item` is outside the picture: it rides in or out of view. */
@@ -548,6 +553,59 @@ function find(job: VisionJob, at: number = now()): FoundPart[] {
       );
     }
   }
+  return [...found, ...codesFound(job, inRegion, calibration)];
+}
+
+/**
+ * The labels the codes practice camera shows, read by the job's code parts: each label by the
+ * first part of its kind, as the core does. The mock knows what it printed.
+ */
+function codesFound(
+  job: VisionJob,
+  inRegion: (u: number, v: number) => boolean,
+  calibration: Calibration | undefined,
+): FoundPart[] {
+  const readers = job.parts.filter((p) => p.enabled && p.finder.kind === "code");
+  if (job.camera !== SIM_CODES_CAMERA || !readers.length) return [];
+  const found: FoundPart[] = [];
+  for (const label of CODE_LABELS) {
+    const part = readers.find((p) => p.finder.kind === "code" && p.finder.kinds.includes(label.kind));
+    const [u, v] = toPixel(label.x, label.y);
+    if (!part || !inRegion(u, v)) continue;
+    const turn = angleOnScreen(label.angle);
+    const a = (turn * Math.PI) / 180;
+    const [along, across] = [label.along / SCENE.mmPerPx, label.across / SCENE.mmPerPx];
+    // Along the way it reads, and down from its top (screen v grows downwards).
+    const corner = (s: number, t: number): [number, number] => [
+      round1(u + (s * Math.cos(a) * along) / 2 + (t * Math.sin(a) * across) / 2),
+      round1(v - (s * Math.sin(a) * along) / 2 + (t * Math.cos(a) * across) / 2),
+    ];
+    found.push(
+      located(
+        {
+          part: part.id,
+          name: part.name,
+          u,
+          v,
+          width: Math.min(along, across),
+          length: Math.max(along, across),
+          angle: fold(turn, 360),
+          anglePeriod: 360,
+          score: 1,
+          unclear: null,
+          x: null,
+          y: null,
+          widthMm: null,
+          lengthMm: null,
+          angleRobot: null,
+          text: label.text,
+          code: label.kind,
+          corners: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)],
+        },
+        calibration,
+      ),
+    );
+  }
   return found;
 }
 
@@ -676,6 +734,11 @@ function saveJob(input: VisionJob): VisionJob {
           ? `Part "${part.name}" is found by an external detector, but the job has none. Choose "External detector" for the job, or find the part by colour or brightness.`
           : `Part "${part.name}" is found by colour or brightness, but the job's parts are found by its external detector. A job finds its parts one way: make a second job on the same camera for the other way.`,
       );
+    if (part.finder.kind === "code") {
+      if (!part.finder.kinds.length) fail("invalidArgument", `Part "${part.name}": choose at least one kind of code to read.`);
+      if (part.checks?.length) fail("invalidArgument", `Part "${part.name}": a code is read, not checked.`);
+      continue;
+    }
     if (part.finder.kind === "external") {
       const type = part.finder.type;
       if (part.enabled && job.parts.some((p) => p !== part && p.enabled && p.finder.kind === "external" && p.finder.type === type))
@@ -933,6 +996,37 @@ function practiceChecks(): VisionJob {
   return saveJob(job);
 }
 
+/** The codes practice: the labels camera, one part for square codes and one for barcodes. */
+function practiceCodes(): VisionJob {
+  calibratePractice(SIM_CODES_CAMERA);
+  const existing = store().jobs.find((j) => j.name === CODES_PRACTICE_JOB);
+  const reader = (id: number, name: string, color: string, kinds: CodeKind[]): VisionPart => ({
+    id,
+    name,
+    color,
+    finder: { kind: "code", kinds },
+    shape: "any",
+    width: 0,
+    length: 0,
+    tolerance: 0.25,
+    sizeMm: null,
+    enabled: true,
+  });
+  return saveJob({
+    id: existing?.id ?? "",
+    name: CODES_PRACTICE_JOB,
+    camera: SIM_CODES_CAMERA,
+    imageSize: [SCENE.width, SCENE.height],
+    region: null,
+    parts: [
+      reader(1, "Square codes", "#22c55e", ["qr", "dataMatrix"]),
+      reader(2, "Barcodes", "#3b82f6", ["code128", "ean13", "upcA", "code39"]),
+    ],
+    output: { list: "Codes", order: "nearestRobot", maxParts: null },
+    belt: null,
+  });
+}
+
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 export const visionMock: VisionApi = {
@@ -941,6 +1035,7 @@ export const visionMock: VisionApi = {
     const cameras: CameraInfo[] = [
       { id: SIM_CAMERA, name: "Practice camera", kind: "simulated" },
       { id: SIM_BELT_CAMERA, name: "Practice belt", kind: "simulated" },
+      { id: SIM_CODES_CAMERA, name: "Practice codes", kind: "simulated" },
     ];
     cameras.push(...industrial);
     for (const job of s.jobs) {
@@ -1011,6 +1106,8 @@ export const visionMock: VisionApi = {
           ? renderBoard(tool(), options?.maxWidth)
           : camera === SIM_BELT_CAMERA
           ? renderItems(beltPicture(beltTime(at)), tool(), options?.maxWidth)
+          : camera === SIM_CODES_CAMERA
+          ? renderCodes(tool(), options?.maxWidth)
           : renderScene(tool(), options?.maxWidth);
     const looking = options?.detect !== false && !board;
     // The panel still shows the picture when the detector cannot answer.
@@ -1049,7 +1146,8 @@ export const visionMock: VisionApi = {
     const { time: _time, belt: _belt, ...detection } = mockDetect(name);
     return copy(detection);
   },
-  visionPractice: async (belt, checks) => (checks ? practiceChecks() : practice(belt ?? false)),
+  visionPractice: async (belt, checks, codes) =>
+    codes ? practiceCodes() : checks ? practiceChecks() : practice(belt ?? false),
   visionFindBoard: async (camera, spec) => {
     await delay(40);
     // No corner count: the board's size is read from the picture, as the core does.

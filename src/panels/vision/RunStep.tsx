@@ -9,7 +9,7 @@ import { openPanel } from "../../workspace/panels";
 import { visionBeltExample, visionExample } from "../program/examples";
 import { newProgramWith } from "../program/programActions";
 import { hasChecks } from "./checks";
-import { beltMoves, beltWindow, detectLine, usageLines, type StepId, type StepState } from "./model";
+import { beltMoves, beltWindow, detectLine, readsCodes, usageLines, type StepId, type StepState } from "./model";
 
 interface Props {
   job: VisionJob;
@@ -75,6 +75,7 @@ export function RunStep({ job, states, goTo }: Props) {
         <pre className="vis-code selectable">{lines.join("\n")}</pre>
         <p className="vis-note">{t(beltMoves(job.belt) ? "vision.run.use.beltHint" : "vision.run.use.hint")}</p>
         {hasChecks(job.parts) ? <p className="vis-note">{t("vision.run.use.checksHint")}</p> : null}
+        {readsCodes(job.parts) ? <p className="vis-note">{t("vision.run.use.codesHint")}</p> : null}
         <div className="row vis-wrap">
           <button type="button" className="btn sm" onClick={() => void copy()}>
             {copied ? t("common.copied") : t("common.copy")}

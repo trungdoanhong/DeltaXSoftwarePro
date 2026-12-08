@@ -3,6 +3,8 @@
 // the panel, the examples and the guide show one picture. Here the parts are not searched
 // for in the pixels: the mock knows where it drew them. OWNER: ui-vision.
 
+import type { CodeKind } from "../../types";
+
 export type SceneShape = { kind: "disc"; diameter: number } | { kind: "bar"; length: number; width: number };
 
 export interface SceneItem {
@@ -213,6 +215,88 @@ export function sampleOf(box: { x: number; y: number; width: number; height: num
   }
   g.putImageData(pixels, 0, 0);
   return canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
+}
+
+/** A label of the codes practice camera: what it says, its code, where it lies and how big the code is (mm). */
+export interface CodeLabel {
+  text: string;
+  kind: CodeKind;
+  x: number;
+  y: number;
+  angle: number;
+  /** The code's side along the way it reads, and across, mm (without the light margin). */
+  along: number;
+  across: number;
+}
+
+/** The labels of the codes practice camera, as the core lays them out. */
+export const CODE_LABELS: CodeLabel[] = [
+  { text: "DX-2026-0001", kind: "qr", x: -62, y: 45, angle: 20, along: 16.8, across: 16.8 },
+  { text: "https://deltaxrobot.com/p/A17", kind: "qr", x: 0, y: 45, angle: -35, along: 17.4, across: 17.4 },
+  { text: "LOT 4471-B", kind: "dataMatrix", x: 62, y: 45, angle: 70, along: 10.5, across: 10.5 },
+  { text: "DX0815", kind: "code128", x: 0, y: 0, angle: 8, along: 45.5, across: 12 },
+  { text: "BOX 17 / 240 PCS", kind: "qr", x: -62, y: 0, angle: 110, along: 18.75, across: 18.75 },
+  { text: "SN 000123456", kind: "dataMatrix", x: 62, y: 0, angle: -150, along: 11.2, across: 11.2 },
+  { text: "4006381333931", kind: "ean13", x: 0, y: -45, angle: 183, along: 38, across: 14 },
+  { text: "DX42", kind: "code39", x: -62, y: -45, angle: 60, along: 42.75, across: 10 },
+  { text: "036000291452", kind: "upcA", x: 62, y: -45, angle: -100, along: 38, across: 14 },
+];
+
+let codesBase: HTMLCanvasElement | null = null;
+
+/** The codes practice camera, as base64 JPEG: labels whose modules only look like codes (the mock reads none). */
+export function renderCodes(tool: [number, number] | null, maxWidth?: number | null): string {
+  codesBase ??= drawCodes();
+  return codesBase ? finish(codesBase, tool, maxWidth) : "";
+}
+
+function drawCodes(): HTMLCanvasElement | null {
+  const canvas = drawTable([]);
+  const g = canvas?.getContext("2d");
+  if (!canvas || !g) return null;
+  for (const label of CODE_LABELS) {
+    const [u, v] = toPixel(label.x, label.y);
+    const k = 1 / SCENE.mmPerPx;
+    const square = label.kind === "qr" || label.kind === "dataMatrix";
+    const margin = square ? label.along / 5 : 3.6;
+    g.save();
+    g.translate(u, v);
+    g.rotate(-rad(angleOnScreen(label.angle)));
+    g.fillStyle = "rgb(236, 236, 230)";
+    g.fillRect((-label.along / 2 - margin) * k, (-label.across / 2 - (square ? margin : 2)) * k, (label.along + 2 * margin) * k, (label.across + 2 * (square ? margin : 2)) * k);
+    g.fillStyle = "rgb(28, 30, 36)";
+    let seed = [...label.text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const random = () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) / 65536;
+    const [x0, y0] = [(-label.along / 2) * k, (-label.across / 2) * k];
+    if (square) {
+      const n = label.kind === "qr" ? 21 : 14;
+      const m = (label.along / n) * k;
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          const finder = label.kind === "qr" && ((r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7));
+          let dark = random() < 0.5;
+          if (finder) {
+            const [fr, fc] = [r % (n - 7) < 7 ? r % (n - 7) : r - (n - 7), c < 7 ? c : c - (n - 7)];
+            const ring = Math.min(fr, fc, 6 - fr, 6 - fc);
+            dark = ring !== 1;
+          } else if (label.kind === "dataMatrix") {
+            dark = c === 0 || r === n - 1 ? true : r === 0 ? c % 2 === 0 : c === n - 1 ? r % 2 === 1 : dark;
+          }
+          if (dark) g.fillRect(x0 + c * m, y0 + r * m, m + 0.3, m + 0.3);
+        }
+      }
+    } else {
+      let x = 0;
+      while (x < label.along * k) {
+        const bar = (1 + Math.floor(random() * 3)) * 0.45 * k;
+        const space = (1 + Math.floor(random() * 3)) * 0.45 * k;
+        g.fillRect(x0 + x, y0, Math.min(bar, label.along * k - x), label.across * k);
+        x += bar + space;
+      }
+    }
+    g.restore();
+  }
+  return canvas;
 }
 
 /** The printed chessboard of the practice cameras: inner corners and square size, as in the core. */

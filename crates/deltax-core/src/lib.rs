@@ -2031,6 +2031,11 @@ impl Engine {
         self.vision.practice_checks()
     }
 
+    pub fn vision_practice_codes(&self, origin: CommandOrigin) -> Result<VisionJob> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.practice_codes()
+    }
+
     // ───────────────────────────── project ─────────────────────────────
 
     pub fn project_info(&self) -> ProjectInfo {

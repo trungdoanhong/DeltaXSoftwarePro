@@ -760,7 +760,7 @@ In a program, after `readDetection`:
 IF #VisionItems.P.Pass == 1          ; every check passed
     ; … pick it and place it with the good parts …
 ELSE
-    #Why = #VisionItems.P.Failed      ; the names of the checks that failed, e.g. "Hole Surface"
+    #Why = #VisionItems.P.Failed      ; the names of the checks that failed, e.g. "Hole, Surface"
     ; … push it into the reject bin, count it, tell the PLC …
 ENDIF
 #Length = #VisionItems.P.Checks.Length   ; the value one check measured
@@ -774,6 +774,38 @@ fault (no hole, a small hole, short, scratched, no mark). **Try checking parts**
 job that checks them: length, hole, mark and surface. On that camera the length was
 measured to within 0.03 mm and the hole to within 0.01 mm. Checks have not yet been tried on
 a real camera: lighting, focus and a sharp picture matter far more there.
+
+#### Reading codes
+
+A job can read printed codes, with their text: **QR codes**, **Data Matrix**, and the
+barcodes **Code 128**, **EAN-13**, **UPC-A** and **Code 39**. In the Parts step press
+**Read codes**: it adds a part that reads codes, with no box to draw and nothing to teach.
+Codes are read turned any way, anywhere in the search area.
+
+Under **Fine-tune**, tick only the kinds your labels use: fewer kinds, fewer surprises. Two
+code parts can split the kinds, for example one for square codes and one for barcodes; a
+code goes to the first part that reads its kind. A code part has no checks. Under the part
+the step lists what the last picture read.
+
+On the picture each code is outlined, with a thicker line along its top (the way it reads)
+and its text. Its position is the code's centre and `A` is the way it reads, over a whole
+turn for a square code; a barcode reads the same from either end. In a program, after
+`readDetection`:
+
+```
+#Label = #VisionItems.P.Text            ; what the code says
+IF #VisionItems.P.Code == "QR"          ; QR, DataMatrix, Code128, EAN13, UPCA or Code39
+    ; … put it with the boxes …
+ENDIF
+```
+
+The camera list has **Practice codes**: nine labels, QR codes, Data Matrix and barcodes,
+turned every way, some small, one with a blot and one scratched. **Try reading codes** sets
+up a job that reads them all. The app reads QR codes up to version 10 (57 × 57 modules)
+and square Data Matrix up to 44 × 44 modules. On the practice camera the smallest square
+module read was 2.4 pixels and the narrowest bar 1.6 pixels; smaller was not tried. It does not read printed text (dates, lot numbers written in
+letters) and does not keep a code's text in the production journal. Codes have not yet been
+read on a real camera: a sharp picture, even light and no glare on the label matter most.
 
 ### 4. Output
 

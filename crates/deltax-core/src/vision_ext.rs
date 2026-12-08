@@ -6,6 +6,7 @@
 //!                                      #VisionLists.Parts.Count, .Status, .FrameId …
 //!                                      #VisionLists.Parts.0.X  .Y  .A  .Type  .Label …
 //!                                      checked parts: .Pass .Failed .Checks.<name>
+//!                                      codes read: .Text .Code (QR, DataMatrix, Code128 …)
 //! readDetection("Parts", #i, "P")     copies row #i to #VisionItems.P (.Found = 1 or 0)
 //! waitForPart("P", "X", from[, to])   on a belt: waits until part P reaches `from`
 //! ```
@@ -237,7 +238,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             name: "detect".into(),
             category: ReferenceCategory::Primitive,
             signature: "detect(\"job\", \"list\")".into(),
-            summary: "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order. A part whose kind is checked also has .Pass (1 passed, 0 failed), .Failed (the names of the checks it failed) and .Checks.<name> (each value measured). Without \"list\" the job's own list name is used. On a job whose parts ride a conveyor, only parts no earlier picture listed are given, each with .Time (when the picture was taken) and .Belt (the belt velocity) for SYNC … AT.".into(),
+            summary: "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order. A part whose kind is checked also has .Pass (1 passed, 0 failed), .Failed (the names of the checks it failed) and .Checks.<name> (each value measured); a printed code read has .Text (what it says) and .Code (QR, DataMatrix, Code128, EAN13, UPCA or Code39). Without \"list\" the job's own list name is used. On a job whose parts ride a conveyor, only parts no earlier picture listed are given, each with .Time (when the picture was taken) and .Belt (the belt velocity) for SYNC … AT.".into(),
             example: Some("detect(\"Practice\", \"Parts\")\n#n = #VisionLists.Parts.Count".into()),
             profile: None,
         },
@@ -400,6 +401,12 @@ fn row(part: &FoundPart) -> VarValue {
             .map(|c| (check_key(&c.name), number(c.value.unwrap_or(0.0))))
             .collect();
         map.insert("Checks".to_string(), VarValue::Map(values));
+    }
+    // A code read: its text and its kind.
+    if let Some(text) = &part.text {
+        map.insert("Text".to_string(), VarValue::Text(text.clone()));
+        let kind = part.code.map(|k| k.name()).unwrap_or_default();
+        map.insert("Code".to_string(), VarValue::Text(kind.to_string()));
     }
     VarValue::Map(map)
 }

@@ -126,7 +126,7 @@ export function Picture(props: Props) {
           const box = { ...f, u, v };
           return (
             <g key={i} className={f.unclear ? "vis-found unclear" : "vis-found"} style={{ color }}>
-              {shape(box)}
+              {f.corners ? <CodeMark corners={f.corners} text={f.text ?? ""} size={text} /> : shape(box)}
               <circle className="vis-centre" cx={f.u} cy={f.v} r={2.2 * zoom} />
               {f.boxCentre ? <path className="vis-pick" d={cross([f.u, f.v])} /> : null}
               {confidence ? (
@@ -199,6 +199,23 @@ function checkTitle(f: FoundPart): string {
 }
 
 /** What one check measured, drawn where it was measured: green when it passed, red when not. */
+/** A code read: its outline, a bar along the side it reads from, and its text above it. */
+function CodeMark({ corners, text, size }: { corners: [number, number][]; text: string; size: number }) {
+  const [a, b] = corners;
+  const shown = text.length > 28 ? `${text.slice(0, 27)}…` : text;
+  const top = Math.min(...corners.map((c) => c[1]));
+  const left = Math.min(...corners.map((c) => c[0]));
+  return (
+    <>
+      <polygon points={corners.map((c) => c.join(",")).join(" ")} />
+      <line className="vis-code-top" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
+      <text className="vis-code-text" x={left} y={top - size * 0.4} fontSize={size * 1.05}>
+        {shown}
+      </text>
+    </>
+  );
+}
+
 function CheckMark({ result, zoom }: { result: CheckResult; zoom: number }) {
   const points = result.points ?? [];
   const state = result.fail ? "bad" : "ok";

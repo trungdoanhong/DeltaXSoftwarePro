@@ -20,6 +20,7 @@ pub mod calib;
 mod camera;
 pub mod cell;
 pub mod charuco;
+pub mod codes;
 pub mod detect;
 pub mod external;
 pub mod frame;
@@ -37,6 +38,6 @@ pub use frame::Frame;
 pub use scene::Scene;
 pub use service::{
     is_industrial, is_practice_camera, BeltDrive, CameraSource, Sighting, VisionService,
-    BELT_PRACTICE_JOB, CHECKS_PRACTICE_JOB, PRACTICE_JOB, SIM_BELT_CAMERA, SIM_CAMERA,
-    SIM_CHECKS_CAMERA, SIM_SHAPES_CAMERA,
+    BELT_PRACTICE_JOB, CHECKS_PRACTICE_JOB, CODES_PRACTICE_JOB, PRACTICE_JOB, SIM_BELT_CAMERA,
+    SIM_CAMERA, SIM_CHECKS_CAMERA, SIM_CODES_CAMERA, SIM_SHAPES_CAMERA,
 };

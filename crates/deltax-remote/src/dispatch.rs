@@ -814,9 +814,12 @@ pub(crate) async fn dispatch(
         "vision_practice" => {
             let belt: Option<bool> = arg(&mut raw, "belt")?;
             let checks: Option<bool> = arg(&mut raw, "checks")?;
+            let codes: Option<bool> = arg(&mut raw, "codes")?;
             let done: Result<VisionJob> = {
                 let belt = belt.unwrap_or(false);
-                if checks.unwrap_or(false) {
+                if codes.unwrap_or(false) {
+                    blocking(engine, move |e| e.vision_practice_codes(ORIGIN)).await
+                } else if checks.unwrap_or(false) {
                     blocking(engine, move |e| e.vision_practice_checks(ORIGIN)).await
                 } else {
                     blocking(engine, move |e| e.vision_practice(belt, ORIGIN)).await

@@ -821,14 +821,23 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert_eq!(unpacked["name"], "Renamed");
 
     // ── vision: the practice camera needs no hardware ──
-    let practice = shell.ok("vision_practice", json!({ "belt": false, "checks": false }));
+    let practice = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": false }),
+    );
     assert!(
         practice["belt"].is_null(),
         "the practice table stands still"
     );
-    let belt = shell.ok("vision_practice", json!({ "belt": true, "checks": false }));
+    let belt = shell.ok(
+        "vision_practice",
+        json!({ "belt": true, "checks": false, "codes": false }),
+    );
     assert_eq!(belt["belt"]["velocity"][0], 30.0);
-    let checks = shell.ok("vision_practice", json!({ "belt": false, "checks": true }));
+    let checks = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": true, "codes": false }),
+    );
     assert_eq!(checks["camera"], "sim:checks");
     let checked = shell.ok("vision_detect", json!({ "job": checks["id"] }));
     let failed = checked["parts"]
@@ -838,6 +847,22 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         .filter(|p| p["pass"] == false)
         .count();
     assert_eq!(failed, 5, "{checked}");
+    let codes = shell.ok(
+        "vision_practice",
+        json!({ "belt": false, "checks": false, "codes": true }),
+    );
+    assert_eq!(codes["camera"], "sim:codes");
+    let read = shell.ok("vision_detect", json!({ "job": codes["id"] }));
+    let texts: Vec<&str> = read["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["text"].as_str())
+        .collect();
+    assert!(
+        texts.contains(&"DX-2026-0001") && texts.contains(&"4006381333931"),
+        "{read}"
+    );
     // Half a second of a debug build's slow practice pictures may not follow a part long
     // enough: a measurement, or a plain "invalid" saying why (the measuring is tested in
     // deltax-vision).

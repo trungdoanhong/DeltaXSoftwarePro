@@ -11,7 +11,9 @@ use crate::calib::Mapping;
 use crate::frame::{hsv, hue_distance, luma, Frame};
 use crate::inspect;
 use crate::shape;
-use deltax_contract::{Finder, FoundPart, PartShape, Unclear, VisionJob, VisionPart, VisionRegion};
+use deltax_contract::{
+    CodeKind, Finder, FoundPart, PartShape, Unclear, VisionJob, VisionPart, VisionRegion,
+};
 
 /// One connected area of a mask.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,8 +111,9 @@ pub fn matches(finder: &Finder, pixel: [u8; 3]) -> bool {
                 level <= threshold
             }
         }
-        // Found by their outline, or by the job's external detector: not pixel by pixel.
-        Finder::Shape { .. } | Finder::External { .. } => false,
+        // Found by their outline, as codes, or by the job's external detector: not pixel by
+        // pixel.
+        Finder::Shape { .. } | Finder::Code { .. } | Finder::External { .. } => false,
     }
 }
 
@@ -306,7 +309,41 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
     let own = |p: &&VisionPart| p.enabled && !matches!(p.finder, Finder::External { .. });
     // The picture in grey, for the checks of parts found by their shape: made once.
     let mut picture: Option<shape::Gray> = None;
-    for part in job.parts.iter().filter(own) {
+    // Printed codes: read once for every part that reads them, each code given to the
+    // first part of its kind.
+    let readers: Vec<&VisionPart> = job
+        .parts
+        .iter()
+        .filter(own)
+        .filter(|p| matches!(p.finder, Finder::Code { .. }))
+        .collect();
+    let mut codes = Vec::new();
+    if !readers.is_empty() {
+        let kinds: Vec<CodeKind> = CodeKind::ALL
+            .into_iter()
+            .filter(|&k| {
+                readers
+                    .iter()
+                    .any(|p| matches!(p.finder, Finder::Code { kinds } if kinds.contains(k)))
+            })
+            .collect();
+        let gray = shape::Gray::of(frame, window);
+        for code in crate::codes::read(&gray, &kinds) {
+            let Some(part) = readers
+                .iter()
+                .find(|p| matches!(p.finder, Finder::Code { kinds } if kinds.contains(code.kind)))
+            else {
+                continue;
+            };
+            codes.push(code_part(part, &code, window, mapping));
+        }
+    }
+    for part in job
+        .parts
+        .iter()
+        .filter(own)
+        .filter(|p| !matches!(p.finder, Finder::Code { .. }))
+    {
         // A colour or an outline says more than brightness alone.
         let by_color = matches!(part.finder, Finder::Color { .. } | Finder::Shape { .. });
         let candidates = match part.finder {
@@ -348,7 +385,54 @@ pub fn find(frame: &Frame, job: &VisionJob, mapping: Option<&Mapping>) -> Vec<Fo
             }
         }
     }
-    found.into_iter().map(|(part, _)| part).collect()
+    let mut all: Vec<FoundPart> = found.into_iter().map(|(part, _)| part).collect();
+    all.extend(codes);
+    all
+}
+
+/// A code read, as a part found: at its middle, turned the way it reads.
+fn code_part(
+    part: &VisionPart,
+    code: &crate::codes::Code,
+    window: Window,
+    mapping: Option<&Mapping>,
+) -> FoundPart {
+    let shift = |p: [f64; 2]| [p[0] + window.x0 as f64, p[1] + window.y0 as f64];
+    let corners = code.corners.map(shift);
+    let [u, v] = shift(code.centre());
+    let (along, across) = code.size();
+    let angle = code.angle();
+    let mut found = FoundPart {
+        part: part.id,
+        name: part.name.clone(),
+        u,
+        v,
+        width: along.min(across),
+        length: along.max(across),
+        angle: Some(angle),
+        angle_period: Some(360.0),
+        score: 1.0,
+        confidence: 1.0,
+        text: Some(code.text.clone()),
+        code: Some(code.kind),
+        corners: Some(corners),
+        ..Default::default()
+    };
+    if let Some(m) = mapping {
+        // On the table: the corners where the robot sees them.
+        let [a, b, _, d] = corners.map(|p| m.apply(p));
+        let (top, side) = (
+            (b[0] - a[0]).hypot(b[1] - a[1]),
+            (d[0] - a[0]).hypot(d[1] - a[1]),
+        );
+        let [x, y] = m.apply([u, v]);
+        found.x = Some(x);
+        found.y = Some(y);
+        found.width_mm = Some(top.min(side));
+        found.length_mm = Some(top.max(side));
+        found.angle_robot = Some((b[1] - a[1]).atan2(b[0] - a[0]).to_degrees());
+    }
+    found
 }
 
 /// The middle of a find's box (its pick point may be elsewhere).

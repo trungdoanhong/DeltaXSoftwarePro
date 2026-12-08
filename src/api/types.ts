@@ -1116,8 +1116,13 @@ export type Finder =
   /** Found by its outline (`VisionPart.model`), turned any way; `minScore` (0–1): the share of the
    *  outline that must be seen. */
   | { kind: "shape"; minScore: number }
+  /** A printed code of one of `kinds`, read with its text, turned any way. Size and tolerance are not used. */
+  | { kind: "code"; kinds: CodeKind[] }
   /** Found by the job's external detector: the objects it reports with this type (its class number). */
   | { kind: "external"; type: number };
+
+/** The printed codes a job can read. `ean13` also reads UPC-A codes when `upcA` is not asked for. */
+export type CodeKind = "qr" | "dataMatrix" | "code128" | "ean13" | "upcA" | "code39";
 
 export type PartShape = "any" | "circle";
 
@@ -1331,6 +1336,12 @@ export interface FoundPart {
   pass?: boolean | null;
   /** The outcome of each check, in the order of the part's checks. */
   checks?: CheckResult[];
+  /** The text of a printed code read (a part found by a code finder). */
+  text?: string | null;
+  /** Which kind of code it is. */
+  code?: CodeKind | null;
+  /** The code's corners as read, frame pixels: top left, top right, bottom right, bottom left. */
+  corners?: [[number, number], [number, number], [number, number], [number, number]] | null;
 }
 
 export interface FrameOptions {

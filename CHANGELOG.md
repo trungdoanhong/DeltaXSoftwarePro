@@ -9,6 +9,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: read codes.** In the Parts step, **Read codes** adds a part that reads QR
+  codes, Data Matrix and the barcodes Code 128, EAN-13, UPC-A and Code 39, turned any way,
+  with their text: nothing to teach. Programs read `Text` and `Code` (its kind) to sort or
+  check by the code. A new practice camera, **Practice codes**, has nine labels, and **Try
+  reading codes** sets up a job for them. Written in the app (no library), not yet tried on
+  a real camera.
 - **Vision: check parts.** Under each part in the Parts step, **Checks** measures every
   part found and passes or fails it. On the good sample of a part found by its shape, draw
   a **Distance** (edge to edge along a line), a **Hole** (diameter, and how far it moved), a

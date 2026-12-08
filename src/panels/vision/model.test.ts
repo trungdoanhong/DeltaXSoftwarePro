@@ -11,6 +11,9 @@ import type {
 } from "../../api/types";
 import {
   beltMoves,
+  CODE_KINDS,
+  codeReader,
+  readsCodes,
   beltWindow,
   boxOf,
   countFound,
@@ -334,6 +337,21 @@ describe("vision job helpers", () => {
       "ENDIF",
     ]);
     expect(usageLines({ ...job, parts: [{ ...part, checks: [{ ...part.checks[0], enabled: false }] }] })[3]).toBe("G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]");
+  });
+});
+
+describe("reading codes", () => {
+  it("a new code part reads every kind, is named apart and is never taught again", () => {
+    const job = emptyJob("Labels");
+    const first = codeReader(job);
+    expect(first).toMatchObject({ id: 1, name: "Codes", finder: { kind: "code", kinds: CODE_KINDS }, width: 0, length: 0 });
+    const second = codeReader({ ...job, parts: [first] });
+    expect(second).toMatchObject({ id: 2, name: "Codes 2" });
+    expect(needsTeachingAgain(first, 0.5)).toBe(false);
+    // The program it suggests keeps each code's text.
+    expect(readsCodes([first])).toBe(true);
+    expect(readsCodes([{ ...first, enabled: false }])).toBe(false);
+    expect(usageLines({ ...job, parts: [first] })).toContain("#Label = #VisionItems.P.Text");
   });
 });
 

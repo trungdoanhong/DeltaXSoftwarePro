@@ -36,6 +36,8 @@ pub const SIM_BELT_CAMERA: &str = "sim:belt";
 pub const SIM_SHAPES_CAMERA: &str = "sim:shapes";
 /// The practice camera over plates to check, good and bad.
 pub const SIM_CHECKS_CAMERA: &str = "sim:checks";
+/// The practice camera over labels with printed codes.
+pub const SIM_CODES_CAMERA: &str = "sim:codes";
 const FILE: &str = "vision.json";
 /// Name of the job [`VisionService::practice`] makes.
 pub const PRACTICE_JOB: &str = "Practice";
@@ -43,6 +45,8 @@ pub const PRACTICE_JOB: &str = "Practice";
 pub const BELT_PRACTICE_JOB: &str = "Belt practice";
 /// The job made by "Try checking parts": plates checked on the checking practice camera.
 pub const CHECKS_PRACTICE_JOB: &str = "Checks practice";
+/// The job made by "Try reading codes": the labels of the codes practice camera.
+pub const CODES_PRACTICE_JOB: &str = "Codes practice";
 
 /// True for the ids of industrial cameras (GigE Vision, USB3 Vision).
 pub fn is_industrial(camera: &str) -> bool {
@@ -55,6 +59,7 @@ pub fn is_practice_camera(camera: &str) -> bool {
         || camera == SIM_BELT_CAMERA
         || camera == SIM_SHAPES_CAMERA
         || camera == SIM_CHECKS_CAMERA
+        || camera == SIM_CODES_CAMERA
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -104,6 +109,8 @@ pub struct VisionService {
     shapes: Scene,
     /// The table of the checking practice camera.
     checks: Scene,
+    /// The labels of the codes practice camera.
+    codes: Scene,
     /// When the practice belt started.
     belt_started: tokio::time::Instant,
     belt_drive: Mutex<Option<BeltDrive>>,
@@ -139,6 +146,7 @@ impl VisionService {
             scene: Scene::new(),
             shapes: Scene::shapes(),
             checks: Scene::checks(),
+            codes: Scene::codes(),
             belt_started: tokio::time::Instant::now(),
             belt_drive: Mutex::new(None),
             practice_board: std::sync::atomic::AtomicBool::new(false),
@@ -184,6 +192,11 @@ impl VisionService {
     /// What the checking practice camera shows.
     pub fn checks_scene(&self) -> &Scene {
         &self.checks
+    }
+
+    /// What the codes practice camera shows.
+    pub fn codes_scene(&self) -> &Scene {
+        &self.codes
     }
 
     /// The parts on the practice belt at `at` (tests compare where a robot picks with this).
@@ -449,6 +462,12 @@ impl VisionService {
                 kind: CameraKind::Simulated,
                 ..CameraInfo::default()
             },
+            CameraInfo {
+                id: SIM_CODES_CAMERA.to_string(),
+                name: "Practice codes".to_string(),
+                kind: CameraKind::Simulated,
+                ..CameraInfo::default()
+            },
         ];
         cameras.extend(
             self.virtual_cameras
@@ -698,6 +717,12 @@ impl VisionService {
                     part.finder = Finder::Shape {
                         min_score: min_score.clamp(0.3, 0.99),
                     };
+                }
+                (Finder::Code { .. }, false) => {
+                    // A code is read whatever its size.
+                    part.width = part.width.max(0.0);
+                    part.length = part.length.max(0.0);
+                    continue;
                 }
                 (_, false) => {}
             }
@@ -1300,6 +1325,59 @@ impl VisionService {
         self.save_job(job)
     }
 
+    /// The codes practice: the labels of the codes practice camera read by two parts, the
+    /// square codes (QR, Data Matrix) and the barcodes, on a calibrated camera.
+    pub fn practice_codes(&self) -> Result<VisionJob> {
+        let frame = self.codes.render(None);
+        let reader = |id: u32, name: &str, color: &str, kinds: &[CodeKind]| VisionPart {
+            id,
+            name: name.to_string(),
+            color: color.to_string(),
+            finder: Finder::Code {
+                kinds: CodeSet::of(kinds),
+            },
+            enabled: true,
+            ..VisionPart::default()
+        };
+        let job = VisionJob {
+            id: self
+                .job(CODES_PRACTICE_JOB)
+                .map(|j| j.id)
+                .unwrap_or_default(),
+            name: CODES_PRACTICE_JOB.to_string(),
+            camera: Some(SIM_CODES_CAMERA.to_string()),
+            image_size: Some([frame.width, frame.height]),
+            output: JobOutput {
+                list: "Codes".to_string(),
+                ..JobOutput::default()
+            },
+            parts: vec![
+                reader(
+                    1,
+                    "Square codes",
+                    "#22c55e",
+                    &[CodeKind::Qr, CodeKind::DataMatrix],
+                ),
+                reader(
+                    2,
+                    "Barcodes",
+                    "#3b82f6",
+                    &[
+                        CodeKind::Code128,
+                        CodeKind::Ean13,
+                        CodeKind::UpcA,
+                        CodeKind::Code39,
+                    ],
+                ),
+            ],
+            ..VisionJob::default()
+        };
+        let mut calibration = self.codes.calibration();
+        calibration.updated_ms = Some(now_ms());
+        self.set_calibration(SIM_CODES_CAMERA, calibration)?;
+        self.save_job(job)
+    }
+
     fn shoot(&self, job: &str, tool: Option<[f64; 2]>) -> Result<(VisionJob, String, Arc<Shot>)> {
         let mut job = self.job(job)?;
         let camera = job
@@ -1357,6 +1435,9 @@ impl VisionService {
         }
         if camera == SIM_CHECKS_CAMERA {
             return Ok(self.checks.render(tool));
+        }
+        if camera == SIM_CODES_CAMERA {
+            return Ok(self.codes.render(tool));
         }
         if camera == SIM_BELT_CAMERA {
             return Ok(belt::render(&self.scene, self.belt_run(at), tool));
@@ -1876,6 +1957,36 @@ mod tests {
         assert_eq!((passed, failed), (4, 5), "{:#?}", detection.parts);
         let again = vision.practice_checks().unwrap();
         assert_eq!(again.id, made.id);
+    }
+
+    #[test]
+    fn the_codes_practice_reads_every_label_where_it_lies() {
+        let vision = VisionService::new();
+        vision.practice_codes().unwrap();
+        let detection = vision.detect(CODES_PRACTICE_JOB, None).unwrap();
+        assert_eq!(detection.list, "Codes");
+        assert_eq!(detection.parts.len(), 9, "{:#?}", detection.parts);
+        for item in &vision.codes_scene().items {
+            let found = detection
+                .parts
+                .iter()
+                .find(|p| p.text.as_deref() == Some(item.kind))
+                .unwrap_or_else(|| panic!("\"{}\" was not read", item.kind));
+            let (x, y) = (found.x.unwrap(), found.y.unwrap());
+            assert!(
+                (x - item.x).hypot(y - item.y) < 0.5,
+                "\"{}\" at {x:.2}, {y:.2}",
+                item.kind
+            );
+            let square = matches!(found.code, Some(CodeKind::Qr | CodeKind::DataMatrix));
+            assert_eq!(found.part, if square { 1 } else { 2 }, "{}", item.kind);
+        }
+        // A code part that reads nothing, or is checked, is refused.
+        let mut job = vision.job(CODES_PRACTICE_JOB).unwrap();
+        job.parts[0].finder = Finder::Code {
+            kinds: CodeSet::default(),
+        };
+        assert!(vision.save_job(job).is_err());
     }
 
     #[test]

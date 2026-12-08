@@ -3,7 +3,7 @@
 // object it reports becomes a part. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
-import type { ExternalState, Finder, ShapeModel, TeachBy, TeachProposal, VisionFrame, VisionJob, VisionPart } from "../../api/types";
+import type { CodeKind, ExternalState, Finder, FoundPart, ShapeModel, TeachBy, TeachProposal, VisionFrame, VisionJob, VisionPart } from "../../api/types";
 import { Collapsible } from "../../components/Collapsible";
 import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
@@ -11,7 +11,7 @@ import { useT } from "../../i18n";
 import { DetectorSamples, DetectorSettings, DetectorStatus, DetectorTypes, DetectorWhere, MethodSwitch } from "./DetectorSection";
 import { ChecksSection } from "./ChecksSection";
 import { CommitNumber, CommitText } from "./fields";
-import { detectorFor, detectorTypes, needsTeachingAgain, partSize, reteach } from "./model";
+import { CODE_KINDS, codeReader, detectorFor, detectorTypes, needsTeachingAgain, partSize, reteach } from "./model";
 
 interface Props {
   job: VisionJob;
@@ -89,7 +89,12 @@ export function PartsStep(props: Props) {
           </button>
         </div>
       ) : (
-        <p className="vis-note lead">{t("vision.parts.teach")}</p>
+        <div className="vis-note lead row">
+          <span className="grow">{t("vision.parts.teach")}</span>
+          <button type="button" className="btn sm" title={t("vision.codes.add.hint")} onClick={() => saveJob({ ...job, parts: [...job.parts, codeReader(job)] })}>
+            {t("vision.codes.add")}
+          </button>
+        </div>
       )}
       {scale === null && !detector ? <p className="vis-note warn">{t("vision.parts.uncalibrated")}</p> : null}
       {teaching ? <Spinner /> : null}
@@ -159,6 +164,8 @@ export function PartsStep(props: Props) {
                 <span className="chip">{t("vision.parts.type", { id: part.id })}</span>
                 {part.finder.kind === "external" ? (
                   <span className="small muted">{t("vision.detector.type", { n: part.finder.type })}</span>
+                ) : part.finder.kind === "code" ? (
+                  <span className="chip">{t("vision.codes.chip")}</span>
                 ) : (
                   <span className="mono small">{t("vision.parts.size", { w: size.width, l: size.length, unit: size.unit })}</span>
                 )}
@@ -186,6 +193,8 @@ export function PartsStep(props: Props) {
               <Collapsible id={`vision.part.${job.id}.${part.id}`} title={t("vision.parts.advanced")}>
                 {part.finder.kind === "external" ? (
                   <ExternalTuning type={part.finder.type} onChange={(patch) => change(part.id, patch)} />
+                ) : part.finder.kind === "code" ? (
+                  <CodeKinds kinds={part.finder.kinds} onChange={(kinds) => change(part.id, { finder: { kind: "code", kinds } })} />
                 ) : (
                   <>
                     <Tuning part={part} onChange={(patch) => change(part.id, patch)} />
@@ -201,7 +210,8 @@ export function PartsStep(props: Props) {
                   </>
                 )}
               </Collapsible>
-              {part.finder.kind === "external" ? null : (
+              {part.finder.kind === "code" ? <CodesFound part={part} found={frame?.found ?? []} /> : null}
+              {part.finder.kind === "external" || part.finder.kind === "code" ? null : (
                 <ChecksSection
                   jobId={job.id}
                   part={part}
@@ -453,7 +463,7 @@ function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partia
           <span className="label">{t("vision.parts.value")}</span>
           <CommitNumber value={percent(finder.valueMin)} min={0} max={100} unit="%" width="80px" label={t("vision.parts.value")} onCommit={(v) => v !== null && set({ valueMin: v / 100 })} />
         </>
-      ) : finder.kind === "external" || finder.kind === "shape" ? null : (
+      ) : finder.kind !== "brightness" ? null : (
         <>
           <span className="label">{t("vision.parts.brighter")}</span>
           <Segmented
@@ -469,6 +479,53 @@ function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partia
           <CommitNumber value={percent(finder.threshold)} min={0} max={100} unit="%" width="80px" label={t("vision.parts.threshold")} onCommit={(v) => v !== null && set({ threshold: v / 100 })} />
         </>
       )}
+    </div>
+  );
+}
+
+/** Which kinds of code a code reader reads; at least one stays. */
+function CodeKinds({ kinds, onChange }: { kinds: CodeKind[]; onChange: (kinds: CodeKind[]) => void }) {
+  const t = useT();
+  return (
+    <div className="vis-code-kinds" role="group" aria-label={t("vision.codes.kinds")}>
+      <p className="vis-note">{t("vision.codes.kinds.hint")}</p>
+      {CODE_KINDS.map((kind) => {
+        const on = kinds.includes(kind);
+        return (
+          <label key={kind} className="row small">
+            <input
+              type="checkbox"
+              checked={on}
+              disabled={on && kinds.length === 1}
+              onChange={(e) => onChange(CODE_KINDS.filter((k) => (k === kind ? e.target.checked : kinds.includes(k))))}
+            />
+            {t(`vision.codes.kind.${kind}`)}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What a code reader read on the picture shown, and how a program uses it. */
+function CodesFound({ part, found }: { part: VisionPart; found: readonly FoundPart[] }) {
+  const t = useT();
+  const read = found.filter((f) => f.part === part.id && f.text != null);
+  return (
+    <div className="vis-codes-found">
+      {read.length === 0 ? (
+        <p className="vis-note">{t("vision.codes.none")}</p>
+      ) : (
+        <ul className="vis-code-list">
+          {read.map((f, i) => (
+            <li key={i} className="row small">
+              <span className="chip">{f.code ? t(`vision.codes.kind.${f.code}`) : "?"}</span>
+              <code className="selectable grow">{f.text}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="vis-note">{t("vision.codes.use")}</p>
     </div>
   );
 }

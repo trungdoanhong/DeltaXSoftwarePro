@@ -15,6 +15,7 @@ import type {
   IgnoredObject,
   ShapeModel,
   TeachBox,
+  CodeKind,
   VisionJob,
   VisionPart,
 } from "../../api/types";
@@ -202,7 +203,30 @@ export function partSize(part: VisionPart, scale: number | null): { width: numbe
  * before the app kept where, so its size cannot be measured in mm. Teaching it again fixes it.
  */
 export function needsTeachingAgain(part: VisionPart, scale: number | null): boolean {
-  return scale !== null && part.finder.kind !== "external" && !part.sizeMm && !part.taughtAt;
+  return scale !== null && part.finder.kind !== "external" && part.finder.kind !== "code" && !part.sizeMm && !part.taughtAt;
+}
+
+/** Every kind of code, in the order the app lists them. */
+export const CODE_KINDS: CodeKind[] = ["qr", "dataMatrix", "code128", "ean13", "upcA", "code39"];
+
+/** A new part of `job` that reads printed codes of every kind. */
+export function codeReader(job: VisionJob): VisionPart {
+  const id = Math.max(0, ...job.parts.map((p) => p.id)) + 1;
+  const taken = new Set(job.parts.map((p) => p.name.toLowerCase()));
+  let name = "Codes";
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `Codes ${n}`;
+  return {
+    id,
+    name,
+    color: PART_COLORS[(id - 1) % PART_COLORS.length],
+    finder: { kind: "code", kinds: [...CODE_KINDS] },
+    shape: "any",
+    width: 0,
+    length: 0,
+    tolerance: 0.25,
+    sizeMm: null,
+    enabled: true,
+  };
 }
 
 /**
@@ -341,8 +365,13 @@ export function usageLines(job: VisionJob): string[] {
   const lines = [detectLine(job), `#Count = #VisionLists.${list}.Count`, `readDetection("${list}", 0, "P")`];
   // A job that checks its parts picks the good ones; a failed one says which check failed.
   if (hasChecks(job.parts)) return [...lines, "IF #VisionItems.P.Pass == 1", "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", "ELSE", "    #Why = #VisionItems.P.Failed", "ENDIF"];
+  // A job that reads codes hands each one's text to the program.
+  if (readsCodes(job.parts)) return [...lines, "#Label = #VisionItems.P.Text", "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
   return [...lines, "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
 }
+
+/** Whether a part of `parts` reads printed codes. */
+export const readsCodes = (parts: readonly VisionPart[]) => parts.some((p) => p.enabled && p.finder.kind === "code");
 
 /** A box on the picture, frame pixels: a found part or an object the detector reported. */
 export type PictureBox = Pick<FoundPart, "u" | "v" | "width" | "length" | "angle">;

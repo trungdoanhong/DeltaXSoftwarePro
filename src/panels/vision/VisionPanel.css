@@ -718,3 +718,33 @@
 .vis-form textarea {
   align-self: stretch;
 }
+
+/* Codes read */
+.vis-code-top {
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+.vis-code-text {
+  fill: currentColor;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.65);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+.vis-code-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vis-code-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vis-code-list code {
+  overflow-wrap: anywhere;
+}

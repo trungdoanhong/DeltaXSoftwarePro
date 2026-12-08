@@ -525,6 +525,20 @@ impl<'a> Inspector<'a> {
 pub fn validate(part: &VisionPart) -> Result<()> {
     let by_shape = matches!(part.finder, Finder::Shape { .. });
     let external = matches!(part.finder, Finder::External { .. });
+    if let Finder::Code { kinds } = part.finder {
+        if kinds.is_empty() {
+            return Err(Error::invalid(format!(
+                "Part \"{}\": choose at least one kind of code to read.",
+                part.name
+            )));
+        }
+        if !part.checks.is_empty() {
+            return Err(Error::invalid(format!(
+                "Part \"{}\": a code is read, not checked.",
+                part.name
+            )));
+        }
+    }
     let mut ids = Vec::new();
     let mut names: Vec<String> = Vec::new();
     for check in &part.checks {

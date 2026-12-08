@@ -340,3 +340,56 @@ async fn a_program_sorts_the_plates_that_fail_their_checks() {
     );
     engine.shutdown().await;
 }
+
+const SORT_BY_CODE: &str = r#"
+#SafeZ = -340
+G28
+detect("Codes practice")
+#Square = 0
+#Lot = 0
+FOR #i = 0 TO (#VisionLists.Codes.Count - 1)
+    readDetection("Codes", #i, "P")
+    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ]
+    IF #VisionItems.P.Code == "QR"
+        #Square = #Square + 1
+    ENDIF
+    IF #VisionItems.P.Text == "LOT 4471-B"
+        #Lot = #VisionItems.P.X
+    ENDIF
+ENDFOR
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_sorts_parts_by_the_codes_printed_on_them() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    let checked = engine.gscript_validate(SORT_BY_CODE);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    engine
+        .vision_practice_codes(CommandOrigin::Manual)
+        .expect("codes practice job");
+    let (_sim, id) = fast_robot(&engine, "delta-x-3").await;
+    let program = engine
+        .create_program(
+            "codes",
+            Some(SORT_BY_CODE.to_string()),
+            CommandOrigin::Manual,
+        )
+        .expect("program saved");
+    engine
+        .run_program(
+            &program.id,
+            RunOptions {
+                default_device: Some(id.clone()),
+                from_line: None,
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("program starts");
+    let ended = finished(&engine, &program.id).await;
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    // Three QR codes on the practice labels; the Data Matrix "LOT 4471-B" lies at X 62.
+    assert_eq!(number(&engine, "Square"), 3.0);
+    assert!((number(&engine, "Lot") - 62.0).abs() < 0.5);
+    engine.shutdown().await;
+}

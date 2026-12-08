@@ -333,6 +333,16 @@ switched on; `vision_ext` gives programs `Pass`, `Checked`, `Failed` and `Checks
 `sim:checks` (`scene.rs`, `Shape::Plate`) has good and bad plates for the tests
 (`crates/deltax-vision/tests/checks.rs`).
 
+**Codes.** A part found by `Finder::Code { kinds }` reads printed codes instead of blobs:
+`codes/` in `deltax-vision`, pure Rust. `locate.rs` finds busy patches of edges, thresholds
+each, fits the smallest rectangle around its dark modules and samples a grid at each
+candidate size, four ways round (1D codes are read along scan lines instead); `qr.rs`,
+`dm.rs` and `linear.rs` decode, `rs.rs` corrects errors (Reed–Solomon over GF(256)). The
+codes of a picture are read once for all code parts and each goes to the first part of its
+kind. A found code carries `text`, `code` and its four `corners`; `vision_ext` gives programs
+`Text` and `Code`. The practice camera `sim:codes` (`scene.rs`, `Shape::Label`) prints codes
+made by the same modules (`crates/deltax-vision/tests/codes.rs`).
+
 **Moving belts.** One clock ties camera and robot together: `DeviceManager::clock_s()`
 (tokio `Instant` seconds since the manager started) is the `now_s` the robot tracking plans
 on, and `clock_at(instant)` converts the moment a picture was taken. A job with

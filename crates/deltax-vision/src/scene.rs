@@ -24,6 +24,138 @@ pub enum Shape {
     Tab(f64, f64, f64),
     /// A plate to check, good or with something wrong.
     Plate(Plate),
+    /// A white label with a printed code: number `n` of [`printed_codes`].
+    Label(u8),
+}
+
+/// A code printed on a practice label.
+pub struct PrintedCode {
+    pub kind: deltax_contract::CodeKind,
+    pub text: &'static str,
+    /// Modules across (along the label) and down (1 for a barcode).
+    pub cols: usize,
+    pub rows: usize,
+    /// Row by row from the top, `true` for dark.
+    pub dark: Vec<bool>,
+    /// Side of one module, mm.
+    pub module: f64,
+    /// Height of the bars of a barcode, mm.
+    pub bars: f64,
+    /// Damage: a dark blot (`true`) or a light scratch along the label, at (`along`,
+    /// `across`) mm from the middle, `size` mm (the blot's radius, the scratch's length).
+    pub damage: Option<(f64, f64, f64, bool)>,
+}
+
+impl PrintedCode {
+    /// The light margin round the code, mm: four modules for QR and Data Matrix, eight for
+    /// a barcode at its ends (2 mm above and below).
+    fn margin(&self) -> (f64, f64) {
+        if self.rows == 1 {
+            (8.0 * self.module, 2.0)
+        } else {
+            (4.0 * self.module, 4.0 * self.module)
+        }
+    }
+
+    /// Length and width of the label, mm.
+    pub fn label(&self) -> (f64, f64) {
+        let (ma, mb) = self.margin();
+        let height = if self.rows == 1 {
+            self.bars
+        } else {
+            self.rows as f64 * self.module
+        };
+        (self.cols as f64 * self.module + 2.0 * ma, height + 2.0 * mb)
+    }
+
+    /// Dark or light at (`along`, `across`) mm from the middle of the label (across is up).
+    fn dark_at(&self, along: f64, across: f64) -> bool {
+        if let Some((a, b, size, dark)) = self.damage {
+            if dark && (along - a).hypot(across - b) <= size {
+                return true;
+            }
+            if !dark && (along - a).abs() <= size / 2.0 && (across - b).abs() <= 0.3 {
+                return false;
+            }
+        }
+        let width = self.cols as f64 * self.module;
+        let height = if self.rows == 1 {
+            self.bars
+        } else {
+            self.rows as f64 * self.module
+        };
+        let (x, y) = (along + width / 2.0, height / 2.0 - across);
+        if x < 0.0 || y < 0.0 || x >= width || y >= height {
+            return false;
+        }
+        let col = (x / self.module) as usize;
+        let row = if self.rows == 1 {
+            0
+        } else {
+            (y / self.module) as usize
+        };
+        self.dark[row.min(self.rows - 1) * self.cols + col.min(self.cols - 1)]
+    }
+}
+
+/// The codes of the practice labels, made once.
+pub fn printed_codes() -> &'static [PrintedCode] {
+    use crate::codes::{dm, linear, qr};
+    use deltax_contract::CodeKind;
+    static CODES: std::sync::OnceLock<Vec<PrintedCode>> = std::sync::OnceLock::new();
+    CODES.get_or_init(|| {
+        let square = |kind, text: &'static str, module, damage| {
+            let grid = match kind {
+                CodeKind::Qr => qr::make(text, qr::Level::M),
+                _ => dm::make(text),
+            }
+            .expect("a practice code fits");
+            PrintedCode {
+                kind,
+                text,
+                cols: grid.n,
+                rows: grid.n,
+                dark: grid.dark,
+                module,
+                bars: 0.0,
+                damage,
+            }
+        };
+        let bars = |kind, text: &'static str, module, bars| {
+            let dark = linear::make(kind, text).expect("a practice barcode fits");
+            PrintedCode {
+                kind,
+                text,
+                cols: dark.len(),
+                rows: 1,
+                dark,
+                module,
+                bars,
+                damage: None,
+            }
+        };
+        vec![
+            square(CodeKind::Qr, "DX-2026-0001", 0.8, None),
+            square(CodeKind::Qr, "https://deltaxrobot.com/p/A17", 0.6, None),
+            square(CodeKind::DataMatrix, "LOT 4471-B", 0.75, None),
+            bars(CodeKind::Code128, "DX0815", 0.45, 12.0),
+            square(
+                CodeKind::Qr,
+                "BOX 17 / 240 PCS",
+                0.75,
+                Some((1.5, -1.0, 1.4, true)),
+            ),
+            square(
+                CodeKind::DataMatrix,
+                "SN 000123456",
+                0.7,
+                Some((0.0, 1.2, 6.0, false)),
+            ),
+            bars(CodeKind::Ean13, "4006381333931", 0.4, 14.0),
+            bars(CodeKind::Code39, "DX42", 0.45, 10.0),
+            bars(CodeKind::UpcA, "036000291452", 0.4, 14.0),
+        ]
+    })
 }
 
 /// A plate of the checking practice: a hole `HOLE_AT` mm in front of its centre, a dark
@@ -87,6 +219,10 @@ impl Shape {
                 let rim = (along - l / 4.0).hypot(across) - hole / 2.0;
                 (rim >= 0.0).then_some(plate.min(rim))
             }
+            Shape::Label(n) => {
+                let (l, w) = printed_codes()[n as usize].label();
+                rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0)
+            }
             Shape::Plate(p) => {
                 let (l, w) = (p.length, p.width);
                 let mut plate = rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0)?;
@@ -112,6 +248,13 @@ impl Shape {
     pub fn look(&self, along: f64, across: f64, color: [u8; 3]) -> Option<[u8; 3]> {
         let depth = self.depth(along, across)?;
         let base = self.color_at(color, depth);
+        if let Shape::Label(n) = *self {
+            return Some(if printed_codes()[n as usize].dark_at(along, across) {
+                INK
+            } else {
+                base
+            });
+        }
         let Shape::Plate(p) = self else {
             return Some(base);
         };
@@ -142,6 +285,10 @@ impl Shape {
                 (l / 2.0).hypot(w / 2.0)
             }
             Shape::Plate(p) => (p.length / 2.0).hypot(p.width / 2.0),
+            Shape::Label(n) => {
+                let (l, w) = printed_codes()[n as usize].label();
+                (l / 2.0).hypot(w / 2.0)
+            }
         }
     }
 
@@ -157,6 +304,11 @@ impl Shape {
         }
     }
 }
+
+/// Printer's ink on a practice label.
+const INK: [u8; 3] = [28, 30, 36];
+/// A practice label.
+pub(crate) const PAPER: [u8; 3] = [236, 236, 230];
 
 /// Width of the dark rim of brackets and tabs, mm.
 const RIM_MM: f64 = 0.6;
@@ -363,6 +515,43 @@ impl Scene {
                 -15.0,
             ),
         ];
+        let mut scene = Self {
+            items,
+            ..Self::new()
+        };
+        scene.draw();
+        scene
+    }
+
+    /// The practice camera over printed labels, nine of them turned every way: QR codes (one
+    /// small, one with a blot), Data Matrix (one scratched), Code 128, EAN-13, UPC-A and
+    /// Code 39. To practise reading codes.
+    pub fn codes() -> Self {
+        let turns = [20.0, -35.0, 70.0, 8.0, 110.0, -150.0, 183.0, 60.0, -100.0];
+        let places = [
+            (-62.0, 45.0),
+            (0.0, 45.0),
+            (62.0, 45.0),
+            (0.0, 0.0),
+            (-62.0, 0.0),
+            (62.0, 0.0),
+            (0.0, -45.0),
+            (-62.0, -45.0),
+            (62.0, -45.0),
+        ];
+        let items = printed_codes()
+            .iter()
+            .enumerate()
+            .map(|(n, code)| SceneItem {
+                kind: code.text,
+                shape: Shape::Label(n as u8),
+                x: places[n].0,
+                y: places[n].1,
+                angle: turns[n],
+                color: PAPER,
+                touching: false,
+            })
+            .collect();
         let mut scene = Self {
             items,
             ..Self::new()
