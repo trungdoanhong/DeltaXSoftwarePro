@@ -616,6 +616,26 @@ pub(crate) struct RunAndWaitArgs {
     pub output_lines: Option<u32>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DryRunArgs {
+    /// GScript text to try, not saved.
+    pub source: Option<String>,
+    /// Or: id of a saved program to try, e.g. "pick-place".
+    pub program: Option<String>,
+    /// Device for lines without a device prefix, as for a real run. Default: the program's
+    /// device, else the project's first robot.
+    pub device: Option<String>,
+    /// Stop the run after this much simulated time (seconds). Default 300, at most 3600.
+    pub max_seconds: Option<f64>,
+    /// Leave out to start each robot as the real one is: homed and where it stands if the real
+    /// one is homed, else not homed. true: every robot starts homed, at home. false: none is
+    /// homed.
+    pub homed: Option<bool>,
+    /// Also return each robot's path: up to 300 points (time in ms, x, y, z, tool on).
+    pub path: Option<bool>,
+}
+
 // ───────────────────────────── variables ─────────────────────────────
 
 #[derive(Debug, Deserialize, JsonSchema)]

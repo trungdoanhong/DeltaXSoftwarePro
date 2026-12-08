@@ -90,6 +90,11 @@ async fn ai_drives_a_simulated_robot_only_as_far_as_the_operator_allows() {
     ] {
         call(&client, tool, args).await;
     }
+    // A dry run changes nothing in the app: it needs no permission.
+    let tried = call(&client, "dry_run", json!({"source": "#A = 1 + 2\n"})).await;
+    assert_eq!(tried["verdict"], "completed", "{tried}");
+    assert_eq!(tried["variables"][0]["name"], "A", "{tried}");
+    assert_eq!(tried["variables"][0]["after"]["value"], 3.0, "{tried}");
     let refused = call_err(&client, "start_demo", json!({}), "controlDisabled").await;
     assert!(refused.contains("Settings → AI control"), "{refused}");
     call_err(
@@ -137,6 +142,36 @@ async fn ai_drives_a_simulated_robot_only_as_far_as_the_operator_allows() {
     )
     .await;
     assert!((jogged["device"]["position"]["z"].as_f64().unwrap() + 365.0).abs() < 0.01);
+    // The twin starts where the robot stands, and the robot stays there.
+    let tried = call(
+        &client,
+        "dry_run",
+        json!({"source": "G01 X30 Y0 Z-370 F100\nM03 D4\nM05\n", "path": true}),
+    )
+    .await;
+    assert_eq!(tried["verdict"], "completed", "{tried}");
+    let travel = &tried["devices"][0]["robot"];
+    assert!(
+        (travel["start"]["x"].as_f64().unwrap() - 10.0).abs() < 0.05,
+        "{tried}"
+    );
+    assert!(
+        (travel["end"]["x"].as_f64().unwrap() - 30.0).abs() < 0.05,
+        "{tried}"
+    );
+    assert_eq!(travel["toolOn"], 1, "{tried}");
+    assert!(travel["path"].as_array().unwrap().len() > 2, "{tried}");
+    let here = call(&client, "get_device", json!({"device": robot})).await;
+    assert!(
+        (here["state"]["robot"]["position"]["x"]
+            .as_f64()
+            .unwrap_or(f64::NAN)
+            - 10.0)
+            .abs()
+            < 0.01
+            || (here["position"]["x"].as_f64().unwrap_or(f64::NAN) - 10.0).abs() < 0.01,
+        "{here}"
+    );
     call_err(
         &client,
         "move_to",

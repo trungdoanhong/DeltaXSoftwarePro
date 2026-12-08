@@ -21,6 +21,7 @@ use crate::render::{
     output_json, position_text, program_json, short, tag, var_from_json, var_json, var_text,
     worker_json, worker_line, Keep, HARD_LIMIT_BYTES, MAX_OUTPUT_BYTES,
 };
+use deltax_core::dry_run::{DryRunReport, DryRunRequest, DryRunVerdict};
 use deltax_core::{
     now_ms, ActionOutcome, CommandOrigin, CommandRecord, ConnectionState, CoreEvent, DeviceAction,
     DeviceInfo, DeviceKind, Engine, Error, ErrorCode, HomeState, LinkConfig, LogQuery, McpActivity,
@@ -55,7 +56,7 @@ Workflow
 2. Read-only tools always work. Tools that change a device, a program, a variable or the project (and every tool that makes the app talk to a device) need \"Allow AI control\", which only the operator can turn on, in the app under Settings → AI control; without it they fail with controlDisabled. stop_all and stop_device always work.
 3. Connect: list_ports, then quick_connect (or connect_device for a device the project already has). start_demo adds and connects a simulated device.
 4. A robot must be homed before it moves (notHomed): call home. Then jog / move_to (millimetres, mm/s), or send_command for one raw firmware line. Each call waits for the device and returns its replies. read_log pages through everything sent and received (pass its nextAfterSeq back to read only what is new).
-5. Programs: gscript_reference teaches the language and a device's commands; gscript_validate checks a text before it runs; create_program / save_program store it; run_program_and_wait (or run_program + wait_for_program) runs it and returns the verdict with the program's output. While a program runs the cell is in Auto and manual motion is refused (cellAuto).
+5. Programs: gscript_reference teaches the language and a device's commands; gscript_validate checks a text before it runs; create_program / save_program store it; dry_run plays a text or a saved program on a simulated twin of the cell (it moves nothing and needs no permission: use it before every real run, and change the program until it does what was asked); run_program_and_wait (or run_program + wait_for_program) runs it and returns the verdict with the program's output. While a program runs the cell is in Auto and manual motion is refused (cellAuto).
 
 Safety rules
 - After any stop (stop_all, stop_device, the operator's Stop button) a robot is \"stopped\": it takes only questions until it is homed again. Commands sent meanwhile fail at once with stopped: do not retry them. home is a normal control tool: you may call it to continue once the user wants the robot to move again (or the operator presses Home in the app). Nothing else clears a stop.
@@ -89,6 +90,7 @@ const READ_TOOLS: &[&str] = &[
     "get_cell",
     "gscript_validate",
     "gscript_reference",
+    "dry_run",
     "list_programs",
     "get_program",
     "wait_for_program",
@@ -2217,6 +2219,36 @@ impl DeltaXMcp {
     }
 
     #[tool(
+        description = "Try a GScript text (source) or a saved program (program) on a simulated twin of the cell, without moving anything: a copy of the project in which every robot, conveyor, encoder, slider and I/O module the simulators can play is a simulator, homed and where the real one stands when the real one is homed (see homed). Its clock runs as fast as the computer allows: minutes of a program take a moment, and the report gives the cycle time. Returns how it ended (completed, failed, faulted, invalid, timeLimit, tooSlow) with the error and its line, the simulated time, each robot's travel (start, end, the box the tool stayed in, distance, how often the tool came on on a Delta X 2 or 3, time moving, and its path when asked), the lines each device was sent, the errors devices answered, what the program printed and the variables it changed. The app, its project and its devices are left as they were. Not played: real cameras and external detectors (practice cameras and picture files are), the PLC door, the emergency-stop signal, devices without a simulator, and collisions with anything in the cell: check heights against the cell yourself. One dry run at a time.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn dry_run(&self, Parameters(p): Parameters<DryRunArgs>) -> CallToolResult {
+        let label = match &p.program {
+            Some(program) => format!("dry_run {}", program.trim()),
+            None => "dry_run".to_string(),
+        };
+        self.run("dry_run", label, async {
+            let device = match &p.device {
+                Some(device) => Some(self.device(device)?.config.id),
+                None => None,
+            };
+            let report = self
+                .engine
+                .dry_run(DryRunRequest {
+                    program: p.program.map(|id| id.trim().to_string()),
+                    source: p.source,
+                    device,
+                    max_seconds: p.max_seconds,
+                    homed: p.homed,
+                    path: p.path.unwrap_or(false),
+                })
+                .await?;
+            ok(dry_run_summary(&report), dry_run_json(&report))
+        })
+        .await
+    }
+
+    #[tool(
         description = "Wait until a program's run ends, or until timeout_ms passes, and return the verdict: final state (completed, failed, faulted, stopped), the line it ended on, the error, and the last lines the program printed. A program that failed is reported as a tool error with the same details. It only watches: the program keeps running when the wait times out.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -2384,6 +2416,90 @@ impl DeltaXMcp {
         })
         .await
     }
+}
+
+/// The first line of a dry run's result.
+fn dry_run_summary(report: &DryRunReport) -> String {
+    let seconds = |ms: u64| format!("{:.2} s", ms as f64 / 1000.0);
+    let on_line = |line: Option<u32>| line.map(|l| format!(" on line {l}")).unwrap_or_default();
+    let error = report
+        .error
+        .as_ref()
+        .map(|e| format!(": {}", e.message))
+        .unwrap_or_default();
+    let mut text = match report.verdict {
+        DryRunVerdict::Completed => {
+            let robots: Vec<String> = report
+                .devices
+                .iter()
+                .filter_map(|d| {
+                    d.robot.as_ref().map(|r| {
+                        let tool = r
+                            .tool_on
+                            .map(|n| format!(", tool on {n}×"))
+                            .unwrap_or_default();
+                        format!("{} travelled {} mm{tool}", d.id, num(r.travel_mm))
+                    })
+                })
+                .collect();
+            let mut text = format!(
+                "Dry run completed in {} simulated ({} real)",
+                seconds(report.simulated_ms),
+                seconds(report.real_ms)
+            );
+            if !robots.is_empty() {
+                text.push_str(&format!(". {}", robots.join("; ")));
+            }
+            text
+        }
+        DryRunVerdict::Failed | DryRunVerdict::Faulted => format!(
+            "Dry run {}{} after {} simulated{error}",
+            if report.verdict == DryRunVerdict::Faulted {
+                "faulted"
+            } else {
+                "failed"
+            },
+            on_line(report.error.as_ref().and_then(|e| e.line).or(report.line)),
+            seconds(report.simulated_ms)
+        ),
+        DryRunVerdict::Invalid => format!(
+            "Dry run: NOT valid, it did not run{}{error} (gscript_validate lists every problem)",
+            on_line(report.error.as_ref().and_then(|e| e.line))
+        ),
+        DryRunVerdict::TimeLimit => format!(
+            "Dry run stopped at the time allowed, {} simulated{}: the program did not end (a wait for something that never comes, or a loop without end)",
+            seconds(report.simulated_ms),
+            on_line(report.line)
+        ),
+        DryRunVerdict::TooSlow => format!(
+            "Dry run stopped after a minute of real time, {} simulated{}",
+            seconds(report.simulated_ms),
+            on_line(report.line)
+        ),
+    };
+    if !report.notes.is_empty() {
+        text.push_str(&format!(
+            ". {} note(s) on what the twin does not play",
+            report.notes.len()
+        ));
+    }
+    text
+}
+
+/// A dry run's report, its printed lines kept within the budget.
+fn dry_run_json(report: &DryRunReport) -> Value {
+    let mut data = compact(report);
+    let output = budget(
+        report.output.iter().map(compact).collect(),
+        MAX_OUTPUT_BYTES / 4,
+        Keep::Tail,
+    );
+    if output.truncated() {
+        data["output"] = json!(output.items);
+        data["outputOmitted"] = json!(report.output_omitted + output.omitted);
+        data["truncated"] = json!(true);
+    }
+    data
 }
 
 #[tool_handler(router = self.tool_router)]

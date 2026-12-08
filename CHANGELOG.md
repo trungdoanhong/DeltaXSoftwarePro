@@ -9,6 +9,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **AI: dry runs.** An AI assistant connected to the app can try a program before anyone
+  runs it (the MCP tool `dry_run`): the program is played on a simulated copy of the cell,
+  robots homed where the real ones stand, much faster than real time. It answers how the
+  run ended and on which line, the cycle time, where each robot went, how often its tool
+  came on, what the program printed and the variables it changed. Nothing in the app
+  changes and no robot moves, so it works without "Allow AI control". Real cameras, the
+  PLC and collisions with the cell are not part of it. Tried on the simulator only.
+
 - **Vision: `detect` and HDR on a camera fired by a sensor.** On a belt job whose camera a
   sensor fires, `detect` now takes the newest picture the sensor fired since its last call
   (waiting for the next when none came), so a program looping on `detect` gets one picture

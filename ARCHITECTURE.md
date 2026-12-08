@@ -171,6 +171,33 @@ absolute mode and the cautious motion setup are part of Home.
 - Not done: the app does not stop the cell when the PLC disconnects (the PLC can watch the
   heartbeat register), and STOP does not change the outputs of an I/O module.
 
+## Dry runs
+
+`Engine::dry_run` (`deltax-core/src/dry_run.rs`, the MCP tool `dry_run`) plays a saved
+program or a text on a **twin** of the cell and reports how it went; nothing of the app
+changes, so it is a read tool and needs no "Allow AI control".
+
+- The twin is a second `Engine` (`Engine::build` without the port watcher) on a thread of its
+  own, on a current-thread tokio runtime whose clock is **paused**: the simulators, the
+  program's waits and the practice cameras all use that clock, so a minute of program takes a
+  moment and the simulated time is the cycle time. A minute of real time stops it (`tooSlow`).
+- It opens a copy of the project folder in a scratch folder (hidden files left out: the
+  production journal, failed-part pictures, the trash), removed afterwards. The project is
+  flushed first.
+- Its `LinkOpener` opens only simulators: every device whose profile a simulator plays (or
+  the simulated I/O module) is re-linked to one; others stay disconnected and a note says so.
+  A robot or slider the app has homed starts homed, a robot where the real one stands; the
+  request can ask for all homed or none.
+- `VisionService::keep_to_practice` refuses real cameras and external detectors in the twin;
+  practice cameras, virtual ones and picture files work. The line's buttons and
+  emergency-stop signal are cleared in the twin.
+- The robots are read from their simulators every 10 ms: start, end, the box the tool stayed
+  in, distance, time moving, an optional path; the X2/X3 simulators count tool switches
+  themselves (`toolSwitchedOn`), so a switch shorter than a sample counts. Device lines and
+  errors, the program's output and the changed variables come from the twin's bus and store.
+- Not played: collisions with anything in the cell, real cameras, the PLC door, devices
+  without a simulator. One dry run at a time (`busy`).
+
 ## Roles and the remote door
 
 - **Two roles**, `Role::{Operator, Engineer}`, decided by the core and mirrored by the UI

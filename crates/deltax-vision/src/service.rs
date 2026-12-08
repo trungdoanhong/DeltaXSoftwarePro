@@ -263,6 +263,9 @@ pub struct VisionService {
     external: external::Detectors,
     /// The detectors the app starts itself (`detector.start`), once allowed on this computer.
     launcher: crate::launch::Launcher,
+    /// Only cameras the app draws or reads from a file, no external detector: the service of
+    /// a dry run, which must not take a real camera from the app or start a program.
+    practice_only: std::sync::atomic::AtomicBool,
     #[cfg(feature = "camera")]
     cameras: crate::camera::Cameras,
     #[cfg(feature = "industrial")]
@@ -301,11 +304,33 @@ impl VisionService {
             virtual_cameras: Mutex::new(Vec::new()),
             external: external::Detectors::new(),
             launcher: crate::launch::Launcher::new(),
+            practice_only: std::sync::atomic::AtomicBool::new(false),
             #[cfg(feature = "camera")]
             cameras: crate::camera::Cameras::default(),
             #[cfg(feature = "industrial")]
             industrial: crate::industrial::Industrial::default(),
         }
+    }
+
+    /// From now on take pictures only with cameras the app draws (the practice cameras, the
+    /// virtual ones) or reads from a file, and ask no external detector: the service of a dry
+    /// run. Detectors it started are stopped.
+    pub fn keep_to_practice(&self) {
+        self.practice_only.store(true, Ordering::SeqCst);
+        self.launcher.stop_all();
+    }
+
+    /// True for a camera a dry run may use: one the app draws or a picture file.
+    pub fn is_simulated_camera(&self, camera: &str) -> bool {
+        is_practice_camera(camera)
+            || camera == SIM_BIN_CAMERA
+            || camera.starts_with("file:")
+            || camera.starts_with("depth:")
+            || self.virtual_camera(camera).is_some()
+    }
+
+    fn practice_only(&self) -> bool {
+        self.practice_only.load(Ordering::SeqCst)
     }
 
     /// Add a camera drawn by a virtual cell (or replace the one with this id). Its pictures
@@ -487,6 +512,9 @@ impl VisionService {
     /// Start the allowed detectors of the open project's jobs that do not run, stop those
     /// whose job is gone or changed.
     fn launch_detectors(&self) {
+        if self.practice_only() {
+            return;
+        }
         let (dir, jobs) = {
             let inner = self.inner.lock();
             (inner.dir.clone(), inner.stored.jobs.clone())
@@ -2612,6 +2640,12 @@ impl VisionService {
                     job.name
                 ))
             })?;
+        if self.practice_only() && !self.is_simulated_camera(&camera) {
+            return Err(Error::unsupported(format!(
+                "A dry run takes no pictures with a real camera: vision job \"{}\" uses {camera}. Try it with a practice camera or a picture file.",
+                job.name
+            )));
+        }
         // A camera that waits for its input line shows the newest picture the line fired:
         // asking for one now would set it running free under the program that follows it.
         #[cfg(feature = "industrial")]
@@ -2973,6 +3007,12 @@ impl VisionService {
         detector: &ExternalDetector,
         _for_program: bool,
     ) -> Result<(Vec<FoundPart>, Vec<IgnoredObject>)> {
+        if self.practice_only() {
+            return Err(Error::unsupported(format!(
+                "A dry run asks no external detector: vision job \"{}\" uses one.",
+                job.name
+            )));
+        }
         let (window, picture) = detector_picture(&shot.frame, job, detector)?;
         let jpeg = &picture.jpeg;
         let request = external::Request {

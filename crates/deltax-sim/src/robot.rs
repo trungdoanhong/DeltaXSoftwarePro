@@ -353,6 +353,9 @@ struct Counters {
     queue_overflows: u64,
     overlong_lines: u64,
     lines_lost_while_booting: u64,
+    /// Times a command switched the end effector on (an on and off between two looks at
+    /// the snapshot is counted too).
+    tool_switched_on: u64,
 }
 
 pub(crate) struct Robot {
@@ -722,9 +725,13 @@ impl Robot {
                 break;
             };
             self.counters.commands_executed += 1;
+            let was_on = self.tool_on;
             match self.model {
                 Model::X3 => self.execute_x3(t, &cmd, out),
                 Model::X2 => self.execute_x2(t, &cmd, out),
+            }
+            if self.tool_on && !was_on {
+                self.counters.tool_switched_on += 1;
             }
         }
     }
@@ -987,6 +994,7 @@ impl Device for Robot {
                 "queueOverflows": self.counters.queue_overflows,
                 "overlongLines": self.counters.overlong_lines,
                 "linesLostWhileBooting": self.counters.lines_lost_while_booting,
+                "toolSwitchedOn": self.counters.tool_switched_on,
             },
         })
     }
