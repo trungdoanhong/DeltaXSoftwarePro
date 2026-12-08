@@ -68,6 +68,23 @@
 .acc-code-input[aria-invalid="true"] {
   border-color: var(--danger);
 }
+.acc-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--gap-sm);
+  margin-top: var(--gap-xs);
+}
+.acc-pad-key {
+  height: 52px;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  touch-action: manipulation; /* no double-tap zoom while typing fast */
+}
+.acc-pad-key.acc-pad-edit {
+  font-family: inherit;
+  font-size: var(--font-size-lg);
+  color: var(--text-2);
+}
 .acc-name {
   display: flex;
   align-items: center;

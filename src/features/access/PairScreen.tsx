@@ -2,12 +2,13 @@
 // Nothing of the cell is reachable before.
 // OWNER: ui-access.
 import { useEffect, useState } from "react";
-import { IconDeviceMobile, IconRobot } from "@tabler/icons-react";
+import { IconBackspace, IconDeviceMobile, IconRobot } from "@tabler/icons-react";
 import { remoteSession } from "../../api";
 import { hasCode, toApiError } from "../../api/errors";
 import { setLanguage, t } from "../../i18n";
 import { ui } from "../../store/ui";
 import { access } from "./accessStore";
+import { CODE_DIGITS, pressPadKey, type PadKey } from "./model";
 import { startPaired } from "./start";
 import "./access.css";
 
@@ -22,6 +23,34 @@ export function guessDeviceName(userAgent: string): string {
   return "Browser";
 }
 
+const PAD_ROWS: PadKey[][] = [
+  ["1", "2", "3"],
+  ["4", "5", "6"],
+  ["7", "8", "9"],
+  ["clear", "0", "back"],
+];
+
+/** A touch screen with no keyboard of its own (an operator panel, a tablet) types with the pad. */
+function NumberPad({ disabled, onKey }: { disabled: boolean; onKey: (key: PadKey) => void }) {
+  return (
+    <div className="acc-pad" role="group" aria-label={t("access.pair.keypad")}>
+      {PAD_ROWS.flat().map((key) => (
+        <button
+          key={key}
+          type="button"
+          className={`btn acc-pad-key${key === "clear" || key === "back" ? " acc-pad-edit" : ""}`}
+          disabled={disabled}
+          aria-label={key === "back" ? t("access.pair.back") : undefined}
+          title={key === "back" ? t("access.pair.back") : undefined}
+          onClick={() => onKey(key)}
+        >
+          {key === "back" ? <IconBackspace size={22} aria-hidden /> : key === "clear" ? t("access.pair.clear") : key}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function PairScreen() {
   const [code, setCode] = useState("");
   const [name, setName] = useState(() => guessDeviceName(navigator.userAgent));
@@ -34,8 +63,11 @@ export function PairScreen() {
     setReady(true);
   }, []);
 
+  // A phone's own keyboard would cover the pad: the code field takes focus only with a mouse.
+  const [focusCode] = useState(() => !window.matchMedia?.("(pointer: coarse)").matches);
+
   const pair = async () => {
-    if (busy || code.length !== 6 || !remoteSession) return;
+    if (busy || code.length !== CODE_DIGITS || !remoteSession) return;
     setBusy(true);
     setError(null);
     try {
@@ -74,15 +106,22 @@ export function PairScreen() {
           className="acc-code-input"
           inputMode="numeric"
           autoComplete="one-time-code"
-          autoFocus
-          maxLength={6}
+          autoFocus={focusCode}
+          maxLength={CODE_DIGITS}
           placeholder="000000"
           value={code}
           disabled={busy}
           aria-invalid={error !== null}
           aria-describedby={error ? "acc-pair-error" : undefined}
           onChange={(e) => {
-            setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+            setCode(e.target.value.replace(/\D/g, "").slice(0, CODE_DIGITS));
+            setError(null);
+          }}
+        />
+        <NumberPad
+          disabled={busy}
+          onKey={(key) => {
+            setCode((now) => pressPadKey(now, key));
             setError(null);
           }}
         />
@@ -106,7 +145,7 @@ export function PairScreen() {
             onChange={(e) => setName(e.target.value)}
           />
         </div>
-        <button type="submit" className="btn primary acc-pair-go" disabled={busy || code.length !== 6}>
+        <button type="submit" className="btn primary acc-pair-go" disabled={busy || code.length !== CODE_DIGITS}>
           {t(busy ? "access.pair.pairing" : "access.pair.go")}
         </button>
         <p className="acc-pair-hint">{t("access.pair.hint")}</p>

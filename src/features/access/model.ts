@@ -18,6 +18,19 @@ export function codeInGroups(code: string): string {
   return code.replace(/(\d{3})(?=\d)/g, "$1 ");
 }
 
+/** Digits in a pairing code. */
+export const CODE_DIGITS = 6;
+
+/** A key of the pairing screen's own number pad: a digit, the last digit off, or all off. */
+export type PadKey = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "back" | "clear";
+
+/** The code after a key of the number pad: a seventh digit is not taken. */
+export function pressPadKey(code: string, key: PadKey): string {
+  if (key === "back") return code.slice(0, -1);
+  if (key === "clear") return "";
+  return code.length < CODE_DIGITS ? code + key : code;
+}
+
 /** What is left of a pairing code: "4:07". */
 export function timeLeft(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));

@@ -9,6 +9,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **A number pad on the pairing screen.** A browser at the remote door types its pairing
+  code with on-screen number keys, so a touch panel with no keyboard (a board computer's
+  touchscreen, a tablet) can pair. On a touch screen the code field no longer takes focus
+  first, so a phone's own keyboard does not cover the pad. Tried in the mock interface only.
+
 - **Vision: `detect` and HDR on a camera fired by a sensor.** On a belt job whose camera a
   sensor fires, `detect` now takes the newest picture the sensor fired since its last call
   (waiting for the next when none came), so a program looping on `detect` gets one picture
