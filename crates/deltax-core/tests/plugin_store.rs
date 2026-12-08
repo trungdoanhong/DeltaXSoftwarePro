@@ -52,10 +52,11 @@ async fn a_plugin_from_the_store_and_a_withdrawn_one() {
     let engine = engine(dir.path()).await;
     let mut events = engine.subscribe();
 
-    // This build's own store: no key yet, so it says it is not set up and reads nothing.
+    // This build's own store, not read yet: nothing is fetched until asked.
     let view = engine.plugin_store(false).await.unwrap();
-    assert!(!view.configured);
+    assert!(view.configured);
     assert!(view.plugins.is_empty());
+    assert_eq!(view.checked_at, None);
 
     engine.set_plugin_store(store(&fixtures().join("store-old")));
     let view = engine.plugin_store(true).await.unwrap();

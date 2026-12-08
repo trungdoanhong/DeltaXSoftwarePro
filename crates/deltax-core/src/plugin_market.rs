@@ -27,8 +27,9 @@ pub const STORE_URL: &str =
     "https://raw.githubusercontent.com/trungdoanhong/DeltaXSoftwarePro/main/store/";
 
 /// The store's public key, base64, as `npx tauri signer generate` writes it to the `.pub`
-/// file. Empty until the store's key exists: the store then says it is not set up.
-pub const STORE_PUBLIC_KEY: &str = "";
+/// file (`~/.tauri/deltax-store.key.pub`, key id 80834227D935FAF1). Empty would mean the
+/// store is not set up.
+pub const STORE_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwODM0MjI3RDkzNUZBRjEKUldUeCtqWFpKMEtEZ0hlbzBHZ3VnMnpyV1FNcGs5MW9nRTZHZnlGSmNzUHBqQURXQ1Z2UnFqc1cK";
 
 const INDEX_FILE: &str = "index.json";
 const SIGNATURE_FILE: &str = "index.json.sig";
