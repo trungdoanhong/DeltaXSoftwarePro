@@ -76,6 +76,9 @@ pub enum CoreEvent {
     /// The line connection changed (the PLC door, a button, the emergency stop, a command
     /// from one of them): ask for `line_status` again.
     Line {},
+    /// The product chosen changed (the operator, a PLC, a program): ask for
+    /// `operator_setup` again.
+    Operator {},
 }
 
 /// Cheap-to-clone broadcast bus. Slow subscribers lag (and are told how many events they

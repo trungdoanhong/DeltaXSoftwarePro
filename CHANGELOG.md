@@ -9,6 +9,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Product changeover.** In the operator setup each product names the Vision jobs its
+  programs use: a program asks for `detect("Parts camera")` and gets the chosen product's
+  job, so changing the product changes what the camera looks for without editing the
+  program. The product changes by the operator, by a PLC (its number), or by a program that
+  read a code on the part or the tray (`selectProduct`, with the codes set per product).
+  While the cell runs it changes only to a product with the same programs, and the
+  Production panel starts a new run for it. Not yet tried on a real cell.
+
 - **Vision: tilted parts in a bin, and real 3D cameras.** The top of each part in a bin is
   measured as a plane, so a part leaning on another is found with its true size and gives
   **Tilt** and **Lean** (the way its top faces). **Tilt at most**, in the Tool settings,

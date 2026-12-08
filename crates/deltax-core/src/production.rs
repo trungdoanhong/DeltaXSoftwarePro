@@ -515,6 +515,39 @@ impl ProductionStore {
         run
     }
 
+    /// The product changed while run `id` ran: it ends as a changeover, and a run of
+    /// `product` (id and name) goes on with the same programs, from the same door.
+    /// `baseline` is the count variable's value now. The new run's id, if `id` was running.
+    pub fn changeover(
+        &self,
+        now: u64,
+        id: u64,
+        product: (String, String),
+        baseline: Option<f64>,
+    ) -> Option<u64> {
+        let (programs, door) = {
+            let mut inner = self.inner.lock();
+            let index = inner.run_index(id)?;
+            let live = inner.runs[index].live.take()?;
+            inner.active.retain(|&i| i != index);
+            let at = now.max(inner.runs[index].started_at);
+            inner.record(
+                Entry::RunEnded {
+                    at,
+                    run: id,
+                    end: RunEnd::Changeover,
+                    by: None,
+                    count: live.counting.then_some(live.count),
+                    message: None,
+                },
+                true,
+            );
+            let run = &inner.runs[index];
+            (run.programs.clone(), run.door)
+        };
+        Some(self.begin_run(now, Some(product), programs, door, baseline))
+    }
+
     /// The runs still running, each with its programs.
     pub fn active(&self) -> Vec<(u64, Vec<ProgramId>)> {
         let inner = self.inner.lock();
@@ -1074,6 +1107,7 @@ fn runs_csv(report: &ProductionReport, now: u64, offset: i32) -> String {
                 Some(RunEnd::Failed) => "script error",
                 Some(RunEnd::Fault) => "fault",
                 Some(RunEnd::Interrupted) => "interrupted",
+                Some(RunEnd::Changeover) => "changeover",
             }
             .to_string(),
             door_name(run.door).to_string(),

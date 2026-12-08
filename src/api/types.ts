@@ -797,6 +797,16 @@ export interface OperatorProduct {
   id: string;
   name: string;
   programs: ProgramId[];
+  /** What a code on the part or the tray, or a PLC, gives for this product (`selectProduct`); empty: none. */
+  code: string;
+  /** The Vision job each role names for this product: `detect("Top camera")` gets the chosen product's job. */
+  jobs: ProductJob[];
+}
+
+/** A role the programs ask for, and the Vision job (its id) it is for one product. */
+export interface ProductJob {
+  role: string;
+  job: string;
 }
 
 export interface OperatorValue {
@@ -822,7 +832,7 @@ export type Door = "operator" | "app" | "ai" | "remote" | "system" | "plc" | "bu
 
 /** How a run ended. `halted`: STOP; `failed`: a script error; `interrupted`: the project
  * or the app was closed while it ran. */
-export type RunEnd = "finished" | "stopped" | "halted" | "failed" | "fault" | "interrupted";
+export type RunEnd = "finished" | "stopped" | "halted" | "failed" | "fault" | "interrupted" | "changeover";
 
 /** What the project counts and when its shifts start (`production.json`). */
 export interface ProductionSetup {
@@ -1809,6 +1819,8 @@ export type CoreEvent =
   /** The production journal changed: ask for the report again. */
   | { kind: "production" }
   /** The PLC door, a button or the emergency stop changed: ask for the line status again. */
-  | { kind: "line" };
+  | { kind: "line" }
+  /** The product chosen changed (the operator, a PLC, a program): ask for the operator setup again. */
+  | { kind: "operator" };
 
 export * from "./pluginTypes";

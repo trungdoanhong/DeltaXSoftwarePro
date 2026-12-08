@@ -144,6 +144,7 @@ const END_KEYS: Record<RunEnd | "running", string> = {
   failed: "production.end.failed",
   fault: "production.end.fault",
   interrupted: "production.end.interrupted",
+  changeover: "production.end.changeover",
 };
 
 /** Colour tone of that ending. */
@@ -155,6 +156,7 @@ export function endTone(end: RunEnd | null): "run" | "ok" | "idle" | "warn" | "b
       return "ok";
     case "stopped":
     case "interrupted":
+    case "changeover":
       return "idle";
     case "halted":
       return "warn";

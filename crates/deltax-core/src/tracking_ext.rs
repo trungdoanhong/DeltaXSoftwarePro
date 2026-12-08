@@ -361,6 +361,7 @@ impl VisionExtension {
                 })
             }
             Some(VarValue::Text(name)) if !name.trim().is_empty() => {
+                let name = self.job_named(name)?;
                 let name = name.trim();
                 let job = jobs
                     .iter()

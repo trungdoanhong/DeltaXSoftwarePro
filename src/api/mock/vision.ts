@@ -129,6 +129,11 @@ function store(): Store {
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/** The vision job with this id, if the project has it. */
+export function mockJobById(id: string): VisionJob | undefined {
+  return store().jobs.find((j) => j.id === id);
+}
+
 function jobOf(job: string): VisionJob {
   const jobs = store().jobs;
   const wanted = job.trim().toLowerCase();

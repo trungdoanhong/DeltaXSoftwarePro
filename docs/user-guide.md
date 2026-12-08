@@ -1484,7 +1484,12 @@ values the engineer chose. Everything else (panels, programs, settings) stays ou
 - **Heading**: the name shown at the top; empty uses the project's name.
 - **Products**: what the cell can make. Each product starts its programs in the order you
   give. The operator picks the product before pressing Run. Without products, Run starts the
-  programs of *Run project*.
+  programs of *Run project*. A product may have a **code**: what a code printed on the part
+  or the tray says for it.
+- **Vision jobs by product**: a name your programs use in place of a Vision job, for example
+  `detect("Parts camera", "Parts")`, and for each product the job it means. Changing the
+  product then changes what the camera looks for, with the same program. Every product
+  names a job for each such name.
 - **Values to show**: variables your programs update, such as a counter (`#Count`). The
   operator only reads them.
 - **Values the operator may change**: number variables, each with a minimum, a maximum and
@@ -1493,6 +1498,22 @@ values the engineer chose. Everything else (panels, programs, settings) stays ou
 - **Camera**: the picture of a vision job, with the parts it finds.
 - **Open the operator screen when the app starts with this project**: for a cell that should
   come up ready to run after power-on.
+
+**Changing the product.** The operator chooses it on the screen while the cell is stopped; a
+PLC writes its number
+(section 12); a program that read a code calls `selectProduct` with the code's text:
+
+```
+detect("Tray code", "Codes")
+readDetection("Codes", 0, "C")
+selectProduct(#VisionItems.C.Text)     ; the product with this code (or name, or number)
+detect("Parts camera", "Parts")        ; the new product's job
+```
+
+While the cell runs, the product can change only to one that runs the same programs: the
+programs go on, and the Production panel ends the run (*Product changed*) and starts one of
+the new product. A product with other programs waits until the cell is stopped. A code no
+product has stops the program with the code in its message.
 
 Leaving the operator screen asks for the **engineer password** when one is set (Settings →
 Access, section 16). A project made with an earlier version may still have a PIN: it is
@@ -1712,7 +1733,7 @@ A command is given when its coil goes from 0 to 1. All addresses start at 0.
 | | 3 | A robot must be homed first |
 | | 4 | The emergency stop is pressed or cannot be read |
 | | 16–31 | Free bits written by programs: `#PLC.Out0` … `#PLC.Out15` |
-| Holding register (PLC writes) | 0 | Product for the next Run, counted from 1 in the order of the operator screen |
+| Holding register (PLC writes) | 0 | Product, counted from 1 in the order of the operator screen (while the cell runs, only one with the same programs) |
 | | 16–31 | Free words for programs: `#PLC.InWord0` … `#PLC.InWord15` |
 | Input register (PLC reads) | 0 | State: 0 not ready, 1 ready, 2 running, 3 fault |
 | | 1–2 | Parts made (the count of the Production panel), 32 bits, high word first |

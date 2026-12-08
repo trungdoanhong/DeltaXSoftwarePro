@@ -159,6 +159,15 @@ absolute mode and the cautious motion setup are part of Home.
 - **The emergency-stop signal** raises a cell fault (`ErrorCode::EmergencyStop`) when it
   reads pressed, and when it cannot be read while the cell runs; `run_program` and
   `cell_reset_fault` refuse while it is active. It is a software stop.
+- **Products and their Vision jobs** (`operator.json`, `deltax-core/src/operator.rs`): each
+  `OperatorProduct` names a job for every role (`ProductJob`; every product names one for each
+  role, checked on save). `VisionExtension::job_named` turns a role a program asks for
+  (`detect`, the tracking commands) into the chosen product's job, so a program never names a
+  product's job. `Engine::select_product` is the one way to change the product, for every
+  door (operator, PLC register, the program command `selectProduct` by name, code or number):
+  while the cell runs only to a product with the same programs, and then the journal ends the
+  run as `RunEnd::Changeover` and starts the new product's (`ProductionStore::changeover`).
+  `CoreEvent::Operator` tells the UI.
 - Not done: the app does not stop the cell when the PLC disconnects (the PLC can watch the
   heartbeat register), and STOP does not change the outputs of an I/O module.
 

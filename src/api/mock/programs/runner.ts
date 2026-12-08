@@ -48,6 +48,8 @@ export interface RunnerHost {
   /** Take a picture with a vision job; reject with `{ code, message }` like the API does. */
   /** A picture of a vision job; on a belt also when it was taken (s) and the belt velocity. */
   detect?(job: string, list?: string | null): Promise<Detection & { time?: number; belt?: [number, number] | null }>;
+  /** Choose the product by its name, code or number; reject like the API does. */
+  selectProduct?(key: string | number): Promise<void>;
 }
 
 export interface RunnerOptions {
@@ -795,6 +797,19 @@ export class ToyRunner {
         const value: Record<string, VarValue> = row?.type === "map" ? { ...row.value, Found: num(1) } : { Found: num(0) };
         value.Index = num(index);
         this.host.setVar(`VisionItems.${item}`, { type: "map", value });
+        return;
+      }
+      case "selectproduct": {
+        if (!this.host.selectProduct) throw new ScriptError("GSR1402", `${name} is not available here.`);
+        const value = await this.eval(args[0] ?? "", frame);
+        const key = typeof value === "number" ? value : formatValue(value);
+        try {
+          await this.host.selectProduct(key);
+        } catch (e) {
+          const message = (e as { message?: string })?.message;
+          if (typeof message !== "string" || e instanceof ScriptError) throw e;
+          throw new ScriptError("GSR1002", `selectproduct failed: ${message}`);
+        }
         return;
       }
       case "logpart": {

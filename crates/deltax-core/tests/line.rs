@@ -474,6 +474,7 @@ async fn the_plc_chooses_the_product_and_homes_the_robots() {
                         id: String::new(),
                         name: p.name.clone(),
                         programs: vec![p.id.clone()],
+                        ..OperatorProduct::default()
                     })
                     .collect(),
                 ..OperatorSetup::default()

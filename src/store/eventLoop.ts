@@ -58,6 +58,7 @@ let lastLogSeq = 0;
 function onBatch(batch: CoreEvent[]) {
   applyEvents(batch);
   let projectChanged = false;
+  let operatorChanged = false;
   for (const e of batch) {
     if (e.kind === "log") {
       if (e.line.seq > lastLogSeq) {
@@ -67,10 +68,13 @@ function onBatch(batch: CoreEvent[]) {
     } else if (e.kind === "workerOutput") outputBuffer(e.output.program).push(e.output);
     else if (e.kind === "settings") applyAppearance(e.settings);
     else if (e.kind === "project") projectChanged = true;
+    else if (e.kind === "operator") operatorChanged = true;
   }
   flushBuffers();
   dispatchCoreEvents(batch);
   if (projectChanged) void loadProjectData().catch(ui.toastError);
+  // The product changed from elsewhere (a PLC, a program): the operator screen shows it.
+  else if (operatorChanged) void api.operatorSetup().then((operator) => useApp.setState({ operator }), ui.toastError);
 }
 
 export async function bootstrap() {

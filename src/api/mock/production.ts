@@ -134,6 +134,24 @@ export function noteRunStarted(product: { id: string; name: string } | null, pro
   save();
 }
 
+/** The product changed while the runs with one of `programs` ran: each ends as a changeover
+ * and a run of `product` goes on with the same programs, from the same door. */
+export function noteChangeover(programs: ProgramId[], product: { id: string; name: string }) {
+  for (const run of [...open().runs]) {
+    const state = live.get(run.id);
+    if (!state || !run.programs.some((p) => programs.includes(p))) continue;
+    const value = countNow();
+    if (value !== null) countChanged(value);
+    live.delete(run.id);
+    const at = Math.max(now(), run.startedAt);
+    if (state.counting) run.points.push([at, state.count]);
+    Object.assign(run, { endedAt: at, end: "changeover" satisfies RunEnd, endedBy: null, message: null });
+    noteRunStarted(product, run.programs, run.door);
+  }
+  save();
+  emit({ kind: "production" });
+}
+
 /** Someone asks to stop: the runs with one of `programs` (null: every run). */
 export function noteStop(programs: ProgramId[] | null, door: Door, halt: boolean) {
   for (const run of open().runs) {

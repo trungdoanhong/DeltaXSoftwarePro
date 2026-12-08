@@ -210,6 +210,10 @@ pub(crate) struct VisionExtension {
     pub production: Arc<crate::production::ProductionStore>,
     /// Pictures of failed parts written so far this session (to prune the folder now and then).
     pictures: std::sync::atomic::AtomicU64,
+    /// The products, and the Vision job each names for a role (`detect("Top camera")`).
+    operator: Arc<crate::operator::OperatorStore>,
+    /// The engine, for `selectProduct` (set once it exists).
+    engine: std::sync::OnceLock<std::sync::Weak<crate::Engine>>,
 }
 
 impl VisionExtension {
@@ -218,6 +222,7 @@ impl VisionExtension {
         devices: Arc<DeviceManager>,
         vars: Arc<dyn VarStore>,
         production: Arc<crate::production::ProductionStore>,
+        operator: Arc<crate::operator::OperatorStore>,
     ) -> Self {
         Self {
             vision,
@@ -227,12 +232,62 @@ impl VisionExtension {
             tracking: Mutex::new(crate::tracking_ext::Trackings::default()),
             production,
             pictures: std::sync::atomic::AtomicU64::new(0),
+            operator,
+            engine: std::sync::OnceLock::new(),
         }
+    }
+
+    pub(crate) fn set_engine(&self, engine: std::sync::Weak<crate::Engine>) {
+        let _ = self.engine.set(engine);
+    }
+
+    /// The Vision job a program means by `asked`: the job the product chosen now names for
+    /// that role, else the job of that name.
+    pub(crate) fn job_named(&self, asked: &str) -> Result<String> {
+        match self.operator.job_for(asked) {
+            None => Ok(asked.to_string()),
+            Some((id, product)) => self.vision.job(&id).map(|job| job.name).map_err(|_| {
+                Error::not_found(format!(
+                    "the Vision job “{product}” names for “{}”: it is no longer in the project",
+                    asked.trim()
+                ))
+            }),
+        }
+    }
+
+    /// `selectProduct(product)`: the product by its name, its code or its number (from 1, in
+    /// the order of the operator setup).
+    fn select_product(&self, args: &[VarValue]) -> Result<VarValue> {
+        let usage = "selectProduct needs a product: its name, its code or its number (from 1): selectProduct(#VisionItems.P.Text)";
+        let engine = self
+            .engine
+            .get()
+            .and_then(|e| e.upgrade())
+            .ok_or_else(|| Error::unsupported("products cannot be chosen here"))?;
+        let product = match args.first() {
+            Some(VarValue::Number(n)) if n.is_finite() && *n >= 1.0 && n.fract() == 0.0 => {
+                engine.product_number(*n as usize)?
+            }
+            value => {
+                let key = text(value).ok_or_else(|| Error::invalid(usage))?;
+                self.operator.product_for(&key).ok_or_else(|| {
+                    Error::invalid(format!("No product has the name or the code “{key}”."))
+                })?
+            }
+        };
+        engine.select_product(&product.id)?;
+        Ok(VarValue::Text(product.name))
     }
 }
 
 /// Names programs call, lower-case.
-const VISION_NAMES: [&str; 4] = ["detect", "readdetection", "waitforpart", "logpart"];
+const VISION_NAMES: [&str; 5] = [
+    "detect",
+    "readdetection",
+    "waitforpart",
+    "logpart",
+    "selectproduct",
+];
 
 /// The folder of the project where pictures of failed parts go, and how many it keeps.
 pub(crate) const FAILED_PICTURES: &str = ".failed-parts";
@@ -253,7 +308,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             name: "detect".into(),
             category: ReferenceCategory::Primitive,
             signature: "detect(\"job\", \"list\")".into(),
-            summary: "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order. A part whose kind is checked also has .Pass (1 passed, 0 failed), .Failed (the names of the checks it failed) and .Checks.<name> (each value measured); a printed code read has .Text (what it says) and .Code (QR, DataMatrix, Code128, EAN13, UPCA or Code39). Without \"list\" the job's own list name is used. On a job whose parts ride a conveyor, only parts no earlier picture listed are given, each with .Time (when the picture was taken) and .Belt (the belt velocity) for SYNC … AT.".into(),
+            summary: "Take a picture with a vision job and store the parts found, in robot coordinates, as #VisionLists.<list>: .Count, then .0.X, .0.Y, .0.A (angle; for a part found by its shape, its direction over a whole turn when it has one), .0.Type, .0.Label … for each part in pick order. A part whose kind is checked also has .Pass (1 passed, 0 failed), .Failed (the names of the checks it failed) and .Checks.<name> (each value measured); a printed code read has .Text (what it says) and .Code (QR, DataMatrix, Code128, EAN13, UPCA or Code39). Without \"list\" the job's own list name is used. \"job\" may be a role the products name (operator setup): the job of the product chosen now. On a job whose parts ride a conveyor, only parts no earlier picture listed are given, each with .Time (when the picture was taken) and .Belt (the belt velocity) for SYNC … AT.".into(),
             example: Some("detect(\"Practice\", \"Parts\")\n#n = #VisionLists.Parts.Count".into()),
             profile: None,
         },
@@ -279,6 +334,14 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             signature: "logPart(\"item\")".into(),
             summary: "Write part #VisionItems.<item> down in the production journal of the run: its kind, pass or fail and the checks it failed, the code's text, each value measured, where it was (and the picture of a failed part, when its job keeps them). Call it once for each part the program is done with. A program started from the editor is a test: nothing is written.".into(),
             example: Some("readDetection(\"Plates\", 0, \"P\")\nlogPart(\"P\")".into()),
+            profile: None,
+        },
+        ReferenceItem {
+            name: "selectProduct".into(),
+            category: ReferenceCategory::Primitive,
+            signature: "selectProduct(product)".into(),
+            summary: "Choose the product the cell makes: its name, its code (set in the operator setup) or its number (from 1). From then on a Vision job asked for by a role of the products (detect(\"Top camera\")) is the new product's. While the cell runs, only a product that runs the same programs can be chosen: the run ends as a changeover and the next one goes on.".into(),
+            example: Some("detect(\"Tray code\", \"Codes\")\nreadDetection(\"Codes\", 0, \"C\")\nIF #VisionItems.C.Found == 1\n  selectProduct(#VisionItems.C.Text)\nENDIF\ndetect(\"Parts camera\", \"Parts\")".into()),
             profile: None,
         },
     ]
@@ -633,6 +696,7 @@ impl VisionExtension {
         let job = text(args.first()).ok_or_else(|| {
             Error::invalid("detect needs the name of a vision job: detect(\"Job\", \"Parts\")")
         })?;
+        let job = self.job_named(&job)?;
         let asked_list = text(args.get(1));
         let (vision, tool) = (self.vision.clone(), sim_tool(&self.devices));
         let job_name = job.clone();
@@ -998,6 +1062,7 @@ impl VisionExtension {
             "readdetection" => self.read_detection(args),
             "waitforpart" => self.wait_for_part(args).await,
             "logpart" => self.log_part(program, args).await,
+            "selectproduct" => self.select_product(args),
             other if crate::tracking_ext::NAMES.contains(&other) => {
                 self.tracking_call(program, robot, other, args).await
             }

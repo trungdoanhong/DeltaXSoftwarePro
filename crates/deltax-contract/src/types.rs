@@ -1520,8 +1520,9 @@ pub struct OperatorSetup {
     pub has_pin: bool,
 }
 
-/// One thing the cell makes: the programs to start for it, in order, each on its own device.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+/// One thing the cell makes: the programs to start for it, in order, each on its own device,
+/// and the Vision jobs its programs use.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorProduct {
     /// Stable id; given by the core when empty.
@@ -1529,6 +1530,24 @@ pub struct OperatorProduct {
     pub id: String,
     pub name: String,
     pub programs: Vec<ProgramId>,
+    /// What a code on the part or the tray, or a PLC, gives for this product
+    /// (`selectProduct`); empty: none.
+    #[serde(default)]
+    pub code: String,
+    /// The Vision job each role names for this product: a program that asks for the role
+    /// (`detect("Top camera")`) gets the job of the product chosen now.
+    #[serde(default)]
+    pub jobs: Vec<ProductJob>,
+}
+
+/// A role the programs ask for, and the Vision job it is for one product.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductJob {
+    /// The name programs use, in place of a job's name.
+    pub role: String,
+    /// The Vision job's id.
+    pub job: String,
 }
 
 /// A variable the operator sees.
@@ -1812,6 +1831,8 @@ pub enum RunEnd {
     Fault,
     /// The project or the app was closed while it ran.
     Interrupted,
+    /// The product changed while it ran (its programs go on, in the next run).
+    Changeover,
 }
 
 /// What the project counts and when its shifts start. Chosen by the engineer.
