@@ -718,6 +718,19 @@ function saveJob(input: VisionJob): VisionJob {
   if (!/^[A-Za-z0-9_]+$/.test(job.output.list)) {
     fail("invalidArgument", "The list name can only have letters, digits and _ (programs read it as #VisionLists.<name>).");
   }
+  const pictures = job.belt?.pictures;
+  if (pictures?.kind === "travel" && !(pictures.mm >= 1 && pictures.mm <= 10000))
+    fail("invalidArgument", "Give the belt travel between two pictures, from 1 to 10000 mm.");
+  if (pictures?.kind === "line") {
+    if (pictures.line > 15 || (pictures.strobe ?? 0) > 15) fail("invalidArgument", "A camera's lines are numbered from 0 to 15 (Line0, Line1 …).");
+    if (pictures.strobe === pictures.line) fail("invalidArgument", "The strobe needs an output line of its own, not the trigger's input line.");
+    const camera = job.camera ?? "";
+    if (camera && !camera.startsWith("gige:") && !camera.startsWith("u3v:") && camera !== SIM_BELT_CAMERA)
+      fail(
+        "invalidArgument",
+        'Only an industrial camera has an input line to take pictures on a trigger (the practice belt has a simulated sensor). Choose "When a program asks" or "Every … mm of belt" for this camera.',
+      );
+  }
   if (job.detector?.url != null) {
     const url = job.detector.url.trim();
     job.detector.url = url ? normalizeDetectorUrl(url) : null;

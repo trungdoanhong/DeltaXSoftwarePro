@@ -802,6 +802,43 @@ pub struct Belt {
     /// belt at v mm/s needs d / v × 1000 ms more.
     #[serde(default)]
     pub picture_delay_ms: f64,
+    /// When the camera takes its pictures.
+    #[serde(default, skip_serializing_if = "PictureTrigger::is_asked")]
+    pub pictures: PictureTrigger,
+}
+
+/// When the camera of a job on a belt takes its pictures.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PictureTrigger {
+    /// When a program asks (`captureAndDetect`), as often as it loops.
+    #[default]
+    Asked,
+    /// Every `mm` of belt travel: `captureAndDetect` waits until the belt has run that far
+    /// since the last picture, or a second has passed (a slow or standing belt still gets a
+    /// picture every second, so the list stays fresh).
+    Travel { mm: f64 },
+    /// The camera's input line `Line<line>` fires the exposure (a sensor, or a robot output
+    /// wired to it); with `strobe`, its output line `Line<strobe>` is on while the picture is
+    /// exposed. Every picture is kept until a program reads it. On the practice belt a
+    /// simulated sensor fires as each part passes the middle of the picture.
+    Line {
+        line: u8,
+        #[serde(default)]
+        falling: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        strobe: Option<u8>,
+    },
+}
+
+impl PictureTrigger {
+    pub fn is_asked(&self) -> bool {
+        matches!(self, PictureTrigger::Asked)
+    }
 }
 
 fn one() -> f64 {

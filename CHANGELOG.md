@@ -9,6 +9,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Vision: pictures on a trigger.** Under **Pictures** in the Output step, a belt job can
+  take its pictures every so many mm of belt travel, or when a sensor fires an industrial
+  camera's input line, with an output line flashing a strobe during the exposure. Every
+  triggered picture is kept and stamped with the moment it was taken, and
+  `captureAndDetect` takes them in, in order: on a fast belt no part is missed and none is
+  listed twice. The practice belt has a simulated sensor. Not yet tried on a real camera.
 - **Vision: read codes.** In the Parts step, **Read codes** adds a part that reads QR
   codes, Data Matrix and the barcodes Code 128, EAN-13, UPC-A and Code 39, turned any way,
   with their text: nothing to teach. Programs read `Text` and `Code` (its kind) to sort or

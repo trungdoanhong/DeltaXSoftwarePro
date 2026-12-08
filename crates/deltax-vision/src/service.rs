@@ -53,6 +53,42 @@ pub fn is_industrial(camera: &str) -> bool {
     camera.starts_with("gige:") || camera.starts_with("u3v:")
 }
 
+/// Refuse a way of taking pictures the job's camera cannot follow.
+fn check_pictures(pictures: PictureTrigger, camera: Option<&str>) -> Result<()> {
+    match pictures {
+        PictureTrigger::Asked => Ok(()),
+        PictureTrigger::Travel { mm } => {
+            if mm.is_finite() && (1.0..=10_000.0).contains(&mm) {
+                Ok(())
+            } else {
+                Err(Error::invalid(
+                    "Give the belt travel between two pictures, from 1 to 10000 mm.",
+                ))
+            }
+        }
+        PictureTrigger::Line { line, strobe, .. } => {
+            if line > 15 || strobe.is_some_and(|s| s > 15) {
+                return Err(Error::invalid(
+                    "A camera's lines are numbered from 0 to 15 (Line0, Line1 …).",
+                ));
+            }
+            if strobe == Some(line) {
+                return Err(Error::invalid(
+                    "The strobe needs an output line of its own, not the trigger's input line.",
+                ));
+            }
+            match camera {
+                Some(c) if !c.is_empty() && !is_industrial(c) && c != SIM_BELT_CAMERA => {
+                    Err(Error::invalid(
+                        "Only an industrial camera has an input line to take pictures on a trigger (the practice belt has a simulated sensor). Choose \"When a program asks\" or \"Every … mm of belt\" for this camera.",
+                    ))
+                }
+                _ => Ok(()),
+            }
+        }
+    }
+}
+
 /// True for the cameras the app draws itself.
 pub fn is_practice_camera(camera: &str) -> bool {
     camera == SIM_CAMERA
@@ -100,6 +136,16 @@ pub struct Sighting {
     pub view: [[f64; 2]; 4],
     /// The job as it was when the picture was taken.
     pub job: VisionJob,
+}
+
+/// Where a program is in the pictures of a camera that waits for its input line: what it
+/// has been handed so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TriggerCursor {
+    /// The practice belt: up to when its sensor was looked at.
+    at: Option<tokio::time::Instant>,
+    /// An industrial camera: the number of the last picture handed over.
+    seq: Option<u64>,
 }
 
 pub struct VisionService {
@@ -645,6 +691,9 @@ impl VisionService {
                 "The list name can only have letters, digits and _ (programs read it as #VisionLists.<name>).",
             ));
         }
+        if let Some(belt) = &job.belt {
+            check_pictures(belt.pictures, job.camera.as_deref())?;
+        }
         let mut seen = Vec::new();
         let mut classes = Vec::new();
         if let Some(Detector::External(detector)) = &mut job.detector {
@@ -1033,13 +1082,134 @@ impl VisionService {
     /// part that has left it).
     pub fn sight(&self, job: &str, tool: Option<[f64; 2]>) -> Result<Sighting> {
         let (job, camera, shot) = self.shoot(job, tool)?;
-        let fit = self.fit_for(&camera, &shot.frame).ok_or_else(|| {
+        self.sighting(job, &camera, &shot)
+    }
+
+    /// The pictures the input line of `job`'s camera fired since `cursor`, oldest first, each
+    /// stamped with the moment it was taken, and `cursor` moved past them. The first call
+    /// sets the camera to wait for its line and hands over nothing. On the practice belt a
+    /// sensor across the middle of the picture fires as each part's centre passes it.
+    pub fn sight_triggered(
+        &self,
+        job: &str,
+        tool: Option<[f64; 2]>,
+        cursor: &mut TriggerCursor,
+    ) -> Result<Vec<Sighting>> {
+        let job = self.job(job)?;
+        let Some(PictureTrigger::Line {
+            line,
+            falling,
+            strobe,
+        }) = job.belt.as_ref().map(|b| b.pictures)
+        else {
+            return Err(Error::invalid(format!(
+                "Vision job \"{}\" does not take its pictures on a trigger.",
+                job.name
+            )));
+        };
+        let camera = job.camera.clone().unwrap_or_default();
+        let shots = if camera == SIM_BELT_CAMERA {
+            let _ = (line, falling, strobe);
+            let now = tokio::time::Instant::now();
+            match cursor.at.replace(now) {
+                Some(since) => self.sensor_shots(since, now, tool),
+                None => Vec::new(),
+            }
+        } else if is_industrial(&camera) {
+            #[cfg(feature = "industrial")]
+            {
+                let trigger = crate::industrial::LineTrigger {
+                    line,
+                    falling,
+                    strobe,
+                };
+                let first = cursor.seq.is_none();
+                let taken = self.industrial.triggered(
+                    &camera,
+                    self.settings_of(&camera),
+                    trigger,
+                    Some(cursor.seq.unwrap_or(0)),
+                )?;
+                cursor.seq = Some(taken.last().map_or(cursor.seq.unwrap_or(0), |t| t.seq));
+                if first {
+                    // Pictures kept before this program came are not its own.
+                    Vec::new()
+                } else {
+                    taken.into_iter().map(|t| self.shot_of(t)).collect()
+                }
+            }
+            #[cfg(not(feature = "industrial"))]
+            {
+                return Err(Error::unsupported(
+                    "industrial cameras are not part of this build",
+                ));
+            }
+        } else {
+            return Err(Error::invalid(format!(
+                "The camera of vision job \"{}\" has no input line: only an industrial camera (or the practice belt) takes pictures on a trigger.",
+                job.name
+            )));
+        };
+        let mut sightings = Vec::new();
+        for shot in shots {
+            self.last.lock().insert(camera.clone(), shot.clone());
+            sightings.push(self.sighting(job.clone(), &camera, &shot)?);
+        }
+        Ok(sightings)
+    }
+
+    /// The practice belt's sensor: one picture as each part's centre passes the middle of
+    /// the picture between `since` and `until`, taken at that moment.
+    fn sensor_shots(
+        &self,
+        since: tokio::time::Instant,
+        until: tokio::time::Instant,
+        tool: Option<[f64; 2]>,
+    ) -> Vec<Arc<Shot>> {
+        let (from, to) = (self.belt_run(since), self.belt_run(until));
+        belt::crossings(self.scene.centre[0], from, to)
+            .into_iter()
+            .map(|run| {
+                // The belt only runs forward: halve the time until it had run that far.
+                let (mut lo, mut hi) = (since, until);
+                for _ in 0..48 {
+                    let mid = lo + (hi - lo) / 2;
+                    if self.belt_run(mid) < run {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                let ago = (until - hi).as_millis() as u64;
+                Arc::new(Shot {
+                    frame_id: self.frames.fetch_add(1, Ordering::Relaxed) + 1,
+                    captured_ms: now_ms().saturating_sub(ago),
+                    at: hi,
+                    frame: belt::render(&self.scene, run, tool),
+                })
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "industrial")]
+    fn shot_of(&self, taken: crate::industrial::Taken) -> Arc<Shot> {
+        let ago = taken.at.elapsed();
+        Arc::new(Shot {
+            frame_id: self.frames.fetch_add(1, Ordering::Relaxed) + 1,
+            captured_ms: now_ms().saturating_sub(ago.as_millis() as u64),
+            at: tokio::time::Instant::from_std(taken.at),
+            frame: taken.frame,
+        })
+    }
+
+    fn sighting(&self, job: VisionJob, camera: &str, shot: &Shot) -> Result<Sighting> {
+        let fit = self.fit_for(camera, &shot.frame).ok_or_else(|| {
             Error::invalid(format!(
                 "The camera of vision job \"{}\" is not calibrated, so it cannot give robot positions. Open Vision, step Calibration.",
                 job.name
             ))
         })?;
-        let (all, _) = self.locate(&shot, &job, Some(&fit), true)?;
+        let (all, _) = self.locate(shot, &job, Some(&fit), true)?;
         let unclear = all.iter().filter(|f| f.unclear.is_some()).count() as u32;
         let mut parts: Vec<FoundPart> = all.into_iter().filter(|f| f.unclear.is_none()).collect();
         let key = |f: &FoundPart| -> f64 {
@@ -1172,6 +1342,7 @@ impl VisionService {
                 encoder_scale: 1.0,
                 conveyor: None,
                 picture_delay_ms: 0.0,
+                pictures: Default::default(),
             });
             job.output = JobOutput {
                 list: "BeltParts".to_string(),
@@ -1393,6 +1564,37 @@ impl VisionService {
         // The practice belt is drawn as it is at one moment; a camera's picture is stamped
         // when it arrives (the newest frame it has).
         let before = tokio::time::Instant::now();
+        // A camera that waits for its input line shows the newest picture the line fired:
+        // asking for one now would set it running free under the program that follows it.
+        #[cfg(feature = "industrial")]
+        if let (
+            true,
+            Some(PictureTrigger::Line {
+                line,
+                falling,
+                strobe,
+            }),
+        ) = (
+            is_industrial(&camera),
+            job.belt.as_ref().map(|b| b.pictures),
+        ) {
+            let trigger = crate::industrial::LineTrigger {
+                line,
+                falling,
+                strobe,
+            };
+            let taken =
+                self.industrial
+                    .triggered(&camera, self.settings_of(&camera), trigger, None)?;
+            let Some(taken) = taken.into_iter().next() else {
+                return Err(Error::timeout(format!(
+                    "No picture yet: the camera takes one when its input line Line{line} fires."
+                )));
+            };
+            let shot = self.shot_of(taken);
+            self.last.lock().insert(camera.clone(), shot.clone());
+            return Ok((job, camera, shot));
+        }
         let frame = self.capture(&camera, tool, before)?;
         let at = if camera == SIM_BELT_CAMERA || self.virtual_camera(&camera).is_some() {
             before
@@ -1728,6 +1930,26 @@ fn same_robot(a: &Calibration, b: &Calibration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trigger_needs_a_camera_that_can_follow_it() {
+        assert!(check_pictures(PictureTrigger::Travel { mm: 40.0 }, Some(SIM_CAMERA)).is_ok());
+        assert!(check_pictures(PictureTrigger::Travel { mm: 0.0 }, None).is_err());
+        let line = PictureTrigger::Line {
+            line: 0,
+            falling: false,
+            strobe: Some(1),
+        };
+        assert!(check_pictures(line, Some(SIM_BELT_CAMERA)).is_ok());
+        assert!(check_pictures(line, Some("gige:A1")).is_ok());
+        assert!(check_pictures(line, Some(SIM_CAMERA)).is_err());
+        let same = PictureTrigger::Line {
+            line: 2,
+            falling: false,
+            strobe: Some(2),
+        };
+        assert!(check_pictures(same, None).is_err());
+    }
 
     fn job(name: &str) -> VisionJob {
         VisionJob {

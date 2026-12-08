@@ -14,6 +14,7 @@ import {
   CODE_KINDS,
   codeReader,
   readsCodes,
+  hasTriggerLine,
   beltWindow,
   boxOf,
   countFound,
@@ -356,6 +357,11 @@ describe("reading codes", () => {
 });
 
 describe("vision on a belt", () => {
+  it("only an industrial camera or the practice belt takes pictures on a trigger", () => {
+    expect(["gige:A1", "u3v:B2", "sim:belt"].map(hasTriggerLine)).toEqual([true, true, true]);
+    expect(["sim", "cam:0", "file:/a.png", null].map(hasTriggerLine)).toEqual([false, false, false, false]);
+  });
+
   it("waits along the axis the belt runs, the way it runs", () => {
     expect(beltMoves(null)).toBe(false);
     expect(beltMoves({ velocity: [0, 0] as [number, number], encoder: null, encoderScale: 1 })).toBe(false);

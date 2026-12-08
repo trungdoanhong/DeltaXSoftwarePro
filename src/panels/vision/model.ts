@@ -370,6 +370,10 @@ export function usageLines(job: VisionJob): string[] {
   return [...lines, "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
 }
 
+/** Whether `camera` has an input line to take pictures on a trigger (the practice belt has a simulated sensor). */
+export const hasTriggerLine = (camera: string | null | undefined) =>
+  !!camera && (camera.startsWith("gige:") || camera.startsWith("u3v:") || camera === "sim:belt");
+
 /** Whether a part of `parts` reads printed codes. */
 export const readsCodes = (parts: readonly VisionPart[]) => parts.some((p) => p.enabled && p.finder.kind === "code");
 

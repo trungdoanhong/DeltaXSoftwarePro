@@ -1298,7 +1298,20 @@ export interface Belt {
   conveyor?: DeviceId | null;
   /** How long before the app gets a picture the camera took it, ms (a robot behind its parts by d mm at v mm/s needs d / v × 1000 more). */
   pictureDelayMs?: number;
+  /** When the camera takes its pictures; absent = when a program asks. */
+  pictures?: PictureTrigger;
 }
+
+/**
+ * When the camera of a job on a belt takes its pictures: when a program asks; every `mm` of
+ * belt travel (at least once a second); or when the camera's input line `Line<line>` fires
+ * (a sensor), its output line `Line<strobe>` on during the exposure. The practice belt has a
+ * simulated sensor across the middle of its picture.
+ */
+export type PictureTrigger =
+  | { kind: "asked" }
+  | { kind: "travel"; mm: number }
+  | { kind: "line"; line: number; falling?: boolean; strobe?: number | null };
 
 export type Unclear = "tooBig" | "atEdge";
 

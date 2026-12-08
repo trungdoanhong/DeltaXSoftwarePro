@@ -815,6 +815,7 @@ async fn a_delta_x_2_picks_from_a_belt_that_runs_and_stops() {
                     encoder_scale: 1.0,
                     conveyor: Some(conveyor_id.clone()),
                     picture_delay_ms: 0.0,
+                    pictures: Default::default(),
                 }),
                 ..VisionJob::default()
             },
@@ -1148,6 +1149,7 @@ async fn a_delta_x_2_picks_from_a_steady_belt_calibrated_with_a_tool() {
                     encoder_scale: 1.0,
                     conveyor: None,
                     picture_delay_ms: LAG_S * 1000.0,
+                    pictures: Default::default(),
                 }),
                 ..VisionJob::default()
             },
@@ -1501,6 +1503,7 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
                     encoder_scale: 1.0,
                     conveyor: None,
                     picture_delay_ms: 0.0,
+                    pictures: Default::default(),
                 }),
                 ..VisionJob::default()
             },
@@ -1972,6 +1975,7 @@ async fn two_robots_pick_from_one_belt_with_an_encoder() {
                     encoder_scale: 1.0,
                     conveyor: None,
                     picture_delay_ms: 0.0,
+                    pictures: Default::default(),
                 }),
                 ..VisionJob::default()
             },
@@ -2332,6 +2336,7 @@ async fn shape_cell(belt: bool) -> ShapeCell {
                     encoder_scale: 1.0,
                     conveyor: conveyor.clone(),
                     picture_delay_ms: 0.0,
+                    pictures: Default::default(),
                 }),
                 ..VisionJob::default()
             },

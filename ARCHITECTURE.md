@@ -333,6 +333,16 @@ switched on; `vision_ext` gives programs `Pass`, `Checked`, `Failed` and `Checks
 `sim:checks` (`scene.rs`, `Shape::Plate`) has good and bad plates for the tests
 (`crates/deltax-vision/tests/checks.rs`).
 
+**Pictures on a trigger.** `Belt::pictures` (`PictureTrigger`) says when a belt job's camera
+takes its pictures. `Travel` is the core's: `captureAndDetect` waits until the table's belt
+travel since its newest picture reaches the distance (or a second). `Line` is the camera's:
+`industrial.rs` arms the camera (TriggerSource, TriggerActivation, and a strobe line on
+ExposureActive) and keeps the pictures it sends, numbered, in its thread;
+`VisionService::sight_triggered` hands over those after a `TriggerCursor`, which the table
+keeps, and on the practice belt makes them from a simulated sensor (`belt::crossings`). Each
+picture enters the table with its own moment and belt travel
+(`crates/deltax-core/tests/vision_trigger.rs`).
+
 **Codes.** A part found by `Finder::Code { kinds }` reads printed codes instead of blobs:
 `codes/` in `deltax-vision`, pure Rust. `locate.rs` finds busy patches of edges, thresholds
 each, fits the smallest rectangle around its dark modules and samples a grid at each

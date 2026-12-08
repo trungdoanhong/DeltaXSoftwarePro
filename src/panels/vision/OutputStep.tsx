@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, Belt, Detection, PickOrder, VisionJob } from "../../api/types";
+import type { ApiError, Belt, Detection, PickOrder, PictureTrigger, VisionJob } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord } from "../../components/format";
 import { useT } from "../../i18n";
 import { useDevices } from "../../store/app";
 import { CommitNumber, CommitText } from "./fields";
 import { addRound, averageVelocity, type MeasureTotal, NO_TOTAL, roundRange, STILL_MM_S, uneven } from "./beltMeasure";
-import { beltMoves, LIST_NAME } from "./model";
+import { beltMoves, hasTriggerLine, LIST_NAME } from "./model";
 
 const ORDERS: PickOrder[] = ["nearestRobot", "byX", "byY", "largest"];
 /** A new belt: the user gives its speed. */
@@ -205,6 +205,11 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
               </span>
             </div>
             <p className="small muted">{t("vision.output.belt.delayHint")}</p>
+            <Pictures
+              pictures={job.belt.pictures ?? { kind: "asked" }}
+              line={hasTriggerLine(job.camera)}
+              onChange={(pictures) => saveBelt({ ...job.belt!, pictures })}
+            />
           </>
         ) : null}
       </div>
@@ -423,6 +428,92 @@ function MeasureBelt({
       ) : null}
       {!running && error && !velocity ? <ErrorNote error={error} /> : null}
       {lastStill ? <p className="vis-note warn">{t("vision.output.measure.still")}</p> : null}
+    </div>
+  );
+}
+
+/** When the camera takes its pictures: when a program asks, every so many mm, or on a sensor. */
+function Pictures({
+  pictures,
+  line,
+  onChange,
+}: {
+  pictures: PictureTrigger;
+  /** The camera has an input line. */
+  line: boolean;
+  onChange: (pictures: PictureTrigger) => void;
+}) {
+  const t = useT();
+  const kinds: PictureTrigger["kind"][] = line || pictures.kind === "line" ? ["asked", "travel", "line"] : ["asked", "travel"];
+  const choose = (kind: PictureTrigger["kind"]) =>
+    onChange(kind === "travel" ? { kind, mm: 40 } : kind === "line" ? { kind, line: 0, falling: false, strobe: null } : { kind });
+  return (
+    <div className="field vis-pictures">
+      <label htmlFor="vis-pictures">{t("vision.output.pictures")}</label>
+      <select
+        id="vis-pictures"
+        className="select"
+        value={pictures.kind}
+        onChange={(e) => choose(e.target.value as PictureTrigger["kind"])}
+      >
+        {kinds.map((kind) => (
+          <option key={kind} value={kind}>
+            {t(`vision.output.pictures.${kind}`)}
+          </option>
+        ))}
+      </select>
+      {pictures.kind === "travel" ? (
+        <span className="row small">
+          <span>{t("vision.output.pictures.every")}</span>
+          <CommitNumber
+            value={pictures.mm}
+            min={1}
+            max={10000}
+            unit="mm"
+            width="110px"
+            label={t("vision.output.pictures.every")}
+            onCommit={(v) => onChange({ kind: "travel", mm: v === null ? 40 : Math.max(1, v) })}
+          />
+        </span>
+      ) : null}
+      {pictures.kind === "line" ? (
+        <div className="row vis-wrap">
+          <span className="row small">
+            <span>{t("vision.output.pictures.input")}</span>
+            <CommitNumber
+              value={pictures.line}
+              min={0}
+              max={15}
+              width="80px"
+              label={t("vision.output.pictures.input")}
+              onCommit={(v) => onChange({ ...pictures, line: Math.round(v ?? 0) })}
+            />
+          </span>
+          <select
+            className="select"
+            aria-label={t("vision.output.pictures.edge")}
+            value={pictures.falling ? "falling" : "rising"}
+            onChange={(e) => onChange({ ...pictures, falling: e.target.value === "falling" })}
+          >
+            <option value="rising">{t("vision.output.pictures.rising")}</option>
+            <option value="falling">{t("vision.output.pictures.falling")}</option>
+          </select>
+          <span className="row small">
+            <span>{t("vision.output.pictures.strobe")}</span>
+            <CommitNumber
+              value={pictures.strobe ?? null}
+              optional
+              min={0}
+              max={15}
+              width="80px"
+              placeholder={t("vision.output.pictures.noStrobe")}
+              label={t("vision.output.pictures.strobe")}
+              onCommit={(v) => onChange({ ...pictures, strobe: v === null ? null : Math.round(v) })}
+            />
+          </span>
+        </div>
+      ) : null}
+      <p className="small muted">{t(`vision.output.pictures.${pictures.kind}.hint`)}</p>
     </div>
   );
 }

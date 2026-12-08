@@ -68,6 +68,8 @@ pub(crate) struct BeltRide {
     pub ride: Ride,
     /// How long before the app gets a picture the camera took it, s.
     pub delay_s: f64,
+    /// When the camera takes its pictures.
+    pub pictures: PictureTrigger,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +117,7 @@ impl BeltRide {
             direction,
             ride,
             delay_s,
+            pictures: belt.pictures,
         })
     }
 

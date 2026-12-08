@@ -1037,6 +1037,37 @@ picked 8 parts out of 8, each robot from its own coordinates, the worst 0.31 mm 
 centre. **Try it with one real robot first, at a low belt speed with the vacuum
 off, then with two.**
 
+#### Pictures on a trigger
+
+On a fast belt a program that takes pictures as fast as it loops may take them too late or
+too seldom. Under **Pictures** in step 4, a belt job can take them another way. This applies
+to `captureAndDetect`; `detect` still takes its picture when it is called.
+
+- **When the program asks** (as before): each `captureAndDetect` takes a picture at once.
+- **Every … mm of belt**: `captureAndDetect` waits until the belt has run that far since the
+  last picture, from the encoder (or the conveyor, or the speed typed in), then takes one.
+  A slow or standing belt still gets a picture every second, so the list never goes stale.
+  To have every part in two pictures or more, keep the distance at most half the picture's
+  length along the belt less a part's length.
+- **When a sensor fires the camera**: an industrial camera takes the picture when its input
+  line fires. Wire a sensor across the belt (or a robot output) to the camera's input,
+  give its **Input line** number (Line0, Line1 … as the camera's manual names them) and
+  whether it fires on the **rising** or **falling edge**. With a **Strobe output line**, the
+  camera switches that output on while the picture is exposed, to flash a light. Every
+  picture is kept (the last 64) and stamped with the moment it was taken;
+  `captureAndDetect` hands them over in order, so on a fast belt no part is missed and none
+  is listed twice. Between parts it waits a fifth of a second for the sensor, then returns:
+  run it in a loop as before. While a program follows the belt, the Vision panel shows the
+  last picture the sensor fired.
+
+The practice belt has a simulated sensor across the middle of its picture: choose **When a
+sensor fires the camera** for the **Belt practice** job to try it. Measured on the practice
+belt run by a simulated X Conveyor at 20, 60 and 150 mm/s, ten parts each time: with the
+sensor, one picture for each part that passed, every part listed, each once; every 40 mm of
+belt, the same, with 19 pictures over 750 mm (38 at 20 mm/s, one a second). **Not tried yet
+on a real camera, sensor or strobe**: the line names and the strobe setting differ from one
+maker to another.
+
 ### Parts found by an external detector (YOLO…)
 
 When parts do not stand out by colour or brightness (mixed products, printed boxes, parts on

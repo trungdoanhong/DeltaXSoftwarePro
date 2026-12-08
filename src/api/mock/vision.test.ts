@@ -442,6 +442,20 @@ describe("mock vision slice", () => {
     expect(again.parts.every((p) => p.pass === false && p.checks?.length === 1 && p.checks[0].fail === "notFound")).toBe(true);
   });
 
+  it("a belt job takes its pictures every so many mm or on a sensor, where the camera has one", async () => {
+    const job = await api.visionPractice(true);
+    const belt = job.belt!;
+    const travel = await api.visionSaveJob({ ...job, belt: { ...belt, pictures: { kind: "travel", mm: 40 } } });
+    expect(travel.belt?.pictures).toEqual({ kind: "travel", mm: 40 });
+    expect((await rejection(api.visionSaveJob({ ...job, belt: { ...belt, pictures: { kind: "travel", mm: 0 } } }))).code).toBe("invalidArgument");
+    const sensor = { kind: "line" as const, line: 0, falling: false, strobe: 1 };
+    expect((await api.visionSaveJob({ ...job, belt: { ...belt, pictures: sensor } })).belt?.pictures).toEqual(sensor);
+    expect((await rejection(api.visionSaveJob({ ...job, belt: { ...belt, pictures: { ...sensor, strobe: 0 } } }))).code).toBe("invalidArgument");
+    // The table camera has no input line.
+    const table = { ...job, camera: SIM_CAMERA, belt: { ...belt, pictures: sensor } };
+    expect((await rejection(api.visionSaveJob(table))).code).toBe("invalidArgument");
+  });
+
   it("the codes practice reads every label with its text, where it lies and which way it reads", async () => {
     const job = await api.visionPractice(false, false, true);
     expect(job.name).toBe(CODES_PRACTICE_JOB);
