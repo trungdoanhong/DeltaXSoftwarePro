@@ -120,6 +120,18 @@
 .wb-tab-close:focus-visible {
   opacity: 1;
 }
+/* touch mode: no hover to reveal it */
+:root[data-touch] .wb-tab-close {
+  opacity: 1;
+}
+/* touch mode: tabs a finger can hit */
+:root[data-touch] .dockview-theme-deltax {
+  --dv-tabs-and-actions-container-height: 44px;
+}
+:root[data-touch] .wb-tab-close {
+  width: 28px;
+  height: 28px;
+}
 .wb-tab-close:hover {
   background: var(--bg-hover);
 }

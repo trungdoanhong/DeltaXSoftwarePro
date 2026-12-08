@@ -9,6 +9,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Touch mode.** On a screen you can touch (a touch panel paired at the remote door, a
+  tablet) the app turns on bigger buttons, taller tabs and its own on-screen keyboard: a
+  number pad for numbers, the full keyboard for text and the engineer password. The keyboard
+  never takes the focus from the field and has no Esc key (Esc stays STOP). Settings →
+  General → Touch screen: Auto, On or Off, kept for each screen. On the operator screen,
+  values get − and + buttons and, in touch mode, products are big tiles. Tried in the mock
+  interface (mouse and an emulated phone) only, not yet on a real touch panel.
+
 - **A number pad on the pairing screen.** A browser at the remote door types its pairing
   code with on-screen number keys, so a touch panel with no keyboard (a board computer's
   touchscreen, a tablet) can pair. On a touch screen the code field no longer takes focus

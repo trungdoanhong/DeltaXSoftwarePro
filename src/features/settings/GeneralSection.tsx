@@ -4,6 +4,8 @@ import { useState } from "react";
 import { IconPlus, IconX } from "@tabler/icons-react";
 import type { JogSettings, Language, Settings, Theme } from "../../api/types";
 import { useT } from "../../i18n";
+import type { TouchChoice } from "../touch/model";
+import { touch, useTouch } from "../touch/touchStore";
 import { Segmented, Switch } from "../ui/controls";
 import { LIMITS } from "./limits";
 import { Group, NumberField, problemText, Row } from "./parts";
@@ -13,6 +15,7 @@ import { addStep, checkFeed, formatNumber, removeStep, type Checked } from "./va
 export function GeneralSection({ settings }: { settings: Settings }) {
   const t = useT();
   const setJog = (jog: JogSettings) => void patchSettings((s) => ({ ...s, jog }));
+  const touchChoice = useTouch((s) => s.choice);
 
   return (
     <>
@@ -40,6 +43,18 @@ export function GeneralSection({ settings }: { settings: Settings }) {
               { value: "dark", label: t("settings.theme.dark") },
             ]}
             onChange={(theme) => void patchSettings((s) => ({ ...s, theme }))}
+          />
+        </Row>
+        <Row label={t("touch.setting")} hint={t("touch.setting.hint")}>
+          <Segmented<TouchChoice>
+            label={t("touch.setting")}
+            value={touchChoice}
+            options={[
+              { value: "auto", label: t("touch.choice.auto") },
+              { value: "on", label: t("touch.choice.on") },
+              { value: "off", label: t("touch.choice.off") },
+            ]}
+            onChange={(choice) => touch.setChoice(choice)}
           />
         </Row>
       </Group>

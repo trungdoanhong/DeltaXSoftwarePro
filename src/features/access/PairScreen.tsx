@@ -103,6 +103,8 @@ export function PairScreen() {
         </label>
         <input
           id="acc-pair-code"
+          // The number pad below types the code: no second keyboard over it.
+          data-osk="off"
           className="acc-code-input"
           inputMode="numeric"
           autoComplete="one-time-code"
