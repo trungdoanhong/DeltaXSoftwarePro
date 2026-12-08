@@ -1,6 +1,6 @@
 {
   "format": "dxstore/1",
-  "sequence": 1,
+  "sequence": 2,
   "updated": "2026-12-08",
   "plugins": [
     {
@@ -32,6 +32,36 @@
         ]
       },
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#fff7ed\"/><g fill=\"none\" stroke-linecap=\"round\" stroke-width=\"2.2\"><path d=\"M12 44c6-14 14-22 22-22s10 8 4 14-16 4-14-4 12-12 22-6\" stroke=\"#1f2937\"/><path d=\"M14 50c10 2 26 2 38-4\" stroke=\"#dc2626\"/></g><path d=\"M44 10l8 8-14 14-9 2 2-9z\" fill=\"#2563eb\"/><path d=\"M31 25l8 8\" stroke=\"#fff7ed\" stroke-width=\"1.6\"/></svg>"
+    },
+    {
+      "tier": "official",
+      "file": "plugins/com.deltaxrobot.touch-0.1.0.dxplugin",
+      "sha256": "b86f04498e8a2fd42fea911aae7ed6ff22dedaeb07dc69b2f4181e17faf98ad4",
+      "size": 86811,
+      "published": "2026-12-08",
+      "manifest": {
+        "id": "com.deltaxrobot.touch",
+        "version": "0.1.0",
+        "sdk": 1,
+        "name": {
+          "en": "Delta X Touch",
+          "vi": "Delta X Touch"
+        },
+        "description": {
+          "en": "Turns a robot with a touch pen into a finger for testing phones and touch screens: taps, swipes and typing laid out on a screenshot, accuracy, line and endurance tests, camera checks, and a report from the phone's touch log.",
+          "vi": "Biến robot gắn bút cảm ứng thành ngón tay để kiểm thử điện thoại và màn hình cảm ứng: chạm, vuốt, gõ chữ đặt trên ảnh chụp màn hình, bài test độ chính xác, đường thẳng và độ bền, kiểm tra bằng camera, và báo cáo từ nhật ký chạm của điện thoại."
+        },
+        "author": "Delta X Robotics",
+        "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+        "license": "Apache-2.0",
+        "namespace": "Touch",
+        "permissions": [
+          "project.read",
+          "points.write",
+          "programs.write"
+        ]
+      },
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#0f766e\"/>\n  <rect x=\"19\" y=\"8\" width=\"26\" height=\"48\" rx=\"5\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3\"/>\n  <circle cx=\"32\" cy=\"34\" r=\"5\" fill=\"#fff\"/>\n  <circle cx=\"32\" cy=\"34\" r=\"10\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" opacity=\".55\"/>\n  <path d=\"M32 34 L50 12\" stroke=\"#fde68a\" stroke-width=\"4\" stroke-linecap=\"round\"/>\n</svg>"
     }
   ],
   "withdrawn": []

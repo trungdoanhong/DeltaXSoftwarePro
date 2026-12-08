@@ -122,9 +122,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   check the screen between steps; test several devices in a jig. Ready-made tests: an
   accuracy grid, lines, an endurance run. A recorder page for the phone logs every touch,
   and the report measures that log against the test: the error of each touch in mm,
-  touches not felt, pass or fail. The plugin writes one program to read and run; it is
-  not in the store yet (install `delta-x-touch-0.1.0.dxplugin` from a file). Tried on the
-  simulator only.
+  touches not felt, pass or fail. The plugin writes one program to read and run. It is
+  in the plugin store (Plugins panel → Store). Tried on the simulator only.
 - **The plugin store** (Plugins panel, tab **Store**): plugins reviewed by Delta X, installed
   in one click after seeing what they may do. The app checks the store's signed list and that
   each file is the one the list names; a new version is offered as an update and installed

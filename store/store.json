@@ -1,6 +1,7 @@
 {
   "plugins": {
-    "com.deltaxrobot.art": { "tier": "official" }
+    "com.deltaxrobot.art": { "tier": "official" },
+    "com.deltaxrobot.touch": { "tier": "official" }
   },
   "withdrawn": []
 }
