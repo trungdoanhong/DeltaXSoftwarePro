@@ -7,6 +7,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.5] - 2026-12-09
+
 ### Changed
 
 - **The operator screen says "Not ready" before Run, not an error after it.** When a camera
