@@ -15,7 +15,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   or rounded corners, laid by the robot's own tool (a valve, a pump's level, an extruder
   axis, or your own lines). Hooks add waits, an input, the operator, or a lift on a slider
   between layers. Recipes are kept with the project and can be copied out and shared. The
-  page writes the GScript; you read it and run it. Tried on the simulators only.
+  page writes the GScript; you read it and run it. It is in the plugin store (Plugins panel →
+  Store). Tried on the simulators only.
 
 - **GScript reference panel.** A book button in the program editor opens *GScript
   reference*: nine short lessons, from a first program to the camera, each with a program to

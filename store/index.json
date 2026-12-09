@@ -1,7 +1,7 @@
 {
   "format": "dxstore/1",
-  "sequence": 2,
-  "updated": "2026-12-08",
+  "sequence": 3,
+  "updated": "2026-12-09",
   "plugins": [
     {
       "tier": "official",
@@ -32,6 +32,35 @@
         ]
       },
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#fff7ed\"/><g fill=\"none\" stroke-linecap=\"round\" stroke-width=\"2.2\"><path d=\"M12 44c6-14 14-22 22-22s10 8 4 14-16 4-14-4 12-12 22-6\" stroke=\"#1f2937\"/><path d=\"M14 50c10 2 26 2 38-4\" stroke=\"#dc2626\"/></g><path d=\"M44 10l8 8-14 14-9 2 2-9z\" fill=\"#2563eb\"/><path d=\"M31 25l8 8\" stroke=\"#fff7ed\" stroke-width=\"1.6\"/></svg>"
+    },
+    {
+      "tier": "official",
+      "file": "plugins/com.deltaxrobot.print-0.1.0.dxplugin",
+      "sha256": "6d23fe261ecc923cbf9a6ec1bea59f354f043ebf861aec797a149225195f44e9",
+      "size": 89284,
+      "published": "2026-12-09",
+      "manifest": {
+        "id": "com.deltaxrobot.print",
+        "version": "0.1.0",
+        "sdk": 1,
+        "name": {
+          "en": "Delta X Print",
+          "vi": "Delta X Print"
+        },
+        "description": {
+          "en": "3D printing with paste on any Delta X robot: clay, porcelain, cream, chocolate, mortar, plastic. A vessel, an STL or a drawing becomes a spiral or level layers, laid by the robot's own tool (a valve, a pump's level, or an extruder axis), with texture, rounded corners, and the process's own steps (wait, lift on a slider, the operator). The page writes the GScript; you read it and run it.",
+          "vi": "In 3D bằng vật liệu dẻo trên mọi robot Delta X: đất sét, sứ, kem, socola, vữa, nhựa. Một chiếc bình, file STL hay hình vẽ thành đường xoáy ốc hoặc các lớp phẳng, do chính đầu đùn của robot đắp (van, mức bơm, hoặc trục đùn), có hoa văn, bo góc, và các bước của quy trình (chờ, nâng trên Slider, người vận hành). Trang viết chương trình GScript; bạn đọc rồi chạy."
+        },
+        "author": "Delta X Robotics",
+        "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+        "license": "Apache-2.0",
+        "namespace": "Print",
+        "permissions": [
+          "project.read",
+          "programs.write"
+        ]
+      },
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#b45309\"/>\n  <path d=\"M26 8 h12 v8 l-4 6 h-4 l-4 -6 z\" fill=\"#fff\"/>\n  <path d=\"M18 54 c-2 -8 -2 -16 2 -24 h24 c4 8 4 16 2 24 z\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3\" stroke-linejoin=\"round\"/>\n  <path d=\"M20 46 h24 M19 40 h26 M20 34 h24\" stroke=\"#fde68a\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>\n</svg>"
     },
     {
       "tier": "official",
