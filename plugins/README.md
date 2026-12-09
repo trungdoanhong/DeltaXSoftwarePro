@@ -2,8 +2,9 @@
 
 A plugin adds a tool to the app: a page with its own controls that reads the project and
 writes taught points and programs, which the user then reads and runs. It never moves a
-device. **Delta X Art** (`art/`) is the first one and **Delta X Touch** (`touch/`,
-[below](#delta-x-touch)) the second. Plugins reach users as a file or through the plugin
+device. **Delta X Art** (`art/`) is the first one, **Delta X Touch** (`touch/`,
+[below](#delta-x-touch)) the second and **Delta X Print** (`print/`,
+[below](#delta-x-print)) the third. Plugins reach users as a file or through the plugin
 store ([The store](#the-store)).
 
 ## The file
@@ -120,6 +121,45 @@ the screen with), records every touch and saves the log as CSV (`type,x,y,t`). T
 carries it as text (Report tab → *The recorder page for the phone*) for the user to copy
 into a file and open on the phone. The report also reads any CSV with `x` and `y` columns
 and the text of `adb shell getevent -lt` (with the scale from its units to pixels).
+
+## Delta X Print
+
+`print/`: any Delta X robot prints with a paste, a bead at a time: clay, porcelain, cream,
+chocolate, mortar, plastic (and, as an experiment, welding wire). It is built in parts the
+user combines, so that a new material or machine is a new recipe, not a new plugin:
+
+- **Form**: a vessel made from numbers (height, radii, belly, round, polygon, star or square
+  section, twist), an STL file (scale, turn), or a drawing (SVG, DXF) stacked into walls. A
+  material that shrinks is printed larger.
+- **Path**: a *spiral*, one stroke that rises without stopping (vases, clay, cream, mortar),
+  after solid bottom layers; or *level layers* with walls (centred on the outline or inside
+  it) and a zig-zag bottom. Where each layer starts, and how it turns, is set. Modifiers:
+  a texture (waves, zig-zag or ribs, turning and swelling up the wall) and rounded corners.
+- **Material**: the bead (nozzle, width, layer height, a thicker first layer), speeds, the
+  lift to travel, the wait after the flow starts, stopping the flow before a stroke ends,
+  the shortest time a layer may take, the hot end and the shrinkage. Presets for each
+  material are a start, to be tuned on the machine.
+- **Tool**: what lays the material: an output that opens the flow (valve, pump, trigger), an
+  output level that sets it (pressure, pump speed, by PWM), an axis that turns with the path
+  (an auger or extruder on W: the Delta X S's synced axis, the Delta X 2's printer head), or
+  the user's own lines for prepare, start, stop and finish. Each robot's own commands are
+  used (`M03 D` with `W1` on the Delta X S, `M03 S` on the Delta X 2), and the outputs a robot
+  does not have are refused.
+- **Machine**: where the part stands (centre, bed Z, taken from where the tool is), checked
+  against the robot's reach.
+- **Process**: hooks at the start, before or after every few layers, and at the end, with
+  steps: wait, wait for an input, set a variable, a message, wait for the operator
+  (`#Ready`), lift the robot on a slider (the bed is then that much lower), or GScript.
+
+The program is plain GScript the user reads: the settings as variables at the top (`#BedZ`,
+`#Speed`, `#Flow`, `#SpeedScale`…, which a hook may change between layers), `#Checked`,
+`G28`, then each layer with its moves. With an axis, `W` is `#E0 + e * #Flow` along each
+layer, so the flow can be changed while printing; steps too short for the robot or its axis
+are merged. A recipe (everything but the robot and the place) is copied out as text and read
+back in. `crates/deltax-core/tests/plugin_print.rs` runs three fixtures written by the
+plugin's tests on the simulated robots: a clay vase spiralling on a Delta X S with the auger
+on W, a cream star through a valve on a Delta X 3, a plastic box from the Delta X 2's
+printer head.
 
 ## The store
 

@@ -1,0 +1,15 @@
+{
+  "id": "com.deltaxrobot.print",
+  "version": "0.1.0",
+  "sdk": 1,
+  "name": { "en": "Delta X Print", "vi": "Delta X Print" },
+  "description": {
+    "en": "3D printing with paste on any Delta X robot: clay, porcelain, cream, chocolate, mortar, plastic. A vessel, an STL or a drawing becomes a spiral or level layers, laid by the robot's own tool (a valve, a pump's level, or an extruder axis), with texture, rounded corners, and the process's own steps (wait, lift on a slider, the operator). The page writes the GScript; you read it and run it.",
+    "vi": "In 3D bằng vật liệu dẻo trên mọi robot Delta X: đất sét, sứ, kem, socola, vữa, nhựa. Một chiếc bình, file STL hay hình vẽ thành đường xoáy ốc hoặc các lớp phẳng, do chính đầu đùn của robot đắp (van, mức bơm, hoặc trục đùn), có hoa văn, bo góc, và các bước của quy trình (chờ, nâng trên Slider, người vận hành). Trang viết chương trình GScript; bạn đọc rồi chạy."
+  },
+  "author": "Delta X Robotics",
+  "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+  "license": "Apache-2.0",
+  "namespace": "Print",
+  "permissions": ["project.read", "programs.write"]
+}

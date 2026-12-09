@@ -666,6 +666,12 @@ second: a touch pen on a phone's screen found by three taught spots, a script of
 laid on a screenshot, ready-made tests, and a report from the phone's touch log (its
 recorder page, `plugins/touch/recorder.html`, runs on the phone, not in the app).
 `crates/deltax-core/tests/plugin_touch.rs` runs its fixture program on the simulated robot.
+Delta X Print (`plugins/print`) is the third: a form (vessel, STL, drawing) sliced into a
+spiral or level layers, written as GScript for the robot's own tool (an output, an output
+level, an axis that turns with the path, or the user's lines) with hooks between layers;
+the toolpath is neutral (`toolpath.ts`) and only `post.ts` and `machine.ts` know a robot's
+commands. `crates/deltax-core/tests/plugin_print.rs` runs its three fixtures on the
+simulated Delta X S, Delta X 3 and Delta X 2.
 
 **The store.** `store/` of this repository, read by the app from GitHub
 (`raw.githubusercontent.com/…/main/store/`), is the plugin store: `index.json`

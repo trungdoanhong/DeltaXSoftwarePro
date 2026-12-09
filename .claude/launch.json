@@ -18,6 +18,12 @@
       "runtimeExecutable": "env",
       "runtimeArgs": ["PORT=5198", "node", "plugins/starter/scripts/dev.mjs", "plugins/touch"],
       "port": 5198
+    },
+    {
+      "name": "plugin-print",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["PORT=5197", "node", "plugins/starter/scripts/dev.mjs", "plugins/print"],
+      "port": 5197
     }
   ]
 }
