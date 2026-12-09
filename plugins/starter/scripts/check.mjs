@@ -44,19 +44,19 @@ const LANG = /^[A-Za-z0-9-]{2,8}$/;
 
 /** What in the code needs which permission. */
 const USES = [
-  { permission: "project.read", pattern: /\.project\(\s*\)|["']project\.info["']/ },
-  { permission: "points.write", pattern: /\.savePoint\(|["']points\.save["']/ },
-  { permission: "programs.write", pattern: /\.saveProgram\(|["']programs\.save["']/ },
-  { permission: "camera.read", pattern: /\.(visionJobs|picture|journalPicture)\(|["'](vision\.jobs|vision\.picture|journal\.picture)["']/ },
-  { permission: "journal.read", pattern: /\.journal\(|["']journal\.report["']/ },
-  { permission: "devices.read", pattern: /\.(devices|deviceLog)\(|["']devices\.(list|log)["']/ },
-  { permission: "variables.read", pattern: /\.variables\.(list|get)\(|["']variables\.(list|get)["']/ },
-  { permission: "variables.write", pattern: /\.variables\.set\(|["']variables\.set["']/ },
-  { permission: "files", pattern: /\.files\.(list|read|write|delete|export)\(|["']files\.(list|read|write|delete|export)["']/ },
-  { permission: "files.pick", pattern: /\.files\.(open|save|export)\(|["']files\.(open|save|export)["']/ },
+  { permission: "project.read", pattern: /(?<!\.\.)\.project\(\s*\)|["']project\.info["']/ },
+  { permission: "points.write", pattern: /(?<!\.\.)\.savePoint\(|["']points\.save["']/ },
+  { permission: "programs.write", pattern: /(?<!\.\.)\.saveProgram\(|["']programs\.save["']/ },
+  { permission: "camera.read", pattern: /(?<!\.\.)\.(visionJobs|picture|journalPicture)\(|["'](vision\.jobs|vision\.picture|journal\.picture)["']/ },
+  { permission: "journal.read", pattern: /(?<!\.\.)\.journal\(|["']journal\.report["']/ },
+  { permission: "devices.read", pattern: /(?<!\.\.)\.(devices|deviceLog)\(|["']devices\.(list|log)["']/ },
+  { permission: "variables.read", pattern: /(?<!\.\.)\.variables\.(list|get)\(|["']variables\.(list|get)["']/ },
+  { permission: "variables.write", pattern: /(?<!\.\.)\.variables\.set\(|["']variables\.set["']/ },
+  { permission: "files", pattern: /(?<!\.\.)\.files\.(list|read|write|delete|export)\(|["']files\.(list|read|write|delete|export)["']/ },
+  { permission: "files.pick", pattern: /(?<!\.\.)\.files\.(open|save|export)\(|["']files\.(open|save|export)["']/ },
   { permission: "network", pattern: /\bapp\.fetch\(|["']net\.fetch["']/ },
-  { permission: "devices.control", pattern: /\.(controlState|act|run|stopProgram)\(|["']control\.(state|act|run|stopProgram)["']/ },
-  { permission: "helper", pattern: /\.(helper|helperState)\(|["']helper\.(fetch|state)["']/ },
+  { permission: "devices.control", pattern: /(?<!\.\.)\.(controlState|act|run|stopProgram)\(|["']control\.(state|act|run|stopProgram)["']/ },
+  { permission: "helper", pattern: /(?<!\.\.)\.(helper|helperState)\(|["']helper\.(fetch|state)["']/ },
 ];
 
 /** What the sealed frame refuses, and what to do instead. */
