@@ -18,6 +18,7 @@ import { Modbus, TextDevice, type WayProps } from "./AddLineDevice";
 import { hostProblem, parseTcpPort } from "./deviceForm";
 import { KIND_ICON } from "./deviceText";
 import { ModelSelect } from "../../features/ui/ModelSelect";
+import { modelPicks } from "../../features/ui/modelPicks";
 
 type Way = "detected" | "network" | "plc" | "text" | "simulator";
 
@@ -372,6 +373,8 @@ function Simulator({ busy, connect, failure }: WayProps) {
   const t = useT();
   const profiles = useApp((s) => s.profiles);
   const simulated = profiles.filter((p) => p.simulated);
+  // One card per robot: a robot made in sizes (Delta X S) has a button per size.
+  const picks = modelPicks(simulated);
 
   return (
     <div className="wb-add-pane">
@@ -380,30 +383,70 @@ function Simulator({ busy, connect, failure }: WayProps) {
         <div className="wb-add-empty">{t("device.add.simulator.none")}</div>
       ) : (
         <ul className="wb-add-sims">
-          {simulated.map((profile: ProfileInfo, index) => {
-            const Icon = KIND_ICON[profile.kind];
-            const key = `sim:${profile.id}`;
-            return (
-              <li key={profile.id}>
-                <button
-                  type="button"
-                  className="wb-add-sim"
-                  data-autofocus={index === 0 ? "" : undefined}
-                  disabled={busy !== ""}
-                  onClick={() => void connect(key, () => api.startDemo(profile.id))}
-                >
-                  <span className="wb-add-item-icon" aria-hidden>
-                    {busy === key ? <IconLoader2 size={18} className="ws-spin" /> : <Icon size={18} stroke={1.7} />}
-                  </span>
-                  <span className="wb-add-item-text">
-                    <span className="wb-add-item-title">
-                      {profile.name}
-                      <span className="chip">{t(`kind.${profile.kind}`)}</span>
+          {picks.map((pick, index) => {
+            const first = simulated.find((p) => p.id === pick.key) as ProfileInfo;
+            const Icon = KIND_ICON[pick.kind];
+            const keys = pick.sizes.map((size) => `sim:${size.id}`);
+            const starting = keys.includes(busy);
+            const icon = (
+              <span className="wb-add-item-icon" aria-hidden>
+                {starting ? <IconLoader2 size={18} className="ws-spin" /> : <Icon size={18} stroke={1.7} />}
+              </span>
+            );
+            const title = (
+              <span className="wb-add-item-title">
+                {pick.name}
+                <span className="chip">{t(`kind.${pick.kind}`)}</span>
+              </span>
+            );
+            if (pick.sizes.length === 1) {
+              return (
+                <li key={pick.key}>
+                  <button
+                    type="button"
+                    className="wb-add-sim"
+                    data-autofocus={index === 0 ? "" : undefined}
+                    disabled={busy !== ""}
+                    onClick={() => void connect(keys[0], () => api.startDemo(first.id))}
+                  >
+                    {icon}
+                    <span className="wb-add-item-text">
+                      {title}
+                      <span className="wb-add-item-note">{first.description}</span>
                     </span>
-                    <span className="wb-add-item-note">{profile.description}</span>
+                  </button>
+                  {failure(keys[0])}
+                </li>
+              );
+            }
+            const mm = pick.sizes.map((size) => size.mm).join(", ");
+            return (
+              <li key={pick.key}>
+                <div className="wb-add-sim is-sized">
+                  {icon}
+                  <span className="wb-add-item-text">
+                    {title}
+                    {/* "400 mm working diameter" of the first size, said for all of them. */}
+                    <span className="wb-add-item-note">{first.description.replace(/\b\d{3,4} mm\b/, `${mm} mm`)}</span>
+                    <span className="wb-add-sizes" role="group" aria-label={t("model.size.of", { name: pick.name })}>
+                      {pick.sizes.map((size, i) => (
+                        <button
+                          key={size.id}
+                          type="button"
+                          className="btn sm"
+                          data-autofocus={index === 0 && i === 0 ? "" : undefined}
+                          disabled={busy !== ""}
+                          onClick={() => void connect(`sim:${size.id}`, () => api.startDemo(size.id))}
+                        >
+                          {t("model.size.mm", { mm: size.mm })}
+                        </button>
+                      ))}
+                    </span>
                   </span>
-                </button>
-                {failure(key)}
+                </div>
+                {keys.map((key) => (
+                  <span key={key}>{failure(key)}</span>
+                ))}
               </li>
             );
           })}

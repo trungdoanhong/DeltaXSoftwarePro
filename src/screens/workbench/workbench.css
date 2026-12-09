@@ -656,6 +656,16 @@
 .wb-add-sim:disabled {
   opacity: 0.6;
 }
+.wb-add-sim.is-sized:hover {
+  border-color: var(--border);
+  background: var(--bg);
+}
+.wb-add-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-xs);
+  margin-top: var(--gap-xs);
+}
 .wb-add-sims .ws-field-error {
   margin: var(--gap-xs) var(--gap-md) 0;
 }
