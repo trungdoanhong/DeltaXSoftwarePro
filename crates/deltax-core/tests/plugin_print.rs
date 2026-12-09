@@ -147,6 +147,7 @@ async fn run(model: &str, source: &str, before: &[&str]) -> Run {
             json!({ "name": "Print", "source": source, "device": robot.config.id }),
             manual(),
         )
+        .await
         .unwrap();
     let id = saved["id"].as_str().expect("program id").to_string();
     engine
