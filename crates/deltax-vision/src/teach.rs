@@ -122,7 +122,8 @@ fn propose_text(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<Tea
         .and_then(|p| p.font.as_ref())
         .map(|f| ocr::Font::of(f, scale));
     let gray = shape::Gray::of(frame, inside);
-    let font = ocr::teach(&gray, text, before.as_ref()).map_err(Error::invalid)?;
+    let font = ocr::teach(&gray, text, before.as_ref(), sample.reads.map(|r| r.way()))
+        .map_err(Error::invalid)?;
     let mut part = existing.unwrap_or_else(|| {
         let mut part = new_part(job);
         part.name = format!("Text {}", part.id);

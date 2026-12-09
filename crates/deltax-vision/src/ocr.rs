@@ -205,8 +205,15 @@ impl Font {
 // ── teaching ──
 
 /// Teach the characters of `text` from the one line of text on `g` (a box drawn round
-/// it, reading left to right, turned less than a quarter turn), added to `font`.
-pub fn teach(g: &Gray, text: &str, font: Option<&Font>) -> Result<Font, String> {
+/// it), added to `font`. `reads` is the way the line reads on the picture; without it,
+/// left to right along the line or, adding to a font, whichever way its characters match
+/// the font's better.
+pub fn teach(
+    g: &Gray,
+    text: &str,
+    font: Option<&Font>,
+    reads: Option<[f64; 2]>,
+) -> Result<Font, String> {
     let wanted: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
     if wanted.is_empty() {
         return Err("Type what the sample says.".into());
@@ -230,22 +237,110 @@ pub fn teach(g: &Gray, text: &str, font: Option<&Font>) -> Result<Font, String> 
         return Err("No text in the box.".into());
     }
     let line = Cloud { points };
-    let (mut origin, mut dir, length) = line.axis();
-    if line.elongation() < 2.0 {
+    // Both ways along the line: from its start, and from its end.
+    let ways = |dir: [f64; 2]| {
+        let along = |p: &[f64; 2]| p[0] * dir[0] + p[1] * dir[1];
+        let lo = line.points.iter().map(along).fold(f64::INFINITY, f64::min);
+        let hi = line
+            .points
+            .iter()
+            .map(along)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let n = line.points.len() as f64;
+        let mid = line
+            .points
+            .iter()
+            .fold([0.0, 0.0], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n]);
+        let start = |at: f64| {
+            let off = at - along(&mid);
+            [mid[0] + off * dir[0], mid[1] + off * dir[1]]
+        };
+        [
+            (start(lo), dir, hi - lo),
+            (start(hi), [-dir[0], -dir[1]], hi - lo),
+        ]
+    };
+    let (_, axis, _) = line.axis();
+    let short = line.elongation() < 2.0;
+    let [ahead, back] = match reads {
+        // Too short to tell its way: as it was said to read.
+        Some(r) if short => ways(r),
+        Some(r) => {
+            if (axis[0] * r[0] + axis[1] * r[1]).abs() < 0.5 {
+                return Err(
+                    "The text in the box runs across the way chosen: pick the way it reads.".into(),
+                );
+            }
+            let [a, b] = ways(axis);
+            if a.1[0] * r[0] + a.1[1] * r[1] >= 0.0 {
+                [a, b]
+            } else {
+                [b, a]
+            }
+        }
         // Too short to tell its way: as the box lies.
-        let (xs, ys): (Vec<f64>, Vec<f64>) = line.points.iter().map(|p| (p[0], p[1])).unzip();
-        let lo = xs.iter().copied().fold(f64::INFINITY, f64::min);
-        let hi = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let mid = ys.iter().sum::<f64>() / ys.len() as f64;
-        (origin, dir) = ([lo, mid], [1.0, 0.0]);
-        return teach_on(g, font, &levels, dark, origin, dir, hi - lo, &line, wanted);
+        None if short => ways([1.0, 0.0]),
+        None => {
+            let [a, b] = ways(axis);
+            if a.1[0] >= 0.0 {
+                [a, b]
+            } else {
+                [b, a]
+            }
+        }
+    };
+    let (height, cells) = sample_line(g, ahead, &line, wanted.len())?;
+    let (height, cells) = match (reads, font) {
+        (None, Some(f)) if !short => {
+            // Whichever way round matches the characters already taught better.
+            let likeness_to = |cells: &[Vec<f32>]| {
+                let (mut sum, mut n) = (0.0, 0);
+                for (c, v) in wanted.iter().zip(cells) {
+                    if let Some(best) = f
+                        .glyphs
+                        .iter()
+                        .filter(|(g, _)| g == c)
+                        .map(|(_, g)| likeness(g, v))
+                        .max_by(f64::total_cmp)
+                    {
+                        sum += best;
+                        n += 1;
+                    }
+                }
+                (n > 0).then(|| sum / n as f64)
+            };
+            match sample_line(g, back, &line, wanted.len()) {
+                Ok((h2, other)) => match (likeness_to(&cells), likeness_to(&other)) {
+                    (Some(a), Some(b)) if b > a => (h2, other),
+                    _ => (height, cells),
+                },
+                Err(_) => (height, cells),
+            }
+        }
+        _ => (height, cells),
+    };
+    let mut out = font.cloned().unwrap_or(Font {
+        height,
+        dark,
+        glyphs: Vec::new(),
+    });
+    if font.is_some() {
+        // The mean of the heights taught.
+        out.height = 0.5 * (out.height + height);
     }
-    if dir[0] < 0.0 {
-        // A sample reads left to right.
-        origin = [origin[0] + dir[0] * length, origin[1] + dir[1] * length];
-        dir = [-dir[0], -dir[1]];
+    for (c, cells) in wanted.into_iter().zip(cells) {
+        let same: Vec<&Vec<f32>> = out
+            .glyphs
+            .iter()
+            .filter(|(g, _)| *g == c)
+            .map(|(_, v)| v)
+            .collect();
+        if same.len() >= SAMPLES || same.iter().any(|v| likeness(v, &cells) > 0.97) {
+            continue;
+        }
+        out.glyphs.push((c, cells));
     }
-    teach_on(g, font, &levels, dark, origin, dir, length, &line, wanted)
+    Ok(out)
 }
 
 /// The height of the one line of ink on `g`, roughly: its spread across the way it
@@ -276,64 +371,54 @@ fn rough_height(g: &Gray, dark: bool) -> Option<f64> {
     Some((pick(0.99) - pick(0.01)).max(4.0))
 }
 
-/// Teaching once the line's way is known.
-#[allow(clippy::too_many_arguments)]
-fn teach_on(
+/// The line's height and the pictures of its `count` characters, read from `start`
+/// along `dir` for `length`.
+fn sample_line(
     g: &Gray,
-    font: Option<&Font>,
-    levels: &Levels,
-    dark: bool,
-    origin: [f64; 2],
-    dir: [f64; 2],
-    length: f64,
+    (start, dir, length): ([f64; 2], [f64; 2], f64),
     line: &Cloud,
-    wanted: Vec<char>,
-) -> Result<Font, String> {
+    count: usize,
+) -> Result<(f64, Vec<Vec<f32>>), String> {
     // Across the line: where its ink is, the extremes left out.
     let normal = [-dir[1], dir[0]];
     let mut offs: Vec<f64> = line
         .points
         .iter()
-        .map(|p| (p[0] - origin[0]) * normal[0] + (p[1] - origin[1]) * normal[1])
+        .map(|p| (p[0] - start[0]) * normal[0] + (p[1] - start[1]) * normal[1])
         .collect();
     offs.sort_by(f64::total_cmp);
     let pick = |q: f64| offs[((offs.len() - 1) as f64 * q) as usize];
     let (lo, hi) = (pick(0.01), pick(0.99));
     let height = (hi - lo).max(4.0);
     let mid = 0.5 * (lo + hi);
-    let start = [origin[0] + normal[0] * mid, origin[1] + normal[1] * mid];
-    let strip = Strip::sample(g, start, dir, length, height, levels, true);
-    let cut = strip.cut();
-    let found: Vec<Vec<f32>> = cut.chars.into_iter().map(|c| c.cells).collect();
-    if found.len() != wanted.len() {
+    let start = [start[0] + normal[0] * mid, start[1] + normal[1] * mid];
+    let strip = Strip::sample(g, start, dir, length, height);
+    let mut found: Vec<Vec<f32>> = strip.cut().chars.into_iter().map(|c| c.cells).collect();
+    // A box drawn a little wide may hold a piece of something else at an end (the edge
+    // of the label, a smudge): it goes when it has much less ink than the characters.
+    let mass = |v: &Vec<f32>| v.iter().sum::<f32>();
+    while found.len() > count {
+        let mut sizes: Vec<f32> = found.iter().map(mass).collect();
+        sizes.sort_by(f32::total_cmp);
+        let typical = sizes[sizes.len() / 2];
+        let (first, last) = (mass(&found[0]), mass(&found[found.len() - 1]));
+        if first.min(last) >= 0.5 * typical {
+            break;
+        }
+        if first <= last {
+            found.remove(0);
+        } else {
+            found.pop();
+        }
+    }
+    if found.len() != count {
         return Err(format!(
             "{} characters were found in the box, the text has {}: draw the box round one line, with nothing else in it, and type exactly what it says.",
             found.len(),
-            wanted.len()
+            count
         ));
     }
-    let mut out = font.cloned().unwrap_or(Font {
-        height,
-        dark,
-        glyphs: Vec::new(),
-    });
-    if font.is_some() {
-        // The mean of the heights taught.
-        out.height = 0.5 * (out.height + height);
-    }
-    for (c, cells) in wanted.into_iter().zip(found) {
-        let same: Vec<&Vec<f32>> = out
-            .glyphs
-            .iter()
-            .filter(|(g, _)| *g == c)
-            .map(|(_, v)| v)
-            .collect();
-        if same.len() >= SAMPLES || same.iter().any(|v| likeness(v, &cells) > 0.97) {
-            continue;
-        }
-        out.glyphs.push((c, cells));
-    }
-    Ok(out)
+    Ok((height, found))
 }
 
 // ── reading ──
@@ -352,14 +437,7 @@ pub fn read(g: &Gray, font: &Font, format: &str, min_score: f64) -> Vec<Line> {
         (REACH * font.height).round().max(3.0) as usize,
         font.dark,
     );
-    let levels = Levels::of(g);
-    // Lines are found from clear ink: the grain of the ground stays out.
-    let inked: Vec<f32> =
-        g.px.iter()
-            .map(|&v| {
-                ((levels.threshold - v) / (levels.threshold - levels.low).max(1.0)).clamp(0.0, 1.0)
-            })
-            .collect();
+    let inked = local_ink(g, (REACH * font.height).round().max(3.0) as usize);
     let (slots, spaces) = parse_format(format);
     let prepared: Vec<(char, Vec<f32>)> = font
         .glyphs
@@ -383,10 +461,10 @@ pub fn read(g: &Gray, font: &Font, format: &str, min_score: f64) -> Vec<Line> {
             } else {
                 (origin, dir)
             };
-            let strip = Strip::sample(g, o, d, length, font.height, &levels, true);
+            let strip = Strip::sample(g, o, d, length, font.height);
             // Levelled by its own ink: a line found from pieces lies a little askew.
             let (o, d) = strip.levelled(o, d);
-            let strip = Strip::sample(g, o, d, length, font.height, &levels, true);
+            let strip = Strip::sample(g, o, d, length, font.height);
             let Some(read) = strip.read(&prepared, &slots, &spaces) else {
                 continue;
             };
@@ -457,10 +535,11 @@ impl Levels {
         }
     }
 
-    /// How much like ink a grey level is, 0–1.
-    fn ink(&self, v: f32, dark: bool) -> f32 {
-        let k = (v - self.low) / (self.high - self.low);
-        (if dark { 1.0 - k } else { k }).clamp(0.0, 1.0)
+    /// How much like ink a grey level of a flattened picture (dark ink on white) is, 0–1:
+    /// against the darkest and the lightest levels it shows, or the least contrast print
+    /// has when it shows less (paper alone, its grain).
+    fn ink(&self, v: f32) -> f32 {
+        ((self.high - v) / (self.high - self.low).max(FAINTEST)).clamp(0.0, 1.0)
     }
 }
 
@@ -475,14 +554,22 @@ fn flattened(g: &Gray, radius: usize, dark: bool) -> Gray {
         g.px.iter().map(|v| 255.0 - v).collect()
     };
     let (w, h) = (g.w, g.h);
+    // A way that meets the picture's edge within `radius` may hold no paper at all (a
+    // stroke along the edge of a box drawn tight): it counts only when every way does.
     let mut paper = vec![f32::INFINITY; w * h];
+    let mut short = vec![f32::INFINITY; w * h];
+    let mut take = |i: usize, v: f32, cut: bool| {
+        let to = if cut { &mut short[i] } else { &mut paper[i] };
+        *to = to.min(v);
+    };
     let mut line = Vec::new();
     for y in 0..h {
         line.clear();
         line.extend_from_slice(&px[y * w..(y + 1) * w]);
         let (back, ahead) = window_max(&line, radius);
         for x in 0..w {
-            paper[y * w + x] = back[x].min(ahead[x]);
+            take(y * w + x, back[x], x < radius);
+            take(y * w + x, ahead[x], x + radius >= w);
         }
     }
     for x in 0..w {
@@ -490,8 +577,13 @@ fn flattened(g: &Gray, radius: usize, dark: bool) -> Gray {
         line.extend((0..h).map(|y| px[y * w + x]));
         let (back, ahead) = window_max(&line, radius);
         for y in 0..h {
-            let p = &mut paper[y * w + x];
-            *p = p.min(back[y]).min(ahead[y]);
+            take(y * w + x, back[y], y < radius);
+            take(y * w + x, ahead[y], y + radius >= h);
+        }
+    }
+    for (p, s) in paper.iter_mut().zip(&short) {
+        if p.is_infinite() {
+            *p = *s;
         }
     }
     Gray {
@@ -503,6 +595,78 @@ fn flattened(g: &Gray, radius: usize, dark: bool) -> Gray {
             .map(|(&v, &p)| 255.0 * (v / p.max(1.0)).min(1.0))
             .collect(),
     }
+}
+
+/// The least contrast print has, grey levels of a flattened picture: less is the grain of
+/// the paper.
+const FAINTEST: f32 = 36.0;
+
+/// How much like ink each pixel of a flattened picture is, 0–1, against the darkest ink
+/// within `radius` pixels, or the faintest print that stands out from the grain of the
+/// ground: a faint code is found beside bold print, the grain of the paper is not.
+fn local_ink(g: &Gray, radius: usize) -> Vec<f32> {
+    let (w, h) = (g.w, g.h);
+    // Averaged over 3 × 3 pixels: the grain of the ground, a pixel or so, fades more
+    // than a dot of print.
+    let px: Vec<f32> = (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            let (mut sum, mut n) = (0.0, 0.0);
+            for yy in y.saturating_sub(1)..(y + 2).min(h) {
+                for xx in x.saturating_sub(1)..(x + 2).min(w) {
+                    sum += g.px[yy * w + xx];
+                    n += 1.0;
+                }
+            }
+            sum / n
+        })
+        .collect();
+    let floor = FAINTEST.max(2.2 * grain(&px, w, h));
+    // The darkest within the square: the greatest of the negated levels, rows then columns.
+    let mut dark: Vec<f32> = px.iter().map(|v| -v).collect();
+    let mut line = Vec::new();
+    for y in 0..h {
+        line.clear();
+        line.extend_from_slice(&dark[y * w..(y + 1) * w]);
+        let (back, ahead) = window_max(&line, radius);
+        for x in 0..w {
+            dark[y * w + x] = back[x].max(ahead[x]);
+        }
+    }
+    for x in 0..w {
+        line.clear();
+        line.extend((0..h).map(|y| dark[y * w + x]));
+        let (back, ahead) = window_max(&line, radius);
+        for y in 0..h {
+            dark[y * w + x] = back[y].max(ahead[y]);
+        }
+    }
+    px.iter()
+        .zip(&dark)
+        .map(|(&v, &d)| ((255.0 - v) / (255.0 + d).max(floor)).clamp(0.0, 1.0))
+        .collect()
+}
+
+/// How dark the grain of the ground of a flattened picture gets: in squares of 24
+/// pixels, the level a tenth of each square is darker than; the middle of those (most
+/// squares are ground).
+fn grain(px: &[f32], w: usize, h: usize) -> f32 {
+    const T: usize = 24;
+    let mut tiles = Vec::new();
+    let mut v = Vec::with_capacity(T * T);
+    for ty in 0..h / T {
+        for tx in 0..w / T {
+            v.clear();
+            v.extend((0..T * T).map(|k| 255.0 - px[(ty * T + k / T) * w + tx * T + k % T]));
+            v.sort_by(f32::total_cmp);
+            tiles.push(v[v.len() * 9 / 10]);
+        }
+    }
+    if tiles.is_empty() {
+        return 0.0;
+    }
+    tiles.sort_by(f32::total_cmp);
+    tiles[tiles.len() / 2]
 }
 
 /// The greatest of `v` over the `r` before each place and over the `r` after it, each
@@ -575,32 +739,9 @@ struct Blob {
     syy: f64,
 }
 
-impl Blob {
-    /// The way it runs (a unit vector), its length and its thickness, taking it for an
-    /// even rectangle with the same spread.
-    fn axis(&self) -> ([f64; 2], f64, f64) {
-        let n = self.count as f64;
-        let (mx, my) = (self.sx / n, self.sy / n);
-        let (vxx, vxy, vyy) = (
-            self.sxx / n - mx * mx,
-            self.sxy / n - mx * my,
-            self.syy / n - my * my,
-        );
-        let angle = 0.5 * (2.0 * vxy).atan2(vxx - vyy);
-        let tr = vxx + vyy;
-        let disc = ((vxx - vyy) * (vxx - vyy) / 4.0 + vxy * vxy).sqrt();
-        let (l1, l2) = (tr / 2.0 + disc, (tr / 2.0 - disc).max(0.0));
-        (
-            [angle.cos(), angle.sin()],
-            (12.0 * l1).sqrt(),
-            (12.0 * l2).sqrt(),
-        )
-    }
-}
-
-/// The blobs of `mask`, 8-connected, or 4-connected when `diagonal` is not set (two
-/// characters a thin gap apart, at a slant, would join corner to corner).
-fn components(mask: &[bool], w: usize, h: usize, diagonal: bool) -> Vec<Blob> {
+/// The blobs of `mask` and, for each pixel, the blob it is in (`u32::MAX` outside).
+fn components_labelled(mask: &[bool], w: usize, h: usize, diagonal: bool) -> (Vec<Blob>, Vec<u32>) {
+    let mut label = vec![u32::MAX; w * h];
     let mut seen = vec![false; w * h];
     let mut out = Vec::new();
     let mut stack = Vec::new();
@@ -623,6 +764,7 @@ fn components(mask: &[bool], w: usize, h: usize, diagonal: bool) -> Vec<Blob> {
             syy: 0.0,
         };
         while let Some(i) = stack.pop() {
+            label[i] = out.len() as u32;
             let (x, y) = (i % w, i / w);
             b.x0 = b.x0.min(x);
             b.y0 = b.y0.min(y);
@@ -654,7 +796,7 @@ fn components(mask: &[bool], w: usize, h: usize, diagonal: bool) -> Vec<Blob> {
         }
         out.push(b);
     }
-    out
+    (out, label)
 }
 
 /// A line of characters found on the picture.
@@ -722,194 +864,326 @@ impl Cloud {
     }
 }
 
-/// A word: the ink of characters a gap apart smeared into one blob.
-struct Word {
-    blob: Blob,
-    centre: [f64; 2],
-    dir: [f64; 2],
-    length: f64,
-    thick: f64,
-}
-
-impl Word {
-    /// Half its extent along `dir`.
-    fn half_along(&self, dir: [f64; 2]) -> f64 {
-        let cos = (self.dir[0] * dir[0] + self.dir[1] * dir[1]).abs();
-        let sin = (1.0 - cos * cos).max(0.0).sqrt();
-        0.5 * (self.length * cos + self.thick * sin)
-    }
-}
-
-/// The lines of characters about `height` pixels high on the picture. The ink is smeared
-/// half a line height: the characters of a word run together into one long blob
-/// (dot-matrix ones too), a space or the next line stays apart. The longest word gives
-/// the way; words that lie along it, a space or two apart, join its line, and the way is
-/// taken again from all of them.
-/// Words gathered into a line: which, the way, the middle, and the ends along the way.
-type Grown = (Vec<usize>, [f64; 2], [f64; 2], f64, f64);
-
+/// The lines of characters about `height` pixels high on the picture. Ink near other
+/// ink, within most of a line height, makes a block: a word, a line, or a few lines one
+/// above the other. A block's lines run the way along which its ink, projected across,
+/// gathers into the narrowest bands (the way of a block of lines whatever the gaps
+/// between its characters and between its lines); each band is a line. Then the pieces
+/// of a line a space or two apart (its words, a lone character, a full stop) join it.
 fn find_lines(g: &Gray, ink: &[f32], height: f64) -> Vec<Found> {
-    // Dots of a character run together; characters and lines stay apart.
-    let width = ((0.2 * height).round() as usize).max(3);
-    let blobs = components(&smeared_to(ink, g.w, g.h, width, 0.2), g.w, g.h, true);
-    let words: Vec<Word> = blobs
+    let (w, h) = (g.w, g.h);
+    let clear: Vec<f32> = ink
         .iter()
-        .filter_map(|b| {
-            let (dir, length, thick) = b.axis();
-            let (length, thick) = (
-                (length - 0.8 * width as f64).max(0.0),
-                (thick - 0.8 * width as f64).max(0.0),
-            );
-            // A character, a piece of one, or characters run together on one line.
-            (thick <= 1.8 * height && b.count as f64 >= 0.02 * height * height).then(|| Word {
-                blob: b.clone(),
-                centre: [
-                    0.5 * (b.x0 + b.x1) as f64 + 0.5,
-                    0.5 * (b.y0 + b.y1) as f64 + 0.5,
-                ],
-                dir,
-                length,
-                thick,
-            })
-        })
+        .map(|&v| if v >= 0.5 { 1.0 } else { 0.0 })
         .collect();
-    // A character's size: these start lines.
-    let whole = |w: &Word| {
-        w.length.max(w.thick) >= 0.45 * height && w.blob.count as f64 > 0.1 * height * height
-    };
-    let mut order: Vec<usize> = (0..words.len()).filter(|&i| whole(&words[i])).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(words[i].blob.count));
-    // The way, the middle and the ends of some words: the way through the middles of the
-    // whole characters (a character's box, not its ink, is on the line), `way` until two.
-    let fit = |members: &[usize], way: [f64; 2]| {
-        let centres: Vec<[f64; 2]> = members
-            .iter()
-            .filter(|&&j| whole(&words[j]))
-            .map(|&j| words[j].centre)
-            .collect();
-        let n = centres.len().max(1) as f64;
-        let c0 = centres
-            .iter()
-            .fold([0.0, 0.0], |a, c| [a[0] + c[0] / n, a[1] + c[1] / n]);
-        let (mut sxx, mut sxy, mut syy) = (0.0, 0.0, 0.0);
-        for c in &centres {
-            let (dx, dy) = (c[0] - c0[0], c[1] - c0[1]);
-            sxx += dx * dx;
-            sxy += dx * dy;
-            syy += dy * dy;
+    let reach = ((0.9 * height).round() as usize).max(3);
+    let (blocks, label) = components_labelled(&smeared_to(&clear, w, h, reach, 0.02), w, h, true);
+    let mut points: Vec<Vec<[f64; 2]>> = vec![Vec::new(); blocks.len()];
+    for (i, &v) in clear.iter().enumerate() {
+        let l = label[i];
+        if v > 0.0 && l != u32::MAX {
+            points[l as usize].push([(i % w) as f64 + 0.5, (i / w) as f64 + 0.5]);
         }
-        let mut dir = way;
-        if centres.len() > 4 {
-            // A long line: the way of all its ink, which pieces of characters hardly turn.
-            let mut all = words[members[0]].blob.clone();
-            for &j in &members[1..] {
-                let b = &words[j].blob;
-                all.count += b.count;
-                all.sx += b.sx;
-                all.sy += b.sy;
-                all.sxx += b.sxx;
-                all.sxy += b.sxy;
-                all.syy += b.syy;
-            }
-            dir = all.axis().0;
-            if dir[0] * way[0] + dir[1] * way[1] < 0.0 {
-                dir = [-dir[0], -dir[1]];
-            }
-        } else if centres.len() > 2 {
-            let t = 0.5 * (2.0 * sxy).atan2(sxx - syy);
-            dir = [t.cos(), t.sin()];
-            if dir[0] * way[0] + dir[1] * way[1] < 0.0 {
-                dir = [-dir[0], -dir[1]];
-            }
-        }
-        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        for &j in members {
-            let (dx, dy) = (words[j].centre[0] - c0[0], words[j].centre[1] - c0[1]);
-            let along = dx * dir[0] + dy * dir[1];
-            let half = words[j].half_along(dir);
-            lo = lo.min(along - half);
-            hi = hi.max(along + half);
-        }
-        (dir, c0, lo, hi)
-    };
-    let mut used = vec![false; words.len()];
-    let mut lines = Vec::new();
-    for &i in &order {
-        if used[i] {
+    }
+    // Each block's way, and how sure it is: how much more its ink gathers that way than
+    // across it. A block of a few characters on two lines is about as gathered either way;
+    // it takes the way of a surer block beside it (the rest of its lines) when that way
+    // suits it nearly as well.
+    struct Placed {
+        block: Blob,
+        pts: Vec<[f64; 2]>,
+        deg: f64,
+        sure: f64,
+    }
+    let mut found: Vec<Placed> = Vec::new();
+    let mut segments: Vec<Segment> = Vec::new();
+    for (block, pts) in blocks.into_iter().zip(points) {
+        // Print fills much of the ground it spreads over; the grain of a table, little.
+        if (pts.len() as f64) < 0.03 * height * height
+            || (pts.len() as f64) < DENSITY * block.count as f64
+        {
             continue;
         }
-        // The way from the word to one of its nearest: the one that makes the longest line.
-        // Nearest by the gap between them, so words run together count as near.
-        let mut near: Vec<(f64, f64, usize)> = order
-            .iter()
-            .filter(|&&j| j != i && !used[j])
-            .map(|&j| {
-                let (dx, dy) = (
-                    words[j].centre[0] - words[i].centre[0],
-                    words[j].centre[1] - words[i].centre[1],
-                );
-                let d = dx.hypot(dy);
-                let way = [dx / d.max(1e-9), dy / d.max(1e-9)];
-                let gap = d - words[i].half_along(way) - words[j].half_along(way);
-                (gap, d, j)
-            })
-            .filter(|&(gap, ..)| gap < 2.4 * height)
-            .collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut best: Option<Grown> = None;
-        let seed = &words[i];
-        for &(_, d, j) in near.iter().take(4) {
-            let way = [
-                (words[j].centre[0] - words[i].centre[0]) / d,
-                (words[j].centre[1] - words[i].centre[1]) / d,
-            ];
-            // Characters run together lie along their line.
-            if seed.length > 1.5 * height
-                && (seed.dir[0] * way[0] + seed.dir[1] * way[1]).abs() < 0.94
-            {
-                continue;
-            }
-            let mut members = vec![i, j];
-            let (mut dir, mut c0, mut lo, mut hi) = fit(&members, way);
-            loop {
-                let next = (0..words.len()).find(|&k| {
-                    if used[k] || members.contains(&k) {
-                        return false;
-                    }
-                    let (dx, dy) = (words[k].centre[0] - c0[0], words[k].centre[1] - c0[1]);
-                    let along = dx * dir[0] + dy * dir[1];
-                    let off = (-dx * dir[1] + dy * dir[0]).abs();
-                    let half = words[k].half_along(dir);
-                    let gap = (lo - (along + half)).max((along - half) - hi).max(0.0);
-                    off < 0.5 * height && gap < 2.4 * height
-                });
-                let Some(k) = next else {
-                    break;
-                };
-                members.push(k);
-                (dir, c0, lo, hi) = fit(&members, way);
-            }
-            let ink = |m: &[usize]| m.iter().map(|&k| words[k].blob.count).sum::<usize>();
-            if best.as_ref().is_none_or(|b| ink(&members) > ink(&b.0)) {
-                best = Some((members, dir, c0, lo, hi));
-            }
-        }
-        let Some((members, dir, c0, lo, hi)) = best else {
-            continue;
-        };
-        if hi - lo < 1.3 * height {
+        let span = (block.x1 - block.x0).max(block.y1 - block.y0) as f64;
+        if span < 1.3 * height {
+            // A character or less: too short to tell a way.
+            segments.push(Segment { pts, dir: None });
             continue;
         }
-        for &k in &members {
-            used[k] = true;
-        }
-        lines.push(Found {
-            origin: [c0[0] + lo * dir[0], c0[1] + lo * dir[1]],
-            dir,
-            length: hi - lo,
+        let deg = block_way(&pts, height);
+        let sure = gathered(&pts, height, deg) / gathered(&pts, height, deg + 90.0).max(1.0);
+        found.push(Placed {
+            block,
+            pts,
+            deg,
+            sure,
         });
     }
-    lines
+    const SURE: f64 = 1.3;
+    let near = |a: &Blob, b: &Blob| {
+        let dx = (b.x0 as f64 - a.x1 as f64)
+            .max(a.x0 as f64 - b.x1 as f64)
+            .max(0.0);
+        let dy = (b.y0 as f64 - a.y1 as f64)
+            .max(a.y0 as f64 - b.y1 as f64)
+            .max(0.0);
+        dx.hypot(dy)
+    };
+    let ways: Vec<f64> = (0..found.len())
+        .map(|i| {
+            let Placed {
+                block,
+                pts,
+                deg,
+                sure,
+            } = &found[i];
+            let deg = *deg;
+            if *sure >= SURE {
+                return deg;
+            }
+            let neighbour = (0..found.len())
+                .filter(|&j| j != i && found[j].sure >= SURE)
+                .map(|j| (near(block, &found[j].block), found[j].deg))
+                .filter(|&(d, _)| d < 2.4 * height)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            match neighbour {
+                Some((_, other))
+                    if gathered(pts, height, other) >= 0.9 * gathered(pts, height, deg) =>
+                {
+                    other
+                }
+                _ => deg,
+            }
+        })
+        .collect();
+    for (Placed { pts, .. }, deg) in found.into_iter().zip(ways) {
+        let (s, c) = deg.to_radians().sin_cos();
+        segments.extend(block_lines(pts, [c, s], height));
+    }
+    joined(segments, height)
+}
+
+/// The least share of a block's ground (its ink grown by most of a line height) that
+/// its ink fills, for print.
+const DENSITY: f64 = 0.08;
+
+/// Ink found together: a line (its way known) or a piece of one.
+struct Segment {
+    pts: Vec<[f64; 2]>,
+    dir: Option<[f64; 2]>,
+}
+
+impl Segment {
+    /// The least and greatest of its points along `dir`.
+    fn extent(&self, dir: [f64; 2]) -> (f64, f64) {
+        self.pts
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                let a = p[0] * dir[0] + p[1] * dir[1];
+                (lo.min(a), hi.max(a))
+            })
+    }
+
+    /// The middle of its points across `dir` (the median: a comma or a stray dot
+    /// does not move it).
+    fn across(&self, dir: [f64; 2]) -> f64 {
+        let mut v: Vec<f64> = self
+            .pts
+            .iter()
+            .map(|p| -p[0] * dir[1] + p[1] * dir[0])
+            .collect();
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    }
+}
+
+/// The lines, longest first, each with the segments that lie on it within a space or two
+/// of its ends: a line running the same way, or a piece of any way.
+fn joined(mut segments: Vec<Segment>, height: f64) -> Vec<Found> {
+    let length = |s: &Segment| s.dir.map(|d| s.extent(d)).map_or(0.0, |(lo, hi)| hi - lo);
+    segments.sort_by(|a, b| length(b).total_cmp(&length(a)));
+    let same_way = 4f64.to_radians().cos();
+    let mut out = Vec::new();
+    let mut taken = vec![false; segments.len()];
+    for i in 0..segments.len() {
+        let Some(dir) = segments[i].dir else { continue };
+        if taken[i] {
+            continue;
+        }
+        taken[i] = true;
+        let middle = segments[i].across(dir);
+        let (mut lo, mut hi) = segments[i].extent(dir);
+        loop {
+            let mut grew = false;
+            for j in 0..segments.len() {
+                if taken[j] {
+                    continue;
+                }
+                let s = &segments[j];
+                if let Some(d) = s.dir {
+                    if (d[0] * dir[0] + d[1] * dir[1]).abs() < same_way {
+                        continue;
+                    }
+                }
+                let (a, b) = s.extent(dir);
+                let gap = (a - hi).max(lo - b);
+                if gap > 2.4 * height || (s.across(dir) - middle).abs() > 0.35 * height {
+                    continue;
+                }
+                taken[j] = true;
+                (lo, hi) = (lo.min(a), hi.max(b));
+                grew = true;
+            }
+            if !grew {
+                break;
+            }
+        }
+        if hi - lo >= 1.3 * height {
+            let normal = [-dir[1], dir[0]];
+            out.push(Found {
+                origin: [
+                    lo * dir[0] + middle * normal[0],
+                    lo * dir[1] + middle * normal[1],
+                ],
+                dir,
+                length: hi - lo,
+            });
+        }
+    }
+    out
+}
+
+/// How gathered the ink of a block is across the way `deg` (degrees): the sum of the
+/// squares of its counts in bands a quarter of a line high across that way.
+fn gathered(pts: &[[f64; 2]], height: f64, deg: f64) -> f64 {
+    let bin = (0.25 * height).max(1.0);
+    let (s, c) = deg.to_radians().sin_cos();
+    let n = pts.len().max(1) as f64;
+    let mid = pts
+        .iter()
+        .fold([0.0, 0.0], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n]);
+    let reach = pts
+        .iter()
+        .map(|p| (p[0] - mid[0]).abs() + (p[1] - mid[1]).abs())
+        .fold(0.0, f64::max);
+    let half = (reach / bin).ceil() as usize + 1;
+    let mut counts = vec![0f64; 2 * half + 1];
+    for p in pts {
+        let across = -(p[0] - mid[0]) * s + (p[1] - mid[1]) * c;
+        counts[((across / bin).floor() as isize + half as isize) as usize] += 1.0;
+    }
+    counts.iter().map(|c| c * c).sum::<f64>()
+}
+
+/// The way the lines of a block of ink run, degrees: the one across which its ink is the
+/// most gathered, to a quarter of a degree.
+fn block_way(pts: &[[f64; 2]], height: f64) -> f64 {
+    let best = |from: f64, to: f64, step: f64| {
+        let mut at = (from, f64::NEG_INFINITY);
+        let mut deg = from;
+        while deg <= to + 1e-9 {
+            let v = gathered(pts, height, deg);
+            if v > at.1 {
+                at = (deg, v);
+            }
+            deg += step;
+        }
+        at.0
+    };
+    let coarse = best(0.0, 178.0, 2.0);
+    best(coarse - 2.0, coarse + 2.0, 0.25)
+}
+
+/// The lines of a block whose lines run along `dir`: the bands of its ink across that
+/// way.
+fn block_lines(pts: Vec<[f64; 2]>, dir: [f64; 2], height: f64) -> Vec<Segment> {
+    let normal = [-dir[1], dir[0]];
+    let across: Vec<f64> = pts
+        .iter()
+        .map(|p| p[0] * normal[0] + p[1] * normal[1])
+        .collect();
+    let lo = across.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = across.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let rows = (hi - lo).ceil() as usize + 1;
+    let mut profile = vec![0f64; rows];
+    for &a in &across {
+        profile[((a - lo) as usize).min(rows - 1)] += 1.0;
+    }
+    // Smoothed over a tenth of a line height: a row between the dots of a dot-matrix
+    // line is not a gap between lines.
+    let r = ((0.1 * height).round() as usize).max(1);
+    let smooth: Vec<f64> = (0..rows)
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(r), (i + r + 1).min(rows));
+            profile[a..b].iter().sum::<f64>() / (b - a) as f64
+        })
+        .collect();
+    let top = smooth.iter().copied().fold(0.0, f64::max);
+    // The bands: rows with a tenth of the fullest row's ink or more; a band too high for
+    // one line is cut at its emptiest row, nearest its middle, until each is one line.
+    let mut bands: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < rows {
+        if smooth[i] < 0.1 * top {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < rows && smooth[i] >= 0.1 * top {
+            i += 1;
+        }
+        bands.push((start, i));
+    }
+    let mut lines_across: Vec<(usize, usize)> = Vec::new();
+    while let Some((a, b)) = bands.pop() {
+        if ((b - a) as f64) <= 1.7 * height {
+            lines_across.push((a, b));
+            continue;
+        }
+        let margin = ((0.5 * height) as usize).min((b - a) / 3);
+        let cut = (a + margin..b - margin)
+            .min_by(|&x, &y| smooth[x].total_cmp(&smooth[y]))
+            .unwrap_or((a + b) / 2);
+        bands.push((a, cut));
+        bands.push((cut + 1, b));
+    }
+    let mut out = Vec::new();
+    for (a, b) in lines_across {
+        if ((b - a) as f64) < 0.3 * height {
+            continue;
+        }
+        let (from, to) = (lo + a as f64, lo + b as f64);
+        let band: Vec<[f64; 2]> = pts
+            .iter()
+            .zip(&across)
+            .filter(|(_, &x)| x >= from && x < to)
+            .map(|(p, _)| *p)
+            .collect();
+        // Cut where the ink along the band leaves more than two spaces: a band across a
+        // large block may pass other print far off.
+        let mut band: Vec<(f64, [f64; 2])> = band
+            .into_iter()
+            .map(|p| (p[0] * dir[0] + p[1] * dir[1], p))
+            .collect();
+        band.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut piece: Vec<[f64; 2]> = Vec::new();
+        for (k, &(a, p)) in band.iter().enumerate() {
+            if k > 0 && a - band[k - 1].0 > 2.4 * height {
+                out.push(Segment {
+                    pts: std::mem::take(&mut piece),
+                    dir: Some(dir),
+                });
+            }
+            piece.push(p);
+        }
+        if !piece.is_empty() {
+            out.push(Segment {
+                pts: piece,
+                dir: Some(dir),
+            });
+        }
+    }
+    out
 }
 
 /// How far round a pixel the paper is looked for, in line heights: past the end of a
@@ -965,15 +1239,7 @@ struct Cuts {
 
 impl Strip {
     #[allow(clippy::too_many_arguments)]
-    fn sample(
-        g: &Gray,
-        start: [f64; 2],
-        dir: [f64; 2],
-        length: f64,
-        height: f64,
-        levels: &Levels,
-        dark: bool,
-    ) -> Self {
+    fn sample(g: &Gray, start: [f64; 2], dir: [f64; 2], length: f64, height: f64) -> Self {
         let step = height / STRIP_H;
         let pad = CELL * height;
         let w = ((length + 2.0 * pad) / step).ceil() as usize + 1;
@@ -985,16 +1251,20 @@ impl Strip {
         ];
         let along = [dir[0] * step, dir[1] * step];
         let down = [normal[0] * step, normal[1] * step];
-        let mut ink = vec![0f32; w * h];
+        let mut px = vec![0f32; w * h];
         for y in 0..h {
             for x in 0..w {
                 let p = [
                     origin[0] + (x as f64 + 0.5) * along[0] + (y as f64 + 0.5) * down[0],
                     origin[1] + (x as f64 + 0.5) * along[1] + (y as f64 + 0.5) * down[1],
                 ];
-                ink[y * w + x] = levels.ink(gray_at(g, p), dark);
+                px[y * w + x] = gray_at(g, p);
             }
         }
+        // The line's own ink and paper: a faint code beside bold print is read as well.
+        let gray = Gray { w, h, px };
+        let levels = Levels::of(&gray);
+        let ink = gray.px.iter().map(|&v| levels.ink(v)).collect();
         Self {
             w,
             h,
@@ -1103,7 +1373,7 @@ impl Strip {
             .map(|x| {
                 (y0..y1)
                     .map(|y| self.ink[y * w + x])
-                    .filter(|&v| v >= 0.35)
+                    .filter(|&v| v >= 0.5)
                     .sum()
             })
             .collect();
@@ -1134,10 +1404,53 @@ impl Strip {
                 }
             }
             let ink: f32 = profile[start..=end].iter().sum();
+            // Printed ink is as dark as the line's: a haze (the edge of a label, a shadow)
+            // is lighter all through.
+            let darkest = (y0..y1)
+                .flat_map(|y| (start..=end).map(move |x| (x, y)))
+                .map(|(x, y)| self.ink[y * w + x])
+                .fold(0.0, f32::max);
             // A dash or a full stop has little ink; a speck of dirt less.
-            if ink > 0.006 * line_h as f32 * line_h as f32 {
+            if ink > 0.006 * line_h as f32 * line_h as f32 && darkest >= 0.6 {
                 merged.push((start as f64, end as f64 + 1.0));
             }
+        }
+        // Pieces of one character: a dot-matrix character whose middle dots are faint (the
+        // slant of an N, a slash) falls apart into narrow pieces a thin gap apart. Pieces
+        // that together are no wider than the line's characters, and well short of the
+        // step from one character to the next, are one character.
+        let solid = |(a, b): (f64, f64)| b - a >= 0.45 * line_h && b - a <= 1.05 * line_h;
+        let mut widths: Vec<f64> = merged
+            .iter()
+            .filter(|&&r| solid(r))
+            .map(|(a, b)| b - a)
+            .collect();
+        let mut steps: Vec<f64> = merged
+            .windows(2)
+            .filter(|p| solid(p[0]) && solid(p[1]))
+            .map(|p| 0.5 * (p[1].0 + p[1].1 - p[0].0 - p[0].1))
+            .collect();
+        if widths.len() >= 3 && !steps.is_empty() {
+            widths.sort_by(f64::total_cmp);
+            steps.sort_by(f64::total_cmp);
+            let cw = widths[widths.len() / 2];
+            let pitch = steps[steps.len() / 2];
+            let narrow = |a: f64, b: f64| b - a < 0.7 * cw;
+            let mut joined: Vec<(f64, f64)> = Vec::with_capacity(merged.len());
+            for (x0, x1) in merged {
+                if let Some(last) = joined.last_mut() {
+                    if narrow(last.0, last.1)
+                        && narrow(x0, x1)
+                        && x0 - last.1 < 0.5 * cw
+                        && x1 - last.0 <= (1.1 * cw).min(0.9 * pitch)
+                    {
+                        last.1 = x1;
+                        continue;
+                    }
+                }
+                joined.push((x0, x1));
+            }
+            merged = joined;
         }
         // Too wide for one character: split at the emptiest columns.
         let mut chars = Vec::new();
@@ -1303,9 +1616,13 @@ fn likeness(a: &[f32], b: &[f32]) -> f64 {
     dot(&normalised(a), &normalised(b))
 }
 
-/// The grey level at a point of the picture (pixel `x` covers `x` to `x` + 1), bilinear;
-/// outside it the nearest edge.
+/// The grey level at a point of a flattened picture (pixel `x` covers `x` to `x` + 1),
+/// bilinear; outside it paper (a box drawn tight round a line: what lies past it is not
+/// the line's).
 fn gray_at(g: &Gray, p: [f64; 2]) -> f32 {
+    if p[0] < 0.0 || p[1] < 0.0 || p[0] > g.w as f64 || p[1] > g.h as f64 {
+        return 255.0;
+    }
     let x = (p[0] - 0.5).clamp(0.0, (g.w - 1) as f64);
     let y = (p[1] - 0.5).clamp(0.0, (g.h - 1) as f64);
     let (x0, y0) = (x.floor() as usize, y.floor() as usize);
@@ -1422,7 +1739,7 @@ mod tests {
                 400,
                 80,
             );
-            font = Some(teach(&crop(&g, 4, 12, 396, 68), text, font.as_ref()).unwrap());
+            font = Some(teach(&crop(&g, 4, 12, 396, 68), text, font.as_ref(), None).unwrap());
         }
         font.unwrap()
     }
@@ -1494,6 +1811,60 @@ mod tests {
     }
 
     #[test]
+    fn lines_set_close_and_read_top_to_bottom_are_taught_and_read() {
+        // Three lines a little more than a line apart, reading down the picture, the
+        // first printed fainter: as a code printed sideways on a sachet.
+        let texts = ["B52299529C", "SH.NO.4", "MH/105568"];
+        let line = |i: usize| Printed {
+            text: texts[i],
+            at: [60.0 + 32.0 * i as f64, 210.0],
+            turn: -90.0,
+            pitch: 3.0,
+        };
+        let bold = picture(&[line(1), line(2)], true, 200, 420);
+        let faint = picture(&[line(0)], true, 200, 420);
+        let px = bold
+            .px
+            .iter()
+            .zip(&faint.px)
+            .map(|(b, f)| b.min(232.0 - 0.6 * (232.0 - f)))
+            .collect();
+        let g = Gray { w: 200, h: 420, px };
+        // Each taught from a box drawn tight round it, read top to bottom.
+        let down = Some([0.0, 1.0]);
+        let mut font: Option<Font> = None;
+        for (i, text) in texts.iter().enumerate() {
+            let x = 60 + 32 * i;
+            let half = print::line(text).0 * 3 / 2 + 6;
+            let boxed = crop(&g, x - 12, 210 - half, x + 12, 210 + half);
+            font = Some(
+                teach(&boxed, text, font.as_ref(), down).unwrap_or_else(|e| panic!("{text}: {e}")),
+            );
+        }
+        let font = font.unwrap();
+        let mut read_back: Vec<(String, f64)> = read(&g, &font, "", 0.75)
+            .into_iter()
+            .map(|l| (l.text.clone(), l.angle()))
+            .collect();
+        read_back.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut wanted: Vec<&str> = texts.to_vec();
+        wanted.sort();
+        assert_eq!(
+            read_back.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(),
+            wanted,
+            "{read_back:?}"
+        );
+        for (text, angle) in &read_back {
+            let off = (angle + 90.0 + 540.0).rem_euclid(360.0) - 180.0;
+            assert!(off.abs() < 2.0, "{text}: read at {angle}°");
+        }
+        // A way across the line is not one it reads.
+        let boxed = crop(&g, 80, 140, 104, 280);
+        let err = teach(&boxed, "SH.NO.4", None, Some([1.0, 0.0])).unwrap_err();
+        assert!(err.contains("runs across"), "{err}");
+    }
+
+    #[test]
     fn teaching_needs_the_text_the_box_holds() {
         let g = picture(
             &[Printed {
@@ -1506,16 +1877,16 @@ mod tests {
             240,
             80,
         );
-        let err = teach(&g, "LOT 447", None).unwrap_err();
+        let err = teach(&g, "LOT 447", None, None).unwrap_err();
         assert!(
             err.contains("7 characters") || err.contains("characters were found"),
             "{err}"
         );
-        let font = teach(&g, "LOT 4471", None).unwrap();
+        let font = teach(&g, "LOT 4471", None, None).unwrap();
         assert_eq!(font.chars(), ['L', 'O', 'T', '4', '7', '1']);
         assert!(font.dark);
         // Taught again, nothing alike is kept twice.
-        let again = teach(&g, "LOT 4471", Some(&font)).unwrap();
+        let again = teach(&g, "LOT 4471", Some(&font), None).unwrap();
         assert_eq!(again.glyphs.len(), font.glyphs.len());
         // The format a sample suggests.
         assert_eq!(suggest_format("LOT 4471-B"), "LOT 9999-B");

@@ -2348,7 +2348,8 @@ impl VisionService {
             };
             let gray = crate::shape::Gray::of(&frame, window);
             let text = sample.text.unwrap_or_default();
-            font = Some(crate::ocr::teach(&gray, &text, font.as_ref()).map_err(Error::invalid)?);
+            font =
+                Some(crate::ocr::teach(&gray, &text, font.as_ref(), None).map_err(Error::invalid)?);
         }
         let font = font.map(|f| f.stored(1.0));
         let reader = |id: u32, name: &str, color: &str, format: &str| VisionPart {

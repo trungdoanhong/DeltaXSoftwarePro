@@ -1334,6 +1334,36 @@ pub struct TeachBox {
     /// `None` makes a new part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<u32>,
+    /// For text: the way the line in the box reads on the picture. `None`: left to right
+    /// along the line (or, adding to a font, whichever way matches its characters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<TextReads>,
+}
+
+/// The way a line of text reads on the picture.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TextReads {
+    /// Left to right.
+    Right,
+    /// Top to bottom.
+    Down,
+    /// Right to left (upside down).
+    Left,
+    /// Bottom to top.
+    Up,
+}
+
+impl TextReads {
+    /// The way on the picture (x right, y down), a unit vector.
+    pub fn way(self) -> [f64; 2] {
+        match self {
+            TextReads::Right => [1.0, 0.0],
+            TextReads::Down => [0.0, 1.0],
+            TextReads::Left => [-1.0, 0.0],
+            TextReads::Up => [0.0, -1.0],
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

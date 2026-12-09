@@ -5,7 +5,7 @@
 import { IconAlertTriangle, IconCamera, IconCheck, IconEye, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import type { TeachBox, TeachBy, TeachProposal, VisionJob, VisionRegion } from "../../api/types";
+import type { TeachBox, TeachBy, TeachProposal, TextReads, VisionJob, VisionRegion } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
@@ -286,9 +286,9 @@ export function VisionPanel(_props: PanelProps) {
     }
   };
   // The line in the box taught with what it says; a wrong box or text is said, and the box stays.
-  const teachText = async (text: string) => {
+  const teachText = async (text: string, reads: TextReads) => {
     if (!textBox || textFor === null) return;
-    if (await teach({ ...textBox, by: "text", text, part: textFor === "new" ? null : textFor })) {
+    if (await teach({ ...textBox, by: "text", text, reads, part: textFor === "new" ? null : textFor })) {
       setTextBox(null);
       setTextFor(null);
     }
@@ -552,7 +552,7 @@ export function VisionPanel(_props: PanelProps) {
                 setLeavingOut(on);
               }}
               textFor={textFor}
-              textBox={textBox !== null}
+              textBox={textBox}
               readText={readText}
               learning={learning}
               learn={learn}
@@ -560,7 +560,7 @@ export function VisionPanel(_props: PanelProps) {
               setNaming={name}
               trainKinds={(part) => void vision.trainKinds(job.id, part)}
               layOut={layOut}
-              teachText={(text) => void teachText(text)}
+              teachText={(text, reads) => void teachText(text, reads)}
               leftOut={sample?.ignore?.length ?? 0}
               clearLeftOut={() => sample && void teach({ ...sample, ignore: [] })}
               placing={placing}

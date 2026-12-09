@@ -1770,9 +1770,14 @@ export interface TeachBox {
   text?: string | null;
   /** For text: the part whose characters the sample adds to; absent: a new part. */
   part?: number | null;
+  /** For text: the way the line in the box reads on the picture; absent: left to right. */
+  reads?: TextReads | null;
 }
 
 export type TeachBy = "look" | "shape" | "text";
+
+/** The way a line of text reads on the picture: left to right, top to bottom, right to left, bottom to top. */
+export type TextReads = "right" | "down" | "left" | "up";
 
 export type TeachQuality = "good" | "fair" | "poor";
 

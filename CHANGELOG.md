@@ -259,6 +259,15 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Changed
 
+- **Vision, reading printed text on real codes.** Inkjet and dot codes printed sideways
+  on sachets and bottles, several lines set close together, faint dots beside bold ones,
+  shine and a textured ground now read. Each line is found from its whole block of print
+  and measured against its own ink, so a faint line next to a bold one is no longer lost
+  and the grain of the ground is not taken for print. When you teach a line, a new choice,
+  **Reads** (→ ↓ ← ↑), says which way it reads; a tall box starts at top to bottom. Tried
+  on six photos of real codes on dark sachets and a bottle: 13 of their 15 lines read
+  right, none wrong; a very faint code read at 63 % (under the 75 % bar) and one line at
+  74 %. An embossed code on white reads 1 line of 5. Not tried with a camera yet.
 - **Vision, finding by shape**: a part that looks alike turned half round (a plate with a
   hole at one end and a mark at the other) is no longer found the wrong way round.
 - **Delta X S**: the profiles of the three sizes now give the arm lengths and the joint

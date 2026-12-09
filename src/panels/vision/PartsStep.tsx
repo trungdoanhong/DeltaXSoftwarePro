@@ -3,7 +3,7 @@
 // object it reports becomes a part. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
-import type { CodeKind, ExternalState, Finder, FoundPart, ShapeModel, TeachBy, TeachProposal, VisionFrame, VisionJob, VisionPart } from "../../api/types";
+import type { CodeKind, ExternalState, Finder, FoundPart, ShapeModel, TeachBox, TeachBy, TeachProposal, TextReads, VisionFrame, VisionJob, VisionPart } from "../../api/types";
 import { Collapsible } from "../../components/Collapsible";
 import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
@@ -48,10 +48,10 @@ interface Props {
   setPlacing: (placing: number | "new" | null) => void;
   /** Reading text: the next box drawn is a line, for a new part or more characters for one. */
   textFor: number | "new" | null;
-  /** A line was boxed: what it says is asked for. */
-  textBox: boolean;
+  /** The line boxed, if any: what it says and the way it reads are asked for. */
+  textBox: TeachBox | null;
   readText: (target: number | "new" | null) => void;
-  teachText: (text: string) => void;
+  teachText: (text: string, reads: TextReads) => void;
   /** The check learned from good parts waiting for a good part clicked on the picture. */
   learning: { part: number; check: number } | null;
   /** Learn good parts into a check: every part on the picture, or the next one clicked. */
@@ -93,9 +93,9 @@ export function PartsStep(props: Props) {
         </>
       ) : textFor !== null ? (
         <TextSample
-          key={`${textFor}-${textBox}`}
+          key={`${textFor}-${textBox !== null}`}
           target={textFor === "new" ? null : (job.parts.find((p) => p.id === textFor) ?? null)}
-          boxed={textBox}
+          box={textBox}
           teaching={teaching}
           onTeach={teachText}
           onCancel={() => readText(null)}
@@ -604,20 +604,26 @@ function CodesFound({ part, found }: { part: VisionPart; found: readonly FoundPa
 function TextSample(props: {
   /** The part the line adds characters to; null: a new part. */
   target: VisionPart | null;
-  boxed: boolean;
+  /** The line boxed; null: none yet. */
+  box: TeachBox | null;
   teaching: boolean;
-  onTeach: (text: string) => void;
+  onTeach: (text: string, reads: TextReads) => void;
   onCancel: () => void;
 }) {
   const t = useT();
-  const { target, boxed, teaching, onTeach, onCancel } = props;
+  const { target, box, teaching, onTeach, onCancel } = props;
+  const boxed = box !== null;
   const [text, setText] = useState("");
+  // The way the line reads: as chosen, else as the box lies (a tall box, top to bottom).
+  const [picked, setPicked] = useState<TextReads | null>(null);
+  const reads: TextReads = picked ?? (box && box.height > box.width ? "down" : "right");
+  const ways: TextReads[] = ["right", "down", "left", "up"];
   return (
     <form
       className="card vis-proposal"
       onSubmit={(e) => {
         e.preventDefault();
-        if (text.trim()) onTeach(text.trim());
+        if (text.trim()) onTeach(text.trim(), reads);
       }}
     >
       <p className="vis-note lead">{target ? t("vision.text.drawMore", { name: target.name }) : t("vision.text.draw")}</p>
@@ -635,6 +641,13 @@ function TextSample(props: {
             spellCheck={false}
             value={text}
             onChange={(e) => setText(e.target.value.toUpperCase())}
+          />
+          <span className="label">{t("vision.text.reads")}</span>
+          <Segmented<TextReads>
+            label={t("vision.text.reads")}
+            value={reads}
+            onChange={setPicked}
+            options={ways.map((w) => ({ value: w, label: t(`vision.text.reads.${w}.short`), title: t(`vision.text.reads.${w}`) }))}
           />
         </>
       ) : null}
