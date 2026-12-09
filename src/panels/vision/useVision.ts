@@ -44,6 +44,8 @@ export interface Vision {
   setCameraSettings: (settings: CameraSettings) => Promise<void>;
   /** Give a GigE camera outside the computer's network an address in it. */
   takeAddress: (camera: string) => Promise<void>;
+  /** Show the picture of a folder camera `by` places on (back when negative). */
+  stepFolder: (camera: string, by: number) => Promise<void>;
 }
 
 export function useVision(): Vision {
@@ -75,6 +77,10 @@ export function useVision(): Vision {
     if (jobs) cellUi.visionChanged();
   }, [jobs, setups]);
 
+  // The newest state, for a save that has to know which cameras are listed.
+  const latest = useRef(state);
+  latest.current = state;
+
   const saveJob = useCallback(
     (job: VisionJob) => {
       const turn = ++newest.current;
@@ -91,6 +97,9 @@ export function useVision(): Vision {
             });
           }
           setRevision((n) => n + 1);
+          // A picture file or folder the list does not name yet: the core lists it now.
+          const camera = saved.camera;
+          if (camera && !(latest.current?.cameras ?? []).some((c) => c.id === camera)) await reload();
           return saved;
         } catch (e) {
           ui.toastError(e);
@@ -219,6 +228,15 @@ export function useVision(): Vision {
     }
   }, []);
 
+  const stepFolder = useCallback(async (camera: string, by: number) => {
+    try {
+      setState(await api.visionStepFolder(camera, by));
+      setRevision((n) => n + 1);
+    } catch (e) {
+      ui.toastError(e);
+    }
+  }, []);
+
   return {
     state,
     error,
@@ -236,6 +254,7 @@ export function useVision(): Vision {
     findCameras,
     setCameraSettings,
     takeAddress,
+    stepFolder,
   };
 }
 

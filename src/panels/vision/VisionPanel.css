@@ -805,3 +805,11 @@
 .vis-found text.vis-kind {
   font-weight: 600;
 }
+.vis-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.vis:focus {
+  outline: none;
+}

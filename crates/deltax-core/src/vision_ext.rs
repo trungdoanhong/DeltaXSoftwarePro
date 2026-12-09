@@ -1110,13 +1110,18 @@ impl VisionExtension {
         tool: Option<[f64; 2]>,
     ) -> Result<(Detection, tokio::time::Instant, bool, VisionJob)> {
         let found = self.vision.job(job)?;
-        let practice = found
-            .camera
-            .as_deref()
-            .is_some_and(|c| is_practice_camera(c) || c.starts_with("file:"));
+        let practice = found.camera.as_deref().is_some_and(|c| {
+            is_practice_camera(c) || c.starts_with("file:") || c.starts_with("folder:")
+        });
         if !self.vision.waits_for_line(job)? {
             let (vision, asked) = (self.vision.clone(), job.to_string());
-            let (detection, at) = blocking(move || vision.detect_stamped(&asked, tool)).await?;
+            let taken = blocking(move || vision.detect_stamped(&asked, tool)).await;
+            // A folder of pictures gives its next one to the program's next look, also when
+            // this one could not be read.
+            if let Some(camera) = found.camera.as_deref().filter(|c| c.starts_with("folder:")) {
+                let _ = self.vision.turn_folder(camera, 1);
+            }
+            let (detection, at) = taken?;
             return Ok((detection, at, practice, found));
         }
         let until = tokio::time::Instant::now() + FIRED_WAIT;

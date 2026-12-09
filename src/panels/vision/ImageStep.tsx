@@ -10,6 +10,7 @@ import { CommitNumber } from "./fields";
 import { isDepthCamera, standIns, withCamera } from "./model";
 
 const FILE = "__file__";
+const FOLDER = "__folder__";
 const DEPTH_FILE = "__depth__";
 const DEPTH_API = "__3d__";
 const PICTURES = ["png", "jpg", "jpeg", "bmp"];
@@ -75,6 +76,15 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   const choose = async (value: string) => {
     setAddress(null);
     if (value === DEPTH_API) return setAddress(job.camera?.startsWith("3d:") ? job.camera.slice(3) : "http://");
+    if (value === FOLDER) {
+      try {
+        const dir = await api.pickFolder(t("vision.image.folder"));
+        if (dir) saveJob(withCamera(job, `folder:${dir}`));
+      } catch (e) {
+        ui.toastError(e);
+      }
+      return;
+    }
     if (value !== FILE && value !== DEPTH_FILE) return saveJob(withCamera(job, value || null));
     try {
       const [path] = await api.pickFiles({ extensions: value === FILE ? PICTURES : ["png"] });
@@ -93,7 +103,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   // Other cameras over the same area: for parts that stay put, pictures, not depth.
   const more = job.moreCameras ?? [];
   const canAdd = Boolean(job.camera) && !depth && !job.belt && !job.bin;
-  const others = cameras.filter((c) => c.id !== job.camera && !isDepthCamera(c.id) && c.kind !== "file");
+  const others = cameras.filter((c) => c.id !== job.camera && !isDepthCamera(c.id) && c.kind !== "file" && c.kind !== "folder");
   const nameOf = (id: string) => {
     const known = cameras.find((c) => c.id === id);
     return known ? label(known) : `${id.replace(/^(usb|gige|u3v):/, "")} · ${t("vision.image.missing.short")}`;
@@ -114,8 +124,9 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
                 {label(c)}
               </option>
             ))}
-            {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file|gige|u3v|depth|3d):/, "")}</option> : null}
+            {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file|folder|gige|u3v|depth|3d):/, "")}</option> : null}
             <option value={FILE}>{t("vision.image.file")}</option>
+            <option value={FOLDER}>{t("vision.image.folder")}</option>
             <option value={DEPTH_FILE}>{t("vision.image.depthFile")}</option>
             <option value={DEPTH_API}>{t("vision.image.depthApi")}</option>
           </select>
@@ -163,6 +174,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
         </form>
       ) : null}
       {depth ? <p className="vis-note">{t("vision.image.depth.hint")}</p> : null}
+      {camera?.kind === "folder" ? <p className="vis-note">{t("vision.image.folder.hint")}</p> : null}
 
       {instead && camera ? (
         <div className="field">

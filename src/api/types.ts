@@ -1141,10 +1141,10 @@ export interface LegacyImportReport {
 // All image coordinates are pixels of the raw camera image (origin top-left, u right,
 // v down). A job and a calibration record the image size they were made at.
 
-export type CameraKind = "usb" | "simulated" | "file" | "industrial";
+export type CameraKind = "usb" | "simulated" | "file" | "folder" | "industrial";
 
 export interface CameraInfo {
-  /** `usb:<name>`, `sim`, `file:<path>`, `gige:<serial>`, `u3v:<serial>`. */
+  /** `usb:<name>`, `sim`, `file:<path>`, `folder:<path>`, `gige:<serial>`, `u3v:<serial>`. */
   id: string;
   name: string;
   kind: CameraKind;
@@ -1161,6 +1161,18 @@ export interface CameraInfo {
   gainRange?: [number, number];
   /** Not found now: listed only because a job uses it (unplugged, or another camera in its place). */
   missing?: boolean;
+  /** A folder of pictures: the one it shows now. */
+  folder?: FolderPlace;
+}
+
+/** The picture a folder camera shows now. */
+export interface FolderPlace {
+  /** Its place among the folder's pictures, from 0. */
+  at: number;
+  /** How many pictures the folder holds (png, jpg, jpeg, bmp). */
+  count: number;
+  /** Its file name; empty when the folder holds none. */
+  name: string;
 }
 
 /**

@@ -1059,6 +1059,11 @@ pub async fn vision_camera_take_address(engine: Eng<'_>, camera: String) -> Cmd<
     engine.vision_camera_take_address(&camera, MANUAL).await
 }
 
+#[tauri::command]
+pub async fn vision_step_folder(engine: Eng<'_>, camera: String, by: i64) -> Cmd<VisionState> {
+    blocking(&engine, move |e| e.vision_step_folder(&camera, by, MANUAL)).await
+}
+
 // ───────────────────────────── legacy import ─────────────────────────────
 
 #[tauri::command]
@@ -1290,6 +1295,7 @@ registered![
     vision_belt_position,
     vision_find_cameras,
     vision_set_camera_settings,
+    vision_step_folder,
     vision_camera_take_address,
     import_legacy_scan,
     import_legacy,

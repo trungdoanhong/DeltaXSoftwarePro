@@ -168,6 +168,16 @@ describe("mock vision slice", () => {
     expect((await rejection(api.visionDeleteJob(file.id))).code).toBe("notFound");
   });
 
+  it("shows a folder of pictures one after the other", async () => {
+    const camera = "folder:/tmp/Shots";
+    await api.visionSaveJob({ ...blank("t-folder"), camera });
+    const placeOf = (state: Awaited<ReturnType<typeof api.visionState>>) => state.cameras.find((c) => c.id === camera)?.folder;
+    expect(placeOf(await api.visionState())).toEqual({ at: 0, count: 3, name: "part-01.jpg" });
+    expect(placeOf(await api.visionStepFolder(camera, 1))?.at).toBe(1);
+    expect(placeOf(await api.visionStepFolder(camera, -2))?.at).toBe(2);
+    expect((await rejection(api.visionStepFolder("sim", 1))).code).toBe("invalidArgument");
+  });
+
   it("fits a calibration from clicked points and reports the error of each", () => {
     const at = (x: number, y: number, check = false) => ({ image: toPixel(x, y), robot: [x, y] as [number, number], check });
     const two = fitCalibration([at(-60, -40), at(60, 40)], false);

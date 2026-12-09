@@ -9,6 +9,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **A folder of pictures as a camera.** Vision → Image → camera → *A folder of pictures…*
+  shows the folder's pictures (png, jpg, bmp) by name. ◀ ▶ over the picture, or ← → with the
+  panel in focus, show the one before or after, so one job's parts can be tried on many
+  samples quickly; a program takes the next picture each time it looks. Tried with the
+  owner's inkjet photos; no camera or robot involved.
+
 - **Delta X Print, a plugin for 3D printing with a paste.** Any Delta X robot prints clay,
   porcelain, cream, chocolate, mortar or plastic: a vessel made from numbers, an STL file or
   a drawing becomes a spiral or level layers with walls and a solid bottom, with a texture

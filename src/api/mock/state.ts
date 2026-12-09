@@ -50,7 +50,7 @@ export type VisionKeys =
   | "visionState" | "visionDetectors" | "visionAllowDetector" | "visionCreateDetector" | "visionSaveDetectorSample" | "visionRunDetector" | "visionSaveJob" | "visionDeleteJob" | "visionSetCalibration"
   | "visionFrame" | "visionTeach" | "visionLearnCheck" | "visionAddKindExample" | "visionTrainKinds" | "visionPracticeLayout" | "visionDetect" | "visionPractice" | "visionDepthPoint"
   | "visionFindBoard" | "visionPracticeBoard" | "visionMeasureBelt" | "visionBeltPosition"
-  | "visionFindCameras" | "visionSetCameraSettings" | "visionCameraTakeAddress";
+  | "visionFindCameras" | "visionSetCameraSettings" | "visionCameraTakeAddress" | "visionStepFolder";
 
 export type OperatorKeys =
   | "operatorSetup" | "setOperatorSetup" | "setOperatorPin" | "checkOperatorPin"

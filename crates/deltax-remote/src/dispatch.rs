@@ -240,6 +240,7 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "vision_find_cameras",
     "vision_set_camera_settings",
     "vision_camera_take_address",
+    "vision_step_folder",
     "vision_detectors",
 ];
 
@@ -962,6 +963,13 @@ pub(crate) async fn dispatch(
             let camera: String = arg(&mut raw, "camera")?;
             let done: Result<VisionState> =
                 { engine.vision_camera_take_address(&camera, ORIGIN).await };
+            reply(done)
+        }
+        "vision_step_folder" => {
+            let camera: String = arg(&mut raw, "camera")?;
+            let by: i64 = arg(&mut raw, "by")?;
+            let done: Result<VisionState> =
+                { blocking(engine, move |e| e.vision_step_folder(&camera, by, ORIGIN)).await };
             reply(done)
         }
         "vision_detectors" => reply(Ok(engine.vision_detectors())),

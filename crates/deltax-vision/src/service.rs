@@ -188,6 +188,33 @@ type PictureFile = (Option<SystemTime>, Arc<Frame>);
 /// Pictures given to programs that are kept to draw a failed part on.
 const GIVEN_PICTURES: usize = 24;
 
+/// The pictures a folder camera shows, by file extension.
+const FOLDER_PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "bmp"];
+
+/// The pictures of a folder, sorted by name; hidden files are left out.
+fn folder_pictures(dir: &str) -> Result<Vec<PathBuf>> {
+    let entries = std::fs::read_dir(dir).map_err(|e| {
+        Error::new(
+            ErrorCode::NotFound,
+            format!("The folder {dir} cannot be read ({e})."),
+        )
+    })?;
+    let mut found: Vec<(String, PathBuf)> = entries
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.is_file())
+        .filter_map(|path| {
+            let name = path.file_name()?.to_string_lossy().to_string();
+            let picture = path
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| FOLDER_PICTURES.contains(&x.to_ascii_lowercase().as_str()));
+            (picture && !name.starts_with('.')).then(|| (name.to_lowercase(), path))
+        })
+        .collect();
+    found.sort();
+    Ok(found.into_iter().map(|(_, path)| path).collect())
+}
+
 /// One picture taken.
 struct Shot {
     frame: Frame,
@@ -272,6 +299,8 @@ pub struct VisionService {
     given: Mutex<std::collections::VecDeque<(Arc<Shot>, Vec<FoundPart>)>>,
     /// Decoded picture files, until the file changes.
     files: Mutex<HashMap<String, PictureFile>>,
+    /// Folder cameras: folder → the place of the picture each shows now.
+    folders: Mutex<HashMap<String, usize>>,
     /// Cameras drawn by virtual cells: id → (name, source).
     virtual_cameras: Mutex<Vec<(String, String, CameraSource)>>,
     /// What the app knows of the jobs' external detectors.
@@ -322,6 +351,7 @@ impl VisionService {
             last: Mutex::new(HashMap::new()),
             given: Mutex::new(std::collections::VecDeque::new()),
             files: Mutex::new(HashMap::new()),
+            folders: Mutex::new(HashMap::new()),
             virtual_cameras: Mutex::new(Vec::new()),
             external: external::Detectors::new(),
             launcher: crate::launch::Launcher::new(),
@@ -348,6 +378,7 @@ impl VisionService {
         is_practice_camera(camera)
             || camera == SIM_BIN_CAMERA
             || camera.starts_with("file:")
+            || camera.starts_with("folder:")
             || camera.starts_with("depth:")
             || self.virtual_camera(camera).is_some()
     }
@@ -875,6 +906,21 @@ impl VisionService {
             if cameras.iter().any(|c| &c.id == id) {
                 continue;
             }
+            if let Some(dir) = id.strip_prefix("folder:") {
+                let place = self.folder_place(dir);
+                cameras.push(CameraInfo {
+                    id: id.clone(),
+                    name: Path::new(dir)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| dir.to_string()),
+                    kind: CameraKind::Folder,
+                    missing: place.is_err(),
+                    folder: place.ok().map(|(place, _)| place),
+                    ..CameraInfo::default()
+                });
+                continue;
+            }
             let (name, kind) = match id.strip_prefix("file:") {
                 Some(path) => (
                     Path::new(path)
@@ -910,6 +956,57 @@ impl VisionService {
             camera_settings: inner.stored.camera_settings.clone(),
             external: self.external_state(&inner.stored.jobs),
         }
+    }
+
+    /// The picture a folder camera shows now, and its path (`None` when the folder holds
+    /// none). An error when the folder cannot be read.
+    fn folder_place(&self, dir: &str) -> Result<(FolderPlace, Option<PathBuf>)> {
+        let pictures = folder_pictures(dir)?;
+        let at = self
+            .folders
+            .lock()
+            .get(dir)
+            .copied()
+            .unwrap_or(0)
+            .min(pictures.len().saturating_sub(1));
+        let path = pictures.get(at).cloned();
+        let place = FolderPlace {
+            at,
+            count: pictures.len(),
+            name: path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+        };
+        Ok((place, path))
+    }
+
+    /// Move a folder camera (`folder:<path>`) `by` pictures on (back when negative), round
+    /// from the last picture to the first. Other cameras: an error.
+    pub fn turn_folder(&self, camera: &str, by: i64) -> Result<FolderPlace> {
+        let Some(dir) = camera.strip_prefix("folder:") else {
+            return Err(Error::invalid(format!(
+                "Camera \"{camera}\" is not a folder of pictures."
+            )));
+        };
+        let (place, _) = self.folder_place(dir)?;
+        if place.count == 0 {
+            return Err(Error::new(
+                ErrorCode::NotFound,
+                format!("The folder {dir} holds no pictures (png, jpg, jpeg, bmp)."),
+            ));
+        }
+        let count = place.count as i64;
+        let at = (place.at as i64 + by).rem_euclid(count) as usize;
+        self.folders.lock().insert(dir.to_string(), at);
+        Ok(self.folder_place(dir)?.0)
+    }
+
+    /// [`VisionService::turn_folder`], answering the state.
+    pub fn step_folder(&self, camera: &str, by: i64) -> Result<VisionState> {
+        self.turn_folder(camera, by)?;
+        Ok(self.state())
     }
 
     /// Search for industrial cameras now (GigE takes most of a second) and answer the state
@@ -2931,6 +3028,15 @@ impl VisionService {
         if let Some(path) = camera.strip_prefix("file:") {
             return self.picture_file(path);
         }
+        if let Some(dir) = camera.strip_prefix("folder:") {
+            let Some(path) = self.folder_place(dir)?.1 else {
+                return Err(Error::new(
+                    ErrorCode::NotFound,
+                    format!("The folder {dir} holds no pictures (png, jpg, jpeg, bmp)."),
+                ));
+            };
+            return self.picture_file(&path.to_string_lossy());
+        }
         if let Some(source) = self.virtual_camera(camera) {
             return Ok(source(at));
         }
@@ -3844,6 +3950,87 @@ mod tests {
         assert!(vision
             .frame(&made.id, FrameOptions::default(), None)
             .is_err());
+    }
+
+    #[test]
+    fn a_folder_of_pictures_shows_them_one_after_the_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let pictures = dir.path().join("Shots");
+        std::fs::create_dir(&pictures).unwrap();
+        // Sorted by name, whatever the case; hidden files and other files are left out.
+        for (name, width) in [("b.JPG", 300), ("a.jpg", 200), ("c.png", 400)] {
+            let frame = Frame::filled(width, 100, [90, 90, 90]);
+            std::fs::write(pictures.join(name), frame.to_jpeg(90).unwrap()).unwrap();
+        }
+        std::fs::write(pictures.join("._a.jpg"), b"not a picture").unwrap();
+        std::fs::write(pictures.join("notes.txt"), b"hello").unwrap();
+        let vision = VisionService::new();
+        vision.open(dir.path());
+        let camera = format!("folder:{}", pictures.display());
+        let mut from_folder = job("Folder");
+        from_folder.camera = Some(camera.clone());
+        let made = vision.save_job(from_folder).unwrap();
+        assert!(vision.is_simulated_camera(&camera));
+        let width = || {
+            vision
+                .frame(&made.id, FrameOptions::default(), None)
+                .unwrap()
+                .width
+        };
+        let listed = |state: VisionState| {
+            state
+                .cameras
+                .into_iter()
+                .find(|c| c.id == camera)
+                .expect("the folder is listed")
+        };
+        let shown = listed(vision.state());
+        assert_eq!(shown.kind, CameraKind::Folder);
+        assert_eq!(shown.name, "Shots");
+        assert_eq!(
+            shown.folder,
+            Some(FolderPlace {
+                at: 0,
+                count: 3,
+                name: "a.jpg".into()
+            })
+        );
+        assert_eq!(width(), 200);
+        // A picture shown again is the same one until the folder is turned.
+        assert_eq!(width(), 200);
+        let on = listed(vision.step_folder(&camera, 1).unwrap());
+        assert_eq!(on.folder.map(|p| p.name), Some("b.JPG".into()));
+        assert_eq!(width(), 300);
+        // Round from the first to the last and back.
+        vision.turn_folder(&camera, -2).unwrap();
+        assert_eq!(width(), 400);
+        vision.turn_folder(&camera, 1).unwrap();
+        assert_eq!(width(), 200);
+        // A picture taken away: the place stays inside what is left.
+        vision.turn_folder(&camera, 2).unwrap();
+        std::fs::remove_file(pictures.join("c.png")).unwrap();
+        assert_eq!(width(), 300);
+        assert!(vision.turn_folder("file:/a.png", 1).is_err());
+        // An empty folder, and one that is not there.
+        let empty = dir.path().join("Empty");
+        std::fs::create_dir(&empty).unwrap();
+        let mut none = vision.job(&made.id).unwrap();
+        none.camera = Some(format!("folder:{}", empty.display()));
+        vision.save_job(none.clone()).unwrap();
+        assert!(vision
+            .frame(&made.id, FrameOptions::default(), None)
+            .is_err());
+        assert!(vision
+            .turn_folder(none.camera.as_deref().unwrap(), 1)
+            .is_err());
+        none.camera = Some("folder:/nowhere/at/all".into());
+        vision.save_job(none).unwrap();
+        let gone = listed_by(vision.state(), "folder:/nowhere/at/all");
+        assert!(gone.missing && gone.folder.is_none());
+    }
+
+    fn listed_by(state: VisionState, id: &str) -> CameraInfo {
+        state.cameras.into_iter().find(|c| c.id == id).unwrap()
     }
 
     #[test]

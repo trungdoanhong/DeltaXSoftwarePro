@@ -15,6 +15,7 @@ import type { PanelProps } from "../../workspace/panels";
 import { BinCalibration, BinSection } from "./BinStep";
 import { CalibrationStep } from "./CalibrationStep";
 import { CommitText } from "./fields";
+import { FolderPager } from "./FolderPager";
 import { ImageStep } from "./ImageStep";
 import {
   calibrationFor,
@@ -37,6 +38,7 @@ import { OutputStep } from "./OutputStep";
 import { PartsStep } from "./PartsStep";
 import { Picture, type Marker } from "./Picture";
 import { RunStep } from "./RunStep";
+import { isTypingTarget } from "../control/jog";
 import { useDetectors, usePicture, useVision } from "./useVision";
 import "./VisionPanel.css";
 
@@ -97,6 +99,27 @@ export function VisionPanel(_props: PanelProps) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  // A folder of pictures as the camera: ← and → show the picture before and after, while
+  // focus is in the panel and not in a field.
+  const folderCamera = job?.camera?.startsWith("folder:") ? job.camera : null;
+  const keys = useRef({ folderCamera, step: vision.stepFolder });
+  keys.current = { folderCamera, step: vision.stepFolder };
+  const shown = vision.state !== null && job !== null;
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isTypingTarget(e.target)) return;
+      const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+      const { folderCamera: camera, step } = keys.current;
+      if (!by || !camera) return;
+      e.preventDefault();
+      void step(camera, by);
+    };
+    el.addEventListener("keydown", onKeyDown);
+    return () => el.removeEventListener("keydown", onKeyDown);
+  }, [shown]);
   useEffect(() => {
     const el = view.current;
     if (!el) return;
@@ -391,7 +414,8 @@ export function VisionPanel(_props: PanelProps) {
   })();
 
   return (
-    <div className="vis" ref={root} data-wide={wide}>
+    // Focusable, so a click on the picture keeps the keys (← → of a folder) in the panel.
+    <div className="vis" ref={root} data-wide={wide} tabIndex={-1}>
       <header className="vis-bar">
         {jobs.length > 1 ? (
           <select className="select" aria-label={t("vision.job")} value={job.id} onChange={(e) => setSelected(e.target.value)}>
@@ -461,12 +485,22 @@ export function VisionPanel(_props: PanelProps) {
 
       <div className="vis-body">
         <section className="vis-view">
-          {frame ? (
+          {frame || folderCamera ? (
             <div className="row vis-wrap vis-status">
-              <span className={counts.clear ? "chip ok" : "chip"}>{t("vision.picture.found", { n: counts.clear })}</span>
-              {counts.unclear ? <span className="chip warn">{t("vision.picture.unclear", { n: counts.unclear })}</span> : null}
-              {ignored.length ? <span className="chip">{t("vision.picture.ignored", { n: ignored.length })}</span> : null}
-              <span className="small faint mono">{t("vision.picture.took", { ms: Math.round(frame.tookMs) })}</span>
+              {folderCamera ? (
+                <FolderPager
+                  place={vision.state.cameras.find((c) => c.id === folderCamera)?.folder ?? null}
+                  step={(by) => void vision.stepFolder(folderCamera, by)}
+                />
+              ) : null}
+              {frame ? (
+                <>
+                  <span className={counts.clear ? "chip ok" : "chip"}>{t("vision.picture.found", { n: counts.clear })}</span>
+                  {counts.unclear ? <span className="chip warn">{t("vision.picture.unclear", { n: counts.unclear })}</span> : null}
+                  {ignored.length ? <span className="chip">{t("vision.picture.ignored", { n: ignored.length })}</span> : null}
+                  <span className="small faint mono">{t("vision.picture.took", { ms: Math.round(frame.tookMs) })}</span>
+                </>
+              ) : null}
             </div>
           ) : null}
           <div className="vis-room" ref={view}>

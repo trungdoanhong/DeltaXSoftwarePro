@@ -2021,6 +2021,17 @@ impl Engine {
         self.vision.set_camera_settings(settings)
     }
 
+    /// Move a folder camera `by` pictures on (back when negative).
+    pub fn vision_step_folder(
+        &self,
+        camera: &str,
+        by: i64,
+        origin: CommandOrigin,
+    ) -> Result<VisionState> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.step_folder(camera, by)
+    }
+
     /// Give a GigE camera outside the computer's network a free address in it, until the
     /// camera is switched off.
     pub async fn vision_camera_take_address(

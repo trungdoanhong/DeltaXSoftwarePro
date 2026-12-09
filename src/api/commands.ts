@@ -332,6 +332,8 @@ export interface Api {
   visionSetCameraSettings(settings: CameraSettings): Promise<VisionState>;
   /** Give a GigE camera outside the computer's network an address in it (until switched off). */
   visionCameraTakeAddress(camera: string): Promise<VisionState>;
+  /** Move a folder camera `by` pictures on (back when negative), round from the last to the first. */
+  visionStepFolder(camera: string, by: number): Promise<VisionState>;
 
   // ── legacy import ──
   importLegacyScan(path?: string): Promise<LegacyScan>;
@@ -571,6 +573,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   visionFindCameras: () => invoke("vision_find_cameras"),
   visionSetCameraSettings: (settings) => invoke("vision_set_camera_settings", { settings }),
   visionCameraTakeAddress: (camera) => invoke("vision_camera_take_address", { camera }),
+  visionStepFolder: (camera, by) => invoke("vision_step_folder", { camera, by }),
 
   importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
   importLegacy: (request) => invoke("import_legacy", { request }),

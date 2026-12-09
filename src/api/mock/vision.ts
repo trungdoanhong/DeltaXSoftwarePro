@@ -7,6 +7,7 @@ import type {
   Calibration,
   CodeKind,
   CameraInfo,
+  FolderPlace,
   CheckResult,
   CheckUnit,
   CameraSettings,
@@ -785,6 +786,15 @@ function tool(): [number, number] | null {
   return null;
 }
 
+/** The pictures a mock folder camera holds, and the place of the one each folder shows. */
+const FOLDER_PICTURES = ["part-01.jpg", "part-02.jpg", "part-03.jpg"];
+const folderAt = new Map<string, number>();
+
+function folderPlace(dir: string): FolderPlace {
+  const at = folderAt.get(dir) ?? 0;
+  return { at, count: FOLDER_PICTURES.length, name: FOLDER_PICTURES[at] };
+}
+
 function cameraOf(job: VisionJob): string {
   if (!job.camera) fail("invalidArgument", `Vision job "${job.name}" has no camera yet. Open Vision, step Image.`);
   return job.camera;
@@ -1503,6 +1513,11 @@ export const visionMock: VisionApi = {
     cameras.push(...industrial);
     for (const job of s.jobs) {
       if (!job.camera || cameras.some((c) => c.id === job.camera)) continue;
+      if (job.camera.startsWith("folder:")) {
+        const dir = job.camera.slice("folder:".length);
+        cameras.push({ id: job.camera, name: dir.split(/[\\/]/).pop() || dir, kind: "folder", folder: folderPlace(dir) });
+        continue;
+      }
       const file = job.camera.startsWith("file:");
       const name = file ? (job.camera.split(/[\\/]/).pop() ?? job.camera) : job.camera.replace(/^(usb|gige|u3v):/, "");
       const kind = file ? "file" : /^(gige|u3v):/.test(job.camera) ? "industrial" : "usb";
@@ -1736,6 +1751,13 @@ export const visionMock: VisionApi = {
     const s = store();
     s.cameraSettings = s.cameraSettings.filter((c) => c.camera !== settings.camera);
     if (settings.exposureUs != null || settings.gain != null || settings.hdr) s.cameraSettings.push(copy(settings));
+    return visionMock.visionState();
+  },
+  visionStepFolder: async (camera, by) => {
+    if (!camera.startsWith("folder:")) fail("invalidArgument", `Camera "${camera}" is not a folder of pictures.`);
+    const dir = camera.slice("folder:".length);
+    const count = FOLDER_PICTURES.length;
+    folderAt.set(dir, (((folderPlace(dir).at + by) % count) + count) % count);
     return visionMock.visionState();
   },
   visionCameraTakeAddress: async (camera) => {

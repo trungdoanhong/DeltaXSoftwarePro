@@ -969,6 +969,13 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         ),
         "notFound"
     );
+    assert_eq!(
+        shell.rejected(
+            "vision_step_folder",
+            json!({ "camera": "folder:/nowhere/at/all", "by": 1 })
+        ),
+        "notFound"
+    );
     let job_id = practice["id"].as_str().expect("job id").to_string();
     let state = shell.ok("vision_state", json!({}));
     assert_eq!(state["cameras"][0]["kind"], "simulated");

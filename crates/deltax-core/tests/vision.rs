@@ -224,6 +224,71 @@ async fn detect_stops_the_program_when_it_has_no_robot_positions() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn each_detect_on_a_folder_of_pictures_takes_the_next_one() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    let pictures = dir.path().join("pictures");
+    std::fs::create_dir(&pictures).expect("folder made");
+    // Three tiny pictures (1×1 pixel BMPs).
+    let bmp: &[u8] = &[
+        0x42, 0x4D, 0x3A, 0, 0, 0, 0, 0, 0, 0, 0x36, 0, 0, 0, 0x28, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0,
+        0, 1, 0, 0x18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0x13, 0x0B, 0, 0, 0x13, 0x0B, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0x80, 0x80, 0x80, 0,
+    ];
+    for name in ["1.bmp", "2.bmp", "3.bmp"] {
+        std::fs::write(pictures.join(name), bmp).expect("picture written");
+    }
+    let camera = format!("folder:{}", pictures.display());
+    engine
+        .vision_save_job(
+            VisionJob {
+                name: "Shots".into(),
+                camera: Some(camera.clone()),
+                ..VisionJob::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("job saved");
+    let place = |engine: &Engine| {
+        engine
+            .vision_state()
+            .cameras
+            .into_iter()
+            .find(|c| c.id == camera)
+            .and_then(|c| c.folder)
+            .expect("the folder is listed")
+            .at
+    };
+    assert_eq!(place(&engine), 0);
+    // Nobody calibrated the folder, so each run stops at its detect; the folder still
+    // moves on to the next picture for the next look.
+    let program = engine
+        .create_program(
+            "Look",
+            Some("detect(\"Shots\", \"Parts\")\n".to_string()),
+            CommandOrigin::Manual,
+        )
+        .expect("program saved");
+    for expected in [1, 2, 0] {
+        engine
+            .run_program(&program.id, RunOptions::default(), CommandOrigin::Manual)
+            .expect("program starts");
+        finished(&engine, &program.id).await;
+        assert_eq!(place(&engine), expected);
+    }
+    // The panel turns it too; the AI only with control allowed.
+    let back = engine
+        .vision_step_folder(&camera, -1, CommandOrigin::Manual)
+        .expect("turned");
+    let shown = back.cameras.iter().find(|c| c.id == camera).unwrap();
+    assert_eq!(shown.folder.as_ref().map(|p| p.at), Some(2));
+    assert!(engine
+        .vision_step_folder(&camera, 1, CommandOrigin::Mcp)
+        .is_err());
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vision_follows_the_project_and_ai_needs_permission_to_change_it() {
     let dir = tempfile::tempdir().expect("temp dir");
     let engine = open_engine(&dir).await;

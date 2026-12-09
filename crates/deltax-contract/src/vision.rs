@@ -20,6 +20,8 @@ pub enum CameraKind {
     Simulated,
     /// A saved picture (`file:<path>`).
     File,
+    /// The pictures of a folder, one after the other (`folder:<path>`).
+    Folder,
     /// An industrial camera: GigE Vision (`gige:<serial>`) or USB3 Vision (`u3v:<serial>`).
     Industrial,
 }
@@ -27,7 +29,8 @@ pub enum CameraKind {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CameraInfo {
-    /// Stable id: `usb:<name>`, `sim`, `file:<path>`, `gige:<serial>`, `u3v:<serial>`.
+    /// Stable id: `usb:<name>`, `sim`, `file:<path>`, `folder:<path>`, `gige:<serial>`,
+    /// `u3v:<serial>`.
     pub id: String,
     pub name: String,
     pub kind: CameraKind,
@@ -50,6 +53,21 @@ pub struct CameraInfo {
     /// plugged in in its place).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub missing: bool,
+    /// A folder of pictures: the one it shows now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<FolderPlace>,
+}
+
+/// The picture a folder camera shows now.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderPlace {
+    /// Its place among the folder's pictures, from 0.
+    pub at: usize,
+    /// How many pictures the folder holds (png, jpg, jpeg, bmp).
+    pub count: usize,
+    /// Its file name; empty when the folder holds none.
+    pub name: String,
 }
 
 /// What the app sets on an industrial camera each time it opens it. `None` leaves the
