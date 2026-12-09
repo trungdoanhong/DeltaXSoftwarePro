@@ -207,13 +207,13 @@ describe("the program", () => {
 
   it("is the fixture the core runs on the simulated robot", async () => {
     interface Fs {
-      readFileSync(path: string, encoding: "utf8"): string;
-      writeFileSync(path: string, text: string): void;
-      existsSync(path: string): boolean;
+      readFileSync(path: URL, encoding: "utf8"): string;
+      writeFileSync(path: URL, text: string): void;
+      existsSync(path: URL): boolean;
     }
     // @ts-expect-error -- no Node type definitions in this project; this runs under vitest only
     const fs: Fs = await import("node:fs");
-    const path = decodeURIComponent(new URL("../../../fixtures/plugins/touch-script.gscript", import.meta.url).pathname);
+    const path = new URL("../../../fixtures/plugins/touch-script.gscript", import.meta.url);
     const tray: Tray = { cols: 2, rows: 1, col: { x: 80, y: 0, z: 0.5 }, row: { x: 0, y: 0, z: 0 } };
     const source = touchProgram(request({ tray }), reachX3.zMax);
     const update = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.UPDATE_FIXTURES;

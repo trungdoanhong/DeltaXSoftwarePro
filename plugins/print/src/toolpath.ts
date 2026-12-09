@@ -7,7 +7,7 @@
 // continuous stroke that rises as it goes round, the way clay, cream and mortar print
 // best). Modifiers change the walls: a texture of waves, rounded corners. Pure.
 
-import { dist, inside, length, normals, offsetLoop, orient, resample, roundCorners, signedArea, startAt, walk, type Path, type Pt } from "./geom";
+import { TIE, dist, inside, length, normals, offsetLoop, orient, resample, roundCorners, signedArea, startAt, walk, type Path, type Pt } from "./geom";
 import type { Form } from "./forms";
 
 export type P3 = [number, number, number];
@@ -333,9 +333,11 @@ export function simplifyRun(points: P3[], tolerance: number): P3[] {
     let at = -1;
     for (let k = i + 1; k < j; k++) {
       const d = off(points[k], points[i], points[j]);
-      if (d > far) [far, at] = [d, k];
+      // Ties (a round wall is symmetric) go to the first point, whatever the last bit of the
+      // platform's arithmetic says, so every system writes the same program.
+      if (d > far + TIE) [far, at] = [d, k];
     }
-    if (far > tolerance) {
+    if (far > tolerance + TIE) {
       keep[at] = 1;
       stack.push([i, at], [at, j]);
     }

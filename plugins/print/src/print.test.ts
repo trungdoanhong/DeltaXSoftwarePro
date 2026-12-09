@@ -269,13 +269,13 @@ describe("fixtures", () => {
     it(`is the fixture ${name} the core runs on the simulated robot`, async () => {
       expect(result.problems).toEqual([]);
       interface Fs {
-        readFileSync(path: string, encoding: "utf8"): string;
-        writeFileSync(path: string, text: string): void;
-        existsSync(path: string): boolean;
+        readFileSync(path: URL, encoding: "utf8"): string;
+        writeFileSync(path: URL, text: string): void;
+        existsSync(path: URL): boolean;
       }
       // @ts-expect-error -- no Node type definitions in this project; this runs under vitest only
       const fs: Fs = await import("node:fs");
-      const path = decodeURIComponent(new URL(`../../../fixtures/plugins/${name}`, import.meta.url).pathname);
+      const path = new URL(`../../../fixtures/plugins/${name}`, import.meta.url);
       const source = result.printed!.source;
       const update = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.UPDATE_FIXTURES;
       if (update) fs.writeFileSync(path, source);

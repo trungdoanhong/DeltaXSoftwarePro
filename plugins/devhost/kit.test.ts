@@ -25,9 +25,12 @@ const { tmpdir }: { tmpdir(): string } = await import("node:os");
 const { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, cpSync } = fs;
 const join = (...parts: string[]) => parts.join("/").replace(/\/+/g, "/");
 
-const root = decodeURIComponent(new URL("../..", import.meta.url).pathname).replace(/\/$/, "");
+// @ts-expect-error -- as above
+const { fileURLToPath, pathToFileURL }: { fileURLToPath(url: URL): string; pathToFileURL(path: string): URL } = await import("node:url");
+// Forward slashes on every system, so that `join` above holds on Windows too.
+const root = fileURLToPath(new URL("../..", import.meta.url)).replace(/\\/g, "/").replace(/\/$/, "");
 const kit = join(root, "plugins", "starter");
-const load = (path: string) => import(/* @vite-ignore */ join(kit, "scripts", path) as string);
+const load = (path: string) => import(/* @vite-ignore */ pathToFileURL(join(kit, "scripts", path)).href);
 
 const scratch = mkdtempSync(join(tmpdir(), "dx-kit-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));

@@ -11,6 +11,9 @@ export interface Path {
 
 export const dist = (a: Pt, b: Pt) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
+/** Distances closer than this (mm) count as equal when choosing points. */
+export const TIE = 1e-9;
+
 /** Twice the signed area: positive when the loop turns counter-clockwise. */
 export function signedArea(points: Pt[]): number {
   let s = 0;
@@ -68,9 +71,11 @@ export function simplify(path: Path, tolerance: number): Path {
     let at = -1;
     for (let k = i + 1; k < j; k++) {
       const d = off(p[k], p[i], p[j]);
-      if (d > far) [far, at] = [d, k];
+      // Ties (a round wall is symmetric) go to the first point, whatever the last bit of the
+      // platform's arithmetic says, so every system writes the same program.
+      if (d > far + TIE) [far, at] = [d, k];
     }
-    if (far > tolerance) {
+    if (far > tolerance + TIE) {
       keep[at] = true;
       rdp(i, at);
       rdp(at, j);

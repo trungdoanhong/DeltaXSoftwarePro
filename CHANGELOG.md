@@ -7,6 +7,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.4] - 2026-12-09
+
 ### Added
 
 - **A folder of pictures as a camera.** Vision → Image → camera → *A folder of pictures…*
@@ -319,6 +321,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   short port names.
 
 ### Fixed
+
+- **Delta X Print writes the same program on every computer.** On a round wall two points
+  can be equally far from the line it is drawn with; which one was kept depended on the
+  last digit of the computer's arithmetic, so macOS and Linux wrote slightly different
+  paths. Ties now go to the first point everywhere.
 
 - **The top bar no longer slides away.** Once a program had been opened in the editor, a
   click could scroll the whole window up and hide the top bar with STOP. Tried in the
