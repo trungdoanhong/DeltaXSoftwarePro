@@ -35,6 +35,7 @@ import { ui } from "../../store/ui";
 import { DeviceCard } from "./DeviceCard";
 import { buildCards, defaultSimulatorChoice } from "./cards";
 import "./StartScreen.css";
+import { ModelSelect } from "../../features/ui/ModelSelect";
 
 /** Runs connect-like tasks, remembering per key whether one is running and how it failed. */
 function useTasks() {
@@ -245,19 +246,14 @@ function SimulatorStart(props: { busy: boolean; error: ApiError | null; onStart:
       </h2>
       <p className="muted small">{t("start.sim.text")}</p>
       <div className="start-more-row">
-        <select
-          className="select grow"
-          aria-label={t("start.sim.model")}
+        <ModelSelect
+          className="grow"
+          label={t("start.sim.model")}
+          profiles={simulated}
           value={model}
           disabled={props.busy || simulated.length === 0}
-          onChange={(e) => setPicked(e.target.value)}
-        >
-          {simulated.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+          onChange={setPicked}
+        />
         <button
           type="button"
           className="btn"

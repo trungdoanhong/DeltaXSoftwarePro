@@ -10,7 +10,7 @@ const sources = import.meta.glob(["./**/*.{ts,tsx}", "../screens/workbench/**/*.
   eager: true,
 }) as Record<string, string>;
 
-const PREFIX = "(?:wb|stop|project|dock|rail|device|fault|palette|settings|ai|about|update|import|safety)";
+const PREFIX = "(?:wb|stop|project|dock|rail|device|fault|palette|settings|ai|about|update|import|safety|model)";
 const KEY_LITERAL = new RegExp(`"(${PREFIX}\\.[A-Za-z0-9.]+)"`, "g");
 
 /** Keys built at run time: `t(\`ai.status.\${state}\`)` and friends. */

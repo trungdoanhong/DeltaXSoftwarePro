@@ -8,5 +8,15 @@
       "screw_iso|Bulong Ren",
       "^Stepper 42x50$"
     ]
+  },
+  "borrow": {
+    "_comment": "This file has no wrist for axes 5 and 6. It is taken from the D800 file, whose platform is the same: the Truc5_6 assembly, moved by the shift that puts the D800's platform on this one's.",
+    "step": "Delta X S V5 D800 v5 2026-08-10 172036.step",
+    "alignOn": [
+      "^Moving Base/"
+    ],
+    "parts": [
+      "^Truc5_6/"
+    ]
   }
 }

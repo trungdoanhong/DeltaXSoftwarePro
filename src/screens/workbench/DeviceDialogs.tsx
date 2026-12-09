@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { IconAlertTriangle, IconInfoCircle } from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, DeviceInfo, LinkConfig, Parity, ProfileInfo } from "../../api/types";
+import type { ApiError, DeviceInfo, LinkConfig, Parity } from "../../api/types";
 import { Segmented } from "../../features/ui/controls";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
@@ -20,6 +20,7 @@ import {
   parseTcpPort,
   parseUnit,
 } from "./deviceForm";
+import { ModelSelect } from "../../features/ui/ModelSelect";
 
 function errorText(t: (key: string) => string, error: ApiError): string {
   const key = `error.${error.code}`;
@@ -342,13 +343,6 @@ export function ChangeModelDialog({ device, onClose }: { device: DeviceInfo; onC
   const changed = next !== undefined && chosen !== device.config.profile;
   const currentName = current?.name ?? device.config.profile;
 
-  // Grouped by kind, in the order the profiles come.
-  const groups: { kind: ProfileInfo["kind"]; items: ProfileInfo[] }[] = [];
-  for (const p of choices) {
-    const group = groups.find((g) => g.kind === p.kind);
-    if (group) group.items.push(p);
-    else groups.push({ kind: p.kind, items: [p] });
-  }
 
   const save = async () => {
     if (busy || !next || !changed) return;
@@ -422,27 +416,21 @@ export function ChangeModelDialog({ device, onClose }: { device: DeviceInfo; onC
       <div className="wb-form">
         <div className="field">
           <label htmlFor={selectId}>{t("device.model.label")}</label>
-          <select
+          <ModelSelect
             id={selectId}
-            className="select"
-            data-autofocus
+            autoFocus
+            byKind
+            profiles={choices}
+            current={device.config.profile}
             value={chosen}
-            onChange={(e) => {
-              setChosen(e.target.value);
+            before={
+              !current && <option value={device.config.profile}>{t("device.model.current", { model: currentName })}</option>
+            }
+            onChange={(id) => {
+              setChosen(id);
               setError(null);
             }}
-          >
-            {!current && <option value={device.config.profile}>{t("device.model.current", { model: currentName })}</option>}
-            {groups.map((group) => (
-              <optgroup key={group.kind} label={t(`kind.${group.kind}`)}>
-                {group.items.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.id === device.config.profile ? t("device.model.current", { model: p.name }) : p.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+          />
         </div>
         <div className="ws-hint">{t("device.model.hint", { id: device.config.id })}</div>
         {changed && next.kind !== device.config.kind && <p>{t("device.model.kind", { kind: t(`kind.${next.kind}`) })}</p>}

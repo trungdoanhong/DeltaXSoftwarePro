@@ -46,9 +46,12 @@ on the platform. The Delta X S also has `shaftUpper` and `shaftLower`, the two h
 the telescopic shaft of its fourth axis, and `shaftTop` / `shaftBottom`, its universal
 joints. `axisU` and `axisV` pick, among the parts below the platform, the wrist of the
 fifth and sixth axes (on the D800 file, whose `Truc5_6` assembly is kept and whose loose
-second copy of the wrist is dropped; the D600 file has only a lone stepper there, dropped too): they become their own bodies, which move with the
+second copy of the wrist is dropped): they become their own bodies, which move with the
 platform and are drawn only when the robot's **Axes** count includes them (the shaft goes
-with W). The build prints the measured geometry: check that `rf`, `re` and `e` match the
+with W). The D400 and D600 files have no wrist (the D600 only a lone stepper, dropped): they
+borrow the D800's `Truc5_6` from the D800 v5 file with `"alignOn"`, which moves it by the
+shift that puts the D800's platform (the same part in every size) on theirs and stops the
+build unless most of the platform's parts then line up. That file must sit next to theirs. The build prints the measured geometry: check that `rf`, `re` and `e` match the
 profile, then run `npm test` (`rig.test.ts` checks that the rods stay joined in every pose).
 
 Known differences: the Delta X 3 file puts the shoulders 89.5 mm from the centre (`f` 310),

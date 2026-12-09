@@ -19,6 +19,7 @@ import { Dialog } from "../ui/Dialog";
 import { Switch } from "../ui/controls";
 import { fillProject, type CellMade } from "./apply";
 import { answersProblem, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
+import { ModelSelect } from "../ui/ModelSelect";
 
 type Step = "what" | "ask" | "working" | "done";
 
@@ -224,13 +225,7 @@ export function NewProjectWizard({ onClose }: { onClose(): void }) {
 
           <div className="field">
             <label htmlFor="tp-robot">{t("templates.robot")}</label>
-            <select id="tp-robot" className="select" value={model} onChange={(e) => setModel(e.target.value)}>
-              {robots.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <ModelSelect id="tp-robot" profiles={robots} value={model} onChange={setModel} />
             <div className="tp-note">{t("templates.robot.hint")}</div>
           </div>
 

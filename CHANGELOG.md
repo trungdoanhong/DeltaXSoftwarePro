@@ -7,6 +7,19 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Delta X S is one robot in the model lists, with its size beside it** (400, 600 or
+  800 mm) instead of three lines D400, D600 and D800: on the start screen, for the
+  simulator, in Add device, in Change model and in New project. A robot that says its size
+  when it connects is still recognised on its own.
+
+### Fixed
+
+- **The 3D view of the Delta X S D400 and D600 now draws axes 5 and 6** when the robot's
+  Axes count includes them. Their CAD has no wrist for those axes; the D800's, on the same
+  platform, is used.
+
 ## [1.0.0-beta.5] - 2026-12-09
 
 ### Changed

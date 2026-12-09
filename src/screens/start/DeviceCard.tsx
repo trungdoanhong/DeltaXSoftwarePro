@@ -13,6 +13,7 @@ import { describeLink, shortPort } from "../../components/format";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { defaultProfileChoice, type Card } from "./cards";
+import { ModelSelect } from "../../features/ui/ModelSelect";
 
 interface Props {
   card: Card;
@@ -173,19 +174,14 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
             {t("start.card.chooseLabel")}
           </label>
           <div className="start-choose-row">
-            <select
+            <ModelSelect
               id={`model-${port.name}`}
-              className="select grow"
+              className="grow"
+              profiles={profiles}
               value={choice}
               disabled={busy}
-              onChange={(e) => setPicked(e.target.value)}
-            >
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+              onChange={setPicked}
+            />
             <button
               type="button"
               className="btn primary"

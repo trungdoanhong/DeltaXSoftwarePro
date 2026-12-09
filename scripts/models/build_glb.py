@@ -57,11 +57,16 @@ def moving_patterns(cfg):
 def borrow(cfg, work):
     """Add to <id>.raw.json the parts its CAD leaves out, taken from another file of the robot.
 
-    cfg["borrow"] = {"step": <STEP file name, next to the main one>, "parts": [patterns]}.
-    build.sh dumps that file to <id>.borrow.raw.json. Both files must draw the robot in one
-    frame: enough bodies must sit at the same place in both, or the build stops. The parts
-    found are added as they are. Runs before cull.py, so they hide what they cover. Running it
-    again replaces what it added before.
+    cfg["borrow"] = {"step": <STEP file name, next to the main one>, "parts": [patterns],
+    "alignOn": [patterns]}. build.sh dumps that file to <id>.borrow.raw.json.
+
+    Without "alignOn" both files must draw the robot in one frame: enough bodies must sit at
+    the same place in both, or the build stops. With it, the other file may be another size
+    of the robot: the parts that "alignOn" picks (the platform) must be the same in both, and
+    the borrowed parts move with them, by the shift that puts the other file's platform on
+    this one's; most of those parts must then sit where this file has them, or the build
+    stops. Runs before cull.py, so the borrowed parts hide what they cover. Running it again
+    replaces what it added before.
     """
     spec = cfg.get("borrow")
     if not spec:
@@ -72,14 +77,45 @@ def borrow(cfg, work):
     leaves = [leaf for leaf in raw["leaves"] if not leaf["name"].startswith("borrowed:")]
     source = load(work / f"{cfg['id']}.borrow.raw.json")["leaves"]
     ours = np.array([leaf["bb"] for leaf in leaves], dtype=float)
-    shared = sum(np.abs(ours - np.array(leaf["bb"], dtype=float)).max(axis=1).min() < 0.6 for leaf in source)
-    if shared < 20:
-        raise SystemExit(f"borrow: only {shared} bodies of {spec['step']} sit where the main file has them: not one frame")
+
+    def found(leaf, shift):
+        bb = np.array(leaf["bb"], dtype=float) + np.concatenate([shift, shift])
+        return np.abs(ours - bb).max(axis=1).min() < 0.6
+
+    shift = np.zeros(3)
+    if spec.get("alignOn"):
+        mine = [leaf for leaf in leaves if matches(spec["alignOn"], name_of(leaf))]
+        theirs = [leaf for leaf in source if matches(spec["alignOn"], name_of(leaf))]
+        if not mine or not theirs:
+            raise SystemExit(f"borrow: alignOn picks {len(mine)} parts here and {len(theirs)} in {spec['step']}")
+
+        def middle(group):
+            bb = np.array([leaf["bb"] for leaf in group], dtype=float)
+            return (bb[:, :3].min(axis=0) + bb[:, 3:].max(axis=0)) / 2
+
+        shift = middle(mine) - middle(theirs)
+        same = sum(found(leaf, shift) for leaf in theirs)
+        if same < 0.8 * len(theirs):
+            raise SystemExit(f"borrow: only {same} of the {len(theirs)} aligned parts of {spec['step']} match: not the same platform")
+        print(f"    moved by {np.round(shift, 2).tolist()} mm; {same} of {len(theirs)} aligned parts match")
+    else:
+        shared = sum(found(leaf, shift) for leaf in source)
+        if shared < 20:
+            raise SystemExit(f"borrow: only {shared} bodies of {spec['step']} sit where the main file has them: not one frame")
     taken = [leaf for leaf in source if matches(spec["parts"], name_of(leaf))]
+    if spec.get("alignOn"):
+        taken = [moved(leaf, shift) for leaf in taken]
     leaves += [{**leaf, "name": f"borrowed:{leaf['name']}"} for leaf in taken]
     raw["leaves"] = leaves
     raw_path.write_text(json.dumps(raw))
     return len(taken)
+
+
+def moved(leaf, shift):
+    """A copy of a leaf moved by `shift` (CAD mm)."""
+    bb = [v + shift[i % 3] for i, v in enumerate(leaf["bb"])]
+    faces = [{**face, "p": (np.array(face["p"], dtype=float) + shift).round(3).tolist() if face["p"] else face["p"]} for face in leaf["faces"]]
+    return {**leaf, "bb": bb, "faces": faces}
 
 
 def name_of(leaf):

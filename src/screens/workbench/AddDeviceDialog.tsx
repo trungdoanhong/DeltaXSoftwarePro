@@ -17,6 +17,7 @@ import { ui } from "../../store/ui";
 import { Modbus, TextDevice, type WayProps } from "./AddLineDevice";
 import { hostProblem, parseTcpPort } from "./deviceForm";
 import { KIND_ICON } from "./deviceText";
+import { ModelSelect } from "../../features/ui/ModelSelect";
 
 type Way = "detected" | "network" | "plc" | "text" | "simulator";
 
@@ -221,20 +222,15 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
                     />
                   ) : (
                     <>
-                      <select
-                        className="select wb-add-model"
+                      <ModelSelect
+                        className="wb-add-model"
+                        label={t("device.add.model")}
+                        profiles={profiles}
                         value={model}
-                        aria-label={t("device.add.model")}
                         disabled={busy !== ""}
-                        onChange={(e) => setChosen((c) => ({ ...c, [item.port.name]: e.target.value }))}
-                      >
-                        <option value="">{t("device.add.model.choose")}</option>
-                        {profiles.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
+                        placeholder={t("device.add.model.choose")}
+                        onChange={(next) => setChosen((c) => ({ ...c, [item.port.name]: next }))}
+                      />
                       <ConnectButton
                         busy={busy === key}
                         disabled={busy !== "" || !model}
@@ -342,25 +338,19 @@ function Network({ busy, connect, failure }: WayProps) {
         </div>
         <div className="field">
           <label htmlFor={ids.model}>{t("device.add.model")}</label>
-          <select
+          <ModelSelect
             id={ids.model}
-            className="select"
+            profiles={models}
             value={model}
             disabled={busy !== ""}
-            onChange={(e) => {
-              const next = profiles.find((p) => p.id === e.target.value);
-              setModel(e.target.value);
+            placeholder={t("device.add.model.auto")}
+            onChange={(id) => {
+              const next = profiles.find((p) => p.id === id);
+              setModel(id);
               // Follow the model's usual port until the operator types one.
               if (!portEdited && next?.tcp) setPort(String(next.tcp.port));
             }}
-          >
-            <option value="">{t("device.add.model.auto")}</option>
-            {models.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          />
         </div>
         {touched && hostError && <div className="ws-field-error">{t(hostError)}</div>}
         {(touched || port.trim() !== "") && portValue === null && <div className="ws-field-error">{t("device.error.port")}</div>}

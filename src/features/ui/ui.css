@@ -345,3 +345,19 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+
+/* ModelSelect: the model, and its size when it comes in sizes. */
+.model-select {
+  display: flex;
+  gap: var(--gap-xs);
+  min-width: 0;
+  max-width: 100%;
+}
+.model-select-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.model-select-size {
+  flex: 0 0 auto;
+  width: auto;
+}

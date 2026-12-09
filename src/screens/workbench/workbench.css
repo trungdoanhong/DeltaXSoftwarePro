@@ -713,7 +713,9 @@
   flex: none;
 }
 .wb-add-model {
-  max-width: 150px;
+  max-width: 230px;
+}
+.wb-add-model .select {
   height: var(--h-control-sm);
   font-size: var(--font-size-sm);
 }
