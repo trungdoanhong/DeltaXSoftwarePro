@@ -19,6 +19,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 - **The 3D view of the Delta X S D400 and D600 now draws axes 5 and 6** when the robot's
   Axes count includes them. Their CAD has no wrist for those axes; the D800's, on the same
   platform, is used.
+- **A Delta X S set to 5 axes no longer shows the axis 6 motor**, its pulleys and its
+  sensor hanging beside the wrist: they were drawn with axis 5 and stayed when axis 6 was
+  hidden. All three sizes.
 
 ## [1.0.0-beta.5] - 2026-12-09
 

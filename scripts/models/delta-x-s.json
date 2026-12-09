@@ -1,5 +1,5 @@
 {
-  "_comment": "Delta X S V5, shared by the three sizes (delta-x-s-d400/d600/d800.json give the id, the base size f and the STEP file's differences). The CAD is drawn with Z up, the centre of the shoulder plane at (164.1, 210.5, 165) and arm 1 towards -Y. The robot's own Z starts 193.5 mm above the shoulders (the profile's Z offset), and the point it reports is the centre of the platform's joints: no tool drop.",
+  "_comment": "Delta X S V5, shared by the three sizes (delta-x-s-d400/d600/d800.json give the id, the base size f and the STEP file's differences). The CAD is drawn with Z up, the centre of the shoulder plane at (164.1, 210.5, 165) and arm 1 towards -Y. The robot's own Z starts 193.5 mm above the shoulders (the profile's Z offset), and the point it reports is the centre of the platform's joints: no tool drop. In the Truc5_6 wrist, axis 6 is the box at +X with its own stepper (42x002), its 20T and 60T pulleys, its 8 mm bearings, flange and sensor; the rest is axis 5: a robot set to 5 axes hides the first group.",
   "extract": {
     "linear": 0.35,
     "angular": 0.8,
@@ -97,7 +97,12 @@
       "^Truc5_6/Ga Truc 001$",
       "GT2_60T_8_Truc",
       "^Mat Bich Truc6$",
-      "^Truc5_6/Mat Bich Truc001$"
+      "^Truc5_6/Mat Bich Truc001$",
+      "^Truc5_6/Stepper 42x002$",
+      "^Truc5_6/GT2_20T_5_Конфигурация",
+      "^Truc5_6/Bearing 8_",
+      "^Truc5_6/Keo Cam Bien Truc 002$",
+      "^Truc5_6/probe_4mm002$"
     ],
     "axisU": [
       "Axis ?5",
