@@ -14,6 +14,7 @@ import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer
 import type { Axis, RobotGeometry, Workspace } from "../../api/types";
 import { useT } from "../../i18n";
 import { modelUrl } from "./models";
+import { visibleLabels, type LabelBox } from "./declutter";
 import { platformAt, pose, readRig, type DeltaRig, type Vec3 } from "./rig";
 import "./robot3d.css";
 
@@ -255,6 +256,7 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
       }
       renderer.render(scene, camera);
       labels.render(scene, camera);
+      declutter(helpers, camera, renderer.domElement.clientWidth, renderer.domElement.clientHeight);
       if (busy) s.wake();
     }
 
@@ -467,6 +469,28 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
       ) : null}
     </figure>
   );
+}
+
+const projected = new THREE.Vector3();
+
+/** Hide the names of taught points that would print over another name, as the view is now. */
+function declutter(helpers: THREE.Object3D, camera: THREE.Camera, width: number, height: number) {
+  const tags: CSS2DObject[] = [];
+  helpers.traverse((o) => {
+    if (o instanceof CSS2DObject && o.element.classList.contains("r3d-point")) tags.push(o);
+  });
+  if (tags.length < 2) return;
+  const boxes = tags.map((tag): LabelBox | null => {
+    tag.getWorldPosition(projected).project(camera);
+    if (projected.z > 1 || tag.element.style.display === "none") return null;
+    const w = tag.element.offsetWidth;
+    const h = tag.element.offsetHeight;
+    // A CSS2D label is centred on its point.
+    return { x: ((projected.x + 1) / 2) * width - w / 2, y: ((1 - projected.y) / 2) * height - h / 2, width: w, height: h };
+  });
+  visibleLabels(boxes).forEach((show, i) => {
+    tags[i].element.style.visibility = show ? "" : "hidden";
+  });
 }
 
 function disposeTree(group: THREE.Object3D) {

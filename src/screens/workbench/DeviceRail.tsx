@@ -54,7 +54,7 @@ export function DeviceRail() {
   const byHand = useLayout((s) => s.railCollapsed);
   const narrow = useNarrow();
   const collapsed = byHand || narrow;
-  const [adding, setAdding] = useState(false);
+  const adding = useUi((s) => s.addDeviceOpen);
   const [dialog, setDialog] = useState<DeviceDialog>(null);
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [pending, setPending] = useState<Record<string, boolean>>({});
@@ -186,7 +186,7 @@ export function DeviceRail() {
         <button
           type="button"
           className={collapsed ? "ws-icon-btn" : "btn wb-rail-add"}
-          onClick={() => setAdding(true)}
+          onClick={() => useUi.setState({ addDeviceOpen: true })}
           aria-label={collapsed ? t("rail.add") : undefined}
           title={collapsed ? t("rail.add") : undefined}
         >
@@ -202,7 +202,7 @@ export function DeviceRail() {
         items={menuDevice ? menuItems(menuDevice) : []}
         label={menuDevice ? t("rail.menu", { name: menuDevice.config.name }) : undefined}
       />
-      {adding && <AddDeviceDialog onClose={() => setAdding(false)} />}
+      {adding && <AddDeviceDialog onClose={ui.closeAddDevice} />}
       {dialog?.type === "rename" && dialogDevice && <RenameDeviceDialog device={dialogDevice} onClose={() => setDialog(null)} />}
       {dialog?.type === "link" && dialogDevice && <EditLinkDialog device={dialogDevice} onClose={() => setDialog(null)} />}
       {dialog?.type === "model" && dialogDevice && <ChangeModelDialog device={dialogDevice} onClose={() => setDialog(null)} />}

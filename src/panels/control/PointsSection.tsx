@@ -166,7 +166,40 @@ export function PointsSection({ robot, moveReason, actions }: Props) {
           ))}
         </ul>
       )}
+      <CheckedSwitch />
       <p className="ctl-foot-note">{t("control.points.hint")}</p>
     </div>
+  );
+}
+
+/**
+ * The project's `#Checked`, made by the New project templates: their programs stop at their
+ * first line on a real robot until someone says the positions were checked on the machine.
+ * A switch instead of editing the program; the program still reads the variable.
+ */
+function CheckedSwitch() {
+  const t = useT();
+  const entry = useApp((s) => Object.values(s.vars).find((v) => v.name.toLowerCase() === "checked"));
+  const [busy, setBusy] = useState(false);
+  if (!entry || (entry.value.type !== "number" && entry.value.type !== "bool")) return null;
+  const on = Number(entry.value.value) === 1;
+  const change = async (next: boolean) => {
+    setBusy(true);
+    try {
+      await api.setVar(entry.name, { type: "number", value: next ? 1 : 0 }, true);
+    } catch (e) {
+      ui.toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <label className="ctl-checked" title={t("control.points.checked.hint")}>
+      <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void change(e.target.checked)} />
+      <span>
+        {t("control.points.checked")}
+        <small>{t("control.points.checked.hint")}</small>
+      </span>
+    </label>
   );
 }

@@ -57,7 +57,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  /* The project's name keeps about a dozen letters: the labels of the bar give way first. */
+  min-width: 140px;
   max-width: 280px;
   height: var(--h-control);
   padding: 0 var(--gap-sm);
@@ -726,8 +727,9 @@
 }
 
 /* ── narrow windows: labels give way, STOP stays ── */
-@media (max-width: 860px) {
+@media (max-width: 1000px) {
   .wb-top-label,
+  .wb-run-count,
   .wb-top-btn .kbd,
   .wb-top-plus,
   .wb-cell-programs,
@@ -740,6 +742,8 @@
   .wb-project {
     max-width: 170px;
   }
+}
+@media (max-width: 860px) {
   .wb-fault {
     flex-wrap: wrap;
   }
@@ -764,6 +768,7 @@
     min-width: 84px;
   }
   .wb-project {
+    min-width: 96px;
     max-width: 110px;
   }
 }

@@ -186,6 +186,20 @@ function kindPosition(panelId: string): PanelDef["defaultPosition"] | undefined 
   return getPanel(panelKindOf(panelId))?.defaultPosition;
 }
 
+/**
+ * In a narrow window a group's tabs scroll sideways (no drop-down list that hides the open
+ * one): bring each group's open tab into its strip.
+ */
+function revealActiveTabs() {
+  for (const tab of document.querySelectorAll<HTMLElement>(".wb-dock .dv-tab.dv-active-tab")) {
+    const strip = tab.parentElement;
+    if (!strip || strip.scrollWidth <= strip.clientWidth) continue;
+    const left = tab.offsetLeft - strip.offsetLeft;
+    if (left < strip.scrollLeft) strip.scrollLeft = left;
+    else if (left + tab.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left + tab.offsetWidth - strip.clientWidth;
+  }
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(value, max));
 }
@@ -208,7 +222,7 @@ function buildDefault(dv: DockviewApi) {
       ...base,
       inactive: true,
       ...(i === 0
-        ? { position: { referencePanel: anchor, direction: "below" as const }, initialHeight: clamp(Math.round(height * 0.34), 140, 320) }
+        ? { position: { referencePanel: anchor, direction: "below" as const }, initialHeight: clamp(Math.round(height * 0.24), 120, 220) }
         : { position: { referencePanel: plan.bottom[0] } }),
     });
   });
@@ -362,6 +376,8 @@ export function Dock() {
       }),
       dv.onDidAddPanel(() => syncOpenKinds(dv)),
       dv.onDidRemovePanel(() => syncOpenKinds(dv)),
+      dv.onDidActivePanelChange(() => requestAnimationFrame(revealActiveTabs)),
+      dv.onDidLayoutChange(() => requestAnimationFrame(revealActiveTabs)),
     ];
     return () => {
       subs.forEach((s) => s.dispose());
@@ -416,6 +432,8 @@ export function Dock() {
         watermarkComponent={EmptyDock}
         onReady={onReady}
         disableFloatingGroups
+        // Tabs that do not fit scroll sideways: a drop-down list hid the tab that was open.
+        disableTabsOverflowList
         singleTabMode="default"
         scrollbars="native"
       />

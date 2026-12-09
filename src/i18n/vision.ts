@@ -62,6 +62,7 @@ export const vision: Dicts = {
     // ── step 1: image ──
     "vision.image.camera": "Camera",
     "vision.image.choose": "Choose a camera…",
+    "vision.image.group.practice": "Practice cameras (no camera needed)",
     "vision.image.file": "A picture file…",
     "vision.image.folder": "A folder of pictures…",
     "vision.image.folder.hint": "Shows the folder's pictures (png, jpg, bmp) by name. ◀ ▶ over the picture, or ← → with the panel in focus, show the one before or after. A program takes the next picture each time it looks.",
@@ -699,6 +700,7 @@ export const vision: Dicts = {
     // ── step 1: image ──
     "vision.image.camera": "Camera",
     "vision.image.choose": "Chọn camera…",
+    "vision.image.group.practice": "Camera luyện tập (không cần camera thật)",
     "vision.image.file": "Một file ảnh…",
     "vision.image.folder": "Một thư mục ảnh…",
     "vision.image.folder.hint": "Hiện các ảnh trong thư mục (png, jpg, bmp) theo tên. ◀ ▶ trên ảnh, hoặc ← → khi đang ở trong bảng, để xem ảnh trước hay ảnh sau. Chương trình lấy ảnh kế tiếp mỗi lần nhìn.",

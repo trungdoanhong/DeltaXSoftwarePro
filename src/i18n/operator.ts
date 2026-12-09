@@ -6,6 +6,7 @@ export const operator: Dicts = {
   en: {
     "op.subtitle": "Operator screen",
     "op.exit": "Leave the operator screen",
+    "op.exit.short": "Exit",
     "op.open": "Operator",
     "op.open.hint": "Open the screen for the people who run the cell",
     "op.menu.open": "Open operator screen",
@@ -19,6 +20,7 @@ export const operator: Dicts = {
     "op.phase.notConnected": "Not connected",
     "op.phase.needsHome": "Needs Home",
     "op.phase.nothingToRun": "Not set up",
+    "op.phase.notSetUp": "Not ready",
     "op.phase.failed": "Stopped by an error",
 
     "op.band.ready": "Ready. Press Run to start.",
@@ -36,14 +38,20 @@ export const operator: Dicts = {
     "op.band.failedTell": "Tell the engineer.",
     "op.band.failedRun": "Run starts again from the beginning.",
     "op.band.failedHome": "The robot goes Home before the next Run.",
+    "op.band.details": "Details",
+    "op.band.notSetUp": "Not ready to run: {what}. Tell the engineer.",
+    "op.band.notSetUp.noCamera": "the camera job “{job}” has no camera yet",
+    "op.band.notSetUp.notChecked": "the positions have not been checked on {robot} yet",
 
     // ── actions ──
     "op.product": "Product",
     "op.run": "Run",
     "op.stopPrograms": "Stop the run",
     "op.stopPrograms.hint": "Stop this product's programs. The robot then goes Home before the next Run.",
+    "op.stopPrograms.sub": "Ends this run. Home before the next one.",
     "op.stopAll": "STOP",
     "op.stopAll.hint": "Stop every device and program at once (Esc)",
+    "op.stopAll.sub": "Everything stops at once. Esc does the same.",
     "op.home": "Home",
     "op.homing": "Homing…",
     "op.reconnect": "Connect again",
@@ -78,6 +86,7 @@ export const operator: Dicts = {
     "op.camera": "Camera",
     "op.camera.none": "No picture yet.",
     "op.camera.missing": "The camera job of this screen is no longer in the project.",
+    "op.camera.noCamera": "This camera job has no camera yet. Tell the engineer.",
 
     // ── dialogs ──
     "op.homeDialog.title": "Home the robot?",
@@ -143,6 +152,7 @@ export const operator: Dicts = {
   vi: {
     "op.subtitle": "Màn hình vận hành",
     "op.exit": "Thoát màn hình vận hành",
+    "op.exit.short": "Thoát",
     "op.open": "Vận hành",
     "op.open.hint": "Mở màn hình cho người vận hành cell",
     "op.menu.open": "Mở màn hình vận hành",
@@ -155,6 +165,7 @@ export const operator: Dicts = {
     "op.phase.notConnected": "Chưa kết nối",
     "op.phase.needsHome": "Cần Home",
     "op.phase.nothingToRun": "Chưa cài đặt",
+    "op.phase.notSetUp": "Chưa sẵn sàng",
     "op.phase.failed": "Dừng do lỗi",
 
     "op.band.ready": "Sẵn sàng. Bấm Chạy để bắt đầu.",
@@ -172,13 +183,19 @@ export const operator: Dicts = {
     "op.band.failedTell": "Báo kỹ sư.",
     "op.band.failedRun": "Bấm Chạy sẽ chạy lại từ đầu.",
     "op.band.failedHome": "Robot cần về Home trước lần Chạy sau.",
+    "op.band.details": "Chi tiết",
+    "op.band.notSetUp": "Chưa chạy được: {what}. Báo kỹ sư.",
+    "op.band.notSetUp.noCamera": "job camera “{job}” chưa có camera",
+    "op.band.notSetUp.notChecked": "các vị trí chưa được kiểm trên {robot}",
 
     "op.product": "Sản phẩm",
     "op.run": "Chạy",
     "op.stopPrograms": "Dừng lượt chạy",
     "op.stopPrograms.hint": "Dừng các chương trình của sản phẩm này. Lần Chạy sau, robot sẽ về Home trước.",
-    "op.stopAll": "STOP",
+    "op.stopPrograms.sub": "Kết thúc lượt này. Lần sau robot về Home trước.",
+    "op.stopAll": "DỪNG",
     "op.stopAll.hint": "Dừng mọi thiết bị và chương trình ngay (Esc)",
+    "op.stopAll.sub": "Mọi thứ dừng ngay. Phím Esc cũng vậy.",
     "op.home": "Home",
     "op.homing": "Đang về Home…",
     "op.reconnect": "Kết nối lại",
@@ -210,6 +227,7 @@ export const operator: Dicts = {
     "op.camera": "Camera",
     "op.camera.none": "Chưa có hình.",
     "op.camera.missing": "Vision job của màn hình này không còn trong dự án.",
+    "op.camera.noCamera": "Job camera này chưa có camera. Báo kỹ sư.",
 
     "op.homeDialog.title": "Đưa robot về Home?",
     "op.homeDialog.body": "{names} sẽ di chuyển về vị trí Home. Hãy chắc chắn không có người hay vật nào trong tầm với của robot.",

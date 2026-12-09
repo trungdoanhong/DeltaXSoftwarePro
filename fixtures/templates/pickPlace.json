@@ -16,6 +16,14 @@
         "persistent": true
       },
       {
+        "name": "Checked",
+        "value": {
+          "type": "number",
+          "value": 0
+        },
+        "persistent": true
+      },
+      {
         "name": "Pick",
         "value": {
           "type": "point3",
@@ -42,7 +50,7 @@
     ],
     "program": {
       "name": "Pick and place",
-      "source": "; Takes a part at the taught point Pick and puts it at the taught point Place, until Stop.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then set #Checked = 1.\n#Checked = 0\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then set #Checked = 1\")\n\n#Lift = 30           ; mm above a spot while travelling\n#Made = 0\n\nG28                  ; home first\nWHILE 1\n    ; pick\n    G01 X[#Pick.X] Y[#Pick.Y] Z[#Pick.Z + #Lift] F[#Speed]\n    G01 Z[#Pick.Z]\n    M03 D4               ; vacuum on\n    G04 P300\n    G01 Z[#Pick.Z + #Lift]\n    ; place\n    G01 X[#Place.X] Y[#Place.Y] Z[#Place.Z + #Lift]\n    G01 Z[#Place.Z]\n    M05                  ; vacuum off\n    G04 P300\n    G01 Z[#Place.Z + #Lift]\n    #Made = #Made + 1\nENDWHILE\n"
+      "source": "; Takes a part at the taught point Pick and puts it at the taught point Place, until Stop.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then tick Checked under Taught points (#Checked = 1).\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then tick Checked under Taught points\")\n\n#Lift = 30           ; mm above a spot while travelling\n#Made = 0\n\nG28                  ; home first\nWHILE 1\n    ; pick\n    G01 X[#Pick.X] Y[#Pick.Y] Z[#Pick.Z + #Lift] F[#Speed]\n    G01 Z[#Pick.Z]\n    M03 D4               ; vacuum on\n    G04 P300\n    G01 Z[#Pick.Z + #Lift]\n    ; place\n    G01 X[#Place.X] Y[#Place.Y] Z[#Place.Z + #Lift]\n    G01 Z[#Place.Z]\n    M05                  ; vacuum off\n    G04 P300\n    G01 Z[#Place.Z + #Lift]\n    #Made = #Made + 1\nENDWHILE\n"
     },
     "operator": {
       "product": "Pick and place",

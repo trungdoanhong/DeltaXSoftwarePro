@@ -218,7 +218,8 @@ export function CameraCard({ job }: { job: string }) {
   }, [info]);
 
   useEffect(() => {
-    if (!info) return;
+    // A job without a camera has nothing to show: the card says so in words, not the core's.
+    if (!info?.camera) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
@@ -250,6 +251,8 @@ export function CameraCard({ job }: { job: string }) {
       <h2 className="op-card-title">{info?.name ? `${t("op.camera")} · ${info.name}` : t("op.camera")}</h2>
       {info === null ? (
         <p className="op-muted">{t("op.camera.missing")}</p>
+      ) : info && !info.camera ? (
+        <p className="op-muted">{t("op.camera.noCamera")}</p>
       ) : (
         <div ref={box} className="op-camera">
           {frame && width > 0 ? (

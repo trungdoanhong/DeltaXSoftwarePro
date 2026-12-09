@@ -609,6 +609,9 @@ function Manager() {
               <IconPlugConnected size={32} stroke={1.4} aria-hidden />
               <div>{t("plugins.empty")}</div>
               <div className="small muted">{t("plugins.empty.hint")}</div>
+              <button type="button" className="btn primary sm" onClick={() => setTab("store")}>
+                {t("plugins.empty.store")}
+              </button>
             </div>
           )}
           <div className="plg-list">

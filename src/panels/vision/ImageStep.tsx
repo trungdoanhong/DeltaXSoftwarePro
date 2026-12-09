@@ -119,16 +119,30 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
         <div className="row">
           <select id="vis-camera" className="select grow" value={job.camera ?? ""} onChange={(e) => void choose(e.target.value)}>
             <option value="">{t("vision.image.choose")}</option>
-            {cameras.map((c) => (
-              <option key={c.id} value={c.id}>
-                {label(c)}
-              </option>
-            ))}
+            {/* Real cameras first; the practice ones are for learning and go last, together. */}
+            {cameras
+              .filter((c) => c.kind !== "simulated")
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {label(c)}
+                </option>
+              ))}
             {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file|folder|gige|u3v|depth|3d):/, "")}</option> : null}
             <option value={FILE}>{t("vision.image.file")}</option>
             <option value={FOLDER}>{t("vision.image.folder")}</option>
             <option value={DEPTH_FILE}>{t("vision.image.depthFile")}</option>
             <option value={DEPTH_API}>{t("vision.image.depthApi")}</option>
+            {cameras.some((c) => c.kind === "simulated") && (
+              <optgroup label={t("vision.image.group.practice")}>
+                {cameras
+                  .filter((c) => c.kind === "simulated")
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </optgroup>
+            )}
           </select>
           <button
             type="button"

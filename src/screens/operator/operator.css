@@ -110,6 +110,14 @@
   background: var(--bg-hover);
   color: var(--text);
 }
+/* Leaving the screen says so in words: a lock alone reads as "locked", not "way out". */
+.op-icon-btn.op-exit {
+  display: flex;
+  gap: var(--gap-xs);
+  width: auto;
+  padding: 0 var(--gap-md);
+  font-size: var(--font-size-md);
+}
 
 /* ── state band ── */
 .op-band {
@@ -224,6 +232,29 @@
   /* Light text on the light theme's dark colours, dark text on the dark theme's light ones. */
   color: var(--accent-fg);
   transition: filter var(--dur), opacity var(--dur);
+}
+.op-big:has(.op-big-sub) {
+  flex-direction: column;
+  gap: 2px;
+  padding-block: var(--gap-sm);
+}
+.op-big-main {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+/* What the button does, in a line: the two stops differ, and the operator must know how. */
+.op-big-sub {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  letter-spacing: normal;
+  opacity: 0.9;
+}
+.op-band-details {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--font-size-sm);
+  opacity: 0.8;
 }
 .op-big:hover:not(:disabled) {
   filter: brightness(1.08);

@@ -32,6 +32,8 @@ export interface UiState {
   settingsSection: SettingsSection;
   paletteOpen: boolean;
   importOpen: boolean;
+  /** The Add device dialog of the workbench (also opened from New project). */
+  addDeviceOpen: boolean;
   toasts: Toast[];
 }
 
@@ -43,6 +45,7 @@ export const useUi = create<UiState>(() => ({
   settingsSection: "general",
   paletteOpen: false,
   importOpen: false,
+  addDeviceOpen: false,
   toasts: [],
 }));
 
@@ -69,6 +72,9 @@ export const ui = {
   showWorkbench: (device?: DeviceId) =>
     useUi.setState((s) => ({ view: "workbench", activeDevice: device ?? s.activeDevice })),
   showOperator: () => useUi.setState({ view: "operator", paletteOpen: false, settingsOpen: false }),
+  /** The workbench with its Add device dialog open. */
+  openAddDevice: () => useUi.setState({ view: "workbench", addDeviceOpen: true }),
+  closeAddDevice: () => useUi.setState({ addDeviceOpen: false }),
   setActiveDevice: (device: DeviceId | null) => useUi.setState({ activeDevice: device }),
   setActiveProgram: (program: ProgramId | null) => useUi.setState({ activeProgram: program }),
 

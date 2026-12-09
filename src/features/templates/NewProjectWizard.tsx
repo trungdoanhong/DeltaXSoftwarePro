@@ -121,9 +121,23 @@ export function NewProjectWizard({ onClose }: { onClose(): void }) {
       </>
     ) : step === "done" ? (
       <>
-        <button type="button" className={`btn${made?.robot ? "" : " primary"}`} onClick={() => finish(false)}>
+        <button type="button" className="btn" onClick={() => finish(false)}>
           {t("templates.done.workbench.open")}
         </button>
+        {made && !made.robot && (
+          // No device was added: the first thing to do is to connect the robot.
+          <button
+            type="button"
+            className="btn primary"
+            data-autofocus
+            onClick={() => {
+              finish(false);
+              ui.openAddDevice();
+            }}
+          >
+            {t("templates.done.connect")}
+          </button>
+        )}
         {made?.robot && (
           <button type="button" className="btn primary" data-autofocus onClick={() => finish(true)}>
             {t("templates.done.operator.open")}
@@ -135,7 +149,13 @@ export function NewProjectWizard({ onClose }: { onClose(): void }) {
   return (
     <Dialog
       open
-      title={step === "done" && !failure ? t("templates.done.title") : t("project.new.title")}
+      title={
+        step === "done" && !failure
+          ? t("templates.done.title")
+          : template !== "empty" && (step === "what" || step === "ask")
+            ? `${t("project.new.title")} · ${t("templates.step", { n: step === "what" ? 1 : 2 })}`
+            : t("project.new.title")
+      }
       // Once the project exists, closing the dialog shows it.
       onClose={step === "done" ? () => finish(false) : onClose}
       busy={working}

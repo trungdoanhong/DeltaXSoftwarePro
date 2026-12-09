@@ -406,6 +406,24 @@
   font-size: var(--font-size-sm);
   color: var(--text-3);
 }
+.ctl-checked {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.ctl-checked input {
+  margin-top: 2px;
+}
+.ctl-checked small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}
 /* Next to buttons the note takes the room that is left and wraps below when there is none. */
 .ctl-section-foot > .ctl-foot-note {
   flex: 1 1 200px;

@@ -22,7 +22,7 @@ import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { ui } from "../../store/ui";
 import { ResetFaultDialog } from "../workbench/FaultBanner";
-import { elapsed, operatorView, type OperatorView, type Phase } from "./model";
+import { elapsed, operatorView, runList, setupProblems, type OperatorView, type Phase, type SetupProblem } from "./model";
 import { access } from "../../features/access/accessStore";
 import { useTouch } from "../../features/touch/touchStore";
 import { ExitDialog, HomeDialog } from "./OperatorDialogs";
@@ -47,7 +47,57 @@ const PHASE_TONE: Record<Phase, string> = {
   notConnected: "warn",
   needsHome: "warn",
   nothingToRun: "idle",
+  notSetUp: "warn",
 };
+
+/** How often what Run needs is looked at again while the screen is open (a camera set meanwhile). */
+const SETUP_EVERY = 4000;
+
+/**
+ * What Run's programs need that is not set up yet: their sources and the Vision jobs are read
+ * when the list changes and every few seconds. Null until first known.
+ */
+function useSetupProblems(setup: ReturnType<typeof useApp.getState>["operator"]): SetupProblem[] | null {
+  const programs = useApp((s) => s.programs);
+  const vars = useApp((s) => s.vars);
+  const devices = useDevices();
+  const { list, product } = useMemo(() => runList(setup, programs), [setup, programs]);
+  // Read again when a program of the list is saved.
+  const key = list.map((p) => `${p.id}@${p.revision}`).join(",");
+  const [sources, setSources] = useState<string[] | null>(null);
+  const [jobs, setJobs] = useState<{ id: string; name: string; camera: string | null }[] | null>(null);
+
+  useEffect(() => {
+    let stopped = false;
+    Promise.all(list.map((p) => api.getProgram(p.id).then((doc) => doc.source)))
+      .then((all) => !stopped && setSources(all))
+      .catch(() => !stopped && setSources([]));
+    return () => {
+      stopped = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for the list
+  }, [key]);
+
+  useEffect(() => {
+    let stopped = false;
+    const look = () =>
+      api
+        .visionState()
+        .then((state) => !stopped && setJobs(state.jobs.map(({ id, name, camera }) => ({ id, name, camera }))))
+        .catch(() => !stopped && setJobs([]));
+    void look();
+    const timer = setInterval(() => !document.hidden && void look(), SETUP_EVERY);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  return useMemo(
+    () => (sources && jobs ? setupProblems({ sources, jobs, product, vars, devices }) : null),
+    [sources, jobs, product, vars, devices],
+  );
+}
 
 /** The phases in which the band tells that the last Run stopped on an error. */
 const SHOWS_FAILURE: Phase[] = ["ready", "needsHome", "notConnected"];
@@ -65,10 +115,11 @@ export function OperatorScreen() {
   const devices = useDevices();
   const now = useNow();
   const [exiting, setExiting] = useState(false);
+  const problems = useSetupProblems(setup);
 
   const view = useMemo(
-    () => operatorView({ setup, cell, devices, programs, workers, requireHome }),
-    [setup, cell, devices, programs, workers, requireHome],
+    () => operatorView({ setup, cell, devices, programs, workers, requireHome, problems: problems ?? [] }),
+    [setup, cell, devices, programs, workers, requireHome, problems],
   );
   // A Run that ended on an error stays in front of the operator until the next Run.
   const failed = view.failure !== null && SHOWS_FAILURE.includes(view.phase);
@@ -94,8 +145,9 @@ export function OperatorScreen() {
           {failed ? t("op.phase.failed") : t(`op.phase.${view.phase}`)}
         </span>
         <span className="op-clock">{clockTime(now).slice(0, 5)}</span>
-        <button type="button" className="op-icon-btn" onClick={leave} aria-label={t("op.exit")} title={t("op.exit")}>
-          <IconLock size={18} />
+        <button type="button" className="op-icon-btn op-exit" onClick={leave} title={t("op.exit")}>
+          <IconLock size={18} aria-hidden />
+          <span>{t("op.exit.short")}</span>
         </button>
       </header>
       <Band view={view} now={now} failed={failed} />
@@ -133,7 +185,12 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
       <div className="op-band" role="alert">
         <IconAlertTriangle size={18} aria-hidden />
         <span>
-          {where} {message} <strong>{t("op.band.failedTell")}</strong> {next}
+          {where} <strong>{t("op.band.failedTell")}</strong> {next}
+          {message && (
+            <span className="op-band-details">
+              {t("op.band.details")}: {message}
+            </span>
+          )}
         </span>
       </div>
     );
@@ -162,6 +219,15 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
       break;
     case "nothingToRun":
       text = view.missing.length > 0 && product ? t("op.band.missing", { product }) : t("op.band.nothingToRun");
+      break;
+    case "notSetUp":
+      text = t("op.band.notSetUp", {
+        what: view.problems
+          .map((p) =>
+            p.kind === "noCamera" ? t("op.band.notSetUp.noCamera", { job: p.job }) : t("op.band.notSetUp.notChecked", { robot: p.robot }),
+          )
+          .join("; "),
+      });
       break;
   }
   return (
@@ -258,8 +324,11 @@ function MainAction({ view }: { view: OperatorView }) {
         title={t("op.stopPrograms.hint")}
         onClick={() => void call(() => api.operatorStop())}
       >
-        {busy || view.phase === "stopping" ? <IconLoader2 size={22} className="ws-spin" aria-hidden /> : <IconPlayerStopFilled size={22} aria-hidden />}
-        {t("op.stopPrograms")}
+        <span className="op-big-main">
+          {busy || view.phase === "stopping" ? <IconLoader2 size={22} className="ws-spin" aria-hidden /> : <IconPlayerStopFilled size={22} aria-hidden />}
+          {t("op.stopPrograms")}
+        </span>
+        <span className="op-big-sub">{t("op.stopPrograms.sub")}</span>
       </button>
     );
   }
@@ -310,8 +379,11 @@ function StopAllButton() {
       title={t("op.stopAll.hint")}
       onClick={() => void stopEverything()}
     >
-      <IconPlayerStopFilled size={22} aria-hidden />
-      {t("op.stopAll")}
+      <span className="op-big-main">
+        <IconPlayerStopFilled size={22} aria-hidden />
+        {t("op.stopAll")}
+      </span>
+      <span className="op-big-sub">{t("op.stopAll.sub")}</span>
     </button>
   );
 }

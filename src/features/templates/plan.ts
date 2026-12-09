@@ -160,7 +160,6 @@ function header(t: Translate, template: CellTemplateId, robot: PlanRobot, extra:
     ...extra.map((text) => `; ${text}`),
     `; ${t("templates.program.sim")}`,
     `; ${t("templates.program.real")}`,
-    "#Checked = 0",
     `assert(#Checked == 1 OR #${robot.id}.Simulated == 1, "${t("templates.program.assert")}")`,
     "",
   ];
@@ -388,7 +387,9 @@ export function buildPlan(
   const speed = template === "belt" ? BELT_SPEED : SPEED;
   return {
     template,
-    vars: [{ name: "Speed", value: number(speed.start), persistent: true }, ...made.vars],
+    // `#Checked` is a project variable, not a line of the program: the Control panel ticks it
+    // (Taught points) once the positions were checked on the real robot.
+    vars: [{ name: "Speed", value: number(speed.start), persistent: true }, { name: "Checked", value: number(0), persistent: true }, ...made.vars],
     program: made.program,
     operator: {
       product: t(`templates.${template}.product`),

@@ -215,6 +215,8 @@ export const core: Dicts = {
     "control.points.copied": "No program can take the line now (none is open, or it is running). It was copied: paste it into a program.",
     "control.points.noProgram": "Open a program first, then add the point again",
     "control.points.hint": "Points are saved as project variables. A program reads them as #P1.X, #P1.Y and #P1.Z, so re-teaching a point moves every line that uses it.",
+    "control.points.checked": "These positions were checked on the real robot",
+    "control.points.checked.hint": "Programs made by New project stop at their first line on a real robot until this is ticked (the variable #Checked). Tick it after teaching the points again on your machine.",
     "control.goto.empty": "Enter at least one coordinate",
     "control.goto.outside": "A value is outside what this robot can reach",
 
@@ -585,6 +587,8 @@ export const core: Dicts = {
     "control.points.copied": "Lúc này không chương trình nào nhận được dòng lệnh (chưa mở, hoặc đang chạy). Đã chép dòng lệnh, hãy dán vào chương trình.",
     "control.points.noProgram": "Hãy mở một chương trình rồi thêm điểm lại",
     "control.points.hint": "Điểm được lưu thành biến của dự án. Chương trình đọc chúng là #P1.X, #P1.Y, #P1.Z, nên dạy lại một điểm sẽ đổi mọi dòng dùng nó.",
+    "control.points.checked": "Đã kiểm các vị trí này trên robot thật",
+    "control.points.checked.hint": "Chương trình tạo từ Dự án mới dừng ở dòng đầu trên robot thật cho tới khi ô này được đánh dấu (biến #Checked). Đánh dấu sau khi đã dạy lại các điểm trên máy của bạn.",
     "control.goto.empty": "Nhập ít nhất một toạ độ",
     "control.goto.outside": "Có giá trị nằm ngoài tầm với của robot",
 

@@ -116,10 +116,11 @@ describe("app templates", () => {
 
   it("stop a real robot at the first line and let a simulated one run", () => {
     for (const template of CELL_TEMPLATES) {
-      const { source } = buildPlan(template, translator("en"), deltaX3, DEFAULT_ANSWERS, visionFor(template)).program;
-      const code = source.split("\n").filter((text) => text.trim() && !text.trim().startsWith(";"));
-      expect(code[0]).toBe("#Checked = 0");
-      expect(code[1]).toMatch(/^assert\(#Checked == 1 OR #robot0\.Simulated == 1, "/);
+      const plan = buildPlan(template, translator("en"), deltaX3, DEFAULT_ANSWERS, visionFor(template));
+      const code = plan.program.source.split("\n").filter((text) => text.trim() && !text.trim().startsWith(";"));
+      expect(code[0]).toMatch(/^assert\(#Checked == 1 OR #robot0\.Simulated == 1, "/);
+      // A project variable the Control panel ticks, not a line the program would reset.
+      expect(plan.vars.find((v) => v.name === "Checked")).toEqual({ name: "Checked", value: { type: "number", value: 0 }, persistent: true });
     }
   });
 

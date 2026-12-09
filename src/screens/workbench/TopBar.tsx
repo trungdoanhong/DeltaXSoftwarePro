@@ -176,7 +176,7 @@ function ProjectButton() {
         className="wb-project"
         aria-haspopup="menu"
         aria-expanded={open}
-        title={project?.path}
+        title={project ? `${project.name}\n${project.path}` : undefined}
         onClick={() => setOpen((v) => !v)}
       >
         <IconFolder size={15} aria-hidden />

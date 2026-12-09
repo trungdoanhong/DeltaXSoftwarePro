@@ -11,7 +11,9 @@ import type {
   OperatorSetup,
   ProgramId,
   ProgramMeta,
+  VarEntry,
   VarValue,
+  VisionJob,
   WorkerInfo,
   WorkerState,
 } from "../../api/types";
@@ -34,9 +36,19 @@ export const isActive = (state: WorkerState | undefined) => ACTIVE.includes(stat
  * - `notConnected`: a device the programs need is not connected.
  * - `needsHome`: a robot they use must be homed first (when the safety settings ask for it).
  * - `nothingToRun`: the engineer has not chosen programs yet.
+ * - `notSetUp`: something the programs need is not set up yet (`problems` says what): Run
+ *   would stop at once, so it is not offered.
  * - `ready`: Run starts the cell.
  */
-export type Phase = "fault" | "stopping" | "running" | "notConnected" | "needsHome" | "nothingToRun" | "ready";
+export type Phase = "fault" | "stopping" | "running" | "notConnected" | "needsHome" | "nothingToRun" | "notSetUp" | "ready";
+
+/**
+ * Something Run's programs need that is not set up, found before Run is pressed:
+ * - `noCamera`: a Vision job they look with has no camera;
+ * - `notChecked`: a program made for the simulator guards a real robot with `#Checked`, and
+ *   nobody has said yet that its positions were checked on the machine.
+ */
+export type SetupProblem = { kind: "noCamera"; job: string } | { kind: "notChecked"; robot: string };
 
 export interface OperatorView {
   phase: Phase;
@@ -57,6 +69,8 @@ export interface OperatorView {
    * must see that the Run ended, and why, until the next Run. Null otherwise.
    */
   failure: { program: ProgramMeta; line: number | null; message: string } | null;
+  /** What is not set up yet (phase `notSetUp`), each once. */
+  problems: SetupProblem[];
 }
 
 export interface ViewInput {
@@ -67,6 +81,8 @@ export interface ViewInput {
   workers: Record<ProgramId, WorkerInfo>;
   /** `settings.safety.requireHome`: motion waits for Home. */
   requireHome: boolean;
+  /** What is not set up yet, from [`setupProblems`]; leave out while it is not known. */
+  problems?: SetupProblem[];
 }
 
 /** The programs Run starts: the chosen product's, else the project's start list. */
@@ -125,7 +141,8 @@ export function operatorView(input: ViewInput): OperatorView {
     null,
   );
   const failure = activeWorkers.length > 0 ? null : lastFailure(list, workers);
-  const base = { list, product, offline, unhomed, startedAt, missing, failure };
+  const problems = input.problems ?? [];
+  const base = { list, product, offline, unhomed, startedAt, missing, failure, problems };
 
   const faulted =
     cell.mode === "faulted" || (cell.mode === "recovering" && (cell.fault !== null || cell.quarantined.length > 0));
@@ -133,9 +150,62 @@ export function operatorView(input: ViewInput): OperatorView {
   if (activeWorkers.some((w) => w.state === "stopping")) return { ...base, phase: "stopping" };
   if (activeWorkers.length > 0) return { ...base, phase: "running" };
   if (list.length === 0 || missing.length > 0) return { ...base, phase: "nothingToRun" };
+  if (problems.length > 0) return { ...base, phase: "notSetUp" };
   if (offline.length > 0) return { ...base, phase: "notConnected" };
   if (requireHome && unhomed.length > 0) return { ...base, phase: "needsHome" };
   return { ...base, phase: "ready" };
+}
+
+/** The Vision jobs (or product roles) a program looks with: the first argument of each `detect`. */
+export function detectNames(source: string): string[] {
+  const names: string[] = [];
+  for (const raw of source.split("\n")) {
+    const line = raw.trimStart();
+    if (line.startsWith(";") || line.startsWith("//")) continue;
+    for (const m of line.matchAll(/\bdetect\s*\(\s*(["'])(.*?)\1/g)) {
+      if (!names.includes(m[2])) names.push(m[2]);
+    }
+  }
+  return names;
+}
+
+/** `assert(#Checked == 1 OR #robot0.Simulated == 1, …)`: the robot a program guards this way. */
+const CHECK_GUARD = /assert\s*\(\s*#Checked\s*==\s*1\s+OR\s+#(\w+)\.Simulated\s*==\s*1/i;
+
+/** What Run's programs need that is not set up yet, each once, in the order found. */
+export function setupProblems(input: {
+  /** The source of each program Run starts, in order. */
+  sources: string[];
+  jobs: Pick<VisionJob, "id" | "name" | "camera">[];
+  product: OperatorProduct | null;
+  vars: Record<string, VarEntry>;
+  devices: DeviceInfo[];
+}): SetupProblem[] {
+  const problems: SetupProblem[] = [];
+  const add = (p: SetupProblem) => {
+    if (!problems.some((q) => JSON.stringify(q) === JSON.stringify(p))) problems.push(p);
+  };
+  for (const source of input.sources) {
+    for (const name of detectNames(source)) {
+      // A product names the job of a role; otherwise the name is the job's own.
+      const role = input.product?.jobs.find((j) => j.role === name);
+      const job = role ? input.jobs.find((j) => j.id === role.job) : input.jobs.find((j) => j.name === name);
+      if (job && !job.camera) add({ kind: "noCamera", job: job.name });
+    }
+    const guard = CHECK_GUARD.exec(source);
+    if (guard) {
+      const device = input.devices.find((d) => d.config.id === guard[1]);
+      if (device && device.config.link.type !== "simulated") {
+        // The program may set it itself (older templates wrote `#Checked = 0` above the guard).
+        const head = source.slice(0, guard.index);
+        const set = [...head.matchAll(/^\s*#Checked\s*=\s*(-?\d+(?:\.\d+)?)\s*(?:;.*)?$/gim)].pop();
+        const entry = input.vars.Checked ?? Object.values(input.vars).find((v) => v.name.toLowerCase() === "checked");
+        const value = set ? Number(set[1]) : entry?.value.type === "number" ? entry.value.value : entry?.value.type === "bool" ? Number(entry.value.value) : 0;
+        if (value !== 1) add({ kind: "notChecked", robot: device.config.name });
+      }
+    }
+  }
+  return problems;
 }
 
 /** The program of the list whose latest run ended on an error most recently, if any. */

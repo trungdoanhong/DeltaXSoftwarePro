@@ -135,7 +135,11 @@ export function RunProjectButton() {
         >
           <IconPlayerPlayFilled size={14} aria-hidden />
           <span className="wb-top-label">{t("wb.run")}</span>
-          {list.length > 0 && <span className="wb-run-count">{list.length}</span>}
+          {list.length > 0 && (
+            <span className="wb-run-count" aria-label={t(list.length === 1 ? "wb.run.count.one" : "wb.run.count", { count: list.length })}>
+              {list.length}
+            </span>
+          )}
         </button>
       )}
       <button
@@ -170,6 +174,8 @@ interface Row {
  */
 export function StartListDialog({ onClose, onRun }: { onClose(): void; onRun?: () => void }) {
   const t = useT();
+  // The operator screen runs its products' programs: this list is only for Run project here.
+  const hasProducts = useApp((s) => (s.operator?.products.length ?? 0) > 0);
   const programs = useApp((s) => s.programs);
   const devices = useDevices();
   const [rows, setRows] = useState<Row[]>(() => {
@@ -240,6 +246,7 @@ export function StartListDialog({ onClose, onRun }: { onClose(): void; onRun?: (
       }
     >
       <p>{t("wb.run.choose.intro")}</p>
+      {hasProducts && <p className="ws-hint">{t("wb.run.choose.products")}</p>}
       {rows.length === 0 ? (
         <p className="ws-hint">{t("wb.run.choose.none")}</p>
       ) : (

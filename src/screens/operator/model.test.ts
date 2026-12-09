@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { CellState, DeviceInfo, OperatorSetup, ProgramMeta, WorkerInfo, WorkerState } from "../../api/types";
-import { elapsed, inputProblem, nudgeInput, nudgeStep, operatorView, runList, showValue, type ViewInput } from "./model";
+import {
+  detectNames,
+  elapsed,
+  inputProblem,
+  nudgeInput,
+  nudgeStep,
+  operatorView,
+  runList,
+  setupProblems,
+  showValue,
+  type ViewInput,
+} from "./model";
 
 const ready: CellState = { mode: "ready", fault: null, quarantined: [], running: [] };
 
@@ -192,5 +203,51 @@ describe("− and + on a value", () => {
     expect(nudgeInput(speed, "", 1)).toBe("20");
     expect(nudgeInput(speed, "abc", -1)).toBe("300");
     expect(nudgeInput(speed, "1,5", 1)).toBe("20");
+  });
+});
+
+describe("what Run needs that is not set up", () => {
+  const real = (id: string) => ({ ...robot(id), config: { id, name: id.toUpperCase(), link: { type: "serial", port: "COM3", baud: 115200 } } }) as unknown as DeviceInfo;
+  const sim = (id: string) => ({ ...robot(id), config: { id, name: id.toUpperCase(), link: { type: "simulated", model: "x3" } } }) as unknown as DeviceInfo;
+  const num = (name: string, value: number) => ({ name, value: { type: "number" as const, value }, persistent: true, updatedAt: 0 });
+  const guarded = 'assert(#Checked == 1 OR #robot0.Simulated == 1, "Check first")\nG28';
+
+  it("reads the jobs a program looks with, not the ones in comments", () => {
+    expect(detectNames('detect("Parts", "Found")\n; detect("Old")\n  detect(\'Top camera\')\ndetect("Parts")')).toEqual(["Parts", "Top camera"]);
+  });
+
+  it("finds a job without a camera, by its name or by a product's role", () => {
+    const jobs = [
+      { id: "j1", name: "Parts", camera: null },
+      { id: "j2", name: "Lids", camera: "sim:practice" },
+      { id: "j3", name: "Boxes", camera: null },
+    ];
+    const product = { id: "p", name: "P", programs: [], code: "", jobs: [{ role: "Top camera", job: "j3" }] };
+    expect(setupProblems({ sources: ['detect("Parts")\ndetect("Lids")'], jobs, product: null, vars: {}, devices: [] })).toEqual([
+      { kind: "noCamera", job: "Parts" },
+    ]);
+    expect(setupProblems({ sources: ['detect("Top camera")', 'detect("Top camera")'], jobs, product, vars: {}, devices: [] })).toEqual([
+      { kind: "noCamera", job: "Boxes" },
+    ]);
+  });
+
+  it("asks for the check on a real robot only, until #Checked is 1", () => {
+    const base = { sources: [guarded], jobs: [], product: null };
+    expect(setupProblems({ ...base, vars: {}, devices: [sim("robot0")] })).toEqual([]);
+    expect(setupProblems({ ...base, vars: { Checked: num("Checked", 0) }, devices: [real("robot0")] })).toEqual([
+      { kind: "notChecked", robot: "ROBOT0" },
+    ]);
+    expect(setupProblems({ ...base, vars: { Checked: num("Checked", 1) }, devices: [real("robot0")] })).toEqual([]);
+    // Older templates set it in the program itself, above the guard.
+    const older = { ...base, vars: { Checked: num("Checked", 1) }, devices: [real("robot0")] };
+    expect(setupProblems({ ...older, sources: ["#Checked = 0\n" + guarded] })).toHaveLength(1);
+    expect(setupProblems({ ...older, sources: ["#Checked = 1 ; done\n" + guarded] })).toEqual([]);
+  });
+
+  it("keeps Run back while something is not set up", () => {
+    const problems = [{ kind: "noCamera" as const, job: "Parts" }];
+    expect(operatorView(input({ problems })).phase).toBe("notSetUp");
+    expect(operatorView(input({ problems })).problems).toEqual(problems);
+    expect(operatorView(input({ problems: [] })).phase).toBe("ready");
   });
 });

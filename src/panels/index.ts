@@ -35,8 +35,8 @@ registerPanel({
   icon: IconTerminal2,
   component: ConsolePanel,
   defaultPosition: "bottom",
-  // Raw command traffic is for troubleshooting: one click away under "+ Add panel".
-  defaultOpen: false,
+  // Open in a low strip: a newcomer sees what is sent and answered, and where to type a command.
+  defaultOpen: true,
 });
 registerPanel({
   id: "variables",
@@ -44,7 +44,8 @@ registerPanel({
   icon: IconVariable,
   component: VariablesPanel,
   defaultPosition: "right",
-  defaultOpen: false,
+  // A tab next to Workspace: programs and taught points live in variables.
+  defaultOpen: true,
 });
 registerPanel({
   id: "reference",
@@ -90,5 +91,6 @@ registerPanel({
   // tab of its own), that plugin's page.
   component: PluginsPanel,
   defaultPosition: "center",
-  defaultOpen: false,
+  // A tab of the default layout, so a newcomer finds the plugin store.
+  defaultOpen: true,
 });

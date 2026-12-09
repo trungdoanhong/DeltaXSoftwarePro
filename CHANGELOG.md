@@ -7,6 +7,37 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **The operator screen says "Not ready" before Run, not an error after it.** When a camera
+  job the programs look with has no camera, or a New project cell made on the simulator has
+  not been checked on the real robot, Run stays off and the band says what is missing in
+  plain words ("Tell the engineer"). An error from a program is shown as a plain sentence,
+  with the technical message below it as details; a camera job without a camera says so in
+  the camera card.
+- **The two stops on the operator screen say how they differ**: "Stop the run" ends this
+  run (Home before the next one), STOP halts everything at once, like Esc. STOP is DỪNG in
+  Vietnamese, as in the main window. The way out is a button with the word Exit, not a
+  lock alone.
+- **No more editing a program to run a template on a real robot.** `#Checked` is a project
+  variable; under Control → Taught points, tick "These positions were checked on the real
+  robot". Programs made before keep working as they were.
+- **New project**: the dialog says which step it is (1 of 2, 2 of 2), the camera line is
+  "Pictures from" and says a real camera is chosen later in Vision, and a cell made for a
+  real robot ends with a Connect the robot button that opens Add device.
+- **Run project** tells where the operator screen's programs come from (its products) when
+  the project has products.
+- **Vision**: real cameras come first in the camera list; the practice cameras are grouped
+  at its end.
+- **The main window opens with Console, Variables and Plugins**, the console in a low strip.
+  A saved layout is kept. With no plugin installed, the Plugins page has a button to the
+  store ("Cửa hàng" in Vietnamese, no longer "Chợ").
+- **Names of taught points in the 3D view no longer print over each other**: a name that
+  would cover another one hides until the view turns; the names are bolder.
+- **Narrow windows**: the project's name keeps about a dozen letters (the labels of the top
+  bar give way first, below 1000 px, with the bare program count), and a group's tabs
+  scroll sideways with the open one in view instead of hiding it in a drop-down list.
+
 ## [1.0.0-beta.4] - 2026-12-09
 
 ### Added
