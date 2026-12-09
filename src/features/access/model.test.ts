@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { access as dict } from "../../i18n/access";
 import { leaveBy } from "./accessStore";
-import { codeInGroups, passwordProblem, timeLeft, whenText } from "./model";
+import { codeInGroups, passwordProblem, pressPadKey, timeLeft, whenText } from "./model";
 import { guessDeviceName } from "./PairScreen";
 
 const t = (key: string, vars?: Record<string, string | number>) => `${key}${vars ? `:${vars.n}` : ""}`;
@@ -33,6 +33,15 @@ describe("paired browsers", () => {
     expect(whenText(now - 5 * 60_000, now, t)).toBe("access.when.minutes:5");
     expect(whenText(now - 3 * 3_600_000, now, t)).toBe("access.when.hours:3");
     expect(whenText(now - 50 * 3_600_000, now, t)).toBe("access.when.days:2");
+  });
+
+  it("take a code from the number pad", () => {
+    expect(pressPadKey("", "1")).toBe("1");
+    expect(pressPadKey("12345", "6")).toBe("123456");
+    expect(pressPadKey("123456", "7")).toBe("123456");
+    expect(pressPadKey("123", "back")).toBe("12");
+    expect(pressPadKey("", "back")).toBe("");
+    expect(pressPadKey("123", "clear")).toBe("");
   });
 
   it("get a first name from what they are", () => {

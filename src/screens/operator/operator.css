@@ -93,6 +93,19 @@
   background: transparent;
   color: var(--text-2);
 }
+/* touch mode: the way out is a bigger target */
+:root[data-touch] .op-icon-btn {
+  width: 52px;
+  height: 52px;
+}
+:root[data-touch] .op-step-key,
+:root[data-touch] .op-input-field,
+:root[data-touch] .op-input-btn {
+  height: 52px;
+}
+:root[data-touch] .op-step-key {
+  width: 52px;
+}
 .op-icon-btn:hover {
   background: var(--bg-hover);
   color: var(--text);
@@ -164,6 +177,35 @@
   border-radius: var(--radius-lg);
   background: var(--bg);
   font-size: var(--font-size-lg);
+}
+
+/* touch mode: the products as tiles */
+.op-products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--gap-sm);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.op-product {
+  min-height: 56px;
+  padding: var(--gap-sm) var(--gap-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.op-product.is-on {
+  border: 2px solid var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.op-product:disabled:not(.is-on) {
+  opacity: 0.4;
 }
 
 /* ── big buttons ── */
@@ -331,7 +373,7 @@
 /* ── values the operator may change ── */
 .op-input {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: var(--gap-sm);
   padding: var(--gap-sm) 0;
@@ -351,7 +393,30 @@
   font-size: var(--font-size-sm);
   font-weight: 400;
 }
+.op-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+}
+.op-step-key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+}
+.op-step-key:active:not(:disabled) {
+  background: var(--bg-selected);
+}
+.op-step-key:disabled {
+  opacity: 0.4;
+}
 .op-input-field {
+  width: 110px;
   height: 44px;
   padding: 0 var(--gap-sm);
   border: 1px solid var(--border-strong);

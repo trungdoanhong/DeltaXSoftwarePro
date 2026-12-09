@@ -24,6 +24,7 @@ import { ui } from "../../store/ui";
 import { ResetFaultDialog } from "../workbench/FaultBanner";
 import { elapsed, operatorView, type OperatorView, type Phase } from "./model";
 import { access } from "../../features/access/accessStore";
+import { useTouch } from "../../features/touch/touchStore";
 import { ExitDialog, HomeDialog } from "./OperatorDialogs";
 import { CameraCard, DeviceChips, InputsCard, MessagesCard, ValuesCard } from "./OperatorParts";
 import "./operator.css";
@@ -174,6 +175,7 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
 function ProductPicker({ view }: { view: OperatorView }) {
   const t = useT();
   const setup = useApp((s) => s.operator);
+  const touchMode = useTouch((s) => s.active);
   const [busy, setBusy] = useState(false);
   if (!setup || setup.products.length === 0) return null;
   const locked = view.phase === "running" || view.phase === "stopping" || busy;
@@ -187,6 +189,34 @@ function ProductPicker({ view }: { view: OperatorView }) {
       setBusy(false);
     }
   };
+  if (touchMode) {
+    // A finger picks from big tiles: a drop-down list is small and far from the finger.
+    return (
+      <div className="op-field">
+        <span className="op-label" id="op-products-label">
+          {t("op.product")}
+        </span>
+        <div className="op-products" role="radiogroup" aria-labelledby="op-products-label">
+          {setup.products.map((p) => {
+            const on = p.id === setup.product;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className={`op-product${on ? " is-on" : ""}`}
+                disabled={locked}
+                onClick={() => !on && void choose(p.id)}
+              >
+                {p.name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
   return (
     <label className="op-field">
       <span className="op-label">{t("op.product")}</span>

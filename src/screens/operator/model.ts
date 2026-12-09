@@ -190,3 +190,35 @@ export function inputProblem(input: OperatorInput, value: number): "range" | "st
   }
   return null;
 }
+
+/** Digits after the point of a number as written ("0.25" → 2). */
+function decimalsOf(n: number): number {
+  const text = String(n);
+  const point = text.indexOf(".");
+  return point < 0 || text.includes("e") ? 0 : text.length - point - 1;
+}
+
+/** What − and + change a value by: the input's step, else a round number near a twentieth of its range. */
+export function nudgeStep(input: OperatorInput): number {
+  if (input.step !== null && input.step > 0) return input.step;
+  const raw = (input.max - input.min) / 20;
+  if (!Number.isFinite(raw) || raw <= 0) return 1;
+  const scale = 10 ** Math.floor(Math.log10(raw));
+  const lead = raw / scale;
+  return (lead < 1.5 ? 1 : lead < 3.5 ? 2 : lead < 7.5 ? 5 : 10) * scale;
+}
+
+/**
+ * The typed text after − (`dir` −1) or + (1): one step from what is typed, kept on the input's
+ * steps and in its range. An empty or unreadable field starts at the low end (+) or the high end (−).
+ */
+export function nudgeInput(input: OperatorInput, text: string, dir: 1 | -1): string {
+  const step = nudgeStep(input);
+  const typed = Number(text.replace(",", "."));
+  const from = text.trim() !== "" && Number.isFinite(typed) ? typed : dir > 0 ? input.min - step : input.max + step;
+  let next = from + dir * step;
+  if (input.step !== null && input.step > 0) next = input.min + Math.round((next - input.min) / input.step) * input.step;
+  next = Math.min(input.max, Math.max(input.min, next));
+  const decimals = Math.min(10, Math.max(decimalsOf(step), decimalsOf(input.min)));
+  return String(Number(next.toFixed(decimals)));
+}

@@ -1,6 +1,7 @@
 // The parts of the operator screen the engineer chooses: values, settings the operator may
 // change, a camera picture, messages from the programs, and the devices. OWNER: ui-operator.
 import { useEffect, useRef, useState } from "react";
+import { IconMinus, IconPlus } from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { DeviceInfo, OperatorInput, OperatorValue, ProgramId, VisionFrame, VisionJob, WorkerOutput } from "../../api/types";
@@ -10,7 +11,7 @@ import { outputBuffer } from "../../store/buffers";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { Picture } from "../../panels/vision/Picture";
-import { inputProblem, showValue } from "./model";
+import { inputProblem, nudgeInput, showValue } from "./model";
 
 // ── devices ──
 
@@ -94,6 +95,12 @@ function InputRow({ input }: { input: OperatorInput }) {
   }, [shown]);
 
   const name = input.label || input.var;
+  /** − and +: a finger changes the value without typing; Set still sends it. */
+  const nudge = (dir: 1 | -1) => {
+    editing.current = true;
+    setText((now) => nudgeInput(input, now, dir));
+    setError(null);
+  };
   const apply = async () => {
     const value = Number(text.replace(",", "."));
     const problem = inputProblem(input, text.trim() === "" ? Number.NaN : value);
@@ -130,19 +137,41 @@ function InputRow({ input }: { input: OperatorInput }) {
         {name}
         <span className="op-input-range">{t("op.input.range", { min: input.min, max: input.max })}</span>
       </label>
-      <input
-        id={`op-in-${input.var}`}
-        className="op-input-field"
-        inputMode="decimal"
-        value={text}
-        disabled={busy}
-        aria-invalid={error !== null}
-        onChange={(e) => {
-          editing.current = true;
-          setText(e.target.value);
-          setError(null);
-        }}
-      />
+      <div className="op-stepper">
+        <button
+          type="button"
+          className="op-step-key"
+          disabled={busy}
+          aria-label={t("op.input.less", { name })}
+          title={t("op.input.less", { name })}
+          onClick={() => nudge(-1)}
+        >
+          <IconMinus size={20} aria-hidden />
+        </button>
+        <input
+          id={`op-in-${input.var}`}
+          className="op-input-field"
+          inputMode="decimal"
+          value={text}
+          disabled={busy}
+          aria-invalid={error !== null}
+          onChange={(e) => {
+            editing.current = true;
+            setText(e.target.value);
+            setError(null);
+          }}
+        />
+        <button
+          type="button"
+          className="op-step-key"
+          disabled={busy}
+          aria-label={t("op.input.more", { name })}
+          title={t("op.input.more", { name })}
+          onClick={() => nudge(1)}
+        >
+          <IconPlus size={20} aria-hidden />
+        </button>
+      </div>
       {input.unit && <span className="op-input-unit">{input.unit}</span>}
       <button type="submit" className="op-input-btn" disabled={busy || text === shown}>
         {t("op.input.set")}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CellState, DeviceInfo, OperatorSetup, ProgramMeta, WorkerInfo, WorkerState } from "../../api/types";
-import { elapsed, inputProblem, operatorView, runList, showValue, type ViewInput } from "./model";
+import { elapsed, inputProblem, nudgeInput, nudgeStep, operatorView, runList, showValue, type ViewInput } from "./model";
 
 const ready: CellState = { mode: "ready", fault: null, quarantined: [], running: [] };
 
@@ -164,5 +164,33 @@ describe("inputProblem", () => {
     expect(inputProblem(input, Number.NaN)).toBe("range");
     expect(inputProblem(input, 120)).toBe("step");
     expect(inputProblem({ ...input, step: null }, 120)).toBeNull();
+  });
+});
+
+describe("− and + on a value", () => {
+  const speed = { var: "speed", label: "Speed", unit: "mm/s", min: 20, max: 300, step: null };
+  it("step by a round part of the range when the input has no steps", () => {
+    expect(nudgeStep(speed)).toBe(10);
+    expect(nudgeStep({ ...speed, min: 0, max: 1 })).toBe(0.05);
+    expect(nudgeInput(speed, "100", 1)).toBe("110");
+    expect(nudgeInput(speed, "100", -1)).toBe("90");
+  });
+  it("stay in the range", () => {
+    expect(nudgeInput(speed, "295", 1)).toBe("300");
+    expect(nudgeInput(speed, "300", 1)).toBe("300");
+    expect(nudgeInput(speed, "25", -1)).toBe("20");
+  });
+  it("land on the input's own steps", () => {
+    const steps = { ...speed, min: 100, max: 500, step: 50 };
+    expect(nudgeInput(steps, "100", 1)).toBe("150");
+    expect(nudgeInput(steps, "170", 1)).toBe("200");
+    expect(nudgeInput(steps, "170", -1)).toBe("100");
+    const fine = { ...speed, min: 0, max: 1, step: 0.1 };
+    expect(nudgeInput(fine, "0.2", 1)).toBe("0.3");
+  });
+  it("start from an end when nothing readable is typed", () => {
+    expect(nudgeInput(speed, "", 1)).toBe("20");
+    expect(nudgeInput(speed, "abc", -1)).toBe("300");
+    expect(nudgeInput(speed, "1,5", 1)).toBe("20");
   });
 });

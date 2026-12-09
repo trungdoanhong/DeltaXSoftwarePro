@@ -372,6 +372,10 @@
 .vr-row:focus-within .vr-tool {
   opacity: 1;
 }
+/* touch mode: no hover to reveal them */
+:root[data-touch] .vr-tool {
+  opacity: 1;
+}
 .vr-tool:hover {
   background: var(--bg-selected);
   color: var(--text);

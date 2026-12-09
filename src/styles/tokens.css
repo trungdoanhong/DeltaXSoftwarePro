@@ -131,3 +131,16 @@
   --h-tabbar: 36px;
   --focus-ring: 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-bg);
 }
+
+/* ── touch mode (ui-touch): a finger needs about 44 px; set on <html data-touch> ── */
+:root[data-touch] {
+  --font-size: 14px;
+  --font-size-sm: 13px;
+  --font-size-xs: 12px;
+  --font-size-lg: 16px;
+  --h-control: 44px;
+  --h-control-sm: 36px;
+  --h-control-lg: 52px;
+  --h-header: 52px;
+  --h-tabbar: 44px;
+}

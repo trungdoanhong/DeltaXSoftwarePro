@@ -540,6 +540,13 @@
 .wb-device-more:focus-visible {
   opacity: 1;
 }
+/* touch mode: no hover to reveal it */
+:root[data-touch] .wb-device-more {
+  opacity: 1;
+}
+:root[data-touch] .wb-top {
+  height: 56px;
+}
 
 /* ── device dialogs ── */
 .wb-form {

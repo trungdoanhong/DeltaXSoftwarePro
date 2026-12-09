@@ -106,6 +106,9 @@ export const access: Dicts = {
     "access.pair.pairing": "Pairing…",
     "access.pair.wrong": "That is not the code shown at the app. Ask for a new one.",
     "access.pair.hint": "Pairing is done once. This browser then opens the operator screen.",
+    "access.pair.keypad": "Number keys",
+    "access.pair.back": "Delete the last digit",
+    "access.pair.clear": "Clear",
 
     // ── the connection to the app is lost (a paired browser) ──
     "access.offline.title": "No connection to the app.",
@@ -221,6 +224,9 @@ export const access: Dicts = {
     "access.pair.pairing": "Đang ghép đôi…",
     "access.pair.wrong": "Không đúng mã hiện ở phần mềm. Hãy xin mã mới.",
     "access.pair.hint": "Chỉ cần ghép đôi một lần. Sau đó trình duyệt này mở màn hình vận hành.",
+    "access.pair.keypad": "Bàn phím số",
+    "access.pair.back": "Xóa chữ số cuối",
+    "access.pair.clear": "Xóa hết",
 
     // ── the connection to the app is lost (a paired browser) ──
     "access.offline.title": "Mất kết nối với ứng dụng.",
