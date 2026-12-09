@@ -161,6 +161,7 @@ English: catch it and show it in the page. For the codes the user can meet (`con
 | Call | Needs | What |
 |---|---|---|
 | `app.visionJobs()`, `app.picture(job)` | `camera.read` | The vision jobs; a fresh picture of a job's search area (`{ width, height, jpeg }`, JPEG base64). |
+| `app.visionFound(job)` | `camera.read` | `picture(job)` and the parts the job's own finder saw on it: `parts: [{ part, name, cx, cy, length, width, angle, unclear }]`, pixels of that picture, angle counter-clockwise on screen (`null` when round). For proposing boxes. |
 | `app.journalPicture(path)` | `camera.read` | The picture of a failed part the journal kept. |
 | `app.journal(from?, to?)` | `journal.read` | The production report of a period. |
 | `app.devices()`, `app.deviceLog(options)` | `devices.read` | Devices with state, position, inputs; the command log. |
@@ -170,12 +171,15 @@ English: catch it and show it in the page. For the codes the user can meet (`con
 | `app.fetch(url, options)` | `network` | Only the origins listed in `"network": ["https://my.server"]`. No redirects. `file` sends a file of its folder, `saveTo` writes the answer there. |
 | `app.controlState()`, `app.act(device, action)`, `app.run(program)`, `app.stopProgram(program)` | `devices.control` | Refused (`controlDisabled`) until the user turns on *Allow this plugin to control* in the Plugins panel (off each time the app starts), and while a program runs (`cellAuto`). Every command goes through the engine's checks and is written in the journal with the plugin's name. Show the switch's state in the page; never retry a refused move by yourself. |
 | `app.helperState()`, `app.helper(path, options)` | `helper` | A program in `helper/`, run by the app (`"helper": { "command", "args", "finder" }`); `{port}` in `args` is its port. With `"finder": true` it answers Vision (the Delta X Detector API). Installed from a file only in developer mode. |
+| `app.useFinder(job, classes, minConfidence?)` | `helper` (a finder) | The job finds its parts with this plugin's finder: one part per class name, a class gone turns its part off. Refused (`cellAuto`) while a program runs. |
 
 `"panel": { "place": "right" }` lists the plugin under **+ Add panel** of the workbench.
 
 The stand-in app plays these calls: a drawn camera picture, files and variables in memory,
 the robots of `dev/project.json` moved only while its *Allow this plugin to control* box is
-ticked, and `fetch` from the browser (the server must allow it). It runs no helper program.
+ticked, and `fetch` from the browser (the server must allow it). It runs no helper program: run
+yours by hand and open the stand-in with `?helper=http://127.0.0.1:<port>`; the helper must
+allow the stand-in's origin (CORS).
 
 ## Programs
 

@@ -98,6 +98,10 @@ const variables = new Map<string, { name: string; value: unknown; persistent: bo
 let controlOn = false;
 let running: string[] = [];
 let shots = 0;
+/** Where a helper program answers, when one is run by hand for the stand-in (`?helper=` or `dxDev.setHelper`). */
+let helperUrl: string | null = new URLSearchParams(location.search).get("helper");
+/** The finder chosen for the sample vision job (`vision.useFinder`). */
+let finderJob: unknown = null;
 
 function reset() {
   project = structuredClone({ name: sample.name, robots: sample.robots, points: sample.points });
@@ -113,6 +117,7 @@ function reset() {
   variables.clear();
   controlOn = false;
   running = [];
+  finderJob = null;
   calls.length = 0;
   stops = 0;
   opened = null;
@@ -155,6 +160,20 @@ const access: ProjectAccess = {
       if (job !== "job1") throw Object.assign(new Error(`no vision job ${job}`), { code: "notFound" });
       return { job, name: "Camera 1", width: 640, height: 480, jpeg: drawPicture().split(",")[1], at: Date.now() };
     },
+    visionFound: async (job) => {
+      if (job !== "job1") throw Object.assign(new Error(`no vision job ${job}`), { code: "notFound" });
+      const scene = drawScene();
+      return { job, name: "Camera 1", width: 640, height: 480, jpeg: scene.url.split(",")[1], at: Date.now(), parts: scene.parts };
+    },
+    useFinder: async (id, job, classes) => {
+      if (job !== "job1") throw Object.assign(new Error(`no vision job ${job}`), { code: "notFound" });
+      if (running.length) throw refused("cellAuto", "a vision job changes only while no program runs");
+      finderJob = { job, name: "Camera 1", parts: classes.map((name, i) => ({ id: i + 1, name, class: i, enabled: true })), plugin: id };
+      render();
+      return structuredClone(finderJob);
+    },
+    helperState: async () => (helperUrl ? { state: "running", problem: null, output: [`answers at ${helperUrl}`] } : null),
+    helperUrl: () => helperUrl,
     journalPicture: async () => drawPicture(),
     journalReport: async (from, to) => ({ from, to, total: { runs: 0, runMs: 0, count: null, faults: 0, faultMs: 0 }, products: [], runs: [], faults: [], parts: [] }),
     devicesList: async () =>
@@ -241,8 +260,13 @@ function act(device: string, action: { type: string; [k: string]: unknown }): un
   return { device, replies: ["Ok"] };
 }
 
-/** A camera picture of a few parts on a belt, different each time. */
+/** A camera picture of a few parts on a belt, different each time, and where its parts are. */
 function drawPicture(): string {
+  return drawScene().url;
+}
+
+function drawScene(): { url: string; parts: unknown[] } {
+  const parts: unknown[] = [];
   const canvas = document.createElement("canvas");
   canvas.width = 640;
   canvas.height = 480;
@@ -257,14 +281,26 @@ function drawPicture(): string {
     const x = 60 + random() * 520;
     const y = 60 + random() * 360;
     g.beginPath();
-    if (random() < 0.5) g.arc(x, y, 22 + random() * 18, 0, Math.PI * 2);
-    else g.rect(x - 30, y - 20, 60, 40);
+    if (random() < 0.5) {
+      const r = 22 + random() * 18;
+      g.arc(x, y, r, 0, Math.PI * 2);
+      parts.push({ part: 1, name: "Round", cx: x, cy: y, length: 2 * r, width: 2 * r, angle: null, unclear: false });
+    } else {
+      // A block turned on the belt.
+      const turn = (random() - 0.5) * 120;
+      g.save();
+      g.translate(x, y);
+      g.rotate((-turn * Math.PI) / 180);
+      g.rect(-30, -20, 60, 40);
+      g.restore();
+      parts.push({ part: 2, name: "Block", cx: x, cy: y, length: 60, width: 40, angle: turn, unclear: false });
+    }
     g.fill();
   }
   g.fillStyle = "#fff";
   g.font = "14px sans-serif";
   g.fillText(`stand-in picture ${shots}`, 12, 466);
-  return canvas.toDataURL("image/jpeg", 0.9);
+  return { url: canvas.toDataURL("image/jpeg", 0.9), parts };
 }
 
 function info(): PluginInfo {
@@ -582,6 +618,15 @@ Object.assign(window, {
     },
     get variables() {
       return Object.fromEntries([...variables.values()].map((v) => [v.name, v.value]));
+    },
+    /** The finder the page chose for the sample vision job (`vision.useFinder`). */
+    get finderJob() {
+      return structuredClone(finderJob);
+    },
+    /** Answer `helper.fetch` with a helper program run by hand at `url` (`http://127.0.0.1:8899`), or none. */
+    setHelper(url: string | null) {
+      helperUrl = url;
+      render();
     },
     /** Turn the control switch on or off, as the person at the computer does in the app. */
     setControl(on: boolean) {

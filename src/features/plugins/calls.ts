@@ -25,6 +25,7 @@ export const CORE_CALLS: Record<string, PluginPermission | null> = {
   // Data (stage 24): reads and keeps data, moves nothing.
   "vision.jobs": "camera.read",
   "vision.picture": "camera.read",
+  "vision.found": "camera.read",
   "journal.picture": "camera.read",
   "journal.report": "journal.read",
   "devices.list": "devices.read",
@@ -45,6 +46,7 @@ export const CORE_CALLS: Record<string, PluginPermission | null> = {
   // Helper (stage 26).
   "helper.state": "helper",
   "helper.fetch": "helper",
+  "vision.useFinder": "helper",
 };
 
 /**
@@ -160,6 +162,14 @@ export interface RightsAccess {
   visionJobs(): Promise<unknown[]>;
   /** `{ job, name, width, height, jpeg, at }`. */
   visionPicture(job: string): Promise<unknown>;
+  /** `visionPicture` and `parts`: what the job's own finder sees, in pixels of the picture. */
+  visionFound(job: string): Promise<unknown>;
+  /** Vision job `job` finds its parts with plugin `id`'s finder, one part per class. */
+  useFinder(id: string, job: string, classes: string[], minConfidence: number | null): Promise<unknown>;
+  /** How the helper program of plugin `id` runs; null when none runs. */
+  helperState(id: string): Promise<unknown>;
+  /** Where the helper program of plugin `id` answers (`http://127.0.0.1:port`), or null. */
+  helperUrl(id: string): string | null;
   journalPicture(path: string): Promise<string>;
   journalReport(from: number, to: number): Promise<unknown>;
   devicesList(): Promise<unknown[]>;
@@ -321,6 +331,17 @@ async function rightsCall(manifest: PluginManifest, method: string, p: Record<st
     case "vision.picture":
       if (typeof p.job !== "string") refuse("invalidArgument", "vision.picture: job is missing");
       return played(project, "visionPicture")(p.job);
+    case "vision.found":
+      if (typeof p.job !== "string") refuse("invalidArgument", "vision.found: job is missing");
+      return played(project, "visionFound")(p.job);
+    case "vision.useFinder": {
+      if (!manifest.helper?.finder) refuse("permissionDenied", `plugin ${id} brings no finder for Vision ("helper": { "finder": true })`);
+      const classes = Array.isArray(p.classes) ? p.classes.map(String) : [];
+      if (typeof p.job !== "string" || classes.length < 1 || classes.length > 64) refuse("invalidArgument", "vision.useFinder: a job and 1 to 64 classes");
+      const confidence = typeof p.minConfidence === "number" ? p.minConfidence : null;
+      if (confidence !== null && (confidence < 0 || confidence > 1)) refuse("invalidArgument", "vision.useFinder: minConfidence is 0 to 1");
+      return played(project, "useFinder")(id, p.job, classes, confidence);
+    }
     case "journal.picture":
       return { dataUrl: await played(project, "journalPicture")(String(p.path ?? "")) };
     case "journal.report": {
@@ -373,9 +394,15 @@ async function rightsCall(manifest: PluginManifest, method: string, p: Record<st
       return played(project, "stopProgram")(id, String(p.program ?? "").trim());
     }
     case "helper.state":
-      return null;
+      return project.rights?.helperState ? project.rights.helperState(id) : null;
+    case "helper.fetch": {
+      const base = project.rights?.helperUrl?.(id) ?? null;
+      if (!base) return refuse("notConnected", `the helper program of plugin ${id} does not run`);
+      const path = String(p.path ?? "").replace(/^\/+/, "");
+      return fetchCall(manifest, `${base}/${path}`, p, project);
+    }
     default:
-      return refuse("unsupported", "this stand-in for the app runs no helper program");
+      return refuse("unsupported", `${JSON.stringify(method)} is not a plugin call`);
   }
 }
 

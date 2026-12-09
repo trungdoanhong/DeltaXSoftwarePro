@@ -22,3 +22,5 @@ coverage/
 
 # Built plugin files (npm run plugins)
 /plugins/*/dist/
+# Copied in by npm run plugins (plugins/build.mjs SHARED)
+/plugins/learn/helper/deltax_detector.py

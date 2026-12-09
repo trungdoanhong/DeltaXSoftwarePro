@@ -85,7 +85,14 @@ export function MethodSwitch({ job, saveJob }: { job: VisionJob; saveJob: (job: 
             </button>
           </div>
         </div>
-      ) : null}
+      ) : (
+        <p className="small faint vis-wrap">
+          {t("vision.parts.method.learn")}{" "}
+          <button type="button" className="btn ghost sm" onClick={() => openPanel("plugins")}>
+            {t("vision.detector.openPlugins")}
+          </button>
+        </p>
+      )}
     </div>
   );
 }

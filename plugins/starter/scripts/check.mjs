@@ -47,7 +47,7 @@ const USES = [
   { permission: "project.read", pattern: /(?<!\.\.)\.project\(\s*\)|["']project\.info["']/ },
   { permission: "points.write", pattern: /(?<!\.\.)\.savePoint\(|["']points\.save["']/ },
   { permission: "programs.write", pattern: /(?<!\.\.)\.saveProgram\(|["']programs\.save["']/ },
-  { permission: "camera.read", pattern: /(?<!\.\.)\.(visionJobs|picture|journalPicture)\(|["'](vision\.jobs|vision\.picture|journal\.picture)["']/ },
+  { permission: "camera.read", pattern: /(?<!\.\.)\.(visionJobs|picture|visionFound|journalPicture)\(|["'](vision\.jobs|vision\.picture|vision\.found|journal\.picture)["']/ },
   { permission: "journal.read", pattern: /(?<!\.\.)\.journal\(|["']journal\.report["']/ },
   { permission: "devices.read", pattern: /(?<!\.\.)\.(devices|deviceLog)\(|["']devices\.(list|log)["']/ },
   { permission: "variables.read", pattern: /(?<!\.\.)\.variables\.(list|get)\(|["']variables\.(list|get)["']/ },
@@ -56,7 +56,7 @@ const USES = [
   { permission: "files.pick", pattern: /(?<!\.\.)\.files\.(open|save|export)\(|["']files\.(open|save|export)["']/ },
   { permission: "network", pattern: /\bapp\.fetch\(|["']net\.fetch["']/ },
   { permission: "devices.control", pattern: /(?<!\.\.)\.(controlState|act|run|stopProgram)\(|["']control\.(state|act|run|stopProgram)["']/ },
-  { permission: "helper", pattern: /(?<!\.\.)\.(helper|helperState)\(|["']helper\.(fetch|state)["']/ },
+  { permission: "helper", pattern: /(?<!\.\.)\.(helper|helperState|useFinder)\(|["'](helper\.(fetch|state)|vision\.useFinder)["']/ },
 ];
 
 /** What the sealed frame refuses, and what to do instead. */

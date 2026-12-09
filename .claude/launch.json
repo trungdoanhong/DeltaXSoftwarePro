@@ -4,26 +4,54 @@
     {
       "name": "ui-mock",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["vite", "--port", "1420", "--strictPort"],
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "1420",
+        "--strictPort"
+      ],
       "port": 1420
     },
     {
       "name": "plugin-starter",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["plugins/starter/scripts/dev.mjs"],
+      "runtimeArgs": [
+        "plugins/starter/scripts/dev.mjs"
+      ],
       "port": 5199
     },
     {
       "name": "plugin-touch",
       "runtimeExecutable": "env",
-      "runtimeArgs": ["PORT=5198", "node", "plugins/starter/scripts/dev.mjs", "plugins/touch"],
+      "runtimeArgs": [
+        "PORT=5198",
+        "node",
+        "plugins/starter/scripts/dev.mjs",
+        "plugins/touch"
+      ],
       "port": 5198
     },
     {
       "name": "plugin-print",
       "runtimeExecutable": "env",
-      "runtimeArgs": ["PORT=5197", "node", "plugins/starter/scripts/dev.mjs", "plugins/print"],
+      "runtimeArgs": [
+        "PORT=5197",
+        "node",
+        "plugins/starter/scripts/dev.mjs",
+        "plugins/print"
+      ],
       "port": 5197
+    },
+    {
+      "name": "plugin-learn",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=5196",
+        "node",
+        "plugins/starter/scripts/dev.mjs",
+        "plugins/learn"
+      ],
+      "port": 5196
     }
   ]
 }

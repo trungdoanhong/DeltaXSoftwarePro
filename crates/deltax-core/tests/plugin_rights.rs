@@ -706,3 +706,149 @@ HTTPServer(("127.0.0.1", port), H).serve_forever()
     assert!(late_refused, "{late:?}");
     bench.engine.shutdown().await;
 }
+
+/// What a learning plugin needs (Delta X Learn): a picture with the parts the job's own finder
+/// saw, to propose boxes; and a vision job set up to find its parts with the plugin's finder,
+/// one part per class.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plugin_sees_what_vision_found_and_sets_a_job_to_its_finder() {
+    let bench = Bench::new().await;
+    bench.engine.start_demo(None, manual()).await.unwrap();
+    let job = bench.engine.vision_practice(false, manual()).unwrap();
+
+    // camera.read: the picture of the search area and the parts on it, in its pixels.
+    let eyes = "com.tests.eyes";
+    bench.install(eyes, "Eyes", &["camera.read"]);
+    let seen = bench
+        .call(eyes, "vision.found", json!({ "job": job.id }))
+        .await
+        .unwrap();
+    let (width, height) = (
+        seen["width"].as_f64().unwrap(),
+        seen["height"].as_f64().unwrap(),
+    );
+    assert!(!seen["jpeg"].as_str().unwrap().is_empty());
+    let parts = seen["parts"].as_array().unwrap();
+    assert!(!parts.is_empty(), "{seen}");
+    for part in parts {
+        let (cx, cy) = (part["cx"].as_f64().unwrap(), part["cy"].as_f64().unwrap());
+        assert!(
+            (0.0..=width).contains(&cx) && (0.0..=height).contains(&cy),
+            "{part}"
+        );
+        assert!(part["length"].as_f64().unwrap() >= part["width"].as_f64().unwrap());
+        assert!(job
+            .parts
+            .iter()
+            .any(|p| p.name == part["name"].as_str().unwrap()));
+    }
+    // Without camera.read, nothing.
+    bench.install("com.tests.blind", "Blind", &[]);
+    let e = bench
+        .call("com.tests.blind", "vision.found", json!({ "job": job.id }))
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+
+    // vision.useFinder: only a plugin whose helper is a finder.
+    let e = bench
+        .call(
+            eyes,
+            "vision.useFinder",
+            json!({ "job": job.id, "classes": ["a"] }),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+    bench
+        .engine
+        .plugin_set_developer_mode(true, manual())
+        .unwrap();
+    let helper = |finder: bool| {
+        json!({
+            "helper": { "command": "sh", "args": ["run.sh"], "finder": finder },
+            "files": { "run.sh": base64::engine::general_purpose::STANDARD.encode("sleep 30\n") },
+        })
+    };
+    bench
+        .install_with("com.tests.worker", "Worker", &["helper"], helper(false))
+        .unwrap();
+    let e = bench
+        .call(
+            "com.tests.worker",
+            "vision.useFinder",
+            json!({ "job": job.id, "classes": ["a"] }),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+
+    let learn = "com.tests.learn";
+    bench
+        .install_with(learn, "Learn", &["helper"], helper(true))
+        .unwrap();
+    for wrong in [
+        json!({ "job": job.id, "classes": [] }),
+        json!({ "job": job.id, "classes": ["a"], "minConfidence": 2 }),
+        json!({ "job": "nope", "classes": ["a"] }),
+    ] {
+        assert!(bench
+            .call(learn, "vision.useFinder", wrong.clone())
+            .await
+            .is_err());
+    }
+    let set = bench
+        .call(
+            learn,
+            "vision.useFinder",
+            json!({ "job": job.id, "classes": ["Round", "Block"], "minConfidence": 0.4 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(set["parts"].as_array().unwrap().len(), 2, "{set}");
+    let after = bench
+        .engine
+        .vision_state()
+        .jobs
+        .into_iter()
+        .find(|j| j.id == job.id)
+        .unwrap();
+    let Some(Detector::External(detector)) = &after.detector else {
+        panic!("{:?}", after.detector)
+    };
+    assert_eq!(detector.plugin.as_deref(), Some(learn));
+    assert!((detector.min_confidence - 0.4).abs() < 1e-9);
+    // The colour finder's parts went; one part per class came.
+    let names: Vec<_> = after
+        .parts
+        .iter()
+        .map(|p| (p.name.as_str(), p.finder.clone()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Round", Finder::External { class: 0 }),
+            ("Block", Finder::External { class: 1 })
+        ]
+    );
+
+    // A model with one class less: the part of the class gone is turned off, not deleted.
+    bench
+        .call(
+            learn,
+            "vision.useFinder",
+            json!({ "job": job.id, "classes": ["Round"] }),
+        )
+        .await
+        .unwrap();
+    let after = bench
+        .engine
+        .vision_state()
+        .jobs
+        .into_iter()
+        .find(|j| j.id == job.id)
+        .unwrap();
+    assert_eq!(after.parts.len(), 2);
+    assert!(after.parts[0].enabled && !after.parts[1].enabled);
+    bench.engine.shutdown().await;
+}

@@ -225,6 +225,18 @@ pub struct TriggerCursor {
 /// How far the project's robots reach from their base (mm), when the engine knows it.
 pub type ReachFn = Arc<dyn Fn() -> Option<f64> + Send + Sync>;
 
+/// The search area of a job as the camera sees it now, and the parts its finder sees there
+/// ([`VisionService::search_found`]).
+pub struct SearchFound {
+    pub job: VisionJob,
+    pub width: u32,
+    pub height: u32,
+    /// JPEG.
+    pub jpeg: Vec<u8>,
+    /// In pixels of the picture.
+    pub found: Vec<FoundPart>,
+}
+
 pub struct VisionService {
     inner: Mutex<Inner>,
     scene: Scene,
@@ -716,6 +728,43 @@ impl VisionService {
         let picture = shot.frame.crop(window.x0, window.y0, window.x1, window.y1);
         let jpeg = picture.to_jpeg(92)?;
         Ok((job, picture.width, picture.height, jpeg))
+    }
+
+    /// [`Self::search_picture`], and the parts the job's finder sees on it: for a plugin that
+    /// proposes boxes to a person (Delta X Learn). The parts are in pixels of that picture;
+    /// they need no calibration.
+    pub fn search_found(&self, job: &str, tool: Option<[f64; 2]>) -> Result<SearchFound> {
+        let (job, camera, shot) = self.shoot(job, tool)?;
+        let window = detect::Window::of(
+            &shot.frame,
+            job.region.as_ref(),
+            detect::job_scale(&shot.frame, &job),
+        );
+        let picture = shot.frame.crop(window.x0, window.y0, window.x1, window.y1);
+        let jpeg = picture.to_jpeg(92)?;
+        // A calibration only adds robot mm; without one the parts are still found.
+        let fit = self.fit_now(&camera, &shot.frame).ok().flatten();
+        let (found, _) = self.locate(&shot, &job, fit.as_ref(), false)?;
+        let (dx, dy) = (window.x0 as f64, window.y0 as f64);
+        let found = found
+            .into_iter()
+            .map(|mut part| {
+                part.u -= dx;
+                part.v -= dy;
+                if let Some(c) = part.box_centre.as_mut() {
+                    c[0] -= dx;
+                    c[1] -= dy;
+                }
+                part
+            })
+            .collect();
+        Ok(SearchFound {
+            job,
+            width: picture.width,
+            height: picture.height,
+            jpeg,
+            found,
+        })
     }
 
     /// Stop every detector the app started (the app quits).

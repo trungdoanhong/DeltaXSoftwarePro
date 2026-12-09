@@ -702,11 +702,11 @@ level, an axis that turns with the path, or the user's lines) with hooks between
 the toolpath is neutral (`toolpath.ts`) and only `post.ts` and `machine.ts` know a robot's
 commands. `crates/deltax-core/tests/plugin_print.rs` runs its three fixtures on the
 simulated Delta X S, Delta X 3 and Delta X 2.
-Delta X Label (`plugins/labeler`, data rights) boxes camera pictures into a YOLO dataset and
-sends it to `plugins/labeler/trainer/trainer.py`; Delta X YOLO Finder (`plugins/yolo-finder`,
-a helper) runs the model as a Vision finder. `tests/plugin_rights.rs` covers the rights and
-refusals; `tests/plugin_yolo.rs` (ignored, needs Ultralytics) trains on the practice belt and
-finds its parts.
+Delta X Learn (`plugins/learn`, data rights and a finder helper) collects camera pictures
+with the parts Vision's finder saw (`vision.found`), has a person box them, trains a YOLO
+model in its helper `learn.py`, tests it, and sets a vision job to it (`vision.useFinder`).
+`tests/plugin_rights.rs` covers the rights and refusals; `tests/plugin_learn.rs` (ignored,
+needs Ultralytics) trains on the practice belt and finds its parts.
 
 **The store.** `store/` of this repository, read by the app from GitHub
 (`raw.githubusercontent.com/…/main/store/`), is the plugin store: `index.json`

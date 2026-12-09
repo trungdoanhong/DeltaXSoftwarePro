@@ -1,0 +1,17 @@
+{
+  "id": "com.deltaxrobot.learn",
+  "version": "0.1.0",
+  "sdk": 2,
+  "name": { "en": "Delta X Learn", "vi": "Delta X Learn" },
+  "description": {
+    "en": "Teach Vision your own parts with a YOLO model, in one page: take pictures with a vision job's camera, box and name the parts (Vision and the model propose boxes), train on this computer, test the model on pictures kept apart, and use it to find the parts of a vision job. Turned boxes give the angle to pick at. Pictures Vision was not sure about come back to be checked, for the next version.",
+    "vi": "Dạy Vision nhận ra chi tiết của bạn bằng mô hình YOLO, trong một trang: chụp ảnh bằng camera của một job vision, khoanh và đặt tên chi tiết (Vision và mô hình gợi ý khung), huấn luyện ngay trên máy này, kiểm tra mô hình trên ảnh để riêng, rồi dùng nó để tìm chi tiết cho một job vision. Hộp xoay cho biết góc để gắp. Những ảnh Vision không chắc được đưa về để duyệt, cho phiên bản sau."
+  },
+  "author": "Delta X Robotics",
+  "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+  "license": "Apache-2.0",
+  "namespace": "Learn",
+  "permissions": ["camera.read", "files", "files.pick", "helper"],
+  "helper": { "command": "python3", "args": ["learn.py", "--port", "{port}"], "finder": true },
+  "panel": { "place": "center" }
+}

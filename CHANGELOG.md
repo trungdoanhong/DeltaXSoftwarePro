@@ -44,10 +44,20 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   app drops its late answers and parts no robot reaches. A plugin may also open as a panel
   of the workbench (**+ Add panel**).
 
-- **Delta X Label and Delta X YOLO Finder.** Two plugins to teach Vision your parts: Label
-  takes pictures, you box and name the parts, it exports a YOLO dataset or sends it to a
-  training computer (`trainer.py`); YOLO Finder runs the trained model as a Vision finder.
-  Tried end to end on the practice belt with Ultralytics; not on a real camera.
+- **Delta X Learn, a plugin to teach Vision your parts.** One page, five steps: **Collect**
+  pictures with a vision job's camera (one, a series that skips pictures like the last
+  ones, or files), **Label** them (Vision's own finder proposes boxes, and so does the model
+  once there is one; straight or turned boxes, keys and touch), **Train** on this computer
+  with one button (Ultralytics YOLO, on the GPU when there is one, with progress and mAP),
+  **Test** on pictures kept apart (what it missed and got wrong, a confidence slider, the
+  speed here, and the model next to Vision's own finder on a live picture), and **Use** a
+  version as the finder of a vision job (one part per class, versions v1, v2… kept with the
+  project, roll back). Pictures Vision was not sure about wait to be labelled for the next
+  version. Training needs Python with Ultralytics: the page installs it after asking. Tried
+  in the plugin stand-in and end to end on the practice belt; not on a real camera.
+- **Vision: Delta X Learn in the Parts step.** A line points to it, and plugins get two calls
+  for it: `vision.found` (a picture with the parts the job's finder saw) and
+  `vision.useFinder` (a job finds its parts with the plugin's finder).
 
 - **AI: dry runs.** An AI assistant connected to the app can try a program before anyone
   runs it (the MCP tool `dry_run`): the program is played on a simulated copy of the cell,

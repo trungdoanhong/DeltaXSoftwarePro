@@ -10,13 +10,21 @@
 // `starter/dev/host.js`, which authors get with the kit.
 
 import { build } from "vite";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pack } from "./starter/scripts/build.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 export const HOST_OUT = join(root, "starter", "dev", "host.js");
+
+/**
+ * Files a plugin's helper carries from elsewhere in the repository, copied into its `helper/`
+ * before it is packed (and ignored by git there): one copy of each to keep up to date.
+ */
+export const SHARED = {
+  learn: { "deltax_detector.py": join(root, "..", "examples", "detectors", "deltax_detector.py") },
+};
 
 /** The stand-in's script, as `npm run plugins` writes it. */
 export async function buildHost() {
@@ -52,6 +60,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   for (const folder of folders) {
     try {
+      for (const [name, from] of Object.entries(SHARED[folder] ?? {})) copyFileSync(from, join(root, folder, "helper", name));
       const target = await pack(join(root, folder), { quiet: true });
       console.log(`${folder}: ${relative(root, target)}`);
     } catch (e) {

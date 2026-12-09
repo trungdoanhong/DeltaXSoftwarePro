@@ -6,9 +6,8 @@ given more, in three steps the user sees before installing ([Trust](#trust)): da
 pictures, the journal, devices, variables, files, the network), control of the cell (only
 while the person at the computer turns on its switch), and a helper program outside the
 frame. **Delta X Art** (`art/`), **Delta X Touch** (`touch/`, [below](#delta-x-touch)),
-**Delta X Print** (`print/`, [below](#delta-x-print)), **Delta X Label** (`labeler/`) and
-**Delta X YOLO Finder** (`yolo-finder/`, [below](#delta-x-label-and-delta-x-yolo-finder))
-are made here. Plugins reach users as a file
+**Delta X Print** (`print/`, [below](#delta-x-print)) and **Delta X Learn** (`learn/`,
+[below](#delta-x-learn)) are made here. Plugins reach users as a file
 or through the plugin store ([The store](#the-store)).
 
 ## The file
@@ -151,22 +150,44 @@ finder for Vision: it speaks the Delta X Detector API (`GET /info`, `POST /detec
 `examples/detectors`), a vision job chooses it in its Parts step, and the app drops answers
 that come too late and parts that no robot of the project reaches.
 
-## Delta X Label and Delta X YOLO Finder
+## Delta X Learn
 
-`labeler/` (data): pictures of a vision job's search area, boxed and named on the page, kept
-in the plugin's folder; it writes a YOLO dataset (`images/train`, `labels/train`,
-`data.yaml`), exports it to a folder the user picks, or sends it to a training computer at
-`http://127.0.0.1:8855`, where `labeler/trainer/trainer.py` trains a model with Ultralytics
-and gives back `best.pt` (forward the port to train on another computer).
+`learn/` (camera.read, files, files.pick, helper with `"finder": true`): teach Vision your
+parts with a YOLO model, in one page with five tabs, Collect, Label, Train, Test and Use.
 
-`yolo-finder/` (helper): its helper `finder.py` runs a YOLO model as a finder for Vision; the
-page loads a `best.pt` into it and tries it on a camera picture. It needs a Python with
-Ultralytics: `python3 -m venv ~/.deltax/yolo && ~/.deltax/yolo/bin/pip install ultralytics`
-(or `DELTAX_YOLO_PYTHON`).
+- **The page** keeps everything in the plugin's folder of the project: `labels.json` (format
+  `deltax-learn/1`: classes, pictures, boxes as centre, sides and an angle clockwise on
+  screen), `images/`, `models.json` and `models/v1.pt`, `v2.pt`… The pure parts are tested in
+  `src/learn.test.ts`: the box geometry and turned-box overlap (`labels.ts`), the dataset and
+  the pictures kept apart, one in five by a hash of the name (`dataset.ts`), near-duplicate
+  pictures (`similar.ts`), the test against the drawn boxes (`evaluate.ts`) and the versions
+  (`models.ts`).
+- **Proposals.** `vision.found` gives a picture of the job's search area with the parts its
+  own finder saw (taken as boxes with a click, or A); a trained version proposes too.
+- **The helper** `helper/learn.py` trains and finds: it answers the Delta X Detector API for
+  Vision (`/info`, `/detect`, with the version in use) and the page's own calls (`/state`,
+  `/dataset/*`, `/train`, `/predict`, `/model`, `/review`, `/setup/install`). Training runs
+  in a thread with Ultralytics, on CUDA, MPS or the CPU; the first training downloads the
+  starting model (`yolo26n.pt`, `yolo26n-obb.pt` for turned boxes) unless
+  `DELTAX_YOLO_BASE` / `DELTAX_YOLO_BASE_OBB` name one. After training it measures the confidence with the best
+  balance (F1) on the pictures kept apart and keeps it with the version: a young model is
+  right well below 0.5, and a job at 0.5 would leave its parts out. `/detect` gives Vision
+  every object from 0.05; the job keeps those above its own confidence. Pictures Vision was not sure about
+  (a part between 15 % and 50 %) are kept in `review/` for the page. It needs a Python with
+  Ultralytics: it runs again with `DELTAX_YOLO_PYTHON` or `~/.deltax/yolo/bin/python`; with
+  none it still answers, and the page offers to make `~/.deltax/yolo` (after asking: about
+  1–2 GB). `--dev-origin http://localhost:5199` lets the stand-in reach it
+  (`?helper=http://127.0.0.1:<port>`).
+- **One detector library.** `helper/deltax_detector.py` is copied from
+  `examples/detectors/` when the plugin is built (`build.mjs`, `SHARED`); it is not kept in
+  `learn/`.
+- **Use.** `vision.useFinder` sets a job to the plugin's finder with one part per class (a
+  class gone turns its part off) and the confidence chosen in Test.
 
-`crates/deltax-core/tests/plugin_yolo.rs` (ignored by default; it trains) goes the whole way
-on the practice belt: pictures through the labeler's calls, boxes, the trainer through the
-labeler's network address, the model into the finder's helper, and Vision finding the parts.
+`crates/deltax-core/tests/plugin_learn.rs` (ignored by default; it trains) goes the whole way
+through the plugin's calls on the practice belt: pictures with Vision's parts, the dataset
+and training in the helper, v1 kept and loaded, a job set to the finder, and Vision finding
+the parts about as its colour finder does.
 
 ## Delta X Touch
 

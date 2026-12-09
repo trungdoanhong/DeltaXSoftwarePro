@@ -26,6 +26,7 @@ import { devicesMock } from "./devices";
 import { notePluginCommand, productionMock } from "./production";
 import { programsMock } from "./programs";
 import { visionMock } from "./vision";
+import { NEW_DETECTOR, partForType } from "../../panels/vision/model";
 import { db, emit, fail, type PluginsApi } from "./state";
 import {
   PLUGIN_ID as ID,
@@ -431,6 +432,42 @@ const project: ProjectAccess = {
     visionPicture: async (job) => {
       const frame = await visionMock.visionFrame(job, { detect: false, image: true });
       return { job: frame.job, name: (await visionMock.visionState()).jobs.find((j) => j.id === frame.job)?.name ?? job, width: frame.width, height: frame.height, jpeg: frame.jpeg, at: Date.now() };
+    },
+    visionFound: async (job) => {
+      const frame = await visionMock.visionFrame(job, { detect: true, image: true });
+      const jobs = (await visionMock.visionState()).jobs;
+      return {
+        job: frame.job,
+        name: jobs.find((j) => j.id === frame.job)?.name ?? job,
+        width: frame.width,
+        height: frame.height,
+        jpeg: frame.jpeg,
+        at: Date.now(),
+        parts: frame.found.map((f) => {
+          const [cx, cy] = f.boxCentre ?? [f.u, f.v];
+          return { part: f.part, name: f.name, cx, cy, length: f.length, width: f.width, angle: f.angle, unclear: Boolean(f.unclear) };
+        }),
+      };
+    },
+    useFinder: async (id, jobId, classes, minConfidence) => {
+      const cell = await devicesMock.cellState();
+      if (cell.mode !== "ready") throw Object.assign(new Error("a vision job changes only while no program runs and the cell is not faulted"), { code: "cellAuto" });
+      const job = (await visionMock.visionState()).jobs.find((j) => j.id === jobId);
+      if (!job) throw Object.assign(new Error(`no vision job ${jobId}`), { code: "notFound" });
+      const ours = job.detector?.plugin === id;
+      const detector = ours && job.detector ? { ...job.detector } : { ...NEW_DETECTOR, plugin: id };
+      if (minConfidence !== null) detector.minConfidence = minConfidence;
+      let parts = ours ? job.parts.map((p) => (p.finder.kind === "external" && p.finder.type >= classes.length ? { ...p, enabled: false } : p)) : [];
+      classes.forEach((name, type) => {
+        if (parts.some((p) => p.finder.kind === "external" && p.finder.type === type)) return;
+        parts = [...parts, partForType({ ...job, parts }, type, name)];
+      });
+      const saved = await visionMock.visionSaveJob({ ...job, detector, parts });
+      return {
+        job: saved.id,
+        name: saved.name,
+        parts: saved.parts.map((p) => ({ id: p.id, name: p.name, class: p.finder.kind === "external" ? p.finder.type : null, enabled: p.enabled })),
+      };
     },
     journalPicture: (path) => productionMock.productionPicture(path),
     journalReport: (from, to) => productionMock.productionReport(from, to),

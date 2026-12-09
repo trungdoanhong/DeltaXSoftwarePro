@@ -130,6 +130,35 @@ export interface Picture {
   at: number;
 }
 
+/** A part the job's own finder saw on a picture, in pixels of that picture. */
+export interface FoundPart {
+  /** The job's part (its number) and its name. */
+  part: number;
+  name: string;
+  /** The middle of its box. */
+  cx: number;
+  cy: number;
+  /** Long and short side, pixels. */
+  length: number;
+  width: number;
+  /** Direction of the long side, degrees counter-clockwise on screen; null for a round part. */
+  angle: number | null;
+  /** Left out by the job (cut by the picture's edge, touching another…). */
+  unclear: boolean;
+}
+
+/** `picture(job)` and what the job's finder saw on it. */
+export interface FoundPicture extends Picture {
+  parts: FoundPart[];
+}
+
+/** A vision job set to use this plugin's finder: its parts, one per class. */
+export interface FinderJob {
+  job: string;
+  name: string;
+  parts: { id: number; name: string; class: number | null; enabled: boolean }[];
+}
+
 export interface DeviceInfo {
   id: string;
   name: string;
@@ -244,6 +273,8 @@ export interface App {
   visionJobs(): Promise<VisionJobInfo[]>;
   /** "camera.read": a fresh picture of a job's search area. */
   picture(job: string): Promise<Picture>;
+  /** "camera.read": a fresh picture and the parts the job's own finder sees on it (no calibration needed). */
+  visionFound(job: string): Promise<FoundPicture>;
   /** "camera.read": the picture the journal kept of a failed part (`part.picture`), as a data URL. */
   journalPicture(path: string): Promise<string>;
   /** "journal.read": the production report of a period (ms since 1970; default the last 24 h). */
@@ -289,6 +320,12 @@ export interface App {
   helperState(): Promise<unknown>;
   /** "helper": an HTTP call to the plugin's own helper program (`path` like `/train`). */
   helper(path: string, options?: FetchOptions): Promise<FetchAnswer>;
+  /**
+   * "helper", a plugin whose helper is a finder: vision job `job` finds its parts with it, one
+   * part per class (named by `classes`), keeping the parts it has for a class. The person
+   * asked for it in the page; refused while a program runs.
+   */
+  useFinder(job: string, classes: string[], minConfidence?: number): Promise<FinderJob>;
 }
 
 const FALLBACK: Context = { sdk: SDK, language: "en", theme: "light", colors: {} };
@@ -374,6 +411,7 @@ export function connect(): App {
     stop: () => void call("app.stop"),
     visionJobs: () => call<VisionJobInfo[]>("vision.jobs"),
     picture: (job) => call<Picture>("vision.picture", { job }),
+    visionFound: (job) => call<FoundPicture>("vision.found", { job }),
     journalPicture: async (path) => (await call<{ dataUrl: string }>("journal.picture", { path })).dataUrl,
     journal: (from, to) => call("journal.report", { from, to }),
     devices: () => call<DeviceInfo[]>("devices.list"),
@@ -408,6 +446,7 @@ export function connect(): App {
     stopProgram: (program) => call("control.stopProgram", { program }),
     helperState: () => call("helper.state"),
     helper: (path, options) => call<FetchAnswer>("helper.fetch", { path, ...options }),
+    useFinder: (job, classes, minConfidence) => call<FinderJob>("vision.useFinder", { job, classes, minConfidence: minConfidence ?? null }),
   };
   void call<Context>("app.context").then((c) => {
     context = c;

@@ -101,6 +101,19 @@ struct PathArg {
     path: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UseFinderArgs {
+    job: String,
+    /// The names of the finder's classes, by class number.
+    classes: Vec<String>,
+    #[serde(default)]
+    min_confidence: Option<f64>,
+}
+
+/// The most classes `vision.useFinder` makes parts for.
+const MAX_FINDER_CLASSES: usize = 64;
+
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct ReportArgs {
@@ -539,6 +552,59 @@ impl Engine {
                     "at": now_ms(),
                 }))
             }
+            "vision.found" => {
+                needs(PluginPermission::CameraRead)?;
+                let arg: JobArg = params(method, value)?;
+                let (vision, tool) = (
+                    self.vision.clone(),
+                    crate::vision_ext::sim_tool(&self.devices),
+                );
+                let deltax_vision::SearchFound {
+                    job,
+                    width,
+                    height,
+                    jpeg,
+                    found,
+                } = crate::vision_ext::blocking(move || vision.search_found(&arg.job, tool))
+                    .await?;
+                let names: HashMap<u32, String> =
+                    job.parts.iter().map(|p| (p.id, p.name.clone())).collect();
+                let parts: Vec<Value> = found
+                    .iter()
+                    .map(|f| {
+                        let [cx, cy] = f.box_centre.unwrap_or([f.u, f.v]);
+                        json!({
+                            "part": f.part,
+                            "name": names.get(&f.part).cloned().unwrap_or_else(|| f.name.clone()),
+                            "cx": cx,
+                            "cy": cy,
+                            "length": f.length,
+                            "width": f.width,
+                            "angle": f.angle,
+                            "unclear": f.unclear.is_some(),
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "job": job.id,
+                    "name": job.name,
+                    "width": width,
+                    "height": height,
+                    "jpeg": base64::engine::general_purpose::STANDARD.encode(jpeg),
+                    "at": now_ms(),
+                    "parts": parts,
+                }))
+            }
+            "vision.useFinder" => {
+                needs(PluginPermission::Helper)?;
+                if !plugin.manifest.helper.as_ref().is_some_and(|h| h.finder) {
+                    return Err(refused(format!(
+                        "plugin {id} brings no finder for Vision (\"helper\": {{ \"finder\": true }})"
+                    )));
+                }
+                let args: UseFinderArgs = params(method, value)?;
+                self.plugin_use_finder(id, args)
+            }
             "journal.picture" => {
                 needs(PluginPermission::CameraRead)?;
                 let arg: PathArg = params(method, value)?;
@@ -685,6 +751,96 @@ impl Engine {
                 "{method:?} is not a plugin call"
             ))),
         }
+    }
+
+    /// Vision job `args.job` finds its parts with plugin `id`'s finder: one part for each of
+    /// its classes (the parts it already has for a class are kept as the person set them).
+    /// The person at the computer asked for it in the plugin's page; refused while a program
+    /// runs, as the job may be the one it uses.
+    fn plugin_use_finder(&self, id: &str, args: UseFinderArgs) -> Result<Value> {
+        const COLOURS: [&str; 6] = [
+            "#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#14b8a6", "#a855f7",
+        ];
+        let cell = self.cell_state();
+        if cell.mode != CellMode::Ready {
+            return Err(Error::new(
+                ErrorCode::CellAuto,
+                "a vision job changes only while no program runs and the cell is not faulted",
+            ));
+        }
+        if args.classes.is_empty() || args.classes.len() > MAX_FINDER_CLASSES {
+            return Err(Error::invalid(format!(
+                "vision.useFinder: 1 to {MAX_FINDER_CLASSES} classes"
+            )));
+        }
+        let mut job = self.vision.job(&args.job)?;
+        let ours =
+            matches!(&job.detector, Some(Detector::External(d)) if d.plugin.as_deref() == Some(id));
+        let mut detector = match (&job.detector, ours) {
+            (Some(Detector::External(d)), true) => d.clone(),
+            _ => {
+                // Another finder's parts mean nothing to this one (as in the Parts step).
+                job.parts.clear();
+                ExternalDetector {
+                    plugin: Some(id.to_string()),
+                    ..ExternalDetector::default()
+                }
+            }
+        };
+        if let Some(c) = args.min_confidence {
+            if !(0.0..=1.0).contains(&c) {
+                return Err(Error::invalid("vision.useFinder: minConfidence is 0 to 1"));
+            }
+            detector.min_confidence = c;
+        }
+        job.detector = Some(Detector::External(detector));
+        let count = args.classes.len() as i32;
+        for part in job.parts.iter_mut() {
+            if let Finder::External { class } = part.finder {
+                if class >= count {
+                    // The model has no such class any more.
+                    part.enabled = false;
+                }
+            }
+        }
+        for (class, name) in args.classes.iter().enumerate() {
+            let class = class as i32;
+            if job
+                .parts
+                .iter()
+                .any(|p| p.finder == Finder::External { class })
+            {
+                continue;
+            }
+            let next = job.parts.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+            let name = name.trim();
+            job.parts.push(VisionPart {
+                id: next,
+                name: if name.is_empty() {
+                    format!("Type {class}")
+                } else {
+                    name.chars().take(60).collect()
+                },
+                color: COLOURS[(next as usize - 1) % COLOURS.len()].to_string(),
+                finder: Finder::External { class },
+                tolerance: 0.3,
+                enabled: true,
+                ..VisionPart::default()
+            });
+        }
+        let saved = self.vision_save_job(job, CommandOrigin::Manual)?;
+        let parts: Vec<Value> = saved
+            .parts
+            .iter()
+            .map(|p| {
+                let class = match p.finder {
+                    Finder::External { class } => Some(class),
+                    _ => None,
+                };
+                json!({ "id": p.id, "name": p.name, "class": class, "enabled": p.enabled })
+            })
+            .collect();
+        Ok(json!({ "job": saved.id, "name": saved.name, "parts": parts }))
     }
 
     /// `<project>/plugins/<id>/`, made when first used.
