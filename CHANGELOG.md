@@ -265,6 +265,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   moves down went, then the app refused the next one ("needs arm 1 at −37.0 degrees")
   and the robot stayed put. A move that brings the arms closer to their limits is no
   longer refused, as was already the case for the workspace heights. Not tried on the robot yet.
+- **Linux single-board computers**: the start screen no longer lists the board's debug
+  console (`ttyFIQ0` on a Radxa ROCK or another Rockchip board) as a device that the
+  system refused. It is never probed either.
 - **The app starts in under a second again.** The printed-text practice was built when the
   app started and took about 6 s, during which the window said it was starting. It now
   takes about 0.1 s (measured on an M-series Mac, release build).
