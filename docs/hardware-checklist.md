@@ -240,6 +240,7 @@ Mở panel **Workspace**, bấm **3D**. Khung 3D chỉ vẽ, không gửi gì t�
 | K6 | Thẻ **Kiểm tra**: kiểm tra v1, kéo thanh độ chắc chắn, bấm **So với Vision** | Số bỏ sót / nhận sai hợp lý; ảnh lỗi hiện đúng chỗ sai; khung mô hình nằm trên vật thật | |
 | K7 | Thẻ **Sử dụng**: **Dùng** v1, **Dùng mô hình tìm chi tiết cho job này**, rồi gắp vật với robot | Job có một chi tiết cho mỗi lớp; robot gắp đúng vật; vật ngoài tầm với bị bỏ; với khung xoay, góc gắp theo vật | |
 | K8 | Chạy sản xuất một lúc, rồi mở **Ảnh Vision chưa chắc chắn** ở thẻ Thu ảnh | Có ảnh để duyệt; thêm vào, gán nhãn, huấn luyện v2; quay lại v1 được | |
+| K8b | Máy này: thẻ **Huấn luyện**, **Xuất gói huấn luyện…** ra USB. Máy có card đồ hoạ: cài Delta X Software Pro và Learn, mở một project trống, **Mở gói huấn luyện…**, huấn luyện, **Lưu mô hình…**. Về máy này: thẻ **Sử dụng**, **Đưa mô hình vào** file `.dxmodel` | Gói mở đủ ảnh và nhãn ở máy kia; mô hình về thành phiên bản mới, giữ mAP và ngưỡng, ghi "đưa vào từ …"; sửa một nhãn trước khi đưa về thì có cảnh báo | |
 | K9 | Plugin có `devices.control` (khi có): bật **Cho phép plugin này điều khiển**, cho nó Home và jog | Thanh trên cùng ghi tên plugin; panel Sản xuất ghi từng lệnh; Esc dừng ngay; tắt công tắc thì lệnh tiếp theo bị từ chối | |
 
 ## Sau buổi thử

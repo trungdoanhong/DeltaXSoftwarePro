@@ -183,6 +183,16 @@ parts with a YOLO model, in one page with five tabs, Collect, Label, Train, Test
   `learn/`.
 - **Use.** `vision.useFinder` sets a job to the plugin's finder with one part per class (a
   class gone turns its part off) and the confidence chosen in Test.
+- **Training on another computer** (`pack.ts`, tested). A `.dxlearn` is a zip with its
+  entries stored as they are: `package.json` (format `deltax-learn-package/1`: the time, the
+  labels' fingerprint, counts and the training settings), `labels.json` and `images/`. The
+  page writes it itself in pieces of 6 MB (no helper needed) and hands it out with
+  `app.files.export("out")`. Opening reads the picked file through the page's own file input
+  in slices, so neither file has the 12 MB limit of `files.open`. A `.dxmodel` holds
+  `model.json` (format `deltax-learn-model/1`: the version's facts and the fingerprint of
+  the labels it learnt from, which the helper keeps with the training) and `model.pt`; the
+  helper packs it (`POST /pack/model`), since the page reads at most 12 MB of a file.
+  Bringing it in compares the fingerprint with the labels here.
 
 `crates/deltax-core/tests/plugin_learn.rs` (ignored by default; it trains) goes the whole way
 through the plugin's calls on the practice belt: pictures with Vision's parts, the dataset

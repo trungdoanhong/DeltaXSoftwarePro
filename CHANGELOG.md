@@ -55,6 +55,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   project, roll back). Pictures Vision was not sure about wait to be labelled for the next
   version. Training needs Python with Ultralytics: the page installs it after asking. Tried
   in the plugin stand-in and end to end on the practice belt; not on a real camera.
+- **Delta X Learn: train on another computer.** **Save a training package…** puts the
+  pictures, labels and training settings in one `.dxlearn` file; **Open a training
+  package…** in Delta X Learn on the computer with the graphics card loads it (after asking
+  when it would replace pictures there). That computer trains, **Save the model…** writes a
+  `.dxmodel` (the model with its classes, mAP and confidence), and **Bring in a model** here
+  takes it back as the next version, warning when the labels changed since the package was
+  made. The collecting computer needs no Python. Tried in the plugin stand-in; not between
+  two computers.
 - **Vision: Delta X Learn in the Parts step.** A line points to it, and plugins get two calls
   for it: `vision.found` (a picture with the parts the job's finder saw) and
   `vision.useFinder` (a job finds its parts with the plugin's finder).

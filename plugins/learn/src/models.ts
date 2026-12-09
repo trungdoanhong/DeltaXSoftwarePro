@@ -28,6 +28,10 @@ export interface Version {
   imported?: boolean;
   /** When the helper finished training it (its result's `at`): a result is kept once. */
   trainedAt?: number;
+  /** The mark of the labels it learnt from (`fingerprint` in pack.ts). */
+  fingerprint?: string;
+  /** Trained on another computer and brought in from this .dxmodel file. */
+  from?: string;
 }
 
 export interface Models {
@@ -66,6 +70,8 @@ export function parseModels(value: unknown): Models {
       threshold: num(x.threshold),
       ...(x.imported ? { imported: true } : {}),
       ...(num(x.trainedAt) !== null ? { trainedAt: num(x.trainedAt)! } : {}),
+      ...(typeof x.fingerprint === "string" ? { fingerprint: x.fingerprint } : {}),
+      ...(typeof x.from === "string" ? { from: x.from } : {}),
     });
   }
   const active = typeof v.active === "string" && versions.some((x) => x.version === v.active) ? v.active : null;

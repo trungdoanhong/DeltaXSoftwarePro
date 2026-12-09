@@ -25,6 +25,22 @@ import {
   type Shot,
 } from "./labels";
 import { nextVersion, parseModels } from "./models";
+import {
+  bytesSource,
+  crc32,
+  fileStem,
+  fingerprint,
+  fromBase64,
+  modelAbout,
+  PACKAGE_FORMAT,
+  parseModelAbout,
+  parsePackage,
+  parseSettings,
+  readEntry,
+  readZip,
+  toBase64,
+  ZipWriter,
+} from "./pack";
 import { difference, isNew, lookOf } from "./similar";
 import { text, TEXT } from "./text";
 
@@ -225,6 +241,69 @@ describe("models", () => {
     expect(models.active).toBeNull();
     expect(nextVersion(models)).toBe("v3");
     expect(nextVersion(parseModels(null))).toBe("v1");
+  });
+});
+
+describe("packages", () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+
+  it("writes a stored zip in pieces and reads it back", async () => {
+    expect(crc32(bytes("123456789"))).toBe(0xcbf43926);
+    const zip = new ZipWriter(Date.UTC(2026, 11, 9, 14, 30));
+    const picture = new Uint8Array(70_000).map((_, i) => (i * 7) % 256);
+    const parts = [zip.add("package.json", bytes('{"a":1}')), zip.add("images/0001.jpg", picture), zip.add("Bảng.txt", bytes("ừ")), zip.finish()];
+    const file = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((at, p) => (file.set(p, at), at + p.length), 0);
+    const source = bytesSource(file);
+    const entries = await readZip(source);
+    expect(entries.map((e) => [e.name, e.size])).toEqual([
+      ["package.json", 7],
+      ["images/0001.jpg", 70_000],
+      ["Bảng.txt", 3],
+    ]);
+    expect(await readEntry(source, entries[1])).toEqual(picture);
+    expect(new TextDecoder().decode(await readEntry(source, entries[2]))).toBe("ừ");
+    const damaged = file.slice();
+    damaged[200] ^= 0xff;
+    await expect(readEntry(bytesSource(damaged), entries[1])).rejects.toThrow(/damaged/);
+    await expect(readZip(bytesSource(bytes("not a zip at all, sorry")))).rejects.toThrow(/not a zip/);
+    expect(fromBase64(toBase64(picture))).toEqual(picture);
+  });
+
+  it("marks the labels, and keeps only the pictures a package carries", () => {
+    const labels: Labels = {
+      ...structuredClone(EMPTY),
+      classes: ["Round"],
+      shots: [
+        { file: "images/0001.jpg", width: 100, height: 80, job: null, at: 0, source: "camera", boxes: [{ c: 0, cx: 50, cy: 40, w: 10, h: 10, a: 0 }] },
+        { file: "images/0002.jpg", width: 100, height: 80, job: null, at: 0, source: "camera", boxes: [] },
+      ],
+    };
+    const mark = fingerprint(labels);
+    expect(fingerprint(structuredClone(labels))).toBe(mark);
+    const moved = structuredClone(labels);
+    moved.shots[0].boxes[0].cx = 51;
+    expect(fingerprint(moved)).not.toBe(mark);
+
+    const about = { format: PACKAGE_FORMAT, at: 5, fingerprint: mark, settings: { epochs: 80, imgsz: 333, size: "s" } };
+    const opened = parsePackage(about, labels, new Set(["images/0001.jpg"]))!;
+    expect(opened.labels.shots.map((s) => s.file)).toEqual(["images/0001.jpg"]);
+    expect(opened.about).toMatchObject({ pictures: 1, boxes: 1, settings: { epochs: 80, imgsz: 640, size: "s" } });
+    expect(parsePackage({ format: "other" }, labels, new Set())).toBeNull();
+    expect(parseSettings(null)).toEqual({ epochs: 60, imgsz: 640, size: "n" });
+  });
+
+  it("carries a version and names files", () => {
+    const [v] = parseModels({
+      versions: [{ version: "v3", file: "models/v3.pt", at: 9, kind: "rotated", classes: ["Round"], pictures: 40, boxes: 90, epochs: 60, imgsz: 640, map50: 0.9, threshold: 0.22, trainedAt: 8, fingerprint: "abcd1234" }],
+    }).versions;
+    const about = modelAbout(v);
+    expect(about).not.toHaveProperty("file");
+    expect(about).not.toHaveProperty("trainedAt");
+    expect(parseModelAbout(JSON.parse(JSON.stringify(about)))).toMatchObject({ version: "v3", kind: "rotated", threshold: 0.22, fingerprint: "abcd1234", map50: 0.9 });
+    expect(parseModelAbout({ format: "deltax-learn-model/1", classes: [] })).toBeNull();
+    expect(fileStem(["Đĩa đỏ", "Blue bar"], new Date(2026, 11, 9, 14, 30).getTime())).toBe("Dia-do+Blue-bar-2026-12-09-1430");
+    expect(fileStem([], new Date(2026, 0, 2, 3, 4).getTime())).toBe("learn-2026-01-02-0304");
   });
 });
 

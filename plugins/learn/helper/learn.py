@@ -27,6 +27,7 @@ answers, so the page can say what is missing and install it when the user agrees
 
 import argparse
 import glob
+import io
 import json
 import os
 import shutil
@@ -35,6 +36,7 @@ import sys
 import threading
 import time
 import traceback
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -317,7 +319,8 @@ class Learn:
                      "threshold": self.best_confidence(best, yaml, options["imgsz"], device),
                      "base": os.path.basename(base), "map50": pick("mAP50("), "map": pick("mAP50-95"),
                      "precision": pick("precision"), "recall": pick("recall"),
-                     "seconds": round(time.time() - began, 1), "stopped": self.stop_training}
+                     "seconds": round(time.time() - began, 1), "stopped": self.stop_training,
+                     "fingerprint": options.get("fingerprint")}
             self.set_model("candidate", open(best, "rb").read(), about)
             self.set_training(state="done", epoch=len(seen), epochs=epochs, history=history, result=self.about("candidate"))
         except Exception as e:  # shown in the page
@@ -509,6 +512,20 @@ def main():
                         raise ValueError("send the .pt file as the body")
                     about = {"version": query.get("version"), "name": query.get("name"), "at": now_ms()}
                     self._answer(200, learn.set_model(slot, body, about))
+                elif route == "/pack/model":
+                    # A .dxmodel: the model and what the page knows about it, in a stored zip,
+                    # to carry to the computer that uses it (the page reads at most 12 MB).
+                    about = json.loads(query.get("about") or "null")
+                    if not isinstance(about, dict) or about.get("format") != "deltax-learn-model/1":
+                        raise ValueError("about must be a deltax-learn-model/1 description")
+                    body = self._body(MAX_MODEL)
+                    if not body:
+                        raise ValueError("send the .pt file as the body")
+                    out = io.BytesIO()
+                    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+                        z.writestr("model.json", json.dumps(about, ensure_ascii=False, indent=1))
+                        z.writestr("model.pt", body)
+                    self._answer(200, out.getvalue(), "application/zip")
                 elif route == "/dataset/reset":
                     shutil.rmtree(os.path.join(learn.data, "dataset"), ignore_errors=True)
                     os.makedirs(os.path.join(learn.data, "dataset"), exist_ok=True)
@@ -527,6 +544,8 @@ def main():
                         "imgsz": max(160, min(1280, int(options.get("imgsz", 640)) // 32 * 32)),
                         "size": "s" if options.get("size") == "s" else "n",
                         "kind": "rotated" if options.get("kind") == "rotated" else "box",
+                        # The mark of the labels it learns from, kept with the model it makes.
+                        "fingerprint": str(options.get("fingerprint") or "")[:32] or None,
                     }
                     learn.set_training(state="starting", epoch=0, epochs=options["epochs"])
                     threading.Thread(target=learn.train, args=(options, best_device(query.get("device", device))),

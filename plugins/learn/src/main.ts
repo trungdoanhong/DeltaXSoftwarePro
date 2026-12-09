@@ -8,7 +8,11 @@
 //   Use      a version as the finder of a vision job
 //
 // Kept in the plugin's own folder of the project: `labels.json`, `images/`, `models.json`,
-// `models/`, `dataset/` (written for training and export). Nothing here moves a device.
+// `models/`, `dataset/` (written for training and export), `out/` (a file on its way to a
+// folder the person picks). Nothing here moves a device.
+//
+// Training can happen on another computer: a `.dxlearn` package carries the pictures and
+// labels there, a `.dxmodel` brings the version back (pack.ts).
 
 import { AppError, connect, type FoundPicture, type Picture, type VisionJobInfo } from "../../sdk";
 import { datasetPlan, readiness, split } from "./dataset";
@@ -41,6 +45,22 @@ import {
   type Shot,
 } from "./labels";
 import { EMPTY_MODELS, newestFirst, nextVersion, parseModels, sameClasses, versionOf, type Models, type Version } from "./models";
+import {
+  fileStem,
+  fingerprint,
+  fromBase64,
+  modelAbout,
+  PACKAGE_FORMAT,
+  parseModelAbout,
+  parsePackage,
+  readEntry,
+  readZip,
+  toBase64,
+  ZipWriter,
+  type PackageAbout,
+  type Source,
+  type ZipEntry,
+} from "./pack";
 import { isNew, lookOf, type Look } from "./similar";
 import { text, type Key } from "./text";
 
@@ -85,6 +105,8 @@ interface About {
   stopped?: boolean;
   /** The confidence with the best balance on the pictures kept apart. */
   threshold?: number | null;
+  /** The mark of the labels it learnt from, as the page sent it. */
+  fingerprint?: string | null;
 }
 interface Training {
   state: "idle" | "starting" | "training" | "done" | "failed";
@@ -121,6 +143,13 @@ interface ReviewPicture {
   url?: string;
 }
 type Note = { tone: "ok" | "warn" | "error"; text: string } | null;
+interface PickedPackage {
+  name: string;
+  source: Source;
+  entries: Map<string, ZipEntry>;
+  about: PackageAbout;
+  labels: Labels;
+}
 
 // ───────────────────────────── state ─────────────────────────────
 
@@ -148,6 +177,8 @@ const testing = {
   mistake: -1,
   live: null as { picture: FoundPicture; found: Box[]; visionCount: number; ms: number } | null,
 };
+/** A package read and found good while Learn has pictures: opened once the person says so. */
+let pendingPackage: PickedPackage | null = null;
 let pushing = false;
 let registering = false;
 const pictures = new Map<string, HTMLImageElement>();
@@ -318,6 +349,7 @@ async function registerTraining() {
       seconds: result.seconds ?? null,
       threshold: result.threshold ?? null,
       trainedAt: result.at,
+      ...(result.fingerprint ? { fingerprint: result.fingerprint } : {}),
     };
     models.versions.push(v);
     await saveModels();
@@ -609,7 +641,7 @@ const train = () =>
     }
     await helperJson(`/train?device=${kept.device}`, {
       method: "POST",
-      text: JSON.stringify({ epochs: kept.epochs, imgsz: kept.imgsz, size: kept.size, kind: labels.kind }),
+      text: JSON.stringify({ epochs: kept.epochs, imgsz: kept.imgsz, size: kept.size, kind: labels.kind, fingerprint: fingerprint(labels) }),
       headers: { "Content-Type": "application/json" },
     });
     note = { tone: "ok", text: t("train.started") };
@@ -721,44 +753,72 @@ const useForJob = () =>
     jobs = (await app.visionJobs().catch(() => jobs)).filter((j) => j.camera);
   });
 
-/** A file written in pieces: a call carries at most 12 MB. */
-async function writeLarge(path: string, base64: string) {
-  const piece = 8 * 1024 * 1024;
-  for (let i = 0; i < base64.length || i === 0; i += piece) {
-    await app.files.write(path, { base64: base64.slice(i, i + piece) }, i > 0);
-  }
-}
-
-const importModel = () =>
+/** A model trained elsewhere: a `.dxmodel` of Delta X Learn or a plain YOLO `.pt`, of any size. */
+const bringModel = (picked: File) =>
   work(async () => {
-    const picked = await app.files.open(["pt"], "base64");
-    if (!picked || !("base64" in picked)) return;
     if (!canLearn()) throw new Error(t("helper.needed"));
+    const source = fileSource(picked);
+    const isPackage = picked.name.toLowerCase().endsWith(".dxmodel");
     const version = nextVersion(models);
     const file = `models/${version}.pt`;
-    await writeLarge(file, picked.base64);
-    const about = await helperJson<About>(`/model?slot=candidate&version=${version}&name=${encodeURIComponent(picked.name)}`, { method: "POST", file, timeoutMs: 300_000 });
-    models.versions.push({
-      version,
-      file,
-      at: Date.now(),
-      kind: about.kind,
-      classes: about.classes,
-      pictures: 0,
-      boxes: 0,
-      epochs: 0,
-      imgsz: 0,
-      base: picked.name,
-      map50: null,
-      precision: null,
-      recall: null,
-      seconds: null,
-      threshold: null,
-      imported: true,
-    });
+    let about: ReturnType<typeof parseModelAbout> = null;
+    if (isPackage) {
+      const entries = await readZip(source).catch(() => []);
+      const json = entries.find((e) => e.name === "model.json");
+      const pt = entries.find((e) => e.name === "model.pt");
+      about = json ? parseModelAbout(JSON.parse(new TextDecoder().decode(await readEntry(source, json)))) : null;
+      if (!about || !pt) throw new Error(t("pack.notModel"));
+      await writeBytes(file, await readEntry(source, pt));
+    } else if (picked.name.toLowerCase().endsWith(".pt")) {
+      await writeBytes(file, await source.read(0, source.size));
+    } else {
+      throw new Error(t("pack.notModel"));
+    }
+    let loaded: About;
+    try {
+      loaded = await helperJson<About>(`/model?slot=candidate&version=${version}&name=${encodeURIComponent(picked.name)}`, { method: "POST", file, timeoutMs: 300_000 });
+    } catch (e) {
+      await app.files.delete(file).catch(() => undefined);
+      throw e;
+    }
+    const { format: _format, fingerprint: print, ...facts } = about ?? { format: null, fingerprint: null };
+    const v: Version = about
+      ? {
+          ...(facts as Omit<NonNullable<typeof about>, "format" | "fingerprint">),
+          version,
+          file,
+          at: Date.now(),
+          kind: loaded.kind,
+          classes: loaded.classes,
+          from: picked.name,
+          ...(print ? { fingerprint: print } : {}),
+        }
+      : {
+          version,
+          file,
+          at: Date.now(),
+          kind: loaded.kind,
+          classes: loaded.classes,
+          pictures: 0,
+          boxes: 0,
+          epochs: 0,
+          imgsz: 0,
+          base: picked.name,
+          map50: null,
+          precision: null,
+          recall: null,
+          seconds: null,
+          threshold: null,
+          imported: true,
+        };
+    models.versions.push(v);
     await saveModels();
     helper = await helperJson<HelperState>("/state");
-    note = { tone: "ok", text: t("use.imported", { version, classes: about.classes.join(", ") }) };
+    testing.version = version;
+    const changed = print && print !== fingerprint(labels);
+    note = changed
+      ? { tone: "warn", text: `${t("use.imported", { version, classes: loaded.classes.join(", ") })} ${t("pack.labelsChanged")}` }
+      : { tone: "ok", text: t("use.imported", { version, classes: loaded.classes.join(", ") }) };
   });
 
 const exportFolder = (what: "dataset" | "models") =>
@@ -772,6 +832,156 @@ const exportFolder = (what: "dataset" | "models") =>
     }
     const done = await app.files.export(what);
     if (done) note = { tone: "ok", text: t("use.exported", { n: done.files }) };
+  });
+
+// ───────────────────────────── packages ─────────────────────────────
+
+/** Bytes per write: their base64 stays under the 12 MB a call carries. */
+const PIECE = 6 * 1024 * 1024;
+
+const fileSource = (file: File): Source => ({
+  size: file.size,
+  read: async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer()),
+});
+
+/** A file of the plugin's folder written in pieces as its bytes come. */
+function piecewise(path: string) {
+  let pending: Uint8Array[] = [];
+  let size = 0;
+  let written = 0;
+  const flush = async (limit: number) => {
+    const all = new Uint8Array(size);
+    pending.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+    await app.files.write(path, { base64: toBase64(all.subarray(0, limit)) }, written > 0);
+    written += limit;
+    pending = limit < size ? [all.slice(limit)] : [];
+    size -= limit;
+  };
+  return {
+    async add(bytes: Uint8Array) {
+      pending.push(bytes);
+      size += bytes.length;
+      while (size >= PIECE) await flush(PIECE);
+    },
+    async close(): Promise<number> {
+      if (size > 0 || written === 0) await flush(size);
+      return written;
+    },
+  };
+}
+
+async function writeBytes(path: string, bytes: Uint8Array) {
+  const out = piecewise(path);
+  await out.add(bytes);
+  await out.close();
+}
+
+/** Copies `out/` to a folder the person picks, then empties it; false when they cancelled. */
+async function hand(): Promise<boolean> {
+  try {
+    return (await app.files.export("out")) !== null;
+  } finally {
+    await app.files.delete("out").catch(() => undefined);
+  }
+}
+
+/** The pictures and labels as one `.dxlearn` file, for the computer that trains. */
+const exportPackage = () =>
+  work(async () => {
+    if (!labels.shots.length) throw new Error(t("pack.nothing"));
+    const at = Date.now();
+    const name = `${fileStem(labels.classes, at)}.dxlearn`;
+    await app.files.delete("out").catch(() => undefined);
+    const out = piecewise(`out/${name}`);
+    const zip = new ZipWriter(at);
+    const about: PackageAbout = {
+      format: PACKAGE_FORMAT,
+      at,
+      fingerprint: fingerprint(labels),
+      pictures: labels.shots.length,
+      boxes: labels.shots.reduce((n, s) => n + s.boxes.length, 0),
+      settings: { epochs: kept.epochs, imgsz: kept.imgsz, size: kept.size },
+    };
+    const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v, null, 1));
+    await out.add(zip.add("package.json", json(about)));
+    await out.add(zip.add("labels.json", json(labels)));
+    for (const [i, s] of labels.shots.entries()) {
+      note = { tone: "ok", text: t("pack.writing", { i: i + 1, n: labels.shots.length }) };
+      render();
+      const body = await app.files.read(s.file, "base64");
+      await out.add(zip.add(s.file, fromBase64("base64" in body ? body.base64 : "")));
+    }
+    await out.add(zip.finish());
+    const size = await out.close();
+    const saved = await hand();
+    note = saved
+      ? { tone: "ok", text: t("pack.exported", { pictures: labels.shots.length, name, mb: (size / 1024 / 1024).toFixed(1) }) }
+      : { tone: "warn", text: t("pack.cancelled") };
+  });
+
+/** A picked `.dxlearn`, read and checked; asks first when it would replace pictures. */
+const pickPackage = (file: File) =>
+  work(async () => {
+    pendingPackage = null;
+    const source = fileSource(file);
+    const entries = new Map((await readZip(source).catch(() => [])).map((e) => [e.name, e]));
+    const aboutEntry = entries.get("package.json");
+    const labelsEntry = entries.get("labels.json");
+    if (!aboutEntry || !labelsEntry) throw new Error(t("pack.notPackage"));
+    const json = async (e: ZipEntry) => JSON.parse(new TextDecoder().decode(await readEntry(source, e))) as unknown;
+    const images = new Set([...entries.keys()].filter((name) => /^images\/[A-Za-z0-9_.-]+\.jpg$/.test(name)));
+    const opened = parsePackage(await json(aboutEntry), await json(labelsEntry), images);
+    if (!opened) throw new Error(t("pack.notPackage"));
+    const picked = { name: file.name, source, entries, ...opened };
+    if (labels.shots.length) pendingPackage = picked;
+    else await openPackage(picked);
+  });
+
+/** Opens a package here: its pictures and labels take the place of Learn's in this project. */
+async function openPackage(p: PickedPackage) {
+  pendingPackage = null;
+  await app.files.delete("images").catch(() => undefined);
+  pictures.clear();
+  looks = [];
+  for (const [i, s] of p.labels.shots.entries()) {
+    note = { tone: "ok", text: t("pack.reading", { i: i + 1, n: p.labels.shots.length }) };
+    render();
+    const entry = p.entries.get(s.file)!;
+    if (entry.size > PIECE * 2) throw new Error(t("pack.tooBig", { name: s.file }));
+    await app.files.write(s.file, { base64: toBase64(await readEntry(p.source, entry)) });
+  }
+  labels = p.labels;
+  window.clearTimeout(saveTimer);
+  await app.files.write("labels.json", { text: JSON.stringify(labels) });
+  keep({ ...p.about.settings });
+  current = labels.shots.length - 1;
+  selected = -1;
+  Object.assign(testing, { tried: [], report: null, mistake: -1, live: null });
+  note = { tone: "ok", text: t("pack.opened", { pictures: p.about.pictures, boxes: p.about.boxes }) };
+}
+
+const replaceWithPackage = () =>
+  work(async () => {
+    if (pendingPackage) await openPackage(pendingPackage);
+  });
+
+/** A version as one `.dxmodel` file (packed by the helper: the page reads at most 12 MB). */
+const exportModel = (v: Version) =>
+  work(async () => {
+    if (!ready()) throw new Error(t("helper.needed"));
+    const name = `${fileStem(v.classes, v.at)}-${v.version}.dxmodel`;
+    await app.files.delete("out").catch(() => undefined);
+    const answer = await app.helper(`/pack/model?about=${encodeURIComponent(JSON.stringify(modelAbout(v)))}`, {
+      method: "POST",
+      file: v.file,
+      saveTo: `out/${name}`,
+      timeoutMs: 300_000,
+    });
+    if (answer.status >= 400) {
+      await app.files.delete("out").catch(() => undefined);
+      throw new Error(t("pack.modelFailed", { status: answer.status }));
+    }
+    note = (await hand()) ? { tone: "ok", text: t("pack.modelSaved", { version: v.version, name }) } : { tone: "warn", text: t("pack.cancelled") };
   });
 
 // ───────────────────────────── drawing ─────────────────────────────
@@ -1158,12 +1368,23 @@ function trainSide(): string {
   const active = tr && (tr.state === "training" || tr.state === "starting");
   const base = `yolo26${kept.size}${labels.kind === "rotated" ? "-obb" : ""}.pt`;
   const download = canLearn() && helper!.bases[base] === false;
+  const trained = tr?.result?.at ? (models.versions.find((v) => v.trainedAt === tr.result!.at) ?? null) : null;
   return `
   ${helperSection()}
   <section>
     <h2>${t("train.data")}</h2>
     <p>${t("train.counts", { pictures: r.pictures, boxes: r.boxes, test: r.test, kind: t(labels.kind === "rotated" ? "label.kindRotated" : "label.kindBox") })}</p>
     ${r.notes.map((n) => `<p class="warn">${esc(t(`note.${n.key}` as Key, n.vars))}</p>`).join("")}
+  </section>
+  <section>
+    <h2>${t("pack.title")}</h2>
+    <p class="hint">${t("pack.hint")}</p>
+    ${
+      pendingPackage
+        ? `<p class="warn">${esc(t("pack.replace", { n: labels.shots.length, name: pendingPackage.name, pictures: pendingPackage.about.pictures }))}</p>
+           <div class="row"><button class="btn sm danger" id="package-replace" ${busy ? "disabled" : ""}>${t("pack.replaceGo")}</button><button class="btn sm" id="package-cancel">${t("pack.cancel")}</button></div>`
+        : `<div class="row"><button class="btn sm" id="package-export" ${busy || !labels.shots.length ? "disabled" : ""}>${t("pack.export")}</button><button class="btn sm" id="package-open" ${busy || active ? "disabled" : ""}>${t("pack.open")}</button></div>`
+    }
   </section>
   <section>
     <h2>${t("train.how")}</h2>
@@ -1193,7 +1414,7 @@ function trainSide(): string {
                 <p>${t("train.epoch", { i: tr.epoch ?? 0, n: tr.epochs })}${tr.left !== undefined && tr.state === "training" ? ` · ${t("train.left", { min: Math.max(1, Math.round(tr.left / 60)) })}` : ""}${tr.map50 !== undefined && tr.map50 !== null ? ` · mAP50 ${pct(tr.map50)}` : ""}</p>`
              : ""
          }
-         ${tr.state === "done" && tr.result ? `<p class="ok">${t("train.done", { map: pct(tr.result.map50), seconds: Math.round(tr.result.seconds ?? 0) })}</p>${tr.result.threshold ? `<p class="hint">${t("train.threshold", { value: tr.result.threshold })}</p>` : ""}<button class="btn sm" id="to-test">${t("train.toTest")}</button>` : ""}
+         ${tr.state === "done" && tr.result ? `<p class="ok">${t("train.done", { map: pct(tr.result.map50), seconds: Math.round(tr.result.seconds ?? 0) })}</p>${tr.result.threshold ? `<p class="hint">${t("train.threshold", { value: tr.result.threshold })}</p>` : ""}<div class="row"><button class="btn sm" id="to-test">${t("train.toTest")}</button>${trained ? `<button class="btn sm" data-export-model="${trained.version}" ${busy ? "disabled" : ""}>${t("train.exportModel")}</button>` : ""}</div>` : ""}
          </section>`
       : ""
   }`;
@@ -1265,9 +1486,10 @@ function useSide(): string {
           (v) => `<div class="card ${v.version === models.active ? "on" : ""}">
         <div class="row"><b>${v.version}</b><span class="grow">${when(v.at)} · ${t(v.kind === "rotated" ? "label.kindRotated" : "label.kindBox")}</span>${v.version === models.active ? `<span class="chip ok">${t("use.inUse")}</span>` : ""}</div>
         <small>${esc(v.classes.join(", "))}</small>
-        <small>${v.imported ? t("use.importedFrom", { name: v.base ?? "" }) : t("use.facts", { pictures: v.pictures, boxes: v.boxes, epochs: v.epochs, map: pct(v.map50), p: pct(v.precision), r: pct(v.recall) })}${v.threshold !== null ? ` · ${t("use.threshold", { value: v.threshold })}` : ""}</small>
+        <small>${v.imported ? t("use.importedFrom", { name: v.base ?? "" }) : t("use.facts", { pictures: v.pictures, boxes: v.boxes, epochs: v.epochs, map: pct(v.map50), p: pct(v.precision), r: pct(v.recall) })}${v.from ? ` · ${esc(t("use.broughtFrom", { name: v.from }))}` : ""}${v.threshold !== null ? ` · ${t("use.threshold", { value: v.threshold })}` : ""}</small>
         <div class="row">${v.version === models.active ? "" : `<button class="btn sm primary" data-activate="${v.version}" ${busy ? "disabled" : ""}>${t("use.use")}</button>`}
         <button class="btn sm" data-test="${v.version}">${t("use.test")}</button>
+        <button class="btn sm" data-export-model="${v.version}" ${busy || !ready() ? "disabled" : ""}>${t("use.exportModel")}</button>
         ${v.version === models.active ? "" : `<button class="btn sm danger" data-remove="${v.version}" ${busy ? "disabled" : ""}>${t("use.remove")}</button>`}</div>
       </div>`,
         )
@@ -1494,7 +1716,20 @@ function wire() {
       render();
     }),
   );
-  on("import-model", "click", () => void importModel());
+  on("import-model", "click", () => $<HTMLInputElement>("open-model").click());
+  on("package-export", "click", () => void exportPackage());
+  on("package-open", "click", () => $<HTMLInputElement>("open-package").click());
+  on("package-replace", "click", () => void replaceWithPackage());
+  on("package-cancel", "click", () => {
+    pendingPackage = null;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-export-model]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const v = versionOf(models, b.dataset.exportModel ?? null);
+      if (v) void exportModel(v);
+    }),
+  );
   on("export-models", "click", () => void exportFolder("models"));
   on("export-dataset", "click", () => void exportFolder("dataset"));
 }
@@ -1502,6 +1737,18 @@ function wire() {
 $<HTMLInputElement>("import").addEventListener("change", (e) => {
   const input = e.target as HTMLInputElement;
   if (input.files?.length) void importFiles(input.files).finally(() => (input.value = ""));
+});
+$<HTMLInputElement>("open-package").addEventListener("change", (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (file) void pickPackage(file);
+});
+$<HTMLInputElement>("open-model").addEventListener("change", (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (file) void bringModel(file);
 });
 
 async function start() {
