@@ -390,8 +390,13 @@ async fn a_plc_runs_and_stops_the_cell_and_a_program_picks_on_its_signal() {
     assert!(engine.list_workers().iter().all(|w| !w.state.is_active()));
     assert_eq!(engine.cell_state().fault, None);
 
-    // The journal knows who ran and who stopped the cell, and what was made.
-    let report = engine.production_report(0, u64::MAX);
+    // The journal knows who ran and who stopped the cell, and what was made. It gets the
+    // end of the run a moment after the cell is ready again.
+    let report = eventually("the end of the run in the journal", 30, || {
+        let report = engine.production_report(0, u64::MAX);
+        report.runs.first()?.ended_at.is_some().then_some(report)
+    })
+    .await;
     assert_eq!(report.runs.len(), 1);
     assert_eq!(report.runs[0].door, deltax_core::Door::Plc);
     assert_eq!(report.runs[0].ended_by, Some(deltax_core::Door::Plc));
