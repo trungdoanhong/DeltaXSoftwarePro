@@ -111,8 +111,8 @@ export const projectMock: ProjectApi = {
   setSettings: async (settings: Settings) => {
     const problem = settingsProblem(settings);
     if (problem) fail("invalidArgument", problem);
-    // `mcp`, `line` and `remote` are read-only here: only their own calls change them.
-    db.settings = { ...settings, mcp: db.settings.mcp, line: db.settings.line, remote: db.settings.remote };
+    // `mcp`, `line`, `remote` and `plugins` are read-only here: only their own calls change them.
+    db.settings = { ...settings, mcp: db.settings.mcp, line: db.settings.line, remote: db.settings.remote, plugins: db.settings.plugins };
     writeJson(KEYS.settings, db.settings);
     emit({ kind: "settings", settings: db.settings });
     return db.settings;
@@ -204,7 +204,8 @@ export const projectMock: ProjectApi = {
     const extensions = options?.extensions ?? [];
     if (extensions.includes("dxproject")) return ["/mock/Downloads/Belt cell.dxproject"];
     if (extensions.includes("dxplugin")) {
-      // Each pick offers the next file: Art, the sample, then the plugin the mock store withdraws.
+      // Each pick offers the next file: the built plugins, the sample, the plugin the mock store
+      // withdraws, then one that asks to control the cell.
       const files = Object.keys(mockPluginFiles());
       return [files[pluginPick++ % files.length]];
     }

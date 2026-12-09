@@ -9,6 +9,31 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Plugins with more rights.** A plugin may now ask for data: camera pictures of a vision
+  job, the production journal, the devices and their log, the project's variables, a folder
+  of its own in the project, files the user picks, and network addresses its file names
+  (shown at install, with a warning when it may also see camera pictures). An update that
+  asks for more says so first. Tried with the simulator and the practice camera.
+
+- **Plugins that control the cell.** A plugin with "devices.control" may run programs,
+  home, jog, move, set outputs and belts, through the same checks as the app's buttons,
+  only while someone at the computer turns on **Allow this plugin to control** (off each
+  time the app starts) and only while the cell is in Manual. The top bar names it, the
+  production journal lists every command it gave, and Esc and Stop win. Tried on the
+  simulator only.
+
+- **Plugins with a helper program, and plugin panels.** A plugin may bring a program the
+  app runs outside the frame, with the computer's full rights: from a file only in
+  **Developer mode** (Plugins panel), from the store only after a review of that file. A
+  helper can be a finder for Vision (**Use a plugin's finder** in a job's Parts step): the
+  app drops its late answers and parts no robot reaches. A plugin may also open as a panel
+  of the workbench (**+ Add panel**).
+
+- **Delta X Label and Delta X YOLO Finder.** Two plugins to teach Vision your parts: Label
+  takes pictures, you box and name the parts, it exports a YOLO dataset or sends it to a
+  training computer (`trainer.py`); YOLO Finder runs the trained model as a Vision finder.
+  Tried end to end on the practice belt with Ultralytics; not on a real camera.
+
 - **AI: dry runs.** An AI assistant connected to the app can try a program before anyone
   runs it (the MCP tool `dry_run`): the program is played on a simulated copy of the cell,
   robots homed where the real ones stand, much faster than real time. It answers how the
@@ -225,6 +250,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   short port names.
 
 ### Fixed
+
+- **The top bar no longer slides away.** Once a program had been opened in the editor, a
+  click could scroll the whole window up and hide the top bar with STOP. Tried in the
+  browser preview.
 
 - **Delta X 3: jogging down right after Home.** A real Delta X 3 homes at about Z −291,
   where the app's model of the arms already puts them past their angle limit; the first

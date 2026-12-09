@@ -53,6 +53,7 @@ impl SettingsStore {
         next.mcp = current.mcp.clone();
         next.line = current.line.clone();
         next.remote = current.remote.clone();
+        next.plugins = current.plugins.clone();
         validate(&next)?;
         self.store(&mut current, next)
     }
@@ -68,6 +69,14 @@ impl SettingsStore {
         let mut current = self.current.lock();
         let mut next = current.clone();
         next.mcp = mcp;
+        self.store(&mut current, next)
+    }
+
+    /// Replace only `settings.plugins` (developer mode). Saves and emits `settings`.
+    pub fn set_plugins(&self, plugins: deltax_contract::PluginSettings) -> Result<Settings> {
+        let mut current = self.current.lock();
+        let mut next = current.clone();
+        next.plugins = plugins;
         self.store(&mut current, next)
     }
 

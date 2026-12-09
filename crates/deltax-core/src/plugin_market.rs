@@ -180,8 +180,8 @@ fn entry(value: serde_json::Value) -> Result<Entry> {
     {
         return Err(Error::invalid("sha256 must be 64 lowercase hex digits"));
     }
-    if raw.size == 0 || raw.size > plugins::MAX_PLUGIN_FILE {
-        return Err(Error::invalid("size must be 1 byte to 20 MB"));
+    if raw.size == 0 || raw.size > plugins::MAX_HELPER_PLUGIN_FILE {
+        return Err(Error::invalid("size must be 1 byte to 256 MB"));
     }
     if !valid_date(&raw.published) {
         return Err(Error::invalid("published must be a date like 2026-12-08"));
@@ -313,7 +313,7 @@ fn network(url: &str, e: impl std::fmt::Display) -> Error {
 
 /// reqwest panics when it is built with rustls but no crypto provider is installed (the
 /// updater turns that on for the whole workspace). Install ring's if none is set.
-fn ensure_tls_provider() {
+pub(crate) fn ensure_tls_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
@@ -604,6 +604,7 @@ impl Engine {
 
     fn apply_withdrawals(&self) {
         if self.plugins.apply_withdrawals(self.market.withdrawn()) {
+            self.plugin_helpers_sync();
             self.bus.emit(CoreEvent::Plugins {});
         }
     }
@@ -629,7 +630,7 @@ impl Engine {
     /// installing it would grant.
     pub async fn plugin_store_inspect(&self, id: &str) -> Result<PluginPreview> {
         let (package, tier) = self.market.download(id).await?;
-        self.plugins.preview(package, Some(tier))
+        self.plugins.preview(package, Some(tier), false)
     }
 
     /// Install (or update) a plugin from the store. Only the person at the computer can.
@@ -641,10 +642,10 @@ impl Engine {
         plugins::only_at_the_computer(&origin)?;
         let (package, tier) = self.market.download(id).await?;
         let sha256 = package.sha256.clone();
-        let info = self.plugins.install_package(package, Some(tier))?;
+        let info = self.plugins.install_package(package, Some(tier), false)?;
         self.market.forget_file(&sha256);
-        self.bus.emit(CoreEvent::Plugins {});
-        Ok(info)
+        self.plugin_changed(&info.manifest.id);
+        Ok(self.plugin_now(info))
     }
 }
 

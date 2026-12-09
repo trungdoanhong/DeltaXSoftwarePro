@@ -1,8 +1,10 @@
 // Plugins: mirrors `crates/deltax-contract/src/plugins.rs` 1:1 (camelCase).
 // OWNER: lead (contract). Re-exported by ./types.
 
+import type { DetectorRun } from "./types";
+
 /** Version of the calls a plugin page may make (`PLUGIN_SDK`). */
-export const PLUGIN_SDK = 1;
+export const PLUGIN_SDK = 2;
 /** `format` of a `.dxplugin` file. */
 export const PLUGIN_FILE_FORMAT = "dxplugin/1";
 /** Extension of a plugin file, without the dot. */
@@ -11,9 +13,65 @@ export const PLUGIN_FILE_EXTENSION = "dxplugin";
 export const PLUGIN_STORE_FORMAT = "dxstore/1";
 
 /** What a plugin may do besides drawing its own page. Each is shown before installing. */
-export type PluginPermission = "project.read" | "points.write" | "programs.write";
+export type PluginPermission =
+  | "project.read"
+  | "points.write"
+  | "programs.write"
+  | "camera.read"
+  | "journal.read"
+  | "devices.read"
+  | "variables.read"
+  | "variables.write"
+  | "files"
+  | "files.pick"
+  | "network"
+  | "devices.control"
+  | "helper";
 
-export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = ["project.read", "points.write", "programs.write"];
+/** In the order the core sorts them. */
+export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = [
+  "project.read",
+  "points.write",
+  "programs.write",
+  "camera.read",
+  "journal.read",
+  "devices.read",
+  "variables.read",
+  "variables.write",
+  "files",
+  "files.pick",
+  "network",
+  "devices.control",
+  "helper",
+];
+
+/** The steps of trust: data (reads and keeps data), control (moves devices while its switch is
+ *  on), helper (runs a program with the computer's full rights). */
+export type PluginLevel = "data" | "control" | "helper";
+
+export function permissionLevel(permission: PluginPermission): PluginLevel {
+  return permission === "devices.control" ? "control" : permission === "helper" ? "helper" : "data";
+}
+
+export function manifestLevel(manifest: { permissions: PluginPermission[] }): PluginLevel {
+  const levels = manifest.permissions.map(permissionLevel);
+  return levels.includes("helper") ? "helper" : levels.includes("control") ? "control" : "data";
+}
+
+/** The plugin's page is offered under "+ Add panel" with the app's own panels. */
+export interface PluginPanel {
+  place?: "center" | "right" | "bottom";
+}
+
+/** A program the app starts for a plugin, outside the sealed frame. */
+export interface PluginHelper {
+  /** A program on the system (`python3`) or a path in its files (`bin/driver`). */
+  command: string;
+  /** `{port}` and `{host}` are replaced by where the app expects it to answer. */
+  args?: string[];
+  /** It answers the Delta X Detector API: Vision jobs may use it to find their parts. */
+  finder?: boolean;
+}
 
 /** Texts by language code; `en` is always there. */
 export type PluginTexts = Record<string, string>;
@@ -31,6 +89,12 @@ export interface PluginManifest {
   /** How the names of the taught points it saves begin: `Art` for `ArtPaperA`. */
   namespace: string;
   permissions: PluginPermission[];
+  /** The addresses it may reach with `network`: `https://host`, `http://host:port`. */
+  network?: string[];
+  /** Its page is also a panel of the workbench. */
+  panel?: PluginPanel | null;
+  /** A program the app starts while the plugin is on (needs `helper`). */
+  helper?: PluginHelper | null;
 }
 
 /** `file`: a file the user chose, which nobody reviewed. `store`: the plugin store, reviewed. */
@@ -63,6 +127,12 @@ export interface PluginInfo {
   tier?: PluginTier;
   /** Withdrawn by the store: turned off, and it stays off. */
   withdrawn?: PluginWithdrawal;
+  /** Bytes of its helper program's files. */
+  helperSize?: number;
+  /** Now: the person at the computer let it control the cell. Off whenever the app starts. */
+  control?: boolean;
+  /** Now: its helper program, as the app runs it. */
+  helperRun?: DetectorRun | null;
 }
 
 /** A plugin file read before it is installed: what the user is asked to agree to. */
@@ -76,8 +146,14 @@ export interface PluginPreview {
   installed?: string;
   /** Permissions this file asks for that the installed version did not have. */
   newPermissions: PluginPermission[];
+  /** Network addresses this file names that the installed version did not. */
+  newNetwork?: string[];
   /** For a plugin from the store: how it was reviewed. */
   tier?: PluginTier;
+  /** Bytes of its helper program's files. */
+  helperSize?: number;
+  /** It has a helper program and comes from a file while developer mode is off. */
+  needsDeveloperMode?: boolean;
 }
 
 /** A plugin offered by the store. */

@@ -88,6 +88,11 @@ enum Entry {
         #[serde(flatten)]
         part: ProductionPart,
     },
+    /// A plugin allowed to control the cell gave a command, or its switch was turned.
+    Plugin {
+        #[serde(flatten)]
+        command: PluginCommand,
+    },
 }
 
 impl Entry {
@@ -99,6 +104,7 @@ impl Entry {
             | Entry::Fault { at, .. }
             | Entry::FaultReset { at } => *at,
             Entry::Part { part } => part.at,
+            Entry::Plugin { command } => command.at,
         }
     }
 }
@@ -191,6 +197,8 @@ struct Inner {
     pinged_at: u64,
     /// The parts written down, oldest first (the newest [`PARTS_IN_MEMORY`]).
     parts: std::collections::VecDeque<ProductionPart>,
+    /// What plugins did, oldest first (the newest [`PARTS_IN_MEMORY`]).
+    plugin_commands: std::collections::VecDeque<PluginCommand>,
 }
 
 impl Inner {
@@ -279,6 +287,12 @@ impl Inner {
                     self.parts.pop_front();
                 }
                 self.parts.push_back(part.clone());
+            }
+            Entry::Plugin { command } => {
+                if self.plugin_commands.len() >= PARTS_IN_MEMORY {
+                    self.plugin_commands.pop_front();
+                }
+                self.plugin_commands.push_back(command.clone());
             }
         }
     }
@@ -758,6 +772,7 @@ impl ProductionStore {
         inner.runs.clear();
         inner.faults.clear();
         inner.parts.clear();
+        inner.plugin_commands.clear();
         inner.next_run = 1;
         // A fault still shown by the cell belongs to the history that was cleared.
         inner.opened_at = now;
@@ -785,6 +800,12 @@ impl ProductionStore {
     /// Write down a part a program of run `part.run` is done with.
     pub fn log_part(&self, part: ProductionPart) {
         self.inner.lock().record(Entry::Part { part }, false);
+        self.ping_now();
+    }
+
+    /// Write down what a plugin did to the cell (`devices.control`).
+    pub fn note_plugin(&self, command: PluginCommand) {
+        self.inner.lock().record(Entry::Plugin { command }, true);
         self.ping_now();
     }
 
@@ -960,12 +981,23 @@ fn report(inner: &Inner, now: u64, from: u64, to: u64, rows: Option<usize>) -> P
         .collect();
     let quality = quality(&in_period);
     let mut parts: Vec<ProductionPart> = in_period.into_iter().rev().cloned().collect();
+    let mut plugin_commands: Vec<PluginCommand> = inner
+        .plugin_commands
+        .iter()
+        .rev()
+        .filter(|c| c.at >= from && c.at < to)
+        .cloned()
+        .collect();
     let mut truncated = false;
     if let Some(rows) = rows {
-        truncated = runs.len() > rows || faults.len() > rows || parts.len() > rows;
+        truncated = runs.len() > rows
+            || faults.len() > rows
+            || parts.len() > rows
+            || plugin_commands.len() > rows;
         runs.truncate(rows);
         faults.truncate(rows);
         parts.truncate(rows);
+        plugin_commands.truncate(rows);
     }
     ProductionReport {
         from,
@@ -977,6 +1009,7 @@ fn report(inner: &Inner, now: u64, from: u64, to: u64, rows: Option<usize>) -> P
         truncated,
         quality,
         parts,
+        plugin_commands,
     }
 }
 
@@ -1193,6 +1226,7 @@ fn door_name(door: Door) -> &'static str {
         Door::System => "app",
         Door::Plc => "PLC",
         Door::Button => "button",
+        Door::Plugin => "plugin",
     }
 }
 

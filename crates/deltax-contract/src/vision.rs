@@ -988,6 +988,12 @@ pub struct ExternalDetector {
     /// another computer, at `url`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<DetectorStart>,
+    /// The finder of an installed plugin (its helper program, `PluginHelper::finder`), by
+    /// plugin id: the app asks it where the plugin's helper answers, and `url` and `start`
+    /// are not used. Its answers are checked like a detector's, and a part that lies out of
+    /// every robot's reach is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
 }
 
 impl Default for ExternalDetector {
@@ -998,6 +1004,7 @@ impl Default for ExternalDetector {
             max_image_width: None,
             url: None,
             start: None,
+            plugin: None,
         }
     }
 }
@@ -1300,6 +1307,8 @@ pub enum IgnoredWhy {
     PartOff,
     /// Less sure than the job's minimum confidence.
     LowConfidence,
+    /// Found by a plugin's finder further than any robot of the project reaches.
+    OutOfReach,
 }
 
 /// A box drawn around one sample part, frame pixels.

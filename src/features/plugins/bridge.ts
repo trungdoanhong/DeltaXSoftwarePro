@@ -5,11 +5,14 @@
 // the theme and the colours with `{ dx, event: "context", data }`. Calls that read or change
 // the project go to the core (`pluginCall`), which checks the plugin's permissions; the
 // helpers of the path tools (read an SVG, write the drawing program) run here, change
-// nothing and need none. Pure: the frame gives it a `Host`. OWNER: ui-plugins.
+// nothing and need none. `files.open`, `files.save` and `files.export` show the system's
+// dialog here first: the core then gets the path the user picked (`picked.*`), which a page
+// cannot send itself. Pure: the frame gives it a `Host`. OWNER: ui-plugins.
 
 import type { ApiError, PluginInfo, Workspace } from "../../api/types";
 import { MAX_POINTS, drawingProgram, drawingReach, drawingSeconds, drawingStats, drawingKind, parseDrawing, type DrawLayer, type Surface } from "../paths/drawing";
 import { orderStrokes, placeDrawing, type Pt } from "../paths/geometry";
+import { CORE_CALLS } from "./calls";
 
 export const DX = "plugin/1";
 
@@ -55,6 +58,10 @@ export interface Host {
   openProgram(id: string): void;
   /** STOP, as the top-bar button: the page sends it for Esc, which the window cannot see while the page has the keyboard. */
   stop(): void;
+  /** The system's dialogs, for `files.pick`; absent where there are none. */
+  pickOpen?(extensions: string[]): Promise<string | null>;
+  pickSave?(name: string, extension: string): Promise<string | null>;
+  pickFolder?(): Promise<string | null>;
 }
 
 /** A message from a page, or null for anything else. */
@@ -66,7 +73,8 @@ export function parseRequest(data: unknown): PluginRequest | null {
   return { dx: DX, id: m.id, method: m.method, params: m.params };
 }
 
-const CORE = new Set(["project.info", "points.save", "programs.save", "storage.get", "storage.set"]);
+/** What a page may ask the core for; `picked.*` are only the window's. */
+const CORE = new Set(Object.keys(CORE_CALLS));
 
 function problem(code: ApiError["code"], message: string): ApiError {
   return { code, message };
@@ -183,6 +191,37 @@ function program(params: Record<string, unknown>, t: Translate) {
   return { source: text, strokes, layers, stats, seconds: drawingSeconds(stats, drawSpeed, travelSpeed, lift), reach };
 }
 
+function mayPick(host: Host) {
+  if (!host.plugin.manifest.permissions.includes("files.pick")) {
+    throw problem("permissionDenied", `plugin ${host.plugin.manifest.id} was not given "files.pick", which shows a file dialog`);
+  }
+}
+
+const cancelled = () => ({ cancelled: true });
+
+/** `files.open`, `files.save`, `files.export`: the user picks in the system's dialog, then the core reads or writes there. */
+async function picked(method: string, params: Record<string, unknown>, host: Host): Promise<unknown> {
+  mayPick(host);
+  if (method === "files.open") {
+    const extensions = Array.isArray(params.extensions) ? params.extensions.filter((e): e is string => typeof e === "string").slice(0, 20) : [];
+    const path = host.pickOpen ? await host.pickOpen(extensions) : null;
+    if (!path) return cancelled();
+    const read = (await host.core("picked.read", { path, encoding: params.encoding === "base64" ? "base64" : "text" })) as Record<string, unknown>;
+    return { ...read, name: path.split(/[\\/]/).pop() };
+  }
+  if (method === "files.save") {
+    const name = typeof params.name === "string" && params.name.trim() ? params.name.trim() : "file.txt";
+    const extension = name.includes(".") ? name.split(".").pop()! : "txt";
+    const path = host.pickSave ? await host.pickSave(name, extension) : null;
+    if (!path) return cancelled();
+    await host.core("picked.write", { path, text: params.text, base64: params.base64 });
+    return { name: path.split(/[\\/]/).pop() };
+  }
+  const to = host.pickFolder ? await host.pickFolder() : null;
+  if (!to) return cancelled();
+  return host.core("picked.export", { from: typeof params.from === "string" ? params.from : "", to });
+}
+
 /** Answer one call of a page. Never throws: a failure is an `error` reply. */
 export async function answer(request: PluginRequest, host: Host): Promise<PluginReply> {
   const { id, method } = request;
@@ -202,6 +241,8 @@ export async function answer(request: PluginRequest, host: Host): Promise<Plugin
       if (typeof params.id !== "string") throw problem("invalidArgument", "id must be a program id");
       host.openProgram(params.id);
       result = null;
+    } else if (method === "files.open" || method === "files.save" || method === "files.export") {
+      result = await picked(method, params, host);
     } else if (CORE.has(method)) {
       result = await host.core(method, request.params ?? null);
     } else {

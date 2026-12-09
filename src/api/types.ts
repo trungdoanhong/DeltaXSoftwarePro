@@ -82,6 +82,14 @@ export interface Settings {
   legacyImportOffered: boolean;
   /** The safety checklist before the first connection to a real device was confirmed. */
   safetyIntroDone: boolean;
+  /** Read-only here: changed through `pluginSetDeveloperMode`. */
+  plugins: PluginSettings;
+}
+
+/** Plugins on this computer. */
+export interface PluginSettings {
+  /** Plugins with a helper program may be installed from a file, and theirs run. */
+  developerMode: boolean;
 }
 
 /** The remote door: the interface in a browser on the same network. Off by default. */
@@ -515,7 +523,9 @@ export type CommandOrigin =
   | { type: "script"; program: ProgramId }
   | { type: "mcp" }
   | { type: "api" }
-  | { type: "system" };
+  | { type: "system" }
+  /** An installed plugin the person at the computer let control the cell. */
+  | { type: "plugin"; plugin: string };
 
 export type CommandState = "queued" | "sent" | "done" | "failed" | "timedOut" | "cancelled";
 
@@ -828,7 +838,7 @@ export interface OperatorInput {
 // ───────────── production ─────────────
 
 /** Where a command to run or stop the cell came from. */
-export type Door = "operator" | "app" | "ai" | "remote" | "system" | "plc" | "button";
+export type Door = "operator" | "app" | "ai" | "remote" | "system" | "plc" | "button" | "plugin";
 
 /** How a run ended. `halted`: STOP; `failed`: a script error; `interrupted`: the project
  * or the app was closed while it ran. */
@@ -981,6 +991,20 @@ export interface ProductionReport {
   quality: ProductionQuality;
   /** Those parts, newest first. */
   parts: ProductionPart[];
+  /** What plugins allowed to control the cell did in the period, newest first. */
+  pluginCommands?: PluginCommand[];
+}
+
+/** One command a plugin gave the cell (`devices.control`), from the journal. */
+export interface PluginCommand {
+  at: number;
+  /** The plugin's id, and its English name then. */
+  plugin: string;
+  name: string;
+  /** `robot0 home`, `run program pick`. */
+  what: string;
+  /** Why it was refused or failed; absent when it was done. */
+  error?: string;
 }
 
 export type ProductionTable = "runs" | "faults" | "parts";
@@ -1496,6 +1520,9 @@ export interface ExternalDetector {
   /** How the app starts the detector itself; absent = the operator starts it (or it runs on
    *  another computer, at `url`). */
   start?: DetectorStart | null;
+  /** The finder of an installed plugin (its helper program), by plugin id: `url` and `start`
+   *  are not used, and a part out of every robot's reach is left out. */
+  plugin?: string | null;
 }
 
 /** `{host}` and `{port}` in `args` become the address the app listens on. */
@@ -1620,7 +1647,7 @@ export interface VisionFrame {
 }
 
 /** Why an object of the external detector is not a found part. */
-export type IgnoredWhy = "noPart" | "partOff" | "lowConfidence";
+export type IgnoredWhy = "noPart" | "partOff" | "lowConfidence" | "outOfReach";
 
 export interface IgnoredObject {
   /** The detector's object type. */

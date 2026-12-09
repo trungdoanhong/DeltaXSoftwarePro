@@ -118,7 +118,10 @@ impl CellInner {
                     ))
                 }
             }
-            CommandOrigin::Manual | CommandOrigin::Mcp | CommandOrigin::Api => {
+            CommandOrigin::Manual
+            | CommandOrigin::Mcp
+            | CommandOrigin::Api
+            | CommandOrigin::Plugin { .. } => {
                 if mode == CellMode::AutoRunning && !query {
                     Err(Error::new(
                         ErrorCode::CellAuto,

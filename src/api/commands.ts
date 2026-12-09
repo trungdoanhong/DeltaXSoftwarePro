@@ -347,6 +347,10 @@ export interface Api {
   pluginStoreInstall(id: string): Promise<PluginInfo>;
   /** A call from a plugin's page; the core checks the plugin's permissions. */
   pluginCall(id: string, method: string, params: unknown): Promise<unknown>;
+  /** Let a plugin with `devices.control` control the cell, or not. Off whenever the app starts. */
+  pluginSetControl(id: string, on: boolean): Promise<PluginInfo>;
+  /** Developer mode: plugins with a helper program may be installed from a file. */
+  pluginSetDeveloperMode(on: boolean): Promise<Settings>;
   /** Where the sealed frame of a plugin that is on gets its page. */
   pluginFrame(id: string): Promise<PluginFrameSource>;
 
@@ -572,6 +576,8 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   pluginStoreInspect: (id) => invoke("plugin_store_inspect", { id }),
   pluginStoreInstall: (id) => invoke("plugin_store_install", { id }),
   pluginCall: (id, method, params) => invoke("plugin_call", { id, method, params: params ?? null }),
+  pluginSetControl: (id, on) => invoke("plugin_set_control", { id, on }),
+  pluginSetDeveloperMode: (on) => invoke("plugin_set_developer_mode", { on }),
 
   ...native,
   };

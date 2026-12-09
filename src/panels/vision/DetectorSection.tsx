@@ -2,7 +2,19 @@
 // whether it answers, the types of object it reports (each one can become a part) and its
 // settings. The detector is a small web server outside the app (the Delta X Detector API):
 // the app sends it each picture. OWNER: ui-vision.
-import { IconCamera, IconCopy, IconFileCode, IconFolder, IconPhoto, IconPlayerPlay, IconPlayerStop, IconPlus, IconTerminal2, IconWorld } from "@tabler/icons-react";
+import {
+  IconCamera,
+  IconCopy,
+  IconFileCode,
+  IconFolder,
+  IconPhoto,
+  IconPlayerPlay,
+  IconPlayerStop,
+  IconPlugConnected,
+  IconPlus,
+  IconTerminal2,
+  IconWorld,
+} from "@tabler/icons-react";
 import { useState } from "react";
 import { api } from "../../api";
 import type { Detector, DetectorRun, DetectorStart, ExternalDetectorInfo, ExternalState, VisionJob } from "../../api/types";
@@ -11,6 +23,9 @@ import { Segmented } from "../../components/Segmented";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
+import { localText } from "../../features/plugins/bridge";
+import { useInstalledPlugins } from "../../features/plugins/PluginsPanel";
+import { openPanel } from "../../workspace/panels";
 import { CommitNumber } from "./fields";
 import {
   envText,
@@ -161,8 +176,9 @@ interface WhereProps {
 export function DetectorWhere({ job, run, saveJobNow, setExternal }: WhereProps) {
   const t = useT();
   const detector = job.detector;
-  const [choice, setChoice] = useState<"command" | "address" | null>(null);
+  const [choice, setChoice] = useState<"command" | "address" | "plugin" | null>(null);
   const [busy, setBusy] = useState(false);
+  const finders = useInstalledPlugins().filter((p) => p.manifest.helper?.finder);
   if (!detector) return null;
   const url = detector.url ?? null;
   const start = detector.start ?? null;
@@ -180,6 +196,19 @@ export function DetectorWhere({ job, run, saveJobNow, setExternal }: WhereProps)
     }
   };
 
+  if (detector.plugin || choice === "plugin") {
+    return (
+      <PluginFinderCard
+        job={job}
+        finders={finders}
+        onPick={async (plugin) => {
+          const saved = await saveJobNow({ ...job, detector: { ...detector, plugin } });
+          if (saved) setChoice(null);
+        }}
+        onCancel={() => setChoice(null)}
+      />
+    );
+  }
   if (choice === "address" || (choice === null && url !== null)) {
     return (
       <AddressCard
@@ -217,6 +246,89 @@ export function DetectorWhere({ job, run, saveJobNow, setExternal }: WhereProps)
           {t("vision.detector.useAddress")}
         </button>
         <span className="small faint">{t("vision.detector.useAddressHint")}</span>
+        <button type="button" className="btn sm" disabled={busy} onClick={() => setChoice("plugin")}>
+          <IconPlugConnected size={15} aria-hidden />
+          {t("vision.detector.usePlugin")}
+        </button>
+        <span className="small faint">{t("vision.detector.usePluginHint")}</span>
+      </div>
+    </div>
+  );
+}
+
+interface PluginFinderProps {
+  job: VisionJob;
+  finders: ReturnType<typeof useInstalledPlugins>;
+  /** Use this plugin's finder (`null`: none, back to the other ways). */
+  onPick: (plugin: string | null) => Promise<void>;
+  onCancel: () => void;
+}
+
+/** The finder of an installed plugin: the app runs its helper program and asks it where it answers. */
+function PluginFinderCard({ job, finders, onPick, onCancel }: PluginFinderProps) {
+  const t = useT();
+  const lang = useApp((s) => s.settings?.language ?? "en");
+  const [busy, setBusy] = useState(false);
+  const chosen = job.detector?.plugin ?? null;
+  const pick = async (plugin: string | null) => {
+    setBusy(true);
+    try {
+      await onPick(plugin);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (chosen) {
+    const plugin = finders.find((p) => p.manifest.id === chosen);
+    const state = plugin?.helperRun?.state;
+    return (
+      <div className="card vis-launch">
+        <span className="label">{t("vision.detector.plugin")}</span>
+        <div className="row vis-wrap">
+          <IconPlugConnected size={16} aria-hidden />
+          <strong>{plugin ? localText(plugin.manifest.name, lang) : chosen}</strong>
+          <span className={`chip ${state === "running" ? "ok" : "warn"}`}>
+            {!plugin
+              ? t("vision.detector.pluginMissing")
+              : !plugin.enabled
+                ? t("plugins.helper.off")
+                : state
+                  ? t(`plugins.helper.state.${state}`)
+                  : t("plugins.helper.needsDeveloper")}
+          </span>
+        </div>
+        {plugin?.helperRun?.problem ? <p className="vis-note warn">{plugin.helperRun.problem}</p> : null}
+        <p className="small faint">{t("vision.detector.pluginHint")}</p>
+        <div className="row vis-wrap">
+          <button type="button" className="btn ghost sm" onClick={() => openPanel("plugins")}>
+            {t("vision.detector.openPlugins")}
+          </button>
+          <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void pick(null)}>
+            {t("vision.detector.removePlugin")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="card vis-launch">
+      <span className="label">{t("vision.detector.plugin")}</span>
+      {finders.length === 0 ? (
+        <p className="vis-note">{t("vision.detector.noPluginFinder")}</p>
+      ) : (
+        <div className="vis-ways">
+          {finders.map((p) => (
+            <button key={p.manifest.id} type="button" className="btn sm" disabled={busy || !p.enabled} onClick={() => void pick(p.manifest.id)}>
+              <IconPlugConnected size={15} aria-hidden />
+              {localText(p.manifest.name, lang)}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="row">
+        <button type="button" className="btn ghost sm" onClick={onCancel}>
+          {t("common.cancel")}
+        </button>
       </div>
     </div>
   );

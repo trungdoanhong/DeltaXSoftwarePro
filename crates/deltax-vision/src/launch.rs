@@ -187,6 +187,10 @@ impl Launcher {
                     let Some(Detector::External(detector)) = &job.detector else {
                         return None;
                     };
+                    // A plugin's finder is run by the engine with the plugin.
+                    if detector.plugin.is_some() {
+                        return None;
+                    }
                     let start = detector.start.as_ref()?;
                     if start.command.trim().is_empty() {
                         return None;

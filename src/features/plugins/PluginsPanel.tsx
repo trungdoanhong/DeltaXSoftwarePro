@@ -7,7 +7,9 @@ import { useEffect, useState } from "react";
 import {
   IconAlertTriangle,
   IconBan,
+  IconCode,
   IconExternalLink,
+  IconHandStop,
   IconPackageImport,
   IconPlugConnected,
   IconRefresh,
@@ -17,6 +19,7 @@ import {
 import { create } from "zustand";
 import { api } from "../../api";
 import { isRemoteDoor } from "../../api/remote";
+import { manifestLevel } from "../../api/pluginTypes";
 import {
   PLUGIN_FILE_EXTENSION,
   type PluginInfo,
@@ -48,6 +51,10 @@ function message(e: unknown): string {
   return typeof (e as Error)?.message === "string" ? (e as Error).message : String(e);
 }
 
+export async function refreshPlugins() {
+  return refresh();
+}
+
 async function refresh() {
   try {
     usePlugins.setState({ list: await api.pluginList(), failed: null });
@@ -59,6 +66,16 @@ async function refresh() {
 /** Keep the installed list current: the core says when it changed (the store may withdraw one). */
 function usePluginEvents() {
   useEffect(() => onCoreEvent("plugins", () => void refresh()), []);
+}
+
+/** The installed plugins, kept current while a component shows them (read once at first). */
+export function useInstalledPlugins(): PluginInfo[] {
+  const list = usePlugins((s) => s.list);
+  usePluginEvents();
+  useEffect(() => {
+    if (!list && !isRemoteDoor) void refresh();
+  }, [list]);
+  return list ?? [];
 }
 
 interface StoreState {
@@ -88,7 +105,7 @@ const STARTER_KIT = "https://github.com/trungdoanhong/DeltaXSoftwarePro/tree/mai
 
 /** Open the page of a plugin in a tab of its own. */
 export function openPlugin(plugin: PluginInfo, lang: string) {
-  openPanel("plugins", { plugin: plugin.manifest.id, title: localText(plugin.manifest.name, lang) }, plugin.manifest.id);
+  openPanel("plugins", { plugin: plugin.manifest.id, title: localText(plugin.manifest.name, lang) }, plugin.manifest.id, plugin.manifest.panel?.place);
 }
 
 function Icon({ icon, size = 40 }: { icon?: string; size?: number }) {
@@ -117,6 +134,9 @@ function size(bytes: number): string {
 function Permissions({ preview, manifest: given }: { preview?: PluginPreview; manifest?: PluginManifest }) {
   const t = useT();
   const manifest = preview?.manifest ?? given!;
+  const level = manifestLevel(manifest);
+  const asks = (p: PluginPermission) => manifest.permissions.includes(p);
+  const isNew = (p: PluginPermission) => !!preview?.installed && preview.newPermissions.includes(p);
   return (
     <div className="plg-perms">
       <div className="label">{t("plugins.may")}</div>
@@ -125,16 +145,131 @@ function Permissions({ preview, manifest: given }: { preview?: PluginPreview; ma
       ) : (
         <ul>
           {manifest.permissions.map((p) => (
-            <li key={p}>
+            <li key={p} className={p === "devices.control" || p === "helper" ? "plg-perm-strong" : undefined}>
               {permissionText(t, p, manifest.namespace)}
-              {preview?.installed && preview.newPermissions.includes(p) && <span className="chip plg-new">{t("plugins.perm.new")}</span>}
+              {isNew(p) && <span className="chip plg-new">{t("plugins.perm.new")}</span>}
+              {p === "network" && (
+                <ul className="plg-addresses">
+                  {(manifest.network ?? []).map((address) => (
+                    <li key={address} className="mono">
+                      {address}
+                      {!!preview?.installed && preview.newNetwork?.includes(address) && <span className="chip plg-new">{t("plugins.perm.new")}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
         </ul>
       )}
+      {manifest.panel && <div className="small muted">{t("plugins.panelOffered")}</div>}
+      {asks("camera.read") && asks("network") && (
+        <div className="plg-warn small">
+          <IconAlertTriangle size={15} stroke={1.8} aria-hidden />
+          <span>{t("plugins.warn.picturesLeave")}</span>
+        </div>
+      )}
+      {asks("devices.control") && (
+        <div className="plg-warn small">
+          <IconHandStop size={15} stroke={1.8} aria-hidden />
+          <span>{t("plugins.warn.control")}</span>
+        </div>
+      )}
+      {asks("helper") && (
+        <div className="plg-bad small">
+          <IconCode size={15} stroke={1.8} aria-hidden />
+          <span>{t("plugins.warn.helper")}</span>
+        </div>
+      )}
       <div className="small muted plg-always">
-        <IconShieldLock size={14} stroke={1.8} aria-hidden /> {t("plugins.always")}
+        <IconShieldLock size={14} stroke={1.8} aria-hidden /> {t(level === "helper" ? "plugins.always.helper" : "plugins.always")}
       </div>
+    </div>
+  );
+}
+
+/** Let a plugin with `devices.control` control the cell, or not. */
+function ControlSwitch({ plugin }: { plugin: PluginInfo }) {
+  const t = useT();
+  const lang = useApp((s) => s.settings?.language ?? "en");
+  const name = localText(plugin.manifest.name, lang);
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const next = await api.pluginSetControl(plugin.manifest.id, !plugin.control);
+      await refresh();
+      ui.toast(next.control ? "warning" : "info", t(next.control ? "plugins.control.turnedOn" : "plugins.control.turnedOff", { name }));
+    } catch (e) {
+      ui.toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`plg-control${plugin.control ? " is-on" : ""}`}>
+      <label className="plg-switch small">
+        <input type="checkbox" checked={!!plugin.control} disabled={busy || !plugin.enabled} onChange={() => void toggle()} />
+        <strong>{t("plugins.control.switch")}</strong>
+      </label>
+      <div className="small muted">{t(plugin.control ? "plugins.control.onHint" : "plugins.control.offHint")}</div>
+    </div>
+  );
+}
+
+/** How the app runs a plugin's helper program. */
+function HelperState({ plugin }: { plugin: PluginInfo }) {
+  const t = useT();
+  const developer = useApp((s) => s.settings?.plugins?.developerMode ?? false);
+  const run = plugin.helperRun;
+  const why = !plugin.enabled
+    ? t("plugins.helper.off")
+    : !run && plugin.source === "file" && !developer
+      ? t("plugins.helper.needsDeveloper")
+      : null;
+  return (
+    <div className="plg-helper small">
+      <div className="row">
+        <IconCode size={14} stroke={1.8} aria-hidden />
+        <span className="mono grow plg-helper-cmd">{run?.commandLine ?? [plugin.manifest.helper?.command, ...(plugin.manifest.helper?.args ?? [])].join(" ")}</span>
+        <span className={`chip plg-helper-state is-${run?.state ?? "stopped"}`}>{why ? t("plugins.helper.notRunning") : t(`plugins.helper.state.${run?.state ?? "stopped"}`)}</span>
+      </div>
+      {why && <div className="muted">{why}</div>}
+      {run?.problem && <div className="muted">{run.problem}</div>}
+      {plugin.manifest.helper?.finder && <div className="muted">{t("plugins.helper.finder")}</div>}
+      {run && run.output.length > 0 && (
+        <details>
+          <summary className="muted">{t("plugins.helper.output")}</summary>
+          <pre className="mono plg-helper-out">{run.output.slice(-20).join("\n")}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** Developer mode: plugins with a helper program may come from a file. */
+function DeveloperMode() {
+  const t = useT();
+  const on = useApp((s) => s.settings?.plugins?.developerMode ?? false);
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      await api.pluginSetDeveloperMode(!on);
+      await refresh();
+    } catch (e) {
+      ui.toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`card plg-developer${on ? " is-on" : ""}`}>
+      <label className="plg-switch small">
+        <input type="checkbox" checked={on} disabled={busy} onChange={() => void toggle()} />
+        <strong>{t("plugins.developer")}</strong>
+      </label>
+      <div className="small muted">{t("plugins.developer.hint")}</div>
     </div>
   );
 }
@@ -175,7 +310,7 @@ function InstallDialog({ from, preview, onClose }: { from: InstallFrom; preview:
           <button className="btn" onClick={onClose} disabled={busy}>
             {t("common.cancel")}
           </button>
-          <button className="btn primary" onClick={() => void install()} disabled={busy} data-autofocus>
+          <button className="btn primary" onClick={() => void install()} disabled={busy || !!preview.needsDeveloperMode} data-autofocus>
             {t("plugins.preview.install")}
           </button>
         </>
@@ -198,6 +333,12 @@ function InstallDialog({ from, preview, onClose }: { from: InstallFrom; preview:
           </p>
         )}
         <Permissions preview={preview} />
+        {preview.needsDeveloperMode && (
+          <div className="plg-bad small">
+            <IconCode size={15} stroke={1.8} aria-hidden />
+            <span>{t("plugins.preview.needsDeveloper")}</span>
+          </div>
+        )}
         {preview.tier ? (
           <div className="plg-ok small">
             <IconRosetteDiscountCheck size={15} stroke={1.8} aria-hidden />
@@ -210,7 +351,9 @@ function InstallDialog({ from, preview, onClose }: { from: InstallFrom; preview:
           </div>
         )}
         <div className="small faint mono plg-hash">
-          {t("plugins.preview.size", { size: size(preview.size) })} · {t("plugins.preview.hash", { hash: preview.sha256.slice(0, 16) })}
+          {t("plugins.preview.size", { size: size(preview.size) })}
+          {preview.helperSize ? ` · ${t("plugins.preview.helperSize", { size: size(preview.helperSize) })}` : ""} ·{" "}
+          {t("plugins.preview.hash", { hash: preview.sha256.slice(0, 16) })}
         </div>
       </div>
     </Dialog>
@@ -298,6 +441,8 @@ function PluginCard({ plugin, onRemove }: { plugin: PluginInfo; onRemove(): void
       )}
       <p className="plg-desc">{localText(m.description, lang)}</p>
       <Permissions manifest={m} />
+      {m.permissions.includes("devices.control") && <ControlSwitch plugin={plugin} />}
+      {m.helper && <HelperState plugin={plugin} />}
       <div className="row plg-foot">
         {plugin.tier ? (
           <span className="chip plg-source plg-reviewed">{t(`plugins.source.${plugin.tier}`)}</span>
@@ -469,6 +614,7 @@ function Manager() {
           <div className="plg-list">
             {list?.map((p) => <PluginCard key={p.manifest.id} plugin={p} onRemove={() => setRemoving(p)} />)}
           </div>
+          <DeveloperMode />
           <div>
             <button className="btn ghost small" onClick={() => void api.openExternal(STARTER_KIT).catch(ui.toastError)}>
               <IconExternalLink size={14} stroke={1.8} aria-hidden /> {t("plugins.make")}

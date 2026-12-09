@@ -42,7 +42,7 @@ export function getPanel(id: string): PanelDef | undefined {
  * How the mounted workbench opens a panel; set by the workbench, used through `openPanel`.
  * With `instance`, a separate tab "<id>#<instance>" instead of the single shared one.
  */
-export type PanelOpener = (id: string, params?: Record<string, unknown>, instance?: string) => void;
+export type PanelOpener = (id: string, params?: Record<string, unknown>, instance?: string, position?: PanelDef["defaultPosition"]) => void;
 
 let opener: PanelOpener | null = null;
 
@@ -55,6 +55,6 @@ export function setPanelOpener(next: PanelOpener | null) {
  * Open a panel (or bring it to the front) from any module, e.g. a "Open console" button.
  * Switches to the workbench when needed. Does nothing before a host has registered.
  */
-export function openPanel(id: string, params?: Record<string, unknown>, instance?: string) {
-  opener?.(id, params, instance);
+export function openPanel(id: string, params?: Record<string, unknown>, instance?: string, position?: PanelDef["defaultPosition"]) {
+  opener?.(id, params, instance, position);
 }

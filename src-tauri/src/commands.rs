@@ -1122,10 +1122,20 @@ pub async fn plugin_call(
     method: String,
     params: serde_json::Value,
 ) -> Cmd<serde_json::Value> {
-    blocking(&engine, move |e| {
-        e.plugin_call(&id, &method, params, MANUAL)
-    })
-    .await
+    engine.plugin_call(&id, &method, params, MANUAL).await
+}
+
+/// The person at the computer lets plugin `id` control the cell, or not (off again whenever
+/// the app starts).
+#[tauri::command]
+pub async fn plugin_set_control(engine: Eng<'_>, id: String, on: bool) -> Cmd<PluginInfo> {
+    blocking(&engine, move |e| e.plugin_set_control(&id, on, MANUAL)).await
+}
+
+/// Developer mode: plugins with a helper program may be installed from a file.
+#[tauri::command]
+pub async fn plugin_set_developer_mode(engine: Eng<'_>, on: bool) -> Cmd<Settings> {
+    blocking(&engine, move |e| e.plugin_set_developer_mode(on, MANUAL)).await
 }
 
 // ───────────────────────────── registration ─────────────────────────────
@@ -1283,6 +1293,8 @@ registered![
     plugin_store_inspect,
     plugin_store_install,
     plugin_call,
+    plugin_set_control,
+    plugin_set_developer_mode,
 ];
 
 #[cfg(test)]

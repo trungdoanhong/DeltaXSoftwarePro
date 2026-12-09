@@ -144,6 +144,7 @@ async fn delta_x_art_draws_two_pens_on_the_simulated_robot() {
             json!({ "name": "Art", "source": source, "device": robot.config.id }),
             manual(),
         )
+        .await
         .unwrap();
     let id = saved["id"].as_str().expect("program id").to_string();
     let stored = engine.get_program(&id).unwrap();

@@ -79,6 +79,7 @@ export function sanitizeSettings(stored: unknown, defaults: Settings): Settings 
     updates: { autoCheck: bool(updates.autoCheck, defaults.updates.autoCheck) },
     legacyImportOffered: bool(stored.legacyImportOffered, defaults.legacyImportOffered),
     safetyIntroDone: bool(stored.safetyIntroDone, defaults.safetyIntroDone),
+    plugins: { developerMode: bool(isObj(stored.plugins) ? stored.plugins.developerMode : undefined, defaults.plugins.developerMode) },
   };
 }
 

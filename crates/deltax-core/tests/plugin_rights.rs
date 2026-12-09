@@ -1,0 +1,708 @@
+//! Plugins with more rights (stages 24 to 26) through the real `Engine`: the data a plugin
+//! may read and keep, the network addresses it may reach, the cell it may control only while
+//! its switch is on, and the helper program it may bring. A simulated robot and the practice
+//! camera; no hardware.
+
+use base64::Engine as _;
+use deltax_core::*;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::Duration;
+
+fn manual() -> CommandOrigin {
+    CommandOrigin::Manual
+}
+
+fn plugin_file(id: &str, namespace: &str, permissions: &[&str], more: Value) -> Vec<u8> {
+    let mut manifest = json!({
+        "id": id,
+        "version": "1.0.0",
+        "sdk": PLUGIN_SDK,
+        "name": { "en": namespace },
+        "description": { "en": "A plugin of the tests." },
+        "author": "Tests",
+        "namespace": namespace,
+        "permissions": permissions,
+    });
+    let mut file =
+        json!({ "format": PLUGIN_FILE_FORMAT, "page": "<!doctype html><title>t</title>" });
+    if let Value::Object(more) = more {
+        for (key, value) in more {
+            if key == "files" {
+                file["files"] = value;
+            } else {
+                manifest[key] = value;
+            }
+        }
+    }
+    file["manifest"] = manifest;
+    serde_json::to_vec(&file).unwrap()
+}
+
+struct Bench {
+    engine: Arc<Engine>,
+    dir: tempfile::TempDir,
+}
+
+impl Bench {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+            .await
+            .unwrap();
+        Self { engine, dir }
+    }
+
+    fn file(&self, id: &str, namespace: &str, permissions: &[&str], more: Value) -> String {
+        let path = self
+            .dir
+            .path()
+            .join(format!("{id}.{PLUGIN_FILE_EXTENSION}"));
+        std::fs::write(&path, plugin_file(id, namespace, permissions, more)).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    fn install(&self, id: &str, namespace: &str, permissions: &[&str]) -> PluginInfo {
+        self.install_with(id, namespace, permissions, json!({}))
+            .unwrap()
+    }
+
+    fn install_with(
+        &self,
+        id: &str,
+        namespace: &str,
+        permissions: &[&str],
+        more: Value,
+    ) -> Result<PluginInfo> {
+        let path = self.file(id, namespace, permissions, more);
+        self.engine.plugin_install(&path, manual())
+    }
+
+    async fn call(&self, id: &str, method: &str, params: Value) -> Result<Value> {
+        self.engine.plugin_call(id, method, params, manual()).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn data_calls_read_the_cell_and_keep_files_in_the_plugins_folder() {
+    let bench = Bench::new().await;
+    let robot = bench.engine.start_demo(None, manual()).await.unwrap();
+    let job = bench.engine.vision_practice(false, manual()).unwrap();
+    let id = "com.tests.data";
+    bench.install(
+        id,
+        "Data",
+        &[
+            "camera.read",
+            "journal.read",
+            "devices.read",
+            "variables.read",
+            "variables.write",
+            "files",
+        ],
+    );
+    bench.install("com.tests.pen", "Pen", &["points.write"]);
+
+    // Camera pictures.
+    let jobs = bench.call(id, "vision.jobs", Value::Null).await.unwrap();
+    let listed = jobs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["id"] == json!(job.id))
+        .expect("the practice job");
+    assert_eq!(listed["finder"], json!("app"));
+    let shot = bench
+        .call(id, "vision.picture", json!({ "job": job.id }))
+        .await
+        .unwrap();
+    assert!(shot["width"].as_u64().unwrap() > 0, "{shot}");
+    let jpeg = base64::engine::general_purpose::STANDARD
+        .decode(shot["jpeg"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(&jpeg[..2], &[0xFF, 0xD8], "a JPEG");
+
+    // Devices, their log, the journal.
+    let devices = bench.call(id, "devices.list", Value::Null).await.unwrap();
+    assert!(devices
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["id"] == json!(robot.config.id) && d["simulated"] == json!(true)));
+    assert!(bench
+        .call(id, "devices.log", json!({ "limit": 5 }))
+        .await
+        .unwrap()
+        .is_object());
+    let report = bench.call(id, "journal.report", json!({})).await.unwrap();
+    assert!(report["total"].is_object(), "{report}");
+
+    // Variables, but not the names of another plugin.
+    bench
+        .call(
+            id,
+            "variables.set",
+            json!({ "name": "LabelCount", "value": { "type": "number", "value": 3 } }),
+        )
+        .await
+        .unwrap();
+    let got = bench
+        .call(id, "variables.get", json!({ "name": "LabelCount" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        got["value"],
+        json!({ "type": "number", "value": 3.0 }),
+        "{got}"
+    );
+    let e = bench
+        .call(
+            id,
+            "variables.set",
+            json!({ "name": "PenCorner", "value": { "type": "number", "value": 1 } }),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+
+    // Files, in <project>/plugins/<id>/ and nowhere else.
+    bench
+        .call(
+            id,
+            "files.write",
+            json!({ "path": "a/b.txt", "text": "one" }),
+        )
+        .await
+        .unwrap();
+    bench
+        .call(
+            id,
+            "files.write",
+            json!({ "path": "a/b.txt", "text": " two", "append": true }),
+        )
+        .await
+        .unwrap();
+    let read = bench
+        .call(id, "files.read", json!({ "path": "a/b.txt" }))
+        .await
+        .unwrap();
+    assert_eq!(read["text"], json!("one two"));
+    let project = bench.engine.project_info().path;
+    let on_disk = std::path::Path::new(&project)
+        .join("plugins")
+        .join(id)
+        .join("a")
+        .join("b.txt");
+    assert_eq!(std::fs::read_to_string(on_disk).unwrap(), "one two");
+    let list = bench.call(id, "files.list", json!({})).await.unwrap();
+    assert_eq!(list[0]["name"], json!("a"));
+    assert_eq!(list[0]["dir"], json!(true));
+    for path in [
+        "../escape.txt",
+        "/etc/passwd",
+        "a/../../x",
+        ".hidden",
+        "a//b",
+        "C:/x",
+    ] {
+        let e = bench
+            .call(id, "files.write", json!({ "path": path, "text": "x" }))
+            .await
+            .unwrap_err();
+        assert!(e.is(ErrorCode::InvalidArgument), "{path}: {e}");
+    }
+    bench
+        .call(id, "files.delete", json!({ "path": "a" }))
+        .await
+        .unwrap();
+    let e = bench
+        .call(id, "files.read", json!({ "path": "a/b.txt" }))
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::NotFound), "{e}");
+
+    // Each call needs its permission.
+    for (method, params) in [
+        ("vision.picture", json!({ "job": job.id })),
+        ("journal.report", json!({})),
+        ("devices.list", json!({})),
+        ("variables.list", json!({})),
+        ("files.list", json!({})),
+        ("net.fetch", json!({ "url": "https://example.com" })),
+        ("control.state", json!({})),
+        ("helper.state", json!({})),
+    ] {
+        let e = bench
+            .call("com.tests.pen", method, params)
+            .await
+            .unwrap_err();
+        assert!(e.is(ErrorCode::PermissionDenied), "{method}: {e}");
+    }
+    bench.engine.shutdown().await;
+}
+
+/// A web server on this computer that answers every request: "hello <method> <path> <body
+/// length>", and a redirect at /away.
+async fn web_server() -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut buffer = Vec::new();
+                let mut chunk = [0u8; 4096];
+                // Headers, then the body its Content-Length says.
+                let (head, length) = loop {
+                    let n = socket.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    buffer.extend_from_slice(&chunk[..n]);
+                    if let Some(end) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&buffer[..end]).into_owned();
+                        let length = head
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        buffer.drain(..end + 4);
+                        break (head, length);
+                    }
+                };
+                while buffer.len() < length {
+                    let n = socket.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    buffer.extend_from_slice(&chunk[..n]);
+                }
+                let mut first = head.lines().next().unwrap_or("").split(' ');
+                let (method, path) = (first.next().unwrap_or(""), first.next().unwrap_or(""));
+                let answer = if path == "/away" {
+                    "HTTP/1.1 302 Found\r\nLocation: http://example.com/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                } else {
+                    let body = format!("hello {method} {path} {}", buffer.len());
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                };
+                let _ = socket.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_network_is_only_the_addresses_of_the_manifest() {
+    let bench = Bench::new().await;
+    let port = web_server().await;
+    let origin = format!("http://127.0.0.1:{port}");
+    let id = "com.tests.net";
+    bench
+        .install_with(
+            id,
+            "Net",
+            &["network", "files"],
+            json!({ "network": [origin] }),
+        )
+        .unwrap();
+
+    let answer = bench
+        .call(
+            id,
+            "net.fetch",
+            json!({ "url": format!("{origin}/upload"), "method": "POST", "text": "12345" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer["status"], json!(200));
+    assert_eq!(answer["text"], json!("hello POST /upload 5"));
+
+    // A file of its folder as the body, and an answer saved to a file.
+    bench
+        .call(
+            id,
+            "files.write",
+            json!({ "path": "data.bin", "text": "abcdefgh" }),
+        )
+        .await
+        .unwrap();
+    let answer = bench
+        .call(
+            id,
+            "net.fetch",
+            json!({ "url": format!("{origin}/f"), "method": "PUT", "file": "data.bin", "saveTo": "got.txt" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer["size"], json!("hello PUT /f 8".len()));
+    let saved = bench
+        .call(id, "files.read", json!({ "path": "got.txt" }))
+        .await
+        .unwrap();
+    assert_eq!(saved["text"], json!("hello PUT /f 8"));
+
+    // Redirects are not followed: the answer is the redirect.
+    let away = bench
+        .call(id, "net.fetch", json!({ "url": format!("{origin}/away") }))
+        .await
+        .unwrap();
+    assert_eq!(away["status"], json!(302));
+
+    // Any other address is refused before anything is sent.
+    for url in [
+        format!("http://localhost:{port}/x"),
+        format!("http://127.0.0.1:{}/x", port.wrapping_add(1)),
+        format!("https://127.0.0.1:{port}/x"),
+        format!("http://user:pw@127.0.0.1:{port}/x"),
+        "file:///etc/passwd".to_string(),
+        "https://example.com/".to_string(),
+    ] {
+        let e = bench
+            .call(id, "net.fetch", json!({ "url": url }))
+            .await
+            .unwrap_err();
+        assert!(e.is(ErrorCode::PermissionDenied), "{url}: {e}");
+    }
+
+    // A manifest asks for the network with its addresses, and only then.
+    for (permissions, more) in [
+        (vec!["network"], json!({})),
+        (vec!["files"], json!({ "network": [origin] })),
+        (
+            vec!["network"],
+            json!({ "network": ["http://127.0.0.1:80/path"] }),
+        ),
+    ] {
+        let e = bench
+            .install_with("com.tests.badnet", "Bad", &permissions, more)
+            .unwrap_err();
+        assert!(e.is(ErrorCode::InvalidArgument), "{e}");
+    }
+
+    // An update that asks for another address says so before it is installed.
+    let path = bench.file(
+        id,
+        "Net",
+        &["network", "files"],
+        json!({ "network": [origin, "https://example.com"], "version": "1.1.0" }),
+    );
+    let preview = bench.engine.plugin_inspect(&path).unwrap();
+    assert_eq!(preview.new_network, vec!["https://example.com".to_string()]);
+    bench.engine.shutdown().await;
+}
+
+async fn wait_idle(engine: &Engine) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while engine.cell_state().mode != CellMode::Ready {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{:?}",
+            engine.cell_state()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plugin_controls_the_cell_only_while_its_switch_is_on() {
+    let bench = Bench::new().await;
+    let robot = bench.engine.start_demo(None, manual()).await.unwrap();
+    let device = robot.config.id.clone();
+    let id = "com.tests.mover";
+    bench.install(id, "Mover", &["devices.control"]);
+    bench.install("com.tests.reader", "Reader", &["project.read"]);
+    let home = json!({ "device": device, "action": { "type": "home" } });
+    let move_to = |x: f64| {
+        json!({ "device": device, "action": {
+            "type": "moveTo", "target": { "x": x, "y": 0.0, "z": -320.0 }, "relative": false, "motion": null
+        } })
+    };
+
+    // Off until the person at the computer turns it on.
+    let state = bench.call(id, "control.state", json!({})).await.unwrap();
+    assert_eq!(state["allowed"], json!(false));
+    let e = bench
+        .call(id, "control.act", home.clone())
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::ControlDisabled), "{e}");
+    for origin in [
+        CommandOrigin::Mcp,
+        CommandOrigin::Api,
+        CommandOrigin::System,
+    ] {
+        let e = bench
+            .engine
+            .plugin_set_control(id, true, origin)
+            .unwrap_err();
+        assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+    }
+    let e = bench
+        .engine
+        .plugin_set_control("com.tests.reader", true, manual())
+        .unwrap_err();
+    assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+
+    let info = bench.engine.plugin_set_control(id, true, manual()).unwrap();
+    assert!(info.control);
+    bench.call(id, "control.act", home.clone()).await.unwrap();
+    bench.call(id, "control.act", move_to(10.0)).await.unwrap();
+    let e = bench
+        .call(id, "control.act", move_to(5000.0))
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::OutOfWorkspace), "the engine's checks: {e}");
+
+    // Not while a program runs (Auto); its own programs run through the engine.
+    let program = bench
+        .engine
+        .create_program("Wait", Some("G01 Z-320\nG04 P3000\n".into()), manual())
+        .unwrap();
+    bench
+        .call(id, "control.run", json!({ "program": program.id }))
+        .await
+        .unwrap();
+    let e = bench
+        .call(id, "control.act", move_to(20.0))
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::CellAuto), "{e}");
+
+    // STOP wins: the program ends, and the robot takes nothing but Home.
+    bench.engine.stop_all(manual()).await;
+    wait_idle(&bench.engine).await;
+    let e = bench
+        .call(id, "control.act", move_to(20.0))
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::Stopped), "{e}");
+    bench.call(id, "control.act", home.clone()).await.unwrap();
+
+    // The journal names the plugin and what it did, refusals too.
+    let report = bench.engine.production_report(0, u64::MAX);
+    let commands = &report.plugin_commands;
+    assert!(commands.iter().all(|c| c.plugin == id));
+    assert!(commands
+        .iter()
+        .any(|c| c.what == "allowed to control the cell"));
+    assert!(commands
+        .iter()
+        .any(|c| c.what.contains("run program") && c.error.is_none()));
+    assert!(commands
+        .iter()
+        .any(|c| c.what.contains(&device) && c.error.is_some()));
+
+    // Turning it off, or the plugin off, ends it.
+    let info = bench
+        .engine
+        .plugin_set_enabled(id, false, manual())
+        .unwrap();
+    assert!(!info.control);
+    bench.engine.plugin_set_enabled(id, true, manual()).unwrap();
+    let e = bench
+        .call(id, "control.act", home.clone())
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::ControlDisabled), "{e}");
+
+    // And it is off when the app starts again.
+    bench.engine.plugin_set_control(id, true, manual()).unwrap();
+    bench.engine.shutdown().await;
+    drop(bench.engine);
+    let engine = Engine::with_dirs(
+        bench.dir.path().join("data"),
+        bench.dir.path().join("projects"),
+    )
+    .await
+    .unwrap();
+    let info = engine
+        .plugin_list()
+        .into_iter()
+        .find(|p| p.manifest.id == id)
+        .unwrap();
+    assert!(!info.control, "off when the app starts");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_helper_program_needs_developer_mode_when_it_comes_from_a_file() {
+    let bench = Bench::new().await;
+    let id = "com.tests.helper";
+    let more = json!({
+        "helper": { "command": "sh", "args": ["run.sh"], "finder": false },
+        "files": { "run.sh": base64::engine::general_purpose::STANDARD.encode("sleep 30\n") },
+    });
+    let e = bench
+        .install_with(id, "Helper", &["helper"], more.clone())
+        .unwrap_err();
+    assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+    let path = bench.file(id, "Helper", &["helper"], more.clone());
+    let preview = bench.engine.plugin_inspect(&path).unwrap();
+    assert!(preview.needs_developer_mode);
+    assert!(preview.helper_size > 0);
+
+    // Only someone at the computer turns developer mode on.
+    let e = bench
+        .engine
+        .plugin_set_developer_mode(true, CommandOrigin::Mcp)
+        .unwrap_err();
+    assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+    bench
+        .engine
+        .plugin_set_developer_mode(true, manual())
+        .unwrap();
+    assert!(bench.engine.get_settings().plugins.developer_mode);
+    let info = bench.install_with(id, "Helper", &["helper"], more).unwrap();
+    assert!(info.helper_run.is_some(), "it runs: {info:?}");
+
+    // Developer mode off: a helper from a file stops.
+    bench
+        .engine
+        .plugin_set_developer_mode(false, manual())
+        .unwrap();
+    let info = bench
+        .engine
+        .plugin_list()
+        .into_iter()
+        .find(|p| p.manifest.id == id)
+        .unwrap();
+    assert!(info.helper_run.is_none(), "{info:?}");
+
+    // What it kept goes with it.
+    let data = bench.dir.path().join("data").join("plugin-data").join(id);
+    bench
+        .engine
+        .plugin_set_developer_mode(true, manual())
+        .unwrap();
+    assert!(data.exists());
+    bench.engine.plugin_uninstall(id, manual()).unwrap();
+    assert!(!data.exists());
+
+    // The manifest and the file agree.
+    for (permissions, more) in [
+        (vec!["helper"], json!({})),
+        (vec![], json!({ "helper": { "command": "sh" } })),
+        (
+            vec!["helper"],
+            json!({ "helper": { "command": "bin/run" }, "files": { "run.sh": "eA==" } }),
+        ),
+        (vec![], json!({ "files": { "run.sh": "eA==" } })),
+    ] {
+        let e = bench
+            .install_with("com.tests.badhelper", "Bad", &permissions, more)
+            .unwrap_err();
+        assert!(e.is(ErrorCode::InvalidArgument), "{e}");
+    }
+    bench.engine.shutdown().await;
+}
+
+/// The finder of a plugin: a helper program that answers Vision. Its first answer comes too
+/// late (refused), then it finds a part. Needs `python3`.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plugins_finder_answers_vision_and_a_late_answer_is_refused() {
+    if std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("no python3 here: skipped");
+        return;
+    }
+    const FINDER: &str = r#"
+import json, os, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlparse
+port = int(sys.argv[sys.argv.index("--port") + 1])
+slow = os.path.join(os.environ["DELTAX_PLUGIN_DATA"], "slow")
+class H(BaseHTTPRequestHandler):
+    def answer(self, value):
+        body = json.dumps(value).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        self.answer({"name": "Test finder", "classes": {"0": "part"}})
+    def do_POST(self):
+        q = parse_qs(urlparse(self.path).query)
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if os.path.exists(slow):
+            os.remove(slow)
+            time.sleep(2)
+        w, h = int(q["width"][0]), int(q["height"][0])
+        self.answer({"objects": [{"class": 0, "box": [w * 0.45, h * 0.45, w * 0.55, h * 0.55], "confidence": 0.9}]})
+    def log_message(self, *a):
+        pass
+HTTPServer(("127.0.0.1", port), H).serve_forever()
+"#;
+    let bench = Bench::new().await;
+    bench.engine.start_demo(None, manual()).await.unwrap();
+    bench
+        .engine
+        .plugin_set_developer_mode(true, manual())
+        .unwrap();
+    let id = "com.tests.finder";
+    bench
+        .install_with(
+            id,
+            "Finder",
+            &["helper"],
+            json!({
+                "helper": { "command": "python3", "args": ["finder.py", "--port", "{port}"], "finder": true },
+                "files": { "finder.py": base64::engine::general_purpose::STANDARD.encode(FINDER) },
+            }),
+        )
+        .unwrap();
+
+    let mut job = bench.engine.vision_practice(false, manual()).unwrap();
+    job.parts.truncate(1);
+    job.parts[0].finder = Finder::External { class: 0 };
+    job.detector = Some(Detector::External(ExternalDetector {
+        plugin: Some(id.into()),
+        timeout_ms: 1000,
+        ..Default::default()
+    }));
+    let job = bench.engine.vision_save_job(job, manual()).unwrap();
+    let options = || FrameOptions {
+        detect: true,
+        image: false,
+        max_width: None,
+    };
+
+    // Until the helper answers.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let frame = loop {
+        match bench.engine.vision_frame(&job.id, options()).await {
+            Ok(frame) if frame.problem.is_none() => break frame,
+            other => {
+                assert!(tokio::time::Instant::now() < deadline, "{other:?}");
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    };
+    assert_eq!(frame.found.len(), 1, "{:?}", frame.found);
+    assert!(frame.found[0].x.is_some(), "in robot mm");
+
+    // A late answer is refused, as from any detector.
+    let data = bench.dir.path().join("data").join("plugin-data").join(id);
+    std::fs::write(data.join("slow"), "").unwrap();
+    let late = bench.engine.vision_frame(&job.id, options()).await;
+    let late_refused = match &late {
+        Err(e) => e.is(ErrorCode::Timeout),
+        Ok(frame) => frame.found.is_empty() && frame.problem.is_some(),
+    };
+    assert!(late_refused, "{late:?}");
+    bench.engine.shutdown().await;
+}

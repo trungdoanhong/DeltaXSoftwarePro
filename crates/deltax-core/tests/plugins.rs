@@ -52,8 +52,8 @@ impl Bench {
             .unwrap()
     }
 
-    fn call(&self, id: &str, method: &str, params: Value) -> Result<Value> {
-        self.engine.plugin_call(id, method, params, manual())
+    async fn call(&self, id: &str, method: &str, params: Value) -> Result<Value> {
+        self.engine.plugin_call(id, method, params, manual()).await
     }
 }
 
@@ -78,6 +78,7 @@ async fn a_plugin_gets_only_what_it_was_given() {
     bench.install("com.tests.reader", &["project.read"]);
     let view = bench
         .call("com.tests.reader", "project.info", Value::Null)
+        .await
         .unwrap();
     let robots = view["robots"].as_array().unwrap();
     assert_eq!(robots.len(), 1);
@@ -100,11 +101,15 @@ async fn a_plugin_gets_only_what_it_was_given() {
         ),
         ("programs.save", json!({ "name": "Pen", "source": "G28" })),
     ] {
-        let e = bench.call("com.tests.reader", method, params).unwrap_err();
+        let e = bench
+            .call("com.tests.reader", method, params)
+            .await
+            .unwrap_err();
         assert!(e.is(ErrorCode::PermissionDenied), "{method}: {e}");
     }
     let e = bench
         .call("com.tests.reader", "devices.move", json!({}))
+        .await
         .unwrap_err();
     assert!(e.is(ErrorCode::Unsupported), "{e}");
 
@@ -122,6 +127,7 @@ async fn a_plugin_gets_only_what_it_was_given() {
                 Value::Null,
                 origin.clone(),
             )
+            .await
             .unwrap_err();
         assert!(e.is(ErrorCode::PermissionDenied), "{origin:?}: {e}");
         assert!(bench
@@ -137,11 +143,13 @@ async fn a_plugin_gets_only_what_it_was_given() {
         .unwrap();
     assert!(bench
         .call("com.tests.reader", "project.info", Value::Null)
+        .await
         .unwrap_err()
         .is(ErrorCode::PermissionDenied));
     assert!(bench.engine.plugin_page("com.tests.reader").is_err());
     assert!(bench
         .call("com.tests.unknown", "project.info", Value::Null)
+        .await
         .unwrap_err()
         .is(ErrorCode::NotFound));
 }
@@ -156,6 +164,7 @@ async fn points_stay_in_the_namespace() {
             "points.save",
             json!({ "name": "PenPaperA", "x": 1, "y": 2, "z": -3 }),
         )
+        .await
         .unwrap();
     let saved = bench.engine.get_var("PenPaperA").unwrap();
     assert_eq!(
@@ -174,6 +183,7 @@ async fn points_stay_in_the_namespace() {
                 "points.save",
                 json!({ "name": name, "x": 0, "y": 0, "z": 0 }),
             )
+            .await
             .unwrap_err();
         assert!(e.is(ErrorCode::InvalidArgument), "{name}: {e}");
     }
@@ -192,6 +202,7 @@ async fn a_plugin_replaces_only_its_own_programs() {
             "programs.save",
             json!({ "name": "Pen drawing", "source": "G28\n", "device": robot.config.id }),
         )
+        .await
         .unwrap();
     let id = made["id"].as_str().unwrap().to_string();
     assert_eq!(made["defaultDevice"], json!(robot.config.id));
@@ -211,6 +222,7 @@ async fn a_plugin_replaces_only_its_own_programs() {
             "programs.save",
             json!({ "name": "pen DRAWING", "source": "G28\nG01 Z-300\n" }),
         )
+        .await
         .unwrap();
     assert_eq!(bench.engine.list_programs().len(), 1);
     assert!(bench
@@ -227,6 +239,7 @@ async fn a_plugin_replaces_only_its_own_programs() {
             "programs.save",
             json!({ "name": "Pen drawing", "source": "G28" }),
         )
+        .await
         .unwrap_err();
     assert!(e.is(ErrorCode::Conflict), "{e}");
     bench
@@ -239,6 +252,7 @@ async fn a_plugin_replaces_only_its_own_programs() {
             "programs.save",
             json!({ "name": "Mine", "source": "G28" }),
         )
+        .await
         .unwrap_err();
     assert!(e.is(ErrorCode::Conflict), "{e}");
 
@@ -259,6 +273,7 @@ async fn a_plugin_replaces_only_its_own_programs() {
             "programs.save",
             json!({ "name": "Pen drawing", "source": "G28" }),
         )
+        .await
         .unwrap_err();
     assert!(e.is(ErrorCode::Conflict), "{e}");
 
@@ -269,6 +284,7 @@ async fn a_plugin_replaces_only_its_own_programs() {
             "programs.save",
             json!({ "name": "New", "source": "G28", "device": "robot9" }),
         )
+        .await
         .unwrap_err();
     assert!(e.is(ErrorCode::NotFound), "{e}");
 }
@@ -280,16 +296,19 @@ async fn a_plugin_keeps_its_settings_in_the_project() {
     assert_eq!(
         bench
             .call("com.tests.pen", "storage.get", Value::Null)
+            .await
             .unwrap(),
         Value::Null
     );
     let value = json!({ "paper": "A4", "pens": ["black", "red"] });
     bench
         .call("com.tests.pen", "storage.set", json!({ "value": value }))
+        .await
         .unwrap();
     assert_eq!(
         bench
             .call("com.tests.pen", "storage.get", Value::Null)
+            .await
             .unwrap(),
         value
     );
@@ -300,6 +319,7 @@ async fn a_plugin_keeps_its_settings_in_the_project() {
     let big = "x".repeat(1024 * 1024 + 1);
     assert!(bench
         .call("com.tests.pen", "storage.set", json!({ "value": big }))
+        .await
         .unwrap_err()
         .is(ErrorCode::InvalidArgument));
 

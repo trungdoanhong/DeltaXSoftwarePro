@@ -222,6 +222,9 @@ pub struct TriggerCursor {
     seq: Option<u64>,
 }
 
+/// How far the project's robots reach from their base (mm), when the engine knows it.
+pub type ReachFn = Arc<dyn Fn() -> Option<f64> + Send + Sync>;
+
 pub struct VisionService {
     inner: Mutex<Inner>,
     scene: Scene,
@@ -263,6 +266,12 @@ pub struct VisionService {
     external: external::Detectors,
     /// The detectors the app starts itself (`detector.start`), once allowed on this computer.
     launcher: crate::launch::Launcher,
+    /// The finders of installed plugins (set by the engine): plugin id → the port its helper
+    /// answers at, when it runs.
+    plugin_finders: Mutex<HashMap<String, u16>>,
+    /// How far the project's robots reach from their base (mm), asked when a plugin's finder
+    /// answers: a part further away is left out.
+    plugin_reach: Mutex<Option<ReachFn>>,
     /// Only cameras the app draws or reads from a file, no external detector: the service of
     /// a dry run, which must not take a real camera from the app or start a program.
     practice_only: std::sync::atomic::AtomicBool,
@@ -304,6 +313,8 @@ impl VisionService {
             virtual_cameras: Mutex::new(Vec::new()),
             external: external::Detectors::new(),
             launcher: crate::launch::Launcher::new(),
+            plugin_finders: Mutex::new(HashMap::new()),
+            plugin_reach: Mutex::new(None),
             practice_only: std::sync::atomic::AtomicBool::new(false),
             #[cfg(feature = "camera")]
             cameras: crate::camera::Cameras::default(),
@@ -503,6 +514,17 @@ impl VisionService {
         self.launch_detectors();
     }
 
+    /// Where the finders of installed plugins answer now (plugin id → port); a plugin whose
+    /// helper does not run is left out.
+    pub fn set_plugin_finders(&self, finders: HashMap<String, u16>) {
+        *self.plugin_finders.lock() = finders;
+    }
+
+    /// How the engine tells how far the robots reach, for the answers of plugins' finders.
+    pub fn set_plugin_reach(&self, reach: ReachFn) {
+        *self.plugin_reach.lock() = Some(reach);
+    }
+
     /// Keep the operator's approvals of detector commands in `file` (in the app's data
     /// folder, never in a project).
     pub fn use_detector_approvals(&self, file: PathBuf) {
@@ -530,6 +552,18 @@ impl VisionService {
                 let Some(Detector::External(detector)) = &job.detector else {
                     return None;
                 };
+                if let Some(plugin) = &detector.plugin {
+                    let port = self.plugin_finders.lock().get(plugin).copied();
+                    return Some(external::Job {
+                        id: job.id.clone(),
+                        name: job.name.clone(),
+                        url: port.map(|port| crate::http::Url {
+                            host: "127.0.0.1".into(),
+                            port,
+                            base: String::new(),
+                        }),
+                    });
+                }
                 let url = match detector.url.as_deref() {
                     Some(url) => crate::http::Url::parse(url).ok(),
                     None if detector.start.is_some() => {
@@ -664,6 +698,24 @@ impl VisionService {
             .unwrap_or_default();
         std::fs::write(folder.join(&name), picture.jpeg)?;
         Ok(format!("{DETECTOR_FOLDER}/{SAMPLE_FOLDER}/{name}"))
+    }
+
+    /// A new picture of `job`'s search area as its finder sees it, as a JPEG: the job, its
+    /// width and height.
+    pub fn search_picture(
+        &self,
+        job: &str,
+        tool: Option<[f64; 2]>,
+    ) -> Result<(VisionJob, u32, u32, Vec<u8>)> {
+        let (job, _, shot) = self.shoot(job, tool)?;
+        let window = detect::Window::of(
+            &shot.frame,
+            job.region.as_ref(),
+            detect::job_scale(&shot.frame, &job),
+        );
+        let picture = shot.frame.crop(window.x0, window.y0, window.x1, window.y1);
+        let jpeg = picture.to_jpeg(92)?;
+        Ok((job, picture.width, picture.height, jpeg))
     }
 
     /// Stop every detector the app started (the app quits).
@@ -2996,7 +3048,18 @@ impl VisionService {
             }
         };
         sort_kinds(&shot.frame, job, &mut found);
-        Ok((in_robot_mm(found, fit), ignored))
+        let mut found = in_robot_mm(found, fit);
+        let mut ignored = ignored;
+        if let Some(Detector::External(ExternalDetector {
+            plugin: Some(_), ..
+        })) = &job.detector
+        {
+            let reach = self.plugin_reach.lock().clone().and_then(|reach| reach());
+            if let Some(reach) = reach {
+                out_of_reach(job, &mut found, &mut ignored, reach);
+            }
+        }
+        Ok((found, ignored))
     }
 
     /// Send the picture of the job's region to its external detector and read its answer.
@@ -3044,6 +3107,19 @@ impl VisionService {
         if error.code != ErrorCode::NotConnected {
             return error;
         }
+        if let Some(Detector::External(ExternalDetector {
+            plugin: Some(plugin),
+            ..
+        })) = &job.detector
+        {
+            if !self.plugin_finders.lock().contains_key(plugin) {
+                error.message = format!(
+                    "{} The finder of plugin {plugin} does not run: it is not installed, it is off, or its helper program could not start (Plugins panel).",
+                    error.message
+                );
+            }
+            return error;
+        }
         let Some(run) = self.launcher.runs().into_iter().find(|r| r.job == job.id) else {
             return error;
         };
@@ -3070,6 +3146,44 @@ impl VisionService {
         error.message = format!("{} {hint}", error.message);
         error
     }
+}
+
+/// Move the parts that lie further than `reach` from the robot's base (robot mm) to the left
+/// out objects. Parts without robot coordinates (no calibration) stay.
+fn out_of_reach(
+    job: &VisionJob,
+    found: &mut Vec<FoundPart>,
+    ignored: &mut Vec<IgnoredObject>,
+    reach: f64,
+) {
+    found.retain(|part| {
+        let (Some(x), Some(y)) = (part.x, part.y) else {
+            return true;
+        };
+        if x.hypot(y) <= reach {
+            return true;
+        }
+        ignored.push(IgnoredObject {
+            class: job
+                .parts
+                .iter()
+                .find(|p| p.id == part.part)
+                .and_then(|p| match p.finder {
+                    Finder::External { class } => Some(class),
+                    _ => None,
+                })
+                .unwrap_or(-1),
+            label: Some(part.name.clone()),
+            confidence: part.confidence,
+            u: part.u,
+            v: part.v,
+            width: part.width,
+            length: part.length,
+            angle: part.angle,
+            why: IgnoredWhy::OutOfReach,
+        });
+        false
+    });
 }
 
 /// What an external detector is sent for `frame`: the job's search area, scaled down to the
@@ -3436,6 +3550,37 @@ fn same_robot(a: &Calibration, b: &Calibration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugins_finder_loses_the_parts_no_robot_reaches() {
+        let job = VisionJob {
+            parts: vec![VisionPart {
+                id: 1,
+                name: "Disc".into(),
+                finder: Finder::External { class: 3 },
+                ..VisionPart::default()
+            }],
+            ..VisionJob::default()
+        };
+        let part = |x: f64, y: f64| FoundPart {
+            part: 1,
+            name: "Disc".into(),
+            x: Some(x),
+            y: Some(y),
+            ..FoundPart::default()
+        };
+        let mut found = vec![part(100.0, 50.0), part(300.0, 300.0), part(0.0, -199.0)];
+        let mut ignored = Vec::new();
+        out_of_reach(&job, &mut found, &mut ignored, 200.0);
+        assert_eq!(found.len(), 2);
+        assert_eq!(ignored.len(), 1);
+        assert_eq!(ignored[0].why, IgnoredWhy::OutOfReach);
+        assert_eq!(ignored[0].class, 3);
+        // Not in robot mm (no calibration): kept, nothing to compare.
+        let mut found = vec![FoundPart::default()];
+        out_of_reach(&job, &mut found, &mut ignored, 200.0);
+        assert_eq!(found.len(), 1);
+    }
 
     #[test]
     fn a_trigger_needs_a_camera_that_can_follow_it() {

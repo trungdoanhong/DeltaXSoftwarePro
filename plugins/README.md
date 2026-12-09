@@ -1,10 +1,14 @@
 # Plugins for Delta X Software Pro
 
-A plugin adds a tool to the app: a page with its own controls that reads the project and
-writes taught points and programs, which the user then reads and runs. It never moves a
-device. **Delta X Art** (`art/`) is the first one and **Delta X Touch** (`touch/`,
-[below](#delta-x-touch)) the second. Plugins reach users as a file or through the plugin
-store ([The store](#the-store)).
+A plugin adds a tool to the app: a page with its own controls. Most read the project and
+write taught points and programs, which the user then reads and runs. A plugin may also be
+given more, in three steps the user sees before installing ([Trust](#trust)): data (camera
+pictures, the journal, devices, variables, files, the network), control of the cell (only
+while the person at the computer turns on its switch), and a helper program outside the
+frame. **Delta X Art** (`art/`), **Delta X Touch** (`touch/`, [below](#delta-x-touch)),
+**Delta X Label** (`labeler/`) and **Delta X YOLO Finder** (`yolo-finder/`,
+[below](#delta-x-label-and-delta-x-yolo-finder)) are made here. Plugins reach users as a file
+or through the plugin store ([The store](#the-store)).
 
 ## The file
 
@@ -21,7 +25,8 @@ A plugin is one `.dxplugin` file, JSON:
 
 `icon` is optional: an SVG text or a `data:image/png;base64,…` URL, at most 256 KB. `page`
 is one HTML document with everything inside it: the page cannot load anything from
-anywhere. The whole file is at most 20 MB.
+anywhere. `files` (path → base64) are the files of a helper program, and only a plugin with
+one carries them (at most 500). The whole file is at most 20 MB, or 256 MB with a helper.
 
 The manifest:
 
@@ -29,12 +34,36 @@ The manifest:
 |---|---|
 | `id` | Lowercase words with dots, like `com.example.engrave`; at most 64 characters. Installing a file with the same id replaces the plugin. |
 | `version` | `1.2.3`. |
-| `sdk` | `1`. An app older than the SDK a plugin needs refuses it. |
+| `sdk` | `1` or `2` (the calls of stages 24 to 26). An app older than the SDK a plugin needs refuses it. |
 | `name`, `description` | By language: `{ "en": "…", "vi": "…" }`. `en` is required. |
 | `author` | Who made it. |
 | `homepage`, `license` | Optional. A homepage is an `https://` address. |
 | `namespace` | A capital letter, then 1 to 15 letters or digits, like `Art`. The plugin's taught points begin with it. |
 | `permissions` | What it may do, from the list below. The app shows it before installing. |
+| `network` | With `network`: the addresses it may reach, as origins (`https://host`, `http://192.168.1.20:8000`, no path), at most 20. Shown at install; an update that adds one says so. |
+| `panel` | Optional `{ "place": "center" \| "right" \| "bottom" }`: it is listed under **+ Add panel** and opens there. |
+| `helper` | With `helper`: `{ "command", "args", "finder" }`, the program the app runs ([Helper programs](#helper-programs)). |
+
+## Trust
+
+What a plugin may do comes in three steps, each shown and warned about before it is
+installed, and again when an update asks for more:
+
+1. **Data**: `camera.read`, `journal.read`, `devices.read`, `variables.read`,
+   `variables.write`, `files`, `files.pick`, `network`. Reads and keeps data, moves nothing.
+   A plugin that asks for `camera.read` and `network` gets a warning: pictures of the parts
+   can leave the computer.
+2. **Control**: `devices.control`. Runs programs, homes, jogs, moves, sets outputs and belts,
+   always through the engine and its checks (homed, reach, Auto, faults). Each plugin has a
+   switch *Allow this plugin to control* in the Plugins panel that only someone at the
+   computer turns on, and it is off each time the app starts. It works only while the cell is
+   in Manual, never through the remote door, AI clients or programs; the top bar names the
+   plugin while its switch is on, and the production journal names it with every command (and
+   every refusal). Esc and Stop win as everywhere. No call resets a fault or changes safety,
+   AI control, passwords or the updater.
+3. **Helper**: `helper`. A program the app runs outside the frame, with the computer's full
+   rights. From a file only in **developer mode** (Plugins panel, off by default), behind a
+   warning; the store lists one only after a review of that exact file.
 
 ## What a page may ask
 
@@ -53,6 +82,25 @@ devices. It talks to the app with messages; `sdk/index.ts` wraps them.
 | `stop()` | – | STOP everything, as the app's button. The SDK sends it for Esc. |
 | `context()`, `onContext(fn)` | – | The app's language, light or dark, and its colours (also set as CSS variables `--dx-bg`, `--dx-text`, `--dx-accent`…). |
 | `onProjectChange(fn)` | – | The project changed: a robot added, connected or homed, a point taught. Call `project()` again. |
+
+### Data, control and helper calls (SDK 2)
+
+| Call (SDK) | Needs | |
+|---|---|---|
+| `visionJobs()` | `camera.read` | The vision jobs: id, name, camera, how they find parts. |
+| `picture(job)` | `camera.read` | A fresh picture of a job's search area: JPEG (base64), its size. |
+| `journalPicture(path)` | `camera.read` | The picture the journal kept of a failed part. |
+| `journal(from?, to?)` | `journal.read` | The production report of a period (default the last 24 h). |
+| `devices()`, `deviceLog({ afterSeq, device, limit })` | `devices.read` | The devices with their state, position and inputs; what was sent and received. |
+| `variables.list(prefix?)`, `variables.get(name)` | `variables.read` | |
+| `variables.set(name, value, persistent?)` | `variables.write` | `value` as the app writes it: `{ "type": "number", "value": 3 }`. Not a name that begins with another plugin's namespace. |
+| `files.list/read/write/delete(path)` | `files` | Its own folder of the project, `<project>/plugins/<id>/`: paths like `a/b.txt` (no `..`, no leading `/` or `.`). At most 12 MB a call (`append` for more), 20 GB in all. |
+| `files.open(ext)`, `files.save(name, body)` | `files.pick` | The system's dialog: the user picks; the page never names a path. |
+| `files.export(from?)` | `files.pick`, `files` | Copies a folder of its own to a folder the user picks. |
+| `fetch(url, options)` | `network` | Only the manifest's addresses, compared as origins. No redirects followed, no cookies. `file` sends a file of its folder, `saveTo` writes the answer there (up to 2 GB); otherwise at most 12 MB. |
+| `controlState()` | `devices.control` | Whether its switch is on, and the cell's mode. |
+| `act(device, action)`, `run(program)`, `stopProgram(program)` | `devices.control` | One action of a device (as the app's buttons), a program of the project. Refused (`controlDisabled`) while the switch is off, `cellAuto` while a program runs. |
+| `helperState()`, `helper(path, options)` | `helper` | How its helper runs; an HTTP call to it. |
 
 Every call returns a promise; a refusal is an `AppError` with a `code` (`permissionDenied`,
 `invalidArgument`, `conflict`…) and a message. Plugins are used only by the person at the
@@ -89,6 +137,35 @@ the build of `devhost/` as it is now, and its example writes programs the app's 
 check accepts. Its `GSCRIPT.md` is the app's reference
 (`UPDATE_FIXTURES=1 cargo test -p deltax-core --test plugin_starter` writes it again).
 Change the SDK in `starter/sdk/index.ts`; `sdk/index.ts` here re-exports it.
+
+## Helper programs
+
+A plugin with `helper` carries its program's files (`helper/` of its folder; the kit packs
+them). The app writes them to its own folder, runs `command` with `args` in that folder
+(`{port}` becomes a free port, also given as `DELTAX_DETECTOR_PORT`), restarts it a few
+times if it ends, and stops it when the plugin is turned off or removed, when developer
+mode is turned off (for one from a file) and when the app ends. `DELTAX_PLUGIN_DATA` names a
+folder kept when the plugin is updated and removed with it. With `"finder": true` it is a
+finder for Vision: it speaks the Delta X Detector API (`GET /info`, `POST /detect`, see
+`examples/detectors`), a vision job chooses it in its Parts step, and the app drops answers
+that come too late and parts that no robot of the project reaches.
+
+## Delta X Label and Delta X YOLO Finder
+
+`labeler/` (data): pictures of a vision job's search area, boxed and named on the page, kept
+in the plugin's folder; it writes a YOLO dataset (`images/train`, `labels/train`,
+`data.yaml`), exports it to a folder the user picks, or sends it to a training computer at
+`http://127.0.0.1:8855`, where `labeler/trainer/trainer.py` trains a model with Ultralytics
+and gives back `best.pt` (forward the port to train on another computer).
+
+`yolo-finder/` (helper): its helper `finder.py` runs a YOLO model as a finder for Vision; the
+page loads a `best.pt` into it and tries it on a camera picture. It needs a Python with
+Ultralytics: `python3 -m venv ~/.deltax/yolo && ~/.deltax/yolo/bin/pip install ultralytics`
+(or `DELTAX_YOLO_PYTHON`).
+
+`crates/deltax-core/tests/plugin_yolo.rs` (ignored by default; it trains) goes the whole way
+on the practice belt: pictures through the labeler's calls, boxes, the trainer through the
+labeler's network address, the model into the finder's helper, and Vision finding the parts.
 
 ## Delta X Touch
 
@@ -139,14 +216,19 @@ the user installs it, seeing any new permission first.
 1. Build the file (`npm run plugins`) and try it from a file in the app.
 2. Open a pull request that adds it as `store/plugins/<id>-<version>.dxplugin` and adds its id
    to `store/store.json` with `"tier": "reviewed"`. Say what it does and how you tried it.
-3. A reviewer reads the page's code and checks:
+3. A reviewer reads the page's code (and a helper program's, all of it) and checks:
    - it asks only for the permissions it uses, and its namespace and program names are its own;
    - the programs it writes are readable GScript, start safe (the simulator check of the
      templates, no motion before the user's own points) and stay inside the robot's reach;
    - it does what its description says, in English and Vietnamese if it has both;
    - it loads nothing from anywhere (the frame would refuse it anyway) and hides no code
      (no packed or encoded scripts the reviewer cannot read).
-4. The reviewer runs `npm run store`, signs the list and merges.
+   - a plugin that asks for the network names who runs those addresses and what is sent; one
+     with control says what it moves and when;
+   - a helper program does only what the page says, and its files hide nothing.
+4. For a plugin with a helper program, the reviewer writes the file's SHA-256 in
+   `store/store.json` as `"helperReviewed"`: `npm run store` refuses a helper whose file
+   was not the one reviewed. Then `npm run store`, sign the list and merge.
 
 A new version is the same: add the new file (keep the old one), run `npm run store`, sign.
 

@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { IconDownload, IconSettings } from "@tabler/icons-react";
 import { api } from "../../api";
-import type { ErrorCode, ProductionFault, ProductionReport, ProductionRun, ProductionTable, ProductionTotal } from "../../api/types";
+import type { ErrorCode, PluginCommand, ProductionFault, ProductionReport, ProductionRun, ProductionTable, ProductionTotal } from "../../api/types";
 import { errorText } from "../../components/format";
 import {
   countText,
@@ -68,7 +68,7 @@ export function ProductionPanel(_props: PanelProps) {
     }
   };
 
-  const nothing = report.runs.length === 0 && report.faults.length === 0;
+  const nothing = report.runs.length === 0 && report.faults.length === 0 && !report.pluginCommands?.length;
   return (
     <div className="prod">
       <div className="prod-bar">
@@ -117,6 +117,11 @@ export function ProductionPanel(_props: PanelProps) {
               <Faults faults={report.faults} report={report} period={period} now={now} />
             )}
           </Section>
+          {report.pluginCommands && report.pluginCommands.length > 0 && (
+            <Section title={t("production.plugins", { n: report.pluginCommands.length })}>
+              <PluginCommands commands={report.pluginCommands} period={period} />
+            </Section>
+          )}
           {report.truncated && <p className="prod-hint">{t("production.truncated")}</p>}
           <Section title={t("production.find.title")}>
             <FindCode period={period} />
@@ -260,6 +265,36 @@ function Runs({ runs, period, now }: { runs: ProductionRun[]; period: Period; no
               </tr>
             );
           })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** What the plugins allowed to control the cell did, newest first. */
+function PluginCommands({ commands, period }: { commands: PluginCommand[]; period: Period }) {
+  const t = useT();
+  return (
+    <div className="prod-scroll">
+      <table className="prod-table">
+        <thead>
+          <tr>
+            <th>{t("production.col.time")}</th>
+            <th>{t("production.col.plugin")}</th>
+            <th>{t("production.col.command")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {commands.map((c, i) => (
+            <tr key={`${c.at}-${i}`}>
+              <td className="mono">{when(c.at, period)}</td>
+              <td>{c.name}</td>
+              <td>
+                <div className="mono">{c.what}</div>
+                {c.error && <div className="prod-message bad">{t("production.plugin.refused", { error: c.error })}</div>}
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
