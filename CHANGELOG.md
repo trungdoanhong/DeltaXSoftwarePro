@@ -53,8 +53,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   speed here, and the model next to Vision's own finder on a live picture), and **Use** a
   version as the finder of a vision job (one part per class, versions v1, v2… kept with the
   project, roll back). Pictures Vision was not sure about wait to be labelled for the next
-  version. Training needs Python with Ultralytics: the page installs it after asking. Tried
-  in the plugin stand-in and end to end on the practice belt; not on a real camera.
+  version. Training needs Python with Ultralytics: the page installs it after asking. It is
+  in the plugin store (Plugins panel → Store). Tried in the plugin stand-in and end to end on
+  the practice belt; not on a real camera.
 - **Delta X Learn: train on another computer.** **Save a training package…** puts the
   pictures, labels and training settings in one `.dxlearn` file; **Open a training
   package…** in Delta X Learn on the computer with the graphics card loads it (after asking

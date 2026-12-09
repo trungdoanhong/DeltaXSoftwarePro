@@ -2,7 +2,11 @@
   "plugins": {
     "com.deltaxrobot.art": { "tier": "official" },
     "com.deltaxrobot.touch": { "tier": "official" },
-    "com.deltaxrobot.print": { "tier": "official" }
+    "com.deltaxrobot.print": { "tier": "official" },
+    "com.deltaxrobot.learn": {
+      "tier": "official",
+      "helperReviewed": "77973d1690049155d295657515df2b8accc61d73b27c2733f0610161623d29b1"
+    }
   },
   "withdrawn": []
 }

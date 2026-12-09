@@ -1,6 +1,6 @@
 {
   "format": "dxstore/1",
-  "sequence": 3,
+  "sequence": 4,
   "updated": "2026-12-09",
   "plugins": [
     {
@@ -32,6 +32,49 @@
         ]
       },
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#fff7ed\"/><g fill=\"none\" stroke-linecap=\"round\" stroke-width=\"2.2\"><path d=\"M12 44c6-14 14-22 22-22s10 8 4 14-16 4-14-4 12-12 22-6\" stroke=\"#1f2937\"/><path d=\"M14 50c10 2 26 2 38-4\" stroke=\"#dc2626\"/></g><path d=\"M44 10l8 8-14 14-9 2 2-9z\" fill=\"#2563eb\"/><path d=\"M31 25l8 8\" stroke=\"#fff7ed\" stroke-width=\"1.6\"/></svg>"
+    },
+    {
+      "tier": "official",
+      "file": "plugins/com.deltaxrobot.learn-0.1.0.dxplugin",
+      "sha256": "77973d1690049155d295657515df2b8accc61d73b27c2733f0610161623d29b1",
+      "size": 161162,
+      "published": "2026-12-09",
+      "manifest": {
+        "id": "com.deltaxrobot.learn",
+        "version": "0.1.0",
+        "sdk": 2,
+        "name": {
+          "en": "Delta X Learn",
+          "vi": "Delta X Learn"
+        },
+        "description": {
+          "en": "Teach Vision your own parts with a YOLO model, in one page: take pictures with a vision job's camera, box and name the parts (Vision and the model propose boxes), train here or, by file, on another computer, test the model on pictures kept apart, and use it to find the parts of a vision job. Turned boxes give the angle to pick at. Pictures Vision was unsure of come back for the next version.",
+          "vi": "Dạy Vision nhận ra chi tiết của bạn bằng mô hình YOLO, trong một trang: chụp ảnh bằng camera của một job vision, khoanh và đặt tên chi tiết (Vision và mô hình gợi ý khung), huấn luyện ở máy này hoặc, qua file, ở máy khác, kiểm tra mô hình trên ảnh để riêng, rồi dùng nó để tìm chi tiết cho một job vision. Hộp xoay cho biết góc để gắp. Ảnh Vision không chắc được đưa về để duyệt cho phiên bản sau."
+        },
+        "author": "Delta X Robotics",
+        "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+        "license": "Apache-2.0",
+        "namespace": "Learn",
+        "permissions": [
+          "camera.read",
+          "files",
+          "files.pick",
+          "helper"
+        ],
+        "helper": {
+          "command": "python3",
+          "args": [
+            "learn.py",
+            "--port",
+            "{port}"
+          ],
+          "finder": true
+        },
+        "panel": {
+          "place": "center"
+        }
+      },
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\"><rect width=\"48\" height=\"48\" rx=\"10\" fill=\"#4338ca\"/><rect x=\"8\" y=\"11\" width=\"18\" height=\"13\" rx=\"2\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3\"/><rect x=\"21\" y=\"21\" width=\"16\" height=\"12\" rx=\"2\" fill=\"none\" stroke=\"#fde68a\" stroke-width=\"3\" transform=\"rotate(-20 29 27)\"/><path d=\"M12 37h24\" stroke=\"#a5b4fc\" stroke-width=\"3\" stroke-linecap=\"round\"/><circle cx=\"36\" cy=\"37\" r=\"3\" fill=\"#fde68a\"/></svg>"
     },
     {
       "tier": "official",
