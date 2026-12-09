@@ -33,6 +33,10 @@ export const production: Dicts = {
     "production.runs.none": "No run in this period.",
     "production.faults": "Faults ({n})",
     "production.faults.none": "No fault in this period.",
+    "production.plugins": "Plugin commands ({n})",
+    "production.col.plugin": "Plugin",
+    "production.col.command": "Command",
+    "production.plugin.refused": "Refused: {error}",
     "production.truncated": "Only the newest 500 lines of each table are shown. The totals and the CSV files have everything.",
     "production.product.none": "Project programs",
     "production.col.product": "Product",
@@ -67,6 +71,7 @@ export const production: Dicts = {
     "production.door.system": "App",
     "production.door.plc": "PLC",
     "production.door.button": "Button",
+    "production.door.plugin": "Plugin",
 
     // ── export ──
     "production.export": "CSV",
@@ -160,6 +165,10 @@ export const production: Dicts = {
     "production.runs.none": "Không có lượt chạy nào trong khoảng này.",
     "production.faults": "Lỗi ({n})",
     "production.faults.none": "Không có lỗi nào trong khoảng này.",
+    "production.plugins": "Lệnh của plugin ({n})",
+    "production.col.plugin": "Plugin",
+    "production.col.command": "Lệnh",
+    "production.plugin.refused": "Bị từ chối: {error}",
     "production.truncated": "Mỗi bảng chỉ hiện 500 dòng mới nhất. Số tổng và tệp CSV có đầy đủ.",
     "production.product.none": "Chương trình của dự án",
     "production.col.product": "Sản phẩm",
@@ -193,6 +202,7 @@ export const production: Dicts = {
     "production.door.system": "Phần mềm",
     "production.door.plc": "PLC",
     "production.door.button": "Nút bấm",
+    "production.door.plugin": "Plugin",
 
     "production.export": "CSV",
     "production.export.runs": "Lưu các lượt chạy thành tệp CSV",

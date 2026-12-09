@@ -1090,6 +1090,17 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         ),
         "permissionDenied"
     );
+    // Its switch: refused, it did not ask to control. Developer mode on and off again.
+    assert_eq!(
+        shell.rejected(
+            "plugin_set_control",
+            json!({ "id": "com.tests.pen", "on": true }),
+        ),
+        "permissionDenied"
+    );
+    let settings = shell.ok("plugin_set_developer_mode", json!({ "on": true }));
+    assert_eq!(settings["plugins"]["developerMode"], true);
+    shell.ok("plugin_set_developer_mode", json!({ "on": false }));
     let off = shell.ok(
         "plugin_set_enabled",
         json!({ "id": "com.tests.pen", "enabled": false }),

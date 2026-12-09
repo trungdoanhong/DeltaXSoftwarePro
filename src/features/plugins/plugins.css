@@ -208,3 +208,68 @@
   gap: var(--gap-sm);
   padding: var(--gap-lg);
 }
+
+/* Stage 24–26: what a plugin with more rights shows. */
+.plg-perms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+}
+
+.plg-perm-strong {
+  font-weight: 600;
+}
+
+.plg-perms ul.plg-addresses {
+  margin: 2px 0 0;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.plg-control,
+.plg-helper,
+.plg-developer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  padding: var(--gap-sm) var(--gap-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.plg-control.is-on,
+.plg-developer.is-on {
+  border-color: var(--warning);
+  background: var(--warning-bg);
+}
+
+.plg-helper .row {
+  gap: var(--gap-sm);
+  align-items: center;
+  min-width: 0;
+}
+
+.plg-helper-cmd {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plg-helper-state.is-running {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
+.plg-helper-state.is-failed {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.plg-helper-out {
+  max-height: 160px;
+  margin: var(--gap-xs) 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--font-size-sm);
+}

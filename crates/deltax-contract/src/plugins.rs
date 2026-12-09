@@ -2,11 +2,19 @@
 //! plugin may ask for.
 //!
 //! A plugin is one `.dxplugin` file: a JSON object with the [`PluginManifest`], an optional
-//! icon and one self-contained web page. The app shows the page in a sealed frame (no
-//! network, no access to the app) that talks to the app only through a short list of calls,
-//! each behind a [`PluginPermission`] the user saw before installing it. A plugin never
-//! moves a device: like the other helpers it writes taught points and GScript programs the
-//! user reads and runs.
+//! icon, one self-contained web page and, for a plugin with a helper program, that program's
+//! files. The app shows the page in a sealed frame (no network of its own, no access to the
+//! app) that talks to the app only through a list of calls, each behind a
+//! [`PluginPermission`] the user saw before installing it and the core checks on every call.
+//!
+//! Three steps of trust:
+//! - **Data** (`camera.read`, `journal.read`, `devices.read`, `variables.*`, `files*`,
+//!   `network`): the plugin reads and keeps data; it moves nothing.
+//! - **Control** (`devices.control`): the plugin is a door of its own, like AI control. It
+//!   moves devices only while the person at the computer turned on its switch, which is off
+//!   again whenever the app starts, and only through the engine's commands and their checks.
+//! - **Helper** (`helper`): a program outside the sealed frame, with the computer's full
+//!   rights. From a file only in developer mode; the store lists one only after a review.
 //!
 //! The plugin store is a list of reviewed plugins kept on GitHub and signed with the store's
 //! key ([`PLUGIN_STORE_FORMAT`]). The app reads it when asked, installs from it, and turns
@@ -21,7 +29,7 @@ use std::collections::BTreeMap;
 
 /// Version of the calls a plugin page may make. A plugin written for a newer one is refused
 /// with "update the app"; the app keeps answering older ones.
-pub const PLUGIN_SDK: u32 = 1;
+pub const PLUGIN_SDK: u32 = 2;
 /// `format` of a `.dxplugin` file.
 pub const PLUGIN_FILE_FORMAT: &str = "dxplugin/1";
 /// Extension of a plugin file, without the dot.
@@ -42,13 +50,58 @@ pub enum PluginPermission {
     /// Create programs, and replace the programs it made itself.
     #[serde(rename = "programs.write")]
     ProgramsWrite,
+    /// See the pictures of the Vision jobs (the search area as the job sees it) and the
+    /// pictures of failed parts the production journal keeps. Never changes a camera.
+    #[serde(rename = "camera.read")]
+    CameraRead,
+    /// Read the production journal: runs, faults, parts.
+    #[serde(rename = "journal.read")]
+    JournalRead,
+    /// Read the devices: their state, position and inputs, and the log of what was sent
+    /// and received.
+    #[serde(rename = "devices.read")]
+    DevicesRead,
+    /// Read the project's variables.
+    #[serde(rename = "variables.read")]
+    VariablesRead,
+    /// Change the project's variables (not the taught points of other plugins).
+    #[serde(rename = "variables.write")]
+    VariablesWrite,
+    /// Keep files in a folder of its own in the project, of any size.
+    #[serde(rename = "files")]
+    Files,
+    /// Open a file, or save one, where the user picks in the system's dialog.
+    #[serde(rename = "files.pick")]
+    FilesPick,
+    /// Reach the network, only at the addresses its manifest names
+    /// ([`PluginManifest::network`]).
+    #[serde(rename = "network")]
+    Network,
+    /// Move devices: home, jog, move, outputs, belts, run and stop programs. Only while its
+    /// switch is on, the cell is in Manual, and through the engine's checks.
+    #[serde(rename = "devices.control")]
+    DevicesControl,
+    /// Run a program of its own outside the sealed frame ([`PluginManifest::helper`]): it has
+    /// the computer's full rights.
+    #[serde(rename = "helper")]
+    Helper,
 }
 
 impl PluginPermission {
-    pub const ALL: [PluginPermission; 3] = [
+    pub const ALL: [PluginPermission; 13] = [
         PluginPermission::ProjectRead,
         PluginPermission::PointsWrite,
         PluginPermission::ProgramsWrite,
+        PluginPermission::CameraRead,
+        PluginPermission::JournalRead,
+        PluginPermission::DevicesRead,
+        PluginPermission::VariablesRead,
+        PluginPermission::VariablesWrite,
+        PluginPermission::Files,
+        PluginPermission::FilesPick,
+        PluginPermission::Network,
+        PluginPermission::DevicesControl,
+        PluginPermission::Helper,
     ];
 
     /// The name used in plugin files and calls: `project.read`.
@@ -57,12 +110,76 @@ impl PluginPermission {
             PluginPermission::ProjectRead => "project.read",
             PluginPermission::PointsWrite => "points.write",
             PluginPermission::ProgramsWrite => "programs.write",
+            PluginPermission::CameraRead => "camera.read",
+            PluginPermission::JournalRead => "journal.read",
+            PluginPermission::DevicesRead => "devices.read",
+            PluginPermission::VariablesRead => "variables.read",
+            PluginPermission::VariablesWrite => "variables.write",
+            PluginPermission::Files => "files",
+            PluginPermission::FilesPick => "files.pick",
+            PluginPermission::Network => "network",
+            PluginPermission::DevicesControl => "devices.control",
+            PluginPermission::Helper => "helper",
         }
     }
 
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|p| p.as_str() == name)
     }
+
+    /// Which step of trust it belongs to.
+    pub fn level(self) -> PluginLevel {
+        match self {
+            PluginPermission::DevicesControl => PluginLevel::Control,
+            PluginPermission::Helper => PluginLevel::Helper,
+            _ => PluginLevel::Data,
+        }
+    }
+}
+
+/// The steps of trust of a plugin's permissions.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginLevel {
+    /// Reads and keeps data; moves nothing.
+    Data,
+    /// Moves devices while its switch is on.
+    Control,
+    /// Runs a program with the computer's full rights.
+    Helper,
+}
+
+/// Where a plugin's page goes when it is a panel of the workbench.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginPanelPlace {
+    #[default]
+    Center,
+    Right,
+    Bottom,
+}
+
+/// The plugin's page is offered under "+ Add panel" with the app's own panels.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPanel {
+    #[serde(default)]
+    pub place: PluginPanelPlace,
+}
+
+/// A program the app starts for a plugin, outside the sealed frame.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginHelper {
+    /// A program name looked up on the system (`python3`), or a path in the plugin's files
+    /// (`bin/driver`).
+    pub command: String,
+    /// `{port}` and `{host}` are replaced by where the app expects it to answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// It answers the Delta X Detector API: Vision jobs may use it to find their parts.
+    #[serde(default)]
+    pub finder: bool,
 }
 
 /// What a plugin says about itself.
@@ -87,6 +204,27 @@ pub struct PluginManifest {
     /// How the names of the taught points it saves begin: `Art` for `ArtPaperA`.
     pub namespace: String,
     pub permissions: Vec<PluginPermission>,
+    /// The addresses it may reach with `network`: `https://host`, `http://host:port`. Nothing
+    /// else, and only these: the list is shown before installing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub network: Vec<String>,
+    /// Its page is also a panel of the workbench.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<PluginPanel>,
+    /// A program the app starts while the plugin is on (needs `helper`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helper: Option<PluginHelper>,
+}
+
+impl PluginManifest {
+    /// The highest step of trust it asks for.
+    pub fn level(&self) -> PluginLevel {
+        self.permissions
+            .iter()
+            .map(|p| p.level())
+            .max()
+            .unwrap_or(PluginLevel::Data)
+    }
 }
 
 /// Where an installed plugin came from.
@@ -152,6 +290,20 @@ pub struct PluginInfo {
     /// Withdrawn by the store: turned off, and it stays off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawn: Option<PluginWithdrawal>,
+    /// Bytes of its helper program's files.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub helper_size: u64,
+    /// Now: the person at the computer let it control the cell (`devices.control`). Never
+    /// kept: off whenever the app starts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub control: bool,
+    /// Now: its helper program, as the app runs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helper_run: Option<crate::vision::DetectorRun>,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// A plugin file read before it is installed: what the user is asked to agree to.
@@ -170,9 +322,19 @@ pub struct PluginPreview {
     /// Permissions this file asks for that the installed version did not have (all of them
     /// for a new plugin).
     pub new_permissions: Vec<PluginPermission>,
+    /// Network addresses this file names that the installed version did not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_network: Vec<String>,
     /// For a plugin from the store: how it was reviewed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tier: Option<PluginTier>,
+    /// Bytes of its helper program's files.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub helper_size: u64,
+    /// It has a helper program and comes from a file while developer mode is off: it cannot
+    /// be installed until developer mode is on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_developer_mode: bool,
 }
 
 /// A plugin offered by the store.
@@ -228,7 +390,13 @@ mod tests {
             assert_eq!(json, format!("\"{}\"", p.as_str()));
             assert_eq!(PluginPermission::parse(p.as_str()), Some(p));
         }
-        assert_eq!(PluginPermission::parse("devices.control"), None);
+        assert_eq!(PluginPermission::parse("devices.write"), None);
+        assert_eq!(
+            PluginPermission::DevicesControl.level(),
+            PluginLevel::Control
+        );
+        assert_eq!(PluginPermission::Helper.level(), PluginLevel::Helper);
+        assert_eq!(PluginPermission::CameraRead.level(), PluginLevel::Data);
     }
 
     #[test]

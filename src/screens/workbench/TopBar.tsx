@@ -16,6 +16,7 @@ import {
   IconLayoutBoardSplit,
   IconPencil,
   IconPlayerStopFilled,
+  IconPlugConnected,
   IconPlus,
   IconRestore,
   IconSearch,
@@ -34,6 +35,8 @@ import {
 } from "../../features/project/projectActions";
 import { operatorSetupUi } from "../operator/OperatorSetupDialog";
 import { access } from "../../features/access/accessStore";
+import { localText } from "../../features/plugins/bridge";
+import { openPlugin, useInstalledPlugins } from "../../features/plugins/PluginsPanel";
 import { STOP_SHORTCUT, stopEverything, useStop } from "../../features/stop/stop";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { clockTime, modShortcut } from "../../features/ui/platform";
@@ -57,6 +60,7 @@ export function TopBar() {
       <CellChip />
       <div className="wb-top-space" />
       <AiChip />
+      <PluginControlChip />
       <AddPanelButton />
       <button type="button" className="wb-top-btn" onClick={ui.openPalette} title={t("wb.palette.hint")} aria-label={t("wb.palette.hint")}>
         <IconSearch size={15} />
@@ -261,6 +265,25 @@ function AiChip() {
   );
 }
 
+// ── plugins in control ──
+
+/** Which plugin the person at the computer let control the cell: always in sight while it may. */
+function PluginControlChip() {
+  const t = useT();
+  const lang = useApp((s) => s.settings?.language ?? "en");
+  const controlling = useInstalledPlugins().filter((p) => p.control);
+  if (controlling.length === 0) return null;
+  const names = controlling.map((p) => localText(p.manifest.name, lang));
+  const name = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
+  const title = t("plugins.control.chipHint", { name: names.join(", ") });
+  return (
+    <button type="button" className="wb-ai is-control wb-plugin-control" onClick={() => openPanel("plugins")} title={title} aria-label={title}>
+      <IconPlugConnected size={14} aria-hidden />
+      <span>{t("plugins.control.chip", { name })}</span>
+    </button>
+  );
+}
+
 // ── panels ──
 
 function AddPanelButton() {
@@ -268,6 +291,10 @@ function AddPanelButton() {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const openKinds = useDock((s) => s.openKinds);
+  const openIds = useDock((s) => s.openIds);
+  const lang = useApp((s) => s.settings?.language ?? "en");
+  // Plugins that offer a panel of the workbench.
+  const pluginPanels = useInstalledPlugins().filter((p) => p.enabled && p.manifest.panel);
   const items: MenuEntry[] = [
     ...listPanels().map<MenuEntry>((def) => {
       const Icon = def.icon;
@@ -279,6 +306,16 @@ function AddPanelButton() {
         onSelect: () => openPanel(def.id),
       };
     }),
+    ...pluginPanels.flatMap<MenuEntry>((p, i) => [
+      ...(i === 0 ? (["separator"] as const) : []),
+      {
+        id: `plugin:${p.manifest.id}`,
+        label: localText(p.manifest.name, lang),
+        icon: <IconPlugConnected size={15} stroke={1.8} />,
+        checked: openIds.includes(`plugins#${p.manifest.id}`),
+        onSelect: () => openPlugin(p, lang),
+      },
+    ]),
     "separator",
     { id: "reset", label: t("dock.reset"), icon: <IconRestore size={15} />, onSelect: resetDockLayout },
   ];

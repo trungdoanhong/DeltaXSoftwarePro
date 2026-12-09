@@ -1,18 +1,24 @@
 // Delta X Software Pro plugin SDK: the calls a plugin page makes to the app, typed.
 //
-// A plugin page runs in a sealed frame. It has no network and cannot reach the app's
-// window; it talks to the app only through `postMessage`, which this file wraps:
+// A plugin page runs in a sealed frame. It cannot reach the app's window or the network by
+// itself; it talks to the app only through `postMessage`, which this file wraps:
 //
 //   import { connect } from "../sdk";
 //   const app = connect();
 //   const project = await app.project();          // needs "project.read"
 //   await app.saveProgram({ name, source });      // needs "programs.write"
+//   const shot = await app.picture(job);          // needs "camera.read"
+//   await app.files.write("a.txt", { text });     // needs "files"
+//   await app.fetch("https://my.server/api");     // needs "network" and the address in plugin.json
+//
+// Each call needs the permission its comment names, asked for in plugin.json and shown to the
+// user before they install. A call without it fails with `permissionDenied`.
 //
 // `connect()` also keeps the page in the app's language and colours (CSS variables
 // `--dx-<token>` on <html>, and `data-theme="light|dark"`) and passes Esc on to the app as
 // STOP, as everywhere in the app.
 
-export const SDK = 1;
+export const SDK = 2;
 const DX = "plugin/1";
 
 export type Pt = [number, number];
@@ -104,6 +110,101 @@ export interface Drawing {
   reach: { outside: number; height: boolean };
 }
 
+/** A vision job, for `camera.read`. */
+export interface VisionJobInfo {
+  id: string;
+  name: string;
+  camera: string | null;
+  /** How it finds parts: the app's own colour finder, an external detector, a plugin's finder. */
+  finder: "app" | "detector" | "plugin";
+}
+
+/** The search area of a vision job as the camera sees it now (a fresh picture, rectified). */
+export interface Picture {
+  job: string;
+  name: string;
+  width: number;
+  height: number;
+  /** JPEG, base64. As an <img>: `data:image/jpeg;base64,${jpeg}`. */
+  jpeg: string;
+  at: number;
+}
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  kind: "robot" | "conveyor" | "encoder" | "slider" | "plc" | string;
+  model: string;
+  connection: string;
+  simulated: boolean;
+  /** Position, inputs, homed… as the app knows them. */
+  state: Record<string, unknown>;
+}
+
+export interface Variable {
+  name: string;
+  value: unknown;
+  persistent?: boolean;
+}
+
+export interface FileEntry {
+  name: string;
+  dir: boolean;
+  size: number;
+  modified: number | null;
+}
+
+/** Text or bytes. */
+export type Body = { text: string } | { base64: string };
+
+export interface FetchOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  headers?: Record<string, string>;
+  text?: string;
+  base64?: string;
+  /** Send this file of the plugin's folder as the body (needs "files"). */
+  file?: string;
+  /** Write the answer into this file of the plugin's folder instead of returning it (needs "files"); up to 2 GB. */
+  saveTo?: string;
+  /** "text" (default) or "base64". */
+  encoding?: "text" | "base64";
+  timeoutMs?: number;
+}
+
+export interface FetchAnswer {
+  status: number;
+  headers: Record<string, string>;
+  text?: string;
+  base64?: string;
+  /** With `saveTo`: how many bytes were written. */
+  size?: number;
+}
+
+/** One action of a device, as the app's own buttons send it (lengths mm, speeds mm/s). */
+export type DeviceAction =
+  | { type: "home" }
+  | { type: "jog"; axis: "x" | "y" | "z" | "w" | "u" | "v"; distance: number; feed: number | null }
+  | {
+      type: "moveTo";
+      target: { x?: number | null; y?: number | null; z?: number | null; w?: number | null; u?: number | null; v?: number | null };
+      relative: boolean;
+      motion: { feed?: number | null; accel?: number | null } | null;
+    }
+  | { type: "setEndEffector"; on: boolean; value: number | null }
+  | { type: "setOutput"; index: number; analog: boolean; value: number }
+  | { type: "readInputs" }
+  | { type: "queryPosition" }
+  | { type: "conveyorRun"; speed: number }
+  | { type: "conveyorMoveTo"; position: number; speed: number | null }
+  | { type: "sliderMoveTo"; position: number; speed: number | null; accel: number | null };
+
+export interface ControlState {
+  /** Whether the person at the computer turned on this plugin's switch. */
+  allowed: boolean;
+  /** `mode`: "manual" | "autoRunning" | "stopping" | "faulted" | …; `running`: program ids. */
+  cell: { mode: string; running: string[] };
+}
+
 export class AppError extends Error {
   constructor(
     readonly code: string,
@@ -137,6 +238,57 @@ export interface App {
   drawingProgram(request: DrawingRequest): Promise<Drawing>;
   /** STOP everything, as the app's STOP button. */
   stop(): void;
+
+  // ── data (stage 24) ──
+  /** "camera.read": the vision jobs. */
+  visionJobs(): Promise<VisionJobInfo[]>;
+  /** "camera.read": a fresh picture of a job's search area. */
+  picture(job: string): Promise<Picture>;
+  /** "camera.read": the picture the journal kept of a failed part (`part.picture`), as a data URL. */
+  journalPicture(path: string): Promise<string>;
+  /** "journal.read": the production report of a period (ms since 1970; default the last 24 h). */
+  journal(from?: number, to?: number): Promise<unknown>;
+  /** "devices.read". */
+  devices(): Promise<DeviceInfo[]>;
+  /** "devices.read": what was sent to and received from the devices, after `afterSeq`. */
+  deviceLog(options?: { afterSeq?: number; device?: string; limit?: number }): Promise<unknown>;
+  /** "variables.read" / "variables.write". */
+  variables: {
+    list(prefix?: string): Promise<Variable[]>;
+    get(name: string): Promise<Variable>;
+    set(name: string, value: unknown, persistent?: boolean): Promise<void>;
+  };
+  /** "files": the plugin's own folder in the project (`<project>/plugins/<id>/`). Paths like `a/b.txt`. */
+  files: {
+    list(path?: string): Promise<FileEntry[]>;
+    read(path: string, encoding?: "text" | "base64"): Promise<Body>;
+    /** At most 12 MB a call; `append` adds to the end, for larger files. */
+    write(path: string, body: Body, append?: boolean): Promise<{ size: number }>;
+    delete(path: string): Promise<void>;
+    /** "files.pick": the user picks a file to open; null when they cancel. */
+    open(extensions?: string[], encoding?: "text" | "base64"): Promise<(Body & { name: string }) | null>;
+    /** "files.pick": the user picks where to save; null when they cancel. */
+    save(name: string, body: Body): Promise<{ name: string } | null>;
+    /** "files.pick" + "files": copy a folder of the plugin's own (default all of it) to a folder the user picks. */
+    export(from?: string): Promise<{ files: number } | null>;
+  };
+  /** "network": only the addresses of plugin.json. Redirects are not followed. */
+  fetch(url: string, options?: FetchOptions): Promise<FetchAnswer>;
+
+  // ── control (stage 25) ──
+  /** "devices.control": whether the user lets this plugin control the cell now, and the cell's mode. */
+  controlState(): Promise<ControlState>;
+  /** "devices.control": one action of a device. Refused unless the switch is on and the cell is in Manual. */
+  act(device: string, action: DeviceAction): Promise<unknown>;
+  /** "devices.control": run a program of the project. */
+  run(program: string, device?: string | null): Promise<unknown>;
+  stopProgram(program: string): Promise<unknown>;
+
+  // ── helper (stage 26) ──
+  /** "helper": how the app runs the plugin's helper program. */
+  helperState(): Promise<unknown>;
+  /** "helper": an HTTP call to the plugin's own helper program (`path` like `/train`). */
+  helper(path: string, options?: FetchOptions): Promise<FetchAnswer>;
 }
 
 const FALLBACK: Context = { sdk: SDK, language: "en", theme: "light", colors: {} };
@@ -220,6 +372,42 @@ export function connect(): App {
     readDrawing: (fileName, text, width, detail) => call("paths.parse", { fileName, text, width, detail }),
     drawingProgram: (request) => call<Drawing>("paths.program", request),
     stop: () => void call("app.stop"),
+    visionJobs: () => call<VisionJobInfo[]>("vision.jobs"),
+    picture: (job) => call<Picture>("vision.picture", { job }),
+    journalPicture: async (path) => (await call<{ dataUrl: string }>("journal.picture", { path })).dataUrl,
+    journal: (from, to) => call("journal.report", { from, to }),
+    devices: () => call<DeviceInfo[]>("devices.list"),
+    deviceLog: (options) => call("devices.log", options ?? {}),
+    variables: {
+      list: (prefix) => call<Variable[]>("variables.list", { prefix }),
+      get: (name) => call<Variable>("variables.get", { name }),
+      set: (name, value, persistent) => call<void>("variables.set", { name, value, persistent: persistent ?? false }),
+    },
+    files: {
+      list: (path) => call<FileEntry[]>("files.list", { path: path ?? "" }),
+      read: (path, encoding) => call<Body>("files.read", { path, encoding: encoding ?? "text" }),
+      write: (path, body, append) => call<{ size: number }>("files.write", { path, ...body, append: append ?? false }),
+      delete: (path) => call<void>("files.delete", { path }),
+      open: async (extensions, encoding) => {
+        const r = await call<(Body & { name: string }) | { cancelled: true }>("files.open", { extensions: extensions ?? [], encoding: encoding ?? "text" });
+        return "cancelled" in r ? null : r;
+      },
+      save: async (name, body) => {
+        const r = await call<{ name: string } | { cancelled: true }>("files.save", { name, ...body });
+        return "cancelled" in r ? null : r;
+      },
+      export: async (from) => {
+        const r = await call<{ files: number } | { cancelled: true }>("files.export", { from: from ?? "" });
+        return "cancelled" in r ? null : r;
+      },
+    },
+    fetch: (url, options) => call<FetchAnswer>("net.fetch", { url, ...options }),
+    controlState: () => call<ControlState>("control.state"),
+    act: (device, action) => call("control.act", { device, action }),
+    run: (program, device) => call("control.run", { program, device: device ?? null }),
+    stopProgram: (program) => call("control.stopProgram", { program }),
+    helperState: () => call("helper.state"),
+    helper: (path, options) => call<FetchAnswer>("helper.fetch", { path, ...options }),
   };
   void call<Context>("app.context").then((c) => {
     context = c;

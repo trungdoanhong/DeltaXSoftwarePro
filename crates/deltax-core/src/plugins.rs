@@ -12,7 +12,11 @@
 //! - A plugin writes what a user could write by hand: taught points under its namespace and
 //!   programs. It replaces only programs whose first line still names it, never one that is
 //!   running, and it has no call that reaches a device.
-//! - What a plugin keeps for a project (the paper, the pens) is `<project>/plugins/<id>.json`.
+//! - What a plugin keeps for a project (the paper, the pens) is `<project>/plugins/<id>.json`;
+//!   with `files`, the folder `<project>/plugins/<id>/` is its own.
+//! - The calls of the data, control and helper steps are in `plugin_rights.rs`.
+//! - A plugin with a helper program keeps its files in `<data dir>/plugins/<id>/helper/`. From
+//!   a file it is installed only in developer mode.
 //! - The store's list may withdraw a plugin ([`PluginStore::apply_withdrawals`]): it is turned
 //!   off, cannot be turned on, and that version cannot be installed again, from the store or
 //!   from a file. See `plugin_market.rs`.
@@ -25,8 +29,10 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The largest plugin file.
+/// The largest plugin file without a helper program.
 pub const MAX_PLUGIN_FILE: u64 = 20 * 1024 * 1024;
+/// The largest plugin file that brings a helper program (its files, a model…).
+pub const MAX_HELPER_PLUGIN_FILE: u64 = 256 * 1024 * 1024;
 const MAX_ICON: usize = 256 * 1024;
 /// The most a plugin keeps per project.
 const MAX_STORAGE: usize = 1024 * 1024;
@@ -62,6 +68,9 @@ pub(crate) struct PluginFile {
     #[serde(default)]
     icon: Option<String>,
     page: String,
+    /// The helper program's files: path (with `/`) → base64.
+    #[serde(default)]
+    files: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +89,12 @@ pub(crate) struct RawManifest {
     namespace: String,
     #[serde(default)]
     permissions: Vec<String>,
+    #[serde(default)]
+    network: Vec<String>,
+    #[serde(default)]
+    panel: Option<PluginPanel>,
+    #[serde(default)]
+    helper: Option<PluginHelper>,
 }
 
 /// A plugin file that passed every check.
@@ -88,6 +103,64 @@ pub(crate) struct Package {
     pub icon: Option<String>,
     pub page: String,
     pub sha256: String,
+    /// The helper program's files, by path inside `helper/`.
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+impl Package {
+    fn helper_size(&self) -> u64 {
+        self.files.iter().map(|(_, b)| b.len() as u64).sum()
+    }
+}
+
+/// `https://host`, `http://host:port`: what a plugin may name in `network`, as it is kept
+/// (lowercase, no trailing `/`). A path is not part of it: the whole host is allowed.
+pub(crate) fn network_origin(address: &str) -> Option<String> {
+    let address = address.trim().trim_end_matches('/').to_ascii_lowercase();
+    let (scheme, rest) = address.split_once("://")?;
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    if rest.is_empty() || rest.contains(['/', '?', '#', '@', ' ', '\\']) {
+        return None;
+    }
+    let (host, port) = match rest.rsplit_once(':') {
+        Some((host, port)) if !host.ends_with(']') || rest.starts_with('[') => {
+            if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            port.parse::<u16>().ok().filter(|p| *p > 0)?;
+            (host, Some(port))
+        }
+        _ => (rest, None),
+    };
+    let host_ok = !host.is_empty()
+        && host.len() <= 253
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':'));
+    host_ok.then(|| match port {
+        Some(port) => format!("{scheme}://{host}:{port}"),
+        None => format!("{scheme}://{host}"),
+    })
+}
+
+/// A path inside the helper's folder or a plugin's own folder: `a/b.txt`, no `..`, no root.
+pub(crate) fn plain_path(path: &str) -> bool {
+    let path = path.trim();
+    !path.is_empty()
+        && path.len() <= 240
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && path.split('/').all(|part| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && !part.starts_with('.')
+                && part.chars().all(|c| {
+                    !c.is_control() && !matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                })
+        })
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -228,6 +301,53 @@ pub(crate) fn manifest(raw: RawManifest) -> Result<PluginManifest> {
         }
     }
     permissions.sort();
+    let mut network = Vec::new();
+    for address in &raw.network {
+        let origin = network_origin(address).ok_or_else(|| {
+            Error::invalid(format!(
+                "{address:?} is not a network address a plugin may name (https://host or http://host:port, no path)"
+            ))
+        })?;
+        if !network.contains(&origin) {
+            network.push(origin);
+        }
+    }
+    if network.len() > 20 {
+        return Err(Error::invalid(
+            "a plugin names at most 20 network addresses",
+        ));
+    }
+    let asks = |p: PluginPermission| permissions.contains(&p);
+    if !network.is_empty() && !asks(PluginPermission::Network) {
+        return Err(Error::invalid(
+            "the plugin names network addresses but does not ask for \"network\"",
+        ));
+    }
+    if network.is_empty() && asks(PluginPermission::Network) {
+        return Err(Error::invalid(
+            "the plugin asks for \"network\" but names no address in \"network\"",
+        ));
+    }
+    let helper = match raw.helper {
+        Some(mut helper) => {
+            helper.command = helper.command.trim().to_string();
+            if helper.command.is_empty() || helper.command.len() > 200 {
+                return Err(Error::invalid("helper.command must be 1 to 200 characters"));
+            }
+            if helper.args.len() > 40 || helper.args.iter().any(|a| a.len() > 400) {
+                return Err(Error::invalid(
+                    "helper.args: at most 40, each at most 400 characters",
+                ));
+            }
+            Some(helper)
+        }
+        None => None,
+    };
+    if helper.is_some() != asks(PluginPermission::Helper) {
+        return Err(Error::invalid(
+            "a plugin with a helper program asks for \"helper\", and only such a plugin does",
+        ));
+    }
     Ok(PluginManifest {
         id: raw.id,
         version: raw.version,
@@ -239,6 +359,9 @@ pub(crate) fn manifest(raw: RawManifest) -> Result<PluginManifest> {
         license,
         namespace: raw.namespace,
         permissions,
+        network,
+        panel: raw.panel,
+        helper,
     })
 }
 
@@ -260,11 +383,18 @@ pub(crate) fn icon(icon: Option<String>) -> Result<Option<String>> {
 
 /// Read and check a plugin file.
 pub(crate) fn read_package(bytes: &[u8]) -> Result<Package> {
-    if bytes.len() as u64 > MAX_PLUGIN_FILE {
-        return Err(Error::invalid("a plugin file is at most 20 MB"));
+    if bytes.len() as u64 > MAX_HELPER_PLUGIN_FILE {
+        return Err(Error::invalid(
+            "a plugin file is at most 256 MB (20 MB without a helper program)",
+        ));
     }
     let file: PluginFile = serde_json::from_slice(bytes)
         .map_err(|e| Error::invalid(format!("this is not a Delta X plugin file: {e}")))?;
+    if file.files.is_empty() && bytes.len() as u64 > MAX_PLUGIN_FILE {
+        return Err(Error::invalid(
+            "a plugin file without a helper program is at most 20 MB",
+        ));
+    }
     if file.format != PLUGIN_FILE_FORMAT {
         return Err(Error::unsupported(format!(
             "unknown plugin file format {:?} (this app reads {PLUGIN_FILE_FORMAT})",
@@ -274,11 +404,43 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Package> {
     if file.page.trim().is_empty() {
         return Err(Error::invalid("the plugin has no page"));
     }
+    let manifest = manifest(file.manifest)?;
+    if manifest.helper.is_none() && !file.files.is_empty() {
+        return Err(Error::invalid(
+            "the plugin carries files but has no helper program",
+        ));
+    }
+    if file.files.len() > 500 {
+        return Err(Error::invalid("a plugin carries at most 500 files"));
+    }
+    use base64::Engine as _;
+    let mut files = Vec::new();
+    for (path, data) in file.files {
+        if !plain_path(&path) {
+            return Err(Error::invalid(format!(
+                "{path:?} is not a file path a plugin may carry"
+            )));
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data.trim())
+            .map_err(|e| Error::invalid(format!("{path}: not base64 ({e})")))?;
+        files.push((path.trim().to_string(), bytes));
+    }
+    if let Some(helper) = &manifest.helper {
+        // A command with a path is one of its files; a bare name is looked up on the system.
+        if helper.command.contains('/') && !files.iter().any(|(p, _)| *p == helper.command) {
+            return Err(Error::invalid(format!(
+                "the helper program {:?} is not among the plugin's files",
+                helper.command
+            )));
+        }
+    }
     Ok(Package {
-        manifest: manifest(file.manifest)?,
+        manifest,
         icon: icon(file.icon)?,
         page: file.page,
         sha256: hex(&Sha256::digest(bytes)),
+        files,
     })
 }
 
@@ -308,6 +470,18 @@ fn withdrawn_error(id: &str, version: &str, w: &PluginWithdrawal) -> Error {
 
 const INFO_FILE: &str = "plugin.json";
 const PAGE_FILE: &str = "index.html";
+/// The helper program's files, in the plugin's folder.
+pub(crate) const HELPER_DIR: &str = "helper";
+
+/// Installing a plugin with a helper program from a file needs developer mode.
+fn developer_mode_error(id: &str) -> Error {
+    Error::new(
+        ErrorCode::PermissionDenied,
+        format!(
+            "{id} brings a helper program, which has this computer's full rights: turn on developer mode (Plugins panel) to install it from a file"
+        ),
+    )
+}
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path.parent().ok_or_else(|| Error::internal("no folder"))?;
@@ -329,6 +503,11 @@ impl PluginStore {
             lock: parking_lot::Mutex::new(()),
             withdrawn: parking_lot::RwLock::new(Vec::new()),
         }
+    }
+
+    /// The folder of a plugin's helper program.
+    pub fn helper_folder(&self, id: &str) -> Result<PathBuf> {
+        Ok(self.folder(id)?.join(HELPER_DIR))
     }
 
     fn folder(&self, id: &str) -> Result<PathBuf> {
@@ -383,8 +562,10 @@ impl PluginStore {
 
     fn read_file(path: &str) -> Result<Vec<u8>> {
         let size = std::fs::metadata(path)?.len();
-        if size > MAX_PLUGIN_FILE {
-            return Err(Error::invalid("a plugin file is at most 20 MB"));
+        if size > MAX_HELPER_PLUGIN_FILE {
+            return Err(Error::invalid(
+                "a plugin file is at most 256 MB (20 MB without a helper program)",
+            ));
         }
         Ok(std::fs::read(path)?)
     }
@@ -398,12 +579,17 @@ impl PluginStore {
             .cloned()
     }
 
-    pub fn inspect(&self, path: &str) -> Result<PluginPreview> {
-        self.preview(read_package(&Self::read_file(path)?)?, None)
+    pub fn inspect(&self, path: &str, developer_mode: bool) -> Result<PluginPreview> {
+        self.preview(read_package(&Self::read_file(path)?)?, None, developer_mode)
     }
 
     /// What installing `package` would grant. `tier` is set for a plugin from the store.
-    pub fn preview(&self, package: Package, tier: Option<PluginTier>) -> Result<PluginPreview> {
+    pub fn preview(
+        &self,
+        package: Package,
+        tier: Option<PluginTier>,
+        developer_mode: bool,
+    ) -> Result<PluginPreview> {
         let m = &package.manifest;
         if let Some(w) = self.withdrawal(&m.id, &m.version) {
             return Err(withdrawn_error(&m.id, &m.version, &w));
@@ -419,7 +605,21 @@ impl PluginStore {
                     .is_none_or(|i| !i.manifest.permissions.contains(p))
             })
             .collect();
+        let new_network = m
+            .network
+            .iter()
+            .filter(|a| {
+                installed
+                    .as_ref()
+                    .is_none_or(|i| !i.manifest.network.contains(a))
+            })
+            .cloned()
+            .collect();
+        let needs_developer_mode = m.helper.is_some() && tier.is_none() && !developer_mode;
         Ok(PluginPreview {
+            helper_size: package.helper_size(),
+            new_network,
+            needs_developer_mode,
             size: package.page.len() as u64,
             manifest: package.manifest,
             source: if tier.is_some() {
@@ -435,8 +635,8 @@ impl PluginStore {
         })
     }
 
-    pub fn install(&self, path: &str) -> Result<PluginInfo> {
-        self.install_package(read_package(&Self::read_file(path)?)?, None)
+    pub fn install(&self, path: &str, developer_mode: bool) -> Result<PluginInfo> {
+        self.install_package(read_package(&Self::read_file(path)?)?, None, developer_mode)
     }
 
     /// Install `package`, replacing any installed version. `tier` is set for a plugin from
@@ -445,14 +645,21 @@ impl PluginStore {
         &self,
         package: Package,
         tier: Option<PluginTier>,
+        developer_mode: bool,
     ) -> Result<PluginInfo> {
         let _guard = self.lock.lock();
         let id = package.manifest.id.clone();
+        if package.manifest.helper.is_some() && tier.is_none() && !developer_mode {
+            return Err(developer_mode_error(&id));
+        }
         if let Some(w) = self.withdrawal(&id, &package.manifest.version) {
             return Err(withdrawn_error(&id, &package.manifest.version, &w));
         }
         let enabled = self.get(&id).map(|old| old.enabled).unwrap_or(true);
         let info = PluginInfo {
+            helper_size: package.helper_size(),
+            control: false,
+            helper_run: None,
             size: package.page.len() as u64,
             manifest: package.manifest,
             enabled,
@@ -475,6 +682,23 @@ impl PluginStore {
         std::fs::create_dir_all(&fresh)?;
         let written = (|| -> Result<()> {
             std::fs::write(fresh.join(PAGE_FILE), package.page.as_bytes())?;
+            for (path, bytes) in &package.files {
+                let to = fresh.join(HELPER_DIR).join(path);
+                if let Some(parent) = to.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&to, bytes)?;
+                #[cfg(unix)]
+                if info
+                    .manifest
+                    .helper
+                    .as_ref()
+                    .is_some_and(|h| h.command == *path)
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755))?;
+                }
+            }
             std::fs::write(fresh.join(INFO_FILE), serde_json::to_vec_pretty(&info)?)?;
             if folder.exists() {
                 std::fs::remove_dir_all(&folder)?;
@@ -595,23 +819,27 @@ fn plain_name(name: &str) -> bool {
 }
 
 impl Engine {
-    /// Plugins installed on this computer.
+    /// Plugins installed on this computer, with what they do now (control, helper).
     pub fn plugin_list(&self) -> Vec<PluginInfo> {
-        self.plugins.list()
+        self.plugins
+            .list()
+            .into_iter()
+            .map(|info| self.plugin_now(info))
+            .collect()
     }
 
     /// Read a plugin file without installing it: what installing it would grant.
     pub fn plugin_inspect(&self, path: &str) -> Result<PluginPreview> {
-        self.plugins.inspect(path)
+        self.plugins.inspect(path, self.plugin_developer_mode())
     }
 
     /// Install a plugin file (or a newer or older file of one already installed), granting
     /// what it asks for. Only the person at the computer can.
     pub fn plugin_install(&self, path: &str, origin: CommandOrigin) -> Result<PluginInfo> {
         only_at_the_computer(&origin)?;
-        let info = self.plugins.install(path)?;
-        self.bus.emit(CoreEvent::Plugins {});
-        Ok(info)
+        let info = self.plugins.install(path, self.plugin_developer_mode())?;
+        self.plugin_changed(&info.manifest.id);
+        Ok(self.plugin_now(info))
     }
 
     pub fn plugin_set_enabled(
@@ -622,15 +850,17 @@ impl Engine {
     ) -> Result<PluginInfo> {
         only_at_the_computer(&origin)?;
         let info = self.plugins.set_enabled(id, enabled)?;
-        self.bus.emit(CoreEvent::Plugins {});
-        Ok(info)
+        self.plugin_changed(id);
+        Ok(self.plugin_now(info))
     }
 
     /// Remove a plugin. What it wrote (points, programs, its project files) stays.
     pub fn plugin_uninstall(&self, id: &str, origin: CommandOrigin) -> Result<()> {
         only_at_the_computer(&origin)?;
         self.plugins.uninstall(id)?;
-        self.bus.emit(CoreEvent::Plugins {});
+        self.plugin_changed(id);
+        // What its helper program kept (`DELTAX_PLUGIN_DATA`) goes with it.
+        let _ = std::fs::remove_dir_all(self.data_dir.join("plugin-data").join(id));
         Ok(())
     }
 
@@ -648,7 +878,9 @@ impl Engine {
     /// | `programs.save` | `programs.write` | `{ name, source, device? }` | the program |
     /// | `storage.get` | – | – | what it kept for this project, or `null` |
     /// | `storage.set` | – | `{ value }` | – |
-    pub fn plugin_call(
+    ///
+    /// The calls of the data, control and helper steps are listed in `plugin_rights.rs`.
+    pub async fn plugin_call(
         &self,
         id: &str,
         method: &str,
@@ -727,9 +959,7 @@ impl Engine {
                 write_atomic(&self.plugin_storage_path(id)?, &bytes)?;
                 Ok(Value::Null)
             }
-            _ => Err(Error::unsupported(format!(
-                "{method:?} is not a plugin call"
-            ))),
+            _ => self.plugin_call_more(&plugin, method, params_value).await,
         }
     }
 
@@ -740,6 +970,15 @@ impl Engine {
         Ok(Path::new(&self.project_info().path)
             .join("plugins")
             .join(format!("{id}.json")))
+    }
+
+    /// The widest reach of the project's robots (mm from their base), if any has one.
+    pub(crate) fn plugin_project_reach(&self) -> Option<f64> {
+        self.plugin_project_view()["robots"]
+            .as_array()?
+            .iter()
+            .filter_map(|r| r["workspace"]["radius"].as_f64())
+            .reduce(f64::max)
     }
 
     /// What `project.info` gives: no file paths, no links, no settings.
@@ -930,10 +1169,10 @@ mod tests {
         );
 
         let mut unknown = manifest_json();
-        unknown["permissions"] = json!(["devices.control"]);
+        unknown["permissions"] = json!(["devices.write"]);
         let e = read_package(&file(unknown)).err().unwrap();
         assert!(
-            e.is(ErrorCode::Unsupported) && e.message.contains("devices.control"),
+            e.is(ErrorCode::Unsupported) && e.message.contains("devices.write"),
             "{e}"
         );
 
@@ -959,10 +1198,10 @@ mod tests {
         std::fs::write(&path, file(manifest_json())).unwrap();
         let path = path.to_string_lossy().into_owned();
 
-        let preview = store.inspect(&path).unwrap();
+        let preview = store.inspect(&path, false).unwrap();
         assert_eq!(preview.installed, None);
         assert_eq!(preview.new_permissions.len(), 2);
-        let info = store.install(&path).unwrap();
+        let info = store.install(&path, false).unwrap();
         assert!(info.enabled);
         assert_eq!(store.list().len(), 1);
         assert!(store.page("com.example.draw").unwrap().contains("<title>t"));
@@ -979,10 +1218,10 @@ mod tests {
         newer["version"] = json!("1.1.0");
         newer["permissions"] = json!(["project.read", "programs.write", "points.write"]);
         std::fs::write(&path, file(newer)).unwrap();
-        let preview = store.inspect(&path).unwrap();
+        let preview = store.inspect(&path, false).unwrap();
         assert_eq!(preview.installed.as_deref(), Some("1.0.0"));
         assert_eq!(preview.new_permissions, vec![PluginPermission::PointsWrite]);
-        let info = store.install(&path).unwrap();
+        let info = store.install(&path, false).unwrap();
         assert_eq!(info.manifest.version, "1.1.0");
         assert!(!info.enabled);
         let leftovers = std::fs::read_dir(data.path().join("plugins"))

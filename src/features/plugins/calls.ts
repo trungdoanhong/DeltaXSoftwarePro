@@ -15,14 +15,102 @@ export const PLUGIN_NAMESPACE = /^[A-Z][A-Za-z0-9]{1,15}$/;
 /** What a plugin keeps for one project. */
 export const MAX_PLUGIN_STORAGE = 1024 * 1024;
 
-/** The calls that read or change the project, and the permission each needs. */
+/** The calls a page makes that the core answers, and the permission each needs. */
 export const CORE_CALLS: Record<string, PluginPermission | null> = {
   "project.info": "project.read",
   "points.save": "points.write",
   "programs.save": "programs.write",
   "storage.get": null,
   "storage.set": null,
+  // Data (stage 24): reads and keeps data, moves nothing.
+  "vision.jobs": "camera.read",
+  "vision.picture": "camera.read",
+  "journal.picture": "camera.read",
+  "journal.report": "journal.read",
+  "devices.list": "devices.read",
+  "devices.log": "devices.read",
+  "variables.list": "variables.read",
+  "variables.get": "variables.read",
+  "variables.set": "variables.write",
+  "files.list": "files",
+  "files.read": "files",
+  "files.write": "files",
+  "files.delete": "files",
+  "net.fetch": "network",
+  // Control (stage 25): only while its switch is on.
+  "control.state": "devices.control",
+  "control.act": "devices.control",
+  "control.run": "devices.control",
+  "control.stopProgram": "devices.control",
+  // Helper (stage 26).
+  "helper.state": "helper",
+  "helper.fetch": "helper",
 };
+
+/**
+ * Calls only the window's side of the bridge makes, after the user picked a file or a folder
+ * in the system's dialog: a page cannot name a path on the computer itself.
+ */
+export const PICKED_CALLS: Record<string, PluginPermission> = {
+  "picked.read": "files.pick",
+  "picked.write": "files.pick",
+  "picked.export": "files.pick",
+};
+
+/** The most one call reads or writes (a page's message is at most 16 MB). */
+export const MAX_PLUGIN_CHUNK = 12 * 1024 * 1024;
+
+/** `https://host`, `http://host:port` as a plugin's manifest may name it, or null. */
+export function networkOrigin(address: string): string | null {
+  const text = address.trim().replace(/\/+$/, "").toLowerCase();
+  const m = /^(https?):\/\/([a-z0-9.-]+|\[[0-9a-f:]+\])(?::(\d{1,5}))?$/.exec(text);
+  if (!m) return null;
+  if (m[3] !== undefined && (Number(m[3]) < 1 || Number(m[3]) > 65535)) return null;
+  return m[3] !== undefined ? `${m[1]}://${m[2]}:${m[3]}` : `${m[1]}://${m[2]}`;
+}
+
+/** Whether `url` is at one of `allowed`, compared as origins (scheme, host, port). */
+export function urlAllowed(url: string, allowed: readonly string[]): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) return false;
+  return allowed.some((origin) => {
+    try {
+      return new URL(origin).origin === parsed.origin;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** A path inside a plugin's own folder: `a/b.txt`, no `..`, no leading `/` or `.`. */
+export function plainPath(path: string): boolean {
+  const p = path.trim();
+  return (
+    p.length > 0 &&
+    p.length <= 240 &&
+    !p.startsWith("/") &&
+    !p.includes("\\") &&
+    p.split("/").every((part) => part !== "" && part !== "." && part !== ".." && !part.startsWith(".") && !/[:*?"<>|\u0000-\u001f]/.test(part))
+  );
+}
+
+export function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+export function fromBase64(text: string): Uint8Array {
+  const binary = atob(text.trim());
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
 
 const MARK = "; Made by the plugin ";
 
@@ -67,6 +155,29 @@ export interface SavedProgram {
   name: string;
 }
 
+/** What a stand-in for the core plays of the calls beyond the first ones; a missing one is refused as not played. */
+export interface RightsAccess {
+  visionJobs(): Promise<unknown[]>;
+  /** `{ job, name, width, height, jpeg, at }`. */
+  visionPicture(job: string): Promise<unknown>;
+  journalPicture(path: string): Promise<string>;
+  journalReport(from: number, to: number): Promise<unknown>;
+  devicesList(): Promise<unknown[]>;
+  devicesLog(args: { afterSeq?: number; device?: string; limit?: number }): Promise<unknown>;
+  variablesList(prefix?: string): Promise<unknown[]>;
+  variableGet(name: string): Promise<unknown>;
+  variableSet(name: string, value: unknown, persistent: boolean): Promise<void>;
+  fetch(url: string, init: { method: string; headers: Record<string, string>; body?: Uint8Array; timeoutMs: number }): Promise<{ status: number; headers: Record<string, string>; body: Uint8Array }>;
+  /** Whether the person at the computer let plugin `id` control the cell now. */
+  controlAllowed(id: string): boolean;
+  cell(): Promise<unknown>;
+  act(id: string, device: string, action: unknown): Promise<unknown>;
+  run(id: string, program: string, device: string | null): Promise<unknown>;
+  stopProgram(id: string, program: string): Promise<unknown>;
+  /** Other plugins' namespaces: their taught points are theirs. */
+  namespaces(): { id: string; namespace: string }[];
+}
+
 /** The project as a plugin's calls reach it. */
 export interface ProjectAccess {
   /** The open project's identity: a plugin keeps its own data per project. */
@@ -81,6 +192,9 @@ export interface ProjectAccess {
   saveProgram(id: string, source: string): Promise<SavedProgram & { defaultDevice?: string | null }>;
   setProgramDevice(id: string, device: string): Promise<SavedProgram>;
   storage: Map<string, unknown>;
+  /** The plugins' own folders, in memory: `<project key>|<plugin id>|<path>` → bytes. */
+  files?: Map<string, Uint8Array>;
+  rights?: Partial<RightsAccess>;
 }
 
 async function saveProgram(id: string, params: Record<string, unknown>, project: ProjectAccess): Promise<SavedProgram> {
@@ -103,15 +217,181 @@ async function saveProgram(id: string, params: Record<string, unknown>, project:
   return meta;
 }
 
+function played<K extends keyof RightsAccess>(project: ProjectAccess, name: K): RightsAccess[K] {
+  const f = project.rights?.[name];
+  if (!f) refuse("unsupported", `this stand-in for the app does not play ${name} yet`);
+  return f as RightsAccess[K];
+}
+
+function decodeBody(p: Record<string, unknown>): Uint8Array {
+  if (typeof p.text === "string" && typeof p.base64 === "string") refuse("invalidArgument", "give text or base64, not both");
+  if (typeof p.text === "string") return new TextEncoder().encode(p.text);
+  if (typeof p.base64 === "string") return fromBase64(p.base64);
+  return new Uint8Array();
+}
+
+function encodeBody(bytes: Uint8Array, encoding: unknown): Record<string, unknown> {
+  return encoding === "base64" ? { base64: toBase64(bytes) } : { text: new TextDecoder().decode(bytes) };
+}
+
+function ownPath(path: unknown): string {
+  const p = typeof path === "string" ? path.trim() : "";
+  if (!plainPath(p)) refuse("invalidArgument", `${JSON.stringify(path)} is not a path in the plugin's folder (a/b.txt: no .., no leading / or .)`);
+  return p;
+}
+
+async function filesCall(id: string, method: string, p: Record<string, unknown>, project: ProjectAccess): Promise<unknown> {
+  const files = project.files;
+  if (!files) refuse("unsupported", "this stand-in for the app keeps no plugin files");
+  const prefix = `${project.key()}|${id}|`;
+  if (method === "files.list") {
+    const dir = p.path == null || p.path === "" || p.path === "." ? "" : `${ownPath(p.path)}/`;
+    const seen = new Map<string, { name: string; dir: boolean; size: number; modified: null }>();
+    for (const [key, bytes] of files) {
+      if (!key.startsWith(prefix + dir)) continue;
+      const rest = key.slice(prefix.length + dir.length);
+      const [name, ...more] = rest.split("/");
+      const entry = seen.get(name) ?? { name, dir: more.length > 0, size: 0, modified: null };
+      if (more.length === 0) entry.size = bytes.length;
+      seen.set(name, entry);
+    }
+    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const path = ownPath(p.path);
+  if (method === "files.read") {
+    const bytes = files.get(prefix + path);
+    if (!bytes) refuse("notFound", `no file ${path}`);
+    if (bytes.length > MAX_PLUGIN_CHUNK) refuse("invalidArgument", "the file is larger than 12 MB");
+    return encodeBody(bytes, p.encoding);
+  }
+  if (method === "files.write") {
+    const bytes = decodeBody(p);
+    if (bytes.length > MAX_PLUGIN_CHUNK) refuse("invalidArgument", "one write is at most 12 MB (append the rest)");
+    const old = p.append === true ? (files.get(prefix + path) ?? new Uint8Array()) : new Uint8Array();
+    const next = new Uint8Array(old.length + bytes.length);
+    next.set(old);
+    next.set(bytes, old.length);
+    files.set(prefix + path, next);
+    return { size: next.length };
+  }
+  let removed = false;
+  for (const key of [...files.keys()]) {
+    if (key === prefix + path || key.startsWith(`${prefix}${path}/`)) {
+      files.delete(key);
+      removed = true;
+    }
+  }
+  if (!removed) refuse("notFound", `no file ${path}`);
+  return null;
+}
+
+async function fetchCall(manifest: PluginManifest, url: string, p: Record<string, unknown>, project: ProjectAccess): Promise<unknown> {
+  let body = decodeBody(p);
+  if (typeof p.file === "string") {
+    if (!manifest.permissions.includes("files")) refuse("permissionDenied", `plugin ${manifest.id} was not given "files", which sending a file needs`);
+    const bytes = project.files?.get(`${project.key()}|${manifest.id}|${ownPath(p.file)}`);
+    if (!bytes) refuse("notFound", `no file ${String(p.file)}`);
+    body = bytes;
+  }
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries((p.headers as Record<string, unknown>) ?? {})) {
+    if (!["host", "cookie", "connection", "content-length"].includes(name.toLowerCase())) headers[name] = String(value);
+  }
+  const answer = await played(project, "fetch")(url, {
+    method: typeof p.method === "string" ? p.method.toUpperCase() : "GET",
+    headers,
+    body: body.length > 0 ? body : undefined,
+    timeoutMs: Math.min(typeof p.timeoutMs === "number" ? p.timeoutMs : 30_000, 600_000),
+  });
+  if (typeof p.saveTo === "string") {
+    if (!manifest.permissions.includes("files")) refuse("permissionDenied", `plugin ${manifest.id} was not given "files", which saving an answer needs`);
+    project.files?.set(`${project.key()}|${manifest.id}|${ownPath(p.saveTo)}`, answer.body);
+    return { status: answer.status, headers: answer.headers, size: answer.body.length };
+  }
+  if (answer.body.length > MAX_PLUGIN_CHUNK) refuse("invalidArgument", "the answer is larger than 12 MB: save it to a file (saveTo)");
+  return { status: answer.status, headers: answer.headers, ...encodeBody(answer.body, p.encoding) };
+}
+
+/** The calls beyond the first ones, as `plugin_rights.rs` answers them. */
+async function rightsCall(manifest: PluginManifest, method: string, p: Record<string, unknown>, project: ProjectAccess): Promise<unknown> {
+  const id = manifest.id;
+  switch (method) {
+    case "vision.jobs":
+      return played(project, "visionJobs")();
+    case "vision.picture":
+      if (typeof p.job !== "string") refuse("invalidArgument", "vision.picture: job is missing");
+      return played(project, "visionPicture")(p.job);
+    case "journal.picture":
+      return { dataUrl: await played(project, "journalPicture")(String(p.path ?? "")) };
+    case "journal.report": {
+      const to = typeof p.to === "number" ? p.to : Date.now() + 1;
+      const from = typeof p.from === "number" ? p.from : to - 24 * 3600 * 1000;
+      return played(project, "journalReport")(from, to);
+    }
+    case "devices.list":
+      return played(project, "devicesList")();
+    case "devices.log":
+      return played(project, "devicesLog")({
+        afterSeq: typeof p.afterSeq === "number" ? p.afterSeq : undefined,
+        device: typeof p.device === "string" ? p.device : undefined,
+        limit: Math.min(typeof p.limit === "number" ? p.limit : 200, 1000),
+      });
+    case "variables.list":
+      return played(project, "variablesList")(typeof p.prefix === "string" ? p.prefix : undefined);
+    case "variables.get":
+      return played(project, "variableGet")(String(p.name ?? ""));
+    case "variables.set": {
+      const name = typeof p.name === "string" ? p.name.trim() : "";
+      if (!name || name.length > 64) refuse("invalidArgument", "a variable's name is 1 to 64 characters");
+      const theirs = (project.rights?.namespaces?.() ?? []).find(
+        (o) => o.id !== id && name.length > o.namespace.length && name.slice(0, o.namespace.length).toLowerCase() === o.namespace.toLowerCase(),
+      );
+      if (theirs) refuse("permissionDenied", `${name} belongs to plugin ${theirs.id} (its names begin with ${theirs.namespace})`);
+      await played(project, "variableSet")(name, p.value, p.persistent === true);
+      return null;
+    }
+    case "files.list":
+    case "files.read":
+    case "files.write":
+    case "files.delete":
+      return filesCall(id, method, p, project);
+    case "net.fetch": {
+      const url = typeof p.url === "string" ? p.url : "";
+      if (!urlAllowed(url, manifest.network ?? [])) refuse("permissionDenied", `plugin ${id} may reach only ${(manifest.network ?? []).join(", ")}: not ${url}`);
+      return fetchCall(manifest, url, p, project);
+    }
+    case "control.state":
+      return { allowed: played(project, "controlAllowed")(id), cell: await played(project, "cell")() };
+    case "control.act":
+    case "control.run":
+    case "control.stopProgram": {
+      if (method !== "control.stopProgram" && !played(project, "controlAllowed")(id)) {
+        refuse("controlDisabled", `plugin ${id} may not control the cell now: the person at the computer turns on its switch in the Plugins panel`);
+      }
+      if (method === "control.act") return played(project, "act")(id, String(p.device ?? "").trim(), p.action);
+      if (method === "control.run") return played(project, "run")(id, String(p.program ?? "").trim(), typeof p.device === "string" ? p.device : null);
+      return played(project, "stopProgram")(id, String(p.program ?? "").trim());
+    }
+    case "helper.state":
+      return null;
+    default:
+      return refuse("unsupported", "this stand-in for the app runs no helper program");
+  }
+}
+
 /**
  * One call of a plugin into the project, checked against what the plugin was granted.
  * Throws an `ApiError` when it is refused.
  */
 export async function pluginCoreCall(manifest: PluginManifest, method: string, params: unknown, project: ProjectAccess): Promise<unknown> {
-  if (!(method in CORE_CALLS)) refuse("unsupported", `${JSON.stringify(method)} is not a plugin call`);
-  const needs = CORE_CALLS[method];
+  const picked = PICKED_CALLS[method];
+  if (!(method in CORE_CALLS) && !picked) refuse("unsupported", `${JSON.stringify(method)} is not a plugin call`);
+  const needs = picked ?? CORE_CALLS[method];
   if (needs && !manifest.permissions.includes(needs)) {
     refuse("permissionDenied", `plugin ${manifest.id} was not given "${needs}", which ${method} needs`);
+  }
+  if (method === "picked.export" && !manifest.permissions.includes("files")) {
+    refuse("permissionDenied", `plugin ${manifest.id} was not given "files", which ${method} needs`);
   }
   const p = (params ?? {}) as Record<string, unknown>;
   const stored = `${project.key()}|${manifest.id}`;
@@ -134,11 +414,17 @@ export async function pluginCoreCall(manifest: PluginManifest, method: string, p
       return saveProgram(manifest.id, p, project);
     case "storage.get":
       return project.storage.get(stored) ?? null;
-    default: {
+    case "storage.set": {
       const value = p.value ?? null;
       if (JSON.stringify(value).length > MAX_PLUGIN_STORAGE) refuse("invalidArgument", "a plugin keeps at most 1 MB per project");
       project.storage.set(stored, structuredClone(value));
       return null;
     }
+    case "picked.read":
+    case "picked.write":
+    case "picked.export":
+      return refuse("unsupported", "this stand-in for the app has no file dialogs");
+    default:
+      return rightsCall(manifest, method, p, project);
   }
 }

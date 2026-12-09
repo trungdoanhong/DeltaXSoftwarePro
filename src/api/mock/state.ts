@@ -64,7 +64,7 @@ export type LineKeys = "lineSetup" | "setLineSetup" | "lineStatus" | "setLineSet
 
 export type PluginKeys =
   | "pluginList" | "pluginInspect" | "pluginInstall" | "pluginSetEnabled" | "pluginUninstall" | "pluginCall" | "pluginFrame"
-  | "pluginStore" | "pluginStoreInspect" | "pluginStoreInstall";
+  | "pluginStore" | "pluginStoreInspect" | "pluginStoreInstall" | "pluginSetControl" | "pluginSetDeveloperMode";
 
 export type DevicesApi = Pick<Api, DeviceKeys>;
 export type LineApi = Pick<Api, LineKeys>;
@@ -136,6 +136,7 @@ export function defaultSettings(): Settings {
     updates: { autoCheck: true },
     legacyImportOffered: false,
     safetyIntroDone: false,
+    plugins: { developerMode: false },
   };
 }
 

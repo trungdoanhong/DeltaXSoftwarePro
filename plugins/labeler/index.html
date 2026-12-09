@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delta X Label</title>
+<style>
+/* The app's colours arrive as --dx-<token> variables (light or dark); these are the fallbacks. */
+:root {
+  --bg: var(--dx-bg, #fff); --sunken: var(--dx-bg-sunken, #f5f5f4); --elev: var(--dx-bg-elev, #fff);
+  --hover: var(--dx-bg-hover, rgba(0,0,0,.05)); --line: var(--dx-border, rgba(0,0,0,.1)); --line2: var(--dx-border-strong, rgba(0,0,0,.2));
+  --text: var(--dx-text, #1c1c1a); --text2: var(--dx-text-2, #5f5e5a); --text3: var(--dx-text-3, #8b8a84);
+  --accent: var(--dx-accent, #2563eb); --accent-fg: var(--dx-accent-fg, #fff);
+  --success: var(--dx-success, #15803d); --warning: var(--dx-warning, #a16207); --danger: var(--dx-danger, #dc2626);
+  --radius: var(--dx-radius, 6px);
+  font: 13px/1.45 var(--dx-font-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  color: var(--text); background: var(--bg);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+main { display: grid; grid-template-columns: minmax(260px, 320px) 1fr; height: 100%; }
+aside { overflow: auto; border-right: 1px solid var(--line); background: var(--sunken); padding: 4px 14px 24px; }
+section { padding: 10px 0 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+section:last-child { border-bottom: 0; }
+h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text2); margin: 6px 0 0; }
+.row { display: flex; gap: 8px; align-items: center; }
+small, .hint { font-size: 11px; color: var(--text3); margin: 0; }
+input, select { width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--elev); color: var(--text); font: inherit; }
+.btn { min-height: 30px; padding: 4px 12px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--elev); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--hover); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.list { display: flex; flex-direction: column; gap: 4px; }
+.item { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--elev); cursor: pointer; }
+.item.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.x { border: 0; background: none; color: var(--text3); cursor: pointer; font: inherit; padding: 0 4px; }
+.x:hover { color: var(--danger); }
+.stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px; gap: 8px; }
+.canvas-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--sunken); border-radius: var(--radius); overflow: hidden; }
+canvas { max-width: 100%; max-height: 100%; cursor: crosshair; touch-action: none; }
+.ok { color: var(--success); margin: 0; }
+.warn { color: var(--warning); margin: 0; }
+.error { color: var(--danger); margin: 0; }
+@media (max-width: 640px) { main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } aside { max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<main>
+  <aside id="side"></aside>
+  <div class="stage">
+    <p class="hint" id="draw-hint"></p>
+    <div class="canvas-wrap"><canvas id="canvas" width="640" height="480"></canvas></div>
+  </div>
+</main>
+<!-- SCRIPT -->
+</body>
+</html>

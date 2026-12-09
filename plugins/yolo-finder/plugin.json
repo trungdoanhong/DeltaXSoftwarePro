@@ -1,0 +1,16 @@
+{
+  "id": "com.deltaxrobot.yolo-finder",
+  "version": "0.1.0",
+  "sdk": 2,
+  "name": { "en": "Delta X YOLO Finder", "vi": "Delta X YOLO Finder" },
+  "description": {
+    "en": "Finds parts for Vision with a YOLO model you trained (for example with Delta X Label). Its helper program runs the model on this computer; choose it in a vision job's Parts step.",
+    "vi": "Tìm sản phẩm cho Vision bằng một mô hình YOLO bạn đã huấn luyện (ví dụ bằng Delta X Label). Chương trình phụ chạy mô hình trên máy này; chọn nó ở bước Vật của một job vision."
+  },
+  "author": "Delta X Robotics",
+  "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+  "license": "Apache-2.0",
+  "namespace": "Yolo",
+  "permissions": ["camera.read", "files.pick", "helper"],
+  "helper": { "command": "python3", "args": ["finder.py", "--port", "{port}"], "finder": true }
+}

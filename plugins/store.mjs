@@ -6,7 +6,9 @@
 //
 // A store folder holds:
 //   store.json        what is in the store, by hand: the plugins reviewed and their tier, and
-//                     the plugins withdrawn (see plugins/README.md)
+//                     the plugins withdrawn (see plugins/README.md); a plugin with a helper
+//                     program also names the sha256 of the file its review read
+//                     ("helperReviewed")
 //   plugins/*.dxplugin  the reviewed files
 //   index.json        written here: for each plugin of store.json, its latest file
 //   index.json.sig    its signature, made with the store's key (never by this script, except
@@ -93,6 +95,11 @@ const plugins = Object.keys(reviewed)
     const file = latest.get(id);
     if (!file) fail(`${id} is in store.json but has no file in plugins/`);
     const sha256 = createHash("sha256").update(file.bytes).digest("hex");
+    // A helper program runs with the computer's full rights: its file is listed only when a
+    // review read that very file (store.json: "helperReviewed": "<its sha256>").
+    if (file.manifest.helper && reviewed[id].helperReviewed !== sha256) {
+      fail(`${id}: ${file.name} brings a helper program; review that file, then set "helperReviewed": "${sha256}" in store.json`);
+    }
     const before = previous?.plugins?.find((p) => p.manifest?.id === id && p.sha256 === sha256);
     return {
       tier: reviewed[id].tier,

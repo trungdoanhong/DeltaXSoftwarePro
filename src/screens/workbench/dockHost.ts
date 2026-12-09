@@ -11,6 +11,8 @@ export interface OpenPanelOptions {
   params?: Record<string, unknown>;
   /** Opens a separate instance "<kind>#<instance>" instead of the single shared one. */
   instance?: string;
+  /** Where a new one goes, instead of its kind's default area (a plugin's panel says where). */
+  position?: "center" | "right" | "bottom";
 }
 
 export interface DockHost {
@@ -24,9 +26,11 @@ export interface DockHost {
 interface DockState {
   /** Panel kinds currently open, for check marks in menus. */
   openKinds: string[];
+  /** Panel ids currently open ("plugins#labeler"), for the plugins' own panels. */
+  openIds: string[];
 }
 
-export const useDock = create<DockState>(() => ({ openKinds: [] }));
+export const useDock = create<DockState>(() => ({ openKinds: [], openIds: [] }));
 
 let host: DockHost | null = null;
 /** Requests made while no dock is mounted (e.g. from the start screen) run when one appears. */
@@ -35,7 +39,7 @@ let queued: ((h: DockHost) => void)[] = [];
 export function setDockHost(next: DockHost | null) {
   host = next;
   if (!next) {
-    useDock.setState({ openKinds: [] });
+    useDock.setState({ openKinds: [], openIds: [] });
     return;
   }
   const run = queued;
@@ -62,4 +66,4 @@ export function resetDockLayout() {
 }
 
 // Other modules open panels through the lead-owned registry, not by importing this file.
-setPanelOpener((kind, params, instance) => openPanel(kind, params || instance ? { params, instance } : undefined));
+setPanelOpener((kind, params, instance, position) => openPanel(kind, params || instance || position ? { params, instance, position } : undefined));

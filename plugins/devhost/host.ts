@@ -2,12 +2,15 @@
 // author opens with `npm run dev`. It runs the plugin's page in the app's sealed frame and
 // answers its calls with the app's own code: `bridge.ts` (the window's side, the drawing
 // helpers, in the app's words), `calls.ts` (what the core checks) on a sample project, and
-// the mock's GScript check for every program the page saves. Built into
+// the mock's GScript check for every program the page saves. The data calls answer with a
+// drawn camera picture, in-memory files and variables, and the robots of the sample project;
+// the control calls move those robots only while "Allow this plugin to control" is ticked,
+// as the app's switch. Built into
 // `plugins/starter/dev/host.js` by `npm run plugins`. OWNER: ui-plugins.
 
 import tokens from "../../src/styles/tokens.css?raw";
 import type { Diagnostic } from "../../src/api/types";
-import type { PluginInfo, PluginManifest } from "../../src/api/pluginTypes";
+import { PLUGIN_SDK, type PluginInfo, type PluginManifest } from "../../src/api/pluginTypes";
 import { paths } from "../../src/i18n/paths";
 import { program } from "../../src/i18n/program";
 import { validateGScript } from "../../src/api/mock/programs/checker";
@@ -89,6 +92,12 @@ let opened: string | null = null;
 let plugin: PluginState = { manifest: null, icon: null, errors: [], warnings: [], buildError: null };
 let version = "";
 let nextProgram = 1;
+/** The plugin's own folder (`files.*`), its variables and the control switch, as the app keeps them. */
+const files = new Map<string, Uint8Array>();
+const variables = new Map<string, { name: string; value: unknown; persistent: boolean }>();
+let controlOn = false;
+let running: string[] = [];
+let shots = 0;
 
 function reset() {
   project = structuredClone({ name: sample.name, robots: sample.robots, points: sample.points });
@@ -100,6 +109,10 @@ function reset() {
     problems: validateGScript(p.source).diagnostics,
   }));
   storage.clear();
+  files.clear();
+  variables.clear();
+  controlOn = false;
+  running = [];
   calls.length = 0;
   stops = 0;
   opened = null;
@@ -135,7 +148,124 @@ const access: ProjectAccess = {
     return { id: p.id, name: p.name };
   },
   storage,
+  files,
+  rights: {
+    visionJobs: async () => [{ id: "job1", name: "Camera 1", camera: "camera1", finder: "app" }],
+    visionPicture: async (job) => {
+      if (job !== "job1") throw Object.assign(new Error(`no vision job ${job}`), { code: "notFound" });
+      return { job, name: "Camera 1", width: 640, height: 480, jpeg: drawPicture().split(",")[1], at: Date.now() };
+    },
+    journalPicture: async () => drawPicture(),
+    journalReport: async (from, to) => ({ from, to, total: { runs: 0, runMs: 0, count: null, faults: 0, faultMs: 0 }, products: [], runs: [], faults: [], parts: [] }),
+    devicesList: async () =>
+      project.robots.map((r) => ({
+        id: r.id,
+        name: r.name,
+        kind: "robot",
+        model: r.model,
+        connection: r.connected ? "connected" : "disconnected",
+        simulated: r.simulated,
+        state: { homed: r.homed, position: r.position },
+      })),
+    devicesLog: async () => ({ entries: [], nextAfterSeq: 0 }),
+    variablesList: async (prefix) => [...variables.values()].filter((v) => !prefix || v.name.startsWith(prefix)),
+    variableGet: async (name) => {
+      const v = variables.get(name);
+      if (!v) throw Object.assign(new Error(`variable ${name} not found`), { code: "notFound" });
+      return v;
+    },
+    variableSet: async (name, value, persistent) => {
+      variables.set(name, { name, value, persistent });
+      render();
+    },
+    fetch: async (url, init) => {
+      const answer = await fetch(url, { method: init.method, headers: init.headers, body: init.body as BodyInit | undefined, redirect: "manual", signal: AbortSignal.timeout(init.timeoutMs) });
+      const headers: Record<string, string> = {};
+      answer.headers.forEach((value, name) => (headers[name] = value));
+      return { status: answer.status, headers, body: new Uint8Array(await answer.arrayBuffer()) };
+    },
+    controlAllowed: () => controlOn,
+    cell: async () => ({ mode: running.length ? "autoRunning" : "manual", running }),
+    act: async (_id, device, action) => act(device, action as { type: string; [k: string]: unknown }),
+    run: async (_id, name) => {
+      const p = programs.find((x) => x.name === name || x.id === name);
+      if (!p) throw Object.assign(new Error(`program ${name} not found`), { code: "notFound" });
+      if (p.problems.some((d) => d.severity === "error")) throw Object.assign(new Error(`${p.name} has errors: fix them first`), { code: "scriptInvalid" });
+      running = [p.id];
+      // The stand-in runs nothing: the program "ends" after a moment.
+      window.setTimeout(() => {
+        running = running.filter((x) => x !== p.id);
+        render();
+      }, 1500);
+      render();
+      return { program: p.id, state: "running" };
+    },
+    stopProgram: async (_id, name) => {
+      const p = programs.find((x) => x.name === name || x.id === name);
+      running = running.filter((x) => x !== p?.id);
+      render();
+      return { program: p?.id ?? name, state: "stopped" };
+    },
+    namespaces: () => [],
+  },
 };
+
+const refused = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+/** One action of a sample robot, with the app's main checks: connected, Manual, homed, reach. */
+function act(device: string, action: { type: string; [k: string]: unknown }): unknown {
+  const r = project.robots.find((x) => x.id === device);
+  if (!r) throw refused("notFound", `no device ${device}`);
+  if (!r.connected) throw refused("notConnected", `${r.name} is not connected`);
+  if (running.length) throw refused("cellAuto", "a program is running: manual and remote control is limited to queries");
+  if (action.type === "home") {
+    r.homed = true;
+    r.position = { x: 0, y: 0, z: r.workspace ? r.workspace.zMax - 20 : -300 };
+  } else if (action.type === "moveTo" || action.type === "jog") {
+    if (!r.homed) throw refused("notHomed", `${r.name} must be homed first`);
+    const at = { ...(r.position ?? { x: 0, y: 0, z: -300 }) };
+    if (action.type === "jog") at[action.axis as "x" | "y" | "z"] += Number(action.distance);
+    else {
+      const target = (action.target ?? {}) as Record<string, number | null>;
+      for (const k of ["x", "y", "z"] as const) if (typeof target[k] === "number") at[k] = action.relative ? at[k] + target[k]! : target[k]!;
+    }
+    const w = r.workspace;
+    if (w && (Math.hypot(at.x, at.y) > w.radius || at.z < w.zMin || at.z > w.zMax)) {
+      throw refused("outOfWorkspace", `(${at.x}, ${at.y}, ${at.z}) is out of ${r.name}'s reach`);
+    }
+    r.position = at;
+  } else if (!["setOutput", "setEndEffector", "readInputs", "queryPosition"].includes(action.type)) {
+    throw refused("unsupported", `the stand-in does not play ${action.type}`);
+  }
+  projectChanged();
+  return { device, replies: ["Ok"] };
+}
+
+/** A camera picture of a few parts on a belt, different each time. */
+function drawPicture(): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 480;
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = "#3a3d42";
+  g.fillRect(0, 0, 640, 480);
+  let seed = ++shots * 9301 + 49297;
+  const random = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  const colours = ["#e8505b", "#f9d56e", "#14b1ab", "#f3ecc2"];
+  for (let i = 0; i < 3 + Math.floor(random() * 4); i++) {
+    g.fillStyle = colours[Math.floor(random() * colours.length)];
+    const x = 60 + random() * 520;
+    const y = 60 + random() * 360;
+    g.beginPath();
+    if (random() < 0.5) g.arc(x, y, 22 + random() * 18, 0, Math.PI * 2);
+    else g.rect(x - 30, y - 20, 60, 40);
+    g.fill();
+  }
+  g.fillStyle = "#fff";
+  g.font = "14px sans-serif";
+  g.fillText(`stand-in picture ${shots}`, 12, 466);
+  return canvas.toDataURL("image/jpeg", 0.9);
+}
 
 function info(): PluginInfo {
   return {
@@ -145,6 +275,7 @@ function info(): PluginInfo {
     source: "file",
     sha256: "0".repeat(64),
     size: 0,
+    control: controlOn,
   };
 }
 
@@ -152,7 +283,7 @@ const host: Host = {
   get plugin() {
     return info();
   },
-  context: (): PluginContext => ({ sdk: 1, language: lang, theme, colors: colors(theme) }),
+  context: (): PluginContext => ({ sdk: PLUGIN_SDK, language: lang, theme, colors: colors(theme) }),
   core: (method, params) => pluginCoreCall(plugin.manifest!, method, params, access),
   get t() {
     return translator(lang);
@@ -299,12 +430,25 @@ function panel(): string {
           <div class="muted">${c.error ? `${escape(c.error.code)}: ${escape(c.error.message)}` : c.result === undefined ? "…" : `→ ${escape(short(c.result))}`}</div></div>`,
         )
         .join("");
+    case "files": {
+      const prefix = plugin.manifest ? `${project.name}|${plugin.manifest.id}|` : "\u0000";
+      const mine = [...files].filter(([k]) => k.startsWith(prefix));
+      const vars = [...variables.values()];
+      return `${mine.map(([k, v]) => `<div class="mono">${escape(k.slice(prefix.length))} <span class="muted">${v.length} B</span></div>`).join("") || `<p class="muted">No file in the plugin's folder yet.</p>`}
+        <h3>Variables</h3>
+        ${vars.map((v) => `<div class="mono">${escape(v.name)} = ${escape(short(v.value))}</div>`).join("") || `<p class="muted">None.</p>`}`;
+    }
     case "storage": {
       const value = plugin.manifest ? storage.get(`${project.name}|${plugin.manifest.id}`) : undefined;
       return value === undefined ? `<p class="muted">Nothing saved with app.save() yet.</p>` : `<pre>${escape(JSON.stringify(value, null, 2))}</pre>`;
     }
     default:
-      return `${project.robots.map(robotRow).join("") || `<p class="muted">No robot.</p>`}
+      return `${
+        plugin.manifest?.permissions.includes("devices.control")
+          ? `<div class="card"><label><input type="checkbox" id="control" ${controlOn ? "checked" : ""}> <b>Allow this plugin to control</b></label>
+             <div class="muted">As the app's switch: off at start. Cell: ${running.length ? "Auto (a program runs)" : "Manual"}.</div></div>`
+          : ""
+      }${project.robots.map(robotRow).join("") || `<p class="muted">No robot.</p>`}
         <h3>Taught points</h3>
         ${project.points.map((p) => `<div class="mono">${escape(p.name)} = (${p.x}, ${p.y}, ${p.z})</div>`).join("") || `<p class="muted">None.</p>`}`;
   }
@@ -347,7 +491,7 @@ function render() {
   const shell = $("shell");
   if (!shell) return;
   $("top")!.innerHTML = header() + notes();
-  const tabs = ["project", "programs", "calls", "storage"]
+  const tabs = ["project", "programs", "calls", "files", "storage"]
     .map((x) => `<button data-tab="${x}" class="${x === tab ? "on" : ""}">${x}${x === "programs" && programs.length ? ` (${programs.length})` : ""}${x === "calls" && calls.length ? ` (${calls.length})` : ""}</button>`)
     .join("");
   $("side")!.innerHTML = `<nav>${tabs}</nav><div class="body">${panel()}</div>`;
@@ -368,6 +512,10 @@ function bind() {
     render();
   });
   $("reload")?.addEventListener("click", () => void loadPage());
+  $<HTMLInputElement>("control")?.addEventListener("change", (e) => {
+    controlOn = (e.target as HTMLInputElement).checked;
+    render();
+  });
   $("reset")?.addEventListener("click", () => {
     reset();
     render();
@@ -426,6 +574,19 @@ Object.assign(window, {
     },
     get stops() {
       return stops;
+    },
+    /** The plugin's own files, as text. */
+    get files() {
+      const prefix = plugin.manifest ? `${project.name}|${plugin.manifest.id}|` : "\u0000";
+      return Object.fromEntries([...files].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), new TextDecoder().decode(v)]));
+    },
+    get variables() {
+      return Object.fromEntries([...variables.values()].map((v) => [v.name, v.value]));
+    },
+    /** Turn the control switch on or off, as the person at the computer does in the app. */
+    setControl(on: boolean) {
+      controlOn = on;
+      render();
     },
     /** Change a robot (connected, homed, position…) as the app would see it. */
     setRobot(id: string, change: Partial<PluginRobot>) {

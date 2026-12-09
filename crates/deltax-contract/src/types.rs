@@ -76,6 +76,17 @@ pub struct Settings {
     /// The safety checklist shown before the first connection to a real device was
     /// confirmed.
     pub safety_intro_done: bool,
+    /// Changed only through `plugin_set_developer_mode`, never through `set_settings`.
+    pub plugins: PluginSettings,
+}
+
+/// Plugins on this computer.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PluginSettings {
+    /// Plugins with a helper program may be installed from a file, and theirs run. Off by
+    /// default: a helper program has the computer's full rights.
+    pub developer_mode: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -1010,6 +1021,11 @@ pub enum CommandOrigin {
     Api,
     /// The app itself (handshake, status queries, cautious-motion setup).
     System,
+    /// An installed plugin the person at the computer let control the cell
+    /// (`devices.control`), by its id.
+    Plugin {
+        plugin: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1862,6 +1878,8 @@ pub enum Door {
     Plc,
     /// A Start or Stop button, or the emergency-stop signal, wired to an input.
     Button,
+    /// A plugin allowed to control the cell.
+    Plugin,
 }
 
 impl From<&CommandOrigin> for Door {
@@ -1871,6 +1889,7 @@ impl From<&CommandOrigin> for Door {
             CommandOrigin::Mcp => Door::Ai,
             CommandOrigin::Api => Door::Remote,
             CommandOrigin::System => Door::System,
+            CommandOrigin::Plugin { .. } => Door::Plugin,
         }
     }
 }
@@ -2086,6 +2105,25 @@ pub struct ProductionReport {
     /// Those parts, newest first (cut like `runs`).
     #[serde(default)]
     pub parts: Vec<ProductionPart>,
+    /// What plugins allowed to control the cell did in the period, newest first (cut like
+    /// `runs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_commands: Vec<PluginCommand>,
+}
+
+/// One command a plugin gave the cell (`devices.control`), from the journal.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginCommand {
+    pub at: u64,
+    /// The plugin's id, and its English name then.
+    pub plugin: String,
+    pub name: String,
+    /// `home robot0`, `move robot0 to X10 Y0 Z-300 F100`, `run program pick`.
+    pub what: String,
+    /// Why it was refused or failed; `None` when it was done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Which table an export writes.

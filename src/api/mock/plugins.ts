@@ -21,10 +21,21 @@ import {
   type PluginWithdrawal,
   type StorePlugin,
 } from "../pluginTypes";
+import type { DeviceAction, VarValue } from "../types";
 import { devicesMock } from "./devices";
+import { notePluginCommand, productionMock } from "./production";
 import { programsMock } from "./programs";
+import { visionMock } from "./vision";
 import { db, emit, fail, type PluginsApi } from "./state";
-import { PLUGIN_ID as ID, PLUGIN_NAMESPACE as NAMESPACE, PLUGIN_VERSION as VERSION, pluginCoreCall, type ProjectAccess } from "../../features/plugins/calls";
+import {
+  PLUGIN_ID as ID,
+  PLUGIN_NAMESPACE as NAMESPACE,
+  PLUGIN_VERSION as VERSION,
+  networkOrigin,
+  plainPath,
+  pluginCoreCall,
+  type ProjectAccess,
+} from "../../features/plugins/calls";
 
 /** Built plugin files of this repository, by file name. Empty until `npm run plugins`. */
 const BUILT = import.meta.glob("../../../plugins/*/dist/*.dxplugin", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
@@ -55,6 +66,36 @@ function sampleFile(version = "0.1.0", permissions: PluginPermission[] = ["proje
   });
 }
 
+/** A plugin that asks to control the cell, to show its switch, the top bar's chip and the journal. */
+const PENDANT_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
+body{font:14px system-ui;margin:24px;color:#333}button{margin:0 8px 8px 0}</style></head><body>
+<h2>Teach pendant</h2><p>Turn on its switch in the Plugins panel first.</p>
+<button id="home">Home robot0</button><button id="jog">Jog X+ 10 mm</button><pre id="out">…</pre><script>
+let n=0;const out=document.getElementById("out");
+const call=(method,params)=>parent.postMessage({dx:"plugin/1",id:++n,method,params},"*");
+addEventListener("message",(e)=>{if(e.data&&e.data.dx&&e.data.id)out.textContent=JSON.stringify(e.data.result??e.data.error,null,2)});
+addEventListener("keydown",(e)=>{if(e.key==="Escape")call("app.stop")},true);
+document.getElementById("home").onclick=()=>call("control.act",{device:"robot0",action:{type:"home"}});
+document.getElementById("jog").onclick=()=>call("control.act",{device:"robot0",action:{type:"jog",axis:"x",distance:10,feed:null}});
+</script></body></html>`;
+
+function pendantFile(): string {
+  return JSON.stringify({
+    format: PLUGIN_FILE_FORMAT,
+    manifest: {
+      id: "com.example.pendant",
+      version: "0.1.0",
+      sdk: 2,
+      name: { en: "Teach pendant", vi: "Bảng dạy" },
+      description: { en: "Homes and jogs a robot: a plugin that controls the cell.", vi: "Về gốc và jog robot: một plugin điều khiển cell." },
+      author: "Delta X",
+      namespace: "Pendant",
+      permissions: ["project.read", "devices.control"],
+    },
+    page: PENDANT_PAGE,
+  });
+}
+
 function tracerFile(): string {
   return JSON.stringify({
     format: PLUGIN_FILE_FORMAT,
@@ -78,6 +119,7 @@ export function mockPluginFiles(): Record<string, string> {
   for (const [path, text] of Object.entries(BUILT)) files[`/mock/Downloads/${path.split("/").pop()}`] = text;
   files["/mock/Downloads/sample.dxplugin"] = sampleFile();
   files["/mock/Downloads/old-tracer.dxplugin"] = tracerFile();
+  files["/mock/Downloads/teach-pendant.dxplugin"] = pendantFile();
   return files;
 }
 
@@ -111,14 +153,16 @@ interface Installed {
 const installed = new Map<string, Installed>();
 const storage = new Map<string, unknown>();
 
-function read(path: string): { manifest: PluginManifest; icon?: string; page: string; sha256: string } {
+type Package = { manifest: PluginManifest; icon?: string; page: string; sha256: string; helperSize: number };
+
+function read(path: string): Package {
   const text = mockPluginFiles()[path];
   if (text === undefined) fail("notFound", `${path} not found`);
   return parse(text);
 }
 
-function parse(text: string): { manifest: PluginManifest; icon?: string; page: string; sha256: string } {
-  let file: { format?: unknown; manifest?: Record<string, unknown>; icon?: unknown; page?: unknown };
+function parse(text: string): Package {
+  let file: { format?: unknown; manifest?: Record<string, unknown>; icon?: unknown; page?: unknown; files?: Record<string, string> };
   try {
     file = JSON.parse(text);
   } catch (e) {
@@ -141,6 +185,22 @@ function parse(text: string): { manifest: PluginManifest; icon?: string; page: s
   }
   permissions.sort((a, b) => PLUGIN_PERMISSIONS.indexOf(a) - PLUGIN_PERMISSIONS.indexOf(b));
   if (typeof file.page !== "string" || !file.page.trim()) fail("invalidArgument", "the plugin has no page");
+  const network: string[] = [];
+  for (const address of (m.network as unknown[] | undefined) ?? []) {
+    const origin = networkOrigin(String(address));
+    if (!origin) fail("invalidArgument", `${JSON.stringify(address)} is not a network address a plugin may name`);
+    if (!network.includes(origin)) network.push(origin);
+  }
+  if ((network.length > 0) !== permissions.includes("network")) fail("invalidArgument", "a plugin names network addresses exactly when it asks for \"network\"");
+  const helper = (m.helper ?? null) as PluginManifest["helper"];
+  if (!!helper !== permissions.includes("helper")) fail("invalidArgument", "a plugin with a helper program asks for \"helper\", and only such a plugin does");
+  const files = file.files ?? {};
+  if (!helper && Object.keys(files).length > 0) fail("invalidArgument", "the plugin carries files but has no helper program");
+  let helperSize = 0;
+  for (const [path, data] of Object.entries(files)) {
+    if (!plainPath(path)) fail("invalidArgument", `${JSON.stringify(path)} is not a file path a plugin may carry`);
+    helperSize += Math.floor((String(data).length * 3) / 4);
+  }
   const manifest: PluginManifest = {
     id: m.id,
     version: m.version,
@@ -152,9 +212,12 @@ function parse(text: string): { manifest: PluginManifest; icon?: string; page: s
     license: typeof m.license === "string" ? m.license : undefined,
     namespace: m.namespace,
     permissions,
+    ...(network.length ? { network } : {}),
+    ...(m.panel ? { panel: m.panel as PluginManifest["panel"] } : {}),
+    ...(helper ? { helper } : {}),
   };
   const icon = typeof file.icon === "string" ? file.icon : undefined;
-  return { manifest, icon, page: file.page, sha256: `mock-${text.length.toString(16)}` };
+  return { manifest, icon, page: file.page, sha256: `mock-${text.length.toString(16)}`, helperSize };
 }
 
 /** Whether `version` of plugin `id` is newer than `than`, as the core compares them. */
@@ -213,10 +276,13 @@ function storeEntry(id: string) {
   return fail("notFound", `plugin ${id} in the plugin store not found`);
 }
 
-function preview(pkg: ReturnType<typeof parse>, tier?: PluginTier): PluginPreview {
+function preview(pkg: Package, tier?: PluginTier): PluginPreview {
   refuseWithdrawn(pkg.manifest.id, pkg.manifest.version);
   const old = installed.get(pkg.manifest.id);
   return {
+    newNetwork: (pkg.manifest.network ?? []).filter((a) => !old?.info.manifest.network?.includes(a)),
+    helperSize: pkg.helperSize,
+    needsDeveloperMode: !!pkg.manifest.helper && !tier && !db.settings.plugins.developerMode,
     manifest: pkg.manifest,
     source: tier ? "store" : "file",
     sha256: pkg.sha256,
@@ -228,9 +294,13 @@ function preview(pkg: ReturnType<typeof parse>, tier?: PluginTier): PluginPrevie
   };
 }
 
-function install(pkg: ReturnType<typeof parse>, tier?: PluginTier): PluginInfo {
+function install(pkg: Package, tier?: PluginTier): PluginInfo {
   refuseWithdrawn(pkg.manifest.id, pkg.manifest.version);
+  if (pkg.manifest.helper && !tier && !db.settings.plugins.developerMode) {
+    fail("permissionDenied", `${pkg.manifest.id} brings a helper program, which has this computer's full rights: turn on developer mode (Plugins panel) to install it from a file`);
+  }
   const info: PluginInfo = {
+    helperSize: pkg.helperSize,
     manifest: pkg.manifest,
     enabled: installed.get(pkg.manifest.id)?.info.enabled ?? true,
     installedAt: Date.now(),
@@ -251,8 +321,54 @@ function get(id: string): Installed {
   return plugin;
 }
 
+/** The plugins the person at the computer let control the cell. Never kept. */
+const control = new Set<string>();
+/** The plugins' own folders, in memory. */
+const pluginFiles = new Map<string, Uint8Array>();
+
+function now(info: PluginInfo): PluginInfo {
+  const helperRun =
+    info.manifest.helper && info.enabled && (info.source === "store" || db.settings.plugins.developerMode)
+      ? {
+          job: info.manifest.id,
+          jobName: info.manifest.name.en,
+          state: "failed" as const,
+          commandLine: [info.manifest.helper.command, ...(info.manifest.helper.args ?? [])].join(" "),
+          folder: `/mock/plugins/${info.manifest.id}/helper`,
+          restarts: 0,
+          pid: null,
+          startedMs: null,
+          problem: "The browser preview runs no helper program.",
+          output: [],
+        }
+      : null;
+  return { ...info, control: control.has(info.manifest.id) && info.enabled, helperRun };
+}
+
 function sorted(): PluginInfo[] {
-  return [...installed.values()].map((p) => p.info).sort((a, b) => a.manifest.name.en.localeCompare(b.manifest.name.en));
+  return [...installed.values()].map((p) => now(p.info)).sort((a, b) => a.manifest.name.en.localeCompare(b.manifest.name.en));
+}
+
+function mayControl(id: string): boolean {
+  const plugin = installed.get(id);
+  return !!plugin && control.has(id) && plugin.info.enabled && !plugin.info.withdrawn && plugin.info.manifest.permissions.includes("devices.control");
+}
+
+function notePlugin(id: string, what: string, error?: string) {
+  const name = installed.get(id)?.info.manifest.name.en ?? id;
+  notePluginCommand({ at: Date.now(), plugin: id, name, what, ...(error ? { error } : {}) });
+}
+
+async function controlled<T>(id: string, what: string, act: () => Promise<T>): Promise<T> {
+  if (db.cell.mode === "autoRunning" && !what.startsWith("stop")) fail("cellAuto", "a program is running: manual and remote control is limited to queries");
+  try {
+    const out = await act();
+    notePlugin(id, what);
+    return out;
+  } catch (e) {
+    notePlugin(id, what, (e as { message?: string })?.message ?? String(e));
+    throw e;
+  }
 }
 
 async function projectView() {
@@ -303,24 +419,91 @@ const project: ProjectAccess = {
   saveProgram: (id, source) => programsMock.saveProgram(id, source),
   setProgramDevice: (id, device) => programsMock.setProgramDevice(id, device),
   storage,
+  files: pluginFiles,
+  rights: {
+    visionJobs: async () =>
+      (await visionMock.visionState()).jobs.map((job) => ({
+        id: job.id,
+        name: job.name,
+        camera: job.camera ?? null,
+        finder: job.detector ? (job.detector.plugin ? "plugin" : "detector") : "app",
+      })),
+    visionPicture: async (job) => {
+      const frame = await visionMock.visionFrame(job, { detect: false, image: true });
+      return { job: frame.job, name: (await visionMock.visionState()).jobs.find((j) => j.id === frame.job)?.name ?? job, width: frame.width, height: frame.height, jpeg: frame.jpeg, at: Date.now() };
+    },
+    journalPicture: (path) => productionMock.productionPicture(path),
+    journalReport: (from, to) => productionMock.productionReport(from, to),
+    devicesList: async () =>
+      (await devicesMock.listDevices()).map((d) => ({
+        id: d.config.id,
+        name: d.config.name,
+        kind: d.config.kind,
+        model: d.config.profile,
+        connection: d.connection,
+        simulated: d.config.link.type === "simulated",
+        state: d.state,
+      })),
+    devicesLog: (args) => devicesMock.logQuery({ afterSeq: args.afterSeq ?? null, device: args.device ?? null, beforeSeq: null, limit: args.limit ?? 200, contains: null }),
+    variablesList: (prefix) => programsMock.listVars(prefix),
+    variableGet: async (name) => {
+      const found = (await programsMock.listVars()).find((v) => v.name === name);
+      if (!found) fail("notFound", `variable ${name} not found`);
+      return found;
+    },
+    variableSet: (name, value, persistent) => programsMock.setVar(name, value as VarValue, persistent),
+    fetch: async (url, init) => {
+      const answer = await fetch(url, { method: init.method, headers: init.headers, body: init.body as BodyInit | undefined, redirect: "manual", signal: AbortSignal.timeout(init.timeoutMs) });
+      const headers: Record<string, string> = {};
+      answer.headers.forEach((value, name) => (headers[name] = value));
+      return { status: answer.status, headers, body: new Uint8Array(await answer.arrayBuffer()) };
+    },
+    controlAllowed: (id) => mayControl(id),
+    cell: () => devicesMock.cellState(),
+    act: (id, device, action) => controlled(id, `${device} ${JSON.stringify(action)}`, () => devicesMock.deviceAction(device, action as DeviceAction)),
+    run: (id, program, device) => controlled(id, `run program ${program}`, () => programsMock.runProgram(program, device ? { defaultDevice: device } : undefined)),
+    stopProgram: (id, program) => controlled(id, `stop program ${program}`, () => programsMock.stopProgram(program)),
+    namespaces: () => [...installed.values()].map((p) => ({ id: p.info.manifest.id, namespace: p.info.manifest.namespace })),
+  },
 };
 
 export const pluginsMock: PluginsApi = {
   pluginList: async () => sorted(),
   pluginInspect: async (path) => preview(read(path)),
-  pluginInstall: async (path) => install(read(path)),
+  pluginInstall: async (path) => now(install(read(path))),
   pluginSetEnabled: async (id, enabled) => {
     const plugin = get(id);
     const w = plugin.info.withdrawn;
     if (enabled && w) fail("permissionDenied", `the plugin store withdrew ${id} ${plugin.info.manifest.version}: ${w.reason.en}`);
     plugin.info = { ...plugin.info, enabled };
+    if (!enabled && control.delete(id)) notePlugin(id, "no longer allowed to control the cell (turned off or removed)");
     emit({ kind: "plugins" });
-    return plugin.info;
+    return now(plugin.info);
   },
   pluginUninstall: async (id) => {
     get(id);
+    if (control.delete(id)) notePlugin(id, "no longer allowed to control the cell (turned off or removed)");
     installed.delete(id);
     emit({ kind: "plugins" });
+  },
+  pluginSetControl: async (id, on) => {
+    const plugin = get(id);
+    if (on && !plugin.info.manifest.permissions.includes("devices.control")) fail("permissionDenied", `plugin ${id} was not given "devices.control"`);
+    if (on && (!plugin.info.enabled || plugin.info.withdrawn)) fail("permissionDenied", `plugin ${id} is turned off`);
+    const changed = on ? !control.has(id) : control.has(id);
+    if (on) control.add(id);
+    else control.delete(id);
+    if (changed) {
+      notePlugin(id, on ? "allowed to control the cell" : "no longer allowed to control the cell");
+      emit({ kind: "plugins" });
+    }
+    return now(plugin.info);
+  },
+  pluginSetDeveloperMode: async (on) => {
+    db.settings = { ...db.settings, plugins: { developerMode: on } };
+    emit({ kind: "settings", settings: db.settings });
+    emit({ kind: "plugins" });
+    return db.settings;
   },
   pluginStore: async (refresh) => {
     if (refresh) {
@@ -336,7 +519,7 @@ export const pluginsMock: PluginsApi = {
   },
   pluginStoreInstall: async (id) => {
     const { pkg, tier } = storeEntry(id);
-    return install(pkg, tier);
+    return now(install(pkg, tier));
   },
   pluginFrame: async (id) => {
     const plugin = get(id);
@@ -346,6 +529,8 @@ export const pluginsMock: PluginsApi = {
   pluginCall: async (id, method, params) => {
     const plugin = get(id);
     if (!plugin.info.enabled) fail("permissionDenied", `plugin ${id} is turned off`);
-    return pluginCoreCall(plugin.info.manifest, method, params, project);
+    // The core answers over IPC as JSON: so does the mock, never its live objects.
+    const out = await pluginCoreCall(plugin.info.manifest, method, params, project);
+    return out === undefined ? null : JSON.parse(JSON.stringify(out));
   },
 };

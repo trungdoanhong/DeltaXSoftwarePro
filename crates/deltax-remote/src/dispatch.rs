@@ -131,6 +131,8 @@ pub(crate) const LOCAL: &[&str] = &[
     "plugin_store_inspect",
     "plugin_store_install",
     "plugin_call",
+    "plugin_set_control",
+    "plugin_set_developer_mode",
 ];
 
 /// The calls [`dispatch`] answers.

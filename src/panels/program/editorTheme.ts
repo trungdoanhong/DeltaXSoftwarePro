@@ -25,8 +25,10 @@ const highlight = HighlightStyle.define([
 ]);
 
 const theme = EditorView.theme({
+  // Only the editor itself fills its panel: CodeMirror also gives these classes to the
+  // tooltip box it keeps in <body>, which at 100% made the whole window scroll.
+  "&.cm-editor": { height: "100%" },
   "&": {
-    height: "100%",
     color: "var(--text)",
     backgroundColor: "var(--bg)",
     fontSize: "var(--font-size-log, 13px)",

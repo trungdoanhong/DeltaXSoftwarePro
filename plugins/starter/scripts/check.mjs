@@ -1,6 +1,6 @@
 // Check this plugin before it is built: the manifest as the app reads it, the permissions
-// its code uses, and what the app's sealed frame would block (the network, storage of the
-// browser, dialogs, the app's window).
+// its code uses, and what the app's sealed frame would block (the browser's own network,
+// storage of the browser, dialogs, the app's window).
 //
 //   npm run check
 //
@@ -12,12 +12,31 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The plugin calls this kit's SDK knows (`sdk/index.ts`). */
-export const SDK = 1;
-export const PERMISSIONS = ["project.read", "points.write", "programs.write"];
+export const SDK = 2;
+export const PERMISSIONS = [
+  "project.read",
+  "points.write",
+  "programs.write",
+  "camera.read",
+  "journal.read",
+  "devices.read",
+  "variables.read",
+  "variables.write",
+  "files",
+  "files.pick",
+  "network",
+  "devices.control",
+  "helper",
+];
 export const ID = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 export const VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/;
 export const NAMESPACE = /^[A-Z][A-Za-z0-9]{1,15}$/;
 export const MAX_FILE = 20 * 1024 * 1024;
+/** With a helper program (its files, a model…). */
+export const MAX_HELPER_FILE = 256 * 1024 * 1024;
+export const MAX_HELPER_FILES = 500;
+/** A network address a plugin may name: an origin, `https://host` or `http://host:port`. */
+export const ORIGIN = /^https?:\/\/([a-z0-9.-]+|\[[0-9a-f:]+\])(:\d{1,5})?\/?$/i;
 export const MAX_ICON = 256 * 1024;
 const MAX_NAME = 60;
 const MAX_DESCRIPTION = 400;
@@ -28,11 +47,21 @@ const USES = [
   { permission: "project.read", pattern: /\.project\(\s*\)|["']project\.info["']/ },
   { permission: "points.write", pattern: /\.savePoint\(|["']points\.save["']/ },
   { permission: "programs.write", pattern: /\.saveProgram\(|["']programs\.save["']/ },
+  { permission: "camera.read", pattern: /\.(visionJobs|picture|journalPicture)\(|["'](vision\.jobs|vision\.picture|journal\.picture)["']/ },
+  { permission: "journal.read", pattern: /\.journal\(|["']journal\.report["']/ },
+  { permission: "devices.read", pattern: /\.(devices|deviceLog)\(|["']devices\.(list|log)["']/ },
+  { permission: "variables.read", pattern: /\.variables\.(list|get)\(|["']variables\.(list|get)["']/ },
+  { permission: "variables.write", pattern: /\.variables\.set\(|["']variables\.set["']/ },
+  { permission: "files", pattern: /\.files\.(list|read|write|delete|export)\(|["']files\.(list|read|write|delete|export)["']/ },
+  { permission: "files.pick", pattern: /\.files\.(open|save|export)\(|["']files\.(open|save|export)["']/ },
+  { permission: "network", pattern: /\bapp\.fetch\(|["']net\.fetch["']/ },
+  { permission: "devices.control", pattern: /\.(controlState|act|run|stopProgram)\(|["']control\.(state|act|run|stopProgram)["']/ },
+  { permission: "helper", pattern: /\.(helper|helperState)\(|["']helper\.(fetch|state)["']/ },
 ];
 
 /** What the sealed frame refuses, and what to do instead. */
 const BLOCKED = [
-  { pattern: /\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, why: "reaches the network, which a plugin page has none of: put what it needs inside the page, or let the user choose a file (<input type=file>)" },
+  { pattern: /(?<![.\w])fetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, why: "reaches the network by itself, which a sealed page cannot: use app.fetch() with the address in plugin.json (\"network\")" },
   { pattern: /\b(src|href)\s*=\s*["']https?:\/\/|url\(\s*["']?https?:\/\/|\bimport\s*\(\s*["']https?:/, why: "loads something from the network, which a plugin page cannot: bundle it into the page" },
   { pattern: /\blocalStorage\b|\bsessionStorage\b|\bindexedDB\b|\bdocument\.cookie\b/, why: "uses the browser's storage, which a sealed page does not have: use app.load() and app.save()" },
   { pattern: /\b(window\.)?(alert|confirm|prompt)\s*\(/, why: "opens a browser dialog, which a sealed page cannot: show the message in the page" },
@@ -109,12 +138,55 @@ export function checkManifest(m) {
     }
     if (new Set(m.permissions).size !== m.permissions.length) errors.push("plugin.json: a permission is listed twice");
   }
+  const asks = (p) => Array.isArray(m.permissions) && m.permissions.includes(p);
+  if (m.network !== undefined && !Array.isArray(m.network)) errors.push("plugin.json: network must be a list of addresses");
+  const network = Array.isArray(m.network) ? m.network : [];
+  for (const address of network) {
+    if (typeof address !== "string" || !ORIGIN.test(address.trim())) {
+      errors.push(`plugin.json: network address ${JSON.stringify(address)} must be like https://my.server or http://192.168.1.20:8000 (no path)`);
+    }
+  }
+  if (network.length > 20) errors.push("plugin.json: at most 20 network addresses");
+  if (network.length > 0 && !asks("network")) errors.push('plugin.json: network addresses need the "network" permission');
+  if (network.length === 0 && asks("network")) errors.push('plugin.json: "network" needs the addresses it reaches, in "network": ["https://…"]');
+  if (m.panel !== undefined) {
+    if (typeof m.panel !== "object" || m.panel === null || !["center", "right", "bottom"].includes(m.panel.place)) {
+      errors.push('plugin.json: panel must be { "place": "center" | "right" | "bottom" }');
+    }
+  }
+  if (m.helper !== undefined) {
+    const h = m.helper;
+    if (typeof h !== "object" || h === null || typeof h.command !== "string" || !h.command.trim()) {
+      errors.push('plugin.json: helper must be { "command": "…", "args": [ … ], "finder": true|false }');
+    } else {
+      if (h.args !== undefined && (!Array.isArray(h.args) || h.args.some((a) => typeof a !== "string"))) errors.push("plugin.json: helper.args must be a list of texts");
+      if (h.finder !== undefined && typeof h.finder !== "boolean") errors.push("plugin.json: helper.finder must be true or false");
+    }
+    if (!asks("helper")) errors.push('plugin.json: a helper program needs the "helper" permission');
+  } else if (asks("helper")) errors.push('plugin.json: "helper" needs a helper program: "helper": { "command": … }');
   return errors;
 }
 
+/** The files of the helper program (`helper/` of the plugin folder), as paths inside it. */
+export function helperFiles(dir) {
+  const root = join(dir, "helper");
+  const out = [];
+  const walk = (folder) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "__pycache__" || entry.name === "node_modules") continue;
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else out.push(relative(root, path).split("\\").join("/"));
+    }
+  };
+  if (existsSync(root)) walk(root);
+  return out.sort();
+}
+
 /** Problems of a built file's text. */
-export function checkFile(text) {
-  return text.length > MAX_FILE ? [`the plugin file is ${Math.round(text.length / 1024 / 1024)} MB; the app takes at most 20 MB`] : [];
+export function checkFile(text, helper = false) {
+  const max = helper ? MAX_HELPER_FILE : MAX_FILE;
+  return text.length > max ? [`the plugin file is ${Math.round(text.length / 1024 / 1024)} MB; the app takes at most ${max / 1024 / 1024} MB`] : [];
 }
 
 /** Check the plugin in `dir`. */
@@ -143,6 +215,21 @@ export function checkPlugin(dir) {
     if (statSync(iconPath).size > MAX_ICON) errors.push("icon.svg is larger than 256 KB");
     if (!icon.startsWith("<svg") && !(icon.startsWith("<?xml") && icon.includes("<svg"))) errors.push("icon.svg must be an SVG");
   } else warnings.push("no icon.svg: the app shows a plain one");
+
+  const helper = manifest?.helper;
+  const carried = helperFiles(dir);
+  if (helper && typeof helper.command === "string") {
+    if (helper.command.includes("/") && !carried.includes(helper.command)) {
+      errors.push(`helper.command ${JSON.stringify(helper.command)} is not in the helper/ folder`);
+    }
+    if (carried.length > MAX_HELPER_FILES) errors.push(`helper/ holds ${carried.length} files; a plugin carries at most ${MAX_HELPER_FILES}`);
+    warnings.push("the plugin brings a helper program, which runs with the computer's full rights: the app installs it from a file only in developer mode, and the store lists it only after a review");
+  } else if (carried.length) {
+    warnings.push("helper/ is ignored: plugin.json has no helper");
+  }
+  if (manifest?.permissions?.includes("camera.read") && manifest?.permissions?.includes("network")) {
+    warnings.push("the plugin may see camera pictures and reach the network: the app warns the user that pictures can leave the computer");
+  }
 
   const files = sources(dir).map((path) => ({ name: relative(dir, path), text: code(read(path)) }));
   if (html !== null) files.push({ name: "index.html", text: html.replace(/<!--[\s\S]*?-->/g, "") });

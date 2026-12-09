@@ -124,6 +124,7 @@ async fn delta_x_touch_runs_its_script_on_two_devices_of_the_simulated_robot() {
             json!({ "name": "Touch script", "source": source, "device": robot.config.id }),
             manual(),
         )
+        .await
         .unwrap();
     let id = saved["id"].as_str().expect("program id").to_string();
     let stored = engine.get_program(&id).unwrap();

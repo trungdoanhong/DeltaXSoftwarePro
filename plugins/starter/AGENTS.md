@@ -8,29 +8,36 @@ all before changing anything.
 ## What a plugin is
 
 A plugin adds a tool to the app: **one web page** with its own controls, shown in a tab of
-the app. It runs in a **sealed frame**: no network, no access to the app's window, files or
-devices. It talks to the app only through the calls of `sdk/index.ts`, each behind a
-permission the user agrees to when installing it.
+the app. It runs in a **sealed frame**: it cannot reach the network, the app's window, files
+or devices by itself. It talks to the app only through the calls of `sdk/index.ts`, each
+behind a permission the user agrees to when installing it.
 
-**A plugin never moves a machine.** It reads the project (robots, their reach and position,
-taught points) and writes **taught points** and **GScript programs**. The user reads a
-program in the app's editor and runs it themself. A wrong program can still hurt someone
-or break something when it runs: write programs the way this file says.
+**Most plugins never move a machine.** They read the project (robots, their reach and
+position, taught points) and write **taught points** and **GScript programs**. The user
+reads a program in the app's editor and runs it themself. A wrong program can still hurt
+someone or break something when it runs: write programs the way this file says.
+
+A plugin may ask for more ([More rights](#more-rights)): camera pictures, the journal,
+devices, variables, its own files, named network addresses; control of the cell (only while
+the user turns on its switch); a helper program outside the frame. Each makes the user trust
+it more and is shown with a warning: ask only when the plugin cannot work without it.
 
 ## Rules
 
-1. **Nothing from the network.** No `fetch`, `XMLHttpRequest`, `WebSocket`, no `<script src>`,
-   `<link href>`, `<img src>` or CSS `url()` pointing to a server, no CDN, no web fonts. The
-   app blocks them all. Everything goes into the page: libraries are npm packages bundled by
-   the build; pictures are inline SVG or `data:` URLs; a file the user brings comes from an
-   `<input type="file">`.
+1. **Nothing from the network by the page itself.** No `fetch`, `XMLHttpRequest`,
+   `WebSocket`, no `<script src>`, `<link href>`, `<img src>` or CSS `url()` pointing to a
+   server, no CDN, no web fonts. The app blocks them all. Everything goes into the page:
+   libraries are npm packages bundled by the build; pictures are inline SVG or `data:` URLs;
+   a file the user brings comes from an `<input type="file">` (or `app.files.open()`). A
+   plugin that must talk to a server uses `app.fetch()` with the address in `plugin.json`.
 2. **No browser storage, dialogs or windows.** No `localStorage`, `sessionStorage`,
    `indexedDB` or cookies (the sealed page has none): keep settings with `app.save()` and
    read them with `app.load()`. No `alert`, `confirm`, `prompt`: show messages in the page.
    No `window.open`, no `<form>` submit, nothing that reaches `parent` or `top`.
 3. **Ask for the fewest permissions.** In `plugin.json`, list only what the code uses:
    `project.read` for `app.project()`, `points.write` for `app.savePoint()`,
-   `programs.write` for `app.saveProgram()`. `npm run check` compares them with the code.
+   `programs.write` for `app.saveProgram()`, and those of [More rights](#more-rights).
+   `npm run check` compares them with the code.
 4. **Your points begin with your namespace.** `namespace` in `plugin.json` (a capital
    letter, then 1 to 15 letters or digits) begins the name of every point the plugin saves:
    namespace `Square` → `SquareCentre`. Pick a short, specific namespace.
@@ -146,6 +153,29 @@ Every call returns a promise. A refusal is an `AppError` with a `code` (`permiss
 `invalidArgument`, `conflict`, `notFound`, `busy`, `unsupported`) and a `message` in
 English: catch it and show it in the page. For the codes the user can meet (`conflict`,
 `busy`), show your own words in the user's language, as the example does.
+
+## More rights
+
+`"sdk": 2` in `plugin.json`. The calls, each with its permission:
+
+| Call | Needs | What |
+|---|---|---|
+| `app.visionJobs()`, `app.picture(job)` | `camera.read` | The vision jobs; a fresh picture of a job's search area (`{ width, height, jpeg }`, JPEG base64). |
+| `app.journalPicture(path)` | `camera.read` | The picture of a failed part the journal kept. |
+| `app.journal(from?, to?)` | `journal.read` | The production report of a period. |
+| `app.devices()`, `app.deviceLog(options)` | `devices.read` | Devices with state, position, inputs; the command log. |
+| `app.variables.list/get` · `.set(name, { type, value })` | `variables.read` · `variables.write` | Not names that begin with another plugin's namespace. |
+| `app.files.list/read/write/delete` | `files` | Its own folder in the project; paths like `a/b.txt`; 12 MB a call (`append` for more). |
+| `app.files.open(ext)`, `app.files.save(name, body)` | `files.pick` | The user picks in the system's dialog; `null` when they cancel. `files.export(folder)` also needs `files`. |
+| `app.fetch(url, options)` | `network` | Only the origins listed in `"network": ["https://my.server"]`. No redirects. `file` sends a file of its folder, `saveTo` writes the answer there. |
+| `app.controlState()`, `app.act(device, action)`, `app.run(program)`, `app.stopProgram(program)` | `devices.control` | Refused (`controlDisabled`) until the user turns on *Allow this plugin to control* in the Plugins panel (off each time the app starts), and while a program runs (`cellAuto`). Every command goes through the engine's checks and is written in the journal with the plugin's name. Show the switch's state in the page; never retry a refused move by yourself. |
+| `app.helperState()`, `app.helper(path, options)` | `helper` | A program in `helper/`, run by the app (`"helper": { "command", "args", "finder" }`); `{port}` in `args` is its port. With `"finder": true` it answers Vision (the Delta X Detector API). Installed from a file only in developer mode. |
+
+`"panel": { "place": "right" }` lists the plugin under **+ Add panel** of the workbench.
+
+The stand-in app plays these calls: a drawn camera picture, files and variables in memory,
+the robots of `dev/project.json` moved only while its *Allow this plugin to control* box is
+ticked, and `fetch` from the browser (the server must allow it). It runs no helper program.
 
 ## Programs
 

@@ -91,6 +91,9 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
       openPanel("program");
     },
     stop: () => void stopEverything(),
+    pickOpen: async (extensions) => (await api.pickFiles({ title: plugin.manifest.name.en, extensions })).at(0) ?? null,
+    pickSave: (name, extension) => api.pickSaveFile({ title: plugin.manifest.name.en, defaultName: name, extension }),
+    pickFolder: () => api.pickFolder(plugin.manifest.name.en),
   };
 
   useEffect(() => {

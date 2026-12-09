@@ -20,6 +20,7 @@ mod line;
 mod links;
 pub mod operator;
 pub mod plugin_market;
+mod plugin_rights;
 pub mod plugins;
 pub mod production;
 mod reconnect;
@@ -91,6 +92,8 @@ pub struct Engine {
     /// The plugins installed on this computer.
     plugins: plugins::PluginStore,
     market: plugin_market::Market,
+    /// What plugins do now: which may control the cell, their helper programs.
+    plugin_now: plugin_rights::PluginRuntime,
     started: std::time::Instant,
     mcp_status: Mutex<McpStatus>,
     /// "Allow AI control" for this run only, never saved (`deltax-pro mcp --headless
@@ -179,6 +182,7 @@ impl Engine {
             access,
             plugins,
             market,
+            plugin_now: plugin_rights::PluginRuntime::default(),
             data_dir,
             projects_dir,
             _ports: watch_ports.then(|| deltax_link::PortWatcher::spawn(bus.clone())),
@@ -207,6 +211,13 @@ impl Engine {
         engine.scripts.set_engine(Arc::downgrade(&engine));
         engine.watch_production();
         engine.watch_line();
+        {
+            let weak = Arc::downgrade(&engine);
+            engine.vision.set_plugin_reach(Arc::new(move || {
+                weak.upgrade().and_then(|engine| engine.robots_reach())
+            }));
+        }
+        engine.plugin_helpers_sync();
         Ok(engine)
     }
 
@@ -383,6 +394,14 @@ impl Engine {
                 ErrorCode::ControlDisabled,
                 "AI control is off. The operator can turn on \"Allow AI control\" in Settings.",
             )),
+            CommandOrigin::Plugin { plugin } if !self.plugin_may_control(plugin) => {
+                Err(Error::new(
+                    ErrorCode::ControlDisabled,
+                    format!(
+                        "plugin {plugin} may not control the cell now: the person at the computer turns on its switch in the Plugins panel"
+                    ),
+                ))
+            }
             _ => Ok(()),
         }
     }
@@ -2366,6 +2385,7 @@ impl Engine {
         self.close_production().await;
         self.line.close().await;
         self.vision.stop_detectors();
+        self.plugin_now.stop_helpers();
         self.devices.shutdown().await;
         if let Err(e) = self.project.flush() {
             tracing::error!(error = %e, "flush on shutdown failed");

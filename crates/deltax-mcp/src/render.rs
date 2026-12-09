@@ -296,7 +296,7 @@ pub(crate) fn kind_text(kind: DeviceKind) -> &'static str {
 
 // ───────────────────────────── commands & log ─────────────────────────────
 
-/// `manual`, `script:pick-place`, `mcp`, `api`, `system`.
+/// `manual`, `script:pick-place`, `mcp`, `api`, `system`, `plugin:com.example.tool`.
 pub(crate) fn origin_text(origin: &CommandOrigin) -> String {
     match origin {
         CommandOrigin::Manual => "manual".into(),
@@ -304,6 +304,7 @@ pub(crate) fn origin_text(origin: &CommandOrigin) -> String {
         CommandOrigin::Mcp => "mcp".into(),
         CommandOrigin::Api => "api".into(),
         CommandOrigin::System => "system".into(),
+        CommandOrigin::Plugin { plugin } => format!("plugin:{plugin}"),
     }
 }
 

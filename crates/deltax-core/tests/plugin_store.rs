@@ -148,6 +148,7 @@ async fn a_plugin_from_the_store_and_a_withdrawn_one() {
     assert!(on.message.contains("withdrew"), "{}", on.message);
     let call = engine
         .plugin_call("com.example.bad", "storage.get", json!(null), manual())
+        .await
         .unwrap_err();
     assert_eq!(call.code, ErrorCode::PermissionDenied);
     // Nor from a file of the same version.

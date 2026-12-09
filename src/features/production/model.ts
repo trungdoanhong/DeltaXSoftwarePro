@@ -179,6 +179,7 @@ const DOOR_KEYS: Record<Door, string> = {
   system: "production.door.system",
   plc: "production.door.plc",
   button: "production.door.button",
+  plugin: "production.door.plugin",
 };
 
 /** Minutes after midnight ↔ the text of a time field ("06:00"). */

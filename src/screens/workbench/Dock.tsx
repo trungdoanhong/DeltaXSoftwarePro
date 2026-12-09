@@ -284,21 +284,22 @@ function addPanel(dv: DockviewApi, kind: string, options?: OpenPanelOptions) {
     dv.addPanel(base);
     return;
   }
+  const place = options?.position ?? def.defaultPosition;
   // Join the panels that share its default area; otherwise use or open that area.
-  const sibling = dv.panels.find((p) => kindPosition(p.id) === def.defaultPosition);
+  const sibling = dv.panels.find((p) => kindPosition(p.id) === place);
   if (sibling) {
     dv.addPanel({ ...base, position: { referenceGroup: sibling.group } });
     return;
   }
   const main = dv.panels.find((p) => kindPosition(p.id) === "center") ?? dv.panels[0];
-  if (def.defaultPosition === "center") {
+  if (place === "center") {
     dv.addPanel({ ...base, position: { referenceGroup: main.group } });
     return;
   }
-  const area = edgeGroup(dv, def.defaultPosition);
+  const area = edgeGroup(dv, place);
   if (area) {
     dv.addPanel({ ...base, position: { referenceGroup: area } });
-  } else if (def.defaultPosition === "right") {
+  } else if (place === "right") {
     dv.addPanel({
       ...base,
       position: { direction: "right" },
@@ -315,9 +316,11 @@ function addPanel(dv: DockviewApi, kind: string, options?: OpenPanelOptions) {
 
 function syncOpenKinds(dv: DockviewApi) {
   const kinds = [...new Set(dv.panels.map((p) => panelKindOf(p.id)))];
-  const prev = useDock.getState().openKinds;
-  if (prev.length === kinds.length && prev.every((k, i) => k === kinds[i])) return;
-  useDock.setState({ openKinds: kinds });
+  const ids = dv.panels.map((p) => p.id);
+  const { openKinds: prev, openIds: prevIds } = useDock.getState();
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((k, i) => k === b[i]);
+  if (same(prev, kinds) && same(prevIds, ids)) return;
+  useDock.setState({ openKinds: kinds, openIds: ids });
 }
 
 // ── component ──

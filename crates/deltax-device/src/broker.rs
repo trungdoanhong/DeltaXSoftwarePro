@@ -297,6 +297,7 @@ pub(crate) fn origin_name(origin: &CommandOrigin) -> String {
         CommandOrigin::Mcp => "an AI client".to_string(),
         CommandOrigin::Api => "a remote client".to_string(),
         CommandOrigin::System => "the app".to_string(),
+        CommandOrigin::Plugin { plugin } => format!("plugin {plugin}"),
     }
 }
 

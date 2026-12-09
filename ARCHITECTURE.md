@@ -308,7 +308,7 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **ui-robot3d** | `src/features/robot3d/**` (the robot drawn in 3D in the workspace view, posed from the tool position with the profile's arm geometry; three.js, loaded only when the view is opened; display only), `src/i18n/robot3d.ts`, `scripts/models/**` (makes the models from the robots' STEP files with FreeCAD and Blender) |
 | **ui-templates** | `src/features/templates/**` (the New project wizard and its four cell templates: a plan of taught points, one GScript program and the operator screen, put into the new project through the existing `Api`; nothing a user could not make by hand), `src/i18n/templates.ts`, `fixtures/templates/**` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
-| **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the starter kit with the plugin SDK, its stand-in app, the build and store scripts and the plugins made here: Delta X Art), `store/**` (the plugin store the app reads) |
+| **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the starter kit with the plugin SDK, its stand-in app, the build and store scripts and the plugins made here: Delta X Art, Touch, Label, YOLO Finder), `store/**` (the plugin store the app reads) |
 
 ## Rules for parallel work
 
@@ -626,7 +626,8 @@ commands. The shell serves it from its own scheme (`dxplugin://localhost/<id>`, 
 `http://dxplugin.localhost/<id>`, `src-tauri/src/plugins.rs`) with a policy of its own: no
 network (`connect-src 'none'`), no frames, no forms, inline script only. Tauri's IPC is not
 there: its init scripts go to the main frame only and need the window's invoke key. The app's
-policy allows only that scheme in frames (`frame-src`). A plugin never moves a device.
+policy allows only that scheme in frames (`frame-src`). The page reaches nothing but its
+calls; what those may do comes in three steps (below).
 
 **Calls.** The page posts `{ dx: "plugin/1", id, method, params }` to its parent; only
 messages from that frame's own window are answered (`src/features/plugins/bridge.ts`). The
@@ -641,6 +642,35 @@ core as `plugin_call`, which checks what the plugin was granted:
 | `points.save` | `points.write` | a taught point whose name begins with the plugin's namespace |
 | `programs.save` | `programs.write` | a program whose first line marks it as the plugin's; it replaces only its own, never a running one |
 | `storage.get` / `storage.set` | – | its own JSON in `<project>/plugins/<id>.json`, at most 1 MB |
+
+**More rights** (`deltax-core/src/plugin_rights.rs`, `PluginLevel` in the contract), each
+shown before install and again when an update asks for more (a new permission, a new
+network address):
+
+- *Data*: `camera.read` (`vision.jobs`, `vision.picture`: the search area of a job, a JPEG;
+  `journal.picture`), `journal.read` (`journal.report`), `devices.read` (`devices.list`,
+  `devices.log`), `variables.read` / `variables.write` (not another plugin's namespace),
+  `files` (`files.*` in `<project>/plugins/<id>/`, paths checked to stay inside, 12 MB a call,
+  20 GB in all), `files.pick` (`files.open` / `files.save` / `files.export`: the window shows
+  the system's dialog, then calls the core's `picked.*` with the path picked; a page cannot
+  send `picked.*` itself), `network` (`net.fetch` with reqwest, only the manifest's origins,
+  no redirects, no cookies or host header from the page).
+- *Control*: `devices.control` (`control.state`, `control.act`, `control.run`,
+  `control.stopProgram`). The plugin is a door of its own (`CommandOrigin::Plugin`,
+  `Door::Plugin`): `ensure_control_allowed` lets it through only while
+  `plugin_set_control` is on, which only `Manual` may call and which is kept in memory (off
+  at every start, off when the plugin is turned off, withdrawn or removed); the cell gate
+  treats it like Manual (refused in Auto); every command and its refusal goes to the
+  production journal (`Entry::Plugin`, `ProductionReport::plugin_commands`). The top bar
+  names a plugin whose switch is on.
+- *Helper*: `helper`. The program's files come in the `.dxplugin` (`files`) and are written
+  to `<data_dir>/plugins/<id>/helper/`; a second `deltax_vision::launch::Launcher` runs it
+  (one synthetic job per plugin) with `DELTAX_PLUGIN_DATA` (`<data_dir>/plugin-data/<id>/`,
+  kept across updates). From a file only in developer mode (`Settings::plugins`, changed
+  only by `plugin_set_developer_mode`). A finder (`helper.finder`) is given to Vision
+  (`set_plugin_finders`): a job's `ExternalDetector::plugin` is answered there, and parts
+  beyond the widest robot reach become `IgnoredWhy::OutOfReach`. `npm run store` refuses a
+  helper plugin whose file was not the one reviewed (`helperReviewed`).
 
 Plugins are used only at the computer: the core refuses MCP, the remote door and programs
 (`CommandOrigin` other than `Manual`), and the remote door has no plugin command. The window
@@ -672,6 +702,11 @@ level, an axis that turns with the path, or the user's lines) with hooks between
 the toolpath is neutral (`toolpath.ts`) and only `post.ts` and `machine.ts` know a robot's
 commands. `crates/deltax-core/tests/plugin_print.rs` runs its three fixtures on the
 simulated Delta X S, Delta X 3 and Delta X 2.
+Delta X Label (`plugins/labeler`, data rights) boxes camera pictures into a YOLO dataset and
+sends it to `plugins/labeler/trainer/trainer.py`; Delta X YOLO Finder (`plugins/yolo-finder`,
+a helper) runs the model as a Vision finder. `tests/plugin_rights.rs` covers the rights and
+refusals; `tests/plugin_yolo.rs` (ignored, needs Ultralytics) trains on the practice belt and
+finds its parts.
 
 **The store.** `store/` of this repository, read by the app from GitHub
 (`raw.githubusercontent.com/…/main/store/`), is the plugin store: `index.json`

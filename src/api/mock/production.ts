@@ -7,6 +7,7 @@
 import type {
   CellState,
   Door,
+  PluginCommand,
   MeasureStat,
   ProductionFault,
   ProductionPart,
@@ -57,6 +58,8 @@ interface Journal {
   faults: ProductionFault[];
   /** The parts programs wrote down (`logPart`), oldest first. */
   parts: ProductionPart[];
+  /** What plugins allowed to control the cell did, oldest first. */
+  pluginCommands?: PluginCommand[];
   /** Faults raised before this moment belong to a history that was cleared. */
   since: number;
 }
@@ -148,6 +151,14 @@ export function noteChangeover(programs: ProgramId[], product: { id: string; nam
     Object.assign(run, { endedAt: at, end: "changeover" satisfies RunEnd, endedBy: null, message: null });
     noteRunStarted(product, run.programs, run.door);
   }
+  save();
+  emit({ kind: "production" });
+}
+
+/** A plugin allowed to control the cell gave a command, or its switch was turned. */
+export function notePluginCommand(command: PluginCommand) {
+  const j = open();
+  (j.pluginCommands ??= []).push(command);
   save();
   emit({ kind: "production" });
 }
@@ -316,7 +327,8 @@ export function buildReport(j: Journal, at: number, from: number, to: number): P
   faults.reverse();
   const inPeriod = j.parts.filter((p) => p.at >= from && p.at < to);
   const parts = [...inPeriod].reverse();
-  const truncated = runs.length > REPORT_ROWS || faults.length > REPORT_ROWS || parts.length > REPORT_ROWS;
+  const pluginCommands = (j.pluginCommands ?? []).filter((c) => c.at >= from && c.at < to).reverse();
+  const truncated = runs.length > REPORT_ROWS || faults.length > REPORT_ROWS || parts.length > REPORT_ROWS || pluginCommands.length > REPORT_ROWS;
   return {
     from,
     to,
@@ -327,6 +339,7 @@ export function buildReport(j: Journal, at: number, from: number, to: number): P
     truncated,
     quality: quality(inPeriod),
     parts: parts.slice(0, REPORT_ROWS),
+    ...(pluginCommands.length ? { pluginCommands: pluginCommands.slice(0, REPORT_ROWS) } : {}),
   };
 }
 

@@ -228,6 +228,17 @@ Mở panel **Workspace**, bấm **3D**. Khung 3D chỉ vẽ, không gửi gì t�
 | J5 | Delta X S: Home, rồi `G01 Z` xuống giữa vùng làm việc; so độ cao bàn di động trên hình với máy thật | Hình và máy thật cùng độ cao: profile lấy Z từ đỉnh robot (khớp vai thấp hơn 193,5 mm). Trục 4 (ống lồng) trên hình co duỗi theo bàn di động | |
 | J6 | Delta X S: trong bảng Điều khiển chọn **Số trục** đúng với robot (3 đến 6) | Chỉ hiện các trục robot có (vị trí, nút jog, Đi tới một vị trí, hình 3D); robot không nhận lệnh nào khi đổi. Trên D800, vỏ hộp số trên hình giống vỏ thật: **vỏ hộp số và vỏ hộp điện lấy từ file CAD D800 cũ hơn (v1, 2026-05-15) vì file v5 không có, chưa so với máy thật**. Với 5–6 trục, cụm cổ tay (trục 5, 6) trên hình D800 giống cổ tay thật (một cụm, hai động cơ); D400 và D600 chưa có hình cổ tay | |
 
+## K. Plugin có thêm quyền (Delta X Label, YOLO Finder, công tắc điều khiển)
+
+| # | Làm gì | Mong đợi | Kết quả |
+|---|---|---|---|
+| K1 | Cài Delta X Label từ file, xem hộp thoại cài | Liệt kê các quyền, địa chỉ `http://127.0.0.1:8855`, và cảnh báo ảnh camera có thể rời khỏi máy | |
+| K2 | Mở Label trên một job có camera thật, chụp 30 ảnh, khoanh và đặt tên sản phẩm bằng chuột | Ảnh đúng vùng tìm của job; khung vẽ đúng chỗ kéo; Delete xoá khung đang chọn; Esc vẫn là DỪNG | |
+| K3 | Chạy `trainer.py` (máy này hoặc máy khác qua `ssh -L 8855:…`), bấm **Gửi và huấn luyện**, rồi **Lưu mô hình…** | Huấn luyện chạy xong, file `best.pt` được lưu | |
+| K4 | Bật **Chế độ nhà phát triển**, cài Delta X YOLO Finder, nạp `best.pt`, bấm **Chụp ảnh và tìm** | Chương trình phụ chạy; khung YOLO nằm trên sản phẩm thật | |
+| K5 | Trong Vision chọn **Dùng bộ tìm của một plugin** cho job, gắp vật với robot | Robot gắp đúng vật YOLO thấy; vật ngoài tầm với bị bỏ ("Nằm ngoài tầm với của mọi robot") | |
+| K6 | Plugin có `devices.control` (khi có): bật **Cho phép plugin này điều khiển**, cho nó Home và jog | Thanh trên cùng ghi tên plugin; panel Sản xuất ghi từng lệnh; Esc dừng ngay; tắt công tắc thì lệnh tiếp theo bị từ chối | |
+
 ## Sau buổi thử
 
 Gửi lại các file trong `fixtures/transcripts/` cùng ghi chú những mục sai. Từ đó sẽ:
