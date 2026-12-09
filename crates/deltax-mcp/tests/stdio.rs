@@ -180,7 +180,8 @@ async fn the_proxy_waits_for_the_app_and_follows_it() {
     proxy.ok("home", json!({"device": robot})).await;
     // What the AI did is what the app shows.
     assert!(app
-        .activity()
+        .activity_through("home")
+        .await
         .iter()
         .any(|a| a.tool == "home" && a.ok && a.summary == format!("home {robot}")));
     assert_eq!(app.engine.list_devices().len(), 1);
