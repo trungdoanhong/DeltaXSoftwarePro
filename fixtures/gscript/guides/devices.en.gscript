@@ -1,0 +1,6 @@
+; Run the belt for 2 s, then move the robot again
+conveyor0 M311 50              ; conveyor at 50 mm/s
+delay(2000)
+conveyor0 M311 0
+SELECT robot0                  ; plain G-code goes to the robot again
+G01 X0 Y0 Z-350 F200

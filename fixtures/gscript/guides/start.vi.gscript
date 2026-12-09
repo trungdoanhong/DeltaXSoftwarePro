@@ -1,0 +1,6 @@
+; Chương trình đầu tiên. Chữ sau dấu ; là ghi chú.
+G28                     ; về gốc trước
+G01 X0 Y0 Z-350 F200    ; tới X 0, Y 0, Z -350 với 200 mm/s
+G01 X50                 ; chỉ đổi X
+G01 X0
+logMessage("Xong")

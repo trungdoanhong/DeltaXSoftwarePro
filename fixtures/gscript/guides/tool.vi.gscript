@@ -1,0 +1,11 @@
+; Đầu hút trên Delta X 3: M03 D4 bật, M05 tắt
+G28
+G01 X0 Y0 Z-380 F200
+M03 D4                         ; bật hút
+G04 P300                       ; chờ hút chặt
+G01 Z-350
+M05                            ; tắt hút
+M07 I0                         ; đọc ngõ vào 0
+IF #robot0.I0 == 1
+    logMessage("Cảm biến đang bật")
+ENDIF

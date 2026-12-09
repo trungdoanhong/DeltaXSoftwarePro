@@ -1340,7 +1340,7 @@ pub enum ReferenceCategory {
     DeviceCommand,
 }
 
-/// One entry of the in-app reference / autocomplete list (English; UI may translate by name).
+/// One entry of the in-app reference / autocomplete list (English, with Vietnamese for the language).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReferenceItem {
@@ -1348,6 +1348,9 @@ pub struct ReferenceItem {
     pub category: ReferenceCategory,
     pub signature: String,
     pub summary: String,
+    /// The summary in Vietnamese, for the language (not device commands): the app's own text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_vi: Option<String>,
     pub example: Option<String>,
     /// For device commands: the profile id it belongs to.
     pub profile: Option<String>,

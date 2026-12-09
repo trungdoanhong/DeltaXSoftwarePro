@@ -207,6 +207,7 @@ impl<E: Effect> CommandTable<E> {
             if let Some(summary) = &def.summary {
                 let name = def.title.clone().unwrap_or_else(|| def.name.clone());
                 reference.push(ReferenceItem {
+                    summary_vi: None,
                     signature: def.signature.clone().unwrap_or_else(|| name.clone()),
                     name,
                     category: ReferenceCategory::DeviceCommand,

@@ -1,0 +1,11 @@
+; Up, across, down: the safe way between two places
+#SafeZ = -350                  ; travel height, mm
+G28
+G01 Z[#SafeZ] F300
+G01 X-60 Y20                   ; over the first place
+G01 Z-380                      ; down
+G04 P200                       ; wait 200 ms
+G01 Z[#SafeZ]                  ; back up before moving across
+G01 X60 Y20
+G01 Z-380
+G01 Z[#SafeZ]

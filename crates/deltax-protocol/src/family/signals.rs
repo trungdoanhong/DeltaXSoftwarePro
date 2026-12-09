@@ -201,6 +201,7 @@ impl Protocol for Signals {
 
     fn reference(&self) -> Vec<ReferenceItem> {
         let item = |name: &str, signature: &str, summary: &str, example: &str| ReferenceItem {
+            summary_vi: None,
             name: name.to_string(),
             category: ReferenceCategory::DeviceCommand,
             signature: signature.to_string(),

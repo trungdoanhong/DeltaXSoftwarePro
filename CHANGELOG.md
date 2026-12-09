@@ -9,6 +9,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **GScript reference panel.** A book button in the program editor opens *GScript
+  reference*: nine short lessons, from a first program to the camera, each with a program to
+  insert and try with Dry run, and every keyword, command and function to search, with its
+  example. The language is described in English and Vietnamese, also in the editor's hover
+  help; a device's own commands (G-codes, M-codes) in English, as its documentation has them.
 - **AI: dry runs.** An AI assistant connected to the app can try a program before anyone
   runs it (the MCP tool `dry_run`): the program is played on a simulated copy of the cell,
   robots homed where the real ones stand, much faster than real time. It answers how the

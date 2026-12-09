@@ -1,0 +1,9 @@
+#Rows = 2
+#Columns = 3
+#Spacing = 25                  ; mm
+#Count = #Rows * #Columns
+logMessage(#Count)
+#Start.X = -25
+#Start.Y = -12.5
+G28
+G01 X[#Start.X + #Spacing] Y[#Start.Y] Z-350 F200

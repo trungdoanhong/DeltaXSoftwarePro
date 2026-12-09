@@ -1,0 +1,90 @@
+[
+  {
+    "id": "start",
+    "related": [
+      "G28",
+      "G01",
+      "logMessage"
+    ],
+    "runs": true
+  },
+  {
+    "id": "move",
+    "related": [
+      "G01",
+      "G04",
+      "G28"
+    ],
+    "runs": true
+  },
+  {
+    "id": "variables",
+    "related": [
+      "logMessage",
+      "Map"
+    ],
+    "runs": true
+  },
+  {
+    "id": "decisions",
+    "related": [
+      "IF",
+      "ELIF",
+      "ELSE",
+      "FOR",
+      "WHILE",
+      "BREAK",
+      "SWITCH"
+    ],
+    "runs": true
+  },
+  {
+    "id": "tool",
+    "related": [
+      "M03",
+      "M05",
+      "M07",
+      "#robot0.I0",
+      "waitUntil"
+    ],
+    "runs": true
+  },
+  {
+    "id": "functions",
+    "related": [
+      "FUNCTION",
+      "RETURN",
+      "LOCAL"
+    ],
+    "runs": true
+  },
+  {
+    "id": "safety",
+    "related": [
+      "assert",
+      "waitUntil",
+      "delay"
+    ],
+    "runs": true
+  },
+  {
+    "id": "devices",
+    "related": [
+      "SELECT",
+      "#io0.Signal",
+      "io0 Signal=value",
+      "#device0.Text"
+    ],
+    "runs": false
+  },
+  {
+    "id": "vision",
+    "related": [
+      "detect",
+      "readDetection",
+      "waitForPart",
+      "claimObject"
+    ],
+    "runs": false
+  }
+]

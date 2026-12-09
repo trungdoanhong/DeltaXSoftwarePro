@@ -503,3 +503,74 @@ async fn a_tool_going_into_the_table_a_keep_out_box_or_a_bin_is_reported() {
     );
     engine.shutdown().await;
 }
+
+// ───────────────────────────── the lessons of the GScript reference panel ─────────────────────────────
+
+/// A lesson of the app's GScript reference panel, as `src/panels/reference/guides.ts` has it.
+#[derive(serde::Deserialize)]
+struct Lesson {
+    id: String,
+    related: Vec<String>,
+    runs: bool,
+}
+
+fn lesson_file(name: &str) -> String {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/gscript/guides/"
+    );
+    std::fs::read_to_string(format!("{dir}{name}")).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_lessons_of_the_reference_panel_are_valid_and_run() {
+    let (_dir, engine, id) = app().await;
+    let lessons: Vec<Lesson> = serde_json::from_str(&lesson_file("guides.json")).unwrap();
+    assert!(lessons.len() >= 9);
+    let reference = engine.gscript_reference(Some("delta-x-3".into()));
+    for lesson in &lessons {
+        // What a lesson points to is in the reference (a Delta X 3's commands included).
+        for name in &lesson.related {
+            assert!(
+                reference
+                    .iter()
+                    .any(|item| item.name.eq_ignore_ascii_case(name)),
+                "lesson {}: no reference entry {name}",
+                lesson.id
+            );
+        }
+        for lang in ["en", "vi"] {
+            let name = format!("{}.{lang}.gscript", lesson.id);
+            let source = lesson_file(&name);
+            let checked = engine.gscript_validate(&source);
+            assert!(
+                checked.diagnostics.is_empty(),
+                "{name}: {:?}",
+                checked.diagnostics
+            );
+            if !lesson.runs {
+                continue;
+            }
+            let report = engine
+                .dry_run(DryRunRequest {
+                    homed: Some(true),
+                    ..text(&source)
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                report.verdict,
+                DryRunVerdict::Completed,
+                "{name}: {report:?}"
+            );
+            assert!(report.problems.is_empty(), "{name}: {:?}", report.problems);
+            assert!(robot(&report).travel_mm > 0.0, "{name} moves the robot");
+        }
+    }
+    // The app's robot did not move.
+    assert_eq!(
+        engine.get_device(&id).unwrap().state.robot.unwrap().homed,
+        HomeState::Unknown
+    );
+    engine.shutdown().await;
+}

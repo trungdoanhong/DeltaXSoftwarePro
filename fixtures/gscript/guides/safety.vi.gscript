@@ -1,0 +1,7 @@
+#SafeZ = -350
+#PickZ = -380
+assert(#PickZ < #SafeZ, "Độ cao gắp phải thấp hơn độ cao di chuyển")
+#Ready = 1                     ; người vận hành hoặc PLC sẽ đặt biến này
+waitUntil(#Ready == 1, 10000, 50, "Không ai báo sẵn sàng trong 10 s")
+G28
+G01 Z[#SafeZ] F200

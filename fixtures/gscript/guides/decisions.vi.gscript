@@ -1,0 +1,15 @@
+G28
+FOR #Row = 0 TO 1
+    FOR #Column = 0 TO 2
+        G01 X[#Column * 25] Y[#Row * 25] Z-350 F200
+    ENDFOR
+ENDFOR
+#Tries = 0
+WHILE #Tries < 3
+    #Tries = #Tries + 1
+    IF #Tries == 2
+        logMessage("Lần thử thứ hai")
+    ELSE
+        logMessage(#Tries)
+    ENDIF
+ENDWHILE

@@ -121,6 +121,79 @@ export const program: Dicts = {
     "program.dry.foot":
       "Simulated: the real robots did not move and the project is unchanged. Collisions are checked only against what the project describes: each robot's table height and keep-out boxes, and the vision bins.",
 
+    "panel.reference.title": "GScript reference",
+    "reference.search": "Search: G01, FOR, delay…",
+    "reference.clear": "Clear the search",
+    "reference.view.guides": "Learn",
+    "reference.view.entries": "Reference",
+    "reference.device": "Device commands of",
+    "reference.device.none": "No device",
+    "reference.cat.keyword": "Keywords",
+    "reference.cat.primitive": "Commands",
+    "reference.cat.function": "Functions",
+    "reference.cat.deviceCommand": "Commands of {name}",
+    "reference.deviceNote": "Device commands are described in English, as in the device's documentation.",
+    "reference.noDevice": "Choose a device above to see its commands (G-codes, M-codes).",
+    "reference.example": "Example",
+    "reference.insert": "Insert into the program",
+    "reference.inserted": "Inserted below the cursor of the open program.",
+    "reference.noProgram": "Open a program that is not running first, in the Program panel.",
+    "reference.copy": "Copy",
+    "reference.copied": "Copied.",
+    "reference.related": "See also",
+    "reference.back": "All lessons",
+    "reference.none": "Nothing matches “{q}”.",
+    "reference.loading": "Loading…",
+    "reference.failed": "The reference could not be loaded.",
+    "reference.count": "{n} entries",
+    "reference.guides.intro":
+      "Short lessons, best read in order. Each ends with a program you can insert and try with Dry run before a robot moves.",
+    "reference.guide.start.title": "Your first program",
+    "reference.guide.start.text":
+      "A program is a list of steps, one per line, run from top to bottom. Text after ; is a note for people: the robot ignores it.\n\nMost lines move the robot: G28 homes it, G01 goes in a straight line to X, Y, Z (millimetres) at speed F (mm/s). A word you leave out keeps its value, so G01 X50 changes only X.\n\nThe editor checks every line as you type and underlines mistakes; the Problems tab lists them. Press Dry run to try the program on a simulated cell, then Run (F5). STOP (Esc) stops everything at once.",
+    "reference.guide.start.code":
+      "; My first program. Text after ; is a note.\nG28                     ; home the robot first\nG01 X0 Y0 Z-350 F200    ; go to X 0, Y 0, Z -350 at 200 mm/s\nG01 X50                 ; only X changes\nG01 X0\nlogMessage(\"Done\")\n",
+    "reference.guide.move.title": "Moving safely",
+    "reference.guide.move.text":
+      "X and Y are measured from the centre of the robot, Z downwards: -350 is higher than -380. The Workspace panel shows where the robot can reach; a move outside it is refused.\n\nBetween two places, go up to a travel height first, move across, then go down. Keep the travel height in a variable so it is changed in one place.\n\nG04 P200 waits 200 ms on the robot, for example while a vacuum grips. Points you teach in the Control panel become variables such as #P1.X, #P1.Y, #P1.Z: write G01 X[#P1.X] Y[#P1.Y] Z[#P1.Z], or insert them from there.",
+    "reference.guide.move.code":
+      "; Up, across, down: the safe way between two places\n#SafeZ = -350                  ; travel height, mm\nG28\nG01 Z[#SafeZ] F300\nG01 X-60 Y20                   ; over the first place\nG01 Z-380                      ; down\nG04 P200                       ; wait 200 ms\nG01 Z[#SafeZ]                  ; back up before moving across\nG01 X60 Y20\nG01 Z-380\nG01 Z[#SafeZ]\n",
+    "reference.guide.variables.title": "Variables and calculations",
+    "reference.guide.variables.text":
+      "A variable starts with #: #Count = 3. It keeps its value in the project, and the Variables panel shows it live. Dotted names group values: #Start.X, #Start.Y.\n\nCalculate with + - * / and brackets. Inside a G-code line, put a calculation in square brackets: G01 X[#Start.X + 25].\n\nText goes in double quotes. logMessage prints a value or a text to the Output tab.",
+    "reference.guide.variables.code":
+      "#Rows = 2\n#Columns = 3\n#Spacing = 25                  ; mm\n#Count = #Rows * #Columns\nlogMessage(#Count)\n#Start.X = -25\n#Start.Y = -12.5\nG28\nG01 X[#Start.X + #Spacing] Y[#Start.Y] Z-350 F200\n",
+    "reference.guide.decisions.title": "Decisions and loops",
+    "reference.guide.decisions.text":
+      "IF runs a block only when its condition is true; ELIF and ELSE give the other cases; ENDIF closes it. Compare with ==, !=, <, >, <=, >=.\n\nFOR repeats a block while a counter goes from a first to a last value; WHILE repeats as long as a condition holds. BREAK leaves a loop, CONTINUE skips to its next pass.\n\nIndent the lines inside a block: it is not required, but it shows where the block ends.",
+    "reference.guide.decisions.code":
+      "G28\nFOR #Row = 0 TO 1\n    FOR #Column = 0 TO 2\n        G01 X[#Column * 25] Y[#Row * 25] Z-350 F200\n    ENDFOR\nENDFOR\n#Tries = 0\nWHILE #Tries < 3\n    #Tries = #Tries + 1\n    IF #Tries == 2\n        logMessage(\"Second try\")\n    ELSE\n        logMessage(#Tries)\n    ENDIF\nENDWHILE\n",
+    "reference.guide.tool.title": "The tool, inputs and outputs",
+    "reference.guide.tool.text":
+      "Which line switches the tool on depends on the robot and the tool. On a Delta X 3 the vacuum is M03 D4 and M05 switches it off; the Control panel's tool section uses the right lines for your robot. Give the tool time to grip with G04.\n\nM07 I0 reads input 0; the value is then #robot0.I0 (1 or 0). To wait for a sensor, use waitUntil with a timeout, so the program stops with a message instead of waiting forever.",
+    "reference.guide.tool.code":
+      "; Vacuum on a Delta X 3: M03 D4 on, M05 off\nG28\nG01 X0 Y0 Z-380 F200\nM03 D4                         ; vacuum on\nG04 P300                       ; let it grip\nG01 Z-350\nM05                            ; vacuum off\nM07 I0                         ; read input 0\nIF #robot0.I0 == 1\n    logMessage(\"Sensor on\")\nENDIF\n",
+    "reference.guide.functions.title": "Functions: name a group of steps",
+    "reference.guide.functions.text":
+      "When the same steps come back, give them a name with FUNCTION … ENDFUNCTION. Its parameters are variables inside it: #x, #y. Call it on a line of its own: PickAt(-60, 0).\n\nRETURN gives a value back: #Total = #Sum(4). LOCAL makes a variable that exists only inside the function.\n\nDefine a function before the lines that call it.",
+    "reference.guide.functions.code":
+      "FUNCTION PickAt(x, y)\n    G01 X[#x] Y[#y] Z-350 F300\n    G01 Z-380\n    M03 D4                     ; vacuum on (Delta X 3)\n    G04 P200\n    G01 Z-350\nENDFUNCTION\n\nFUNCTION PlaceAt(x, y)\n    G01 X[#x] Y[#y] Z-350\n    G01 Z-380\n    M05                        ; vacuum off\n    G01 Z-350\nENDFUNCTION\n\nG28\nPickAt(-60, 0)\nPlaceAt(60, 0)\n",
+    "reference.guide.safety.title": "Checks before a robot moves",
+    "reference.guide.safety.text":
+      "assert stops the program with your message when something is wrong, before anything moves. waitUntil waits for a condition, and stops the program when its time runs out.\n\nTry every new program with Dry run first: it runs on a simulated copy of the cell and reports the cycle time and any collision with the table height and keep-out boxes set in the Control panel's Obstacles section.\n\nThen run it slowly with the robot in view. Esc is STOP, everywhere in the app.",
+    "reference.guide.safety.code":
+      "#SafeZ = -350\n#PickZ = -380\nassert(#PickZ < #SafeZ, \"The pick height must be below the travel height\")\n#Ready = 1                     ; an operator or a PLC would set this\nwaitUntil(#Ready == 1, 10000, 50, \"Nobody said ready within 10 s\")\nG28\nG01 Z[#SafeZ] F200\n",
+    "reference.guide.devices.title": "Several devices",
+    "reference.guide.devices.text":
+      "Start a line with a device's name to send it there: conveyor0 M311 50 runs the conveyor at 50 mm/s. Plain G-code after such a line goes to that device too, so write SELECT robot0 to talk to the robot again.\n\nSignals of a PLC or an I/O module read as #io0.PartReady and are written with io0 Picked=1. A barcode reader or a scale gives its last line as #device0.Text.\n\nThe names are the device ids of your project: see them in the device list.",
+    "reference.guide.devices.code":
+      "; Run the belt for 2 s, then move the robot again\nconveyor0 M311 50              ; conveyor at 50 mm/s\ndelay(2000)\nconveyor0 M311 0\nSELECT robot0                  ; plain G-code goes to the robot again\nG01 X0 Y0 Z-350 F200\n",
+    "reference.guide.vision.title": "Picking what a camera sees",
+    "reference.guide.vision.text":
+      "A Vision job (made in the Vision panel) finds parts in a picture and gives their place in robot millimetres. detect takes a picture and stores the parts in a list; readDetection copies one part to #VisionItems.P, with .X, .Y and .A.\n\nOn a running conveyor, waitForPart or claimObject with SYNC follow the part; see them in the reference. The Vision panel's own guide explains calibration.",
+    "reference.guide.vision.code":
+      "detect(\"Practice\", \"Parts\")\nFOR #I = 0 TO (#VisionLists.Parts.Count - 1)\n    readDetection(\"Parts\", #I, \"P\")\n    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z-350 F300\n    G01 Z-380\n    M03 D4                     ; vacuum on (Delta X 3)\n    G04 P200\n    G01 Z-350\n    G01 X100 Y0\n    M05\nENDFOR\n",
+
     "program.empty.title": "No programs yet",
     "program.empty.text":
       "A program is a list of steps for your robot, written one line at a time. Mistakes are underlined before anything moves.",
@@ -435,6 +508,79 @@ export const program: Dicts = {
     "program.dry.variables": "Biến bị thay đổi",
     "program.dry.foot":
       "Mô phỏng: robot thật không chuyển động và dự án không đổi. Va chạm chỉ được kiểm tra với những gì dự án mô tả: độ cao mặt bàn và vùng cấm của từng robot, và thùng của các tác vụ thị giác.",
+
+    "panel.reference.title": "Tra cứu GScript",
+    "reference.search": "Tìm: G01, FOR, delay…",
+    "reference.clear": "Xoá ô tìm",
+    "reference.view.guides": "Hướng dẫn",
+    "reference.view.entries": "Tra cứu",
+    "reference.device": "Lệnh của thiết bị",
+    "reference.device.none": "Không chọn thiết bị",
+    "reference.cat.keyword": "Từ khoá",
+    "reference.cat.primitive": "Lệnh",
+    "reference.cat.function": "Hàm",
+    "reference.cat.deviceCommand": "Lệnh của {name}",
+    "reference.deviceNote": "Lệnh của thiết bị được mô tả bằng tiếng Anh, như trong tài liệu của thiết bị.",
+    "reference.noDevice": "Chọn một thiết bị ở trên để xem các lệnh của nó (G-code, M-code).",
+    "reference.example": "Ví dụ",
+    "reference.insert": "Chèn vào chương trình",
+    "reference.inserted": "Đã chèn bên dưới con trỏ của chương trình đang mở.",
+    "reference.noProgram": "Hãy mở một chương trình đang không chạy trong bảng Chương trình trước.",
+    "reference.copy": "Chép",
+    "reference.copied": "Đã chép.",
+    "reference.related": "Xem thêm",
+    "reference.back": "Tất cả bài",
+    "reference.none": "Không có mục nào khớp “{q}”.",
+    "reference.loading": "Đang tải…",
+    "reference.failed": "Không tải được phần tra cứu.",
+    "reference.count": "{n} mục",
+    "reference.guides.intro":
+      "Các bài ngắn, nên đọc theo thứ tự. Mỗi bài có một chương trình để chèn vào và chạy thử trước khi robot chuyển động.",
+    "reference.guide.start.title": "Chương trình đầu tiên",
+    "reference.guide.start.text":
+      "Chương trình là danh sách các bước, mỗi bước một dòng, chạy từ trên xuống. Chữ sau dấu ; là ghi chú cho người đọc: robot bỏ qua.\n\nPhần lớn các dòng điều khiển robot: G28 đưa robot về gốc, G01 đi thẳng tới X, Y, Z (milimét) với tốc độ F (mm/s). Chữ nào không ghi thì giữ giá trị cũ, nên G01 X50 chỉ đổi X.\n\nTrình soạn thảo kiểm tra từng dòng khi bạn gõ và gạch chân chỗ sai; tab Lỗi liệt kê chúng. Bấm Chạy thử để thử chương trình trên khu máy mô phỏng, rồi bấm Chạy (F5). STOP (Esc) dừng mọi thứ ngay lập tức.",
+    "reference.guide.start.code":
+      "; Chương trình đầu tiên. Chữ sau dấu ; là ghi chú.\nG28                     ; về gốc trước\nG01 X0 Y0 Z-350 F200    ; tới X 0, Y 0, Z -350 với 200 mm/s\nG01 X50                 ; chỉ đổi X\nG01 X0\nlogMessage(\"Xong\")\n",
+    "reference.guide.move.title": "Di chuyển an toàn",
+    "reference.guide.move.text":
+      "X và Y tính từ tâm robot, Z tính xuống dưới: -350 cao hơn -380. Bảng Vùng làm việc cho thấy chỗ robot với tới; lệnh đi ra ngoài vùng đó sẽ bị từ chối.\n\nGiữa hai chỗ, hãy lên độ cao di chuyển trước, đi ngang, rồi mới hạ xuống. Giữ độ cao di chuyển trong một biến để chỉ phải sửa ở một nơi.\n\nG04 P200 cho robot chờ 200 ms, ví dụ khi đầu hút đang hút vật. Các điểm bạn dạy trong bảng Điều khiển trở thành biến như #P1.X, #P1.Y, #P1.Z: viết G01 X[#P1.X] Y[#P1.Y] Z[#P1.Z], hoặc chèn chúng từ đó.",
+    "reference.guide.move.code":
+      "; Lên, đi ngang, xuống: cách an toàn để đi giữa hai chỗ\n#SafeZ = -350                  ; độ cao di chuyển, mm\nG28\nG01 Z[#SafeZ] F300\nG01 X-60 Y20                   ; tới trên chỗ thứ nhất\nG01 Z-380                      ; hạ xuống\nG04 P200                       ; chờ 200 ms\nG01 Z[#SafeZ]                  ; lên lại trước khi đi ngang\nG01 X60 Y20\nG01 Z-380\nG01 Z[#SafeZ]\n",
+    "reference.guide.variables.title": "Biến và phép tính",
+    "reference.guide.variables.text":
+      "Biến bắt đầu bằng dấu #: #Count = 3. Biến giữ giá trị trong dự án, và bảng Biến hiển thị nó theo thời gian thực. Tên có dấu chấm để gom nhóm: #Start.X, #Start.Y.\n\nTính toán bằng + - * / và dấu ngoặc. Trong một dòng G-code, đặt phép tính trong ngoặc vuông: G01 X[#Start.X + 25].\n\nChữ đặt trong dấu ngoặc kép. logMessage in một giá trị hoặc một dòng chữ ra tab Kết quả.",
+    "reference.guide.variables.code":
+      "#Rows = 2\n#Columns = 3\n#Spacing = 25                  ; mm\n#Count = #Rows * #Columns\nlogMessage(#Count)\n#Start.X = -25\n#Start.Y = -12.5\nG28\nG01 X[#Start.X + #Spacing] Y[#Start.Y] Z-350 F200\n",
+    "reference.guide.decisions.title": "Điều kiện và vòng lặp",
+    "reference.guide.decisions.text":
+      "IF chỉ chạy một khối lệnh khi điều kiện đúng; ELIF và ELSE cho các trường hợp còn lại; ENDIF đóng khối. So sánh bằng ==, !=, <, >, <=, >=.\n\nFOR lặp lại một khối trong khi biến đếm đi từ giá trị đầu đến giá trị cuối; WHILE lặp lại chừng nào điều kiện còn đúng. BREAK thoát khỏi vòng lặp, CONTINUE bỏ sang lượt kế tiếp.\n\nHãy thụt lề các dòng bên trong một khối: không bắt buộc, nhưng giúp thấy khối kết thúc ở đâu.",
+    "reference.guide.decisions.code":
+      "G28\nFOR #Row = 0 TO 1\n    FOR #Column = 0 TO 2\n        G01 X[#Column * 25] Y[#Row * 25] Z-350 F200\n    ENDFOR\nENDFOR\n#Tries = 0\nWHILE #Tries < 3\n    #Tries = #Tries + 1\n    IF #Tries == 2\n        logMessage(\"Lần thử thứ hai\")\n    ELSE\n        logMessage(#Tries)\n    ENDIF\nENDWHILE\n",
+    "reference.guide.tool.title": "Dụng cụ, ngõ vào và ngõ ra",
+    "reference.guide.tool.text":
+      "Dòng lệnh bật dụng cụ tuỳ theo robot và dụng cụ. Trên Delta X 3, đầu hút bật bằng M03 D4 và tắt bằng M05; phần dụng cụ trong bảng Điều khiển dùng đúng lệnh cho robot của bạn. Hãy cho dụng cụ thời gian để giữ vật bằng G04.\n\nM07 I0 đọc ngõ vào 0; giá trị sau đó là #robot0.I0 (1 hoặc 0). Để chờ một cảm biến, hãy dùng waitUntil kèm thời gian chờ tối đa, để chương trình dừng với thông báo thay vì chờ mãi.",
+    "reference.guide.tool.code":
+      "; Đầu hút trên Delta X 3: M03 D4 bật, M05 tắt\nG28\nG01 X0 Y0 Z-380 F200\nM03 D4                         ; bật hút\nG04 P300                       ; chờ hút chặt\nG01 Z-350\nM05                            ; tắt hút\nM07 I0                         ; đọc ngõ vào 0\nIF #robot0.I0 == 1\n    logMessage(\"Cảm biến đang bật\")\nENDIF\n",
+    "reference.guide.functions.title": "Hàm: đặt tên cho một nhóm bước",
+    "reference.guide.functions.text":
+      "Khi cùng một nhóm bước lặp lại, hãy đặt tên cho nó bằng FUNCTION … ENDFUNCTION. Các tham số là biến bên trong hàm: #x, #y. Gọi hàm trên một dòng riêng: PickAt(-60, 0).\n\nRETURN trả về một giá trị: #Total = #Sum(4). LOCAL tạo một biến chỉ tồn tại bên trong hàm.\n\nHãy định nghĩa hàm trước các dòng gọi nó.",
+    "reference.guide.functions.code":
+      "FUNCTION PickAt(x, y)\n    G01 X[#x] Y[#y] Z-350 F300\n    G01 Z-380\n    M03 D4                     ; bật hút (Delta X 3)\n    G04 P200\n    G01 Z-350\nENDFUNCTION\n\nFUNCTION PlaceAt(x, y)\n    G01 X[#x] Y[#y] Z-350\n    G01 Z-380\n    M05                        ; tắt hút\n    G01 Z-350\nENDFUNCTION\n\nG28\nPickAt(-60, 0)\nPlaceAt(60, 0)\n",
+    "reference.guide.safety.title": "Kiểm tra trước khi robot chạy",
+    "reference.guide.safety.text":
+      "assert dừng chương trình với thông báo của bạn khi có gì đó sai, trước khi robot chuyển động. waitUntil chờ một điều kiện, và dừng chương trình khi hết thời gian chờ.\n\nHãy chạy thử mọi chương trình mới trước: nó chạy trên bản sao mô phỏng của khu máy và báo thời gian chu kỳ cùng mọi va chạm với độ cao mặt bàn và vùng cấm đặt trong mục Vật cản của bảng Điều khiển.\n\nSau đó chạy chậm khi nhìn thấy robot. Esc là STOP, ở mọi nơi trong phần mềm.",
+    "reference.guide.safety.code":
+      "#SafeZ = -350\n#PickZ = -380\nassert(#PickZ < #SafeZ, \"Độ cao gắp phải thấp hơn độ cao di chuyển\")\n#Ready = 1                     ; người vận hành hoặc PLC sẽ đặt biến này\nwaitUntil(#Ready == 1, 10000, 50, \"Không ai báo sẵn sàng trong 10 s\")\nG28\nG01 Z[#SafeZ] F200\n",
+    "reference.guide.devices.title": "Nhiều thiết bị",
+    "reference.guide.devices.text":
+      "Bắt đầu một dòng bằng tên thiết bị để gửi dòng đó tới thiết bị: conveyor0 M311 50 cho băng tải chạy 50 mm/s. G-code thường sau dòng đó cũng đi tới thiết bị ấy, nên hãy viết SELECT robot0 để nói chuyện lại với robot.\n\nTín hiệu của PLC hoặc mô-đun I/O đọc bằng #io0.PartReady và ghi bằng io0 Picked=1. Máy đọc mã vạch hoặc cân cho dòng cuối cùng của nó là #device0.Text.\n\nCác tên này là mã thiết bị trong dự án của bạn: xem trong danh sách thiết bị.",
+    "reference.guide.devices.code":
+      "; Cho băng tải chạy 2 s, rồi điều khiển robot lại\nconveyor0 M311 50              ; băng tải chạy 50 mm/s\ndelay(2000)\nconveyor0 M311 0\nSELECT robot0                  ; G-code thường lại đi tới robot\nG01 X0 Y0 Z-350 F200\n",
+    "reference.guide.vision.title": "Gắp vật camera thấy",
+    "reference.guide.vision.text":
+      "Một tác vụ thị giác (tạo trong bảng Vision) tìm vật trong ảnh và cho vị trí của chúng theo milimét của robot. detect chụp một ảnh và lưu các vật vào một danh sách; readDetection chép một vật sang #VisionItems.P, với .X, .Y và .A.\n\nTrên băng tải đang chạy, waitForPart hoặc claimObject cùng SYNC giúp bám theo vật; xem chúng trong phần tra cứu. Hướng dẫn riêng của bảng Vision giải thích cách hiệu chuẩn.",
+    "reference.guide.vision.code":
+      "detect(\"Practice\", \"Parts\")\nFOR #I = 0 TO (#VisionLists.Parts.Count - 1)\n    readDetection(\"Parts\", #I, \"P\")\n    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z-350 F300\n    G01 Z-380\n    M03 D4                     ; bật hút (Delta X 3)\n    G04 P200\n    G01 Z-350\n    G01 X100 Y0\n    M05\nENDFOR\n",
 
     "program.empty.title": "Chưa có chương trình nào",
     "program.empty.text":

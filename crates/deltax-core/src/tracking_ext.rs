@@ -1044,6 +1044,7 @@ impl VisionExtension {
 
 fn item(name: &str, signature: &str, summary: &str, example: &str) -> ReferenceItem {
     ReferenceItem {
+        summary_vi: None,
         name: name.into(),
         category: ReferenceCategory::Primitive,
         signature: signature.into(),
@@ -1149,6 +1150,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             "resumeCamera",
         ),
         ReferenceItem {
+            summary_vi: None,
             name: "GetObjectInArea".into(),
             category: ReferenceCategory::Function,
             signature: "#GetObjectInArea(t, X_MIN=minimum, X_MAX=maximum)".into(),

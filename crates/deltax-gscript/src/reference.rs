@@ -378,6 +378,7 @@ fn item(
     example: Option<String>,
 ) -> ReferenceItem {
     ReferenceItem {
+        summary_vi: None,
         name: name.to_string(),
         category,
         signature: signature.to_string(),

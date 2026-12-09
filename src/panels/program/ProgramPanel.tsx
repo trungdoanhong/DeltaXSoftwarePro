@@ -2,6 +2,7 @@
 // OWNER: ui-program.
 import {
   IconAlertTriangle,
+  IconBook2,
   IconCheck,
   IconChevronDown,
   IconChevronUp,
@@ -40,12 +41,12 @@ import { outputBuffer } from "../../store/buffers";
 import { programInsert } from "../../store/programInsert";
 import { ui, useUi } from "../../store/ui";
 import { closeProgramTab, openProgramTab, useLayout } from "../../screens/workbench/layoutStore";
-import type { PanelProps } from "../../workspace/panels";
 import { naturalCompare } from "../variables/values";
 import type { EditorData } from "./completion";
 import { hasErrors, type SessionSnapshot } from "./docSession";
 import { EXAMPLES, type ExampleId } from "./examples";
 import { pathsUi } from "../../features/paths/pathsUi";
+import { openPanel, type PanelProps } from "../../workspace/panels";
 import { GScriptEditor, type EditorHandle, type EditorText } from "./GScriptEditor";
 import { DryRunPane } from "./DryRunPane";
 import { OutputPane } from "./OutputPane";
@@ -64,26 +65,12 @@ import {
   stopProgram,
 } from "./programActions";
 import { ProgramTabs } from "./ProgramTabs";
+import { loadReference, localized } from "./referenceData";
 import { isActive, runBlock, type GateDevice } from "./runGate";
 import { sessionFor } from "./sessions";
 import "./ProgramPanel.css";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
-
-// ── language reference, fetched once per device profile ──
-
-const references = new Map<string, Promise<ReferenceItem[]>>();
-
-function loadReference(profile: string | null): Promise<ReferenceItem[]> {
-  const key = profile ?? "";
-  let pending = references.get(key);
-  if (!pending) {
-    pending = api.gscriptReference(profile ?? undefined);
-    references.set(key, pending);
-    pending.catch(() => references.delete(key));
-  }
-  return pending;
-}
 
 // ── what the bottom pane looked like, kept while the panel is closed ──
 
@@ -207,14 +194,14 @@ function ProgramView({ meta, editor }: ViewProps) {
     let current = true;
     loadReference(profile).then(
       (items) => {
-        if (current) setReference(items);
+        if (current) setReference(localized(items, language));
       },
       () => undefined,
     );
     return () => {
       current = false;
     };
-  }, [profile]);
+  }, [profile, language]);
 
   const name = programName(meta);
   const running = isActive(worker?.state);
@@ -470,6 +457,15 @@ function ProgramView({ meta, editor }: ViewProps) {
           </span>
         ) : null}
         <span className="grow" />
+        <button
+          type="button"
+          className="btn ghost icon pg-reference"
+          title={t("panel.reference.title")}
+          aria-label={t("panel.reference.title")}
+          onClick={() => openPanel("reference")}
+        >
+          <IconBook2 size={15} aria-hidden />
+        </button>
         <MakeFromButton />
         <SaveIndicator snapshot={snapshot} />
       </div>

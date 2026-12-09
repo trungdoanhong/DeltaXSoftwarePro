@@ -209,6 +209,20 @@ changes, so it is a read tool and needs no "Allow AI control".
 - Not played: real cameras, the PLC door, devices without a simulator, obstacles the project
   does not describe. One dry run at a time (`busy`).
 
+## The GScript reference
+
+`Engine::gscript_reference` is the one description of the language: the editor's completion
+and hover help, the *GScript reference* panel (`src/panels/reference/`), the MCP tool
+`gscript_reference` and the plugin kit's `GSCRIPT.md` all read it. Each entry of the language
+also carries `summary_vi`, from the table in `deltax-core/src/reference_vi.rs`; a test fails
+when an entry has no Vietnamese or the table names one that is gone. Device commands come
+from the profiles, in English only.
+
+The panel's lessons (texts in the program dictionary, list in `guides.ts`) are saved under
+`fixtures/gscript/guides/` by their UI test; `crates/deltax-core/tests/dry_run.rs` checks
+every lesson with the analyzer, checks that what it points to is in the reference, and
+dry-runs the ones that move a robot on a simulated Delta X 3.
+
 ## Roles and the remote door
 
 - **Two roles**, `Role::{Operator, Engineer}`, decided by the core and mirrored by the UI

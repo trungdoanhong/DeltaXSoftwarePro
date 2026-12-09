@@ -1,0 +1,6 @@
+; Cho băng tải chạy 2 s, rồi điều khiển robot lại
+conveyor0 M311 50              ; băng tải chạy 50 mm/s
+delay(2000)
+conveyor0 M311 0
+SELECT robot0                  ; G-code thường lại đi tới robot
+G01 X0 Y0 Z-350 F200

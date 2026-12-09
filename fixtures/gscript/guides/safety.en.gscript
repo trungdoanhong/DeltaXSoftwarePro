@@ -1,0 +1,7 @@
+#SafeZ = -350
+#PickZ = -380
+assert(#PickZ < #SafeZ, "The pick height must be below the travel height")
+#Ready = 1                     ; an operator or a PLC would set this
+waitUntil(#Ready == 1, 10000, 50, "Nobody said ready within 10 s")
+G28
+G01 Z[#SafeZ] F200

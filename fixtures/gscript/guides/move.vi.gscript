@@ -1,0 +1,11 @@
+; Lên, đi ngang, xuống: cách an toàn để đi giữa hai chỗ
+#SafeZ = -350                  ; độ cao di chuyển, mm
+G28
+G01 Z[#SafeZ] F300
+G01 X-60 Y20                   ; tới trên chỗ thứ nhất
+G01 Z-380                      ; hạ xuống
+G04 P200                       ; chờ 200 ms
+G01 Z[#SafeZ]                  ; lên lại trước khi đi ngang
+G01 X60 Y20
+G01 Z-380
+G01 Z[#SafeZ]

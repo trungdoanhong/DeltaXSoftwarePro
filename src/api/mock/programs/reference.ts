@@ -262,8 +262,24 @@ function items(rows: Row[], category: ReferenceItem["category"], profile: string
   return rows.map(([name, signature, summary, example]) => ({ name, category, signature, summary, example, profile }));
 }
 
+/** A few Vietnamese summaries, as the core gives one for every entry of the language. */
+const MOCK_VI: Record<string, string> = {
+  IF: "Chạy khối lệnh phía sau khi điều kiện đúng (khác 0).",
+  FOR: "Lặp lại một khối lệnh trong khi biến đếm đi từ giá trị đầu đến giá trị cuối.",
+  WHILE: "Lặp lại một khối lệnh chừng nào điều kiện còn đúng.",
+  delay: "Tạm dừng chương trình mà không gửi gì tới thiết bị.",
+  logMessage: "In một thông báo hoặc một giá trị ra phần kết quả của chương trình.",
+  waitUntil: "Chờ tới khi điều kiện đúng; dừng chương trình nếu hết thời gian chờ trước.",
+  sin: "Sin của một góc tính bằng độ.",
+};
+
 /** Everything the editor needs: language items plus the G/M words of the device kind. */
 export function referenceItems(kind: DeviceKind | null, profile: string | null): ReferenceItem[] {
+  const language = languageItems().map((item) => (MOCK_VI[item.name] ? { ...item, summaryVi: MOCK_VI[item.name] } : item));
+  return [...language, ...items(DEVICE_ROWS[kind ?? "robot"], "deviceCommand", profile)];
+}
+
+function languageItems(): ReferenceItem[] {
   return [
     ...items(KEYWORD_ROWS, "keyword", null),
     ...PRIMITIVES.filter((p) => p.available).map<ReferenceItem>((p) => ({
@@ -282,6 +298,5 @@ export function referenceItems(kind: DeviceKind | null, profile: string | null):
       example: f.example,
       profile: null,
     })),
-    ...items(DEVICE_ROWS[kind ?? "robot"], "deviceCommand", profile),
   ];
 }

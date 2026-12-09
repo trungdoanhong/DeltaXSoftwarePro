@@ -173,6 +173,12 @@ it; you do not need to edit the program. Points are saved with the project.
 ### Writing
 
 - Press **New program**, or start from an example (*Counting loop*, *Pick and place*, *Smooth path*).
+- The book button at the top of the editor opens **GScript reference**. *Learn* has short
+  lessons in order (a first program, moving safely, variables, decisions and loops, the tool
+  and inputs, functions, checks, several devices, the camera), each with a program to insert
+  into the open one. *Reference* lists every keyword, command and function, and the commands
+  of the device you choose, each with an example; search by name or by words of its
+  description.
 - The editor checks the program as you type. Problems are underlined and listed under the
   editor. Hover a command to see what it does; suggestions appear as you type.
 - A program can move the robot with G-code (`G01 X100 Y0 Z-350 F100`) and use variables,

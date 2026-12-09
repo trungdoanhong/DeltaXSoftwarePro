@@ -756,6 +756,8 @@ export interface ReferenceItem {
   category: ReferenceCategory;
   signature: string;
   summary: string;
+  /** The summary in Vietnamese: every entry of the language has one, device commands none. */
+  summaryVi?: string;
   example: string | null;
   profile: string | null;
 }

@@ -1,0 +1,6 @@
+; My first program. Text after ; is a note.
+G28                     ; home the robot first
+G01 X0 Y0 Z-350 F200    ; go to X 0, Y 0, Z -350 at 200 mm/s
+G01 X50                 ; only X changes
+G01 X0
+logMessage("Done")

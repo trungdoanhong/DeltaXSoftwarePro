@@ -68,6 +68,7 @@ pub mod plc {
 /// What a program can do with the line, for the in-app reference.
 pub(crate) fn reference() -> Vec<ReferenceItem> {
     let item = |name: &str, signature: &str, summary: &str, example: &str| ReferenceItem {
+        summary_vi: None,
         name: name.to_string(),
         category: ReferenceCategory::Keyword,
         signature: signature.to_string(),

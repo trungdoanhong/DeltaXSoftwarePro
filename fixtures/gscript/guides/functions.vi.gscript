@@ -1,0 +1,18 @@
+FUNCTION PickAt(x, y)
+    G01 X[#x] Y[#y] Z-350 F300
+    G01 Z-380
+    M03 D4                     ; bật hút (Delta X 3)
+    G04 P200
+    G01 Z-350
+ENDFUNCTION
+
+FUNCTION PlaceAt(x, y)
+    G01 X[#x] Y[#y] Z-350
+    G01 Z-380
+    M05                        ; tắt hút
+    G01 Z-350
+ENDFUNCTION
+
+G28
+PickAt(-60, 0)
+PlaceAt(60, 0)

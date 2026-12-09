@@ -23,6 +23,7 @@ pub mod plugin_market;
 pub mod plugins;
 pub mod production;
 mod reconnect;
+mod reference_vi;
 mod tracking_ext;
 mod tracks;
 mod vision_ext;
@@ -914,18 +915,7 @@ impl Engine {
 
     /// Language reference, plus the firmware commands of `profile` when given.
     pub fn gscript_reference(&self, profile: Option<String>) -> Vec<ReferenceItem> {
-        let mut items = deltax_gscript::reference();
-        items.extend(vision_ext::reference());
-        items.extend(line::reference());
-        // The tracking commands are handled here: say what they do, not that they need a feature.
-        for item in tracking_ext::reference() {
-            match items.iter_mut().find(|known| {
-                known.category == item.category && known.name.eq_ignore_ascii_case(&item.name)
-            }) {
-                Some(known) => *known = item,
-                None => items.push(item),
-            }
-        }
+        let mut items = language_reference();
         if let Some(protocol) = profile.and_then(|id| self.profiles.get(&id)) {
             items.extend(protocol.reference());
         }
@@ -2507,5 +2497,47 @@ mod tests {
         };
         assert!(same_endpoint(&t1, &t1.clone()));
         assert!(!same_endpoint(&a, &t1));
+    }
+}
+
+/// The language's reference (keywords, commands, functions), in English and Vietnamese.
+fn language_reference() -> Vec<ReferenceItem> {
+    let mut items = deltax_gscript::reference();
+    items.extend(vision_ext::reference());
+    items.extend(line::reference());
+    // The tracking commands are handled here: say what they do, not that they need a feature.
+    for item in tracking_ext::reference() {
+        match items.iter_mut().find(|known| {
+            known.category == item.category && known.name.eq_ignore_ascii_case(&item.name)
+        }) {
+            Some(known) => *known = item,
+            None => items.push(item),
+        }
+    }
+    reference_vi::add_vietnamese(&mut items);
+    items
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+
+    #[test]
+    fn every_entry_of_the_language_has_its_vietnamese_and_no_other() {
+        let items = language_reference();
+        let missing: Vec<&str> = items
+            .iter()
+            .filter(|i| i.summary_vi.is_none())
+            .map(|i| i.name.as_str())
+            .collect();
+        assert!(missing.is_empty(), "no Vietnamese for {missing:?}");
+        let stale: Vec<&str> = reference_vi::table()
+            .filter(|(c, n)| !items.iter().any(|i| i.category == *c && i.name == *n))
+            .map(|(_, n)| n)
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "Vietnamese for entries that are gone: {stale:?}"
+        );
     }
 }

@@ -369,6 +369,7 @@ pub(crate) fn names() -> Vec<String> {
 pub(crate) fn reference() -> Vec<ReferenceItem> {
     vec![
         ReferenceItem {
+            summary_vi: None,
             name: "detect".into(),
             category: ReferenceCategory::Primitive,
             signature: "detect(\"job\", \"list\")".into(),
@@ -377,6 +378,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             profile: None,
         },
         ReferenceItem {
+            summary_vi: None,
             name: "readDetection".into(),
             category: ReferenceCategory::Primitive,
             signature: "readDetection(\"list\", index, \"item\")".into(),
@@ -385,6 +387,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             profile: None,
         },
         ReferenceItem {
+            summary_vi: None,
             name: "waitForPart".into(),
             category: ReferenceCategory::Primitive,
             signature: "waitForPart(\"item\", \"X\" | \"Y\", from[, to])".into(),
@@ -393,6 +396,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             profile: None,
         },
         ReferenceItem {
+            summary_vi: None,
             name: "logPart".into(),
             category: ReferenceCategory::Primitive,
             signature: "logPart(\"item\")".into(),
@@ -401,6 +405,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             profile: None,
         },
         ReferenceItem {
+            summary_vi: None,
             name: "selectProduct".into(),
             category: ReferenceCategory::Primitive,
             signature: "selectProduct(product)".into(),

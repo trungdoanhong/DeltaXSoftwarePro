@@ -1,0 +1,11 @@
+; Vacuum on a Delta X 3: M03 D4 on, M05 off
+G28
+G01 X0 Y0 Z-380 F200
+M03 D4                         ; vacuum on
+G04 P300                       ; let it grip
+G01 Z-350
+M05                            ; vacuum off
+M07 I0                         ; read input 0
+IF #robot0.I0 == 1
+    logMessage("Sensor on")
+ENDIF
