@@ -243,6 +243,11 @@ fn probe_if_due(entry: &Arc<Entry>) {
         }
         *checked = Some(Instant::now());
     }
+    // Counted before the thread starts, so a picture refused meanwhile is seen as newer.
+    let before = {
+        let info = entry.info.lock();
+        info.answered + info.failed
+    };
     let asking = entry.clone();
     let entry = entry.clone();
     let spawned = std::thread::Builder::new()
@@ -250,6 +255,20 @@ fn probe_if_due(entry: &Arc<Entry>) {
         .spawn(move || {
             let answer = http::request(&url, "GET", "/info", None, INFO_TIMEOUT);
             let mut info = entry.info.lock();
+            // A picture answered or refused while `/info` was asked is newer news: its
+            // reason (an HTTP 500, a broken answer) stays shown.
+            if info.answered + info.failed != before {
+                if let Ok(answer) = &answer {
+                    if answer.status == 200 {
+                        if let Ok(value) = serde_json::from_slice::<Value>(&answer.body) {
+                            read_info(&mut info, &value);
+                        }
+                    }
+                }
+                drop(info);
+                entry.probing.store(false, Ordering::Release);
+                return;
+            }
             match answer {
                 Ok(answer) if answer.status == 200 => {
                     info.ready = true;

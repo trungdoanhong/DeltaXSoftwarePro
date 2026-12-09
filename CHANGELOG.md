@@ -322,6 +322,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
+- **An external detector's error stays shown.** When a detector refused a picture (an
+  HTTP 500 such as "CUDA out of memory") while the app was still asking it who it is, its
+  late answer wiped the reason from the Vision panel. A picture's answer now wins.
+
 - **Delta X Print writes the same program on every computer.** On a round wall two points
   can be equally far from the line it is drawn with; which one was kept depended on the
   last digit of the computer's arithmetic, so macOS and Linux wrote slightly different

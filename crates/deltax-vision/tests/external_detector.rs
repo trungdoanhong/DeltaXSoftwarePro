@@ -578,3 +578,32 @@ fn a_job_finds_its_parts_one_way() {
         Some("http://localhost:8765")
     );
 }
+
+#[test]
+fn a_late_info_answer_keeps_the_reason_a_picture_was_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = detector(|asked| match asked.path.as_str() {
+        "/info" => {
+            std::thread::sleep(Duration::from_millis(300));
+            Some((200, json!({ "classes": ["part"] })))
+        }
+        _ => Some((500, json!({"error": "CUDA out of memory"}))),
+    });
+    let (vision, job) = project(dir.path(), Some(&url));
+    // Starts asking `/info`; the picture is refused before it answers.
+    vision.state();
+    let error = vision.detect(&job.name, None).unwrap_err();
+    assert!(
+        error.message.contains("CUDA out of memory"),
+        "{}",
+        error.message
+    );
+    std::thread::sleep(Duration::from_millis(600));
+    let info = &vision.state().external.detectors[0];
+    assert!(
+        info.problem
+            .as_deref()
+            .is_some_and(|p| p.contains("CUDA out of memory")),
+        "{info:?}"
+    );
+}
