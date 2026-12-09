@@ -475,6 +475,19 @@
   align-items: center;
   gap: var(--gap-sm);
 }
+.ctl-field-note {
+  font-size: var(--font-size-xs);
+  color: var(--text-3);
+  line-height: 1.3;
+}
+
+.ctl-io-kind {
+  margin-left: 4px;
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  color: var(--text-3);
+}
+
 .ctl-io-name {
   min-width: 2.5ch;
   font-family: var(--font-mono);

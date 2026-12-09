@@ -2,6 +2,7 @@
 // choice means on the clock of this computer, and how times and counts read.
 // OWNER: ui-production.
 import type { Door, ProductionRun, RunEnd } from "../../api/types";
+import { getLanguage } from "../../i18n";
 
 export type PeriodKind = "shift" | "today" | "yesterday" | "week" | "month";
 
@@ -74,10 +75,12 @@ export function clock(at: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** 07/12, day first (the order does not depend on the language). */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** 7 Dec (English) or 7 thg 12 (Vietnamese): a month by name, so day and month cannot be swapped. */
 export function dayMonth(at: number): string {
   const d = new Date(at);
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  return getLanguage() === "vi" ? `${d.getDate()} thg ${d.getMonth() + 1}` : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
 /** When something happened: the time alone inside a one-day period, else with its day. */

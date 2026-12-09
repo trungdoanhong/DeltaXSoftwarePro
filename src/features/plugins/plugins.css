@@ -192,6 +192,13 @@
 .plg-hash {
   overflow-wrap: anywhere;
 }
+.plg-hash summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.plg-hash .mono {
+  margin-top: 2px;
+}
 
 .plg-frame {
   display: block;

@@ -496,7 +496,11 @@ export function VisionPanel(_props: PanelProps) {
               {frame ? (
                 <>
                   <span className={counts.clear ? "chip ok" : "chip"}>{t("vision.picture.found", { n: counts.clear })}</span>
-                  {counts.unclear ? <span className="chip warn">{t("vision.picture.unclear", { n: counts.unclear })}</span> : null}
+                  {counts.unclear ? (
+                    <span className="chip warn" title={t("vision.picture.unclear.hint")}>
+                      {t("vision.picture.unclear", { n: counts.unclear })}
+                    </span>
+                  ) : null}
                   {ignored.length ? <span className="chip">{t("vision.picture.ignored", { n: ignored.length })}</span> : null}
                   <span className="small faint mono">{t("vision.picture.took", { ms: Math.round(frame.tookMs) })}</span>
                 </>

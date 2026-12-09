@@ -96,6 +96,8 @@ describe("the access dictionary", () => {
     // Built at run time.
     for (const tail of ["off", "starting", "running"]) used.add(`access.door.status.${tail}`);
     for (const tail of ["short", "long", "different"]) used.add(`access.password.problem.${tail}`);
+    // t() picks a key's ".one" form for a count of one.
+    for (const key of [...used]) if (`${key}.one` in dict.en) used.add(`${key}.one`);
     const known = new Set(Object.keys(dict.en));
     expect([...used].filter((key) => !known.has(key)).sort()).toEqual([]);
     expect([...known].filter((key) => !used.has(key)).sort()).toEqual([]);

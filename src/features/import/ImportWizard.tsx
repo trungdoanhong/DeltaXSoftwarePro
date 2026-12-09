@@ -222,7 +222,8 @@ function Wizard() {
                 <span className="imp-project-body">
                   <span className="imp-project-name">{p.name}</span>
                   <span className="imp-project-meta">
-                    {t("import.project.summary", { devices: p.devices.length, variables: p.variableCount })}
+                    {t(p.devices.length === 1 ? "import.project.devices.one" : "import.project.devices", { n: p.devices.length })} ·{" "}
+                    {t(p.variableCount === 1 ? "import.project.variables.one" : "import.project.variables", { n: p.variableCount })}
                   </span>
                   {p.devices.length > 0 && (
                     <span className="imp-devices">

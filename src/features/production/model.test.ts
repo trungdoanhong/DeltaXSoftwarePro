@@ -48,18 +48,18 @@ describe("periods", () => {
   });
 
   it("writes a period the way a clock shows it", () => {
-    expect(periodText(periodRange("shift", SHIFTS, at(9)))).toBe("07/12 06:00 – 14:00");
-    expect(periodText(periodRange("shift", SHIFTS, at(23)))).toBe("07/12 22:00 – 08/12 06:00");
-    expect(periodText(periodRange("today", SHIFTS, at(9)))).toBe("07/12");
-    expect(periodText(periodRange("week", SHIFTS, at(9)))).toBe("01/12 – 07/12");
+    expect(periodText(periodRange("shift", SHIFTS, at(9)))).toBe("7 Dec 06:00 – 14:00");
+    expect(periodText(periodRange("shift", SHIFTS, at(23)))).toBe("7 Dec 22:00 – 8 Dec 06:00");
+    expect(periodText(periodRange("today", SHIFTS, at(9)))).toBe("7 Dec");
+    expect(periodText(periodRange("week", SHIFTS, at(9)))).toBe("1 Dec – 7 Dec");
   });
 
   it("shows the day of a moment only when the period has several", () => {
     expect(when(at(9, 5), periodRange("today", [], at(12)))).toBe("09:05:00");
-    expect(when(at(9, 5), periodRange("week", [], at(12)))).toBe("07/12 09:05:00");
-    expect(when(at(9, 5), periodRange("week", [], at(12)), false)).toBe("07/12 09:05");
+    expect(when(at(9, 5), periodRange("week", [], at(12)))).toBe("7 Dec 09:05:00");
+    expect(when(at(9, 5), periodRange("week", [], at(12)), false)).toBe("7 Dec 09:05");
     // A night shift touches two days.
-    expect(when(at(23, 5), periodRange("shift", SHIFTS, at(23, 30)))).toBe("07/12 23:05:00");
+    expect(when(at(23, 5), periodRange("shift", SHIFTS, at(23, 30)))).toBe("7 Dec 23:05:00");
   });
 });
 

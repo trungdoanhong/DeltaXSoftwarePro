@@ -130,7 +130,6 @@ function PaletteOverlay() {
             onValueChange={setQuery}
             placeholder={t("palette.placeholder")}
           />
-          <span className="kbd">Esc</span>
         </div>
         <Command.List className="pal-list">
           <Command.Empty className="pal-empty">{t("palette.empty")}</Command.Empty>
@@ -139,7 +138,14 @@ function PaletteOverlay() {
               {items.map(({ action, title }) => (
                 <Command.Item key={action.id} value={action.id} onSelect={() => run(action)} className="pal-item">
                   <span className="pal-title">{title}</span>
-                  {action.shortcut && <span className="kbd">{action.shortcut}</span>}
+                  {action.shortcut === "Esc" ? (
+                    // Here Esc closes the palette; everywhere else it is STOP.
+                    <span className="pal-esc">
+                      <span className="kbd">Esc</span> {t("palette.esc.outside")}
+                    </span>
+                  ) : (
+                    action.shortcut && <span className="kbd">{action.shortcut}</span>
+                  )}
                 </Command.Item>
               ))}
             </Command.Group>
@@ -151,6 +157,9 @@ function PaletteOverlay() {
           </span>
           <span>
             <span className="kbd">↵</span> {t("palette.hint.run")}
+          </span>
+          <span>
+            <span className="kbd">Esc</span> {t("palette.hint.close")}
           </span>
           <span className="pal-foot-right">
             <span className="kbd">{modShortcut("K")}</span> {t("palette.hint.toggle")}

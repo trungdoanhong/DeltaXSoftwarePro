@@ -105,6 +105,7 @@ export const program: Dicts = {
     "program.dry.verdict.timeLimit": "Still running at the time limit",
     "program.dry.verdict.tooSlow": "Took too long to simulate",
     "program.dry.collisions": "{n} collision(s)",
+    "program.dry.collisions.one": "{n} collision",
     "program.dry.cycle": "{s} s",
     "program.dry.cycle.hint": "Cycle time on the simulated cell. A real robot can take a little longer.",
     "program.dry.hit.table": "the table",
@@ -146,6 +147,7 @@ export const program: Dicts = {
     "reference.loading": "Loading…",
     "reference.failed": "The reference could not be loaded.",
     "reference.count": "{n} entries",
+    "reference.count.one": "{n} entry",
     "reference.guides.intro":
       "Short lessons, best read in order. Each ends with a program you can insert and try with Dry run before a robot moves.",
     "reference.guide.start.title": "Your first program",
@@ -493,6 +495,7 @@ export const program: Dicts = {
     "program.dry.verdict.timeLimit": "Vẫn chạy khi hết thời gian cho phép",
     "program.dry.verdict.tooSlow": "Mô phỏng quá lâu",
     "program.dry.collisions": "{n} va chạm",
+    "program.dry.collisions.one": "{n} va chạm",
     "program.dry.cycle": "{s} s",
     "program.dry.cycle.hint": "Thời gian chu kỳ trên khu máy mô phỏng. Robot thật có thể chậm hơn một chút.",
     "program.dry.hit.table": "mặt bàn",
@@ -534,6 +537,7 @@ export const program: Dicts = {
     "reference.loading": "Đang tải…",
     "reference.failed": "Không tải được phần tra cứu.",
     "reference.count": "{n} mục",
+    "reference.count.one": "{n} mục",
     "reference.guides.intro":
       "Các bài ngắn, nên đọc theo thứ tự. Mỗi bài có một chương trình để chèn vào và chạy thử trước khi robot chuyển động.",
     "reference.guide.start.title": "Chương trình đầu tiên",

@@ -37,6 +37,16 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 - **Narrow windows**: the project's name keeps about a dozen letters (the labels of the top
   bar give way first, below 1000 px, with the bare program count), and a group's tabs
   scroll sideways with the open one in view instead of hiding it in a drop-down list.
+- **Smaller things a newcomer stumbled on**: one of something is said in the singular ("1
+  variable", "1 run"); a port where no Delta X device answered reads the same, and as
+  plainly, in Add device as on the start screen; a project that is gone is "Not found"
+  everywhere. Vision's Output step is ticked only once the job has parts, and "unclear"
+  says what it means. The command palette shows that Esc closes it (STOP's Esc works
+  outside it). The operator screen's two fault counts are "Device faults" and "Program
+  errors", each explained, and days are written with the month's name (7 Dec, 7 thg 12).
+  Installing a plugin folds its size and fingerprint into Technical details. Motion
+  settings say in a few words what each value does, PWM outputs are marked PWM, and
+  Obstacles is "Obstacles for dry runs".
 
 ## [1.0.0-beta.4] - 2026-12-09
 

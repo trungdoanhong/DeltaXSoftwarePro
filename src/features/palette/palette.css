@@ -99,6 +99,11 @@
   white-space: nowrap;
   overflow: hidden;
 }
+.pal-esc {
+  flex: none;
+  font-size: var(--font-size-xs);
+  color: var(--text-3);
+}
 .pal-foot-right {
   margin-left: auto;
 }

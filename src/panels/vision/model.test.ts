@@ -125,9 +125,9 @@ describe("vision steps", () => {
     expect(firstOpenStep(states)).toBe("calibration");
   });
 
-  it("a new job has everything to do except its list name", () => {
+  it("a new job has everything to do, its output too until it has parts", () => {
     const states = stepStates(emptyJob("Job 1"), undefined, false);
-    expect(states).toEqual({ image: "todo", parts: "todo", calibration: "todo", output: "done", run: "todo" });
+    expect(states).toEqual({ image: "todo", parts: "todo", calibration: "todo", output: "todo", run: "todo" });
     expect(firstOpenStep(states)).toBe("image");
   });
 

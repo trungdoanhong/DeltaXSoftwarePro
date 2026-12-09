@@ -182,6 +182,9 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
                       {profileName(probe.profile) || t(`kind.${probe.kind}`)}
                       {probe.identity.firmware ? ` · ${t("device.add.firmware", { version: probe.identity.firmware })}` : ""}
                     </div>
+                  ) : item.error?.code === "notRecognized" ? (
+                    // Not a fault: something else (or nothing) is on this port. Said as on the start screen.
+                    <div className="wb-add-item-note">{t("start.card.noAnswer")}</div>
                   ) : item.error ? (
                     <div className="wb-add-item-note is-bad">{errorText(t, item.error)}</div>
                   ) : (

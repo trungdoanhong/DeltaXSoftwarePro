@@ -56,7 +56,9 @@ export function getLanguage(): Language {
 }
 
 export function t(key: string, vars?: Record<string, string | number>): string {
-  let s = dicts[current][key] ?? dicts.en[key] ?? key;
+  // A count of one takes the key's ".one" form when it has one ("1 variable", not "1 variables").
+  const one = vars && (vars.n === 1 || (vars.n === undefined && vars.count === 1)) ? `${key}.one` : null;
+  let s = (one && (dicts[current][one] ?? dicts.en[one])) || (dicts[current][key] ?? dicts.en[key] ?? key);
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
   return s;
 }

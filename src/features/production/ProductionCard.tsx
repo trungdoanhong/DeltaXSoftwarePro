@@ -31,12 +31,12 @@ export function ProductionCard({ production }: { production: Production }) {
           <span className="op-metric-label">{t("production.card.runTime")}</span>
           <span className="op-metric-value">{duration(report.total.runMs)}</span>
         </div>
-        <div className="op-metric">
+        <div className="op-metric" title={t("production.card.faults.hint")}>
           <span className="op-metric-label">{t("production.card.faults")}</span>
           <span className="op-metric-value">{report.total.faults}</span>
         </div>
         {errors > 0 && (
-          <div className="op-metric" data-tone="bad">
+          <div className="op-metric" data-tone="bad" title={t("production.card.errors.hint")}>
             <span className="op-metric-label">{t("production.card.errors")}</span>
             <span className="op-metric-value">{errors}</span>
           </div>

@@ -350,11 +350,15 @@ function InstallDialog({ from, preview, onClose }: { from: InstallFrom; preview:
             <span>{t("plugins.preview.unreviewed")}</span>
           </div>
         )}
-        <div className="small faint mono plg-hash">
-          {t("plugins.preview.size", { size: size(preview.size) })}
-          {preview.helperSize ? ` · ${t("plugins.preview.helperSize", { size: size(preview.helperSize) })}` : ""} ·{" "}
-          {t("plugins.preview.hash", { hash: preview.sha256.slice(0, 16) })}
-        </div>
+        {/* For whoever checks a file by hand; folded away from everyone else. */}
+        <details className="small faint plg-hash">
+          <summary>{t("plugins.preview.details")}</summary>
+          <div className="mono">
+            {t("plugins.preview.size", { size: size(preview.size) })}
+            {preview.helperSize ? ` · ${t("plugins.preview.helperSize", { size: size(preview.helperSize) })}` : ""}
+          </div>
+          <div className="mono">{t("plugins.preview.hash", { hash: preview.sha256.slice(0, 16) })}</div>
+        </details>
       </div>
     </Dialog>
   );

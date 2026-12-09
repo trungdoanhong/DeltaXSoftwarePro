@@ -95,6 +95,7 @@ export const access: Dicts = {
     "access.when.minutes": "{n} min ago",
     "access.when.hours": "{n} h ago",
     "access.when.days": "{n} days ago",
+    "access.when.days.one": "{n} day ago",
 
     // ── the pairing screen (in the browser) ──
     "access.pair.title": "Pair this browser",
@@ -213,6 +214,7 @@ export const access: Dicts = {
     "access.when.minutes": "{n} phút trước",
     "access.when.hours": "{n} giờ trước",
     "access.when.days": "{n} ngày trước",
+    "access.when.days.one": "{n} ngày trước",
 
     // ── the pairing screen (in the browser) ──
     "access.pair.title": "Ghép đôi trình duyệt này",

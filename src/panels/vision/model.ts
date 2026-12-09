@@ -106,7 +106,8 @@ export function stepStates(
   const fit = binFit ?? cameraFit;
   const poor = binFit ? binFit.rmsMm > 2 : cameraFit ? fitQuality(cameraFit) === "poor" : false;
   const calibration: StepState = !fit ? "todo" : poor ? "warn" : "done";
-  const output: StepState = LIST_NAME.test(job.output.list) ? "done" : "warn";
+  // A list name alone is not a finished step: it is ticked once there are parts to give out.
+  const output: StepState = !LIST_NAME.test(job.output.list) ? "warn" : parts === "done" ? "done" : "todo";
   const usable = image === "done" && parts === "done" && fit !== null && output === "done";
   const run: StepState = !usable ? "todo" : calibration === "warn" ? "warn" : "done";
   return { image, parts, calibration, output, run };

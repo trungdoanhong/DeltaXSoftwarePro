@@ -61,6 +61,7 @@ export const line: Dicts = {
     "signals.usage.read": "In a program: read with {read}.",
     "textDevice.last": "Last line received",
     "textDevice.count": "{n} lines since it connected",
+    "textDevice.count.one": "{n} line since it connected",
     "textDevice.usage": "In a program: {text} is the last line, {value} the first number in it, {count} how many lines have come.",
 
     // ── settings: PLC door ──
@@ -203,6 +204,7 @@ export const line: Dicts = {
     "signals.usage.read": "Trong chương trình: đọc bằng {read}.",
     "textDevice.last": "Dòng nhận được gần nhất",
     "textDevice.count": "{n} dòng từ lúc kết nối",
+    "textDevice.count.one": "{n} dòng từ lúc kết nối",
     "textDevice.usage": "Trong chương trình: {text} là dòng gần nhất, {value} là số đầu tiên trong dòng đó, {count} là số dòng đã nhận.",
 
     // ── settings: PLC door ──

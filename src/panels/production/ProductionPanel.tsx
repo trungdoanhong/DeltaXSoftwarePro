@@ -149,7 +149,7 @@ function Totals({ total, counting, onSetUp }: { total: ProductionTotal; counting
       <div className="prod-tile">
         <div className="prod-tile-label">{t("production.total.runTime")}</div>
         <div className="prod-tile-value">{duration(total.runMs)}</div>
-        <div className="prod-tile-note">{t("production.total.runs", { n: total.runs })}</div>
+        <div className="prod-tile-note">{t(total.runs === 1 ? "production.total.runs.one" : "production.total.runs", { n: total.runs })}</div>
       </div>
       <div className={`prod-tile${total.faults > 0 ? " bad" : ""}`}>
         <div className="prod-tile-label">{t("production.total.faults")}</div>

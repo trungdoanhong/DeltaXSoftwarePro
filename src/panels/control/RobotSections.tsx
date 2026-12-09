@@ -170,6 +170,7 @@ export function MotionSection({ profile, robot, reason, actions }: SectionProps 
                     : t(`control.motion.${key}.hint`)
                 }
               />
+              <span className="ctl-field-note">{t(`control.motion.${key}.short`)}</span>
             </div>
           );
         })}
@@ -223,6 +224,7 @@ function PwmOutput({ point, reason, actions }: { point: IoPoint; reason: string 
     <div className="ctl-io-row">
       <span className="ctl-io-name" title={ioHint(point, true, t)}>
         {name}
+        <span className="ctl-io-kind">PWM</span>
       </span>
       <NumberField
         label={t("control.io.pwm", { name })}
