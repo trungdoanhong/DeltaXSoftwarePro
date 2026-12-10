@@ -978,9 +978,20 @@ async fn play(
             .and_then(|s| s.robot.as_ref())
             .filter(|r| r.position_trusted)
             .and_then(|r| r.position);
-        // Asked to start at home: it stays there.
+        // Asked to start at home: it stays there. A real robot standing at home is where the
+        // twin already is: home can be above the area moves may go to, so it is not sent there.
         let at_real = homed && real_homed && plan.request.homed != Some(true);
-        if let (true, Some(p)) = (at_real, stands) {
+        let twin_at = engine
+            .get_device(&config.id)
+            .ok()
+            .and_then(|d| d.state.robot)
+            .and_then(|r| r.position);
+        let already = |p: &Position| {
+            twin_at.is_some_and(|t| {
+                (t.x - p.x).abs() < 0.05 && (t.y - p.y).abs() < 0.05 && (t.z - p.z).abs() < 0.05
+            })
+        };
+        if let (true, Some(p)) = (at_real, stands.filter(|p| !already(p))) {
             let target = PositionTarget {
                 x: Some(p.x),
                 y: Some(p.y),

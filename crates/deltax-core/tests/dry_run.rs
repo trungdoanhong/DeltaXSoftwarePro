@@ -577,3 +577,28 @@ async fn the_lessons_of_the_reference_panel_are_valid_and_run() {
     );
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_robot_standing_at_home_starts_there_in_the_twin() {
+    // Home is above the area moves may go to: the twin, homed too, is not sent there.
+    let (_dir, engine, id) = app().await;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .unwrap();
+    let home = robot_position(&engine, &id);
+    let report = engine.dry_run(text("G01 Z-350 F100\n")).await.unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    assert!(report.notes.is_empty(), "{:?}", report.notes);
+    let travel = robot(&report);
+    assert!(travel.homed_at_start);
+    assert!(
+        near(travel.start.x, home.x)
+            && near(travel.start.y, home.y)
+            && near(travel.start.z, home.z),
+        "{:?} {home:?}",
+        travel.start
+    );
+    assert!(near(travel.end.z, -350.0), "{:?}", travel.end);
+    engine.shutdown().await;
+}

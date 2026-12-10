@@ -34,6 +34,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 - **`addObject` into the list of a vision job with no camera works** (places a sensor's program puts on
   a belt): it turns the belt's encoder on first instead of failing, and
   `updateTracking` does too.
+- **A dry run of a robot standing at home starts at home without a note**: the twin is no longer
+  sent to the real robot's home position, which lies above the area moves may go to, so the
+  note "could not go where the real one stands" no longer appears.
 - **A dry run's collisions and its notes name the robot** ("Delta X 3 starts not homed") instead of its internal id.
 - **Add a device in an empty Control panel opens the Add device dialog** where you are,
   instead of leaving the project for the start screen.
