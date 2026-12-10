@@ -3,20 +3,38 @@
   "id": "delta-x-s-d600",
   "f": 380.58,
   "parts": {
-    "_comment": "drop: the shared list, and a lone axis 5 stepper hanging under the platform with nothing of its wrist around it.",
+    "_comment": "drop: the shared list; a lone axis 5 stepper hanging under the platform with nothing of its wrist around it; and the second copy of the electrics box's side wall with the openings for the Radxa's ports (FreeCAD names that copy 'D401'). The file uses that wall twice; on the robot only the wall beside the Radxa is open, the other is closed.",
     "drop": [
       "screw_iso|Bulong Ren",
-      "^Stepper 42x50$"
+      "^Stepper 42x50$",
+      "^Box Tam Giac 1 D401$"
     ]
   },
-  "borrow": {
-    "_comment": "This file has no wrist for axes 5 and 6. It is taken from the D800 file, whose platform is the same: the Truc5_6 assembly, moved by the shift that puts the D800's platform on this one's.",
-    "step": "Delta X S V5 D800 v5 2026-08-10 172036.step",
-    "alignOn": [
-      "^Moving Base/"
-    ],
-    "parts": [
-      "^Truc5_6/"
-    ]
-  }
+  "borrow": [
+    {
+      "_comment": "This file has no wrist for axes 5 and 6. It is taken from the D800 file, whose platform is the same: the Truc5_6 assembly, moved by the shift that puts the D800's platform on this one's.",
+      "step": "Delta X S V5 D800 v5 2026-08-10 172036.step",
+      "alignOn": [
+        "^Moving Base/"
+      ],
+      "parts": [
+        "^Truc5_6/"
+      ]
+    },
+    {
+      "_comment": "The closed side wall of the electrics box, in place of the dropped copy of the open one. The D400 file has the same box with both walls, a third of a turn round from this one's: turned, then aligned on the box's top plate, connector plate, open wall, third wall and Radxa holder.",
+      "step": "Delta X S V5 D400 v19 2026-08-10 172334.step",
+      "turn": 120,
+      "alignOn": [
+        "^Fixing Base top",
+        "^Mat Nhom Jack Cam$",
+        "^Box Tam Giac3 LapGhep",
+        "^Box Tam Giac 1 D400$",
+        "^Ga-Radxa-D600$"
+      ],
+      "parts": [
+        "^Box Tam Giac 1$"
+      ]
+    }
+  ]
 }

@@ -27,16 +27,19 @@ PY
 echo "1/3 reading $step"
 DX_CFG="$work/$id.extract.json" QT_QPA_PLATFORM=offscreen "$freecad" "$here/extract_step.py" > "$work/$id.freecad.log" 2>&1 || true
 tail -1 "$work/$id.raw.json.log" | grep -q '^OK$' || { cat "$work/$id.raw.json.log"; exit 1; }
-# parts the CAD leaves out, taken from another file of the robot next to the main one
-other=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config; print(load_config(sys.argv[2]).get("borrow", {}).get("step", ""))' "$here" "$config")
-if [ -n "$other" ]; then
+# parts the CAD leaves out or gets wrong, taken from other files of the robot next to the main one
+i=0
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config, borrows; print("\n".join(spec["step"] for spec in borrows(load_config(sys.argv[2]))))' "$here" "$config" |
+while IFS= read -r other; do
+  [ -n "$other" ] || continue
   echo "    reading $other"
   python3 -c 'import json, sys; print(json.dumps({**json.load(open(sys.argv[1])), "step": sys.argv[2], "out": sys.argv[3]}))' \
-    "$work/$id.extract.json" "$(dirname "$step")/$other" "$work/$id.borrow.raw.json" > "$work/$id.borrow.extract.json"
-  DX_CFG="$work/$id.borrow.extract.json" QT_QPA_PLATFORM=offscreen "$freecad" "$here/extract_step.py" > "$work/$id.borrow.freecad.log" 2>&1 || true
-  tail -1 "$work/$id.borrow.raw.json.log" | grep -q '^OK$' || { cat "$work/$id.borrow.raw.json.log"; exit 1; }
-  python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config, borrow; print(f"    {borrow(load_config(sys.argv[2]), sys.argv[3])} parts borrowed")' "$here" "$config" "$work"
-fi
+    "$work/$id.extract.json" "$(dirname "$step")/$other" "$work/$id.borrow$i.raw.json" > "$work/$id.borrow$i.extract.json"
+  DX_CFG="$work/$id.borrow$i.extract.json" QT_QPA_PLATFORM=offscreen "$freecad" "$here/extract_step.py" > "$work/$id.borrow$i.freecad.log" 2>&1 < /dev/null || true
+  tail -1 "$work/$id.borrow$i.raw.json.log" | grep -q '^OK$' || { cat "$work/$id.borrow$i.raw.json.log"; exit 1; }
+  i=$((i + 1))
+done
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from build_glb import load_config, borrow; n = borrow(load_config(sys.argv[2]), sys.argv[3]); n and print(f"    {n} parts borrowed")' "$here" "$config" "$work"
 rm -rf "$here/__pycache__"  # FreeCAD's Python writes one next to extract_step.py all the same
 
 echo "2/3 finding hidden parts"

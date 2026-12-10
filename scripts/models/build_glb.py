@@ -54,67 +54,106 @@ def moving_patterns(cfg):
     return [p for k in keys for p in parts.get(k, [])]
 
 
-def borrow(cfg, work):
-    """Add to <id>.raw.json the parts its CAD leaves out, taken from another file of the robot.
+def borrows(cfg):
+    """The borrow specs of a config: "borrow" is one spec or a list of them."""
+    spec = cfg.get("borrow") or []
+    return spec if isinstance(spec, list) else [spec]
 
-    cfg["borrow"] = {"step": <STEP file name, next to the main one>, "parts": [patterns],
-    "alignOn": [patterns]}. build.sh dumps that file to <id>.borrow.raw.json.
+
+def borrow(cfg, work):
+    """Add to <id>.raw.json the parts its CAD leaves out or gets wrong, taken from other files
+    of the robot.
+
+    cfg["borrow"] = one spec or a list of them: {"step": <STEP file name, next to the main
+    one>, "parts": [patterns], "alignOn": [patterns], "turn": degrees}. build.sh dumps the
+    file of spec i to <id>.borrow<i>.raw.json.
 
     Without "alignOn" both files must draw the robot in one frame: enough bodies must sit at
     the same place in both, or the build stops. With it, the other file may be another size
-    of the robot: the parts that "alignOn" picks (the platform) must be the same in both, and
-    the borrowed parts move with them, by the shift that puts the other file's platform on
-    this one's; most of those parts must then sit where this file has them, or the build
-    stops. Runs before cull.py, so the borrowed parts hide what they cover. Running it again
-    replaces what it added before.
+    of the robot: the parts that "alignOn" picks (the platform, the electrics box) must be the
+    same in both, and the borrowed parts move with them: turned by "turn" degrees about the
+    CAD's Z axis (when the other file has them a third of a turn round), then shifted so that
+    the other file's aligned parts sit on this one's; most of those parts must then sit where
+    this file has them, or the build stops. Runs before cull.py, so the borrowed parts hide
+    what they cover. Running it again replaces what it added before.
     """
-    spec = cfg.get("borrow")
-    if not spec:
+    specs = borrows(cfg)
+    if not specs:
         return 0
     work = Path(work)
     raw_path = work / f"{cfg['id']}.raw.json"
     raw = load(raw_path)
     leaves = [leaf for leaf in raw["leaves"] if not leaf["name"].startswith("borrowed:")]
-    source = load(work / f"{cfg['id']}.borrow.raw.json")["leaves"]
     ours = np.array([leaf["bb"] for leaf in leaves], dtype=float)
+    added = 0
 
     def found(leaf, shift):
         bb = np.array(leaf["bb"], dtype=float) + np.concatenate([shift, shift])
         return np.abs(ours - bb).max(axis=1).min() < 0.6
 
-    shift = np.zeros(3)
-    if spec.get("alignOn"):
-        mine = [leaf for leaf in leaves if matches(spec["alignOn"], name_of(leaf))]
-        theirs = [leaf for leaf in source if matches(spec["alignOn"], name_of(leaf))]
-        if not mine or not theirs:
-            raise SystemExit(f"borrow: alignOn picks {len(mine)} parts here and {len(theirs)} in {spec['step']}")
+    for index, spec in enumerate(specs):
+        source = load(work / f"{cfg['id']}.borrow{index}.raw.json")["leaves"]
+        turn = float(spec.get("turn", 0.0))
+        if turn:
+            source = [moved(leaf, np.zeros(3), turn) for leaf in source]
+        shift = np.zeros(3)
+        if spec.get("alignOn"):
+            mine = [leaf for leaf in leaves if matches(spec["alignOn"], name_of(leaf))]
+            theirs = [leaf for leaf in source if matches(spec["alignOn"], name_of(leaf))]
+            if not mine or not theirs:
+                raise SystemExit(f"borrow: alignOn picks {len(mine)} parts here and {len(theirs)} in {spec['step']}")
 
-        def middle(group):
-            bb = np.array([leaf["bb"] for leaf in group], dtype=float)
-            return (bb[:, :3].min(axis=0) + bb[:, 3:].max(axis=0)) / 2
+            def middle(group):
+                bb = np.array([leaf["bb"] for leaf in group], dtype=float)
+                return (bb[:, :3].min(axis=0) + bb[:, 3:].max(axis=0)) / 2
 
-        shift = middle(mine) - middle(theirs)
-        same = sum(found(leaf, shift) for leaf in theirs)
-        if same < 0.8 * len(theirs):
-            raise SystemExit(f"borrow: only {same} of the {len(theirs)} aligned parts of {spec['step']} match: not the same platform")
-        print(f"    moved by {np.round(shift, 2).tolist()} mm; {same} of {len(theirs)} aligned parts match")
-    else:
-        shared = sum(found(leaf, shift) for leaf in source)
-        if shared < 20:
-            raise SystemExit(f"borrow: only {shared} bodies of {spec['step']} sit where the main file has them: not one frame")
-    taken = [leaf for leaf in source if matches(spec["parts"], name_of(leaf))]
-    if spec.get("alignOn"):
-        taken = [moved(leaf, shift) for leaf in taken]
-    leaves += [{**leaf, "name": f"borrowed:{leaf['name']}"} for leaf in taken]
+            shift = middle(mine) - middle(theirs)
+            same = sum(found(leaf, shift) for leaf in theirs)
+            if same < 0.8 * len(theirs):
+                raise SystemExit(f"borrow: only {same} of the {len(theirs)} aligned parts of {spec['step']} match: not the same parts")
+            print(f"    {spec['step']}: turned {turn:g}°, moved by {np.round(shift, 2).tolist()} mm; {same} of {len(theirs)} aligned parts match")
+        else:
+            shared = sum(found(leaf, shift) for leaf in source)
+            if shared < 20:
+                raise SystemExit(f"borrow: only {shared} bodies of {spec['step']} sit where the main file has them: not one frame")
+        taken = [leaf for leaf in source if matches(spec["parts"], name_of(leaf))]
+        if spec.get("alignOn"):
+            taken = [moved(leaf, shift) for leaf in taken]
+        leaves += [{**leaf, "name": f"borrowed:{leaf['name']}"} for leaf in taken]
+        added += len(taken)
     raw["leaves"] = leaves
     raw_path.write_text(json.dumps(raw))
-    return len(taken)
+    return added
 
 
-def moved(leaf, shift):
-    """A copy of a leaf moved by `shift` (CAD mm)."""
-    bb = [v + shift[i % 3] for i, v in enumerate(leaf["bb"])]
-    faces = [{**face, "p": (np.array(face["p"], dtype=float) + shift).round(3).tolist() if face["p"] else face["p"]} for face in leaf["faces"]]
+def moved(leaf, shift, turn=0.0):
+    """A copy of a leaf turned by `turn` degrees about the CAD's Z axis, then moved by `shift`
+    (CAD mm)."""
+    a = math.radians(turn)
+    cos, sin = math.cos(a), math.sin(a)
+
+    def spin(points):
+        points = np.array(points, dtype=float)
+        if not turn:
+            return points
+        x, y = points[:, 0].copy(), points[:, 1].copy()
+        points[:, 0], points[:, 1] = x * cos - y * sin, x * sin + y * cos
+        return points
+
+    def place(points):
+        return (spin(points) + shift).round(3).tolist()
+
+    faces = []
+    for face in leaf["faces"]:
+        out = {**face, "p": place(face["p"]) if face["p"] else face["p"]}
+        if turn and face.get("n"):
+            out["n"] = [spin([n])[0].round(4).tolist() if n is not None else None for n in face["n"]]
+        faces.append(out)
+    if turn:
+        points = np.array([p for face in faces for p in face["p"]], dtype=float)
+        bb = points.min(axis=0).tolist() + points.max(axis=0).tolist()
+    else:
+        bb = [v + shift[i % 3] for i, v in enumerate(leaf["bb"])]
     return {**leaf, "bb": bb, "faces": faces}
 
 

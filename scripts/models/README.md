@@ -51,7 +51,12 @@ platform and are drawn only when the robot's **Axes** count includes them (the s
 with W). The D400 and D600 files have no wrist (the D600 only a lone stepper, dropped): they
 borrow the D800's `Truc5_6` from the D800 v5 file with `"alignOn"`, which moves it by the
 shift that puts the D800's platform (the same part in every size) on theirs and stops the
-build unless most of the platform's parts then line up. That file must sit next to theirs. The build prints the measured geometry: check that `rf`, `re` and `e` match the
+build unless most of the platform's parts then line up. That file must sit next to theirs.
+The D600 file uses the electrics box's open side wall (the openings for the Radxa's ports)
+twice, where the robot has one open wall and one closed: its config drops the second copy and
+borrows the closed wall from the D400 file, whose box is the same but a third of a turn round
+(`"turn": 120`, aligned on the box's parts). `borrow` may be a list; each file it names must
+sit next to the main one. The build prints the measured geometry: check that `rf`, `re` and `e` match the
 profile, then run `npm test` (`rig.test.ts` checks that the rods stay joined in every pose).
 
 Known differences: the Delta X 3 file puts the shoulders 89.5 mm from the centre (`f` 310),

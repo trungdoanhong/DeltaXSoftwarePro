@@ -57,6 +57,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
+- **The Delta X S D600 in 3D has one open side on its electrics box.** Its model showed the
+  openings for the controller's ports on two sides of the box; the second side is now closed,
+  as on the robot.
 - **`addObject` into the list of a vision job with no camera works** (places a sensor's program puts on
   a belt): it turns the belt's encoder on first instead of failing, and
   `updateTracking` does too.
