@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { TrackedList, TrackedObject } from "../../api/types";
 import type { CellBelt, CellCamera } from "../cellmap/model";
-import { buildCameraBody, buildConveyor, buildStand, fitBelts, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
+import { buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, EFFECTOR_LENGTH, effectorLength, fitBelts, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
 
 const belt: CellBelt = {
   job: "Parts",
@@ -236,5 +236,27 @@ describe("a robot's stand", () => {
     const beams = stand.children.filter((c) => Math.abs(c.position.y) === SIZES.mount);
     expect(beams).toHaveLength(2);
     for (const beam of beams) expect(beam.position.z).toBeCloseTo(100 + SIZES.beam / 2, 6);
+  });
+});
+
+describe("a robot's tool", () => {
+  it("puts the point the robot reports at the tool's tip, under the wrist", () => {
+    // A Delta X S reports its platform's joints (base 0): the tool hangs below them.
+    expect(dropOf(0, 0, "vacuum")).toBe(EFFECTOR_LENGTH.vacuum);
+    expect(dropOf(0, 128.5, "vacuum")).toBeCloseTo(128.5 + EFFECTOR_LENGTH.vacuum, 6);
+    expect(dropOf(0, 128.5, "none")).toBeCloseTo(128.5, 6);
+    expect(dropOf(0, 0, null)).toBe(0);
+    // A model whose reported point lies lower already keeps it.
+    expect(dropOf(160, 0, "vacuum")).toBe(160);
+  });
+
+  it("draws each tool from its tip up to its flange", () => {
+    for (const kind of ["vacuum", "gripper", "pen", "laser", "custom"]) {
+      const box = new THREE.Box3().setFromObject(buildEffector(kind));
+      expect(box.min.z).toBeCloseTo(0, 3);
+      expect(box.max.z).toBeCloseTo(EFFECTOR_LENGTH[kind], 3);
+    }
+    expect(buildEffector("none").children).toHaveLength(0);
+    expect(effectorLength("something else")).toBe(0);
   });
 });

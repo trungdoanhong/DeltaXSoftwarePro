@@ -211,6 +211,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
           axes: otherProfile ? fittedAxes(otherProfile, other.config.options) : [],
           pos: other.connection === "connected" ? (other.state.robot?.position ?? null) : null,
           toolOn: other.state.robot?.endEffector?.on === true,
+          effector: other.config.options.endEffector ?? null,
           place: { ...place, z },
         },
       ];
@@ -753,6 +754,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             others={others}
             tracked={tracked}
             toolOn={robot?.endEffector?.on === true}
+            effector={device.config.options.endEffector ?? null}
           />
         </Suspense>
       ) : null}

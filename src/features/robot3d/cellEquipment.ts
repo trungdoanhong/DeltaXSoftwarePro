@@ -292,6 +292,63 @@ export function buildStand(room: number, top: number, ground: number, colour: TH
   return group;
 }
 
+/** How long each tool is drawn, from its flange to its tip, mm. A guess at a usual tool. */
+export const EFFECTOR_LENGTH: Record<string, number> = { vacuum: 48, gripper: 82, pen: 64, laser: 58, custom: 40, none: 0 };
+
+/** How long a robot's tool is drawn: 0 for none or a tool not known. */
+export function effectorLength(kind: string | null | undefined): number {
+  return (kind && EFFECTOR_LENGTH[kind]) || 0;
+}
+
+/**
+ * How far below the platform's joints the point the robot reports is drawn. A program's Z is
+ * taught with the tool touching the part, so that point is the tool's tip: under the wrist
+ * (axes 5 and 6 of a Delta X S) and the tool, or where the model says (`base`) when lower.
+ */
+export function dropOf(base: number, hang: number, effector: string | null | undefined): number {
+  return Math.max(base, hang + effectorLength(effector));
+}
+
+/**
+ * A robot's tool, its tip at the origin and its flange `length` above: a suction cup on a
+ * bellows, a two-finger gripper, a pen, a laser head, or a plain flange for another tool.
+ */
+export function buildEffector(kind: string | null | undefined, length = effectorLength(kind)): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "effector";
+  group.userData = { cell: "effector", kind: kind ?? "none" };
+  if (!(length > 0)) return group;
+  const steel = metal(STEEL, 0.35);
+  const dark = matte(0x2b2e33, 0.6);
+  const upright = (r1: number, r2: number, h: number, z: number, material: THREE.Material) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, 28), material);
+    mesh.rotation.x = Math.PI / 2;
+    mesh.position.z = z + h / 2;
+    group.add(mesh);
+    return mesh;
+  };
+  // Every tool hangs from a flange bolted under the platform or the wrist.
+  upright(22, 22, 6, length - 6, steel);
+  if (kind === "vacuum") {
+    const stem = length - 6 - 22;
+    upright(5, 5, stem, 22, steel);
+    for (let i = 0; i < 3; i++) upright(9 + (i % 2) * 2, 9 + (i % 2) * 2, 5, 6 + i * 5, dark);
+    upright(13, 8, 6, 0, dark);
+  } else if (kind === "gripper") {
+    group.add(block(56, 30, 30, steel, 0, 0, length - 6 - 15));
+    for (const side of [-1, 1]) group.add(block(8, 18, length - 36, dark, side * 14, 0, (length - 36) / 2));
+  } else if (kind === "pen") {
+    upright(9, 9, length - 20, 14, steel);
+    upright(2, 9, 14, 0, dark);
+  } else if (kind === "laser") {
+    group.add(block(36, 36, length - 16, dark, 0, 0, (length - 16) / 2 + 10));
+    upright(3, 7, 10, 0, steel);
+  } else {
+    upright(10, 10, length - 6, 0, steel);
+  }
+  return group;
+}
+
 /** How far apart two robots stand, and how far apart their stands need them. */
 export function standsApart(a: { x: number; y: number; room: number }, b: { x: number; y: number; room: number }): { gap: number; need: number } {
   const room = SIZES.standRoom + SIZES.beam;

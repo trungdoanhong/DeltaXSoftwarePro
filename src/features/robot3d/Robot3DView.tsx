@@ -18,7 +18,7 @@ import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
 import type { CellBelt, CellCamera } from "../cellmap/model";
 import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent, type CellColours } from "./cellScene";
-import { buildCabinet, buildCameraBody, buildConveyor, buildStand, fitBelts, Riders, roomOf, runConveyor, SIZES, standsApart, type CellTool } from "./cellEquipment";
+import { buildCabinet, buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, effectorLength, fitBelts, Riders, roomOf, runConveyor, SIZES, standsApart, type CellTool } from "./cellEquipment";
 import { DragController, type DragTarget } from "./drag";
 import { modelUrl } from "./models";
 import { visibleLabels, type LabelBox } from "./declutter";
@@ -57,6 +57,8 @@ export interface Robot3DProps {
   tracked?: { lists: readonly TrackedList[]; at: number } | null;
   /** This robot's tool grips (its end effector is on). */
   toolOn?: boolean;
+  /** The tool fitted to it (its end effector: vacuum, gripper…): drawn under the platform. */
+  effector?: string | null;
 }
 
 /**
@@ -73,6 +75,8 @@ export interface OtherRobot {
   pos: { x: number; y: number; z: number } | null;
   /** Its tool grips (its end effector is on). */
   toolOn?: boolean;
+  /** The tool fitted to it. */
+  effector?: string | null;
   /**
    * Its origin in this robot's coordinates (mm) and how far its X axis is turned from this
    * one's (degrees).
@@ -92,6 +96,12 @@ interface Neighbour {
   room: number;
   top: number;
   stand: THREE.Group | null;
+  /** How far each wrist axis's bodies hang below the platform's joints. */
+  depths: Map<Axis, number>;
+  /** Its tool, its tip where the robot reports it, and how far that lies below the platform. */
+  tool: THREE.Group;
+  effector: string;
+  drop: number;
 }
 
 export interface Cell3D {
@@ -169,6 +179,47 @@ function showFitted(robot: THREE.Object3D, rig: DeltaRig, axes: readonly Axis[])
   }
 }
 
+/** How far each wrist axis's bodies hang below the platform's joints, measured resting. */
+function wristDepths(robot: THREE.Object3D, rig: DeltaRig): Map<Axis, number> {
+  const depths = new Map<Axis, number>();
+  for (const { node, axis } of rig.axisParts ?? []) {
+    const object = robot.getObjectByName(node);
+    if (!object) continue;
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) continue;
+    const depth = rig.platform0[2] - box.min.z;
+    if (depth > (depths.get(axis) ?? 0)) depths.set(axis, depth);
+  }
+  return depths;
+}
+
+/** How far the wrist's fitted axes hang below the platform's joints. */
+function hangOf(depths: ReadonlyMap<Axis, number>, axes: readonly Axis[]): number {
+  return Math.max(0, ...axes.map((axis) => depths.get(axis) ?? 0));
+}
+
+/** A tool drawn at `tool`: its tip at the point, a rod up to the wrist or the platform. */
+function fitTool(tool: THREE.Object3D, effector: string | null | undefined, drop: number, hang: number) {
+  for (const child of [...tool.children]) {
+    if (child.userData.cell !== "effector" && child.userData.cell !== "stub") continue;
+    tool.remove(child);
+    disposeTree(child);
+  }
+  const length = effectorLength(effector);
+  tool.add(buildEffector(effector, length));
+  const rod = drop - hang - length;
+  if (rod > 5) {
+    const stub = new THREE.Mesh(
+      new THREE.CylinderGeometry(6, 6, rod, 24),
+      new THREE.MeshStandardMaterial({ color: 0x8b8f96, metalness: 0.6, roughness: 0.35 }),
+    );
+    stub.userData = { cell: "stub" };
+    stub.rotation.x = Math.PI / 2;
+    stub.position.z = length + rod / 2;
+    tool.add(stub);
+  }
+}
+
 /** Everything the drawing needs between React renders. */
 interface Stage {
   renderer: THREE.WebGLRenderer;
@@ -213,6 +264,10 @@ interface Stage {
   danger: THREE.Color;
   /** Conveyors are drawn: they are the floor, and the grid under the reach is hidden. */
   conveyorFloor: boolean;
+  /** How far each wrist axis's bodies hang below the platform's joints, resting. */
+  depths: Map<Axis, number>;
+  /** How far below the platform's joints the point the robot reports is drawn: its tool's tip. */
+  drop: number;
 }
 
 /** The theme's colours for the cell. */
@@ -229,7 +284,7 @@ function cellColours(el: Element): CellColours {
 }
 
 export default function Robot3DView(props: Robot3DProps) {
-  const { profile, profileName, geometry, pos, ws, points, axes, cell, playback, editing = false, revision = 0 } = props;
+  const { profile, profileName, geometry, pos, ws, points, axes, cell, playback, editing = false, revision = 0, effector = null } = props;
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -375,6 +430,8 @@ export default function Robot3DView(props: Robot3DProps) {
       standKey: "",
       danger: new THREE.Color("#dc2626"),
       conveyorFloor: false,
+      depths: new Map(),
+      drop: 0,
     };
     stage.current = s;
 
@@ -451,8 +508,8 @@ export default function Robot3DView(props: Robot3DProps) {
           latest.current.outside = !reached;
           latest.current.setOutside(!reached);
         }
-        // The point the robot reports lies the model's tool drop below the platform's joints.
-        tool.position.set(s.shown[0], s.shown[1], s.shown[2] - (s.rig?.toolDrop ?? zOffset));
+        // The point the robot reports, the tool's tip, lies the drop below the platform's joints.
+        tool.position.set(s.shown[0], s.shown[1], s.shown[2] - s.drop);
         tool.visible = p != null;
       }
       if (poseNeighbours(s, zOffset, dt)) busy = true;
@@ -497,6 +554,7 @@ export default function Robot3DView(props: Robot3DProps) {
         robot.traverse((node) => {
           if (node.name && posed.has(node.name)) node.matrixAutoUpdate = false;
         });
+        s.depths = wristDepths(robot, rig);
         showFitted(robot, rig, latest.current.axes);
         s.room = room;
         s.top = rest.isEmpty() ? 0 : rest.max.z;
@@ -645,21 +703,16 @@ export default function Robot3DView(props: Robot3DProps) {
     // coordinates start higher by what the Z offset is not spent on a tool: the reach and the
     // taught points move up with them.
     const zOffset = geometry?.zOffset ?? 0;
-    const drop = s.rig?.toolDrop ?? zOffset;
+    const hang = hangOf(s.depths, latest.current.axes);
+    const drop = dropOf(s.rig?.toolDrop ?? zOffset, hang, effector);
+    s.drop = drop;
     s.helpers.position.z = zOffset - drop;
     s.world.position.z = zOffset - drop;
     s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
-    if (drop > 5) {
-      const stub = new THREE.Mesh(
-        new THREE.CylinderGeometry(6, 6, drop, 24),
-        new THREE.MeshStandardMaterial({ color: 0x8b8f96, metalness: 0.6, roughness: 0.35 }),
-      );
-      stub.rotation.x = Math.PI / 2;
-      stub.position.z = drop / 2;
-      s.tool.add(stub);
-    }
+    fitTool(s.tool, effector, drop, hang);
+    s.standKey = "";
     s.wake();
-  }, [ws, points, geometry, theme, status, revision]);
+  }, [ws, points, geometry, theme, status, revision, effector, axesKey]);
 
   // ── the cell: table, boxes, belts, cameras ──
   useEffect(() => {
@@ -785,7 +838,23 @@ export default function Robot3DView(props: Robot3DProps) {
         name.position.set(0, 0, 40);
         group.add(name);
       }
-      const n: Neighbour = { name: o.name, profile: o.profile, group, robot: null, rig: null, shown: null, room: 0, top: 0, stand: null };
+      const tool = new THREE.Group();
+      group.add(tool);
+      const n: Neighbour = {
+        name: o.name,
+        profile: o.profile,
+        group,
+        robot: null,
+        rig: null,
+        shown: null,
+        room: 0,
+        top: 0,
+        stand: null,
+        depths: new Map(),
+        tool,
+        effector: "",
+        drop: 0,
+      };
       s.neighbours.set(o.id, n);
       s.scene.add(group);
       loadModel(url)
@@ -801,6 +870,7 @@ export default function Robot3DView(props: Robot3DProps) {
           robot.traverse((node) => {
             if (node.name && posed.has(node.name)) node.matrixAutoUpdate = false;
           });
+          n.depths = wristDepths(robot, rig);
           showFitted(robot, rig, o.axes);
           n.room = room;
           n.top = rest.isEmpty() ? 0 : rest.max.z;
@@ -879,13 +949,22 @@ export default function Robot3DView(props: Robot3DProps) {
 function poseNeighbours(s: Stage, zOffset: number, dt: number): boolean {
   const others = s.neighbours;
   if (others.size === 0) return false;
-  const here = zOffset - (s.rig?.toolDrop ?? zOffset);
+  const here = zOffset - s.drop;
   let busy = false;
   for (const o of latestOthers(s)) {
     const n = others.get(o.id);
     if (!n?.robot || !n.rig) continue;
     const z = o.geometry?.zOffset ?? 0;
-    const there = z - (n.rig.toolDrop ?? z);
+    const hang = hangOf(n.depths, o.axes);
+    const drop = dropOf(n.rig.toolDrop ?? z, hang, o.effector);
+    const effector = o.effector ?? "none";
+    if (drop !== n.drop || effector !== n.effector || n.tool.children.length === 0) {
+      n.drop = drop;
+      n.effector = effector;
+      fitTool(n.tool, o.effector, drop, hang);
+      s.standKey = "";
+    }
+    const there = z - drop;
     n.group.position.set(o.place.x, o.place.y, here + o.place.z - there);
     n.group.rotation.set(0, 0, THREE.MathUtils.degToRad(o.place.turn));
     const target = o.pos ? platformAt(o.pos, z) : n.rig.platform0;
@@ -895,6 +974,7 @@ function poseNeighbours(s: Stage, zOffset: number, dt: number): boolean {
     const rest = Math.hypot(...next.map((v, i) => v - target[i]));
     n.shown = rest < 0.01 ? [...target] : next;
     if (rest >= 0.01) busy = true;
+    n.tool.position.set(n.shown[0], n.shown[1], n.shown[2] - drop);
     const posed = pose(n.rig, n.shown);
     if (!posed) continue;
     for (const [name, m] of posed.nodes) {
