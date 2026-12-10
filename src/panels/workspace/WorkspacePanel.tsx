@@ -13,11 +13,13 @@ import {
   IconArrowRight,
   IconBox,
   IconCopy,
+  IconHandMove,
   IconLayoutGrid,
   IconMapPinPlus,
   IconPointer,
   IconRadar2,
   IconRoute,
+  IconSquarePlus,
   IconTextPlus,
   IconX,
 } from "@tabler/icons-react";
@@ -34,12 +36,16 @@ import {
   type SVGProps,
 } from "react";
 import { api } from "../../api";
-import type { DeviceInfo, Workspace } from "../../api/types";
+import type { DeviceInfo, KeepOut, Workspace } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
 import { formatCoord, formatPlain } from "../../components/format";
 import { CellLayer, CellNote } from "../../features/cellmap/CellLayer";
 import { cellUi, useCellStore } from "../../features/cellmap/cellStore";
 import { useCellMap, type CellView } from "../../features/cellmap/useCellMap";
+import { hitsUntil, playbackOf, sampleAt } from "../../features/dryview/model";
+import { useDryView } from "../../features/dryview/store";
+import { DryRunTimeline } from "../../features/dryview/Timeline";
+import type { Cell3D } from "../../features/robot3d/Robot3DView";
 import { PathLayer, PathNote, usePathView, type PathView } from "../../features/paths/PathLayer";
 import { modelUrl } from "../../features/robot3d/models";
 import { robot3dUi, useRobot3dStore } from "../../features/robot3d/robot3dStore";
@@ -68,6 +74,7 @@ import {
   type Xyz,
 } from "./pointer";
 import { useFollow } from "./useFollow";
+import { addedBox, boxesSave, MAX_BOXES, movedBoxes, pointAllowed, pointWrite } from "./cellEdits";
 import "./WorkspacePanel.css";
 
 const Robot3DView = lazy(() => import("../../features/robot3d/Robot3DView"));
@@ -132,8 +139,75 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const pathView = usePathView(showPath && ws != null);
   const has3d = modelUrl(device.config.profile) != null;
   const show3d = useRobot3dStore((s) => s.show) && has3d;
-  const showCell = useCellStore((s) => s.show) && !show3d;
+  const showCell = useCellStore((s) => s.show);
   const cellView = useCellMap(id, ws, showCell);
+
+  // ── a dry run played back on this robot (the 3D robot follows it instead of the real one) ──
+  const dryShown = useDryView((s) => s.shown);
+  const dryAt = useDryView((s) => s.at);
+  const playback = useMemo(() => (dryShown && show3d ? playbackOf(dryShown.report, id) : null), [dryShown, show3d, id]);
+  const sample = playback ? sampleAt(playback, dryAt) : null;
+  // The collisions so far change a few times in a run, not every frame: keep the same list
+  // until one more has happened, so the view does not redraw its markers at every step.
+  const hitsNow = playback ? hitsUntil(playback, dryAt) : [];
+  const hitsKey = hitsNow.map((h) => `${h.with}:${h.name ?? ""}:${h.at.tMs ?? 0}`).join("|");
+  const hitsRef = useRef({ key: "", hits: hitsNow });
+  if (hitsRef.current.key !== hitsKey) hitsRef.current = { key: hitsKey, hits: hitsNow };
+  const hitsKept = hitsRef.current.hits;
+  const played = useMemo(() => (playback ? { path: playback.points, hits: hitsKept } : null), [playback, hitsKept]);
+
+  // ── the cell in 3D, and moving points and boxes there ──
+  const [editing, setEditing] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const tableZ = device.config.options.tableZ ?? null;
+  const boxes = device.config.options.keepOut;
+  const cell3d = useMemo<Cell3D | null>(
+    () =>
+      show3d && (showCell || editing || playback)
+        ? { tableZ, boxes: boxes ?? [], belts: showCell ? (cellView?.belts ?? []) : [], cameras: showCell ? (cellView?.cameras ?? []) : [] }
+        : null,
+    [show3d, showCell, editing, playback, tableZ, boxes, cellView?.belts, cellView?.cameras],
+  );
+  const fromTo = (x: number, y: number, was: [number, number]) => ({
+    x: formatPlain(x, 1),
+    y: formatPlain(y, 1),
+    fromX: formatPlain(was[0], 1),
+    fromY: formatPlain(was[1], 1),
+  });
+  const movePoint = (name: string, xy: [number, number]) => {
+    const write = pointWrite(vars, name, xy);
+    const was = points.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (!write || !was) return;
+    api
+      .setVar(write.name, write.value, write.persistent)
+      .then(() => ui.toast("success", t("workspace.edit.pointMoved", { name: write.name, ...fromTo(xy[0], xy[1], [was.point.x, was.point.y]) })))
+      .catch((e: unknown) => {
+        ui.toastError(e);
+        setRevision((n) => n + 1);
+      });
+  };
+  const saveBoxes = (next: KeepOut[], done: () => void) => {
+    api
+      .updateDevice(boxesSave(device, next))
+      .then(done)
+      .catch((e: unknown) => {
+        ui.toastError(e);
+        setRevision((n) => n + 1);
+      });
+  };
+  const moveBox = (index: number, xy: [number, number], start: [number, number]) => {
+    const list = boxes ?? [];
+    const box = list[index];
+    if (!box) return;
+    saveBoxes(movedBoxes(list, index, xy, start), () =>
+      ui.toast("success", t("workspace.edit.boxMoved", { name: box.name, ...fromTo(xy[0], xy[1], start) })),
+    );
+  };
+  const addBox = () => {
+    const list = boxes ?? [];
+    const next = addedBox(list, t("control.cell.boxN", { n: list.length + 1 }), [0, 0], tableZ, ws?.zMin ?? 0);
+    if (next.length > list.length) saveBoxes(next, () => undefined);
+  };
 
   // Draw as wide as the panel, within reason.
   const root = useRef<HTMLDivElement>(null);
@@ -484,7 +558,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             {t("paths.view.toggle")}
           </button>
         ) : null}
-        {ws && !show3d ? (
+        {ws ? (
           <button
             type="button"
             className={`btn sm wsv-mouse${showCell ? " is-on" : ""}`}
@@ -494,6 +568,30 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
           >
             <IconLayoutGrid size={15} aria-hidden />
             {t("cellmap.toggle")}
+          </button>
+        ) : null}
+        {show3d ? (
+          <button
+            type="button"
+            className={`btn sm wsv-mouse${editing ? " is-on" : ""}`}
+            aria-pressed={editing}
+            title={t("workspace.edit.hint")}
+            onClick={() => setEditing((on) => !on)}
+          >
+            <IconHandMove size={15} aria-hidden />
+            {t("workspace.edit")}
+          </button>
+        ) : null}
+        {show3d && editing ? (
+          <button
+            type="button"
+            className="btn sm wsv-mouse"
+            disabled={(boxes?.length ?? 0) >= MAX_BOXES}
+            title={t("workspace.edit.addBox.hint")}
+            onClick={addBox}
+          >
+            <IconSquarePlus size={15} aria-hidden />
+            {t("workspace.edit.addBox")}
           </button>
         ) : null}
         {ws && !show3d ? (
@@ -592,10 +690,18 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             profile={device.config.profile}
             profileName={profile?.name ?? device.config.profile}
             geometry={profile?.geometry ?? null}
-            pos={pos}
+            pos={sample ? { x: sample.x, y: sample.y, z: sample.z } : pos}
             ws={ws}
             points={points}
             axes={profile ? fittedAxes(profile, device.config.options) : []}
+            cell={cell3d}
+            playback={played}
+            editing={editing}
+            onMovePoint={movePoint}
+            onMoveBox={moveBox}
+            allowPoint={(p) => pointAllowed(ws, p)}
+            revision={revision}
+            below={<DryRunTimeline device={id} />}
           />
         </Suspense>
       ) : null}

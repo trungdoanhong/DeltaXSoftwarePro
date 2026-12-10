@@ -1,0 +1,162 @@
+/* The timeline of a dry run in the workspace view, and the button of the program panel's
+   dry-run pane that opens it. Tokens only. OWNER: ui-dryview. */
+
+/* "Play in 3D" on a robot's row of the dry-run pane: it goes under the text when narrow. */
+.pg-dry-row:has(.dry-open) {
+  flex-wrap: wrap;
+}
+.pg-dry-row .dry-open {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+}
+
+.dry-timeline {
+  --dv-thumb: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--gap-xs) var(--gap-sm);
+  border-top: 1px solid var(--border);
+  background: var(--bg-sunken);
+  font-size: var(--font-size-sm);
+  min-width: 0;
+}
+.dry-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-xs) var(--gap-sm);
+  min-width: 0;
+}
+.dry-timeline .btn.sm.icon {
+  width: var(--h-control-sm);
+  padding: 0;
+  flex: none;
+}
+.dry-name {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.dry-verdict {
+  flex: none;
+}
+.dry-status {
+  color: var(--text-2);
+}
+.dry-time,
+.dry-line {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dry-line {
+  color: var(--text);
+}
+.dry-speed {
+  display: inline-flex;
+  flex: none;
+}
+.dry-speed .btn.sm {
+  padding: 0 6px;
+  border-radius: 0;
+  font-variant-numeric: tabular-nums;
+}
+.dry-speed .btn.sm + .btn.sm {
+  margin-left: -1px;
+}
+.dry-speed .btn.sm:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.dry-speed .btn.sm:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.dry-speed .btn.sm.is-on {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+  position: relative;
+}
+
+/* the slider, drawn the same in every engine so the marks line up with the thumb */
+.dry-track {
+  position: relative;
+  height: 22px;
+}
+.dry-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.dry-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.dry-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.dry-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--dv-thumb);
+  height: var(--dv-thumb);
+  margin-top: calc(2px - var(--dv-thumb) / 2);
+  border-radius: 50%;
+  border: 2px solid var(--bg);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.dry-slider::-moz-range-thumb {
+  width: var(--dv-thumb);
+  height: var(--dv-thumb);
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--bg);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.dry-slider:focus-visible {
+  outline: none;
+}
+.dry-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--accent-bg), 0 0 0 1px var(--accent);
+}
+.dry-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dry-mark {
+  position: absolute;
+  top: 3px;
+  width: 6px;
+  height: 7px;
+  margin-left: -3px;
+  padding: 0;
+  border: none;
+  border-radius: 1px;
+  background: var(--danger);
+  opacity: 0.55;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.dry-mark.is-past {
+  opacity: 1;
+}
+.dry-mark:hover,
+.dry-mark:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--danger-bg);
+}

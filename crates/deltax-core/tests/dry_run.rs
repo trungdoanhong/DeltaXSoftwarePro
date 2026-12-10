@@ -172,6 +172,9 @@ async fn a_program_is_played_on_a_twin_from_where_the_robot_stands() {
     );
     assert!(report.simulated_ms < 20_000, "{report:?}");
     assert!(travel.moving_ms > 0 && travel.moving_ms <= report.simulated_ms);
+    // Each point says the program line running then (but the first, read before the
+    // program started).
+    assert!(travel.path.iter().skip(1).all(|p| p.line.is_some()));
     assert!(!travel.path.is_empty() && travel.path.len() <= 300);
     assert!(travel.path.iter().any(|p| p.tool == Some(true)));
     assert!(report.devices[0].lines_sent >= 11, "{report:?}");

@@ -17,6 +17,9 @@ export const robot3d: Dicts = {
     "robot3d.help": "Drag to turn, right-drag or Shift-drag to move, wheel to zoom, double-click to look from the front again.",
     "robot3d.legend": "Frame: the reach. Dot: the tool.",
     "robot3d.reset": "Front view",
+    "robot3d.edit.help": "Drag a taught point or a box to move it (Shift: 10 mm steps). It is saved when you let go.",
+    "robot3d.drag.at": "{name}: X {x} Y {y}",
+    "robot3d.drag.outside": "outside the reach: it will not be moved",
   },
   vi: {
     "robot3d.toggle": "3D",
@@ -31,5 +34,8 @@ export const robot3d: Dicts = {
     "robot3d.help": "Kéo để xoay, kéo chuột phải hoặc Shift-kéo để dời, lăn chuột để phóng to, nhấp đúp để nhìn lại từ phía trước.",
     "robot3d.legend": "Khung: vùng với tới. Chấm: đầu công cụ.",
     "robot3d.reset": "Nhìn từ trước",
+    "robot3d.edit.help": "Kéo một điểm đã dạy hoặc một hộp để dời nó (giữ Shift: mỗi bước 10 mm). Thả chuột là lưu.",
+    "robot3d.drag.at": "{name}: X {x} Y {y}",
+    "robot3d.drag.outside": "nằm ngoài vùng với tới: sẽ không dời",
   },
 };

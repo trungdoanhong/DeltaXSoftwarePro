@@ -695,6 +695,8 @@ export interface DryRunRequest {
   /** Missing: as the real robots are; true: all homed at home; false: none homed. */
   homed?: boolean | null;
   path?: boolean;
+  /** With `path`: at most this many points per robot (default 300, at most 3000). */
+  pathPoints?: number | null;
 }
 
 export type DryRunVerdict = "completed" | "failed" | "faulted" | "invalid" | "timeLimit" | "tooSlow";
@@ -706,6 +708,8 @@ export interface DryRunPoint {
   y: number;
   z: number;
   tool?: boolean;
+  /** A path point: the program line running then (the first point may have none). */
+  line?: number;
 }
 
 export interface DryRunRobot {

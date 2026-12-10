@@ -8,15 +8,24 @@ import {
   IconClockHour4,
   IconFlask,
   IconInfoCircle,
+  IconPlayerPlayFilled,
 } from "@tabler/icons-react";
-import type { DryRunCollision, DryRunReport } from "../../api/types";
+import type { DeviceId, DryRunCollision, DryRunReport, ProgramId } from "../../api/types";
 import { Spinner } from "../../components/Spinner";
+import { playbackOf } from "../../features/dryview/model";
+import { dryView } from "../../features/dryview/store";
+import "../../features/dryview/dryview.css";
+import { robot3dUi } from "../../features/robot3d/robot3dStore";
 import { useT } from "../../i18n";
+import { ui } from "../../store/ui";
+import { openPanel } from "../../workspace/panels";
 import { formatNumber, previewValue } from "../variables/values";
 
 interface Props {
   report: DryRunReport | null;
   running: boolean;
+  program: ProgramId;
+  programName: string;
   onJump: (line: number) => void;
 }
 
@@ -36,11 +45,11 @@ function LineButton({ line, onJump }: { line?: number; onJump: (line: number) =>
   );
 }
 
-function collisionText(t: ReturnType<typeof useT>, c: DryRunCollision): string {
+function collisionText(t: ReturnType<typeof useT>, c: DryRunCollision, report: DryRunReport): string {
   const name = c.name ?? "";
   const what = t(`program.dry.hit.${c.with}`, { name });
   return t("program.dry.hit.text", {
-    device: c.device,
+    device: report.devices.find((d) => d.id === c.device)?.name ?? c.device,
     what,
     depth: mm(c.depthMm),
     x: mm(c.at.x),
@@ -49,7 +58,15 @@ function collisionText(t: ReturnType<typeof useT>, c: DryRunCollision): string {
   });
 }
 
-export function DryRunPane({ report, running, onJump }: Props) {
+/** Play a dry run on the robot's 3D twin in the Workspace panel: nothing is sent to a device. */
+function playIn3d(report: DryRunReport, program: ProgramId, programName: string, device: DeviceId) {
+  dryView.show({ report, program, programName, device });
+  ui.setActiveDevice(device);
+  robot3dUi.setShow(true);
+  openPanel("workspace");
+}
+
+export function DryRunPane({ report, running, program, programName, onJump }: Props) {
   const t = useT();
   if (running) {
     return (
@@ -104,7 +121,7 @@ export function DryRunPane({ report, running, onJump }: Props) {
         <div key={`${c.device}:${c.with}:${c.name ?? ""}:${i}`} className="pg-dry-row bad">
           <IconAlertTriangle size={15} className="pg-problem-icon error" aria-hidden />
           <span className="pg-dry-text">
-            {collisionText(t, c)}
+            {collisionText(t, c, report)}
             {c.times > 1 ? ` ${t("program.dry.hit.times", { n: c.times })}` : ""}
           </span>
           <LineButton line={c.line} onJump={onJump} />
@@ -125,6 +142,17 @@ export function DryRunPane({ report, running, onJump }: Props) {
             <div key={d.id} className="pg-dry-row">
               <span className="pg-dry-name">{d.name}</span>
               <span className="pg-dry-text">{parts.join(" · ")}</span>
+              {playbackOf(report, d.id) ? (
+                <button
+                  type="button"
+                  className="btn sm dry-open"
+                  title={t("dryview.open.hint")}
+                  onClick={() => playIn3d(report, program, programName, d.id)}
+                >
+                  <IconPlayerPlayFilled size={12} aria-hidden />
+                  {t("dryview.open")}
+                </button>
+              ) : null}
             </div>
           );
         })}

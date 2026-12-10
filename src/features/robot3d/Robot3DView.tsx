@@ -1,18 +1,24 @@
-// The robot drawn in 3D, posed where it is now, inside its reach, with the taught points.
-// Display only: it moves nothing and adds no command. Drag turns the view, right-drag (or
-// Shift-drag) moves it, the wheel zooms, a double click looks from the front again. Esc stays
-// STOP: the view listens to no key.
+// The robot drawn in 3D, posed where it is now, inside its reach, with the taught points and
+// the cell around it (the table, keep-out boxes, belts, what the cameras see) and a dry run
+// played back with its path. It moves nothing and adds no command: with editing on, a taught
+// point or a box dragged here is handed to the panel, which saves it. Drag turns the view,
+// right-drag (or Shift-drag) moves it, the wheel zooms, a double click looks from the front
+// again. Esc stays STOP: the view listens to no key.
 //
 // Loaded on demand (three.js is big): the workspace panel imports it with React.lazy.
 // OWNER: ui-robot3d.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
-import type { Axis, RobotGeometry, Workspace } from "../../api/types";
+import type { Axis, DryRunCollision, DryRunPoint, KeepOut, RobotGeometry, Workspace } from "../../api/types";
+import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
+import type { CellBelt, CellCamera } from "../cellmap/model";
+import { boxGroup, buildCell, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, type CellColours } from "./cellScene";
+import { DragController, type DragTarget } from "./drag";
 import { modelUrl } from "./models";
 import { visibleLabels, type LabelBox } from "./declutter";
 import { platformAt, pose, readRig, type DeltaRig, type Vec3 } from "./rig";
@@ -30,6 +36,35 @@ export interface Robot3DProps {
   points: { name: string; point: { x: number; y: number; z: number } }[];
   /** The axes the robot has fitted: the parts of the others (a wrist shaft, a wrist) are hidden. */
   axes: readonly Axis[];
+  /** The cell around the robot; null or missing: not drawn. */
+  cell?: Cell3D | null;
+  /** A dry run played back: its path, its collisions, and those that have happened by now. */
+  playback?: { path: readonly DryRunPoint[]; hits: readonly DryRunCollision[] } | null;
+  /** Taught points and boxes may be dragged; each drag that ends is handed to these. */
+  editing?: boolean;
+  onMovePoint?: (name: string, xy: [number, number]) => void;
+  onMoveBox?: (index: number, xy: [number, number], start: [number, number]) => void;
+  /** Can the robot reach this point? A point dragged outside is not moved. */
+  allowPoint?: (p: { x: number; y: number; z: number }) => boolean;
+  /** Bumped by the panel when a move could not be saved: the view draws what is saved again. */
+  revision?: number;
+  /** Shown right under the picture (the dry run's timeline). */
+  below?: ReactNode;
+}
+
+export interface Cell3D {
+  tableZ: number | null;
+  boxes: KeepOut[];
+  belts: CellBelt[];
+  cameras: CellCamera[];
+}
+
+/** What is being dragged, for the note under the view. */
+interface Dragging {
+  name: string;
+  x: number;
+  y: number;
+  refused: boolean;
 }
 
 type Status = "loading" | "ready" | "noModel" | "noWebgl" | "failed";
@@ -88,6 +123,14 @@ interface Stage {
   controls: OrbitControls;
   helpers: THREE.Group;
   tool: THREE.Group;
+  /** The cell and the dry run, in the robot's millimetres like `helpers`. */
+  world: THREE.Group;
+  cell: THREE.Group | null;
+  run: THREE.Group;
+  hits: THREE.Group;
+  drag: DragController;
+  pointTargets: DragTarget[];
+  boxTargets: DragTarget[];
   robot: THREE.Object3D | null;
   rig: DeltaRig | null;
   /** Platform position shown now, eased towards `target`. */
@@ -97,7 +140,21 @@ interface Stage {
   frame: () => void;
 }
 
-export default function Robot3DView({ profile, profileName, geometry, pos, ws, points, axes }: Robot3DProps) {
+/** The theme's colours for the cell. */
+function cellColours(el: Element): CellColours {
+  return {
+    accent: themeColour(el, "--accent", "#2563eb").colour,
+    danger: themeColour(el, "--danger", "#dc2626").colour,
+    warning: themeColour(el, "--warning", "#d97706").colour,
+    belt: themeColour(el, "--text-3", "#8a8f99").colour,
+    camera: themeColour(el, "--text-2", "#5b616e").colour,
+    line: themeColour(el, "--border-strong", "#9aa0aa").colour,
+    dark: darkTheme(),
+  };
+}
+
+export default function Robot3DView(props: Robot3DProps) {
+  const { profile, profileName, geometry, pos, ws, points, axes, cell, playback, editing = false, revision = 0 } = props;
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -105,8 +162,9 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
   const [error, setError] = useState("");
   const [outside, setOutside] = useState(false);
   const [theme, setTheme] = useState(0);
-  const latest = useRef({ pos, geometry, axes, outside: false, setOutside });
-  latest.current = { ...latest.current, pos, geometry, axes, setOutside };
+  const [dragging, setDragging] = useState<Dragging | null>(null);
+  const latest = useRef({ pos, geometry, axes, outside: false, setOutside, props });
+  latest.current = { ...latest.current, pos, geometry, axes, setOutside, props };
 
   // ── the scene, once per model ──
   useEffect(() => {
@@ -155,7 +213,51 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
 
     const helpers = new THREE.Group();
     const tool = new THREE.Group();
-    scene.add(helpers, tool);
+    const world = new THREE.Group();
+    const run = new THREE.Group();
+    const hits = new THREE.Group();
+    world.add(run, hits);
+    scene.add(helpers, tool, world);
+
+    // Dragging a taught point or a box: the mark moves here; the panel saves where it ends.
+    let dragAt: [number, number] | null = null;
+    const dragName = (target: DragTarget) =>
+      target.kind === "point" ? String(target.key) : (latest.current.props.cell?.boxes[target.key as number]?.name ?? "");
+    const pointZ = (target: DragTarget) => target.planeZ;
+    const allowed = (target: DragTarget, xy: [number, number]) =>
+      target.kind !== "point" || (latest.current.props.allowPoint?.({ x: xy[0], y: xy[1], z: pointZ(target) }) ?? true);
+    const place = (target: DragTarget, xy: [number, number]) => {
+      if (target.kind === "point") {
+        target.object.position.set(xy[0], xy[1], target.planeZ);
+      } else if (s.cell && dragAt) {
+        moveBox(s.cell, target.key as number, xy[0] - dragAt[0], xy[1] - dragAt[1]);
+      }
+      dragAt = xy;
+    };
+    const drag = new DragController(renderer.domElement, camera, controls, () => helpers.position.z, {
+      enabled: () => latest.current.props.editing === true,
+      onStart: (target) => {
+        dragAt = target.start;
+        setDragging({ name: dragName(target), x: target.start[0], y: target.start[1], refused: false });
+      },
+      onMove: (target, xy) => {
+        place(target, xy);
+        setDragging({ name: dragName(target), x: xy[0], y: xy[1], refused: !allowed(target, xy) });
+      },
+      onEnd: (target, xy) => {
+        const { onMovePoint, onMoveBox } = latest.current.props;
+        if (xy && allowed(target, xy) && (xy[0] !== target.start[0] || xy[1] !== target.start[1])) {
+          if (target.kind === "point") onMovePoint?.(String(target.key), xy);
+          else onMoveBox?.(target.key as number, xy, target.start);
+        } else {
+          // Cancelled or refused: back where it was.
+          place(target, target.start);
+        }
+        dragAt = null;
+        setDragging(null);
+      },
+      wake: () => s.wake(),
+    });
 
     let frameId = 0;
     let last = performance.now();
@@ -167,6 +269,13 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
       controls,
       helpers,
       tool,
+      world,
+      cell: null,
+      run,
+      hits,
+      drag,
+      pointTargets: [],
+      boxTargets: [],
       robot: null,
       rig: null,
       shown: null,
@@ -310,9 +419,13 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
       observer.disconnect();
       controls.removeEventListener("change", s.wake);
       renderer.domElement.removeEventListener("dblclick", reset);
+      drag.dispose();
       controls.dispose();
       disposeTree(helpers);
       disposeTree(tool);
+      if (s.cell) disposeCell(s.cell);
+      disposeCell(run);
+      disposeCell(hits);
       environment.dispose();
       pmrem.dispose();
       room.dispose?.();
@@ -398,9 +511,11 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
 
     const diamond = new THREE.OctahedronGeometry(5);
     const pointMaterial = new THREE.MeshBasicMaterial({ color: purple.colour });
+    s.pointTargets = [];
     for (const p of points) {
       const mark = new THREE.Mesh(diamond, pointMaterial);
       mark.position.set(p.point.x, p.point.y, p.point.z);
+      s.pointTargets.push({ object: mark, kind: "point", key: p.name, planeZ: p.point.z, start: [p.point.x, p.point.y] });
       const label = document.createElement("span");
       label.className = "r3d-point";
       label.textContent = p.name;
@@ -422,6 +537,8 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
     const zOffset = geometry?.zOffset ?? 0;
     const drop = s.rig?.toolDrop ?? zOffset;
     s.helpers.position.z = zOffset - drop;
+    s.world.position.z = zOffset - drop;
+    s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
     if (drop > 5) {
       const stub = new THREE.Mesh(
         new THREE.CylinderGeometry(6, 6, drop, 24),
@@ -432,7 +549,59 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
       s.tool.add(stub);
     }
     s.wake();
-  }, [ws, points, geometry, theme, status]);
+  }, [ws, points, geometry, theme, status, revision]);
+
+  // ── the cell: table, boxes, belts, cameras ──
+  useEffect(() => {
+    const s = stage.current;
+    const el = host.current;
+    if (!s || !el) return;
+    if (s.cell) {
+      s.world.remove(s.cell);
+      disposeCell(s.cell);
+      s.cell = null;
+    }
+    s.boxTargets = [];
+    if (cell) {
+      const floorZ = ws?.zMin ?? (geometry ? -(geometry.zOffset ?? 0) : -400);
+      const built = buildCell({ floorZ, tableZ: cell.tableZ, boxes: cell.boxes, belts: cell.belts, cameras: cell.cameras, colours: cellColours(el) }, ws?.radius ?? 200);
+      s.world.add(built);
+      s.cell = built;
+      cell.boxes.forEach((box, index) => {
+        const group = boxGroup(built, index);
+        if (group) s.boxTargets.push({ object: group, kind: "box", key: index, planeZ: box.topZ, start: [(box.xMin + box.xMax) / 2, (box.yMin + box.yMax) / 2] });
+      });
+    }
+    s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
+    s.wake();
+  }, [cell, ws, geometry, theme, status, revision]);
+
+  // ── a dry run: its path, and where the tool ran into something so far ──
+  const path = playback?.path ?? null;
+  useEffect(() => {
+    const s = stage.current;
+    const el = host.current;
+    if (!s || !el) return;
+    disposeCell(s.run);
+    if (path && path.length > 1) s.run.add(buildPath(path, cellColours(el)));
+    s.wake();
+  }, [path, theme, status]);
+  const hits = playback?.hits ?? null;
+  useEffect(() => {
+    const s = stage.current;
+    const el = host.current;
+    if (!s || !el) return;
+    disposeCell(s.hits);
+    const now = hits ?? [];
+    if (now.length > 0) s.hits.add(buildCollisions(now, cellColours(el)));
+    if (s.cell) {
+      setTableHit(s.cell, now.some((h) => h.with === "table"));
+      cell?.boxes.forEach((box, index) => {
+        setBoxHit(s.cell!, index, now.some((h) => h.with === "keepOut" && h.name === box.name));
+      });
+    }
+    s.wake();
+  }, [hits, cell, theme, status]);
 
   // A new position: ease towards it.
   useEffect(() => {
@@ -458,9 +627,18 @@ export default function Robot3DView({ profile, profileName, geometry, pos, ws, p
           </button>
         ) : null}
       </div>
+      {props.below}
       {note ? <p className="wsv-note">{note}</p> : null}
       {status === "ready" ? (
         <figcaption className="r3d-notes">
+          {dragging ? (
+            <span data-tone={dragging.refused ? "danger" : undefined} className="selectable">
+              {t("robot3d.drag.at", { name: dragging.name, x: formatPlain(dragging.x, 1), y: formatPlain(dragging.y, 1) })}
+              {dragging.refused ? ` · ${t("robot3d.drag.outside")}` : ""}
+            </span>
+          ) : editing ? (
+            <span>{t("robot3d.edit.help")}</span>
+          ) : null}
           {!pos ? <span data-tone="warning">{t("robot3d.unknown")}</span> : null}
           {pos && outside ? <span data-tone="danger">{t("robot3d.outside")}</span> : null}
           <span>{t("robot3d.legend")}</span>

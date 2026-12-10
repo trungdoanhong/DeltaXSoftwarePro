@@ -309,7 +309,13 @@ function ProgramView({ meta, editor }: ViewProps) {
     setBottom({ tab: "dryRun", open: true });
     setDry({ program, report: dryRuns.get(program) ?? null, running: true });
     try {
-      const report = await api.dryRun({ source: session.getSnapshot().source, device: target ?? null });
+      const report = await api.dryRun({
+        source: session.getSnapshot().source,
+        device: target ?? null,
+        // The path too, for playing the run on the robot in 3D.
+        path: true,
+        pathPoints: 2000,
+      });
       dryRuns.set(program, report);
       setDry((now) => (now.program === program ? { program, report, running: false } : now));
     } catch (e) {
@@ -636,7 +642,13 @@ function ProgramView({ meta, editor }: ViewProps) {
             {bottom.tab === "problems" ? (
               <ProblemsList diagnostics={snapshot.diagnostics} pending={snapshot.checkedVersion < 0} onJump={jump} />
             ) : bottom.tab === "dryRun" ? (
-              <DryRunPane report={dryHere.report} running={dryHere.running} onJump={jump} />
+              <DryRunPane
+                report={dryHere.report}
+                running={dryHere.running}
+                program={meta.id}
+                programName={name}
+                onJump={jump}
+              />
             ) : (
               <OutputPane program={meta.id} onJump={jump} />
             )}

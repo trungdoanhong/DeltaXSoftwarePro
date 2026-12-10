@@ -7,6 +7,18 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Added
+
+- **The cell in 3D.** With 3D on, the Workspace panel's Cell button draws the table, the
+  keep-out boxes, the belts and what each calibrated camera sees around the robot.
+- **Play a dry run in 3D.** After Try in the program editor, Play in 3D plays the program
+  on the robot in the Workspace view: the arms follow its path, a timeline can be played or
+  scrubbed with the program line, and a box or the table turns red when the tool enters it.
+  Nothing is sent to the robot.
+- **Move taught points and keep-out boxes in the 3D view** (Move points and boxes): drag
+  one, with its X and Y beside it; it is saved when you let go. A point the robot cannot
+  reach is not moved. Add a box puts a new keep-out box in the middle of the table.
+
 ### Changed
 
 - **Delta X S is one robot in the model lists, with its size beside it** (400, 600 or
@@ -19,6 +31,7 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
+- **A dry run's collision names the robot** instead of its internal id.
 - **Add a device in an empty Control panel opens the Add device dialog** where you are,
   instead of leaving the project for the start screen.
 - **The 3D view of the Delta X S D400 and D600 now draws axes 5 and 6** when the robot's

@@ -31,8 +31,10 @@ pub const MAX_SECONDS: f64 = 3600.0;
 pub const REAL_LIMIT: Duration = Duration::from_secs(60);
 /// How often the robots' positions are read (simulated time).
 const SAMPLE: Duration = Duration::from_millis(10);
-/// The most path points given per robot.
+/// The most path points given per robot when the request names no number.
 const MAX_PATH_POINTS: usize = 300;
+/// The most path points a request may ask for (the app's 3D view plays the path back).
+pub const MAX_PATH_POINTS_ASKED: usize = 3000;
 /// A path point is kept when the tool moved this far from the last one kept (mm).
 const PATH_STEP_MM: f64 = 1.0;
 const MAX_OUTPUT: usize = 200;
@@ -58,6 +60,8 @@ pub struct DryRunRequest {
     pub homed: Option<bool>,
     /// Also give each robot's path (at most 300 points).
     pub path: bool,
+    /// With `path`: give at most this many points per robot (default 300, at most 3000).
+    pub path_points: Option<usize>,
 }
 
 /// How a dry run ended.
@@ -100,6 +104,9 @@ pub struct DryRunPoint {
     pub z: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<bool>,
+    /// A path point: the program line running then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
 }
 
 /// A robot's travel during the run.
@@ -665,8 +672,11 @@ struct Track {
     outputs_on: Option<u64>,
     moving: Duration,
     homed: bool,
-    path: Vec<DryRunPoint>,
-    kept: Option<([f64; 3], bool)>,
+    /// The path, each point with whether it must survive thinning (the tool stopped, started
+    /// or switched there), so that a path played back waits where the robot waited.
+    path: Vec<(DryRunPoint, bool)>,
+    /// The last point kept: where, the tool, and whether the robot was moving.
+    kept: Option<([f64; 3], bool, bool)>,
 }
 
 impl Track {
@@ -707,13 +717,18 @@ impl Track {
         }
         self.last = pose.at;
         if keep_path {
-            let keep = match self.kept {
-                None => true,
-                Some((at, tool)) => tool != pose.tool || distance(at, pose.at) >= PATH_STEP_MM,
+            let (keep, anchor) = match self.kept {
+                None => (true, true),
+                Some((at, tool, moving)) => {
+                    let turn = tool != pose.tool || moving != pose.moving;
+                    (turn || distance(at, pose.at) >= PATH_STEP_MM, turn)
+                }
             };
             if keep {
-                self.kept = Some((pose.at, pose.tool));
-                self.path.push(point(pose.at, Some(t), Some(pose.tool)));
+                self.kept = Some((pose.at, pose.tool, pose.moving));
+                let mut p = point(pose.at, Some(t), Some(pose.tool));
+                p.line = line;
+                self.path.push((p, anchor));
             }
         }
     }
@@ -725,16 +740,18 @@ impl Track {
             .collect()
     }
 
-    fn report(mut self, keep_path: bool, end: Duration) -> DryRunRobot {
-        let mut path = std::mem::take(&mut self.path);
+    fn report(mut self, keep_path: bool, max_points: usize, end: Duration) -> DryRunRobot {
+        let mut kept = std::mem::take(&mut self.path);
+        let mut path = Vec::new();
         if keep_path {
             let last = point(self.last, Some(end), Some(self.tool));
-            if path.last().map(|p| (p.x, p.y, p.z, p.tool))
+            if kept.last().map(|(p, _)| (p.x, p.y, p.z, p.tool))
                 != Some((last.x, last.y, last.z, last.tool))
             {
-                path.push(last);
+                let line = kept.last().and_then(|(p, _)| p.line);
+                kept.push((DryRunPoint { line, ..last }, true));
             }
-            path = thin(path, MAX_PATH_POINTS);
+            path = thin_kept(kept, max_points);
         }
         DryRunRobot {
             start: point(self.start, None, None),
@@ -773,7 +790,44 @@ fn point(at: [f64; 3], t: Option<Duration>, tool: Option<bool>) -> DryRunPoint {
         y: round(at[1], 2),
         z: round(at[2], 2),
         tool,
+        line: None,
     }
+}
+
+/// At most `max` points: every anchor (and the ends) first, the others evenly picked
+/// between them. With more anchors than room, the anchors are thinned evenly.
+fn thin_kept(points: Vec<(DryRunPoint, bool)>, max: usize) -> Vec<DryRunPoint> {
+    if points.len() <= max || max < 2 {
+        return points.into_iter().map(|(p, _)| p).collect();
+    }
+    let last = points.len() - 1;
+    let anchor = |i: usize| i == 0 || i == last || points[i].1;
+    let anchors = (0..points.len()).filter(|&i| anchor(i)).count();
+    if anchors >= max {
+        let only: Vec<DryRunPoint> = (0..points.len())
+            .filter(|&i| anchor(i))
+            .map(|i| points[i].0)
+            .collect();
+        return thin(only, max);
+    }
+    let others: Vec<usize> = (0..points.len()).filter(|&i| !anchor(i)).collect();
+    let room = max - anchors;
+    let mut chosen: Vec<bool> = (0..points.len()).map(anchor).collect();
+    for k in 0..room {
+        // Evenly through the others, both ends included when there is room for two.
+        let at = if room == 1 {
+            others.len() / 2
+        } else {
+            (k * (others.len() - 1) + (room - 1) / 2) / (room - 1)
+        };
+        chosen[others[at]] = true;
+    }
+    points
+        .into_iter()
+        .zip(chosen)
+        .filter(|(_, c)| *c)
+        .map(|((p, _), _)| p)
+        .collect()
 }
 
 /// At most `max` points, evenly picked, the first and the last kept.
@@ -1084,6 +1138,11 @@ async fn play(
     };
 
     let keep_path = plan.request.path;
+    let max_points = plan
+        .request
+        .path_points
+        .unwrap_or(MAX_PATH_POINTS)
+        .clamp(2, MAX_PATH_POINTS_ASKED);
     while verdict.is_none() {
         let t = start.elapsed();
         let worker = engine.list_workers().into_iter().find(|w| w.program == id);
@@ -1166,7 +1225,7 @@ async fn play(
             lines_sent: sent.get(&config.id).copied().unwrap_or(0),
             robot: tracks
                 .remove(&config.id)
-                .map(|track| track.report(keep_path, elapsed)),
+                .map(|track| track.report(keep_path, max_points, elapsed)),
             id: config.id,
             name: config.name,
             profile: config.profile,
@@ -1218,6 +1277,30 @@ mod tests {
             .map(|i| point([i as f64, 0.0, 0.0], None, None))
             .collect();
         assert_eq!(thin(few, 300).len(), 5);
+    }
+
+    #[test]
+    fn thinning_keeps_where_the_robot_stopped() {
+        // 1000 points; the robot stops at 400 and starts again at 700.
+        let points: Vec<(DryRunPoint, bool)> = (0..1000)
+            .map(|i| {
+                (
+                    point([i as f64, 0.0, 0.0], None, None),
+                    i == 400 || i == 700,
+                )
+            })
+            .collect();
+        let thinned = thin_kept(points, 50);
+        assert_eq!(thinned.len(), 50);
+        assert_eq!(thinned[0].x, 0.0);
+        assert_eq!(thinned[49].x, 999.0);
+        assert!(thinned.iter().any(|p| p.x == 400.0) && thinned.iter().any(|p| p.x == 700.0));
+        assert!(thinned.windows(2).all(|w| w[0].x < w[1].x));
+        // More anchors than room: thinned evenly among themselves.
+        let busy: Vec<(DryRunPoint, bool)> = (0..100)
+            .map(|i| (point([i as f64, 0.0, 0.0], None, None), true))
+            .collect();
+        assert_eq!(thin_kept(busy, 10).len(), 10);
     }
 
     #[test]

@@ -66,3 +66,19 @@
 .r3d-notes [data-tone="danger"] {
   color: var(--danger);
 }
+/* The cell in 3D (cellScene.ts): names of keep-out boxes and cameras. */
+.r3d-cell-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--warning);
+  text-shadow: 0 0 2px var(--bg), 0 0 3px var(--bg), 0 0 4px var(--bg);
+  white-space: nowrap;
+}
+.r3d-cell-label.is-camera {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.r3d-cell-label.is-hit {
+  color: var(--danger);
+}
