@@ -36,7 +36,7 @@ export function ControlPanel(_props: PanelProps) {
           <IconPlugConnected size={28} stroke={1.4} aria-hidden />
           <p className="ctl-empty-title">{t("control.empty.title")}</p>
           <p>{t("control.empty.text")}</p>
-          <button type="button" className="btn primary" onClick={() => ui.showStart()}>
+          <button type="button" className="btn primary" onClick={() => ui.openAddDevice()}>
             {t("control.empty.button")}
           </button>
         </div>

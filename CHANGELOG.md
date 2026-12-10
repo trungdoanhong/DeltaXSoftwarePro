@@ -19,6 +19,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
+- **Add a device in an empty Control panel opens the Add device dialog** where you are,
+  instead of leaving the project for the start screen.
 - **The 3D view of the Delta X S D400 and D600 now draws axes 5 and 6** when the robot's
   Axes count includes them. Their CAD has no wrist for those axes; the D800's, on the same
   platform, is used.

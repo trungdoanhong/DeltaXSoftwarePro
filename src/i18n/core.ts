@@ -130,7 +130,7 @@ export const core: Dicts = {
     "control.noProfile": "The app does not know the model “{profile}”, so it has no controls for it.",
     "control.empty.title": "No device yet",
     "control.empty.text": "Connect a robot, conveyor, encoder or slider to control it here.",
-    "control.empty.button": "Connect a device",
+    "control.empty.button": "Add a device",
 
     "control.block.connecting": "Still connecting",
     "control.block.lost": "The connection was lost",
@@ -507,7 +507,7 @@ export const core: Dicts = {
     "control.noProfile": "Ứng dụng không biết loại thiết bị “{profile}” nên không có phần điều khiển cho nó.",
     "control.empty.title": "Chưa có thiết bị",
     "control.empty.text": "Kết nối robot, băng tải, encoder hoặc thanh trượt để điều khiển tại đây.",
-    "control.empty.button": "Kết nối thiết bị",
+    "control.empty.button": "Thêm thiết bị",
 
     "control.block.connecting": "Đang kết nối",
     "control.block.lost": "Đã mất kết nối",
