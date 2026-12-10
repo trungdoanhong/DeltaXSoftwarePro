@@ -219,7 +219,7 @@ ENDFOR
   whether it ran to the end, the cycle time, how far each robot went and how often its tool
   came on, and any collision; click a line to go there. Collisions are checked only against
   what you described: the table height and keep-out boxes in the Control panel's
-  **Obstacles** section, and the bins of vision jobs. A real robot can take a little longer
+  **Obstacles and tool** section, and the bins of vision jobs. A real robot can take a little longer
   than the dry run's cycle time.
 - While a program runs, manual control of its devices is blocked, so a jog cannot collide
   with the program.
@@ -527,6 +527,18 @@ pen, a laser head or a plain flange, under the wrist when axes 5 and 6 are fitte
 panel → Axes). The point the robot reports is drawn as the tool's tip, since a program's Z is
 taught with the tool touching the part: the robot, its wrist and its tool stand that much
 higher above the belts. Choose 3 axes for a Delta X S that has no wrist, or the view draws one.
+The tool is drawn as long as a usual one of its kind until you give its length (Control
+panel → Obstacles and tool → **Tool length**, from the flange to the tip). When the tool comes
+on, the part it holds is the one the program claimed for that robot (`claimObject` with the
+robot's id or name as the owner); a program that claims nothing takes the part nearest the
+tool.
+
+Every view takes the cell's shape from one place in the app: where the other robots stand,
+what each camera sees and where each belt runs are worked out once, the way the programs use
+them, so the drawing and a run cannot disagree. A belt is drawn as wide as the camera's
+picture (or the places on its list) with a margin until you give its width (Vision, step 4 →
+**Belt width**); two belts side by side keep their rails apart, and one whose width you gave
+keeps it while the other gives way.
 
 The app does not know how high the hall's floor is, how high a camera hangs or where a cabinet
 stands: they are drawn as a usual cell has them. Give each robot its table height (Control

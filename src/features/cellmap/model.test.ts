@@ -2,15 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Calibration, CameraSetup, VarEntry, VarValue, VisionJob } from "../../api/types";
 import {
   ageOf,
-  beltBand,
-  beltsWithoutCamera,
-  camerasAndBelts,
   extentOf,
   partsOf,
   pickWindows,
-  pixelToRobot,
-  placed,
-  placementsOf,
   takenBy,
   targetsOf,
   traysOf,
@@ -67,190 +61,10 @@ function job(over: Partial<VisionJob> = {}): VisionJob {
 
 const setups = (c: Calibration = calibration()): CameraSetup[] => [{ camera: "cam", calibration: c }];
 
-describe("pixels to robot millimetres", () => {
-  it("applies the matrix, and scales a frame of another size to the calibration picture", () => {
-    expect(pixelToRobot(calibration(), 640, [320, 240])).toEqual([0, 0]);
-    expect(pixelToRobot(calibration(), 640, [0, 0])).toEqual([-160, 120]);
-    // The same place on a picture twice as wide.
-    expect(pixelToRobot(calibration(), 1280, [640, 480])).toEqual([0, 0]);
-    expect(pixelToRobot(calibration({ fit: null }), 640, [0, 0])).toBeNull();
-  });
-
-  it("undoes the lens before the matrix: the centre stays, the corners move", () => {
-    const c = calibration();
-    c.fit = { ...c.fit!, lens: [0.1, 0] };
-    const centre = pixelToRobot(c, 640, [319.5, 239.5])!;
-    expect(centre[0]).toBeCloseTo(-0.25, 6);
-    const corner = pixelToRobot(c, 640, [0, 0])!;
-    // A barrel-free corner lies nearer the centre than the plain matrix says.
-    expect(Math.abs(corner[0])).toBeLessThan(160);
-    expect(Math.abs(corner[0])).toBeGreaterThan(140);
-  });
-});
-
-describe("cameras and belts", () => {
-  it("draws the picture of a calibrated camera once, with the jobs that use it", () => {
-    const { cameras, belts } = camerasAndBelts([job(), job({ id: "j2", name: "Second" })], setups(), "robot0", 170, 510);
-    expect(belts).toEqual([]);
-    expect(cameras).toHaveLength(1);
-    expect(cameras[0].jobs).toEqual(["Practice", "Second"]);
-    const xs = cameras[0].outline.map((p) => p[0]);
-    const ys = cameras[0].outline.map((p) => p[1]);
-    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([-160, 160, -120, 120]);
-  });
-
-  it("leaves out a camera calibrated to another robot, and names the ones not calibrated", () => {
-    const other = setups(calibration({ robot: "robot1" }));
-    expect(camerasAndBelts([job()], other, "robot0", 170, 510).cameras).toEqual([]);
-    expect(camerasAndBelts([job()], other, "robot1", 170, 510).cameras).toHaveLength(1);
+describe("cameras without a calibration", () => {
+  it("are named, so the drawing can say why they are missing", () => {
     expect(uncalibrated([job()], setups(calibration({ fit: null })))).toEqual(["Practice"]);
     expect(uncalibrated([job()], setups())).toEqual([]);
-  });
-
-  it("adds the region a job looks in when it is smaller than the picture", () => {
-    const { cameras } = camerasAndBelts([job({ region: { x: 100, y: 100, width: 200, height: 100 } })], setups(), "robot0", 170, 510);
-    const xs = cameras[0].regions[0].map((p) => p[0]);
-    expect([Math.min(...xs), Math.max(...xs)]).toEqual([-110, -10]);
-  });
-
-  it("lays the belt through the picture, as wide as the picture, past the reach", () => {
-    const belt = { velocity: [40, 0] as [number, number], encoder: null, encoderScale: 1 };
-    const { belts } = camerasAndBelts([job({ belt })], setups(), "robot0", 170, 510);
-    expect(belts[0]).toMatchObject({ job: "Practice", direction: [1, 0], speed: 40 });
-    expect(belts[0].band).toEqual([
-      [-170, -120],
-      [170, -120],
-      [170, 120],
-      [-170, 120],
-    ]);
-    // With an encoder only the direction counts.
-    const encoder = { velocity: [0, -1] as [number, number], encoder: "enc0", encoderScale: 1 };
-    expect(camerasAndBelts([job({ belt: encoder })], setups(), "robot0", 170, 510).belts[0].speed).toBeNull();
-  });
-
-  it("starts the belt at a camera that hangs upstream of the robot, within the limit", () => {
-    const outline: [number, number][] = [
-      [-400, -50],
-      [-300, -50],
-      [-300, 50],
-      [-400, 50],
-    ];
-    expect(beltBand([1, 0], outline, 170, 510)[0]).toEqual([-400, -50]);
-    expect(beltBand([1, 0], outline, 170, 350)[0]).toEqual([-350, -50]);
-  });
-});
-
-/**
- * The calibration of the camera of `calibration()` made with a robot whose frame is turned
- * `turn` degrees and shifted by `shift` from robot0's.
- */
-function calibrationFor(robot: string, turn: number, shift: [number, number]): Calibration {
-  const a = (turn * Math.PI) / 180;
-  const [c, s] = [Math.cos(a), Math.sin(a)];
-  const m = [
-    [0.5, 0, -160],
-    [0, -0.5, 120],
-  ];
-  return calibration({
-    robot,
-    fit: {
-      ...calibration().fit!,
-      matrix: [
-        [c * m[0][0] - s * m[1][0], c * m[0][1] - s * m[1][1], c * m[0][2] - s * m[1][2] + shift[0]],
-        [s * m[0][0] + c * m[1][0], s * m[0][1] + c * m[1][1], s * m[0][2] + c * m[1][2] + shift[1]],
-        [0, 0, 1],
-      ],
-    },
-  });
-}
-
-describe("where the other robots stand", () => {
-  const two: CameraSetup[] = [
-    { camera: "cam", calibration: calibrationFor("robot0", 0, [0, 0]) },
-    { camera: "cam", calibration: calibrationFor("robot1", 90, [-250, 30]) },
-  ];
-
-  it("is worked out from a camera both robots are calibrated with", () => {
-    // robot1's coordinates are robot0's turned 90° and shifted by (−250, 30): its origin is
-    // robot0's (−30, −250), and its X runs along robot0's −Y.
-    const fromRobot0 = placementsOf(two, ["robot0", "robot1"], "robot0");
-    expect(Object.keys(fromRobot0)).toEqual(["robot1"]);
-    const place = fromRobot0.robot1;
-    expect(place.turn).toBeCloseTo(-90, 6);
-    const origin = placed(place, [0, 0]);
-    expect(origin[0]).toBeCloseTo(-30, 6);
-    expect(origin[1]).toBeCloseTo(-250, 6);
-    // A point of robot1's is that point in robot0's coordinates.
-    const back = placed(place, [-270, 40]);
-    expect(back[0]).toBeCloseTo(10, 6);
-    expect(back[1]).toBeCloseTo(20, 6);
-    // Seen from robot1, robot0 stands the other way round.
-    const fromRobot1 = placementsOf(two, ["robot0", "robot1"], "robot1").robot0;
-    expect(fromRobot1.turn).toBeCloseTo(90, 6);
-    expect(placed(fromRobot1, [10, 20])[0]).toBeCloseTo(-270, 6);
-  });
-
-  it("knows nothing of a robot with no camera in common, and counts an unnamed first calibration as the first robot's", () => {
-    expect(placementsOf(two, ["robot0", "robot1", "robot2"], "robot0").robot2).toBeUndefined();
-    const legacy: CameraSetup[] = [
-      { camera: "cam", calibration: calibrationFor("robot0", 0, [0, 0]) },
-      { camera: "cam", calibration: calibrationFor("robot1", 0, [-250, 0]) },
-    ];
-    legacy[0].calibration.robot = null;
-    const place = placementsOf(legacy, ["robot0", "robot1"], "robot0").robot1;
-    expect(place.x).toBeCloseTo(250, 6);
-    expect(place.y).toBeCloseTo(0, 6);
-  });
-
-  it("runs a belt on past the reach of the other robots of the cell", () => {
-    const band = beltBand([1, 0], [[-50, -40], [50, -40], [50, 40], [-50, 40]], 220, 660, [[250, 0]]);
-    expect(Math.max(...band.map((p) => p[0]))).toBe(470);
-    expect(Math.min(...band.map((p) => p[0]))).toBe(-220);
-    // Not further than the drawing goes.
-    expect(Math.max(...beltBand([1, 0], [[0, 0]], 220, 400, [[300, 0]]).map((p) => p[0]))).toBe(400);
-  });
-
-  it("turns a belt's way into a robot's own coordinates when it has its own calibration", () => {
-    const belt = job({ belt: { velocity: [40, 0], encoder: null, encoderScale: 1, pictureDelayMs: 0 } as VisionJob["belt"] });
-    const [here] = camerasAndBelts([belt], two, "robot1", 220, 660).belts;
-    expect(here.direction[0]).toBeCloseTo(0, 6);
-    expect(here.direction[1]).toBeCloseTo(1, 6);
-  });
-});
-
-describe("a belt without a camera", () => {
-  const cartons = job({
-    name: "Cartons",
-    camera: null,
-    belt: { velocity: [40, 0], encoder: "conveyor1", encoderScale: 1, pictureDelayMs: 0 } as VisionJob["belt"],
-    output: { list: "Cartons", order: "firstToLeave", maxParts: null },
-  });
-  const row = (x: number, y: number) => map({ X: num(x), Y: num(y), W: num(30), L: num(30) });
-  const vars = { Cartons: entry("Cartons", map({ Count: num(2), 0: row(-420, -150), 1: row(-340, -150) })) };
-
-  it("is drawn where its places lie across it, through the cell along it", () => {
-    const [belt] = beltsWithoutCamera([cartons], vars, null, 220, 660);
-    expect(belt.job).toBe("Cartons");
-    expect(belt.speed).toBeNull();
-    const ys = belt.band.map((p) => p[1]);
-    expect(Math.min(...ys)).toBeCloseTo(-205, 6);
-    expect(Math.max(...ys)).toBeCloseTo(-95, 6);
-    const xs = belt.band.map((p) => p[0]);
-    expect(Math.min(...xs)).toBe(-440);
-    expect(Math.max(...xs)).toBe(440);
-  });
-
-  it("is moved into the coordinates of a robot other than the first", () => {
-    // Robot0 (the first) stands 250 mm further along X than this robot.
-    const [belt] = beltsWithoutCamera([cartons], vars, { x: 250, y: 0, turn: 0 }, 220, 660);
-    const ys = belt.band.map((p) => p[1]);
-    expect(Math.min(...ys)).toBeCloseTo(-205, 6);
-    expect(belt.direction).toEqual([1, 0]);
-  });
-
-  it("is not drawn before a place is on its list, nor for a job with a camera", () => {
-    expect(beltsWithoutCamera([cartons], {}, null, 220, 660)).toEqual([]);
-    expect(beltsWithoutCamera([job()], vars, null, 220, 660)).toEqual([]);
   });
 });
 
@@ -276,7 +90,7 @@ describe("the pick window", () => {
       [170, 50],
       [-170, 50],
     ];
-    const [area] = windowAreas({ axis: "X", from: -60, to: 40 }, [{ job: "J", direction: [1, 0], speed: 40, band }], 170);
+    const [area] = windowAreas({ axis: "X", from: -60, to: 40 }, [{ job: "J", list: "J", camera: true, direction: [1, 0], speed: 40, band, widthSet: false }], 170);
     const xs = area.map((p) => p[0]);
     const ys = area.map((p) => p[1]);
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([-60, 40, -50, 50]);

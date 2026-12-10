@@ -372,6 +372,8 @@ export interface DeviceOptions {
   tableZ?: number | null;
   /** A robot: boxes the tool must keep out of below their top (at most 20). Like `tableZ`. */
   keepOut?: KeepOut[];
+  /** A robot: its tool from the flange to the tip, mm. Only drawn; absent = not set (a usual tool of its kind is drawn). */
+  toolLength?: number | null;
 }
 
 /** A box standing on the table, robot mm. */
@@ -1659,6 +1661,8 @@ export interface Belt {
   pictureDelayMs?: number;
   /** When the camera takes its pictures; absent = when a program asks. */
   pictures?: PictureTrigger;
+  /** How wide the belt is, mm; absent = not set (drawn as wide as what it carries, with a margin). */
+  width?: number | null;
 }
 
 /**
@@ -1817,6 +1821,54 @@ export interface Detection {
 }
 
 /** The belt velocity measured with the camera: parts followed over pictures in a row. */
+/** The cell laid out in one robot's coordinates, worked out once by the core for every view
+ * (the cell map, the 3D view). Read-only. */
+export interface CellLayout {
+  /** The robot whose coordinates these are; null with no robot in the project. */
+  robot: string | null;
+  /** The other robots that share a calibrated camera with it. */
+  robots: PlacedRobot[];
+  cameras: LayoutCamera[];
+  belts: LayoutBelt[];
+}
+
+/** Where another robot stands: its origin and how far its X axis is turned, degrees. */
+export interface PlacedRobot {
+  id: string;
+  x: number;
+  y: number;
+  turn: number;
+}
+
+/** What a calibrated camera sees, mm. */
+export interface LayoutCamera {
+  camera: string;
+  /** The jobs that look through it, by name. */
+  jobs: string[];
+  /** The whole picture's border. */
+  outline: [number, number][];
+  /** The areas the jobs look in, when smaller than the picture. */
+  regions: [number, number][][];
+}
+
+/** A belt: the way it runs and the strip it covers through the cell. */
+export interface LayoutBelt {
+  /** Its vision job, by name. */
+  job: string;
+  /** The list its parts or places go on. */
+  list: string;
+  /** It has a camera (else a program puts places on its list). */
+  camera: boolean;
+  /** The way the parts ride, a unit vector. */
+  direction: [number, number];
+  /** mm/s; null with an encoder. */
+  speed: number | null;
+  /** Its four corners. */
+  band: [number, number][];
+  /** Its width is the job's setting (else as wide as what it carries, with a margin). */
+  widthSet: boolean;
+}
+
 /** What one tracking table holds now, for drawing the cell: parts a camera saw on a belt, or
  * places a program put on a list (cartons a sensor saw). Read-only. */
 export interface TrackedList {

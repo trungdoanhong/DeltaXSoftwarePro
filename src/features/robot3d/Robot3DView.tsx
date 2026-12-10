@@ -7,122 +7,25 @@
 //
 // Loaded on demand (three.js is big): the workspace panel imports it with React.lazy.
 // OWNER: ui-robot3d.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+export type { Cell3D, OtherRobot, Overlap, Robot3DProps } from "./viewTypes";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
-import type { Axis, DryRunCollision, DryRunPoint, KeepOut, RobotGeometry, TrackedList, Workspace } from "../../api/types";
 import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
-import type { CellBelt, CellCamera } from "../cellmap/model";
-import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent, type CellColours } from "./cellScene";
-import { buildCabinet, buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, effectorLength, fitBelts, Riders, roomOf, runConveyor, SIZES, standsApart, type CellTool } from "./cellEquipment";
+import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent } from "./cellScene";
+import { buildCabinet, buildCameraBody, buildConveyor, dropOf, Riders, roomOf, SIZES } from "./cellEquipment";
 import { DragController, type DragTarget } from "./drag";
 import { modelUrl } from "./models";
-import { visibleLabels, type LabelBox } from "./declutter";
-import { platformAt, pose, readRig, type DeltaRig, type Vec3 } from "./rig";
+import { platformAt, pose, readRig, type Vec3 } from "./rig";
+import { disposeTree, fitTool, hangOf, loadModel, showFitted, wristDepths } from "./robotModel";
+import { declutter, dropNeighbour, poseNeighbours, tickCell, type Neighbour, type Stage } from "./stage";
+import { cellColours, darkTheme, themeColour } from "./theme";
+import { toolLengthOf } from "./toolLength";
+import type { Overlap, Robot3DProps } from "./viewTypes";
 import "./robot3d.css";
-
-export interface Robot3DProps {
-  profile: string;
-  /** The profile's name, for the "no model" note. */
-  profileName: string;
-  geometry: RobotGeometry | null;
-  /** Where the tool is; null when it is not known. */
-  pos: { x: number; y: number; z: number } | null;
-  /** The robot's reach; null when its profile gives none. */
-  ws: Workspace | null;
-  points: { name: string; point: { x: number; y: number; z: number } }[];
-  /** The axes the robot has fitted: the parts of the others (a wrist shaft, a wrist) are hidden. */
-  axes: readonly Axis[];
-  /** The cell around the robot; null or missing: not drawn. */
-  cell?: Cell3D | null;
-  /** A dry run played back: its path, its collisions, and those that have happened by now. */
-  playback?: { path: readonly DryRunPoint[]; hits: readonly DryRunCollision[] } | null;
-  /** Taught points and boxes may be dragged; each drag that ends is handed to these. */
-  editing?: boolean;
-  onMovePoint?: (name: string, xy: [number, number]) => void;
-  onMoveBox?: (index: number, xy: [number, number], start: [number, number]) => void;
-  /** Can the robot reach this point? A point dragged outside is not moved. */
-  allowPoint?: (p: { x: number; y: number; z: number }) => boolean;
-  /** Bumped by the panel when a move could not be saved: the view draws what is saved again. */
-  revision?: number;
-  /** Shown right under the picture (the dry run's timeline). */
-  below?: ReactNode;
-  /** The other robots of the cell that can be placed (see `OtherRobot`). */
-  others?: readonly OtherRobot[];
-  /** What rides the belts now (the tracking's answer) and when it came; drawn with the cell. */
-  tracked?: { lists: readonly TrackedList[]; at: number } | null;
-  /** This robot's tool grips (its end effector is on). */
-  toolOn?: boolean;
-  /** The tool fitted to it (its end effector: vacuum, gripper…): drawn under the platform. */
-  effector?: string | null;
-}
-
-/**
- * Another robot of the cell, drawn where it stands and posed where its tool is. Where it
- * stands comes from a camera both robots are calibrated with.
- */
-export interface OtherRobot {
-  id: string;
-  name: string;
-  profile: string;
-  geometry: RobotGeometry | null;
-  axes: readonly Axis[];
-  /** Where its tool is, in its own coordinates; null when not known. */
-  pos: { x: number; y: number; z: number } | null;
-  /** Its tool grips (its end effector is on). */
-  toolOn?: boolean;
-  /** The tool fitted to it. */
-  effector?: string | null;
-  /**
-   * Its origin in this robot's coordinates (mm) and how far its X axis is turned from this
-   * one's (degrees).
-   */
-  place: { x: number; y: number; z: number; turn: number };
-}
-
-/** Another robot as drawn. */
-interface Neighbour {
-  name: string;
-  profile: string;
-  group: THREE.Group;
-  robot: THREE.Object3D | null;
-  rig: DeltaRig | null;
-  shown: Vec3 | null;
-  /** How far it reaches out from its axis, and the height of its base, in its own frame. */
-  room: number;
-  top: number;
-  stand: THREE.Group | null;
-  /** How far each wrist axis's bodies hang below the platform's joints. */
-  depths: Map<Axis, number>;
-  /** Its tool, its tip where the robot reports it, and how far that lies below the platform. */
-  tool: THREE.Group;
-  effector: string;
-  drop: number;
-}
-
-export interface Cell3D {
-  tableZ: number | null;
-  boxes: KeepOut[];
-  belts: CellBelt[];
-  cameras: CellCamera[];
-  /** The colour of each kind of part, by "job:kind". */
-  colours?: Record<string, string>;
-  /** The name of the conveyor (or encoder) of each belt, by job. */
-  conveyors?: Record<string, string>;
-  /** The PLCs and I/O modules of the project: a cabinet each. */
-  cabinets?: string[];
-}
-
-/** Another robot standing too near this one: their stands would be one in the other. */
-export interface Overlap {
-  name: string;
-  gap: number;
-  need: number;
-}
 
 /** What is being dragged, for the note under the view. */
 interface Dragging {
@@ -134,157 +37,8 @@ interface Dragging {
 
 type Status = "loading" | "ready" | "noModel" | "noWebgl" | "failed";
 
-const models = new Map<string, Promise<GLTF>>();
-function loadModel(url: string): Promise<GLTF> {
-  let model = models.get(url);
-  if (!model) {
-    model = new GLTFLoader().loadAsync(url);
-    model.catch(() => models.delete(url));
-    models.set(url, model);
-  }
-  return model;
-}
-
-/** A colour of the theme, from a CSS variable of `el` (hex or rgb/rgba). */
-function themeColour(el: Element, name: string, fallback: string): { colour: THREE.Color; alpha: number } {
-  const text = getComputedStyle(el).getPropertyValue(name).trim() || fallback;
-  const rgba = text.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+))?\s*\)$/);
-  if (rgba) {
-    const [r, g, b] = [rgba[1], rgba[2], rgba[3]].map((v) => Number(v) / 255);
-    return { colour: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace), alpha: rgba[4] != null ? Number(rgba[4]) : 1 };
-  }
-  try {
-    return { colour: new THREE.Color(text), alpha: 1 };
-  } catch {
-    return { colour: new THREE.Color(fallback), alpha: 1 };
-  }
-}
-
-/** Is the page dark now (the theme chosen in Settings, else the system's)? */
-function darkTheme(): boolean {
-  const chosen = document.documentElement.dataset.theme;
-  if (chosen) return chosen === "dark";
-  return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-}
-
-/** Hide the parts of the axes the robot has not fitted: the shafts turn W, the others say. */
-function showFitted(robot: THREE.Object3D, rig: DeltaRig, axes: readonly Axis[]) {
-  const parts = [
-    ...(rig.shafts ?? []).flatMap((shaft) => [shaft.upper, shaft.lower].map((node) => ({ node, axis: "w" as Axis }))),
-    ...(rig.axisParts ?? []),
-  ];
-  for (const { node, axis } of parts) {
-    const object = robot.getObjectByName(node);
-    if (object) object.visible = axes.includes(axis);
-  }
-}
-
-/** How far each wrist axis's bodies hang below the platform's joints, measured resting. */
-function wristDepths(robot: THREE.Object3D, rig: DeltaRig): Map<Axis, number> {
-  const depths = new Map<Axis, number>();
-  for (const { node, axis } of rig.axisParts ?? []) {
-    const object = robot.getObjectByName(node);
-    if (!object) continue;
-    const box = new THREE.Box3().setFromObject(object);
-    if (box.isEmpty()) continue;
-    const depth = rig.platform0[2] - box.min.z;
-    if (depth > (depths.get(axis) ?? 0)) depths.set(axis, depth);
-  }
-  return depths;
-}
-
-/** How far the wrist's fitted axes hang below the platform's joints. */
-function hangOf(depths: ReadonlyMap<Axis, number>, axes: readonly Axis[]): number {
-  return Math.max(0, ...axes.map((axis) => depths.get(axis) ?? 0));
-}
-
-/** A tool drawn at `tool`: its tip at the point, a rod up to the wrist or the platform. */
-function fitTool(tool: THREE.Object3D, effector: string | null | undefined, drop: number, hang: number) {
-  for (const child of [...tool.children]) {
-    if (child.userData.cell !== "effector" && child.userData.cell !== "stub") continue;
-    tool.remove(child);
-    disposeTree(child);
-  }
-  const length = effectorLength(effector);
-  tool.add(buildEffector(effector, length));
-  const rod = drop - hang - length;
-  if (rod > 5) {
-    const stub = new THREE.Mesh(
-      new THREE.CylinderGeometry(6, 6, rod, 24),
-      new THREE.MeshStandardMaterial({ color: 0x8b8f96, metalness: 0.6, roughness: 0.35 }),
-    );
-    stub.userData = { cell: "stub" };
-    stub.rotation.x = Math.PI / 2;
-    stub.position.z = length + rod / 2;
-    tool.add(stub);
-  }
-}
-
-/** Everything the drawing needs between React renders. */
-interface Stage {
-  renderer: THREE.WebGLRenderer;
-  labels: CSS2DRenderer;
-  scene: THREE.Scene;
-  camera: THREE.PerspectiveCamera;
-  controls: OrbitControls;
-  helpers: THREE.Group;
-  tool: THREE.Group;
-  /** The cell and the dry run, in the robot's millimetres like `helpers`. */
-  world: THREE.Group;
-  cell: THREE.Group | null;
-  run: THREE.Group;
-  hits: THREE.Group;
-  drag: DragController;
-  pointTargets: DragTarget[];
-  boxTargets: DragTarget[];
-  robot: THREE.Object3D | null;
-  rig: DeltaRig | null;
-  /** The other robots of the cell, by id. */
-  neighbours: Map<string, Neighbour>;
-  /** Platform position shown now, eased towards `target`. */
-  shown: Vec3 | null;
-  target: Vec3 | null;
-  wake: () => void;
-  frame: () => void;
-  /** The other robots as last given to the view. */
-  others?: () => readonly OtherRobot[];
-  /** The machines of the cell (conveyors, cameras, cabinets), in `world`. */
-  equipment: THREE.Group;
-  /** What rides the belts, in `world`. */
-  riders: Riders;
-  /** This robot's stand, in the scene; and how far it reaches out and its base's height. */
-  stand: THREE.Group | null;
-  room: number;
-  top: number;
-  /** The floor of the cell (the table, or the reach's bottom), robot mm; null: no cell shown. */
-  floor: number | null;
-  /** How far each belt has run while drawn, by job: its cleats move with it. */
-  travel: Map<string, number>;
-  standKey: string;
-  danger: THREE.Color;
-  /** Conveyors are drawn: they are the floor, and the grid under the reach is hidden. */
-  conveyorFloor: boolean;
-  /** How far each wrist axis's bodies hang below the platform's joints, resting. */
-  depths: Map<Axis, number>;
-  /** How far below the platform's joints the point the robot reports is drawn: its tool's tip. */
-  drop: number;
-}
-
-/** The theme's colours for the cell. */
-function cellColours(el: Element): CellColours {
-  return {
-    accent: themeColour(el, "--accent", "#2563eb").colour,
-    danger: themeColour(el, "--danger", "#dc2626").colour,
-    warning: themeColour(el, "--warning", "#d97706").colour,
-    belt: themeColour(el, "--text-3", "#8a8f99").colour,
-    camera: themeColour(el, "--text-2", "#5b616e").colour,
-    line: themeColour(el, "--border-strong", "#9aa0aa").colour,
-    dark: darkTheme(),
-  };
-}
-
 export default function Robot3DView(props: Robot3DProps) {
-  const { profile, profileName, geometry, pos, ws, points, axes, cell, playback, editing = false, revision = 0, effector = null } = props;
+  const { profile, profileName, geometry, pos, ws, points, axes, cell, playback, editing = false, revision = 0, effector = null, toolLength = null } = props;
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -704,15 +458,16 @@ export default function Robot3DView(props: Robot3DProps) {
     // taught points move up with them.
     const zOffset = geometry?.zOffset ?? 0;
     const hang = hangOf(s.depths, latest.current.axes);
-    const drop = dropOf(s.rig?.toolDrop ?? zOffset, hang, effector);
+    const length = toolLengthOf(effector, toolLength);
+    const drop = dropOf(s.rig?.toolDrop ?? zOffset, hang, length);
     s.drop = drop;
     s.helpers.position.z = zOffset - drop;
     s.world.position.z = zOffset - drop;
     s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
-    fitTool(s.tool, effector, drop, hang);
+    fitTool(s.tool, effector, length, drop, hang);
     s.standKey = "";
     s.wake();
-  }, [ws, points, geometry, theme, status, revision, effector, axesKey]);
+  }, [ws, points, geometry, theme, status, revision, effector, toolLength, axesKey]);
 
   // ── the cell: table, boxes, belts, cameras ──
   useEffect(() => {
@@ -740,7 +495,7 @@ export default function Robot3DView(props: Robot3DProps) {
       s.floor = floor;
       s.danger = colours.danger;
       s.riders.setFloor(floor);
-      const belts = fitBelts(cell.belts);
+      const belts = cell.belts;
       s.conveyorFloor = belts.length > 0;
       for (const belt of belts) s.equipment.add(buildConveyor(belt, floor, cell.conveyors?.[belt.job] ?? null));
       s.riders.setBelts(belts);
@@ -939,203 +694,4 @@ export default function Robot3DView(props: Robot3DProps) {
       ) : null}
     </figure>
   );
-}
-
-/**
- * Place and pose the other robots: each stands where `place` says, its own coordinates
- * turned and shifted into this robot's, at the height of this robot's coordinates (the scene
- * is in this robot's model frame, `zOffset` its geometry's). True while one is still moving.
- */
-function poseNeighbours(s: Stage, zOffset: number, dt: number): boolean {
-  const others = s.neighbours;
-  if (others.size === 0) return false;
-  const here = zOffset - s.drop;
-  let busy = false;
-  for (const o of latestOthers(s)) {
-    const n = others.get(o.id);
-    if (!n?.robot || !n.rig) continue;
-    const z = o.geometry?.zOffset ?? 0;
-    const hang = hangOf(n.depths, o.axes);
-    const drop = dropOf(n.rig.toolDrop ?? z, hang, o.effector);
-    const effector = o.effector ?? "none";
-    if (drop !== n.drop || effector !== n.effector || n.tool.children.length === 0) {
-      n.drop = drop;
-      n.effector = effector;
-      fitTool(n.tool, o.effector, drop, hang);
-      s.standKey = "";
-    }
-    const there = z - drop;
-    n.group.position.set(o.place.x, o.place.y, here + o.place.z - there);
-    n.group.rotation.set(0, 0, THREE.MathUtils.degToRad(o.place.turn));
-    const target = o.pos ? platformAt(o.pos, z) : n.rig.platform0;
-    if (!n.shown || Math.hypot(...target.map((v, i) => v - n.shown![i])) > 400) n.shown = [...target];
-    const k = 1 - Math.exp(-dt / 0.06);
-    const next = n.shown.map((v, i) => v + (target[i] - v) * k) as Vec3;
-    const rest = Math.hypot(...next.map((v, i) => v - target[i]));
-    n.shown = rest < 0.01 ? [...target] : next;
-    if (rest >= 0.01) busy = true;
-    n.tool.position.set(n.shown[0], n.shown[1], n.shown[2] - drop);
-    const posed = pose(n.rig, n.shown);
-    if (!posed) continue;
-    for (const [name, m] of posed.nodes) {
-      const node = n.robot.getObjectByName(name);
-      if (!node) continue;
-      node.matrix.fromArray(m);
-      node.matrixWorldNeedsUpdate = true;
-    }
-  }
-  return busy;
-}
-
-/** What `tickCell` needs of the latest render. */
-interface Latest {
-  pos: { x: number; y: number; z: number } | null;
-  setOverlaps: (o: Overlap[]) => void;
-  overlapKey: string;
-  props: Robot3DProps;
-}
-
-/**
- * Bring the cell's machines to now: the belts' cleats run on, what rides them moves and a
- * gripping tool holds a part; the stands are built again when a robot was placed anew, and
- * robots standing too near one another are said. True while something still moves.
- */
-function tickCell(s: Stage, now: number, dt: number, latest: Latest): boolean {
-  if (s.floor === null) {
-    if (s.stand) {
-      s.scene.remove(s.stand);
-      disposeTree(s.stand);
-      s.stand = null;
-    }
-    for (const n of s.neighbours.values()) {
-      if (n.stand) {
-        n.group.remove(n.stand);
-        disposeTree(n.stand);
-        n.stand = null;
-      }
-    }
-    if (latest.overlapKey !== "") {
-      latest.overlapKey = "";
-      latest.setOverlaps([]);
-    }
-    s.standKey = "";
-    return false;
-  }
-  let busy = false;
-  // The cleats run as fast as the tracking says the belt does.
-  for (const list of latest.props.tracked?.lists ?? []) {
-    if (!list.job) continue;
-    const speed = Math.hypot(list.velocity[0], list.velocity[1]);
-    if (!(speed > 0)) continue;
-    s.travel.set(list.job, (s.travel.get(list.job) ?? 0) + speed * dt);
-    busy = true;
-  }
-  for (const conveyor of s.equipment.children) {
-    if (conveyor.userData.cell === "conveyor") runConveyor(conveyor, s.travel.get(conveyor.userData.job as string) ?? 0);
-  }
-  // Every tool, in this robot's coordinates.
-  const tools = new Map<string, CellTool>();
-  if (latest.pos) tools.set("", { ...latest.pos, on: latest.props.toolOn === true });
-  for (const o of latestOthers(s)) {
-    if (!o.pos) continue;
-    const a = THREE.MathUtils.degToRad(o.place.turn);
-    const [c, sn] = [Math.cos(a), Math.sin(a)];
-    tools.set(o.id, { x: o.place.x + c * o.pos.x - sn * o.pos.y, y: o.place.y + sn * o.pos.x + c * o.pos.y, z: o.pos.z + o.place.z, on: o.toolOn === true });
-  }
-  if (s.riders.tick(now, tools)) busy = true;
-  // The stands: this robot's in the scene, each other's in its group, from the floor up.
-  const ground = s.floor + s.world.position.z - SIZES.ground;
-  const placed = [...s.neighbours.entries()].map(
-    ([id, n]) => `${id}:${n.robot ? 1 : 0}:${Math.round(n.group.position.x)},${Math.round(n.group.position.y)},${Math.round(n.group.position.z)}`,
-  );
-  const key = `${s.robot ? 1 : 0}:${Math.round(ground)}:${placed.join("|")}`;
-  if (key !== s.standKey) {
-    s.standKey = key;
-    const overlaps: Overlap[] = [];
-    for (const n of s.neighbours.values()) {
-      if (!n.robot || !s.robot) continue;
-      const apart = standsApart({ x: 0, y: 0, room: s.room }, { x: n.group.position.x, y: n.group.position.y, room: n.room });
-      if (apart.gap < apart.need) overlaps.push({ name: n.name, gap: apart.gap, need: apart.need });
-    }
-    const clash = overlaps.length > 0;
-    if (s.stand) {
-      s.scene.remove(s.stand);
-      disposeTree(s.stand);
-      s.stand = null;
-    }
-    if (s.robot) {
-      s.stand = buildStand(s.room, s.top, ground, clash ? s.danger : undefined);
-      s.scene.add(s.stand);
-    }
-    for (const n of s.neighbours.values()) {
-      if (n.stand) {
-        n.group.remove(n.stand);
-        disposeTree(n.stand);
-        n.stand = null;
-      }
-      if (!n.robot) continue;
-      const hit = overlaps.some((o) => o.name === n.name);
-      n.stand = buildStand(n.room, n.top, ground - n.group.position.z, hit ? s.danger : undefined);
-      n.group.add(n.stand);
-    }
-    const overlapKey = overlaps.map((o) => `${o.name}:${Math.round(o.gap)}:${Math.round(o.need)}`).join("|");
-    if (overlapKey !== latest.overlapKey) {
-      latest.overlapKey = overlapKey;
-      latest.setOverlaps(overlaps);
-    }
-  }
-  return busy;
-}
-
-/** The other robots the view was last given. */
-function latestOthers(s: Stage): readonly OtherRobot[] {
-  return s.others?.() ?? [];
-}
-
-function dropNeighbour(scene: THREE.Scene, n: Neighbour) {
-  scene.remove(n.group);
-  n.group.traverse((node) => {
-    if (node instanceof CSS2DObject) node.element.remove();
-  });
-}
-
-const projected = new THREE.Vector3();
-
-/** Hide the names of taught points that would print over another name, as the view is now. */
-/** Names that give way to one another: robots' first, then taught points, then the cell's. */
-const CROWD = ["r3d-robot-label", "r3d-point", "r3d-cell-label"];
-
-function declutter(scene: THREE.Object3D, camera: THREE.Camera, width: number, height: number) {
-  const tags: CSS2DObject[] = [];
-  scene.traverse((o) => {
-    if (o instanceof CSS2DObject && o.visible && CROWD.some((c) => o.element.classList.contains(c))) tags.push(o);
-  });
-  const rank = (tag: CSS2DObject) => CROWD.findIndex((c) => tag.element.classList.contains(c));
-  tags.sort((a, b) => rank(a) - rank(b));
-  if (tags.length < 2) return;
-  const boxes = tags.map((tag): LabelBox | null => {
-    tag.getWorldPosition(projected).project(camera);
-    if (projected.z > 1 || tag.element.style.display === "none") return null;
-    const w = tag.element.offsetWidth;
-    const h = tag.element.offsetHeight;
-    // A CSS2D label is centred on its point.
-    return { x: ((projected.x + 1) / 2) * width - w / 2, y: ((1 - projected.y) / 2) * height - h / 2, width: w, height: h };
-  });
-  visibleLabels(boxes).forEach((show, i) => {
-    tags[i].element.style.visibility = show ? "" : "hidden";
-  });
-}
-
-function disposeTree(group: THREE.Object3D) {
-  for (const child of [...group.children]) {
-    child.traverse((node) => {
-      const mesh = node as THREE.Mesh;
-      mesh.geometry?.dispose();
-      const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(material)) material.forEach((m) => m.dispose());
-      else material?.dispose();
-      if (node instanceof CSS2DObject) node.element.remove();
-    });
-    group.remove(child);
-  }
 }

@@ -79,6 +79,7 @@ const READ: &[&str] = &[
     "vision_frame",
     "vision_belt_position",
     "tracked_objects",
+    "cell_layout",
 ];
 
 /// `device_action` is here for **Home** on the operator screen; the server lets an operator
@@ -238,6 +239,7 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "vision_measure_belt",
     "vision_belt_position",
     "tracked_objects",
+    "cell_layout",
     "vision_practice_board",
     "vision_find_cameras",
     "vision_set_camera_settings",
@@ -921,6 +923,11 @@ pub(crate) async fn dispatch(
         "tracked_objects" => {
             let robot: Option<String> = arg(&mut raw, "robot")?;
             let done: Result<Vec<TrackedList>> = { Ok(engine.tracked_objects(robot.as_deref())) };
+            reply(done)
+        }
+        "cell_layout" => {
+            let robot: Option<String> = arg(&mut raw, "robot")?;
+            let done: Result<CellLayout> = { Ok(engine.cell_layout(robot.as_deref())) };
             reply(done)
         }
         "vision_add_kind_example" => {

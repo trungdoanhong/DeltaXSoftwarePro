@@ -39,6 +39,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Changed
 
+- **The cell is laid out in one place.** Where the other robots stand, what each camera sees
+  and where each belt runs are worked out once by the core, as the programs use them, and the
+  2D cell map, the 3D view and the browser preview all draw that. Before, the window worked
+  them out again on its own and the 2D and 3D views drew the belts differently.
+- **A belt's width and a tool's length can be set**: Vision, step 4 → Belt width, and the
+  Control panel's Obstacles and tool → Tool length. Not set, they are drawn as usual ones.
+- **In 3D a tool holds the part its program claimed for that robot**, not the one nearest it;
+  the flat strip drawn under each conveyor is gone.
 - **Delta X S is one robot in the model lists, with its size beside it** (400, 600 or
   800 mm) instead of three lines D400, D600 and D800: on the start screen, for the
   simulator, in Add device, in Change model and in New project. A robot that says its size

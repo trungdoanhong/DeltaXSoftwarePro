@@ -212,6 +212,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
           pos: other.connection === "connected" ? (other.state.robot?.position ?? null) : null,
           toolOn: other.state.robot?.endEffector?.on === true,
           effector: other.config.options.endEffector ?? null,
+          toolLength: other.config.options.toolLength ?? null,
           place: { ...place, z },
         },
       ];
@@ -755,6 +756,8 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             tracked={tracked}
             toolOn={robot?.endEffector?.on === true}
             effector={device.config.options.endEffector ?? null}
+            toolLength={device.config.options.toolLength ?? null}
+            names={[device.config.id, device.config.name]}
           />
         </Suspense>
       ) : null}

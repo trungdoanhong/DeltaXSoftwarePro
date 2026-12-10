@@ -957,6 +957,9 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // What the tracking holds: no program has filled a table yet.
     let tracked = shell.ok("tracked_objects", json!({ "robot": null }));
     assert!(tracked.is_array(), "{tracked}");
+    // The cell's shape, the same for every view.
+    let layout = shell.ok("cell_layout", json!({ "robot": null }));
+    assert!(layout["belts"].is_array(), "{layout}");
     // Industrial cameras: none on the test machine's network, settings kept per camera.
     let found = shell.ok("vision_find_cameras", json!({}));
     assert!(found["cameras"].is_array(), "{found}");

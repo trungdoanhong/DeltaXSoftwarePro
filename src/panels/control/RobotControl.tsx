@@ -280,11 +280,11 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
       <Collapsible
         id={`${id}.cell`}
         title={t("control.cell.title")}
-        hint={
-          (device.config.options.keepOut?.length ?? 0) > 0 || device.config.options.tableZ != null
-            ? t("control.cell.count", { n: (device.config.options.keepOut?.length ?? 0) + (device.config.options.tableZ != null ? 1 : 0) })
-            : undefined
-        }
+        hint={(() => {
+          const o = device.config.options;
+          const n = (o.keepOut?.length ?? 0) + (o.tableZ != null ? 1 : 0) + (o.toolLength != null ? 1 : 0);
+          return n > 0 ? t("control.cell.count", { n }) : undefined;
+        })()}
       >
         <CellSection device={device} robot={robot} />
       </Collapsible>

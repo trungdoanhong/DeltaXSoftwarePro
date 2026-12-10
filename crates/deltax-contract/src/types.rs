@@ -638,6 +638,11 @@ pub struct DeviceOptions {
     /// `table_z`, they do not stop a real run.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keep_out: Vec<KeepOut>,
+    /// A robot: how long its tool is, from the flange to the tip, mm. Only drawn (the robot
+    /// reports the tip, where programs are taught). `None`: not set, a usual tool of its kind
+    /// is drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_length: Option<f64>,
 }
 
 /// The most keep-out boxes a robot has.

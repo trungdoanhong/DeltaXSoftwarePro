@@ -9,12 +9,14 @@ import * as THREE from "three";
 import type { TrackedList, TrackedObject } from "../../api/types";
 import type { CellBelt, CellCamera, Xy } from "../cellmap/model";
 import { cellLabel } from "./cellScene";
+import { usualToolLength } from "./toolLength";
 
 /** Sizes of what the app does not know and draws as a usual cell has it, mm. */
 export const SIZES = {
   /** From the top of a belt down to the floor of the hall. */
   ground: 760,
   beltThickness: 6,
+  /** The core keeps two rails and 12 mm between belts side by side (`cell_layout`). */
   railWidth: 18,
   railHeight: 14,
   bodyDepth: 90,
@@ -51,56 +53,6 @@ export function stripOf(direction: Xy, band: readonly Xy[]): { u: Xy; v: Xy; fro
   const along = band.map((p) => p[0] * u[0] + p[1] * u[1]);
   const across = band.map((p) => p[0] * v[0] + p[1] * v[1]);
   return { u, v, from: Math.min(...along), to: Math.max(...along), low: Math.min(...across), high: Math.max(...across) };
-}
-
-/**
- * Belts side by side: how wide a belt is drawn is a guess (the camera's picture, the places
- * with a margin), so two belts running the same way are narrowed where they meet, until each
- * has its own rails and a gap between them. Each gives up room in proportion to its width.
- */
-export function fitBelts(belts: readonly CellBelt[]): CellBelt[] {
-  const strips = belts.map((b) => stripOf(b.direction, b.band));
-  const need = 2 * SIZES.railWidth + 12;
-  for (let i = 0; i < belts.length; i++) {
-    for (let j = i + 1; j < belts.length; j++) {
-      const a = strips[i];
-      const b = strips[j];
-      if (!a || !b) continue;
-      const same = a.u[0] * b.u[0] + a.u[1] * b.u[1];
-      if (Math.abs(same) < 0.99) continue;
-      // Along the belts they must share a stretch to be side by side.
-      if (Math.min(a.to, same > 0 ? b.to : -b.from) <= Math.max(a.from, same > 0 ? b.from : -b.to)) continue;
-      // b's edges across, measured on a's side line.
-      const bLow = same > 0 ? b.low : -b.high;
-      const bHigh = same > 0 ? b.high : -b.low;
-      const aMid = (a.low + a.high) / 2;
-      const bMid = (bLow + bHigh) / 2;
-      const aIsLower = aMid <= bMid;
-      const lowEdge = aIsLower ? a.high : bHigh;
-      const highEdge = aIsLower ? bLow : a.low;
-      const short = need - (highEdge - lowEdge);
-      if (short <= 0) continue;
-      const aWidth = a.high - a.low;
-      const bWidth = bHigh - bLow;
-      const aGives = (short * aWidth) / (aWidth + bWidth);
-      const bGives = short - aGives;
-      if (aIsLower) {
-        a.high -= aGives;
-        if (same > 0) b.low += bGives;
-        else b.high -= bGives;
-      } else {
-        a.low += aGives;
-        if (same > 0) b.high -= bGives;
-        else b.low += bGives;
-      }
-    }
-  }
-  return belts.map((belt, i) => {
-    const t = strips[i];
-    if (!t) return belt;
-    const at = (a: number, c: number): Xy => [a * t.u[0] + c * t.v[0], a * t.u[1] + c * t.v[1]];
-    return { ...belt, band: [at(t.from, t.low), at(t.to, t.low), at(t.to, t.high), at(t.from, t.high)] };
-  });
 }
 
 function metal(colour: number, roughness = 0.45): THREE.MeshStandardMaterial {
@@ -292,28 +244,20 @@ export function buildStand(room: number, top: number, ground: number, colour: TH
   return group;
 }
 
-/** How long each tool is drawn, from its flange to its tip, mm. A guess at a usual tool. */
-export const EFFECTOR_LENGTH: Record<string, number> = { vacuum: 48, gripper: 82, pen: 64, laser: 58, custom: 40, none: 0 };
-
-/** How long a robot's tool is drawn: 0 for none or a tool not known. */
-export function effectorLength(kind: string | null | undefined): number {
-  return (kind && EFFECTOR_LENGTH[kind]) || 0;
-}
-
 /**
  * How far below the platform's joints the point the robot reports is drawn. A program's Z is
  * taught with the tool touching the part, so that point is the tool's tip: under the wrist
  * (axes 5 and 6 of a Delta X S) and the tool, or where the model says (`base`) when lower.
  */
-export function dropOf(base: number, hang: number, effector: string | null | undefined): number {
-  return Math.max(base, hang + effectorLength(effector));
+export function dropOf(base: number, hang: number, toolLength: number): number {
+  return Math.max(base, hang + toolLength);
 }
 
 /**
  * A robot's tool, its tip at the origin and its flange `length` above: a suction cup on a
  * bellows, a two-finger gripper, a pen, a laser head, or a plain flange for another tool.
  */
-export function buildEffector(kind: string | null | undefined, length = effectorLength(kind)): THREE.Group {
+export function buildEffector(kind: string | null | undefined, length = usualToolLength(kind)): THREE.Group {
   const group = new THREE.Group();
   group.name = "effector";
   group.userData = { cell: "effector", kind: kind ?? "none" };
@@ -368,6 +312,8 @@ export interface CellTool {
   y: number;
   z: number;
   on: boolean;
+  /** The robot's id and name: the owner a program claims its parts for. */
+  names?: readonly string[];
 }
 
 interface Look {
@@ -377,7 +323,9 @@ interface Look {
   length: number;
 }
 
-/** A part taken by a tool this close (mm, XY) to it is the one it holds. */
+/** A part claimed for the robot is the one its tool takes when it is this close (mm, XY). */
+const CLAIMED_MM = 150;
+/** With no claim (a program that does not claim its parts), a part this close is taken. */
 const GRIP_MM = 40;
 /** A part let go this close (mm, XY) to a place goes into it. */
 const DROP_MM = 70;
@@ -536,15 +484,21 @@ export class Riders {
     return busy;
   }
 
-  /** The tool came on: it holds the part of a camera list nearest it, if one is that near. */
+  /**
+   * The tool came on: it holds the part the tracking says this robot claimed (its owner is
+   * the robot's id or name). A program that claims nothing: the part nearest the tool.
+   */
   private grip(robot: string, tool: CellTool, dt: number) {
+    const names = (tool.names ?? []).filter(Boolean).map((n) => n.toLowerCase());
+    const mine = (o: TrackedObject) => o.state === "CLAIMED" && o.owner != null && names.includes(o.owner.toLowerCase());
+    const anyClaim = this.lists.some((l) => l.camera && l.objects.some(mine));
     let best: { key: string; look: Look; d: number } | null = null;
     for (const list of this.lists) {
       if (!list.camera) continue;
       for (const o of list.objects) {
-        if (o.state === "PICKED") continue;
+        if (o.state === "PICKED" || (anyClaim && !mine(o))) continue;
         const d = Math.hypot(o.x + list.velocity[0] * dt - tool.x, o.y + list.velocity[1] * dt - tool.y);
-        if (d < GRIP_MM && (!best || d < best.d)) best = { key: `${list.list}:${o.uid}`, look: lookOf(o, this.colourOf(list, o)), d };
+        if (d < (anyClaim ? CLAIMED_MM : GRIP_MM) && (!best || d < best.d)) best = { key: `${list.list}:${o.uid}`, look: lookOf(o, this.colourOf(list, o)), d };
       }
     }
     if (!best) return;

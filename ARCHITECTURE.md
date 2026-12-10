@@ -524,6 +524,15 @@ variables. `crates/deltax-core/tests/tracking_belt.rs` runs two simulated robots
 practice belt, and the legacy sorting, moving-pick and list examples with only the cell's
 values replaced in a copy.
 
+**The cell's layout.** `cell_layout` (`deltax-core/src/cell_layout.rs`) lays the cell out in
+one robot's coordinates: where the other robots stand, what each calibrated camera sees and
+every belt's strip (two belts side by side kept apart, a belt's set width kept). It uses the
+same planes through the cameras as the tracking (`plane_between`, `plane_through_cameras`),
+so a drawing cannot disagree with what a program is given. The cell map and the 3D view draw
+it and work none of it out; the mock's copy (`src/api/mock/vision/cellLayout.ts`) is tested
+on the core's numbers. Lengths the app does not know (a hall's floor, a camera's height) stay
+drawing choices of the 3D view; a belt's width and a tool's length are settings.
+
 **The older `G01 … SYNC` form.** A program whose text has a move ending in the word `SYNC`
 (`Program::marks_moves`) sends `SYNC (v) MARKED`: the robot then keeps moving as usual and
 only a marked move is planned against the belt, as a *meeting*: one ordinary move, timed

@@ -88,6 +88,7 @@ async fn follow(pictures: PictureTrigger, speed: f64, parts: f64) -> Followed {
         conveyor: None,
         picture_delay_ms: 0.0,
         pictures,
+        width: None,
     });
     engine
         .vision_save_job(job, CommandOrigin::Manual)

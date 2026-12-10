@@ -1081,6 +1081,10 @@ pub struct Belt {
     /// When the camera takes its pictures.
     #[serde(default, skip_serializing_if = "PictureTrigger::is_asked")]
     pub pictures: PictureTrigger,
+    /// How wide the belt is, mm. `None`: not set, and the cell is drawn with a belt as wide
+    /// as the camera's picture (or the places on its list) and a margin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
 }
 
 /// When the camera of a job on a belt takes its pictures.
@@ -1432,6 +1436,63 @@ pub struct Detection {
     pub parts: Vec<FoundPart>,
     /// Blobs left out because they are unclear.
     pub unclear: u32,
+}
+
+/// The cell laid out in one robot's coordinates, worked out once by the core for every view
+/// (the cell map, the 3D view): where the other robots stand, what each calibrated camera
+/// sees, and every belt. Read-only; nothing is asked of a device.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CellLayout {
+    /// The robot whose coordinates these are; `None` with no robot in the project.
+    pub robot: Option<DeviceId>,
+    /// The other robots that share a calibrated camera with it.
+    pub robots: Vec<PlacedRobot>,
+    pub cameras: Vec<LayoutCamera>,
+    pub belts: Vec<LayoutBelt>,
+}
+
+/// Where another robot stands: its origin and how far its X axis is turned, degrees.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacedRobot {
+    pub id: DeviceId,
+    pub x: f64,
+    pub y: f64,
+    pub turn: f64,
+}
+
+/// What a calibrated camera sees, mm.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutCamera {
+    pub camera: String,
+    /// The jobs that look through it, by name.
+    pub jobs: Vec<String>,
+    /// The whole picture's border.
+    pub outline: Vec<[f64; 2]>,
+    /// The areas the jobs look in, when smaller than the picture.
+    pub regions: Vec<Vec<[f64; 2]>>,
+}
+
+/// A belt: the way it runs and the strip it covers through the cell.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutBelt {
+    /// Its vision job, by name.
+    pub job: String,
+    /// The list its parts or places go on.
+    pub list: String,
+    /// It has a camera (else a program puts places on its list, as a sensor sees them).
+    pub camera: bool,
+    /// The way the parts ride, a unit vector.
+    pub direction: [f64; 2],
+    /// mm/s; `None` with an encoder (the belt runs as fast as it runs).
+    pub speed: Option<f64>,
+    /// Its four corners.
+    pub band: Vec<[f64; 2]>,
+    /// Its width is the job's setting (else as wide as what it carries, with a margin).
+    pub width_set: bool,
 }
 
 /// What one tracking table holds now, for drawing the cell: the parts a camera saw on a

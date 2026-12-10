@@ -205,6 +205,20 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
                   onCommit={(v) => saveBelt({ ...job.belt!, pictureDelayMs: Math.max(0, v ?? 0) })}
                 />
               </span>
+              <span className="row small" title={t("vision.output.belt.widthHint")}>
+                <span>{t("vision.output.belt.width")}</span>
+                <CommitNumber
+                  value={job.belt.width ?? null}
+                  optional
+                  min={10}
+                  max={3000}
+                  unit="mm"
+                  width="104px"
+                  placeholder={t("vision.output.belt.widthNone")}
+                  label={t("vision.output.belt.width")}
+                  onCommit={(v) => saveBelt({ ...job.belt!, width: v })}
+                />
+              </span>
             </div>
             <p className="small muted">{t("vision.output.belt.delayHint")}</p>
             <Pictures

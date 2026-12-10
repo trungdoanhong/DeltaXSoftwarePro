@@ -6,10 +6,14 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { TrackedList, TrackedObject } from "../../api/types";
 import type { CellBelt, CellCamera } from "../cellmap/model";
-import { buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, EFFECTOR_LENGTH, effectorLength, fitBelts, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
+import { toolLengthOf, usualToolLength, USUAL_TOOL_LENGTH } from "./toolLength";
+import { buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
 
 const belt: CellBelt = {
   job: "Parts",
+  list: "Parts",
+  camera: true,
+  widthSet: false,
   direction: [1, 0],
   speed: 30,
   band: [
@@ -156,6 +160,21 @@ describe("what rides the belts", () => {
     expect(content.userData.colour).toBe("#22c55e");
   });
 
+  it("is the part the tracking says the robot claimed, not the one nearest its tool", () => {
+    const riders = new Riders(-780, () => "#22c55e");
+    const near = row({ uid: 1, x: 10 });
+    const claimed = row({ uid: 2, x: 90, state: "CLAIMED", owner: "Robot 2" });
+    const other = row({ uid: 3, x: 5, state: "CLAIMED", owner: "robot0" });
+    riders.feed([parts([near, claimed, other])], 0);
+    const tools = new Map<string, CellTool>([["robot1", { x: 8, y: 0, z: -780, on: false, names: ["robot1", "Robot 2"] }]]);
+    riders.tick(0, tools);
+    tools.set("robot1", { x: 8, y: 0, z: -780, on: true, names: ["robot1", "Robot 2"] });
+    riders.tick(0, tools);
+    const shown = thingsOf(riders, "part").map((c) => c.userData.key);
+    expect(shown).toEqual(["BeltParts:1", "BeltParts:3"]);
+    expect(riders.group.children.find((c) => c.userData.cell === "held")).toBeDefined();
+  });
+
   it("has a sensor where the places of a list without a camera come in, lit when one does", () => {
     const riders = new Riders(-780, () => "#888");
     riders.feed([cartons([])], 0);
@@ -178,41 +197,9 @@ describe("what rides the belts", () => {
 describe("the cell's machines, side by side", () => {
   const band = (y0: number, y1: number, x0 = -400, x1 = 400): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 
-  it("narrows two belts running the same way until each has its rails and a gap", () => {
-    const parts = { job: "Parts", direction: [1, 0] as [number, number], speed: 30, band: band(-90, 90) };
-    const cartons = { job: "Cartons", direction: [1, 0] as [number, number], speed: 40, band: band(-205, -95) };
-    const [a, b] = fitBelts([parts, cartons]);
-    const sa = stripOf(a.direction, a.band)!;
-    const sb = stripOf(b.direction, b.band)!;
-    expect(sa.low - sb.high).toBeCloseTo(2 * SIZES.railWidth + 12, 6);
-    // Each gives up room in proportion to its width; nothing else moves.
-    expect(sa.high).toBe(90);
-    expect(sb.low).toBe(-205);
-    expect(-90 - sa.low).toBeLessThan(sb.high - -95);
-    expect([sa.from, sa.to, sb.from, sb.to]).toEqual([-400, 400, -400, 400]);
-  });
-
-  it("leaves belts alone that are apart, cross or do not share a stretch", () => {
-    const one = { job: "A", direction: [1, 0] as [number, number], speed: 30, band: band(-50, 50) };
-    const apart = { job: "B", direction: [1, 0] as [number, number], speed: 30, band: band(-200, -110) };
-    const later = { job: "C", direction: [1, 0] as [number, number], speed: 30, band: band(-60, 40, 500, 900) };
-    const across = { job: "D", direction: [0, 1] as [number, number], speed: 30, band: band(-60, 40) };
-    const fitted = fitBelts([one, apart, later, across]);
-    expect(fitted.map((b) => stripOf(b.direction, b.band))).toEqual([one, apart, later, across].map((b) => stripOf(b.direction, b.band)));
-  });
-
-  it("narrows a belt running the other way too", () => {
-    const a = { job: "A", direction: [1, 0] as [number, number], speed: 30, band: band(-50, 50) };
-    const b = { job: "B", direction: [-1, 0] as [number, number], speed: 30, band: band(-120, -40) };
-    const [fa, fb] = fitBelts([a, b]);
-    const ya = fa.band.map((p) => p[1]);
-    const yb = fb.band.map((p) => p[1]);
-    expect(Math.min(...ya) - Math.max(...yb)).toBeCloseTo(2 * SIZES.railWidth + 12, 6);
-  });
-
   it("does not draw what has ridden past its belt's end", () => {
     const riders = new Riders(-780, () => "#c33");
-    riders.setBelts([{ job: "Parts", direction: [1, 0], speed: 30, band: band(-60, 60, -400, 400) }]);
+    riders.setBelts([{ job: "Parts", list: "Parts", camera: true, widthSet: false, direction: [1, 0], speed: 30, band: band(-60, 60, -400, 400) }]);
     const list = { job: "Parts", list: "Parts", camera: true, direction: [1, 0] as [number, number], velocity: [0, 0] as [number, number] };
     const row = (uid: number, x: number) => ({ uid, kind: 0, label: "", x, y: 0, z: -780, width: 20, length: 20, angle: 0, state: "CONFIRMED", owner: null });
     riders.feed([{ ...list, objects: [row(1, 100), row(2, 520)] }], 0);
@@ -242,21 +229,29 @@ describe("a robot's stand", () => {
 describe("a robot's tool", () => {
   it("puts the point the robot reports at the tool's tip, under the wrist", () => {
     // A Delta X S reports its platform's joints (base 0): the tool hangs below them.
-    expect(dropOf(0, 0, "vacuum")).toBe(EFFECTOR_LENGTH.vacuum);
-    expect(dropOf(0, 128.5, "vacuum")).toBeCloseTo(128.5 + EFFECTOR_LENGTH.vacuum, 6);
-    expect(dropOf(0, 128.5, "none")).toBeCloseTo(128.5, 6);
-    expect(dropOf(0, 0, null)).toBe(0);
+    const vacuum = toolLengthOf("vacuum", null);
+    expect(vacuum).toBe(USUAL_TOOL_LENGTH.vacuum);
+    expect(dropOf(0, 0, vacuum)).toBe(vacuum);
+    expect(dropOf(0, 128.5, vacuum)).toBeCloseTo(128.5 + vacuum, 6);
+    expect(dropOf(0, 128.5, toolLengthOf("none", 90))).toBeCloseTo(128.5, 6);
+    expect(dropOf(0, 0, toolLengthOf(null, null))).toBe(0);
     // A model whose reported point lies lower already keeps it.
-    expect(dropOf(160, 0, "vacuum")).toBe(160);
+    expect(dropOf(160, 0, vacuum)).toBe(160);
+  });
+
+  it("draws the tool as long as the robot's setting says, else a usual one", () => {
+    expect(toolLengthOf("vacuum", 120)).toBe(120);
+    expect(toolLengthOf("gripper", null)).toBe(USUAL_TOOL_LENGTH.gripper);
+    expect(toolLengthOf("gripper", 0)).toBe(USUAL_TOOL_LENGTH.gripper);
   });
 
   it("draws each tool from its tip up to its flange", () => {
     for (const kind of ["vacuum", "gripper", "pen", "laser", "custom"]) {
       const box = new THREE.Box3().setFromObject(buildEffector(kind));
       expect(box.min.z).toBeCloseTo(0, 3);
-      expect(box.max.z).toBeCloseTo(EFFECTOR_LENGTH[kind], 3);
+      expect(box.max.z).toBeCloseTo(USUAL_TOOL_LENGTH[kind], 3);
     }
     expect(buildEffector("none").children).toHaveLength(0);
-    expect(effectorLength("something else")).toBe(0);
+    expect(usualToolLength("something else")).toBe(0);
   });
 });

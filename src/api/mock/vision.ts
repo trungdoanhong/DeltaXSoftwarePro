@@ -23,6 +23,7 @@ import type {
   ShapeModel,
   TeachBox,
   TeachProposal,
+  CellLayout,
   TrackedList,
   TrackedObject,
   Unclear,
@@ -32,7 +33,7 @@ import type {
 } from "../types";
 import { db, delay, fail, now, type VisionApi } from "./state";
 import { defaultBin, formatFits, formatNeeds, isDepthCamera, knownChars, suggestFormat, topPart } from "../../panels/vision/model";
-import { affineBetween, placed, placementsOf, type Placement } from "../../features/cellmap/model";
+import { applyPlane, cellLayoutOf, degreesOf, planeBetween, planeThroughCameras, turnPlane, USUAL_REACH, type Plane } from "./vision/cellLayout";
 import { applyMatrix, boardCalibration, solved } from "./vision/calib";
 import {
   angleOnScreen,
@@ -796,26 +797,25 @@ function tool(): [number, number] | null {
  */
 function trackedLists(robot: string | null, at: number): TrackedList[] {
   const { setups, jobs } = store();
-  const robots = [...db.devices.values()].filter((d) => d.config.kind === "robot").map((d) => d.config.id);
-  const first = robots[0] ?? null;
+  const first = robotsOfProject()[0]?.id ?? null;
   const out: TrackedList[] = [];
   for (const job of jobs) {
     if (!job.belt) continue;
     const speed = Math.hypot(...job.belt.velocity);
     if (!(speed > 0)) continue;
-    let move: Placement | null = null;
+    // The same planes the core takes each robot's parts through.
+    let move: Plane | null = null;
     if (job.camera) {
       const own = setups.filter((s) => s.camera === job.camera);
       const mine = robot ? own.find((s) => s.calibration.robot === robot) : undefined;
-      if (mine && own[0] && mine !== own[0]) move = affineBetween(own[0].calibration, mine.calibration);
-    } else if (robot && first && robot !== first) {
-      move = placementsOf(setups, robots, robot)[first] ?? null;
+      if (mine && own[0] && mine !== own[0]) move = planeBetween(own[0].calibration, mine.calibration);
+    } else if (robot && first) {
+      move = planeThroughCameras(setups, first, robot);
     }
-    const to = (x: number, y: number): [number, number] => (move ? placed(move, [x, y]) : [x, y]);
-    const turn = move?.turn ?? 0;
+    const to = (x: number, y: number): [number, number] => (move ? applyPlane(move, [x, y]) : [x, y]);
+    const turn = move ? degreesOf(move) : 0;
     const way = [job.belt.velocity[0] / speed, job.belt.velocity[1] / speed] as [number, number];
-    const [dx, dy] = move ? [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)] : [1, 0];
-    const turned = (v: [number, number]): [number, number] => [v[0] * dx - v[1] * dy, v[0] * dy + v[1] * dx];
+    const turned = (v: [number, number]): [number, number] => (move ? turnPlane(move, v) : v);
     const objects: TrackedObject[] = [];
     if (job.camera === SIM_BELT_CAMERA) {
       beltItems(beltTime(at)).forEach((item, n) => {
@@ -832,13 +832,37 @@ function trackedLists(robot: string | null, at: number): TrackedList[] {
         if (!/^\d+$/.test(key) || row.type !== "map") continue;
         const value = (name: string) => (row.value[name]?.type === "number" ? (row.value[name].value as number) : 0);
         const [x, y] = to(value("X") + way[0] * ride, value("Y") + way[1] * ride);
-        // The mock fills the places the belt carried past the middle of the cell.
-        objects.push({ uid: 1000 + Number(key), kind: 0, label: "", x, y, z: value("Z"), width: value("W"), length: value("L"), angle: turn, state: x > 0 ? "PICKED" : "CONFIRMED", owner: null });
+        // A place is filled when its row says so, as the core's table keeps it.
+        const said = row.value.State ?? row.value.TrackState;
+        const state = said?.type === "text" && said.value ? said.value.toUpperCase() : "CONFIRMED";
+        objects.push({ uid: 1000 + Number(key), kind: 0, label: "", x, y, z: value("Z"), width: value("W"), length: value("L"), angle: turn, state, owner: null });
       }
     } else continue;
-    out.push({ job: job.name, list: job.output.list, camera: Boolean(job.camera), direction: turned(way), velocity: turned([job.belt.velocity[0], job.belt.velocity[1]]), objects });
+    out.push({ job: job.name, list: job.output.list, camera: Boolean(job.camera), direction: unitOf(turned(way)), velocity: turned([job.belt.velocity[0], job.belt.velocity[1]]), objects });
   }
   return out;
+}
+
+const unitOf = (v: [number, number]): [number, number] => {
+  const length = Math.hypot(v[0], v[1]);
+  return length > 1e-9 ? [v[0] / length, v[1] / length] : [0, 0];
+};
+
+/** The project's robots in order, with how far each reaches (its model's workspace and its own, the smaller). */
+function robotsOfProject(): { id: string; reach: number }[] {
+  return [...db.devices.values()]
+    .filter((d) => d.config.kind === "robot")
+    .map((d) => {
+      const profile = db.profiles.find((p) => p.id === d.config.profile);
+      const radii = [profile?.workspace?.radius, d.config.options.workspace?.radius].filter((r): r is number => r != null && Number.isFinite(r) && r > 0);
+      return { id: d.config.id, reach: radii.length > 0 ? Math.min(...radii) : USUAL_REACH };
+    });
+}
+
+/** The mock's `cell_layout`: the cell in `robot`'s coordinates, as the core lays it out. */
+function cellLayout(robot: string | null): CellLayout {
+  const { setups, jobs } = store();
+  return cellLayoutOf(robotsOfProject(), robot, setups, jobs, (name) => db.vars.get(name)?.value);
 }
 
 /** The pictures a mock folder camera holds, and the place of the one each folder shows. */
@@ -1677,6 +1701,10 @@ export const visionMock: VisionApi = {
   trackedObjects: async (robot) => {
     await delay(5);
     return trackedLists(robot ?? null, now());
+  },
+  cellLayout: async (robot) => {
+    await delay(5);
+    return cellLayout(robot ?? null);
   },
   visionTeach: async (name, sample) => {
     await delay(30);

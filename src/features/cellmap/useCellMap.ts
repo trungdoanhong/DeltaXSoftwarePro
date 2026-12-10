@@ -1,22 +1,21 @@
-// The cell map of one robot, kept current: the vision jobs and calibrations are read when the
-// project opens, when the Vision panel changes them and when a run starts; the parts come
-// from the variables `detect` writes and ride on with the clock. It only reads: no command
-// goes to a device from here. OWNER: ui-cellmap.
+// The cell map of one robot, kept current: the core's layout of the cell (the other robots,
+// the cameras, the belts) and the vision jobs are read when the project opens, when the
+// Vision panel changes them, when a run starts and when a camera-less belt's list changes;
+// the parts come from the variables `detect` writes and ride on with the clock. It only
+// reads: no command goes to a device from here. OWNER: ui-cellmap.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
-import type { VarEntry, VisionState, Workspace } from "../../api/types";
+import type { CellLayout, VarEntry, VisionState, Workspace } from "../../api/types";
 import type { Extent } from "../../panels/workspace/geometry";
 import { useApp } from "../../store/app";
 import { useOpenProgramText } from "../paths/PathLayer";
 import { projectLists, projectNumbers } from "../paths/programPath";
 import { useCellStore } from "./cellStore";
 import {
-  beltsWithoutCamera,
-  camerasAndBelts,
   extentOf,
   partsOf,
   pickWindows,
-  placementsOf,
+  placementsFrom,
   takenBy,
   targetsOf,
   traysOf,
@@ -98,6 +97,41 @@ function useVisionState(on: boolean): VisionState | null {
 }
 
 /**
+ * The core's layout of the cell in `robot`'s coordinates, read again with the vision state
+ * and whenever the list of a belt without a camera changes (its places say where it runs).
+ */
+function useLayout(on: boolean, robot: string, jobs: VisionState["jobs"] | undefined, vars: Record<string, VarEntry>): CellLayout | null {
+  const project = useApp((s) => s.project?.path ?? null);
+  const robots = useApp((s) => s.deviceOrder.filter((d) => s.devices[d]?.config.kind === "robot").join("\n"));
+  const lists = new Set((jobs ?? []).filter((j) => !j.camera && j.belt).map((j) => j.output.list.toLowerCase()));
+  // Only whether a place is on a list and where across the belt it lies moves the strip:
+  // read again when a list gets or loses places, not at each place the belt carries on.
+  const placesKey = Object.values(vars)
+    .filter((v) => lists.has(v.name.toLowerCase()) && v.value.type === "map")
+    .map((v) => `${v.name}:${v.value.type === "map" ? Object.keys(v.value.value).filter((k) => /^\d+$/.test(k)).length : 0}`)
+    .join("|");
+  const [loaded, setLoaded] = useState<{ key: string; layout: CellLayout } | null>(null);
+  const key = `${project}\n${robot}`;
+  useEffect(() => {
+    if (!on || jobs === undefined) return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      api.cellLayout(robot).then(
+        (layout) => alive && setLoaded({ key, layout }),
+        () => {
+          // Without the layout the drawing shows the robot and the trays only.
+        },
+      );
+    }, SETTLE_MS);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [on, key, robot, jobs, robots, placesKey]);
+  return loaded && loaded.key === key ? loaded.layout : null;
+}
+
+/**
  * How far this computer's clock is ahead of the core's (a browser at the remote door has
  * its own clock), measured whenever a vision variable arrives: ms.
  */
@@ -143,8 +177,6 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
   const vision = useVisionState(active);
   const vars = useApp((s) => (active ? s.vars : NO_VARS)) as Record<string, VarEntry>;
   const devices = useApp((s) => s.devices);
-  const order = useApp((s) => s.deviceOrder);
-  const robotIds = order.filter((d) => devices[d]?.config.kind === "robot").join("\n");
   const running = useApp((s) => (s.cell?.running.length ?? 0) > 0);
   const { text } = useOpenProgramText(active);
   const lead = useClockLead(vars);
@@ -155,32 +187,13 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
   const jobs = vision?.jobs;
   const setups = vision?.setups;
   const trays = useMemo(() => (active ? traysOf([...projectLists(vars).entries()], limit) : []), [active, vars, limit]);
-  const placements = useMemo(
-    () => (setups ? placementsOf(setups, robotIds ? robotIds.split("\n") : [], robot) : {}),
-    [setups, robotIds, robot],
-  );
-  // Belts without a camera are drawn where their places are: kept while those lie across the
-  // belt as before, so the drawing does not change at every place the belt carries on.
-  const firstRobot = robotIds.split("\n")[0] ?? robot;
-  const fromFirst = firstRobot === robot ? null : (placements[firstRobot] ?? undefined);
-  // The belts run on past the other robots' reach too, however far they stand (the
-  // drawing itself still stops at its limit).
-  const stands = useMemo<Xy[]>(() => Object.values(placements).map((p) => [p.x, p.y]), [placements]);
-  const beltLimit = Math.max(limit, ...stands.map((p) => Math.hypot(p[0], p[1]) + 2 * reach));
-  const sensed = useMemo(
-    () => (jobs && fromFirst !== undefined ? beltsWithoutCamera(jobs, vars, fromFirst, reach, beltLimit, stands) : []),
-    [jobs, vars, fromFirst, reach, beltLimit, stands],
-  );
-  const sensedKey = sensed.map((b) => `${b.job}:${b.band.map((p) => p.map((v) => Math.round(v)).join(",")).join(";")}`).join("|");
-  const sensedKept = useRef({ key: "", belts: sensed });
-  if (sensedKept.current.key !== sensedKey) sensedKept.current = { key: sensedKey, belts: sensed };
-  const sensedBelts = sensedKept.current.belts;
+  const layout = useLayout(active, robot, jobs, vars);
+  const placements = useMemo(() => placementsFrom(layout?.robots ?? []), [layout]);
   const fixed = useMemo(() => {
     if (reach <= 0) return null;
-    // Until the jobs are read (or when they cannot be), the trays alone are drawn.
-    const seen = jobs && setups ? camerasAndBelts(jobs, setups, robot, reach, beltLimit, stands) : { cameras: [], belts: [] };
-    const cameras = seen.cameras;
-    const belts = [...seen.belts, ...sensedBelts];
+    // Until the layout is read (or when it cannot be), the trays alone are drawn.
+    const cameras = layout?.cameras ?? [];
+    const belts = layout?.belts ?? [];
     const shapes = [...cameras.map((c) => c.outline), ...belts.map((b) => b.band), ...trays.map((tray) => tray.outline)];
     const { extent, cut } = extentOf(reach, shapes, limit);
     const colours: Record<string, string> = {};
@@ -191,7 +204,7 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
       if (device) conveyors[job.name] = device;
     }
     return { cameras, belts, trays, extent, cut, placements, colours, conveyors, uncalibrated: jobs && setups ? uncalibrated(jobs, setups) : [] };
-  }, [jobs, setups, trays, robot, reach, limit, beltLimit, sensedBelts, placements, stands]);
+  }, [layout, jobs, setups, trays, reach, limit, placements]);
   const windows = useMemo(
     () => (fixed && text ? pickWindows(text, projectNumbers(vars)).flatMap((w) => windowAreas(w, fixed.belts, reach)) : []),
     [fixed, text, vars, reach],

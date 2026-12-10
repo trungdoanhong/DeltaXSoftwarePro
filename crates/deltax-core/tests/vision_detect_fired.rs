@@ -98,6 +98,7 @@ async fn detect_in_a_loop(speed: f64, hdr: bool) -> Looped {
             falling: false,
             strobe: None,
         },
+        width: None,
     });
     engine
         .vision_save_job(job, CommandOrigin::Manual)

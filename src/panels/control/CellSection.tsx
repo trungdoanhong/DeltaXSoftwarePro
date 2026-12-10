@@ -7,6 +7,7 @@ import { api } from "../../api";
 import type { DeviceInfo, KeepOut, RobotState } from "../../api/types";
 import { NumberField } from "../../components/NumberField";
 import { formatPlain } from "../../components/format";
+import { usualToolLength } from "../../features/robot3d/toolLength";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 
@@ -14,10 +15,11 @@ const MAX_BOXES = 20;
 type Coord = "xMin" | "xMax" | "yMin" | "yMax" | "topZ";
 /** A box being typed: a number may still be missing. */
 type BoxDraft = { name: string } & Record<Coord, number | null>;
-type Draft = { tableZ: number | null; keepOut: BoxDraft[] };
+type Draft = { tableZ: number | null; toolLength: number | null; keepOut: BoxDraft[] };
 
 const fromDevice = (device: DeviceInfo): Draft => ({
   tableZ: device.config.options.tableZ ?? null,
+  toolLength: device.config.options.toolLength ?? null,
   keepOut: (device.config.options.keepOut ?? []).map((b) => ({ ...b })),
 });
 
@@ -45,12 +47,14 @@ export function CellSection({ device, robot }: { device: DeviceInfo; robot: Robo
   const changed = JSON.stringify(draft) !== saved;
   const problem = boxes == null ? t("control.cell.incomplete") : null;
   const z = robot.position?.z ?? null;
+  const effector = device.config.options.endEffector ?? "none";
 
   const save = async () => {
     if (!boxes) return;
     setSaving(true);
     try {
-      const options = { ...device.config.options, tableZ: draft.tableZ, keepOut: boxes };
+      const toolLength = draft.toolLength != null && draft.toolLength > 0 ? draft.toolLength : null;
+      const options = { ...device.config.options, tableZ: draft.tableZ, toolLength, keepOut: boxes };
       await api.updateDevice({ ...device.config, options });
     } catch (e) {
       ui.toastError(e);
@@ -103,6 +107,26 @@ export function CellSection({ device, robot }: { device: DeviceInfo; robot: Robo
           {t("control.cell.useZ", { z: z == null ? "–" : formatPlain(Math.round(z * 10) / 10) })}
         </button>
       </div>
+
+      {effector !== "none" ? (
+        <div className="ctl-line">
+          <div className="ctl-field" title={t("control.cell.toolHint")}>
+            <label className="label" htmlFor="cell-tool">
+              {t("control.cell.tool")}
+            </label>
+            <NumberField
+              id="cell-tool"
+              label={t("control.cell.tool")}
+              value={draft.toolLength}
+              onChange={(value) => setDraft((d) => ({ ...d, toolLength: value }))}
+              min={0}
+              max={500}
+              unit="mm"
+              placeholder={t("control.cell.toolUsual", { mm: formatPlain(usualToolLength(effector)) })}
+            />
+          </div>
+        </div>
+      ) : null}
 
       {draft.keepOut.map((b, index) => (
         <fieldset key={index} className="ctl-cell-box">

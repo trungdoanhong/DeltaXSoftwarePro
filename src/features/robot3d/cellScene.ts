@@ -238,22 +238,7 @@ function buildBelt(belt: CellBelt, index: number, floor: number, colours: CellCo
   const group = new THREE.Group();
   group.name = `belt:${belt.job}`;
   group.userData = { cell: "belt", index };
-  if (belt.band.length >= 3) {
-    const shape = new THREE.Shape(belt.band.map((p) => new THREE.Vector2(p[0], p[1])));
-    const band = new THREE.Mesh(
-      new THREE.ShapeGeometry(shape),
-      surface({ colour: colours.belt, opacity: colours.dark ? 0.16 : 0.12 }),
-    );
-    band.position.z = floor + LIFT.belt;
-    band.renderOrder = CELL_ORDER.belt;
-    band.userData = { cell: "beltBand", index };
-    const edge = new THREE.LineLoop(
-      new THREE.BufferGeometry().setFromPoints(loopAt(belt.band, floor + LIFT.belt)),
-      lines({ colour: colours.line, opacity: colours.dark ? 0.7 : 0.6 }),
-    );
-    edge.renderOrder = CELL_ORDER.belt;
-    group.add(band, edge);
-  }
+  // The belt itself is its conveyor (cellEquipment): only the way it runs is drawn here.
   const chevrons = chevronsOf(belt, floor + LIFT.chevron);
   if (chevrons.length > 0) {
     const arrows = new THREE.LineSegments(

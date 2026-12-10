@@ -38,6 +38,9 @@ const boxes: KeepOut[] = [
 
 const belt: CellBelt = {
   job: "Pick",
+  list: "Parts",
+  camera: true,
+  widthSet: false,
   direction: [1, 0],
   speed: 50,
   band: [
@@ -143,17 +146,12 @@ describe("buildCell", () => {
     expect(tableMesh(buildCell(input({ tableZ: null }), 300))).toBeUndefined();
   });
 
-  it("lays the belt's band just above the floor", () => {
+  it("draws no flat band under a belt: its conveyor is the belt", () => {
     const cell = buildCell(input(), 300);
-    let band: THREE.Mesh | undefined;
-    cell.traverse((o) => {
-      if (o instanceof THREE.Mesh && o.userData.cell === "beltBand") band = o;
-    });
-    const b = boundsOf(band!);
-    expect(b.min.z).toBeGreaterThan(-400);
-    expect(b.max.z).toBeLessThan(-398);
-    expect(b.min.x).toBeCloseTo(-500);
-    expect(b.max.y).toBeCloseTo(-160);
+    const kinds: string[] = [];
+    cell.traverse((o) => kinds.push(String(o.userData.cell ?? "")));
+    expect(kinds).not.toContain("beltBand");
+    expect(kinds).toContain("beltChevrons");
   });
 
   it("points the chevrons the way the belt runs", () => {

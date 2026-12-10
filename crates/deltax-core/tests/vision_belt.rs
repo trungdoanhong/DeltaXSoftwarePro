@@ -229,6 +229,7 @@ async fn an_encoder_keeps_the_picks_on_a_belt_slower_than_set() {
         conveyor: None,
         picture_delay_ms: 0.0,
         pictures: Default::default(),
+        width: None,
     });
     engine
         .vision_save_job(job, CommandOrigin::Manual)

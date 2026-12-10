@@ -69,6 +69,7 @@ import type {
   TeachBox,
   TeachProposal,
   TrackedList,
+  CellLayout,
   UpdateCheck,
   ValidateResult,
   VarEntry,
@@ -329,6 +330,8 @@ export interface Api {
   visionBeltPosition(job: string): Promise<number | null>;
   /** What every belt and list of the tracking carries now, in `robot`'s coordinates (the tables' own without one). Reads only. */
   trackedObjects(robot?: string | null): Promise<TrackedList[]>;
+  /** The cell laid out in `robot`'s coordinates (the project's first robot's without one): the other robots, the cameras, the belts. The one place the views take the cell's shape from. Reads only. */
+  cellLayout(robot?: string | null): Promise<CellLayout>;
   /** Search for industrial cameras (GigE Vision, USB3 Vision) now. */
   visionFindCameras(): Promise<VisionState>;
   /** Exposure and gain of an industrial camera, set with its next picture. */
@@ -574,6 +577,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   visionMeasureBelt: (job, seconds) => invoke("vision_measure_belt", { job, seconds: seconds ?? null }),
   visionBeltPosition: (job) => invoke("vision_belt_position", { job }),
   trackedObjects: (robot) => invoke("tracked_objects", { robot: robot ?? null }),
+  cellLayout: (robot) => invoke("cell_layout", { robot: robot ?? null }),
   visionFindCameras: () => invoke("vision_find_cameras"),
   visionSetCameraSettings: (settings) => invoke("vision_set_camera_settings", { settings }),
   visionCameraTakeAddress: (camera) => invoke("vision_camera_take_address", { camera }),
