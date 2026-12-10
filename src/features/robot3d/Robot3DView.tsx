@@ -18,7 +18,7 @@ import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
 import type { CellBelt, CellCamera } from "../cellmap/model";
 import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent, type CellColours } from "./cellScene";
-import { buildCabinet, buildCameraBody, buildConveyor, buildStand, Riders, roomOf, runConveyor, SIZES, standsApart, type CellTool } from "./cellEquipment";
+import { buildCabinet, buildCameraBody, buildConveyor, buildStand, fitBelts, Riders, roomOf, runConveyor, SIZES, standsApart, type CellTool } from "./cellEquipment";
 import { DragController, type DragTarget } from "./drag";
 import { modelUrl } from "./models";
 import { visibleLabels, type LabelBox } from "./declutter";
@@ -682,8 +682,20 @@ export default function Robot3DView(props: Robot3DProps) {
       s.floor = floor;
       s.danger = colours.danger;
       s.riders.setFloor(floor);
-      for (const belt of cell.belts) s.equipment.add(buildConveyor(belt, floor, cell.conveyors?.[belt.job] ?? null));
-      for (const camera of cell.cameras) s.equipment.add(buildCameraBody(camera, floor, colours.camera));
+      const belts = fitBelts(cell.belts);
+      for (const belt of belts) s.equipment.add(buildConveyor(belt, floor, cell.conveyors?.[belt.job] ?? null));
+      s.riders.setBelts(belts);
+      // A camera over a robot's working area hangs above the robots' arms, at the stands' top.
+      const radius = ws?.radius ?? 200;
+      const robots = [{ x: 0, y: 0 }, ...(latest.current.props.others ?? []).map((o) => o.place)];
+      const overArms = Math.max(s.top, 0) - s.world.position.z + SIZES.beam + 60;
+      for (const camera of cell.cameras) {
+        const xs = camera.outline.map((p) => p[0]);
+        const ys = camera.outline.map((p) => p[1]);
+        const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+        const over = robots.some((r) => Math.hypot(centre[0] - r.x, centre[1] - r.y) < radius + 150);
+        s.equipment.add(buildCameraBody(camera, floor, colours.camera, over ? overArms : null));
+      }
       // The cabinets stand in a row behind the upstream end of the cell, out of the robots' way.
       const extent = tableExtent(input, ws?.radius ?? 200);
       const upstream = cell.belts[0]?.direction ?? [1, 0];

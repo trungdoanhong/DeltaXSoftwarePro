@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { TrackedList, TrackedObject } from "../../api/types";
 import type { CellBelt, CellCamera } from "../cellmap/model";
-import { buildCameraBody, buildConveyor, buildStand, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
+import { buildCameraBody, buildConveyor, buildStand, fitBelts, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
 
 const belt: CellBelt = {
   job: "Parts",
@@ -172,5 +172,60 @@ describe("what rides the belts", () => {
     expect((beam.material as THREE.MeshBasicMaterial).opacity).toBeLessThan(0.5);
     riders.clear();
     expect(riders.group.children).toHaveLength(0);
+  });
+});
+
+describe("the cell's machines, side by side", () => {
+  const band = (y0: number, y1: number, x0 = -400, x1 = 400): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+
+  it("narrows two belts running the same way until each has its rails and a gap", () => {
+    const parts = { job: "Parts", direction: [1, 0] as [number, number], speed: 30, band: band(-90, 90) };
+    const cartons = { job: "Cartons", direction: [1, 0] as [number, number], speed: 40, band: band(-205, -95) };
+    const [a, b] = fitBelts([parts, cartons]);
+    const sa = stripOf(a.direction, a.band)!;
+    const sb = stripOf(b.direction, b.band)!;
+    expect(sa.low - sb.high).toBeCloseTo(2 * SIZES.railWidth + 12, 6);
+    // Each gives up room in proportion to its width; nothing else moves.
+    expect(sa.high).toBe(90);
+    expect(sb.low).toBe(-205);
+    expect(-90 - sa.low).toBeLessThan(sb.high - -95);
+    expect([sa.from, sa.to, sb.from, sb.to]).toEqual([-400, 400, -400, 400]);
+  });
+
+  it("leaves belts alone that are apart, cross or do not share a stretch", () => {
+    const one = { job: "A", direction: [1, 0] as [number, number], speed: 30, band: band(-50, 50) };
+    const apart = { job: "B", direction: [1, 0] as [number, number], speed: 30, band: band(-200, -110) };
+    const later = { job: "C", direction: [1, 0] as [number, number], speed: 30, band: band(-60, 40, 500, 900) };
+    const across = { job: "D", direction: [0, 1] as [number, number], speed: 30, band: band(-60, 40) };
+    const fitted = fitBelts([one, apart, later, across]);
+    expect(fitted.map((b) => stripOf(b.direction, b.band))).toEqual([one, apart, later, across].map((b) => stripOf(b.direction, b.band)));
+  });
+
+  it("narrows a belt running the other way too", () => {
+    const a = { job: "A", direction: [1, 0] as [number, number], speed: 30, band: band(-50, 50) };
+    const b = { job: "B", direction: [-1, 0] as [number, number], speed: 30, band: band(-120, -40) };
+    const [fa, fb] = fitBelts([a, b]);
+    const ya = fa.band.map((p) => p[1]);
+    const yb = fb.band.map((p) => p[1]);
+    expect(Math.min(...ya) - Math.max(...yb)).toBeCloseTo(2 * SIZES.railWidth + 12, 6);
+  });
+
+  it("does not draw what has ridden past its belt's end", () => {
+    const riders = new Riders(-780, () => "#c33");
+    riders.setBelts([{ job: "Parts", direction: [1, 0], speed: 30, band: band(-60, 60, -400, 400) }]);
+    const list = { job: "Parts", list: "Parts", camera: true, direction: [1, 0] as [number, number], velocity: [0, 0] as [number, number] };
+    const row = (uid: number, x: number) => ({ uid, kind: 0, label: "", x, y: 0, z: -780, width: 20, length: 20, angle: 0, state: "CONFIRMED", owner: null });
+    riders.feed([{ ...list, objects: [row(1, 100), row(2, 520)] }], 0);
+    riders.tick(0, new Map());
+    const shown = riders.group.children.filter((c) => c.userData.cell === "part").map((c) => [c.userData.key, c.visible]);
+    expect(shown).toEqual([["Parts:1", true], ["Parts:2", false]]);
+  });
+
+  it("hangs a camera over a robot's arms when asked", () => {
+    const camera: CellCamera = { camera: "sim:belt", jobs: ["Parts"], outline: [[-90, -60], [90, -60], [90, 60], [-90, 60]], regions: [] };
+    const low = new THREE.Box3().setFromObject(buildCameraBody(camera, -780, new THREE.Color("#555")));
+    const high = new THREE.Box3().setFromObject(buildCameraBody(camera, -780, new THREE.Color("#555"), 120));
+    expect(low.max.z).toBeLessThan(-400);
+    expect(high.max.z).toBeGreaterThan(120);
   });
 });

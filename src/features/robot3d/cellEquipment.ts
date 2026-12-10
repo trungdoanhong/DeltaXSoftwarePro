@@ -51,6 +51,56 @@ export function stripOf(direction: Xy, band: readonly Xy[]): { u: Xy; v: Xy; fro
   return { u, v, from: Math.min(...along), to: Math.max(...along), low: Math.min(...across), high: Math.max(...across) };
 }
 
+/**
+ * Belts side by side: how wide a belt is drawn is a guess (the camera's picture, the places
+ * with a margin), so two belts running the same way are narrowed where they meet, until each
+ * has its own rails and a gap between them. Each gives up room in proportion to its width.
+ */
+export function fitBelts(belts: readonly CellBelt[]): CellBelt[] {
+  const strips = belts.map((b) => stripOf(b.direction, b.band));
+  const need = 2 * SIZES.railWidth + 12;
+  for (let i = 0; i < belts.length; i++) {
+    for (let j = i + 1; j < belts.length; j++) {
+      const a = strips[i];
+      const b = strips[j];
+      if (!a || !b) continue;
+      const same = a.u[0] * b.u[0] + a.u[1] * b.u[1];
+      if (Math.abs(same) < 0.99) continue;
+      // Along the belts they must share a stretch to be side by side.
+      if (Math.min(a.to, same > 0 ? b.to : -b.from) <= Math.max(a.from, same > 0 ? b.from : -b.to)) continue;
+      // b's edges across, measured on a's side line.
+      const bLow = same > 0 ? b.low : -b.high;
+      const bHigh = same > 0 ? b.high : -b.low;
+      const aMid = (a.low + a.high) / 2;
+      const bMid = (bLow + bHigh) / 2;
+      const aIsLower = aMid <= bMid;
+      const lowEdge = aIsLower ? a.high : bHigh;
+      const highEdge = aIsLower ? bLow : a.low;
+      const short = need - (highEdge - lowEdge);
+      if (short <= 0) continue;
+      const aWidth = a.high - a.low;
+      const bWidth = bHigh - bLow;
+      const aGives = (short * aWidth) / (aWidth + bWidth);
+      const bGives = short - aGives;
+      if (aIsLower) {
+        a.high -= aGives;
+        if (same > 0) b.low += bGives;
+        else b.high -= bGives;
+      } else {
+        a.low += aGives;
+        if (same > 0) b.high -= bGives;
+        else b.low += bGives;
+      }
+    }
+  }
+  return belts.map((belt, i) => {
+    const t = strips[i];
+    if (!t) return belt;
+    const at = (a: number, c: number): Xy => [a * t.u[0] + c * t.v[0], a * t.u[1] + c * t.v[1]];
+    return { ...belt, band: [at(t.from, t.low), at(t.to, t.low), at(t.to, t.high), at(t.from, t.high)] };
+  });
+}
+
 function metal(colour: number, roughness = 0.45): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color: colour, metalness: 0.55, roughness });
 }
@@ -121,7 +171,9 @@ export function buildConveyor(belt: CellBelt, top: number, name: string | null):
   group.add(cleats);
   const label = name ? cellLabel(name, "r3d-machine-label") : null;
   if (label) {
-    label.position.set(-length / 2 + 40, -(width / 2 + s.railWidth + 20), top + 10);
+    // On the side away from the robot, so that two belts' names do not meet.
+    const outward = (strip.low + strip.high) / 2 >= 0 ? 1 : -1;
+    label.position.set(-length / 2 + 40, outward * (width / 2 + s.railWidth + 20), top + 10);
     group.add(label);
   }
   return group;
@@ -140,7 +192,7 @@ export function runConveyor(conveyor: THREE.Object3D, travel: number): void {
  * picture from, held by an arm and a post beside it, and thin lines down to the picture's
  * corners.
  */
-export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE.Color): THREE.Group {
+export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE.Color, above: number | null = null): THREE.Group {
   const group = new THREE.Group();
   group.name = `cameraBody:${camera.camera}`;
   group.userData = { cell: "cameraBody" };
@@ -151,7 +203,8 @@ export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE
   const diagonal = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
   // About a 60° lens: the picture's diagonal is seen from a little under its own length.
   const height = Math.min(1200, Math.max(250, diagonal * 0.9));
-  const lensZ = floor + height;
+  // A camera over a robot's working area hangs above its arms (`above`), not among them.
+  const lensZ = Math.max(floor + height, above ?? -Infinity);
   const body = matte(0x3a3f45, 0.5);
   group.add(block(70, 56, 60, body, centre[0], centre[1], lensZ + 22 + 30));
   const lens = new THREE.Mesh(new THREE.CylinderGeometry(17, 19, 26, 24), matte(0x16181b, 0.35));
@@ -316,6 +369,7 @@ export class Riders {
   private sensors = new Map<string, { group: THREE.Group; beam: THREE.Mesh; until: number }>();
   private known = new Set<string>();
   private floor: number;
+  private belts = new Map<string, NonNullable<ReturnType<typeof stripOf>>>();
   private colourOf: (list: TrackedList, o: TrackedObject) => string;
 
   constructor(floor: number, colourOf: (list: TrackedList, o: TrackedObject) => string) {
@@ -328,6 +382,15 @@ export class Riders {
     if (floor === this.floor) return;
     this.floor = floor;
     this.clear();
+  }
+
+  /** The belts drawn, by job: what rides past a belt's ends has left it and is not drawn. */
+  setBelts(belts: readonly CellBelt[]) {
+    this.belts.clear();
+    for (const belt of belts) {
+      const strip = stripOf(belt.direction, belt.band);
+      if (strip) this.belts.set(belt.job, strip);
+    }
   }
 
   setColours(colourOf: (list: TrackedList, o: TrackedObject) => string) {
@@ -378,6 +441,7 @@ export class Riders {
     for (const list of this.lists) {
       const moving = list.velocity[0] !== 0 || list.velocity[1] !== 0;
       if (moving) busy = true;
+      const belt = list.job ? this.belts.get(list.job) : undefined;
       for (const o of list.objects) {
         const key = `${list.list}:${o.uid}`;
         const picked = o.state === "PICKED";
@@ -393,9 +457,10 @@ export class Riders {
           this.things.set(key, thing);
           this.group.add(thing);
         }
-        thing.visible = true;
         const x = o.x + list.velocity[0] * dt;
         const y = o.y + list.velocity[1] * dt;
+        const along = belt ? x * belt.u[0] + y * belt.u[1] : 0;
+        thing.visible = !belt || (along >= belt.from - 5 && along <= belt.to + 5);
         thing.position.set(x, y, this.floor + (list.camera ? SIZES.part / 2 : 0));
         thing.rotation.z = THREE.MathUtils.degToRad(o.angle);
         if (!list.camera) this.fill(thing, key, picked);
