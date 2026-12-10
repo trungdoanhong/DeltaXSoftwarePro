@@ -98,11 +98,20 @@ export interface CellBelt {
   band: Xy[];
 }
 
+/**
+ * The calibration of `camera` made with `robot`: its own, or (for the robot whose coordinates
+ * the camera's parts are listed in, `first` of the camera) the camera's first one when that
+ * one was made before robots were named. Undefined when there is none with a fit.
+ */
+function ownCalibration(setups: readonly CameraSetup[], camera: string, robot: string, first: string | null): Calibration | undefined {
+  const all = setups.filter((s) => s.camera === camera).map((s) => s.calibration);
+  const own = all.find((c) => c.robot === robot) ?? (all[0] && all[0].robot == null && (first === null || first === robot) ? all[0] : undefined);
+  return own?.fit ? own : undefined;
+}
+
 /** The camera → robot mapping a job uses for this robot; undefined when it has none. */
 function calibrationOf(job: VisionJob, setups: readonly CameraSetup[], robot: string): Calibration | undefined {
-  const calibration = setups.find((s) => s.camera === job.camera)?.calibration;
-  if (!calibration?.fit) return undefined;
-  return calibration.robot == null || calibration.robot === robot ? calibration : undefined;
+  return job.camera ? ownCalibration(setups, job.camera, robot, null) : undefined;
 }
 
 const unit = (v: Xy): Xy | null => {
@@ -112,16 +121,18 @@ const unit = (v: Xy): Xy | null => {
 
 /**
  * The strip a belt carries the camera's picture along: as wide as the picture across the
- * belt, from the picture (or the robot's reach, whichever comes first) to past the reach.
+ * belt, from the picture (or the robot's reach, whichever comes first) to past the reach,
+ * and past the reach of the other robots of the cell (`others`: where they stand).
  */
-export function beltBand(direction: Xy, outline: readonly Xy[], reach: number, limit: number): Xy[] {
+export function beltBand(direction: Xy, outline: readonly Xy[], reach: number, limit: number, others: readonly Xy[] = []): Xy[] {
   const [ux, uy] = direction;
   const across = outline.map((p) => -p[0] * uy + p[1] * ux);
   const along = outline.map((p) => p[0] * ux + p[1] * uy);
+  const stands = others.map((p) => p[0] * ux + p[1] * uy);
   const low = Math.min(...across);
   const high = Math.max(...across);
-  const from = Math.max(-limit, Math.min(...along, -reach));
-  const to = Math.min(limit, Math.max(...along, reach));
+  const from = Math.max(-limit, Math.min(...along, -reach, ...stands.map((a) => a - reach)));
+  const to = Math.min(limit, Math.max(...along, reach, ...stands.map((a) => a + reach)));
   const at = (a: number, c: number): Xy => [a * ux - c * uy, a * uy + c * ux];
   return [at(from, low), at(to, low), at(to, high), at(from, high)];
 }
@@ -137,6 +148,7 @@ export function camerasAndBelts(
   robot: string,
   reach: number,
   limit: number,
+  others: readonly Xy[] = [],
 ): { cameras: CellCamera[]; belts: CellBelt[] } {
   const cameras: CellCamera[] = [];
   const belts: CellBelt[] = [];
@@ -159,17 +171,165 @@ export function camerasAndBelts(
       const region = borderOf(calibration, size[0], r.x, r.y, r.width, r.height);
       if (region) camera.regions.push(region);
     }
-    const direction = job.belt ? unit(job.belt.velocity) : null;
+    // The belt's velocity is in the coordinates of the camera's first calibration: turned
+    // into this robot's when it has a calibration of its own.
+    const listed = setups.find((s) => s.camera === job.camera)?.calibration;
+    const turn = listed && listed !== calibration && listed.fit ? affineBetween(listed, calibration) : null;
+    const velocity: Xy | null = job.belt ? (turn ? turnBy(turn.turn, job.belt.velocity) : job.belt.velocity) : null;
+    const direction = velocity ? unit(velocity) : null;
     if (job.belt && direction) {
       belts.push({
         job: job.name,
         direction,
         speed: job.belt.encoder ? null : Math.hypot(job.belt.velocity[0], job.belt.velocity[1]),
-        band: beltBand(direction, outline, reach, limit),
+        band: beltBand(direction, outline, reach, limit, others),
       });
     }
   }
   return { cameras, belts };
+}
+
+// ── where the other robots stand ──
+
+/**
+ * Where something with coordinates of its own (another robot) lies in this robot's: the
+ * point its origin is at, and how far its X axis is turned from this robot's, degrees.
+ */
+export interface Placement {
+  x: number;
+  y: number;
+  turn: number;
+}
+
+const turnBy = (degrees: number, v: readonly [number, number]): Xy => {
+  const a = (degrees * Math.PI) / 180;
+  return [Math.cos(a) * v[0] - Math.sin(a) * v[1], Math.sin(a) * v[0] + Math.cos(a) * v[1]];
+};
+
+/** A point of the placed thing, in this robot's coordinates. */
+export function placed(place: Placement, p: readonly [number, number]): Xy {
+  const [x, y] = turnBy(place.turn, p);
+  return [x + place.x, y + place.y];
+}
+
+/**
+ * Where `from`'s coordinates lie in `to`'s, two calibrations of one camera made with two
+ * robots: fitted over the picture (two robots' frames on one plane differ by a turn and a
+ * shift). Null when either has no fit or they disagree too much to be one plane.
+ */
+export function affineBetween(from: Calibration, to: Calibration): Placement | null {
+  const size = to.imageSize ?? from.imageSize ?? to.board?.imageSize ?? from.board?.imageSize;
+  if (!size || size[0] < 2 || size[1] < 2) return null;
+  const pairs: [Xy, Xy][] = [];
+  for (let i = 0; i < 7; i++) {
+    for (let j = 0; j < 7; j++) {
+      const pixel: Xy = [size[0] * (0.1 + (0.8 * i) / 6), size[1] * (0.1 + (0.8 * j) / 6)];
+      const p = pixelToRobot(from, size[0], pixel);
+      const q = pixelToRobot(to, size[0], pixel);
+      if (p && q) pairs.push([p, q]);
+    }
+  }
+  if (pairs.length < 3) return null;
+  const n = pairs.length;
+  const mean: Xy = [pairs.reduce((a, [p]) => a + p[0], 0) / n, pairs.reduce((a, [p]) => a + p[1], 0) / n];
+  let [sxx, sxy, syy] = [0, 0, 0];
+  for (const [p] of pairs) {
+    const [x, y] = [p[0] - mean[0], p[1] - mean[1]];
+    sxx += x * x;
+    sxy += x * y;
+    syy += y * y;
+  }
+  const det = sxx * syy - sxy * sxy;
+  if (Math.abs(det) < 1e-9) return null;
+  const rows = [0, 1].map((k) => {
+    let [sxt, syt, st] = [0, 0, 0];
+    for (const [p, q] of pairs) {
+      const [x, y] = [p[0] - mean[0], p[1] - mean[1]];
+      sxt += x * q[k];
+      syt += y * q[k];
+      st += q[k];
+    }
+    const a = (sxt * syy - syt * sxy) / det;
+    const b = (syt * sxx - sxt * sxy) / det;
+    return [a, b, st / n - a * mean[0] - b * mean[1]];
+  });
+  // A turn, not a mirror: the frames of two robots looking down at one table.
+  if (rows[0][0] * rows[1][1] - rows[0][1] * rows[1][0] <= 0) return null;
+  return { x: rows[0][2], y: rows[1][2], turn: (Math.atan2(rows[1][0], rows[0][0]) * 180) / Math.PI };
+}
+
+/**
+ * Where each other robot stands in `robot`'s coordinates, worked out from a camera both are
+ * calibrated with. `robots` in the project's order: the first one's coordinates are those of
+ * a camera's first calibration made before robots were named. Robots without a camera in
+ * common with `robot` are left out.
+ */
+export function placementsOf(setups: readonly CameraSetup[], robots: readonly string[], robot: string): Record<string, Placement> {
+  const out: Record<string, Placement> = {};
+  const first = robots[0] ?? null;
+  const cameras = [...new Set(setups.map((s) => s.camera))];
+  for (const other of robots) {
+    if (other === robot) continue;
+    for (const camera of cameras) {
+      const here = ownCalibration(setups, camera, robot, first);
+      const there = ownCalibration(setups, camera, other, first);
+      if (!here || !there || here === there) continue;
+      const place = affineBetween(there, here);
+      if (place) {
+        out[other] = place;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The belts of jobs without a camera (places a sensor's program puts on the list): drawn
+ * where their places are, across the belt as wide as they lie, along it through the cell
+ * (twice the reach each way).
+ * Their places are in the coordinates of the project's first robot: `first` is where those
+ * lie in this robot's (null: this robot is the first one). A belt with no place on its list
+ * yet is not drawn: nothing says where it runs.
+ */
+export function beltsWithoutCamera(
+  jobs: readonly VisionJob[],
+  vars: Record<string, VarEntry>,
+  first: Placement | null,
+  reach: number,
+  limit: number,
+  others: readonly Xy[] = [],
+): CellBelt[] {
+  const MARGIN = 40;
+  const belts: CellBelt[] = [];
+  for (const job of jobs) {
+    if (job.camera || !job.belt) continue;
+    const velocity: Xy = first ? turnBy(first.turn, job.belt.velocity) : [job.belt.velocity[0], job.belt.velocity[1]];
+    const direction = unit(velocity);
+    if (!direction) continue;
+    const list = Object.values(vars).find((v) => v.name.toLowerCase() === job.output.list.toLowerCase())?.value;
+    if (list?.type !== "map") continue;
+    const outline: Xy[] = [];
+    for (const [key, row] of Object.entries(list.value)) {
+      if (!/^\d+$/.test(key) || row.type !== "map") continue;
+      const [x, y] = [num(row.value.X), num(row.value.Y)];
+      if (x === null || y === null) continue;
+      const half = Math.max(num(row.value.W) ?? 0, num(row.value.L) ?? 0) / 2 + MARGIN;
+      const at = first ? placed(first, [x, y]) : ([x, y] as Xy);
+      // Only how wide the places lie across the belt counts: along it the band runs through
+      // the cell wherever the places have got to, so it stays put while they ride.
+      const across = -at[0] * direction[1] + at[1] * direction[0];
+      for (const c of [across - half, across + half]) outline.push([-direction[1] * c, direction[0] * c]);
+    }
+    if (outline.length === 0) continue;
+    belts.push({
+      job: job.name,
+      direction,
+      speed: job.belt.encoder ? null : Math.hypot(velocity[0], velocity[1]),
+      band: beltBand(direction, outline, 2 * reach, limit, others),
+    });
+  }
+  return belts;
 }
 
 // ── the pick window of the open program ──

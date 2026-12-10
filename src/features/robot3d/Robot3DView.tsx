@@ -17,7 +17,7 @@ import type { Axis, DryRunCollision, DryRunPoint, KeepOut, RobotGeometry, Worksp
 import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
 import type { CellBelt, CellCamera } from "../cellmap/model";
-import { boxGroup, buildCell, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, type CellColours } from "./cellScene";
+import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, type CellColours } from "./cellScene";
 import { DragController, type DragTarget } from "./drag";
 import { modelUrl } from "./models";
 import { visibleLabels, type LabelBox } from "./declutter";
@@ -50,6 +50,36 @@ export interface Robot3DProps {
   revision?: number;
   /** Shown right under the picture (the dry run's timeline). */
   below?: ReactNode;
+  /** The other robots of the cell that can be placed (see `OtherRobot`). */
+  others?: readonly OtherRobot[];
+}
+
+/**
+ * Another robot of the cell, drawn where it stands and posed where its tool is. Where it
+ * stands comes from a camera both robots are calibrated with.
+ */
+export interface OtherRobot {
+  id: string;
+  name: string;
+  profile: string;
+  geometry: RobotGeometry | null;
+  axes: readonly Axis[];
+  /** Where its tool is, in its own coordinates; null when not known. */
+  pos: { x: number; y: number; z: number } | null;
+  /**
+   * Its origin in this robot's coordinates (mm) and how far its X axis is turned from this
+   * one's (degrees).
+   */
+  place: { x: number; y: number; z: number; turn: number };
+}
+
+/** Another robot as drawn. */
+interface Neighbour {
+  profile: string;
+  group: THREE.Group;
+  robot: THREE.Object3D | null;
+  rig: DeltaRig | null;
+  shown: Vec3 | null;
 }
 
 export interface Cell3D {
@@ -133,11 +163,15 @@ interface Stage {
   boxTargets: DragTarget[];
   robot: THREE.Object3D | null;
   rig: DeltaRig | null;
+  /** The other robots of the cell, by id. */
+  neighbours: Map<string, Neighbour>;
   /** Platform position shown now, eased towards `target`. */
   shown: Vec3 | null;
   target: Vec3 | null;
   wake: () => void;
   frame: () => void;
+  /** The other robots as last given to the view. */
+  others?: () => readonly OtherRobot[];
 }
 
 /** The theme's colours for the cell. */
@@ -278,12 +312,14 @@ export default function Robot3DView(props: Robot3DProps) {
       boxTargets: [],
       robot: null,
       rig: null,
+      neighbours: new Map(),
       shown: null,
       target: null,
       wake: () => {
         if (!frameId) frameId = requestAnimationFrame(tick);
       },
       frame: () => frame(),
+      others: () => latest.current.props.others ?? [],
     };
     stage.current = s;
 
@@ -291,6 +327,7 @@ export default function Robot3DView(props: Robot3DProps) {
     const frame = () => {
       const box = new THREE.Box3();
       if (s.robot) box.expandByObject(s.robot);
+      for (const n of s.neighbours.values()) if (n.robot) box.expandByObject(n.robot);
       helpers.updateMatrixWorld(true);
       // The robot and its reach; the floor around them may run out of the picture.
       for (const child of helpers.children) if (!child.userData.floor) box.expandByObject(child);
@@ -363,6 +400,7 @@ export default function Robot3DView(props: Robot3DProps) {
         tool.position.set(s.shown[0], s.shown[1], s.shown[2] - (s.rig?.toolDrop ?? zOffset));
         tool.visible = p != null;
       }
+      if (poseNeighbours(s, zOffset, dt)) busy = true;
       renderer.render(scene, camera);
       labels.render(scene, camera);
       declutter(helpers, camera, renderer.domElement.clientWidth, renderer.domElement.clientHeight);
@@ -423,6 +461,8 @@ export default function Robot3DView(props: Robot3DProps) {
       controls.dispose();
       disposeTree(helpers);
       disposeTree(tool);
+      for (const n of s.neighbours.values()) dropNeighbour(scene, n);
+      s.neighbours.clear();
       if (s.cell) disposeCell(s.cell);
       disposeCell(run);
       disposeCell(hits);
@@ -603,10 +643,64 @@ export default function Robot3DView(props: Robot3DProps) {
     s.wake();
   }, [hits, cell, theme, status]);
 
-  // A new position: ease towards it.
+  // ── the other robots of the cell: their models, loaded once each ──
+  const others = props.others;
+  const othersKey = (others ?? []).map((o) => `${o.id}:${o.profile}:${o.name}`).join("|");
+  useEffect(() => {
+    const s = stage.current;
+    if (!s || status !== "ready") return;
+    const wanted = new Map((latest.current.props.others ?? []).map((o) => [o.id, o]));
+    for (const [id, n] of s.neighbours) {
+      const o = wanted.get(id);
+      if (!o || o.profile !== n.profile) {
+        dropNeighbour(s.scene, n);
+        s.neighbours.delete(id);
+      }
+    }
+    let gone = false;
+    for (const o of wanted.values()) {
+      if (s.neighbours.has(o.id)) continue;
+      const url = modelUrl(o.profile);
+      if (!url) continue;
+      const group = new THREE.Group();
+      const name = cellLabel(o.name, "r3d-robot-label");
+      if (name) {
+        name.position.set(0, 0, 40);
+        group.add(name);
+      }
+      const n: Neighbour = { profile: o.profile, group, robot: null, rig: null, shown: null };
+      s.neighbours.set(o.id, n);
+      s.scene.add(group);
+      loadModel(url)
+        .then((gltf) => {
+          if (gone || s.neighbours.get(o.id) !== n) return;
+          const robot = gltf.scene.clone(true);
+          const rig = readRig(gltf.scene.userData);
+          if (!rig) return;
+          const posed = new Set(pose(rig, rig.platform0)?.nodes.keys() ?? []);
+          robot.traverse((node) => {
+            if (node.name && posed.has(node.name)) node.matrixAutoUpdate = false;
+          });
+          showFitted(robot, rig, o.axes);
+          n.robot = robot;
+          n.rig = rig;
+          group.add(robot);
+          s.frame();
+        })
+        .catch(() => {
+          // Without its model the other robot is not drawn; this one still is.
+        });
+    }
+    s.wake();
+    return () => {
+      gone = true;
+    };
+  }, [othersKey, status]);
+
+  // A new position (this robot's or another's): ease towards it.
   useEffect(() => {
     stage.current?.wake();
-  }, [pos]);
+  }, [pos, others]);
 
   const note =
     status === "noModel"
@@ -647,6 +741,54 @@ export default function Robot3DView(props: Robot3DProps) {
       ) : null}
     </figure>
   );
+}
+
+/**
+ * Place and pose the other robots: each stands where `place` says, its own coordinates
+ * turned and shifted into this robot's, at the height of this robot's coordinates (the scene
+ * is in this robot's model frame, `zOffset` its geometry's). True while one is still moving.
+ */
+function poseNeighbours(s: Stage, zOffset: number, dt: number): boolean {
+  const others = s.neighbours;
+  if (others.size === 0) return false;
+  const here = zOffset - (s.rig?.toolDrop ?? zOffset);
+  let busy = false;
+  for (const o of latestOthers(s)) {
+    const n = others.get(o.id);
+    if (!n?.robot || !n.rig) continue;
+    const z = o.geometry?.zOffset ?? 0;
+    const there = z - (n.rig.toolDrop ?? z);
+    n.group.position.set(o.place.x, o.place.y, here + o.place.z - there);
+    n.group.rotation.set(0, 0, THREE.MathUtils.degToRad(o.place.turn));
+    const target = o.pos ? platformAt(o.pos, z) : n.rig.platform0;
+    if (!n.shown || Math.hypot(...target.map((v, i) => v - n.shown![i])) > 400) n.shown = [...target];
+    const k = 1 - Math.exp(-dt / 0.06);
+    const next = n.shown.map((v, i) => v + (target[i] - v) * k) as Vec3;
+    const rest = Math.hypot(...next.map((v, i) => v - target[i]));
+    n.shown = rest < 0.01 ? [...target] : next;
+    if (rest >= 0.01) busy = true;
+    const posed = pose(n.rig, n.shown);
+    if (!posed) continue;
+    for (const [name, m] of posed.nodes) {
+      const node = n.robot.getObjectByName(name);
+      if (!node) continue;
+      node.matrix.fromArray(m);
+      node.matrixWorldNeedsUpdate = true;
+    }
+  }
+  return busy;
+}
+
+/** The other robots the view was last given. */
+function latestOthers(s: Stage): readonly OtherRobot[] {
+  return s.others?.() ?? [];
+}
+
+function dropNeighbour(scene: THREE.Scene, n: Neighbour) {
+  scene.remove(n.group);
+  n.group.traverse((node) => {
+    if (node instanceof CSS2DObject) node.element.remove();
+  });
 }
 
 const projected = new THREE.Vector3();

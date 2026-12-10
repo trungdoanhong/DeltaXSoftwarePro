@@ -15,6 +15,15 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   on the robot in the Workspace view: the arms follow its path, a timeline can be played or
   scrubbed with the program line, and a box or the table turns red when the tool enters it.
   Nothing is sent to the robot.
+- **The other robots of the cell in 3D.** With Cell on, the 3D view draws every robot
+  that is calibrated with a camera this robot is calibrated with too, where that camera says
+  it stands, posed where it is now. A belt whose vision job has no camera (cartons put on
+  its list by a sensor's program) is drawn where its places lie, and belts run on past every
+  robot's reach.
+- **Places on a belt without a camera reach every robot in its own coordinates.** They are
+  given in the coordinates of the project's first robot; another robot calibrated with a
+  camera the first one is calibrated with too gets them from `claimObject` in its own, and
+  asks for its area in its own, without a shift written in its program.
 - **Move taught points and keep-out boxes in the 3D view** (Move points and boxes): drag
   one, with its X and Y beside it; it is saved when you let go. A point the robot cannot
   reach is not moved. Add a box puts a new keep-out box in the middle of the table.

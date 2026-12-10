@@ -11,10 +11,12 @@ import { useOpenProgramText } from "../paths/PathLayer";
 import { projectLists, projectNumbers } from "../paths/programPath";
 import { useCellStore } from "./cellStore";
 import {
+  beltsWithoutCamera,
   camerasAndBelts,
   extentOf,
   partsOf,
   pickWindows,
+  placementsOf,
   takenBy,
   targetsOf,
   traysOf,
@@ -26,6 +28,7 @@ import {
   type CellPart,
   type CellTarget,
   type CellTray,
+  type Placement,
   type Clock,
   type Xy,
 } from "./model";
@@ -49,6 +52,9 @@ export interface CellView {
   targets: CellTarget[];
   /** The lists of places (trays, pallets), by name. */
   trays: CellTray[];
+  /** Where the other robots stand in this one's coordinates (those calibrated with a camera
+   * this one is calibrated with too), by id. */
+  placements: Record<string, Placement>;
   /** Jobs whose camera has no calibration yet, by name. */
   uncalibrated: string[];
   /** What the top view must show to hold all of it. */
@@ -133,6 +139,8 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
   const vision = useVisionState(active);
   const vars = useApp((s) => (active ? s.vars : NO_VARS)) as Record<string, VarEntry>;
   const devices = useApp((s) => s.devices);
+  const order = useApp((s) => s.deviceOrder);
+  const robotIds = order.filter((d) => devices[d]?.config.kind === "robot").join("\n");
   const running = useApp((s) => (s.cell?.running.length ?? 0) > 0);
   const { text } = useOpenProgramText(active);
   const lead = useClockLead(vars);
@@ -143,14 +151,34 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
   const jobs = vision?.jobs;
   const setups = vision?.setups;
   const trays = useMemo(() => (active ? traysOf([...projectLists(vars).entries()], limit) : []), [active, vars, limit]);
+  const placements = useMemo(
+    () => (setups ? placementsOf(setups, robotIds ? robotIds.split("\n") : [], robot) : {}),
+    [setups, robotIds, robot],
+  );
+  // Belts without a camera are drawn where their places are: kept while those lie across the
+  // belt as before, so the drawing does not change at every place the belt carries on.
+  const firstRobot = robotIds.split("\n")[0] ?? robot;
+  const fromFirst = firstRobot === robot ? null : (placements[firstRobot] ?? undefined);
+  // The belts run on past the other robots' reach too.
+  const stands = useMemo<Xy[]>(() => Object.values(placements).map((p) => [p.x, p.y]), [placements]);
+  const sensed = useMemo(
+    () => (jobs && fromFirst !== undefined ? beltsWithoutCamera(jobs, vars, fromFirst, reach, limit, stands) : []),
+    [jobs, vars, fromFirst, reach, limit, stands],
+  );
+  const sensedKey = sensed.map((b) => `${b.job}:${b.band.map((p) => p.map((v) => Math.round(v)).join(",")).join(";")}`).join("|");
+  const sensedKept = useRef({ key: "", belts: sensed });
+  if (sensedKept.current.key !== sensedKey) sensedKept.current = { key: sensedKey, belts: sensed };
+  const sensedBelts = sensedKept.current.belts;
   const fixed = useMemo(() => {
     if (reach <= 0) return null;
     // Until the jobs are read (or when they cannot be), the trays alone are drawn.
-    const { cameras, belts } = jobs && setups ? camerasAndBelts(jobs, setups, robot, reach, limit) : { cameras: [], belts: [] };
+    const seen = jobs && setups ? camerasAndBelts(jobs, setups, robot, reach, limit, stands) : { cameras: [], belts: [] };
+    const cameras = seen.cameras;
+    const belts = [...seen.belts, ...sensedBelts];
     const shapes = [...cameras.map((c) => c.outline), ...belts.map((b) => b.band), ...trays.map((tray) => tray.outline)];
     const { extent, cut } = extentOf(reach, shapes, limit);
-    return { cameras, belts, trays, extent, cut, uncalibrated: jobs && setups ? uncalibrated(jobs, setups) : [] };
-  }, [jobs, setups, trays, robot, reach, limit]);
+    return { cameras, belts, trays, extent, cut, placements, uncalibrated: jobs && setups ? uncalibrated(jobs, setups) : [] };
+  }, [jobs, setups, trays, robot, reach, limit, sensedBelts, placements, stands]);
   const windows = useMemo(
     () => (fixed && text ? pickWindows(text, projectNumbers(vars)).flatMap((w) => windowAreas(w, fixed.belts, reach)) : []),
     [fixed, text, vars, reach],

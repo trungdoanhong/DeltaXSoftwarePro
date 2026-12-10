@@ -45,7 +45,7 @@ import { useCellMap, type CellView } from "../../features/cellmap/useCellMap";
 import { hitsUntil, playbackOf, sampleAt } from "../../features/dryview/model";
 import { useDryView } from "../../features/dryview/store";
 import { DryRunTimeline } from "../../features/dryview/Timeline";
-import type { Cell3D } from "../../features/robot3d/Robot3DView";
+import type { Cell3D, OtherRobot } from "../../features/robot3d/Robot3DView";
 import { PathLayer, PathNote, usePathView, type PathView } from "../../features/paths/PathLayer";
 import { modelUrl } from "../../features/robot3d/models";
 import { robot3dUi, useRobot3dStore } from "../../features/robot3d/robot3dStore";
@@ -168,6 +168,31 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
         : null,
     [show3d, showCell, editing, playback, tableZ, boxes, cellView?.belts, cellView?.cameras],
   );
+  // The other robots of the cell, where a camera both are calibrated with says they stand. The
+  // tables' heights, when both are set, say how much higher one stands than the other.
+  const profiles = useApp((s) => s.profiles);
+  const placements = showCell ? cellView?.placements : undefined;
+  const others = useMemo<OtherRobot[]>(() => {
+    if (!show3d || !placements) return [];
+    return robots.flatMap((other) => {
+      const place = placements[other.config.id];
+      if (!place || other.config.id === id) return [];
+      const otherProfile = profiles.find((p) => p.id === other.config.profile);
+      const otherTable = other.config.options.tableZ;
+      const z = tableZ != null && otherTable != null ? tableZ - otherTable : 0;
+      return [
+        {
+          id: other.config.id,
+          name: other.config.name,
+          profile: other.config.profile,
+          geometry: otherProfile?.geometry ?? null,
+          axes: otherProfile ? fittedAxes(otherProfile, other.config.options) : [],
+          pos: other.connection === "connected" ? (other.state.robot?.position ?? null) : null,
+          place: { ...place, z },
+        },
+      ];
+    });
+  }, [show3d, placements, robots, id, profiles, tableZ]);
   const fromTo = (x: number, y: number, was: [number, number]) => ({
     x: formatPlain(x, 1),
     y: formatPlain(y, 1),
@@ -702,6 +727,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             allowPoint={(p) => pointAllowed(ws, p)}
             revision={revision}
             below={<DryRunTimeline device={id} />}
+            others={others}
           />
         </Suspense>
       ) : null}

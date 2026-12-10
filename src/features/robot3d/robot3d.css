@@ -82,3 +82,8 @@
 .r3d-cell-label.is-hit {
   color: var(--danger);
 }
+.r3d-cell-label.r3d-robot-label {
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 11px;
+}

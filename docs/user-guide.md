@@ -494,9 +494,17 @@ robot is now and following it as it moves, inside the frame of its reach, with t
 points and a dot on the tool. Drag to turn the view, drag with the right button (or with
 Shift) to move it, use the wheel to zoom, and double-click or press **Front view** to look
 from the front again. While the position is unknown (before Home) the robot is drawn in a
-resting pose; a position the arms cannot reach leaves the robot where it last could be. The
-3D view only draws: placing a target with the mouse, **Path** and **Cell** work in the two
-flat views.
+resting pose; a position the arms cannot reach leaves the robot where it last could be.
+Placing a target with the mouse and **Path** work in the two flat views only.
+
+With **Cell** on, the 3D view also draws the table, the keep-out boxes, the belts and what
+each calibrated camera sees, and **the other robots of the cell**, each posed where it is now.
+The app knows where another robot stands from a camera both robots are calibrated with
+(Vision, step Calibration, one calibration per robot): a robot with no camera in common
+with this one is not drawn. When both robots have a table height, the difference says how
+much higher one stands. A belt whose job has no camera (cartons whose places a sensor's
+program puts on the list) is drawn where its places lie across it, once the list holds a
+place. The belts run on past every robot's reach.
 
 Both views shrink to hold a camera or a tray that lies outside the reach (up to three times
 the reach). The drawing only shows what the app already knows: it sends nothing to a device.
@@ -1171,7 +1179,10 @@ ENDWHILE
   where the place is at the sensor. The list then follows that belt's encoder. Call
   `updateTracking("Cartons")` once at the start, so that the encoder is already reporting;
   the place is put where the belt is when `addObject` runs, so a slow signal (a PLC read
-  every 20 ms) puts it that much behind.
+  every 20 ms) puts it that much behind. Give the places in the coordinates of the project's
+  first robot: every other robot that is calibrated with a camera the first one is calibrated
+  with too gets them from `claimObject` in its own coordinates, and asks for an area in its
+  own coordinates, as for parts a camera saw.
 
 So far measured on simulators and the practice belt only: two Delta X 3 over one belt
 (30 mm/s), asking for the same area, picked 6 parts in a row, three each, no part twice, each
