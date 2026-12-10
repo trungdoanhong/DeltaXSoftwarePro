@@ -3125,10 +3125,14 @@ async fn a_packing_cell_puts_good_parts_into_cartons_on_a_second_belt() {
     let place_z = world.top() + 10.0;
     let goods = 12;
     let (grip_on, grip_off) = LINE_GRIP;
-    let pack = |r: usize, shift: f64| {
+    // The cartons' places are claimed upstream of the robot only (X −200 to 20 in its own
+    // coordinates): the carton runs on while the robot flies there (about 1 s, 120 mm), and
+    // must still be in reach when it lands.
+    let pack = |r: usize| {
         format!(
-            r#"; robot {r}: good parts into cartons. Parts are in its own coordinates (the camera is
-; calibrated with it); the cartons' places in the cell's, {shift} mm from its own along X.
+            r#"; robot {r}: good parts into cartons. Parts and the cartons' places are in its own
+; coordinates: the camera is calibrated with it, and the cartons' list (in robot 0's
+; coordinates) reaches it through the camera both robots are calibrated with.
 G01 Z{safe_z} F600
 WHILE #Packed0 + #Packed1 < {goods}
     claimObject("Items", #P{r}, "robot{r}", -130, 60, 30, 150, 1)
@@ -3143,7 +3147,7 @@ WHILE #Packed0 + #Packed1 < {goods}
         completeObject("Items", #P{r}.UID, "robot{r}")
         #Free{r} = 0
         WHILE #Free{r} == 0
-            claimObject("Cartons", #S{r}, "robot{r}", {a0}, {a1}, -150, -30)
+            claimObject("Cartons", #S{r}, "robot{r}", -200, 20, -150, -30)
             IF #S{r}.Found == 1
                 #Free{r} = 1
             ELSE
@@ -3151,7 +3155,7 @@ WHILE #Packed0 + #Packed1 < {goods}
             ENDIF
         ENDWHILE
         SYNC #S{r}.Belt AT #S{r}.Time
-        G01 X[#S{r}.X - {shift}] Y[#S{r}.Y] Z{safe_z}
+        G01 X[#S{r}.X] Y[#S{r}.Y] Z{safe_z}
         G01 Z{place_z}
         {grip_off}
         G04 P60
@@ -3165,10 +3169,6 @@ WHILE #Packed0 + #Packed1 < {goods}
     ENDIF
 ENDWHILE
 "#,
-            // Places upstream of the robot only: the carton runs on while the robot
-            // flies there (about 1 s, 120 mm), and must still be in reach when it lands.
-            a0 = shift - 200.0,
-            a1 = shift + 20.0,
         )
     };
     let places = format!(
@@ -3322,8 +3322,8 @@ ENDWHILE
     ended(&engine, &[&setup], 5).await;
     let sensor = start(&engine, "Cartons", &places, None);
     let programs = [
-        start(&engine, "Robot 0", &pack(0, 0.0), Some(&robots[0])),
-        start(&engine, "Robot 1", &pack(1, 300.0), Some(&robots[1])),
+        start(&engine, "Robot 0", &pack(0), Some(&robots[0])),
+        start(&engine, "Robot 1", &pack(1), Some(&robots[1])),
     ];
     let workers = ended(&engine, &[&programs[0], &programs[1]], 180).await;
     engine.stop_program(&look).await.expect("the pictures stop");

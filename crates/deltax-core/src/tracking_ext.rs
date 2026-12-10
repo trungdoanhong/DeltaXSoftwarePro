@@ -336,6 +336,32 @@ pub(crate) fn plane_between(first: &Calibration, other: &Calibration) -> Option<
     Some(Plane(m))
 }
 
+/// From `first`'s coordinates to `robot`'s, through the first camera (each entry: the
+/// calibrations of one camera, the camera's first one first) that both robots are calibrated
+/// with. A camera's first calibration made before robots were named is `first`'s. `None` for
+/// `first` itself, and when no camera is calibrated with both.
+pub(crate) fn plane_through_cameras(
+    cameras: &[Vec<Calibration>],
+    first: &str,
+    robot: &str,
+) -> Option<Plane> {
+    if robot.eq_ignore_ascii_case(first) {
+        return None;
+    }
+    cameras.iter().find_map(|all| {
+        let of = |id: &str| {
+            all.iter()
+                .enumerate()
+                .find(|(n, c)| match c.robot.as_deref() {
+                    Some(r) => r.eq_ignore_ascii_case(id),
+                    None => *n == 0 && id.eq_ignore_ascii_case(first),
+                })
+        };
+        let ((_, a), (_, b)) = (of(first)?, of(robot)?);
+        plane_between(a, b)
+    })
+}
+
 impl VisionExtension {
     /// The table a program means by `id`: a job's number or name, or a list made by hand.
     fn tracking_source(&self, id: Option<&VarValue>) -> Result<Source> {
@@ -467,13 +493,38 @@ impl VisionExtension {
     /// From the table's coordinates to `robot`'s, when `robot` has a calibration of its own
     /// with the job's camera. The table is in the coordinates of the robot of the camera's
     /// first calibration: for that one, and for a robot without its own, `None`.
+    ///
+    /// A job without a camera (its places put on its list by a sensor's program) has them in
+    /// the coordinates of the project's first robot: another robot gets them in its own
+    /// through a camera both robots are calibrated with.
     fn robot_plane(&self, source: &Source, robot: Option<&str>) -> Option<Plane> {
         let robot = robot?;
         let Source::Job { id, .. } = source else {
             return None;
         };
         let job = self.vision.job(id).ok()?;
-        let all = self.vision.calibrations(job.camera.as_deref()?);
+        let Some(camera) = job.camera.as_deref().filter(|c| !c.is_empty()) else {
+            let first = self
+                .devices
+                .configs()
+                .into_iter()
+                .find(|c| c.kind == DeviceKind::Robot)?;
+            let mut cameras: Vec<String> = self
+                .vision
+                .jobs()
+                .into_iter()
+                .filter_map(|j| j.camera)
+                .filter(|c| !c.is_empty())
+                .collect();
+            cameras.sort_unstable();
+            cameras.dedup();
+            let calibrations: Vec<Vec<Calibration>> = cameras
+                .iter()
+                .map(|c| self.vision.calibrations(c))
+                .collect();
+            return plane_through_cameras(&calibrations, &first.id, robot);
+        };
+        let all = self.vision.calibrations(camera);
         let is = |c: &Calibration| {
             c.robot
                 .as_deref()
@@ -1231,5 +1282,33 @@ mod tests {
         assert!(area.holds_for_test([10.0, 20.0]));
         assert!(!area.holds_for_test([-10.0, 20.0]));
         assert_eq!(fold_degrees(190.0), -170.0);
+    }
+
+    #[test]
+    fn a_list_without_a_camera_reaches_a_second_robot_through_a_shared_camera() {
+        let first = calibration("robot0", 0.0, [0.0, 0.0]);
+        let other = calibration("robot1", 90.0, [-250.0, 30.0]);
+        let elsewhere = calibration("robot2", 0.0, [0.0, 0.0]);
+        let cameras = vec![vec![elsewhere], vec![first.clone(), other]];
+        // The first robot takes the list as it is.
+        assert!(plane_through_cameras(&cameras, "robot0", "robot0").is_none());
+        // The second gets it turned and shifted like its calibration of the shared camera.
+        let plane = plane_through_cameras(&cameras, "robot0", "robot1").expect("a plane");
+        let p = plane.apply([10.0, 20.0]);
+        assert!(
+            (p[0] + 270.0).abs() < 1e-6 && (p[1] - 40.0).abs() < 1e-6,
+            "{p:?}"
+        );
+        // A robot calibrated with no camera the first one has: nothing to go by.
+        assert!(plane_through_cameras(&cameras, "robot0", "robot2").is_none());
+        // A camera's first calibration made before robots were named is the first robot's.
+        let unnamed = Calibration {
+            robot: None,
+            ..first
+        };
+        let other = calibration("robot1", 0.0, [-250.0, 0.0]);
+        let plane = plane_through_cameras(&[vec![unnamed, other]], "robot0", "robot1").unwrap();
+        let p = plane.apply([0.0, 0.0]);
+        assert!((p[0] + 250.0).abs() < 1e-6 && p[1].abs() < 1e-6, "{p:?}");
     }
 }
