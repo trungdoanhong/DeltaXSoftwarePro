@@ -1165,6 +1165,13 @@ ENDWHILE
 - **Parts given by hand:** `addObject("Bin", type, x, y, z, width, length, angle)` puts a part
   into a list, ready to claim with `claimObject("Bin", …)`; `clearObjects("Bin")` empties it.
   Useful to try a program without a camera, or for parts another program found.
+- **Places seen by a sensor (cartons on a second belt):** make a vision job with no camera,
+  only the belt and its encoder, and let a program put the places on its list when the sensor
+  switches: `waitUntil(#io0.Box == 1, 60000)` then `addObject("Cartons", 0, x, y, z, …)` with
+  where the place is at the sensor. The list then follows that belt's encoder. Call
+  `updateTracking("Cartons")` once at the start, so that the encoder is already reporting;
+  the place is put where the belt is when `addObject` runs, so a slow signal (a PLC read
+  every 20 ms) puts it that much behind.
 
 So far measured on simulators and the practice belt only: two Delta X 3 over one belt
 (30 mm/s), asking for the same area, picked 6 parts in a row, three each, no part twice, each

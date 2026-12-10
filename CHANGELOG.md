@@ -31,6 +31,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
+- **`addObject` into the list of a vision job with no camera works** (places a sensor's program puts on
+  a belt): it turns the belt's encoder on first instead of failing, and
+  `updateTracking` does too.
 - **A dry run's collisions and its notes name the robot** ("Delta X 3 starts not homed") instead of its internal id.
 - **Add a device in an empty Control panel opens the Add device dialog** where you are,
   instead of leaving the project for the start screen.

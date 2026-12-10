@@ -11,6 +11,10 @@
 //! * Two Delta X S over one X Conveyor with an X Encoder, the camera ahead of both.
 //! * Parts the colour of the table, found by their outline and put down all facing one
 //!   way by a Delta X S that turns its tool (W): from a table, and from a belt.
+//! * A packing cell: two Delta X S between two belts. A detector (a stand-in for a trained
+//!   model, through the Delta X Detector API) tells good parts from rejects on the first
+//!   belt; cartons come on the second belt, each seen by a proximity sensor wired to a PLC,
+//!   and the robots put the good parts into the cartons' places while both belts run.
 //!
 //! The camera is a virtual one: it draws the parts in perspective where they really are.
 //! Calibration is done as a user does it: marks lie on the table or ride on the belt, the
@@ -39,7 +43,8 @@ struct KeepSims(Mutex<Vec<(String, Simulator)>>);
 impl LinkOpener for KeepSims {
     async fn open(&self, config: &LinkConfig) -> Result<OpenLink> {
         let LinkConfig::Simulated { model } = config else {
-            return Err(Error::unsupported("only simulators here"));
+            // A PLC: a Modbus server the test runs on this computer.
+            return deltax_link::SystemLinks::new().open(config).await;
         };
         let sim = Simulator::spawn(model, SimOptions::default())?;
         let link = sim.connect();
@@ -1880,6 +1885,133 @@ const LINE_HEIGHTS: (f64, f64) = (-780.0, -730.0);
 /// Its vacuum on and off (output 0).
 const LINE_GRIP: (&str, &str) = ("M03 D0 W1", "M05 D0");
 
+/// Calibrate `camera` with each robot as a user does on a belt: six marks under the camera,
+/// one picture; the conveyor (in position mode) carries them to each robot in turn
+/// (`carries`, mm of belt), the robot touches each, and the first one again 80 mm further.
+/// Leaves the conveyor in position mode and the marks off the belt.
+#[allow(clippy::too_many_arguments)]
+async fn calibrate_along_belt(
+    engine: &Arc<Engine>,
+    job: &VisionJob,
+    camera: &str,
+    view: &View,
+    world: &Arc<World>,
+    conveyor: &str,
+    watched: [f64; 2],
+    robots: &[String],
+    stands: &[Stand],
+    carries: &[f64],
+    safe_z: f64,
+) -> Vec<CalibrationFit> {
+    for line in ["M310 1", "M315 A500"] {
+        send(engine, conveyor, line).await;
+    }
+    let offsets = [
+        [-100.0, -50.0],
+        [100.0, -55.0],
+        [105.0, 55.0],
+        [-95.0, 50.0],
+        [40.0, -10.0],
+        [0.0, 20.0],
+    ];
+    let travel0 = (world.travel)();
+    for o in offsets {
+        world
+            .marks
+            .lock()
+            .unwrap()
+            .push(([watched[0] + o[0], watched[1] + o[1]], travel0));
+    }
+    let picture = engine
+        .vision_frame(&job.id, FrameOptions::default())
+        .await
+        .expect("a picture");
+    let belt_image = picture.belt.expect("the picture knows where the belt was");
+    let pictured: Vec<CalibrationPoint> = offsets
+        .iter()
+        .enumerate()
+        .map(|(n, o)| CalibrationPoint {
+            image: click(
+                view.camera
+                    .project([watched[0] + o[0], watched[1] + o[1], world.top()])
+                    .unwrap(),
+                n,
+            ),
+            belt_image: Some(belt_image),
+            check: n == offsets.len() - 1,
+            ..Default::default()
+        })
+        .collect();
+    let mark_now = |n: usize| {
+        let marks = world.marks.lock().unwrap();
+        let (at, then) = marks[n];
+        world.carried(at, then, (world.travel)())
+    };
+    let touch = |r: usize, n: usize| {
+        let (engine, robot, top) = (engine.clone(), robots[r].clone(), world.top());
+        let target = stands[r].to_robot(mark_now(n));
+        async move {
+            send(
+                &engine,
+                &robot,
+                &format!("G01 X{:.3} Y{:.3} Z{safe_z} F300", target[0], target[1]),
+            )
+            .await;
+            send(&engine, &robot, &format!("G01 Z{top}")).await;
+            let at = robot_xy(&engine, &robot);
+            send(&engine, &robot, &format!("G01 Z{safe_z}")).await;
+            at
+        }
+    };
+    let belt_now = || async {
+        engine
+            .vision_belt_position(&job.id)
+            .await
+            .unwrap()
+            .expect("the encoder reports")
+    };
+    let mut fits = Vec::new();
+    for (r, carry) in carries.iter().copied().enumerate() {
+        // "Use the marks of robot 0": the same picture, touched by this robot.
+        send(engine, conveyor, &format!("M312 {carry}")).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut points = pictured.clone();
+        for (n, point) in points.iter_mut().enumerate() {
+            point.robot = touch(r, n).await;
+            point.belt_robot = Some(belt_now().await);
+        }
+        send(engine, conveyor, &format!("M312 {}", carry + 80.0)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let again = TouchAgain {
+            point: 0,
+            robot: touch(r, 0).await,
+            belt: belt_now().await,
+        };
+        let calibration = engine
+            .vision_set_calibration(
+                camera,
+                Calibration {
+                    points,
+                    robot: Some(robots[r].clone()),
+                    image_size: Some([800, 600]),
+                    again: Some(again),
+                    ..Calibration::default()
+                },
+                CommandOrigin::Manual,
+            )
+            .expect("calibrated");
+        let fit = calibration.fit.expect("a fit");
+        println!(
+            "robot {r}: {:?} rms {:.3} mm, check {:?} mm, belt {:.4?}",
+            fit.kind, fit.rms_mm, fit.check_max_mm, fit.belt
+        );
+        assert!(fit.check_max_mm.unwrap() < 1.0, "{fit:?}");
+        fits.push(fit);
+    }
+    world.marks.lock().unwrap().clear();
+    fits
+}
+
 /// Two robots over one X Conveyor that can also move to a position, an X Encoder on the
 /// belt, and a camera looking straight down at the belt ahead of both robots. Each robot is
 /// calibrated with the same marks carried on to it, so each gets the parts in its own
@@ -2002,112 +2134,20 @@ async fn two_robots_pick_from_one_belt_with_an_encoder() {
 
     // Calibration: marks under the camera, one picture; the conveyor carries them to each
     // robot in turn (position moves), each robot touches them, and one again further on.
-    for line in ["M310 1", "M315 A500"] {
-        send(&engine, &conveyor, line).await;
-    }
-    let offsets = [
-        [-100.0, -50.0],
-        [100.0, -55.0],
-        [105.0, 55.0],
-        [-95.0, 50.0],
-        [40.0, -10.0],
-        [0.0, 20.0],
-    ];
-    let travel0 = (world.travel)();
-    for o in offsets {
-        world
-            .marks
-            .lock()
-            .unwrap()
-            .push(([watched[0] + o[0], watched[1] + o[1]], travel0));
-    }
-    let picture = engine
-        .vision_frame(&job.id, FrameOptions::default())
-        .await
-        .expect("a picture");
-    let belt_image = picture.belt.expect("the picture knows where the belt was");
-    let pictured: Vec<CalibrationPoint> = offsets
-        .iter()
-        .enumerate()
-        .map(|(n, o)| CalibrationPoint {
-            image: click(
-                view.camera
-                    .project([watched[0] + o[0], watched[1] + o[1], world.top()])
-                    .unwrap(),
-                n,
-            ),
-            belt_image: Some(belt_image),
-            check: n == offsets.len() - 1,
-            ..Default::default()
-        })
-        .collect();
-    let mark_now = |n: usize| {
-        let marks = world.marks.lock().unwrap();
-        let (at, then) = marks[n];
-        world.carried(at, then, (world.travel)())
-    };
-    let touch = |r: usize, n: usize| {
-        let (engine, robot, top) = (engine.clone(), robots[r].clone(), world.top());
-        let target = stands[r].to_robot(mark_now(n));
-        async move {
-            send(
-                &engine,
-                &robot,
-                &format!("G01 X{:.3} Y{:.3} Z{safe_z} F300", target[0], target[1]),
-            )
-            .await;
-            send(&engine, &robot, &format!("G01 Z{top}")).await;
-            let at = robot_xy(&engine, &robot);
-            send(&engine, &robot, &format!("G01 Z{safe_z}")).await;
-            at
-        }
-    };
-    let belt_now = || async {
-        engine
-            .vision_belt_position(&job.id)
-            .await
-            .unwrap()
-            .expect("the encoder reports")
-    };
-    let mut fits = Vec::new();
-    for (r, carry) in [(0usize, 450.0), (1, 870.0)] {
-        // "Use the marks of robot 0": the same picture, touched by this robot.
-        send(&engine, &conveyor, &format!("M312 {carry}")).await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let mut points = pictured.clone();
-        for (n, point) in points.iter_mut().enumerate() {
-            point.robot = touch(r, n).await;
-            point.belt_robot = Some(belt_now().await);
-        }
-        send(&engine, &conveyor, &format!("M312 {}", carry + 80.0)).await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let again = TouchAgain {
-            point: 0,
-            robot: touch(r, 0).await,
-            belt: belt_now().await,
-        };
-        let calibration = engine
-            .vision_set_calibration(
-                "cell:line",
-                Calibration {
-                    points,
-                    robot: Some(robots[r].clone()),
-                    image_size: Some([800, 600]),
-                    again: Some(again),
-                    ..Calibration::default()
-                },
-                CommandOrigin::Manual,
-            )
-            .expect("calibrated");
-        let fit = calibration.fit.expect("a fit");
-        println!(
-            "robot {r}: {:?} rms {:.3} mm, check {:?} mm, belt {:.4?}",
-            fit.kind, fit.rms_mm, fit.check_max_mm, fit.belt
-        );
-        assert!(fit.check_max_mm.unwrap() < 1.0, "{fit:?}");
-        fits.push(fit);
-    }
-    world.marks.lock().unwrap().clear();
+    let fits = calibrate_along_belt(
+        &engine,
+        &job,
+        "cell:line",
+        &view,
+        &world,
+        &conveyor,
+        watched,
+        &robots,
+        &stands,
+        &[450.0, 870.0],
+        safe_z,
+    )
+    .await;
     // Each robot sees the belt run its own way: +X for robot 0, −X for robot 1.
     let (way0, way1) = (fits[0].belt.unwrap(), fits[1].belt.unwrap());
     assert!(
@@ -2655,5 +2695,658 @@ ENDWHILE
     println!("belt: facing within {spread:.2}°, worst pick {worst:.3} mm");
     assert!(spread < 1.5, "parts of a kind face {spread:.2}° apart");
     assert!(worst < 2.0, "a part was taken {worst:.2} mm off");
+    engine.shutdown().await;
+}
+
+// ───────────────────────────── 6. a packing cell ─────────────────────────────
+
+/// A stand-in for a trained detector (a YOLO model behind the Delta X Detector API): a small
+/// web server on this computer that answers `GET /info` with its classes and `POST /detect`
+/// with boxes in pixels of the picture it was sent. It looks at the picture itself: red
+/// blobs are class 0 ("good"), blue ones class 1 ("reject"). A trained model would answer in
+/// the same form; this one needs no Python, so the test runs anywhere.
+fn start_stand_in_detector() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("detector listens");
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let _ = answer_detector(stream);
+            });
+        }
+    });
+    port
+}
+
+/// One request, one answer, then the connection closes (as the app asks).
+fn answer_detector(mut stream: std::net::TcpStream) -> std::io::Result<()> {
+    use std::io::{Read, Write};
+    let mut bytes = Vec::new();
+    let mut buf = [0u8; 65536];
+    let head_end = loop {
+        let n = stream.read(&mut buf)?;
+        if n == 0 {
+            return Ok(());
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        if let Some(at) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            break at + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(&bytes[..head_end]).to_string();
+    let length: usize = head
+        .lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.eq_ignore_ascii_case("content-length")
+                .then(|| v.trim().parse().ok())?
+        })
+        .unwrap_or(0);
+    while bytes.len() < head_end + length {
+        let n = stream.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+    }
+    let body = &bytes[head_end..];
+    let json = if head.starts_with("GET /info") {
+        serde_json::json!({ "name": "Stand-in", "classes": { "0": "good", "1": "reject" } })
+    } else {
+        let objects = match deltax_core::vision::Frame::decode(body) {
+            Ok(frame) => blobs(&frame),
+            Err(_) => Vec::new(),
+        };
+        serde_json::json!({ "objects": objects })
+    };
+    let text = json.to_string();
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+        text.len()
+    )?;
+    stream.flush()
+}
+
+/// The red and blue blobs of a picture, as detector objects.
+fn blobs(frame: &deltax_core::vision::Frame) -> Vec<serde_json::Value> {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let class_of = |x: usize, y: usize| -> Option<i32> {
+        let [r, g, b] = frame.pixel(x as u32, y as u32).map(i32::from);
+        if r > 140 && r > g + 70 && r > b + 70 {
+            Some(0)
+        } else if b > 140 && b > r + 70 && b > g + 40 {
+            Some(1)
+        } else {
+            None
+        }
+    };
+    let mut seen = vec![false; w * h];
+    let mut objects = Vec::new();
+    for y0 in 0..h {
+        for x0 in 0..w {
+            if seen[y0 * w + x0] {
+                continue;
+            }
+            let Some(class) = class_of(x0, y0) else {
+                continue;
+            };
+            let (mut x1, mut y1, mut x2, mut y2, mut count) = (x0, y0, x0, y0, 0usize);
+            let mut todo = vec![(x0, y0)];
+            seen[y0 * w + x0] = true;
+            while let Some((x, y)) = todo.pop() {
+                count += 1;
+                (x1, y1, x2, y2) = (x1.min(x), y1.min(y), x2.max(x), y2.max(y));
+                let near = [
+                    (x.wrapping_sub(1), y),
+                    (x + 1, y),
+                    (x, y.wrapping_sub(1)),
+                    (x, y + 1),
+                ];
+                for (nx, ny) in near {
+                    if nx < w && ny < h && !seen[ny * w + nx] && class_of(nx, ny) == Some(class) {
+                        seen[ny * w + nx] = true;
+                        todo.push((nx, ny));
+                    }
+                }
+            }
+            if count >= 20 {
+                objects.push(serde_json::json!({
+                    "class": class,
+                    "box": [x1, y1, x2 + 1, y2 + 1],
+                    "confidence": 0.93,
+                }));
+            }
+        }
+    }
+    objects
+}
+
+/// Belt speeds, mm/s: the parts' belt and the cartons' belt.
+const PARTS_SPEED: f64 = 60.0;
+const CARTONS_SPEED: f64 = 120.0;
+/// The parts' belt runs along world Y = +90, the cartons' along Y = −90; the robots stand
+/// between them.
+const PARTS_Y: f64 = 90.0;
+const CARTONS_Y: f64 = -90.0;
+/// A carton: its length along the belt, the gap to the next, and its two places (mm along
+/// the belt from its middle).
+const CARTON_LENGTH: f64 = 160.0;
+const CARTON_GAP: f64 = 40.0;
+const CARTON_PLACES: [f64; 2] = [-40.0, 40.0];
+/// The proximity sensor sees a carton's front at this world X.
+const SENSOR_X: f64 = -200.0;
+/// Where the first carton's front is when the cartons' belt starts.
+const FIRST_CARTON: f64 = -400.0;
+/// How many cartons come.
+const CARTONS: usize = 24;
+
+/// A robot let go of what it held: which robot, where (world X, Y), and how far the
+/// cartons' belt had run.
+type LetGo = (usize, [f64; 2], f64);
+
+/// The middle of carton `k` (world X) when the cartons' belt has run `travel`.
+fn carton_middle(k: usize, travel: f64) -> f64 {
+    FIRST_CARTON - k as f64 * (CARTON_LENGTH + CARTON_GAP) + travel - CARTON_LENGTH / 2.0
+}
+
+/// Two Delta X S D600 stand side by side between two belts, 300 mm apart. On the first belt
+/// (an X Conveyor with an X Encoder) good parts and rejects come past a camera upstream; a
+/// detector (the stand-in above, as a trained model would be) tells them apart. On the second
+/// belt (another X Conveyor with its own X Encoder) cartons come with two places each; a
+/// proximity sensor wired to the line's PLC sees each carton pass, and a program then puts
+/// the carton's places on the cartons' list, where the encoder carries them. Each robot
+/// claims a good part, takes it off the running belt, claims a free place and puts the part
+/// in it while the carton runs; it tells the PLC how many it packed. No part is taken twice,
+/// no place gets two parts, rejects stay on the belt.
+#[tokio::test(start_paused = true)]
+async fn a_packing_cell_puts_good_parts_into_cartons_on_a_second_belt() {
+    let (_dir, sims, engine) = engine_with_sims().await;
+    let mut robots = Vec::new();
+    for _ in 0..2 {
+        let robot = engine
+            .start_demo(Some(LINE_ROBOT.into()), CommandOrigin::Manual)
+            .await
+            .expect("robot connects");
+        send(&engine, &robot.config.id, "G28").await;
+        robots.push(robot.config.id.clone());
+    }
+    let mut belts = Vec::new();
+    for model in ["x-conveyor", "x-encoder", "x-conveyor", "x-encoder"] {
+        belts.push(
+            engine
+                .start_demo(Some(model.into()), CommandOrigin::Manual)
+                .await
+                .unwrap_or_else(|e| panic!("{model} connects: {e:?}"))
+                .config
+                .id,
+        );
+    }
+    let (parts_conveyor, parts_encoder, cartons_conveyor, cartons_encoder) = (
+        belts[0].clone(),
+        belts[1].clone(),
+        belts[2].clone(),
+        belts[3].clone(),
+    );
+    // Each encoder's wheel rides on the belt its conveyor drives.
+    let coupled = Arc::new(AtomicBool::new(true));
+    let couple = |conveyor: Simulator, encoder: Simulator| {
+        let coupled = coupled.clone();
+        tokio::spawn(async move {
+            while coupled.load(Ordering::Relaxed) {
+                let speed = conveyor.snapshot()["velocity"].as_f64().unwrap_or(0.0);
+                encoder.set_input("belt", speed).expect("belt speed");
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+    };
+    let couplings = [
+        couple(sims.nth(2), sims.nth(3)),
+        couple(sims.nth(4), sims.nth(5)),
+    ];
+    let travel_of =
+        |sim: Simulator| move || sim.snapshot()["belt"]["travel"].as_f64().unwrap_or(0.0);
+    let cartons_travel = travel_of(sims.nth(5));
+
+    // The line's PLC: the proximity sensor on input 0, what the cell reports in registers.
+    let bank = Arc::new(deltax_link::modbus::sim::MemoryBank::new(64));
+    let server = deltax_link::modbus::server::ModbusServer::bind(
+        0,
+        bank.clone(),
+        deltax_link::modbus::server::ServerOptions::default(),
+    )
+    .await
+    .expect("PLC listens");
+    let plc = engine
+        .add_device(
+            NewDevice {
+                name: Some("Line PLC".into()),
+                kind: DeviceKind::Io,
+                profile: "modbus-io".into(),
+                link: LinkConfig::ModbusTcp {
+                    host: "127.0.0.1".into(),
+                    port: server.port(),
+                    unit: 1,
+                },
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("PLC added")
+        .config
+        .id;
+    let signal = |name: &str, area: SignalArea, address: u16| SignalDef {
+        name: name.into(),
+        area,
+        address,
+        data: SignalData::U16,
+        scale: None,
+    };
+    engine
+        .set_device_signals(
+            &plc,
+            SignalTable {
+                poll_ms: 20,
+                low_word_first: false,
+                signals: vec![
+                    signal("Box", SignalArea::DiscreteInput, 0),
+                    signal("Packed0", SignalArea::HoldingRegister, 0),
+                    signal("Packed1", SignalArea::HoldingRegister, 1),
+                    signal("Cartons", SignalArea::HoldingRegister, 2),
+                ],
+            },
+            CommandOrigin::Manual,
+        )
+        .await
+        .expect("signal table saved");
+    let info = engine
+        .connect_device(&plc, CommandOrigin::Manual)
+        .await
+        .expect("PLC connects");
+    assert_eq!(info.connection, ConnectionState::Connected);
+
+    let (surface, safe_z) = LINE_HEIGHTS;
+    let world = World::new(
+        surface - 3.0,
+        3.0,
+        [1.0, 0.0],
+        Box::new(travel_of(sims.nth(3))),
+    );
+    let vacuum: fn(&serde_json::Value) -> bool =
+        |s| s["outputs"]["digital"][0].as_bool().unwrap_or(false);
+    let stands = [
+        Stand {
+            sim: sims.nth(0),
+            origin: [0.0, 0.0],
+            turn: 0.0,
+            vacuum,
+        },
+        Stand {
+            sim: sims.nth(1),
+            origin: [300.0, 0.0],
+            turn: 0.0,
+            vacuum,
+        },
+    ];
+    // The camera looks straight down at the parts' belt 450 mm before robot 0.
+    let watched = [-450.0, PARTS_Y];
+    let camera = Pinhole::looking_at(
+        [800, 600],
+        Pinhole::focal_for([800, 600], 300.0, 400.0),
+        [watched[0], watched[1], world.top() + 400.0],
+        [watched[0], watched[1], world.top()],
+        [0.0, 1.0, 0.0],
+    );
+    let view = add_camera(&engine, "cell:line", "Line camera", &world, camera, |p| {
+        if (p[1] - PARTS_Y).abs() <= 80.0 {
+            BELT
+        } else {
+            TABLE
+        }
+    });
+    let detector = start_stand_in_detector();
+    let part = |id: u32, name: &str, class: i32| VisionPart {
+        id,
+        name: name.into(),
+        finder: Finder::External { class },
+        enabled: true,
+        ..VisionPart::default()
+    };
+    let job = engine
+        .vision_save_job(
+            VisionJob {
+                name: "Items".into(),
+                camera: Some("cell:line".into()),
+                belt: Some(Belt {
+                    velocity: [PARTS_SPEED, 0.0],
+                    encoder: Some(parts_encoder.clone()),
+                    encoder_scale: 1.0,
+                    ..Belt::default()
+                }),
+                detector: Some(Detector::External(ExternalDetector {
+                    url: Some(format!("http://127.0.0.1:{detector}")),
+                    timeout_ms: 2000,
+                    ..ExternalDetector::default()
+                })),
+                parts: vec![part(1, "Good", 0), part(2, "Reject", 1)],
+                output: JobOutput {
+                    list: "Items".into(),
+                    ..JobOutput::default()
+                },
+                ..VisionJob::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("parts job made");
+    // The cartons' places: no camera, only the belt and its encoder; a program fills it.
+    engine
+        .vision_save_job(
+            VisionJob {
+                name: "Cartons".into(),
+                belt: Some(Belt {
+                    velocity: [CARTONS_SPEED, 0.0],
+                    encoder: Some(cartons_encoder.clone()),
+                    encoder_scale: 1.0,
+                    ..Belt::default()
+                }),
+                output: JobOutput {
+                    list: "Cartons".into(),
+                    ..JobOutput::default()
+                },
+                ..VisionJob::default()
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("cartons job made");
+
+    let fits = calibrate_along_belt(
+        &engine,
+        &job,
+        "cell:line",
+        &view,
+        &world,
+        &parts_conveyor,
+        watched,
+        &robots,
+        &stands,
+        &[450.0, 750.0],
+        safe_z,
+    )
+    .await;
+    assert_eq!(fits.len(), 2);
+
+    // The detector sees what lies under the camera: one good part, one reject.
+    world.add(
+        0,
+        Shape::Disc(24.0),
+        RED,
+        [watched[0] - 50.0, PARTS_Y - 20.0],
+        0.0,
+        true,
+    );
+    world.add(
+        1,
+        Shape::Bar(36.0, 14.0),
+        BLUE,
+        [watched[0] + 50.0, PARTS_Y + 25.0],
+        30.0,
+        true,
+    );
+    let frame = engine
+        .vision_frame(
+            &job.id,
+            FrameOptions {
+                detect: true,
+                image: false,
+                max_width: None,
+            },
+        )
+        .await
+        .expect("a picture");
+    println!(
+        "detector found {:?}, problem {:?}",
+        frame
+            .found
+            .iter()
+            .map(|f| (&f.name, f.x, f.y))
+            .collect::<Vec<_>>(),
+        frame.problem
+    );
+    assert_eq!(
+        frame.found.len(),
+        2,
+        "{:?} {:?}",
+        frame.found,
+        frame.problem
+    );
+    world.parts.lock().unwrap().clear();
+
+    // Production. The parts' belt runs at PARTS_SPEED, the cartons' at CARTONS_SPEED.
+    let pick_z = world.top() - 0.5;
+    let place_z = world.top() + 10.0;
+    let goods = 12;
+    let (grip_on, grip_off) = LINE_GRIP;
+    let pack = |r: usize, shift: f64| {
+        format!(
+            r#"; robot {r}: good parts into cartons. Parts are in its own coordinates (the camera is
+; calibrated with it); the cartons' places in the cell's, {shift} mm from its own along X.
+G01 Z{safe_z} F600
+WHILE #Packed0 + #Packed1 < {goods}
+    claimObject("Items", #P{r}, "robot{r}", -130, 60, 30, 150, 1)
+    IF #P{r}.Found == 1
+        SYNC #P{r}.Belt AT #P{r}.Time
+        G01 X[#P{r}.X] Y[#P{r}.Y] Z{safe_z}
+        G01 Z{pick_z}
+        {grip_on}
+        G04 P80
+        G01 Z{safe_z}
+        SYNC OFF
+        completeObject("Items", #P{r}.UID, "robot{r}")
+        #Free{r} = 0
+        WHILE #Free{r} == 0
+            claimObject("Cartons", #S{r}, "robot{r}", {a0}, {a1}, -150, -30)
+            IF #S{r}.Found == 1
+                #Free{r} = 1
+            ELSE
+                delay(20)
+            ENDIF
+        ENDWHILE
+        SYNC #S{r}.Belt AT #S{r}.Time
+        G01 X[#S{r}.X - {shift}] Y[#S{r}.Y] Z{safe_z}
+        G01 Z{place_z}
+        {grip_off}
+        G04 P60
+        G01 Z{safe_z}
+        SYNC OFF
+        completeObject("Cartons", #S{r}.UID, "robot{r}")
+        #Packed{r} = #Packed{r} + 1
+        {plc} Packed{r}=[#Packed{r}]
+    ELSE
+        delay(20)
+    ENDIF
+ENDWHILE
+"#,
+            // Places upstream of the robot only: the carton runs on while the robot
+            // flies there (about 1 s, 120 mm), and must still be in reach when it lands.
+            a0 = shift - 200.0,
+            a1 = shift + 20.0,
+        )
+    };
+    let places = format!(
+        r#"; the proximity sensor sees a carton: its two places go on the cartons' list
+updateTracking("Cartons")
+#Boxes = 0
+WHILE #Boxes < {CARTONS}
+    waitUntil(#{plc}.Box == 1, 60000)
+    addObject("Cartons", 0, {p0}, {CARTONS_Y}, {place_z}, 30, 30, 0)
+    addObject("Cartons", 0, {p1}, {CARTONS_Y}, {place_z}, 30, 30, 0)
+    #Boxes = #Boxes + 1
+    {plc} Cartons=[#Boxes]
+    waitUntil(#{plc}.Box == 0, 60000)
+ENDWHILE
+"#,
+        p0 = SENSOR_X - CARTON_LENGTH / 2.0 + CARTON_PLACES[0],
+        p1 = SENSOR_X - CARTON_LENGTH / 2.0 + CARTON_PLACES[1],
+    );
+
+    let done = Arc::new(AtomicBool::new(false));
+    let physics = world.run(stands.to_vec(), done.clone());
+    // The sensor, and where each robot let go of what it held (world X, Y, cartons' travel).
+    let lets_go = Arc::new(Mutex::new(Vec::<LetGo>::new()));
+    let line_side = {
+        let (done, bank, stands, lets_go) =
+            (done.clone(), bank.clone(), stands.to_vec(), lets_go.clone());
+        let travel = cartons_travel.clone();
+        tokio::spawn(async move {
+            let mut held = vec![false; stands.len()];
+            while !done.load(Ordering::Relaxed) {
+                let t = travel();
+                let seen = (0..CARTONS).any(|k| {
+                    let front = carton_middle(k, t) + CARTON_LENGTH / 2.0;
+                    (front - CARTON_LENGTH..=front).contains(&SENSOR_X)
+                });
+                bank.set_discrete(0, seen);
+                for (r, stand) in stands.iter().enumerate() {
+                    let (tool, on) = stand.tool();
+                    if held[r] && !on {
+                        lets_go.lock().unwrap().push((r, [tool[0], tool[1]], t));
+                    }
+                    held[r] = on;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+    };
+    for line in ["M310 2", &format!("M311 {PARTS_SPEED}")] {
+        send(&engine, &parts_conveyor, line).await;
+    }
+    for line in ["M310 2", &format!("M311 {CARTONS_SPEED}")] {
+        send(&engine, &cartons_conveyor, line).await;
+    }
+    // Good parts and rejects come every 0.7 s: 12 good and 4 rejects, more than one robot
+    // can take.
+    let pattern = [0usize, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0];
+    let feeder = {
+        let world = world.clone();
+        tokio::spawn(async move {
+            for (n, kind) in pattern.iter().copied().enumerate() {
+                let across = 35.0 * ((n as f64) * 2.39).sin();
+                let (shape, colour) = if kind == 0 {
+                    (Shape::Disc(24.0), RED)
+                } else {
+                    (Shape::Bar(36.0, 14.0), BLUE)
+                };
+                world.add(
+                    kind,
+                    shape,
+                    colour,
+                    [-720.0, PARTS_Y + across],
+                    17.0 * n as f64,
+                    true,
+                );
+                tokio::time::sleep(Duration::from_millis(700)).await;
+            }
+        })
+    };
+    let look = start(
+        &engine,
+        "Look",
+        "LABEL LOOK\ncaptureAndDetect(\"Items\")\ndelay(100)\nJUMP LOOK\n",
+        None,
+    );
+    // Both counts start at 0 before either robot reads them (variables are the cell's).
+    let setup = start(&engine, "Setup", "#Packed0 = 0\n#Packed1 = 0\n", None);
+    ended(&engine, &[&setup], 5).await;
+    let sensor = start(&engine, "Cartons", &places, None);
+    let programs = [
+        start(&engine, "Robot 0", &pack(0, 0.0), Some(&robots[0])),
+        start(&engine, "Robot 1", &pack(1, 300.0), Some(&robots[1])),
+    ];
+    let workers = ended(&engine, &[&programs[0], &programs[1]], 180).await;
+    engine.stop_program(&look).await.expect("the pictures stop");
+    engine
+        .stop_program(&sensor)
+        .await
+        .expect("the sensor program stops");
+    feeder.await.unwrap();
+    done.store(true, Ordering::Relaxed);
+    coupled.store(false, Ordering::Relaxed);
+    physics.await.unwrap();
+    line_side.await.unwrap();
+    for c in couplings {
+        c.await.unwrap();
+    }
+    for worker in &workers {
+        assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
+    }
+
+    // Every good part was taken once, near its centre; no reject was touched.
+    let grabs = world.grabs();
+    println!("grabs {grabs:.3?}");
+    assert!(
+        world.misses.lock().unwrap().is_empty(),
+        "{:?}",
+        world.misses.lock().unwrap()
+    );
+    assert_eq!(grabs.len(), goods);
+    let worst_pick = grabs.iter().map(|g| g.off_mm).fold(0.0, f64::max);
+    for part in world.parts.lock().unwrap().iter() {
+        if part.kind == 1 {
+            assert!(
+                part.placed.is_none() && part.held_by.is_none(),
+                "a reject was taken: {part:?}"
+            );
+        }
+    }
+    // Every part went into a place of a carton, each place got one part.
+    let lets_go = lets_go.lock().unwrap().clone();
+    assert_eq!(lets_go.len(), goods, "{lets_go:?}");
+    let mut filled = Vec::new();
+    let mut worst_place: f64 = 0.0;
+    for (r, at, travel) in &lets_go {
+        let k = (0..CARTONS)
+            .min_by(|a, b| {
+                (carton_middle(*a, *travel) - at[0])
+                    .abs()
+                    .total_cmp(&(carton_middle(*b, *travel) - at[0]).abs())
+            })
+            .unwrap();
+        let along = at[0] - carton_middle(k, *travel);
+        let (j, place) = CARTON_PLACES
+            .iter()
+            .enumerate()
+            .min_by(|a, b| (along - a.1).abs().total_cmp(&(along - b.1).abs()))
+            .unwrap();
+        let off = (along - place).hypot(at[1] - CARTONS_Y);
+        println!("robot {r} put a part in carton {k} place {j}, {off:.2} mm off");
+        worst_place = worst_place.max(off);
+        filled.push((k, j));
+    }
+    let all = filled.len();
+    filled.sort_unstable();
+    filled.dedup();
+    assert_eq!(filled.len(), all, "a place got two parts");
+    println!("worst pick {worst_pick:.3} mm, worst place {worst_place:.3} mm");
+    assert!(
+        worst_pick < 2.0,
+        "a part was taken {worst_pick:.2} mm off its centre"
+    );
+    // The program learns of a carton when the app reads the PLC (every 20 ms) and only
+    // then reads the encoder: the carton has run on by up to two or three reads by then.
+    // The app cannot yet take the belt's position at the moment the sensor switched.
+    let late = 3.0 * 0.020 * CARTONS_SPEED;
+    assert!(
+        worst_place < late + 1.0,
+        "a part was put {worst_place:.2} mm off its place"
+    );
+    // The PLC was told: what each robot packed, and how many cartons came.
+    let packed = [bank.holding(0), bank.holding(1)];
+    println!("PLC: packed {packed:?}, cartons {}", bank.holding(2));
+    assert_eq!(packed[0] + packed[1], goods as u16);
+    assert!(
+        packed[0] > 0 && packed[1] > 0,
+        "both robots packed: {packed:?}"
+    );
+    assert!(bank.holding(2) >= (goods / 2) as u16);
+    drop(server);
     engine.shutdown().await;
 }

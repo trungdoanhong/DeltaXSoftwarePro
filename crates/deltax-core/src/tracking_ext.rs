@@ -1012,6 +1012,11 @@ impl VisionExtension {
             }
             "updatetracking" => {
                 let source = self.tracking_source(args.first())?;
+                // Turns the encoder on: a program that fills a list from a sensor calls it
+                // once first, so that its first addObject does not wait for the encoder.
+                if let Source::Job { id, .. } = &source {
+                    self.belt_of(id, program).await?;
+                }
                 self.with_table(program, &source, |_, _, _, _, _| VarValue::Null)
             }
             "claimobject" => self.claim(program, robot, args),
@@ -1019,7 +1024,16 @@ impl VisionExtension {
                 self.settle(program, name, args)
             }
             "objectsinarea" | "getobjectinarea" => self.in_area(program, robot, name, args),
-            "addobject" => self.add(program, args),
+            "addobject" => {
+                // A list of a job with no camera (filled by a sensor's program) has had no
+                // picture to turn its encoder on: turn it on before the part is placed.
+                if let Some(list) = text(args.first()) {
+                    if let Source::Job { id, .. } = self.list_source(&list) {
+                        self.belt_of(&id, program).await?;
+                    }
+                }
+                self.add(program, args)
+            }
             "clearobjects" => self.clear(program, args),
             "deletefirstobject" | "deleteobject" => {
                 let index = match name {
