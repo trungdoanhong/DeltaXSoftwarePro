@@ -211,6 +211,8 @@ interface Stage {
   travel: Map<string, number>;
   standKey: string;
   danger: THREE.Color;
+  /** Conveyors are drawn: they are the floor, and the grid under the reach is hidden. */
+  conveyorFloor: boolean;
 }
 
 /** The theme's colours for the cell. */
@@ -372,6 +374,7 @@ export default function Robot3DView(props: Robot3DProps) {
       travel: new Map(),
       standKey: "",
       danger: new THREE.Color("#dc2626"),
+      conveyorFloor: false,
     };
     stage.current = s;
 
@@ -601,6 +604,8 @@ export default function Robot3DView(props: Robot3DProps) {
       grid.rotation.x = Math.PI / 2;
       grid.position.z = ws.zMin;
       grid.userData.floor = true;
+      // With the cell's conveyors drawn, the belts are the floor: a grid would hang in the air.
+      grid.visible = !s.conveyorFloor;
       const gridMaterial = grid.material as THREE.LineBasicMaterial;
       gridMaterial.transparent = true;
       gridMaterial.opacity = Math.min(1, line.alpha * (dark ? 2.4 : 2));
@@ -683,6 +688,7 @@ export default function Robot3DView(props: Robot3DProps) {
       s.danger = colours.danger;
       s.riders.setFloor(floor);
       const belts = fitBelts(cell.belts);
+      s.conveyorFloor = belts.length > 0;
       for (const belt of belts) s.equipment.add(buildConveyor(belt, floor, cell.conveyors?.[belt.job] ?? null));
       s.riders.setBelts(belts);
       // A camera over a robot's working area hangs above the robots' arms, at the stands' top.
@@ -710,8 +716,10 @@ export default function Robot3DView(props: Robot3DProps) {
     }
     else {
       s.floor = null;
+      s.conveyorFloor = false;
       s.riders.clear();
     }
+    for (const c of s.helpers.children) if (c.userData.floor) c.visible = !s.conveyorFloor;
     s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
     s.wake();
   }, [cell, ws, geometry, theme, status, revision]);

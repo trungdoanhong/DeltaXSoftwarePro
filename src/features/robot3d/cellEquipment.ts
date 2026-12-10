@@ -31,6 +31,8 @@ export const SIZES = {
   beam: 60,
   /** A stand leaves this much room around the robot. */
   standRoom: 40,
+  /** The cross beams a robot hangs from: this far either side of its axis. */
+  mount: 90,
 } as const;
 
 const STEEL = 0x9ca3ab;
@@ -283,6 +285,8 @@ export function buildStand(room: number, top: number, ground: number, colour: TH
   for (const side of [-1, 1]) {
     group.add(block(2 * half + b, b, b, material, 0, side * half, top + b / 2));
     group.add(block(b, 2 * half + b, b, material, side * half, 0, top + b / 2));
+    // The two cross beams the robot's plate is bolted under.
+    group.add(block(2 * half, b, b, material, 0, side * SIZES.mount, top + b / 2));
   }
   return group;
 }

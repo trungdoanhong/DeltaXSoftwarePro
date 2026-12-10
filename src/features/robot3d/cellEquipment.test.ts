@@ -229,3 +229,12 @@ describe("the cell's machines, side by side", () => {
     expect(high.max.z).toBeGreaterThan(120);
   });
 });
+
+describe("a robot's stand", () => {
+  it("has two cross beams the robot hangs from, inside its ring", () => {
+    const stand = buildStand(300, 100, -1500);
+    const beams = stand.children.filter((c) => Math.abs(c.position.y) === SIZES.mount);
+    expect(beams).toHaveLength(2);
+    for (const beam of beams) expect(beam.position.z).toBeCloseTo(100 + SIZES.beam / 2, 6);
+  });
+});
