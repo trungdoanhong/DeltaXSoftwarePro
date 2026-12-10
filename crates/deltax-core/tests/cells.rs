@@ -3225,6 +3225,70 @@ ENDWHILE
     // Good parts and rejects come every 0.7 s: 12 good and 4 rejects, more than one robot
     // can take.
     let pattern = [0usize, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0];
+    // With CELL_TRACE=<file>, the run is written down every 50 ms (for a replay to watch).
+    let trace = std::env::var("CELL_TRACE").ok().map(|path| {
+        let (world, stands, bank, done) =
+            (world.clone(), stands.to_vec(), bank.clone(), done.clone());
+        let travel = cartons_travel.clone();
+        tokio::spawn(async move {
+            let start = Instant::now();
+            let mut frames = Vec::new();
+            // For a part put down: how far the cartons' belt had run when it was.
+            let mut put_at: Vec<Option<f64>> = Vec::new();
+            while !done.load(Ordering::Relaxed) {
+                let (t1, t2) = ((world.travel)(), travel());
+                let parts: Vec<serde_json::Value> = world
+                    .parts
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .map(|(n, part)| {
+                        if put_at.len() <= n {
+                            put_at.push(None);
+                        }
+                        if part.placed.is_some() && put_at[n].is_none() {
+                            put_at[n] = Some(t2);
+                        }
+                        let at = match (part.placed, put_at[n]) {
+                            (Some(p), Some(then)) => [p[0] + t2 - then, p[1]],
+                            _ => world.position(part, t1),
+                        };
+                        serde_json::json!({
+                            "k": part.kind, "x": at[0], "y": at[1], "a": part.angle,
+                            "held": part.held_by, "in": part.placed.is_some(),
+                        })
+                    })
+                    .collect();
+                let robots: Vec<serde_json::Value> = stands
+                    .iter()
+                    .map(|stand| {
+                        let (tool, on) = stand.tool();
+                        serde_json::json!([tool[0], tool[1], tool[2], on])
+                    })
+                    .collect();
+                frames.push(serde_json::json!({
+                    "t": (Instant::now() - start).as_secs_f64(), "belt1": t1, "belt2": t2,
+                    "robots": robots, "parts": parts, "sensor": (0..CARTONS).any(|k| {
+                        let front = carton_middle(k, t2) + CARTON_LENGTH / 2.0;
+                        (front - CARTON_LENGTH..=front).contains(&SENSOR_X)
+                    }),
+                    "packed": [bank.holding(0), bank.holding(1)], "cartons": bank.holding(2),
+                }));
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let trace = serde_json::json!({
+                "partsY": PARTS_Y, "cartonsY": CARTONS_Y, "partsSpeed": PARTS_SPEED,
+                "cartonsSpeed": CARTONS_SPEED, "cartonLength": CARTON_LENGTH,
+                "cartonGap": CARTON_GAP, "places": CARTON_PLACES, "sensorX": SENSOR_X,
+                "firstCarton": FIRST_CARTON, "cartonCount": CARTONS,
+                "robots": stands.iter().map(|s| s.origin).collect::<Vec<_>>(), "reach": 220.0,
+                "camera": { "x": -450.0, "y": PARTS_Y, "w": 300.0, "h": 225.0 },
+                "frames": frames,
+            });
+            std::fs::write(&path, trace.to_string()).expect("trace written");
+        })
+    });
     let feeder = {
         let world = world.clone();
         tokio::spawn(async move {
@@ -3272,6 +3336,9 @@ ENDWHILE
     coupled.store(false, Ordering::Relaxed);
     physics.await.unwrap();
     line_side.await.unwrap();
+    if let Some(trace) = trace {
+        trace.await.unwrap();
+    }
     for c in couplings {
         c.await.unwrap();
     }
