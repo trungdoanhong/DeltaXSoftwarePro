@@ -173,9 +173,10 @@ export function buildConveyor(belt: CellBelt, top: number, name: string | null):
   group.add(cleats);
   const label = name ? cellLabel(name, "r3d-machine-label") : null;
   if (label) {
-    // On the side away from the robot, so that two belts' names do not meet.
+    // On the side away from the robot, so that two belts' names do not meet, and a quarter
+    // of the way down, clear of the camera and the sensor at the upstream end.
     const outward = (strip.low + strip.high) / 2 >= 0 ? 1 : -1;
-    label.position.set(-length / 2 + 40, outward * (width / 2 + s.railWidth + 20), top + 10);
+    label.position.set(-length / 4, outward * (width / 2 + s.railWidth + 20), top + 10);
     group.add(label);
   }
   return group;
