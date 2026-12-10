@@ -42,6 +42,7 @@ import { formatCoord, formatPlain } from "../../components/format";
 import { CellLayer, CellNote } from "../../features/cellmap/CellLayer";
 import { cellUi, useCellStore } from "../../features/cellmap/cellStore";
 import { useCellMap, type CellView } from "../../features/cellmap/useCellMap";
+import { useTracked } from "../../features/cellmap/useTracked";
 import { hitsUntil, playbackOf, sampleAt } from "../../features/dryview/model";
 import { useDryView } from "../../features/dryview/store";
 import { DryRunTimeline } from "../../features/dryview/Timeline";
@@ -161,12 +162,33 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const [revision, setRevision] = useState(0);
   const tableZ = device.config.options.tableZ ?? null;
   const boxes = device.config.options.keepOut;
+  // The machines of the cell: what rides the belts, the conveyors' names, a cabinet for every
+  // PLC or I/O module of the project.
+  const tracked = useTracked(id, show3d && showCell);
+  const allDevices = useApp((s) => s.devices);
+  const conveyorNames = useMemo(() => {
+    const names: Record<string, string> = {};
+    for (const [job, device] of Object.entries(cellView?.conveyors ?? {})) names[job] = allDevices[device]?.config.name ?? device;
+    return names;
+  }, [cellView?.conveyors, allDevices]);
+  const cabinetNames = Object.values(allDevices)
+    .filter((d) => d.config.kind === "io")
+    .map((d) => d.config.name)
+    .join("\n");
   const cell3d = useMemo<Cell3D | null>(
     () =>
       show3d && (showCell || editing || playback)
-        ? { tableZ, boxes: boxes ?? [], belts: showCell ? (cellView?.belts ?? []) : [], cameras: showCell ? (cellView?.cameras ?? []) : [] }
+        ? {
+            tableZ,
+            boxes: boxes ?? [],
+            belts: showCell ? (cellView?.belts ?? []) : [],
+            cameras: showCell ? (cellView?.cameras ?? []) : [],
+            colours: cellView?.colours,
+            conveyors: conveyorNames,
+            cabinets: showCell && cabinetNames ? cabinetNames.split("\n") : [],
+          }
         : null,
-    [show3d, showCell, editing, playback, tableZ, boxes, cellView?.belts, cellView?.cameras],
+    [show3d, showCell, editing, playback, tableZ, boxes, cellView?.belts, cellView?.cameras, cellView?.colours, conveyorNames, cabinetNames],
   );
   // The other robots of the cell, where a camera both are calibrated with says they stand. The
   // tables' heights, when both are set, say how much higher one stands than the other.
@@ -188,6 +210,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
           geometry: otherProfile?.geometry ?? null,
           axes: otherProfile ? fittedAxes(otherProfile, other.config.options) : [],
           pos: other.connection === "connected" ? (other.state.robot?.position ?? null) : null,
+          toolOn: other.state.robot?.endEffector?.on === true,
           place: { ...place, z },
         },
       ];
@@ -728,6 +751,8 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             revision={revision}
             below={<DryRunTimeline device={id} />}
             others={others}
+            tracked={tracked}
+            toolOn={robot?.endEffector?.on === true}
           />
         </Suspense>
       ) : null}

@@ -23,6 +23,8 @@ import type {
   ShapeModel,
   TeachBox,
   TeachProposal,
+  TrackedList,
+  TrackedObject,
   Unclear,
   VisionJob,
   VisionPart,
@@ -30,6 +32,7 @@ import type {
 } from "../types";
 import { db, delay, fail, now, type VisionApi } from "./state";
 import { defaultBin, formatFits, formatNeeds, isDepthCamera, knownChars, suggestFormat, topPart } from "../../panels/vision/model";
+import { affineBetween, placed, placementsOf, type Placement } from "../../features/cellmap/model";
 import { applyMatrix, boardCalibration, solved } from "./vision/calib";
 import {
   angleOnScreen,
@@ -784,6 +787,58 @@ function tool(): [number, number] | null {
     if (device.config.kind === "robot" && position) return [position.x, position.y];
   }
   return null;
+}
+
+/**
+ * What the mock's tracking would hold: the practice belt's parts for a belt job with a
+ * camera, and the places of a camera-less belt job's list (put there with setVar) carried on
+ * since. Every row in `robot`'s coordinates.
+ */
+function trackedLists(robot: string | null, at: number): TrackedList[] {
+  const { setups, jobs } = store();
+  const robots = [...db.devices.values()].filter((d) => d.config.kind === "robot").map((d) => d.config.id);
+  const first = robots[0] ?? null;
+  const out: TrackedList[] = [];
+  for (const job of jobs) {
+    if (!job.belt) continue;
+    const speed = Math.hypot(...job.belt.velocity);
+    if (!(speed > 0)) continue;
+    let move: Placement | null = null;
+    if (job.camera) {
+      const own = setups.filter((s) => s.camera === job.camera);
+      const mine = robot ? own.find((s) => s.calibration.robot === robot) : undefined;
+      if (mine && own[0] && mine !== own[0]) move = affineBetween(own[0].calibration, mine.calibration);
+    } else if (robot && first && robot !== first) {
+      move = placementsOf(setups, robots, robot)[first] ?? null;
+    }
+    const to = (x: number, y: number): [number, number] => (move ? placed(move, [x, y]) : [x, y]);
+    const turn = move?.turn ?? 0;
+    const way = [job.belt.velocity[0] / speed, job.belt.velocity[1] / speed] as [number, number];
+    const [dx, dy] = move ? [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)] : [1, 0];
+    const turned = (v: [number, number]): [number, number] => [v[0] * dx - v[1] * dy, v[0] * dy + v[1] * dx];
+    const objects: TrackedObject[] = [];
+    if (job.camera === SIM_BELT_CAMERA) {
+      beltItems(beltTime(at)).forEach((item, n) => {
+        const [x, y] = to(item.x, item.y);
+        const [width, length] = item.shape.kind === "disc" ? [item.shape.diameter, item.shape.diameter] : [item.shape.width, item.shape.length];
+        const kind = job.parts.findIndex((p) => p.name === item.name);
+        objects.push({ uid: n + 1, kind: kind < 0 ? 0 : job.parts[kind].id, label: item.name, x, y, z: 0, width, length, angle: item.angle + turn, state: "CONFIRMED", owner: null });
+      });
+    } else if (!job.camera) {
+      const entry = db.vars.get(job.output.list);
+      const rows = entry?.value.type === "map" ? entry.value.value : {};
+      const ride = (speed * (at - (entry?.updatedAt ?? at))) / 1000;
+      for (const [key, row] of Object.entries(rows)) {
+        if (!/^\d+$/.test(key) || row.type !== "map") continue;
+        const value = (name: string) => (row.value[name]?.type === "number" ? (row.value[name].value as number) : 0);
+        const [x, y] = to(value("X") + way[0] * ride, value("Y") + way[1] * ride);
+        // The mock fills the places the belt carried past the middle of the cell.
+        objects.push({ uid: 1000 + Number(key), kind: 0, label: "", x, y, z: value("Z"), width: value("W"), length: value("L"), angle: turn, state: x > 0 ? "PICKED" : "CONFIRMED", owner: null });
+      }
+    } else continue;
+    out.push({ job: job.name, list: job.output.list, camera: Boolean(job.camera), direction: turned(way), velocity: turned([job.belt.velocity[0], job.belt.velocity[1]]), objects });
+  }
+  return out;
 }
 
 /** The pictures a mock folder camera holds, and the place of the one each folder shows. */
@@ -1619,6 +1674,10 @@ export const visionMock: VisionApi = {
     };
   },
   visionBeltPosition: async (name) => beltRun(jobOf(name), now()),
+  trackedObjects: async (robot) => {
+    await delay(5);
+    return trackedLists(robot ?? null, now());
+  },
   visionTeach: async (name, sample) => {
     await delay(30);
     if (jobOf(name).bin) fail("invalidArgument", "The parts of this job are in a bin: give the size of a part's top in step Parts instead of drawing a sample.");

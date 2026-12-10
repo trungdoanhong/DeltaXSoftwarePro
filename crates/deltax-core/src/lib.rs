@@ -2090,6 +2090,12 @@ impl Engine {
         Ok(ride.and_then(|ride| self.scripts.run_at(&ride, tokio::time::Instant::now())))
     }
 
+    /// What every belt and list of the tracking carries now, in `robot`'s coordinates (the
+    /// tables' own without one), for drawing the cell. Reads only.
+    pub fn tracked_objects(&self, robot: Option<&str>) -> Vec<TrackedList> {
+        self.scripts.tracked(robot)
+    }
+
     /// What the sample inside the box would be as a part of the job. Saves nothing.
     pub async fn vision_teach(&self, job: &str, sample: TeachBox) -> Result<TeachProposal> {
         let (vision, job, tool) = (

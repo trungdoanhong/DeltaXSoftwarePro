@@ -1817,6 +1817,42 @@ export interface Detection {
 }
 
 /** The belt velocity measured with the camera: parts followed over pictures in a row. */
+/** What one tracking table holds now, for drawing the cell: parts a camera saw on a belt, or
+ * places a program put on a list (cartons a sensor saw). Read-only. */
+export interface TrackedList {
+  /** The vision job's name; null for a list a program made by hand (addObject). */
+  job: string | null;
+  list: string;
+  /** The job looks with a camera: its rows are parts. Without one they are places. */
+  camera: boolean;
+  /** Which way the belt carries them, a unit vector in the robot's coordinates; zero when they lie still. */
+  direction: [number, number];
+  /** How fast the belt runs now, along robot X and Y, mm/s. */
+  velocity: [number, number];
+  /** Every row still in the table, picked ones too, oldest first. */
+  objects: TrackedObject[];
+}
+
+/** One row of a tracking table, where it is now in the robot's coordinates. */
+export interface TrackedObject {
+  uid: number;
+  /** The job's part number (Type in programs). */
+  kind: number;
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  /** Sides, mm; 0 when not known. */
+  width: number;
+  length: number;
+  /** Direction of the long side, degrees counter-clockwise in robot coordinates. */
+  angle: number;
+  /** TENTATIVE, CONFIRMED, LOST, CLAIMED or PICKED (a place: filled). */
+  state: string;
+  /** Who holds it now (the owner of claimObject). */
+  owner: string | null;
+}
+
 export interface BeltMeasurement {
   /** Along robot X and Y, mm/s. */
   velocity: [number, number];

@@ -266,6 +266,11 @@ impl Table {
         };
     }
 
+    /// Every part in the table, picked and hidden ones too, oldest first.
+    pub fn all(&self) -> impl Iterator<Item = &Track> {
+        self.tracks.iter()
+    }
+
     /// The parts programs see, oldest first.
     pub fn visible(&self) -> impl Iterator<Item = &Track> {
         self.tracks.iter().filter(|t| !t.hidden)

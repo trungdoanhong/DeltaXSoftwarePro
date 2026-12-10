@@ -1,0 +1,541 @@
+// The machines of the cell in 3D, around the robots: the conveyors (frame, belt, end
+// rollers, cleats that run with the belt), the parts and cartons the tracking holds riding on
+// them, a part in a gripper, the cameras' bodies, the sensor that sees cartons, the PLC
+// cabinets and the stands the robots hang from. Builders, and a keeper of what rides the
+// belts; they make three.js objects in the robot's millimetres (Z up) and know nothing of
+// React. Display only: nothing here sends anything to a device.
+// OWNER: ui-robot3d.
+import * as THREE from "three";
+import type { TrackedList, TrackedObject } from "../../api/types";
+import type { CellBelt, CellCamera, Xy } from "../cellmap/model";
+import { cellLabel } from "./cellScene";
+
+/** Sizes of what the app does not know and draws as a usual cell has it, mm. */
+export const SIZES = {
+  /** From the top of a belt down to the floor of the hall. */
+  ground: 760,
+  beltThickness: 6,
+  railWidth: 18,
+  railHeight: 14,
+  bodyDepth: 90,
+  rollerRadius: 26,
+  leg: 36,
+  legGap: 900,
+  cleatGap: 120,
+  /** A part a camera saw: how high it is drawn. */
+  part: 10,
+  /** A carton around a place: walls this high, this much bigger than the place. */
+  cartonWall: 45,
+  cartonMargin: 14,
+  /** A stand's posts and beams. */
+  beam: 60,
+  /** A stand leaves this much room around the robot. */
+  standRoom: 40,
+} as const;
+
+const STEEL = 0x9ca3ab;
+const ALUMINIUM = 0xc3c8ce;
+const BELT = 0x2f3337;
+const CLEAT = 0x4a5056;
+const CARTON = 0xc49a6c;
+const CABINET = 0xd5d9de;
+
+/** Where a strip lies: along and across its way, from its corners. */
+export function stripOf(direction: Xy, band: readonly Xy[]): { u: Xy; v: Xy; from: number; to: number; low: number; high: number } | null {
+  const length = Math.hypot(direction[0], direction[1]);
+  if (!(length > 1e-9) || band.length < 3) return null;
+  const u: Xy = [direction[0] / length, direction[1] / length];
+  const v: Xy = [-u[1], u[0]];
+  const along = band.map((p) => p[0] * u[0] + p[1] * u[1]);
+  const across = band.map((p) => p[0] * v[0] + p[1] * v[1]);
+  return { u, v, from: Math.min(...along), to: Math.max(...along), low: Math.min(...across), high: Math.max(...across) };
+}
+
+function metal(colour: number, roughness = 0.45): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color: colour, metalness: 0.55, roughness });
+}
+
+function matte(colour: number | THREE.Color, roughness = 0.75): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color: colour, metalness: 0.05, roughness });
+}
+
+function block(width: number, depth: number, height: number, material: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, depth, height), material);
+  mesh.position.set(x, y, z);
+  return mesh;
+}
+
+/**
+ * A conveyor under a belt's strip: its belt on top (its top at `top`, where parts lie), the
+ * rails along both sides, the frame below, a roller at each end and legs down to the floor.
+ * The cleats on the belt run with `runConveyor`.
+ */
+export function buildConveyor(belt: CellBelt, top: number, name: string | null): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `conveyor:${belt.job}`;
+  group.userData = { cell: "conveyor", job: belt.job };
+  const strip = stripOf(belt.direction, belt.band);
+  if (!strip) return group;
+  const length = strip.to - strip.from;
+  const width = strip.high - strip.low;
+  const middle: Xy = [
+    ((strip.from + strip.to) / 2) * strip.u[0] + ((strip.low + strip.high) / 2) * strip.v[0],
+    ((strip.from + strip.to) / 2) * strip.u[1] + ((strip.low + strip.high) / 2) * strip.v[1],
+  ];
+  group.position.set(middle[0], middle[1], 0);
+  group.rotation.z = Math.atan2(strip.u[1], strip.u[0]);
+  // In the group: X along the belt, Y across it.
+  const s = SIZES;
+  const beltMaterial = matte(BELT, 0.85);
+  const body = top - s.beltThickness - s.bodyDepth / 2;
+  group.add(block(length, width, s.beltThickness, beltMaterial, 0, 0, top - 0.6 - s.beltThickness / 2));
+  const frame = metal(ALUMINIUM);
+  for (const side of [-1, 1]) {
+    group.add(block(length, s.railWidth, s.bodyDepth + s.railHeight, frame, 0, side * (width / 2 + s.railWidth / 2), top + s.railHeight - (s.bodyDepth + s.railHeight) / 2));
+  }
+  group.add(block(length, width, s.bodyDepth - s.beltThickness, metal(STEEL, 0.6), 0, 0, body - s.beltThickness / 2));
+  const roller = new THREE.CylinderGeometry(s.rollerRadius, s.rollerRadius, width + 2 * s.railWidth, 24);
+  for (const end of [-1, 1]) {
+    const drum = new THREE.Mesh(roller, frame);
+    drum.position.set(end * length / 2, 0, top - s.rollerRadius);
+    group.add(drum);
+  }
+  const legs = Math.max(2, Math.ceil(length / s.legGap) + 1);
+  const legHeight = s.ground - s.bodyDepth;
+  for (let i = 0; i < legs; i++) {
+    const x = -length / 2 + s.leg + ((length - 2 * s.leg) * i) / (legs - 1);
+    for (const side of [-1, 1]) {
+      group.add(block(s.leg, s.leg, legHeight, frame, x, side * (width / 2 + s.railWidth / 2), top - s.bodyDepth - legHeight / 2));
+    }
+  }
+  // The cleats: thin strips across the belt, moved along by `runConveyor`.
+  const cleats = new THREE.Group();
+  cleats.userData = { cell: "cleats", length };
+  const cleat = new THREE.BoxGeometry(5, Math.max(4, width - 8), 1.2);
+  const cleatMaterial = matte(CLEAT, 0.7);
+  for (let x = -length / 2; x <= length / 2 - s.cleatGap; x += s.cleatGap) {
+    const strip = new THREE.Mesh(cleat, cleatMaterial);
+    strip.position.set(x, 0, top);
+    cleats.add(strip);
+  }
+  group.add(cleats);
+  const label = name ? cellLabel(name, "r3d-machine-label") : null;
+  if (label) {
+    label.position.set(-length / 2 + 40, -(width / 2 + s.railWidth + 20), top + 10);
+    group.add(label);
+  }
+  return group;
+}
+
+/** Move a conveyor's cleats as the belt has run `travel` mm. */
+export function runConveyor(conveyor: THREE.Object3D, travel: number): void {
+  const cleats = conveyor.children.find((c) => c.userData.cell === "cleats");
+  if (!cleats || !Number.isFinite(travel)) return;
+  const gap = SIZES.cleatGap;
+  cleats.position.x = ((travel % gap) + gap) % gap;
+}
+
+/**
+ * A camera over its picture: its body and lens at the height a usual lens would see the
+ * picture from, held by an arm and a post beside it, and thin lines down to the picture's
+ * corners.
+ */
+export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE.Color): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `cameraBody:${camera.camera}`;
+  group.userData = { cell: "cameraBody" };
+  if (camera.outline.length < 3) return group;
+  const xs = camera.outline.map((p) => p[0]);
+  const ys = camera.outline.map((p) => p[1]);
+  const centre: Xy = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  const diagonal = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  // About a 60° lens: the picture's diagonal is seen from a little under its own length.
+  const height = Math.min(1200, Math.max(250, diagonal * 0.9));
+  const lensZ = floor + height;
+  const body = matte(0x3a3f45, 0.5);
+  group.add(block(70, 56, 60, body, centre[0], centre[1], lensZ + 22 + 30));
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(17, 19, 26, 24), matte(0x16181b, 0.35));
+  lens.rotation.x = Math.PI / 2;
+  lens.position.set(centre[0], centre[1], lensZ + 11);
+  group.add(lens);
+  // The arm runs to the side the picture is narrower along, out of the robots' way.
+  const wide = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
+  const side: Xy = wide ? [0, 1] : [1, 0];
+  const reach = (wide ? Math.max(...ys) - Math.min(...ys) : Math.max(...xs) - Math.min(...xs)) / 2 + 160;
+  const steel = metal(STEEL);
+  const armZ = lensZ + 82 + 15;
+  const arm = block(wide ? 30 : reach, wide ? reach : 30, 30, steel, centre[0] + (side[0] * reach) / 2, centre[1] + (side[1] * reach) / 2, armZ);
+  group.add(arm);
+  const postHeight = armZ + 15 - (floor - SIZES.ground);
+  group.add(block(40, 40, postHeight, steel, centre[0] + side[0] * reach, centre[1] + side[1] * reach, floor - SIZES.ground + postHeight / 2));
+  const corners = camera.outline.flatMap((p) => [new THREE.Vector3(centre[0], centre[1], lensZ - 2), new THREE.Vector3(p[0], p[1], floor + 1)]);
+  const view = new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints(corners),
+    new THREE.LineBasicMaterial({ color: colour.clone(), transparent: true, opacity: 0.35 }),
+  );
+  group.add(view);
+  return group;
+}
+
+/** A PLC's cabinet standing on the floor at `at`, with its name. */
+export function buildCabinet(name: string, at: Xy, floor: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `cabinet:${name}`;
+  group.userData = { cell: "cabinet" };
+  const [w, d, h] = [400, 260, 700];
+  const ground = floor - SIZES.ground;
+  group.add(block(w, d, h, metal(CABINET, 0.5), at[0], at[1], ground + h / 2));
+  const seam = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(w - 30, 2, h - 40)),
+    new THREE.LineBasicMaterial({ color: 0x8a9099 }),
+  );
+  seam.position.set(at[0], at[1] - d / 2 - 1, ground + h / 2);
+  group.add(seam);
+  const lamps = [0x22c55e, 0xf59e0b];
+  lamps.forEach((colour, i) => {
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 6, 16), new THREE.MeshBasicMaterial({ color: colour }));
+    lamp.rotation.x = Math.PI / 2;
+    lamp.position.set(at[0] - 60 + i * 40, at[1] - d / 2 - 3, ground + h - 70);
+    group.add(lamp);
+  });
+  const label = cellLabel(name, "r3d-machine-label");
+  if (label) {
+    label.position.set(at[0], at[1], ground + h + 20);
+    group.add(label);
+  }
+  return group;
+}
+
+/**
+ * The stand a robot hangs from: four posts from the floor and a ring of beams around its
+ * base. In the robot's own frame: `room` is how far out its widest part reaches from its
+ * axis, `top` the height of its base, `ground` the floor's.
+ */
+export function buildStand(room: number, top: number, ground: number, colour: THREE.Color | number = STEEL): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "stand";
+  group.userData = { cell: "stand" };
+  const b = SIZES.beam;
+  const half = room + SIZES.standRoom + b / 2;
+  const material = metal(typeof colour === "number" ? colour : colour.getHex(), 0.5);
+  const height = top + b - ground;
+  for (const [x, y] of [
+    [-half, -half],
+    [half, -half],
+    [half, half],
+    [-half, half],
+  ]) {
+    group.add(block(b, b, height, material, x, y, ground + height / 2));
+  }
+  for (const side of [-1, 1]) {
+    group.add(block(2 * half + b, b, b, material, 0, side * half, top + b / 2));
+    group.add(block(b, 2 * half + b, b, material, side * half, 0, top + b / 2));
+  }
+  return group;
+}
+
+/** How far apart two robots stand, and how far apart their stands need them. */
+export function standsApart(a: { x: number; y: number; room: number }, b: { x: number; y: number; room: number }): { gap: number; need: number } {
+  const room = SIZES.standRoom + SIZES.beam;
+  return { gap: Math.hypot(a.x - b.x, a.y - b.y), need: a.room + b.room + 2 * room };
+}
+
+/** How far a robot reaches out from its axis in XY: its widest part, resting. */
+export function roomOf(robot: THREE.Object3D): number {
+  const box = new THREE.Box3().setFromObject(robot);
+  if (box.isEmpty()) return 0;
+  return Math.max(Math.abs(box.min.x), Math.abs(box.max.x), Math.abs(box.min.y), Math.abs(box.max.y));
+}
+
+/** A tool of the cell, in the viewed robot's coordinates: where it is and whether it grips. */
+export interface CellTool {
+  x: number;
+  y: number;
+  z: number;
+  on: boolean;
+}
+
+interface Look {
+  colour: string;
+  shape: "disc" | "bar";
+  width: number;
+  length: number;
+}
+
+/** A part taken by a tool this close (mm, XY) to it is the one it holds. */
+const GRIP_MM = 40;
+/** A part let go this close (mm, XY) to a place goes into it. */
+const DROP_MM = 70;
+
+/** The look of a part from its row. */
+function lookOf(o: TrackedObject, colour: string): Look {
+  const [w, l] = [o.width > 0 ? o.width : 24, o.length > 0 ? o.length : 24];
+  return { colour, shape: Math.abs(w - l) < 0.15 * Math.max(w, l) ? "disc" : "bar", width: Math.min(w, l), length: Math.max(w, l) };
+}
+
+function partMesh(look: Look): THREE.Mesh {
+  const material = matte(new THREE.Color(look.colour), 0.55);
+  const geometry =
+    look.shape === "disc"
+      ? new THREE.CylinderGeometry(look.length / 2, look.length / 2, SIZES.part, 28).rotateX(Math.PI / 2)
+      : new THREE.BoxGeometry(look.length, look.width, SIZES.part);
+  return new THREE.Mesh(geometry, material);
+}
+
+/** An open carton around a place, its inside empty or with a part in it. */
+function cartonMesh(o: TrackedObject): THREE.Group {
+  const group = new THREE.Group();
+  const side = Math.max(o.width, o.length, 30) + 2 * SIZES.cartonMargin;
+  const wall = 3;
+  const h = SIZES.cartonWall;
+  const material = matte(CARTON, 0.9);
+  group.add(block(side, side, wall, material, 0, 0, wall / 2));
+  for (const s of [-1, 1]) {
+    group.add(block(side, wall, h, material, 0, (s * (side - wall)) / 2, h / 2));
+    group.add(block(wall, side, h, material, (s * (side - wall)) / 2, 0, h / 2));
+  }
+  return group;
+}
+
+/**
+ * What rides the belts, kept between the tracking's answers: every part and carton of the
+ * tracked lists, carried on with the belt's speed between answers, a part in each tool that
+ * grips, and the parts put into cartons. A sensor stands where a list without a camera gets
+ * its new places.
+ */
+export class Riders {
+  readonly group = new THREE.Group();
+  private lists: TrackedList[] = [];
+  private at = 0;
+  private fed = false;
+  private things = new Map<string, THREE.Object3D>();
+  private held = new Map<string, { key: string; look: Look; mesh: THREE.Mesh }>();
+  private filled = new Map<string, Look>();
+  private grips = new Map<string, boolean>();
+  private firstSeen = new Map<string, Xy>();
+  private sensors = new Map<string, { group: THREE.Group; beam: THREE.Mesh; until: number }>();
+  private known = new Set<string>();
+  private floor: number;
+  private colourOf: (list: TrackedList, o: TrackedObject) => string;
+
+  constructor(floor: number, colourOf: (list: TrackedList, o: TrackedObject) => string) {
+    this.floor = floor;
+    this.colourOf = colourOf;
+    this.group.name = "riders";
+  }
+
+  setFloor(floor: number) {
+    if (floor === this.floor) return;
+    this.floor = floor;
+    this.clear();
+  }
+
+  setColours(colourOf: (list: TrackedList, o: TrackedObject) => string) {
+    this.colourOf = colourOf;
+  }
+
+  /** A new answer of the tracking, got at `at` (ms, performance clock). */
+  feed(lists: readonly TrackedList[], at: number) {
+    // The first answer only says what is there already: no place comes in then.
+    const watching = this.fed;
+    this.fed = true;
+    this.lists = [...lists];
+    this.at = at;
+    const wanted = new Set<string>();
+    for (const list of lists) {
+      for (const o of list.objects) {
+        const key = `${list.list}:${o.uid}`;
+        wanted.add(key);
+        const fresh = !this.known.has(key);
+        this.known.add(key);
+        if (list.camera || !fresh || !watching) continue;
+        this.firstSeen.set(key, [o.x, o.y]);
+        this.placeSensor(list, o, at);
+      }
+    }
+    for (const [key, thing] of this.things) {
+      if (wanted.has(key)) continue;
+      this.drop(thing);
+      this.things.delete(key);
+    }
+    for (const key of [...this.firstSeen.keys()]) if (!wanted.has(key)) this.firstSeen.delete(key);
+  }
+
+  /** Bring everything to `now` (ms, performance clock); `tools` by robot. True while busy. */
+  tick(now: number, tools: ReadonlyMap<string, CellTool>): boolean {
+    const dt = Math.max(0, Math.min(2000, now - this.at)) / 1000;
+    let busy = false;
+    for (const [robot, tool] of tools) {
+      const was = this.grips.get(robot) ?? false;
+      if (tool.on && !was) this.grip(robot, tool, dt);
+      if (!tool.on && was) this.letGo(robot, tool, dt);
+      this.grips.set(robot, tool.on);
+      const held = this.held.get(robot);
+      if (held) held.mesh.position.set(tool.x, tool.y, tool.z - SIZES.part / 2);
+    }
+    for (const robot of [...this.held.keys()]) if (!tools.has(robot)) this.dropHeld(robot);
+    const heldKeys = new Set([...this.held.values()].map((h) => h.key));
+    for (const list of this.lists) {
+      const moving = list.velocity[0] !== 0 || list.velocity[1] !== 0;
+      if (moving) busy = true;
+      for (const o of list.objects) {
+        const key = `${list.list}:${o.uid}`;
+        const picked = o.state === "PICKED";
+        const gone = list.camera && (picked || heldKeys.has(key));
+        let thing = this.things.get(key);
+        if (gone) {
+          if (thing) thing.visible = false;
+          continue;
+        }
+        if (!thing) {
+          thing = list.camera ? partMesh(lookOf(o, this.colourOf(list, o))) : cartonMesh(o);
+          thing.userData = { cell: list.camera ? "part" : "carton", key };
+          this.things.set(key, thing);
+          this.group.add(thing);
+        }
+        thing.visible = true;
+        const x = o.x + list.velocity[0] * dt;
+        const y = o.y + list.velocity[1] * dt;
+        thing.position.set(x, y, this.floor + (list.camera ? SIZES.part / 2 : 0));
+        thing.rotation.z = THREE.MathUtils.degToRad(o.angle);
+        if (!list.camera) this.fill(thing, key, picked);
+      }
+    }
+    for (const sensor of this.sensors.values()) {
+      const lit = now < sensor.until;
+      (sensor.beam.material as THREE.MeshBasicMaterial).opacity = lit ? 0.9 : 0.25;
+      if (lit) busy = true;
+    }
+    return busy;
+  }
+
+  /** The tool came on: it holds the part of a camera list nearest it, if one is that near. */
+  private grip(robot: string, tool: CellTool, dt: number) {
+    let best: { key: string; look: Look; d: number } | null = null;
+    for (const list of this.lists) {
+      if (!list.camera) continue;
+      for (const o of list.objects) {
+        if (o.state === "PICKED") continue;
+        const d = Math.hypot(o.x + list.velocity[0] * dt - tool.x, o.y + list.velocity[1] * dt - tool.y);
+        if (d < GRIP_MM && (!best || d < best.d)) best = { key: `${list.list}:${o.uid}`, look: lookOf(o, this.colourOf(list, o)), d };
+      }
+    }
+    if (!best) return;
+    const mesh = partMesh(best.look);
+    mesh.userData = { cell: "held", robot };
+    this.group.add(mesh);
+    this.held.set(robot, { key: best.key, look: best.look, mesh });
+  }
+
+  /** The tool let go: its part goes into the place nearest it, if one is that near. */
+  private letGo(robot: string, tool: CellTool, dt: number) {
+    const held = this.held.get(robot);
+    if (!held) return;
+    let best: { key: string; d: number } | null = null;
+    for (const list of this.lists) {
+      if (list.camera) continue;
+      for (const o of list.objects) {
+        const d = Math.hypot(o.x + list.velocity[0] * dt - tool.x, o.y + list.velocity[1] * dt - tool.y);
+        if (d < DROP_MM && (!best || d < best.d)) best = { key: `${list.list}:${o.uid}`, d };
+      }
+    }
+    if (best) this.filled.set(best.key, held.look);
+    this.dropHeld(robot);
+  }
+
+  private dropHeld(robot: string) {
+    const held = this.held.get(robot);
+    if (!held) return;
+    this.group.remove(held.mesh);
+    held.mesh.geometry.dispose();
+    (held.mesh.material as THREE.Material).dispose();
+    this.held.delete(robot);
+  }
+
+  /** A carton shows the part put into it; a place filled out of sight shows a grey one. */
+  private fill(carton: THREE.Object3D, key: string, picked: boolean) {
+    const look = this.filled.get(key) ?? (picked ? { colour: "#8a8f99", shape: "disc" as const, width: 24, length: 24 } : null);
+    const inside = carton.children.find((c) => c.userData.cell === "content");
+    if (!look) return;
+    if (inside && inside.userData.colour === look.colour) return;
+    if (inside) {
+      carton.remove(inside);
+      this.drop(inside);
+    }
+    const part = partMesh(look);
+    part.userData = { cell: "content", colour: look.colour };
+    part.position.z = 3 + SIZES.part / 2;
+    carton.add(part);
+  }
+
+  /**
+   * The sensor of a list without a camera stands beside the belt where its places come in
+   * (the most upstream one seen coming in), its beam across the belt; it lights up when a
+   * place comes in.
+   */
+  private placeSensor(list: TrackedList, o: TrackedObject, at: number) {
+    const way = list.direction;
+    if (way[0] === 0 && way[1] === 0) return;
+    const v: Xy = [-way[1], way[0]];
+    const firsts = [...this.firstSeen.entries()].filter(([k]) => k.startsWith(`${list.list}:`)).map(([, p]) => p);
+    const along = Math.min(...firsts.map((p) => p[0] * way[0] + p[1] * way[1]));
+    const acrossAll = firsts.map((p) => p[0] * v[0] + p[1] * v[1]);
+    const half = Math.max(o.width, o.length, 30) / 2 + SIZES.cartonMargin;
+    const near = Math.min(...acrossAll) - half - 60;
+    const far = Math.max(...acrossAll) + half + 60;
+    let sensor = this.sensors.get(list.list);
+    if (!sensor) {
+      const group = new THREE.Group();
+      group.userData = { cell: "sensor", list: list.list };
+      group.add(block(30, 30, 110, metal(STEEL), 0, 0, 55 - 40));
+      group.add(block(30, 40, 34, matte(0x1f6feb, 0.4), 0, 0, 50));
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.5, 1.5, 1, 8),
+        new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.25, depthWrite: false }),
+      );
+      beam.userData = { cell: "beam" };
+      group.add(beam);
+      const label = cellLabel(list.job ?? list.list, "r3d-machine-label");
+      if (label) {
+        label.position.set(0, 0, 110);
+        group.add(label);
+      }
+      sensor = { group, beam, until: 0 };
+      this.sensors.set(list.list, sensor);
+      this.group.add(group);
+    }
+    // In the sensor's group: Y runs across the belt, towards the far side.
+    sensor.group.position.set(along * way[0] + near * v[0], along * way[1] + near * v[1], this.floor);
+    sensor.group.rotation.z = Math.atan2(v[1], v[0]) - Math.PI / 2;
+    const length = far - near;
+    sensor.beam.scale.set(1, length, 1);
+    sensor.beam.position.set(0, length / 2, 50);
+    sensor.until = at + 400;
+  }
+
+  /** Forget everything drawn (another floor, or the view closes). */
+  clear() {
+    for (const thing of this.things.values()) this.drop(thing);
+    this.things.clear();
+    for (const robot of [...this.held.keys()]) this.dropHeld(robot);
+    for (const sensor of this.sensors.values()) this.drop(sensor.group);
+    this.sensors.clear();
+    this.filled.clear();
+    this.known.clear();
+    this.firstSeen.clear();
+    this.lists = [];
+    this.fed = false;
+  }
+
+  private drop(thing: THREE.Object3D) {
+    thing.parent?.remove(thing);
+    thing.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(material)) material.forEach((m) => m.dispose());
+      else material?.dispose();
+      if ("element" in node && node.element instanceof HTMLElement) node.element.remove();
+    });
+  }
+}

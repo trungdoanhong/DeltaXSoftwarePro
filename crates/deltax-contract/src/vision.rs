@@ -1434,6 +1434,48 @@ pub struct Detection {
     pub unclear: u32,
 }
 
+/// What one tracking table holds now, for drawing the cell: the parts a camera saw on a
+/// belt, or the places a program put on a list (cartons a sensor saw). Read-only.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedList {
+    /// The vision job's name; `None` for a list a program made by hand (`addObject`).
+    pub job: Option<String>,
+    /// The list's name, as programs read it (`#<list>`).
+    pub list: String,
+    /// The job looks with a camera: its rows are parts. Without one they are places.
+    pub camera: bool,
+    /// Which way the belt carries them, a unit vector in the robot's coordinates; zero when
+    /// they lie still.
+    pub direction: [f64; 2],
+    /// How fast the belt runs now, along robot X and Y, mm/s.
+    pub velocity: [f64; 2],
+    /// Every row still in the table, picked ones too, oldest first.
+    pub objects: Vec<TrackedObject>,
+}
+
+/// One row of a tracking table, where it is now in the robot's coordinates.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedObject {
+    pub uid: u64,
+    /// The job's part number (`Type` in programs).
+    pub kind: u32,
+    pub label: String,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    /// Sides, mm; 0 when not known.
+    pub width: f64,
+    pub length: f64,
+    /// Direction of the long side, degrees counter-clockwise in robot coordinates.
+    pub angle: f64,
+    /// `TENTATIVE`, `CONFIRMED`, `LOST`, `CLAIMED` or `PICKED` (a place: filled).
+    pub state: String,
+    /// Who holds it now (the `owner` of `claimObject`).
+    pub owner: Option<String>,
+}
+
 /// The belt velocity measured with the camera: parts followed over pictures in a row.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]

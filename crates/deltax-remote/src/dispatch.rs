@@ -78,6 +78,7 @@ const READ: &[&str] = &[
     "vision_detectors",
     "vision_frame",
     "vision_belt_position",
+    "tracked_objects",
 ];
 
 /// `device_action` is here for **Home** on the operator screen; the server lets an operator
@@ -236,6 +237,7 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "vision_find_board",
     "vision_measure_belt",
     "vision_belt_position",
+    "tracked_objects",
     "vision_practice_board",
     "vision_find_cameras",
     "vision_set_camera_settings",
@@ -914,6 +916,11 @@ pub(crate) async fn dispatch(
         "vision_belt_position" => {
             let job: String = arg(&mut raw, "job")?;
             let done: Result<Option<f64>> = { engine.vision_belt_position(&job).await };
+            reply(done)
+        }
+        "tracked_objects" => {
+            let robot: Option<String> = arg(&mut raw, "robot")?;
+            let done: Result<Vec<TrackedList>> = { Ok(engine.tracked_objects(robot.as_deref())) };
             reply(done)
         }
         "vision_add_kind_example" => {

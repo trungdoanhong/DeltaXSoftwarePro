@@ -87,3 +87,4 @@
   font-family: var(--font-ui);
   font-size: 11px;
 }
+.r3d-cell-label.r3d-machine-label { color: var(--text-2); font-family: var(--font-ui); font-size: 10px; }

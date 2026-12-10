@@ -49,7 +49,7 @@ export type ProjectKeys =
 export type VisionKeys =
   | "visionState" | "visionDetectors" | "visionAllowDetector" | "visionCreateDetector" | "visionSaveDetectorSample" | "visionRunDetector" | "visionSaveJob" | "visionDeleteJob" | "visionSetCalibration"
   | "visionFrame" | "visionTeach" | "visionLearnCheck" | "visionAddKindExample" | "visionTrainKinds" | "visionPracticeLayout" | "visionDetect" | "visionPractice" | "visionDepthPoint"
-  | "visionFindBoard" | "visionPracticeBoard" | "visionMeasureBelt" | "visionBeltPosition"
+  | "visionFindBoard" | "visionPracticeBoard" | "visionMeasureBelt" | "visionBeltPosition" | "trackedObjects"
   | "visionFindCameras" | "visionSetCameraSettings" | "visionCameraTakeAddress" | "visionStepFolder";
 
 export type OperatorKeys =

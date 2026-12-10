@@ -3414,6 +3414,35 @@ ENDWHILE
         "both robots packed: {packed:?}"
     );
     assert!(bank.holding(2) >= (goods / 2) as u16);
+
+    // What the 3D view draws: the cartons ride on with their filled places, and each robot
+    // sees them in its own coordinates (robot 1 stands 300 mm further along X).
+    let seen = |robot: &str| {
+        engine
+            .tracked_objects(Some(robot))
+            .into_iter()
+            .find(|l| l.list == "Cartons")
+            .expect("the cartons' list")
+    };
+    let (first, second) = (seen(&robots[0]), seen(&robots[1]));
+    assert!(!first.camera && second.camera == first.camera);
+    assert!((first.direction[0] - 1.0).abs() < 1e-3 && first.direction[1].abs() < 1e-3);
+    assert_eq!(first.objects.len(), second.objects.len());
+    let filled = first.objects.iter().filter(|o| o.state == "PICKED").count();
+    assert!(filled >= goods, "{filled} places filled");
+    for (a, b) in first.objects.iter().zip(&second.objects) {
+        assert_eq!(a.uid, b.uid);
+        assert!(
+            (a.x - 300.0 - b.x).abs() < 1.0 && (a.y - b.y).abs() < 1.0,
+            "{a:?} {b:?}"
+        );
+    }
+    let parts = engine
+        .tracked_objects(Some(&robots[0]))
+        .into_iter()
+        .find(|l| l.job.as_deref() == Some(job.name.as_str()))
+        .expect("the parts' list");
+    assert!(parts.camera);
     drop(server);
     engine.shutdown().await;
 }

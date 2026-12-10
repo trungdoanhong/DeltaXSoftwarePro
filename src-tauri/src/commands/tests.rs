@@ -954,6 +954,9 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // A steady belt's position is its speed times the time it has run.
     let position = shell.ok("vision_belt_position", json!({ "job": belt["id"] }));
     assert!(position.is_number(), "{position}");
+    // What the tracking holds: no program has filled a table yet.
+    let tracked = shell.ok("tracked_objects", json!({ "robot": null }));
+    assert!(tracked.is_array(), "{tracked}");
     // Industrial cameras: none on the test machine's network, settings kept per camera.
     let found = shell.ok("vision_find_cameras", json!({}));
     assert!(found["cameras"].is_array(), "{found}");

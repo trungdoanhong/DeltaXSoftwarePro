@@ -506,6 +506,26 @@ much higher one stands. A belt whose job has no camera (cartons whose places a s
 program puts on the list) is drawn where its places lie across it, once the list holds a
 place. The belts run on past every robot's reach.
 
+The machines are drawn as well, so that the cell looks as it stands and runs:
+
+- **every robot on its stand**, four posts and a ring of beams around its widest part. When
+  two robots stand so near that their stands would be one in the other, both turn red and a
+  note under the view says how far apart they are and how far apart they need to be: check
+  where the robot stands, or its calibration with the camera;
+- **a conveyor under every belt**: its frame, belt, rollers and legs, with the name of its
+  conveyor or encoder. The strips across the belt run as fast as the belt does;
+- **what rides the belts**: every part the tracking holds (in the colour of its kind) and
+  every carton of a list without a camera, carried on with the belt. A tool that grips over
+  a part holds it until it lets go; a part let go over a carton stays in it. The view asks the
+  app what the tracking holds ten times a second, so programs must run (`captureAndDetect`,
+  `addObject`) for anything to ride;
+- **a camera's body** over its picture, **the sensor** where the places of a list without a
+  camera come in (its beam lights when one does) and **a cabinet** for each PLC or I/O module.
+
+The app does not know how high the hall's floor is, how high a camera hangs or where a cabinet
+stands: they are drawn as a usual cell has them. Give each robot its table height (Control
+panel) so that the belts lie where the parts are picked.
+
 Both views shrink to hold a camera or a tray that lies outside the reach (up to three times
 the reach). The drawing only shows what the app already knows: it sends nothing to a device.
 

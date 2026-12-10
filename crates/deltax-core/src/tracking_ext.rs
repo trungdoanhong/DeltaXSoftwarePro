@@ -661,6 +661,78 @@ impl VisionExtension {
         }
     }
 
+    /// What every table holds now, in `robot`'s coordinates (`None`: the tables' own), for
+    /// drawing the cell. Reads only: no table, variable or device changes.
+    pub(crate) fn tracked(&self, robot: Option<&str>) -> Vec<TrackedList> {
+        let now = self.devices.clock_s();
+        let jobs = self.vision.jobs();
+        let all = self.tracking.lock();
+        let mut out = Vec::new();
+        for (key, entry) in &all.tables {
+            let source = match key.split_once('\u{1f}') {
+                Some(("job", id)) => match jobs.iter().position(|j| j.id == id) {
+                    Some(index) => Source::Job {
+                        id: jobs[index].id.clone(),
+                        name: jobs[index].name.clone(),
+                        index,
+                        list: jobs[index].output.list.clone(),
+                    },
+                    None => continue,
+                },
+                _ => Source::Hand {
+                    list: entry.list.clone(),
+                },
+            };
+            let camera = match &source {
+                Source::Job { index, .. } => jobs[*index]
+                    .camera
+                    .as_deref()
+                    .is_some_and(|c| !c.is_empty()),
+                Source::Hand { .. } => false,
+            };
+            let ride = self.ride_of(&source).ok().flatten();
+            let travel = ride.as_ref().and_then(|r| self.travel(r, now).ok());
+            let plane = self.robot_plane(&source, robot);
+            let turn = |v: [f64; 2]| plane.map_or(v, |p| p.turn(v));
+            let table = &entry.table;
+            let objects = table
+                .all()
+                .map(|track| {
+                    let [x, y, z] = table.pick_point(track, travel);
+                    let [x, y] = plane.map_or([x, y], |p| p.apply([x, y]));
+                    TrackedObject {
+                        uid: track.uid,
+                        kind: track.kind,
+                        label: track.label.clone(),
+                        x,
+                        y,
+                        z,
+                        width: track.width,
+                        length: track.length,
+                        angle: fold_degrees(
+                            track.pick_angle() + plane.map_or(0.0, |p| p.degrees()),
+                        ),
+                        state: track.state().to_string(),
+                        owner: track.owner.clone(),
+                    }
+                })
+                .collect();
+            out.push(TrackedList {
+                job: match &source {
+                    Source::Job { name, .. } => Some(name.clone()),
+                    Source::Hand { .. } => None,
+                },
+                list: source.list().to_string(),
+                camera,
+                direction: turn(table.direction()),
+                velocity: turn(self.belt_velocity(&ride, now)),
+                objects,
+            });
+        }
+        out.sort_by(|a, b| a.list.cmp(&b.list));
+        out
+    }
+
     /// Forget every table: another project is open, with other jobs.
     pub(crate) fn forget_trackings(&self) {
         *self.tracking.lock() = Trackings::default();

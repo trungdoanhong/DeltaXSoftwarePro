@@ -20,6 +20,7 @@ export const robot3d: Dicts = {
     "robot3d.edit.help": "Drag a taught point or a box to move it (Shift: 10 mm steps). It is saved when you let go.",
     "robot3d.drag.at": "{name}: X {x} Y {y}",
     "robot3d.drag.outside": "outside the reach: it will not be moved",
+    "robot3d.overlap": "{name} stands {gap} mm from this robot: their stands would be one in the other (at least {need} mm apart). Check where it stands, or its calibration with the camera.",
   },
   vi: {
     "robot3d.toggle": "3D",
@@ -37,5 +38,6 @@ export const robot3d: Dicts = {
     "robot3d.edit.help": "Kéo một điểm đã dạy hoặc một hộp để dời nó (giữ Shift: mỗi bước 10 mm). Thả chuột là lưu.",
     "robot3d.drag.at": "{name}: X {x} Y {y}",
     "robot3d.drag.outside": "nằm ngoài vùng với tới: sẽ không dời",
+    "robot3d.overlap": "{name} đứng cách robot này {gap} mm: khung của hai robot sẽ chồng lên nhau (cần cách ít nhất {need} mm). Hãy xem lại chỗ đặt robot đó, hoặc hiệu chuẩn của nó với camera.",
   },
 };

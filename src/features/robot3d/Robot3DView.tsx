@@ -13,11 +13,12 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
-import type { Axis, DryRunCollision, DryRunPoint, KeepOut, RobotGeometry, Workspace } from "../../api/types";
+import type { Axis, DryRunCollision, DryRunPoint, KeepOut, RobotGeometry, TrackedList, Workspace } from "../../api/types";
 import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
 import type { CellBelt, CellCamera } from "../cellmap/model";
-import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, type CellColours } from "./cellScene";
+import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent, type CellColours } from "./cellScene";
+import { buildCabinet, buildCameraBody, buildConveyor, buildStand, Riders, roomOf, runConveyor, SIZES, standsApart, type CellTool } from "./cellEquipment";
 import { DragController, type DragTarget } from "./drag";
 import { modelUrl } from "./models";
 import { visibleLabels, type LabelBox } from "./declutter";
@@ -52,6 +53,10 @@ export interface Robot3DProps {
   below?: ReactNode;
   /** The other robots of the cell that can be placed (see `OtherRobot`). */
   others?: readonly OtherRobot[];
+  /** What rides the belts now (the tracking's answer) and when it came; drawn with the cell. */
+  tracked?: { lists: readonly TrackedList[]; at: number } | null;
+  /** This robot's tool grips (its end effector is on). */
+  toolOn?: boolean;
 }
 
 /**
@@ -66,6 +71,8 @@ export interface OtherRobot {
   axes: readonly Axis[];
   /** Where its tool is, in its own coordinates; null when not known. */
   pos: { x: number; y: number; z: number } | null;
+  /** Its tool grips (its end effector is on). */
+  toolOn?: boolean;
   /**
    * Its origin in this robot's coordinates (mm) and how far its X axis is turned from this
    * one's (degrees).
@@ -75,11 +82,16 @@ export interface OtherRobot {
 
 /** Another robot as drawn. */
 interface Neighbour {
+  name: string;
   profile: string;
   group: THREE.Group;
   robot: THREE.Object3D | null;
   rig: DeltaRig | null;
   shown: Vec3 | null;
+  /** How far it reaches out from its axis, and the height of its base, in its own frame. */
+  room: number;
+  top: number;
+  stand: THREE.Group | null;
 }
 
 export interface Cell3D {
@@ -87,6 +99,19 @@ export interface Cell3D {
   boxes: KeepOut[];
   belts: CellBelt[];
   cameras: CellCamera[];
+  /** The colour of each kind of part, by "job:kind". */
+  colours?: Record<string, string>;
+  /** The name of the conveyor (or encoder) of each belt, by job. */
+  conveyors?: Record<string, string>;
+  /** The PLCs and I/O modules of the project: a cabinet each. */
+  cabinets?: string[];
+}
+
+/** Another robot standing too near this one: their stands would be one in the other. */
+export interface Overlap {
+  name: string;
+  gap: number;
+  need: number;
 }
 
 /** What is being dragged, for the note under the view. */
@@ -172,6 +197,20 @@ interface Stage {
   frame: () => void;
   /** The other robots as last given to the view. */
   others?: () => readonly OtherRobot[];
+  /** The machines of the cell (conveyors, cameras, cabinets), in `world`. */
+  equipment: THREE.Group;
+  /** What rides the belts, in `world`. */
+  riders: Riders;
+  /** This robot's stand, in the scene; and how far it reaches out and its base's height. */
+  stand: THREE.Group | null;
+  room: number;
+  top: number;
+  /** The floor of the cell (the table, or the reach's bottom), robot mm; null: no cell shown. */
+  floor: number | null;
+  /** How far each belt has run while drawn, by job: its cleats move with it. */
+  travel: Map<string, number>;
+  standKey: string;
+  danger: THREE.Color;
 }
 
 /** The theme's colours for the cell. */
@@ -197,8 +236,9 @@ export default function Robot3DView(props: Robot3DProps) {
   const [outside, setOutside] = useState(false);
   const [theme, setTheme] = useState(0);
   const [dragging, setDragging] = useState<Dragging | null>(null);
-  const latest = useRef({ pos, geometry, axes, outside: false, setOutside, props });
-  latest.current = { ...latest.current, pos, geometry, axes, setOutside, props };
+  const [overlaps, setOverlaps] = useState<Overlap[]>([]);
+  const latest = useRef({ pos, geometry, axes, outside: false, setOutside, setOverlaps, overlapKey: "", props });
+  latest.current = { ...latest.current, pos, geometry, axes, setOutside, setOverlaps, props };
 
   // ── the scene, once per model ──
   useEffect(() => {
@@ -250,7 +290,10 @@ export default function Robot3DView(props: Robot3DProps) {
     const world = new THREE.Group();
     const run = new THREE.Group();
     const hits = new THREE.Group();
-    world.add(run, hits);
+    const equipment = new THREE.Group();
+    equipment.name = "equipment";
+    const riders = new Riders(0, (list, o) => latest.current.props.cell?.colours?.[`${list.job ?? ""}:${o.kind}`] ?? "#8a8f99");
+    world.add(run, hits, equipment, riders.group);
     scene.add(helpers, tool, world);
 
     // Dragging a taught point or a box: the mark moves here; the panel saves where it ends.
@@ -320,6 +363,15 @@ export default function Robot3DView(props: Robot3DProps) {
       },
       frame: () => frame(),
       others: () => latest.current.props.others ?? [],
+      equipment,
+      riders,
+      stand: null,
+      room: 0,
+      top: 0,
+      floor: null,
+      travel: new Map(),
+      standKey: "",
+      danger: new THREE.Color("#dc2626"),
     };
     stage.current = s;
 
@@ -401,6 +453,7 @@ export default function Robot3DView(props: Robot3DProps) {
         tool.visible = p != null;
       }
       if (poseNeighbours(s, zOffset, dt)) busy = true;
+      if (tickCell(s, now, dt, latest.current)) busy = true;
       renderer.render(scene, camera);
       labels.render(scene, camera);
       declutter(helpers, camera, renderer.domElement.clientWidth, renderer.domElement.clientHeight);
@@ -432,12 +485,18 @@ export default function Robot3DView(props: Robot3DProps) {
         const robot = gltf.scene.clone(true);
         const rig = readRig(gltf.scene.userData);
         if (!rig) throw new Error("the model has no arm rig");
+        // Its size resting, before the pose takes its bodies over.
+        robot.updateMatrixWorld(true);
+        const rest = new THREE.Box3().setFromObject(robot);
+        const room = roomOf(robot);
         // Every body the rig poses gets its matrix from the pose, not from position/rotation.
         const posed = new Set(pose(rig, rig.platform0)?.nodes.keys() ?? []);
         robot.traverse((node) => {
           if (node.name && posed.has(node.name)) node.matrixAutoUpdate = false;
         });
         showFitted(robot, rig, latest.current.axes);
+        s.room = room;
+        s.top = rest.isEmpty() ? 0 : rest.max.z;
         s.robot = robot;
         s.rig = rig;
         s.shown = null;
@@ -463,6 +522,12 @@ export default function Robot3DView(props: Robot3DProps) {
       disposeTree(tool);
       for (const n of s.neighbours.values()) dropNeighbour(scene, n);
       s.neighbours.clear();
+      riders.clear();
+      disposeTree(equipment);
+      if (s.stand) {
+        scene.remove(s.stand);
+        disposeTree(s.stand);
+      }
       if (s.cell) disposeCell(s.cell);
       disposeCell(run);
       disposeCell(hits);
@@ -602,19 +667,51 @@ export default function Robot3DView(props: Robot3DProps) {
       s.cell = null;
     }
     s.boxTargets = [];
+    disposeTree(s.equipment);
+    s.standKey = "";
     if (cell) {
       const floorZ = ws?.zMin ?? (geometry ? -(geometry.zOffset ?? 0) : -400);
-      const built = buildCell({ floorZ, tableZ: cell.tableZ, boxes: cell.boxes, belts: cell.belts, cameras: cell.cameras, colours: cellColours(el) }, ws?.radius ?? 200);
+      const colours = cellColours(el);
+      const input = { floorZ, tableZ: cell.tableZ, boxes: cell.boxes, belts: cell.belts, cameras: cell.cameras, colours };
+      const built = buildCell(input, ws?.radius ?? 200);
       s.world.add(built);
       s.cell = built;
+      // The machines: a conveyor under every belt, a body over every camera, a cabinet for
+      // every PLC beside the cell.
+      const floor = cell.tableZ ?? floorZ;
+      s.floor = floor;
+      s.danger = colours.danger;
+      s.riders.setFloor(floor);
+      for (const belt of cell.belts) s.equipment.add(buildConveyor(belt, floor, cell.conveyors?.[belt.job] ?? null));
+      for (const camera of cell.cameras) s.equipment.add(buildCameraBody(camera, floor, colours.camera));
+      // The cabinets stand in a row behind the upstream end of the cell, out of the robots' way.
+      const extent = tableExtent(input, ws?.radius ?? 200);
+      const upstream = cell.belts[0]?.direction ?? [1, 0];
+      const behind = upstream[0] >= 0 ? extent.xMin - 320 : extent.xMax + 320;
+      (cell.cabinets ?? []).forEach((name, i) => {
+        s.equipment.add(buildCabinet(name, [behind, extent.yMax - 180 - i * 480], floor));
+      });
       cell.boxes.forEach((box, index) => {
         const group = boxGroup(built, index);
         if (group) s.boxTargets.push({ object: group, kind: "box", key: index, planeZ: box.topZ, start: [(box.xMin + box.xMax) / 2, (box.yMin + box.yMax) / 2] });
       });
     }
+    else {
+      s.floor = null;
+      s.riders.clear();
+    }
     s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
     s.wake();
   }, [cell, ws, geometry, theme, status, revision]);
+
+  // ── what rides the belts: each answer of the tracking ──
+  const tracked = props.tracked ?? null;
+  useEffect(() => {
+    const s = stage.current;
+    if (!s || !tracked) return;
+    s.riders.feed(tracked.lists, tracked.at);
+    s.wake();
+  }, [tracked, status]);
 
   // ── a dry run: its path, and where the tool ran into something so far ──
   const path = playback?.path ?? null;
@@ -668,7 +765,7 @@ export default function Robot3DView(props: Robot3DProps) {
         name.position.set(0, 0, 40);
         group.add(name);
       }
-      const n: Neighbour = { profile: o.profile, group, robot: null, rig: null, shown: null };
+      const n: Neighbour = { name: o.name, profile: o.profile, group, robot: null, rig: null, shown: null, room: 0, top: 0, stand: null };
       s.neighbours.set(o.id, n);
       s.scene.add(group);
       loadModel(url)
@@ -677,13 +774,19 @@ export default function Robot3DView(props: Robot3DProps) {
           const robot = gltf.scene.clone(true);
           const rig = readRig(gltf.scene.userData);
           if (!rig) return;
+          robot.updateMatrixWorld(true);
+          const rest = new THREE.Box3().setFromObject(robot);
+          const room = roomOf(robot);
           const posed = new Set(pose(rig, rig.platform0)?.nodes.keys() ?? []);
           robot.traverse((node) => {
             if (node.name && posed.has(node.name)) node.matrixAutoUpdate = false;
           });
           showFitted(robot, rig, o.axes);
+          n.room = room;
+          n.top = rest.isEmpty() ? 0 : rest.max.z;
           n.robot = robot;
           n.rig = rig;
+          s.standKey = "";
           group.add(robot);
           s.frame();
         })
@@ -735,6 +838,11 @@ export default function Robot3DView(props: Robot3DProps) {
           ) : null}
           {!pos ? <span data-tone="warning">{t("robot3d.unknown")}</span> : null}
           {pos && outside ? <span data-tone="danger">{t("robot3d.outside")}</span> : null}
+          {overlaps.map((o) => (
+            <span key={o.name} data-tone="danger">
+              {t("robot3d.overlap", { name: o.name, gap: formatPlain(o.gap, 0), need: formatPlain(o.need, 0) })}
+            </span>
+          ))}
           <span>{t("robot3d.legend")}</span>
           <span>{t("robot3d.help")}</span>
         </figcaption>
@@ -774,6 +882,106 @@ function poseNeighbours(s: Stage, zOffset: number, dt: number): boolean {
       if (!node) continue;
       node.matrix.fromArray(m);
       node.matrixWorldNeedsUpdate = true;
+    }
+  }
+  return busy;
+}
+
+/** What `tickCell` needs of the latest render. */
+interface Latest {
+  pos: { x: number; y: number; z: number } | null;
+  setOverlaps: (o: Overlap[]) => void;
+  overlapKey: string;
+  props: Robot3DProps;
+}
+
+/**
+ * Bring the cell's machines to now: the belts' cleats run on, what rides them moves and a
+ * gripping tool holds a part; the stands are built again when a robot was placed anew, and
+ * robots standing too near one another are said. True while something still moves.
+ */
+function tickCell(s: Stage, now: number, dt: number, latest: Latest): boolean {
+  if (s.floor === null) {
+    if (s.stand) {
+      s.scene.remove(s.stand);
+      disposeTree(s.stand);
+      s.stand = null;
+    }
+    for (const n of s.neighbours.values()) {
+      if (n.stand) {
+        n.group.remove(n.stand);
+        disposeTree(n.stand);
+        n.stand = null;
+      }
+    }
+    if (latest.overlapKey !== "") {
+      latest.overlapKey = "";
+      latest.setOverlaps([]);
+    }
+    s.standKey = "";
+    return false;
+  }
+  let busy = false;
+  // The cleats run as fast as the tracking says the belt does.
+  for (const list of latest.props.tracked?.lists ?? []) {
+    if (!list.job) continue;
+    const speed = Math.hypot(list.velocity[0], list.velocity[1]);
+    if (!(speed > 0)) continue;
+    s.travel.set(list.job, (s.travel.get(list.job) ?? 0) + speed * dt);
+    busy = true;
+  }
+  for (const conveyor of s.equipment.children) {
+    if (conveyor.userData.cell === "conveyor") runConveyor(conveyor, s.travel.get(conveyor.userData.job as string) ?? 0);
+  }
+  // Every tool, in this robot's coordinates.
+  const tools = new Map<string, CellTool>();
+  if (latest.pos) tools.set("", { ...latest.pos, on: latest.props.toolOn === true });
+  for (const o of latestOthers(s)) {
+    if (!o.pos) continue;
+    const a = THREE.MathUtils.degToRad(o.place.turn);
+    const [c, sn] = [Math.cos(a), Math.sin(a)];
+    tools.set(o.id, { x: o.place.x + c * o.pos.x - sn * o.pos.y, y: o.place.y + sn * o.pos.x + c * o.pos.y, z: o.pos.z + o.place.z, on: o.toolOn === true });
+  }
+  if (s.riders.tick(now, tools)) busy = true;
+  // The stands: this robot's in the scene, each other's in its group, from the floor up.
+  const ground = s.floor + s.world.position.z - SIZES.ground;
+  const placed = [...s.neighbours.entries()].map(
+    ([id, n]) => `${id}:${n.robot ? 1 : 0}:${Math.round(n.group.position.x)},${Math.round(n.group.position.y)},${Math.round(n.group.position.z)}`,
+  );
+  const key = `${s.robot ? 1 : 0}:${Math.round(ground)}:${placed.join("|")}`;
+  if (key !== s.standKey) {
+    s.standKey = key;
+    const overlaps: Overlap[] = [];
+    for (const n of s.neighbours.values()) {
+      if (!n.robot || !s.robot) continue;
+      const apart = standsApart({ x: 0, y: 0, room: s.room }, { x: n.group.position.x, y: n.group.position.y, room: n.room });
+      if (apart.gap < apart.need) overlaps.push({ name: n.name, gap: apart.gap, need: apart.need });
+    }
+    const clash = overlaps.length > 0;
+    if (s.stand) {
+      s.scene.remove(s.stand);
+      disposeTree(s.stand);
+      s.stand = null;
+    }
+    if (s.robot) {
+      s.stand = buildStand(s.room, s.top, ground, clash ? s.danger : undefined);
+      s.scene.add(s.stand);
+    }
+    for (const n of s.neighbours.values()) {
+      if (n.stand) {
+        n.group.remove(n.stand);
+        disposeTree(n.stand);
+        n.stand = null;
+      }
+      if (!n.robot) continue;
+      const hit = overlaps.some((o) => o.name === n.name);
+      n.stand = buildStand(n.room, n.top, ground - n.group.position.z, hit ? s.danger : undefined);
+      n.group.add(n.stand);
+    }
+    const overlapKey = overlaps.map((o) => `${o.name}:${Math.round(o.gap)}:${Math.round(o.need)}`).join("|");
+    if (overlapKey !== latest.overlapKey) {
+      latest.overlapKey = overlapKey;
+      latest.setOverlaps(overlaps);
     }
   }
   return busy;

@@ -68,6 +68,7 @@ import type {
   SignalTable,
   TeachBox,
   TeachProposal,
+  TrackedList,
   UpdateCheck,
   ValidateResult,
   VarEntry,
@@ -326,6 +327,8 @@ export interface Api {
   visionMeasureBelt(job: string, seconds?: number): Promise<BeltMeasurement>;
   /** How far the job's belt has run now (belt mm), for a calibration mark the robot touches on the belt; null when not known. */
   visionBeltPosition(job: string): Promise<number | null>;
+  /** What every belt and list of the tracking carries now, in `robot`'s coordinates (the tables' own without one). Reads only. */
+  trackedObjects(robot?: string | null): Promise<TrackedList[]>;
   /** Search for industrial cameras (GigE Vision, USB3 Vision) now. */
   visionFindCameras(): Promise<VisionState>;
   /** Exposure and gain of an industrial camera, set with its next picture. */
@@ -570,6 +573,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   visionPracticeBoard: (on) => invoke("vision_practice_board", { on }),
   visionMeasureBelt: (job, seconds) => invoke("vision_measure_belt", { job, seconds: seconds ?? null }),
   visionBeltPosition: (job) => invoke("vision_belt_position", { job }),
+  trackedObjects: (robot) => invoke("tracked_objects", { robot: robot ?? null }),
   visionFindCameras: () => invoke("vision_find_cameras"),
   visionSetCameraSettings: (settings) => invoke("vision_set_camera_settings", { settings }),
   visionCameraTakeAddress: (camera) => invoke("vision_camera_take_address", { camera }),

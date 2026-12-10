@@ -27,7 +27,8 @@ use deltax_core::{
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, Detection,
-    ExternalState, FrameOptions, TeachBox, TeachProposal, VisionFrame, VisionJob, VisionState,
+    ExternalState, FrameOptions, TeachBox, TeachProposal, TrackedList, VisionFrame, VisionJob,
+    VisionState,
 };
 use deltax_core::{LineSettings, LineSetup, LineStatus, SignalTable};
 use deltax_core::{PluginInfo, PluginPreview, PluginStoreView};
@@ -1034,6 +1035,11 @@ pub async fn vision_belt_position(engine: Eng<'_>, job: String) -> Cmd<Option<f6
 }
 
 #[tauri::command]
+pub async fn tracked_objects(engine: Eng<'_>, robot: Option<String>) -> Cmd<Vec<TrackedList>> {
+    Ok(engine.tracked_objects(robot.as_deref()))
+}
+
+#[tauri::command]
 pub async fn vision_practice_board(engine: Eng<'_>, on: bool) -> Cmd<VisionState> {
     blocking(&engine, move |e| e.vision_practice_board(on, MANUAL)).await
 }
@@ -1293,6 +1299,7 @@ registered![
     vision_practice_board,
     vision_measure_belt,
     vision_belt_position,
+    tracked_objects,
     vision_find_cameras,
     vision_set_camera_settings,
     vision_step_folder,

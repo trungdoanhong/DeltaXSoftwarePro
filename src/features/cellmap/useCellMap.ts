@@ -55,6 +55,10 @@ export interface CellView {
   /** Where the other robots stand in this one's coordinates (those calibrated with a camera
    * this one is calibrated with too), by id. */
   placements: Record<string, Placement>;
+  /** The colour of each kind of part of each job, by "job:kind" (the part's number). */
+  colours: Record<string, string>;
+  /** The device that runs or follows each belt job's belt (its encoder or conveyor), by job. */
+  conveyors: Record<string, string>;
   /** Jobs whose camera has no calibration yet, by name. */
   uncalibrated: string[];
   /** What the top view must show to hold all of it. */
@@ -159,11 +163,13 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
   // belt as before, so the drawing does not change at every place the belt carries on.
   const firstRobot = robotIds.split("\n")[0] ?? robot;
   const fromFirst = firstRobot === robot ? null : (placements[firstRobot] ?? undefined);
-  // The belts run on past the other robots' reach too.
+  // The belts run on past the other robots' reach too, however far they stand (the
+  // drawing itself still stops at its limit).
   const stands = useMemo<Xy[]>(() => Object.values(placements).map((p) => [p.x, p.y]), [placements]);
+  const beltLimit = Math.max(limit, ...stands.map((p) => Math.hypot(p[0], p[1]) + 2 * reach));
   const sensed = useMemo(
-    () => (jobs && fromFirst !== undefined ? beltsWithoutCamera(jobs, vars, fromFirst, reach, limit, stands) : []),
-    [jobs, vars, fromFirst, reach, limit, stands],
+    () => (jobs && fromFirst !== undefined ? beltsWithoutCamera(jobs, vars, fromFirst, reach, beltLimit, stands) : []),
+    [jobs, vars, fromFirst, reach, beltLimit, stands],
   );
   const sensedKey = sensed.map((b) => `${b.job}:${b.band.map((p) => p.map((v) => Math.round(v)).join(",")).join(";")}`).join("|");
   const sensedKept = useRef({ key: "", belts: sensed });
@@ -172,13 +178,20 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
   const fixed = useMemo(() => {
     if (reach <= 0) return null;
     // Until the jobs are read (or when they cannot be), the trays alone are drawn.
-    const seen = jobs && setups ? camerasAndBelts(jobs, setups, robot, reach, limit, stands) : { cameras: [], belts: [] };
+    const seen = jobs && setups ? camerasAndBelts(jobs, setups, robot, reach, beltLimit, stands) : { cameras: [], belts: [] };
     const cameras = seen.cameras;
     const belts = [...seen.belts, ...sensedBelts];
     const shapes = [...cameras.map((c) => c.outline), ...belts.map((b) => b.band), ...trays.map((tray) => tray.outline)];
     const { extent, cut } = extentOf(reach, shapes, limit);
-    return { cameras, belts, trays, extent, cut, placements, uncalibrated: jobs && setups ? uncalibrated(jobs, setups) : [] };
-  }, [jobs, setups, trays, robot, reach, limit, sensedBelts, placements, stands]);
+    const colours: Record<string, string> = {};
+    for (const job of jobs ?? []) for (const part of job.parts) if (part.color) colours[`${job.name}:${part.id}`] = part.color;
+    const conveyors: Record<string, string> = {};
+    for (const job of jobs ?? []) {
+      const device = job.belt?.encoder ?? job.belt?.conveyor ?? null;
+      if (device) conveyors[job.name] = device;
+    }
+    return { cameras, belts, trays, extent, cut, placements, colours, conveyors, uncalibrated: jobs && setups ? uncalibrated(jobs, setups) : [] };
+  }, [jobs, setups, trays, robot, reach, limit, beltLimit, sensedBelts, placements, stands]);
   const windows = useMemo(
     () => (fixed && text ? pickWindows(text, projectNumbers(vars)).flatMap((w) => windowAreas(w, fixed.belts, reach)) : []),
     [fixed, text, vars, reach],
