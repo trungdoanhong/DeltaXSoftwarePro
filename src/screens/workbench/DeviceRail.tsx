@@ -23,6 +23,7 @@ import { errorText } from "../../components/format";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
+import { simulatorSizes } from "./deviceForm";
 import { ui, useUi } from "../../store/ui";
 import { AddDeviceDialog } from "./AddDeviceDialog";
 import { ChangeModelDialog, EditLinkDialog, RemoveDeviceDialog, RenameDeviceDialog } from "./DeviceDialogs";
@@ -51,6 +52,7 @@ export function DeviceRail() {
   const devices = useDevices();
   const active = useUi((s) => s.activeDevice);
   const cellQuarantined = useApp((s) => s.cell.quarantined);
+  const profiles = useApp((s) => s.profiles);
   const byHand = useLayout((s) => s.railCollapsed);
   const narrow = useNarrow();
   const collapsed = byHand || narrow;
@@ -125,7 +127,12 @@ export function DeviceRail() {
       },
       { id: "rename", label: t("rail.menu.rename"), icon: <IconPencil size={15} />, onSelect: () => setDialog({ type: "rename", id }) },
       { id: "link", label: t("rail.menu.link"), icon: <IconLink size={15} />, onSelect: () => setDialog({ type: "link", id }) },
-      { id: "model", label: t("rail.menu.model"), icon: <IconReplace size={15} />, onSelect: () => setDialog({ type: "model", id }) },
+      {
+        id: "model",
+        label: t(simulatorSizes(profiles, device.config).length > 0 ? "rail.menu.size" : "rail.menu.model"),
+        icon: <IconReplace size={15} />,
+        onSelect: () => setDialog({ type: "model", id }),
+      },
       "separator",
       {
         id: "remove",

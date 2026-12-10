@@ -19,6 +19,7 @@ import {
   modelChoices,
   parseTcpPort,
   parseUnit,
+  simulatorSizes,
 } from "./deviceForm";
 import { ModelSelect } from "../../features/ui/ModelSelect";
 
@@ -338,7 +339,10 @@ export function ChangeModelDialog({ device, onClose }: { device: DeviceInfo; onC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const live = device.connection !== "disconnected";
-  const choices = modelChoices(profiles, device.config);
+  // A simulator changes only its size; a real device may become any model on its link.
+  const simulated = device.config.link.type === "simulated";
+  const sizes = simulatorSizes(profiles, device.config);
+  const choices = simulated ? sizes : modelChoices(profiles, device.config);
   const next = choices.find((p) => p.id === chosen);
   const changed = next !== undefined && chosen !== device.config.profile;
   const currentName = current?.name ?? device.config.profile;
@@ -374,7 +378,7 @@ export function ChangeModelDialog({ device, onClose }: { device: DeviceInfo; onC
     }
   };
 
-  if (device.config.link.type === "simulated") {
+  if (simulated && sizes.length === 0) {
     return (
       <Dialog
         open
@@ -398,7 +402,7 @@ export function ChangeModelDialog({ device, onClose }: { device: DeviceInfo; onC
   return (
     <Dialog
       open
-      title={t("device.model.title", { name: device.config.name })}
+      title={t(simulated ? "device.model.sizeTitle" : "device.model.title", { name: device.config.name })}
       onClose={onClose}
       busy={busy}
       width={460}
@@ -432,7 +436,7 @@ export function ChangeModelDialog({ device, onClose }: { device: DeviceInfo; onC
             }}
           />
         </div>
-        <div className="ws-hint">{t("device.model.hint", { id: device.config.id })}</div>
+        <div className="ws-hint">{t(simulated ? "device.model.sizeHint" : "device.model.hint", { id: device.config.id })}</div>
         {changed && next.kind !== device.config.kind && <p>{t("device.model.kind", { kind: t(`kind.${next.kind}`) })}</p>}
         {changed && (
           <div className="ws-note">

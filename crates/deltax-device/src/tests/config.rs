@@ -150,12 +150,20 @@ async fn update_changes_the_link_and_profile_only_while_disconnected() {
     assert_eq!(info.config.options, DeviceOptions::default());
     assert!(info.state.robot.is_none() && info.state.conveyor.is_some());
 
-    // A simulator keeps the model it plays.
-    let mut sim = rig.info(&robot).config;
+    // A simulator keeps the model it plays: it changes model (a Delta X S changes size)
+    // only as a simulator of the new one.
+    let before = rig.info(&robot).config;
+    let mut sim = before.clone();
     sim.link = LinkConfig::Simulated {
         model: ROBOT.into(),
     };
-    assert_eq!(code(rig.mgr.update(sim)), ErrorCode::InvalidArgument);
+    assert_eq!(
+        code(rig.mgr.update(sim.clone())),
+        ErrorCode::InvalidArgument
+    );
+    sim.link = LinkConfig::Simulated { model: BELT.into() };
+    assert_eq!(rig.mgr.update(sim).unwrap().config.profile, BELT);
+    rig.mgr.update(before).unwrap();
 
     // The next session uses the new link and speaks the new profile.
     rig.links.script("z", |s| {

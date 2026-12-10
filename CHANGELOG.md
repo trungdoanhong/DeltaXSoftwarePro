@@ -13,6 +13,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   800 mm) instead of three lines D400, D600 and D800: on the start screen, for the
   simulator, in Add device, in Change model and in New project. A robot that says its size
   when it connects is still recognised on its own.
+- **A simulated Delta X S can change its size** from its menu in the device list (Change
+  size…): it reconnects as the new size and keeps its id, name and taught points. Before,
+  the simulator had to be removed and started again.
 
 ### Fixed
 

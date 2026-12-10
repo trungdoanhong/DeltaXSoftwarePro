@@ -1,6 +1,7 @@
 // Pure checks for the device dialogs (network address, port number, device name, model).
 // OWNER: ui-workspace.
 import type { DeviceConfig, ProfileInfo } from "../../api/types";
+import { modelPicks } from "../../features/ui/modelPicks";
 
 export const BAUD_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 250000, 500000, 921600];
 
@@ -51,6 +52,19 @@ export function modelChoices(profiles: readonly ProfileInfo[], device: DeviceCon
 }
 
 /**
+ * The sizes a simulated robot can play instead of its own: the simulated profiles of the
+ * same robot (Delta X S D400, D600, D800). Empty for a device that is not simulated or a
+ * robot that comes in one size: a simulator plays one model, only its size can change.
+ */
+export function simulatorSizes(profiles: readonly ProfileInfo[], device: DeviceConfig): ProfileInfo[] {
+  if (device.link.type !== "simulated") return [];
+  const simulated = profiles.filter((p) => p.simulated);
+  const pick = modelPicks(simulated).find((c) => c.sizes.some((s) => s.id === device.profile));
+  if (!pick || pick.sizes.length < 2) return [];
+  return pick.sizes.map((s) => simulated.find((p) => p.id === s.id) as ProfileInfo);
+}
+
+/**
  * The device as another model. What was set for the old model (a tighter workspace, a safe
  * Z, the tool) is dropped, as the core does; a name or a serial speed that was the old
  * model's own becomes the new model's.
@@ -63,7 +77,8 @@ export function asModel(device: DeviceConfig, from: ProfileInfo | undefined, to:
     name: from !== undefined && device.name === from.name ? to.name : device.name,
     profile: to.id,
     kind: to.kind,
-    link: link.type === "serial" && !keepsBaud ? { ...link, baud: to.baud } : link,
+    // A simulator plays the model it is: it becomes a simulator of the new one.
+    link: link.type === "serial" && !keepsBaud ? { ...link, baud: to.baud } : link.type === "simulated" ? { ...link, model: to.id } : link,
     options: { workspace: null, safeZ: null, endEffector: "none", ...(device.options.signals ? { signals: device.options.signals } : {}) },
   };
 }

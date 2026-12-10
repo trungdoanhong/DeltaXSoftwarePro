@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceConfig, DeviceInfo, ProfileInfo } from "../../api/types";
-import { asModel, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, modelChoices, parseTcpPort } from "./deviceForm";
+import { asModel, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, modelChoices, parseTcpPort, simulatorSizes } from "./deviceForm";
 import { deviceTone, isQuarantined, linkText, programName } from "./deviceText";
 import { humanizeId, panelTitle, panelTitleKey } from "./panelTitle";
 
@@ -156,5 +156,24 @@ describe("changing a device's model", () => {
     expect(asModel(robot, profiles[0], slow).link).toMatchObject({ baud: 9600 });
     const typed = { ...robot, link: { ...robot.link, baud: 57600 } };
     expect(asModel(typed, profiles[0], slow).link).toMatchObject({ baud: 57600 });
+  });
+
+  it("lets a simulator change its size, not its model", () => {
+    const sized = (id: string, name: string) => ({ id, name, kind: "robot", family: "delta-xs", simulated: true, baud: 115200 }) as ProfileInfo;
+    const all = [
+      { ...profile("delta-x-3", "robot"), simulated: true, family: "delta-x3" },
+      sized("delta-x-s-d400", "Delta X S D400"),
+      sized("delta-x-s-d600", "Delta X S D600"),
+      sized("delta-x-s-d800", "Delta X S D800"),
+    ] as ProfileInfo[];
+    const sim: DeviceConfig = { ...robot, name: "Delta X S D600", profile: "delta-x-s-d600", link: { type: "simulated", model: "delta-x-s-d600" } };
+    expect(simulatorSizes(all, sim).map((p) => p.id)).toEqual(["delta-x-s-d400", "delta-x-s-d600", "delta-x-s-d800"]);
+    // A robot in one size, or a real device, has no sizes to offer here.
+    expect(simulatorSizes(all, { ...sim, profile: "delta-x-3", link: { type: "simulated", model: "delta-x-3" } })).toEqual([]);
+    expect(simulatorSizes(all, { ...sim, link: robot.link })).toEqual([]);
+    // The simulator becomes one of the new size: the core refuses a link that plays another model.
+    const next = asModel(sim, all[2], all[3]);
+    expect(next).toMatchObject({ id: "robot0", name: "Delta X S D800", profile: "delta-x-s-d800" });
+    expect(next.link).toEqual({ type: "simulated", model: "delta-x-s-d800" });
   });
 });
