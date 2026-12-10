@@ -522,6 +522,12 @@ The machines are drawn as well, so that the cell looks as it stands and runs:
 - **a camera's body** over its picture, **the sensor** where the places of a list without a
   camera come in (its beam lights when one does) and **a cabinet** for each PLC or I/O module.
 
+Each robot carries the tool chosen for it (Control panel → Tool): a suction cup, a gripper, a
+pen, a laser head or a plain flange, under the wrist when axes 5 and 6 are fitted (Control
+panel → Axes). The point the robot reports is drawn as the tool's tip, since a program's Z is
+taught with the tool touching the part: the robot, its wrist and its tool stand that much
+higher above the belts. Choose 3 axes for a Delta X S that has no wrist, or the view draws one.
+
 The app does not know how high the hall's floor is, how high a camera hangs or where a cabinet
 stands: they are drawn as a usual cell has them. Give each robot its table height (Control
 panel) so that the belts lie where the parts are picked.

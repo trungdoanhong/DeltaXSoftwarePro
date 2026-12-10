@@ -516,7 +516,7 @@ export default function Robot3DView(props: Robot3DProps) {
       if (tickCell(s, now, dt, latest.current)) busy = true;
       renderer.render(scene, camera);
       labels.render(scene, camera);
-      declutter(helpers, camera, renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+      declutter(scene, camera, renderer.domElement.clientWidth, renderer.domElement.clientHeight);
       if (busy) s.wake();
     }
 
@@ -1102,11 +1102,16 @@ function dropNeighbour(scene: THREE.Scene, n: Neighbour) {
 const projected = new THREE.Vector3();
 
 /** Hide the names of taught points that would print over another name, as the view is now. */
-function declutter(helpers: THREE.Object3D, camera: THREE.Camera, width: number, height: number) {
+/** Names that give way to one another: robots' first, then taught points, then the cell's. */
+const CROWD = ["r3d-robot-label", "r3d-point", "r3d-cell-label"];
+
+function declutter(scene: THREE.Object3D, camera: THREE.Camera, width: number, height: number) {
   const tags: CSS2DObject[] = [];
-  helpers.traverse((o) => {
-    if (o instanceof CSS2DObject && o.element.classList.contains("r3d-point")) tags.push(o);
+  scene.traverse((o) => {
+    if (o instanceof CSS2DObject && o.visible && CROWD.some((c) => o.element.classList.contains(c))) tags.push(o);
   });
+  const rank = (tag: CSS2DObject) => CROWD.findIndex((c) => tag.element.classList.contains(c));
+  tags.sort((a, b) => rank(a) - rank(b));
   if (tags.length < 2) return;
   const boxes = tags.map((tag): LabelBox | null => {
     tag.getWorldPosition(projected).project(camera);

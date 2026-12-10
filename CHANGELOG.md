@@ -25,7 +25,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   tracking holds ride on them; a gripping tool holds a part and a carton keeps what was put in
   it. Cameras, the sensor of a belt without a camera and a cabinet for each PLC are drawn too.
   Two robots standing so near that their stands would be one in the other turn red, with a
-  note saying how far apart they need to be.
+  note saying how far apart they need to be. Each robot carries its tool (suction cup,
+  gripper…), its tip where the robot reports, so that the wrist and the tool no longer go
+  through the belts; two belts side by side keep apart, and what leaves a belt's end is no
+  longer drawn.
 - **Places on a belt without a camera reach every robot in its own coordinates.** They are
   given in the coordinates of the project's first robot; another robot calibrated with a
   camera the first one is calibrated with too gets them from `claimObject` in its own, and
