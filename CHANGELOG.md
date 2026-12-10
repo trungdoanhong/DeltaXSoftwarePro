@@ -31,7 +31,7 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
-- **A dry run's collision names the robot** instead of its internal id.
+- **A dry run's collisions and its notes name the robot** ("Delta X 3 starts not homed") instead of its internal id.
 - **Add a device in an empty Control panel opens the Add device dialog** where you are,
   instead of leaving the project for the start screen.
 - **The 3D view of the Delta X S D400 and D600 now draws axes 5 and 6** when the robot's

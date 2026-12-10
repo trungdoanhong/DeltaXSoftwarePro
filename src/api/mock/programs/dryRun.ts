@@ -161,7 +161,7 @@ export function mockDryRun(request: DryRunRequest, source: string, robot: Device
           verdict: "faulted",
           error: { code: "notHomed", message: "The robot must be homed before it moves.", line },
           line,
-          notes: ["robot0 starts not homed: run Home first, or try it homed."],
+          notes: [`${robot?.config.name ?? "The robot"} starts not homed: run Home first, or try it homed.`],
           realMs: Math.round(performance.now() - started),
         };
       }

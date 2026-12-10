@@ -1003,14 +1003,14 @@ async fn play(
             if let Err(e) = moved {
                 notes.push(format!(
                     "{} starts at home: it could not go where the real one stands ({}).",
-                    config.id, e.message
+                    config.name, e.message
                 ));
             }
         }
         if homes && !homed {
             notes.push(format!(
                 "{} starts not homed, {}.",
-                config.id,
+                config.name,
                 if plan.request.homed == Some(false) {
                     "as asked"
                 } else {
