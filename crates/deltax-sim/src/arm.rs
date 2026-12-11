@@ -148,6 +148,25 @@ fn exp(w: [f64; 3]) -> M3 {
     ]
 }
 
+/// `pose` moved by `along` (mm) and turned by `about` (degrees, a rotation vector), both
+/// in the base frame, or in the tool's frame when `tool` is set.
+pub(crate) fn nudged(pose: &Pose, along: [f64; 3], about: [f64; 3], tool: bool) -> Pose {
+    let (along, about) = if tool {
+        (apply(&pose.r, along), apply(&pose.r, about))
+    } else {
+        (along, about)
+    };
+    let turn = exp(about.map(f64::to_radians));
+    Pose {
+        p: [
+            pose.p[0] + along[0],
+            pose.p[1] + along[1],
+            pose.p[2] + along[2],
+        ],
+        r: mul(&turn, &pose.r),
+    }
+}
+
 /// The pose a fraction `k` of the way from `a` to `b`: straight for the position, the
 /// shortest turn for the orientation.
 pub(crate) fn between(a: &Pose, b: &Pose, k: f64) -> Pose {

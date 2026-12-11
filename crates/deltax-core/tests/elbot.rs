@@ -31,11 +31,12 @@ async fn eventually<T>(what: &str, secs: u64, mut check: impl FnMut() -> Option<
     }
 }
 
-async fn elbot(engine: &Engine) -> (Simulator, DeviceId) {
+/// A simulated Elbot, connected. `time_scale` 1 for a jog: its heartbeat is real time.
+async fn elbot(engine: &Engine, time_scale: f64) -> (Simulator, DeviceId) {
     let sim = Simulator::spawn(
         "elbot",
         SimOptions {
-            time_scale: 40.0,
+            time_scale,
             start_homed: false,
         },
     )
@@ -87,7 +88,7 @@ fn move_to(x: f64, y: f64, z: f64, v: f64) -> DeviceAction {
 async fn connect_home_move_stop_and_a_drive_fault() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open_engine(&dir).await;
-    let (sim, id) = elbot(&engine).await;
+    let (sim, id) = elbot(&engine, 40.0).await;
     let state = robot(&engine, &id);
     assert_eq!(state.motors_enabled, Some(true));
     assert!(state.drives.is_some_and(|d| d.fault.is_none()));
@@ -196,5 +197,79 @@ async fn connect_home_move_stop_and_a_drive_fault() {
         .await
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::ConfirmRequired);
+    engine.shutdown().await;
+}
+
+/// Hold-to-jog on the Elbot is the firmware's jog: one start, heartbeats while the button is
+/// held, a stop and a position question when it is let go; the arm moves only meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hold_to_jog_drives_the_firmware_jog() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 1.0).await;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    // Away from the straight wrist of the home pose.
+    engine
+        .device_action(&id, move_to(0.0, 700.0, 600.0, 0.0), manual())
+        .await
+        .expect("move");
+
+    let lease = engine
+        .jog_start(
+            JogHoldRequest {
+                device: id.clone(),
+                axis: Axis::X,
+                direction: 1,
+                feed: Some(40.0),
+            },
+            manual(),
+        )
+        .await
+        .expect("jog starts");
+    assert_eq!(sim.snapshot()["jogging"], true);
+    for _ in 0..6 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        engine.jog_pulse(lease.id).unwrap();
+    }
+    engine.jog_stop(lease.id).await.unwrap();
+    eventually("the jog to stop", 5, || {
+        (sim.snapshot()["jogging"] == false).then_some(())
+    })
+    .await;
+    let x = sim.snapshot()["position"]["x"].as_f64().unwrap();
+    // About 0.6 s at 40 mm/s, until the stop.
+    assert!((15.0..40.0).contains(&x), "{x}");
+    // The app read where the arm stopped.
+    eventually("the position read after the jog", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.x - x).abs() < 0.01).then_some(())
+    })
+    .await;
+    assert!(!robot(&engine, &id).moving);
+
+    // Without pulses the hold ends by itself and the arm stops.
+    let lease = engine
+        .jog_start(
+            JogHoldRequest {
+                device: id.clone(),
+                axis: Axis::Z,
+                direction: -1,
+                feed: Some(20.0),
+            },
+            manual(),
+        )
+        .await
+        .expect("jog starts");
+    eventually("the jog to stop without pulses", 5, || {
+        (sim.snapshot()["jogging"] == false).then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(engine.jog_pulse(lease.id).is_err());
+    let z = sim.snapshot()["position"]["z"].as_f64().unwrap();
+    assert!((590.0..600.0).contains(&z), "{z}");
     engine.shutdown().await;
 }

@@ -9,13 +9,13 @@ use crate::line::{
     command_text, fmt, fmt_int, pair_number, parse_io, parse_pairs, parse_position, round3,
     split_code, Parsed,
 };
-use crate::profile::{ProfileFile, RobotDef, ToolDef};
+use crate::profile::{JogDef, ProfileFile, RobotDef, ToolDef};
 use crate::table::{CommandEntry, Effect, MotionField, ReplyMatch};
 use deltax_contract::{
     Axis, CommandClass, DeviceAction, DeviceIdentity, DeviceOptions, DeviceState, DriveState,
-    EncodeCtx, EndEffectorKind, EndEffectorState, Error, ErrorCode, FollowSegment, FollowTarget,
-    HomeState, IoPoint, LineClass, MotionParams, Outgoing, Position, ProbeStep, ProfileInfo,
-    Protocol, ReferenceItem, Result, RobotState, SafetySettings, Workspace,
+    EncodeCtx, EndEffectorKind, EndEffectorState, Error, ErrorCode, FirmwareJog, FollowSegment,
+    FollowTarget, HomeState, IoPoint, LineClass, MotionParams, Outgoing, Position, ProbeStep,
+    ProfileInfo, Protocol, ReferenceItem, Result, RobotState, SafetySettings, Workspace,
 };
 
 /// State effects a robot profile may name in its command table.
@@ -64,6 +64,10 @@ pub(crate) enum Fx {
     Drives,
     /// Clears a drive fault when it succeeds (Elbot `M208`).
     FaultReset,
+    /// Starts the firmware's jog: the robot moves until the jog stops.
+    Jog,
+    /// Stops the firmware's jog; answered once the robot has settled.
+    JogStop,
 }
 
 impl Effect for Fx {
@@ -93,6 +97,8 @@ impl Effect for Fx {
             "restart" => Fx::Restart,
             "drives" => Fx::Drives,
             "fault_reset" => Fx::FaultReset,
+            "jog" => Fx::Jog,
+            "jog_stop" => Fx::JogStop,
             _ => return None,
         })
     }
@@ -874,6 +880,45 @@ impl Robot {
         Ok(())
     }
 
+    /// A firmware jog goes no faster than the firmware allows, nor along X, Y, Z faster
+    /// than the speed cap.
+    fn check_jog_speed(&self, command: &Parsed, safety: &SafetySettings) -> Result<()> {
+        let Some(jog) = &self.def.jog else {
+            return Ok(());
+        };
+        for (axis, word) in &jog.words {
+            let Some(letter) = word.chars().next() else {
+                continue;
+            };
+            let Some(speed) = command.value(letter) else {
+                continue;
+            };
+            let max = self.jog_max(jog, axis, safety);
+            if !speed.is_finite() || speed.abs() > max + 1e-9 {
+                return Err(Error::new(
+                    ErrorCode::InvalidArgument,
+                    format!(
+                        "{} jogs {} at most at {}",
+                        self.base.info.name,
+                        axis.to_uppercase(),
+                        fmt(max)
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn jog_max(&self, jog: &JogDef, axis: &str, safety: &SafetySettings) -> f64 {
+        if matches!(axis, "x" | "y" | "z") {
+            safety
+                .speed_cap()
+                .map_or(jog.max_feed, |cap| cap.min(jog.max_feed))
+        } else {
+            jog.max_turn
+        }
+    }
+
     fn check_joint_angles(&self, command: &Parsed, robot: &RobotState) -> Result<()> {
         let Some(geometry) = &self.geometry else {
             return Ok(());
@@ -1128,6 +1173,11 @@ impl Robot {
                 Self::check_words(&plan.parsed)?;
                 self.gate_home(robot, safety)?;
                 self.check_joint_angles(&plan.parsed, robot)?;
+                Ok(self.base.outgoing(&plan, safety, None, None))
+            }
+            Some(Fx::Jog) => {
+                self.gate_home(robot, safety)?;
+                self.check_jog_speed(&plan.parsed, safety)?;
                 Ok(self.base.outgoing(&plan, safety, None, None))
             }
             _ => Ok(self.base.outgoing(&plan, safety, None, None)),
@@ -1878,6 +1928,70 @@ impl Protocol for Robot {
     /// single start/end speed setting (Delta X 2) gets that setting at the run's top speed
     /// once, so it does not slow down at every joint, and each segment runs at its mean
     /// speed. The working values go back at the end ([`Protocol::encode_hold_end`]).
+    fn firmware_jog_heartbeat_ms(&self) -> Option<u64> {
+        self.def.jog.as_ref().map(|jog| jog.every_ms)
+    }
+
+    /// `Start` is the profile's start line for the axis, its speed within the firmware's
+    /// and the speed cap's; `Beat` the heartbeat; `End` the stop line and the position
+    /// question (only the question when the robot is already stopped).
+    fn encode_firmware_jog(
+        &self,
+        step: &FirmwareJog,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Vec<Outgoing>> {
+        let Some(jog) = &self.def.jog else {
+            return Err(Error::unsupported(format!(
+                "{} has no firmware jog",
+                self.base.info.name
+            )));
+        };
+        let lines = match step {
+            FirmwareJog::Start { axis, speed } => {
+                if ctx
+                    .state
+                    .robot
+                    .as_ref()
+                    .is_some_and(|r| r.tracking.is_some())
+                {
+                    return Err(Error::invalid(format!(
+                        "{} is following a conveyor: send SYNC OFF (or press Home) before moving it by hand",
+                        self.base.info.name
+                    )));
+                }
+                let name = AXES[axis_index(*axis)].to_ascii_lowercase().to_string();
+                let Some(word) = jog.words.get(&name) else {
+                    return Err(Error::unsupported(format!(
+                        "{} cannot jog {}",
+                        self.base.info.name,
+                        name.to_uppercase()
+                    )));
+                };
+                let max = self.jog_max(jog, &name, ctx.safety);
+                let speed = speed.clamp(-max, max);
+                if !speed.is_finite() || speed.abs() < 1e-6 {
+                    return Err(Error::invalid("a jog needs a speed"));
+                }
+                let speed = (speed * 100.0).round() / 100.0;
+                vec![jog
+                    .start
+                    .replace("{word}", word)
+                    .replace("{speed}", &fmt(speed))]
+            }
+            FirmwareJog::Beat => vec![jog.heartbeat.clone()],
+            FirmwareJog::End => {
+                let stopped = ctx.state.robot.as_ref().is_some_and(|r| r.stopped);
+                let mut lines = Vec::new();
+                if !stopped {
+                    lines.push(jog.stop.clone());
+                }
+                lines.push(self.def.position_query.clone());
+                lines
+            }
+        };
+        sequence(self, &lines, ctx)
+    }
+
     fn encode_follow_segment(
         &self,
         segment: &FollowSegment,
@@ -2043,7 +2157,7 @@ impl Protocol for Robot {
                 robot.position_trusted = false;
             }
             Some(Fx::Move) if has_axis_word(&command) => robot.moving = true,
-            Some(Fx::Arc | Fx::Joint) => robot.moving = true,
+            Some(Fx::Arc | Fx::Joint | Fx::Jog) => robot.moving = true,
             Some(Fx::Stop) => latch(robot),
             // A restarted controller is not in its software stop.
             Some(Fx::Restart) => *robot = self.fresh(),
@@ -2214,6 +2328,9 @@ impl Protocol for Robot {
                     drives.fault = None;
                 }
             }
+            // Where a jog left the robot is read right after it (`Position`).
+            Some(Fx::Jog) if !ok => robot.moving = false,
+            Some(Fx::JogStop) => robot.moving = false,
             _ => {}
         }
     }

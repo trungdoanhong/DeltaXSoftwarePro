@@ -342,6 +342,27 @@ pub(crate) struct RobotDef {
     pub tools: Vec<ToolDef>,
     pub io: Option<IoDef>,
     pub geometry: Option<GeometryDef>,
+    /// The firmware's own jog, which moves while a heartbeat keeps coming (Elbot). Without
+    /// it, hold-to-jog moves in short segments.
+    pub jog: Option<JogDef>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct JogDef {
+    /// The line that starts a jog: `{word}` is the axis's word, `{speed}` its signed speed.
+    pub start: String,
+    /// Axis (`x` … `v`) → the word the start line moves it with.
+    pub words: BTreeMap<String, String>,
+    /// The line that keeps the jog going.
+    pub heartbeat: String,
+    /// How often it is sent (ms).
+    pub every_ms: u64,
+    /// The line that stops the jog.
+    pub stop: String,
+    /// The firmware's fastest jog along X, Y, Z (mm/s) and about W, U, V (degrees/s).
+    pub max_feed: f64,
+    pub max_turn: f64,
 }
 
 fn yes() -> bool {

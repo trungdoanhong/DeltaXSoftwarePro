@@ -10,7 +10,7 @@
 use crate::error::Error;
 use crate::error::Result;
 use crate::types::{
-    CommandOrigin, DeviceAction, DeviceIdentity, DeviceKind, DeviceOptions, DeviceState,
+    Axis, CommandOrigin, DeviceAction, DeviceIdentity, DeviceKind, DeviceOptions, DeviceState,
     FollowSegment, FollowTarget, ProfileInfo, ReferenceItem, SafetySettings,
 };
 use std::sync::Arc;
@@ -139,6 +139,26 @@ pub trait Protocol: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// How often a firmware jog wants its heartbeat (ms), on a device whose firmware jogs
+    /// while the computer keeps sending one (Elbot). `None`, the default: hold-to-jog moves
+    /// in short segments ([`Protocol::encode_hold_segment`]).
+    fn firmware_jog_heartbeat_ms(&self) -> Option<u64> {
+        None
+    }
+
+    /// The lines of one step of a firmware jog ([`Protocol::firmware_jog_heartbeat_ms`]).
+    fn encode_firmware_jog(
+        &self,
+        step: &FirmwareJog,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Vec<Outgoing>> {
+        let _ = (step, ctx);
+        Err(Error::unsupported(format!(
+            "{} has no firmware jog",
+            self.info().name
+        )))
+    }
+
     /// One segment of a follow (the robot after the mouse). Segments come one after the
     /// other while the target moves; the follow's end is [`Protocol::encode_hold_end`].
     /// The default: this device cannot follow.
@@ -245,4 +265,18 @@ pub trait ProfileSource: Send + Sync {
     /// (e.g. Delta X 2 vs Delta X 3 by model string, conveyor variants by firmware version).
     /// `None` when the identity is not enough to tell.
     fn match_profile(&self, kind: DeviceKind, identity: &DeviceIdentity) -> Option<String>;
+}
+
+/// One step of a firmware jog: the machine moves from `Start` for as long as `Beat`s keep
+/// coming, and `End` stops it and reads where it stopped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FirmwareJog {
+    /// Move along (X, Y, Z, in mm/s) or about (W, U, V, in degrees/s) one axis; the sign is
+    /// the direction.
+    Start {
+        axis: Axis,
+        speed: f64,
+    },
+    Beat,
+    End,
 }

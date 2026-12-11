@@ -115,7 +115,7 @@ behaviour; there is no site page).
 | E-6 | `M208` takes 1 s to answer `DriveFault:ResetOK`; the emergency latch stays as it was. A fault (`set_input("fault", node)`) sends `DriveFault:CODE=0x2310 NODE=<n> SW=0x1608` on the serial port. | The fault code and timing are not stated. |
 | E-7 | `G93` answers the position line with nothing after it; `M216` without words answers `HomeMotion:…` and then `Ok`; `M209` answers `OK`. Unknown text and malformed lines get `Unknown:Gcode!`. | Partly stated. |
 | E-8 | `M463` status words: `0x1637` (operation enabled), `0x1640` (switched off), `0x1608` (fault). | Example words are not given. |
-| E-9 | The firmware's own jog (`Jog:…`) is not simulated: it answers `Jog:Rejected INVALID`. | Not built yet. |
+| E-9 | The firmware jog moves the arm every 10 ms and settles at once: `Jog:STOP` answers `Jog:Stopping` and `Jog:Stopped USER` together. A tool jog that has no solution stops with `IK`, one whose joints would jump with `IK_JUMP`, a joint jog past its limit with `LIMIT`. The firmware's wrist assist is not simulated: from the straight wrist of the home pose a tool jog stops with `IK`. G and M codes sent during a jog wait until it has stopped. | The page names the replies and reasons, not the timing. |
 | E-10 | `Emergency:Reset` restarts after 100 ms, boots for 1.5 s (lines lost meanwhile) and says `Init Success!`; the arm keeps its angles. | Not stated. |
 | E-11 | Every link (serial or TCP) is the arm's USB port: unsolicited lines (`DriveFault:`, `Delta:EStop Pressing!`, `Init Success!`) go to all of them. | The simulator serves TCP for tests; the arm has one port. |
 

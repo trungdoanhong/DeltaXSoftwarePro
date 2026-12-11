@@ -28,7 +28,7 @@ pwm_outputs = 0
 ack = "Ok"
 # [fw] errors start with Unknown:. A fault reset that fails answers DriveFault:ResetFail
 # instead of the reply M208 waits for, so it is an error too.
-error_prefixes = ["Unknown:", "DriveFault:ResetFail"]
+error_prefixes = ["Unknown:", "DriveFault:ResetFail", "Jog:Rejected"]
 # [fw] lines up to 255 characters are read; the app stays well below.
 max_line_len = 200
 
@@ -122,6 +122,17 @@ off = "M05 D0"
 digital_on = "M03 D{index} W1"
 digital_off = "M05 D{index}"
 read_inputs = "M07"
+
+# Hold-to-jog uses the firmware's jog: it moves while the heartbeat comes and stops by itself
+# 350 ms after the last one. X Y Z along and W U V about the base axes (A B C on the wire).
+[robot.jog]
+start = "Jog:START T1 F0 {word}{speed}"
+words = { x = "X", y = "Y", z = "Z", w = "A", u = "B", v = "C" }
+heartbeat = "Jog:HEARTBEAT"
+every_ms = 100
+stop = "Jog:STOP"
+max_feed = 300
+max_turn = 120
 
 # ───────────────────────────── Motion ─────────────────────────────
 
@@ -534,6 +545,43 @@ effect = "restart"
 
 # [fw] a controlled stop that Motion:Resume continues; G codes are refused meanwhile, and so
 # is M85, so Home fails until the operator resumes or sends Emergency:Stop.
+[[commands]]
+name = "Jog:START"
+signature = "Jog:START T0 N<joint> Q<deg/s> | Jog:START T1 F<0/1> [X Y Z <mm/s>] [A B C <deg/s>]"
+summary = "Start a jog of one joint (T0) or of the tool (T1, F0 base axes, F1 tool axes). It runs while Jog:HEARTBEAT keeps coming and stops 350 ms after the last one."
+example = "Jog:START T1 F0 X20"
+class = "motion"
+completion = "reply"
+reply = '^Jog:Started$'
+timeout = 2000
+effect = "jog"
+
+[[commands]]
+name = "Jog:HEARTBEAT"
+summary = "Keep the jog going; nothing is answered."
+example = "Jog:HEARTBEAT"
+class = "change"
+completion = "immediate"
+
+[[commands]]
+name = "Jog:STOP"
+summary = "Stop the jog. Answers Jog:Stopping, then Jog:Stopped <reason> once the arm has settled."
+example = "Jog:STOP"
+class = "change"
+completion = "reply"
+reply = '^Jog:Stopped'
+timeout = 5000
+effect = "jog_stop"
+
+[[commands]]
+name = "Jog:STATE"
+summary = "Whether a jog runs: Jog:State ACTIVE or IDLE."
+example = "Jog:STATE"
+class = "query"
+completion = "reply"
+reply = '^Jog:State '
+timeout = 1000
+
 [[commands]]
 name = "Motion:Stop"
 signature = "Motion:Stop"

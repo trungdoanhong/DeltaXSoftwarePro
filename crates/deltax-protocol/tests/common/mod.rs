@@ -83,6 +83,21 @@ impl Rig {
     }
 
     /// The wire lines of an action that must be accepted.
+    /// One step of a firmware jog, as the hold sends it.
+    pub fn firmware_jog(&self, step: &deltax_contract::FirmwareJog) -> Result<Vec<Outgoing>> {
+        self.protocol.encode_firmware_jog(
+            step,
+            &EncodeCtx {
+                state: &self.state,
+                safety: &self.safety,
+                options: &self.options,
+                origin: &CommandOrigin::Manual,
+                now_s: self.now_s,
+                baud: None,
+            },
+        )
+    }
+
     pub fn lines(&self, action: &DeviceAction) -> Vec<String> {
         match self.encode(action) {
             Ok(out) => out.into_iter().map(|o| o.line).collect(),

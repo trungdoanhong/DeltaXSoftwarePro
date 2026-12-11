@@ -5,7 +5,7 @@ mod common;
 
 use common::{jog, move_to, End, Rig, HEALTHY_DRIVES};
 use deltax_contract::{
-    Axis, CommandOrigin, DeviceAction, ErrorCode, HomeState, LineClass, ProgramId,
+    Axis, CommandOrigin, DeviceAction, ErrorCode, FirmwareJog, HomeState, LineClass, ProgramId,
 };
 use Axis::{V, W, X, Z};
 
@@ -232,4 +232,84 @@ fn tool_flange_outputs_are_not_the_arms() {
     rig.run("M03 D0 W1");
     assert_eq!(rig.robot().outputs[0].value, Some(1.0));
     assert!(rig.robot().end_effector.on);
+}
+
+fn texts(out: Vec<deltax_contract::Outgoing>) -> Vec<String> {
+    out.into_iter().map(|o| o.line).collect()
+}
+
+#[test]
+fn hold_to_jog_uses_the_firmware_jog() {
+    let mut rig = homed();
+    assert_eq!(rig.protocol.firmware_jog_heartbeat_ms(), Some(100));
+    let start = |rig: &Rig, axis, speed| {
+        rig.firmware_jog(&FirmwareJog::Start { axis, speed })
+            .map(texts)
+    };
+    assert_eq!(start(&rig, X, 20.0).unwrap(), ["Jog:START T1 F0 X20"]);
+    assert_eq!(start(&rig, Z, -12.5).unwrap(), ["Jog:START T1 F0 Z-12.5"]);
+    // W U V turn about the base axes: A B C on the wire, in degrees/s, at most 120.
+    assert_eq!(start(&rig, W, 500.0).unwrap(), ["Jog:START T1 F0 A120"]);
+    assert_eq!(start(&rig, V, -5.0).unwrap(), ["Jog:START T1 F0 C-5"]);
+    // Along X Y Z at most 300 mm/s, and never above the speed cap.
+    assert_eq!(start(&rig, X, 900.0).unwrap(), ["Jog:START T1 F0 X300"]);
+    rig.safety.limit_speed = true;
+    rig.safety.speed_limit = 50.0;
+    assert_eq!(start(&rig, Z, -900.0).unwrap(), ["Jog:START T1 F0 Z-50"]);
+    assert_eq!(start(&rig, W, 90.0).unwrap(), ["Jog:START T1 F0 A90"]);
+    // The same limits for a raw line.
+    assert_eq!(
+        rig.raw("Jog:START T1 F0 X80").unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+    rig.safety.limit_speed = false;
+    assert_eq!(
+        texts(rig.firmware_jog(&FirmwareJog::Beat).unwrap()),
+        ["Jog:HEARTBEAT"]
+    );
+    assert_eq!(
+        texts(rig.firmware_jog(&FirmwareJog::End).unwrap()),
+        ["Jog:STOP", "Position"]
+    );
+
+    // On the wire: started, moving, stopped and read again.
+    let (_, end) = rig.send("Jog:START T1 F0 X20", &["Jog:Started"]);
+    assert_eq!(end, End::Ok);
+    assert!(rig.robot().moving);
+    rig.send("Jog:HEARTBEAT", &[]);
+    let (_, end) = rig.send("Jog:STOP", &["Jog:Stopping", "Jog:Stopped USER"]);
+    assert_eq!(end, End::Ok);
+    assert!(!rig.robot().moving);
+
+    // A refused jog fails its start line.
+    let (_, end) = rig.send("Jog:START T1 F0 X20", &["Jog:Rejected BUSY"]);
+    assert!(matches!(end, End::Failed(_)), "{end:?}");
+    assert!(!rig.robot().moving);
+}
+
+#[test]
+fn a_jog_waits_for_home_and_ends_with_a_question_after_stop() {
+    let rig = Rig::connected_robot("elbot", HOME_POSE);
+    let refused = rig
+        .firmware_jog(&FirmwareJog::Start {
+            axis: X,
+            speed: 10.0,
+        })
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotHomed);
+    let mut rig = homed();
+    rig.hear("Delta:Stop");
+    assert_eq!(
+        rig.firmware_jog(&FirmwareJog::Start {
+            axis: X,
+            speed: 10.0
+        })
+        .unwrap_err()
+        .code,
+        ErrorCode::Stopped
+    );
+    assert_eq!(
+        texts(rig.firmware_jog(&FirmwareJog::End).unwrap()),
+        ["Position"]
+    );
 }

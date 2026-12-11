@@ -11,6 +11,11 @@
 //!
 //! No stop command is needed: a segment lasts about 0.1 s at the jog feed, and at most one
 //! segment is on the wire, so the machine comes to rest right after the last one.
+//!
+//! A device whose firmware jogs by itself while a heartbeat comes (Elbot) gets that jog
+//! instead: one start line, a heartbeat as often as the profile asks while the caller keeps
+//! pulsing, and a stop line when anything above ends the hold. The firmware also stops on
+//! its own soon after the last heartbeat, so a lost app stops the arm too.
 
 use crate::broker::{Dev, Ticket, Work};
 use crate::shared::Shared;
@@ -18,8 +23,8 @@ use crate::tuning::{
     JOG_FALLBACK_FEED, JOG_HEARTBEAT_MS, JOG_MAX_MS, JOG_SEGMENT_MAX_MM, JOG_SEGMENT_SECONDS,
 };
 use deltax_contract::{
-    CommandOrigin, CommandState, DeviceAction, DeviceId, DeviceState, Error, JogHoldRequest,
-    JogLease, LogDir, Result,
+    CommandOrigin, CommandState, DeviceAction, DeviceId, DeviceState, Error, FirmwareJog,
+    JogHoldRequest, JogLease, LogDir, Result,
 };
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -118,6 +123,18 @@ impl Shared {
         let mut cell_changes = self.cell_epoch.subscribe();
         cell_changes.borrow_and_update();
 
+        let firmware_beat = dev
+            .core
+            .lock()
+            .live
+            .as_ref()
+            .and_then(|live| live.protocol.firmware_jog_heartbeat_ms());
+        if let Some(every_ms) = firmware_beat {
+            return self
+                .firmware_jog_start(shared, dev, request, origin, every_ms, cell_changes, turn)
+                .await;
+        }
+
         let distance = self.jog_segment(&dev, &request) * f64::from(request.direction);
         let action = DeviceAction::Jog {
             axis: request.axis,
@@ -188,9 +205,88 @@ impl Shared {
         Ok(lease)
     }
 
-    /// Length of one jog segment (mm): about [`JOG_SEGMENT_SECONDS`] of travel at the jog
-    /// feed, never below the smallest move the firmware executes.
-    fn jog_segment(&self, dev: &Arc<Dev>, request: &JogHoldRequest) -> f64 {
+    /// Start the firmware's jog: wait for it to start, then keep it going from a task.
+    #[allow(clippy::too_many_arguments)]
+    async fn firmware_jog_start(
+        &self,
+        shared: Arc<Shared>,
+        dev: Arc<Dev>,
+        request: JogHoldRequest,
+        origin: CommandOrigin,
+        every_ms: u64,
+        cell_changes: watch::Receiver<u64>,
+        turn: tokio::sync::OwnedMutexGuard<()>,
+    ) -> Result<JogLease> {
+        // The jog speed is the one a segment would move at (mm/s, or degrees/s about W U V);
+        // the protocol keeps it within the firmware's limits and the speed cap.
+        let speed = self.jog_feed(&dev, &request) * f64::from(request.direction);
+        let start = FirmwareJog::Start {
+            axis: request.axis,
+            speed,
+        };
+        let (_, tickets) = self.enqueue(
+            &request.device,
+            Work::FirmwareJog(start),
+            &origin,
+            true,
+            None,
+        )?;
+        for ticket in tickets {
+            let record = ticket.wait().await?;
+            if record.state != CommandState::Done {
+                return Err(record.error.unwrap_or_else(|| {
+                    Error::internal(format!("{} did not start its jog", request.device))
+                }));
+            }
+        }
+        let (finished, _) = watch::channel(false);
+        let hold = {
+            let mut table = self.jogs.lock();
+            table.next_id += 1;
+            let hold = Arc::new(JogHold {
+                id: table.next_id,
+                device: request.device.clone(),
+                last_pulse: Mutex::new(Instant::now()),
+                ended: AtomicBool::new(false),
+                stop: Notify::new(),
+                finished,
+            });
+            table.holds.insert(hold.id, hold.clone());
+            hold
+        };
+        let lease = JogLease {
+            id: hold.id,
+            device: request.device.clone(),
+            heartbeat_ms: JOG_HEARTBEAT_MS,
+            max_ms: JOG_MAX_MS,
+        };
+        self.log(
+            Some(&request.device),
+            LogDir::Info,
+            &format!(
+                "hold-to-jog started: {:?}{} with the firmware's jog at {}",
+                request.axis,
+                if request.direction > 0 { "+" } else { "-" },
+                speed.abs()
+            ),
+            Some(&origin),
+            None,
+        );
+        self.rt.spawn(run_firmware_hold(
+            shared,
+            hold,
+            origin,
+            every_ms,
+            cell_changes,
+            turn,
+        ));
+        let _ = dev;
+        Ok(lease)
+    }
+
+    /// The speed of a jog: the caller's, the robot's working speed, the cautious or default
+    /// speed of its profile, in that order.
+    fn jog_feed(&self, dev: &Arc<Dev>, request: &JogHoldRequest) -> f64 {
         let usable = |v: &f64| v.is_finite() && *v > 0.0;
         let core = dev.core.lock();
         let caps = core
@@ -198,13 +294,26 @@ impl Shared {
             .as_ref()
             .and_then(|live| live.protocol.info().motion.clone());
         let known = core.state.robot.as_ref().and_then(|r| r.motion.feed);
-        let feed = request
+        request
             .feed
             .or(known)
             .or(caps.as_ref().and_then(|c| c.cautious.feed))
             .or(caps.as_ref().and_then(|c| c.default.feed))
             .filter(usable)
-            .unwrap_or(JOG_FALLBACK_FEED);
+            .unwrap_or(JOG_FALLBACK_FEED)
+    }
+
+    /// Length of one jog segment (mm): about [`JOG_SEGMENT_SECONDS`] of travel at the jog
+    /// feed, never below the smallest move the firmware executes.
+    fn jog_segment(&self, dev: &Arc<Dev>, request: &JogHoldRequest) -> f64 {
+        let usable = |v: &f64| v.is_finite() && *v > 0.0;
+        let feed = self.jog_feed(dev, request);
+        let caps = dev
+            .core
+            .lock()
+            .live
+            .as_ref()
+            .and_then(|live| live.protocol.info().motion.clone());
         let min_step = caps
             .as_ref()
             .map(|c| c.min_step)
@@ -339,6 +448,79 @@ async fn run_hold(
             }
         }
         Err(e) => tracing::debug!(device = %hold.device, error = %e.message, "hold end not sent"),
+    }
+    shared.log(
+        Some(&hold.device),
+        LogDir::Info,
+        &format!("hold-to-jog ended: {reason}"),
+        Some(&origin),
+        None,
+    );
+    hold.finished.send_replace(true);
+}
+
+/// Keep a firmware jog going while the hold lasts, then stop it and read where it stopped.
+async fn run_firmware_hold(
+    shared: Arc<Shared>,
+    hold: Arc<JogHold>,
+    origin: CommandOrigin,
+    every_ms: u64,
+    mut cell_changes: watch::Receiver<u64>,
+    // Let go when the hold ends.
+    _turn: tokio::sync::OwnedMutexGuard<()>,
+) {
+    let max_at = Instant::now() + Duration::from_millis(JOG_MAX_MS);
+    let every = Duration::from_millis(every_ms.max(10));
+    let reason: String = loop {
+        let step: std::result::Result<(), &str> = tokio::select! {
+            biased;
+            _ = hold.stop.notified() => Err("released"),
+            _ = cell_changes.changed() => Err("the cell changed"),
+            _ = tokio::time::sleep_until(max_at) => Err("the 30 s limit of one hold was reached"),
+            _ = hold.heartbeat_lost() => Err("the heartbeat was late"),
+            _ = tokio::time::sleep(every) => Ok(()),
+        };
+        if let Err(reason) = step {
+            break reason.to_string();
+        }
+        if hold.ended.load(Ordering::SeqCst) {
+            break "released".to_string();
+        }
+        match shared.enqueue(
+            &hold.device,
+            Work::FirmwareJog(FirmwareJog::Beat),
+            &origin,
+            true,
+            None,
+        ) {
+            Ok((_, beats)) => {
+                let mut sent = true;
+                for beat in beats {
+                    sent &= matches!(beat.wait().await, Ok(r) if r.state == CommandState::Done);
+                }
+                if !sent {
+                    break "a heartbeat was not sent".to_string();
+                }
+            }
+            Err(e) => break e.message,
+        }
+    };
+    hold.ended.store(true, Ordering::SeqCst);
+    shared.jogs.lock().holds.remove(&hold.id);
+    // Stop the jog (the firmware would after its own deadman time) and read the position.
+    match shared.enqueue(
+        &hold.device,
+        Work::FirmwareJog(FirmwareJog::End),
+        &CommandOrigin::System,
+        true,
+        None,
+    ) {
+        Ok((_, end)) => {
+            for ticket in end {
+                let _ = ticket.wait().await;
+            }
+        }
+        Err(e) => tracing::debug!(device = %hold.device, error = %e.message, "jog end not sent"),
     }
     shared.log(
         Some(&hold.device),

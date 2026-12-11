@@ -228,6 +228,19 @@ order, so the control panel and example programs use the right lines for the mod
 | `pwm_max` | Largest PWM value. |
 | `read_inputs` | The command that reads inputs. The pins are appended: `M07 I0 I1 I2 I3`. |
 
+`[robot.jog]`, for a firmware that jogs by itself while a heartbeat keeps coming (Elbot).
+With it, hold-to-jog sends the start line, the heartbeat while the button is held and the
+stop line and the position question when it is let go; without it, hold-to-jog moves in short
+segments.
+
+| Key | Meaning |
+|---|---|
+| `start` | The line that starts a jog; `{word}` and `{speed}` (signed) are replaced. |
+| `words` | Axis (`x` … `v`) → the word the start line moves it with. |
+| `heartbeat`, `every_ms` | The line that keeps the jog going, and how often it is sent. |
+| `stop` | The line that stops the jog. |
+| `max_feed`, `max_turn` | The firmware's fastest jog along X, Y, Z (mm/s) and about W, U, V (degrees/s). |
+
 `[robot.geometry]`, for the reach check (leave the section out to check the workspace only):
 
 | Key | Meaning |
@@ -328,6 +341,8 @@ Effects of the robot families:
 | `clear_queue` | discards the commands waiting in the robot's queue, without stopping a move that runs. Allowed while the stop latch is set; Home may send it before the line that resumes. |
 | `drives` | answers with the state of the drives (Elbot `MotorState:…`): a fault, the emergency-stop button, whether the drives are on, and the firmware's own emergency latch, which sets or clears the stop latch. |
 | `fault_reset` | clears a drive fault when it succeeds (Elbot `M208`). |
+| `jog` | starts the firmware's jog (Elbot `Jog:START`): the robot moves until the jog stops. Waits for Home; its speeds stay within `[robot.jog]` and the speed cap. |
+| `jog_stop` | stops the firmware's jog; answered once the robot has settled. |
 
 Effects of the `x-conveyor` family: `mode`, `run`, `move`, `move_speed`, `stop_move`,
 `config`, `encoder_read`, `encoder_period`, `encoder_reset`, `encoder_config`,

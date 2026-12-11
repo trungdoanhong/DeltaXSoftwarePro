@@ -45,6 +45,13 @@ const FAULT_RESET_TIME: Micros = 1_000 * MS;
 // meanwhile are lost; the robot then says `Init Success!`.
 const RESET_DELAY: Micros = 100 * MS;
 const BOOT_TIME: Micros = 1_500 * MS;
+/// Page §4: a jog stops 350 ms after the last heartbeat.
+const JOG_DEADMAN: Micros = 350 * MS;
+/// Page §4: the fastest jog.
+const JOG_MAX_FEED: f64 = 300.0;
+const JOG_MAX_TURN: f64 = 120.0;
+// ASSUMPTION: the jog moves the arm every 10 ms.
+const JOG_TICK: Micros = 10 * MS;
 
 /// `F A J S E` of one motion group.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -143,6 +150,28 @@ struct Queued {
     text: String,
 }
 
+/// What a running jog moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum JogKind {
+    /// One joint, degrees/s.
+    Joint { n: usize, speed: f64 },
+    /// The tool: mm/s along and degrees/s about the base axes, or the tool's (`tool`).
+    Tool {
+        along: [f64; 3],
+        about: [f64; 3],
+        tool: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Jog {
+    kind: JogKind,
+    link: LinkId,
+    /// Where the arm was last moved to.
+    at: Micros,
+    last_beat: Micros,
+}
+
 #[derive(Default)]
 struct Counters {
     commands_executed: u64,
@@ -180,6 +209,7 @@ pub(crate) struct Elbot {
 
     queue: VecDeque<Queued>,
     active: Option<Active>,
+    jog: Option<Jog>,
     rebooting_until: Option<Micros>,
     counters: Counters,
 }
@@ -189,6 +219,15 @@ fn signed3(v: f64) -> String {
     let r = (v * 1000.0).round() / 1000.0;
     let r = if r == 0.0 { 0.0 } else { r };
     format!("{r:+08.3}")
+}
+
+/// Whether the joints jump between two near poses. Near a straight wrist (J5 about 0)
+/// joints 4 and 6 turn against each other freely, so only the others count.
+fn jumps(from: &[f64; 6], to: &[f64; 6]) -> bool {
+    let straight = to[4].abs() < WRIST_STRAIGHT || from[4].abs() < WRIST_STRAIGHT;
+    (0..6)
+        .filter(|i| !(straight && (*i == 3 || *i == 5)))
+        .any(|i| (to[i] - from[i]).abs() > MAX_JOINT_JUMP)
 }
 
 /// Page §4: the limits of the motion values.
@@ -232,6 +271,7 @@ impl Elbot {
             digital_reports: [None; 10],
             queue: VecDeque::new(),
             active: None,
+            jog: None,
             rebooting_until: None,
             counters: Counters::default(),
         }
@@ -275,6 +315,7 @@ impl Elbot {
             }
         }
         self.queue.clear();
+        self.jog = None;
     }
 
     fn latch(&mut self, now: Micros) {
@@ -342,13 +383,7 @@ impl Elbot {
             let Some(q) = arm::inverse(&pose, seed) else {
                 return Err("Unknown:Linear move is unreachable or discontinuous!");
             };
-            // Near a straight wrist (J5 about 0) joints 4 and 6 turn against each other
-            // freely, so only the others count.
-            let straight = q[4].abs() < WRIST_STRAIGHT || seed[4].abs() < WRIST_STRAIGHT;
-            let jumps = (0..6)
-                .filter(|i| !(straight && (*i == 3 || *i == 5)))
-                .any(|i| (q[i] - seed[i]).abs() > MAX_JOINT_JUMP);
-            if jumps {
+            if jumps(&seed, &q) {
                 return Err("Unknown:Linear move is unreachable or discontinuous!");
             }
             samples.push(q);
@@ -767,7 +802,8 @@ impl Elbot {
     }
 
     fn pump(&mut self, t: Micros, out: &mut Outbox) {
-        while self.active.is_none() && self.rebooting_until.is_none() {
+        // ASSUMPTION: G and M codes sent during a jog wait until it has stopped.
+        while self.active.is_none() && self.jog.is_none() && self.rebooting_until.is_none() {
             let Some(cmd) = self.queue.pop_front() else {
                 break;
             };
@@ -777,11 +813,14 @@ impl Elbot {
     }
 
     fn next_event(&self) -> Option<Micros> {
-        match (&self.active, self.rebooting_until) {
-            (Some(active), Some(r)) => Some(active.end.min(r)),
-            (Some(active), None) => Some(active.end),
-            (None, r) => r,
-        }
+        [
+            self.active.as_ref().map(|a| a.end),
+            self.rebooting_until,
+            self.jog.map(|j| j.at + JOG_TICK),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     fn fire(&mut self, t: Micros, out: &mut Outbox) {
@@ -794,6 +833,13 @@ impl Elbot {
             self.s = saved;
             self.q = q;
             out.broadcast("Init Success!");
+            return;
+        }
+        if let Some(jog) = self.jog.filter(|j| j.at + JOG_TICK <= t) {
+            self.jog_tick(jog, jog.at + JOG_TICK, out);
+            if self.jog.is_none() {
+                self.pump(t, out);
+            }
             return;
         }
         let Some(active) = self.active.clone().filter(|a| a.end <= t) else {
@@ -914,12 +960,166 @@ impl Elbot {
                 }
                 self.ack(cmd, out);
             }
-            // ASSUMPTION: the jog of the firmware is not simulated yet.
-            text if text.starts_with("Jog:") => reply(out, "Jog:Rejected INVALID"),
+            text if text.starts_with("Jog:") => self.jog_command(now, cmd, out),
             _ => {
                 self.counters.errors += 1;
                 reply(out, "Unknown:Gcode!");
             }
+        }
+    }
+
+    // ───────────────────────── jog ─────────────────────────
+
+    fn jog_command(&mut self, now: Micros, cmd: &Queued, out: &mut Outbox) {
+        let reply = |out: &mut Outbox, text: &str| out.reply(cmd.link, cmd.seq, text.to_string());
+        let mut parts = cmd.text.split_whitespace();
+        match parts.next().unwrap_or_default() {
+            "Jog:START" => {
+                let words: Vec<(char, f64)> = parts
+                    .map(|w| {
+                        let mut chars = w.chars();
+                        let letter = chars.next()?.to_ascii_uppercase();
+                        Some((letter, chars.as_str().parse::<f64>().ok()?))
+                    })
+                    .collect::<Option<_>>()
+                    .unwrap_or_default();
+                match self.jog_refusal(&words) {
+                    Err(reason) => {
+                        self.counters.errors += 1;
+                        reply(out, &format!("Jog:Rejected {reason}"));
+                    }
+                    Ok(kind) => {
+                        self.jog = Some(Jog {
+                            kind,
+                            link: cmd.link,
+                            at: now,
+                            last_beat: now,
+                        });
+                        reply(out, "Jog:Started");
+                    }
+                }
+            }
+            "Jog:HEARTBEAT" => {
+                if let Some(jog) = self.jog.as_mut() {
+                    jog.last_beat = now;
+                }
+            }
+            "Jog:STOP" => {
+                if self.jog.take().is_some() {
+                    // ASSUMPTION: the arm settles at once.
+                    reply(out, "Jog:Stopping");
+                    reply(out, "Jog:Stopped USER");
+                    self.pump(now, out);
+                } else {
+                    reply(out, "Jog:Stopped IDLE");
+                }
+            }
+            "Jog:STATE" => reply(
+                out,
+                if self.jog.is_some() {
+                    "Jog:State ACTIVE"
+                } else {
+                    "Jog:State IDLE"
+                },
+            ),
+            _ => {
+                self.counters.errors += 1;
+                reply(out, "Unknown:Gcode!");
+            }
+        }
+    }
+
+    /// What a `Jog:START` would move, or why it is rejected.
+    fn jog_refusal(&self, words: &[(char, f64)]) -> std::result::Result<JogKind, &'static str> {
+        let get = |letter: char| words.iter().find(|(l, _)| *l == letter).map(|(_, v)| *v);
+        if self.jog.is_some() || self.active.is_some() || !self.queue.is_empty() {
+            return Err("BUSY");
+        }
+        if self.estop_pressed {
+            return Err("ESTOP");
+        }
+        if self.fault.is_some() {
+            return Err("DRIVE_FAULT");
+        }
+        if !self.drives_on {
+            return Err("DRIVE_NOT_READY");
+        }
+        if self.latched || self.robot_stop {
+            return Err("ROBOT_STOP");
+        }
+        if self.motion_stop {
+            return Err("MOTION_STOP");
+        }
+        match get('T') {
+            Some(0.0) => {
+                let n = get('N').filter(|n| int_in(*n, 0.0, 5.0)).ok_or("INVALID")?;
+                let speed = get('Q')
+                    .filter(|q| q.abs() <= JOG_MAX_TURN && *q != 0.0)
+                    .ok_or("INVALID")?;
+                Ok(JogKind::Joint {
+                    n: n as usize,
+                    speed,
+                })
+            }
+            Some(1.0) => {
+                let tool = match get('F').unwrap_or(0.0) {
+                    0.0 => false,
+                    1.0 => true,
+                    _ => return Err("INVALID"),
+                };
+                let along = ['X', 'Y', 'Z'].map(|l| get(l).unwrap_or(0.0));
+                let about = ['A', 'B', 'C'].map(|l| get(l).unwrap_or(0.0));
+                let fast = along.iter().any(|v| v.abs() > JOG_MAX_FEED)
+                    || about.iter().any(|v| v.abs() > JOG_MAX_TURN);
+                let still = along.iter().chain(about.iter()).all(|v| *v == 0.0);
+                if fast || still {
+                    return Err("INVALID");
+                }
+                Ok(JogKind::Tool { along, about, tool })
+            }
+            _ => Err("INVALID"),
+        }
+    }
+
+    /// Move the jogging arm on to `t`, or stop it: no heartbeat, a joint limit, the reach.
+    fn jog_tick(&mut self, jog: Jog, t: Micros, out: &mut Outbox) {
+        let stop = |me: &mut Elbot, out: &mut Outbox, reason: &str| {
+            me.jog = None;
+            out.report(jog.link, "Jog:Stopping");
+            out.report(jog.link, format!("Jog:Stopped {reason}"));
+        };
+        if t.saturating_sub(jog.last_beat) > JOG_DEADMAN {
+            return stop(self, out, "DEADMAN");
+        }
+        let dt = JOG_TICK as f64 / 1e6;
+        let next = match jog.kind {
+            JogKind::Joint { n, speed } => {
+                let mut q = self.q;
+                q[n] += speed * dt;
+                if !arm::within_limits(&q) {
+                    return stop(self, out, "LIMIT");
+                }
+                q
+            }
+            JogKind::Tool { along, about, tool } => {
+                let pose = arm::nudged(
+                    &arm::forward(self.q),
+                    along.map(|v| v * dt),
+                    about.map(|v| v * dt),
+                    tool,
+                );
+                let Some(q) = arm::inverse(&pose, self.q) else {
+                    return stop(self, out, "IK");
+                };
+                if jumps(&self.q, &q) {
+                    return stop(self, out, "IK_JUMP");
+                }
+                q
+            }
+        };
+        self.q = next;
+        if let Some(j) = self.jog.as_mut() {
+            j.at = t;
         }
     }
 
@@ -981,7 +1181,9 @@ impl Device for Elbot {
             "profile": "elbot",
             // The drives always know where the arm is.
             "homed": true,
-            "moving": matches!(self.active, Some(Active { work: Work::Move(_), .. })),
+            "moving": self.jog.is_some()
+                || matches!(self.active, Some(Active { work: Work::Move(_), .. })),
+            "jogging": self.jog.is_some(),
             "position": { "x": p[0], "y": p[1], "z": p[2], "w": r[0], "u": r[1], "v": r[2] },
             "joints": q,
             "absolute": self.absolute,

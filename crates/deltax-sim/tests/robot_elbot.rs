@@ -180,3 +180,74 @@ async fn outputs_and_inputs() {
     assert_eq!(host.ask_lines("M07 I7 A2", 2).await, ["I7 V1", "A2 V1000"]);
     assert!(simulator.set_input("I10", 1.0).is_err());
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_jog_runs_while_the_heartbeat_comes() {
+    let (simulator, mut host) = start("elbot", false);
+    // Away from the straight wrist of the home pose, where a tool jog cannot keep its turn.
+    host.exchange("G01 X0 Y700 Z600 F200", "Ok").await;
+    host.exchange("Jog:STATE", "Jog:State IDLE").await;
+    host.exchange("Jog:START T1 F0 X50", "Jog:Started").await;
+    for _ in 0..10 {
+        tokio::time::sleep(ms(100)).await;
+        host.send("Jog:HEARTBEAT").await;
+    }
+    host.exchange("Jog:STATE", "Jog:State ACTIVE").await;
+    assert_eq!(simulator.snapshot()["moving"], true);
+    host.send("Jog:STOP").await;
+    host.expect("Jog:Stopping").await;
+    host.expect("Jog:Stopped USER").await;
+    // About a second at 50 mm/s along X; nothing else changed.
+    let snapshot = simulator.snapshot();
+    let x = number(&snapshot, "/position/x");
+    assert!((45.0..=56.0).contains(&x), "{x}");
+    assert_close(number(&snapshot, "/position/y"), 700.0, 0.05);
+    assert_close(number(&snapshot, "/position/w"), -90.0, 0.05);
+    host.exchange("Jog:STOP", "Jog:Stopped IDLE").await;
+
+    // No heartbeat: it stops by itself.
+    host.exchange("Jog:START T1 F0 Z-20", "Jog:Started").await;
+    host.expect("Jog:Stopping").await;
+    host.expect("Jog:Stopped DEADMAN").await;
+    let z = number(&simulator.snapshot(), "/position/z");
+    assert!((591.0..600.0).contains(&z), "{z}");
+
+    // A joint jog: J1 at −30°/s for 0.3 s.
+    let before = number(&simulator.snapshot(), "/joints/0");
+    host.exchange("Jog:START T0 N0 Q-30", "Jog:Started").await;
+    tokio::time::sleep(ms(300)).await;
+    host.exchange("Jog:STOP", "Jog:Stopping").await;
+    host.expect("Jog:Stopped USER").await;
+    let j1: f64 = host
+        .ask("Angle")
+        .await
+        .split(',')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((8.0..=10.0).contains(&(before - j1)), "{before} → {j1}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_jog_is_refused_when_the_arm_cannot_move() {
+    let (simulator, mut host) = start("elbot", false);
+    host.exchange("Jog:START T1 F0 X500", "Jog:Rejected INVALID")
+        .await;
+    host.exchange("Jog:START T2", "Jog:Rejected INVALID").await;
+    host.exchange("Emergency:Stop", "Delta:Stop").await;
+    host.exchange("Jog:START T1 F0 X10", "Jog:Rejected ROBOT_STOP")
+        .await;
+    host.exchange("Emergency:Resume", "Delta:Resume").await;
+    host.exchange("M84", "Ok").await;
+    host.exchange("Jog:START T1 F0 X10", "Jog:Rejected DRIVE_NOT_READY")
+        .await;
+    host.exchange("M85", "Ok").await;
+    // The emergency stop button ends a running jog.
+    host.exchange("Jog:START T1 F0 X10", "Jog:Started").await;
+    simulator.set_input("estop", 1.0).unwrap();
+    host.expect("Delta:EStop Pressing!").await;
+    host.exchange("Jog:STATE", "Jog:State IDLE").await;
+    host.exchange("Jog:START T1 F0 X10", "Jog:Rejected ESTOP")
+        .await;
+}

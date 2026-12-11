@@ -268,6 +268,8 @@ pub(crate) enum Work<'a> {
     HoldEnd(&'a DeviceState),
     /// One segment of a follow ([`Protocol::encode_follow_segment`]).
     FollowSegment(&'a deltax_contract::FollowSegment),
+    /// One step of a firmware jog ([`Protocol::encode_firmware_jog`]).
+    FirmwareJog(deltax_contract::FirmwareJog),
 }
 
 /// A queued command as its submitter sees it.
@@ -402,6 +404,7 @@ impl Shared {
                 Work::HoldSegment(action) => protocol.encode_hold_segment(action, &ctx),
                 Work::HoldEnd(start) => protocol.encode_hold_end(start, &ctx),
                 Work::FollowSegment(segment) => protocol.encode_follow_segment(segment, &ctx),
+                Work::FirmwareJog(step) => protocol.encode_firmware_jog(step, &ctx),
             };
             let mut outs = match encoded {
                 Ok(outs) => outs,
