@@ -607,6 +607,10 @@ impl deltax_contract::SimulatedDevice for Probe {
     fn snapshot(&self) -> serde_json::Value {
         self.0.snapshot()
     }
+
+    fn set_input(&self, name: &str, value: f64) -> Result<()> {
+        self.0.set_input(name, value)
+    }
 }
 
 #[cfg(test)]

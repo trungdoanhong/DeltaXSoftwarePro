@@ -731,11 +731,84 @@ impl VisionExtension {
         jobs
     }
 
+    /// The belt sensors the practice world plays now: for each belt job whose sensor is an
+    /// input of a connected simulated device and has a practice pattern, that device, the
+    /// simulator's name for the input and the level the input has with the belt where it is
+    /// now. A signal that is an output (a coil, a holding register) is not played.
+    pub(crate) fn practice_sensors(&self) -> Vec<(String, String, f64)> {
+        let now = self.devices.clock_s();
+        let jobs = self.sensor_jobs(now);
+        if !jobs.iter().any(|(.., s)| s.practice.is_some()) {
+            return Vec::new();
+        }
+        let devices = self.devices.devices();
+        let mut out = Vec::new();
+        for (id, name, list, sensor) in jobs {
+            let Some(practice) = sensor.practice else {
+                continue;
+            };
+            let signal = sensor.signal.trim().trim_start_matches('#');
+            let Some((device, input)) = signal.split_once('.') else {
+                continue;
+            };
+            let Some(info) = devices.iter().find(|d| {
+                d.config.id.eq_ignore_ascii_case(device.trim())
+                    && matches!(d.config.link, LinkConfig::Simulated { .. })
+                    && d.connection == ConnectionState::Connected
+            }) else {
+                continue;
+            };
+            let input = input.trim();
+            let wired = if info.config.kind == DeviceKind::Io {
+                let defs = info
+                    .config
+                    .options
+                    .signals
+                    .as_ref()
+                    .map(|t| t.signals.as_slice())
+                    .unwrap_or_default();
+                defs.iter()
+                    .find(|d| d.name.eq_ignore_ascii_case(input))
+                    .and_then(|d| match d.area {
+                        SignalArea::DiscreteInput => Some(format!("DI{}", d.address)),
+                        SignalArea::InputRegister => Some(format!("IR{}", d.address)),
+                        SignalArea::Coil | SignalArea::HoldingRegister => None,
+                    })
+            } else {
+                Some(input.to_ascii_uppercase())
+            };
+            let Some(wired) = wired else {
+                continue;
+            };
+            let source = Source::Job {
+                id,
+                name,
+                index: 0,
+                list,
+            };
+            let Some(travel) = self
+                .ride_of(&source)
+                .ok()
+                .flatten()
+                .and_then(|ride| self.travel(&ride, now).ok())
+            else {
+                continue;
+            };
+            let dark = practice.dark(travel);
+            let level = if dark != sensor.falling { 1.0 } else { 0.0 };
+            out.push((info.config.id.clone(), wired, level));
+        }
+        out
+    }
+
     /// `changed` devices have new readings: keep the moments the belts' sensors on them
     /// switched, and where each belt was then. A signal read by polling (a PLC's) switched
     /// at some moment between two reads: the middle of that time is kept.
     pub(crate) fn sensor_look(&self, changed: &[DeviceInfo]) {
         let now = self.devices.clock_s();
+        // A sensor whose level the app has not read yet: learn it from its device as it is,
+        // so that its first switch is told (a device sends nothing while nothing changes).
+        let mut all_devices: Option<Vec<DeviceInfo>> = None;
         for (id, name, list, sensor) in self.sensor_jobs(now) {
             let signal = sensor.signal.trim().trim_start_matches('#');
             let Some((device, _)) = signal.split_once('.') else {
@@ -745,6 +818,29 @@ impl VisionExtension {
                 .iter()
                 .find(|d| d.config.id.eq_ignore_ascii_case(device.trim()))
             else {
+                let unknown = self.tracking.lock().sensors.get(&id).is_none_or(|w| {
+                    w.value.is_none() || w.signal != signal || w.falling != sensor.falling
+                });
+                if unknown {
+                    let devices = all_devices.get_or_insert_with(|| self.devices.devices());
+                    if let Some(info) = devices
+                        .iter()
+                        .find(|d| d.config.id.eq_ignore_ascii_case(device.trim()))
+                    {
+                        let input = crate::line::read_signal(std::slice::from_ref(info), signal);
+                        let mut all = self.tracking.lock();
+                        let watch = all.sensors.entry(id.clone()).or_default();
+                        if watch.signal != signal || watch.falling != sensor.falling {
+                            *watch = SensorWatch {
+                                signal: signal.to_string(),
+                                falling: sensor.falling,
+                                ..SensorWatch::default()
+                            };
+                        }
+                        watch.problem = input.problem.clone();
+                        watch.value = input.value;
+                    }
+                }
                 continue;
             };
             let input = crate::line::read_signal(std::slice::from_ref(info), signal);

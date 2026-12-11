@@ -90,6 +90,62 @@ fn put<T: Clone>(table: &mut [T], address: u16, values: &[T]) -> BankResult<()> 
     Ok(())
 }
 
+/// The simulated I/O module as the practice world sees it: its inputs can be set from
+/// outside (a light barrier wired to discrete input `DI<n>`, a value on input register
+/// `IR<n>`), and its outputs read.
+pub struct BankProbe(pub std::sync::Arc<MemoryBank>);
+
+impl deltax_contract::SimulatedDevice for BankProbe {
+    fn snapshot(&self) -> serde_json::Value {
+        let tables = self.0.tables.lock();
+        let on = |bits: &[bool]| -> Vec<usize> {
+            bits.iter()
+                .enumerate()
+                .filter_map(|(i, b)| b.then_some(i))
+                .collect()
+        };
+        serde_json::json!({
+            "kind": "io",
+            "coilsOn": on(&tables.coils),
+            "discreteOn": on(&tables.discrete),
+        })
+    }
+
+    fn set_input(&self, name: &str, value: f64) -> deltax_contract::Result<()> {
+        let upper = name.trim().to_ascii_uppercase();
+        let (discrete, number) = if let Some(n) = upper.strip_prefix("DI") {
+            (true, n)
+        } else if let Some(n) = upper.strip_prefix("IR") {
+            (false, n)
+        } else {
+            return Err(deltax_contract::Error::invalid(format!(
+                "the simulated I/O module has no input {name}: DI<n> or IR<n>"
+            )));
+        };
+        let address: usize = number
+            .parse()
+            .map_err(|_| deltax_contract::Error::invalid(format!("no input number in {name}")))?;
+        let mut tables = self.0.tables.lock();
+        let table_len = if discrete {
+            tables.discrete.len()
+        } else {
+            tables.input.len()
+        };
+        if address >= table_len {
+            return Err(deltax_contract::Error::invalid(format!(
+                "the simulated I/O module has inputs 0 to {}",
+                table_len - 1
+            )));
+        }
+        if discrete {
+            tables.discrete[address] = value != 0.0;
+        } else {
+            tables.input[address] = value.clamp(0.0, u16::MAX as f64) as u16;
+        }
+        Ok(())
+    }
+}
+
 impl Bank for MemoryBank {
     fn read_bits(&self, coils: bool, address: u16, count: u16) -> BankResult<Vec<bool>> {
         let tables = self.tables.lock();

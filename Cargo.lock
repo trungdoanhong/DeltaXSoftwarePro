@@ -1058,6 +1058,7 @@ dependencies = [
  "deltax-contract",
  "libc",
  "parking_lot",
+ "serde_json",
  "serialport",
  "tokio",
  "tracing",

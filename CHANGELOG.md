@@ -9,6 +9,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **A practice light barrier.** A belt sensor on a simulated device can be played by the app:
+  practice cartons pass it, one every so many mm of the belt's travel, and the input goes
+  dark while one passes. A cell with cartons can be set up and run on simulators alone.
 - **A sensor on a belt, and cartons.** A belt job takes a Sensor (Vision, step Output): a
   PLC's signal or a robot's input. The app keeps where the belt was each time it saw
   something, so a carton is placed from that moment, not from when a program read the signal.

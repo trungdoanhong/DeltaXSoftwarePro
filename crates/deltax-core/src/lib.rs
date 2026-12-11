@@ -215,6 +215,7 @@ impl Engine {
         engine.watch_line();
         engine.watch_sensors();
         practice_world::watch(&engine);
+        practice_world::watch_sensors(&engine);
         {
             let weak = Arc::downgrade(&engine);
             engine.vision.set_plugin_reach(Arc::new(move || {

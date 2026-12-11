@@ -62,7 +62,60 @@ pub(crate) fn watch(engine: &Arc<Engine>) {
     });
 }
 
+/// How often the practice belt sensors are looked at: a carton at 120 mm/s runs 0.24 mm
+/// meanwhile, well under what a PLC read every 20 ms adds anyway.
+const SENSOR_TICK: Duration = Duration::from_millis(2);
+
+/// Play the practice belt sensors for as long as the engine lives: each light barrier set
+/// on a simulated device's input goes dark while a practice carton passes it, from the
+/// belt's own travel (a stopped belt stops the cartons). Idle while there is none.
+pub(crate) fn watch_sensors(engine: &Arc<Engine>) {
+    let weak: Weak<Engine> = Arc::downgrade(engine);
+    let mut events = engine.bus.subscribe();
+    tokio::spawn(async move {
+        let mut levels: HashMap<(String, String), f64> = HashMap::new();
+        loop {
+            let busy = {
+                let Some(engine) = weak.upgrade() else { return };
+                engine.practice_sensor_tick(&mut levels)
+            };
+            if busy {
+                tokio::time::sleep(SENSOR_TICK).await;
+            } else {
+                match events.recv().await {
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        }
+    });
+}
+
 impl Engine {
+    /// Set each practice belt sensor's input to what the belt shows it now; answers
+    /// whether there was one.
+    fn practice_sensor_tick(&self, levels: &mut HashMap<(String, String), f64>) -> bool {
+        let plays = self.scripts.practice_sensors();
+        if plays.is_empty() {
+            levels.clear();
+            return false;
+        }
+        for (device, input, level) in plays {
+            let key = (device, input);
+            if levels.get(&key) == Some(&level) {
+                continue;
+            }
+            if self
+                .devices
+                .simulated_set_input(&key.0, &key.1, level)
+                .is_ok()
+            {
+                levels.insert(key, level);
+            }
+        }
+        true
+    }
+
     /// Read every connected simulated robot once; answers whether there was one.
     fn practice_tick(
         &self,

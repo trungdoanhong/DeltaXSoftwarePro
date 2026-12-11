@@ -1792,6 +1792,14 @@ export interface Belt {
 export interface BeltSensor {
   signal: string;
   falling?: boolean;
+  /** On a simulated device: the practice world plays the sensor, a light barrier that goes dark while a practice carton passes. */
+  practice?: SensorPractice | null;
+}
+
+/** The practice cartons a simulated belt sensor sees: one every `everyMm` of belt travel, each `lengthMm` long. */
+export interface SensorPractice {
+  everyMm: number;
+  lengthMm: number;
 }
 
 /**

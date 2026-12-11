@@ -73,10 +73,10 @@ pub fn open_bank(bank: Arc<dyn server::Bank>, description: impl Into<String>) ->
 /// same number (coil n → discrete input n, holding register n → input register n), and
 /// input register 100 counting seconds. Every link gets a fresh one.
 pub fn open_simulated() -> OpenLink {
-    open_bank(
-        Arc::new(sim::MemoryBank::loopback(256)),
-        "simulated I/O module",
-    )
+    let bank = Arc::new(sim::MemoryBank::loopback(256));
+    let mut link = open_bank(bank.clone(), "simulated I/O module");
+    link.simulated = Some(Arc::new(sim::BankProbe(bank)));
+    link
 }
 
 /// A plain Modbus TCP client: one request, one answer. Blocking (call it from a thread or

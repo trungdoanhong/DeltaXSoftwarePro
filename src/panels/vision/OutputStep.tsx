@@ -609,6 +609,63 @@ function SensorField({
         ) : null}
       </div>
       <p className="small muted">{sensor ? t("vision.output.sensor.hint", { list: list || "Cartons" }) : t("vision.output.sensor.noneHint")}</p>
+      {sensor && info?.config.link.type === "simulated" ? (
+        <>
+          <label className="row small">
+            <input
+              type="checkbox"
+              checked={!!sensor.practice}
+              onChange={(e) =>
+                onChange({ ...sensor, practice: e.target.checked ? { everyMm: 300, lengthMm: 200 } : null })
+              }
+            />
+            {t("vision.output.sensor.practice")}
+          </label>
+          {sensor.practice ? (
+            <div className="row vis-wrap">
+              <span className="row small">
+                <span>{t("vision.output.sensor.practice.every")}</span>
+                <CommitNumber
+                  value={sensor.practice.everyMm}
+                  min={20}
+                  max={5000}
+                  unit="mm"
+                  width="104px"
+                  label={t("vision.output.sensor.practice.every")}
+                  onCommit={(v) => {
+                    const everyMm = Math.max(20, v ?? 300);
+                    onChange({
+                      ...sensor,
+                      practice: { everyMm, lengthMm: Math.min(sensor.practice!.lengthMm, everyMm - 10) },
+                    });
+                  }}
+                />
+              </span>
+              <span className="row small">
+                <span>{t("vision.output.sensor.practice.length")}</span>
+                <CommitNumber
+                  value={sensor.practice.lengthMm}
+                  min={5}
+                  max={sensor.practice.everyMm - 10}
+                  unit="mm"
+                  width="104px"
+                  label={t("vision.output.sensor.practice.length")}
+                  onCommit={(v) =>
+                    onChange({
+                      ...sensor,
+                      practice: {
+                        ...sensor.practice!,
+                        lengthMm: Math.min(Math.max(5, v ?? 200), sensor.practice!.everyMm - 10),
+                      },
+                    })
+                  }
+                />
+              </span>
+            </div>
+          ) : null}
+          <p className="small muted">{t("vision.output.sensor.practice.hint")}</p>
+        </>
+      ) : null}
       {known.length === 0 ? <p className="small muted">{t("vision.output.sensor.noSignals")}</p> : null}
     </div>
   );

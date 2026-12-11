@@ -86,14 +86,32 @@ impl DeviceManager {
         }
     }
 
-    /// Where encoder `id` was at device-clock moment `at` (its own unit, usually mm), from
-    /// its recent reports. `None` when it has not reported near that moment.
     /// The state of simulated device `id` as its simulator holds it (where its tool truly is,
     /// its outputs), read without a command; `None` for a real device or one not connected.
     pub fn simulated_snapshot(&self, id: &str) -> Option<serde_json::Value> {
         let dev = self.shared.find(id).ok()?;
         let probe = dev.core.lock().live.as_ref()?.simulated.clone()?;
         Some(probe.snapshot())
+    }
+
+    /// Set input `name` of simulated device `id` as a sensor wired to it would (see
+    /// [`deltax_contract::SimulatedDevice::set_input`]). `notConnected` for a device that is
+    /// not a connected simulator.
+    pub fn simulated_set_input(&self, id: &str, name: &str, value: f64) -> Result<()> {
+        let dev = self.shared.find(id)?;
+        let probe = dev
+            .core
+            .lock()
+            .live
+            .as_ref()
+            .and_then(|live| live.simulated.clone())
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::NotConnected,
+                    format!("{id} is not a connected simulated device"),
+                )
+            })?;
+        probe.set_input(name, value)
     }
 
     /// When input `name` of device `id` (a PLC's signal, or a robot's `I<n>`) took the
@@ -106,6 +124,8 @@ impl DeviceManager {
             .map(|(_, at)| *at)
     }
 
+    /// Where encoder `id` was at device-clock moment `at` (its own unit, usually mm), from
+    /// its recent reports. `None` when it has not reported near that moment.
     pub fn encoder_at(&self, id: &str, at: f64) -> Option<f64> {
         let dev = self.shared.find(id).ok()?;
         let core = dev.core.lock();

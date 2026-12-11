@@ -3062,6 +3062,7 @@ async fn a_packing_cell_puts_good_parts_into_cartons_on_a_second_belt() {
                     sensor: Some(BeltSensor {
                         signal: format!("{plc}.Box"),
                         falling: false,
+                        practice: None,
                     }),
                     ..Belt::default()
                 }),

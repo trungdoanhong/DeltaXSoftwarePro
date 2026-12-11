@@ -1175,6 +1175,32 @@ pub struct BeltSensor {
     /// The sensor sees something when the signal goes to 0, not to 1.
     #[serde(default)]
     pub falling: bool,
+    /// On a simulated device: the practice world plays the sensor, a light barrier that sees
+    /// the cartons running on the belt. `None`: the input is left to whatever drives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub practice: Option<SensorPractice>,
+}
+
+/// The cartons the practice world runs past a simulated belt sensor: one every `every_mm` of
+/// the belt's travel, each `length_mm` long (the barrier is dark while one passes).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SensorPractice {
+    pub every_mm: f64,
+    pub length_mm: f64,
+}
+
+impl SensorPractice {
+    /// Whether a carton is in the barrier when the belt has run `travel` mm: the first one
+    /// arrives at travel `every_mm`, the next `every_mm` later. Nothing for a pattern that
+    /// cannot be (a carton longer than the gap between two, a length of 0).
+    pub fn dark(&self, travel: f64) -> bool {
+        let (every, length) = (self.every_mm, self.length_mm);
+        if !(every.is_finite() && length.is_finite() && length > 0.0 && length < every) {
+            return false;
+        }
+        travel >= every && travel.rem_euclid(every) < length
+    }
 }
 
 /// When the camera of a job on a belt takes its pictures.

@@ -51,6 +51,16 @@ pub trait SimulatedDevice: Send + Sync {
     /// Its state now as JSON: `position` (`x`, `y`, `z` …), `outputs` …, as the simulator
     /// reports it.
     fn snapshot(&self) -> serde_json::Value;
+
+    /// Set one of its inputs as something outside it would (a light barrier the practice
+    /// world plays): `I2` of a robot or a conveyor, `DI0` (discrete input 0) or `IR3` (input
+    /// register 3) of the simulated I/O module.
+    fn set_input(&self, name: &str, value: f64) -> Result<()> {
+        let _ = value;
+        Err(Error::invalid(format!(
+            "this simulated device has no input {name}"
+        )))
+    }
 }
 
 /// Opens links. Implemented by `deltax-link` (serial, TCP) and wrapped by the engine to add
