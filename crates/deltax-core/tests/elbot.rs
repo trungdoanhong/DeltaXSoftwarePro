@@ -224,6 +224,7 @@ async fn hold_to_jog_drives_the_firmware_jog() {
                 axis: Axis::X,
                 direction: 1,
                 feed: Some(40.0),
+                joint: None,
             },
             manual(),
         )
@@ -258,6 +259,7 @@ async fn hold_to_jog_drives_the_firmware_jog() {
                 axis: Axis::Z,
                 direction: -1,
                 feed: Some(20.0),
+                joint: None,
             },
             manual(),
         )
@@ -271,5 +273,68 @@ async fn hold_to_jog_drives_the_firmware_jog() {
     assert!(engine.jog_pulse(lease.id).is_err());
     let z = sim.snapshot()["position"]["z"].as_f64().unwrap();
     assert!((590.0..600.0).contains(&z), "{z}");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_held_joint_turns_alone_and_the_app_reads_its_angles() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 1.0).await;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    let before = robot(&engine, &id).joints.expect("joints read at Home");
+    let lease = engine
+        .jog_start(
+            JogHoldRequest {
+                device: id.clone(),
+                axis: Axis::X,
+                direction: -1,
+                feed: Some(20.0),
+                joint: Some(1),
+            },
+            manual(),
+        )
+        .await
+        .expect("joint jog starts");
+    assert_eq!(sim.snapshot()["jogging"], true);
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        engine.jog_pulse(lease.id).unwrap();
+    }
+    engine.jog_stop(lease.id).await.unwrap();
+    eventually("the jog to stop", 5, || {
+        (sim.snapshot()["jogging"] == false).then_some(())
+    })
+    .await;
+    let turned = sim.snapshot()["joints"][0].as_f64().unwrap();
+    // About half a second at 20 degrees/s, the other way.
+    assert!((-15.0..-5.0).contains(&turned), "{turned}");
+    // The app read the angles back: only joint 1 moved.
+    let after = eventually("the angles read after the jog", 5, || {
+        let q = robot(&engine, &id).joints?;
+        ((q[0] - turned).abs() < 0.01).then_some(q)
+    })
+    .await;
+    for k in 1..6 {
+        assert!((after[k] - before[k]).abs() < 0.01, "{after:?} {before:?}");
+    }
+    // An arm has joints 1 to 6.
+    let refused = engine
+        .jog_start(
+            JogHoldRequest {
+                device: id.clone(),
+                axis: Axis::X,
+                direction: 1,
+                feed: Some(500.0),
+                joint: Some(9),
+            },
+            manual(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InvalidArgument, "{refused:?}");
     engine.shutdown().await;
 }

@@ -70,6 +70,8 @@ interface Job {
 interface Hold {
   lease: JogLease;
   axis: Axis;
+  /** A six-joint arm's joint turned instead (degrees/s in `feed`). */
+  joint: number | null;
   direction: number;
   feed: number;
   startedAt: number;
@@ -652,7 +654,8 @@ function holdTick(device: DeviceId) {
   if (t - hold.startedAt > JOG_MAX_MS) {
     return endHold(device, { code: "cancelled", message: `a hold lasts at most ${JOG_MAX_MS / 1000} s` });
   }
-  const line = sim.nudge(hold.axis, (hold.direction * hold.feed * JOG_TICK_MS) / 1000);
+  const delta = (hold.direction * hold.feed * JOG_TICK_MS) / 1000;
+  const line = hold.joint != null ? sim.jointNudge(hold.joint, delta) : sim.nudge(hold.axis, delta);
   if (!line) {
     return endHold(device, { code: "outOfWorkspace", message: "the edge of the reachable area was reached" });
   }
@@ -907,6 +910,9 @@ export const devicesMock: DevicesApi = {
       return fail("notHomed", `${request.device} is not homed`);
     }
     if (rt.inFlight || rt.queue.length) return fail("busy", `${request.device} is still executing a command`);
+    if (request.joint != null && !sim.jointNudge(request.joint, 0)) {
+      return fail("unsupported", `${request.device} does not jog joint ${request.joint}`);
+    }
     if (rt.hold) endHold(request.device, null);
     const lease: JogLease = {
       id: nextLease++,
@@ -918,8 +924,10 @@ export const devicesMock: DevicesApi = {
     rt.hold = {
       lease,
       axis: request.axis,
+      joint: request.joint ?? null,
       direction: request.direction,
-      feed: Math.max(1, request.feed ?? db.settings.jog.feed),
+      // A joint turns at 10°/s unless asked otherwise, as in the core.
+      feed: Math.max(1, request.feed ?? (request.joint != null ? 10 : db.settings.jog.feed)),
       startedAt: t,
       lastPulse: t,
       timer: setInterval(() => holdTick(request.device), JOG_TICK_MS),

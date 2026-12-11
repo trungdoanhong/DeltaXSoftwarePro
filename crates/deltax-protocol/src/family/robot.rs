@@ -929,6 +929,19 @@ impl Robot {
                 ));
             }
         }
+        // A joint's speed (`Q` on the Elbot's joint jog), in degrees/s.
+        if let (Some(_), Some(speed)) = (&jog.joint_start, command.value('Q')) {
+            if !speed.is_finite() || speed.abs() > jog.max_turn + 1e-9 {
+                return Err(Error::new(
+                    ErrorCode::InvalidArgument,
+                    format!(
+                        "{} turns a joint at most at {} degrees/s",
+                        self.base.info.name,
+                        fmt(jog.max_turn)
+                    ),
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -2305,6 +2318,58 @@ impl Protocol for Robot {
                     .replace("{word}", word)
                     .replace("{speed}", &fmt(speed))]
             }
+            FirmwareJog::Joint { joint, speed } => {
+                if ctx
+                    .state
+                    .robot
+                    .as_ref()
+                    .is_some_and(|r| r.tracking.is_some())
+                {
+                    return Err(Error::invalid(format!(
+                        "{} is following a conveyor: send SYNC OFF (or press Home) before moving it by hand",
+                        self.base.info.name
+                    )));
+                }
+                let (Some(start), Some(arm)) = (&jog.joint_start, &self.arm) else {
+                    return Err(Error::unsupported(format!(
+                        "{} does not jog its joints",
+                        self.base.info.name
+                    )));
+                };
+                if !(1..=6).contains(joint) {
+                    return Err(Error::invalid(format!(
+                        "{} has joints 1 to 6, not {joint}",
+                        self.base.info.name
+                    )));
+                }
+                let speed = speed.clamp(-jog.max_turn, jog.max_turn);
+                if !speed.is_finite() || speed.abs() < 1e-6 {
+                    return Err(Error::invalid("a jog needs a speed"));
+                }
+                // Already at the limit the jog turns towards: nothing to do but be refused.
+                let index = usize::from(*joint - 1);
+                if let Some(q) = ctx.state.robot.as_ref().and_then(|r| r.joints) {
+                    let at_limit = if speed > 0.0 {
+                        q[index] >= arm.max[index] - THETA_TOLERANCE
+                    } else {
+                        q[index] <= arm.min[index] + THETA_TOLERANCE
+                    };
+                    if at_limit {
+                        return Err(outside(
+                            "Joint",
+                            format!(
+                                "joint {joint} is at its limit ({} to {} degrees)",
+                                fmt(arm.min[index]),
+                                fmt(arm.max[index])
+                            ),
+                        ));
+                    }
+                }
+                let speed = (speed * 100.0).round() / 100.0;
+                vec![start
+                    .replace("{index}", &index.to_string())
+                    .replace("{speed}", &fmt(speed))]
+            }
             FirmwareJog::Beat => vec![jog.heartbeat.clone()],
             FirmwareJog::End => {
                 let stopped = ctx.state.robot.as_ref().is_some_and(|r| r.stopped);
@@ -2313,6 +2378,7 @@ impl Protocol for Robot {
                     lines.push(jog.stop.clone());
                 }
                 lines.push(self.def.position_query.clone());
+                lines.extend(self.def.angles_query.clone());
                 lines
             }
         };
@@ -2523,11 +2589,21 @@ impl Protocol for Robot {
         let Some(robot) = state.robot.as_ref() else {
             return Vec::new();
         };
-        let homing = self
+        let effect = self
             .base
             .in_flight(Some(line))
-            .and_then(|(_, entry)| entry.and_then(|e| e.effect))
-            == Some(Fx::Home);
+            .and_then(|(_, entry)| entry.and_then(|e| e.effect));
+        // A move by joint angles leaves the tool's pose to be read back, with the angles.
+        if effect == Some(Fx::Joint) && robot.homed == HomeState::Homed && !robot.stopped {
+            let mut queries = vec![self.def.position_query.clone()];
+            queries.extend(self.def.angles_query.clone());
+            return queries
+                .iter()
+                .flat_map(|q| self.prepare(q, Some(robot), safety, &DeviceOptions::default()))
+                .filter(|out| out.class == CommandClass::Query)
+                .collect();
+        }
+        let homing = effect == Some(Fx::Home);
         let known = robot.position.is_some() && robot.position_trusted;
         if !homing || robot.homed != HomeState::Homed || known {
             return Vec::new();

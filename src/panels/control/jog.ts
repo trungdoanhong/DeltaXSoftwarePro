@@ -15,6 +15,22 @@ export type JogDirection = 1 | -1;
 export interface JogTarget {
   axis: Axis;
   direction: JogDirection;
+  /** A six-joint arm's joint (1 to 6) turned instead of moving along `axis`. */
+  joint?: number;
+}
+
+/** Two targets are the same button. */
+export function sameTarget(a: JogTarget | null | undefined, b: JogTarget): boolean {
+  return a != null && a.axis === b.axis && a.direction === b.direction && (a.joint ?? 0) === (b.joint ?? 0);
+}
+
+/** G07's letters for joints 1 to 6. */
+export const JOINT_LETTERS = ["X", "Y", "Z", "W", "U", "R"] as const;
+
+/** The line that turns one joint by a step from where it is: G07 keeps the others. */
+export function jointStepLine(joint: number, from: number, by: number): string {
+  const to = Math.round((from + by) * 1000) / 1000;
+  return `G07 ${JOINT_LETTERS[joint - 1]}${Object.is(to, -0) ? 0 : to}`;
 }
 
 export type JogErrorSource = "step" | "start" | "pulse";

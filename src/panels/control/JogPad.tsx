@@ -9,9 +9,10 @@ import {
   IconPlus,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
-import type { Axis } from "../../api/types";
+import type { Axis, AxisRange } from "../../api/types";
+import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
-import type { JogDirection, JogTarget } from "./jog";
+import { sameTarget, type JogDirection, type JogTarget } from "./jog";
 import type { JogControls } from "./useJog";
 
 interface PadProps {
@@ -24,15 +25,17 @@ interface PadProps {
 interface ButtonProps extends Omit<PadProps, "axes"> {
   axis: Axis;
   direction: JogDirection;
+  /** A six-joint arm's joint (1 to 6) instead of the axis. */
+  joint?: number;
   className?: string;
   children: ReactNode;
 }
 
-function JogButton({ axis, direction, jog, reason, className, children }: ButtonProps) {
+function JogButton({ axis, direction, joint, jog, reason, className, children }: ButtonProps) {
   const t = useT();
-  const target: JogTarget = { axis, direction };
-  const active = jog.pressed?.target.axis === axis && jog.pressed.target.direction === direction;
-  const name = `${axis.toUpperCase()}${direction > 0 ? "+" : "−"}`;
+  const target: JogTarget = joint != null ? { axis, direction, joint } : { axis, direction };
+  const active = sameTarget(jog.pressed?.target, target);
+  const name = `${joint != null ? `J${joint}` : axis.toUpperCase()}${direction > 0 ? "+" : "−"}`;
   return (
     <button
       type="button"
@@ -133,6 +136,46 @@ export function JogPad({ axes, jog, reason }: PadProps) {
           ))}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+interface JointProps {
+  /** Each joint's limits (degrees), joint 1 first. */
+  limits: readonly AxisRange[];
+  /** Where the joints are (degrees), or null while unknown. */
+  angles: readonly number[] | null;
+  jog: JogControls;
+  reason: string | null;
+}
+
+/** A six-joint arm's joints, one row each: its angle, and − + to turn it alone. */
+export function JointPad({ limits, angles, jog, reason }: JointProps) {
+  const t = useT();
+  const why = reason ?? (angles == null ? t("control.joints.unknown") : null);
+  const common = { jog, reason: why };
+  return (
+    <div className="ctl-jog-extra ctl-jog-joints" aria-label={t("control.joints.title")}>
+      {limits.map((limit, k) => {
+        const joint = k + 1;
+        const value = angles?.[k];
+        return (
+          <div
+            key={joint}
+            className="ctl-jog-row"
+            title={t("control.joints.limits", { joint, min: formatPlain(limit.min), max: formatPlain(limit.max) })}
+          >
+            <span className="ctl-jog-axis">J{joint}</span>
+            <span className="ctl-jog-angle selectable">{value != null ? `${value.toFixed(2)}°` : "—"}</span>
+            <JogButton axis="x" joint={joint} direction={-1} className="flat" {...common}>
+              <IconMinus size={16} aria-hidden />
+            </JogButton>
+            <JogButton axis="x" joint={joint} direction={1} className="flat" {...common}>
+              <IconPlus size={16} aria-hidden />
+            </JogButton>
+          </div>
+        );
+      })}
     </div>
   );
 }

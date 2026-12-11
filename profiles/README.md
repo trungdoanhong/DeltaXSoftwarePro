@@ -159,6 +159,7 @@ Where the tool may go. A device's own settings can narrow this, never widen it.
 | `connect_queries` | Everything sent on connect. Only text questions are accepted here (class `query`, not a G or M code). |
 | `stopped_states` | The answers to the state question (the command with the effect `state`) that mean the software stop is on. |
 | `position_query` | The command that reads the position. |
+| `angles_query` | Optional: the command that reads a six-joint arm's joint angles (`Angle` on the Elbot), asked with the position after a jog and after a move by joint angles. |
 | `stop` | The lines of an immediate stop. They are sent at once, ahead of everything waiting. |
 | `motors_on`, `motors_off` | The lines that switch the motors. Leave out what the model does not have. |
 | `motors_off_unhomes` | Switching the motors off loses the home reference. Default `true`. |
@@ -239,6 +240,7 @@ segments.
 | `words` | Axis (`x` … `v`) → the word the start line moves it with. |
 | `heartbeat`, `every_ms` | The line that keeps the jog going, and how often it is sent. |
 | `stop` | The line that stops the jog. |
+| `joint_start` | Optional: the line that starts turning one joint of an arm, `{index}` the joint counted from 0, `{speed}` its signed speed in degrees/s (at most `max_turn`). The Control panel's joint buttons use it; a joint at its limit is only turned back. |
 | `max_feed`, `max_turn` | The firmware's fastest jog along X, Y, Z (mm/s) and about W, U, V (degrees/s). |
 
 `[robot.geometry]`, for the reach check (leave the section out to check the workspace only):

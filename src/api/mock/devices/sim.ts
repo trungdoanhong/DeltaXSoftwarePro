@@ -20,6 +20,7 @@ import type {
   Position,
   ProfileInfo,
 } from "../../types";
+import { elbotPose } from "./elbotArm";
 import { IoSim } from "./ioSim";
 import { END_EFFECTOR_CODES, SLIDER_TRAVEL_MM, endEffectorFromCode } from "./profiles";
 
@@ -189,6 +190,8 @@ export class RobotSim implements Sim {
 
   // what the app knows
   private known: Position | null = null;
+  /** An arm's joint angles after a move by joint angles or a joint jog; null after any other move. */
+  private armJoints: number[] | null = null;
   private trusted = false;
   private homing = false;
   private moving = false;
@@ -381,6 +384,7 @@ export class RobotSim implements Sim {
         this.pos = to;
         this.known = { ...to };
         this.trusted = true;
+        this.armJoints = null;
         return { replies: ["Ok"], rejected: false };
       },
       abort: (fraction) => {
@@ -398,8 +402,72 @@ export class RobotSim implements Sim {
         this.pos = at;
         this.known = { ...at };
         this.trusted = false;
+        this.armJoints = null;
       },
     };
+  }
+
+  private isArm(): boolean {
+    return (this.profile.joints?.length ?? 0) === 6;
+  }
+
+  /** An arm's joint angles: the last ones it was moved to, else 0° at home, else unknown. */
+  private joints(): number[] | null {
+    if (!this.isArm() || !this.homed) return null;
+    if (this.armJoints) return this.armJoints;
+    return this.known && this.atHome(this.known) ? [0, 0, 0, 0, 0, 0] : null;
+  }
+
+  /** G07: every joint named goes to its angle, the others stay. */
+  private jointMove(parsed: ParsedLine): SimStep {
+    if (!this.isArm()) return reject("Unknown:Gcode!");
+    const from = this.joints();
+    if (!from) return reject(NOT_HOMED_REPLY);
+    const to = [...from];
+    ["X", "Y", "Z", "W", "U", "R"].forEach((letter, k) => {
+      const value = word(parsed, letter);
+      if (value !== undefined) to[k] = value;
+    });
+    if (!this.jointsWithin(to)) return reject("Unknown:DesiredPoint is outside the moving area!");
+    const turn = Math.max(...to.map((a, k) => Math.abs(a - from[k])));
+    this.moving = true;
+    return {
+      delayMs: Math.max(50, Math.min(4000, (turn / 30) * 1000)),
+      motion: true,
+      finish: () => {
+        this.moving = false;
+        this.setJoints(to);
+        return { replies: ["Ok"], rejected: false };
+      },
+      abort: () => {
+        this.moving = false;
+        this.trusted = false;
+      },
+    };
+  }
+
+  private jointsWithin(q: readonly number[]): boolean {
+    const limits = this.profile.joints ?? [];
+    return q.every((a, k) => limits[k] == null || (a >= limits[k].min - 1e-9 && a <= limits[k].max + 1e-9));
+  }
+
+  private setJoints(q: number[]) {
+    const pose = elbotPose(q);
+    this.armJoints = q.map((a) => Math.round(a * 1000) / 1000);
+    this.pos = { ...this.pos, ...pose };
+    this.known = { ...this.pos };
+    this.trusted = true;
+  }
+
+  /** Hold-to-jog of one joint: a small turn, or null at its limit. */
+  jointNudge(joint: number, delta: number): string | null {
+    const from = this.joints();
+    if (!from || joint < 1 || joint > 6) return null;
+    const to = [...from];
+    to[joint - 1] += delta;
+    if (!this.jointsWithin(to)) return null;
+    this.setJoints(to);
+    return `G07 ${["X", "Y", "Z", "W", "U", "R"][joint - 1]}${fmt(round3(to[joint - 1]))}`;
   }
 
   private homeStep(): SimStep {
@@ -417,6 +485,7 @@ export class RobotSim implements Sim {
         this.pos = { ...this.home };
         this.known = { ...this.home };
         this.trusted = true;
+        this.armJoints = null;
         return { replies: ["Ok"], rejected: false };
       },
       abort: () => {
@@ -563,8 +632,13 @@ export class RobotSim implements Sim {
       case "Position":
       case "PositionOffset":
         return this.queryPosition();
-      case "Angle":
+      case "Angle": {
+        if (this.isArm()) {
+          const q = this.joints();
+          return q ? say([q.map((a) => `${a < 0 ? "-" : "+"}${Math.abs(a).toFixed(3)}`).join(",")]) : reject(NOT_HOMED_REPLY);
+        }
         return this.homed ? say([this.x2 ? "X2.46 Y2.46 Z2.46" : "2.46,2.46,2.46"]) : reject(NOT_HOMED_REPLY);
+      }
       case "HTs":
         return say([this.homed && this.pos.z === this.home.z ? "111" : "000"]);
       case "DeltaState":
@@ -593,6 +667,8 @@ export class RobotSim implements Sim {
       }
       case "G28":
         return this.homeStep();
+      case "G7":
+        return this.jointMove(parsed);
       case "G90":
         this.absolute = true;
         return ok();
@@ -750,6 +826,7 @@ export class RobotSim implements Sim {
     this.pos = target;
     this.known = { ...target };
     this.trusted = true;
+    this.armJoints = null;
     return `G01 ${axis.toUpperCase()}${fmt(target[axis] ?? 0)}`;
   }
 
@@ -770,6 +847,7 @@ export class RobotSim implements Sim {
     this.pos = next;
     this.known = { ...next };
     this.trusted = true;
+    this.armJoints = null;
     return `G01 X${fmt(next.x ?? 0)} Y${fmt(next.y ?? 0)} Z${fmt(next.z ?? 0)}`;
   }
 
@@ -820,8 +898,8 @@ export class RobotSim implements Sim {
         inputs,
         outputs,
         tracking: this.tracking ? { velocity: [...this.tracking] } : null,
-        // The mock works out no arm's joints: an Elbot at home has them all at 0°.
-        joints: this.profile.family === "elbot" && this.known && this.atHome(this.known) ? [0, 0, 0, 0, 0, 0] : null,
+        // The mock works out an arm's joints only from moves by joint angles and from home.
+        joints: this.joints(),
       },
     };
   }

@@ -93,6 +93,7 @@ async fn hold(engine: &Arc<Engine>, sim: &Simulator, id: &str, feed: f64, hold_m
                 axis: Axis::X,
                 direction: 1,
                 feed: Some(feed),
+                joint: None,
             },
             CommandOrigin::Manual,
         )

@@ -6,6 +6,8 @@ import {
   isQuietJogError,
   isTypingTarget,
   jogKey,
+  jointStepLine,
+  sameTarget,
   type JogBackend,
   type JogTarget,
 } from "./jog";
@@ -184,5 +186,20 @@ describe("keyboard helpers", () => {
     expect(isQuietJogError({ code: "notFound", message: "" }, "pulse")).toBe(true);
     expect(isQuietJogError({ code: "outOfWorkspace", message: "" }, "pulse")).toBe(false);
     expect(isQuietJogError({ code: "cancelled", message: "" }, "step")).toBe(false);
+  });
+});
+
+describe("an arm's joints", () => {
+  it("turn by a step from where they are, with G07's letters", () => {
+    expect(jointStepLine(1, 0, 5)).toBe("G07 X5");
+    expect(jointStepLine(5, -60.25, -0.1)).toBe("G07 U-60.35");
+    expect(jointStepLine(6, 0.0004, -0.0004)).toBe("G07 R0");
+  });
+
+  it("are other buttons than the axis they ride on", () => {
+    expect(sameTarget({ axis: "x", direction: 1 }, { axis: "x", direction: 1 })).toBe(true);
+    expect(sameTarget({ axis: "x", direction: 1, joint: 2 }, { axis: "x", direction: 1 })).toBe(false);
+    expect(sameTarget({ axis: "x", direction: 1, joint: 2 }, { axis: "x", direction: 1, joint: 2 })).toBe(true);
+    expect(sameTarget(null, { axis: "x", direction: 1 })).toBe(false);
   });
 });

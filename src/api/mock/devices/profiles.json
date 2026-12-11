@@ -669,6 +669,32 @@
     "family": "elbot",
     "geometry": null,
     "id": "elbot",
+    "joints": [
+      {
+        "max": 170.0,
+        "min": -170.0
+      },
+      {
+        "max": 135.0,
+        "min": -85.0
+      },
+      {
+        "max": 90.0,
+        "min": -80.0
+      },
+      {
+        "max": 160.0,
+        "min": -160.0
+      },
+      {
+        "max": 125.0,
+        "min": -125.0
+      },
+      {
+        "max": 360.0,
+        "min": -360.0
+      }
+    ],
     "kind": "robot",
     "motion": {
       "cautious": {

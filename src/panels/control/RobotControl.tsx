@@ -20,7 +20,7 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { axisCounts, fittedAxes } from "./axes";
-import { JogPad } from "./JogPad";
+import { JointPad, JogPad } from "./JogPad";
 import { CellSection } from "./CellSection";
 import { PointsSection } from "./PointsSection";
 import { GoToSection, IoSection, MotionSection, MotorsSection } from "./RobotSections";
@@ -75,7 +75,8 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   const step = settings.jog.step;
   const steps = settings.jog.steps.includes(step) ? settings.jog.steps : [...settings.jog.steps, step].sort((a, b) => a - b);
 
-  const jog = useJog(id, step, jogFeed, settings.jog.holdFeed, moveBlock == null);
+  const jog = useJog(id, step, jogFeed, settings.jog.holdFeed, moveBlock == null, robot.joints ?? null);
+  const jointLimits = profile.joints ?? [];
 
   // Keyboard jogging: only while focus is inside this panel, never while typing. The keys are
   // heard on the whole panel (header included), which is an ancestor of this component.
@@ -181,6 +182,13 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
           </div>
 
           <JogPad axes={axes} jog={jog} reason={moveReason} />
+          {jointLimits.length ? (
+            <div className="ctl-joints">
+              <span className="label">{t("control.joints.title")}</span>
+              <JointPad limits={jointLimits} angles={robot.joints ?? null} jog={jog} reason={moveReason} />
+              <p className="ctl-hint">{t("control.joints.hint")}</p>
+            </div>
+          ) : null}
           {jog.outOfReach ? (
             <p className="ctl-note ctl-reach" role="alert">
               {t("error.outOfWorkspace")}
@@ -199,7 +207,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
                   value={step}
                   onChange={(value) => updateSettings((s) => ({ ...s, jog: { ...s.jog, step: value } }))}
                 />
-                <span className="ctl-unit">mm</span>
+                <span className="ctl-unit">{jointLimits.length ? "mm · °" : "mm"}</span>
               </div>
             </div>
             <div className="ctl-field">
@@ -220,7 +228,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
                 title={maxFeed != null ? t("control.rangeUpTo", { max: formatPlain(maxFeed) }) : undefined}
               />
             </div>
-            {counts.length > 1 ? (
+            {counts.length > 1 && !jointLimits.length ? (
               <div className="ctl-field" title={t("control.axes.hint")}>
                 <span className="label">{t("control.axes")}</span>
                 <Segmented

@@ -265,6 +265,27 @@
   font-weight: 600;
   color: var(--text-3);
 }
+.ctl-joints {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  margin-top: var(--gap-sm);
+}
+.ctl-jog-joints {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  column-gap: var(--gap-md);
+}
+.ctl-jog-joints .ctl-jog-axis {
+  width: 3ch;
+}
+.ctl-jog-angle {
+  width: 8ch;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
 .ctl-jog-btn {
   display: flex;
   flex-direction: column;

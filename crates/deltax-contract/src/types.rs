@@ -593,6 +593,10 @@ pub struct ProfileInfo {
     /// Lines the operator confirms before the console sends them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub confirm: Vec<ConfirmCommand>,
+    /// A six-joint arm's joint limits (degrees), joint 1 first; empty for other robots. The
+    /// Control panel jogs these joints one at a time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joints: Vec<AxisRange>,
 }
 
 /// A line the operator confirms before it is sent, and why.
@@ -1324,6 +1328,10 @@ pub struct JogHoldRequest {
     /// `+1` or `-1`.
     pub direction: i8,
     pub feed: Option<f64>,
+    /// A six-joint arm's joint (1 to 6) to turn instead of moving along `axis`; `feed` is then
+    /// in degrees/s. Only a robot whose firmware jogs its joints (Elbot) takes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joint: Option<u8>,
 }
 
 /// Lease for a hold-to-jog: call `jog_pulse` at least every `heartbeat_ms`, else it stops.

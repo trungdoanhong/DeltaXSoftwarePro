@@ -6,7 +6,7 @@ import { api } from "../../api";
 import type { DeviceId } from "../../api/types";
 import { toApiError } from "../../api/errors";
 import { ui } from "../../store/ui";
-import { JogPress, isQuietJogError, type JogTarget } from "./jog";
+import { JogPress, isQuietJogError, jointStepLine, type JogTarget } from "./jog";
 
 export type JogSource = "pointer" | "key";
 
@@ -46,30 +46,43 @@ export function useJog(
   feed: number | null,
   holdFeed: number | null,
   enabled: boolean,
+  joints: readonly number[] | null = null,
 ): JogControls {
   const [pressed, setPressed] = useState<JogControls["pressed"]>(null);
   const [outOfReach, setOutOfReach] = useState(false);
   const reachTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ device, step, feed, holdFeed, enabled });
-  latest.current = { device, step, feed, holdFeed, enabled };
+  const latest = useRef({ device, step, feed, holdFeed, enabled, joints });
+  latest.current = { device, step, feed, holdFeed, enabled, joints };
   const source = useRef<JogSource | null>(null);
 
   const press = useMemo(
     () =>
       new JogPress({
-        step: (t) =>
-          api.deviceAction(latest.current.device, {
+        step: (t) => {
+          const { device: dev, step: by, joints: q } = latest.current;
+          if (t.joint != null) {
+            const from = q?.[t.joint - 1];
+            if (from == null) return Promise.reject(new Error("joint angles unknown"));
+            return api.sendCommandWait(dev, jointStepLine(t.joint, from, t.direction * by)).then((record) => {
+              if (record.error) throw record.error;
+              return record;
+            });
+          }
+          return api.deviceAction(dev, {
             type: "jog",
             axis: t.axis,
-            distance: t.direction * latest.current.step,
+            distance: t.direction * by,
             feed: latest.current.feed,
-          }),
+          });
+        },
+        // A joint turns at the core's gentle default speed (degrees/s, not the mm/s here).
         start: (t) =>
           api.jogStart({
             device: latest.current.device,
             axis: t.axis,
             direction: t.direction,
-            feed: latest.current.holdFeed,
+            feed: t.joint != null ? null : latest.current.holdFeed,
+            joint: t.joint ?? null,
           }),
         pulse: (lease) => api.jogPulse(lease),
         stop: (lease) => api.jogStop(lease),

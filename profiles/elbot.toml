@@ -102,6 +102,8 @@ resume_only_when_stopped = true
 # its emergency stop, whether its drives are on and whether one faulted.
 connect_queries = ["M463", "Position", "Angle"]
 position_query = "Position"
+# [fw] the joint angles, asked with the position after a jog and after a move by joint angles.
+angles_query = "Angle"
 stop = ["Emergency:Stop"]
 motors_on = "M85"
 # Operator only (see M84 below): AI clients and programs are refused.
@@ -142,6 +144,8 @@ max = [170.0, 135.0, 90.0, 160.0, 125.0, 360.0]
 # 350 ms after the last one. X Y Z along and W U V about the base axes (A B C on the wire).
 [robot.jog]
 start = "Jog:START T1 F0 {word}{speed}"
+# [fw] one joint at a time, N counted from 0, Q in degrees/s.
+joint_start = "Jog:START T0 N{index} Q{speed}"
 words = { x = "X", y = "Y", z = "Z", w = "A", u = "B", v = "C" }
 heartbeat = "Jog:HEARTBEAT"
 every_ms = 100

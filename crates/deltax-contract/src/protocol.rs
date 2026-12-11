@@ -277,6 +277,11 @@ pub enum FirmwareJog {
         axis: Axis,
         speed: f64,
     },
+    /// Turn one joint of an arm (1 to 6) at `speed` degrees/s; the sign is the direction.
+    Joint {
+        joint: u8,
+        speed: f64,
+    },
     Beat,
     End,
 }

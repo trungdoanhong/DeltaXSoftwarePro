@@ -337,6 +337,8 @@ export interface ProfileInfo {
   geometry?: RobotGeometry | null;
   /** Lines the operator confirms before the console sends them. */
   confirm?: ConfirmCommand[];
+  /** A six-joint arm's joint limits (degrees), joint 1 first; absent for other robots. */
+  joints?: AxisRange[];
 }
 
 /** Why a line asks first. */
@@ -662,6 +664,8 @@ export interface JogHoldRequest {
   /** +1 or -1 */
   direction: number;
   feed: number | null;
+  /** A six-joint arm's joint (1 to 6) to turn instead of moving along `axis`; feed in degrees/s. */
+  joint?: number | null;
 }
 
 export interface JogLease {

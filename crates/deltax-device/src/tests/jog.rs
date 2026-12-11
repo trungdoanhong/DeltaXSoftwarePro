@@ -10,6 +10,7 @@ fn hold(device: &str, direction: i8, feed: Option<f64>) -> JogHoldRequest {
         axis: Axis::X,
         direction,
         feed,
+        joint: None,
     }
 }
 
@@ -412,4 +413,20 @@ async fn a_new_hold_replaces_the_one_before() {
     assert!(jogs[..forward_moves].iter().all(|l| *l == "JOG X 10.000"));
     assert!(jogs.len() > forward_moves);
     assert!(jogs[forward_moves..].iter().all(|l| *l == "JOG X -10.000"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_robot_without_a_joint_jog_refuses_to_turn_a_joint() {
+    let (rig, robot) = jog_rig().await;
+    let request = JogHoldRequest {
+        joint: Some(1),
+        ..hold(&robot, 1, Some(10.0))
+    };
+    let refused = rig
+        .mgr
+        .jog_start(request, CommandOrigin::Manual)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Unsupported, "{refused:?}");
+    assert_eq!(rig.links.device("a").count("JOG"), 0);
 }

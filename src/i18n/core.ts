@@ -181,6 +181,11 @@ export const core: Dicts = {
     "control.axes.option": "{count} axes: {axes}",
     "control.jog.hint":
       "Click for one step, hold to keep moving. With this panel selected, the keys work too: ← → for X, ↑ ↓ for Y, Page Up and Page Down for Z.",
+    "control.joints.title": "Joints",
+    "control.joints.hint":
+      "One joint at a time, the others stay. A click turns it by the step, in degrees (a G07 line); holding it turns it at 10°/s until released.",
+    "control.joints.unknown": "The joint angles are not known yet: press Home or read the position.",
+    "control.joints.limits": "Joint {joint}: {min}° to {max}°",
 
     "control.tool.title": "Tool",
     "control.tool.kind": "Tool type",
@@ -581,6 +586,11 @@ export const core: Dicts = {
     "control.axes.option": "{count} trục: {axes}",
     "control.jog.hint":
       "Bấm để đi một bước, giữ để chạy liên tục. Khi bảng này đang được chọn, có thể dùng phím: ← → cho trục X, ↑ ↓ cho trục Y, Page Up và Page Down cho trục Z.",
+    "control.joints.title": "Khớp",
+    "control.joints.hint":
+      "Từng khớp một, các khớp khác đứng yên. Bấm một lần khớp quay đúng một bước, tính bằng độ (một dòng G07); giữ nút khớp quay 10°/s cho tới khi thả.",
+    "control.joints.unknown": "Chưa biết góc các khớp: hãy về gốc hoặc đọc lại vị trí.",
+    "control.joints.limits": "Khớp {joint}: {min}° đến {max}°",
 
     "control.tool.title": "Đầu công tác",
     "control.tool.kind": "Loại đầu công tác",

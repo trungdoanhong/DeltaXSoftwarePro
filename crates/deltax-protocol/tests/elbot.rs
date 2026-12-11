@@ -271,7 +271,7 @@ fn hold_to_jog_uses_the_firmware_jog() {
     );
     assert_eq!(
         texts(rig.firmware_jog(&FirmwareJog::End).unwrap()),
-        ["Jog:STOP", "Position"]
+        ["Jog:STOP", "Position", "Angle"]
     );
 
     // On the wire: started, moving, stopped and read again.
@@ -312,7 +312,7 @@ fn a_jog_waits_for_home_and_ends_with_a_question_after_stop() {
     );
     assert_eq!(
         texts(rig.firmware_jog(&FirmwareJog::End).unwrap()),
-        ["Position"]
+        ["Position", "Angle"]
     );
 }
 
@@ -362,4 +362,48 @@ fn the_arm_reaches_only_what_its_joints_allow() {
         .expect_err("the line passes the base axis");
     assert_eq!(error.code, ErrorCode::OutOfWorkspace);
     assert!(error.message.contains("straight line"), "{}", error.message);
+}
+
+#[test]
+fn a_joint_is_jogged_and_a_joint_move_is_read_back() {
+    let mut rig = homed();
+    let joint = |rig: &Rig, joint, speed| {
+        rig.firmware_jog(&FirmwareJog::Joint { joint, speed })
+            .map(texts)
+    };
+    // Joints counted from 0 on the wire, in degrees/s, at most 120.
+    assert_eq!(joint(&rig, 1, 10.0).unwrap(), ["Jog:START T0 N0 Q10"]);
+    assert_eq!(joint(&rig, 6, -500.0).unwrap(), ["Jog:START T0 N5 Q-120"]);
+    assert_eq!(
+        joint(&rig, 7, 10.0).unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+    assert_eq!(
+        rig.raw("Jog:START T0 N2 Q150").unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+    // At a limit, only the way back: joint 6 a whole turn round puts the tool where it was.
+    rig.send(
+        "Angle",
+        &["+000.000,+000.000,+000.000,+000.000,+000.000,+360.000"],
+    );
+    assert_eq!(rig.robot().joints.map(|q| q[5]), Some(360.0));
+    assert_eq!(
+        joint(&rig, 6, 5.0).unwrap_err().code,
+        ErrorCode::OutOfWorkspace
+    );
+    assert!(joint(&rig, 6, -5.0).is_ok());
+
+    // After a move by joint angles the app reads the tool's pose and the angles back.
+    let mut rig = homed();
+    let out = rig.raw("G07 X30").expect("a joint move");
+    let (_, end) = rig.exchange(&out, &["Ok"]);
+    assert_eq!(end, End::Ok);
+    let asked: Vec<String> = rig
+        .protocol
+        .follow_up(&rig.state, "G07 X30", &rig.safety)
+        .into_iter()
+        .map(|o| o.line)
+        .collect();
+    assert_eq!(asked, ["Position", "Angle"]);
 }

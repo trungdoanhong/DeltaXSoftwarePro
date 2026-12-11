@@ -21,6 +21,7 @@ use crate::broker::{Dev, Ticket, Work};
 use crate::shared::Shared;
 use crate::tuning::{
     JOG_FALLBACK_FEED, JOG_HEARTBEAT_MS, JOG_MAX_MS, JOG_SEGMENT_MAX_MM, JOG_SEGMENT_SECONDS,
+    JOINT_JOG_DEG_S,
 };
 use deltax_contract::{
     CommandOrigin, CommandState, DeviceAction, DeviceId, DeviceState, Error, FirmwareJog,
@@ -134,6 +135,12 @@ impl Shared {
                 .firmware_jog_start(shared, dev, request, origin, every_ms, cell_changes, turn)
                 .await;
         }
+        if request.joint.is_some() {
+            return Err(Error::unsupported(format!(
+                "{} does not jog its joints",
+                request.device
+            )));
+        }
 
         let distance = self.jog_segment(&dev, &request) * f64::from(request.direction);
         let action = DeviceAction::Jog {
@@ -219,10 +226,22 @@ impl Shared {
     ) -> Result<JogLease> {
         // The jog speed is the one a segment would move at (mm/s, or degrees/s about W U V);
         // the protocol keeps it within the firmware's limits and the speed cap.
-        let speed = self.jog_feed(&dev, &request) * f64::from(request.direction);
-        let start = FirmwareJog::Start {
-            axis: request.axis,
-            speed,
+        let (start, speed) = match request.joint {
+            // A joint turns at the caller's speed (degrees/s), else slowly.
+            Some(joint) => {
+                let speed = request.feed.unwrap_or(JOINT_JOG_DEG_S) * f64::from(request.direction);
+                (FirmwareJog::Joint { joint, speed }, speed)
+            }
+            None => {
+                let speed = self.jog_feed(&dev, &request) * f64::from(request.direction);
+                (
+                    FirmwareJog::Start {
+                        axis: request.axis,
+                        speed,
+                    },
+                    speed,
+                )
+            }
         };
         let (_, tickets) = self.enqueue(
             &request.device,
@@ -264,8 +283,10 @@ impl Shared {
             Some(&request.device),
             LogDir::Info,
             &format!(
-                "hold-to-jog started: {:?}{} with the firmware's jog at {}",
-                request.axis,
+                "hold-to-jog started: {}{} with the firmware's jog at {}",
+                request
+                    .joint
+                    .map_or_else(|| format!("{:?}", request.axis), |j| format!("J{j}")),
                 if request.direction > 0 { "+" } else { "-" },
                 speed.abs()
             ),

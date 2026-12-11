@@ -345,6 +345,9 @@ pub(crate) struct RobotDef {
     /// The firmware's own jog, which moves while a heartbeat keeps coming (Elbot). Without
     /// it, hold-to-jog moves in short segments.
     pub jog: Option<JogDef>,
+    /// The question that answers with an arm's joint angles (Elbot `Angle`): asked with the
+    /// position after a jog and after a move by joint angles.
+    pub angles_query: Option<String>,
     /// A six-joint arm's Denavit–Hartenberg table and joint limits (Elbot): the app checks
     /// that the arm reaches a target and works out the joint angles of where the tool is.
     pub arm: Option<ArmDef>,
@@ -374,6 +377,9 @@ pub(crate) struct ArmDef {
 pub(crate) struct JogDef {
     /// The line that starts a jog: `{word}` is the axis's word, `{speed}` its signed speed.
     pub start: String,
+    /// The line that starts turning one joint of an arm: `{index}` is the joint counted from
+    /// 0, `{speed}` its signed speed in degrees/s. None: the joints are not jogged.
+    pub joint_start: Option<String>,
     /// Axis (`x` … `v`) → the word the start line moves it with.
     pub words: BTreeMap<String, String>,
     /// The line that keeps the jog going.
@@ -701,6 +707,18 @@ impl ProfileFile {
                     Some(ConfirmCommand { words, reason })
                 })
                 .collect(),
+            joints: self
+                .robot
+                .as_ref()
+                .and_then(|r| r.arm.as_ref())
+                .map(|a| {
+                    a.min
+                        .iter()
+                        .zip(&a.max)
+                        .map(|(&min, &max)| AxisRange { min, max })
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
     }
 }
