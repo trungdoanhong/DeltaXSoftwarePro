@@ -921,6 +921,10 @@ pub struct RobotState {
     /// others.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drives: Option<DriveState>,
+    /// The joint angles J1 to J6 in degrees of a six-joint arm (Elbot), worked out from where
+    /// the tool is; `None` on other robots and while the tool's pose is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joints: Option<[f64; 6]>,
 }
 
 /// The drives of a robot that reports them (Elbot).

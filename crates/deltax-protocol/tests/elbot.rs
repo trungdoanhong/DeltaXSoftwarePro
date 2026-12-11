@@ -313,3 +313,42 @@ fn a_jog_waits_for_home_and_ends_with_a_question_after_stop() {
         ["Position"]
     );
 }
+
+#[test]
+fn the_arm_reaches_only_what_its_joints_allow() {
+    let mut rig = homed();
+    // At home every joint is at 0°.
+    let joints = rig.robot().joints.expect("joint angles of the home pose");
+    assert!(joints.iter().all(|q| q.abs() < 0.001), "{joints:?}");
+    // In the workspace's cylinder, but further than the arm stretches.
+    assert_eq!(
+        rig.refusal(&move_to(&[(X, 0.0), (Axis::Y, 1000.0), (Z, 1300.0)])),
+        ErrorCode::OutOfWorkspace
+    );
+    // Within reach with the tool pointing down.
+    let down = move_to(&[(Axis::Y, 700.0), (Z, 400.0), (W, 180.0)]);
+    assert_eq!(rig.lines(&down), ["G01 Y700 Z400 W180"]);
+    rig.run("G01 Y700 Z400 W180");
+    rig.send(
+        "Position",
+        &["+000.000,+700.000,+400.000,+180.000,+000.000,+000.000"],
+    );
+    let joints = rig.robot().joints.expect("joint angles");
+    assert!(joints[0].abs() < 0.001 && joints[4] < -10.0, "{joints:?}");
+    // Joint moves stay within the joint limits.
+    assert!(rig.raw("G07 X30 U-60").is_ok());
+    let error = rig.raw("G07 Y140").expect_err("joint 2 stops at 135°");
+    assert_eq!(error.code, ErrorCode::OutOfWorkspace);
+    assert!(error.message.contains("joint 2"), "{}", error.message);
+    // A straight line through the base column leaves the reach on the way.
+    rig.run("G01 X-500 Y300 Z400 W180");
+    rig.send(
+        "Position",
+        &["-500.000,+300.000,+400.000,+180.000,+000.000,+000.000"],
+    );
+    let error = rig
+        .raw("G01 X500 Y-300")
+        .expect_err("the line passes the base axis");
+    assert_eq!(error.code, ErrorCode::OutOfWorkspace);
+    assert!(error.message.contains("straight line"), "{}", error.message);
+}

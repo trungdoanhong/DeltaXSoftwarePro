@@ -510,6 +510,8 @@ export interface RobotState {
   tracking?: Tracking | null;
   /** What the robot's drives report, on a robot whose firmware says (Elbot). */
   drives?: DriveState | null;
+  /** Joint angles J1 to J6 in degrees of a six-joint arm (Elbot), worked out from the tool's pose. */
+  joints?: number[] | null;
 }
 
 /** The drives of a robot that reports them (Elbot). */

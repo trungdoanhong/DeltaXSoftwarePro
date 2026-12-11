@@ -345,6 +345,28 @@ pub(crate) struct RobotDef {
     /// The firmware's own jog, which moves while a heartbeat keeps coming (Elbot). Without
     /// it, hold-to-jog moves in short segments.
     pub jog: Option<JogDef>,
+    /// A six-joint arm's Denavit–Hartenberg table and joint limits (Elbot): the app checks
+    /// that the arm reaches a target and works out the joint angles of where the tool is.
+    pub arm: Option<ArmDef>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ArmDef {
+    /// Standard Denavit–Hartenberg `a`, `d` (mm) and `α` (degrees) of joints 1 to 6.
+    pub a: [f64; 6],
+    pub d: [f64; 6],
+    pub alpha: [f64; 6],
+    /// The chain's angle is `direction × joint angle + offset` (degrees).
+    pub offset: [f64; 6],
+    pub direction: [f64; 6],
+    /// The robot's frame is the chain's turned this far about Z (degrees).
+    pub base_turn: f64,
+    /// The tool frame is the last link's frame times this rotation (rows).
+    pub tool: [[f64; 3]; 3],
+    /// Joint limits (degrees).
+    pub min: [f64; 6],
+    pub max: [f64; 6],
 }
 
 #[derive(Deserialize, Clone, Debug)]

@@ -252,6 +252,20 @@ segments.
 | `z_offset` | The firmware's vertical offset: internal Z minus the Z the user sees. |
 | `theta_min`, `theta_max` | Joint limits in degrees; 0 is a horizontal upper arm, positive is downwards. |
 
+`[robot.arm]`, for a six-joint arm with a spherical wrist (Elbot). The app refuses a target the
+arm cannot reach within its joint limits and a straight move that leaves its reach on the way,
+checks the angles of joint moves (the `joint` effect: letters X Y Z W U R are joints 1 to 6)
+against the limits, and shows the joint angles of where the tool is. When the model does not
+reach where the tool is now, the robot is set up differently and nothing is refused.
+
+| Key | Meaning |
+|---|---|
+| `a`, `d`, `alpha` | Standard Denavit–Hartenberg link length and offset (mm) and twist (degrees) of joints 1 to 6. |
+| `offset`, `direction` | The chain's angle is `direction × joint angle + offset` (degrees). |
+| `base_turn` | The robot's frame is the chain's turned this far about Z (degrees). |
+| `tool` | The tool frame is the last link's frame times this rotation (three rows). |
+| `min`, `max` | Joint limits in degrees. |
+
 ## `[conveyor]`
 
 | Key | Meaning |

@@ -4,6 +4,7 @@
 //! the robot reports its drives) is behind [`Dialect`].
 
 use super::{fold_identity, sequence, wrong_action, Base, Plan};
+use crate::arm::{ArmGeometry, ToolPose};
 use crate::kinematics::{check_radius, check_range, intersect, inverse, outside, DeltaGeometry};
 use crate::line::{
     command_text, fmt, fmt_int, pair_number, parse_io, parse_pairs, parse_position, round3,
@@ -173,6 +174,11 @@ const AXIS_NAMES: [&str; 6] = ["X", "Y", "Z", "W", "U", "V"];
 
 /// Slack on the joint limits (degrees): the home pose sits on the limit.
 const THETA_TOLERANCE: f64 = 0.25;
+/// A straight move of a six-joint arm is checked every this many mm or degrees, at most
+/// this many times.
+const ARM_PATH_STEP_MM: f64 = 10.0;
+const ARM_PATH_STEP_DEG: f64 = 5.0;
+const ARM_PATH_STEPS: usize = 400;
 
 /// Highest start and end speed (mm/s) of a held jog segment on a robot whose move lines
 /// carry them: the speed the tool may start from or come to rest from at once.
@@ -203,6 +209,7 @@ pub(crate) struct Robot {
     dialect: Box<dyn Dialect>,
     workspace: Option<Workspace>,
     geometry: Option<Geometry>,
+    arm: Option<ArmGeometry>,
 }
 
 fn axis_index(axis: Axis) -> usize {
@@ -438,12 +445,24 @@ impl Robot {
             theta_min: g.theta_min,
             theta_max: g.theta_max,
         });
+        let arm = def.arm.as_ref().map(|a| ArmGeometry {
+            a: a.a,
+            d: a.d,
+            alpha: a.alpha,
+            offset: a.offset,
+            direction: a.direction,
+            base_turn: a.base_turn,
+            tool: a.tool,
+            min: a.min,
+            max: a.max,
+        });
         let robot = Self {
             workspace: file.workspace.as_ref().map(|w| w.to_workspace()),
             base,
             def,
             dialect,
             geometry,
+            arm,
         };
         robot.validate()?;
         Ok(robot)
@@ -633,6 +652,7 @@ impl Robot {
                 .collect(),
             tracking: None,
             drives: self.dialect.reports_drives().then(DriveState::default),
+            joints: None,
         }
     }
 
@@ -919,7 +939,297 @@ impl Robot {
         }
     }
 
+    /// On a six-joint arm, refuse a target the arm cannot reach within its joint limits and,
+    /// for a straight move, a line that leaves its reach on the way. When the arm's model
+    /// does not reach where the tool is now, the robot is set up differently and its own
+    /// firmware decides: nothing is refused.
+    fn check_arm(&self, travel: &Travel, robot: &RobotState, straight: bool) -> Result<()> {
+        let Some(arm) = &self.arm else {
+            return Ok(());
+        };
+        if !travel.moved.iter().any(|m| *m) {
+            return Ok(());
+        }
+        let pose_of = |values: &[Option<f64>; 6]| -> Option<ToolPose> {
+            let [Some(x), Some(y), Some(z), Some(w), Some(u), Some(v)] = *values else {
+                return None;
+            };
+            Some(ToolPose {
+                at: [x, y, z],
+                turn: [w, u, v],
+            })
+        };
+        let (Some(from), Some(to)) = (pose_of(&travel.from), pose_of(&travel.to)) else {
+            return Ok(());
+        };
+        let near = robot.joints.unwrap_or([0.0; 6]);
+        let Some(start) = arm.inverse(&from, &near) else {
+            return Ok(());
+        };
+        let pose = |p: &ToolPose| {
+            format!(
+                "X{} Y{} Z{} W{} U{} V{}",
+                fmt(p.at[0]),
+                fmt(p.at[1]),
+                fmt(p.at[2]),
+                fmt(p.turn[0]),
+                fmt(p.turn[1]),
+                fmt(p.turn[2])
+            )
+        };
+        if arm.inverse(&to, &start).is_none() {
+            return Err(outside(
+                "Pose",
+                format!("the arm cannot reach {} within its joint limits", pose(&to)),
+            ));
+        }
+        if !straight {
+            return Ok(());
+        }
+        let far = (0..3)
+            .map(|k| (to.at[k] - from.at[k]).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        let turn = (0..3)
+            .map(|k| (to.turn[k] - from.turn[k]).abs())
+            .fold(0.0, f64::max);
+        let count = ((far / ARM_PATH_STEP_MM)
+            .max(turn / ARM_PATH_STEP_DEG)
+            .ceil() as usize)
+            .clamp(1, ARM_PATH_STEPS);
+        let mut q = start;
+        for step in ArmGeometry::straight(&from, &to, count) {
+            match arm.inverse(&step, &q) {
+                Some(next) => q = next,
+                None => {
+                    return Err(outside(
+                        "Path",
+                        format!(
+                            "a straight line to {} leaves the arm's reach near {}",
+                            pose(&to),
+                            pose(&step)
+                        ),
+                    ))
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn read_line(&self, state: &mut DeviceState, in_flight: Option<&str>, line: &str) -> LineClass {
+        let text = line.trim();
+        let flight = self.base.in_flight(in_flight);
+        let note = self.base.note(text);
+        let effect = flight
+            .as_ref()
+            .and_then(|(_, entry)| entry.and_then(|e| e.effect));
+        let reply = match (&flight, effect) {
+            (Some(_), Some(Fx::Position | Fx::Triple)) => Some(if parse_position(text).is_some() {
+                ReplyMatch::Last
+            } else {
+                ReplyMatch::No
+            }),
+            (Some((command, _)), Some(Fx::Inputs)) => Some(inputs_reply(command, text)),
+            _ => None,
+        };
+        let class = self.base.classify(&flight, reply, note, text);
+
+        let Some(robot) = state.robot.as_mut() else {
+            return class;
+        };
+        let is_data = matches!(class, LineClass::Data { .. });
+        if is_data && effect == Some(Fx::Position) {
+            if let Some(mut position) = parse_position(text) {
+                // A reply without the extra axes does not forget what is known about them.
+                if let Some(old) = robot.position {
+                    position.w = position.w.or(old.w);
+                    position.u = position.u.or(old.u);
+                    position.v = position.v.or(old.v);
+                }
+                robot.position = Some(position);
+                robot.position_trusted = robot.homed == HomeState::Homed;
+            }
+        }
+        if is_data && effect == Some(Fx::MotionReport) {
+            let pairs = parse_pairs(text);
+            let read = |key: &str, slot: &mut Option<f64>| {
+                if let Some(value) = pair_number(&pairs, key) {
+                    *slot = Some(value);
+                }
+            };
+            read("F", &mut robot.motion.feed);
+            read("A", &mut robot.motion.accel);
+            read("J", &mut robot.motion.jerk);
+            read("S", &mut robot.motion.start_speed);
+            read("E", &mut robot.motion.end_speed);
+        }
+        let input_note = note.is_some_and(|n| n.effect == Some(Nx::Input));
+        if input_note || (is_data && effect == Some(Fx::Inputs)) {
+            if let Some(report) = parse_io(text) {
+                set_point(&mut robot.inputs, report.index, report.analog, report.value);
+            }
+        }
+        if is_data && effect == Some(Fx::State) {
+            // Other answers say nothing about the latch: on some firmware the state word
+            // stays `Free` or `Running` while the software stop is on.
+            if self.def.stopped_states.iter().any(|word| word == text) {
+                latch(robot);
+            }
+        }
+        if is_data && effect == Some(Fx::Drives) {
+            fold_drive_report(robot, text);
+        }
+        match note.and_then(|n| n.effect) {
+            Some(Nx::Stopped) => latch(robot),
+            Some(Nx::DriveFault) => {
+                // Every drive quick-stopped: where the arm is, is unknown until it is homed.
+                halt(robot);
+                robot.drives.get_or_insert_with(DriveState::default).fault = Some(text.to_string());
+            }
+            Some(Nx::Restarted) => {
+                // Only Home, or a reset this app sent, takes the stop latch off. A restart
+                // does not change what the firmware can do.
+                let (stopped, stop_ignored) = (robot.stopped, robot.stop_ignored);
+                *robot = self.fresh();
+                robot.stopped = stopped;
+                robot.stop_ignored = stop_ignored;
+            }
+            _ => {}
+        }
+        class
+    }
+
+    fn complete(&self, state: &mut DeviceState, line: &str, ok: bool) {
+        let Some(robot) = state.robot.as_mut() else {
+            return;
+        };
+        let Some((command, Some(entry))) = self.base.in_flight(Some(line)) else {
+            return;
+        };
+        if ok {
+            apply_params(entry, &command, &mut robot.motion);
+        }
+        match entry.effect {
+            Some(Fx::Home) => {
+                robot.moving = false;
+                robot.position = None;
+                robot.position_trusted = false;
+                // A homed session starts from the cautious motion again. A robot whose Home
+                // sets it ({motion}) is told right after this; any other gets it with its
+                // first move, because the values the app knew are forgotten here.
+                robot.motion = MotionParams::default();
+                robot.homed = if ok {
+                    HomeState::Homed
+                } else {
+                    HomeState::Unknown
+                };
+            }
+            Some(Fx::Move | Fx::Arc) if has_axis_word(&command) => {
+                robot.moving = false;
+                if ok {
+                    Self::commit_move(robot, &command);
+                }
+            }
+            Some(Fx::Arc) => robot.moving = false,
+            Some(Fx::Joint) => {
+                robot.moving = false;
+                if ok {
+                    // The arms went to angles: the tool position has to be read back.
+                    robot.position_trusted = false;
+                }
+            }
+            Some(Fx::Absolute) if ok => robot.absolute = true,
+            Some(Fx::Relative) if ok => robot.absolute = false,
+            Some(Fx::IoOn) if ok => self.commit_io_on(robot, &command, 1.0),
+            Some(Fx::IoOn16) if ok => {
+                let max = self
+                    .def
+                    .io
+                    .as_ref()
+                    .and_then(|io| io.pwm_max)
+                    .unwrap_or(255.0);
+                self.commit_io_on(robot, &command, max / 65535.0);
+            }
+            Some(Fx::IoOff) if ok => self.commit_io_off(robot, &command),
+            Some(Fx::ToolSelect) if ok => {
+                robot.end_effector = EndEffectorState {
+                    kind: self.selected_tool(&command),
+                    on: false,
+                    value: None,
+                };
+            }
+            Some(Fx::MotorsOn) if ok => robot.motors_enabled = Some(true),
+            Some(Fx::MotorsOff) if ok => {
+                robot.motors_enabled = Some(false);
+                if self.def.motors_off_unhomes {
+                    robot.homed = HomeState::Unknown;
+                    robot.position_trusted = false;
+                }
+            }
+            Some(Fx::Unhome) if ok => {
+                robot.homed = HomeState::Unknown;
+                robot.position_trusted = false;
+            }
+            Some(Fx::Resume) if ok => {
+                robot.stopped = false;
+                robot.stop_ignored = false;
+            }
+            Some(Fx::FaultReset) if ok => {
+                if let Some(drives) = robot.drives.as_mut() {
+                    drives.fault = None;
+                }
+            }
+            // Where a jog left the robot is read right after it (`Position`).
+            Some(Fx::Jog) if !ok => robot.moving = false,
+            Some(Fx::JogStop) => robot.moving = false,
+            _ => {}
+        }
+    }
+
+    /// The joint angles of where the tool is, on a six-joint arm.
+    fn track_joints(&self, state: &mut DeviceState) {
+        let (Some(arm), Some(robot)) = (&self.arm, state.robot.as_mut()) else {
+            return;
+        };
+        robot.joints = robot.position.and_then(|p| {
+            let (Some(w), Some(u), Some(v)) = (p.w, p.u, p.v) else {
+                return None;
+            };
+            let pose = ToolPose {
+                at: [p.x, p.y, p.z],
+                turn: [w, u, v],
+            };
+            arm.inverse(&pose, &robot.joints.unwrap_or([0.0; 6]))
+                .map(|q| q.map(|v| (v * 1000.0).round() / 1000.0))
+        });
+    }
+
     fn check_joint_angles(&self, command: &Parsed, robot: &RobotState) -> Result<()> {
+        if let Some(arm) = &self.arm {
+            if !robot.absolute {
+                return Ok(());
+            }
+            for (joint, letter) in ['X', 'Y', 'Z', 'W', 'U', 'R'].iter().enumerate() {
+                let Some(angle) = command.value(*letter) else {
+                    continue;
+                };
+                if angle < arm.min[joint] - THETA_TOLERANCE
+                    || angle > arm.max[joint] + THETA_TOLERANCE
+                {
+                    return Err(outside(
+                        "Joint",
+                        format!(
+                            "joint {} cannot go to {} degrees (its limits are {} to {})",
+                            joint + 1,
+                            fmt(angle),
+                            fmt(arm.min[joint]),
+                            fmt(arm.max[joint])
+                        ),
+                    ));
+                }
+            }
+            return Ok(());
+        }
         let Some(geometry) = &self.geometry else {
             return Ok(());
         };
@@ -1158,6 +1468,7 @@ impl Robot {
                 self.gate_home(robot, safety)?;
                 let travel = self.travel(&plan.parsed, robot);
                 self.check_travel(&travel, options)?;
+                self.check_arm(&travel, robot, true)?;
                 let seconds = self.move_seconds(entry, &plan.parsed, robot, &travel);
                 let timeout = self.base.motion_timeout(safety, seconds);
                 Ok(self.base.outgoing(&plan, safety, None, Some(timeout)))
@@ -1167,6 +1478,7 @@ impl Robot {
                 self.gate_home(robot, safety)?;
                 let travel = self.travel(&plan.parsed, robot);
                 self.check_travel(&travel, options)?;
+                self.check_arm(&travel, robot, false)?;
                 Ok(self.base.outgoing(&plan, safety, None, None))
             }
             Some(Fx::Joint) => {
@@ -2166,173 +2478,14 @@ impl Protocol for Robot {
     }
 
     fn on_line(&self, state: &mut DeviceState, in_flight: Option<&str>, line: &str) -> LineClass {
-        let text = line.trim();
-        let flight = self.base.in_flight(in_flight);
-        let note = self.base.note(text);
-        let effect = flight
-            .as_ref()
-            .and_then(|(_, entry)| entry.and_then(|e| e.effect));
-        let reply = match (&flight, effect) {
-            (Some(_), Some(Fx::Position | Fx::Triple)) => Some(if parse_position(text).is_some() {
-                ReplyMatch::Last
-            } else {
-                ReplyMatch::No
-            }),
-            (Some((command, _)), Some(Fx::Inputs)) => Some(inputs_reply(command, text)),
-            _ => None,
-        };
-        let class = self.base.classify(&flight, reply, note, text);
-
-        let Some(robot) = state.robot.as_mut() else {
-            return class;
-        };
-        let is_data = matches!(class, LineClass::Data { .. });
-        if is_data && effect == Some(Fx::Position) {
-            if let Some(mut position) = parse_position(text) {
-                // A reply without the extra axes does not forget what is known about them.
-                if let Some(old) = robot.position {
-                    position.w = position.w.or(old.w);
-                    position.u = position.u.or(old.u);
-                    position.v = position.v.or(old.v);
-                }
-                robot.position = Some(position);
-                robot.position_trusted = robot.homed == HomeState::Homed;
-            }
-        }
-        if is_data && effect == Some(Fx::MotionReport) {
-            let pairs = parse_pairs(text);
-            let read = |key: &str, slot: &mut Option<f64>| {
-                if let Some(value) = pair_number(&pairs, key) {
-                    *slot = Some(value);
-                }
-            };
-            read("F", &mut robot.motion.feed);
-            read("A", &mut robot.motion.accel);
-            read("J", &mut robot.motion.jerk);
-            read("S", &mut robot.motion.start_speed);
-            read("E", &mut robot.motion.end_speed);
-        }
-        let input_note = note.is_some_and(|n| n.effect == Some(Nx::Input));
-        if input_note || (is_data && effect == Some(Fx::Inputs)) {
-            if let Some(report) = parse_io(text) {
-                set_point(&mut robot.inputs, report.index, report.analog, report.value);
-            }
-        }
-        if is_data && effect == Some(Fx::State) {
-            // Other answers say nothing about the latch: on some firmware the state word
-            // stays `Free` or `Running` while the software stop is on.
-            if self.def.stopped_states.iter().any(|word| word == text) {
-                latch(robot);
-            }
-        }
-        if is_data && effect == Some(Fx::Drives) {
-            fold_drive_report(robot, text);
-        }
-        match note.and_then(|n| n.effect) {
-            Some(Nx::Stopped) => latch(robot),
-            Some(Nx::DriveFault) => {
-                // Every drive quick-stopped: where the arm is, is unknown until it is homed.
-                halt(robot);
-                robot.drives.get_or_insert_with(DriveState::default).fault = Some(text.to_string());
-            }
-            Some(Nx::Restarted) => {
-                // Only Home, or a reset this app sent, takes the stop latch off. A restart
-                // does not change what the firmware can do.
-                let (stopped, stop_ignored) = (robot.stopped, robot.stop_ignored);
-                *robot = self.fresh();
-                robot.stopped = stopped;
-                robot.stop_ignored = stop_ignored;
-            }
-            _ => {}
-        }
+        let class = self.read_line(state, in_flight, line);
+        self.track_joints(state);
         class
     }
 
     fn on_complete(&self, state: &mut DeviceState, line: &str, ok: bool) {
-        let Some(robot) = state.robot.as_mut() else {
-            return;
-        };
-        let Some((command, Some(entry))) = self.base.in_flight(Some(line)) else {
-            return;
-        };
-        if ok {
-            apply_params(entry, &command, &mut robot.motion);
-        }
-        match entry.effect {
-            Some(Fx::Home) => {
-                robot.moving = false;
-                robot.position = None;
-                robot.position_trusted = false;
-                // A homed session starts from the cautious motion again. A robot whose Home
-                // sets it ({motion}) is told right after this; any other gets it with its
-                // first move, because the values the app knew are forgotten here.
-                robot.motion = MotionParams::default();
-                robot.homed = if ok {
-                    HomeState::Homed
-                } else {
-                    HomeState::Unknown
-                };
-            }
-            Some(Fx::Move | Fx::Arc) if has_axis_word(&command) => {
-                robot.moving = false;
-                if ok {
-                    Self::commit_move(robot, &command);
-                }
-            }
-            Some(Fx::Arc) => robot.moving = false,
-            Some(Fx::Joint) => {
-                robot.moving = false;
-                if ok {
-                    // The arms went to angles: the tool position has to be read back.
-                    robot.position_trusted = false;
-                }
-            }
-            Some(Fx::Absolute) if ok => robot.absolute = true,
-            Some(Fx::Relative) if ok => robot.absolute = false,
-            Some(Fx::IoOn) if ok => self.commit_io_on(robot, &command, 1.0),
-            Some(Fx::IoOn16) if ok => {
-                let max = self
-                    .def
-                    .io
-                    .as_ref()
-                    .and_then(|io| io.pwm_max)
-                    .unwrap_or(255.0);
-                self.commit_io_on(robot, &command, max / 65535.0);
-            }
-            Some(Fx::IoOff) if ok => self.commit_io_off(robot, &command),
-            Some(Fx::ToolSelect) if ok => {
-                robot.end_effector = EndEffectorState {
-                    kind: self.selected_tool(&command),
-                    on: false,
-                    value: None,
-                };
-            }
-            Some(Fx::MotorsOn) if ok => robot.motors_enabled = Some(true),
-            Some(Fx::MotorsOff) if ok => {
-                robot.motors_enabled = Some(false);
-                if self.def.motors_off_unhomes {
-                    robot.homed = HomeState::Unknown;
-                    robot.position_trusted = false;
-                }
-            }
-            Some(Fx::Unhome) if ok => {
-                robot.homed = HomeState::Unknown;
-                robot.position_trusted = false;
-            }
-            Some(Fx::Resume) if ok => {
-                robot.stopped = false;
-                robot.stop_ignored = false;
-            }
-            Some(Fx::FaultReset) if ok => {
-                if let Some(drives) = robot.drives.as_mut() {
-                    drives.fault = None;
-                }
-            }
-            // Where a jog left the robot is read right after it (`Position`).
-            Some(Fx::Jog) if !ok => robot.moving = false,
-            Some(Fx::JogStop) => robot.moving = false,
-            _ => {}
-        }
+        self.complete(state, line, ok);
+        self.track_joints(state);
     }
 
     /// A firmware without a software stop says nothing to `Emergency:Resume`: there is no

@@ -123,6 +123,21 @@ digital_on = "M03 D{index} W1"
 digital_off = "M05 D{index}"
 read_inputs = "M07"
 
+# [fw] the arm's Denavit-Hartenberg table and joint limits, as compiled into the firmware
+# (device page section 1). The app refuses a target the arm cannot reach within its limits
+# and a straight move that leaves its reach on the way, and shows the joint angles of where
+# the tool is. A robot whose geometry was changed with its settings commands differs.
+[robot.arm]
+a = [140.0, 460.0, 100.0, 0.0, 0.0, 0.0]
+d = [315.0, 0.0, 0.0, 600.0, 0.0, -115.0]
+alpha = [90.0, 0.0, 90.0, -90.0, -90.0, 0.0]
+offset = [0.0, 90.0, 0.0, 0.0, 0.0, 0.0]
+direction = [1.0, 1.0, 1.0, 1.0, 1.0, -1.0]
+base_turn = 90.0
+tool = [[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]
+min = [-170.0, -85.0, -80.0, -160.0, -125.0, -360.0]
+max = [170.0, 135.0, 90.0, 160.0, 125.0, 360.0]
+
 # Hold-to-jog uses the firmware's jog: it moves while the heartbeat comes and stops by itself
 # 350 ms after the last one. X Y Z along and W U V about the base axes (A B C on the wire).
 [robot.jog]

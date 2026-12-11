@@ -13,6 +13,7 @@
 //! OWNER: core-protocol. Public signatures below are the contract with `deltax-device` and
 //! `deltax-core`; change them only through the lead ("contract issue").
 
+pub mod arm;
 mod family;
 pub mod kinematics;
 mod line;
