@@ -19,8 +19,9 @@ import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell
 import { buildCabinet, buildCameraBody, buildConveyor, dropOf, Riders, roomOf, SIZES } from "./cellEquipment";
 import { usePracticeModels } from "./practiceModels";
 import { DragController, type DragTarget } from "./drag";
+import { poseArm, readArmRig, toolFrame } from "./armRig";
 import { modelUrl } from "./models";
-import { platformAt, pose, readRig, type Vec3 } from "./rig";
+import { apply, multiply, platformAt, pose, readRig, translation, type Vec3 } from "./rig";
 import { disposeTree, fitTool, hangOf, loadModel, showFitted, wristDepths } from "./robotModel";
 import { declutter, dropNeighbour, poseNeighbours, tickCell, type Neighbour, type Stage } from "./stage";
 import { cellColours, darkTheme, themeColour } from "./theme";
@@ -39,7 +40,7 @@ interface Dragging {
 type Status = "loading" | "ready" | "noModel" | "noWebgl" | "failed";
 
 export default function Robot3DView(props: Robot3DProps) {
-  const { profile, profileName, geometry, pos, ws, points, axes, cell, playback, editing = false, revision = 0, effector = null, toolLength = null } = props;
+  const { profile, profileName, geometry, pos, joints = null, ws, points, axes, cell, playback, editing = false, revision = 0, effector = null, toolLength = null } = props;
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -49,8 +50,8 @@ export default function Robot3DView(props: Robot3DProps) {
   const [theme, setTheme] = useState(0);
   const [dragging, setDragging] = useState<Dragging | null>(null);
   const [overlaps, setOverlaps] = useState<Overlap[]>([]);
-  const latest = useRef({ pos, geometry, axes, outside: false, setOutside, setOverlaps, overlapKey: "", props });
-  latest.current = { ...latest.current, pos, geometry, axes, setOutside, setOverlaps, props };
+  const latest = useRef({ pos, joints, geometry, axes, outside: false, setOutside, setOverlaps, overlapKey: "", props });
+  latest.current = { ...latest.current, pos, joints, geometry, axes, setOutside, setOverlaps, props };
 
   // ── the scene, once per model ──
   useEffect(() => {
@@ -167,6 +168,8 @@ export default function Robot3DView(props: Robot3DProps) {
       boxTargets: [],
       robot: null,
       rig: null,
+      arm: null,
+      joints: null,
       neighbours: new Map(),
       shown: null,
       target: null,
@@ -243,6 +246,45 @@ export default function Robot3DView(props: Robot3DProps) {
       return true;
     };
 
+    /** A six-joint arm: its joints eased towards the robot's, the tool turned with the flange. */
+    const poseArmNow = (dt: number): boolean => {
+      const arm = s.arm;
+      const robot = s.robot;
+      if (!arm || !robot) return false;
+      const { pos: p, joints: wanted } = latest.current;
+      // Without the robot's angles the arm stays as it was last drawn, at first at home (all 0°).
+      const target =
+        wanted && wanted.length === 6 && wanted.every(Number.isFinite) ? [...wanted] : (s.joints ?? arm.joints.map(() => 0));
+      if (!s.joints || target.some((v, i) => Math.abs(v - s.joints![i]) > 90)) s.joints = [...target];
+      const k = 1 - Math.exp(-dt / 0.06);
+      const next = s.joints.map((v, i) => v + (target[i] - v) * k);
+      const rest = Math.max(...next.map((v, i) => Math.abs(v - target[i])));
+      s.joints = rest < 0.01 ? target : next;
+      const posed = poseArm(arm, s.joints);
+      for (const [name, m] of posed.nodes) {
+        const node = robot.getObjectByName(name);
+        if (!node) continue;
+        node.matrix.fromArray(m);
+        node.matrixWorldNeedsUpdate = true;
+      }
+      // The tool hangs from the flange, the point the robot reports; its tip lies its length
+      // further along the tool's axis. Between two reports it rides on the flange drawn.
+      const reported = p != null && p.w != null && p.u != null && p.v != null;
+      const turn: Vec3 = reported ? [p.w!, p.u!, p.v!] : [-90, 0, 0];
+      const length = toolLengthOf(latest.current.props.effector, latest.current.props.toolLength);
+      const frameAt = toolFrame(rest < 0.01 && reported ? [p.x, p.y, p.z] : posed.tool, turn);
+      const tip = apply(frameAt, [0, 0, -length]);
+      tool.matrix.fromArray(multiply(translation([tip[0] - frameAt[12], tip[1] - frameAt[13], tip[2] - frameAt[14]]), frameAt));
+      tool.matrixWorldNeedsUpdate = true;
+      tool.visible = p != null;
+      // The core refuses what the arm cannot reach: the note "outside the reach" is a delta's.
+      if (latest.current.outside) {
+        latest.current.outside = false;
+        latest.current.setOutside(false);
+      }
+      return rest >= 0.01;
+    };
+
     function tick(now: number) {
       frameId = 0;
       const dt = Math.min(0.1, (now - last) / 1000);
@@ -250,7 +292,8 @@ export default function Robot3DView(props: Robot3DProps) {
       let busy = controls.update();
       const { pos: p, geometry: g } = latest.current;
       const zOffset = g?.zOffset ?? 0;
-      s.target = p ? platformAt(p, zOffset) : (s.rig?.platform0 ?? null);
+      s.target = s.arm ? null : p ? platformAt(p, zOffset) : (s.rig?.platform0 ?? null);
+      if (s.arm && poseArmNow(dt)) busy = true;
       if (s.target) {
         if (!s.shown || Math.hypot(...s.target.map((v, i) => v - s.shown![i])) > 400) s.shown = [...s.target];
         const k = 1 - Math.exp(-dt / 0.06);
@@ -299,11 +342,30 @@ export default function Robot3DView(props: Robot3DProps) {
         if (gone) return;
         const robot = gltf.scene.clone(true);
         const rig = readRig(gltf.scene.userData);
-        if (!rig) throw new Error("the model has no arm rig");
+        const arm = rig ? null : readArmRig(gltf.scene.userData);
         // Its size resting, before the pose takes its bodies over.
         robot.updateMatrixWorld(true);
         const rest = new THREE.Box3().setFromObject(robot);
         const room = roomOf(robot);
+        if (arm) {
+          // A six-joint arm: every link is posed from the joint angles.
+          const links = new Set(arm.joints.map((j) => j.node));
+          robot.traverse((node) => {
+            if (node.name && links.has(node.name)) node.matrixAutoUpdate = false;
+          });
+          tool.matrixAutoUpdate = false;
+          s.depths = new Map();
+          s.room = room;
+          s.top = rest.isEmpty() ? 0 : rest.max.z;
+          s.robot = robot;
+          s.arm = arm;
+          s.joints = null;
+          scene.add(robot);
+          setStatus("ready");
+          frame();
+          return;
+        }
+        if (!rig) throw new Error("the model has no arm rig");
         // Every body the rig poses gets its matrix from the pose, not from position/rotation.
         const posed = new Set(pose(rig, rig.platform0)?.nodes.keys() ?? []);
         robot.traverse((node) => {
@@ -460,12 +522,16 @@ export default function Robot3DView(props: Robot3DProps) {
     const zOffset = geometry?.zOffset ?? 0;
     const hang = hangOf(s.depths, latest.current.axes);
     const length = toolLengthOf(effector, toolLength);
-    const drop = dropOf(s.rig?.toolDrop ?? zOffset, hang, length);
+    // An arm reports its flange and draws its tool beyond it (see the frame loop): the scene
+    // is in its own coordinates.
+    const drop = s.arm ? 0 : dropOf(s.rig?.toolDrop ?? zOffset, hang, length);
     s.drop = drop;
     s.helpers.position.z = zOffset - drop;
     s.world.position.z = zOffset - drop;
     s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
-    fitTool(s.tool, effector, length, drop, hang);
+    fitTool(s.tool, effector, length, s.arm ? length : drop, hang);
+    // On an arm the dot marks the flange, the point the robot reports.
+    if (s.arm) dot.position.z = length;
     s.standKey = "";
     s.wake();
   }, [ws, points, geometry, theme, status, revision, effector, toolLength, axesKey]);
@@ -657,7 +723,7 @@ export default function Robot3DView(props: Robot3DProps) {
   // A new position (this robot's or another's): ease towards it.
   useEffect(() => {
     stage.current?.wake();
-  }, [pos, others]);
+  }, [pos, joints, others]);
 
   const note =
     status === "noModel"

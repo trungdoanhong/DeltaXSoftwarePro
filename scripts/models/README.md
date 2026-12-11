@@ -66,3 +66,28 @@ puts it. Which side of the robot faces −Y was taken from the CAD (Delta X 2) o
 (Delta X 3) and has not been compared with a real robot. The Delta X S files match the
 firmware's arm lengths within 0.6 mm and put the shoulders 192.5 mm below the top of the
 robot (the firmware says 193.5).
+
+## Six-joint arms (Elbot)
+
+The Elbot is drawn from its URDF description package (`elbot_s5_description`, from the
+ELBOT-S5 model files), not from a STEP file:
+
+```bash
+python3 scripts/models/build_urdf.py scripts/models/elbot.json "<path>/elbot_s5_description"
+```
+
+`build_urdf.py` reads `urdf/*.urdf` and the binary STL meshes it names, moves each link's
+meshes to where its joint is (the URDF draws every link in its own frame), turns the CAD's
+frame into the robot's (`turn`), merges the corners closer than `simplify` mm and smooths the
+normals where faces meet at less than `crease` degrees. It writes one node per link, and in
+the scene's extras an `armRig`: for each joint the point and axis it turns about in the drawn
+pose and the angle the firmware gives it there (`src/features/robot3d/armRig.ts` reads it).
+
+The URDF's zero pose is its CAD's, not the robot's. The config gives each joint's turning
+direction (`signs`) and a first guess of its angle in the drawn pose (`zero`); the build finds
+the angles by putting the URDF's tool point where the firmware's kinematics (`dh`, from the
+device page) put it over many poses, finds the last joint's from the tool's turn, and stops
+when the two disagree by more than `tolerance` mm. It printed 0.65 mm rms, 1.15 mm at most.
+A wrist turned half a turn about the forearm with joint 5 the other way puts the tool in the
+same pose; the config takes the reading where the forearm's roll is 0° in both (the arm at
+home shows its logo upright). That has not been compared with a real Elbot.

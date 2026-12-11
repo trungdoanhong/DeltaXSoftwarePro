@@ -9,6 +9,7 @@ import type { Axis } from "../../api/types";
 import { buildStand, dropOf, Riders, runConveyor, SIZES, standsApart, type CellTool } from "./cellEquipment";
 import { visibleLabels, type LabelBox } from "./declutter";
 import type { DragController, DragTarget } from "./drag";
+import type { ArmRig } from "./armRig";
 import { platformAt, pose, type DeltaRig, type Vec3 } from "./rig";
 import { disposeTree, fitTool, hangOf } from "./robotModel";
 import { toolLengthOf } from "./toolLength";
@@ -53,6 +54,9 @@ export interface Stage {
   boxTargets: DragTarget[];
   robot: THREE.Object3D | null;
   rig: DeltaRig | null;
+  /** A six-joint arm's rig (in place of `rig`), and the joint angles shown now. */
+  arm: ArmRig | null;
+  joints: number[] | null;
   /** The other robots of the cell, by id. */
   neighbours: Map<string, Neighbour>;
   /** Platform position shown now, eased towards `target`. */
@@ -207,7 +211,8 @@ export function tickCell(s: Stage, now: number, dt: number, latest: Latest): boo
       disposeTree(s.stand);
       s.stand = null;
     }
-    if (s.robot) {
+    // An arm stands on the floor on its own base: only a delta robot hangs in a stand.
+    if (s.robot && !s.arm) {
       s.stand = buildStand(s.room, s.top, ground, clash ? s.danger : undefined);
       s.scene.add(s.stand);
     }

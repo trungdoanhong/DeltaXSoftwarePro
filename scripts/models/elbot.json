@@ -1,0 +1,27 @@
+{
+  "id": "elbot",
+  "about": "Elbot from the ELBOT-S5 description package (URDF and STL meshes). The CAD's -X is the robot's +Y. The joint signs and the angles of the drawn pose are matched to the firmware's kinematics (dh, from docs/reference/devices/robot-elbot.md) by build_urdf.py. A wrist turned half a turn about the forearm with joint 5 the other way puts the tool at the same pose, so the tool alone cannot tell the two readings apart: this one keeps the forearm's roll (joint 4) at 0° in both the CAD and the firmware, so that the arm at home shows its logo upright.",
+  "turn": -90,
+  "signs": [1, 1, -1, 1, 1, 1],
+  "zero": [0, 15.87, -30.53, 0, -75.58, 90],
+  "toolTurn": [[0, -1, 0], [-1, 0, 0], [0, 0, -1]],
+  "tolerance": 3.0,
+  "crease": 35,
+  "weld": 0.01,
+  "simplify": 1.5,
+  "nodes": ["base", "link1", "link2", "link3", "link4", "link5", "link6"],
+  "dh": {
+    "a": [140, 460, 100, 0, 0, 0],
+    "d": [315, 0, 0, 600, 0, -115],
+    "alpha": [90, 0, 90, -90, -90, 0],
+    "offset": [0, 90, 0, 0, 0, 0],
+    "direction": [1, 1, 1, 1, 1, -1],
+    "baseTurn": 90,
+    "tool": [[0, -1, 0], [-1, 0, 0], [0, 0, -1]]
+  },
+  "materials": [
+    { "name": "black", "match": [0.009, 0.009, 0.009], "colour": [0.04, 0.04, 0.045], "metal": 0.1, "rough": 0.5 },
+    { "name": "shell", "match": [0.82, 0.82, 0.79], "colour": [0.86, 0.86, 0.83], "metal": 0.0, "rough": 0.42 },
+    { "name": "aluminium", "match": [0.627, 0.627, 0.627], "colour": [0.7, 0.71, 0.73], "metal": 0.7, "rough": 0.35 }
+  ]
+}

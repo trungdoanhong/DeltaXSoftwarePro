@@ -43,7 +43,10 @@ function pointBefore(points: DryRunPoint[], tMs: number): number {
 }
 
 /** Where the tool is at tMs (clamped to 0…durationMs), linearly between the two points around it; tool and line of the earlier point. */
-export function sampleAt(pb: Playback, tMs: number): { x: number; y: number; z: number; tool: boolean; line: number | null } {
+export function sampleAt(
+  pb: Playback,
+  tMs: number,
+): { x: number; y: number; z: number; tool: boolean; line: number | null; joints: number[] | null } {
   const t = Math.min(Math.max(Number.isFinite(tMs) ? tMs : 0, 0), pb.durationMs);
   const i = pointBefore(pb.points, t);
   const a = pb.points[i];
@@ -57,6 +60,8 @@ export function sampleAt(pb: Playback, tMs: number): { x: number; y: number; z: 
     z: b ? a.z + (b.z - a.z) * k : a.z,
     tool: a.tool ?? false,
     line: a.line ?? null,
+    // A six-joint arm's joints, turned evenly between the two points.
+    joints: a.joints ? (b?.joints ? a.joints.map((q, j) => q + (b.joints![j] - q) * k) : [...a.joints]) : null,
   };
 }
 

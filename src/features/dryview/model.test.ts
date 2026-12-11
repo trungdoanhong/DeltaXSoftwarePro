@@ -74,14 +74,14 @@ describe("sampleAt", () => {
   const pb = playbackOf(report(path), "robot0")!;
 
   it("is at the points themselves at their times", () => {
-    expect(sampleAt(pb, 0)).toEqual({ x: 0, y: 0, z: -300, tool: false, line: null });
-    expect(sampleAt(pb, 1000)).toEqual({ x: 100, y: 0, z: -300, tool: false, line: 1 });
-    expect(sampleAt(pb, 2000)).toEqual({ x: 100, y: 0, z: -350, tool: true, line: 3 });
+    expect(sampleAt(pb, 0)).toEqual({ x: 0, y: 0, z: -300, tool: false, line: null, joints: null });
+    expect(sampleAt(pb, 1000)).toEqual({ x: 100, y: 0, z: -300, tool: false, line: 1, joints: null });
+    expect(sampleAt(pb, 2000)).toEqual({ x: 100, y: 0, z: -350, tool: true, line: 3, joints: null });
   });
 
   it("goes in a straight line between two points, with the earlier point's tool and line", () => {
-    expect(sampleAt(pb, 250)).toEqual({ x: 25, y: 0, z: -300, tool: false, line: null });
-    expect(sampleAt(pb, 1750)).toEqual({ x: 100, y: 0, z: -325, tool: true, line: 2 });
+    expect(sampleAt(pb, 250)).toEqual({ x: 25, y: 0, z: -300, tool: false, line: null, joints: null });
+    expect(sampleAt(pb, 1750)).toEqual({ x: 100, y: 0, z: -325, tool: true, line: 2, joints: null });
   });
 
   it("waits where the robot waited", () => {
@@ -98,7 +98,19 @@ describe("sampleAt", () => {
     expect(sampleAt(pb, Number.NaN)).toEqual(sampleAt(pb, 0));
     // After the last move, until the end of the run: where the robot stopped.
     const longer = playbackOf(report(path, [], 3000), "robot0")!;
-    expect(sampleAt(longer, 2600)).toEqual({ x: 100, y: 0, z: -350, tool: true, line: 3 });
+    expect(sampleAt(longer, 2600)).toEqual({ x: 100, y: 0, z: -350, tool: true, line: 3, joints: null });
+  });
+
+  it("turns an arm's joints evenly between two points", () => {
+    const arm = playbackOf(
+      report([
+        { tMs: 0, x: 0, y: 700, z: 600, joints: [0, 0, 0, 0, -60, 0] },
+        { tMs: 1000, x: 0, y: 700, z: 600, joints: [0, 0, 0, 0, -60, 90] },
+      ]),
+      "robot0",
+    )!;
+    expect(sampleAt(arm, 500).joints).toEqual([0, 0, 0, 0, -60, 45]);
+    expect(sampleAt(pb, 500).joints).toBeNull();
   });
 
   it("jumps at once where two points share a time", () => {
@@ -119,7 +131,7 @@ describe("sampleAt", () => {
   it("works on a long path (binary search)", () => {
     const many: DryRunPoint[] = Array.from({ length: 3000 }, (_, i) => ({ tMs: i * 10, x: i, y: -i, z: -300, line: i + 1 }));
     const long = playbackOf(report(many), "robot0")!;
-    expect(sampleAt(long, 12345)).toEqual({ x: 1234.5, y: -1234.5, z: -300, tool: false, line: 1235 });
+    expect(sampleAt(long, 12345)).toEqual({ x: 1234.5, y: -1234.5, z: -300, tool: false, line: 1235, joints: null });
     expect(sampleAt(long, 29990)).toMatchObject({ x: 2999, line: 3000 });
   });
 });

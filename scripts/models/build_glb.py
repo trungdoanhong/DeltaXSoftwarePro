@@ -519,7 +519,7 @@ def main():
     print(f"{len(nodes_out)} nodes, {len(materials)} materials, {total_tris} triangles, {dropped} parts left out, {size / 1e6:.2f} MB")
 
 
-def write_glb(path, nodes, materials, rig):
+def write_glb(path, nodes, materials, rig, key="deltaRig"):
     buf = bytearray()
     views, accessors, meshes, gl_nodes = [], [], [], []
 
@@ -592,7 +592,7 @@ def write_glb(path, nodes, materials, rig):
         "extensionsUsed": ["KHR_mesh_quantization"],
         "extensionsRequired": ["KHR_mesh_quantization"],
         "scene": 0,
-        "scenes": [{"nodes": scene_children, "extras": {"deltaRig": rig}}],
+        "scenes": [{"nodes": scene_children, "extras": {key: rig}}],
         "nodes": gl_nodes,
         "meshes": meshes,
         "materials": gl_materials,

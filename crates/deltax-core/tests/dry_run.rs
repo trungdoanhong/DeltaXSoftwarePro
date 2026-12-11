@@ -602,3 +602,64 @@ async fn a_robot_standing_at_home_starts_there_in_the_twin() {
     assert!(near(travel.end.z, -350.0), "{:?}", travel.end);
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_elbot_is_played_with_its_joints_and_meets_a_box_in_the_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::with_links(
+        dir.path().join("data"),
+        dir.path().join("projects"),
+        Arc::new(FastSims(Mutex::new(Vec::new()))),
+    )
+    .await
+    .unwrap();
+    let id = engine
+        .start_demo(Some("elbot".into()), manual())
+        .await
+        .unwrap()
+        .config
+        .id;
+    // A box 300 mm high in front of the arm, between Y 600 and 800.
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.keep_out = vec![KeepOut {
+        name: "Crate".into(),
+        x_min: -100.0,
+        x_max: 100.0,
+        y_min: 600.0,
+        y_max: 800.0,
+        top_z: 300.0,
+    }];
+    engine.update_device(config, manual()).unwrap();
+    // Tool down, then through the crate, then turned where it stands.
+    let report = engine
+        .dry_run(DryRunRequest {
+            homed: Some(true),
+            path: true,
+            ..text("G01 X0 Y500 Z500 W180 U0 V0 F300\nG01 Y900 Z150\nG01 V90\n")
+        })
+        .await
+        .unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    let crate_hit = report
+        .collisions
+        .iter()
+        .find(|c| c.with == DryRunObstacle::KeepOut)
+        .unwrap_or_else(|| panic!("the crate is in the way: {report:?}"));
+    assert_eq!(crate_hit.name.as_deref(), Some("Crate"));
+    assert_eq!(crate_hit.line, Some(2), "{crate_hit:?}");
+    // Every path point carries the arm's joints, and turning the tool on the spot is kept.
+    let path = &robot(&report).path;
+    assert!(path.iter().all(|p| p.joints.is_some()), "{path:?}");
+    let last = path.last().unwrap().joints.unwrap();
+    let before_turn = path
+        .iter()
+        .rev()
+        .find(|p| p.line == Some(2))
+        .and_then(|p| p.joints)
+        .unwrap();
+    assert!(
+        (last[5] - before_turn[5]).abs() > 45.0,
+        "{last:?} {before_turn:?}"
+    );
+    engine.shutdown().await;
+}

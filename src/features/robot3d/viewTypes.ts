@@ -9,8 +9,10 @@ export interface Robot3DProps {
   /** The profile's name, for the "no model" note. */
   profileName: string;
   geometry: RobotGeometry | null;
-  /** Where the tool is; null when it is not known. */
-  pos: { x: number; y: number; z: number } | null;
+  /** Where the tool is (and, on an arm, which way it points: W U V); null when it is not known. */
+  pos: { x: number; y: number; z: number; w?: number | null; u?: number | null; v?: number | null } | null;
+  /** A six-joint arm's joint angles J1 to J6 (degrees); null or missing: drawn resting. */
+  joints?: readonly number[] | null;
   /** The robot's reach; null when its profile gives none. */
   ws: Workspace | null;
   points: { name: string; point: { x: number; y: number; z: number } }[];

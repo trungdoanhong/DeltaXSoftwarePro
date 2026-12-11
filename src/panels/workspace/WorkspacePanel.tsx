@@ -741,6 +741,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             profileName={profile?.name ?? device.config.profile}
             geometry={profile?.geometry ?? null}
             pos={sample ? { x: sample.x, y: sample.y, z: sample.z } : pos}
+            joints={sample ? sample.joints : connected ? (robot?.joints ?? null) : null}
             ws={ws}
             points={points}
             axes={profile ? fittedAxes(profile, device.config.options) : []}

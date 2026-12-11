@@ -214,6 +214,8 @@ export class RobotSim implements Sim {
       u: profile.axes.includes("u") ? mid(ws?.u) : null,
       v: profile.axes.includes("v") ? mid(ws?.v) : null,
     };
+    // The Elbot's home: every joint at 0° (docs/reference/devices/robot-elbot.md).
+    if (profile.family === "elbot") this.home = { x: 0, y: 855, z: 875, w: -90, u: 0, v: 0 };
     this.pos = { ...this.home };
     const d = profile.motion?.default ?? {};
     this.motion = {
@@ -818,8 +820,15 @@ export class RobotSim implements Sim {
         inputs,
         outputs,
         tracking: this.tracking ? { velocity: [...this.tracking] } : null,
+        // The mock works out no arm's joints: an Elbot at home has them all at 0°.
+        joints: this.profile.family === "elbot" && this.known && this.atHome(this.known) ? [0, 0, 0, 0, 0, 0] : null,
       },
     };
+  }
+
+  private atHome(p: { x: number; y: number; z: number; w?: number | null; u?: number | null; v?: number | null }) {
+    const h = this.home;
+    return [p.x - h.x, p.y - h.y, p.z - h.z, (p.w ?? 0) - (h.w ?? 0), (p.u ?? 0) - (h.u ?? 0), (p.v ?? 0) - (h.v ?? 0)].every((d) => Math.abs(d) < 0.01);
   }
 
   reportEveryMs() {

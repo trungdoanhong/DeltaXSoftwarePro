@@ -95,12 +95,12 @@ end_speed = 0.0
 # goes out only while the app knows the robot is stopped (after STOP, a Delta:Stop, an
 # emergency-stop button, or M463 at connect). M85 switches the drives on at the pose they are
 # in (after an M84), G28 moves every joint to its home angle, G90, the motion setup, then the
-# position. The firmware empties its queue itself when it stops.
-home = ["Emergency:Resume", "M85", "G28", "G90", "{motion}", "Position"]
+# position and the joint angles (which of the arm's poses for that position it is in). The firmware empties its queue itself when it stops.
+home = ["Emergency:Resume", "M85", "G28", "G90", "{motion}", "Position", "Angle"]
 resume_only_when_stopped = true
 # [fw] M463 is answered at once, also while stopped: it tells the app whether the robot is in
 # its emergency stop, whether its drives are on and whether one faulted.
-connect_queries = ["M463", "Position"]
+connect_queries = ["M463", "Position", "Angle"]
 position_query = "Position"
 stop = ["Emergency:Stop"]
 motors_on = "M85"
@@ -467,6 +467,7 @@ example = "Angle"
 class = "query"
 completion = "reply"
 reply = '^[-+\d.]+(,[-+\d.]+){5}$'
+effect = "angles"
 
 [[commands]]
 name = "State"

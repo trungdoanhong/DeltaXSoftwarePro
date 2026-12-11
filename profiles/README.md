@@ -354,6 +354,7 @@ Effects of the robot families:
 | `restart` | restarts the controller. The stop latch is cleared when it is written. |
 | `clear_queue` | discards the commands waiting in the robot's queue, without stopping a move that runs. Allowed while the stop latch is set; Home may send it before the line that resumes. |
 | `drives` | answers with the state of the drives (Elbot `MotorState:…`): a fault, the emergency-stop button, whether the drives are on, and the firmware's own emergency latch, which sets or clears the stop latch. |
+| `angles` | answers with the six joint angles of an arm (Elbot `Angle`): the arm's pose for its tool position, which the joint angles the app shows keep to. |
 | `fault_reset` | clears a drive fault when it succeeds (Elbot `M208`). |
 | `jog` | starts the firmware's jog (Elbot `Jog:START`): the robot moves until the jog stops. Waits for Home; its speeds stay within `[robot.jog]` and the speed cap. |
 | `jog_stop` | stops the firmware's jog; answered once the robot has settled. |

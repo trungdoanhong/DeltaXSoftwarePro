@@ -24,7 +24,7 @@ fn program() -> CommandOrigin {
 #[test]
 fn connect_only_asks_and_reads_the_drives() {
     let mut rig = Rig::new("elbot");
-    assert_eq!(rig.connect(HOME_POSE), ["M463", "Position"]);
+    assert_eq!(rig.connect(HOME_POSE), ["M463", "Position", "Angle"]);
     let robot = rig.robot();
     assert_eq!(robot.motors_enabled, Some(true));
     assert!(!robot.stopped);
@@ -49,7 +49,8 @@ fn home_resumes_only_a_latched_robot_and_switches_the_drives_on() {
             "G28",
             "G90",
             "M210 F50 A800 J255000 S0 E0",
-            "Position"
+            "Position",
+            "Angle"
         ]
     );
     assert_eq!(rig.robot().homed, HomeState::Homed);
@@ -66,7 +67,8 @@ fn home_resumes_only_a_latched_robot_and_switches_the_drives_on() {
             "G28",
             "G90",
             "M210 F50 A800 J255000 S0 E0",
-            "Position"
+            "Position",
+            "Angle"
         ]
     );
     assert!(!rig.robot().stopped);
@@ -317,9 +319,18 @@ fn a_jog_waits_for_home_and_ends_with_a_question_after_stop() {
 #[test]
 fn the_arm_reaches_only_what_its_joints_allow() {
     let mut rig = homed();
-    // At home every joint is at 0°.
+    // At home every joint is at 0°, as the arm says.
     let joints = rig.robot().joints.expect("joint angles of the home pose");
     assert!(joints.iter().all(|q| q.abs() < 0.001), "{joints:?}");
+    // The arm's own angles say which of its poses for one tool position it is in: with the
+    // wrist straight, joints 4 and 6 turn about one axis and only the arm knows how they share
+    // the turn.
+    rig.send(
+        "Angle",
+        &["+000.000,+000.000,+000.000,+090.000,+000.000,-090.000"],
+    );
+    let joints = rig.robot().joints.expect("joint angles");
+    assert!((joints[3] - 90.0).abs() < 0.001, "{joints:?}");
     // In the workspace's cylinder, but further than the arm stretches.
     assert_eq!(
         rig.refusal(&move_to(&[(X, 0.0), (Axis::Y, 1000.0), (Z, 1300.0)])),

@@ -35,8 +35,10 @@ const SAMPLE: Duration = Duration::from_millis(10);
 const MAX_PATH_POINTS: usize = 300;
 /// The most path points a request may ask for (the app's 3D view plays the path back).
 pub const MAX_PATH_POINTS_ASKED: usize = 3000;
-/// A path point is kept when the tool moved this far from the last one kept (mm).
+/// A path point is kept when the tool moved this far from the last one kept (mm), or one of
+/// an arm's joints turned this far (degrees).
 const PATH_STEP_MM: f64 = 1.0;
+const PATH_STEP_DEG: f64 = 1.0;
 const MAX_OUTPUT: usize = 200;
 const MAX_VARIABLES: usize = 100;
 const MAX_PROBLEMS: usize = 20;
@@ -107,6 +109,10 @@ pub struct DryRunPoint {
     /// A path point: the program line running then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
+    /// A path point of a six-joint arm: its joint angles J1 to J6 (degrees), which the 3D
+    /// view poses the arm with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joints: Option<[f64; 6]>,
 }
 
 /// A robot's travel during the run.
@@ -429,6 +435,8 @@ struct Pose {
     /// Times a command switched an output on (a Delta X S).
     outputs_on: Option<u64>,
     moving: bool,
+    /// The joint angles of a six-joint arm.
+    joints: Option<[f64; 6]>,
 }
 
 fn pose(sim: &Simulator) -> Option<Pose> {
@@ -443,6 +451,10 @@ fn pose(sim: &Simulator) -> Option<Pose> {
         switched_on: snap["robot"]["toolSwitchedOn"].as_u64(),
         outputs_on: snap["robot"]["outputsSwitchedOn"].as_u64(),
         moving: snap["moving"].as_bool().unwrap_or(false),
+        joints: snap["joints"].as_array().and_then(|q| {
+            let q: Vec<f64> = q.iter().filter_map(|v| v.as_f64()).collect();
+            <[f64; 6]>::try_from(q).ok()
+        }),
     })
 }
 
@@ -677,6 +689,9 @@ struct Track {
     path: Vec<(DryRunPoint, bool)>,
     /// The last point kept: where, the tool, and whether the robot was moving.
     kept: Option<([f64; 3], bool, bool)>,
+    /// A six-joint arm's joint angles now, and at the last point kept.
+    joints: Option<[f64; 6]>,
+    kept_joints: Option<[f64; 6]>,
 }
 
 impl Track {
@@ -698,6 +713,8 @@ impl Track {
             homed,
             path: Vec::new(),
             kept: None,
+            joints: first.joints,
+            kept_joints: None,
         }
     }
 
@@ -716,18 +733,29 @@ impl Track {
             self.moving += SAMPLE;
         }
         self.last = pose.at;
+        self.joints = pose.joints;
         if keep_path {
+            // An arm may turn its tool where it stands: its joints count as moving too.
+            let turned = match (self.kept_joints, pose.joints) {
+                (Some(a), Some(b)) => (0..6).any(|i| (a[i] - b[i]).abs() >= PATH_STEP_DEG),
+                _ => false,
+            };
             let (keep, anchor) = match self.kept {
                 None => (true, true),
                 Some((at, tool, moving)) => {
                     let turn = tool != pose.tool || moving != pose.moving;
-                    (turn || distance(at, pose.at) >= PATH_STEP_MM, turn)
+                    (
+                        turn || turned || distance(at, pose.at) >= PATH_STEP_MM,
+                        turn,
+                    )
                 }
             };
             if keep {
                 self.kept = Some((pose.at, pose.tool, pose.moving));
+                self.kept_joints = pose.joints;
                 let mut p = point(pose.at, Some(t), Some(pose.tool));
                 p.line = line;
+                p.joints = pose.joints.map(|q| q.map(|v| round(v, 2)));
                 self.path.push((p, anchor));
             }
         }
@@ -744,7 +772,8 @@ impl Track {
         let mut kept = std::mem::take(&mut self.path);
         let mut path = Vec::new();
         if keep_path {
-            let last = point(self.last, Some(end), Some(self.tool));
+            let mut last = point(self.last, Some(end), Some(self.tool));
+            last.joints = self.joints.map(|q| q.map(|v| round(v, 2)));
             if kept.last().map(|(p, _)| (p.x, p.y, p.z, p.tool))
                 != Some((last.x, last.y, last.z, last.tool))
             {
@@ -791,6 +820,7 @@ fn point(at: [f64; 3], t: Option<Duration>, tool: Option<bool>) -> DryRunPoint {
         z: round(at[2], 2),
         tool,
         line: None,
+        joints: None,
     }
 }
 

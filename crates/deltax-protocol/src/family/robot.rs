@@ -63,6 +63,8 @@ pub(crate) enum Fx {
     Restart,
     /// The answer is the state of the drives (Elbot `M463`).
     Drives,
+    /// The answer gives the six joint angles of an arm (Elbot `Angle`).
+    Angles,
     /// Clears a drive fault when it succeeds (Elbot `M208`).
     FaultReset,
     /// Starts the firmware's jog: the robot moves until the jog stops.
@@ -97,6 +99,7 @@ impl Effect for Fx {
             "state" => Fx::State,
             "restart" => Fx::Restart,
             "drives" => Fx::Drives,
+            "angles" => Fx::Angles,
             "fault_reset" => Fx::FaultReset,
             "jog" => Fx::Jog,
             "jog_stop" => Fx::JogStop,
@@ -1078,6 +1081,18 @@ impl Robot {
         }
         if is_data && effect == Some(Fx::Drives) {
             fold_drive_report(robot, text);
+        }
+        if is_data && effect == Some(Fx::Angles) {
+            // The arm's own angles: the configuration (shoulder, elbow, wrist) the joint
+            // angles worked out from the tool's pose keep to.
+            let angles: Vec<f64> = text
+                .split(',')
+                .filter_map(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .collect();
+            if let Ok(q) = <[f64; 6]>::try_from(angles) {
+                robot.joints = Some(q);
+            }
         }
         match note.and_then(|n| n.effect) {
             Some(Nx::Stopped) => latch(robot),
