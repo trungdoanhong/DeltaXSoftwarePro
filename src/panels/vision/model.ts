@@ -669,3 +669,15 @@ export function withStart(job: VisionJob, start: DetectorStart | null): VisionJo
   if (!job.detector) return job;
   return { ...job, detector: { ...job.detector, start } };
 }
+
+/**
+ * Whether an arm's tool points straight down, so that the X Y it reports (the flange's) are
+ * the tip's too. Within 2°. A robot that is not an arm (no joint angles) always does.
+ */
+export function toolPointsDown(position: { w?: number | null; u?: number | null } | null | undefined, arm: boolean): boolean {
+  if (!arm || !position) return true;
+  const rad = Math.PI / 180;
+  // The tool's axis is the turned Z axis: its height is cos(U)·cos(W) of a turn Rz(V)·Ry(U)·Rx(W).
+  const height = Math.cos((position.u ?? 0) * rad) * Math.cos((position.w ?? 0) * rad);
+  return height <= -Math.cos(2 * rad);
+}

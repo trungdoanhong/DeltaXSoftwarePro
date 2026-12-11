@@ -889,6 +889,10 @@ export interface Point3 {
   x: number;
   y: number;
   z: number;
+  /** How the tool was turned (degrees), on a point taught on an arm. */
+  w?: number;
+  u?: number;
+  v?: number;
 }
 
 export type VarValue =

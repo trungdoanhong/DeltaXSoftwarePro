@@ -322,14 +322,7 @@ fn expected_variables() -> BTreeMap<String, VarValue> {
         ("name", text("Khay số 1")),
         ("old.point", point(12.5, -3.0)),
         ("pick.offset", point(12.5, -3.0)),
-        (
-            "pick.position",
-            VarValue::Point3(Point3 {
-                x: 1.0,
-                y: 2.0,
-                z: 3.5,
-            }),
-        ),
+        ("pick.position", VarValue::Point3(Point3::at(1.0, 2.0, 3.5))),
         (
             "recipe",
             map(&[
@@ -521,11 +514,7 @@ fn typed_text_converts_by_its_recorded_qt_type() {
         (
             "1,2,3.5",
             "QVector3D",
-            VarValue::Point3(Point3 {
-                x: 1.0,
-                y: 2.0,
-                z: 3.5,
-            }),
+            VarValue::Point3(Point3::at(1.0, 2.0, 3.5)),
         ),
         (
             "0,0,640,480",
@@ -601,11 +590,7 @@ fn typed_text_converts_by_its_recorded_qt_type() {
         (
             "1,2,3",
             "QPointF",
-            VarValue::Point3(Point3 {
-                x: 1.0,
-                y: 2.0,
-                z: 3.0,
-            }),
+            VarValue::Point3(Point3::at(1.0, 2.0, 3.0)),
         ),
         ("not json", "QVariantMap", text("not json")),
         ("x", "SomeFutureType", text("x")),
@@ -629,14 +614,7 @@ fn untyped_text_is_guessed_like_the_legacy_app_did() {
         ("true", VarValue::Bool(true)),
         ("false", VarValue::Bool(false)),
         ("3,4", point(3.0, 4.0)),
-        (
-            "1, 2, 3",
-            VarValue::Point3(Point3 {
-                x: 1.0,
-                y: 2.0,
-                z: 3.0,
-            }),
-        ),
+        ("1, 2, 3", VarValue::Point3(Point3::at(1.0, 2.0, 3.0))),
         (
             "1,0,0,1,5,6",
             VarValue::Matrix(vec![
@@ -737,11 +715,7 @@ fn qt_values_convert_to_variables() {
         (
             QtValue::Vector(vec![1.0, 2.0, 3.0]),
             None,
-            VarValue::Point3(Point3 {
-                x: 1.0,
-                y: 2.0,
-                z: 3.0,
-            }),
+            VarValue::Point3(Point3::at(1.0, 2.0, 3.0)),
         ),
         (
             QtValue::Vector(vec![1.0, 2.0, 3.0, 4.0]),

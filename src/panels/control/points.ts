@@ -1,6 +1,6 @@
 // Taught points: robot positions saved as project variables of type point3, so programs use
 // them as `#P1.X`. Pure helpers; the section lives in PointsSection.tsx. OWNER: ui-core.
-import type { Point3, Position, VarEntry, VarValue } from "../../api/types";
+import type { Point3, Position, PositionTarget, VarEntry, VarValue } from "../../api/types";
 import { naturalCompare } from "../variables/values";
 
 export interface TaughtPoint {
@@ -32,13 +32,33 @@ function round(value: number): number {
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
-/** The robot's current XYZ as a variable value, or null while the position is unknown. */
-export function pointFromPosition(position: Position | null | undefined): VarValue | null {
+/**
+ * The robot's current XYZ as a variable value, or null while the position is unknown. On an
+ * arm (`turn`) the point also keeps how the tool is turned: W U V.
+ */
+export function pointFromPosition(position: Position | null | undefined, turn = false): VarValue | null {
   if (!position) return null;
-  return { type: "point3", value: { x: round(position.x), y: round(position.y), z: round(position.z) } };
+  const value: Point3 = { x: round(position.x), y: round(position.y), z: round(position.z) };
+  if (turn && position.w != null && position.u != null && position.v != null) {
+    value.w = round(position.w);
+    value.u = round(position.u);
+    value.v = round(position.v);
+  }
+  return { type: "point3", value };
 }
 
-/** The program line that moves to a taught point. */
-export function moveLine(name: string): string {
-  return `G01 X[#${name}.X] Y[#${name}.Y] Z[#${name}.Z]`;
+/** Whether a point keeps a tool turn. */
+export function hasTurn(point: Point3 | null | undefined): boolean {
+  return point?.w != null && point.u != null && point.v != null;
+}
+
+/** The program line that moves to a taught point, with its tool turn when it has one. */
+export function moveLine(name: string, point?: Point3 | null): string {
+  const turn = hasTurn(point) ? ` W[#${name}.W] U[#${name}.U] V[#${name}.V]` : "";
+  return `G01 X[#${name}.X] Y[#${name}.Y] Z[#${name}.Z]${turn}`;
+}
+
+/** Where Go to sends the robot for a taught point. */
+export function pointTarget(point: Point3): PositionTarget {
+  return hasTurn(point) ? { x: point.x, y: point.y, z: point.z, w: point.w, u: point.u, v: point.v } : { x: point.x, y: point.y, z: point.z };
 }

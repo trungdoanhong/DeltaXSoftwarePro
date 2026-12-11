@@ -252,13 +252,14 @@ fn is_info_query(device: &str, command: &str) -> bool {
 }
 
 /// An acknowledged robot point move is over; any other command may leave the device moving
-/// (a conveyor at speed, a slider travelling).
+/// (a conveyor at speed, a slider travelling). An arm's moves by joint angles (G06, G07)
+/// end at their point too.
 fn is_point_move(device: &str, command: &str) -> bool {
     let word = command.split_whitespace().next().unwrap_or("");
     device_kind_prefix(device) == Some("robot")
         && matches!(
             word.to_ascii_uppercase().as_str(),
-            "G0" | "G00" | "G1" | "G01"
+            "G0" | "G00" | "G1" | "G01" | "G6" | "G06" | "G7" | "G07"
         )
 }
 
@@ -372,6 +373,9 @@ fn device_field(info: &DeviceInfo, field: &str) -> Option<VarValue> {
                     x: p.x,
                     y: p.y,
                     z: p.z,
+                    w: p.w,
+                    u: p.u,
+                    v: p.v,
                 })
             }),
             "F" => number(robot.motion.feed),
@@ -440,6 +444,10 @@ fn component(parent: &VarValue, path: &str) -> Option<VarValue> {
             single(*y)
         }
         (VarValue::Point3(Point3 { z, .. }), "Z") => single(*z),
+        // The tool's turn of a point taught on an arm.
+        (VarValue::Point3(Point3 { w: Some(w), .. }), "W") => single(*w),
+        (VarValue::Point3(Point3 { u: Some(u), .. }), "U") => single(*u),
+        (VarValue::Point3(Point3 { v: Some(v), .. }), "V") => single(*v),
         (VarValue::Point2(Point2 { .. }), "Z") => single(0.0),
         _ => navigate(parent, path),
     }
@@ -1066,7 +1074,7 @@ impl Interp {
                     "OFF".to_string()
                 } else if vector.starts_with('#') {
                     match self.read_variant(vector) {
-                        Some(VarValue::Point3(Point3 { x, y, z })) => format!(
+                        Some(VarValue::Point3(Point3 { x, y, z, .. })) => format!(
                             "({}, {}, {})",
                             format_single(x as f32),
                             format_single(y as f32),

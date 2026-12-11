@@ -629,11 +629,7 @@ async fn tour_03_points_and_map() {
     );
     assert_eq!(
         tour.rig.vars.get("Examples.Point3D"),
-        Some(VarValue::Point3(Point3 {
-            x: 2.0,
-            y: 3.0,
-            z: -300.0
-        }))
+        Some(VarValue::Point3(Point3::at(2.0, 3.0, -300.0)))
     );
     assert_eq!(
         tour.rig.vars.get("Examples.Mapped"),

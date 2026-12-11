@@ -651,7 +651,7 @@ fn parse_assignment(name: &str, value: &str, program: &Program) -> Stmt {
             };
             if let (Some(x), Some(y)) = (number(1), number(2)) {
                 let point = match number(3) {
-                    Some(z) => VarValue::Point3(Point3 { x, y, z }),
+                    Some(z) => VarValue::Point3(Point3::at(x, y, z)),
                     None => VarValue::Point2(Point2 { x, y }),
                 };
                 return Stmt::Assign {

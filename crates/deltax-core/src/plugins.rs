@@ -928,11 +928,7 @@ impl Engine {
                 if ![point.x, point.y, point.z].iter().all(|v| v.is_finite()) {
                     return Err(Error::invalid("a point needs finite x, y and z"));
                 }
-                let value = VarValue::Point3(Point3 {
-                    x: point.x,
-                    y: point.y,
-                    z: point.z,
-                });
+                let value = VarValue::Point3(Point3::at(point.x, point.y, point.z));
                 self.set_var(&point.name, value, true, CommandOrigin::Manual)?;
                 Ok(Value::Null)
             }

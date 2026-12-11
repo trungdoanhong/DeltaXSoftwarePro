@@ -1588,11 +1588,37 @@ pub struct Point2 {
     pub y: f64,
 }
 
+/// A point; a point taught on an arm also keeps how its tool was turned (W U V, degrees).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 pub struct Point3 {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub w: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub u: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v: Option<f64>,
+}
+
+impl Point3 {
+    /// A point without a tool turn.
+    pub const fn at(x: f64, y: f64, z: f64) -> Self {
+        Point3 {
+            x,
+            y,
+            z,
+            w: None,
+            u: None,
+            v: None,
+        }
+    }
+
+    /// The tool's turn, when the point has one.
+    pub fn turn(&self) -> Option<[f64; 3]> {
+        Some([self.w?, self.u?, self.v?])
+    }
 }
 
 /// A GScript / project variable value. JSON: `{ "type": "number", "value": 12.5 }`.

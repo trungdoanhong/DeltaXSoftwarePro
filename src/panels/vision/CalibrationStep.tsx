@@ -27,7 +27,7 @@ import { formatCoord } from "../../components/format";
 import { NumberField } from "../../components/NumberField";
 import { useT } from "../../i18n";
 import { CommitNumber } from "./fields";
-import { beltMoves, emptyCalibration, fitPointCount, fitQuality, pointsNeeded, waitingMark } from "./model";
+import { beltMoves, emptyCalibration, fitPointCount, fitQuality, pointsNeeded, toolPointsDown, waitingMark } from "./model";
 import { ToolCard } from "./ToolCard";
 
 interface Props {
@@ -238,6 +238,7 @@ export function CalibrationStep(props: Props) {
             </span>
           ) : null}
           {robot && !trusted ? <p className="vis-note warn">{t("vision.calib.untrusted")}</p> : null}
+          {!toolPointsDown(position, robot?.state.robot?.joints != null) ? <p className="vis-note warn">{t("vision.calib.toolTilted")}</p> : null}
           {robots.length > 1 ? <p className="small muted">{t("vision.calib.perRobot")}</p> : null}
         </div>
       )}

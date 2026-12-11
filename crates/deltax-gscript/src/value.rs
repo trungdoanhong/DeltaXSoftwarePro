@@ -174,11 +174,7 @@ pub fn parse_point(text: &str) -> Option<VarValue> {
             y: numbers[1],
         })
     } else {
-        VarValue::Point3(Point3 {
-            x: numbers[0],
-            y: numbers[1],
-            z: numbers[2],
-        })
+        VarValue::Point3(Point3::at(numbers[0], numbers[1], numbers[2]))
     })
 }
 
@@ -218,7 +214,7 @@ pub fn to_text(value: &VarValue) -> String {
         VarValue::Text(text) => text.clone(),
         VarValue::Bool(flag) => flag.to_string(),
         VarValue::Point2(Point2 { x, y }) => format!("{},{}", number_text(*x), number_text(*y)),
-        VarValue::Point3(Point3 { x, y, z }) => format!(
+        VarValue::Point3(Point3 { x, y, z, .. }) => format!(
             "{},{},{}",
             number_text(*x),
             number_text(*y),
@@ -264,11 +260,14 @@ pub fn navigate(value: &VarValue, path: &str) -> Option<VarValue> {
                 _ => None,
             }
         }
-        VarValue::Point3(Point3 { x, y, z }) if rest.is_empty() => {
+        VarValue::Point3(point @ Point3 { x, y, z, .. }) if rest.is_empty() => {
             match head.to_ascii_uppercase().as_str() {
                 "X" => Some(VarValue::Number(*x)),
                 "Y" => Some(VarValue::Number(*y)),
                 "Z" => Some(VarValue::Number(*z)),
+                "W" => point.w.map(VarValue::Number),
+                "U" => point.u.map(VarValue::Number),
+                "V" => point.v.map(VarValue::Number),
                 _ => None,
             }
         }
@@ -290,7 +289,7 @@ pub fn navigate(value: &VarValue, path: &str) -> Option<VarValue> {
 /// A three-component vector from a stored value, as `MOVE` and `SYNC` need it.
 pub fn to_vector(value: &VarValue) -> Option<[f64; 3]> {
     match value {
-        VarValue::Point3(Point3 { x, y, z }) => Some([*x, *y, *z]),
+        VarValue::Point3(Point3 { x, y, z, .. }) => Some([*x, *y, *z]),
         VarValue::Point2(Point2 { x, y }) => Some([*x, *y, 0.0]),
         VarValue::Text(text) => parse_vector_text(text),
         VarValue::List(items) if items.len() >= 3 => {
@@ -376,16 +375,30 @@ mod tests {
     }
 
     #[test]
+    fn a_point_taught_on_an_arm_keeps_its_tool_turn() {
+        let point = VarValue::Point3(Point3 {
+            w: Some(180.0),
+            u: Some(0.0),
+            v: Some(-90.0),
+            ..Point3::at(1.0, 2.0, 3.0)
+        });
+        assert_eq!(navigate(&point, "W"), Some(VarValue::Number(180.0)));
+        assert_eq!(navigate(&point, "v"), Some(VarValue::Number(-90.0)));
+        // A point without one has none; its text is its X Y Z either way.
+        assert_eq!(
+            navigate(&VarValue::Point3(Point3::at(1.0, 2.0, 3.0)), "W"),
+            None
+        );
+        assert_eq!(to_text(&point), "1,2,3");
+    }
+
+    #[test]
     fn stores_typed_values() {
         assert_eq!(from_result("1.50"), VarValue::Number(1.5));
         assert_eq!(from_result("Ok"), VarValue::Text("Ok".into()));
         assert_eq!(
             from_result("(2,3,-300)"),
-            VarValue::Point3(Point3 {
-                x: 2.0,
-                y: 3.0,
-                z: -300.0
-            })
+            VarValue::Point3(Point3::at(2.0, 3.0, -300.0))
         );
         assert_eq!(from_literal("007"), VarValue::Text("007".into()));
         assert_eq!(

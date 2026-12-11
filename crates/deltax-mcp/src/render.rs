@@ -589,11 +589,7 @@ mod tests {
         );
         assert_eq!(
             var_from_json(json!({"type": "point3", "value": {"x": 1, "y": 2, "z": 3}})).unwrap(),
-            VarValue::Point3(Point3 {
-                x: 1.0,
-                y: 2.0,
-                z: 3.0
-            })
+            VarValue::Point3(Point3::at(1.0, 2.0, 3.0))
         );
         assert_eq!(
             var_from_json(json!({"type": "number", "value": 4})).unwrap(),

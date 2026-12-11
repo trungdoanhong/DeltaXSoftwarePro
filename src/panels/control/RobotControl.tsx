@@ -259,7 +259,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
       </div>
 
       <Collapsible id={`${id}.points`} title={t("control.points.title")} defaultOpen>
-        <PointsSection robot={robot} moveReason={moveReason} actions={actions} />
+        <PointsSection robot={robot} arm={jointLimits.length > 0} moveReason={moveReason} actions={actions} />
       </Collapsible>
       <Collapsible id={`${id}.goto`} title={t("control.goto.title")}>
         <GoToSection profile={shown} robot={robot} reason={moveReason} actions={actions} />

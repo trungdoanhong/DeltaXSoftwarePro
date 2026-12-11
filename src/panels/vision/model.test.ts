@@ -10,6 +10,7 @@ import type {
   VisionPart,
 } from "../../api/types";
 import {
+  toolPointsDown,
   beltMoves,
   CODE_KINDS,
   codeReader,
@@ -483,5 +484,17 @@ describe("the detector the app starts", () => {
     expect(started.detector).toEqual({ ...NEW_DETECTOR, start: NEW_START });
     expect(withStart(started, null).detector?.start).toBeNull();
     expect(withStart(emptyJob("Job 2"), NEW_START).detector).toBeFalsy();
+  });
+});
+
+describe("an arm's tool on the calibration marks", () => {
+  it("must point straight down, within 2°", () => {
+    expect(toolPointsDown({ w: 180, u: 0 }, true)).toBe(true);
+    expect(toolPointsDown({ w: -179, u: 1 }, true)).toBe(true);
+    expect(toolPointsDown({ w: -90, u: 0 }, true)).toBe(false);
+    expect(toolPointsDown({ w: 180, u: 10 }, true)).toBe(false);
+    // A delta's W is an axis, not the tool's tilt.
+    expect(toolPointsDown({ w: 45, u: null }, false)).toBe(true);
+    expect(toolPointsDown(null, true)).toBe(true);
   });
 });

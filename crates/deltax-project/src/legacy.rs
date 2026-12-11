@@ -1226,7 +1226,7 @@ fn convert_untyped_text(text: &str) -> VarValue {
     if let Some(values) = numbers(trimmed) {
         match values[..] {
             [x, y] => return VarValue::Point2(Point2 { x, y }),
-            [x, y, z] => return VarValue::Point3(Point3 { x, y, z }),
+            [x, y, z] => return VarValue::Point3(Point3::at(x, y, z)),
             [_, _, _, _, _, _] => return VarValue::Matrix(qvariant::affine_matrix(&values)),
             _ => {}
         }
@@ -1263,7 +1263,7 @@ fn convert_typed_text(text: &str, tag: &str) -> VarValue {
             _ => None,
         },
         "QVector3D" => match values[..] {
-            [x, y, z] => Some(VarValue::Point3(Point3 { x, y, z })),
+            [x, y, z] => Some(VarValue::Point3(Point3::at(x, y, z))),
             _ => None,
         },
         "QRectF" | "QRect" => match values[..] {
@@ -1354,7 +1354,7 @@ fn convert_value(value: &QtValue, tag: Option<&str>) -> std::result::Result<VarV
         } => rect_map(*x, *y, *width, *height),
         QtValue::Vector(values) => match values[..] {
             [x, y] => VarValue::Point2(Point2 { x, y }),
-            [x, y, z] => VarValue::Point3(Point3 { x, y, z }),
+            [x, y, z] => VarValue::Point3(Point3::at(x, y, z)),
             _ => VarValue::List(values.iter().copied().map(VarValue::Number).collect()),
         },
         QtValue::Matrix(rows) => VarValue::Matrix(rows.clone()),

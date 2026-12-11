@@ -65,11 +65,7 @@ async fn a_plugin_gets_only_what_it_was_given() {
         .engine
         .set_var(
             "Corner",
-            VarValue::Point3(Point3 {
-                x: 10.0,
-                y: 20.0,
-                z: -300.0,
-            }),
+            VarValue::Point3(Point3::at(10.0, 20.0, -300.0)),
             true,
             manual(),
         )
@@ -167,14 +163,7 @@ async fn points_stay_in_the_namespace() {
         .await
         .unwrap();
     let saved = bench.engine.get_var("PenPaperA").unwrap();
-    assert_eq!(
-        saved.value,
-        VarValue::Point3(Point3 {
-            x: 1.0,
-            y: 2.0,
-            z: -3.0
-        })
-    );
+    assert_eq!(saved.value, VarValue::Point3(Point3::at(1.0, 2.0, -3.0)));
     assert!(saved.persistent);
     for name in ["Place", "Pen", "Pen.X", "PenA B", "Pen#", "XPen"] {
         let e = bench

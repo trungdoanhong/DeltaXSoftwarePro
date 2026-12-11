@@ -502,6 +502,8 @@ export const vision: Dicts = {
     "vision.calib.noRobot": "No robot connected: type the positions by hand.",
     "vision.calib.position": "Tool at X {x}  Y {y}",
     "vision.calib.untrusted": "This robot has not been homed, so its position may be wrong. Home it before taking points.",
+    "vision.calib.toolTilted":
+      "The arm's tool is not pointing straight down (W 180, U 0): the X Y read here are the flange's, not the tip's. Turn it straight down before touching the marks.",
     "vision.calib.click": "Click the spot in the picture where the tool is.",
     "vision.calib.pending": "New point at pixel {u}, {v}",
     "vision.calib.useRobot": "Use the robot's position",
@@ -1211,6 +1213,8 @@ export const vision: Dicts = {
     "vision.calib.noRobot": "Chưa kết nối robot: hãy gõ toạ độ bằng tay.",
     "vision.calib.position": "Đầu công cụ tại X {x}  Y {y}",
     "vision.calib.untrusted": "Robot này chưa về gốc nên vị trí có thể sai. Hãy cho về gốc trước khi lấy điểm.",
+    "vision.calib.toolTilted":
+      "Dụng cụ của cánh tay chưa chúc thẳng xuống (W 180, U 0): X Y đọc ở đây là của mặt bích, không phải của đầu dụng cụ. Hãy xoay cho dụng cụ chúc thẳng xuống trước khi chạm các điểm.",
     "vision.calib.click": "Bấm vào chỗ đầu công cụ đang đứng trên ảnh.",
     "vision.calib.pending": "Điểm mới tại pixel {u}, {v}",
     "vision.calib.useRobot": "Lấy vị trí robot",

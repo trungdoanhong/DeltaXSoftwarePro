@@ -431,11 +431,7 @@ pub(crate) fn number(v: f64) -> VarValue {
 
 /// A belt velocity as a program uses it: `SYNC #…Belt`.
 pub(crate) fn belt_value(velocity: [f64; 2]) -> VarValue {
-    VarValue::Point3(Point3 {
-        x: velocity[0],
-        y: velocity[1],
-        z: 0.0,
-    })
+    VarValue::Point3(Point3::at(velocity[0], velocity[1], 0.0))
 }
 
 /// A device-clock moment, to the tenth of a millisecond.

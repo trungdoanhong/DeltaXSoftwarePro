@@ -131,6 +131,8 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const cell = useApp((s) => s.cell);
   const settings = useApp((s) => s.settings);
   const points = useMemo(() => taughtPoints(vars), [vars]);
+  // A point taught on an arm moves with its tool turn.
+  const pointLine = (name: string) => moveLine(name, points.find((p) => p.name === name)?.point);
   const ws = effectiveWorkspace(profile?.workspace ?? null, device.config.options.workspace);
   const robot = device.state.robot;
   const connected = device.connection === "connected";
@@ -341,7 +343,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   };
 
   const insert = async (to: Target) => {
-    const line = to.point ? moveLine(to.point) : targetLine(to);
+    const line = to.point ? pointLine(to.point) : targetLine(to);
     if (programInsert.insertLine(line)) {
       ui.toast("success", t("workspace.inserted"), line);
       return;
@@ -547,7 +549,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
           id: "insert",
           label: t("workspace.menu.insert"),
           icon: <IconTextPlus size={15} />,
-          title: target.point ? moveLine(target.point) : targetLine(target),
+          title: target.point ? pointLine(target.point) : targetLine(target),
           onSelect: () => void insert(target),
         },
         { id: "copy", label: t("workspace.menu.copy"), icon: <IconCopy size={15} />, onSelect: () => void copy(target) },

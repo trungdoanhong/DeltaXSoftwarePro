@@ -338,3 +338,73 @@ async fn a_held_joint_turns_alone_and_the_app_reads_its_angles() {
     assert_eq!(refused.code, ErrorCode::InvalidArgument, "{refused:?}");
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_picks_and_places_with_the_tool_turned() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 20.0).await;
+    // Home, tool straight down over the pick, suction on, up, turned a quarter about Z over
+    // the place, down, off; then back by joint angles to a pose of its own.
+    let source = "\
+G28
+G01 X0 Y700 Z400 W180 U0 V0 F200
+G01 Z300
+M03 D0 W1
+G01 Z400
+G01 X300 Y600 V90
+G01 Z300
+M05 D0
+G01 Z400
+G07 X30 Y10 Z-10 W0 U-60 R0
+#Done = 1
+";
+    let program = engine
+        .create_program("Elbot pick", Some(source.to_string()), manual())
+        .expect("program saved");
+    engine
+        .run_program(
+            &program.id,
+            RunOptions {
+                default_device: Some(id.clone()),
+                from_line: None,
+            },
+            manual(),
+        )
+        .expect("program starts");
+    let ended = eventually("the program to finish", 30, || {
+        engine
+            .list_workers()
+            .into_iter()
+            .find(|w| w.program == program.id && !w.state.is_active() && w.finished_at.is_some())
+    })
+    .await;
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    // The suction cup went on and off once.
+    assert_eq!(sim.snapshot()["robot"]["outputsSwitchedOn"], 1);
+    // The arm ended at the joint angles asked for, and the app knows them and the pose.
+    let joints: Vec<f64> = sim.snapshot()["joints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let want = [30.0, 10.0, -10.0, 0.0, -60.0, 0.0];
+    for (got, want) in joints.iter().zip(want) {
+        assert!((got - want).abs() < 0.01, "{joints:?}");
+    }
+    let state = eventually("the angles read after G07", 5, || {
+        let r = robot(&engine, &id);
+        let q = r.joints?;
+        ((q[0] - 30.0).abs() < 0.01).then_some(r)
+    })
+    .await;
+    let at = state.position.expect("position read after G07");
+    let sim_at = &sim.snapshot()["position"];
+    assert!(
+        (at.x - sim_at["x"].as_f64().unwrap()).abs() < 0.01
+            && (at.z - sim_at["z"].as_f64().unwrap()).abs() < 0.01,
+        "{at:?} {sim_at}"
+    );
+    engine.shutdown().await;
+}

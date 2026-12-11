@@ -378,11 +378,7 @@ fn everything_survives_flush_and_a_killed_process() {
         ("pick.offset", VarValue::Point2(Point2 { x: 12.5, y: -3.0 })),
         (
             "pick.place",
-            VarValue::Point3(Point3 {
-                x: 1.0,
-                y: 2.0,
-                z: -300.25,
-            }),
+            VarValue::Point3(Point3::at(1.0, 2.0, -300.25)),
         ),
         (
             "camera.matrix",

@@ -2213,7 +2213,7 @@ fn tray(points: &[(f64, f64, f64)]) -> VarValue {
     VarValue::List(
         points
             .iter()
-            .map(|&(x, y, z)| VarValue::Point3(Point3 { x, y, z }))
+            .map(|&(x, y, z)| VarValue::Point3(Point3::at(x, y, z)))
             .collect(),
     )
 }
