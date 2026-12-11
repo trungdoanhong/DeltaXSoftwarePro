@@ -3195,6 +3195,21 @@ ENDWHILE
 
     let done = Arc::new(AtomicBool::new(false));
     let physics = world.run(stands.to_vec(), done.clone());
+    // The PLC's link reads it every 20 ms of real time, on a thread of its own, while
+    // everything else here runs on tokio's paused clock, which jumps ahead whenever nothing
+    // is busy. Left alone, 20 ms of real time could be 100 ms on that clock, and the program
+    // would learn of a carton that much later on a fast computer than on a busy one. Each
+    // millisecond of the paused clock is held here for a real one, so the clock never runs
+    // ahead of the PLC: the cell sees it as it would at a real line.
+    let pacer = {
+        let done = done.clone();
+        tokio::spawn(async move {
+            while !done.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        })
+    };
     // The sensor, and where each robot let go of what it held (world X, Y, cartons' travel).
     let lets_go = Arc::new(Mutex::new(Vec::<LetGo>::new()));
     let line_side = {
@@ -3341,6 +3356,7 @@ ENDWHILE
     coupled.store(false, Ordering::Relaxed);
     physics.await.unwrap();
     line_side.await.unwrap();
+    pacer.await.unwrap();
     if let Some(trace) = trace {
         trace.await.unwrap();
     }
