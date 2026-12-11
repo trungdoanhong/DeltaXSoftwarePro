@@ -675,11 +675,17 @@ pub struct DeviceOptions {
     /// `table_z`, they do not stop a real run.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keep_out: Vec<KeepOut>,
-    /// A robot: how long its tool is, from the flange to the tip, mm. Only drawn (the robot
-    /// reports the tip, where programs are taught). `None`: not set, a usual tool of its kind
-    /// is drawn.
+    /// A robot: how long its tool is, from the flange to the tip, mm. A delta reports the
+    /// tip itself: there it is only drawn. A six-joint arm reports its flange: there the app
+    /// moves, reads and teaches the tip, this far along the tool's axis (with
+    /// `tool_offset`). `None`: not set (an arm's tip is its flange; a usual tool of its kind
+    /// is drawn).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_length: Option<f64>,
+    /// A six-joint arm: how far the tool's tip lies off the flange's axis, X and Y in the
+    /// flange's own frame, mm (a gripper mounted to one side). `None`: on the axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_offset: Option<[f64; 2]>,
     /// A simulated robot: where it truly stands in the practice hall (the practice world's
     /// coordinates). What the app believes comes from calibrations; this is what the practice
     /// world plays, so a calibration that is off shows as misses. `None`: at the hall's
@@ -749,6 +755,22 @@ impl DeviceOptions {
         if self.table_z.is_some_and(|z| !z.is_finite()) {
             return Err(crate::Error::invalid(
                 "The table height must be a number (mm).",
+            ));
+        }
+        if self
+            .tool_length
+            .is_some_and(|l| !l.is_finite() || !(0.0..=1000.0).contains(&l))
+        {
+            return Err(crate::Error::invalid(
+                "The tool's length must be 0 to 1000 mm.",
+            ));
+        }
+        if self
+            .tool_offset
+            .is_some_and(|o| o.iter().any(|v| !v.is_finite() || v.abs() > 500.0))
+        {
+            return Err(crate::Error::invalid(
+                "The tool's tip must be within 500 mm of the flange's axis.",
             ));
         }
         if self.keep_out.len() > MAX_KEEP_OUT {
@@ -938,6 +960,10 @@ pub struct RobotState {
     /// while a jog runs or was stopped by the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jog_ended: Option<String>,
+    /// A six-joint arm: the tool's tip in the flange's frame (X Y Z, mm) that `position`
+    /// is of; `None`: the position is the flange's. The robot itself only knows its flange.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<[f64; 3]>,
 }
 
 /// The drives of a robot that reports them (Elbot).

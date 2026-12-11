@@ -42,6 +42,7 @@ type Status = "loading" | "ready" | "noModel" | "noWebgl" | "failed";
 
 export default function Robot3DView(props: Robot3DProps) {
   const { profile, profileName, geometry, pos, joints = null, ws, points, axes, cell, playback, editing = false, revision = 0, effector = null, toolLength = null } = props;
+  const toolOffsetKey = (props.toolOffset ?? []).join(",");
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -267,13 +268,18 @@ export default function Robot3DView(props: Robot3DProps) {
         node.matrix.fromArray(m);
         node.matrixWorldNeedsUpdate = true;
       }
-      // The tool hangs from the flange, the point the robot reports; its tip lies its length
-      // further along the tool's axis. Between two reports it rides on the flange drawn.
+      // The tool hangs from the flange; its tip lies its length further along the tool's axis
+      // (and its offset across). With a tool set the app reports the tip, else the flange.
+      // Between two reports the tool rides on the flange drawn.
       const reported = p != null && p.w != null && p.u != null && p.v != null;
       const turn: Vec3 = reported ? [p.w!, p.u!, p.v!] : [-90, 0, 0];
-      const length = toolLengthOf(latest.current.props.effector, latest.current.props.toolLength);
-      const frameAt = toolFrame(!moving && reported ? [p.x, p.y, p.z] : posed.tool, turn);
-      const tip = apply(frameAt, [0, 0, -length]);
+      const { effector, toolLength: set, toolOffset } = latest.current.props;
+      const length = toolLengthOf(effector, set);
+      const [ox, oy] = [toolOffset?.[0] ?? 0, toolOffset?.[1] ?? 0];
+      // The tool frame is the flange's turned half a turn about X: its Y and Z run the other way.
+      const flangeAt = reported ? apply(toolFrame([p.x, p.y, p.z], turn), [-ox, oy, set ?? 0]) : null;
+      const frameAt = toolFrame(!moving && flangeAt ? (flangeAt as Vec3) : posed.tool, turn);
+      const tip = apply(frameAt, [ox, -oy, -length]);
       tool.matrix.fromArray(multiply(translation([tip[0] - frameAt[12], tip[1] - frameAt[13], tip[2] - frameAt[14]]), frameAt));
       tool.matrixWorldNeedsUpdate = true;
       tool.visible = p != null;
@@ -529,11 +535,13 @@ export default function Robot3DView(props: Robot3DProps) {
     s.world.position.z = zOffset - drop;
     s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
     fitTool(s.tool, effector, length, s.arm ? length : drop, hang);
-    // On an arm the dot marks the flange, the point the robot reports.
-    if (s.arm) dot.position.z = length;
+    // On an arm the dot marks the point the app reports: the tool's tip once one is set, else
+    // the flange.
+    const tipSet = toolLength != null || (props.toolOffset ?? []).some((v) => v !== 0);
+    if (s.arm) dot.position.z = tipSet ? 0 : length;
     s.standKey = "";
     s.wake();
-  }, [ws, points, geometry, theme, status, revision, effector, toolLength, axesKey]);
+  }, [ws, points, geometry, theme, status, revision, effector, toolLength, toolOffsetKey, axesKey]);
 
   // ── the cell: table, boxes, belts, cameras ──
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VarEntry, VarValue } from "../../api/types";
-import { moveLine, nextPointName, pointFromPosition, pointTarget, taughtPoints } from "./points";
+import { moveLine, nextPointName, pointForTool, pointFromPosition, pointTarget, taughtPoints, toolTipOf } from "./points";
 
 const entry = (name: string, value: VarValue): VarEntry => ({ name, value, persistent: true, updatedAt: 0 });
 const point = (x: number, y: number, z: number): VarValue => ({ type: "point3", value: { x, y, z } });
@@ -40,5 +40,26 @@ describe("taught points", () => {
     expect(moveLine("P1", { x: 1, y: 2, z: 3 })).toBe("G01 X[#P1.X] Y[#P1.Y] Z[#P1.Z]");
     expect(pointTarget(taught)).toEqual(taught);
     expect(pointTarget({ x: 1, y: 2, z: 3, w: 4 })).toEqual({ x: 1, y: 2, z: 3 });
+  });
+});
+
+describe("an arm's points and its tool", () => {
+  it("is not set until a length or an offset is", () => {
+    expect(toolTipOf(null, null)).toBeNull();
+    expect(toolTipOf(0, [0, 0])).toBeNull();
+    expect(toolTipOf(100, null)).toEqual([0, 0, 100]);
+    expect(toolTipOf(null, [20, -5])).toEqual([20, -5, 0]);
+  });
+
+  it("moves a point so the arm still goes where it went", () => {
+    // Tool straight down (W180): a 100 mm tool's tip is 100 below the flange.
+    const flange = { x: 10, y: 600, z: 400, w: 180, u: 0, v: 0 };
+    expect(pointForTool(flange, null, [0, 0, 100])).toEqual({ ...flange, z: 300 });
+    // Back again, and a 40 mm offset turned with the tool about Z.
+    expect(pointForTool({ ...flange, z: 300 }, [0, 0, 100], null)).toEqual(flange);
+    const turned = { ...flange, v: 90 };
+    expect(pointForTool(turned, null, [40, 0, 0])).toEqual({ ...turned, y: 640 });
+    // A point without a turn cannot be moved.
+    expect(pointForTool({ x: 0, y: 0, z: -300 }, null, [0, 0, 100])).toBeNull();
   });
 });

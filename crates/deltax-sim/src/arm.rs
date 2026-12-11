@@ -150,20 +150,26 @@ fn exp(w: [f64; 3]) -> M3 {
 
 /// `pose` moved by `along` (mm) and turned by `about` (degrees, a rotation vector), both
 /// in the base frame, or in the tool's frame when `tool` is set.
-pub(crate) fn nudged(pose: &Pose, along: [f64; 3], about: [f64; 3], tool: bool) -> Pose {
+/// `tcp`: the tool's tip in the flange's frame; the turn is about it, the tip moves `along`.
+pub(crate) fn nudged(
+    pose: &Pose,
+    along: [f64; 3],
+    about: [f64; 3],
+    tool: bool,
+    tcp: [f64; 3],
+) -> Pose {
     let (along, about) = if tool {
         (apply(&pose.r, along), apply(&pose.r, about))
     } else {
         (along, about)
     };
     let turn = exp(about.map(f64::to_radians));
+    let r = mul(&turn, &pose.r);
+    let before = apply(&pose.r, tcp);
+    let after = apply(&r, tcp);
     Pose {
-        p: [
-            pose.p[0] + along[0],
-            pose.p[1] + along[1],
-            pose.p[2] + along[2],
-        ],
-        r: mul(&turn, &pose.r),
+        p: [0, 1, 2].map(|i| pose.p[i] + before[i] + along[i] - after[i]),
+        r,
     }
 }
 

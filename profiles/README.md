@@ -242,6 +242,7 @@ segments.
 | `stop` | The line that stops the jog. |
 | `joint_start` | Optional: the line that starts turning one joint of an arm, `{index}` the joint counted from 0, `{speed}` its signed speed in degrees/s (at most `max_turn`). The Control panel's joint buttons use it; a joint at its limit is only turned back. |
 | `max_feed`, `max_turn` | The firmware's fastest jog along X, Y, Z (mm/s) and about W, U, V (degrees/s). |
+| `tool` | Optional, an arm: words added to the start line so a turn turns about the tool's tip, `{x}` `{y}` `{z}` the tip in the flange's frame (mm), from the robot's tool settings. Left out when no tool is set. |
 
 `[robot.geometry]`, for the reach check (leave the section out to check the workspace only):
 

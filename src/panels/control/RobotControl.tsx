@@ -311,11 +311,11 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         title={t("control.cell.title")}
         hint={(() => {
           const o = device.config.options;
-          const n = (o.keepOut?.length ?? 0) + (o.tableZ != null ? 1 : 0) + (o.toolLength != null ? 1 : 0);
+          const n = (o.keepOut?.length ?? 0) + (o.tableZ != null ? 1 : 0) + (o.toolLength != null || o.toolOffset != null ? 1 : 0);
           return n > 0 ? t("control.cell.count", { n }) : undefined;
         })()}
       >
-        <CellSection device={device} robot={robot} />
+        <CellSection device={device} robot={robot} arm={jointLimits.length > 0} />
       </Collapsible>
     </div>
   );

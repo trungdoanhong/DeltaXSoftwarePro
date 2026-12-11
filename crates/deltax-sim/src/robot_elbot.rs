@@ -50,6 +50,8 @@ const JOG_DEADMAN: Micros = 350 * MS;
 /// Page §4: the fastest jog.
 const JOG_MAX_FEED: f64 = 300.0;
 const JOG_MAX_TURN: f64 = 120.0;
+/// The farthest tool tip a jog takes (`I J K`), mm.
+const JOG_MAX_TCP_MM: f64 = 2500.0;
 // ASSUMPTION: the jog moves the arm every 10 ms.
 const JOG_TICK: Micros = 10 * MS;
 
@@ -160,6 +162,8 @@ enum JogKind {
         along: [f64; 3],
         about: [f64; 3],
         tool: bool,
+        /// The tool's tip in the flange's frame (`I J K`): turns are about it.
+        tcp: [f64; 3],
     },
 }
 
@@ -1075,7 +1079,16 @@ impl Elbot {
                 if fast || still {
                     return Err("INVALID");
                 }
-                Ok(JogKind::Tool { along, about, tool })
+                let tcp = ['I', 'J', 'K'].map(|l| get(l).unwrap_or(0.0));
+                if tcp.iter().map(|v| v * v).sum::<f64>().sqrt() > JOG_MAX_TCP_MM {
+                    return Err("INVALID");
+                }
+                Ok(JogKind::Tool {
+                    along,
+                    about,
+                    tool,
+                    tcp,
+                })
             }
             _ => Err("INVALID"),
         }
@@ -1101,12 +1114,18 @@ impl Elbot {
                 }
                 q
             }
-            JogKind::Tool { along, about, tool } => {
+            JogKind::Tool {
+                along,
+                about,
+                tool,
+                tcp,
+            } => {
                 let pose = arm::nudged(
                     &arm::forward(self.q),
                     along.map(|v| v * dt),
                     about.map(|v| v * dt),
                     tool,
+                    tcp,
                 );
                 let Some(q) = arm::inverse(&pose, self.q) else {
                     return stop(self, out, "IK");

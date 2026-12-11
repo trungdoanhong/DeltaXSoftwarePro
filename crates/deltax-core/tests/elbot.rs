@@ -486,3 +486,86 @@ async fn from_the_ready_pose_every_axis_jogs_and_the_tool_turns_past_half_a_turn
     assert!((sim_w + 175.0).abs() < 0.01, "{sim_w}");
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_app_moves_reads_and_turns_the_tip_of_a_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 1.0).await;
+    // A suction cup 150 mm long, 40 mm off the flange's axis.
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.tool_length = Some(150.0);
+    config.options.tool_offset = Some([40.0, 0.0]);
+    engine.update_device(config, manual()).unwrap();
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    engine
+        .send_command_wait(&id, "G07 X0 Y0 Z0 W0 U-90 R0", manual(), None)
+        .await
+        .expect("ready pose");
+    // The flange is at X0 Y740 Z760 with the tool straight down: the tip is 150 below and
+    // 40 along the flange's X.
+    let tip = eventually("the tip read after G07", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.z - 610.0).abs() < 0.01).then_some(p)
+    })
+    .await;
+    assert!(
+        (tip.x - 40.0).abs() < 0.01 && (tip.y - 740.0).abs() < 0.01,
+        "{tip:?}"
+    );
+
+    // A move of the tip: the arm's flange ends 150 above it.
+    engine
+        .send_command_wait(&id, "G01 X40 Y600 Z300 W180 U0 V0 F200", manual(), None)
+        .await
+        .expect("move");
+    let flange = sim.snapshot()["position"].clone();
+    assert!(
+        (flange["z"].as_f64().unwrap() - 450.0).abs() < 0.01,
+        "{flange}"
+    );
+    assert!((flange["x"].as_f64().unwrap()).abs() < 0.01, "{flange}");
+
+    // Held, a turn about Z turns about the tip: it stays where it is.
+    let lease = engine
+        .jog_start(
+            JogHoldRequest {
+                device: id.clone(),
+                axis: Axis::V,
+                direction: 1,
+                feed: None,
+                joint: None,
+            },
+            manual(),
+        )
+        .await
+        .expect("jog starts");
+    for _ in 0..8 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        engine.jog_pulse(lease.id).unwrap();
+    }
+    engine.jog_stop(lease.id).await.unwrap();
+    let after = eventually("the position read after the jog", 5, || {
+        let p = robot(&engine, &id).position?;
+        (p.v.unwrap_or(0.0) > 5.0).then_some(p)
+    })
+    .await;
+    assert!(
+        (after.x - 40.0).abs() < 0.5
+            && (after.y - 600.0).abs() < 0.5
+            && (after.z - 300.0).abs() < 0.5,
+        "{after:?}"
+    );
+    // The flange swung round the tip, still 40 mm from it across.
+    let swung = sim.snapshot()["position"].clone();
+    let (fx, fy) = (swung["x"].as_f64().unwrap(), swung["y"].as_f64().unwrap());
+    assert!((fy - 600.0).abs() > 5.0, "{swung}");
+    assert!(
+        ((fx - after.x).hypot(fy - after.y) - 40.0).abs() < 0.5,
+        "{swung}"
+    );
+    engine.shutdown().await;
+}

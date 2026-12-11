@@ -176,6 +176,7 @@ pub(crate) trait Dialect: Send + Sync {
     }
 }
 
+mod tool;
 mod tracking;
 
 const AXES: [char; 6] = ['X', 'Y', 'Z', 'W', 'U', 'V'];
@@ -663,6 +664,7 @@ impl Robot {
             drives: self.dialect.reports_drives().then(DriveState::default),
             joints: None,
             jog_ended: None,
+            tool: None,
         }
     }
 
@@ -1414,6 +1416,25 @@ impl Robot {
         safety: &SafetySettings,
         options: &DeviceOptions,
     ) -> Result<Outgoing> {
+        // An arm with a tool: the line is at the tip, the robot and the checks at the flange.
+        let tool = self.arm.as_ref().and_then(|_| tool::tool_of(options));
+        let at_flange;
+        let (line, robot) = match (robot, tool) {
+            (Some(robot), _) if self.arm.is_some() && (tool.is_some() || robot.tool.is_some()) => {
+                let flange_line = match tool {
+                    Some(tool) => {
+                        self.line_at_flange(line, &tool::rebased(robot, Some(tool)), tool)?
+                    }
+                    None => None,
+                };
+                at_flange = (
+                    flange_line.unwrap_or_else(|| line.to_string()),
+                    tool::rebased(robot, None),
+                );
+                (at_flange.0.as_str(), Some(&at_flange.1))
+            }
+            _ => (line, robot),
+        };
         match self.speed_capped(line, robot, safety) {
             Some(capped) => self.prepare_line(&capped, robot, safety, options),
             None => self.prepare_line(line, robot, safety, options),
@@ -2340,10 +2361,22 @@ impl Protocol for Robot {
                     return Err(Error::invalid("a jog needs a speed"));
                 }
                 let speed = (speed * 100.0).round() / 100.0;
-                vec![jog
+                let mut line = jog
                     .start
                     .replace("{word}", word)
-                    .replace("{speed}", &fmt(speed))]
+                    .replace("{speed}", &fmt(speed));
+                // An arm's tool: the firmware turns about its tip, as the app shows it.
+                let tool = self.arm.as_ref().and_then(|_| tool::tool_of(ctx.options));
+                if let (Some(words), Some([x, y, z])) = (&jog.tool, tool) {
+                    line.push(' ');
+                    line.push_str(
+                        &words
+                            .replace("{x}", &fmt(x))
+                            .replace("{y}", &fmt(y))
+                            .replace("{z}", &fmt(z)),
+                    );
+                }
+                vec![line]
             }
             FirmwareJog::Joint { joint, speed } => {
                 if ctx
@@ -2565,40 +2598,31 @@ impl Protocol for Robot {
 
     fn on_write(&self, state: &mut DeviceState, out: &mut Outgoing, ctx: &EncodeCtx<'_>) {
         self.write_leg(state, out, ctx);
-    }
-
-    fn on_sent(&self, state: &mut DeviceState, line: &str) {
-        let Some(robot) = state.robot.as_mut() else {
-            return;
-        };
-        let Some((command, Some(entry))) = self.base.in_flight(Some(line)) else {
-            return;
-        };
-        match entry.effect {
-            Some(Fx::Home) => {
-                robot.tracking = None;
-                robot.homed = HomeState::Homing;
-                robot.moving = true;
-                robot.position_trusted = false;
+        // From now on the app keeps the position of the tip of the tool the robot has now.
+        if self.arm.is_some() {
+            if let Some(robot) = state.robot.as_mut() {
+                tool::set_tool(robot, tool::tool_of(ctx.options));
             }
-            Some(Fx::Move) if has_axis_word(&command) => robot.moving = true,
-            Some(Fx::Arc | Fx::Joint | Fx::Jog) => robot.moving = true,
-            Some(Fx::Stop) => latch(robot),
-            // A restarted controller is not in its software stop.
-            Some(Fx::Restart) => *robot = self.fresh(),
-            _ => {}
         }
     }
 
+    fn on_sent(&self, state: &mut DeviceState, line: &str) {
+        self.at_flange(state, |state| self.sent(state, line));
+    }
+
     fn on_line(&self, state: &mut DeviceState, in_flight: Option<&str>, line: &str) -> LineClass {
-        let class = self.read_line(state, in_flight, line);
-        self.track_joints(state);
-        class
+        self.at_flange(state, |state| {
+            let class = self.read_line(state, in_flight, line);
+            self.track_joints(state);
+            class
+        })
     }
 
     fn on_complete(&self, state: &mut DeviceState, line: &str, ok: bool) {
-        self.complete(state, line, ok);
-        self.track_joints(state);
+        self.at_flange(state, |state| {
+            self.complete(state, line, ok);
+            self.track_joints(state);
+        });
     }
 
     /// A firmware without a software stop says nothing to `Emergency:Resume`: there is no
@@ -2669,6 +2693,32 @@ impl Protocol for Robot {
 
     fn reference(&self) -> Vec<ReferenceItem> {
         self.base.reference()
+    }
+}
+
+impl Robot {
+    /// Track what a line on its way changes (at the flange).
+    fn sent(&self, state: &mut DeviceState, line: &str) {
+        let Some(robot) = state.robot.as_mut() else {
+            return;
+        };
+        let Some((command, Some(entry))) = self.base.in_flight(Some(line)) else {
+            return;
+        };
+        match entry.effect {
+            Some(Fx::Home) => {
+                robot.tracking = None;
+                robot.homed = HomeState::Homing;
+                robot.moving = true;
+                robot.position_trusted = false;
+            }
+            Some(Fx::Move) if has_axis_word(&command) => robot.moving = true,
+            Some(Fx::Arc | Fx::Joint | Fx::Jog) => robot.moving = true,
+            Some(Fx::Stop) => latch(robot),
+            // A restarted controller is not in its software stop.
+            Some(Fx::Restart) => *robot = self.fresh(),
+            _ => {}
+        }
     }
 }
 

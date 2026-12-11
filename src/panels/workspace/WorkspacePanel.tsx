@@ -761,6 +761,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             toolOn={robot?.endEffector?.on === true}
             effector={device.config.options.endEffector ?? null}
             toolLength={device.config.options.toolLength ?? null}
+            toolOffset={device.config.options.toolOffset ?? null}
             names={[device.config.id, device.config.name]}
           />
         </Suspense>

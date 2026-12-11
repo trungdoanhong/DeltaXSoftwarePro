@@ -395,6 +395,11 @@ pub(crate) struct JogDef {
     /// The firmware's fastest jog along X, Y, Z (mm/s) and about W, U, V (degrees/s).
     pub max_feed: f64,
     pub max_turn: f64,
+    /// Words added to the start line for an arm's tool, so a turn turns about its tip:
+    /// `{x}` `{y}` `{z}` are the tip in the flange's frame (mm). None: turns are about the
+    /// flange.
+    #[serde(default)]
+    pub tool: Option<String>,
 }
 
 fn yes() -> bool {

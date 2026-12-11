@@ -155,6 +155,8 @@ every_ms = 100
 stop = "Jog:STOP"
 max_feed = 300
 max_turn = 120
+# [fw] the tool's tip in the flange's frame: a turn turns about it.
+tool = "I{x} J{y} K{z}"
 
 # ───────────────────────────── Motion ─────────────────────────────
 

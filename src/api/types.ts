@@ -388,8 +388,15 @@ export interface DeviceOptions {
   tableZ?: number | null;
   /** A robot: boxes the tool must keep out of below their top (at most 20). Like `tableZ`. */
   keepOut?: KeepOut[];
-  /** A robot: its tool from the flange to the tip, mm. Only drawn; absent = not set (a usual tool of its kind is drawn). */
+  /**
+   * A robot: its tool from the flange to the tip, mm. A delta reports the tip: there it is only
+   * drawn. A six-joint arm reports its flange: there the app moves, reads and teaches the tip,
+   * this far along the tool's axis (with `toolOffset`). Absent = not set (an arm's tip is its
+   * flange; a usual tool of its kind is drawn).
+   */
   toolLength?: number | null;
+  /** A six-joint arm: how far the tool's tip lies off the flange's axis, X and Y in the flange's frame, mm. */
+  toolOffset?: [number, number] | null;
   /**
    * A simulated robot: where it truly stands in the practice hall. What the app believes comes
    * from calibrations; the practice world plays this, so a calibration that is off shows as

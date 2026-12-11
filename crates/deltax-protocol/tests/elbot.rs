@@ -430,3 +430,67 @@ fn the_tool_turns_on_past_half_a_turn() {
     // U is not wrapped: past ±90 the arm is turned another way, and that is refused.
     assert_eq!(rig.refusal(&jog(Axis::U, 95.0)), ErrorCode::OutOfWorkspace);
 }
+
+#[test]
+fn a_tool_is_moved_read_and_jogged_at_its_tip() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    rig.options.tool_length = Some(100.0);
+    // The next line written takes the tool: the position is of its tip, 100 mm below.
+    rig.run("G04 P1");
+    let at = |rig: &Rig| {
+        let p = rig.robot().position.unwrap();
+        (p.x, p.y, p.z, p.v)
+    };
+    assert_eq!(at(&rig), (0.0, 740.0, 660.0, Some(0.0)));
+    // A move of the tip goes on the wire as the flange's, with all six axes.
+    assert_eq!(
+        rig.run("G01 X100 Y600 Z300 W180 U0 V0 F100"),
+        ["G01 X100 Y600 Z400 W180 U0 V0 F100"]
+    );
+    assert_eq!(at(&rig), (100.0, 600.0, 300.0, Some(0.0)));
+    assert_eq!(rig.run("G01 Z320"), ["G01 X100 Y600 Z420 W180 U0 V0"]);
+
+    // A tool off the flange's axis: turning about Z keeps the tip, the flange swings.
+    rig.options.tool_offset = Some([50.0, 0.0]);
+    rig.run("G04 P1");
+    assert_eq!(at(&rig), (150.0, 600.0, 320.0, Some(0.0)));
+    assert_eq!(rig.run("G01 V90"), ["G01 X150 Y550 Z420 W180 U0 V90"]);
+    assert_eq!(at(&rig), (150.0, 600.0, 320.0, Some(90.0)));
+    // What the robot reports is its flange: read as the tip.
+    rig.send(
+        "Position",
+        &["+150.000,+550.000,+420.000,+180.000,+000.000,+090.000"],
+    );
+    assert_eq!(at(&rig), (150.0, 600.0, 320.0, Some(90.0)));
+
+    // Relative moves along X Y Z move both alike; a relative turn would swing the tip.
+    rig.run("G91");
+    assert_eq!(rig.run("G01 X5"), ["G01 X5"]);
+    assert_eq!(
+        rig.admit("G01 V10").unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+    rig.run("G90");
+    assert_eq!(at(&rig), (155.0, 600.0, 320.0, Some(90.0)));
+
+    // A held jog turns about the tip.
+    assert_eq!(
+        texts(
+            rig.firmware_jog(&FirmwareJog::Start {
+                axis: V,
+                speed: 10.0
+            })
+            .unwrap()
+        ),
+        ["Jog:START T1 F0 C10 I50 J0 K100"]
+    );
+
+    // Without a tool the flange is the tip again.
+    rig.options.tool_length = None;
+    rig.options.tool_offset = None;
+    rig.run("G04 P1");
+    assert_eq!(at(&rig), (155.0, 550.0, 420.0, Some(90.0)));
+}

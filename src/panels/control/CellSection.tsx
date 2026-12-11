@@ -1,6 +1,7 @@
 // What stands around the robot, for dry runs: the table height and keep-out boxes (a feeder,
 // a camera stand, a fence). Saved with the project; nothing is sent to the robot and a real
-// run is not stopped by them. OWNER: ui-core.
+// run is not stopped by them. Also the tool: drawn on a delta; on a six-joint arm the app
+// moves, reads and teaches its tip. OWNER: ui-core.
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
@@ -9,20 +10,32 @@ import { NumberField } from "../../components/NumberField";
 import { formatPlain } from "../../components/format";
 import { usualToolLength } from "../../features/robot3d/toolLength";
 import { useT } from "../../i18n";
+import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
+import { pointForTool, taughtPoints, toolTipOf } from "./points";
 
 const MAX_BOXES = 20;
 type Coord = "xMin" | "xMax" | "yMin" | "yMax" | "topZ";
 /** A box being typed: a number may still be missing. */
 type BoxDraft = { name: string } & Record<Coord, number | null>;
 type PlaceDraft = { x: number | null; y: number | null; turn: number | null };
-type Draft = { tableZ: number | null; toolLength: number | null; keepOut: BoxDraft[]; simPlace: PlaceDraft };
+type Draft = {
+  tableZ: number | null;
+  toolLength: number | null;
+  /** An arm's tool off the flange's axis, X and Y in the flange's frame. */
+  toolX: number | null;
+  toolY: number | null;
+  keepOut: BoxDraft[];
+  simPlace: PlaceDraft;
+};
 
 const fromDevice = (device: DeviceInfo): Draft => {
   const place = device.config.options.simPlace;
   return {
     tableZ: device.config.options.tableZ ?? null,
     toolLength: device.config.options.toolLength ?? null,
+    toolX: device.config.options.toolOffset?.[0] ?? null,
+    toolY: device.config.options.toolOffset?.[1] ?? null,
     keepOut: (device.config.options.keepOut ?? []).map((b) => ({ ...b })),
     simPlace: { x: place?.x ?? null, y: place?.y ?? null, turn: place?.turn ?? null },
   };
@@ -46,8 +59,25 @@ function boxesOf(draft: Draft): KeepOut[] | null {
   return out;
 }
 
-export function CellSection({ device, robot }: { device: DeviceInfo; robot: RobotState }) {
+/** The tool as the core takes it: a length above 0 and an offset that is not all 0, or none. */
+function toolOf(draft: Draft): { toolLength: number | null; toolOffset: [number, number] | null } {
+  const toolLength = draft.toolLength != null && draft.toolLength > 0 ? draft.toolLength : null;
+  const offset: [number, number] = [draft.toolX ?? 0, draft.toolY ?? 0];
+  return { toolLength, toolOffset: offset.some((v) => v !== 0) ? offset : null };
+}
+
+interface Props {
+  device: DeviceInfo;
+  robot: RobotState;
+  /** A six-joint arm: the app works at its tool's tip. */
+  arm?: boolean;
+}
+
+export function CellSection({ device, robot, arm = false }: Props) {
   const t = useT();
+  const vars = useApp((s) => s.vars);
+  // Keep the arm's taught points where the arm goes when its tool changes.
+  const [movePoints, setMovePoints] = useState(true);
   const [draft, setDraft] = useState<Draft>(() => fromDevice(device));
   const [saving, setSaving] = useState(false);
   const saved = JSON.stringify(fromDevice(device));
@@ -60,15 +90,30 @@ export function CellSection({ device, robot }: { device: DeviceInfo; robot: Robo
   const z = robot.position?.z ?? null;
   const effector = device.config.options.endEffector ?? "none";
   const simulated = device.config.link.type === "simulated";
+  const before = toolTipOf(device.config.options.toolLength, device.config.options.toolOffset);
+  const tool = toolOf(draft);
+  const after = toolTipOf(tool.toolLength, tool.toolOffset);
+  const toolChanged = arm && JSON.stringify(before) !== JSON.stringify(after);
+  const movable = toolChanged ? taughtPoints(vars).filter((p) => pointForTool(p.point, before, after) != null) : [];
 
   const save = async () => {
     if (!boxes) return;
     setSaving(true);
     try {
-      const toolLength = draft.toolLength != null && draft.toolLength > 0 ? draft.toolLength : null;
       const simPlace = simulated ? placeOf(draft.simPlace) : (device.config.options.simPlace ?? null);
-      const options = { ...device.config.options, tableZ: draft.tableZ, toolLength, keepOut: boxes, simPlace };
+      const options = { ...device.config.options, tableZ: draft.tableZ, ...(arm ? tool : { toolLength: tool.toolLength }), keepOut: boxes, simPlace };
       await api.updateDevice({ ...device.config, options });
+      if (toolChanged) {
+        if (movePoints) {
+          for (const p of movable) {
+            const moved = pointForTool(p.point, before, after);
+            if (moved) await api.setVar(p.name, { type: "point3", value: moved }, true);
+          }
+          if (movable.length > 0) ui.toast("success", t("control.cell.toolMoved", { n: movable.length }));
+        }
+        // The robot reports its flange: ask again, so the readout shows the new tip now.
+        await api.sendCommand(device.config.id, "Position").catch(() => undefined);
+      }
     } catch (e) {
       ui.toastError(e);
     } finally {
@@ -121,7 +166,54 @@ export function CellSection({ device, robot }: { device: DeviceInfo; robot: Robo
         </button>
       </div>
 
-      {effector !== "none" ? (
+      {arm ? (
+        <fieldset className="ctl-cell-box" title={t("control.cell.toolArmHint")}>
+          <p className="ctl-foot-note">{t("control.cell.toolArmHint")}</p>
+          <div className="ctl-grid">
+            <div className="ctl-field">
+              <label className="label" htmlFor="cell-tool">
+                {t("control.cell.tool")}
+              </label>
+              <NumberField
+                id="cell-tool"
+                label={t("control.cell.tool")}
+                value={draft.toolLength}
+                onChange={(value) => setDraft((d) => ({ ...d, toolLength: value }))}
+                min={0}
+                max={1000}
+                unit="mm"
+                placeholder={t("control.cell.none")}
+              />
+            </div>
+            {(["toolX", "toolY"] as const).map((key) => (
+              <div className="ctl-field" key={key}>
+                <label className="label" htmlFor={`cell-${key}`}>
+                  {t(`control.cell.${key}`)}
+                </label>
+                <NumberField
+                  id={`cell-${key}`}
+                  label={t(`control.cell.${key}`)}
+                  value={draft[key]}
+                  onChange={(value) => setDraft((d) => ({ ...d, [key]: value }))}
+                  min={-500}
+                  max={500}
+                  unit="mm"
+                  placeholder="0"
+                />
+              </div>
+            ))}
+          </div>
+          {movable.length > 0 ? (
+            <label className="ctl-checked" title={t("control.cell.toolMove.hint")}>
+              <input type="checkbox" checked={movePoints} onChange={(e) => setMovePoints(e.target.checked)} />
+              <span>
+                {t("control.cell.toolMove", { n: movable.length })}
+                <small>{t("control.cell.toolMove.hint")}</small>
+              </span>
+            </label>
+          ) : null}
+        </fieldset>
+      ) : effector !== "none" ? (
         <div className="ctl-line">
           <div className="ctl-field" title={t("control.cell.toolHint")}>
             <label className="label" htmlFor="cell-tool">
