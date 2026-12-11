@@ -16,3 +16,22 @@ export function toolLengthOf(kind: string | null | undefined, set: number | null
   if (!kind || kind === "none") return 0;
   return set != null && Number.isFinite(set) && set > 0 ? set : usualToolLength(kind);
 }
+
+/** Whether an arm's tool is set: a length or an offset, so the app reports its tip. */
+export function armToolSet(set: number | null | undefined, offset: readonly number[] | null | undefined): boolean {
+  return (set != null && Number.isFinite(set) && set > 0) || (offset ?? []).some((v) => Number.isFinite(v) && v !== 0);
+}
+
+/**
+ * The tool an arm is drawn with: its kind (one that is set is drawn even when no kind is
+ * chosen) and its length along the tool's axis (a set tool exactly as set, else a usual one).
+ */
+export function armTool(
+  kind: string | null | undefined,
+  set: number | null | undefined,
+  offset: readonly number[] | null | undefined,
+): { kind: string | null; length: number } {
+  if (!armToolSet(set, offset)) return { kind: kind ?? null, length: toolLengthOf(kind, set) };
+  const shown = !kind || kind === "none" ? "custom" : kind;
+  return { kind: shown, length: set != null && Number.isFinite(set) && set > 0 ? set : 0 };
+}

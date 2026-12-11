@@ -70,6 +70,37 @@ export function fitTool(tool: THREE.Object3D, effector: string | null | undefine
   }
 }
 
+/**
+ * An arm's tool centre point, in the tool's group (origin at the tip, +Z up the tool to the
+ * flange, Y turned over): a bracket from the flange's axis out to a tip off it, and the tool's
+ * X Y Z axes at the tip (red, green, blue; Z points out of the flange). Taken out by
+ * [`fitTool`] with the tool.
+ */
+export function addTcp(tool: THREE.Object3D, length: number, offset: readonly number[] | null) {
+  const [ox, oy] = [offset?.[0] ?? 0, offset?.[1] ?? 0];
+  const reach = Math.hypot(ox, oy);
+  if (reach > 1) {
+    // The flange is at (-ox, oy, length) here; the tool hangs below (0, 0, length).
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(reach, 12, 8),
+      new THREE.MeshStandardMaterial({ color: 0x8b8f96, metalness: 0.6, roughness: 0.35 }),
+    );
+    bar.userData = { cell: "stub" };
+    // Flush under the flange.
+    bar.position.set(-ox / 2, oy / 2, length - 4);
+    bar.rotation.z = Math.atan2(oy, -ox);
+    tool.add(bar);
+  }
+  const axes = new THREE.AxesHelper(40);
+  axes.userData = { cell: "stub" };
+  axes.scale.set(1, -1, -1);
+  const material = axes.material as THREE.LineBasicMaterial;
+  material.depthTest = false;
+  material.transparent = true;
+  axes.renderOrder = 11;
+  tool.add(axes);
+}
+
 /** Take every child out of `group`, freeing what it holds. */
 export function disposeTree(group: THREE.Object3D) {
   for (const child of [...group.children]) {

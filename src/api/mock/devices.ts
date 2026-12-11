@@ -27,6 +27,7 @@ import type {
   DeviceId,
   DeviceInfo,
   DeviceReconnect,
+  DeviceState,
   DeviceKind,
   JogLease,
   LinkConfig,
@@ -37,6 +38,7 @@ import type {
   SignalTable,
 } from "../types";
 import { toApiError } from "../errors";
+import { lineAtFlange, stateAtTip } from "./devices/armTool";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
 import { IoSim, cleanTable } from "./devices/ioSim";
@@ -140,11 +142,22 @@ function publish(id: DeviceId, changes: Partial<DeviceInfo> = {}): DeviceInfo {
       pending: rt.queue.length,
       inFlight: rt.inFlight?.record.id ?? null,
     },
-    state: live ? rt.sim!.state() : unknownState(profileOf(merged.config), merged.config.options.endEffector),
+    state: live
+      ? armAtTip(merged.config, rt.sim!.state())
+      : unknownState(profileOf(merged.config), merged.config.options.endEffector),
   };
   db.devices.set(id, next);
   emit({ kind: "device", device: next });
   return next;
+}
+
+/** A six-joint arm: the app reads and moves its tool's tip (see `armTool.ts`). */
+function isArmConfig(config: DeviceConfig): boolean {
+  return (profileOf(config).joints?.length ?? 0) === 6;
+}
+
+function armAtTip(config: DeviceConfig, state: DeviceState): DeviceState {
+  return isArmConfig(config) ? stateAtTip(state, config.options) : state;
 }
 
 function setCell(cell: CellState) {
@@ -257,6 +270,11 @@ function pump(device: DeviceId) {
   const job = rt.queue.shift()!;
   const session = rt.session;
   rt.inFlight = job;
+  // An arm with a tool: the line names the tip, the simulated arm moves its flange.
+  const config = db.devices.get(device)?.config;
+  if (config && isArmConfig(config)) {
+    job.record.text = lineAtFlange(job.record.text, rt.sim.state(), config.options);
+  }
   pushLog({ device, dir: "tx", text: job.record.text, origin: job.record.origin, command: job.record.id });
   const step = rt.sim.exec(job.record.text);
   job.step = step;

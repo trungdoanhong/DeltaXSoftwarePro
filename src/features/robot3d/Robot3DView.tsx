@@ -23,10 +23,10 @@ import { DragController, type DragTarget } from "./drag";
 import { poseArm, readArmRig, toolFrame } from "./armRig";
 import { modelUrl } from "./models";
 import { apply, multiply, platformAt, pose, readRig, translation, type Vec3 } from "./rig";
-import { disposeTree, fitTool, hangOf, loadModel, showFitted, wristDepths } from "./robotModel";
+import { addTcp, disposeTree, fitTool, hangOf, loadModel, showFitted, wristDepths } from "./robotModel";
 import { declutter, dropNeighbour, poseNeighbours, tickCell, type Neighbour, type Stage } from "./stage";
 import { cellColours, darkTheme, themeColour } from "./theme";
-import { toolLengthOf } from "./toolLength";
+import { armTool, armToolSet, toolLengthOf } from "./toolLength";
 import type { Overlap, Robot3DProps } from "./viewTypes";
 import "./robot3d.css";
 
@@ -274,7 +274,7 @@ export default function Robot3DView(props: Robot3DProps) {
       const reported = p != null && p.w != null && p.u != null && p.v != null;
       const turn: Vec3 = reported ? [p.w!, p.u!, p.v!] : [-90, 0, 0];
       const { effector, toolLength: set, toolOffset } = latest.current.props;
-      const length = toolLengthOf(effector, set);
+      const { length } = armTool(effector, set, toolOffset);
       const [ox, oy] = [toolOffset?.[0] ?? 0, toolOffset?.[1] ?? 0];
       // The tool frame is the flange's turned half a turn about X: its Y and Z run the other way.
       const flangeAt = reported ? apply(toolFrame([p.x, p.y, p.z], turn), [-ox, oy, set ?? 0]) : null;
@@ -526,7 +526,9 @@ export default function Robot3DView(props: Robot3DProps) {
     // taught points move up with them.
     const zOffset = geometry?.zOffset ?? 0;
     const hang = hangOf(s.depths, latest.current.axes);
-    const length = toolLengthOf(effector, toolLength);
+    // An arm with a tool set draws it as set, even when no kind of tool is chosen.
+    const drawn = s.arm ? armTool(effector, toolLength, props.toolOffset) : { kind: effector, length: toolLengthOf(effector, toolLength) };
+    const length = drawn.length;
     // An arm reports its flange and draws its tool beyond it (see the frame loop): the scene
     // is in its own coordinates.
     const drop = s.arm ? 0 : dropOf(s.rig?.toolDrop ?? zOffset, hang, length);
@@ -534,11 +536,12 @@ export default function Robot3DView(props: Robot3DProps) {
     s.helpers.position.z = zOffset - drop;
     s.world.position.z = zOffset - drop;
     s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
-    fitTool(s.tool, effector, length, s.arm ? length : drop, hang);
-    // On an arm the dot marks the point the app reports: the tool's tip once one is set, else
-    // the flange.
-    const tipSet = toolLength != null || (props.toolOffset ?? []).some((v) => v !== 0);
+    fitTool(s.tool, drawn.kind, length, s.arm ? length : drop, hang);
+    // On an arm the dot marks the point the app reports: the tool's tip once one is set (the
+    // TCP, with its axes), else the flange.
+    const tipSet = s.arm && armToolSet(toolLength, props.toolOffset);
     if (s.arm) dot.position.z = tipSet ? 0 : length;
+    if (tipSet) addTcp(s.tool, length, props.toolOffset ?? null);
     s.standKey = "";
     s.wake();
   }, [ws, points, geometry, theme, status, revision, effector, toolLength, toolOffsetKey, axesKey]);
