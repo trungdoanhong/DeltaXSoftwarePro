@@ -182,6 +182,35 @@ impl Rig {
         written
     }
 
+    /// Encode a typed action (it must be accepted), write each line the way `run` does, each
+    /// answered `Ok`. Returns the written lines.
+    pub fn run_action(&mut self, action: &DeviceAction) -> Vec<String> {
+        let out = match self.encode(action) {
+            Ok(out) => out,
+            Err(error) => panic!("{action:?} was refused: {error:?}"),
+        };
+        let mut written = Vec::new();
+        for mut one in out {
+            let before = self.state.clone();
+            self.protocol.on_write(
+                &mut self.state,
+                &mut one,
+                &EncodeCtx {
+                    state: &before,
+                    safety: &self.safety,
+                    options: &self.options,
+                    origin: &CommandOrigin::Manual,
+                    now_s: self.now_s,
+                    baud: None,
+                },
+            );
+            let (classes, end) = self.exchange(&one, &["Ok"]);
+            assert_eq!(end, End::Ok, "{} answered {classes:?}", one.line);
+            written.push(one.line);
+        }
+        written
+    }
+
     /// Write one line and feed the device's replies the way the runtime does.
     pub fn exchange(&mut self, out: &Outgoing, replies: &[&str]) -> (Vec<LineClass>, End) {
         self.protocol.on_sent(&mut self.state, &out.line);

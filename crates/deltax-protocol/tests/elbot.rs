@@ -476,6 +476,15 @@ fn a_tool_is_moved_read_and_jogged_at_its_tip() {
     rig.run("G90");
     assert_eq!(at(&rig), (155.0, 600.0, 320.0, Some(90.0)));
 
+    // A click on V turns about the tip too: written as the pose it ends at.
+    let lines = rig.run_action(&jog(V, 10.0));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("G01 X"), "{lines:?}");
+    assert!(lines[0].contains(" V100"), "{lines:?}");
+    let p = rig.robot().position.unwrap();
+    assert_eq!((p.x, p.y, p.z), (155.0, 600.0, 320.0));
+    rig.run("G01 V90");
+
     // A held jog turns about the tip.
     assert_eq!(
         texts(
