@@ -66,6 +66,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
+- **A cell no longer slows down when nobody is at the computer.** macOS put the app to sleep
+  (App Nap) when its window was covered and the user away: its timers ran late, a running cell
+  lost a part in five and, after 20 minutes, faulted on a PLC timeout. While a device is
+  connected the app now tells macOS, and Windows, that it must stay on time; while programs
+  run the computer does not fall asleep either (the display may).
+
 - **A belt camera keeps looking when the encoder's reports come in late.** When the
   computer was held up for a second (another program using every core), the encoder's
   reports came in late and `captureAndDetect` stopped its program with "the encoder has not

@@ -9,6 +9,7 @@
 //! - plugins: single-instance, window-state, updater, dialog, opener, process,
 //! - in-app updates from GitHub releases ([`updater`]), never while a device is connected,
 //! - the macOS menu bar ([`menu`]),
+//! - no App Nap or Windows slowing down while a device is connected ([`awake`]),
 //! - startup: logging first, then the window (showing "starting"), then the engine in the
 //!   background, so a slow start (macOS asking for access to Documents) happens in front of
 //!   a window and not in its place; a failed start is shown in a native dialog instead of a
@@ -16,6 +17,7 @@
 //! - shutdown: AI control and the engine stop within [`SHUTDOWN_TIMEOUT`], and the project is
 //!   saved even when a device does not answer.
 
+mod awake;
 mod commands;
 mod events;
 mod logging;
@@ -180,6 +182,7 @@ fn start(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
             engine.set_plugin_store(deltax_core::plugin_market::StoreAddress { url, public_key });
         }
         handle.manage(engine.clone());
+        awake::watch(engine.clone());
         handle.manage(start_mcp(&engine));
         handle.manage(start_remote(&engine, &handle));
         let _ = ready.send(Some(Ok(())));
