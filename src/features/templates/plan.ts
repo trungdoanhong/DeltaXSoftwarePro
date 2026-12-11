@@ -9,15 +9,15 @@ import { outOfReach, trayPoints, trayValue, type TraySpec } from "../paths/tray"
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-export type TemplateId = "empty" | "pickPlace" | "sort" | "belt" | "tray";
+export type TemplateId = "empty" | "pickPlace" | "sort" | "belt" | "tray" | "pack";
 
 /** The templates that make a cell, in the order they are offered. */
-export const CELL_TEMPLATES = ["pickPlace", "sort", "belt", "tray"] as const;
+export const CELL_TEMPLATES = ["pickPlace", "sort", "belt", "tray", "pack"] as const;
 export type CellTemplateId = (typeof CELL_TEMPLATES)[number];
 
 /** Which practice job of Vision a template uses on the simulator. */
 export function practiceOf(template: TemplateId): "table" | "belt" | null {
-  return template === "sort" ? "table" : template === "belt" ? "belt" : null;
+  return template === "sort" ? "table" : template === "belt" || template === "pack" ? "belt" : null;
 }
 
 /** The answers to the few questions a template asks. */
@@ -68,11 +68,34 @@ export interface PlanVar {
   persistent: boolean;
 }
 
+/**
+ * The cartons of a packing cell: a belt job without a camera whose places a sensor beside
+ * the belt puts on its list. On the simulator the sensor is an input of a simulated I/O
+ * module that practice cartons pass.
+ */
+export interface CartonsPlan {
+  /** The job's name (the tracking id programs use) and its list. */
+  job: string;
+  list: string;
+  /** The belt's speed along robot +X, mm/s. */
+  speed: number;
+  /** The sensor's signal on the I/O module: its name and discrete input. */
+  signal: string;
+  input: number;
+  /** The practice cartons: one every `every` mm of belt, each `length` mm long. */
+  every: number;
+  length: number;
+}
+
 export interface CellPlan {
   template: CellTemplateId;
   /** Taught points and numbers the program reads; saved with the project. */
   vars: PlanVar[];
   program: { name: string; source: string };
+  /** Programs that run beside the robot's, on no device (the line: pictures, a sensor). */
+  more: { name: string; source: string }[];
+  /** The cartons' belt of a packing cell. */
+  cartons: CartonsPlan | null;
   operator: {
     /** Name of the one product. */
     product: string;
@@ -351,6 +374,121 @@ function trayPlan(t: Translate, robot: PlanRobot, answers: TemplateAnswers): Pic
   };
 }
 
+/** The cartons' belt of the packing template. */
+export const CARTONS: CartonsPlan = {
+  job: "Cartons",
+  list: "Cartons",
+  // Two places a carton, a carton every 250 mm: 0.32 places a second, a little fewer than
+  // the practice belt brings parts (one every 2.5 s), so cartons leave full.
+  speed: 40,
+  signal: "Box",
+  // Not an output's number: the simulated module wires each output back to its input.
+  input: 8,
+  every: 250,
+  length: 100,
+};
+
+/** Where the parts' belt is, robot Y: the practice belt carries its parts within ±62 mm. */
+const PARTS_Y = 70;
+
+/**
+ * The places of one carton when its front stands at the sensor: two places in a row along
+ * the belt, on the cartons' belt beside the parts' belt. The sensor stands upstream of the
+ * robot, so a carton's places are within reach from the moment it is seen.
+ */
+export function cartonSpec(workspace: Workspace | null): TraySpec {
+  const p = pickPositions(workspace);
+  const radius = workspace?.radius ?? 0;
+  const y = -round5(radius * 0.6);
+  const front = -round5(radius * 0.25);
+  const first = { x: front - 30, y, z: p.partZ };
+  return { first, rowEnd: { x: front - 70, y, z: p.partZ }, lastRow: first, rows: 1, columns: 2, order: "rows" };
+}
+
+function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<CellPlan, "vars" | "program" | "more"> {
+  const p = pickPositions(robot.workspace);
+  const vacuum = vacuumLines(robot.tools);
+  const spec = cartonSpec(robot.workspace);
+  const c = CARTONS;
+  const owner = `"${robot.id}"`;
+  const parts = `"${vision.job}"`;
+  const cartons = `"${c.job}"`;
+  const source = [
+    ...header(t, "pack", robot, [t("templates.pack.c2", { job: vision.job, cartons: c.job })]),
+    line(`#Lift = ${LIFT}`, t("templates.program.lift")),
+    line("#PartZ = #Part.Z", t("templates.program.partZ")),
+    "#Made = 0",
+    "",
+    line("G28", t("templates.program.home")),
+    "WHILE 1",
+    `    ; ${t("templates.pack.part", { from: -PARTS_Y, to: PARTS_Y })}`,
+    `    claimObject(${parts}, #P, ${owner}, -1000, 1000, ${-PARTS_Y}, ${PARTS_Y})`,
+    "    IF #P.Found == 1",
+    `        ${line("SYNC #P.Belt AT #P.Time", t("templates.belt.follow"))}`,
+    "        G01 X[#P.X] Y[#P.Y] Z[#PartZ + #Lift] F[#Speed]",
+    "        G01 Z[#PartZ]",
+    `        ${line(vacuum.on, t("templates.program.on"))}`,
+    "        G04 P100",
+    "        G01 Z[#PartZ + #Lift]",
+    `        ${line("SYNC OFF", t("templates.belt.release"))}`,
+    `        completeObject(${parts}, #P.UID, ${owner})`,
+    `        ; ${t("templates.pack.place", { below: -PARTS_Y })}`,
+    `        claimObject(${cartons}, #S, ${owner}, -1000, 1000, -1000, ${-PARTS_Y})`,
+    "        WHILE #S.Found == 0",
+    `            ${line("delay(20)", t("templates.pack.wait"))}`,
+    `            claimObject(${cartons}, #S, ${owner}, -1000, 1000, -1000, ${-PARTS_Y})`,
+    "        ENDWHILE",
+    "        SYNC #S.Belt AT #S.Time",
+    "        G01 X[#S.X] Y[#S.Y] Z[#S.Z + #Lift] F[#Speed]",
+    "        G01 Z[#S.Z]",
+    `        ${line(vacuum.off, t("templates.program.off"))}`,
+    "        G04 P100",
+    "        G01 Z[#S.Z + #Lift]",
+    "        SYNC OFF",
+    `        completeObject(${cartons}, #S.UID, ${owner})`,
+    "        #Made = #Made + 1",
+    "    ELSE",
+    `        ${line("delay(20)", t("templates.belt.again"))}`,
+    "    ENDIF",
+    "ENDWHILE",
+    "",
+  ].join("\n");
+  const counts = `#${c.list}.Cartons`;
+  const lineSource = [
+    `; ${t("templates.pack.line.c1")}`,
+    `; ${t("templates.pack.line.c2", { signal: c.signal })}`,
+    `; ${t("templates.pack.line.c3")}`,
+    "#Boxes = 0",
+    "#Full = 0",
+    "#Short = 0",
+    line(`clearObjects("${c.list}")`, t("templates.pack.line.clear")),
+    "WHILE 1",
+    `    ${line(`captureAndDetect(${parts})`, t("templates.pack.line.look"))}`,
+    `    ${line(`waitSensor(${cartons}, #Seen, 300)`, t("templates.pack.line.seen"))}`,
+    "    IF #Seen.Found == 1",
+    `        ${line(`addCarton(${cartons}, #Seen, #Box)`, t("templates.pack.line.add"))}`,
+    "        #Boxes = #Boxes + 1",
+    "    ENDIF",
+    "    IF #Boxes > 0",
+    `        ${line(`#Full = ${counts}.Full`, t("templates.pack.line.full"))}`,
+    `        ${line(`#Short = ${counts}.Short`, t("templates.pack.line.short"))}`,
+    "    ENDIF",
+    "ENDWHILE",
+    "",
+  ].join("\n");
+  return {
+    vars: [
+      { name: "Part", value: point(0, 0, p.partZ), persistent: true },
+      { name: "BoxFirst", value: { type: "point3", value: spec.first }, persistent: true },
+      { name: "BoxRowEnd", value: { type: "point3", value: spec.rowEnd }, persistent: true },
+      { name: "BoxLastRow", value: { type: "point3", value: spec.lastRow }, persistent: true },
+      { name: "Box", value: trayValue(trayPoints(spec)), persistent: true },
+    ],
+    program: { name: t("templates.pack.program"), source },
+    more: [{ name: t("templates.pack.line"), source: lineSource }],
+  };
+}
+
 /** Speed the operator may choose, mm/s, and the speed a new cell starts with. */
 const SPEED = { min: 20, max: 300, step: 10, start: 100 };
 /**
@@ -374,23 +512,31 @@ export function buildPlan(
     if (!vision) throw new Error(`the ${template} template needs a vision job`);
     return vision;
   };
-  const made =
+  const made: Pick<CellPlan, "vars" | "program"> & Partial<Pick<CellPlan, "more">> =
     template === "pickPlace"
       ? pickPlacePlan(t, robot)
       : template === "sort"
         ? sortPlan(t, robot, needVision())
         : template === "belt"
           ? beltPlan(t, robot, needVision())
-          : trayPlan(t, robot, answers);
+          : template === "pack"
+            ? packPlan(t, robot, needVision())
+            : trayPlan(t, robot, answers);
   const values: OperatorValue[] = [{ var: "Made", label: t("templates.operator.made"), unit: t("templates.operator.pieces") }];
   if (template === "belt") values.push({ var: "Missed", label: t("templates.operator.missed"), unit: t("templates.operator.pieces") });
-  const speed = template === "belt" ? BELT_SPEED : SPEED;
+  if (template === "pack") {
+    values.push({ var: "Full", label: t("templates.operator.full"), unit: t("templates.operator.cartons") });
+    values.push({ var: "Short", label: t("templates.operator.short"), unit: t("templates.operator.cartons") });
+  }
+  const speed = template === "belt" || template === "pack" ? BELT_SPEED : SPEED;
   return {
     template,
     // `#Checked` is a project variable, not a line of the program: the Control panel ticks it
     // (Taught points) once the positions were checked on the real robot.
     vars: [{ name: "Speed", value: number(speed.start), persistent: true }, { name: "Checked", value: number(0), persistent: true }, ...made.vars],
     program: made.program,
+    more: made.more ?? [],
+    cartons: template === "pack" ? CARTONS : null,
     operator: {
       product: t(`templates.${template}.product`),
       values,

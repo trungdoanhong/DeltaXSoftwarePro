@@ -31,6 +31,9 @@ impl LinkOpener for KeepSims {
         let LinkConfig::Simulated { model } = config else {
             return Err(Error::unsupported("only simulators here"));
         };
+        if model == deltax_link::modbus::SIMULATED_MODEL {
+            return Ok(deltax_link::modbus::open_simulated());
+        }
         let sim = Simulator::spawn(model, SimOptions::default())?;
         let link = sim.connect();
         self.0.lock().unwrap().push(sim);
@@ -82,6 +85,8 @@ struct Cell {
     engine: Arc<Engine>,
     robot: DeviceId,
     program: ProgramId,
+    /// The programs that run beside it (the line of a packing cell).
+    more: Vec<ProgramId>,
     plan: Value,
     events: Arc<Mutex<Vec<ToolEvent>>>,
     done: Arc<AtomicBool>,
@@ -126,10 +131,14 @@ impl Cell {
             // The wizard reads the job's name, list and kinds from the job itself: the saved
             // plan must be written for the job the core really makes.
             let source = text(&plan["program"]["source"], "source");
-            assert!(source.contains(&format!(
-                "detect(\"{}\", \"{}\")",
-                job.name, job.output.list
-            )));
+            let tracked = format!("claimObject(\"{}\", ", job.name);
+            assert!(
+                source.contains(&format!(
+                    "detect(\"{}\", \"{}\")",
+                    job.name, job.output.list
+                )) || source.contains(&tracked),
+                "the program reads the job the core makes"
+            );
             let kinds: Vec<(u64, String)> = saved["kinds"]
                 .as_array()
                 .expect("kinds")
@@ -150,6 +159,64 @@ impl Cell {
                 assert_eq!(kinds, taught);
             }
             camera = Some(job.id);
+        }
+
+        // The cartons' belt of a packing cell: a simulated I/O module with the sensor, and
+        // the job its places go on.
+        if let Some(cartons) = plan["cartons"].as_object() {
+            let io = engine
+                .start_demo(Some("modbus-io".into()), manual())
+                .await
+                .expect("I/O module connects")
+                .config
+                .id;
+            let signal = text(&cartons["signal"], "signal");
+            engine
+                .set_device_signals(
+                    &io,
+                    SignalTable {
+                        poll_ms: 20,
+                        low_word_first: false,
+                        signals: vec![SignalDef {
+                            name: signal.to_string(),
+                            area: SignalArea::DiscreteInput,
+                            address: cartons["input"].as_u64().expect("input") as u16,
+                            data: SignalData::U16,
+                            scale: None,
+                        }],
+                    },
+                    manual(),
+                )
+                .await
+                .expect("signals saved");
+            let number = |k: &str| cartons[k].as_f64().unwrap_or_else(|| panic!("{k}"));
+            engine
+                .vision_save_job(
+                    VisionJob {
+                        name: text(&cartons["job"], "job").to_string(),
+                        belt: Some(Belt {
+                            velocity: [number("speed"), 0.0],
+                            encoder_scale: 1.0,
+                            sensor: Some(BeltSensor {
+                                signal: format!("{io}.{signal}"),
+                                falling: false,
+                                practice: Some(SensorPractice {
+                                    every_mm: number("every"),
+                                    length_mm: number("length"),
+                                }),
+                            }),
+                            ..Belt::default()
+                        }),
+                        output: JobOutput {
+                            list: text(&cartons["list"], "list").to_string(),
+                            order: PickOrder::FirstToLeave,
+                            ..JobOutput::default()
+                        },
+                        ..VisionJob::default()
+                    },
+                    manual(),
+                )
+                .expect("cartons job made");
         }
 
         for var in plan["vars"].as_array().expect("vars") {
@@ -181,15 +248,38 @@ impl Cell {
         engine
             .set_program_device(&program.id, Some(robot.config.id.clone()), manual())
             .expect("device chosen");
+        let mut more = Vec::new();
+        for other in plan["more"].as_array().expect("more") {
+            let source = text(&other["source"], "source");
+            let checked = engine.gscript_validate(source);
+            assert!(
+                checked.diagnostics.is_empty(),
+                "{template}: {:?}",
+                checked.diagnostics
+            );
+            more.push(
+                engine
+                    .create_program(
+                        text(&other["name"], "name"),
+                        Some(source.to_string()),
+                        manual(),
+                    )
+                    .expect("program saved")
+                    .id,
+            );
+        }
+        let programs: Vec<ProgramId> = std::iter::once(program.id.clone())
+            .chain(more.iter().cloned())
+            .collect();
         engine
-            .set_project_start_list(vec![program.id.clone()], manual())
+            .set_project_start_list(programs.clone(), manual())
             .expect("start list");
 
         let mut setup = engine.operator_setup();
         setup.products = vec![OperatorProduct {
             id: String::new(),
             name: text(&plan["operator"]["product"], "product").to_string(),
-            programs: vec![program.id.clone()],
+            programs,
             ..OperatorProduct::default()
         }];
         setup.product = None;
@@ -247,6 +337,7 @@ impl Cell {
             engine,
             robot: robot.config.id,
             program: program.id,
+            more,
             plan,
             events,
             done,
@@ -270,7 +361,7 @@ impl Cell {
             .await
             .expect("homes");
         let started = self.engine.operator_run(manual()).await.expect("runs");
-        assert_eq!(started.len(), 1);
+        assert_eq!(started.len(), 1 + self.more.len());
         assert_eq!(started[0].program, self.program);
     }
 
@@ -282,11 +373,9 @@ impl Cell {
         // keep this test going for ever in real time.
         let real_deadline = std::time::Instant::now() + Duration::from_secs(90);
         while !ready(self) {
-            let failed = self
-                .engine
-                .list_workers()
-                .into_iter()
-                .find(|w| w.program == self.program && w.error.is_some());
+            let failed = self.engine.list_workers().into_iter().find(|w| {
+                (w.program == self.program || self.more.contains(&w.program)) && w.error.is_some()
+            });
             assert!(failed.is_none(), "the program failed: {failed:?}");
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             assert!(
@@ -516,6 +605,51 @@ async fn the_tray_is_filled_place_by_place_and_the_run_ends() {
     let run = cell.journal().await;
     assert_eq!(run.end, Some(RunEnd::Finished));
     assert_eq!(run.count, Some(12.0));
+    cell.engine.shutdown().await;
+}
+
+/// Packing: parts off the practice belt into the cartons the practice light barrier sees on
+/// a second belt. On the real clock: the simulated I/O module is read off the runtime, which
+/// a paused clock would let run far ahead between two reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn packing_puts_each_part_into_a_place_of_a_carton_the_sensor_saw() {
+    let mut cell = Cell::make("pack").await;
+    cell.home_and_run().await;
+    cell.wait("two full cartons", 120, |c| c.number("Full") >= 2.0)
+        .await;
+    let (full, short, made) = (
+        cell.number("Full"),
+        cell.number("Short"),
+        cell.number("Made"),
+    );
+    let pairs = cell.stop().await;
+    let missed = cell.number("Practice.Missed");
+    let box_y = point(&cell.plan, "BoxFirst").y;
+    let part_z = point(&cell.plan, "Part").z;
+    println!("packing: made {made}, cartons full {full}, short {short}, missed {missed}");
+    assert!(pairs.len() >= 4, "{pairs:?}");
+    let mut parts: Vec<u64> = Vec::new();
+    for (picked, placed) in &pairs {
+        // A real part was taken off the parts' belt…
+        let (index, distance) = picked.belt.expect("a part rides on the belt");
+        assert!(
+            distance < 0.5,
+            "the vacuum came on {distance:.2} mm from the nearest part"
+        );
+        assert!(!parts.contains(&index), "a part was picked twice");
+        parts.push(index);
+        // … and let go over the cartons' belt, at a place's height.
+        assert!(
+            (placed.y - box_y).abs() < 0.5,
+            "let go at {placed:?}, not over the cartons (Y {box_y})"
+        );
+        assert!((placed.z - part_z).abs() < 0.05, "{placed:?}");
+    }
+    // Every carton the robot could fill left full: it keeps up with the cartons.
+    assert_eq!(short, 0.0, "cartons left with an empty place");
+    assert_eq!(missed, 0.0, "the vacuum came on over nothing");
+    let run = cell.journal().await;
+    assert_eq!(run.name, "Pack into cartons");
     cell.engine.shutdown().await;
 }
 

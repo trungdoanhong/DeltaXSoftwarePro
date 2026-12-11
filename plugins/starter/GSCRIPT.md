@@ -964,7 +964,7 @@ ENDIF
 
 `clearObjects(list)`
 
-Take every part out of a list.
+Take every part out of a list. On a belt with a sensor, the moments it switched that no program has had yet are forgotten too: a line started afresh with it does not get the cartons that passed while nothing ran.
 
 ```gscript
 clearObjects("Bin")

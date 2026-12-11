@@ -3,7 +3,7 @@
 // screen — so a newcomer runs something before writing a line.
 // OWNER: ui-templates.
 import "./templates.css";
-import { IconAlertTriangle, IconArrowAutofitWidth, IconArrowsRightLeft, IconCamera, IconCheck, IconFile, IconGridDots } from "@tabler/icons-react";
+import { IconAlertTriangle, IconArrowAutofitWidth, IconArrowsRightLeft, IconCamera, IconCheck, IconFile, IconGridDots, IconPackage } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../api";
 import { isApiError } from "../../api/errors";
@@ -18,7 +18,7 @@ import { projectNameProblem } from "../project/names";
 import { Dialog } from "../ui/Dialog";
 import { Switch } from "../ui/controls";
 import { fillProject, type CellMade } from "./apply";
-import { answersProblem, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
+import { answersProblem, CARTONS, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
 import { ModelSelect } from "../ui/ModelSelect";
 
 type Step = "what" | "ask" | "working" | "done";
@@ -29,6 +29,7 @@ const ICONS: Record<TemplateId, ReactNode> = {
   sort: <IconCamera size={20} aria-hidden />,
   belt: <IconArrowAutofitWidth size={20} aria-hidden />,
   tray: <IconGridDots size={20} aria-hidden />,
+  pack: <IconPackage size={20} aria-hidden />,
 };
 
 const TEMPLATES: TemplateId[] = ["empty", ...CELL_TEMPLATES];
@@ -278,6 +279,16 @@ export function NewProjectWizard({ onClose }: { onClose(): void }) {
 
           {template === "pickPlace" && <div className="tp-note">{t("templates.nothingToAsk")}</div>}
 
+          {template === "pack" && (
+            <div className="field">
+              <span className="label">{t("templates.pack.cartons")}</span>
+              <div className="tp-note">{t("templates.pack.ask")}</div>
+              <div className="tp-note">
+                {simulate ? t("templates.pack.sim", { input: CARTONS.input, every: CARTONS.every }) : t("templates.pack.real")}
+              </div>
+            </div>
+          )}
+
           {problem && (
             <div className="ws-field-error" role="alert">
               {t(problem)}
@@ -314,8 +325,10 @@ function Summary({ made, model, template }: { made: CellMade; model: string; tem
   const madeItems = [
     sim ? t("templates.done.robot.sim", { model }) : t("templates.done.robot.none"),
     made.vision && t(made.vision.practice ? "templates.done.vision.practice" : "templates.done.vision.later", { job: `“${made.vision.job}”` }),
+    made.plan.cartons && t(sim ? "templates.done.cartons.sim" : "templates.done.cartons.later", { job: `“${made.plan.cartons.job}”` }),
     t("templates.done.points", { names: made.points.join(", ") }),
     t("templates.done.program", { name: `“${made.plan.program.name}”` }),
+    ...made.plan.more.map((more) => t("templates.done.more", { name: `“${more.name}”` })),
     t("templates.done.operator", { product: `“${made.plan.operator.product}”` }),
   ].filter((item): item is string => Boolean(item));
   const nextItems = sim
@@ -325,6 +338,7 @@ function Summary({ made, model, template }: { made: CellMade; model: string; tem
         t("templates.done.real.teach"),
         template === "tray" && t("templates.done.real.tray"),
         made.vision && t("templates.done.real.vision"),
+        made.plan.cartons && t("templates.done.real.cartons"),
         t("templates.done.real.check"),
       ].filter((item): item is string => Boolean(item));
   return (

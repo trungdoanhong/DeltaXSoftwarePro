@@ -1628,16 +1628,27 @@ impl VisionExtension {
         }
     }
 
-    /// `clearObjects(list)`: empty one list; without a name, every list.
+    /// `clearObjects(list)`: empty one list; without a name, every list. A belt's sensor
+    /// forgets the moments it switched that no program has had yet: a line started afresh
+    /// does not get the cartons that passed while nothing ran.
     fn clear(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
         match text(args.first()) {
             Some(list) => {
                 let source = self.list_source(&list);
                 self.with_table(program, &source, |table, _, _, _, _| table.clear())?;
+                if let Source::Job { id, .. } = &source {
+                    if let Some(watch) = self.tracking.lock().sensors.get_mut(id) {
+                        watch.hits.clear();
+                    }
+                }
             }
             None => {
-                for entry in self.tracking.lock().tables.values_mut() {
+                let mut all = self.tracking.lock();
+                for entry in all.tables.values_mut() {
                     entry.table.clear();
+                }
+                for watch in all.sensors.values_mut() {
+                    watch.hits.clear();
                 }
             }
         }
@@ -1794,7 +1805,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
         item(
             "clearObjects",
             "clearObjects(list)",
-            "Take every part out of a list.",
+            "Take every part out of a list. On a belt with a sensor, the moments it switched that no program has had yet are forgotten too: a line started afresh with it does not get the cartons that passed while nothing ran.",
             "clearObjects(\"Bin\")",
         ),
         item(

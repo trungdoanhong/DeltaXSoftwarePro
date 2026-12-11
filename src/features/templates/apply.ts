@@ -3,9 +3,9 @@
 // a call the user could have made by hand in the app.
 // OWNER: ui-templates.
 import { api } from "../../api";
-import type { DeviceInfo, ProfileInfo, VisionJob } from "../../api/types";
+import type { BeltSensor, DeviceInfo, ProfileInfo, VisionJob } from "../../api/types";
 import { beltMoves, beltWindow, emptyJob } from "../../panels/vision/model";
-import { buildPlan, practiceOf, unnamedKinds, type CellPlan, type CellTemplateId, type PlanVision, type TemplateAnswers } from "./plan";
+import { buildPlan, practiceOf, unnamedKinds, type CartonsPlan, type CellPlan, type CellTemplateId, type PlanVision, type TemplateAnswers } from "./plan";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -46,6 +46,34 @@ export function visionOf(job: VisionJob, kinds = job.parts.map((part) => ({ type
   };
 }
 
+/**
+ * The cartons' belt of a packing cell: a job without a camera. On the simulator its sensor
+ * is an input of a simulated I/O module that practice cartons pass; for a real cell the
+ * sensor is chosen later in Vision.
+ */
+async function makeCartons(cartons: CartonsPlan, simulate: boolean): Promise<void> {
+  let sensor: BeltSensor | null = null;
+  if (simulate) {
+    const io = await api.startDemo("modbus-io");
+    await api.setDeviceSignals(io.config.id, {
+      pollMs: 20,
+      lowWordFirst: false,
+      signals: [{ name: cartons.signal, area: "discreteInput", address: cartons.input, data: "u16" }],
+    });
+    sensor = {
+      signal: `${io.config.id}.${cartons.signal}`,
+      falling: false,
+      practice: { everyMm: cartons.every, lengthMm: cartons.length },
+    };
+  }
+  const job = emptyJob(cartons.job);
+  await api.visionSaveJob({
+    ...job,
+    belt: { velocity: [cartons.speed, 0], encoder: null, conveyor: null, encoderScale: 1, sensor },
+    output: { ...job.output, list: cartons.list, order: "firstToLeave" },
+  });
+}
+
 /** Fill the open (new, empty) project from a template. Rejects with the API's error. */
 export async function fillProject(choice: CellChoice, t: Translate): Promise<CellMade> {
   const { template, profile, simulate, answers } = choice;
@@ -71,13 +99,17 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
   );
   for (const item of plan.vars) await api.setVar(item.name, item.value, item.persistent);
 
+  if (plan.cartons) await makeCartons(plan.cartons, simulate);
+
   const program = await api.createProgram(plan.program.name, plan.program.source);
   if (robot) await api.setProgramDevice(program.id, robot.config.id);
-  await api.setProjectStartList([program.id]);
+  const programs = [program.id];
+  for (const more of plan.more) programs.push((await api.createProgram(more.name, more.source)).id);
+  await api.setProjectStartList(programs);
 
   const setup = await api.setOperatorSetup({
     ...(await api.operatorSetup()),
-    products: [{ id: "", name: plan.operator.product, programs: [program.id], code: "", jobs: [] }],
+    products: [{ id: "", name: plan.operator.product, programs, code: "", jobs: [] }],
     product: null,
     values: plan.operator.values,
     inputs: plan.operator.inputs,

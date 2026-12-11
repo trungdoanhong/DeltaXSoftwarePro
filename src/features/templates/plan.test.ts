@@ -96,7 +96,7 @@ describe("app templates", () => {
   });
 
   it("keep double quotes out of the texts placed inside programs", () => {
-    const inPrograms = /^templates\.(program\.|(pickPlace|sort|belt|tray)\.(c\d|look|again|choose|place|from|to|wait|follow|release|put|full)$)|^templates\.kind$/;
+    const inPrograms = /^templates\.(program\.|(pickPlace|sort|belt|tray|pack)\.(c\d|look|again|choose|place|from|to|wait|follow|release|put|full|part)$|pack\.line\.)|^templates\.kind$/;
     for (const lang of languages) {
       for (const [key, text] of Object.entries(templates[lang])) {
         if (inPrograms.test(key)) expect(text, `${lang} ${key}`).not.toMatch(/"/);
@@ -108,8 +108,13 @@ describe("app templates", () => {
     for (const lang of languages) {
       for (const template of CELL_TEMPLATES) {
         const plan = buildPlan(template, translator(lang), deltaX3, DEFAULT_ANSWERS, visionFor(template));
-        expect(validateGScript(plan.program.source).diagnostics, `${lang} ${template}`).toEqual([]);
-        expect(plan.program.name).toMatch(/^[^\\/:*?"<>|.]+$/);
+        for (const program of [plan.program, ...plan.more]) {
+          // The browser preview has no tracking (claimObject, waitSensor…): it warns that
+          // those lines run in the desktop app, where the core's tests run them.
+          const problems = validateGScript(program.source).diagnostics.filter((d) => !(template === "pack" && d.code === "GS2920"));
+          expect(problems, `${lang} ${template} ${program.name}`).toEqual([]);
+          expect(program.name).toMatch(/^[^\\/:*?"<>|.]+$/);
+        }
       }
     }
   });

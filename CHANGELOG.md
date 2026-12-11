@@ -9,6 +9,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **A Pack into cartons template.** New project → Pack into cartons makes a packing cell
+  that runs on the simulators at once: the practice belt's parts go into the cartons a
+  practice light barrier sees on a second belt, and the operator screen counts the cartons
+  that left full and short.
 - **A practice light barrier.** A belt sensor on a simulated device can be played by the app:
   practice cartons pass it, one every so many mm of the belt's travel, and the input goes
   dark while one passes. A cell with cartons can be set up and run on simulators alone.
