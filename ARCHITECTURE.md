@@ -393,7 +393,7 @@ down (a part let go over the belt rides on); the practice cameras draw its parts
 simulated robot's tool. A table or belt is in the hall only while a vision job uses its
 camera. `deltax-core/src/practice_world.rs` reads every connected simulated robot through
 its link's `SimulatedDevice` probe (the simulator's snapshot, contract `ports.rs`: a robot
-reached over TCP has none), every 5 ms while one is connected: a vacuum switched on takes the
+reached over TCP has none), every 20 ms while one is connected: a vacuum switched on takes the
 part under the tool when the tool is inside its shape and, with the robot's `table_z` set, no
 more than 6 mm above the table; otherwise it is a miss. The counts are the variables
 `Practice.Taken`, `Practice.Missed` and `Practice.PutDown`; `practice_world` reads the latest

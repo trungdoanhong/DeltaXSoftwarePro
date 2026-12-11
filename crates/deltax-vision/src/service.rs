@@ -604,6 +604,11 @@ impl VisionService {
         (world.counts(), world.events(), world.holding())
     }
 
+    /// What the practice world counted, without its events.
+    pub fn practice_counts(&self) -> crate::world::WorldCounts {
+        self.world.lock().counts()
+    }
+
     /// Whether a practice table or belt is in the hall (a vision job uses its camera).
     pub fn practice_hall_open(&self) -> bool {
         self.practice_grounds(tokio::time::Instant::now()) != crate::world::Grounds::default()

@@ -14,8 +14,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-/// How often the simulators are read.
-const TICK: Duration = Duration::from_millis(5);
+/// How often the simulators are read: well within the dwell a program waits after switching
+/// a vacuum on (a real cup needs it too), and light enough for a cell of several simulators.
+const TICK: Duration = Duration::from_millis(20);
 
 /// What was last seen of one simulated robot's tool.
 #[derive(Clone, Copy)]
@@ -123,7 +124,7 @@ impl Engine {
         tools.retain(|id, _| present.contains(id));
         let busy = !present.is_empty();
         self.vision.set_practice_tools(busy.then_some(seen));
-        let now = self.vision.practice_world().0;
+        let now = self.vision.practice_counts();
         if *counts != Some(now) && (busy || counts.is_some()) {
             *counts = Some(now);
             for (name, value) in [

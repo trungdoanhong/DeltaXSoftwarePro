@@ -100,7 +100,9 @@ fn start(engine: &Engine, name: &str, source: &str, device: Option<&str>) -> Str
 /// Wait until the programs have ended (paused time only moves while everything waits).
 async fn ended(engine: &Engine, programs: &[&str], within_s: u64) -> Vec<WorkerInfo> {
     let deadline = Instant::now() + Duration::from_secs(within_s);
-    let real_deadline = std::time::Instant::now() + Duration::from_secs(240);
+    // Only against a hang: the packing cell runs in about a minute here and three times as
+    // long on CI's macOS runners.
+    let real_deadline = std::time::Instant::now() + Duration::from_secs(480);
     loop {
         let workers = engine.list_workers();
         let done: Vec<WorkerInfo> = programs
