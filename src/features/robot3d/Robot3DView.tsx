@@ -258,7 +258,7 @@ export default function Robot3DView(props: Robot3DProps) {
       // Without the robot's angles the arm stays as it was last drawn, at first at home (all 0°).
       const target =
         wanted && wanted.length === 6 && wanted.every(Number.isFinite) ? [...wanted] : (s.joints ?? arm.joints.map(() => 0));
-      const moving = s.armGlide.step(target, clock);
+      const moving = s.armGlide.step(target, clock, latest.current.props.moving === false);
       s.joints = s.armGlide.shown!;
       const posed = poseArm(arm, s.joints);
       for (const [name, m] of posed.nodes) {
@@ -722,7 +722,7 @@ export default function Robot3DView(props: Robot3DProps) {
   // A new position (this robot's or another's): ease towards it.
   useEffect(() => {
     stage.current?.wake();
-  }, [pos, joints, others]);
+  }, [pos, joints, others, props.moving]);
 
   const note =
     status === "noModel"

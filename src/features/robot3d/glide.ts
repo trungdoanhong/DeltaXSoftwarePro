@@ -10,6 +10,9 @@ export const GLIDE_DELAY = 0.18;
 const PAUSE = 0.3;
 /** Reports kept. */
 const KEEP = 12;
+/** Once the robot says it has stopped, how fast the drawing closes its delay: seconds of
+ * delay per second, on top of the time going by. */
+const CATCH_UP = 3;
 /** A report is placed in time on the steady beat of the reports before it, but never more
  * than this far from when it arrived, seconds. */
 const DRIFT = 0.06;
@@ -28,6 +31,9 @@ export class Glide {
   /** When the newest report arrived, and the time between reports seen so far. */
   private arrived = -Infinity;
   private beat = BEAT;
+  /** How far behind the newest report it is drawn now, and when it was last drawn. */
+  private lag = GLIDE_DELAY;
+  private drawnAt = -Infinity;
   /** What is drawn now. */
   shown: number[] | null = null;
 
@@ -35,8 +41,11 @@ export class Glide {
   constructor(private readonly snap: number) {}
 
   /** Where to draw at `now` (seconds), the newest report being `target`; `true` while the
-   * drawing has not caught up with it. */
-  step(target: readonly number[], now: number): boolean {
+   * drawing has not caught up with it. `stopped`: the robot says it has stopped, so a
+   * stream of reports has ended and the drawing catches up with the last one at once. */
+  step(target: readonly number[], now: number, stopped = false): boolean {
+    const dt = Math.min(0.1, Math.max(0, now - this.drawnAt));
+    this.drawnAt = now;
     const last = this.samples.at(-1);
     const changed = !last || target.some((v, i) => Math.abs(v - last.v[i]) > 1e-9);
     if (changed) {
@@ -47,6 +56,7 @@ export class Glide {
         // Drawn where it lands, already there.
         this.samples = [{ t: now - GLIDE_DELAY, v: [...target] }];
         this.beat = BEAT;
+        this.lag = GLIDE_DELAY;
       } else if (gap > PAUSE) {
         // From a standstill the change starts where it is drawn, now.
         this.samples = [
@@ -54,6 +64,7 @@ export class Glide {
           { t: now, v: [...target] },
         ];
         this.beat = BEAT;
+        this.lag = GLIDE_DELAY;
       } else {
         // Reports reach the view a little unevenly: keep to their beat.
         this.beat = Math.min(BEAT_MAX, Math.max(BEAT_MIN, this.beat * 0.8 + gap * 0.2));
@@ -65,7 +76,11 @@ export class Glide {
     }
     const s = this.samples;
     const newest = s[s.length - 1];
-    const at = now - GLIDE_DELAY;
+    // A single change (a move reported once it is over) keeps its glide; a stream ended by
+    // a stop is drawn up to its end at once, not a moment later.
+    if (stopped && s.length >= 3) this.lag = Math.max(0, this.lag - dt * CATCH_UP);
+    else if (!stopped) this.lag = Math.min(GLIDE_DELAY, this.lag + dt);
+    const at = now - this.lag;
     if (at >= newest.t) {
       this.shown = [...newest.v];
       return false;
@@ -89,6 +104,8 @@ export class Glide {
     this.samples = [];
     this.arrived = -Infinity;
     this.beat = BEAT;
+    this.lag = GLIDE_DELAY;
+    this.drawnAt = -Infinity;
     this.shown = null;
   }
 }

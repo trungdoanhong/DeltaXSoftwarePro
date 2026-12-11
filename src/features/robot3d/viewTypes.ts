@@ -13,6 +13,9 @@ export interface Robot3DProps {
   pos: { x: number; y: number; z: number; w?: number | null; u?: number | null; v?: number | null } | null;
   /** A six-joint arm's joint angles J1 to J6 (degrees); null or missing: drawn resting. */
   joints?: readonly number[] | null;
+  /** The robot says whether it is moving; `false` once it has stopped (an arm's drawing then
+   * catches up with the last report at once). Unknown: left out. */
+  moving?: boolean;
   /** The robot's reach; null when its profile gives none. */
   ws: Workspace | null;
   points: { name: string; point: { x: number; y: number; z: number } }[];

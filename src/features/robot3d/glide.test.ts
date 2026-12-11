@@ -61,6 +61,30 @@ describe("a glide between reports", () => {
     expect(after.at(-1)![1]).toBe(30);
   });
 
+  it("catches up at once when the robot says it has stopped", () => {
+    const g = new Glide(90);
+    let now = 0;
+    for (let i = 0; i <= 10; i++, now += 0.1) g.step([i * 5], now);
+    // Released: the last report has come, and the robot has stopped.
+    const end = now;
+    let busy = true;
+    while (busy && now < end + 1) {
+      busy = g.step([50], now, true);
+      now += 1 / 60;
+    }
+    expect(g.shown).toEqual([50]);
+    expect(now - end).toBeLessThan(0.08);
+  });
+
+  it("keeps the glide of a move reported once it is over", () => {
+    const g = new Glide(90);
+    g.step([0], 0, true);
+    g.step([30], 5, true);
+    g.step([30], 5 + GLIDE_DELAY / 2, true);
+    expect(g.shown![0]).toBeGreaterThan(5);
+    expect(g.shown![0]).toBeLessThan(25);
+  });
+
   it("jumps instead of gliding across a large change", () => {
     const g = new Glide(90);
     g.step([0], 0);
