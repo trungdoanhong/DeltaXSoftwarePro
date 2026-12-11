@@ -24,8 +24,8 @@ use crate::tuning::{
     JOG_SEGMENT_SECONDS, JOINT_JOG_DEG_S,
 };
 use deltax_contract::{
-    CommandOrigin, CommandState, DeviceAction, DeviceId, DeviceState, Error, FirmwareJog,
-    JogHoldRequest, JogLease, LogDir, Result,
+    CommandOrigin, CommandState, DeviceAction, DeviceId, DeviceState, Error, ErrorCode,
+    FirmwareJog, JogHoldRequest, JogLease, LogDir, Result,
 };
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -52,6 +52,8 @@ pub(crate) struct JogHold {
 pub(crate) struct JogTable {
     pub(crate) next_id: u64,
     holds: HashMap<u64, Arc<JogHold>>,
+    /// Holds the robot ended by itself, and why: the next pulse of one says so.
+    ended_by_robot: HashMap<u64, Error>,
     pub(crate) follows: HashMap<u64, Arc<crate::follow::Follow>>,
 }
 
@@ -295,6 +297,7 @@ impl Shared {
         );
         self.rt.spawn(run_firmware_hold(
             shared,
+            dev.clone(),
             hold,
             origin,
             every_ms,
@@ -359,14 +362,23 @@ impl Shared {
                 hold.end();
                 Err(Error::not_found(format!("jog lease {lease}")))
             }
-            None => Err(Error::not_found(format!("jog lease {lease}"))),
+            None => Err(self
+                .jogs
+                .lock()
+                .ended_by_robot
+                .remove(&lease)
+                .unwrap_or_else(|| Error::not_found(format!("jog lease {lease}")))),
         }
     }
 
     /// Stop a hold and wait (briefly) until its task has let go. Unknown and expired leases
     /// are fine: releasing a button twice is not an error.
     pub(crate) async fn jog_stop(&self, lease: u64) {
-        let hold = self.jogs.lock().holds.remove(&lease);
+        let hold = {
+            let mut table = self.jogs.lock();
+            table.ended_by_robot.remove(&lease);
+            table.holds.remove(&lease)
+        };
         let Some(hold) = hold else {
             return;
         };
@@ -483,6 +495,7 @@ async fn run_hold(
 /// Keep a firmware jog going while the hold lasts, then stop it and read where it stopped.
 async fn run_firmware_hold(
     shared: Arc<Shared>,
+    dev: Arc<Dev>,
     hold: Arc<JogHold>,
     origin: CommandOrigin,
     every_ms: u64,
@@ -527,6 +540,21 @@ async fn run_firmware_hold(
             }
             Err(e) => break e.message,
         }
+        // The robot ended the jog itself: an arm whose tool cannot go on that way, a joint
+        // at its limit. Say so to the one holding the button.
+        let by_robot = dev
+            .core
+            .lock()
+            .state
+            .robot
+            .as_ref()
+            .and_then(|r| r.jog_ended.clone());
+        if let Some(why) = by_robot {
+            let error = robot_ended_jog(&hold.device, &why);
+            let reason = error.message.clone();
+            shared.jogs.lock().ended_by_robot.insert(hold.id, error);
+            break reason;
+        }
         // Where it is now: a question the firmware answers while it jogs. A failed one only
         // leaves the readout behind until the next.
         if looked.elapsed() >= look_every {
@@ -569,4 +597,18 @@ async fn run_firmware_hold(
         None,
     );
     hold.finished.send_replace(true);
+}
+
+/// What the robot's own end of a jog means to the operator.
+fn robot_ended_jog(device: &DeviceId, why: &str) -> Error {
+    match why {
+        "IK" | "IK_JUMP" | "LIMIT" => Error::new(
+            ErrorCode::OutOfWorkspace,
+            format!("{device} cannot go on that way from where it is ({why})"),
+        ),
+        _ => Error::new(
+            ErrorCode::DeviceRejected,
+            format!("{device} stopped the jog itself ({why})"),
+        ),
+    }
 }

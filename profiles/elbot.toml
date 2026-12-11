@@ -685,6 +685,16 @@ role = "data"
 [[unsolicited]]
 pattern = '^Motion:(Stopping|Stopped|Resumed)$'
 
+# [fw] Jog:Stopped <reason>: USER and IDLE answer the app's own stop; IK (the tool cannot go
+# on that way from its pose), IK_JUMP, LIMIT, DEADMAN, ESTOP… are the arm's own.
+[[unsolicited]]
+pattern = '^Jog:Started'
+effect = "jog_started"
+
+[[unsolicited]]
+pattern = '^Jog:Stopped '
+effect = "jog_ended"
+
 [[unsolicited]]
 pattern = '^Jog:'
 

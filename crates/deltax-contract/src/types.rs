@@ -933,6 +933,11 @@ pub struct RobotState {
     /// the tool is; `None` on other robots and while the tool's pose is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joints: Option<[f64; 6]>,
+    /// The robot ended its last jog by itself, and why, in its own word (an arm: `IK` when
+    /// the tool cannot go on that way from its pose, `LIMIT` at a joint's limit). `None`
+    /// while a jog runs or was stopped by the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jog_ended: Option<String>,
 }
 
 /// The drives of a robot that reports them (Elbot).

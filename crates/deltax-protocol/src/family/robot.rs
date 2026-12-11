@@ -119,6 +119,10 @@ pub(crate) enum Nx {
     Input,
     /// A drive faulted (Elbot `DriveFault:CODE=…`): every drive stopped.
     DriveFault,
+    /// The firmware's jog started.
+    JogStarted,
+    /// The firmware's jog stopped (`Jog:Stopped <reason>`).
+    JogEnded,
 }
 
 impl Effect for Nx {
@@ -128,6 +132,8 @@ impl Effect for Nx {
             "restarted" => Nx::Restarted,
             "input" => Nx::Input,
             "drive_fault" => Nx::DriveFault,
+            "jog_started" => Nx::JogStarted,
+            "jog_ended" => Nx::JogEnded,
             _ => return None,
         })
     }
@@ -656,6 +662,7 @@ impl Robot {
             tracking: None,
             drives: self.dialect.reports_drives().then(DriveState::default),
             joints: None,
+            jog_ended: None,
         }
     }
 
@@ -1118,6 +1125,14 @@ impl Robot {
                 // Every drive quick-stopped: where the arm is, is unknown until it is homed.
                 halt(robot);
                 robot.drives.get_or_insert_with(DriveState::default).fault = Some(text.to_string());
+            }
+            Some(Nx::JogStarted) => robot.jog_ended = None,
+            Some(Nx::JogEnded) => {
+                // The app's own stop, or a stop with nothing jogging, is not the robot's doing.
+                let reason = text.rsplit(' ').next().unwrap_or_default();
+                if !matches!(reason, "USER" | "IDLE") && text.contains(' ') {
+                    robot.jog_ended = Some(reason.to_string());
+                }
             }
             Some(Nx::Restarted) => {
                 // Only Home, or a reset this app sent, takes the stop latch off. A restart

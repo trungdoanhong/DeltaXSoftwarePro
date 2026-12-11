@@ -183,6 +183,7 @@ export const core: Dicts = {
       "Click for one step, hold to keep moving. With this panel selected, the keys work too: ← → for X, ↑ ↓ for Y, Page Up and Page Down for Z.",
     "control.ready": "Ready pose",
     "control.ready.hint": "Tool straight down, ready to work: every joint goes to its angle ({line}). Moves along X Y Z and turns of the tool go smoothly from here, not from Home's straight wrist.",
+    "control.ready.outOfReach": "The arm cannot go that way from this pose. Press Ready pose, then try again.",
     "control.joints.title": "Joints",
     "control.joints.hint":
       "One joint at a time, the others stay. A click turns it by the step, in degrees (a G07 line); holding it turns it at 10°/s until released.",
@@ -590,6 +591,7 @@ export const core: Dicts = {
       "Bấm để đi một bước, giữ để chạy liên tục. Khi bảng này đang được chọn, có thể dùng phím: ← → cho trục X, ↑ ↓ cho trục Y, Page Up và Page Down cho trục Z.",
     "control.ready": "Tư thế làm việc",
     "control.ready.hint": "Dụng cụ chúc thẳng xuống, sẵn sàng làm việc: mọi khớp về góc của nó ({line}). Từ đây di chuyển theo X Y Z và xoay dụng cụ đều trơn tru, khác với cổ tay thẳng ở tư thế gốc.",
+    "control.ready.outOfReach": "Cánh tay không đi được hướng đó từ tư thế này. Bấm Tư thế làm việc rồi thử lại.",
     "control.joints.title": "Khớp",
     "control.joints.hint":
       "Từng khớp một, các khớp khác đứng yên. Bấm một lần khớp quay đúng một bước, tính bằng độ (một dòng G07); giữ nút khớp quay 10°/s cho tới khi thả.",

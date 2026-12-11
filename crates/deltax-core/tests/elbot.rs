@@ -432,6 +432,28 @@ async fn from_the_ready_pose_every_axis_jogs_and_the_tool_turns_past_half_a_turn
         .device_action(&id, jog(Axis::X, 5.0), manual())
         .await
         .is_err());
+    // Held, X+ is ended by the arm at once; the next pulse says why instead of nothing.
+    let lease = engine
+        .jog_start(
+            JogHoldRequest {
+                device: id.clone(),
+                axis: Axis::X,
+                direction: 1,
+                feed: None,
+                joint: None,
+            },
+            manual(),
+        )
+        .await
+        .expect("jog starts");
+    let why = eventually("the hold to end with a reason", 5, || {
+        engine.jog_pulse(lease.id).err()
+    })
+    .await;
+    assert_eq!(why.code, ErrorCode::OutOfWorkspace, "{why:?}");
+    assert!(why.message.contains("IK"), "{why:?}");
+    engine.jog_stop(lease.id).await.unwrap();
+    assert!(robot(&engine, &id).position.unwrap().x.abs() < 0.01);
     // The Control panel's Ready pose: joint 5 at -90, the tool straight down.
     let record = engine
         .send_command_wait(&id, "G07 X0 Y0 Z0 W0 U-90 R0", manual(), None)

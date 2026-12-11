@@ -212,7 +212,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
           ) : null}
           {jog.outOfReach ? (
             <p className="ctl-note ctl-reach" role="alert">
-              {t("error.outOfWorkspace")}
+              {ready ? t("control.ready.outOfReach") : t("error.outOfWorkspace")}
             </p>
           ) : null}
 
