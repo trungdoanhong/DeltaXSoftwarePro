@@ -206,6 +206,11 @@ impl<E: Effect> CommandTable<E> {
                 };
                 params.push((letter.to_ascii_uppercase(), field));
             }
+            if def.confirm.is_some() && !def.operator_only {
+                return Err(context(
+                    "a line the operator confirms must be operator_only",
+                ));
+            }
             if let Some(summary) = &def.summary {
                 let name = def.title.clone().unwrap_or_else(|| def.name.clone());
                 reference.push(ReferenceItem {

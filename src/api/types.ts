@@ -335,6 +335,17 @@ export interface ProfileInfo {
   travel: AxisRange | null;
   /** Arm geometry of a delta robot whose profile gives it; null for other models. */
   geometry?: RobotGeometry | null;
+  /** Lines the operator confirms before the console sends them. */
+  confirm?: ConfirmCommand[];
+}
+
+/** Why a line asks first. */
+export type ConfirmReason = "motorsOff" | "brakesRelease" | "homeReference" | "saveSettings" | "factoryReset";
+
+export interface ConfirmCommand {
+  /** The command's first word and its aliases. */
+  words: string[];
+  reason: ConfirmReason;
 }
 
 /** Arm geometry of a rotary delta robot (mm, degrees), as its profile gives it. */

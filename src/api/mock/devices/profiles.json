@@ -626,6 +626,38 @@
       "v"
     ],
     "baud": 115200,
+    "confirm": [
+      {
+        "reason": "motorsOff",
+        "words": [
+          "M84"
+        ]
+      },
+      {
+        "reason": "brakesRelease",
+        "words": [
+          "M86"
+        ]
+      },
+      {
+        "reason": "homeReference",
+        "words": [
+          "M209"
+        ]
+      },
+      {
+        "reason": "saveSettings",
+        "words": [
+          "M500"
+        ]
+      },
+      {
+        "reason": "factoryReset",
+        "words": [
+          "M502"
+        ]
+      }
+    ],
     "conveyorModes": [],
     "description": "Elbot six-axis arm: the tool moves to X Y Z and turns to W U V (degrees about X, Y and Z); ten inputs, eight outputs (vacuum on output 0 by default).",
     "digitalInputs": 10,

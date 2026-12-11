@@ -4,9 +4,11 @@ import { useState } from "react";
 import type { Axis, IoPoint, MotionParams, PositionTarget, ProfileInfo, RobotState } from "../../api/types";
 import { NumberField } from "../../components/NumberField";
 import { Segmented } from "../../components/Segmented";
+import { asksFirst } from "../../components/confirm";
 import { formatCoord, formatPlain, inRange } from "../../components/format";
 import { useT } from "../../i18n";
 import { axisRange, axisUnit, pickMotion, supportedMotion, type MotionKey } from "./guard";
+import { ConfirmDialog } from "../program/Overlays";
 import type { DeviceActions } from "./useDeviceActions";
 
 interface SectionProps {
@@ -332,8 +334,11 @@ export function IoSection({ robot, reason, readReason, actions }: SectionProps &
 
 // ── motors ──
 
-export function MotorsSection({ robot, reason, actions }: SectionProps) {
+export function MotorsSection({ profile, robot, reason, actions }: SectionProps & { profile: ProfileInfo }) {
   const t = useT();
+  // An arm that can fall without its holding torque asks first.
+  const [asking, setAsking] = useState(false);
+  const setMotors = (enabled: boolean) => void actions.run("motors", { type: "setMotors", enabled });
   return (
     <div className="ctl-section">
       <div className="ctl-section-foot">
@@ -347,9 +352,26 @@ export function MotorsSection({ robot, reason, actions }: SectionProps) {
           value={robot.motorsEnabled == null ? null : robot.motorsEnabled ? "on" : "off"}
           disabled={reason != null || actions.isPending("motors")}
           title={reason ?? undefined}
-          onChange={(next) => void actions.run("motors", { type: "setMotors", enabled: next === "on" })}
+          onChange={(next) => {
+            if (next === "off" && asksFirst(profile, "motorsOff")) setAsking(true);
+            else setMotors(next === "on");
+          }}
         />
       </div>
+      {asking ? (
+        <ConfirmDialog
+          title={t("control.motors.offTitle")}
+          body={<p>{t("confirm.motorsOff")}</p>}
+          confirmLabel={t("control.motors.offConfirm")}
+          cancelLabel={t("common.cancel")}
+          danger
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            setMotors(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

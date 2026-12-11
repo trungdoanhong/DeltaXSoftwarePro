@@ -590,6 +590,35 @@ pub struct ProfileInfo {
     /// Arm geometry of a delta robot whose profile gives it; `None` for other models.
     #[serde(default)]
     pub geometry: Option<RobotGeometry>,
+    /// Lines the operator confirms before the console sends them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub confirm: Vec<ConfirmCommand>,
+}
+
+/// A line the operator confirms before it is sent, and why.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmCommand {
+    /// The command's first word and its aliases, as the profile writes them.
+    pub words: Vec<String>,
+    /// What can happen: `motorsOff`, `brakesRelease`, `homeReference`, `saveSettings` or
+    /// `factoryReset` (the UI words it).
+    pub reason: ConfirmReason,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfirmReason {
+    /// The arm loses its holding torque and can fall.
+    MotorsOff,
+    /// With the motors off the arm can fall.
+    BrakesRelease,
+    /// The pose the arm is in becomes its Home: taught points change meaning.
+    HomeReference,
+    /// What the device stores changes.
+    SaveSettings,
+    /// The stored settings go back to their defaults.
+    FactoryReset,
 }
 
 /// Arm geometry of a rotary delta robot (mm, degrees), as its profile gives it.

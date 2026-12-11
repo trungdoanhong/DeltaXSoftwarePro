@@ -296,6 +296,7 @@ matches a line wins, so the special forms come before the general one.
 | `params` | no | Which words set motion parameters: `{ F = "feed", A = "accel" }`. Fields: `feed`, `accel`, `jerk`, `start`, `end`, `start_end`. |
 | `operator_only` | no | `true` for a line that rewrites what the device stores or how it is reached (saved settings, factory reset, network and Wi-Fi setup, the completion text). Only the operator's console sends it; AI clients and programs get `confirmRequired`. |
 | `while_stopped` | no | `true` for a G/M code the firmware takes also while its software stop is latched (Elbot `M463`, `M208`): it passes the app's stop latch, and a question of that kind may be a connect question. |
+| `confirm` | no | For an `operator_only` line that can hurt or lose something: `motorsOff` (the arm can fall), `brakesRelease`, `homeReference` (taught points change meaning), `saveSettings`, `factoryReset`. The console, and the Motors switch for `motorsOff`, ask the operator first and say why. |
 | `title`, `signature`, `summary`, `example` | no | The entry of the command reference. An entry without a `summary` is not listed. The `example` must be a line this profile accepts. |
 
 A command that is not in the table can still be sent: it counts as a change, is finished by

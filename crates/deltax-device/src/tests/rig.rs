@@ -65,6 +65,7 @@ fn profile_info(id: &str, name: &str, kind: DeviceKind, motion: Option<MotionCap
         simulated: false,
         travel: None,
         geometry: None,
+        confirm: Vec::new(),
     }
 }
 

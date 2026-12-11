@@ -25,11 +25,13 @@ import {
   type MouseEvent,
 } from "react";
 import { api } from "../../api";
-import type { CommandOrigin, DeviceId, LogLine } from "../../api/types";
+import type { CommandOrigin, ConfirmCommand, DeviceId, LogLine } from "../../api/types";
 import { formatTime } from "../../components/format";
 import { updateSettings } from "../../components/settings";
 import { useT } from "../../i18n";
-import { useApp, useDevices } from "../../store/app";
+import { confirmFor } from "../../components/confirm";
+import { ConfirmDialog } from "../program/Overlays";
+import { useApp, useDevices, useProfile } from "../../store/app";
 import { logBuffer, useRing } from "../../store/buffers";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
@@ -188,15 +190,25 @@ export function ConsolePanel(_props: PanelProps) {
   const [command, setCommand] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const canSend = target?.connection === "connected";
+  const targetProfile = useProfile(target?.config.profile);
+  // A line that can hurt or lose something waits for the operator's yes.
+  const [asking, setAsking] = useState<{ text: string; confirm: ConfirmCommand } | null>(null);
 
-  const send = () => {
-    const text = command.trim();
-    if (!text || !target || !canSend) return;
+  const dispatch = (text: string) => {
+    if (!target) return;
     commands.add(text);
     saveHistory();
     setCommand("");
     setFollowing(true);
     api.sendCommand(target.config.id, text).catch(ui.toastError);
+  };
+
+  const send = () => {
+    const text = command.trim();
+    if (!text || !target || !canSend) return;
+    const confirm = confirmFor(targetProfile, text);
+    if (confirm) setAsking({ text, confirm });
+    else dispatch(text);
   };
 
   const onCommandKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -398,6 +410,25 @@ export function ConsolePanel(_props: PanelProps) {
           <span className="con-label">{t("console.send")}</span>
         </button>
       </div>
+      {asking ? (
+        <ConfirmDialog
+          title={t("console.confirm.title", { line: asking.text })}
+          body={<p>{t(`confirm.${asking.confirm.reason}`)}</p>}
+          confirmLabel={t("console.confirm.send")}
+          cancelLabel={t("common.cancel")}
+          danger
+          onCancel={() => {
+            setAsking(null);
+            inputRef.current?.focus();
+          }}
+          onConfirm={() => {
+            const text = asking.text;
+            setAsking(null);
+            dispatch(text);
+            inputRef.current?.focus();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

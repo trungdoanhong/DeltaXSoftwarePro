@@ -275,7 +275,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         title={t("control.motors.title")}
         hint={robot.motorsEnabled == null ? undefined : t(robot.motorsEnabled ? "common.on" : "common.off")}
       >
-        <MotorsSection robot={robot} reason={blockReason} actions={actions} />
+        <MotorsSection profile={profile} robot={robot} reason={blockReason} actions={actions} />
       </Collapsible>
       <Collapsible
         id={`${id}.cell`}

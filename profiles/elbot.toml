@@ -255,6 +255,7 @@ class = "change"
 operator_only = true
 completion = "ack"
 effect = "motors_off"
+confirm = "motorsOff"
 
 [[commands]]
 name = "M86"
@@ -264,6 +265,7 @@ example = "M86"
 class = "change"
 operator_only = true
 completion = "ack"
+confirm = "brakesRelease"
 
 [[commands]]
 name = "M87"
@@ -298,6 +300,7 @@ class = "change"
 operator_only = true
 completion = "ack"
 effect = "unhome"
+confirm = "homeReference"
 
 [[commands]]
 name = "M462"
@@ -377,6 +380,7 @@ example = "M500"
 class = "change"
 operator_only = true
 completion = "ack"
+confirm = "saveSettings"
 
 [[commands]]
 name = "M501"
@@ -397,6 +401,7 @@ class = "change"
 operator_only = true
 completion = "ack"
 effect = "unhome"
+confirm = "factoryReset"
 
 [[commands]]
 name = "M430"

@@ -4,8 +4,8 @@
 //! the schema is documented for profile authors in `profiles/README.md`.
 
 use deltax_contract::{
-    Axis, AxisRange, ConveyorMode, DeviceKind, EndEffectorKind, MotionCaps, MotionParams,
-    ProfileInfo, RobotGeometry, TcpEndpoint, ToolInfo, Workspace,
+    Axis, AxisRange, ConfirmCommand, ConfirmReason, ConveyorMode, DeviceKind, EndEffectorKind,
+    MotionCaps, MotionParams, ProfileInfo, RobotGeometry, TcpEndpoint, ToolInfo, Workspace,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -514,6 +514,8 @@ pub(crate) struct CommandDef {
     /// go out on connect.
     #[serde(default)]
     pub while_stopped: bool,
+    /// The operator confirms it before the console sends it; the reason is shown.
+    pub confirm: Option<ConfirmReason>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -644,6 +646,18 @@ impl ProfileFile {
                     theta_min: g.theta_min,
                     theta_max: g.theta_max,
                 }),
+            confirm: self
+                .commands
+                .iter()
+                .filter_map(|c| {
+                    let reason = c.confirm?;
+                    let words = std::iter::once(&c.name)
+                        .chain(&c.aliases)
+                        .cloned()
+                        .collect();
+                    Some(ConfirmCommand { words, reason })
+                })
+                .collect(),
         })
     }
 }
