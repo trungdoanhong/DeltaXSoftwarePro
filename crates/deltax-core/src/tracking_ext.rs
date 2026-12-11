@@ -8,6 +8,10 @@
 //!                                          #P.Found, .UID, .X, .Y, .A, .Time, .Belt …
 //! completeObject(t, #P.UID, "owner")      it was picked
 //! releaseObject(t, #P.UID, "owner")       it was not: someone else may take it
+//! waitSensor(t, #S[, timeoutMs])          the next moment the sensor of the job's belt
+//!                                          switched: #S.Found, .Time, .Travel …
+//! addCarton(t, #S, #Places[, type])       a tray's places on the list, as one carton the
+//!                                          sensor saw at #S
 //! ```
 //!
 //! `t` is a vision job: its name in quotes, or its number (0 is the first job in the Vision
@@ -24,18 +28,18 @@
 //! when the camera's input line fires (`captureAndDetect` takes in every picture the line
 //! fired since its last call, each where the belt had the parts at that moment).
 
-use crate::tracks::{Area, Plane, Sighted, Table, Track, View};
+use crate::tracks::{Area, CartonEnd, Plane, Reach, Sighted, Table, Track, View};
 use crate::vision_ext::{
     belt_value, blocking, moment, number, number_of, sim_tool, text, BeltRide, Ride,
     VisionExtension,
 };
 use deltax_contract::*;
 use deltax_vision::{calib, Sighting, TriggerCursor};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::Duration;
 
 /// Names programs call, lower-case.
-pub(crate) const NAMES: [&str; 16] = [
+pub(crate) const NAMES: [&str; 18] = [
     "captureanddetect",
     "updatetracking",
     "claimobject",
@@ -52,6 +56,8 @@ pub(crate) const NAMES: [&str; 16] = [
     "pausecamera",
     "capturecamera",
     "resumecamera",
+    "waitsensor",
+    "addcarton",
 ];
 
 /// A claim is refused when the last picture is older than this, s: a camera that stopped
@@ -67,6 +73,37 @@ const TRIGGER_LOOK: Duration = Duration::from_millis(5);
 /// The longest `captureAndDetect` waits for the belt to run its travel between pictures: a
 /// standing belt still gets a picture this often.
 const TRAVEL_WAIT_AT_MOST: Duration = Duration::from_secs(1);
+/// The moments a belt's sensor switched that are kept until a program asks, at most.
+const MAX_SENSOR_HITS: usize = 64;
+/// How long the list of the jobs' sensors is used before it is looked up again, s.
+const SENSOR_SETUP_AGE_S: f64 = 0.5;
+
+/// One moment a belt's sensor switched.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Hit {
+    /// Device clock, s.
+    at: f64,
+    /// How far the belt had run then, when its encoder said.
+    travel: Option<f64>,
+}
+
+/// What the app knows of one belt's sensor.
+#[derive(Default)]
+struct SensorWatch {
+    signal: String,
+    falling: bool,
+    /// What it read last.
+    value: Option<f64>,
+    /// The moments it switched that no program has asked for yet, oldest first.
+    hits: VecDeque<Hit>,
+    /// How often it switched since the app began to watch it.
+    count: u64,
+    /// Why it cannot be read now.
+    problem: Option<String>,
+}
+
+/// A job whose belt has a sensor: its id, name, list and the sensor.
+type SensorJob = (String, String, String, BeltSensor);
 
 /// Which table a command means.
 #[derive(Clone, Debug, PartialEq)]
@@ -122,6 +159,10 @@ pub(crate) struct Trackings {
     tables: HashMap<String, Entry>,
     /// `deleteObject` and `captureCamera` name no table: they mean the program's last one.
     current: HashMap<String, Source>,
+    /// The sensor of each job's belt that has one, by job id.
+    sensors: HashMap<String, SensorWatch>,
+    /// The jobs with a sensor, and when that was looked up (device clock, s).
+    sensor_jobs: Option<(f64, Vec<SensorJob>)>,
 }
 
 fn entry<'a>(all: &'a mut Trackings, source: &Source, ride: &Option<BeltRide>) -> &'a mut Entry {
@@ -273,6 +314,73 @@ fn fold_degrees(a: f64) -> f64 {
     } else {
         a
     }
+}
+
+/// The cartons of a table as programs read them: `#<list>.Cartons.Seen`, `.Full`, `.Short`,
+/// `.Open` and `.Last` (the last that ended).
+fn cartons_value(table: &Table) -> VarValue {
+    let c = table.carton_count;
+    let mut map = BTreeMap::from([
+        ("Seen".to_string(), VarValue::Number(c.seen as f64)),
+        ("Full".to_string(), VarValue::Number(c.full as f64)),
+        ("Short".to_string(), VarValue::Number(c.short as f64)),
+        ("Open".to_string(), count(table.open_cartons())),
+    ]);
+    if let Some((id, end, places, empty)) = c.last {
+        map.insert(
+            "Last".to_string(),
+            VarValue::Map(BTreeMap::from([
+                ("Id".to_string(), VarValue::Number(id as f64)),
+                ("Full".to_string(), flag(end == CartonEnd::Full)),
+                ("Places".to_string(), count(places)),
+                ("Empty".to_string(), count(empty)),
+            ])),
+        );
+    }
+    VarValue::Map(map)
+}
+
+/// A place at `p` (a table's coordinates), carried along `way`, has gone out of the reach of
+/// every robot: it is past each one's reach and moving away. Never with no robot known.
+fn gone_from_all(reaches: &[(Option<Plane>, f64)], p: [f64; 2], way: [f64; 2]) -> bool {
+    !reaches.is_empty()
+        && reaches.iter().all(|(plane, radius)| {
+            let q = plane.map_or(p, |pl| pl.apply(p));
+            let v = plane.map_or(way, |pl| pl.turn(way));
+            q[0].hypot(q[1]) > *radius && q[0] * v[0] + q[1] * v[1] > 0.0
+        })
+}
+
+/// The points of a tray (a list of points) as places of a carton, with their heights.
+fn carton_places(value: &VarValue, kind: u32) -> Option<Vec<(Sighted, f64)>> {
+    let VarValue::List(items) = value else {
+        return None;
+    };
+    let place = |x: f64, y: f64| Sighted {
+        kind,
+        x,
+        y,
+        angle: Some(0.0),
+        confidence: 1.0,
+        ..Sighted::default()
+    };
+    let places: Option<Vec<(Sighted, f64)>> = items
+        .iter()
+        .map(|item| match item {
+            VarValue::Point3(p) => Some((place(p.x, p.y), p.z)),
+            VarValue::Point2(p) => Some((place(p.x, p.y), 0.0)),
+            VarValue::Map(m) => {
+                let n = |k: &str| m.get(k).and_then(VarValue::as_number);
+                Some((place(n("X")?, n("Y")?), n("Z").unwrap_or(0.0)))
+            }
+            _ => None,
+        })
+        .collect();
+    places.filter(|p| {
+        !p.is_empty()
+            && p.iter()
+                .all(|(s, z)| s.x.is_finite() && s.y.is_finite() && z.is_finite())
+    })
 }
 
 /// The affine map that best takes the first calibration's coordinates to the second's, over
@@ -537,6 +645,274 @@ impl VisionExtension {
         plane_between(first, all.iter().find(|c| is(c))?)
     }
 
+    /// The robot a table's coordinates are in: the one of the first calibration of the job's
+    /// camera, else the project's first robot.
+    fn table_robot(&self, source: &Source) -> Option<String> {
+        let first = || {
+            self.devices
+                .configs()
+                .into_iter()
+                .find(|c| c.kind == DeviceKind::Robot)
+                .map(|c| c.id)
+        };
+        let Source::Job { id, .. } = source else {
+            return first();
+        };
+        let job = self.vision.job(id).ok()?;
+        match job.camera.as_deref().filter(|c| !c.is_empty()) {
+            Some(camera) => self
+                .vision
+                .calibrations(camera)
+                .first()
+                .and_then(|c| c.robot.clone())
+                .or_else(first),
+            None => first(),
+        }
+    }
+
+    /// Every robot that can work a table, with its frame (from the table's) and how far it
+    /// reaches: the table's own robot and those placed through a shared camera.
+    fn reaches(&self, source: &Source) -> Vec<(Option<Plane>, f64)> {
+        let Some(engine) = self.engine.get().and_then(|e| e.upgrade()) else {
+            return Vec::new();
+        };
+        let own = self.table_robot(source);
+        self.devices
+            .configs()
+            .into_iter()
+            .filter(|c| c.kind == DeviceKind::Robot)
+            .filter_map(|c| {
+                let plane = self.robot_plane(source, Some(&c.id));
+                let mine = own
+                    .as_deref()
+                    .is_some_and(|o| o.eq_ignore_ascii_case(&c.id));
+                if plane.is_none() && !mine {
+                    return None;
+                }
+                Some((plane, engine.robot_reach(&c.id)?))
+            })
+            .collect()
+    }
+
+    /// Where robot `id`'s tool is (X, Y), how fast it moves and how far it reaches, when the
+    /// app knows all three.
+    fn robot_reach(&self, id: &str) -> Option<([f64; 2], f64, f64)> {
+        let engine = self.engine.get().and_then(|e| e.upgrade())?;
+        let radius = engine.robot_reach(id)?;
+        let info = self.devices.device(id).ok()?;
+        let robot = info.state.robot.as_ref()?;
+        let at = robot.position?;
+        let feed = robot.motion.feed.unwrap_or(crate::tracks::USUAL_FEED);
+        Some(([at.x, at.y], feed, radius))
+    }
+
+    /// The jobs whose belt has a sensor, looked up again every [`SENSOR_SETUP_AGE_S`].
+    fn sensor_jobs(&self, now: f64) -> Vec<SensorJob> {
+        if let Some((at, jobs)) = &self.tracking.lock().sensor_jobs {
+            if (now - at).abs() < SENSOR_SETUP_AGE_S {
+                return jobs.clone();
+            }
+        }
+        let jobs: Vec<SensorJob> = self
+            .vision
+            .jobs()
+            .into_iter()
+            .filter_map(|job| {
+                let sensor = job.belt.as_ref()?.sensor.clone()?;
+                (!sensor.signal.trim().is_empty()).then_some((
+                    job.id,
+                    job.name,
+                    job.output.list,
+                    sensor,
+                ))
+            })
+            .collect();
+        self.tracking.lock().sensor_jobs = Some((now, jobs.clone()));
+        jobs
+    }
+
+    /// `changed` devices have new readings: keep the moments the belts' sensors on them
+    /// switched, and where each belt was then. A signal read by polling (a PLC's) switched
+    /// at some moment between two reads: the middle of that time is kept.
+    pub(crate) fn sensor_look(&self, changed: &[DeviceInfo]) {
+        let now = self.devices.clock_s();
+        for (id, name, list, sensor) in self.sensor_jobs(now) {
+            let signal = sensor.signal.trim().trim_start_matches('#');
+            let Some((device, _)) = signal.split_once('.') else {
+                continue;
+            };
+            let Some(info) = changed
+                .iter()
+                .find(|d| d.config.id.eq_ignore_ascii_case(device.trim()))
+            else {
+                continue;
+            };
+            let input = crate::line::read_signal(std::slice::from_ref(info), signal);
+            let edge = {
+                let mut all = self.tracking.lock();
+                let watch = all.sensors.entry(id.clone()).or_default();
+                if watch.signal != signal || watch.falling != sensor.falling {
+                    *watch = SensorWatch {
+                        signal: signal.to_string(),
+                        falling: sensor.falling,
+                        ..SensorWatch::default()
+                    };
+                }
+                watch.problem = input.problem.clone();
+                let before = std::mem::replace(&mut watch.value, input.value);
+                match (before, input.value) {
+                    (Some(b), Some(v)) if sensor.falling => b != 0.0 && v == 0.0,
+                    (Some(b), Some(v)) => b == 0.0 && v != 0.0,
+                    _ => false,
+                }
+            };
+            if !edge {
+                continue;
+            }
+            // When the line that told it came in (events about it may come later), less
+            // half the time between two reads of a polled signal.
+            let lag = info
+                .config
+                .options
+                .signals
+                .as_ref()
+                .map_or(0.0, |t| t.poll_ms as f64 / 2000.0);
+            let input_name = signal.split_once('.').map_or("", |(_, n)| n);
+            let at = self
+                .devices
+                .input_changed_at(&info.config.id, input_name)
+                .unwrap_or(now)
+                - lag;
+            let source = Source::Job {
+                id: id.clone(),
+                name,
+                index: 0,
+                list,
+            };
+            let travel = self
+                .ride_of(&source)
+                .ok()
+                .flatten()
+                .and_then(|ride| self.travel(&ride, at).ok());
+            let mut all = self.tracking.lock();
+            let watch = all.sensors.entry(id).or_default();
+            watch.count += 1;
+            watch.hits.push_back(Hit { at, travel });
+            while watch.hits.len() > MAX_SENSOR_HITS {
+                watch.hits.pop_front();
+            }
+        }
+    }
+
+    /// `waitSensor(t, #S[, timeoutMs])`, one look: the oldest moment the sensor of job t's
+    /// belt switched that no program has had yet. The waiting is the program's.
+    async fn wait_sensor(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
+        let source = self.tracking_source(args.first())?;
+        let Source::Job { id, name, .. } = &source else {
+            return Err(Error::invalid(format!(
+                "\"{}\" is a list made by hand: waitSensor needs a vision job whose belt has a sensor.",
+                source.list()
+            )));
+        };
+        let job = self.vision.job(id)?;
+        let sensor = job
+            .belt
+            .as_ref()
+            .and_then(|b| b.sensor.as_ref())
+            .filter(|s| !s.signal.trim().is_empty());
+        let Some(sensor) = sensor else {
+            return Err(Error::invalid(format!(
+                "The vision job \"{name}\" has no sensor: give its belt one in the Vision panel (step Output, Belt)."
+            )));
+        };
+        // The encoder reports from now on, so that each moment has the belt's position.
+        let ride = self.belt_of(id, program).await?;
+        let now = self.devices.clock_s();
+        let travel_now = ride.as_ref().and_then(|r| self.travel(r, now).ok());
+        let mut all = self.tracking.lock();
+        if !program.is_empty() {
+            all.current.insert(program.to_string(), source.clone());
+        }
+        let watch = all.sensors.entry(id.clone()).or_default();
+        // A carton seen so long ago that it has ridden past every robot is not handed out.
+        while watch.hits.front().is_some_and(|h| {
+            matches!((h.travel, travel_now), (Some(then), Some(now))
+                if (now - then).abs() > crate::tracks::RIDE_AT_MOST_MM)
+        }) {
+            watch.hits.pop_front();
+        }
+        let hit = watch.hits.pop_front();
+        let mut map = BTreeMap::new();
+        let mut put = |key: &str, value: VarValue| {
+            map.insert(key.to_string(), value);
+        };
+        put("Found", flag(hit.is_some()));
+        put("Count", VarValue::Number(watch.count as f64));
+        put("Waiting", count(watch.hits.len()));
+        put("Signal", VarValue::Text(sensor.signal.trim().to_string()));
+        put(
+            "Status",
+            VarValue::Text(match &watch.problem {
+                Some(problem) => problem.clone(),
+                None => "READY".to_string(),
+            }),
+        );
+        put("Job", VarValue::Text(name.clone()));
+        drop(all);
+        if let Some(hit) = hit {
+            let travel = hit
+                .travel
+                .or_else(|| ride.as_ref().and_then(|r| self.travel(r, hit.at).ok()));
+            map.insert("Time".to_string(), moment(hit.at));
+            if let Some(travel) = travel {
+                map.insert("Travel".to_string(), number(travel));
+            }
+        }
+        Ok(VarValue::Map(map))
+    }
+
+    /// `addCarton(t, #S, #Places[, type])`: the places of a tray, where they were when the
+    /// sensor saw the carton (`#S` from `waitSensor`), on job t's list as one carton.
+    async fn add_carton(&self, program: &str, args: &[VarValue]) -> Result<VarValue> {
+        let usage = "addCarton needs a vision job, what waitSensor gave and the carton's places: addCarton(\"Cartons\", #Seen, #Box)";
+        let source = self.tracking_source(args.first())?;
+        let Some(VarValue::Map(seen)) = args.get(1) else {
+            return Err(Error::invalid(usage));
+        };
+        if seen.get("Found").and_then(VarValue::as_number) != Some(1.0) {
+            return Err(Error::invalid(
+                "addCarton: the sensor saw nothing (its .Found is 0): look at .Found after waitSensor first.",
+            ));
+        }
+        let Some(travel_seen) = number_of(seen.get("Travel")) else {
+            return Err(Error::invalid(
+                "addCarton: where the belt was when the sensor switched is not known: is its encoder connected and reporting?",
+            ));
+        };
+        let kind = number_of(args.get(3)).unwrap_or(0.0).max(0.0).round() as u32;
+        let places = args
+            .get(2)
+            .and_then(|value| carton_places(value, kind))
+            .ok_or_else(|| {
+                Error::invalid(
+                    "addCarton: the places must be a list of points, as the Tray helper of the Program panel makes them.",
+                )
+            })?;
+        if let Source::Job { id, .. } = &source {
+            self.belt_of(id, program).await?;
+        }
+        self.with_table(program, &source, |table, _, travel, _, now| {
+            travel.map(|_| table.add_carton(&places, travel_seen, now))
+        })?
+        .map(|_| VarValue::Null)
+        .ok_or_else(|| {
+            Error::invalid(format!(
+                "addCarton: the encoder of the belt of \"{}\" does not say where the belt is, so the carton cannot be placed on it.",
+                source.list()
+            ))
+        })
+    }
+
     fn belt_velocity(&self, ride: &Option<BeltRide>, now: f64) -> [f64; 2] {
         ride.as_ref().map_or([0.0; 2], |r| self.velocity(r, now))
     }
@@ -564,6 +940,9 @@ impl VisionExtension {
         list.insert("Status".to_string(), VarValue::Text(status.to_string()));
         list.insert("Time".to_string(), moment(now));
         list.insert("Belt".to_string(), belt_value(velocity));
+        if table.carton_count.seen > 0 {
+            list.insert("Cartons".to_string(), cartons_value(table));
+        }
         self.put(source.list(), VarValue::Map(list))?;
 
         let Source::Job {
@@ -634,6 +1013,18 @@ impl VisionExtension {
         let ride = self.ride_of(source)?;
         let now = self.devices.clock_s();
         let velocity = self.belt_velocity(&ride, now);
+        // Where the robots reach, for the cartons still open (only looked up for those).
+        let open = self
+            .tracking
+            .lock()
+            .tables
+            .get(&source.key())
+            .is_some_and(|e| e.table.open_cartons() > 0);
+        let reaches = if open {
+            self.reaches(source)
+        } else {
+            Vec::new()
+        };
         let mut all = self.tracking.lock();
         if !program.is_empty() {
             all.current.insert(program.to_string(), source.clone());
@@ -645,6 +1036,12 @@ impl VisionExtension {
         }
         entry.table.expire(now);
         let result = work(&mut entry.table, status, travel, velocity, now);
+        if let Some(travel) = travel {
+            let way = entry.table.direction();
+            entry
+                .table
+                .settle_cartons(travel, &|p| gone_from_all(&reaches, p, way));
+        }
         self.publish(source, entry, status, travel, velocity, now)?;
         Ok(result)
     }
@@ -932,11 +1329,13 @@ impl VisionExtension {
             return Err(Error::invalid(usage));
         }
         let plane = self.robot_plane(&source, robot);
-        let area = Area {
+        let mut area = Area {
             x: [bounds[0], bounds[1]],
             y: [bounds[2], bounds[3]],
             to_robot: plane,
+            reach: None,
         };
+        let robot_reach = robot.and_then(|r| self.robot_reach(r));
         let kind = kind_of(args.get(7));
         let lease_s = number_of(args.get(8)).unwrap_or(DEFAULT_LEASE_MS) / 1000.0;
         let job = match &source {
@@ -944,6 +1343,16 @@ impl VisionExtension {
             Source::Hand { .. } => String::new(),
         };
         self.with_table(program, &source, |table, status, travel, velocity, now| {
+            // On a moving belt, a part the robot would not get to before it leaves its reach
+            // is left for another robot.
+            if table.direction() != [0.0; 2] {
+                area.reach = robot_reach.map(|(tool, feed, radius)| Reach {
+                    tool,
+                    feed,
+                    radius,
+                    velocity: plane.map_or(velocity, |p| p.turn(velocity)),
+                });
+            }
             let claimed = match travel {
                 Some(travel) if status == "READY" => {
                     table.claim(&owner, &area, kind, lease_s, travel, now)
@@ -1054,6 +1463,7 @@ impl VisionExtension {
                 x: [bounds[0], bounds[1]],
                 y: [bounds[2], bounds[3]],
                 to_robot: plane,
+                reach: None,
             };
             (area, kind_of(args.get(6)))
         };
@@ -1179,6 +1589,8 @@ impl VisionExtension {
                 self.add(program, args)
             }
             "clearobjects" => self.clear(program, args),
+            "waitsensor" => self.wait_sensor(program, args).await,
+            "addcarton" => self.add_carton(program, args).await,
             "deletefirstobject" | "deleteobject" => {
                 let index = match name {
                     "deleteobject" => uid_of(args.first()).ok_or_else(|| {
@@ -1226,7 +1638,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
         item(
             "claimObject",
             "claimObject(t, #result, \"owner\", minX, maxX, minY, maxY[, type[, leaseMs]])",
-            &format!("Give one part inside the area to an owner (one name per robot): the part furthest along the belt that nobody holds. #result.Found is 1 when there is one, with .UID, .X, .Y, .A, .Type, .Time (now) and .Belt (the belt velocity): SYNC #result.Belt AT #result.Time follows it. Two programs never get the same part. The claim lasts leaseMs (30 s when not given); asking again renews it. #result.Status says why nothing is given (VISION_STALE: no picture for 2 s). type -1 or left out: any kind. {T}"),
+            &format!("Give one part inside the area to an owner (one name per robot): the part furthest along the belt that nobody holds. #result.Found is 1 when there is one, with .UID, .X, .Y, .A, .Type, .Time (now) and .Belt (the belt velocity): SYNC #result.Belt AT #result.Time follows it. Two programs never get the same part. The claim lasts leaseMs (30 s when not given); asking again renews it. #result.Status says why nothing is given (VISION_STALE: no picture for 2 s). type -1 or left out: any kind. On a moving belt a part the robot would not get to and take before it leaves its reach (from where its tool is, its speed and the belt's) is left for a robot further on, so the area can be the robot's whole reach. {T}"),
             "claimObject(\"Belt practice\", #P, \"robot0\", -60, 40, -70, 70)\nIF #P.Found == 1\n    SYNC #P.Belt AT #P.Time\n    G01 X[#P.X] Y[#P.Y] Z-300\n    SYNC OFF\n    completeObject(\"Belt practice\", #P.UID, \"robot0\")\nENDIF",
         ),
         item(
@@ -1270,6 +1682,18 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             "addObject(list, type, x, y, z, width, length, angle)",
             "Put a part into a list by hand, ready to be claimed: into the vision job that publishes that list (it then rides with the job's belt), or into a list of its own, which claimObject(\"list\", …) reads. For trying a program without a camera, or for parts another program found.",
             "addObject(\"Bin\", 0, 10, 20, -300, 20, 20, 0)\nclaimObject(\"Bin\", #P, \"robot0\", -100, 100, -100, 100)",
+        ),
+        item(
+            "waitSensor",
+            "waitSensor(t, #result[, timeoutMs])",
+            "Wait for the next time the sensor of job t's belt saw something (Vision, step Output, Belt → Sensor). The app keeps every moment the sensor switched and where the belt was then, so a program that comes late misses nothing and places what the sensor saw from that moment, not from when it asked. #result.Found is 1 with .Time and .Travel (the belt's run then), .Count (how often it switched so far) and .Waiting (moments still kept); 0 when the timeout (60 s if not given) passed first. .Status says why the sensor cannot be read.",
+            "updateTracking(\"Cartons\")\nWHILE 1\n    waitSensor(\"Cartons\", #Seen, 60000)\n    IF #Seen.Found == 1\n        addCarton(\"Cartons\", #Seen, #Box)\n    ENDIF\nENDWHILE",
+        ),
+        item(
+            "addCarton",
+            "addCarton(t, #seen, #places[, type])",
+            "Put the places of a carton the sensor saw (#seen from waitSensor) on job t's list, where the belt has carried them since: one place per point of #places, a tray taught with a carton standing where the sensor saw it (its front at the sensor), in the coordinates of the job (a job without a camera: the project's first robot). The places are claimed like parts (claimObject, completeObject). The list counts the cartons: #<list>.Cartons.Seen, .Full, .Short (gone out of every robot's reach with places still empty), .Open, and .Last (.Id, .Full, .Places, .Empty) for the last that ended.",
+            "addCarton(\"Cartons\", #Seen, #Box)\nclaimObject(\"Cartons\", #S, \"robot0\", -300, 300, -300, 300)",
         ),
         item(
             "clearObjects",
@@ -1371,6 +1795,7 @@ mod tests {
             x: [380.0, 400.0],
             y: [-30.0, -10.0],
             to_robot: Some(plane),
+            reach: None,
         };
         assert!(area.holds_for_test([10.0, 20.0]));
         assert!(!area.holds_for_test([-10.0, 20.0]));

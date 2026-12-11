@@ -18,4 +18,9 @@ M98 PclaimObject(0, #Examples.Target, #Examples.Owner, -100, 100, -100, 100, -1,
 M98 PcompleteObject(0, #Examples.Target.UID, #Examples.Owner)
 M98 PclaimObject(0, #Examples.Target, #Examples.Owner, -100, 100, -100, 100, -1, 5000)
 M98 PremoveObject(0, #Examples.Target.UID, #Examples.Owner)
+; A sensor beside a belt: where the belt was when it saw a carton, then the carton's places.
+M98 PwaitSensor(0, #Examples.Seen, 1000)
+M98 Passert(#Examples.Seen.Found == 1, "sensor saw a carton")
+#Examples.Box = 1 ; a tray of places taught in real programs
+M98 PaddCarton(0, #Examples.Seen, #Examples.Box)
 #Examples.VisionPassed = 1

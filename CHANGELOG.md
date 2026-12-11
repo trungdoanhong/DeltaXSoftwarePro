@@ -9,6 +9,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **A sensor on a belt, and cartons.** A belt job takes a Sensor (Vision, step Output): a
+  PLC's signal or a robot's input. The app keeps where the belt was each time it saw
+  something, so a carton is placed from that moment, not from when a program read the signal.
+  `waitSensor` waits for the next one and `addCarton` puts the places of a taught tray on the
+  job's list as one carton; `#<list>.Cartons` counts the cartons seen, full, short and open.
+- **Claim only what is still in reach.** On a moving belt, `claimObject` leaves out a part
+  or a place that will have left the robot's reach by the time the robot gets there and has
+  picked, from where it is, its speed and the belt's.
 - **The cell in 3D.** With 3D on, the Workspace panel's Cell button draws the table, the
   keep-out boxes, the belts and what each calibrated camera sees around the robot.
 - **Play a dry run in 3D.** After Try in the program editor, Play in 3D plays the program

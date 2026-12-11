@@ -1784,6 +1784,14 @@ export interface Belt {
   pictures?: PictureTrigger;
   /** How wide the belt is, mm; absent = not set (drawn as wide as what it carries, with a margin). */
   width?: number | null;
+  /** A sensor beside the belt (a light barrier): the app keeps where the belt was each time it switched (`waitSensor`, `addCarton`). */
+  sensor?: BeltSensor | null;
+}
+
+/** The sensor of a belt: `device.signal` (a PLC's `io0.Box`, a robot's `robot0.I2`); `falling`: it sees something when the signal goes to 0. */
+export interface BeltSensor {
+  signal: string;
+  falling?: boolean;
 }
 
 /**

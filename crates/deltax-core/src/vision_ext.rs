@@ -274,7 +274,7 @@ pub(crate) struct VisionExtension {
     /// The products, and the Vision job each names for a role (`detect("Top camera")`).
     operator: Arc<crate::operator::OperatorStore>,
     /// The engine, for `selectProduct` (set once it exists).
-    engine: std::sync::OnceLock<std::sync::Weak<crate::Engine>>,
+    pub(crate) engine: std::sync::OnceLock<std::sync::Weak<crate::Engine>>,
     /// Where `detect` is in the pictures of each job whose camera waits for its input line.
     fired: Mutex<HashMap<String, deltax_vision::TriggerCursor>>,
 }

@@ -96,6 +96,16 @@ impl DeviceManager {
         Some(probe.snapshot())
     }
 
+    /// When input `name` of device `id` (a PLC's signal, or a robot's `I<n>`) took the
+    /// value it has now, on the device clock: as the line that told it came in.
+    pub fn input_changed_at(&self, id: &str, name: &str) -> Option<f64> {
+        let dev = self.shared.find(id).ok()?;
+        let core = dev.core.lock();
+        core.input_changes
+            .get(&name.trim().to_ascii_lowercase())
+            .map(|(_, at)| *at)
+    }
+
     pub fn encoder_at(&self, id: &str, at: f64) -> Option<f64> {
         let dev = self.shared.find(id).ok()?;
         let core = dev.core.lock();

@@ -270,7 +270,7 @@ fn primitive_catalog_drives_validation_and_editor() {
         .into_iter()
         .filter(|item| item.category == deltax_contract::ReferenceCategory::Primitive)
         .collect();
-    assert_eq!(primitives.len(), 24);
+    assert_eq!(primitives.len(), 26);
     for primitive in primitives {
         // `M98 Pname(a, b[, c])`: required and optional parameter counts from the signature.
         let signature = primitive.signature.clone();

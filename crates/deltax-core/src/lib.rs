@@ -213,6 +213,7 @@ impl Engine {
         engine.scripts.set_engine(Arc::downgrade(&engine));
         engine.watch_production();
         engine.watch_line();
+        engine.watch_sensors();
         practice_world::watch(&engine);
         {
             let weak = Arc::downgrade(&engine);
@@ -1704,6 +1705,30 @@ impl Engine {
         });
     }
 
+    /// Keep the moments the sensors of the belts switch, whether a program runs or not:
+    /// each device that changes is read for them.
+    fn watch_sensors(self: &Arc<Self>) {
+        let engine = Arc::downgrade(self);
+        let mut events = self.bus.subscribe();
+        tokio::spawn(async move {
+            loop {
+                let changed = match events.recv().await {
+                    Ok(CoreEvent::Device { device }) => vec![device],
+                    Err(broadcast::error::RecvError::Lagged(_)) => match engine.upgrade() {
+                        Some(engine) => engine.devices.devices(),
+                        None => break,
+                    },
+                    Ok(_) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                };
+                let Some(engine) = engine.upgrade() else {
+                    break;
+                };
+                engine.scripts.sensor_look(&changed);
+            }
+        });
+    }
+
     // ───────────────────────────── production ─────────────────────────────
     //
     // A **Run** of the cell (Run on the operator screen, Run project) is one line of the
@@ -2109,20 +2134,9 @@ impl Engine {
             .configs()
             .into_iter()
             .filter(|c| c.kind == DeviceKind::Robot)
-            .map(|c| {
-                let profile = profiles.iter().find(|p| p.id == c.profile);
-                let radius = [
-                    profile.and_then(|p| p.workspace.as_ref()).map(|w| w.radius),
-                    c.options.workspace.as_ref().map(|w| w.radius),
-                ]
-                .into_iter()
-                .flatten()
-                .filter(|r| r.is_finite() && *r > 0.0)
-                .reduce(f64::min);
-                cell_layout::LayoutRobot {
-                    id: c.id.clone(),
-                    reach: radius.unwrap_or(cell_layout::USUAL_REACH),
-                }
+            .map(|c| cell_layout::LayoutRobot {
+                id: c.id.clone(),
+                reach: reach_radius(&profiles, &c).unwrap_or(cell_layout::USUAL_REACH),
             })
             .collect();
         let state = self.vision.state();
@@ -2130,6 +2144,17 @@ impl Engine {
         cell_layout::layout(&robots, robot, &state.setups, &state.jobs, &|name| {
             vars.get(name)
         })
+    }
+
+    /// How far robot `id` reaches around its base, mm: the smaller of its model's and its
+    /// own setting. `None` when neither says.
+    pub(crate) fn robot_reach(&self, id: &str) -> Option<f64> {
+        let config = self
+            .devices
+            .configs()
+            .into_iter()
+            .find(|c| c.id.eq_ignore_ascii_case(id) && c.kind == DeviceKind::Robot)?;
+        reach_radius(&self.list_profiles(), &config)
     }
 
     /// What the sample inside the box would be as a part of the job. Saves nothing.
@@ -2573,6 +2598,19 @@ fn dirs_projects(data_dir: &Path) -> PathBuf {
     links::documents_dir()
         .map(|d| d.join(APP_NAME))
         .unwrap_or_else(|| data_dir.join("projects"))
+}
+
+/// The radius a robot reaches, from its model and its own setting: the smaller.
+fn reach_radius(profiles: &[ProfileInfo], config: &DeviceConfig) -> Option<f64> {
+    let profile = profiles.iter().find(|p| p.id == config.profile);
+    [
+        profile.and_then(|p| p.workspace.as_ref()).map(|w| w.radius),
+        config.options.workspace.as_ref().map(|w| w.radius),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|r| r.is_finite() && *r > 0.0)
+    .reduce(f64::min)
 }
 
 #[cfg(test)]

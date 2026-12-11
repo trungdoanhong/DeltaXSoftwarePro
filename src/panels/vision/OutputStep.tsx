@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, Belt, Detection, PickOrder, PictureTrigger, VisionJob } from "../../api/types";
+import type { ApiError, Belt, BeltSensor, Detection, PickOrder, PictureTrigger, VisionJob } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord } from "../../components/format";
 import { useT } from "../../i18n";
-import { useDevices } from "../../store/app";
+import { knownSignals } from "../../features/line/signals";
+import { useApp, useDevices } from "../../store/app";
 import { hasChecks } from "./checks";
 import { CommitNumber, CommitText } from "./fields";
 import { addRound, averageVelocity, type MeasureTotal, NO_TOTAL, roundRange, STILL_MM_S, uneven } from "./beltMeasure";
@@ -225,6 +226,11 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
               pictures={job.belt.pictures ?? { kind: "asked" }}
               line={hasTriggerLine(job.camera)}
               onChange={(pictures) => saveBelt({ ...job.belt!, pictures })}
+            />
+            <SensorField
+              sensor={job.belt.sensor ?? null}
+              list={output.list}
+              onChange={(sensor) => saveBelt({ ...job.belt!, sensor })}
             />
           </>
         ) : null}
@@ -536,6 +542,74 @@ function Pictures({
         </div>
       ) : null}
       <p className="small muted">{t(`vision.output.pictures.${pictures.kind}.hint`)}</p>
+    </div>
+  );
+}
+
+/**
+ * The sensor beside the belt (a light barrier, a proximity switch): the app keeps where the
+ * belt was each time it switched, for `waitSensor` and `addCarton`.
+ */
+function SensorField({
+  sensor,
+  list,
+  onChange,
+}: {
+  sensor: BeltSensor | null;
+  /** The job's list, for the example. */
+  list: string;
+  onChange: (sensor: BeltSensor | null) => void;
+}) {
+  const t = useT();
+  const devices = useDevices();
+  const profiles = useApp((s) => s.profiles);
+  const known = knownSignals(devices, profiles);
+  const signal = sensor?.signal ?? "";
+  // What it reads now, from the device's last report.
+  const [device, name] = signal.includes(".") ? [signal.slice(0, signal.indexOf(".")), signal.slice(signal.indexOf(".") + 1)] : ["", ""];
+  const info = devices.find((d) => d.config.id.toLowerCase() === device.toLowerCase());
+  const pin = /^[Ii](\d+)$/.exec(name);
+  const value = info?.state.signals
+    ? Object.entries(info.state.signals.values).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1]
+    : pin
+      ? info?.state.robot?.inputs.find((p) => !p.analog && p.index === Number(pin[1]))?.value ?? undefined
+      : undefined;
+  const sees = value === undefined ? null : (value !== 0) !== (sensor?.falling ?? false);
+  return (
+    <div className="field vis-pictures">
+      <label htmlFor="vis-sensor">{t("vision.output.sensor")}</label>
+      <div className="row vis-wrap">
+        <select
+          id="vis-sensor"
+          className="select mono"
+          value={signal}
+          onChange={(e) => onChange(e.target.value ? { signal: e.target.value, falling: sensor?.falling ?? false } : null)}
+        >
+          <option value="">{t("vision.output.sensor.none")}</option>
+          {known.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+          {signal && !known.includes(signal) ? <option value={signal}>{t("vision.output.sensor.missing", { name: signal })}</option> : null}
+        </select>
+        {sensor ? (
+          <select
+            className="select"
+            aria-label={t("vision.output.pictures.edge")}
+            value={sensor.falling ? "falling" : "rising"}
+            onChange={(e) => onChange({ ...sensor, falling: e.target.value === "falling" })}
+          >
+            <option value="rising">{t("vision.output.sensor.rising")}</option>
+            <option value="falling">{t("vision.output.sensor.falling")}</option>
+          </select>
+        ) : null}
+        {sensor && sees !== null ? (
+          <span className="small muted">{t(sees ? "vision.output.sensor.sees" : "vision.output.sensor.clear")}</span>
+        ) : null}
+      </div>
+      <p className="small muted">{sensor ? t("vision.output.sensor.hint", { list: list || "Cartons" }) : t("vision.output.sensor.noneHint")}</p>
+      {known.length === 0 ? <p className="small muted">{t("vision.output.sensor.noSignals")}</p> : null}
     </div>
   );
 }

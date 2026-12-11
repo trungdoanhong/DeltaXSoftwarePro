@@ -33,6 +33,14 @@ pub(crate) const RIDE_AT_MOST_MM: f64 = 3000.0;
 pub(crate) const SHORTEST_LEASE_S: f64 = 1.0;
 /// A part this close (mm) to the edge of the picture may be cut by it: not counted missing.
 const EDGE_MARGIN_MM: f64 = 2.0;
+/// How long a robot stays with a part on a belt to take it or put it down (down, the
+/// gripper, a dwell, up), s: a claim leaves out what would leave its reach meanwhile.
+pub(crate) const PICK_S: f64 = 0.5;
+/// What a move takes beyond its length over the feed (speeding up, slowing down, the
+/// program's next lines), s.
+pub(crate) const START_S: f64 = 0.15;
+/// A robot's feed when the app does not know it, mm/s.
+pub(crate) const USUAL_FEED: f64 = 300.0;
 
 /// One part on one picture, in the coordinates of the job's calibration (mm).
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -89,6 +97,43 @@ pub(crate) struct Area {
     pub y: [f64; 2],
     /// The asking robot's frame, when it is not the table's.
     pub to_robot: Option<Plane>,
+    /// The asking robot, when the app knows where it is and how far it reaches: a part that
+    /// will have left its reach by the time it gets there is not in the area.
+    pub reach: Option<Reach>,
+}
+
+/// Where a robot is, how fast it goes and how far it reaches, in its own coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Reach {
+    /// Where its tool is (X, Y), mm.
+    pub tool: [f64; 2],
+    /// How fast it moves, mm/s.
+    pub feed: f64,
+    /// The radius of its reach around its base (0, 0), mm.
+    pub radius: f64,
+    /// The belt's velocity in its coordinates, mm/s.
+    pub velocity: [f64; 2],
+}
+
+impl Reach {
+    /// The robot can still get to a part that is at `p` now and stay with it for
+    /// [`PICK_S`] inside its reach.
+    pub fn keeps(&self, p: [f64; 2]) -> bool {
+        let feed = if self.feed.is_finite() && self.feed > 1.0 {
+            self.feed
+        } else {
+            USUAL_FEED
+        };
+        let at = |t: f64| [p[0] + self.velocity[0] * t, p[1] + self.velocity[1] * t];
+        // The part moves while the robot flies to it: a few rounds find where they meet.
+        let mut t = 0.0;
+        for _ in 0..4 {
+            let q = at(t);
+            t = START_S + (q[0] - self.tool[0]).hypot(q[1] - self.tool[1]) / feed;
+        }
+        let inside = |q: [f64; 2]| q[0].hypot(q[1]) <= self.radius;
+        inside(at(t)) && inside(at(t + PICK_S))
+    }
 }
 
 impl Area {
@@ -97,6 +142,7 @@ impl Area {
             x: [f64::NEG_INFINITY, f64::INFINITY],
             y: [f64::NEG_INFINITY, f64::INFINITY],
             to_robot: None,
+            reach: None,
         }
     }
 
@@ -110,7 +156,7 @@ impl Area {
         let p = self.to_robot.map_or(p, |plane| plane.apply(p));
         let within =
             |v: f64, range: [f64; 2]| v >= range[0].min(range[1]) && v <= range[0].max(range[1]);
-        within(p[0], self.x) && within(p[1], self.y)
+        within(p[0], self.x) && within(p[1], self.y) && self.reach.is_none_or(|r| r.keeps(p))
     }
 }
 
@@ -176,6 +222,8 @@ pub(crate) struct Track {
     candidate: Option<(u32, u32)>,
     /// When a picture last showed it, device clock, s.
     pub seen_at: f64,
+    /// The carton it is a place of (`addCarton`).
+    pub carton: Option<u64>,
 }
 
 impl Track {
@@ -222,6 +270,41 @@ pub(crate) struct Table {
     pub by_hand: bool,
     /// Why the last picture could not be used; empty when it could.
     pub fault: String,
+    /// The cartons with places still to fill, oldest first.
+    cartons: Vec<Carton>,
+    next_carton: u64,
+    /// What became of the cartons so far.
+    pub carton_count: CartonCount,
+}
+
+/// A carton on a belt: places put on the list together (`addCarton`).
+#[derive(Clone, Debug, PartialEq)]
+struct Carton {
+    id: u64,
+    /// Its places' UIDs.
+    places: Vec<u64>,
+    /// Places a robot filled (`completeObject`).
+    filled: usize,
+}
+
+/// How a carton ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CartonEnd {
+    /// Every place filled.
+    Full,
+    /// Gone out of every robot's reach with places still empty.
+    Short,
+}
+
+/// What became of the cartons of a table.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub(crate) struct CartonCount {
+    /// Cartons put on the list.
+    pub seen: u64,
+    pub full: u64,
+    pub short: u64,
+    /// The last that ended: its number, how, its places and how many stayed empty.
+    pub last: Option<(u64, CartonEnd, usize, usize)>,
 }
 
 impl Default for Table {
@@ -237,6 +320,9 @@ impl Default for Table {
             latency_ms: 0.0,
             by_hand: false,
             fault: String::new(),
+            cartons: Vec::new(),
+            next_carton: 1,
+            carton_count: CartonCount::default(),
         }
     }
 }
@@ -262,9 +348,10 @@ impl Table {
 
     /// Forget every part and every picture (the belt it described is another one now).
     pub fn reset(&mut self) {
-        let next_uid = self.next_uid;
+        let (next_uid, next_carton) = (self.next_uid, self.next_carton);
         *self = Self {
             next_uid,
+            next_carton,
             direction: self.direction,
             ..Self::default()
         };
@@ -469,6 +556,7 @@ impl Table {
             angle_offset: 0.0,
             candidate: None,
             seen_at: now,
+            carton: None,
         }
     }
 
@@ -485,6 +573,69 @@ impl Table {
         self.tracks.push(track);
         self.by_hand = true;
         uid
+    }
+
+    /// Put a carton's places in by hand, where they were when the belt had run `travel`:
+    /// they count as confirmed and belong together. Returns the carton's number.
+    pub fn add_carton(&mut self, places: &[(Sighted, f64)], travel: f64, now: f64) -> u64 {
+        let id = self.next_carton;
+        self.next_carton += 1;
+        let mut uids = Vec::with_capacity(places.len());
+        for (place, z) in places {
+            let mut track = self.new_track(place, *z, travel, now, CONFIRM_AFTER);
+            track.carton = Some(id);
+            uids.push(track.uid);
+            self.tracks.push(track);
+        }
+        self.by_hand = true;
+        self.cartons.push(Carton {
+            id,
+            places: uids,
+            filled: 0,
+        });
+        self.carton_count.seen += 1;
+        id
+    }
+
+    /// End the cartons that are full, and those whose empty places have all gone out of
+    /// reach: `gone` says it of a place at a point (the table's coordinates) once the belt
+    /// has run `travel`. A place a robot holds is not given up on yet.
+    pub fn settle_cartons(&mut self, travel: f64, gone: &dyn Fn([f64; 2]) -> bool) {
+        let mut ended = Vec::new();
+        for (n, carton) in self.cartons.iter().enumerate() {
+            if carton.filled >= carton.places.len() {
+                ended.push((n, CartonEnd::Full, 0));
+                continue;
+            }
+            // A place taken out of the list (ridden past every robot) is gone; one filled
+            // on a still table was taken out too, and is counted in `filled`.
+            let open = carton.places.iter().any(|uid| {
+                self.tracks.iter().any(|t| {
+                    t.uid == *uid
+                        && !t.picked
+                        && (t.owner.is_some() || !self.moving() || !gone(self.position(t, travel)))
+                })
+            });
+            if !open {
+                ended.push((n, CartonEnd::Short, carton.places.len() - carton.filled));
+            }
+        }
+        for (n, end, empty) in ended.into_iter().rev() {
+            let carton = self.cartons.remove(n);
+            match end {
+                CartonEnd::Full => self.carton_count.full += 1,
+                CartonEnd::Short => self.carton_count.short += 1,
+            }
+            // Ended in the order they came; the newest number is the last.
+            if self.carton_count.last.is_none_or(|(id, ..)| id < carton.id) {
+                self.carton_count.last = Some((carton.id, end, carton.places.len(), empty));
+            }
+        }
+    }
+
+    /// Cartons with places still to fill.
+    pub fn open_cartons(&self) -> usize {
+        self.cartons.len()
     }
 
     fn eligible(&self, track: &Track, area: &Area, kind: Option<u32>, travel: f64) -> bool {
@@ -567,6 +718,11 @@ impl Table {
         let Some(index) = self.held_by(uid, owner, now) else {
             return false;
         };
+        if let Some(id) = self.tracks[index].carton {
+            if let Some(carton) = self.cartons.iter_mut().find(|c| c.id == id) {
+                carton.filled += 1;
+            }
+        }
         if self.moving() {
             let track = &mut self.tracks[index];
             track.picked = true;
@@ -620,6 +776,7 @@ impl Table {
     /// Take out every part.
     pub fn clear(&mut self) {
         self.tracks.clear();
+        self.cartons.clear();
     }
 }
 
@@ -661,6 +818,7 @@ mod tests {
         x: [-1000.0, 1000.0],
         y: [-1000.0, 1000.0],
         to_robot: None,
+        reach: None,
     };
 
     #[test]
@@ -772,6 +930,7 @@ mod tests {
             x: [0.0, 100.0],
             y: [-60.0, 60.0],
             to_robot: None,
+            reach: None,
         };
         assert!(table.claim("c", &narrow, Some(1), 30.0, 0.0, 1.0).is_none());
         // The belt carries part 1 into the area: now it is c's.
@@ -919,5 +1078,85 @@ mod tests {
             [-100.0, -60.0],
         ]);
         assert!(mirrored.holds([0.0, 0.0], 10.0) && !mirrored.holds([0.0, 70.0], 0.0));
+    }
+
+    fn place(x: f64, y: f64) -> (Sighted, f64) {
+        (
+            Sighted {
+                x,
+                y,
+                confidence: 1.0,
+                ..Sighted::default()
+            },
+            -300.0,
+        )
+    }
+
+    #[test]
+    fn a_carton_ends_full_or_short() {
+        let mut table = Table::default();
+        table.set_direction([1.0, 0.0]);
+        // Two cartons of two places each, put on at belt run 0 and 100.
+        let a = table.add_carton(&[place(0.0, 0.0), place(30.0, 0.0)], 0.0, 0.0);
+        let b = table.add_carton(&[place(0.0, 0.0), place(30.0, 0.0)], 100.0, 1.0);
+        assert_eq!((a, b), (1, 2));
+        assert_eq!(table.carton_count.seen, 2);
+        // A place is gone once it is past X 200.
+        let gone = |p: [f64; 2]| p[0] > 200.0;
+        // Both places of the first carton filled.
+        for _ in 0..2 {
+            let p = table.claim("r", &ALL, None, 30.0, 0.0, 1.0).unwrap();
+            assert_eq!(p.carton, Some(a));
+            assert!(table.complete(p.uid, "r", false, 1.0));
+        }
+        table.settle_cartons(120.0, &gone);
+        assert_eq!(table.carton_count.full, 1);
+        assert_eq!(table.open_cartons(), 1);
+        assert_eq!(table.carton_count.last, Some((a, CartonEnd::Full, 2, 0)));
+        // One place of the second filled; the other is held, then let go past X 200.
+        let p = table.claim("r", &ALL, None, 30.0, 120.0, 2.0).unwrap();
+        assert!(table.complete(p.uid, "r", false, 2.0));
+        let q = table.claim("r", &ALL, None, 30.0, 120.0, 2.0).unwrap();
+        table.settle_cartons(400.0, &gone);
+        assert_eq!(table.open_cartons(), 1, "a held place is not given up on");
+        assert!(table.release(q.uid, "r", 3.0));
+        table.settle_cartons(400.0, &gone);
+        assert_eq!(table.carton_count.short, 1);
+        assert_eq!(table.carton_count.last, Some((b, CartonEnd::Short, 2, 1)));
+        assert_eq!(table.open_cartons(), 0);
+    }
+
+    #[test]
+    fn a_claim_leaves_out_what_the_robot_cannot_reach_in_time() {
+        let mut table = Table::default();
+        table.set_direction([1.0, 0.0]);
+        table.add(&disc(0, 130.0, 0.0), -300.0, 0.0, 0.0);
+        // A robot at its base reaching 200 mm, flying 500 mm/s, over a belt at 100 mm/s.
+        let reach = Reach {
+            tool: [0.0, 0.0],
+            feed: 500.0,
+            radius: 200.0,
+            velocity: [100.0, 0.0],
+        };
+        let area = Area {
+            reach: Some(reach),
+            ..ALL
+        };
+        // It meets the part near X 181 and would still be on it at X 231: past its reach.
+        assert!(table.claim("r", &area, None, 30.0, 0.0, 1.0).is_none());
+        // A part that has come in less far is taken: met near X 81, left at X 131.
+        assert!(reach.keeps([50.0, 0.0]));
+        table.add(&disc(0, 50.0, 0.0), -300.0, 0.0, 0.0);
+        assert_eq!(
+            table.claim("r", &area, None, 30.0, 0.0, 1.0).map(|t| t.uid),
+            Some(2)
+        );
+        // From far upstream the robot follows the part a long way: met near X 118.
+        let behind = Reach {
+            tool: [-150.0, 0.0],
+            ..reach
+        };
+        assert!(behind.keeps([50.0, 0.0]));
+        assert!(!behind.keeps([110.0, 0.0]));
     }
 }

@@ -143,7 +143,7 @@ fn every_example_passes_validation() {
             "gscript-command-tour/11-vision-tracking.gcode",
             vec![
                 "GS2903", "GS2903", "GS2903", "GS2903", "GS2903", "GS2903", "GS2903", "GS2903",
-                "GS2903", "GS2903", "GS2903",
+                "GS2903", "GS2903", "GS2903", "GS2903", "GS2903",
             ],
         ),
         (
@@ -289,7 +289,7 @@ fn command_tour_covers_the_reference() {
         assert!(!item.signature.is_empty() && !item.summary.is_empty());
         assert!(item.example.is_some(), "{} has no example", item.name);
     }
-    assert_eq!((keywords, functions, primitives), (30, 43, 24));
+    assert_eq!((keywords, functions, primitives), (30, 43, 26));
 }
 
 // ───────────────────────────── Command tour ─────────────────────────────
@@ -464,6 +464,8 @@ fn tour_features() -> Arc<FakeExtension> {
             "deleteobject",
             "deletefirstobject",
             "getobjectinarea",
+            "waitsensor",
+            "addcarton",
         ],
         |name, args| {
             let numbers = |range: std::ops::Range<usize>| -> Vec<f64> {
@@ -519,6 +521,20 @@ fn tour_features() -> Arc<FakeExtension> {
                 "deleteobject" => {
                     assert_eq!(numbers(0..1), vec![3.0]);
                     Ok(VarValue::Null)
+                }
+                "waitsensor" => {
+                    assert_eq!(number(&args[0]), 0.0);
+                    assert_eq!(text(&args[1]), "Examples.Seen");
+                    Ok(map(&[
+                        ("Found", VarValue::Number(1.0)),
+                        ("Travel", VarValue::Number(120.0)),
+                    ]))
+                }
+                "addcarton" => {
+                    assert_eq!(number(&args[0]), 0.0);
+                    assert!(matches!(&args[1], VarValue::Map(_)));
+                    assert_eq!(numbers(2..4), vec![1.0, 0.0]);
+                    Ok(map(&[("Carton", VarValue::Number(1.0))]))
                 }
                 "getobjectinarea" => {
                     assert_eq!(number(&args[0]), 0.0);

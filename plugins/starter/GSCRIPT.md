@@ -889,6 +889,17 @@ Tangent of an angle in degrees.
 
 ## Built-in calls
 
+### addCarton
+
+`addCarton(t, #seen, #places[, type])`
+
+Put the places of a carton the sensor saw (#seen from waitSensor) on job t's list, where the belt has carried them since: one place per point of #places, a tray taught with a carton standing where the sensor saw it (its front at the sensor), in the coordinates of the job (a job without a camera: the project's first robot). The places are claimed like parts (claimObject, completeObject). The list counts the cartons: #<list>.Cartons.Seen, .Full, .Short (gone out of every robot's reach with places still empty), .Open, and .Last (.Id, .Full, .Places, .Empty) for the last that ended.
+
+```gscript
+addCarton("Cartons", #Seen, #Box)
+claimObject("Cartons", #S, "robot0", -300, 300, -300, 300)
+```
+
 ### addObject
 
 `addObject(list, type, x, y, z, width, length, angle)`
@@ -937,7 +948,7 @@ captureCamera
 
 `claimObject(t, #result, "owner", minX, maxX, minY, maxY[, type[, leaseMs]])`
 
-Give one part inside the area to an owner (one name per robot): the part furthest along the belt that nobody holds. #result.Found is 1 when there is one, with .UID, .X, .Y, .A, .Type, .Time (now) and .Belt (the belt velocity): SYNC #result.Belt AT #result.Time follows it. Two programs never get the same part. The claim lasts leaseMs (30 s when not given); asking again renews it. #result.Status says why nothing is given (VISION_STALE: no picture for 2 s). type -1 or left out: any kind. t is a vision job: its name in quotes, or its number (0 is the first job in the Vision panel).
+Give one part inside the area to an owner (one name per robot): the part furthest along the belt that nobody holds. #result.Found is 1 when there is one, with .UID, .X, .Y, .A, .Type, .Time (now) and .Belt (the belt velocity): SYNC #result.Belt AT #result.Time follows it. Two programs never get the same part. The claim lasts leaseMs (30 s when not given); asking again renews it. #result.Status says why nothing is given (VISION_STALE: no picture for 2 s). type -1 or left out: any kind. On a moving belt a part the robot would not get to and take before it leaves its reach (from where its tool is, its speed and the belt's) is left for a robot further on, so the area can be the robot's whole reach. t is a vision job: its name in quotes, or its number (0 is the first job in the Vision panel).
 
 ```gscript
 claimObject("Belt practice", #P, "robot0", -60, 40, -70, 70)
@@ -1191,6 +1202,22 @@ IF #VisionItems.P.Missed == 0
   SYNC #VisionItems.P.Belt AT #VisionItems.P.Time
   G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]
 ENDIF
+```
+
+### waitSensor
+
+`waitSensor(t, #result[, timeoutMs])`
+
+Wait for the next time the sensor of job t's belt saw something (Vision, step Output, Belt → Sensor). The app keeps every moment the sensor switched and where the belt was then, so a program that comes late misses nothing and places what the sensor saw from that moment, not from when it asked. #result.Found is 1 with .Time and .Travel (the belt's run then), .Count (how often it switched so far) and .Waiting (moments still kept); 0 when the timeout (60 s if not given) passed first. .Status says why the sensor cannot be read.
+
+```gscript
+updateTracking("Cartons")
+WHILE 1
+    waitSensor("Cartons", #Seen, 60000)
+    IF #Seen.Found == 1
+        addCarton("Cartons", #Seen, #Box)
+    ENDIF
+ENDWHILE
 ```
 
 ### waitUntil

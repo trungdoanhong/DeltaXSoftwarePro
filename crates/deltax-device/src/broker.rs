@@ -89,6 +89,10 @@ pub(crate) struct Core {
     pub(crate) encoder_track: crate::encoder::EncoderTrack,
     /// A conveyor's run, worked out from the speeds the app gave it.
     pub(crate) belt_model: crate::belt_model::BeltModel,
+    /// Each input's last value (a PLC's signal by its name, a robot's digital input as
+    /// `i<n>`, lower case) and when it took it, on the device clock: when a line brought it,
+    /// before any event about it goes out.
+    pub(crate) input_changes: std::collections::HashMap<String, (f64, f64)>,
 }
 
 impl Core {
@@ -109,6 +113,7 @@ impl Core {
             flush_scheduled: false,
             encoder_track: Default::default(),
             belt_model: Default::default(),
+            input_changes: Default::default(),
         }
     }
 
@@ -588,12 +593,14 @@ impl Shared {
             self.log_at(at, Some(&dev.id), LogDir::Rx, text, None, None);
             let _ = protocol.on_line(&mut core.state, None, text);
             self.stamp_encoder(core);
+            self.stamp_inputs(core);
             self.touch(dev, core, false);
             return None;
         };
 
         let class = protocol.on_line(&mut core.state, Some(&command), text);
         self.stamp_encoder(core);
+        self.stamp_inputs(core);
         let finished = match class {
             LineClass::Unsolicited => {
                 self.log_at(at, Some(&dev.id), LogDir::Rx, text, None, None);
@@ -648,6 +655,31 @@ impl Shared {
         };
         encoder.updated_at = Some(now_ms());
         core.encoder_track.push(self.clock_s(), value);
+    }
+
+    /// Note when each input took the value it has now.
+    fn stamp_inputs(&self, core: &mut Core) {
+        let mut now = None;
+        let mut note = |changes: &mut std::collections::HashMap<String, (f64, f64)>,
+                        name: String,
+                        value: f64| {
+            if changes.get(&name).is_none_or(|(was, _)| *was != value) {
+                let at = *now.get_or_insert_with(|| self.clock_s());
+                changes.insert(name, (value, at));
+            }
+        };
+        if let Some(signals) = &core.state.signals {
+            for (name, value) in &signals.values {
+                note(&mut core.input_changes, name.to_ascii_lowercase(), *value);
+            }
+        }
+        if let Some(robot) = &core.state.robot {
+            for point in robot.inputs.iter().filter(|p| !p.analog) {
+                if let Some(value) = point.value {
+                    note(&mut core.input_changes, format!("i{}", point.index), value);
+                }
+            }
+        }
     }
 
     fn add_reply(&self, core: &mut Core, text: &str, data: bool) {

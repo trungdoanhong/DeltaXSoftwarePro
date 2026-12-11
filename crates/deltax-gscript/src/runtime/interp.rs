@@ -2324,6 +2324,71 @@ impl Interp {
                     values.push(number(offset));
                 }
             }
+            "waitsensor" => {
+                let id = self.tracking_argument(&arguments[0]).await?;
+                let name = identifier(&arguments[1].raw);
+                if name.is_empty() {
+                    return Err("waitSensor needs a variable for its result: waitSensor(\"Cartons\", #Seen).".into());
+                }
+                let timeout = match arguments.get(2) {
+                    Some(argument) => {
+                        self.integer_argument(argument, 0, MAX_DURATION_MS, "waitSensor timeout")
+                            .await? as u64
+                    }
+                    None => 60_000,
+                };
+                // The app keeps every moment the sensor switched; this asks for the next one
+                // until it comes, and stops with the program meanwhile.
+                self.reporter.set_state(WorkerState::WaitingForCondition);
+                let started = tokio::time::Instant::now();
+                let value = loop {
+                    let value = self
+                        .call_extension(
+                            primitive.name,
+                            primitive.display,
+                            vec![id.clone(), VarValue::Text(name.clone())],
+                        )
+                        .await?;
+                    let found = matches!(&value, VarValue::Map(map)
+                        if map.get("Found").and_then(VarValue::as_number) == Some(1.0));
+                    let elapsed = started.elapsed().as_millis() as u64;
+                    if found || elapsed >= timeout {
+                        break value;
+                    }
+                    self.check_cell()?;
+                    self.pause(Duration::from_millis(5.min(timeout - elapsed).max(1)))
+                        .await?;
+                };
+                self.reporter.set_state(WorkerState::Running);
+                if value != VarValue::Null {
+                    self.save_runtime(&name, value)?;
+                }
+                return Ok(());
+            }
+            "addcarton" => {
+                let id = self.tracking_argument(&arguments[0]).await?;
+                let read = |argument: &Argument, what: &str| -> Res<VarValue> {
+                    let raw = argument.raw.trim();
+                    self.read_variant(raw)
+                        .filter(|v| *v != VarValue::Null)
+                        .ok_or_else(|| {
+                            Halt::Error(format!("addCarton: {raw} has no value: {what}."))
+                        })
+                };
+                let seen = read(&arguments[1], "give it the result of waitSensor")?;
+                let places = read(
+                    &arguments[2],
+                    "teach the carton's places as a tray (Tray in the Program panel)",
+                )?;
+                let kind = match arguments.get(3) {
+                    Some(argument) => self.integer_argument(argument, 0, int_max, "Type").await?,
+                    None => 0,
+                };
+                values.push(id);
+                values.push(seen);
+                values.push(places);
+                values.push(number(kind as f64));
+            }
             "addobject" => {
                 values.push(VarValue::Text(identifier(&arguments[0].raw)));
                 for argument in &arguments[1..] {

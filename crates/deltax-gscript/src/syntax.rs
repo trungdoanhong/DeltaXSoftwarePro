@@ -352,7 +352,7 @@ macro_rules! primitive {
     };
 }
 
-pub static PRIMITIVES: [Primitive; 24] = [
+pub static PRIMITIVES: [Primitive; 26] = [
     primitive!(
         "send",
         "send",
@@ -532,6 +532,30 @@ pub static PRIMITIVES: [Primitive; 24] = [
         Extension,
         "Add an object to an object list.",
         "M98 PaddObject(Parts, 0, 10, 20, -300, 5, 6, 90)"
+    ),
+    primitive!(
+        "waitsensor",
+        "waitSensor",
+        "M98 PwaitSensor(trackingId, result[, timeoutMs])",
+        "GS1918",
+        2,
+        3,
+        false,
+        Extension,
+        "Wait for the next time the sensor of a job's belt saw something, and where the belt was then.",
+        "M98 PwaitSensor(\"Cartons\", #Seen, 60000)"
+    ),
+    primitive!(
+        "addcarton",
+        "addCarton",
+        "M98 PaddCarton(trackingId, sensorResult, places[, type])",
+        "GS1918",
+        3,
+        4,
+        false,
+        Extension,
+        "Put the places of a carton the sensor saw on a job's list, as one carton.",
+        "M98 PaddCarton(\"Cartons\", #Seen, #Box)"
     ),
     primitive!(
         "clearobjects",

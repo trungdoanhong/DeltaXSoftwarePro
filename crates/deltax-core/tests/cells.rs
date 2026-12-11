@@ -824,6 +824,7 @@ async fn a_delta_x_2_picks_from_a_belt_that_runs_and_stops() {
                     picture_delay_ms: 0.0,
                     pictures: Default::default(),
                     width: None,
+                    sensor: None,
                 }),
                 ..VisionJob::default()
             },
@@ -1159,6 +1160,7 @@ async fn a_delta_x_2_picks_from_a_steady_belt_calibrated_with_a_tool() {
                     picture_delay_ms: LAG_S * 1000.0,
                     pictures: Default::default(),
                     width: None,
+                    sensor: None,
                 }),
                 ..VisionJob::default()
             },
@@ -1514,6 +1516,7 @@ async fn the_belt_sort_programs_sort_three_squares_coming_at_100_mm_s() {
                     picture_delay_ms: 0.0,
                     pictures: Default::default(),
                     width: None,
+                    sensor: None,
                 }),
                 ..VisionJob::default()
             },
@@ -2114,6 +2117,7 @@ async fn two_robots_pick_from_one_belt_with_an_encoder() {
                     picture_delay_ms: 0.0,
                     pictures: Default::default(),
                     width: None,
+                    sensor: None,
                 }),
                 ..VisionJob::default()
             },
@@ -2384,6 +2388,7 @@ async fn shape_cell(belt: bool) -> ShapeCell {
                     picture_delay_ms: 0.0,
                     pictures: Default::default(),
                     width: None,
+                    sensor: None,
                 }),
                 ..VisionJob::default()
             },
@@ -3044,7 +3049,8 @@ async fn a_packing_cell_puts_good_parts_into_cartons_on_a_second_belt() {
             CommandOrigin::Manual,
         )
         .expect("parts job made");
-    // The cartons' places: no camera, only the belt and its encoder; a program fills it.
+    // The cartons' places: no camera, only the belt, its encoder and the sensor the PLC
+    // reads; a program puts each carton's places on the list.
     engine
         .vision_save_job(
             VisionJob {
@@ -3053,6 +3059,10 @@ async fn a_packing_cell_puts_good_parts_into_cartons_on_a_second_belt() {
                     velocity: [CARTONS_SPEED, 0.0],
                     encoder: Some(cartons_encoder.clone()),
                     encoder_scale: 1.0,
+                    sensor: Some(BeltSensor {
+                        signal: format!("{plc}.Box"),
+                        falling: false,
+                    }),
                     ..Belt::default()
                 }),
                 output: JobOutput {
@@ -3132,9 +3142,8 @@ async fn a_packing_cell_puts_good_parts_into_cartons_on_a_second_belt() {
     let place_z = world.top() + 10.0;
     let goods = 12;
     let (grip_on, grip_off) = LINE_GRIP;
-    // The cartons' places are claimed upstream of the robot only (X −200 to 20 in its own
-    // coordinates): the carton runs on while the robot flies there (about 1 s, 120 mm), and
-    // must still be in reach when it lands.
+    // The cartons' places are claimed anywhere on the cartons' side: the app leaves out a
+    // place the robot would not get to before it leaves its reach.
     let pack = |r: usize| {
         format!(
             r#"; robot {r}: good parts into cartons. Parts and the cartons' places are in its own
@@ -3154,7 +3163,7 @@ WHILE #Packed0 + #Packed1 < {goods}
         completeObject("Items", #P{r}.UID, "robot{r}")
         #Free{r} = 0
         WHILE #Free{r} == 0
-            claimObject("Cartons", #S{r}, "robot{r}", -200, 20, -150, -30)
+            claimObject("Cartons", #S{r}, "robot{r}", -400, 400, -150, -30)
             IF #S{r}.Found == 1
                 #Free{r} = 1
             ELSE
@@ -3178,21 +3187,36 @@ ENDWHILE
 "#,
         )
     };
+    // A carton's places as a tray taught with a carton whose front stands at the sensor.
+    let tray = CARTON_PLACES
+        .iter()
+        .map(|along| {
+            VarValue::Point3(Point3 {
+                x: SENSOR_X - CARTON_LENGTH / 2.0 + along,
+                y: CARTONS_Y,
+                z: place_z,
+                w: None,
+                u: None,
+                v: None,
+            })
+        })
+        .collect();
+    engine
+        .set_var("#Box", VarValue::List(tray), false, CommandOrigin::Manual)
+        .expect("the tray is kept");
     let places = format!(
-        r#"; the proximity sensor sees a carton: its two places go on the cartons' list
+        r#"; the app keeps each moment the sensor saw a carton: its places go on the list
 updateTracking("Cartons")
 #Boxes = 0
 WHILE #Boxes < {CARTONS}
-    waitUntil(#{plc}.Box == 1, 60000)
-    addObject("Cartons", 0, {p0}, {CARTONS_Y}, {place_z}, 30, 30, 0)
-    addObject("Cartons", 0, {p1}, {CARTONS_Y}, {place_z}, 30, 30, 0)
-    #Boxes = #Boxes + 1
-    {plc} Cartons=[#Boxes]
-    waitUntil(#{plc}.Box == 0, 60000)
+    waitSensor("Cartons", #Seen, 60000)
+    IF #Seen.Found == 1
+        addCarton("Cartons", #Seen, #Box)
+        #Boxes = #Boxes + 1
+        {plc} Cartons=[#Boxes]
+    ENDIF
 ENDWHILE
 "#,
-        p0 = SENSOR_X - CARTON_LENGTH / 2.0 + CARTON_PLACES[0],
-        p1 = SENSOR_X - CARTON_LENGTH / 2.0 + CARTON_PLACES[1],
     );
 
     let done = Arc::new(AtomicBool::new(false));
@@ -3420,13 +3444,38 @@ ENDWHILE
         worst_pick < 2.0,
         "a part was taken {worst_pick:.2} mm off its centre"
     );
-    // The program learns of a carton when the app reads the PLC (every 20 ms) and only
-    // then reads the encoder: the carton has run on by up to two or three reads by then.
-    // The app cannot yet take the belt's position at the moment the sensor switched.
-    let late = 3.0 * 0.020 * CARTONS_SPEED;
+    // The app reads the PLC every 20 ms and keeps the middle of that time as the moment
+    // the sensor switched: at most 10 ms, 1.2 mm of belt, either way.
     assert!(
-        worst_place < late + 1.0,
+        worst_place < 1.5,
         "a part was put {worst_place:.2} mm off its place"
+    );
+    // The list counted the cartons: those filled, and none gone with a place empty while
+    // parts were still to come.
+    let cartons = match engine.get_var("Cartons").expect("the cartons' list").value {
+        VarValue::Map(list) => list.get("Cartons").cloned(),
+        _ => None,
+    };
+    println!("cartons {cartons:?}");
+    let Some(VarValue::Map(cartons)) = cartons else {
+        panic!("the list counts its cartons");
+    };
+    let n = |k: &str| cartons.get(k).and_then(VarValue::as_number).unwrap_or(-1.0);
+    assert!(n("Seen") >= (goods / 2) as f64);
+    assert_eq!(n("Seen"), n("Full") + n("Short") + n("Open"));
+    // Parts come slower than places: a carton the robots filled is counted full, and the
+    // others that left told as short.
+    let both = (0..CARTONS)
+        .filter(|k| filled.iter().filter(|(c, _)| c == k).count() == CARTON_PLACES.len())
+        .count();
+    assert_eq!(
+        n("Full"),
+        both as f64,
+        "the cartons filled are counted full"
+    );
+    assert!(
+        n("Short") > 0.0,
+        "cartons that left with an empty place are told"
     );
     // The PLC was told: what each robot packed, and how many cartons came.
     let packed = [bank.holding(0), bank.holding(1)];

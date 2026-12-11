@@ -546,6 +546,17 @@ variables. `crates/deltax-core/tests/tracking_belt.rs` runs two simulated robots
 practice belt, and the legacy sorting, moving-pick and list examples with only the cell's
 values replaced in a copy.
 
+**A belt's sensor and its cartons.** A belt job may name a sensor (`Belt::sensor`, a
+`device.signal`). The device broker stamps each input's change as its line comes in
+(`input_changes`, before any event about it goes out), and `Engine::watch_sensors` hands each
+device event to `tracking_ext`, which keeps the moment of every switch (minus half the poll
+for a polled PLC) with the belt's travel then, whether a program runs or not. `waitSensor`
+takes the next one; `addCarton` puts a tray's places on the job's table as one carton placed
+from that travel. The table (`tracks.rs`) ends a carton full, or short once none of its empty
+places is held and each has gone past every robot's reach. On a moving belt a claim carries
+the robot's reach (`Area::reach`: where the robot is, its feed, its workspace radius, the
+belt's speed) and leaves out what would have run out of it before the pick ends.
+
 **The cell's layout.** `cell_layout` (`deltax-core/src/cell_layout.rs`) lays the cell out in
 one robot's coordinates: where the other robots stand, what each calibrated camera sees and
 every belt's strip (two belts side by side kept apart, a belt's set width kept). It uses the

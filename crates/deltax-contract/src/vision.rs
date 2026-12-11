@@ -1157,6 +1157,24 @@ pub struct Belt {
     /// as the camera's picture (or the places on its list) and a margin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
+    /// A sensor beside the belt (a light barrier, a proximity switch) that sees what comes
+    /// along it, typically the cartons of a belt without a camera. The app keeps where the
+    /// belt was at each moment it switched; a program places what it saw from there
+    /// (`waitSensor`, `addCarton`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensor: Option<BeltSensor>,
+}
+
+/// The sensor of a belt: an input the app watches.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BeltSensor {
+    /// `device.signal`: a signal of a PLC or an I/O module (`io0.Box`) or a digital input
+    /// of a robot (`robot0.I2`).
+    pub signal: String,
+    /// The sensor sees something when the signal goes to 0, not to 1.
+    #[serde(default)]
+    pub falling: bool,
 }
 
 /// When the camera of a job on a belt takes its pictures.

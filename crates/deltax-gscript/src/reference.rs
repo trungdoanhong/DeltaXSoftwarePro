@@ -487,7 +487,7 @@ mod tests {
         let count =
             |category: ReferenceCategory| items.iter().filter(|i| i.category == category).count();
         assert_eq!(count(ReferenceCategory::Keyword), 30);
-        assert_eq!(count(ReferenceCategory::Primitive), 24);
+        assert_eq!(count(ReferenceCategory::Primitive), 26);
         assert_eq!(count(ReferenceCategory::Function), 16 + 25 + 2);
         let mut names = HashSet::new();
         for item in &items {
