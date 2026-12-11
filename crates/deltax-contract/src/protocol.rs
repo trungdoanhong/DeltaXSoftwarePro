@@ -283,5 +283,7 @@ pub enum FirmwareJog {
         speed: f64,
     },
     Beat,
+    /// Ask where the machine is while it jogs, so the readout and the 3D view follow it.
+    Look,
     End,
 }

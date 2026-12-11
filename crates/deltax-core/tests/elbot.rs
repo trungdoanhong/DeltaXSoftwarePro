@@ -235,6 +235,10 @@ async fn hold_to_jog_drives_the_firmware_jog() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         engine.jog_pulse(lease.id).unwrap();
     }
+    // The app follows the arm while the button is held, not only once it is let go.
+    let moving = robot(&engine, &id).position.unwrap().x;
+    assert!(moving > 5.0, "{moving}");
+    assert!(sim.snapshot()["jogging"] == true);
     engine.jog_stop(lease.id).await.unwrap();
     eventually("the jog to stop", 5, || {
         (sim.snapshot()["jogging"] == false).then_some(())

@@ -273,6 +273,11 @@ fn hold_to_jog_uses_the_firmware_jog() {
         texts(rig.firmware_jog(&FirmwareJog::End).unwrap()),
         ["Jog:STOP", "Position", "Angle"]
     );
+    // While it jogs, the app asks where it is.
+    assert_eq!(
+        texts(rig.firmware_jog(&FirmwareJog::Look).unwrap()),
+        ["Position", "Angle"]
+    );
 
     // On the wire: started, moving, stopped and read again.
     let (_, end) = rig.send("Jog:START T1 F0 X20", &["Jog:Started"]);

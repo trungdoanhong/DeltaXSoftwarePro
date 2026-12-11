@@ -2383,6 +2383,11 @@ impl Protocol for Robot {
                     .replace("{speed}", &fmt(speed))]
             }
             FirmwareJog::Beat => vec![jog.heartbeat.clone()],
+            FirmwareJog::Look => {
+                let mut lines = vec![self.def.position_query.clone()];
+                lines.extend(self.def.angles_query.clone());
+                lines
+            }
             FirmwareJog::End => {
                 let stopped = ctx.state.robot.as_ref().is_some_and(|r| r.stopped);
                 let mut lines = Vec::new();

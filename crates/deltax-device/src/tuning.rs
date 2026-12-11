@@ -54,6 +54,9 @@ pub(crate) const DEVICE_EVENT_INTERVAL: Duration = Duration::from_millis(50);
 /// Hold-to-jog (safety rule 10).
 pub(crate) const JOG_HEARTBEAT_MS: u64 = 450;
 pub(crate) const JOG_MAX_MS: u64 = 30_000;
+/// While the firmware jogs, where the machine is is asked about this often, so the readout
+/// and the 3D view follow it.
+pub(crate) const FIRMWARE_JOG_LOOK_MS: u64 = 200;
 /// How fast a held joint of an arm turns when the caller names no speed (degrees/s).
 pub(crate) const JOINT_JOG_DEG_S: f64 = 10.0;
 /// One jog segment lasts about this long at the jog feed, so a released button stops soon.

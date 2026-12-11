@@ -20,8 +20,8 @@
 use crate::broker::{Dev, Ticket, Work};
 use crate::shared::Shared;
 use crate::tuning::{
-    JOG_FALLBACK_FEED, JOG_HEARTBEAT_MS, JOG_MAX_MS, JOG_SEGMENT_MAX_MM, JOG_SEGMENT_SECONDS,
-    JOINT_JOG_DEG_S,
+    FIRMWARE_JOG_LOOK_MS, JOG_FALLBACK_FEED, JOG_HEARTBEAT_MS, JOG_MAX_MS, JOG_SEGMENT_MAX_MM,
+    JOG_SEGMENT_SECONDS, JOINT_JOG_DEG_S,
 };
 use deltax_contract::{
     CommandOrigin, CommandState, DeviceAction, DeviceId, DeviceState, Error, FirmwareJog,
@@ -492,6 +492,8 @@ async fn run_firmware_hold(
 ) {
     let max_at = Instant::now() + Duration::from_millis(JOG_MAX_MS);
     let every = Duration::from_millis(every_ms.max(10));
+    let look_every = Duration::from_millis(FIRMWARE_JOG_LOOK_MS);
+    let mut looked = Instant::now();
     let reason: String = loop {
         let step: std::result::Result<(), &str> = tokio::select! {
             biased;
@@ -524,6 +526,22 @@ async fn run_firmware_hold(
                 }
             }
             Err(e) => break e.message,
+        }
+        // Where it is now: a question the firmware answers while it jogs. A failed one only
+        // leaves the readout behind until the next.
+        if looked.elapsed() >= look_every {
+            looked = Instant::now();
+            if let Ok((_, looks)) = shared.enqueue(
+                &hold.device,
+                Work::FirmwareJog(FirmwareJog::Look),
+                &CommandOrigin::System,
+                true,
+                None,
+            ) {
+                for look in looks {
+                    let _ = look.wait().await;
+                }
+            }
         }
     };
     hold.ended.store(true, Ordering::SeqCst);
