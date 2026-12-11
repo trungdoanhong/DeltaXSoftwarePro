@@ -1058,6 +1058,26 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     );
     let hidden = shell.ok("vision_practice_board", json!({ "on": false }));
     assert_eq!(hidden["practiceBoard"], false);
+    // A practice part from a 3D file: added, read back, laid on the belt, removed.
+    let added = shell.ok(
+        "vision_add_practice_part",
+        json!({ "name": "Wedge", "glbBase64": wedge_glb_base64() }),
+    );
+    assert_eq!(added["practiceParts"][0]["id"], "wedge");
+    assert!(shell
+        .ok("vision_practice_part_file", json!({ "id": "wedge" }))
+        .as_str()
+        .is_some_and(|b| !b.is_empty()));
+    assert!(shell
+        .ok("vision_practice_part_top", json!({ "id": "wedge" }))
+        .as_str()
+        .is_some_and(|t| t.starts_with("data:image/png;base64,")));
+    let removed = shell.ok("vision_remove_practice_part", json!({ "id": "wedge" }));
+    assert_eq!(removed["practiceParts"], json!([]));
+    assert_eq!(
+        shell.rejected("vision_remove_practice_part", json!({ "id": "wedge" })),
+        "notFound"
+    );
     let mut copy = practice.clone();
     copy["id"] = json!("");
     copy["name"] = json!("Copy");
@@ -1366,4 +1386,41 @@ fn a_failed_start_is_reported_to_the_waiting_ui() {
         Ok(InvokeResponse::Ok(_)) => panic!("a failed start was reported as ready"),
         Err(_) => panic!("wait_until_ready did not answer"),
     }
+}
+
+/// A GLB of one triangle 30 mm across, in base64: the smallest practice part.
+fn wedge_glb_base64() -> String {
+    use base64::Engine as _;
+    let positions: [f32; 9] = [0.0, 0.0, 0.0, 0.03, 0.0, 0.0, 0.0, 0.0, -0.02];
+    let bin: Vec<u8> = positions.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut description = serde_json::to_vec(&json!({
+        "asset": { "version": "2.0" },
+        "scenes": [{ "nodes": [0] }],
+        "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+        "buffers": [{ "byteLength": bin.len() }],
+        "bufferViews": [{ "buffer": 0, "byteLength": bin.len() }],
+        "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" }]
+    }))
+    .unwrap();
+    while !description.len().is_multiple_of(4) {
+        description.push(b' ');
+    }
+    let mut glb = Vec::new();
+    let total = 12 + 8 + description.len() + 8 + bin.len();
+    for word in [
+        0x4654_6C67u32,
+        2,
+        total as u32,
+        description.len() as u32,
+        0x4E4F_534A,
+    ] {
+        glb.extend_from_slice(&word.to_le_bytes());
+    }
+    glb.extend_from_slice(&description);
+    for word in [bin.len() as u32, 0x004E_4942] {
+        glb.extend_from_slice(&word.to_le_bytes());
+    }
+    glb.extend_from_slice(&bin);
+    base64::engine::general_purpose::STANDARD.encode(glb)
 }

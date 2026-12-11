@@ -813,3 +813,60 @@
 .vis:focus {
   outline: none;
 }
+
+/* Practice parts from 3D files (stage 33). */
+.vis-ppart {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-xs) var(--gap-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.vis-ppart[data-off="true"] {
+  opacity: 0.75;
+}
+.vis-ppart > label {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.vis-ppart > .vis-note {
+  flex-basis: 100%;
+}
+.vis-ppart-top {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: var(--radius);
+  background: #d9d4c7;
+  color: var(--text-3);
+}
+.vis-ppart-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.vis-ppart-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vis-upload {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-upload-view {
+  height: 280px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.vis-upload-view canvas {
+  display: block;
+}

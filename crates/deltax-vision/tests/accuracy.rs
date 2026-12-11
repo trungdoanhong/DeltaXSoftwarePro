@@ -141,6 +141,10 @@ fn parts_are_found_where_they_are() {
             Shape::Plate(p) => (p.length, p.width),
             Shape::Label(n) => deltax_vision::scene::printed_codes()[n as usize].label(),
             Shape::Printed(n) => deltax_vision::scene::printed_texts()[n as usize].label(),
+            Shape::Model(n) => {
+                let m = deltax_vision::model::get(n).unwrap();
+                (m.size[0], m.size[1])
+            }
         };
         let size_off = (found.length_mm.unwrap() - length)
             .abs()

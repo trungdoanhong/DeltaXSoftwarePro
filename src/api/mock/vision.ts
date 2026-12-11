@@ -12,6 +12,8 @@ import type {
   CheckUnit,
   CameraSettings,
   CameraSetup,
+  PracticeLayout,
+  PracticePart,
   DepthPoint,
   Detection,
   DetectorRun,
@@ -32,6 +34,8 @@ import type {
   VisionRegion,
   PracticeWorld,
 } from "../types";
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { db, delay, fail, now, type VisionApi } from "./state";
 import { defaultBin, formatFits, formatNeeds, isDepthCamera, knownChars, suggestFormat, topPart } from "../../panels/vision/model";
 import { applyPlane, cellLayoutOf, degreesOf, planeBetween, planeThroughCameras, turnPlane, USUAL_REACH, type Plane } from "./vision/cellLayout";
@@ -111,6 +115,8 @@ interface Store {
   setups: CameraSetup[];
   jobs: VisionJob[];
   cameraSettings: CameraSettings[];
+  /** Practice parts from 3D files, with their GLB in base64. */
+  parts: { part: PracticePart; glb: string }[];
 }
 
 const stores = new Map<string, Store>();
@@ -146,13 +152,80 @@ const industrial: CameraInfo[] = [
 function store(): Store {
   let found = stores.get(db.project.path);
   if (!found) {
-    found = { setups: [], jobs: [], cameraSettings: [] };
+    found = { setups: [], jobs: [], cameraSettings: [], parts: [] };
     stores.set(db.project.path, found);
   }
   return found;
 }
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/**
+ * What the mock reads of a GLB, as the core does: its size (mm, glTF's Y up turned to the
+ * part's Z up, node moves applied), the triangle count and whether a texture is used.
+ */
+async function measureGlb(base64: string): Promise<{ size: [number, number, number]; triangles: number; textured: boolean }> {
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(base64.trim()), (c) => c.charCodeAt(0));
+  } catch {
+    fail("invalidArgument", "The part's file did not arrive whole: try again.");
+  }
+  if (bytes.length < 20 || new DataView(bytes.buffer).getUint32(0, true) !== 0x46546c67)
+    fail("invalidArgument", "This is not a GLB file (binary glTF): the window turns other 3D files into one before sending.");
+  if (bytes.length > 20 * 1024 * 1024) fail("invalidArgument", "The part's file is larger than 20 MB.");
+  let scene: THREE.Object3D;
+  try {
+    scene = (await new GLTFLoader().parseAsync(bytes.buffer as ArrayBuffer, "")).scene;
+  } catch (e) {
+    fail("invalidArgument", `The GLB cannot be read (${e instanceof Error ? e.message : String(e)}).`);
+  }
+  let triangles = 0;
+  let textured = false;
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const g = mesh.geometry;
+    triangles += Math.floor((g.index ? g.index.count : (g.getAttribute("position")?.count ?? 0)) / 3);
+    for (const m of [mesh.material].flat() as THREE.MeshStandardMaterial[]) if (m.map) textured = true;
+  });
+  if (!triangles) fail("invalidArgument", "The file has no triangles to draw.");
+  if (triangles > 100_000) fail("invalidArgument", `The part has ${triangles} triangles: at most 100000. Simplify it first.`);
+  const box = new THREE.Box3().setFromObject(scene, true).getSize(new THREE.Vector3());
+  const mm = (v: number) => Math.round(v * 1000 * 100) / 100;
+  const size: [number, number, number] = [mm(box.x), mm(box.z), mm(box.y)];
+  if (Math.min(size[0], size[1]) < 2 || Math.max(...size) > 800)
+    fail("invalidArgument", `The part measures ${size.map((v) => v.toFixed(1)).join(" × ")} mm: it must be 2 to 800 mm. Check the unit.`);
+  return { size, triangles, textured };
+}
+
+/** A part's id from its name, unique among the project's parts. */
+function partId(name: string, taken: PracticePart[]): string {
+  const base = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "part";
+  let id = base;
+  for (let n = 2; taken.some((p) => p.id === id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+function checkPracticeLayout(camera: string, layout: PracticeLayout, parts: PracticePart[]) {
+  if (camera !== SIM_CAMERA && camera !== SIM_BELT_CAMERA)
+    fail("invalidArgument", "Only the practice camera's table and the practice belt carry the project's parts.");
+  if (!layout.parts.length) fail("invalidArgument", "Choose at least one practice part.");
+  let longest = 0;
+  for (const share of layout.parts) {
+    const part = parts.find((p) => p.id === share.part);
+    if (!part) fail("invalidArgument", `There is no practice part "${share.part}".`);
+    if (!(share.share >= 1 && share.share <= 20)) fail("invalidArgument", "Each part comes 1 to 20 times in a round.");
+    longest = Math.max(longest, layout.turned ? Math.hypot(part.size[0], part.size[1]) : part.size[0]);
+  }
+  if (camera === SIM_BELT_CAMERA) {
+    if (!(layout.spacingMm >= 10 && layout.spacingMm <= 2000))
+      fail("invalidArgument", "The belt run from one part to the next must be 10 to 2000 mm.");
+    const need = Math.ceil(longest + 5);
+    if (layout.spacingMm < need)
+      fail("invalidArgument", `Parts this long would lie on one another: leave at least ${need} mm of belt from one part to the next.`);
+  } else if (!(layout.count >= 1 && layout.count <= 40)) fail("invalidArgument", "Lay 1 to 40 parts on the table.");
+}
 
 /** The vision job with this id, if the project has it. */
 export function mockJobById(id: string): VisionJob | undefined {
@@ -1607,7 +1680,14 @@ export const visionMock: VisionApi = {
       const kind = file ? "file" : /^(gige|u3v):/.test(job.camera) ? "industrial" : "usb";
       cameras.push(file ? { id: job.camera, name, kind } : { id: job.camera, name, kind, missing: true });
     }
-    return copy({ cameras, setups: s.setups, jobs: s.jobs, practiceBoard, cameraSettings: s.cameraSettings });
+    return copy({
+      cameras,
+      setups: s.setups,
+      jobs: s.jobs,
+      practiceBoard,
+      cameraSettings: s.cameraSettings,
+      practiceParts: s.parts.map((p) => p.part),
+    });
   },
   visionDetectors: async () => detectorState(),
   visionAllowDetector: async (job) => {
@@ -1851,11 +1931,67 @@ export const visionMock: VisionApi = {
     if (settings.hdr && settings.exposureUs == null && !practiceCamera(settings.camera))
       fail("invalidArgument", "HDR takes three pictures around the exposure set: give the camera an exposure first.");
     const s = store();
-    s.cameraSettings = s.cameraSettings.filter((c) => c.camera !== settings.camera);
+    if (settings.simParts)
+      checkPracticeLayout(
+        settings.camera,
+        settings.simParts,
+        s.parts.map((p) => p.part),
+      );
     if (settings.simPlace && !practiceCamera(settings.camera))
       fail("invalidArgument", "Only a practice camera hangs in the practice hall: a real camera is where it is.");
-    if (settings.exposureUs != null || settings.gain != null || settings.hdr || settings.simPlace) s.cameraSettings.push(copy(settings));
+    s.cameraSettings = s.cameraSettings.filter((c) => c.camera !== settings.camera);
+    if (settings.exposureUs != null || settings.gain != null || settings.hdr || settings.simPlace || settings.simParts)
+      s.cameraSettings.push(copy(settings));
     return visionMock.visionState();
+  },
+  visionAddPracticePart: async (name, glbBase64) => {
+    const s = store();
+    const trimmed = name.trim();
+    if (!trimmed) fail("invalidArgument", "Give the part a name.");
+    if (trimmed.length > 60) fail("invalidArgument", "A part's name may be at most 60 characters.");
+    const read = await measureGlb(glbBase64);
+    if (s.parts.some((p) => p.part.name.toLowerCase() === trimmed.toLowerCase()))
+      fail("invalidArgument", `The project already has a practice part named "${trimmed}".`);
+    await delay(300);
+    const id = partId(
+      trimmed,
+      s.parts.map((p) => p.part),
+    );
+    s.parts.push({ part: { id, name: trimmed, ...read }, glb: glbBase64.trim() });
+    return visionMock.visionState();
+  },
+  visionRemovePracticePart: async (id) => {
+    const s = store();
+    if (!s.parts.some((p) => p.part.id === id)) fail("notFound", `There is no practice part "${id}". not found`);
+    s.parts = s.parts.filter((p) => p.part.id !== id);
+    for (const c of s.cameraSettings)
+      if (c.simParts) {
+        c.simParts.parts = c.simParts.parts.filter((p) => p.part !== id);
+        if (!c.simParts.parts.length) c.simParts = null;
+      }
+    s.cameraSettings = s.cameraSettings.filter((c) => c.exposureUs != null || c.gain != null || c.hdr || c.simPlace || c.simParts);
+    return visionMock.visionState();
+  },
+  visionPracticePartFile: async (id) => {
+    const found = store().parts.find((p) => p.part.id === id);
+    if (!found) fail("notFound", `There is no practice part "${id}". not found`);
+    return found.glb;
+  },
+  visionPracticePartTop: async (id) => {
+    const found = store().parts.find((p) => p.part.id === id);
+    if (!found) fail("notFound", `There is no practice part "${id}". not found`);
+    // The mock draws its outline only: the core draws the model from above.
+    const [l, w] = found.part.size;
+    const scale = 4;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(8, Math.round(l * scale));
+    canvas.height = Math.max(8, Math.round(w * scale));
+    const g = canvas.getContext("2d");
+    if (g) {
+      g.fillStyle = "#9aa4b2";
+      g.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    return canvas.toDataURL("image/png");
   },
   visionStepFolder: async (camera, by) => {
     if (!camera.startsWith("folder:")) fail("invalidArgument", `Camera "${camera}" is not a folder of pictures.`);

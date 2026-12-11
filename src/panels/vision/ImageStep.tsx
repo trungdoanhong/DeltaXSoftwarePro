@@ -3,11 +3,12 @@
 import { IconRefresh, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import { api } from "../../api";
-import type { CameraInfo, CameraSettings, Light, VisionFrame, VisionJob } from "../../api/types";
+import type { CameraInfo, CameraSettings, Light, PracticePart, VisionFrame, VisionJob, VisionState } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { CommitNumber } from "./fields";
 import { isDepthCamera, standIns, withCamera } from "./model";
+import { PracticePartsField } from "./PracticeParts";
 
 const FILE = "__file__";
 const FOLDER = "__folder__";
@@ -31,9 +32,13 @@ interface Props {
   settings: CameraSettings | undefined;
   setSettings: (settings: CameraSettings) => void;
   takeAddress: (camera: string) => void;
+  /** The project's practice parts from 3D files. */
+  practiceParts: readonly PracticePart[];
+  /** Take over the state the core answered with when a practice part was added or removed. */
+  takeState: (state: VisionState) => void;
 }
 
-export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, refresh, searching, settings, setSettings, takeAddress }: Props) {
+export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, refresh, searching, settings, setSettings, takeAddress, practiceParts, takeState }: Props) {
   const t = useT();
   // A camera the job names but that is not plugged in still shows in the list.
   const known = cameras.some((c) => c.id === job.camera);
@@ -62,6 +67,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
       gain: settings?.gain ?? null,
       hdr: settings?.hdr ?? false,
       simPlace: settings?.simPlace ?? null,
+      simParts: settings?.simParts ?? null,
       ...patch,
     });
   // The practice table and belt hang somewhere in the practice hall, where the simulated
@@ -318,6 +324,9 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
           </div>
           <p className="vis-note">{t("vision.image.hall.note")}</p>
         </div>
+      ) : null}
+      {inHall && job.camera ? (
+        <PracticePartsField camera={job.camera} parts={practiceParts} settings={settings} change={(patch) => void change(patch)} takeState={takeState} />
       ) : null}
 
       {frame ? (

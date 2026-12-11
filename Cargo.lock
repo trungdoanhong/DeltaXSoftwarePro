@@ -1091,6 +1091,7 @@ dependencies = [
 name = "deltax-pro"
 version = "1.0.0-beta.5"
 dependencies = [
+ "base64 0.22.1",
  "deltax-core",
  "deltax-mcp",
  "deltax-remote",

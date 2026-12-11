@@ -37,6 +37,80 @@ const SEQUENCE: [(&str, Shape, f64, f64, [u8; 3]); 8] = [
     ("White block", Shape::Bar(18.0, 18.0), -20.0, 0.0, WHITE),
 ];
 
+/// What the belt carries: its parts in the order they come, again and again, and how far
+/// apart. The parts built into the app ([`Recipe::default`]) or the project's own
+/// (stage 33).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recipe {
+    pub parts: Vec<RecipePart>,
+    /// Belt run between two parts, mm.
+    pub spacing: f64,
+}
+
+/// One part of a [`Recipe`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RecipePart {
+    pub kind: &'static str,
+    pub shape: Shape,
+    pub color: [u8; 3],
+    /// Where across the belt it lies (robot Y, mm); `None`: anywhere it fits, by its number.
+    pub y: Option<f64>,
+    /// Which way it lies, degrees; `None`: turned at random, by its number.
+    pub angle: Option<f64>,
+}
+
+impl Default for Recipe {
+    fn default() -> Self {
+        Self {
+            parts: SEQUENCE
+                .iter()
+                .map(|&(kind, shape, y, angle, color)| RecipePart {
+                    kind,
+                    shape,
+                    color,
+                    y: Some(y),
+                    angle: Some(angle),
+                })
+                .collect(),
+            spacing: SPACING_MM,
+        }
+    }
+}
+
+/// A number from 0 to 1 for part `index` and a purpose `salt`: the same every time.
+fn chance(index: u64, salt: u64) -> f64 {
+    let mut n = index
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add(salt.wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
+    n ^= n >> 31;
+    n = n.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    n ^= n >> 29;
+    (n >> 11) as f64 / (1u64 << 53) as f64
+}
+
+impl Recipe {
+    /// Part `index` of the belt, where it lies across it and which way.
+    fn part(&self, index: u64) -> Option<(RecipePart, f64, f64)> {
+        if self.parts.is_empty() {
+            return None;
+        }
+        let part = self.parts[(index % self.parts.len() as u64) as usize];
+        let y = part.y.unwrap_or_else(|| {
+            // Anywhere across the belt that keeps it 4 mm off the edges.
+            let room = (EDGES_Y[1] - EDGES_Y[0]) / 2.0 - part.shape.reach() - 4.0;
+            if room <= 0.0 {
+                0.0
+            } else {
+                (chance(index, 1) * 2.0 - 1.0) * room
+            }
+        });
+        let angle = part
+            .angle
+            .unwrap_or_else(|| chance(index, 2) * 360.0 - 180.0);
+        Some((part, y, angle))
+    }
+}
+
 /// One part on the belt.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BeltPart {
@@ -47,7 +121,7 @@ pub struct BeltPart {
 
 /// The parts on the belt `t` seconds after it started at [`BELT_VELOCITY`], first come first.
 pub fn parts_at(t: f64) -> Vec<BeltPart> {
-    parts_after(t * BELT_VELOCITY[0])
+    parts_after(&Recipe::default(), t * BELT_VELOCITY[0])
 }
 
 /// How far the practice belt runs on past where its parts come in, mm: the practice hall's
@@ -56,57 +130,61 @@ pub(crate) const HALL_LENGTH: f64 = 4000.0;
 
 /// The parts on the belt once it has run `run` mm (along +X), first come first: those
 /// under the camera.
-pub fn parts_after(run: f64) -> Vec<BeltPart> {
-    parts_along(run, END_X - START_X)
+pub fn parts_after(recipe: &Recipe, run: f64) -> Vec<BeltPart> {
+    parts_along(recipe, run, END_X - START_X)
 }
 
 /// The parts on the first `length` mm of the belt once it has run `run` mm, first come first.
-pub(crate) fn parts_along(run: f64, length: f64) -> Vec<BeltPart> {
-    if !run.is_finite() || run < 0.0 {
+pub(crate) fn parts_along(recipe: &Recipe, run: f64, length: f64) -> Vec<BeltPart> {
+    if !run.is_finite() || run < 0.0 || recipe.parts.is_empty() || recipe.spacing <= 0.0 {
         return Vec::new();
     }
-    let path = length;
-    let last = (run / SPACING_MM).floor() as u64;
-    let first = ((run - path) / SPACING_MM).ceil().max(0.0) as u64;
+    let spacing = recipe.spacing;
+    let last = (run / spacing).floor() as u64;
+    let first = ((run - length) / spacing).ceil().max(0.0) as u64;
     (first..=last)
-        .map(|index| {
-            let (kind, shape, y, angle, color) = SEQUENCE[(index % SEQUENCE.len() as u64) as usize];
-            let ridden = run - index as f64 * SPACING_MM;
-            BeltPart {
+        .filter_map(|index| {
+            let (part, y, angle) = recipe.part(index)?;
+            let ridden = run - index as f64 * spacing;
+            Some(BeltPart {
                 index,
                 item: SceneItem {
-                    kind,
-                    shape,
+                    kind: part.kind,
+                    shape: part.shape,
                     x: START_X + ridden,
                     y,
                     angle,
-                    color,
+                    color: part.color,
                     touching: false,
                 },
-            }
+            })
         })
         .collect()
 }
 
 /// Belt runs (mm) in `(from, to]` at which a part's centre passes robot X `x`: where a
 /// sensor across the belt there fires.
-pub fn crossings(x: f64, from: f64, to: f64) -> Vec<f64> {
-    if !(from.is_finite() && to.is_finite()) || to <= from {
+pub fn crossings(recipe: &Recipe, x: f64, from: f64, to: f64) -> Vec<f64> {
+    let spacing = recipe.spacing;
+    if !(from.is_finite() && to.is_finite()) || to <= from || spacing <= 0.0 {
         return Vec::new();
     }
-    // Part i is at x once the belt has run x − START_X + i × SPACING_MM.
+    // Part i is at x once the belt has run x − START_X + i × spacing.
     let first = x - START_X;
-    let i0 = ((from - first) / SPACING_MM).floor().max(0.0) as u64;
+    let i0 = ((from - first) / spacing).floor().max(0.0) as u64;
     (i0..)
-        .map(|i| first + i as f64 * SPACING_MM)
+        .map(|i| first + i as f64 * spacing)
         .skip_while(|&r| r <= from)
         .take_while(|&r| r <= to)
         .collect()
 }
 
 /// The picture of the belt once it has run `run` mm, with the tool when given.
-pub fn render(scene: &Scene, run: f64, tool: Option<[f64; 2]>) -> Frame {
-    let parts: Vec<SceneItem> = parts_after(run).into_iter().map(|p| p.item).collect();
+pub fn render(scene: &Scene, recipe: &Recipe, run: f64, tool: Option<[f64; 2]>) -> Frame {
+    let parts: Vec<SceneItem> = parts_after(recipe, run)
+        .into_iter()
+        .map(|p| p.item)
+        .collect();
     render_items(scene, &parts, tool)
 }
 
@@ -151,28 +229,28 @@ mod tests {
 
     #[test]
     fn a_sensor_fires_once_for_each_part_as_its_centre_passes() {
-        let runs = crossings(0.0, 0.0, 400.0);
+        let runs = crossings(&Recipe::default(), 0.0, 0.0, 400.0);
         // The first part reaches X 0 after 125 mm, then one every 75 mm.
         assert_eq!(runs, [125.0, 200.0, 275.0, 350.0]);
         for &r in &runs {
-            let at: Vec<_> = parts_after(r)
+            let at: Vec<_> = parts_after(&Recipe::default(), r)
                 .into_iter()
                 .filter(|p| p.item.x.abs() < 1e-9)
                 .collect();
             assert_eq!(at.len(), 1, "{r}");
         }
         // Split in two, the same crossings: none twice, none lost.
-        let mut halves = crossings(0.0, 0.0, 200.0);
-        halves.extend(crossings(0.0, 200.0, 400.0));
+        let mut halves = crossings(&Recipe::default(), 0.0, 0.0, 200.0);
+        halves.extend(crossings(&Recipe::default(), 0.0, 200.0, 400.0));
         assert_eq!(halves, runs);
-        assert!(crossings(0.0, 50.0, 50.0).is_empty());
+        assert!(crossings(&Recipe::default(), 0.0, 50.0, 50.0).is_empty());
     }
 
     #[test]
     fn the_picture_shows_the_parts_where_they_are() {
         let scene = Scene::new();
         let t = 6.0;
-        let frame = render(&scene, t * BELT_VELOCITY[0], None);
+        let frame = render(&scene, &Recipe::default(), t * BELT_VELOCITY[0], None);
         let mut seen = 0;
         for part in parts_at(t) {
             let [u, v] = scene.to_pixel(part.item.x, part.item.y);
@@ -188,5 +266,34 @@ mod tests {
             seen += 1;
         }
         assert!(seen >= 2, "{seen}");
+    }
+
+    #[test]
+    fn a_recipe_of_the_projects_parts_comes_at_its_spacing_turned_and_inside_the_belt() {
+        let part = RecipePart {
+            kind: "Gear",
+            shape: Shape::Disc(30.0),
+            color: [200, 200, 40],
+            y: None,
+            angle: None,
+        };
+        let recipe = Recipe {
+            parts: vec![part],
+            spacing: 120.0,
+        };
+        let parts = parts_along(&recipe, 2400.0, 4000.0);
+        assert_eq!(parts.len(), 21);
+        let angles: Vec<f64> = parts.iter().map(|p| p.item.angle).collect();
+        assert!(
+            angles.windows(2).any(|w| (w[0] - w[1]).abs() > 1.0),
+            "{angles:?}"
+        );
+        for p in &parts {
+            assert_eq!(p.item.kind, "Gear");
+            assert!(p.item.y.abs() + 15.0 <= EDGES_Y[1] - 4.0 + 1e-9, "{p:?}");
+        }
+        // The same part again, where it was.
+        assert_eq!(parts_along(&recipe, 2400.0, 4000.0), parts);
+        assert_eq!(crossings(&recipe, 0.0, 0.0, 400.0), [125.0, 245.0, 365.0]);
     }
 }

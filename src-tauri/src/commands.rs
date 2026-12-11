@@ -1060,6 +1060,33 @@ pub async fn vision_practice_board(engine: Eng<'_>, on: bool) -> Cmd<VisionState
 }
 
 #[tauri::command]
+pub async fn vision_add_practice_part(
+    engine: Eng<'_>,
+    name: String,
+    glb_base64: String,
+) -> Cmd<VisionState> {
+    blocking(&engine, move |e| {
+        e.vision_add_practice_part(&name, &glb_base64, MANUAL)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn vision_remove_practice_part(engine: Eng<'_>, id: String) -> Cmd<VisionState> {
+    blocking(&engine, move |e| e.vision_remove_practice_part(&id, MANUAL)).await
+}
+
+#[tauri::command]
+pub async fn vision_practice_part_file(engine: Eng<'_>, id: String) -> Cmd<String> {
+    blocking(&engine, move |e| e.vision_practice_part_file(&id)).await
+}
+
+#[tauri::command]
+pub async fn vision_practice_part_top(engine: Eng<'_>, id: String) -> Cmd<String> {
+    blocking(&engine, move |e| e.vision_practice_part_top(&id)).await
+}
+
+#[tauri::command]
 pub async fn vision_find_cameras(engine: Eng<'_>) -> Cmd<VisionState> {
     engine.vision_find_cameras().await
 }
@@ -1320,6 +1347,10 @@ registered![
     practice_world_reset,
     vision_find_cameras,
     vision_set_camera_settings,
+    vision_add_practice_part,
+    vision_remove_practice_part,
+    vision_practice_part_file,
+    vision_practice_part_top,
     vision_step_folder,
     vision_camera_take_address,
     import_legacy_scan,

@@ -45,6 +45,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   so a calibration that is off shows as misses, as on a real cell. The variables
   `Practice.Taken`, `Practice.Missed` and `Practice.PutDown` count them, and in 3D a miss
   leaves a red ring where the tool came down.
+- **Practice with your own parts.** Vision, step Image, of the practice camera or the
+  practice belt: *Add a part from a 3D file* reads glTF/GLB, OBJ with its MTL and textures,
+  FBX, 3MF, USDZ, STL or PLY, shows it lying on the table to set its unit, the side it lies
+  on and its colour, and keeps it in the project (`objects/<id>.glb`). Tick the project's
+  parts to lay them on the practice table or send them down the practice belt, in shares,
+  spaced and turned at random. The practice cameras draw them from above with their
+  textures, a simulated tool takes one only inside its outline and no higher than its top,
+  and the 3D view draws the model on the belt, in the tool and in the carton.
 
 ### Changed
 

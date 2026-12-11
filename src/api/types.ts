@@ -1211,6 +1211,39 @@ export interface CameraSettings {
   hdr?: boolean;
   /** A practice camera: where it truly hangs in the practice hall. Absent: over the hall's origin, unturned. */
   simPlace?: SimPlace | null;
+  /** The practice table or belt: which of the project's practice parts it carries. Absent: the parts built into the app. */
+  simParts?: PracticeLayout | null;
+}
+
+/** A practice part made from a 3D file the user uploaded; its file is `objects/<id>.glb` in the project. */
+export interface PracticePart {
+  id: string;
+  name: string;
+  /** Length (along its direction), width and height, mm. */
+  size: [number, number, number];
+  triangles: number;
+  /** The file has a texture. */
+  textured: boolean;
+  /** Why the part cannot be drawn now (its file is missing or damaged). */
+  problem?: string | null;
+}
+
+/** One practice part on a practice ground, and how many of it come in each round. */
+export interface PracticeShare {
+  part: string;
+  /** 1 to 20. */
+  share: number;
+}
+
+/** What a practice ground carries instead of the parts built into the app. */
+export interface PracticeLayout {
+  parts: PracticeShare[];
+  /** The belt: belt run from one part to the next, mm (10 to 2000). */
+  spacingMm: number;
+  /** Each part lies turned at random. */
+  turned: boolean;
+  /** The table: how many parts lie on it (1 to 40). */
+  count: number;
 }
 
 /** What the simulated robots did to the practice parts since they were laid out. */
@@ -1976,6 +2009,8 @@ export interface VisionState {
   cameraSettings: CameraSettings[];
   /** The external detectors of the jobs, and those the app runs. */
   external?: ExternalState;
+  /** The project's practice parts made from 3D files. */
+  practiceParts?: PracticePart[];
 }
 
 export interface ExternalState {

@@ -382,6 +382,11 @@ GScript extension, which writes `VisionLists.<list>` and `VisionItems.<item>` th
 `VarStore`. The practice camera shows the tool of a connected simulated robot, so the whole
 path — teach, calibrate, detect, pick — runs in tests without hardware
 (`crates/deltax-vision/tests/accuracy.rs`, `crates/deltax-core/tests/vision.rs`).
+Practice parts from 3D files (stage 33) are kept as `<project>/objects/<id>.glb` and listed
+in `vision.json`: the window turns every format it reads into one GLB (metres, Y up), and the
+core reads that GLB itself (`deltax-vision/src/model.rs`, no window needed) and draws it once
+from above into colour, height and outline, which the practice cameras paint and the practice
+world's grab rule uses.
 
 **The practice world.** The practice table (`sim`) and belt (`sim:belt`) stand in a practice
 hall whose coordinates are those of a robot at its origin, unturned. Where a practice camera

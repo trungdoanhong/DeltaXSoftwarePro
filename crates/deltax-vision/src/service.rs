@@ -36,6 +36,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
+mod parts;
+
 /// Id of the practice camera.
 pub const SIM_CAMERA: &str = "sim";
 /// Id of the practice camera over the practice belt.
@@ -174,6 +176,9 @@ struct Stored {
     setups: Vec<CameraSetup>,
     jobs: Vec<VisionJob>,
     camera_settings: Vec<CameraSettings>,
+    /// Practice parts made from 3D files (stage 33); their files are in `objects/`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    practice_parts: Vec<PracticePart>,
 }
 
 #[derive(Default)]
@@ -321,6 +326,10 @@ pub struct VisionService {
     /// The simulated robots' tools, hall X, Y, while the engine plays the practice world;
     /// `None`: it does not, and the practice cameras draw the tool they are given.
     world_tools: Mutex<Option<Vec<[f64; 2]>>>,
+    /// The project's practice parts read from their files: id → model number.
+    part_models: Mutex<HashMap<String, u32>>,
+    /// The project's parts laid on the practice table; `None`: the parts built in.
+    table_parts: Mutex<Option<Vec<crate::scene::SceneItem>>>,
     #[cfg(feature = "camera")]
     cameras: crate::camera::Cameras,
     #[cfg(feature = "industrial")]
@@ -365,6 +374,8 @@ impl VisionService {
             practice_only: std::sync::atomic::AtomicBool::new(false),
             world: Mutex::new(crate::world::World::new()),
             world_tools: Mutex::new(None),
+            part_models: Mutex::new(HashMap::new()),
+            table_parts: Mutex::new(None),
             #[cfg(feature = "camera")]
             cameras: crate::camera::Cameras::default(),
             #[cfg(feature = "industrial")]
@@ -445,7 +456,7 @@ impl VisionService {
 
     /// The parts on the practice belt at `at` (tests compare where a robot picks with this).
     pub fn belt_parts(&self, at: tokio::time::Instant) -> Vec<belt::BeltPart> {
-        belt::parts_after(self.belt_run(at))
+        belt::parts_after(&self.belt_recipe_now(), self.belt_run(at))
     }
 
     /// Where robots stand, for cameras on the arm: the engine answers from its devices.
@@ -574,14 +585,12 @@ impl VisionService {
         if grounds == crate::world::Grounds::default() {
             return None;
         }
-        Some(self.world.lock().grab(
-            robot,
-            tool,
-            surface_z,
-            &self.scene.items,
-            &grounds,
-            now_ms(),
-        ))
+        let table = self.table_items();
+        Some(
+            self.world
+                .lock()
+                .grab(robot, tool, surface_z, &table, &grounds, now_ms()),
+        )
     }
 
     /// The tool of simulated robot `robot` switched off at hall X, Y: what it held lies there.
@@ -631,12 +640,13 @@ impl VisionService {
             grounds.table
         };
         let (place, items) = match ground {
-            Some(place) => (
-                place,
-                self.world
-                    .lock()
-                    .items_on(belt_camera, &self.scene.items, &grounds),
-            ),
+            Some(place) => {
+                let table = self.table_items();
+                (
+                    place,
+                    self.world.lock().items_on(belt_camera, &table, &grounds),
+                )
+            }
             // No job looks with this camera yet: its parts as they are laid out.
             None => {
                 let place = self
@@ -644,12 +654,12 @@ impl VisionService {
                     .and_then(|s| s.sim_place)
                     .unwrap_or_default();
                 let items = if belt_camera {
-                    belt::parts_after(self.belt_run(at))
+                    belt::parts_after(&self.belt_recipe_now(), self.belt_run(at))
                         .into_iter()
                         .map(|p| p.item)
                         .collect()
                 } else {
-                    self.scene.items.clone()
+                    self.table_items()
                 };
                 (place, items)
             }
@@ -706,6 +716,8 @@ impl VisionService {
         }
         drop(inner);
         self.last.lock().clear();
+        self.load_practice_parts();
+        self.lay_out_practice();
         // Another project's hall: its practice parts laid out afresh.
         self.world.lock().reset();
         self.launch_detectors();
@@ -1108,6 +1120,7 @@ impl VisionService {
             jobs: inner.stored.jobs.clone(),
             practice_board: self.practice_board_shown(),
             camera_settings: inner.stored.camera_settings.clone(),
+            practice_parts: inner.stored.practice_parts.clone(),
             external: self.external_state(&inner.stored.jobs),
         }
     }
@@ -1207,6 +1220,9 @@ impl VisionService {
                 ));
             }
         }
+        if let Some(layout) = &settings.sim_parts {
+            self.check_practice_layout(&settings.camera, layout)?;
+        }
         if settings.hdr && settings.exposure_us.is_none() && !is_practice_camera(&settings.camera) {
             return Err(Error::invalid(
                 "HDR takes three pictures around the exposure set: give the camera an exposure first.",
@@ -1243,7 +1259,8 @@ impl VisionService {
             let empty = settings.exposure_us.is_none()
                 && settings.gain.is_none()
                 && !settings.hdr
-                && settings.sim_place.is_none();
+                && settings.sim_place.is_none()
+                && settings.sim_parts.is_none();
             match (at, empty) {
                 (Some(i), true) => {
                     list.remove(i);
@@ -1254,6 +1271,7 @@ impl VisionService {
             }
             save(&inner)?;
         }
+        self.lay_out_practice();
         Ok(self.state())
     }
 
@@ -2084,7 +2102,7 @@ impl VisionService {
         newest_only: bool,
     ) -> Result<Vec<Arc<Shot>>> {
         let (from, to) = (self.belt_run(since), self.belt_run(until));
-        let mut runs = belt::crossings(self.scene.centre[0], from, to);
+        let mut runs = belt::crossings(&self.belt_recipe_now(), self.scene.centre[0], from, to);
         if newest_only && runs.len() > 1 {
             runs.drain(..runs.len() - 1);
         }
@@ -2101,8 +2119,10 @@ impl VisionService {
                     }
                 }
                 let ago = (until - hi).as_millis() as u64;
-                let frame =
-                    self.practice_hdr(SIM_BELT_CAMERA, belt::render(&self.scene, run, tool))?;
+                let frame = self.practice_hdr(
+                    SIM_BELT_CAMERA,
+                    belt::render(&self.scene, &self.belt_recipe_now(), run, tool),
+                )?;
                 Ok(Arc::new(Shot {
                     frame_id: self.frames.fetch_add(1, Ordering::Relaxed) + 1,
                     captured_ms: now_ms().saturating_sub(ago),
@@ -3156,6 +3176,9 @@ impl VisionService {
             }
         }
         if camera == SIM_CAMERA {
+            if let Some(items) = self.table_parts.lock().clone() {
+                return Ok(self.scene.render_items(&items, tool));
+            }
             return Ok(self.scene.render(tool));
         }
         if camera == SIM_SHAPES_CAMERA {
@@ -3198,7 +3221,11 @@ impl VisionService {
             return Ok(scene.render(tool));
         }
         if camera == SIM_BELT_CAMERA {
-            return self.practice_hdr(camera, belt::render(&self.scene, self.belt_run(at), tool));
+            let recipe = self.belt_recipe_now();
+            return self.practice_hdr(
+                camera,
+                belt::render(&self.scene, &recipe, self.belt_run(at), tool),
+            );
         }
         if let Some(path) = camera.strip_prefix("file:") {
             return self.picture_file(path);
@@ -3856,10 +3883,14 @@ fn save(inner: &Inner) -> Result<()> {
     let Some(dir) = &inner.dir else {
         return Ok(());
     };
-    let stored = Stored {
+    let mut stored = Stored {
         version: 1,
         ..inner.stored.clone()
     };
+    // Worked out when the project opens.
+    for part in &mut stored.practice_parts {
+        part.problem = None;
+    }
     let bytes = serde_json::to_vec_pretty(&stored)
         .map_err(|e| Error::internal(format!("cannot write vision.json ({e})")))?;
     // Write beside, then swap: a crash never leaves half a file.

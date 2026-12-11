@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { PracticeWorld, TrackedList, TrackedObject } from "../../api/types";
 import type { CellBelt, CellCamera } from "../cellmap/model";
 import { toolLengthOf, usualToolLength, USUAL_TOOL_LENGTH } from "./toolLength";
-import { buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
+import { buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, modelTemplate, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
 
 const belt: CellBelt = {
   job: "Parts",
@@ -294,5 +294,21 @@ describe("a robot's tool", () => {
     }
     expect(buildEffector("none").children).toHaveLength(0);
     expect(usualToolLength("something else")).toBe(0);
+  });
+});
+
+describe("practice parts from 3D files", () => {
+  it("stand on their bottom, centred, in millimetres with Z up", () => {
+    // A glTF box 40 × 8 × 20 mm (X, Y up, Z), off its origin.
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.008, 0.02), new THREE.MeshStandardMaterial());
+    mesh.position.set(1, 2, 3);
+    const template = modelTemplate(mesh);
+    const box = new THREE.Box3().setFromObject(template, true);
+    expect(box.min.z).toBeCloseTo(0, 4);
+    expect(box.max.z).toBeCloseTo(8, 4);
+    expect(box.max.x - box.min.x).toBeCloseTo(40, 4);
+    expect(box.max.y - box.min.y).toBeCloseTo(20, 4);
+    expect((box.min.x + box.max.x) / 2).toBeCloseTo(0, 4);
+    expect(template.userData.height).toBeCloseTo(8, 4);
   });
 });

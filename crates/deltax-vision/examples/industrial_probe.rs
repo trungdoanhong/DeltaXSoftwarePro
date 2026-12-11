@@ -59,6 +59,7 @@ fn main() {
                 gain,
                 hdr: false,
                 sim_place: None,
+                sim_parts: None,
             })
             .expect("the settings are saved");
         println!("exposure {exposure_us:?} us, gain {gain:?}");

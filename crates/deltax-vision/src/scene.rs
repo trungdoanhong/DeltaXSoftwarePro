@@ -35,6 +35,8 @@ pub enum Shape {
     /// A brass disc, [`LOOK_DISC`] mm across, with a darker mark pressed into it: kinds that
     /// look alike.
     Look(Look),
+    /// A part read from a 3D file: number `n` of [`crate::model`], drawn from above.
+    Model(u32),
 }
 
 /// The marks of the look-alike practice discs.
@@ -407,6 +409,7 @@ impl Shape {
                 let left = LOOK_DISC / 2.0 - along.hypot(across);
                 (left >= 0.0).then_some(left)
             }
+            Shape::Model(n) => crate::model::get(n)?.depth(along, across),
             Shape::Bar(l, w) => rect(along, across, -l / 2.0, l / 2.0, -w / 2.0, w / 2.0),
             Shape::Bracket(long, short, arm) => {
                 let (a0, b0) = (-long / 2.0, -short / 2.0);
@@ -453,6 +456,9 @@ impl Shape {
     /// What colour the shape shows at a point (`along` its direction and `across` it, mm
     /// from its centre), drawn in `color`; `None` outside it.
     pub fn look(&self, along: f64, across: f64, color: [u8; 3]) -> Option<[u8; 3]> {
+        if let Shape::Model(n) = *self {
+            return crate::model::get(n)?.look(along, across);
+        }
         let depth = self.depth(along, across)?;
         let base = self.color_at(color, depth);
         if let Shape::Label(n) = *self {
@@ -504,6 +510,7 @@ impl Shape {
         match *self {
             Shape::Disc(d) | Shape::Clear(d) => d / 2.0,
             Shape::Look(_) => LOOK_DISC / 2.0,
+            Shape::Model(n) => crate::model::get(n).map_or(0.0, |m| m.reach()),
             Shape::Bar(l, w) | Shape::Bracket(l, w, _) | Shape::Tab(l, w, _) => {
                 (l / 2.0).hypot(w / 2.0)
             }
@@ -1341,6 +1348,16 @@ impl Scene {
     fn paint_items(&self, frame: &mut Frame, items: &[SceneItem]) {
         for item in items {
             let (c, s) = (item.angle.to_radians().cos(), item.angle.to_radians().sin());
+            if let Shape::Model(n) = item.shape {
+                // Looked up once: a part is sampled nine times a pixel.
+                let Some(model) = crate::model::get(n) else {
+                    continue;
+                };
+                self.paint(frame, item.x, item.y, model.reach(), |dx, dy| {
+                    model.look(dx * c + dy * s, -dx * s + dy * c)
+                });
+                continue;
+            }
             self.paint(frame, item.x, item.y, item.shape.reach(), |dx, dy| {
                 item.shape
                     .look(dx * c + dy * s, -dx * s + dy * c, item.color)

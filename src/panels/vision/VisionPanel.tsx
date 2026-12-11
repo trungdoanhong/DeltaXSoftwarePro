@@ -565,6 +565,8 @@ export function VisionPanel(_props: PanelProps) {
               settings={vision.state.cameraSettings.find((c) => c.camera === job.camera)}
               setSettings={(settings) => void vision.setCameraSettings(settings)}
               takeAddress={(camera) => void vision.takeAddress(camera)}
+              practiceParts={vision.state.practiceParts ?? []}
+              takeState={vision.takeState}
             />
           ) : step === "parts" && bin ? (
             <BinSection job={job} bin={bin} saveJob={saveJob} counts={counts.byPart} />

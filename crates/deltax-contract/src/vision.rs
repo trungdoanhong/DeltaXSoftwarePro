@@ -92,6 +92,73 @@ pub struct CameraSettings {
     /// practice world draws the hall from here; calibrations say what the app believes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sim_place: Option<crate::types::SimPlace>,
+    /// The practice table or belt: which of the project's practice parts it carries.
+    /// `None`: the parts built into the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sim_parts: Option<PracticeLayout>,
+}
+
+/// A practice part made from a 3D file the user uploaded: a part of their own product, for
+/// the practice table and belt. Its file is `objects/<id>.glb` in the project folder.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticePart {
+    /// Unique in the project; also the file's name.
+    pub id: String,
+    pub name: String,
+    /// Length (along its direction), width and height as read from the file, mm.
+    #[serde(default)]
+    pub size: [f64; 3],
+    #[serde(default)]
+    pub triangles: u32,
+    /// The file has a texture (else its materials' colours are drawn).
+    #[serde(default)]
+    pub textured: bool,
+    /// Why the part cannot be drawn now (its file is missing or damaged). Worked out when
+    /// the project opens; not saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+/// One practice part on a practice ground, and how many of it come in turn.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeShare {
+    /// `PracticePart::id`.
+    pub part: String,
+    /// How many of this part come in each round (1 to 20).
+    pub share: u32,
+}
+
+/// What a practice ground carries instead of the parts built into the app.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeLayout {
+    /// The parts, in the order they come.
+    pub parts: Vec<PracticeShare>,
+    /// The belt: belt run from one part to the next, mm (10 to 2000).
+    #[serde(default = "PracticeLayout::default_spacing")]
+    pub spacing_mm: f64,
+    /// Each part lies turned at random (else along the belt, or the table's X).
+    #[serde(default)]
+    pub turned: bool,
+    /// The table: how many parts lie on it (1 to 40).
+    #[serde(default = "PracticeLayout::default_count")]
+    pub count: u32,
+}
+
+impl PracticeLayout {
+    pub const SPACING_MM: std::ops::RangeInclusive<f64> = 10.0..=2000.0;
+    pub const COUNT: std::ops::RangeInclusive<u32> = 1..=40;
+    pub const SHARE: std::ops::RangeInclusive<u32> = 1..=20;
+
+    pub fn default_spacing() -> f64 {
+        75.0
+    }
+
+    pub fn default_count() -> u32 {
+        8
+    }
 }
 
 /// One pair "this pixel is this robot position".
@@ -1577,6 +1644,9 @@ pub struct VisionState {
     /// The external detectors of the open project's jobs, and those the app runs.
     #[serde(default)]
     pub external: ExternalState,
+    /// The project's practice parts made from 3D files.
+    #[serde(default)]
+    pub practice_parts: Vec<PracticePart>,
 }
 
 /// The external detectors of the open project's jobs.

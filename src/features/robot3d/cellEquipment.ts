@@ -321,6 +321,31 @@ interface Look {
   shape: "disc" | "bar";
   width: number;
   length: number;
+  /** A practice part from a 3D file: drawn as its model (see [`modelTemplate`]). */
+  model?: THREE.Object3D;
+}
+
+/**
+ * A practice part's model as the 3D view draws it: read from its GLB (metres, Y up), turned
+ * to the cell's millimetres with Z up, its outline centred on the origin and its bottom at 0.
+ * Its height is in `userData.height`.
+ */
+export function modelTemplate(gltfScene: THREE.Object3D): THREE.Group {
+  const turn = new THREE.Group();
+  turn.rotation.x = Math.PI / 2;
+  turn.scale.setScalar(1000);
+  turn.add(gltfScene);
+  const holder = new THREE.Group();
+  holder.add(turn);
+  holder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(holder, true);
+  const centre = box.getCenter(new THREE.Vector3());
+  turn.position.set(-centre.x, -centre.y, -box.min.z);
+  holder.userData.height = box.max.z - box.min.z;
+  holder.traverse((node) => {
+    node.userData.shared = true;
+  });
+  return holder;
 }
 
 /** A part claimed for the robot is the one its tool takes when it is this close (mm, XY). */
@@ -330,13 +355,25 @@ const GRIP_MM = 40;
 /** A part let go this close (mm, XY) to a place goes into it. */
 const DROP_MM = 70;
 
-/** The look of a part from its row. */
-function lookOf(o: TrackedObject, colour: string): Look {
+/** The look of a part from its row: the practice part's model when its name is one. */
+function lookOf(o: TrackedObject, colour: string, models?: ReadonlyMap<string, THREE.Object3D>): Look {
   const [w, l] = [o.width > 0 ? o.width : 24, o.length > 0 ? o.length : 24];
-  return { colour, shape: Math.abs(w - l) < 0.15 * Math.max(w, l) ? "disc" : "bar", width: Math.min(w, l), length: Math.max(w, l) };
+  const model = models?.get(o.label.trim().toLowerCase());
+  return { colour, shape: Math.abs(w - l) < 0.15 * Math.max(w, l) ? "disc" : "bar", width: Math.min(w, l), length: Math.max(w, l), model };
 }
 
-function partMesh(look: Look): THREE.Mesh {
+/** How high a part of this look stands, mm. */
+const heightOf = (look: Look): number => (look.model?.userData.height as number | undefined) ?? SIZES.part;
+
+/** A part, its middle at the height of a plain part's middle (`SIZES.part / 2` above its bottom). */
+function partMesh(look: Look): THREE.Object3D {
+  if (look.model) {
+    const group = new THREE.Group();
+    const model = look.model.clone(true);
+    model.position.z = -SIZES.part / 2;
+    group.add(model);
+    return group;
+  }
   const material = matte(new THREE.Color(look.colour), 0.55);
   const geometry =
     look.shape === "disc"
@@ -373,7 +410,9 @@ export class Riders {
   private at = 0;
   private fed = false;
   private things = new Map<string, THREE.Object3D>();
-  private held = new Map<string, { key: string; look: Look; mesh: THREE.Mesh }>();
+  private held = new Map<string, { key: string; look: Look; mesh: THREE.Object3D }>();
+  /** The project's practice parts from 3D files, by lower-case name. */
+  private models: ReadonlyMap<string, THREE.Object3D> = new Map();
   private filled = new Map<string, Look>();
   private grips = new Map<string, boolean>();
   private firstSeen = new Map<string, Xy>();
@@ -412,6 +451,15 @@ export class Riders {
 
   setColours(colourOf: (list: TrackedList, o: TrackedObject) => string) {
     this.colourOf = colourOf;
+  }
+
+  /** The project's practice parts from 3D files ([`modelTemplate`]s), by name: parts so named are drawn as their model. */
+  setModels(models: ReadonlyMap<string, THREE.Object3D>) {
+    if (models === this.models) return;
+    this.models = models;
+    // Drawn again with their models.
+    for (const thing of this.things.values()) this.drop(thing);
+    this.things.clear();
   }
 
   /** A new answer of the tracking, got at `at` (ms, performance clock), with the practice world's. */
@@ -457,7 +505,7 @@ export class Riders {
       this.grips.set(robot, tool.on);
       if (played && tool.on && !this.held.has(robot)) this.gripTruly(robot, played, dt);
       const held = this.held.get(robot);
-      if (held) held.mesh.position.set(tool.x, tool.y, tool.z - SIZES.part / 2);
+      if (held) held.mesh.position.set(tool.x, tool.y, tool.z - heightOf(held.look) + SIZES.part / 2);
     }
     for (const robot of [...this.held.keys()]) if (!tools.has(robot)) this.dropHeld(robot);
     const heldKeys = new Set([...this.held.values()].map((h) => h.key));
@@ -475,7 +523,7 @@ export class Riders {
           continue;
         }
         if (!thing) {
-          thing = list.camera ? partMesh(lookOf(o, this.colourOf(list, o))) : cartonMesh(o);
+          thing = list.camera ? partMesh(lookOf(o, this.colourOf(list, o), this.models)) : cartonMesh(o);
           thing.userData = { cell: list.camera ? "part" : "carton", key };
           this.things.set(key, thing);
           this.group.add(thing);
@@ -517,7 +565,7 @@ export class Riders {
       for (const o of list.objects) {
         if (o.state === "PICKED" || (anyClaim && !mine(o))) continue;
         const d = Math.hypot(o.x + list.velocity[0] * dt - tool.x, o.y + list.velocity[1] * dt - tool.y);
-        if (d < (anyClaim ? CLAIMED_MM : GRIP_MM) && (!best || d < best.d)) best = { key: `${list.list}:${o.uid}`, look: lookOf(o, this.colourOf(list, o)), d };
+        if (d < (anyClaim ? CLAIMED_MM : GRIP_MM) && (!best || d < best.d)) best = { key: `${list.list}:${o.uid}`, look: lookOf(o, this.colourOf(list, o), this.models), d };
       }
     }
     if (!best) return;
@@ -582,7 +630,9 @@ export class Riders {
         }
       }
     }
-    const look = best?.look ?? { colour, shape: "disc" as const, width: 24, length: 24 };
+    // The world says which part it is: its model when it is a practice part from a 3D file.
+    const model = this.models.get(part.part.trim().toLowerCase());
+    const look = { ...(best?.look ?? { colour, shape: "disc" as const, width: 24, length: 24 }), model };
     const mesh = partMesh(look);
     mesh.userData = { cell: "held", robot };
     this.group.add(mesh);
@@ -608,9 +658,7 @@ export class Riders {
   private dropHeld(robot: string) {
     const held = this.held.get(robot);
     if (!held) return;
-    this.group.remove(held.mesh);
-    held.mesh.geometry.dispose();
-    (held.mesh.material as THREE.Material).dispose();
+    this.drop(held.mesh);
     this.held.delete(robot);
   }
 
@@ -619,13 +667,14 @@ export class Riders {
     const look = this.filled.get(key) ?? (picked ? { colour: "#8a8f99", shape: "disc" as const, width: 24, length: 24 } : null);
     const inside = carton.children.find((c) => c.userData.cell === "content");
     if (!look) return;
-    if (inside && inside.userData.colour === look.colour) return;
+    const model = look.model?.uuid ?? null;
+    if (inside && inside.userData.colour === look.colour && inside.userData.model === model) return;
     if (inside) {
       carton.remove(inside);
       this.drop(inside);
     }
     const part = partMesh(look);
-    part.userData = { cell: "content", colour: look.colour };
+    part.userData = { cell: "content", colour: look.colour, model };
     part.position.z = 3 + SIZES.part / 2;
     carton.add(part);
   }
@@ -697,6 +746,8 @@ export class Riders {
   private drop(thing: THREE.Object3D) {
     thing.parent?.remove(thing);
     thing.traverse((node) => {
+      // A practice part's model shares its geometry and textures with its template.
+      if (node.userData.shared) return;
       const mesh = node as THREE.Mesh;
       mesh.geometry?.dispose();
       const material = mesh.material as THREE.Material | THREE.Material[] | undefined;

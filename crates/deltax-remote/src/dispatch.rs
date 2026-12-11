@@ -81,6 +81,8 @@ const READ: &[&str] = &[
     "tracked_objects",
     "cell_layout",
     "practice_world",
+    "vision_practice_part_file",
+    "vision_practice_part_top",
 ];
 
 /// `device_action` is here for **Home** on the operator screen; the server lets an operator
@@ -246,6 +248,10 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "vision_practice_board",
     "vision_find_cameras",
     "vision_set_camera_settings",
+    "vision_add_practice_part",
+    "vision_remove_practice_part",
+    "vision_practice_part_file",
+    "vision_practice_part_top",
     "vision_camera_take_address",
     "vision_step_folder",
     "vision_detectors",
@@ -982,6 +988,35 @@ pub(crate) async fn dispatch(
                 })
                 .await
             };
+            reply(done)
+        }
+        "vision_add_practice_part" => {
+            let name: String = arg(&mut raw, "name")?;
+            let glb_base64: String = arg(&mut raw, "glbBase64")?;
+            let done: Result<VisionState> = {
+                blocking(engine, move |e| {
+                    e.vision_add_practice_part(&name, &glb_base64, ORIGIN)
+                })
+                .await
+            };
+            reply(done)
+        }
+        "vision_remove_practice_part" => {
+            let id: String = arg(&mut raw, "id")?;
+            let done: Result<VisionState> =
+                { blocking(engine, move |e| e.vision_remove_practice_part(&id, ORIGIN)).await };
+            reply(done)
+        }
+        "vision_practice_part_file" => {
+            let id: String = arg(&mut raw, "id")?;
+            let done: Result<String> =
+                { blocking(engine, move |e| e.vision_practice_part_file(&id)).await };
+            reply(done)
+        }
+        "vision_practice_part_top" => {
+            let id: String = arg(&mut raw, "id")?;
+            let done: Result<String> =
+                { blocking(engine, move |e| e.vision_practice_part_top(&id)).await };
             reply(done)
         }
         "vision_camera_take_address" => {

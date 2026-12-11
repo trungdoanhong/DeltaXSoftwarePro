@@ -341,6 +341,14 @@ export interface Api {
   visionFindCameras(): Promise<VisionState>;
   /** Exposure and gain of an industrial camera, set with its next picture. */
   visionSetCameraSettings(settings: CameraSettings): Promise<VisionState>;
+  /** Add a practice part from a 3D file: a GLB in base64 (the window turns other formats into one). */
+  visionAddPracticePart(name: string, glbBase64: string): Promise<VisionState>;
+  /** Remove a practice part, from the project and from the practice table and belt. */
+  visionRemovePracticePart(id: string): Promise<VisionState>;
+  /** The GLB file of a practice part, in base64. */
+  visionPracticePartFile(id: string): Promise<string>;
+  /** A practice part as the practice cameras see it from above: a PNG data address. */
+  visionPracticePartTop(id: string): Promise<string>;
   /** Give a GigE camera outside the computer's network an address in it (until switched off). */
   visionCameraTakeAddress(camera: string): Promise<VisionState>;
   /** Move a folder camera `by` pictures on (back when negative), round from the last to the first. */
@@ -587,6 +595,10 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   practiceWorldReset: () => invoke("practice_world_reset"),
   visionFindCameras: () => invoke("vision_find_cameras"),
   visionSetCameraSettings: (settings) => invoke("vision_set_camera_settings", { settings }),
+  visionAddPracticePart: (name, glbBase64) => invoke("vision_add_practice_part", { name, glbBase64 }),
+  visionRemovePracticePart: (id) => invoke("vision_remove_practice_part", { id }),
+  visionPracticePartFile: (id) => invoke("vision_practice_part_file", { id }),
+  visionPracticePartTop: (id) => invoke("vision_practice_part_top", { id }),
   visionCameraTakeAddress: (camera) => invoke("vision_camera_take_address", { camera }),
   visionStepFolder: (camera, by) => invoke("vision_step_folder", { camera, by }),
 

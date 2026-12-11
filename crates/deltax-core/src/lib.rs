@@ -2228,6 +2228,49 @@ impl Engine {
         Ok(self.vision.state())
     }
 
+    /// Add a practice part made from a 3D file: a GLB, given in base64 (stage 33). The
+    /// window turns other formats into a GLB first.
+    pub fn vision_add_practice_part(
+        &self,
+        name: &str,
+        glb_base64: &str,
+        origin: CommandOrigin,
+    ) -> Result<VisionState> {
+        self.ensure_control_allowed(&origin)?;
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(glb_base64.trim())
+            .map_err(|_| Error::invalid("The part's file did not arrive whole: try again."))?;
+        self.vision.add_practice_part(name, &bytes)
+    }
+
+    /// Remove a practice part, from the project and from the practice table and belt.
+    pub fn vision_remove_practice_part(
+        &self,
+        id: &str,
+        origin: CommandOrigin,
+    ) -> Result<VisionState> {
+        self.ensure_control_allowed(&origin)?;
+        self.vision.remove_practice_part(id)
+    }
+
+    /// The GLB file of a practice part, in base64 (for the 3D view).
+    pub fn vision_practice_part_file(&self, id: &str) -> Result<String> {
+        use base64::Engine as _;
+        let bytes = self.vision.practice_part_file(id)?;
+        Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    }
+
+    /// A practice part as the practice cameras see it from above: a PNG data address.
+    pub fn vision_practice_part_top(&self, id: &str) -> Result<String> {
+        use base64::Engine as _;
+        let png = self.vision.practice_part_top(id)?;
+        Ok(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ))
+    }
+
     /// Lay the look-alike practice discs out anew: a new picture to try the kinds on.
     pub fn vision_practice_layout(&self, origin: CommandOrigin) -> Result<u64> {
         self.ensure_control_allowed(&origin)?;

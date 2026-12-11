@@ -15,7 +15,7 @@
 //! [`World::release`] when a tool switches, the vision service draws [`World::items_on`].
 
 use crate::belt;
-use crate::scene::{Scene, SceneItem};
+use crate::scene::{Scene, SceneItem, Shape};
 use deltax_contract::SimPlace;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -108,6 +108,8 @@ pub struct World {
     placed: Vec<Placed>,
     events: VecDeque<WorldEvent>,
     counts: WorldCounts,
+    /// What the belt carries.
+    recipe: std::sync::Arc<belt::Recipe>,
 }
 
 impl World {
@@ -118,7 +120,29 @@ impl World {
     /// Lay the practice parts out again: every part back on its ground, nothing held, the
     /// counts at zero.
     pub fn reset(&mut self) {
-        *self = Self::default();
+        let recipe = self.recipe.clone();
+        *self = Self {
+            recipe,
+            ..Self::default()
+        };
+    }
+
+    /// The belt carries other parts from now on: laid out anew.
+    pub fn set_recipe(&mut self, recipe: std::sync::Arc<belt::Recipe>) {
+        *self = Self {
+            recipe,
+            ..Self::default()
+        };
+    }
+
+    /// What the belt carries.
+    pub fn recipe(&self) -> &belt::Recipe {
+        &self.recipe
+    }
+
+    /// What the belt carries, to keep.
+    pub fn recipe_arc(&self) -> std::sync::Arc<belt::Recipe> {
+        self.recipe.clone()
     }
 
     pub fn counts(&self) -> WorldCounts {
@@ -164,22 +188,29 @@ impl World {
             return WorldEventKind::Taken;
         }
         let parts = self.parts_in_hall(table, grounds);
-        let mut under: Option<(Source, SceneItem, f64)> = None;
+        // The part under the tool, how far the tool is from its middle and how high its top
+        // is there.
+        let mut under: Option<(Source, SceneItem, f64, f64)> = None;
         let mut nearest: Option<f64> = None;
         for (source, item) in parts {
             let (dx, dy) = (tool[0] - item.x, tool[1] - item.y);
             let off = dx.hypot(dy);
             nearest = Some(nearest.map_or(off, |n: f64| n.min(off)));
             let (s, c) = item.angle.to_radians().sin_cos();
-            let inside = item
-                .shape
-                .depth(dx * c + dy * s, -dx * s + dy * c)
-                .is_some();
-            if inside && under.as_ref().is_none_or(|(_, _, best)| off < *best) {
-                under = Some((source, item, off));
+            let (along, across) = (dx * c + dy * s, -dx * s + dy * c);
+            let inside = item.shape.depth(along, across).is_some();
+            if inside && under.as_ref().is_none_or(|(_, _, best, _)| off < *best) {
+                let top = match item.shape {
+                    Shape::Model(n) => crate::model::get(n)
+                        .and_then(|m| m.height_at(along, across))
+                        .unwrap_or(PART_HEIGHT),
+                    _ => PART_HEIGHT,
+                };
+                under = Some((source, item, off, top));
             }
         }
-        let high = surface_z.is_some_and(|z| tool[2] > z + PART_HEIGHT + REACH_ABOVE);
+        let top = under.as_ref().map_or(PART_HEIGHT, |u| u.3);
+        let high = surface_z.is_some_and(|z| tool[2] > z + top + REACH_ABOVE);
         let event = |kind, part: Option<&SceneItem>, off: Option<f64>, too_high| WorldEvent {
             robot: robot.to_string(),
             kind,
@@ -191,7 +222,7 @@ impl World {
             too_high,
         };
         match under {
-            Some((source, item, off)) if !high => {
+            Some((source, item, off, _)) if !high => {
                 match source {
                     Source::Table(i) => {
                         self.table_taken.insert(i);
@@ -208,7 +239,7 @@ impl World {
                 self.push(event(WorldEventKind::Taken, Some(&item), Some(off), false));
                 WorldEventKind::Taken
             }
-            Some((_, item, _)) => {
+            Some((_, item, _, _)) => {
                 self.counts.missed += 1;
                 self.push(event(WorldEventKind::Missed, Some(&item), None, true));
                 WorldEventKind::Missed
@@ -278,7 +309,7 @@ impl World {
         };
         let mut items: Vec<SceneItem> = if belt_camera {
             let run = grounds.belt.map_or(0.0, |(_, run)| run);
-            belt::parts_after(run)
+            belt::parts_after(&self.recipe, run)
                 .into_iter()
                 .filter(|p| !self.belt_taken.contains(&p.index))
                 .map(|p| p.item)
@@ -325,7 +356,7 @@ impl World {
         }
         if let Some((place, run)) = grounds.belt {
             // The whole belt, not only what the camera sees: the robots stand downstream.
-            for part in belt::parts_along(run, belt::HALL_LENGTH) {
+            for part in belt::parts_along(&self.recipe, run, belt::HALL_LENGTH) {
                 if !self.belt_taken.contains(&part.index) {
                     parts.push((Source::Belt(part.index), to_hall(&place, &part.item)));
                 }
@@ -550,7 +581,7 @@ mod tests {
             table: None,
             belt: Some((place, run)),
         };
-        let far = belt::parts_along(run, belt::HALL_LENGTH)
+        let far = belt::parts_along(&belt::Recipe::default(), run, belt::HALL_LENGTH)
             .into_iter()
             .map(|p| place.to_hall([p.item.x, p.item.y]))
             .find(|[x, _]| (900.0..1100.0).contains(x))

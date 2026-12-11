@@ -32,6 +32,7 @@ pub mod inspect;
 pub mod kinds;
 pub mod launch;
 pub mod light;
+pub mod model;
 pub mod ocr;
 pub mod print;
 pub mod scene;

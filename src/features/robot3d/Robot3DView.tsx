@@ -17,6 +17,7 @@ import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
 import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent } from "./cellScene";
 import { buildCabinet, buildCameraBody, buildConveyor, dropOf, Riders, roomOf, SIZES } from "./cellEquipment";
+import { usePracticeModels } from "./practiceModels";
 import { DragController, type DragTarget } from "./drag";
 import { modelUrl } from "./models";
 import { platformAt, pose, readRig, type Vec3 } from "./rig";
@@ -534,6 +535,13 @@ export default function Robot3DView(props: Robot3DProps) {
 
   // ── what rides the belts: each answer of the tracking ──
   const tracked = props.tracked ?? null;
+  const models = usePracticeModels(tracked !== null);
+  useEffect(() => {
+    const s = stage.current;
+    if (!s) return;
+    s.riders.setModels(models);
+    s.wake();
+  }, [models, status]);
   useEffect(() => {
     const s = stage.current;
     if (!s || !tracked) return;

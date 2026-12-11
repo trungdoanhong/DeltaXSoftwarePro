@@ -46,6 +46,8 @@ export interface Vision {
   takeAddress: (camera: string) => Promise<void>;
   /** Show the picture of a folder camera `by` places on (back when negative). */
   stepFolder: (camera: string, by: number) => Promise<void>;
+  /** Take over a state the core answered with elsewhere (practice parts added or removed). */
+  takeState: (state: VisionState) => void;
 }
 
 export function useVision(): Vision {
@@ -237,11 +239,17 @@ export function useVision(): Vision {
     }
   }, []);
 
+  const takeState = useCallback((next: VisionState) => {
+    setState(next);
+    setRevision((n) => n + 1);
+  }, []);
+
   return {
     state,
     error,
     revision,
     reload,
+    takeState,
     saveJob,
     learnCheck,
     addKindExample,
