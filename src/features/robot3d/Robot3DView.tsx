@@ -14,6 +14,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { formatPlain } from "../../components/format";
+import { Glide } from "./glide";
 import { useT } from "../../i18n";
 import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent } from "./cellScene";
 import { buildCabinet, buildCameraBody, buildConveyor, dropOf, Riders, roomOf, SIZES } from "./cellEquipment";
@@ -170,6 +171,8 @@ export default function Robot3DView(props: Robot3DProps) {
       rig: null,
       arm: null,
       joints: null,
+      armGlide: new Glide(90),
+      platformGlide: new Glide(400),
       neighbours: new Map(),
       shown: null,
       target: null,
@@ -246,8 +249,8 @@ export default function Robot3DView(props: Robot3DProps) {
       return true;
     };
 
-    /** A six-joint arm: its joints eased towards the robot's, the tool turned with the flange. */
-    const poseArmNow = (dt: number): boolean => {
+    /** A six-joint arm: its joints glided towards the robot's, the tool turned with the flange. */
+    const poseArmNow = (clock: number): boolean => {
       const arm = s.arm;
       const robot = s.robot;
       if (!arm || !robot) return false;
@@ -255,11 +258,8 @@ export default function Robot3DView(props: Robot3DProps) {
       // Without the robot's angles the arm stays as it was last drawn, at first at home (all 0°).
       const target =
         wanted && wanted.length === 6 && wanted.every(Number.isFinite) ? [...wanted] : (s.joints ?? arm.joints.map(() => 0));
-      if (!s.joints || target.some((v, i) => Math.abs(v - s.joints![i]) > 90)) s.joints = [...target];
-      const k = 1 - Math.exp(-dt / 0.06);
-      const next = s.joints.map((v, i) => v + (target[i] - v) * k);
-      const rest = Math.max(...next.map((v, i) => Math.abs(v - target[i])));
-      s.joints = rest < 0.01 ? target : next;
+      const moving = s.armGlide.step(target, clock);
+      s.joints = s.armGlide.shown!;
       const posed = poseArm(arm, s.joints);
       for (const [name, m] of posed.nodes) {
         const node = robot.getObjectByName(name);
@@ -272,7 +272,7 @@ export default function Robot3DView(props: Robot3DProps) {
       const reported = p != null && p.w != null && p.u != null && p.v != null;
       const turn: Vec3 = reported ? [p.w!, p.u!, p.v!] : [-90, 0, 0];
       const length = toolLengthOf(latest.current.props.effector, latest.current.props.toolLength);
-      const frameAt = toolFrame(rest < 0.01 && reported ? [p.x, p.y, p.z] : posed.tool, turn);
+      const frameAt = toolFrame(!moving && reported ? [p.x, p.y, p.z] : posed.tool, turn);
       const tip = apply(frameAt, [0, 0, -length]);
       tool.matrix.fromArray(multiply(translation([tip[0] - frameAt[12], tip[1] - frameAt[13], tip[2] - frameAt[14]]), frameAt));
       tool.matrixWorldNeedsUpdate = true;
@@ -282,7 +282,7 @@ export default function Robot3DView(props: Robot3DProps) {
         latest.current.outside = false;
         latest.current.setOutside(false);
       }
-      return rest >= 0.01;
+      return moving;
     };
 
     function tick(now: number) {
@@ -293,14 +293,11 @@ export default function Robot3DView(props: Robot3DProps) {
       const { pos: p, geometry: g } = latest.current;
       const zOffset = g?.zOffset ?? 0;
       s.target = s.arm ? null : p ? platformAt(p, zOffset) : (s.rig?.platform0 ?? null);
-      if (s.arm && poseArmNow(dt)) busy = true;
+      const clock = now / 1000;
+      if (s.arm && poseArmNow(clock)) busy = true;
       if (s.target) {
-        if (!s.shown || Math.hypot(...s.target.map((v, i) => v - s.shown![i])) > 400) s.shown = [...s.target];
-        const k = 1 - Math.exp(-dt / 0.06);
-        const next = s.shown.map((v, i) => v + (s.target![i] - v) * k) as Vec3;
-        const rest = Math.hypot(...next.map((v, i) => v - s.target![i]));
-        s.shown = rest < 0.01 ? [...s.target] : next;
-        if (rest >= 0.01) busy = true;
+        if (s.platformGlide.step(s.target, clock)) busy = true;
+        s.shown = s.platformGlide.shown as Vec3;
         const reached = applyPose(s.shown);
         if (reached === latest.current.outside) {
           latest.current.outside = !reached;
@@ -360,6 +357,7 @@ export default function Robot3DView(props: Robot3DProps) {
           s.robot = robot;
           s.arm = arm;
           s.joints = null;
+          s.armGlide.reset();
           scene.add(robot);
           setStatus("ready");
           frame();
@@ -378,6 +376,7 @@ export default function Robot3DView(props: Robot3DProps) {
         s.robot = robot;
         s.rig = rig;
         s.shown = null;
+        s.platformGlide.reset();
         scene.add(robot);
         setStatus("ready");
         frame();

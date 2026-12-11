@@ -10,6 +10,7 @@ import { buildStand, dropOf, Riders, runConveyor, SIZES, standsApart, type CellT
 import { visibleLabels, type LabelBox } from "./declutter";
 import type { DragController, DragTarget } from "./drag";
 import type { ArmRig } from "./armRig";
+import type { Glide } from "./glide";
 import { platformAt, pose, type DeltaRig, type Vec3 } from "./rig";
 import { disposeTree, fitTool, hangOf } from "./robotModel";
 import { toolLengthOf } from "./toolLength";
@@ -57,6 +58,9 @@ export interface Stage {
   /** A six-joint arm's rig (in place of `rig`), and the joint angles shown now. */
   arm: ArmRig | null;
   joints: number[] | null;
+  /** How the arm's joints and the platform are drawn between two reports of the robot. */
+  armGlide: Glide;
+  platformGlide: Glide;
   /** The other robots of the cell, by id. */
   neighbours: Map<string, Neighbour>;
   /** Platform position shown now, eased towards `target`. */
