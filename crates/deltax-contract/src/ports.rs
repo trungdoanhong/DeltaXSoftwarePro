@@ -40,6 +40,17 @@ pub struct OpenLink {
     pub rx: mpsc::Receiver<LinkEvent>,
     /// For logs: `COM5 @115200`, `192.168.0.100:8844`, `simulator delta-x-3`.
     pub description: String,
+    /// A simulated device's own state, read without asking it anything (where its tool
+    /// truly is, whether its vacuum is on): the practice world plays physics with it.
+    /// `None` for every real link.
+    pub simulated: Option<Arc<dyn SimulatedDevice>>,
+}
+
+/// The inside of a simulated device, read by the app's practice world.
+pub trait SimulatedDevice: Send + Sync {
+    /// Its state now as JSON: `position` (`x`, `y`, `z` …), `outputs` …, as the simulator
+    /// reports it.
+    fn snapshot(&self) -> serde_json::Value;
 }
 
 /// Opens links. Implemented by `deltax-link` (serial, TCP) and wrapped by the engine to add
@@ -136,6 +147,7 @@ pub fn memory_link(description: impl Into<String>) -> (OpenLink, MemoryPeer) {
             tx: Arc::new(sink),
             rx,
             description: description.into(),
+            simulated: None,
         },
         MemoryPeer {
             from_host,

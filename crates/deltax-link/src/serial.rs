@@ -231,6 +231,7 @@ pub(crate) async fn open(port: &str, baud: u32) -> Result<OpenLink> {
         tx: Arc::new(SerialSink { shared, released }),
         rx,
         description: format!("{name} @{baud}"),
+        simulated: None,
     })
 }
 

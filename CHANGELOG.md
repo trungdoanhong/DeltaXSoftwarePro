@@ -37,6 +37,15 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   one, with its X and Y beside it; it is saved when you let go. A point the robot cannot
   reach is not moved. Add a box puts a new keep-out box in the middle of the table.
 
+- **Practice that tells the truth.** A simulated robot's suction takes a practice part only
+  where its tool truly is: the part is then gone from the practice camera's picture, a part
+  let go on the practice belt rides on, and a tool that comes down beside every part, or too
+  high above one, takes nothing. Where each simulated robot truly stands (Control →
+  Obstacles and tool) and where each practice camera hangs (Vision, step Image) can be set,
+  so a calibration that is off shows as misses, as on a real cell. The variables
+  `Practice.Taken`, `Practice.Missed` and `Practice.PutDown` count them, and in 3D a miss
+  leaves a red ring where the tool came down.
+
 ### Changed
 
 - **The cell is laid out in one place.** Where the other robots stand, what each camera sees

@@ -193,6 +193,7 @@ pub(crate) async fn open(host: &str, port: u16) -> Result<OpenLink> {
         tx: Arc::new(TcpSink { shared, released }),
         rx,
         description: target,
+        simulated: None,
     })
 }
 

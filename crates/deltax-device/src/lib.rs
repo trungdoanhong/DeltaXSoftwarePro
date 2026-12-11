@@ -88,6 +88,14 @@ impl DeviceManager {
 
     /// Where encoder `id` was at device-clock moment `at` (its own unit, usually mm), from
     /// its recent reports. `None` when it has not reported near that moment.
+    /// The state of simulated device `id` as its simulator holds it (where its tool truly is,
+    /// its outputs), read without a command; `None` for a real device or one not connected.
+    pub fn simulated_snapshot(&self, id: &str) -> Option<serde_json::Value> {
+        let dev = self.shared.find(id).ok()?;
+        let probe = dev.core.lock().live.as_ref()?.simulated.clone()?;
+        Some(probe.snapshot())
+    }
+
     pub fn encoder_at(&self, id: &str, at: f64) -> Option<f64> {
         let dev = self.shared.find(id).ok()?;
         let core = dev.core.lock();

@@ -676,6 +676,7 @@ impl LinkOpener for FakeLinks {
             }),
             rx: link.rx,
             description: link.description,
+            simulated: link.simulated,
         })
     }
 }

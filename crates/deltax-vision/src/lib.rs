@@ -38,6 +38,7 @@ pub mod scene;
 mod service;
 pub mod shape;
 pub mod teach;
+pub mod world;
 
 pub use frame::Frame;
 pub use scene::Scene;

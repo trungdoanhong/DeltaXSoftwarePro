@@ -4,7 +4,7 @@
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import type { DeviceInfo, KeepOut, RobotState } from "../../api/types";
+import type { DeviceInfo, KeepOut, RobotState, SimPlace } from "../../api/types";
 import { NumberField } from "../../components/NumberField";
 import { formatPlain } from "../../components/format";
 import { usualToolLength } from "../../features/robot3d/toolLength";
@@ -15,13 +15,24 @@ const MAX_BOXES = 20;
 type Coord = "xMin" | "xMax" | "yMin" | "yMax" | "topZ";
 /** A box being typed: a number may still be missing. */
 type BoxDraft = { name: string } & Record<Coord, number | null>;
-type Draft = { tableZ: number | null; toolLength: number | null; keepOut: BoxDraft[] };
+type PlaceDraft = { x: number | null; y: number | null; turn: number | null };
+type Draft = { tableZ: number | null; toolLength: number | null; keepOut: BoxDraft[]; simPlace: PlaceDraft };
 
-const fromDevice = (device: DeviceInfo): Draft => ({
-  tableZ: device.config.options.tableZ ?? null,
-  toolLength: device.config.options.toolLength ?? null,
-  keepOut: (device.config.options.keepOut ?? []).map((b) => ({ ...b })),
-});
+const fromDevice = (device: DeviceInfo): Draft => {
+  const place = device.config.options.simPlace;
+  return {
+    tableZ: device.config.options.tableZ ?? null,
+    toolLength: device.config.options.toolLength ?? null,
+    keepOut: (device.config.options.keepOut ?? []).map((b) => ({ ...b })),
+    simPlace: { x: place?.x ?? null, y: place?.y ?? null, turn: place?.turn ?? null },
+  };
+};
+
+/** Where the simulator stands as the core takes it: empty fields are 0, all empty is none. */
+function placeOf(draft: PlaceDraft): SimPlace | null {
+  if (draft.x == null && draft.y == null && draft.turn == null) return null;
+  return { x: draft.x ?? 0, y: draft.y ?? 0, turn: draft.turn ?? 0 };
+}
 
 /** The boxes as the core takes them, or null while one is not filled in or cannot be. */
 function boxesOf(draft: Draft): KeepOut[] | null {
@@ -48,13 +59,15 @@ export function CellSection({ device, robot }: { device: DeviceInfo; robot: Robo
   const problem = boxes == null ? t("control.cell.incomplete") : null;
   const z = robot.position?.z ?? null;
   const effector = device.config.options.endEffector ?? "none";
+  const simulated = device.config.link.type === "simulated";
 
   const save = async () => {
     if (!boxes) return;
     setSaving(true);
     try {
       const toolLength = draft.toolLength != null && draft.toolLength > 0 ? draft.toolLength : null;
-      const options = { ...device.config.options, tableZ: draft.tableZ, toolLength, keepOut: boxes };
+      const simPlace = simulated ? placeOf(draft.simPlace) : (device.config.options.simPlace ?? null);
+      const options = { ...device.config.options, tableZ: draft.tableZ, toolLength, keepOut: boxes, simPlace };
       await api.updateDevice({ ...device.config, options });
     } catch (e) {
       ui.toastError(e);
@@ -126,6 +139,31 @@ export function CellSection({ device, robot }: { device: DeviceInfo; robot: Robo
             />
           </div>
         </div>
+      ) : null}
+
+      {simulated ? (
+        <fieldset className="ctl-cell-box" title={t("control.cell.hallHint")}>
+          <p className="ctl-foot-note">{t("control.cell.hall")}</p>
+          <div className="ctl-grid">
+            {(["x", "y", "turn"] as const).map((key) => (
+              <div className="ctl-field" key={key}>
+                <label className="label" htmlFor={`cell-hall-${key}`}>
+                  {t(`control.cell.hall.${key}`)}
+                </label>
+                <NumberField
+                  id={`cell-hall-${key}`}
+                  label={t(`control.cell.hall.${key}`)}
+                  value={draft.simPlace[key]}
+                  onChange={(value) => setDraft((d) => ({ ...d, simPlace: { ...d.simPlace, [key]: value } }))}
+                  min={key === "turn" ? -360 : -100000}
+                  max={key === "turn" ? 360 : 100000}
+                  unit={key === "turn" ? "°" : "mm"}
+                  placeholder="0"
+                />
+              </div>
+            ))}
+          </div>
+        </fieldset>
       ) : null}
 
       {draft.keepOut.map((b, index) => (

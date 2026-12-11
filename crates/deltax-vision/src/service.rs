@@ -316,6 +316,11 @@ pub struct VisionService {
     /// Only cameras the app draws or reads from a file, no external detector: the service of
     /// a dry run, which must not take a real camera from the app or start a program.
     practice_only: std::sync::atomic::AtomicBool,
+    /// Where the practice parts truly are and what the simulated robots did to them.
+    world: Mutex<crate::world::World>,
+    /// The simulated robots' tools, hall X, Y, while the engine plays the practice world;
+    /// `None`: it does not, and the practice cameras draw the tool they are given.
+    world_tools: Mutex<Option<Vec<[f64; 2]>>>,
     #[cfg(feature = "camera")]
     cameras: crate::camera::Cameras,
     #[cfg(feature = "industrial")]
@@ -358,6 +363,8 @@ impl VisionService {
             plugin_finders: Mutex::new(HashMap::new()),
             plugin_reach: Mutex::new(None),
             practice_only: std::sync::atomic::AtomicBool::new(false),
+            world: Mutex::new(crate::world::World::new()),
+            world_tools: Mutex::new(None),
             #[cfg(feature = "camera")]
             cameras: crate::camera::Cameras::default(),
             #[cfg(feature = "industrial")]
@@ -515,6 +522,146 @@ impl VisionService {
         self.practice_board.load(Ordering::Relaxed)
     }
 
+    // ── the practice world ──
+
+    /// The practice grounds in the hall at `at`: the table and the belt where their cameras
+    /// hang, each only when a job looks with that camera.
+    pub fn practice_grounds(&self, at: tokio::time::Instant) -> crate::world::Grounds {
+        let (table, belt) = {
+            let inner = self.inner.lock();
+            let used = |camera: &str| {
+                inner
+                    .stored
+                    .jobs
+                    .iter()
+                    .any(|j| j.camera.as_deref() == Some(camera))
+            };
+            let place = |camera: &str| {
+                inner
+                    .stored
+                    .camera_settings
+                    .iter()
+                    .find(|s| s.camera == camera)
+                    .and_then(|s| s.sim_place)
+                    .unwrap_or_default()
+            };
+            (
+                used(SIM_CAMERA).then(|| place(SIM_CAMERA)),
+                used(SIM_BELT_CAMERA).then(|| place(SIM_BELT_CAMERA)),
+            )
+        };
+        crate::world::Grounds {
+            table,
+            belt: belt.map(|place| (place, self.belt_run(at))),
+        }
+    }
+
+    /// The engine plays the practice world with these tools (hall X, Y of every simulated
+    /// robot), or stops with `None`: the practice cameras then draw the tool they are given.
+    pub fn set_practice_tools(&self, tools: Option<Vec<[f64; 2]>>) {
+        *self.world_tools.lock() = tools;
+    }
+
+    /// The tool of simulated robot `robot` switched on at hall X, Y and its own Z: it takes
+    /// the practice part under it, if any. `None` when no practice ground is in the hall.
+    pub fn practice_grab(
+        &self,
+        robot: &str,
+        tool: [f64; 3],
+        surface_z: Option<f64>,
+    ) -> Option<crate::world::WorldEventKind> {
+        let grounds = self.practice_grounds(tokio::time::Instant::now());
+        if grounds == crate::world::Grounds::default() {
+            return None;
+        }
+        Some(self.world.lock().grab(
+            robot,
+            tool,
+            surface_z,
+            &self.scene.items,
+            &grounds,
+            now_ms(),
+        ))
+    }
+
+    /// The tool of simulated robot `robot` switched off at hall X, Y: what it held lies there.
+    pub fn practice_release(&self, robot: &str, tool: [f64; 2], turned: f64) {
+        let grounds = self.practice_grounds(tokio::time::Instant::now());
+        self.world
+            .lock()
+            .release(robot, tool, turned, &grounds, now_ms());
+    }
+
+    /// What the practice world counted, its latest tool switches and what each robot holds.
+    pub fn practice_world(
+        &self,
+    ) -> (
+        crate::world::WorldCounts,
+        Vec<crate::world::WorldEvent>,
+        Vec<(String, crate::scene::SceneItem)>,
+    ) {
+        let world = self.world.lock();
+        (world.counts(), world.events(), world.holding())
+    }
+
+    /// Whether a practice table or belt is in the hall (a vision job uses its camera).
+    pub fn practice_hall_open(&self) -> bool {
+        self.practice_grounds(tokio::time::Instant::now()) != crate::world::Grounds::default()
+    }
+
+    /// Lay the practice parts out again and count from zero.
+    pub fn reset_practice_world(&self) {
+        self.world.lock().reset();
+    }
+
+    /// The practice table or belt as the world has it now, with every simulated tool; `None`
+    /// while the engine does not play the world.
+    fn world_picture(&self, camera: &str, at: tokio::time::Instant) -> Option<Frame> {
+        let tools = self.world_tools.lock().clone()?;
+        let grounds = self.practice_grounds(at);
+        let belt_camera = camera == SIM_BELT_CAMERA;
+        let ground = if belt_camera {
+            grounds.belt.map(|(p, _)| p)
+        } else {
+            grounds.table
+        };
+        let (place, items) = match ground {
+            Some(place) => (
+                place,
+                self.world
+                    .lock()
+                    .items_on(belt_camera, &self.scene.items, &grounds),
+            ),
+            // No job looks with this camera yet: its parts as they are laid out.
+            None => {
+                let place = self
+                    .settings_of(camera)
+                    .and_then(|s| s.sim_place)
+                    .unwrap_or_default();
+                let items = if belt_camera {
+                    belt::parts_after(self.belt_run(at))
+                        .into_iter()
+                        .map(|p| p.item)
+                        .collect()
+                } else {
+                    self.scene.items.clone()
+                };
+                (place, items)
+            }
+        };
+        let mut frame = if belt_camera {
+            belt::render_items(&self.scene, &items, None)
+        } else {
+            self.scene.render_items(&items, None)
+        };
+        let seen: Vec<[f64; 2]> = tools.iter().map(|&t| place.from_hall(t)).collect();
+        self.scene.paint_tools(&mut frame, &seen);
+        if belt_camera {
+            return self.practice_hdr(camera, frame).ok();
+        }
+        Some(frame)
+    }
+
     /// How far the practice belt has run at `at`, mm.
     fn belt_run(&self, at: tokio::time::Instant) -> f64 {
         let drive = self.belt_drive.lock().clone();
@@ -554,6 +701,8 @@ impl VisionService {
         }
         drop(inner);
         self.last.lock().clear();
+        // Another project's hall: its practice parts laid out afresh.
+        self.world.lock().reset();
         self.launch_detectors();
     }
 
@@ -1041,6 +1190,18 @@ impl VisionService {
                 return Err(Error::invalid("The gain must be a number."));
             }
         }
+        if let Some(place) = settings.sim_place {
+            if !is_practice_camera(&settings.camera) {
+                return Err(Error::invalid(
+                    "Only a practice camera hangs in the practice hall: a real camera is where it is.",
+                ));
+            }
+            if !place.is_valid() {
+                return Err(Error::invalid(
+                    "Where the practice camera hangs must be numbers within 100 m.",
+                ));
+            }
+        }
         if settings.hdr && settings.exposure_us.is_none() && !is_practice_camera(&settings.camera) {
             return Err(Error::invalid(
                 "HDR takes three pictures around the exposure set: give the camera an exposure first.",
@@ -1074,7 +1235,10 @@ impl VisionService {
             let mut inner = self.inner.lock();
             let list = &mut inner.stored.camera_settings;
             let at = list.iter().position(|s| s.camera == settings.camera);
-            let empty = settings.exposure_us.is_none() && settings.gain.is_none() && !settings.hdr;
+            let empty = settings.exposure_us.is_none()
+                && settings.gain.is_none()
+                && !settings.hdr
+                && settings.sim_place.is_none();
             match (at, empty) {
                 (Some(i), true) => {
                     list.remove(i);
@@ -2980,6 +3144,11 @@ impl VisionService {
     ) -> Result<Frame> {
         if is_practice_camera(camera) && self.practice_board.load(Ordering::Relaxed) {
             return Ok(self.scene.render_board(tool));
+        }
+        if camera == SIM_CAMERA || camera == SIM_BELT_CAMERA {
+            if let Some(frame) = self.world_picture(camera, at) {
+                return Ok(frame);
+            }
         }
         if camera == SIM_CAMERA {
             return Ok(self.scene.render(tool));

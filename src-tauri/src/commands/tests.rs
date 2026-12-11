@@ -960,6 +960,11 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // The cell's shape, the same for every view.
     let layout = shell.ok("cell_layout", json!({ "robot": null }));
     assert!(layout["belts"].is_array(), "{layout}");
+    // The practice world: nothing taken yet, laid out afresh.
+    let world = shell.ok("practice_world", json!({}));
+    assert_eq!(world["taken"], 0, "{world}");
+    let reset = shell.ok("practice_world_reset", json!({}));
+    assert!(reset["events"].is_array(), "{reset}");
     // Industrial cameras: none on the test machine's network, settings kept per camera.
     let found = shell.ok("vision_find_cameras", json!({}));
     assert!(found["cameras"].is_array(), "{found}");

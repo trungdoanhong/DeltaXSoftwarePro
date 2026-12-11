@@ -192,9 +192,11 @@ impl Shared {
         self.wake.notify_one();
     }
 
-    /// Attach a host over an in-memory link.
+    /// Attach a host over an in-memory link. The link carries a probe of this device's state
+    /// (the app's practice world reads where the tool is and whether the vacuum is on).
     pub fn connect(self: &Arc<Self>) -> OpenLink {
-        let (link, peer) = memory_link(format!("simulator {}", self.model));
+        let (mut link, peer) = memory_link(format!("simulator {}", self.model));
+        link.simulated = Some(Arc::new(Probe(self.clone())));
         match self.add_link(LinkKind::Memory) {
             Some((id, rx)) => {
                 self.rt.spawn(memory_link_task(self.clone(), id, peer, rx));
@@ -595,6 +597,15 @@ impl LineSplitter {
                 self.buf.push(b);
             }
         }
+    }
+}
+
+/// A simulated device's state, read by the host without a command.
+struct Probe(Arc<Shared>);
+
+impl deltax_contract::SimulatedDevice for Probe {
+    fn snapshot(&self) -> serde_json::Value {
+        self.0.snapshot()
     }
 }
 

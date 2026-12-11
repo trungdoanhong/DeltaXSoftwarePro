@@ -4,7 +4,7 @@
 // gripping tool and is put into a carton.
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import type { TrackedList, TrackedObject } from "../../api/types";
+import type { PracticeWorld, TrackedList, TrackedObject } from "../../api/types";
 import type { CellBelt, CellCamera } from "../cellmap/model";
 import { toolLengthOf, usualToolLength, USUAL_TOOL_LENGTH } from "./toolLength";
 import { buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
@@ -173,6 +173,47 @@ describe("what rides the belts", () => {
     const shown = thingsOf(riders, "part").map((c) => c.userData.key);
     expect(shown).toEqual(["BeltParts:1", "BeltParts:3"]);
     expect(riders.group.children.find((c) => c.userData.cell === "held")).toBeDefined();
+  });
+
+  it("holds what the practice world says a simulated robot took, and marks where it missed", () => {
+    const riders = new Riders(-780, () => "#22c55e");
+    const world = (taken: number, missed: number, holding: boolean): PracticeWorld => ({
+      taken,
+      missed,
+      putDown: 0,
+      events: [
+        ...(taken ? [{ robot: "robot1", kind: "taken" as const, x: 10, y: 0, atMs: 1 }] : []),
+        ...(missed ? [{ robot: "robot1", kind: "missed" as const, x: 80, y: 0, atMs: 2 }] : []),
+      ],
+      holding: holding ? [{ robot: "robot1", part: "disc", color: [200, 40, 40] as [number, number, number] }] : [],
+      robots: ["robot1"],
+    });
+    const belt = [parts([row({ uid: 1, x: 10 }), row({ uid: 2, x: 80, state: "CLAIMED", owner: "robot1" })])];
+    riders.feed(belt, 0, world(0, 0, false));
+    const tools = new Map<string, CellTool>([["robot1", { x: 80, y: 0, z: -780, on: false, names: ["robot1"] }]]);
+    riders.tick(0, tools);
+    // The tool comes down beside the claimed part: the world took nothing, so nothing is held.
+    tools.set("robot1", { x: 80, y: 0, z: -780, on: true, names: ["robot1"] });
+    riders.tick(0, tools);
+    riders.feed(belt, 100, world(0, 1, false));
+    riders.tick(100, tools);
+    expect(riders.group.children.find((c) => c.userData.cell === "held")).toBeUndefined();
+    const ring = riders.group.children.find((c) => c.userData.cell === "miss")!;
+    expect(ring.position.x).toBeCloseTo(80, 6);
+    // Gone after a while.
+    riders.tick(5000, tools);
+    expect(riders.group.children.find((c) => c.userData.cell === "miss")).toBeUndefined();
+    // Over the other part the world takes it: held in the world's colour, gone from the belt.
+    tools.set("robot1", { x: 10, y: 0, z: -780, on: false, names: ["robot1"] });
+    riders.tick(5000, tools);
+    tools.set("robot1", { x: 10, y: 0, z: -780, on: true, names: ["robot1"] });
+    riders.tick(5000, tools);
+    riders.feed(belt, 5100, world(1, 1, true));
+    riders.tick(5100, tools);
+    const held = riders.group.children.find((c) => c.userData.cell === "held") as THREE.Mesh;
+    expect(held).toBeDefined();
+    expect((held.material as THREE.MeshStandardMaterial).color.getHexString()).toBe(new THREE.Color("rgb(200, 40, 40)").getHexString());
+    expect(thingsOf(riders, "part").map((c) => c.userData.key)).toEqual(["BeltParts:2"]);
   });
 
   it("has a sensor where the places of a list without a camera come in, lit when one does", () => {

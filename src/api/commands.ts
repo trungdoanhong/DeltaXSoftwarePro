@@ -70,6 +70,7 @@ import type {
   TeachProposal,
   TrackedList,
   CellLayout,
+  PracticeWorld,
   UpdateCheck,
   ValidateResult,
   VarEntry,
@@ -332,6 +333,10 @@ export interface Api {
   trackedObjects(robot?: string | null): Promise<TrackedList[]>;
   /** The cell laid out in `robot`'s coordinates (the project's first robot's without one): the other robots, the cameras, the belts. The one place the views take the cell's shape from. Reads only. */
   cellLayout(robot?: string | null): Promise<CellLayout>;
+  /** What the simulated robots did to the practice parts: taken, missed, put down, the latest tool switches and what each holds. Reads only. */
+  practiceWorld(): Promise<PracticeWorld>;
+  /** Lay the practice parts out again and count from zero. */
+  practiceWorldReset(): Promise<PracticeWorld>;
   /** Search for industrial cameras (GigE Vision, USB3 Vision) now. */
   visionFindCameras(): Promise<VisionState>;
   /** Exposure and gain of an industrial camera, set with its next picture. */
@@ -578,6 +583,8 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   visionBeltPosition: (job) => invoke("vision_belt_position", { job }),
   trackedObjects: (robot) => invoke("tracked_objects", { robot: robot ?? null }),
   cellLayout: (robot) => invoke("cell_layout", { robot: robot ?? null }),
+  practiceWorld: () => invoke("practice_world"),
+  practiceWorldReset: () => invoke("practice_world_reset"),
   visionFindCameras: () => invoke("vision_find_cameras"),
   visionSetCameraSettings: (settings) => invoke("vision_set_camera_settings", { settings }),
   visionCameraTakeAddress: (camera) => invoke("vision_camera_take_address", { camera }),

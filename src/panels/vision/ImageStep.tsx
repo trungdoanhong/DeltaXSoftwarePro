@@ -61,8 +61,17 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
       exposureUs: settings?.exposureUs ?? null,
       gain: settings?.gain ?? null,
       hdr: settings?.hdr ?? false,
+      simPlace: settings?.simPlace ?? null,
       ...patch,
     });
+  // The practice table and belt hang somewhere in the practice hall, where the simulated
+  // robots truly take their parts.
+  const inHall = job.camera === "sim" || job.camera === "sim:belt";
+  const hall = settings?.simPlace ?? null;
+  const setHall = (key: "x" | "y" | "turn", value: number | null) => {
+    const next = { x: hall?.x ?? 0, y: hall?.y ?? 0, turn: hall?.turn ?? 0, [key]: value ?? 0 };
+    change({ simPlace: next.x === 0 && next.y === 0 && next.turn === 0 ? null : next });
+  };
   const light = job.light ?? { glare: false, backlight: false };
   const setLight = (patch: Partial<Light>) => saveJob({ ...job, light: { ...light, ...patch } });
   // HDR merges three exposures around the one set: an industrial camera with an exposure,
@@ -283,6 +292,31 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
           </div>
           {takes.length ? <p className="vis-note">{t("vision.image.range", { what: takes.join(" · ") })}</p> : null}
           <p className="vis-note">{t("vision.image.industrial.hint")}</p>
+        </div>
+      ) : null}
+
+      {inHall ? (
+        <div className="field" title={t("vision.image.hall.hint")}>
+          <span className="label">{t("vision.image.hall")}</span>
+          <div className="row">
+            {(["x", "y", "turn"] as const).map((key) => (
+              <span key={key} className="row">
+                <span className="small">{t(`vision.image.hall.${key}`)}</span>
+                <CommitNumber
+                  value={hall ? hall[key] : null}
+                  optional
+                  min={key === "turn" ? -360 : -100000}
+                  max={key === "turn" ? 360 : 100000}
+                  unit={key === "turn" ? "°" : "mm"}
+                  width="90px"
+                  placeholder="0"
+                  label={t(`vision.image.hall.${key}`)}
+                  onCommit={(v) => setHall(key, v)}
+                />
+              </span>
+            ))}
+          </div>
+          <p className="vis-note">{t("vision.image.hall.note")}</p>
         </div>
       ) : null}
 

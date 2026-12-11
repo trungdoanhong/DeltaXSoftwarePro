@@ -87,6 +87,11 @@ pub struct CameraSettings {
     /// scenes with burnt-out and dark areas. Needs an exposure; three times slower.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hdr: bool,
+    /// A practice camera: where it truly hangs in the practice hall (its picture's own
+    /// coordinates turned and moved by this). `None`: over the hall's origin, unturned. The
+    /// practice world draws the hall from here; calibrations say what the app believes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sim_place: Option<crate::types::SimPlace>,
 }
 
 /// One pair "this pixel is this robot position".
@@ -1672,4 +1677,68 @@ pub struct DetectorClass {
     pub class: i32,
     #[serde(default)]
     pub label: Option<String>,
+}
+
+// ───────────────────────────── The practice world ─────────────────────────────
+
+/// What the simulated robots did to the practice parts since they were laid out
+/// ([`PracticeEvent`]s are the latest, oldest first).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeWorld {
+    /// Parts a tool switched on over and took.
+    pub taken: u64,
+    /// Times a tool switched on and took nothing (beside every part, or too high above one).
+    pub missed: u64,
+    /// Parts let go.
+    pub put_down: u64,
+    pub events: Vec<PracticeEvent>,
+    /// What each simulated robot holds now.
+    pub holding: Vec<PracticeHeld>,
+    /// The simulated robots whose tools the world plays now: connected, with a practice
+    /// table or belt in the hall. Their grips are what [`Self::holding`] says.
+    #[serde(default)]
+    pub robots: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PracticeEventKind {
+    Taken,
+    Missed,
+    PutDown,
+}
+
+/// A simulated tool switching on or off.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeEvent {
+    /// The robot's device id.
+    pub robot: String,
+    pub kind: PracticeEventKind,
+    /// Where its tool was, in that robot's own coordinates (what it reported), mm.
+    pub x: f64,
+    pub y: f64,
+    /// When, ms since the Unix epoch.
+    pub at_ms: u64,
+    /// The part's kind, when one was taken or put down (or was under a tool too high).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+    /// Taken: how far the tool was from the part's centre. Missed: from the nearest part,
+    /// when there was one. mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_mm: Option<f64>,
+    /// Missed because the tool was over a part but too high above it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub too_high: bool,
+}
+
+/// A part in a simulated robot's tool.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeHeld {
+    pub robot: String,
+    pub part: String,
+    /// Its colour, R, G, B.
+    pub color: [u8; 3],
 }

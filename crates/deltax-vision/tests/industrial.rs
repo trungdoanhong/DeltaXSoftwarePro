@@ -50,6 +50,7 @@ fn a_gige_camera_is_found_set_up_and_gives_pictures() {
             exposure_us: Some(5000.0),
             gain: Some(3.0),
             hdr: false,
+            sim_place: None,
         })
         .unwrap();
     assert_eq!(state.camera_settings.len(), 1);
@@ -80,6 +81,7 @@ fn a_gige_camera_is_found_set_up_and_gives_pictures() {
             exposure_us: Some(max * 10.0),
             gain: None,
             hdr: false,
+            sim_place: None,
         })
         .unwrap_err();
     assert_eq!(refused.code, deltax_contract::ErrorCode::InvalidArgument);

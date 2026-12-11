@@ -268,7 +268,7 @@ export const core: Dicts = {
     "control.cell.title": "Obstacles and tool",
     "control.cell.count": "{n} set",
     "control.cell.hint":
-      "For dry runs only: a dry run reports a tool that goes below the table or into a box. Nothing is sent to the robot and a real run is not stopped by them. Robot mm.",
+      "For dry runs and the practice world: a dry run reports a tool that goes below the table or into a box, and a simulated robot takes a part only down at the table. Nothing is sent to the robot and a real run is not stopped by them. Robot mm.",
     "control.cell.table": "Table height (Z)",
     "control.cell.none": "Not set",
     "control.cell.useZ": "Use robot Z ({z})",
@@ -290,6 +290,11 @@ export const core: Dicts = {
     "control.cell.incomplete": "Fill in every box: a name, X from less than X to, Y from less than Y to, and its top.",
     "control.cell.undo": "Undo",
     "control.cell.save": "Save",
+    "control.cell.hall": "Simulator only: where this robot truly stands in the practice hall. Calibrations say where the app believes it stands; the practice world takes a part only where the tool truly is, so a calibration that is off shows as misses.",
+    "control.cell.hallHint": "The hall's coordinates are those of a robot standing at its origin, unturned. Put a second robot where it would stand in the real cell, then calibrate it as on the real cell.",
+    "control.cell.hall.x": "Stands at X",
+    "control.cell.hall.y": "Stands at Y",
+    "control.cell.hall.turn": "Turned",
 
     "control.conveyor.mode": "Mode",
     "control.conveyor.mode.unknown": "Not set",
@@ -654,7 +659,7 @@ export const core: Dicts = {
     "control.cell.title": "Vật cản và dụng cụ",
     "control.cell.count": "{n} mục",
     "control.cell.hint":
-      "Chỉ dùng khi chạy thử: chạy thử sẽ báo nếu dụng cụ xuống thấp hơn mặt bàn hoặc đi vào một vùng cấm. Không gửi gì xuống robot và không chặn lần chạy thật. Đơn vị mm của robot.",
+      "Dùng khi chạy thử và trong thế giới tập: chạy thử sẽ báo nếu dụng cụ xuống thấp hơn mặt bàn hoặc đi vào một vùng cấm, còn robot giả lập chỉ gắp được vật khi xuống tới mặt bàn. Không gửi gì xuống robot và không chặn lần chạy thật. Đơn vị mm của robot.",
     "control.cell.table": "Độ cao mặt bàn (Z)",
     "control.cell.none": "Chưa đặt",
     "control.cell.useZ": "Lấy Z của robot ({z})",
@@ -676,6 +681,11 @@ export const core: Dicts = {
     "control.cell.incomplete": "Điền đủ từng vùng cấm: tên, X từ nhỏ hơn X đến, Y từ nhỏ hơn Y đến, và độ cao đỉnh.",
     "control.cell.undo": "Hoàn tác",
     "control.cell.save": "Lưu",
+    "control.cell.hall": "Chỉ cho robot giả lập: robot này thật sự đứng ở đâu trong xưởng tập. Hiệu chuẩn cho biết app tin robot đứng ở đâu; thế giới tập chỉ gắp được vật ở chỗ đầu dụng cụ thật sự ở đó, nên hiệu chuẩn lệch sẽ lộ ra thành lần gắp trượt.",
+    "control.cell.hallHint": "Toạ độ của xưởng là toạ độ của một robot đứng ở gốc, không xoay. Đặt robot thứ hai ở chỗ nó sẽ đứng trong cell thật, rồi hiệu chuẩn như trên cell thật.",
+    "control.cell.hall.x": "Đứng ở X",
+    "control.cell.hall.y": "Đứng ở Y",
+    "control.cell.hall.turn": "Xoay",
 
     "control.conveyor.mode": "Chế độ",
     "control.conveyor.mode.unknown": "Chưa đặt",

@@ -374,6 +374,19 @@ export interface DeviceOptions {
   keepOut?: KeepOut[];
   /** A robot: its tool from the flange to the tip, mm. Only drawn; absent = not set (a usual tool of its kind is drawn). */
   toolLength?: number | null;
+  /**
+   * A simulated robot: where it truly stands in the practice hall. What the app believes comes
+   * from calibrations; the practice world plays this, so a calibration that is off shows as
+   * misses. Absent: at the hall's origin, unturned.
+   */
+  simPlace?: SimPlace | null;
+}
+
+/** Where a simulated thing truly is in the practice hall: X, Y (mm), turn (degrees, counter-clockwise from above). */
+export interface SimPlace {
+  x: number;
+  y: number;
+  turn: number;
 }
 
 /** A box standing on the table, robot mm. */
@@ -1196,6 +1209,43 @@ export interface CameraSettings {
    * scenes with burnt-out and dark areas. Needs an exposure on an industrial camera.
    */
   hdr?: boolean;
+  /** A practice camera: where it truly hangs in the practice hall. Absent: over the hall's origin, unturned. */
+  simPlace?: SimPlace | null;
+}
+
+/** What the simulated robots did to the practice parts since they were laid out. */
+export interface PracticeWorld {
+  taken: number;
+  /** A tool switched on and took nothing (beside every part, or too high above one). */
+  missed: number;
+  putDown: number;
+  /** The latest tool switches, oldest first. */
+  events: PracticeEvent[];
+  /** What each simulated robot holds now. */
+  holding: PracticeHeld[];
+  /** The simulated robots whose tools the world plays now (connected, with a practice table or belt in the hall): their grips are what `holding` says. */
+  robots: string[];
+}
+
+export type PracticeEventKind = "taken" | "missed" | "putDown";
+
+export interface PracticeEvent {
+  robot: string;
+  kind: PracticeEventKind;
+  /** Where the tool was, in that robot's own coordinates, mm. */
+  x: number;
+  y: number;
+  atMs: number;
+  part?: string;
+  /** Taken: from the part's centre. Missed: from the nearest part. mm. */
+  offMm?: number;
+  tooHigh?: boolean;
+}
+
+export interface PracticeHeld {
+  robot: string;
+  part: string;
+  color: [number, number, number];
 }
 
 /** One pair "this pixel is this robot position". */

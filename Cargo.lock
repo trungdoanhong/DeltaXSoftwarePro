@@ -1031,6 +1031,7 @@ dependencies = [
  "async-trait",
  "deltax-contract",
  "parking_lot",
+ "serde_json",
  "tokio",
  "tracing",
 ]

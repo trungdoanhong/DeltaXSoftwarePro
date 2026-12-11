@@ -643,6 +643,45 @@ pub struct DeviceOptions {
     /// is drawn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_length: Option<f64>,
+    /// A simulated robot: where it truly stands in the practice hall (the practice world's
+    /// coordinates). What the app believes comes from calibrations; this is what the practice
+    /// world plays, so a calibration that is off shows as misses. `None`: at the hall's
+    /// origin, unturned. Not used for a real device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sim_place: Option<SimPlace>,
+}
+
+/// Where a simulated thing truly is in the practice hall: X, Y (mm) and how far it is turned
+/// (degrees, counter-clockwise seen from above). The hall's coordinates are those of a robot
+/// standing at its origin, unturned.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SimPlace {
+    pub x: f64,
+    pub y: f64,
+    pub turn: f64,
+}
+
+impl SimPlace {
+    /// The hall point of `p`, given in this thing's own coordinates.
+    pub fn to_hall(&self, p: [f64; 2]) -> [f64; 2] {
+        let (s, c) = self.turn.to_radians().sin_cos();
+        [self.x + c * p[0] - s * p[1], self.y + s * p[0] + c * p[1]]
+    }
+
+    /// Hall point `p` in this thing's own coordinates.
+    pub fn from_hall(&self, p: [f64; 2]) -> [f64; 2] {
+        let (s, c) = self.turn.to_radians().sin_cos();
+        let (dx, dy) = (p[0] - self.x, p[1] - self.y);
+        [c * dx + s * dy, -s * dx + c * dy]
+    }
+
+    /// The numbers can be used: finite, within 100 m of the origin.
+    pub fn is_valid(&self) -> bool {
+        [self.x, self.y, self.turn]
+            .iter()
+            .all(|v| v.is_finite() && v.abs() <= 100_000.0)
+    }
 }
 
 /// The most keep-out boxes a robot has.
@@ -665,6 +704,11 @@ impl DeviceOptions {
     /// Refuse a table height or keep-out boxes that cannot be: not numbers, a box without
     /// size or name, too many.
     pub fn check_cell(&self) -> crate::Result<()> {
+        if self.sim_place.is_some_and(|p| !p.is_valid()) {
+            return Err(Error::invalid(
+                "Where a simulator stands must be numbers within 100 m.",
+            ));
+        }
         if self.table_z.is_some_and(|z| !z.is_finite()) {
             return Err(crate::Error::invalid(
                 "The table height must be a number (mm).",

@@ -27,8 +27,8 @@ use deltax_core::{
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, CellLayout,
-    Detection, ExternalState, FrameOptions, TeachBox, TeachProposal, TrackedList, VisionFrame,
-    VisionJob, VisionState,
+    Detection, ExternalState, FrameOptions, PracticeWorld, TeachBox, TeachProposal, TrackedList,
+    VisionFrame, VisionJob, VisionState,
 };
 use deltax_core::{LineSettings, LineSetup, LineStatus, SignalTable};
 use deltax_core::{PluginInfo, PluginPreview, PluginStoreView};
@@ -1045,6 +1045,16 @@ pub async fn cell_layout(engine: Eng<'_>, robot: Option<String>) -> Cmd<CellLayo
 }
 
 #[tauri::command]
+pub async fn practice_world(engine: Eng<'_>) -> Cmd<PracticeWorld> {
+    Ok(engine.practice_world())
+}
+
+#[tauri::command]
+pub async fn practice_world_reset(engine: Eng<'_>) -> Cmd<PracticeWorld> {
+    engine.practice_world_reset(MANUAL)
+}
+
+#[tauri::command]
 pub async fn vision_practice_board(engine: Eng<'_>, on: bool) -> Cmd<VisionState> {
     blocking(&engine, move |e| e.vision_practice_board(on, MANUAL)).await
 }
@@ -1306,6 +1316,8 @@ registered![
     vision_belt_position,
     tracked_objects,
     cell_layout,
+    practice_world,
+    practice_world_reset,
     vision_find_cameras,
     vision_set_camera_settings,
     vision_step_folder,

@@ -6,7 +6,7 @@
 // React. Display only: nothing here sends anything to a device.
 // OWNER: ui-robot3d.
 import * as THREE from "three";
-import type { TrackedList, TrackedObject } from "../../api/types";
+import type { PracticeWorld, TrackedList, TrackedObject } from "../../api/types";
 import type { CellBelt, CellCamera, Xy } from "../cellmap/model";
 import { cellLabel } from "./cellScene";
 import { usualToolLength } from "./toolLength";
@@ -364,7 +364,8 @@ function cartonMesh(o: TrackedObject): THREE.Group {
  * What rides the belts, kept between the tracking's answers: every part and carton of the
  * tracked lists, carried on with the belt's speed between answers, a part in each tool that
  * grips, and the parts put into cartons. A sensor stands where a list without a camera gets
- * its new places.
+ * its new places. A simulated robot the practice world plays holds what the world says it
+ * took, nothing after a miss, and its miss leaves a red ring where its tool came down.
  */
 export class Riders {
   readonly group = new THREE.Group();
@@ -378,6 +379,12 @@ export class Riders {
   private firstSeen = new Map<string, Xy>();
   private sensors = new Map<string, { group: THREE.Group; beam: THREE.Mesh; until: number }>();
   private known = new Set<string>();
+  /** The practice world's latest answer, and how many tool switches it had counted. */
+  private truth: PracticeWorld | null = null;
+  private counted: number | null = null;
+  /** Where each tool the world plays last switched on, by tool. */
+  private downAt = new Map<string, { x: number; y: number; z: number }>();
+  private misses: { mesh: THREE.Mesh; until: number }[] = [];
   private floor: number;
   private belts = new Map<string, NonNullable<ReturnType<typeof stripOf>>>();
   private colourOf: (list: TrackedList, o: TrackedObject) => string;
@@ -407,8 +414,9 @@ export class Riders {
     this.colourOf = colourOf;
   }
 
-  /** A new answer of the tracking, got at `at` (ms, performance clock). */
-  feed(lists: readonly TrackedList[], at: number) {
+  /** A new answer of the tracking, got at `at` (ms, performance clock), with the practice world's. */
+  feed(lists: readonly TrackedList[], at: number, world: PracticeWorld | null = null) {
+    this.see(world, at);
     // The first answer only says what is there already: no place comes in then.
     const watching = this.fed;
     this.fed = true;
@@ -440,9 +448,14 @@ export class Riders {
     let busy = false;
     for (const [robot, tool] of tools) {
       const was = this.grips.get(robot) ?? false;
-      if (tool.on && !was) this.grip(robot, tool, dt);
+      const played = this.played(tool);
+      if (tool.on && !was) {
+        if (played) this.downAt.set(robot, { x: tool.x, y: tool.y, z: tool.z });
+        else this.grip(robot, tool, dt);
+      }
       if (!tool.on && was) this.letGo(robot, tool, dt);
       this.grips.set(robot, tool.on);
+      if (played && tool.on && !this.held.has(robot)) this.gripTruly(robot, played, dt);
       const held = this.held.get(robot);
       if (held) held.mesh.position.set(tool.x, tool.y, tool.z - SIZES.part / 2);
     }
@@ -476,6 +489,12 @@ export class Riders {
         if (!list.camera) this.fill(thing, key, picked);
       }
     }
+    this.misses = this.misses.filter((miss) => {
+      if (now < miss.until) return true;
+      this.drop(miss.mesh);
+      return false;
+    });
+    if (this.misses.length > 0) busy = true;
     for (const sensor of this.sensors.values()) {
       const lit = now < sensor.until;
       (sensor.beam.material as THREE.MeshBasicMaterial).opacity = lit ? 0.9 : 0.25;
@@ -506,6 +525,68 @@ export class Riders {
     mesh.userData = { cell: "held", robot };
     this.group.add(mesh);
     this.held.set(robot, { key: best.key, look: best.look, mesh });
+  }
+
+  /** The robot id of a tool the practice world plays, or null. */
+  private played(tool: CellTool): string | null {
+    return (tool.names ?? []).find((n) => n && this.truth?.robots.includes(n)) ?? null;
+  }
+
+  /**
+   * The world's latest answer: a tool switch it counted since the last one that missed
+   * leaves a ring where that robot's tool came down.
+   */
+  private see(world: PracticeWorld | null, at: number) {
+    this.truth = world;
+    if (!world) return;
+    const total = world.taken + world.missed + world.putDown;
+    const fresh = this.counted == null ? 0 : Math.max(0, total - this.counted);
+    this.counted = total;
+    for (const event of fresh > 0 ? world.events.slice(-fresh) : []) {
+      if (event.kind !== "missed") continue;
+      // Tools are keyed by robot id, the viewed robot's by "".
+      const down = this.downAt.get(event.robot) ?? (this.viewed.includes(event.robot) ? this.downAt.get("") : undefined);
+      if (down) this.ringAt(down, at);
+    }
+  }
+
+  /** The viewed robot's id and name: its tool is keyed "". */
+  private viewed: readonly string[] = [];
+  setViewed(names: readonly string[]) {
+    this.viewed = names;
+  }
+
+  private ringAt(down: { x: number; y: number; z: number }, at: number) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(14, 2.2, 8, 32), new THREE.MeshBasicMaterial({ color: "#e5484d" }));
+    ring.position.set(down.x, down.y, Math.max(this.floor + 1, down.z));
+    ring.userData = { cell: "miss" };
+    this.group.add(ring);
+    this.misses.push({ mesh: ring, until: at + 4000 });
+    while (this.misses.length > 20) this.drop(this.misses.shift()!.mesh);
+  }
+
+  /** A tool the world plays holds what the world says: the look of the part nearest where it came down. */
+  private gripTruly(robot: string, id: string, dt: number) {
+    const part = this.truth?.holding.find((h) => h.robot === id);
+    if (!part) return;
+    const down = this.downAt.get(robot);
+    const colour = `rgb(${part.color[0]}, ${part.color[1]}, ${part.color[2]})`;
+    let best: { key: string; look: Look; d: number } | null = null;
+    if (down) {
+      for (const list of this.lists) {
+        if (!list.camera) continue;
+        for (const o of list.objects) {
+          if (o.state === "PICKED") continue;
+          const d = Math.hypot(o.x + list.velocity[0] * dt - down.x, o.y + list.velocity[1] * dt - down.y);
+          if (d < GRIP_MM && (!best || d < best.d)) best = { key: `${list.list}:${o.uid}`, look: { ...lookOf(o, colour), colour }, d };
+        }
+      }
+    }
+    const look = best?.look ?? { colour, shape: "disc" as const, width: 24, length: 24 };
+    const mesh = partMesh(look);
+    mesh.userData = { cell: "held", robot };
+    this.group.add(mesh);
+    this.held.set(robot, { key: best?.key ?? `world:${robot}`, look, mesh });
   }
 
   /** The tool let go: its part goes into the place nearest it, if one is that near. */
@@ -604,6 +685,11 @@ export class Riders {
     this.filled.clear();
     this.known.clear();
     this.firstSeen.clear();
+    for (const miss of this.misses) this.drop(miss.mesh);
+    this.misses = [];
+    this.downAt.clear();
+    this.truth = null;
+    this.counted = null;
     this.lists = [];
     this.fed = false;
   }

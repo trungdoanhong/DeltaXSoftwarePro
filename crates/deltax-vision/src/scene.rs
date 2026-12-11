@@ -1286,6 +1286,13 @@ impl Scene {
         frame
     }
 
+    /// Draw more tools on a picture of this camera (several simulated robots in view).
+    pub fn paint_tools(&self, frame: &mut Frame, tools: &[[f64; 2]]) {
+        for &tool in tools {
+            self.paint_tool(frame, Some(tool));
+        }
+    }
+
     fn paint_tool(&self, frame: &mut Frame, tool: Option<[f64; 2]>) {
         if let Some([x, y]) = tool {
             // A ring with a dot: the dot is the point to click.

@@ -111,6 +111,7 @@ pub(crate) fn open(wire: Box<dyn Wire>, description: String) -> OpenLink {
         }),
         rx,
         description,
+        simulated: None,
     }
 }
 

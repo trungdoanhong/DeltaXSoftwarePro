@@ -383,6 +383,23 @@ GScript extension, which writes `VisionLists.<list>` and `VisionItems.<item>` th
 path — teach, calibrate, detect, pick — runs in tests without hardware
 (`crates/deltax-vision/tests/accuracy.rs`, `crates/deltax-core/tests/vision.rs`).
 
+**The practice world.** The practice table (`sim`) and belt (`sim:belt`) stand in a practice
+hall whose coordinates are those of a robot at its origin, unturned. Where a practice camera
+truly hangs is `CameraSettings::sim_place`; where a simulated robot truly stands is
+`DeviceOptions::sim_place` (contract `SimPlace`). Calibrations only say where the app
+believes they are, so a calibration that is off makes the robot miss, as on a real cell.
+`deltax-vision/src/world.rs` keeps what was taken, what each robot holds and what was put
+down (a part let go over the belt rides on); the practice cameras draw its parts and every
+simulated robot's tool. A table or belt is in the hall only while a vision job uses its
+camera. `deltax-core/src/practice_world.rs` reads every connected simulated robot through
+its link's `SimulatedDevice` probe (the simulator's snapshot, contract `ports.rs`: a robot
+reached over TCP has none), every 5 ms while one is connected: a vacuum switched on takes the
+part under the tool when the tool is inside its shape and, with the robot's `table_z` set, no
+more than 6 mm above the table; otherwise it is a miss. The counts are the variables
+`Practice.Taken`, `Practice.Missed` and `Practice.PutDown`; `practice_world` reads the latest
+tool switches, and the 3D view draws a played robot's grip from it (a red ring where it
+missed). The world is laid out afresh when a project opens and by `practice_world_reset`.
+
 **Checks.** A part may carry `checks` (`PartCheck`, contract `vision.rs`); `inspect.rs`
 measures them. Checks of a part found by its shape are drawn in pixels of its good sample:
 each match's pose (`inspect::Pose`, the same transform as the pick point) maps them onto the

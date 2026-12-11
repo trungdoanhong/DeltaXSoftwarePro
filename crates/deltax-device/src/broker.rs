@@ -185,6 +185,8 @@ pub(crate) struct Live {
     pub(crate) settle: Option<Settle>,
     pub(crate) progress: watch::Sender<Progress>,
     pub(crate) abort: Option<AbortHandle>,
+    /// A simulated device's state, from its link (`None` for a real one).
+    pub(crate) simulated: Option<Arc<dyn deltax_contract::SimulatedDevice>>,
 }
 
 impl Live {
@@ -202,6 +204,7 @@ impl Live {
             settle: None,
             progress,
             abort: None,
+            simulated: None,
         }
     }
 

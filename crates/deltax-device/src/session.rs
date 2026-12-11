@@ -247,7 +247,11 @@ impl Session {
             }
         };
         let description = link.description.clone();
+        let simulated = link.simulated.clone();
         let current = self.locked(|core| {
+            if let Some(live) = core.live.as_mut() {
+                live.simulated = simulated;
+            }
             core.connection = ConnectionState::Identifying;
             self.note(LogDir::Info, &format!("link open: {description}"));
             self.shared.touch(&self.dev, core, true);

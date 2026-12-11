@@ -30,6 +30,7 @@ import type {
   VisionJob,
   VisionPart,
   VisionRegion,
+  PracticeWorld,
 } from "../types";
 import { db, delay, fail, now, type VisionApi } from "./state";
 import { defaultBin, formatFits, formatNeeds, isDepthCamera, knownChars, suggestFormat, topPart } from "../../panels/vision/model";
@@ -779,6 +780,10 @@ function codesFound(
     );
   }
   return found;
+}
+
+function emptyPracticeWorld(): PracticeWorld {
+  return { taken: 0, missed: 0, putDown: 0, events: [], holding: [], robots: [] };
 }
 
 /** Where the tool of a connected (simulated) robot is: the practice camera shows it. */
@@ -1706,6 +1711,16 @@ export const visionMock: VisionApi = {
     await delay(5);
     return cellLayout(robot ?? null);
   },
+  // The mock does not play the robots' tools on the practice parts: nothing is taken or
+  // missed here (the core's practice world does it, read from its simulators).
+  practiceWorld: async () => {
+    await delay(5);
+    return emptyPracticeWorld();
+  },
+  practiceWorldReset: async () => {
+    await delay(5);
+    return emptyPracticeWorld();
+  },
   visionTeach: async (name, sample) => {
     await delay(30);
     if (jobOf(name).bin) fail("invalidArgument", "The parts of this job are in a bin: give the size of a part's top in step Parts instead of drawing a sample.");
@@ -1837,7 +1852,9 @@ export const visionMock: VisionApi = {
       fail("invalidArgument", "HDR takes three pictures around the exposure set: give the camera an exposure first.");
     const s = store();
     s.cameraSettings = s.cameraSettings.filter((c) => c.camera !== settings.camera);
-    if (settings.exposureUs != null || settings.gain != null || settings.hdr) s.cameraSettings.push(copy(settings));
+    if (settings.simPlace && !practiceCamera(settings.camera))
+      fail("invalidArgument", "Only a practice camera hangs in the practice hall: a real camera is where it is.");
+    if (settings.exposureUs != null || settings.gain != null || settings.hdr || settings.simPlace) s.cameraSettings.push(copy(settings));
     return visionMock.visionState();
   },
   visionStepFolder: async (camera, by) => {

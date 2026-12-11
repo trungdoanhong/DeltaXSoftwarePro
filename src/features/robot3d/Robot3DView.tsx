@@ -537,9 +537,10 @@ export default function Robot3DView(props: Robot3DProps) {
   useEffect(() => {
     const s = stage.current;
     if (!s || !tracked) return;
-    s.riders.feed(tracked.lists, tracked.at);
+    s.riders.setViewed(props.names ?? []);
+    s.riders.feed(tracked.lists, tracked.at, tracked.world ?? null);
     s.wake();
-  }, [tracked, status]);
+  }, [tracked, status, props.names]);
 
   // ── a dry run: its path, and where the tool ran into something so far ──
   const path = playback?.path ?? null;

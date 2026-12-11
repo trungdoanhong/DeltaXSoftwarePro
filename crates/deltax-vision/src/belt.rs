@@ -20,9 +20,9 @@ const SPACING_MM: f64 = BELT_SPACING_S * BELT_VELOCITY[0];
 /// Where a part starts (robot X, mm): just left of the picture.
 const START_X: f64 = -125.0;
 /// Where it is gone (robot X, mm): past the right edge.
-const END_X: f64 = 140.0;
+pub(crate) const END_X: f64 = 140.0;
 /// The belt's dark edges (robot Y, mm).
-const EDGES_Y: [f64; 2] = [-62.0, 62.0];
+pub(crate) const EDGES_Y: [f64; 2] = [-62.0, 62.0];
 const EDGE: [u8; 3] = [40, 42, 46];
 
 /// The parts, in the order they come, again and again: kind, shape, Y, direction.
@@ -96,6 +96,12 @@ pub fn crossings(x: f64, from: f64, to: f64) -> Vec<f64> {
 
 /// The picture of the belt once it has run `run` mm, with the tool when given.
 pub fn render(scene: &Scene, run: f64, tool: Option<[f64; 2]>) -> Frame {
+    let parts: Vec<SceneItem> = parts_after(run).into_iter().map(|p| p.item).collect();
+    render_items(scene, &parts, tool)
+}
+
+/// The picture of the belt carrying `parts` (where they are now), with the tool when given.
+pub fn render_items(scene: &Scene, parts: &[SceneItem], tool: Option<[f64; 2]>) -> Frame {
     let mut items: Vec<SceneItem> = EDGES_Y
         .iter()
         .map(|&y| SceneItem {
@@ -108,7 +114,7 @@ pub fn render(scene: &Scene, run: f64, tool: Option<[f64; 2]>) -> Frame {
             touching: false,
         })
         .collect();
-    items.extend(parts_after(run).into_iter().map(|p| p.item));
+    items.extend_from_slice(parts);
     scene.render_items(&items, tool)
 }
 

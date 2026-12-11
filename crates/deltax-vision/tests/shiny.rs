@@ -136,6 +136,7 @@ fn hdr_keeps_no_burnt_out_spot_and_the_parts_are_still_found() {
         .set_camera_settings(CameraSettings {
             camera: SIM_SHINY_CAMERA.to_string(),
             hdr: true,
+            sim_place: None,
             ..CameraSettings::default()
         })
         .unwrap();
@@ -160,6 +161,7 @@ fn hdr_keeps_no_burnt_out_spot_and_the_parts_are_still_found() {
     let refused = vision.set_camera_settings(CameraSettings {
         camera: "gige:192.168.1.20".to_string(),
         hdr: true,
+        sim_place: None,
         ..CameraSettings::default()
     });
     assert!(refused.is_err());

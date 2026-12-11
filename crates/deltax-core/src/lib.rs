@@ -23,6 +23,7 @@ pub mod operator;
 pub mod plugin_market;
 mod plugin_rights;
 pub mod plugins;
+mod practice_world;
 pub mod production;
 mod reconnect;
 mod reference_vi;
@@ -212,6 +213,7 @@ impl Engine {
         engine.scripts.set_engine(Arc::downgrade(&engine));
         engine.watch_production();
         engine.watch_line();
+        practice_world::watch(&engine);
         {
             let weak = Arc::downgrade(&engine);
             engine.vision.set_plugin_reach(Arc::new(move || {

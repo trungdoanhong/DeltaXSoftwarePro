@@ -1,8 +1,9 @@
 // What the tracking holds now (parts on belts, places on lists), in one robot's coordinates,
-// asked of the core ten times a second while it is wanted. It only reads. OWNER: ui-cellmap.
+// and what the practice world's simulated robots truly hold, asked of the core ten times a
+// second while it is wanted. It only reads. OWNER: ui-cellmap.
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import type { TrackedList } from "../../api/types";
+import type { PracticeWorld, TrackedList } from "../../api/types";
 
 /** How often the tracking is asked, ms. */
 const EVERY_MS = 100;
@@ -11,6 +12,8 @@ export interface TrackedFeed {
   lists: TrackedList[];
   /** When the answer came, ms on the page's performance clock. */
   at: number;
+  /** What the simulated robots truly did to the practice parts; null when not known. */
+  world: PracticeWorld | null;
 }
 
 export function useTracked(robot: string, on: boolean): TrackedFeed | null {
@@ -23,10 +26,10 @@ export function useTracked(robot: string, on: boolean): TrackedFeed | null {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ask = () => {
-      api.trackedObjects(robot).then(
-        (lists) => {
+      Promise.all([api.trackedObjects(robot), api.practiceWorld().catch(() => null)]).then(
+        ([lists, world]) => {
           if (!alive) return;
-          setFeed({ lists, at: performance.now() });
+          setFeed({ lists, at: performance.now(), world });
           timer = setTimeout(ask, EVERY_MS);
         },
         () => {

@@ -1,7 +1,7 @@
 // The 3D view's props and what the workspace panel hands it: types only, so the panel can
 // name them without loading three.js. OWNER: ui-robot3d.
 import type { ReactNode } from "react";
-import type { Axis, DryRunCollision, DryRunPoint, KeepOut, RobotGeometry, TrackedList, Workspace } from "../../api/types";
+import type { Axis, DryRunCollision, DryRunPoint, KeepOut, PracticeWorld, RobotGeometry, TrackedList, Workspace } from "../../api/types";
 import type { CellBelt, CellCamera } from "../cellmap/model";
 
 export interface Robot3DProps {
@@ -33,7 +33,7 @@ export interface Robot3DProps {
   /** The other robots of the cell that can be placed (see `OtherRobot`). */
   others?: readonly OtherRobot[];
   /** What rides the belts now (the tracking's answer) and when it came; drawn with the cell. */
-  tracked?: { lists: readonly TrackedList[]; at: number } | null;
+  tracked?: { lists: readonly TrackedList[]; at: number; world?: PracticeWorld | null } | null;
   /** This robot's tool grips (its end effector is on). */
   toolOn?: boolean;
   /** The tool fitted to it (its end effector: vacuum, gripper…): drawn under the platform. */
