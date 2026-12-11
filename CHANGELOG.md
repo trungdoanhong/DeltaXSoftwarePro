@@ -53,6 +53,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   spaced and turned at random. The practice cameras draw them from above with their
   textures, a simulated tool takes one only inside its outline and no higher than its top,
   and the 3D view draws the model on the belt, in the tool and in the carton.
+  No 3D file at hand: *Simple shape* makes a box or a cylinder from its sizes and colour,
+  with a photo of its top if you have one.
 
 ### Changed
 

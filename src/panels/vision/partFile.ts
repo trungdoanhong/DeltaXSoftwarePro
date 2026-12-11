@@ -39,7 +39,8 @@ export const DOWNS: Down[] = ["-y", "-z", "+y", "+z", "-x", "+x"];
 export interface LoadedPart {
   /** The model as read, in the file's own units and axes. */
   object: THREE.Object3D;
-  format: PartFormat;
+  /** The file's format, or "shape" for a part made in the window ([`simplePart`]). */
+  format: PartFormat | "shape";
   /** The file's name without its extension. */
   name: string;
   textured: boolean;
@@ -75,7 +76,8 @@ export function mainFile<T extends { name: string }>(files: readonly T[]): T | n
 }
 
 /** A first guess of the file's unit and its down side, from its format and its size. */
-export function guessPose(format: PartFormat, rawSize: THREE.Vector3): PartPose {
+export function guessPose(format: PartFormat | "shape", rawSize: THREE.Vector3): PartPose {
+  if (format === "shape") return { unit: "mm", down: "-y", quarter: false };
   // glTF and USD are in metres with Y up; CAD exports (STL, 3MF, PLY) in mm with Z up.
   const yUp = format === "glb" || format === "gltf" || format === "obj" || format === "fbx" || format === "usdz";
   const first: Unit = format === "glb" || format === "gltf" || format === "usdz" ? "m" : format === "fbx" ? "cm" : "mm";
@@ -270,6 +272,67 @@ function standard(m: THREE.Material): THREE.Material {
     metalness: 0,
   });
   return next;
+}
+
+export type SimpleShape = "box" | "cylinder";
+export const SIMPLE_SHAPES: SimpleShape[] = ["box", "cylinder"];
+
+/** A part made in the window: a box or a cylinder, in mm. */
+export interface SimpleSpec {
+  shape: SimpleShape;
+  /** Box: length (X) and width; cylinder: its diameter is `length`. */
+  length: number;
+  width: number;
+  height: number;
+  /** `#rrggbb`. */
+  color: string;
+  /** A photo of its top, stretched over the top face; null: plain colour. */
+  photo: HTMLImageElement | HTMLCanvasElement | null;
+}
+
+/**
+ * A box or a cylinder made from its sizes, Y up, in mm (pose it with unit "mm", down "-y").
+ * A photo of the top is drawn on the top face, the other faces are in the colour.
+ */
+export function simplePart(spec: SimpleSpec, name: string): LoadedPart {
+  const plain = () => new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.7, metalness: 0 });
+  let top: THREE.Material = plain();
+  if (spec.photo) {
+    const texture = new THREE.Texture(spec.photo);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+    top = new THREE.MeshStandardMaterial({ color: 0xffffff, map: texture, roughness: 0.7, metalness: 0 });
+  }
+  let mesh: THREE.Mesh;
+  if (spec.shape === "box") {
+    // Faces: +X, −X, +Y (the top), −Y, +Z, −Z. The photo's top edge lies towards −Z (the
+    // part's +Y, away from the viewer looking down with X to the right).
+    const geometry = new THREE.BoxGeometry(spec.length, spec.height, spec.width);
+    mesh = new THREE.Mesh(geometry, [plain(), plain(), top, plain(), plain(), plain()]);
+  } else {
+    // Groups: the side, the top, the bottom.
+    const r = spec.length / 2;
+    // Turned so that the photo's top lies towards −Z, as on the box.
+    const geometry = new THREE.CylinderGeometry(r, r, spec.height, 64).rotateY(Math.PI / 2);
+    mesh = new THREE.Mesh(geometry, [plain(), top, plain()]);
+  }
+  const g = mesh.geometry;
+  const triangles = Math.floor((g.index ? g.index.count : g.getAttribute("position").count) / 3);
+  return { object: mesh, format: "shape", name, textured: Boolean(spec.photo), triangles, color: spec.color, missing: [] };
+}
+
+/** A picture file read into an image the exporter can draw. */
+export function imageOf(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("not a picture"));
+    };
+    image.src = url;
+  });
 }
 
 /** The posed part as a GLB, in base64. */
