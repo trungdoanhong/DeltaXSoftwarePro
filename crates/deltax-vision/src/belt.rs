@@ -50,12 +50,22 @@ pub fn parts_at(t: f64) -> Vec<BeltPart> {
     parts_after(t * BELT_VELOCITY[0])
 }
 
-/// The parts on the belt once it has run `run` mm (along +X), first come first.
+/// How far the practice belt runs on past where its parts come in, mm: the practice hall's
+/// belt carries its parts past the camera to the robots downstream, as a real belt does.
+pub(crate) const HALL_LENGTH: f64 = 4000.0;
+
+/// The parts on the belt once it has run `run` mm (along +X), first come first: those
+/// under the camera.
 pub fn parts_after(run: f64) -> Vec<BeltPart> {
+    parts_along(run, END_X - START_X)
+}
+
+/// The parts on the first `length` mm of the belt once it has run `run` mm, first come first.
+pub(crate) fn parts_along(run: f64, length: f64) -> Vec<BeltPart> {
     if !run.is_finite() || run < 0.0 {
         return Vec::new();
     }
-    let path = END_X - START_X;
+    let path = length;
     let last = (run / SPACING_MM).floor() as u64;
     let first = ((run - path) / SPACING_MM).ceil().max(0.0) as u64;
     (first..=last)

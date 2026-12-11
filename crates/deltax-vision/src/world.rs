@@ -324,7 +324,8 @@ impl World {
             }
         }
         if let Some((place, run)) = grounds.belt {
-            for part in belt::parts_after(run) {
+            // The whole belt, not only what the camera sees: the robots stand downstream.
+            for part in belt::parts_along(run, belt::HALL_LENGTH) {
                 if !self.belt_taken.contains(&part.index) {
                     parts.push((Source::Belt(part.index), to_hall(&place, &part.item)));
                 }
@@ -532,5 +533,32 @@ mod tests {
         world.release("r", [0.0, 100.0], 0.0, &grounds(run + 40.0), 4);
         let still = world.items_on(true, &table, &grounds(run + 200.0));
         assert!(still.iter().any(|p| p.x == 0.0 && p.y == 100.0));
+    }
+
+    #[test]
+    fn belt_parts_ride_past_the_camera_to_a_robot_downstream() {
+        // The camera hangs 450 mm upstream of the hall's origin; a robot stands 1000 mm
+        // downstream of it. A part the camera saw long ago is under that robot now.
+        let table = practice_table();
+        let place = SimPlace {
+            x: -450.0,
+            y: 0.0,
+            turn: 0.0,
+        };
+        let run = 3000.0;
+        let grounds = Grounds {
+            table: None,
+            belt: Some((place, run)),
+        };
+        let far = belt::parts_along(run, belt::HALL_LENGTH)
+            .into_iter()
+            .map(|p| place.to_hall([p.item.x, p.item.y]))
+            .find(|[x, _]| (900.0..1100.0).contains(x))
+            .expect("a part downstream");
+        let mut world = World::new();
+        assert_eq!(
+            world.grab("r", [far[0], far[1], 0.0], None, &table, &grounds, 1),
+            WorldEventKind::Taken
+        );
     }
 }
