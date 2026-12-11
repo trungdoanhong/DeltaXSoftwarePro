@@ -5,6 +5,7 @@ import {
   duration,
   fieldToMinutes,
   minutesToField,
+  offsetText,
   periodKinds,
   periodRange,
   periodText,
@@ -64,6 +65,13 @@ describe("periods", () => {
 });
 
 describe("texts", () => {
+  it("writes a practice offset to a tenth of a millimetre", () => {
+    expect(offsetText(5.04)).toBe("5.0");
+    expect(offsetText(0.26)).toBe("0.3");
+    expect(offsetText(null)).toBe("—");
+    expect(offsetText(undefined)).toBe("—");
+  });
+
   it("writes durations", () => {
     expect(duration(0)).toBe("0 s");
     expect(duration(45_400)).toBe("45 s");

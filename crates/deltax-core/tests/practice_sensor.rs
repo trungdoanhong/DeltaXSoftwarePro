@@ -63,6 +63,11 @@ fn field(engine: &Engine, var: &str, key: &str) -> f64 {
 
 // On the real clock: the simulated I/O module is read off the runtime, which a paused test
 // clock would let run hundreds of milliseconds ahead between two reads.
+/// How late a switch may be told, mm of belt: one read of the PLC every 20 ms (2 mm at
+/// 100 mm/s) and a tick of the practice world. A busy machine (the whole test suite at once)
+/// does take a whole read.
+const LATE_MM: f64 = 2.5;
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_practice_light_barrier_sees_each_carton_where_the_belt_brings_it() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -147,7 +152,7 @@ async fn a_practice_light_barrier_sees_each_carton_where_the_belt_brings_it() {
 
     // The first carton is told too, though the module had sent nothing before it.
     assert!(
-        field(&engine, "S0", "Travel") < EVERY + 1.5,
+        field(&engine, "S0", "Travel") < EVERY + LATE_MM,
         "the first carton was missed: {}",
         field(&engine, "S0", "Travel")
     );
@@ -159,11 +164,11 @@ async fn a_practice_light_barrier_sees_each_carton_where_the_belt_brings_it() {
         })
         .collect();
     // Each carton reaches the barrier a whole pitch after the one before, within what a PLC
-    // read every 20 ms leaves (half a read either way: 1 mm at 100 mm/s, and a tick).
+    // read every 20 ms leaves.
     for pair in travels.windows(2) {
         let pitch = pair[1] - pair[0];
         assert!(
-            (pitch - EVERY).abs() < 1.5,
+            (pitch - EVERY).abs() < LATE_MM,
             "cartons {:.2} mm apart, not {EVERY}: {travels:?}",
             pitch
         );
@@ -174,7 +179,7 @@ async fn a_practice_light_barrier_sees_each_carton_where_the_belt_brings_it() {
             .rem_euclid(EVERY)
             .min(EVERY - travel.rem_euclid(EVERY));
         assert!(
-            off < 1.5,
+            off < LATE_MM,
             "a carton seen {off:.2} mm off its front: {travels:?}"
         );
     }

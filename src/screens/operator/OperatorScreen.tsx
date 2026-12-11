@@ -14,7 +14,7 @@ import {
 } from "@tabler/icons-react";
 import { api } from "../../api";
 import { errorText } from "../../components/format";
-import { ProductionCard } from "../../features/production/ProductionCard";
+import { PracticeCard, ProductionCard } from "../../features/production/ProductionCard";
 import { useProduction } from "../../features/production/useProduction";
 import { stopEverything, useStop } from "../../features/stop/stop";
 import { clockTime } from "../../features/ui/platform";
@@ -161,6 +161,7 @@ export function OperatorScreen() {
         </section>
         <section className="op-col op-info">
           <ProductionCard production={production} />
+          <PracticeCard production={production} />
           {/* The count of the shift is already on the production card: not twice. */}
           <ValuesCard values={(setup?.values ?? []).filter((v) => v.var.toLowerCase() !== countVar?.toLowerCase())} />
           <InputsCard inputs={setup?.inputs ?? []} />

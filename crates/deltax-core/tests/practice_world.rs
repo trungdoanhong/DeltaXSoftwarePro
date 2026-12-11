@@ -162,3 +162,115 @@ async fn a_part_taken_is_gone_and_a_robot_standing_elsewhere_misses() {
     assert_eq!((world.taken, world.missed), (1, 0), "{world:?}");
     engine.shutdown().await;
 }
+
+/// Run `program` as the project, then the journal's entry of that run once it has ended.
+async fn run_as_project(engine: &Engine, program: &str) -> ProductionRun {
+    engine
+        .set_project_start_list(vec![program.to_string()], CommandOrigin::Manual)
+        .expect("start list");
+    let started = engine
+        .run_project(CommandOrigin::Manual)
+        .await
+        .expect("the project runs");
+    let ended = finished(engine, &started[0].program).await;
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let report = engine.production_report(0, u64::MAX);
+        if let Some(run) = report.runs.first().filter(|r| r.end.is_some()) {
+            return run.clone();
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the run never ended"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A robot standing 5 mm off still takes the parts (a suction cup would too): the journal's
+/// practice report shows it as the mean offset of the run.
+#[tokio::test(start_paused = true)]
+async fn the_journal_tells_how_far_from_the_parts_the_tool_took_them() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    engine
+        .vision_practice(false, CommandOrigin::Manual)
+        .expect("practice job");
+    let robot = engine
+        .start_demo(Some("delta-x-3".into()), CommandOrigin::Manual)
+        .await
+        .expect("simulated robot");
+    let id = robot.config.id.clone();
+    let program = engine
+        .create_program(
+            "pick one",
+            Some(PICK_ONE.to_string()),
+            CommandOrigin::Manual,
+        )
+        .expect("program saved")
+        .id;
+    engine
+        .set_program_device(&program, Some(id.clone()), CommandOrigin::Manual)
+        .expect("its robot");
+
+    let calibrated = run_as_project(&engine, &program).await;
+    let practice = calibrated.practice.expect("a run on the simulators");
+    assert_eq!(
+        (practice.taken, practice.missed, practice.put_down),
+        (1, 0, 1),
+        "{practice:?}"
+    );
+    let near = practice.offset_mm.expect("an offset");
+    assert!(near < 1.5, "{practice:?}");
+
+    // The robot truly stands 5 mm further along X than its calibration believes.
+    let mut config = engine.get_device(&id).expect("device").config;
+    config.options.sim_place = Some(SimPlace {
+        x: 5.0,
+        y: 0.0,
+        turn: 0.0,
+    });
+    engine
+        .update_device(config, CommandOrigin::Manual)
+        .expect("placed");
+    let off = run_as_project(&engine, &program).await;
+    assert_ne!(off.id, calibrated.id);
+    let practice = off.practice.expect("a run on the simulators");
+    // Only this run's part: the first run's are not counted again.
+    assert_eq!(
+        (practice.taken, practice.missed, practice.put_down),
+        (1, 0, 1),
+        "{practice:?}"
+    );
+    let mean = practice.offset_mm.expect("an offset");
+    println!("practice offset: calibrated {near:.2} mm, standing 5 mm off {mean:.2} mm");
+    assert!((3.5..6.5).contains(&mean), "{practice:?}");
+    let var = engine
+        .get_var("Practice.Offset")
+        .expect("the variable")
+        .value;
+    let VarValue::Number(all) = var else {
+        panic!("{var:?}")
+    };
+    assert!(
+        (all - (near + mean) / 2.0).abs() < 0.02,
+        "{all} {near} {mean}"
+    );
+
+    // The journal keeps it: read back from the file, the report is the same.
+    let before = engine.production_report(0, u64::MAX).runs;
+    let reopened = open_engine_again(&engine, &dir).await;
+    let after = reopened.production_report(0, u64::MAX).runs;
+    assert_eq!(
+        before.iter().map(|r| r.practice).collect::<Vec<_>>(),
+        after.iter().map(|r| r.practice).collect::<Vec<_>>()
+    );
+    reopened.shutdown().await;
+}
+
+/// Stop `engine` and start another on the same folders: it reads the journal back.
+async fn open_engine_again(engine: &Engine, dir: &tempfile::TempDir) -> Arc<Engine> {
+    engine.shutdown().await;
+    open_engine(dir).await
+}

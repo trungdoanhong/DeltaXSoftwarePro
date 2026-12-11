@@ -121,6 +121,14 @@ export function countText(value: number | null): string {
   return `${rounded < 0 ? "-" : ""}${grouped}${fraction ? `.${fraction}` : ""}`;
 }
 
+/** A practice run's mean offset is worth a look from this far off the parts' centres, mm. */
+export const PRACTICE_OFFSET_WARN_MM = 2;
+
+/** A mean offset, mm, to one decimal ("—": no part taken). */
+export function offsetText(mm: number | null | undefined): string {
+  return mm === null || mm === undefined ? "—" : (Math.round(mm * 10) / 10).toFixed(1);
+}
+
 /** What a run's count cell shows: the part made in the period, and the whole when it differs. */
 export function runCount(run: ProductionRun): { text: string; whole: string | null } {
   if (run.count === null) return { text: "—", whole: null };

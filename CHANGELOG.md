@@ -9,6 +9,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **A practice report.** A run on the simulators tells, on the operator screen and in the
+  production journal, how many parts the simulated tool truly took, how many times it missed,
+  and how far from the parts' centres it took them on average: a calibration 5 mm off still
+  takes the parts, and now shows as 5 mm.
 - **A Pack into cartons template.** New project → Pack into cartons makes a packing cell
   that runs on the simulators at once: the practice belt's parts go into the cartons a
   practice light barrier sees on a second belt, and the operator screen counts the cartons

@@ -81,6 +81,34 @@ pub struct WorldCounts {
     pub taken: u64,
     pub missed: u64,
     pub put_down: u64,
+    /// How far the tool was from the centre of each part taken, added up, in µm: a
+    /// calibration a few millimetres off still takes the parts, and shows here.
+    pub offset_um: u64,
+}
+
+impl WorldCounts {
+    /// The tool's mean distance from the centre of the parts taken, mm; `None`: none taken.
+    pub fn mean_offset_mm(&self) -> Option<f64> {
+        (self.taken > 0).then(|| self.offset_um as f64 / 1000.0 / self.taken as f64)
+    }
+
+    /// What was counted from `earlier` to now. Counts lower than then mean the world was laid
+    /// out again in between: everything is counted from that moment.
+    pub fn since(&self, earlier: &WorldCounts) -> WorldCounts {
+        let restarted = self.taken < earlier.taken
+            || self.missed < earlier.missed
+            || self.put_down < earlier.put_down
+            || self.offset_um < earlier.offset_um;
+        if restarted {
+            return *self;
+        }
+        WorldCounts {
+            taken: self.taken - earlier.taken,
+            missed: self.missed - earlier.missed,
+            put_down: self.put_down - earlier.put_down,
+            offset_um: self.offset_um - earlier.offset_um,
+        }
+    }
 }
 
 /// Where a part came from, to know which one to take off its ground.
@@ -236,6 +264,7 @@ impl World {
                 }
                 self.held.insert(robot.to_string(), item);
                 self.counts.taken += 1;
+                self.counts.offset_um += (off * 1000.0).round() as u64;
                 self.push(event(WorldEventKind::Taken, Some(&item), Some(off), false));
                 WorldEventKind::Taken
             }
@@ -441,13 +470,11 @@ mod tests {
         let shown = world.items_on(false, &table, &grounds);
         assert_eq!(shown.len(), table.len());
         assert!(shown.iter().any(|p| p.x == 0.0 && p.y == -60.0));
+        let counts = world.counts();
         assert_eq!(
-            world.counts(),
-            WorldCounts {
-                taken: 1,
-                missed: 1,
-                put_down: 1
-            }
+            (counts.taken, counts.missed, counts.put_down),
+            (1, 1, 1),
+            "{counts:?}"
         );
     }
 
@@ -591,5 +618,33 @@ mod tests {
             world.grab("r", [far[0], far[1], 0.0], None, &table, &grounds, 1),
             WorldEventKind::Taken
         );
+    }
+
+    #[test]
+    fn counts_since_an_earlier_moment_start_over_when_laid_out_again() {
+        let earlier = WorldCounts {
+            taken: 3,
+            missed: 1,
+            put_down: 3,
+            offset_um: 1_500,
+        };
+        let now = WorldCounts {
+            taken: 5,
+            missed: 1,
+            put_down: 4,
+            offset_um: 11_500,
+        };
+        let seen = now.since(&earlier);
+        assert_eq!((seen.taken, seen.missed, seen.put_down), (2, 0, 1));
+        assert_eq!(seen.mean_offset_mm(), Some(5.0));
+        // Laid out again since: what is counted now is all from then.
+        let fresh = WorldCounts {
+            taken: 1,
+            missed: 0,
+            put_down: 1,
+            offset_um: 4_000,
+        };
+        assert_eq!(fresh.since(&earlier), fresh);
+        assert_eq!(WorldCounts::default().mean_offset_mm(), None);
     }
 }

@@ -12,7 +12,9 @@ import {
   duration,
   endKey,
   endTone,
+  offsetText,
   periodKinds,
+  PRACTICE_OFFSET_WARN_MM,
   periodText,
   runCount,
   runTime,
@@ -225,6 +227,7 @@ function Runs({ runs, period, now }: { runs: ProductionRun[]; period: Period; no
             <th>{t("production.col.product")}</th>
             <th className="num">{t("production.col.count")}</th>
             {runs.some((r) => r.parts > 0) && <th className="num">{t("production.col.failed")}</th>}
+            {runs.some((r) => r.practice) && <th title={t("production.practice.col.hint")}>{t("production.col.practice")}</th>}
             <th className="num">{t("production.col.runTime")}</th>
             <th>{t("production.col.ended")}</th>
             <th>{t("production.col.door")}</th>
@@ -249,6 +252,29 @@ function Runs({ runs, period, now }: { runs: ProductionRun[]; period: Period; no
                         {run.failed}
                         <span className="muted"> / {run.parts}</span>
                       </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                )}
+                {runs.some((r) => r.practice) && (
+                  <td>
+                    {run.practice ? (
+                      <span
+                        className={
+                          run.practice.missed > 0
+                            ? "prod-end bad"
+                            : (run.practice.offsetMm ?? 0) >= PRACTICE_OFFSET_WARN_MM
+                              ? "prod-end warn"
+                              : undefined
+                        }
+                      >
+                        {t("production.practice.cell", {
+                          taken: run.practice.taken,
+                          missed: run.practice.missed,
+                          off: offsetText(run.practice.offsetMm),
+                        })}
+                      </span>
                     ) : (
                       "—"
                     )}

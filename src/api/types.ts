@@ -1029,6 +1029,21 @@ export interface ProductionRun {
   /** Parts its programs wrote down (`logPart`), and how many of them failed. */
   parts: number;
   failed: number;
+  /** What the practice world saw, for a run on the simulators (so far, while it runs). */
+  practice?: PracticeTally | null;
+}
+
+/**
+ * What the practice world saw during a run on the simulators: the parts the simulated tools
+ * truly took, the switches that took nothing, the parts let go, and how far from a part's
+ * centre the tool was on average. A set-up mistake shows as a number here.
+ */
+export interface PracticeTally {
+  taken: number;
+  missed: number;
+  putDown: number;
+  /** Mean distance from the tool to the centre of each part taken, mm; absent: none taken. */
+  offsetMm?: number | null;
 }
 
 /** One part a program wrote down with `logPart` during a run. */

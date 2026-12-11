@@ -2069,6 +2069,20 @@ pub struct ProductionSetup {
     pub shifts: Vec<u16>,
 }
 
+/// What the practice world saw during a run on the simulators: the parts the simulated
+/// tools truly took, the switches that took nothing, the parts let go, and how far from a
+/// part's centre the tool was on average. A set-up mistake shows as a number here.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeTally {
+    pub taken: u64,
+    pub missed: u64,
+    pub put_down: u64,
+    /// Mean distance from the tool to the centre of each part taken, mm; `None`: none taken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_mm: Option<f64>,
+}
+
 /// One **Run** of the cell (Run on the operator screen, or Run project), from the journal.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -2098,6 +2112,9 @@ pub struct ProductionRun {
     pub parts: u32,
     #[serde(default)]
     pub failed: u32,
+    /// What the practice world saw, for a run on the simulators (so far, while it runs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub practice: Option<PracticeTally>,
 }
 
 /// One part a program wrote down with `logPart` during a run, from the journal.

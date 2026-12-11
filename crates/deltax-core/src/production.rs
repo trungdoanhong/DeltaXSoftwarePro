@@ -13,6 +13,7 @@
 //! at the last moment the journal knows of.
 
 use deltax_contract::*;
+use deltax_vision::world::WorldCounts;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
@@ -69,6 +70,9 @@ enum Entry {
         count: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
+        /// What the practice world saw during the run (a run on the simulators).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        practice: Option<PracticeTally>,
     },
     Fault {
         at: u64,
@@ -134,6 +138,21 @@ struct Live {
     stop: Option<(Door, bool)>,
     /// A cell fault was raised while it ran.
     faulted: Option<String>,
+    /// The practice world's counts when it began (or when a simulated robot first came).
+    practice_from: Option<WorldCounts>,
+}
+
+impl Live {
+    /// What the practice world saw since the run began; `now`: its counts now.
+    fn practice(&self, now: Option<&WorldCounts>) -> Option<PracticeTally> {
+        let seen = now?.since(self.practice_from.as_ref()?);
+        Some(PracticeTally {
+            taken: seen.taken,
+            missed: seen.missed,
+            put_down: seen.put_down,
+            offset_mm: seen.mean_offset_mm(),
+        })
+    }
 }
 
 struct Run {
@@ -153,6 +172,8 @@ struct Run {
     /// Parts its programs wrote down, and of those the ones that failed.
     parts: u32,
     failed: u32,
+    /// What the practice world saw, once it ended.
+    practice: Option<PracticeTally>,
 }
 
 impl Run {
@@ -199,6 +220,8 @@ struct Inner {
     parts: std::collections::VecDeque<ProductionPart>,
     /// What plugins did, oldest first (the newest [`PARTS_IN_MEMORY`]).
     plugin_commands: std::collections::VecDeque<PluginCommand>,
+    /// The practice world's counts now; `None`: no simulated robot plays in it.
+    practice: Option<WorldCounts>,
 }
 
 impl Inner {
@@ -229,6 +252,7 @@ impl Inner {
                     live: None,
                     parts: 0,
                     failed: 0,
+                    practice: None,
                 });
             }
             Entry::Progress { at, run, count } => {
@@ -243,12 +267,14 @@ impl Inner {
                 by,
                 count,
                 message,
+                practice,
             } => {
                 if let Some(run) = self.run_mut(*run) {
                     run.ended_at = Some(*at);
                     run.end = Some(*end);
                     run.ended_by = *by;
                     run.message = message.clone();
+                    run.practice = *practice;
                     if let Some(count) = count {
                         run.points.push((*at, *count));
                     }
@@ -358,13 +384,15 @@ impl Inner {
             .map(|r| r.id)
             .collect();
         for run in open {
-            let (at, count) = match self.run_mut(run) {
+            let world = self.practice;
+            let (at, count, practice) = match self.run_mut(run) {
                 Some(r) => {
                     let live = r.live.take();
+                    let practice = live.as_ref().and_then(|l| l.practice(world.as_ref()));
                     let count = live.filter(|l| l.counting).map(|l| l.count);
-                    (at.max(r.started_at), count)
+                    (at.max(r.started_at), count, practice)
                 }
-                None => (at, None),
+                None => (at, None, None),
             };
             self.record(
                 Entry::RunEnded {
@@ -374,6 +402,7 @@ impl Inner {
                     by: None,
                     count,
                     message: None,
+                    practice,
                 },
                 true,
             );
@@ -522,6 +551,7 @@ impl ProductionStore {
             checkpoint_at: at,
             stop: None,
             faulted: None,
+            practice_from: inner.practice,
         });
         inner.active.push(index);
         drop(inner);
@@ -545,6 +575,7 @@ impl ProductionStore {
             let live = inner.runs[index].live.take()?;
             inner.active.retain(|&i| i != index);
             let at = now.max(inner.runs[index].started_at);
+            let practice = live.practice(inner.practice.as_ref());
             inner.record(
                 Entry::RunEnded {
                     at,
@@ -553,6 +584,7 @@ impl ProductionStore {
                     by: None,
                     count: live.counting.then_some(live.count),
                     message: None,
+                    practice,
                 },
                 true,
             );
@@ -602,6 +634,7 @@ impl ProductionStore {
             return;
         };
         inner.active.retain(|&i| i != index);
+        let practice = live.practice(inner.practice.as_ref());
         let (end, by, message) = if worst == RunWorst::Fault || live.faulted.is_some() {
             (RunEnd::Fault, None, message.or(live.faulted))
         } else if worst == RunWorst::Failed {
@@ -625,6 +658,7 @@ impl ProductionStore {
                 by,
                 count: live.counting.then_some(live.count),
                 message,
+                practice,
             },
             true,
         );
@@ -723,6 +757,33 @@ impl ProductionStore {
         drop(inner);
         if due {
             self.bus.emit(CoreEvent::Production {});
+        }
+    }
+
+    /// The practice world's counts now (`None`: no simulated robot plays in it). A run going
+    /// on counts from the first counts it sees; the UI hears of a change at most every
+    /// [`PING_MS`].
+    pub fn practice_changed(&self, now: u64, counts: Option<WorldCounts>) {
+        let mut inner = self.inner.lock();
+        if inner.practice == counts {
+            return;
+        }
+        inner.practice = counts;
+        let active = inner.active.clone();
+        for index in active {
+            if let Some(live) = inner.runs[index].live.as_mut() {
+                if live.practice_from.is_none() {
+                    live.practice_from = counts;
+                }
+            }
+        }
+        let due = now.saturating_sub(inner.pinged_at) >= PING_MS;
+        if due {
+            inner.pinged_at = now;
+        }
+        drop(inner);
+        if due {
+            self.ping();
         }
     }
 
@@ -951,6 +1012,10 @@ fn report(inner: &Inner, now: u64, from: u64, to: u64, rows: Option<usize>) -> P
             message: run.message.clone(),
             parts: run.parts,
             failed: run.failed,
+            practice: match &run.live {
+                Some(live) => live.practice(inner.practice.as_ref()),
+                None => run.practice,
+            },
         });
     }
     for fault in &inner.faults {
@@ -1117,11 +1182,12 @@ const BOM: &str = "\u{feff}";
 fn runs_csv(report: &ProductionReport, now: u64, offset: i32) -> String {
     let mut out = String::from(BOM);
     out.push_str(
-        "Run,Product,Started,Ended,Run time (s),Count in period,Count,Ended how,Started from,Stopped from,Programs,Message\r\n",
+        "Run,Product,Started,Ended,Run time (s),Count in period,Count,Ended how,Started from,Stopped from,Programs,Message,Practice taken,Practice missed,Practice put down,Practice offset (mm)\r\n",
     );
     // Oldest first, as a log reads.
     for run in report.runs.iter().rev() {
         let end = run.ended_at.unwrap_or(now);
+        let practice = run.practice;
         let cells = [
             run.id.to_string(),
             text_cell(&run.name),
@@ -1147,6 +1213,13 @@ fn runs_csv(report: &ProductionReport, now: u64, offset: i32) -> String {
             run.ended_by.map(door_name).unwrap_or_default().to_string(),
             text_cell(&run.programs.join(" + ")),
             text_cell(run.message.as_deref().unwrap_or_default()),
+            practice.map(|p| p.taken.to_string()).unwrap_or_default(),
+            practice.map(|p| p.missed.to_string()).unwrap_or_default(),
+            practice.map(|p| p.put_down.to_string()).unwrap_or_default(),
+            practice
+                .and_then(|p| p.offset_mm)
+                .map(|mm| format!("{mm:.2}"))
+                .unwrap_or_default(),
         ];
         out.push_str(&cells.join(","));
         out.push_str("\r\n");
@@ -1394,6 +1467,45 @@ mod tests {
     }
 
     #[test]
+    fn a_run_on_the_simulators_keeps_what_the_practice_world_saw_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        let world = |taken, missed, offset_um| WorldCounts {
+            taken,
+            missed,
+            put_down: taken,
+            offset_um,
+        };
+        // A run on a real robot: no practice report.
+        let real = store.begin_run(DAY, None, vec!["main".into()], Door::App, None);
+        store.end_run(DAY + MIN, real, RunWorst::Finished, None);
+        // The world had counted before this run began: only what came after is its own.
+        store.practice_changed(DAY + 2 * MIN, Some(world(4, 1, 2_000)));
+        let run = store.begin_run(DAY + 3 * MIN, None, vec!["main".into()], Door::App, None);
+        store.practice_changed(DAY + 4 * MIN, Some(world(6, 2, 12_000)));
+        let live = store.report(DAY + 5 * MIN, DAY, DAY + HOUR).runs[0].practice;
+        let tally = PracticeTally {
+            taken: 2,
+            missed: 1,
+            put_down: 2,
+            offset_mm: Some(5.0),
+        };
+        assert_eq!(live, Some(tally));
+        store.end_run(DAY + 6 * MIN, run, RunWorst::Stopped, None);
+        // The robot goes: what was counted stays with the run.
+        store.practice_changed(DAY + 7 * MIN, None);
+        let report = store.report(DAY + HOUR, DAY, DAY + HOUR);
+        assert_eq!(report.runs[0].practice, Some(tally));
+        assert_eq!(report.runs[1].practice, None);
+        // Read back from the journal.
+        store.close(DAY + HOUR);
+        let again = ProductionStore::new(Bus::new());
+        again.open(dir.path(), DAY + HOUR);
+        let report = again.report(DAY + HOUR, DAY, DAY + HOUR);
+        assert_eq!(report.runs[0].practice, Some(tally));
+    }
+
+    #[test]
     fn how_a_run_ended_says_who_stopped_it() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(dir.path());
@@ -1637,11 +1749,11 @@ mod tests {
         assert_eq!(lines.len(), 3);
         assert_eq!(
             lines[1],
-            "1,\"Caps, red\",2026-12-07 15:00:00,2026-12-07 16:00:00,3600,120,120,stopped,operator screen,operator screen,pick + belt,"
+            "1,\"Caps, red\",2026-12-07 15:00:00,2026-12-07 16:00:00,3600,120,120,stopped,operator screen,operator screen,pick + belt,,,,,"
         );
         assert_eq!(
             lines[2],
-            "2,'=Blue,2026-12-07 17:00:00,2026-12-07 17:02:00,120,30.5,30.5,fault,workbench,,pick,robot0 did not answer"
+            "2,'=Blue,2026-12-07 17:00:00,2026-12-07 17:02:00,120,30.5,30.5,fault,workbench,,pick,robot0 did not answer,,,,"
         );
 
         let faults = dir.path().join("faults.csv");

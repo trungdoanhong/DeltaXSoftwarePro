@@ -650,6 +650,16 @@ async fn packing_puts_each_part_into_a_place_of_a_carton_the_sensor_saw() {
     assert_eq!(missed, 0.0, "the vacuum came on over nothing");
     let run = cell.journal().await;
     assert_eq!(run.name, "Pack into cartons");
+    // The journal's practice report says the same: every part taken, none missed, close to
+    // its centre.
+    let practice = run.practice.expect("a run on the simulators");
+    println!("packing practice report: {practice:?}");
+    assert_eq!(practice.missed, 0, "{practice:?}");
+    assert!(practice.taken >= pairs.len() as u64, "{practice:?}");
+    assert!(
+        practice.offset_mm.is_some_and(|mm| mm < 1.5),
+        "{practice:?}"
+    );
     cell.engine.shutdown().await;
 }
 

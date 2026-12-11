@@ -401,9 +401,14 @@ its link's `SimulatedDevice` probe (the simulator's snapshot, contract `ports.rs
 reached over TCP has none), every 20 ms while one is connected: a vacuum switched on takes the
 part under the tool when the tool is inside its shape and, with the robot's `table_z` set, no
 more than 6 mm above the table; otherwise it is a miss. The counts are the variables
-`Practice.Taken`, `Practice.Missed` and `Practice.PutDown`; `practice_world` reads the latest
+`Practice.Taken`, `Practice.Missed` and `Practice.PutDown`, and `Practice.Offset` the tool's
+mean distance from the centre of the parts taken (mm); `practice_world` reads the latest
 tool switches, and the 3D view draws a played robot's grip from it (a red ring where it
 missed). The world is laid out afresh when a project opens and by `practice_world_reset`.
+The production journal hears the counts too (`ProductionStore::practice_changed`): each run
+keeps what the world counted between its start and its end (`ProductionRun::practice`,
+written with `RunEnded`), which the operator screen's practice card and the journal's runs
+table show.
 
 **Checks.** A part may carry `checks` (`PartCheck`, contract `vision.rs`); `inspect.rs`
 measures them. Checks of a part found by its shape are drawn in pixels of its good sample:

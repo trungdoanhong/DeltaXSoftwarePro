@@ -2,7 +2,7 @@
 // cell ran, how many faults. Uses the operator screen's card styles.
 // OWNER: ui-production.
 import { useT } from "../../i18n";
-import { clock, countText, duration } from "./model";
+import { clock, countText, duration, offsetText, PRACTICE_OFFSET_WARN_MM } from "./model";
 import type { Production } from "./useProduction";
 
 /** `production` is `useProduction("shift")`, kept by the screen, which also needs the setup. */
@@ -42,6 +42,46 @@ export function ProductionCard({ production }: { production: Production }) {
           </div>
         )}
       </div>
+    </section>
+  );
+}
+
+/**
+ * The practice report of the latest run on the simulators: what the simulated tool truly did.
+ * Misses, or a mean offset of a few millimetres, mean a calibration or a place is off.
+ */
+export function PracticeCard({ production }: { production: Production }) {
+  const t = useT();
+  const run = production.report?.runs.find((r) => r.practice);
+  const practice = run?.practice;
+  if (!run || !practice) return null;
+  const off = practice.offsetMm ?? null;
+  return (
+    <section className="op-card">
+      <h2 className="op-card-title">{run.end === null ? t("production.practice.now") : t("production.practice.last")}</h2>
+      <div className="op-metrics">
+        <div className="op-metric">
+          <span className="op-metric-label">{t("production.practice.taken")}</span>
+          <span className="op-metric-value">{practice.taken}</span>
+        </div>
+        <div className="op-metric" data-tone={practice.missed > 0 ? "bad" : undefined} title={t("production.practice.missed.hint")}>
+          <span className="op-metric-label">{t("production.practice.missed")}</span>
+          <span className="op-metric-value">{practice.missed}</span>
+        </div>
+        <div className="op-metric">
+          <span className="op-metric-label">{t("production.practice.putDown")}</span>
+          <span className="op-metric-value">{practice.putDown}</span>
+        </div>
+        <div
+          className="op-metric"
+          data-tone={off !== null && off >= PRACTICE_OFFSET_WARN_MM ? "warn" : undefined}
+          title={t("production.practice.offset.hint")}
+        >
+          <span className="op-metric-label">{t("production.practice.offset")}</span>
+          <span className="op-metric-value">{off === null ? "—" : t("production.practice.mm", { n: offsetText(off) })}</span>
+        </div>
+      </div>
+      <p className="op-muted">{t("production.practice.hint")}</p>
     </section>
   );
 }

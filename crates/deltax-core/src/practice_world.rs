@@ -6,7 +6,9 @@
 //! it goes off, the part lies where the tool is. A robot stands in the practice hall where
 //! its `DeviceOptions::sim_place` says, whatever its calibrations make the app believe, so a
 //! calibration that is off shows as misses. The counts are the variables `#Practice.Taken`,
-//! `#Practice.Missed` and `#Practice.PutDown`.
+//! `#Practice.Missed` and `#Practice.PutDown`, and `#Practice.Offset` the tool's mean distance
+//! from the centre of the parts taken (mm): a calibration a few millimetres off still takes
+//! the parts, and shows there. Each run of the production journal keeps what it saw.
 
 use crate::Engine;
 use deltax_contract::*;
@@ -181,15 +183,20 @@ impl Engine {
         if *counts != Some(now) && (busy || counts.is_some()) {
             *counts = Some(now);
             for (name, value) in [
-                ("Practice.Taken", now.taken),
-                ("Practice.Missed", now.missed),
-                ("Practice.PutDown", now.put_down),
+                ("Practice.Taken", now.taken as f64),
+                ("Practice.Missed", now.missed as f64),
+                ("Practice.PutDown", now.put_down as f64),
+                (
+                    "Practice.Offset",
+                    (now.mean_offset_mm().unwrap_or(0.0) * 100.0).round() / 100.0,
+                ),
             ] {
-                let _ = self
-                    .project
-                    .set(name, VarValue::Number(value as f64), false);
+                let _ = self.project.set(name, VarValue::Number(value), false);
             }
         }
+        // The journal counts a run's practice only while a simulated robot plays in it.
+        self.production
+            .practice_changed(now_ms(), busy.then_some(now));
         busy
     }
 
