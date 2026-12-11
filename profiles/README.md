@@ -267,6 +267,7 @@ reach where the tool is now, the robot is set up differently and nothing is refu
 | `base_turn` | The robot's frame is the chain's turned this far about Z (degrees). |
 | `tool` | The tool frame is the last link's frame times this rotation (three rows). |
 | `min`, `max` | Joint limits in degrees. |
+| `ready` | Optional: the joint angles of the pose to work from. The Control panel's *Ready pose* button moves there by joint angles. |
 
 ## `[conveyor]`
 

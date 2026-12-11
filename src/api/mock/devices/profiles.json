@@ -722,6 +722,14 @@
     },
     "name": "Elbot",
     "pwmOutputs": 0,
+    "readyPose": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      -90.0,
+      0.0
+    ],
     "simulated": true,
     "tcp": null,
     "tools": [

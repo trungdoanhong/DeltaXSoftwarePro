@@ -1,6 +1,6 @@
 // Robot controls. First view: position, Home, jog, tool. Everything else is one click away
 // in collapsed sections. OWNER: ui-core.
-import { IconHome, IconKeyboard, IconRefresh } from "@tabler/icons-react";
+import { IconArrowBarToDown, IconHome, IconKeyboard, IconRefresh } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import type {
   CellState,
@@ -25,7 +25,7 @@ import { CellSection } from "./CellSection";
 import { PointsSection } from "./PointsSection";
 import { GoToSection, IoSection, MotionSection, MotorsSection } from "./RobotSections";
 import { controlBlock, deviceBlock, motionBlock, readBlock, stepLabel, toolRange } from "./guard";
-import { isTypingTarget, jogKey } from "./jog";
+import { isTypingTarget, jogKey, jointsLine } from "./jog";
 import type { DeviceActions } from "./useDeviceActions";
 import { useJog } from "./useJog";
 
@@ -77,6 +77,15 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
 
   const jog = useJog(id, step, jogFeed, settings.jog.holdFeed, moveBlock == null, robot.joints ?? null);
   const jointLimits = profile.joints ?? [];
+  // An arm's pose to work from: the tool straight down, away from the straight wrist of Home.
+  const ready = profile.readyPose?.length === 6 ? jointsLine(profile.readyPose) : null;
+  const goReady = () => {
+    if (!ready) return;
+    void actions.call("ready", async () => {
+      const record = await api.sendCommandWait(id, ready);
+      if (record.error) throw record.error;
+    });
+  };
 
   // Keyboard jogging: only while focus is inside this panel, never while typing. The keys are
   // heard on the whole panel (header included), which is an ancestor of this component.
@@ -176,6 +185,18 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
               {homing ? <Spinner /> : <IconHome size={16} aria-hidden />}
               {t("common.home")}
             </button>
+            {ready ? (
+              <button
+                type="button"
+                className="btn ctl-home"
+                disabled={moveReason != null || actions.isPending("ready")}
+                title={moveReason ?? t("control.ready.hint", { line: ready })}
+                onClick={goReady}
+              >
+                {actions.isPending("ready") ? <Spinner /> : <IconArrowBarToDown size={16} aria-hidden />}
+                {t("control.ready")}
+              </button>
+            ) : null}
             {needsHome ? (
               <span className="ctl-note">{t(stopped ? "control.stoppedNote" : "control.homeFirst")}</span>
             ) : null}

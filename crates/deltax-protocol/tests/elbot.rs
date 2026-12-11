@@ -407,3 +407,21 @@ fn a_joint_is_jogged_and_a_joint_move_is_read_back() {
         .collect();
     assert_eq!(asked, ["Position", "Angle"]);
 }
+
+#[test]
+fn the_tool_turns_on_past_half_a_turn() {
+    // Tool straight down: W is at 180, the edge of its range.
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    // W+ goes on to −175 instead of being refused at 185; V the same the other way.
+    rig.act(&jog(W, 5.0), &[&["Ok"], &["Ok"], &["Ok"]]);
+    assert_eq!(rig.robot().position.and_then(|p| p.w), Some(-175.0));
+    rig.act(&jog(W, -10.0), &[&["Ok"], &["Ok"], &["Ok"]]);
+    assert_eq!(rig.robot().position.and_then(|p| p.w), Some(175.0));
+    rig.act(&jog(V, -185.0), &[&["Ok"], &["Ok"], &["Ok"]]);
+    assert_eq!(rig.robot().position.and_then(|p| p.v), Some(175.0));
+    // U is not wrapped: past ±90 the arm is turned another way, and that is refused.
+    assert_eq!(rig.refusal(&jog(Axis::U, 95.0)), ErrorCode::OutOfWorkspace);
+}

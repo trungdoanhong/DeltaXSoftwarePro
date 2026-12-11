@@ -169,6 +169,11 @@ export function moveDurationMs(distance: number, feed: number, accel: number): n
 }
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
+/** An angle in degrees within (−180, 180]. */
+const halfTurn = (a: number) => {
+  const w = round3((((a + 180) % 360) + 360) % 360 - 180);
+  return w <= -180 ? 180 : w;
+};
 
 export class RobotSim implements Sim {
   readonly kind = "robot" as const;
@@ -743,7 +748,9 @@ export class RobotSim implements Sim {
         if (!this.profile.axes.includes(action.axis)) {
           throw unsupported(`this robot has no ${action.axis.toUpperCase()} axis`);
         }
-        const target = (this.pos[action.axis] ?? 0) + action.distance;
+        let target = (this.pos[action.axis] ?? 0) + action.distance;
+        // An arm's tool turned past half a turn about X or Z is the same turn from the other side.
+        if (this.isArm() && (action.axis === "w" || action.axis === "v")) target = halfTurn(target);
         const feed = action.feed ?? ctx.jogFeed;
         return [`G01 ${action.axis.toUpperCase()}${fmt(target)} F${fmt(feed)}`, ...this.restoreLines(feed)];
       }
@@ -821,7 +828,9 @@ export class RobotSim implements Sim {
    *  step would leave the workspace. */
   nudge(axis: Axis, delta: number): string | null {
     if (!this.profile.axes.includes(axis)) return null;
-    const target: Position = { ...this.pos, [axis]: (this.pos[axis] ?? 0) + delta };
+    let value = (this.pos[axis] ?? 0) + delta;
+    if (this.isArm() && (axis === "w" || axis === "v")) value = halfTurn(value);
+    const target: Position = { ...this.pos, [axis]: value };
     if (!this.reachable(target)) return null;
     this.pos = target;
     this.known = { ...target };

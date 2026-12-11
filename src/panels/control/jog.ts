@@ -27,6 +27,15 @@ export function sameTarget(a: JogTarget | null | undefined, b: JogTarget): boole
 /** G07's letters for joints 1 to 6. */
 export const JOINT_LETTERS = ["X", "Y", "Z", "W", "U", "R"] as const;
 
+/** The line that moves every joint to these angles (degrees), joint 1 first. */
+export function jointsLine(angles: readonly number[]): string {
+  const word = (a: number) => {
+    const r = Math.round(a * 1000) / 1000;
+    return Object.is(r, -0) ? 0 : r;
+  };
+  return `G07 ${angles.map((a, k) => `${JOINT_LETTERS[k]}${word(a)}`).join(" ")}`;
+}
+
 /** The line that turns one joint by a step from where it is: G07 keeps the others. */
 export function jointStepLine(joint: number, from: number, by: number): string {
   const to = Math.round((from + by) * 1000) / 1000;

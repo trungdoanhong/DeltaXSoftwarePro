@@ -370,6 +370,10 @@ pub(crate) struct ArmDef {
     /// Joint limits (degrees).
     pub min: [f64; 6],
     pub max: [f64; 6],
+    /// The joint angles of the pose to work from (degrees): the Control panel's "Ready pose"
+    /// sends them with the move by joint angles. Optional.
+    #[serde(default)]
+    pub ready: Option<[f64; 6]>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -707,6 +711,13 @@ impl ProfileFile {
                     Some(ConfirmCommand { words, reason })
                 })
                 .collect(),
+            ready_pose: self
+                .robot
+                .as_ref()
+                .and_then(|r| r.arm.as_ref())
+                .and_then(|a| a.ready)
+                .map(|q| q.to_vec())
+                .unwrap_or_default(),
             joints: self
                 .robot
                 .as_ref()

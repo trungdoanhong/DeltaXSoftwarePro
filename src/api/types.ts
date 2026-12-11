@@ -339,6 +339,8 @@ export interface ProfileInfo {
   confirm?: ConfirmCommand[];
   /** A six-joint arm's joint limits (degrees), joint 1 first; absent for other robots. */
   joints?: AxisRange[];
+  /** A six-joint arm's pose to work from (joint angles, degrees); absent when none. */
+  readyPose?: number[];
 }
 
 /** Why a line asks first. */

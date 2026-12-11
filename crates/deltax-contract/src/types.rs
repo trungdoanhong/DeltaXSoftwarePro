@@ -597,6 +597,10 @@ pub struct ProfileInfo {
     /// Control panel jogs these joints one at a time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joints: Vec<AxisRange>,
+    /// A six-joint arm's pose to work from (joint angles, degrees), joint 1 first; empty when
+    /// the profile gives none. The Control panel moves there by joint angles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ready_pose: Vec<f64>,
 }
 
 /// A line the operator confirms before it is sent, and why.

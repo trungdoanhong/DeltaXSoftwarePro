@@ -767,6 +767,11 @@ impl Robot {
                     (None, from) => from,
                 }
             };
+            // An arm's tool turned about X (W) or Z (V) past half a turn is the same turn
+            // from the other side: W 185 is W −175. U stays within ±90 by itself.
+            if self.arm.is_some() && (index == 3 || index == 5) {
+                travel.to[index] = travel.to[index].map(half_turn);
+            }
         }
         travel
     }
@@ -1156,6 +1161,13 @@ impl Robot {
                 robot.moving = false;
                 if ok {
                     Self::commit_move(robot, &command);
+                    // An arm reports its tool's turn within half a turn: so does the app.
+                    if self.arm.is_some() {
+                        if let Some(p) = robot.position.as_mut() {
+                            p.w = p.w.map(half_turn);
+                            p.v = p.v.map(half_turn);
+                        }
+                    }
                 }
             }
             Some(Fx::Arc) => robot.moving = false,
@@ -2637,5 +2649,15 @@ impl Protocol for Robot {
 
     fn reference(&self) -> Vec<ReferenceItem> {
         self.base.reference()
+    }
+}
+
+/// An angle in degrees within (−180, 180].
+fn half_turn(angle: f64) -> f64 {
+    let wrapped = round3((angle + 180.0).rem_euclid(360.0) - 180.0);
+    if wrapped <= -180.0 {
+        180.0
+    } else {
+        wrapped
     }
 }

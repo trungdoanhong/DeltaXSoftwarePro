@@ -408,3 +408,55 @@ G07 X30 Y10 Z-10 W0 U-60 R0
     );
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn from_the_ready_pose_every_axis_jogs_and_the_tool_turns_past_half_a_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 20.0).await;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    // From Home's straight wrist a step along X is refused by the arm.
+    let jog = |axis, distance| DeviceAction::Jog {
+        axis,
+        distance,
+        feed: None,
+    };
+    assert!(engine
+        .device_action(&id, jog(Axis::X, 5.0), manual())
+        .await
+        .is_err());
+    // The Control panel's Ready pose: joint 5 at -90, the tool straight down.
+    let record = engine
+        .send_command_wait(&id, "G07 X0 Y0 Z0 W0 U-90 R0", manual(), None)
+        .await
+        .expect("ready pose");
+    assert_eq!(record.state, CommandState::Done, "{record:?}");
+    let at = eventually("the pose read after G07", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.y - 740.0).abs() < 0.01).then_some(p)
+    })
+    .await;
+    assert!((at.z - 760.0).abs() < 0.01 && at.w == Some(180.0), "{at:?}");
+    // Every axis steps from here, and W+ goes on past 180.
+    for (axis, distance) in [
+        (Axis::X, 5.0),
+        (Axis::Y, -5.0),
+        (Axis::Z, -5.0),
+        (Axis::U, 5.0),
+        (Axis::V, 5.0),
+        (Axis::W, 5.0),
+    ] {
+        engine
+            .device_action(&id, jog(axis, distance), manual())
+            .await
+            .unwrap_or_else(|e| panic!("{axis:?} {distance}: {e:?}"));
+    }
+    let w = robot(&engine, &id).position.and_then(|p| p.w).unwrap();
+    assert!((w + 175.0).abs() < 0.01, "{w}");
+    let sim_w = sim.snapshot()["position"]["w"].as_f64().unwrap();
+    assert!((sim_w + 175.0).abs() < 0.01, "{sim_w}");
+    engine.shutdown().await;
+}

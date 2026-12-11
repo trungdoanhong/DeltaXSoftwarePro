@@ -67,6 +67,7 @@ fn profile_info(id: &str, name: &str, kind: DeviceKind, motion: Option<MotionCap
         geometry: None,
         confirm: Vec::new(),
         joints: Vec::new(),
+        ready_pose: Vec::new(),
     }
 }
 
