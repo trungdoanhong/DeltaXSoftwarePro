@@ -261,3 +261,99 @@ async fn pictures_every_so_many_mm_of_belt_list_each_part_once() {
         );
     }
 }
+
+/// A picture the encoder cannot place (no report near the moment it was taken: on a real
+/// cell, the computer was held up and the reports came in late) is left out and counted, and
+/// the program goes on with the next one. Here the camera's delay is set longer than the
+/// reports reach back at first, so the first pictures cannot be placed and later ones can.
+#[tokio::test(start_paused = true)]
+async fn a_picture_the_encoder_cannot_place_is_left_out_and_the_program_goes_on() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sims = Arc::new(KeepSims(Mutex::new(Vec::new())));
+    let engine = Engine::with_links(dir.path().join("data"), dir.path().join("projects"), sims)
+        .await
+        .expect("engine starts");
+    let mut job = engine
+        .vision_practice(true, CommandOrigin::Manual)
+        .expect("belt practice job");
+    let conveyor = engine
+        .start_demo(Some("x-conveyor".into()), CommandOrigin::Manual)
+        .await
+        .expect("conveyor connects");
+    for action in [
+        DeviceAction::ConveyorSetMode {
+            mode: ConveyorMode::Velocity,
+        },
+        DeviceAction::ConveyorRun { speed: 30.0 },
+    ] {
+        engine
+            .device_action(&conveyor.config.id, action, CommandOrigin::Manual)
+            .await
+            .expect("the belt runs");
+    }
+    job.belt = Some(Belt {
+        velocity: [30.0, 0.0],
+        encoder: Some(conveyor.config.id.clone()),
+        encoder_scale: 1.0,
+        conveyor: None,
+        picture_delay_ms: 2500.0,
+        pictures: PictureTrigger::Asked,
+        width: None,
+    });
+    engine
+        .vision_save_job(job, CommandOrigin::Manual)
+        .expect("job saved");
+    let source = r#"#Loops = 0
+WHILE #Loops < 100
+captureAndDetect("Belt practice")
+delay(50)
+#Loops = #Loops + 1
+ENDWHILE
+"#;
+    let program = engine
+        .create_program("Late", Some(source.into()), CommandOrigin::Manual)
+        .expect("program saved");
+    engine
+        .run_program(
+            &program.id,
+            RunOptions {
+                default_device: None,
+                from_line: None,
+            },
+            CommandOrigin::Manual,
+        )
+        .expect("program starts");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let real_deadline = std::time::Instant::now() + Duration::from_secs(90);
+    let worker = loop {
+        let done = engine
+            .list_workers()
+            .into_iter()
+            .find(|w| w.program == program.id && !w.state.is_active() && w.finished_at.is_some());
+        if let Some(worker) = done {
+            break worker;
+        }
+        assert!(Instant::now() < deadline, "the program never ended");
+        assert!(
+            std::time::Instant::now() < real_deadline,
+            "too slow in real time"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(worker.state, WorkerState::Completed, "{:?}", worker.error);
+    let tracking = |field: &str| {
+        engine
+            .get_var("Tracking.0")
+            .ok()
+            .and_then(|t| match t.value {
+                VarValue::Map(m) => m.get(field).and_then(VarValue::as_number),
+                _ => None,
+            })
+            .unwrap_or(f64::NAN)
+    };
+    let (skipped, taken) = (tracking("FramesSkipped"), tracking("FramesCommitted"));
+    println!("{skipped} pictures left out, {taken} taken in");
+    assert!(skipped >= 1.0, "{skipped} pictures left out");
+    assert!(taken >= 10.0, "{taken} pictures taken in");
+    engine.shutdown().await;
+}

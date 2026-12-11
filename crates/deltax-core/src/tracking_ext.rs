@@ -601,6 +601,10 @@ impl VisionExtension {
                 VarValue::Number(table.frames as f64),
             ),
             (
+                "FramesSkipped".to_string(),
+                VarValue::Number(table.skipped as f64),
+            ),
+            (
                 "LastCommitLatencyMs".to_string(),
                 VarValue::Number(table.latency_ms.round().max(0.0)),
             ),
@@ -784,11 +788,23 @@ impl VisionExtension {
         };
         // Each picture where the belt had the parts when it was taken.
         let mut pictured = Vec::with_capacity(sightings.len());
+        let mut skipped = 0;
         for sighting in sightings {
             let got = self.devices.clock_at(sighting.at);
             let taken = ride.as_ref().map_or(got, |ride| ride.pictured(got));
             let travel = match &ride {
-                Some(ride) => self.travel(ride, taken)?,
+                Some(ride) => match self.travel(ride, taken) {
+                    Ok(travel) => travel,
+                    // The encoder said nothing around the moment the picture was taken (its
+                    // reports came late: the computer was held up for a moment), so where its
+                    // parts are now is not known: the picture is left out. The encoder reports
+                    // again (`belt_of` waited for it), so the next picture counts; one that
+                    // has gone quiet stops the program there.
+                    Err(_) => {
+                        skipped += 1;
+                        continue;
+                    }
+                },
                 None => 0.0,
             };
             pictured.push((sighting, taken, travel));
@@ -818,7 +834,8 @@ impl VisionExtension {
                 table.fault.clear();
             }
         }
-        if matches!(pictures, PictureTrigger::Line { .. }) {
+        entry.table.skipped += skipped;
+        if matches!(pictures, PictureTrigger::Line { .. }) && skipped == 0 {
             // The camera listened: no picture only means no part passed its sensor.
             entry.table.pictured_at = Some(now);
             entry.table.fault.clear();
@@ -887,7 +904,11 @@ impl VisionExtension {
                 return Ok(());
             };
             let now = self.devices.clock_s();
-            let left = mm - (self.travel(ride, now)? - last).abs();
+            // The encoder said nothing lately: take the picture now.
+            let Ok(run) = self.travel(ride, now) else {
+                return Ok(());
+            };
+            let left = mm - (run - last).abs();
             if left <= 0.0 || started.elapsed() >= TRAVEL_WAIT_AT_MOST {
                 return Ok(());
             }
@@ -1199,7 +1220,7 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
         item(
             "captureAndDetect",
             "captureAndDetect(t)",
-            &format!("Take a picture with a vision job and bring the table of its parts up to date: each part gets a number (UID) it keeps while the belt carries it, and may be claimed once two pictures in a row have shown it. The table shows as #<list>.Count, #<list>.0.X, .Y, .A, .UID, .Type, .State … (the job's list name) and #Tracking.<n>.State, .LastCommittedFrameId …. Run it in a loop, in one program only. A job set to take its pictures every so many mm of belt waits for the belt to run that far; one set to take them when a sensor fires takes in every picture since the last call (it waits up to 0.2 s for one). {T}"),
+            &format!("Take a picture with a vision job and bring the table of its parts up to date: each part gets a number (UID) it keeps while the belt carries it, and may be claimed once two pictures in a row have shown it. The table shows as #<list>.Count, #<list>.0.X, .Y, .A, .UID, .Type, .State … (the job's list name) and #Tracking.<n>.State, .LastCommittedFrameId …. Run it in a loop, in one program only. A job set to take its pictures every so many mm of belt waits for the belt to run that far; one set to take them when a sensor fires takes in every picture since the last call (it waits up to 0.2 s for one). A picture taken while the belt's encoder said nothing (its reports came late) is left out and counted in #Tracking.<n>.FramesSkipped; the program stops only when the encoder stops reporting. {T}"),
             "LABEL LOOK\ncaptureAndDetect(\"Belt practice\")\ndelay(20)\nJUMP LOOK",
         ),
         item(

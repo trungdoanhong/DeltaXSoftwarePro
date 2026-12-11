@@ -914,7 +914,7 @@ M98 Passert(#SafeZ > #PickZ, "Unsafe Z configuration")
 
 `captureAndDetect(t)`
 
-Take a picture with a vision job and bring the table of its parts up to date: each part gets a number (UID) it keeps while the belt carries it, and may be claimed once two pictures in a row have shown it. The table shows as #<list>.Count, #<list>.0.X, .Y, .A, .UID, .Type, .State … (the job's list name) and #Tracking.<n>.State, .LastCommittedFrameId …. Run it in a loop, in one program only. A job set to take its pictures every so many mm of belt waits for the belt to run that far; one set to take them when a sensor fires takes in every picture since the last call (it waits up to 0.2 s for one). t is a vision job: its name in quotes, or its number (0 is the first job in the Vision panel).
+Take a picture with a vision job and bring the table of its parts up to date: each part gets a number (UID) it keeps while the belt carries it, and may be claimed once two pictures in a row have shown it. The table shows as #<list>.Count, #<list>.0.X, .Y, .A, .UID, .Type, .State … (the job's list name) and #Tracking.<n>.State, .LastCommittedFrameId …. Run it in a loop, in one program only. A job set to take its pictures every so many mm of belt waits for the belt to run that far; one set to take them when a sensor fires takes in every picture since the last call (it waits up to 0.2 s for one). A picture taken while the belt's encoder said nothing (its reports came late) is left out and counted in #Tracking.<n>.FramesSkipped; the program stops only when the encoder stops reporting. t is a vision job: its name in quotes, or its number (0 is the first job in the Vision panel).
 
 ```gscript
 LABEL LOOK

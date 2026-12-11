@@ -57,6 +57,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
+- **A belt camera keeps looking when the encoder's reports come in late.** When the
+  computer was held up for a second (another program using every core), the encoder's
+  reports came in late and `captureAndDetect` stopped its program with "the encoder has not
+  reported its position lately": the camera stopped and the robots had no more parts. Such a
+  picture is now left out and counted in `#Tracking.<n>.FramesSkipped`, and the next one
+  counts again; the program still stops when the encoder stops reporting.
 - **The Delta X S D600 in 3D has one open side on its electrics box.** Its model showed the
   openings for the controller's ports on two sides of the box; the second side is now closed,
   as on the robot.

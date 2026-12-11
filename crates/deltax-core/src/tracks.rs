@@ -211,6 +211,9 @@ pub(crate) struct Table {
     pub frame_id: u64,
     /// Pictures taken in so far.
     pub frames: u64,
+    /// Pictures left out because the encoder did not say where the belt was when they were
+    /// taken (its reports came late: the computer was held up for a moment).
+    pub skipped: u64,
     /// When the last picture was taken in, device clock, s.
     pub pictured_at: Option<f64>,
     /// From that picture being taken to its parts being in the table, ms.
@@ -229,6 +232,7 @@ impl Default for Table {
             direction: [0.0; 2],
             frame_id: 0,
             frames: 0,
+            skipped: 0,
             pictured_at: None,
             latency_ms: 0.0,
             by_hand: false,
