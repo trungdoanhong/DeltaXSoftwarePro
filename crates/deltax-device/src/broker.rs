@@ -10,10 +10,10 @@
 use crate::shared::Shared;
 use crate::tuning::{QUEUE_LIMIT, SETTLE_QUIET};
 use deltax_contract::{
-    now_ms, CommandClass, CommandId, CommandOrigin, CommandRecord, CommandState, Completion,
-    ConnectionState, ConveyorMode, DeviceAction, DeviceConfig, DeviceId, DeviceIdentity,
-    DeviceInfo, DeviceState, EncodeCtx, Error, ErrorCode, LineClass, LinkConfig, LogDir, Outgoing,
-    Protocol, QueueInfo, Result, SafetySettings,
+    now_ms, CellFault, CommandClass, CommandId, CommandOrigin, CommandRecord, CommandState,
+    Completion, ConnectionState, ConveyorMode, DeviceAction, DeviceConfig, DeviceId,
+    DeviceIdentity, DeviceInfo, DeviceState, EncodeCtx, Error, ErrorCode, LineClass, LinkConfig,
+    LogDir, Outgoing, Protocol, QueueInfo, Result, SafetySettings,
 };
 use parking_lot::Mutex;
 use std::collections::VecDeque;
@@ -530,6 +530,40 @@ impl Shared {
         text: &str,
         at: u64,
     ) -> Option<Finished> {
+        let before = drive_fault(&core.state).is_some();
+        let finished = self.read_line(dev, core, text, at);
+        if let (false, Some(fault)) = (before, drive_fault(&core.state)) {
+            self.raise_drive_fault(dev, fault.to_string());
+        }
+        finished
+    }
+
+    /// A robot reported that a drive faulted (Elbot): every drive stopped on its own. The
+    /// cell faults as it does for a timeout, so everything else stops too and only the
+    /// operator resets it. The device is not quarantined: the operator clears the drive
+    /// fault through it. Raised from a task, because faulting the cell stops every device
+    /// and this one's lock is held here.
+    fn raise_drive_fault(&self, dev: &Arc<Dev>, fault: String) {
+        let Some(shared) = self.arc() else {
+            return;
+        };
+        let device = dev.id.clone();
+        self.rt.spawn(async move {
+            shared.fault(
+                CellFault {
+                    code: ErrorCode::DriveFault,
+                    message: format!("{device} reports a drive fault: {fault}"),
+                    device: Some(device.clone()),
+                    program: None,
+                    at: now_ms(),
+                },
+                None,
+                false,
+            );
+        });
+    }
+
+    fn read_line(&self, dev: &Arc<Dev>, core: &mut Core, text: &str, at: u64) -> Option<Finished> {
         let Some(live) = core.live.as_mut() else {
             self.log_at(at, Some(&dev.id), LogDir::Rx, text, None, None);
             return None;
@@ -838,4 +872,13 @@ impl Shared {
 /// How a line that needs no reply is treated by the session task.
 pub(crate) fn is_immediate(out: &Outgoing) -> bool {
     out.completion == Completion::Immediate
+}
+
+/// The drive fault a robot reports, if any.
+fn drive_fault(state: &DeviceState) -> Option<&str> {
+    state
+        .robot
+        .as_ref()
+        .and_then(|robot| robot.drives.as_ref())
+        .and_then(|drives| drives.fault.as_deref())
 }

@@ -100,6 +100,25 @@ this model, so far more is assumed than for the other robots.
 | S-17 | An arc end point may be 0.5 mm off its circle; equal start and end make a full circle. | Not stated. |
 | S-18 | Ports start closed at 115200 baud (USB0 always open); `M501` also restores the network, axis, `M207` and E-stop settings; `M501`/`M502` do not unhome. `M84` unhomes the robot. | Not stated. |
 
+## Elbot (`elbot`)
+
+Written from `docs/reference/devices/robot-elbot.md` only (itself read from the firmware's
+behaviour; there is no site page).
+
+| # | Assumption | Why |
+|---|---|---|
+| E-1 | At power-on the arm stands at its home angles (all 0°) with its drives on and nothing latched; there is nothing to home, so moves are accepted at once. | Not stated. |
+| E-2 | A linear move is solved every 5 mm (or 2° of turn) along its path; a joint jumping more than 15° between two points makes it `Unknown:Linear move is unreachable or discontinuous!`, except joints 4 and 6 within 5° of a straight wrist. A target that has no solution within the joint limits is `Unknown:DesiredPoint is outside the moving area!`. | The page names the replies, not the rule. |
+| E-3 | The tool runs one trapezoid over the longer of its travel (mm) and its turn (degrees) at F; no joint turns faster than 180°/s; jerk is stored, not modelled. A joint move (`G07`) takes F as degrees/s of the joint that turns most; `G28` uses its own profile (8°/s, 100°/s², set with `M216`). | Not stated. |
+| E-4 | The queue holds 50 lines; a line that does not fit gets `Unknown:Queue full!`. | The depth is not stated. |
+| E-5 | `Motion:Stop` stops at once (`Motion:Stopping`, `Motion:Stopped`); `Motion:Resume` does not continue the interrupted move. | Not stated. |
+| E-6 | `M208` takes 1 s to answer `DriveFault:ResetOK`; the emergency latch stays as it was. A fault (`set_input("fault", node)`) sends `DriveFault:CODE=0x2310 NODE=<n> SW=0x1608` on the serial port. | The fault code and timing are not stated. |
+| E-7 | `G93` answers the position line with nothing after it; `M216` without words answers `HomeMotion:…` and then `Ok`; `M209` answers `OK`. Unknown text and malformed lines get `Unknown:Gcode!`. | Partly stated. |
+| E-8 | `M463` status words: `0x1637` (operation enabled), `0x1640` (switched off), `0x1608` (fault). | Example words are not given. |
+| E-9 | The firmware's own jog (`Jog:…`) is not simulated: it answers `Jog:Rejected INVALID`. | Not built yet. |
+| E-10 | `Emergency:Reset` restarts after 100 ms, boots for 1.5 s (lines lost meanwhile) and says `Init Success!`; the arm keeps its angles. | Not stated. |
+| E-11 | Every link (serial or TCP) is the arm's USB port: unsolicited lines (`DriveFault:`, `Delta:EStop Pressing!`, `Init Success!`) go to all of them. | The simulator serves TCP for tests; the arm has one port. |
+
 ## X Conveyor / X Encoder board 2.1.1 (`x-conveyor`, `x-encoder`)
 
 The two ids are one board. `x-conveyor`: the encoder sits on the belt this board drives.

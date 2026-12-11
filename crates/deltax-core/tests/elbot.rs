@@ -1,0 +1,200 @@
+//! The Elbot arm end to end, against its simulator on a loopback TCP port: connect, Home,
+//! moves with the tool turned, STOP and Home again, a drive fault that faults the cell and
+//! that only the operator clears, and motors off refused to a program. No hardware.
+
+use deltax_core::*;
+use deltax_sim::{SimOptions, Simulator};
+use std::sync::Arc;
+use std::time::Duration;
+
+fn manual() -> CommandOrigin {
+    CommandOrigin::Manual
+}
+
+async fn open_engine(dir: &tempfile::TempDir) -> Arc<Engine> {
+    Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+        .await
+        .expect("engine starts")
+}
+
+async fn eventually<T>(what: &str, secs: u64, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+    loop {
+        if let Some(found) = check() {
+            return found;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for: {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+async fn elbot(engine: &Engine) -> (Simulator, DeviceId) {
+    let sim = Simulator::spawn(
+        "elbot",
+        SimOptions {
+            time_scale: 40.0,
+            start_homed: false,
+        },
+    )
+    .expect("simulator starts");
+    let addr = sim.serve_tcp("127.0.0.1:0").await.expect("tcp served");
+    let info = engine
+        .quick_connect(
+            LinkConfig::Tcp {
+                host: addr.ip().to_string(),
+                port: addr.port(),
+            },
+            Some("elbot".to_string()),
+            manual(),
+        )
+        .await
+        .expect("Elbot connects");
+    assert_eq!(info.config.profile, "elbot");
+    (sim, info.config.id)
+}
+
+fn robot(engine: &Engine, id: &str) -> RobotState {
+    engine
+        .get_device(id)
+        .unwrap()
+        .state
+        .robot
+        .expect("robot state")
+}
+
+fn move_to(x: f64, y: f64, z: f64, v: f64) -> DeviceAction {
+    DeviceAction::MoveTo {
+        target: PositionTarget {
+            x: Some(x),
+            y: Some(y),
+            z: Some(z),
+            v: Some(v),
+            ..PositionTarget::default()
+        },
+        relative: false,
+        motion: Some(MotionParams {
+            feed: Some(300.0),
+            accel: Some(3000.0),
+            ..MotionParams::default()
+        }),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connect_home_move_stop_and_a_drive_fault() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine).await;
+    let state = robot(&engine, &id);
+    assert_eq!(state.motors_enabled, Some(true));
+    assert!(state.drives.is_some_and(|d| d.fault.is_none()));
+
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    let state = robot(&engine, &id);
+    assert_eq!(state.homed, HomeState::Homed);
+    let p = state.position.expect("position");
+    assert!(
+        (p.y - 855.0).abs() < 0.01 && (p.z - 875.0).abs() < 0.01,
+        "{p:?}"
+    );
+
+    // A move with the tool turned about Z.
+    engine
+        .device_action(&id, move_to(100.0, 700.0, 600.0, 30.0), manual())
+        .await
+        .expect("move");
+    let snap = sim.snapshot();
+    assert!((snap["position"]["v"].as_f64().unwrap() - 30.0).abs() < 0.01);
+    assert!((snap["position"]["z"].as_f64().unwrap() - 600.0).abs() < 0.01);
+
+    // STOP, then Home again resumes the arm.
+    engine.stop_device(&id, manual()).await.expect("stop");
+    eventually("the stop latch", 5, || {
+        robot(&engine, &id).stopped.then_some(())
+    })
+    .await;
+    let refused = engine
+        .device_action(&id, move_to(0.0, 700.0, 600.0, 0.0), manual())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(refused.code, ErrorCode::Stopped | ErrorCode::NotHomed),
+        "{refused:?}"
+    );
+    let home = engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home after STOP");
+    assert_eq!(home.commands[0].text, "Emergency:Resume");
+    assert!(!robot(&engine, &id).stopped);
+
+    // A drive faults: the cell faults, Home is refused until the operator clears it.
+    sim.set_input("fault", 2.0).unwrap();
+    let fault = eventually("the cell fault", 5, || engine.cell_state().fault).await;
+    assert_eq!(fault.code, ErrorCode::DriveFault);
+    assert_eq!(fault.device.as_deref(), Some(id.as_str()));
+    // The fault stops the cell: the robot is latched as after STOP.
+    eventually("the cell's STOP", 5, || {
+        robot(&engine, &id).stopped.then_some(())
+    })
+    .await;
+    // Once the stop has settled, Home is refused.
+    let refused = loop {
+        let err = engine
+            .device_action(&id, DeviceAction::Home, manual())
+            .await
+            .unwrap_err();
+        if err.code != ErrorCode::Busy {
+            break err;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(
+        matches!(refused.code, ErrorCode::DriveFault | ErrorCode::CellFaulted),
+        "{refused:?}"
+    );
+    // The operator checks the arm and resets the cell; Home still waits for the drives.
+    engine
+        .cell_reset_fault(true, manual())
+        .expect("the operator resets the cell");
+    let refused = engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::DriveFault);
+    // Clearing the drive fault is the operator's, from the console.
+    let program = CommandOrigin::Script {
+        program: ProgramId::from("p1"),
+    };
+    let refused = engine
+        .send_command_wait(&id, "M208", program.clone(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::ConfirmRequired);
+    engine
+        .send_command_wait(&id, "M208", manual(), None)
+        .await
+        .expect("M208");
+    assert!(robot(&engine, &id)
+        .drives
+        .is_some_and(|d| d.fault.is_none()));
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home after the fault");
+    assert_eq!(robot(&engine, &id).homed, HomeState::Homed);
+
+    // Motors off is the operator's: a program is refused it.
+    let refused = engine
+        .device_action(&id, DeviceAction::SetMotors { enabled: false }, program)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::ConfirmRequired);
+    engine.shutdown().await;
+}

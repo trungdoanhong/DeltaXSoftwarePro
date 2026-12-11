@@ -509,6 +509,11 @@ pub(crate) struct CommandDef {
     /// reached. AI clients and programs are refused.
     #[serde(default)]
     pub operator_only: bool,
+    /// The firmware takes it also while its software stop is latched (Elbot `M463`, `M208`):
+    /// it passes the stop latch even though it is a G/M code, and a question of that kind may
+    /// go out on connect.
+    #[serde(default)]
+    pub while_stopped: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]

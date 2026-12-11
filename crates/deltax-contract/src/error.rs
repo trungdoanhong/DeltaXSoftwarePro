@@ -45,6 +45,9 @@ pub enum ErrorCode {
     Stopped,
     /// The emergency-stop signal of the cell is pressed, or cannot be read.
     EmergencyStop,
+    /// A robot's drives report a fault (Elbot): every drive stopped, and the robot takes no
+    /// move until its fault is cleared.
+    DriveFault,
     OutOfWorkspace,
     // -- scripts
     /// The program has blocking diagnostics (GS1xxx).

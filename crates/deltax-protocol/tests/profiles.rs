@@ -11,7 +11,7 @@ use deltax_contract::{
 };
 use std::collections::BTreeSet;
 
-const IDS: [&str; 11] = [
+const IDS: [&str; 12] = [
     "delta-x-3",
     "delta-x-2",
     "delta-x-s-d400",
@@ -23,6 +23,7 @@ const IDS: [&str; 11] = [
     "slider-x",
     "generic",
     "modbus-io",
+    "elbot",
 ];
 
 #[test]
@@ -67,7 +68,7 @@ struct Expected {
     workspace: Option<(f64, f64, f64)>,
 }
 
-const EXPECTED: [Expected; 10] = [
+const EXPECTED: [Expected; 11] = [
     Expected {
         id: "delta-x-3",
         kind: DeviceKind::Robot,
@@ -207,6 +208,18 @@ const EXPECTED: [Expected; 10] = [
         tcp_port: None,
         simulated: false,
         workspace: None,
+    },
+    Expected {
+        id: "elbot",
+        kind: DeviceKind::Robot,
+        family: "elbot",
+        axes: &[Axis::X, Axis::Y, Axis::Z, Axis::W, Axis::U, Axis::V],
+        tools: &[EndEffectorKind::Vacuum],
+        io: [10, 8, 4, 0],
+        modes: &[],
+        tcp_port: None,
+        simulated: true,
+        workspace: Some((1100.0, 0.0, 1400.0)),
     },
 ];
 
@@ -920,6 +933,7 @@ fn probe_steps_ask_each_question_once() {
                 "x-encoder",
                 800
             ),
+            ("IsElbot", "YesElbot", DeviceKind::Robot, "elbot", 800),
         ]
     );
 }

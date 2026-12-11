@@ -83,6 +83,15 @@ impl Outbox {
         });
     }
 
+    /// An unsolicited line for every link.
+    pub fn broadcast(&mut self, text: impl Into<String>) {
+        self.lines.push(Emit {
+            dest: Dest::All,
+            text: text.into(),
+            cmd: None,
+        });
+    }
+
     /// A line printed on the serial port whatever link the command came from.
     pub fn serial(&mut self, text: impl Into<String>, cmd: Option<u64>) {
         self.lines.push(Emit {

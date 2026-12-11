@@ -1824,3 +1824,9 @@ The lines that select and switch the tool of each robot, as the app sends them. 
 | Tool | Select | On | On at a level | Off |
 |---|---|---|---|---|
 | vacuum | – | `M03 D0 W1` | – | `M05 D0` |
+
+### Elbot
+
+| Tool | Select | On | On at a level | Off |
+|---|---|---|---|---|
+| vacuum | – | `M03 D0 W1` | – | `M05 D0` |

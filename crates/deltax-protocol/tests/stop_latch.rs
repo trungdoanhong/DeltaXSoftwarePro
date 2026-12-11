@@ -542,8 +542,12 @@ fn connecting_only_asks() {
                     }
                     // Delta X S has no state question (and no safe position question):
                     // connecting sends nothing at all.
+                    // Elbot asks its drives' state (M463), which it answers at once, also
+                    // while stopped.
                     let first = if profile.starts_with("delta-x-s-") {
                         None
+                    } else if profile == "elbot" {
+                        Some("M463")
                     } else {
                         Some("DeltaState")
                     };
@@ -558,8 +562,9 @@ fn connecting_only_asks() {
                         let mut head = out.line.chars();
                         let code = matches!(head.next(), Some('G' | 'M'))
                             && head.next().is_some_and(|c| c.is_ascii_digit());
+                        let answered_at_once = profile == "elbot" && out.line == "M463";
                         assert!(
-                            !code,
+                            !code || answered_at_once,
                             "{context}: a G or M code waits in the queue of a stopped robot"
                         );
                         assert!(!out.line.starts_with("Emergency:"), "{context}");
@@ -582,7 +587,7 @@ fn connecting_only_asks() {
             }
         }
     }
-    assert_eq!(robots, 5, "every robot profile is covered");
+    assert_eq!(robots, 6, "every robot profile is covered");
 }
 
 /// Delta X 2 firmware before February 2024 has no software stop and ignores every

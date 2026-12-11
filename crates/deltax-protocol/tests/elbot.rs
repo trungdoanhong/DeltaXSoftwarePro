@@ -1,0 +1,235 @@
+//! Elbot (`elbot`): what the actions become on the wire, how the drives' reports change the
+//! state, and the safety gates. The lines follow `docs/reference/devices/robot-elbot.md`.
+
+mod common;
+
+use common::{jog, move_to, End, Rig, HEALTHY_DRIVES};
+use deltax_contract::{
+    Axis, CommandOrigin, DeviceAction, ErrorCode, HomeState, LineClass, ProgramId,
+};
+use Axis::{V, W, X, Z};
+
+const HOME_POSE: &str = "+000.000,+855.000,+875.000,-090.000,+000.000,+000.000";
+
+fn homed() -> Rig {
+    Rig::homed_robot("elbot", HOME_POSE)
+}
+
+fn program() -> CommandOrigin {
+    CommandOrigin::Script {
+        program: ProgramId::from("p1"),
+    }
+}
+
+#[test]
+fn connect_only_asks_and_reads_the_drives() {
+    let mut rig = Rig::new("elbot");
+    assert_eq!(rig.connect(HOME_POSE), ["M463", "Position"]);
+    let robot = rig.robot();
+    assert_eq!(robot.motors_enabled, Some(true));
+    assert!(!robot.stopped);
+    let drives = robot.drives.as_ref().expect("Elbot reports its drives");
+    assert_eq!(drives.fault, None);
+    assert!(!drives.estop_pressed);
+    // The six axes come from the position line.
+    let position = robot.position.expect("position");
+    assert_eq!(
+        (position.y, position.z, position.w),
+        (855.0, 875.0, Some(-90.0))
+    );
+}
+
+#[test]
+fn home_resumes_only_a_latched_robot_and_switches_the_drives_on() {
+    let mut rig = Rig::connected_robot("elbot", HOME_POSE);
+    assert_eq!(
+        rig.home(HOME_POSE),
+        [
+            "M85",
+            "G28",
+            "G90",
+            "M210 F50 A800 J255000 S0 E0",
+            "Position"
+        ]
+    );
+    assert_eq!(rig.robot().homed, HomeState::Homed);
+    assert!(rig.robot().position_trusted);
+
+    // After STOP the emergency stop is latched: Home leaves it first.
+    rig.hear("Delta:Stop");
+    assert!(rig.robot().stopped);
+    assert_eq!(
+        rig.home(HOME_POSE),
+        [
+            "Emergency:Resume",
+            "M85",
+            "G28",
+            "G90",
+            "M210 F50 A800 J255000 S0 E0",
+            "Position"
+        ]
+    );
+    assert!(!rig.robot().stopped);
+}
+
+#[test]
+fn a_latch_found_at_connect_is_resumed_by_home() {
+    let mut rig = Rig::new("elbot");
+    let lines = rig.protocol.on_connect(&rig.safety, &rig.options);
+    let latched = HEALTHY_DRIVES.replace("estop_latched=0", "estop_latched=1");
+    let (_, end) = rig.exchange(&lines[0], &[&latched]);
+    assert_eq!(end, End::Ok);
+    assert!(rig.robot().stopped);
+    // While stopped, only questions and the drives' state go out.
+    assert!(rig.raw("M463").is_ok());
+    assert!(rig.raw("Position").is_ok());
+    assert_eq!(rig.raw("M03 D1 W1").unwrap_err().code, ErrorCode::Stopped);
+    let home = rig.lines(&DeviceAction::Home);
+    assert_eq!(home[0], "Emergency:Resume");
+}
+
+#[test]
+fn moves_carry_the_six_axes_and_their_motion() {
+    let rig = homed();
+    assert_eq!(
+        rig.lines(&move_to(&[(X, 400.0), (Z, 300.0), (W, 180.0), (V, 45.0)])),
+        ["G01 X400 Z300 W180 V45"]
+    );
+    assert_eq!(rig.lines(&jog(V, 5.0)), ["G91", "G01 V5", "G90"]);
+    // Below the firmware's smallest move.
+    assert_eq!(rig.refusal(&jog(X, 0.1)), ErrorCode::InvalidArgument);
+    // The tilt U stays within ±90.
+    assert_eq!(
+        rig.refusal(&move_to(&[(Axis::U, 120.0)])),
+        ErrorCode::OutOfWorkspace
+    );
+    assert_eq!(
+        rig.refusal(&move_to(&[(X, 1200.0), (Axis::Y, 0.0)])),
+        ErrorCode::OutOfWorkspace
+    );
+}
+
+#[test]
+fn motors_off_and_the_stored_settings_are_the_operators() {
+    let rig = homed();
+    let off = DeviceAction::SetMotors { enabled: false };
+    // The operator may (the panel asks first); a program or an AI client may not.
+    assert_eq!(rig.lines(&off), ["M84"]);
+    let refused = rig
+        .protocol
+        .encode(
+            &off,
+            &deltax_contract::EncodeCtx {
+                state: &rig.state,
+                safety: &rig.safety,
+                options: &rig.options,
+                origin: &program(),
+                now_s: 0.0,
+                baud: None,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::ConfirmRequired);
+    for line in [
+        "M84",
+        "M86",
+        "M208",
+        "M209",
+        "M500",
+        "M502",
+        "M461",
+        "Emergency:Reset",
+    ] {
+        assert_eq!(
+            rig.raw_from(line, &program()).unwrap_err().code,
+            ErrorCode::ConfirmRequired,
+            "{line}"
+        );
+        assert!(rig.raw(line).is_ok(), "{line} from the console");
+    }
+    // Switching the drives on is not.
+    assert!(rig.raw_from("M85", &program()).is_ok());
+}
+
+#[test]
+fn a_drive_fault_halts_the_robot_until_the_operator_clears_it() {
+    let mut rig = homed();
+    let out = rig.raw("G01 X100").unwrap();
+    let (classes, end) = rig.exchange(&out, &["DriveFault:CODE=0x2310 NODE=3 SW=0x1608"]);
+    assert!(matches!(classes[0], LineClass::Error { .. }), "{classes:?}");
+    assert!(matches!(end, End::Failed(_)));
+    let robot = rig.robot();
+    assert_eq!(robot.homed, HomeState::Unknown);
+    assert_eq!(
+        robot.drives.as_ref().and_then(|d| d.fault.as_deref()),
+        Some("DriveFault:CODE=0x2310 NODE=3 SW=0x1608")
+    );
+    // Home is refused while the fault stands.
+    assert_eq!(rig.refusal(&DeviceAction::Home), ErrorCode::DriveFault);
+    // M208 that cannot clear it fails; one that can clears it.
+    let (_, end) = rig.send("M208", &["DriveFault:ResetFail"]);
+    assert!(matches!(end, End::Failed(_)));
+    assert!(rig.robot().drives.as_ref().unwrap().fault.is_some());
+    let (_, end) = rig.send("M208", &["DriveFault:ResetOK"]);
+    assert_eq!(end, End::Ok);
+    assert_eq!(rig.robot().drives.as_ref().unwrap().fault, None);
+    assert!(rig.encode(&DeviceAction::Home).is_ok());
+}
+
+#[test]
+fn a_fault_reported_by_the_drive_state_also_counts() {
+    let mut rig = homed();
+    let (_, end) = rig.send(
+        "M463",
+        &[
+            "MotorDiag:axis=J3 node=3 result=TIMEOUT index=0x6041 sub=0x00 elapsed_ms=50 timeout_ms=50",
+            &HEALTHY_DRIVES.replace("fault=0", "fault=1"),
+        ],
+    );
+    assert_eq!(end, End::Ok);
+    assert!(rig.robot().drives.as_ref().unwrap().fault.is_some());
+}
+
+#[test]
+fn motors_off_is_seen_in_the_drive_state() {
+    let mut rig = homed();
+    let report = HEALTHY_DRIVES
+        .replace("maintenance_disabled=0", "maintenance_disabled=1")
+        .replace("0x1637", "0x1640");
+    rig.send("M463", &[&report]);
+    assert_eq!(rig.robot().motors_enabled, Some(false));
+    // A busy robot's samples say nothing.
+    let busy = HEALTHY_DRIVES
+        .replace("busy=0", "busy=1")
+        .replace("valid=[1,1,1,1,1,1]", "valid=[0,0,0,0,0,0]");
+    rig.send("M463", &[&busy]);
+    assert_eq!(rig.robot().motors_enabled, Some(false));
+}
+
+#[test]
+fn refusals_without_a_prefix_fail_the_line() {
+    let mut rig = homed();
+    for reply in [
+        "Delta:Robot is stopped or paused!",
+        "DriveEnable:UNCALIBRATED RUN=M209",
+        "EmergencyResumeFail:NODE=0 STEP=SYNC_PRE_ENABLE_POSE",
+    ] {
+        let out = rig.raw("G01 X10").unwrap();
+        let (_, end) = rig.exchange(&out, &[reply]);
+        assert!(matches!(end, End::Failed(_)), "{reply}");
+    }
+    // The emergency-stop button latches the stop.
+    rig.hear("Delta:EStop Pressing!");
+    assert!(rig.robot().stopped);
+}
+
+#[test]
+fn tool_flange_outputs_are_not_the_arms() {
+    let mut rig = homed();
+    rig.run("M03 D0 W1 T1");
+    assert_eq!(rig.robot().outputs[0].value, None);
+    assert!(!rig.robot().end_effector.on);
+    rig.run("M03 D0 W1");
+    assert_eq!(rig.robot().outputs[0].value, Some(1.0));
+    assert!(rig.robot().end_effector.on);
+}

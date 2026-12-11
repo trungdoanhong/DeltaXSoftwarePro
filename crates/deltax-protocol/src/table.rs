@@ -94,6 +94,8 @@ pub(crate) struct CommandEntry<E> {
     pub params: Vec<(char, MotionField)>,
     /// Refused unless the operator (or the app itself) sends it.
     pub operator_only: bool,
+    /// Answered at once, also while the robot's software stop is latched.
+    pub while_stopped: bool,
 }
 
 /// How a received line relates to the answer the command in flight expects.
@@ -236,6 +238,7 @@ impl<E: Effect> CommandTable<E> {
                 effect,
                 params,
                 operator_only: def.operator_only,
+                while_stopped: def.while_stopped,
             });
         }
         Ok(Self { entries, reference })

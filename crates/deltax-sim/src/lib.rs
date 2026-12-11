@@ -15,6 +15,7 @@
 //! OWNER: sim. Public signatures below are the contract with `deltax-core`; change them only
 //! through the lead ("contract issue").
 
+mod arm;
 mod conveyor;
 mod device;
 mod engine;
@@ -23,6 +24,7 @@ mod parse;
 #[cfg(unix)]
 mod pty;
 mod robot;
+mod robot_elbot;
 mod robot_xs;
 mod slider;
 
@@ -74,7 +76,7 @@ pub enum Fault {
 }
 
 /// The models [`Simulator::spawn`] accepts.
-const MODELS: [&str; 8] = [
+const MODELS: [&str; 9] = [
     "delta-x-3",
     "delta-x-2",
     "delta-x-s-d400",
@@ -83,6 +85,7 @@ const MODELS: [&str; 8] = [
     "x-conveyor",
     "x-encoder",
     "slider-x",
+    "elbot",
 ];
 
 /// Shuts the device down when the last [`Simulator`] clone and the last link are gone.
@@ -105,7 +108,7 @@ pub struct Simulator {
 
 impl Simulator {
     /// Profile ids this crate can simulate (`delta-x-3`, `delta-x-2`, `delta-x-s-d400`,
-    /// `delta-x-s-d600`, `delta-x-s-d800`, `x-conveyor`, `x-encoder`, `slider-x`).
+    /// `delta-x-s-d600`, `delta-x-s-d800`, `x-conveyor`, `x-encoder`, `slider-x`, `elbot`).
     pub fn models() -> Vec<&'static str> {
         MODELS.to_vec()
     }
@@ -179,6 +182,9 @@ impl Simulator {
     /// | `x-conveyor`, `x-encoder` | `I0`…`I3` | dedicated input level, 0 or 1 |
     /// | `x-conveyor`, `x-encoder` | `encoderA`, `encoderB` | encoder channel level (`M316 2`) |
     /// | `x-conveyor`, `x-encoder` | `belt` | speed in mm/s of a belt moved by something else |
+    /// | `elbot` | `I0`…`I9`, `A0`…`A3`, `T0`, `T1` | inputs of the arm (analog 0–4095) and of its tool flange |
+    /// | `elbot` | `estop` | the emergency-stop button, 1 pressed, 0 released |
+    /// | `elbot` | `fault` | a drive faults: the node, 1 to 6 (cleared by `M208`) |
     ///
     /// `invalidArgument` for a name the model does not have.
     pub fn set_input(&self, name: &str, value: f64) -> Result<()> {
@@ -265,6 +271,7 @@ fn build(spec: &str, options: &SimOptions) -> Result<(&'static str, Box<dyn devi
         "x-encoder" => plain(Box::new(conveyor::Conveyor::new(
             conveyor::Persona::Encoder,
         )))?,
+        "elbot" => plain(Box::new(robot_elbot::Elbot::new()))?,
         _ => plain(Box::new(slider::Slider::new(options.start_homed)))?,
     };
     Ok((id, device))

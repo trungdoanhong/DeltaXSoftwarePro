@@ -1,0 +1,620 @@
+# Elbot, the six-axis arm (ELBOT-V1).
+#
+# Sources (see docs/reference/devices/README.md for which one wins):
+#   [fw]       docs/reference/devices/robot-elbot.md, read from the behaviour of the Elbot
+#              firmware and the documents of its own control software (there is no site page)
+#   [assumed]  a choice made here because neither says
+# Nothing here was tried on a real Elbot. Every value marked [assumed] is listed in
+# profiles/README.md.
+
+id = "elbot"
+name = "Elbot"
+kind = "robot"
+family = "elbot"
+description = "Elbot six-axis arm: the tool moves to X Y Z and turns to W U V (degrees about X, Y and Z); ten inputs, eight outputs (vacuum on output 0 by default)."
+baud = 115200
+simulated = true
+axes = ["x", "y", "z", "w", "u", "v"]
+# [assumed] the vacuum is wired to digital output D0 (see robot.tool_output); the two
+# outputs on the tool flange are reached with T1 (M03 D0 W1 T1) from the console.
+end_effectors = ["vacuum"]
+# [fw] I0-I9, A0-A3, D0-D7. The two analog outputs are not used by the app.
+digital_inputs = 10
+digital_outputs = 8
+analog_inputs = 4
+pwm_outputs = 0
+
+[wire]
+ack = "Ok"
+# [fw] errors start with Unknown:. A fault reset that fails answers DriveFault:ResetFail
+# instead of the reply M208 waits for, so it is an error too.
+error_prefixes = ["Unknown:", "DriveFault:ResetFail"]
+# [fw] lines up to 255 characters are read; the app stays well below.
+max_line_len = 200
+
+[handshake]
+send = "IsElbot"
+expect = "YesElbot"
+timeout_ms = 800
+
+[[identify]]
+send = "Infor"
+timeout_ms = 400
+
+[match]
+models = ['^ELBOT']
+
+[timeouts]
+stop_ms = 1000
+motion_margin_factor = 2.0
+motion_margin_ms = 5000
+motion_min_ms = 10000
+
+# [assumed] the arm reaches about 1.3 m from its base axis (computed from its link lengths);
+# the app checks a cylinder of 1100 mm around the base axis, from the mounting face (Z0) to
+# Z1400, and the tool's tilt U within ±90°. The firmware refuses what the arm cannot reach.
+[workspace]
+radius = 1100.0
+z_min = 0.0
+z_max = 1400.0
+w = { min = -180.0, max = 180.0 }
+u = { min = -90.0, max = 90.0 }
+v = { min = -180.0, max = 180.0 }
+
+[motion]
+# [fw] a move shorter than 0.2 mm is not made.
+min_step = 0.2
+
+# [fw] the firmware accepts F up to 4000 mm/s, A up to 60 000 mm/s2 and J up to 6 000 000
+# mm/s3. [assumed] the app keeps a heavy arm well below: 1000 mm/s, 10 000 mm/s2.
+[motion.max]
+feed = 1000.0
+accel = 10000.0
+jerk = 6000000.0
+start_speed = 1000.0
+end_speed = 1000.0
+
+# [fw] the power-on values.
+[motion.default]
+feed = 100.0
+accel = 100.0
+jerk = 5000.0
+start_speed = 0.0
+end_speed = 0.0
+
+# [fw] the arm's own control software starts with F50 A800 J255000 S0 E0.
+[motion.cautious]
+feed = 50.0
+accel = 800.0
+jerk = 255000.0
+start_speed = 0.0
+end_speed = 0.0
+
+[robot]
+# [fw] Emergency:Resume leaves the emergency stop, but fails when it is not latched, so it
+# goes out only while the app knows the robot is stopped (after STOP, a Delta:Stop, an
+# emergency-stop button, or M463 at connect). M85 switches the drives on at the pose they are
+# in (after an M84), G28 moves every joint to its home angle, G90, the motion setup, then the
+# position. The firmware empties its queue itself when it stops.
+home = ["Emergency:Resume", "M85", "G28", "G90", "{motion}", "Position"]
+resume_only_when_stopped = true
+# [fw] M463 is answered at once, also while stopped: it tells the app whether the robot is in
+# its emergency stop, whether its drives are on and whether one faulted.
+connect_queries = ["M463", "Position"]
+position_query = "Position"
+stop = ["Emergency:Stop"]
+motors_on = "M85"
+# Operator only (see M84 below): AI clients and programs are refused.
+motors_off = "M84"
+# [assumed] an arm without its holding torque may have moved: the position is read again
+# after the next Home.
+motors_off_unhomes = true
+start_speed_min = 0.0
+tool_output = 0
+default_tool = "vacuum"
+
+[[robot.tools]]
+kind = "vacuum"
+on = "M03 D0 W1"
+off = "M05 D0"
+
+[robot.io]
+digital_on = "M03 D{index} W1"
+digital_off = "M05 D{index}"
+read_inputs = "M07"
+
+# ───────────────────────────── Motion ─────────────────────────────
+
+[[commands]]
+name = "G01"
+aliases = ["G00"]
+signature = "G01 [X<mm>] [Y<mm>] [Z<mm>] [W<deg>] [U<deg>] [V<deg>] [F<mm/s>] [A<mm/s2>] [J<mm/s3>] [S<mm/s>] [E<mm/s>]"
+summary = "Move the tool along a straight line to a position (X Y Z) and an orientation (W U V: degrees about X, Y and Z). Axes left out keep their value. F, A, J, S and E stay in effect for later moves. Ok comes when the move has finished; a target the arm cannot reach is refused before anything moves."
+example = "G01 X400 Y0 Z300 W180 U0 V0 F100"
+class = "motion"
+completion = "ack"
+timeout = "motion"
+effect = "move"
+params = { F = "feed", A = "accel", J = "jerk", S = "start", E = "end" }
+
+[[commands]]
+name = "G02"
+aliases = ["G03"]
+signature = "G02 I<mm> J<mm> [X<mm>] [Y<mm>] [W<deg>] [U<deg>] [V<deg>] [F<mm/s>] [A<mm/s2>] [S<mm/s>] [E<mm/s>]"
+summary = "Arc in the XY plane; I and J are the offsets from the start to the centre and are both required. The direction is not documented yet: try a small arc first."
+example = "G02 X400 Y-50 I-50 J0 F50"
+class = "motion"
+completion = "ack"
+timeout = "long"
+effect = "arc"
+params = { F = "feed", A = "accel", S = "start", E = "end" }
+
+[[commands]]
+name = "G04"
+signature = "G04 P<ms>"
+summary = "Wait for P milliseconds (0 to 86 400 000)."
+example = "G04 P500"
+class = "change"
+completion = "ack"
+timeout = "dwell"
+
+[[commands]]
+name = "G06"
+signature = "G06 [X<deg>] [Y<deg>] [Z<deg>] [W<deg>] [U<deg>] [R<deg>]"
+summary = "Move the tool along a straight line to the pose of these joint angles: X Y Z W U R are joints 1 to 6 in degrees."
+example = "G06 X0 Y10 Z0 W0 U-10 R0"
+class = "motion"
+completion = "ack"
+timeout = "long"
+effect = "joint"
+
+[[commands]]
+name = "G07"
+signature = "G07 [X<deg>] [Y<deg>] [Z<deg>] [W<deg>] [U<deg>] [R<deg>] [F] [A] [J] [S] [E]"
+summary = "Joint move: X Y Z W U R are the angles of joints 1 to 6 in degrees; every joint arrives together. Joints left out keep their angle."
+example = "G07 X30 Y0 Z0 W0 U0 R0"
+class = "motion"
+completion = "ack"
+timeout = "long"
+effect = "joint"
+
+# [fw] its own speed profile (M216), 8 degrees/s by default: a far joint can take long, so
+# it gets the longest motion time limit of the safety settings.
+[[commands]]
+name = "G28"
+signature = "G28"
+summary = "Move every joint to its home angle (0 degrees). The drives know where they are: nothing searches for a switch. Ok comes when the arm is there."
+example = "G28"
+class = "motion"
+completion = "ack"
+timeout = "long"
+effect = "home"
+
+[[commands]]
+name = "G90"
+signature = "G90"
+summary = "Absolute coordinates."
+example = "G90"
+class = "change"
+completion = "ack"
+effect = "absolute"
+
+[[commands]]
+name = "G91"
+signature = "G91"
+summary = "Relative coordinates: each move is an offset from the last position."
+example = "G91"
+class = "change"
+completion = "ack"
+effect = "relative"
+
+[[commands]]
+name = "G93"
+signature = "G93"
+summary = "Report the tool position, as Position does."
+example = "G93"
+class = "query"
+completion = "reply"
+effect = "position"
+
+[[commands]]
+name = "M210"
+signature = "M210 [F<mm/s>] [A<mm/s2>] [J<mm/s3>] [S<mm/s>] [E<mm/s>]"
+summary = "Set the motion values of the following moves without moving."
+example = "M210 F100 A1000 J100000 S0 E0"
+class = "change"
+completion = "ack"
+params = { F = "feed", A = "accel", J = "jerk", S = "start", E = "end" }
+
+[[commands]]
+name = "M216"
+signature = "M216 [F<deg/s>] [A<deg/s2>] [J<deg/s3>] [S<deg/s>] [E<deg/s>]"
+summary = "Set the speed profile of G28, in joint degrees; bare M216 reports it as HomeMotion:F.. A.. J.. S.. E.."
+example = "M216 F8"
+class = "change"
+operator_only = true
+completion = "ack"
+
+# ───────────────────────────── Drives ─────────────────────────────
+
+[[commands]]
+name = "M85"
+signature = "M85"
+summary = "Switch the drives on at the pose they are in. Refused while the emergency stop is latched (Home resumes it first)."
+example = "M85"
+class = "change"
+completion = "ack"
+effect = "motors_on"
+
+[[commands]]
+name = "M84"
+signature = "M84"
+summary = "Switch the drives off. The arm loses its holding torque and can fall: support it first. Moves are refused until M85 or Home."
+example = "M84"
+class = "change"
+operator_only = true
+completion = "ack"
+effect = "motors_off"
+
+[[commands]]
+name = "M86"
+signature = "M86"
+summary = "Release the brakes. With the drives off the arm can fall."
+example = "M86"
+class = "change"
+operator_only = true
+completion = "ack"
+
+[[commands]]
+name = "M87"
+signature = "M87"
+summary = "Lock the brakes."
+example = "M87"
+class = "change"
+operator_only = true
+completion = "ack"
+
+# [fw] recovery takes up to about 8 s; DriveFault:ResetFail fails the line.
+[[commands]]
+name = "M208"
+signature = "M208"
+summary = "Clear a drive fault after checking the arm. Answers DriveFault:None, DriveFault:ResetOK or DriveFault:ResetFail. Home afterwards."
+example = "M208"
+class = "change"
+operator_only = true
+completion = "reply"
+reply = '^DriveFault:(None|ResetOK)$'
+timeout = 10000
+effect = "fault_reset"
+while_stopped = true
+
+# [fw] answers OK in upper case (the completion text is compared without case).
+[[commands]]
+name = "M209"
+signature = "M209"
+summary = "Save the pose the arm is in now as its Home reference (all joints 0 degrees). Nothing moves, but every taught point changes meaning."
+example = "M209"
+class = "change"
+operator_only = true
+completion = "ack"
+effect = "unhome"
+
+[[commands]]
+name = "M462"
+signature = "M462"
+summary = "Report drive and timing diagnostics on two lines."
+example = "M462"
+class = "query"
+completion = "reply"
+reply = '^DriveMode='
+timeout = 2000
+
+[[commands]]
+name = "M463"
+signature = "M463"
+summary = "Report the drives' state: status words, fault, maintenance (after M84), emergency stop latched or pressed, motion stop. Answered at once, also while stopped; changes nothing."
+example = "M463"
+class = "query"
+completion = "reply"
+reply = '^MotorState:'
+timeout = 2000
+effect = "drives"
+while_stopped = true
+
+# ───────────────────────────── Outputs and inputs ─────────────────────────────
+
+[[commands]]
+name = "M03"
+signature = "M03 D<0-7>... [W<0|1>] [T<0|1>]"
+summary = "Switch digital outputs on (W1, the default) or off (W0). T1 addresses the two outputs on the tool flange (D0, D1). Output 0 drives the vacuum by default."
+example = "M03 D0 W1"
+class = "change"
+completion = "ack"
+effect = "io_on"
+
+[[commands]]
+name = "M05"
+signature = "M05 D<0-7>... [T<0|1>]"
+summary = "Switch digital outputs off. T1 addresses the outputs on the tool flange."
+example = "M05 D0"
+class = "change"
+completion = "ack"
+effect = "io_off"
+
+[[commands]]
+name = "M07"
+signature = "M07 I<0-9>... | M07 A<0-3>... [T<0|1>]"
+summary = "Read inputs: one reply line per input, I<n> V<0|1> for digital and A<n> V<value> for analog. T1 reads the tool flange's inputs."
+example = "M07 I0 I3 A1"
+class = "query"
+completion = "reply"
+effect = "inputs"
+
+[[commands]]
+name = "M08"
+signature = "M08 I<0-9> [B<0|1>] | M08 A<0-3> [C<period us>]"
+summary = "Automatic input reports: digital inputs on change (B1 on, B0 off), analog inputs every C microseconds."
+example = "M08 I3 B1"
+class = "change"
+completion = "ack"
+
+[[commands]]
+name = "M11"
+signature = "M11 P<1|2>"
+summary = "Outputs PNP (1) or NPN (2). Saved at once."
+example = "M11 P1"
+class = "change"
+operator_only = true
+completion = "ack"
+
+# ───────────────────────────── Stored settings ─────────────────────────────
+
+[[commands]]
+name = "M500"
+signature = "M500"
+summary = "Save the settings."
+example = "M500"
+class = "change"
+operator_only = true
+completion = "ack"
+
+[[commands]]
+name = "M501"
+signature = "M501"
+summary = "Load the saved settings."
+example = "M501"
+class = "change"
+operator_only = true
+completion = "ack"
+effect = "unhome"
+
+[[commands]]
+name = "M502"
+signature = "M502"
+summary = "Restore the default settings."
+example = "M502"
+class = "change"
+operator_only = true
+completion = "ack"
+effect = "unhome"
+
+[[commands]]
+name = "M430"
+aliases = ["M431", "M432", "M433", "M434", "M435", "M436", "M437", "M460", "M461", "M41", "M43", "M50", "M51", "M52", "M53", "M54", "M55", "M56", "M600", "M601", "M602"]
+signature = "M430-M437 | M460 | M461 | M41 | M43 | M50-M56 | M600-M602 …"
+summary = "Coordinate mapping, joint limits, drive mode, bus cycle, RS485 and Ethernet ports, emergency-stop inputs: they change what the robot stores or how it is reached."
+example = "M461"
+class = "change"
+operator_only = true
+completion = "ack"
+
+# ───────────────────────────── Text commands ─────────────────────────────
+
+[[commands]]
+name = "IsElbot"
+signature = "IsElbot"
+summary = "Ask whether an Elbot is on this port; it answers YesElbot."
+example = "IsElbot"
+class = "query"
+completion = "reply"
+reply = '^YesElbot$'
+
+[[commands]]
+name = "Position"
+signature = "Position"
+summary = "Report the tool position read from the drives: x,y,z,w,u,v with three decimals."
+example = "Position"
+class = "query"
+completion = "reply"
+effect = "position"
+
+[[commands]]
+name = "Angle"
+signature = "Angle"
+summary = "Report the six joint angles in degrees."
+example = "Angle"
+class = "query"
+completion = "reply"
+reply = '^[-+\d.]+(,[-+\d.]+){5}$'
+
+[[commands]]
+name = "State"
+signature = "State"
+summary = "Report the joint angles and the tool pose: State:j1,…,j6;x,y,z,w,u,v."
+example = "State"
+class = "query"
+completion = "reply"
+reply = '^State:'
+
+[[commands]]
+name = "Infor"
+signature = "Infor"
+summary = "Report the maker, main board version, firmware version and model on four lines."
+example = "Infor"
+class = "query"
+completion = "reply"
+reply_end = '^Model:'
+
+[[commands]]
+name = "FirmwareVersion"
+signature = "FirmwareVersion"
+summary = "Report the firmware version."
+example = "FirmwareVersion"
+class = "query"
+completion = "reply"
+reply = '^FirmwareVersion:'
+
+[[commands]]
+name = "IMEI"
+signature = "IMEI"
+summary = "Report the robot's serial identity."
+example = "IMEI"
+class = "query"
+completion = "reply"
+
+[[commands]]
+name = "Feedback:"
+aliases = ["Address:", "IMEI:", "ROBOTMODEL:"]
+signature = "Feedback:<text>"
+summary = "Change the completion text, the address, the identity or the model string the robot stores. The app expects the completion text set in the profile, so changing it makes commands time out."
+example = "Feedback:Ok"
+class = "change"
+operator_only = true
+completion = "optional"
+timeout = 1000
+
+[[commands]]
+name = "Emergency:Stop"
+signature = "Emergency:Stop"
+summary = "Quick-stop every drive and empty the queue. The robot stays stopped until Home (which sends Emergency:Resume)."
+example = "Emergency:Stop"
+class = "change"
+completion = "reply"
+reply = '^Delta:Stop$'
+timeout = 1000
+effect = "stop"
+
+[[commands]]
+name = "Emergency:Pause"
+signature = "Emergency:Pause"
+summary = "The same as Emergency:Stop."
+example = "Emergency:Pause"
+class = "change"
+completion = "reply"
+reply = '^Delta:Pause$'
+timeout = 1000
+effect = "stop"
+
+[[commands]]
+name = "Emergency:Resume"
+signature = "Emergency:Resume"
+summary = "Leave the emergency stop: the drives take the pose they are in. Fails when the robot is not stopped, the emergency-stop button is pressed or a drive is faulted."
+example = "Emergency:Resume"
+class = "change"
+completion = "reply"
+reply = '^Delta:Resume$'
+timeout = 3000
+effect = "resume"
+
+[[commands]]
+name = "Emergency:Reset"
+signature = "Emergency:Reset"
+summary = "Restart the controller. The link may drop; reconnect and home afterwards."
+example = "Emergency:Reset"
+class = "change"
+operator_only = true
+completion = "reply"
+reply = '^Delta:Reset$'
+effect = "restart"
+
+# [fw] a controlled stop that Motion:Resume continues; G codes are refused meanwhile, and so
+# is M85, so Home fails until the operator resumes or sends Emergency:Stop.
+[[commands]]
+name = "Motion:Stop"
+signature = "Motion:Stop"
+summary = "Stop the current move under control; the queue is emptied. Motion:Resume continues it. The app's STOP uses Emergency:Stop instead."
+example = "Motion:Stop"
+class = "change"
+completion = "reply"
+reply = '^Motion:Stopped$'
+timeout = 5000
+
+[[commands]]
+name = "Motion:Resume"
+signature = "Motion:Resume"
+summary = "Continue after Motion:Stop."
+example = "Motion:Resume"
+class = "change"
+operator_only = true
+completion = "reply"
+reply = '^Motion:Resumed$'
+timeout = 3000
+
+[[commands]]
+name = "Robot:QueueClear"
+signature = "Robot:QueueClear"
+summary = "Discard the commands waiting in the robot's queue."
+example = "Robot:QueueClear"
+class = "change"
+completion = "ack"
+timeout = 1000
+effect = "clear_queue"
+
+# ───────────────────────────── Lines the robot sends on its own ─────────────────────────────
+
+[[unsolicited]]
+pattern = '^Delta:(Stop|Pause)$'
+role = "reject"
+effect = "stopped"
+
+# [fw] the emergency-stop button latches the emergency stop.
+[[unsolicited]]
+pattern = '^Delta:EStop Pressing!$'
+role = "reject"
+effect = "stopped"
+
+# [fw] a G code while the robot is held (emergency stop, motors off, Motion:Stop, a fault):
+# it fails the line but says nothing about which hold, so it sets no latch.
+[[unsolicited]]
+pattern = '^Delta:Robot is stopped or paused!$'
+role = "reject"
+
+[[unsolicited]]
+pattern = '^Delta:Reset$'
+effect = "restarted"
+
+[[unsolicited]]
+pattern = '^Delta:Resume$'
+
+[[unsolicited]]
+pattern = '^DriveFault:CODE='
+role = "reject"
+effect = "drive_fault"
+
+[[unsolicited]]
+pattern = '^(DriveEnable|DriveDisable|BrakeRelease|BrakeLock|EmergencyResumeFail):'
+role = "reject"
+
+[[unsolicited]]
+pattern = '^Warning: failed to read initial pose'
+effect = "stopped"
+
+[[unsolicited]]
+pattern = '^Init Success!$'
+
+[[unsolicited]]
+pattern = '^MotorDiag:'
+role = "data"
+
+[[unsolicited]]
+pattern = '^Motion:(Stopping|Stopped|Resumed)$'
+
+[[unsolicited]]
+pattern = '^Jog:'
+
+[[unsolicited]]
+pattern = '^[IA]\d+ V-?\d+(\.\d+)?$'
+effect = "input"
+
+[[unsolicited]]
+pattern = '^YesElbot$'

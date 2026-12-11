@@ -1,0 +1,182 @@
+//! Elbot (six-axis arm): scripted sessions from `docs/reference/devices/robot-elbot.md`, run
+//! under paused time.
+
+mod common;
+
+use common::*;
+use std::time::Duration;
+
+const HOME: &str = "+000.000,+855.000,+875.000,-090.000,+000.000,+000.000";
+const STOPPED: &str = "Delta:Robot is stopped or paused!";
+const OUTSIDE: &str = "Unknown:DesiredPoint is outside the moving area!";
+const RESUME_FAILED: &str = "Unknown:Emergency resume failed; robot remains stopped";
+
+fn ms(millis: u64) -> Duration {
+    Duration::from_millis(millis)
+}
+
+fn flag(state: &str, key: &str) -> bool {
+    state.contains(&format!(" {key}=1"))
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_answers_the_handshake_and_names_itself() {
+    let (_simulator, mut host) = start("elbot", false);
+    host.exchange("IsElbot", "YesElbot").await;
+    assert_eq!(
+        host.ask_lines("Infor", 4).await,
+        [
+            "@Delta X Robotics",
+            "Main_board_version: V2.0",
+            "Firmware_version: 1.00",
+            "Model: ELBOT-V1",
+        ]
+    );
+    host.exchange("FirmwareVersion", "FirmwareVersion:1.00")
+        .await;
+    host.exchange("ROBOTMODEL", "MODEL:ELBOT-V1").await;
+    host.exchange("IsDelta", "Unknown:Gcode!").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn power_on_at_the_home_angles_with_the_drives_on() {
+    let (_simulator, mut host) = start("elbot", false);
+    host.exchange("Position", HOME).await;
+    host.exchange("G93", HOME).await;
+    host.exchange("Angle", "0.000,0.000,0.000,0.000,0.000,0.000")
+        .await;
+    let state = host.ask("M463").await;
+    assert!(
+        state.starts_with("MotorState:axes=6 status_words=[0x1637"),
+        "{state}"
+    );
+    for key in [
+        "fault",
+        "maintenance_disabled",
+        "estop_latched",
+        "robot_stop",
+    ] {
+        assert!(!flag(&state, key), "{key}: {state}");
+    }
+    // Home from the home angles takes no time.
+    host.exchange("G28", "Ok").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_linear_move_goes_where_it_was_sent_and_ends_with_ok() {
+    let (simulator, mut host) = start("elbot", false);
+    host.exchange("G90", "Ok").await;
+    host.exchange("M210 F200 A2000 J100000 S0 E0", "Ok").await;
+    let took = host.timed("G01 X100 Y700 Z600 W-90 U0 V0", "Ok").await;
+    assert!(took.as_secs_f64() > 1.0, "{took:?}");
+    let snapshot = simulator.snapshot();
+    assert_close(number(&snapshot, "/position/x"), 100.0, 0.01);
+    assert_close(number(&snapshot, "/position/y"), 700.0, 0.01);
+    assert_close(number(&snapshot, "/position/z"), 600.0, 0.01);
+    assert_close(number(&snapshot, "/position/w"), -90.0, 0.01);
+    host.exchange(
+        "Position",
+        "+100.000,+700.000,+600.000,-090.000,+000.000,+000.000",
+    )
+    .await;
+    // Turning the tool only.
+    host.exchange("G91", "Ok").await;
+    host.exchange("G01 V30", "Ok").await;
+    assert_close(number(&simulator.snapshot(), "/position/v"), 30.0, 0.01);
+    host.exchange("G90", "Ok").await;
+    // Out of reach: refused, nothing moves.
+    host.exchange("G01 X0 Y2000", OUTSIDE).await;
+    assert_close(number(&simulator.snapshot(), "/position/y"), 700.0, 0.01);
+    host.exchange(
+        "G01 F0",
+        "Unknown:Motion parameters require finite F/A/J > 0 and 0 <= Vs/Ve <= F",
+    )
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_joint_move_and_home() {
+    let (simulator, mut host) = start("elbot", false);
+    host.exchange("G07 X30 Y10 Z-5 W0 U20 R45 F60", "Ok").await;
+    host.exchange("Angle", "30.000,10.000,-5.000,0.000,20.000,45.000")
+        .await;
+    // A joint beyond its limit.
+    host.exchange("G07 Z120", OUTSIDE).await;
+    host.exchange("G28", "Ok").await;
+    host.exchange("Position", HOME).await;
+    assert_eq!(simulator.snapshot()["moving"], false);
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_latches_until_resume() {
+    let (_simulator, mut host) = start("elbot", false);
+    host.send("G01 Y600").await;
+    tokio::time::sleep(ms(100)).await;
+    host.exchange("Emergency:Stop", "Delta:Stop").await;
+    // The move's Ok never comes; G codes are refused; M463 still answers.
+    host.exchange("G01 Y700", STOPPED).await;
+    let state = host.ask("M463").await;
+    assert!(flag(&state, "estop_latched"), "{state}");
+    // M85 does not get round the latch.
+    host.exchange("M85", "DriveEnable:FAIL").await;
+    host.exchange("Emergency:Resume", "Delta:Resume").await;
+    host.exchange("Emergency:Resume", RESUME_FAILED).await;
+    host.exchange("G01 Y700", "Ok").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn motors_off_holds_the_arm_until_m85() {
+    let (_simulator, mut host) = start("elbot", false);
+    host.exchange("M84", "Ok").await;
+    let state = host.ask("M463").await;
+    assert!(flag(&state, "maintenance_disabled"), "{state}");
+    assert!(state.contains("[0x1640"), "{state}");
+    host.exchange("G01 Y700", STOPPED).await;
+    // Not a latch: Emergency:Resume has nothing to leave.
+    host.exchange("Emergency:Resume", RESUME_FAILED).await;
+    host.exchange("M85", "Ok").await;
+    host.exchange("G01 Y700", "Ok").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_drive_fault_holds_the_robot_until_m208() {
+    let (simulator, mut host) = start("elbot", false);
+    host.exchange("M208", "DriveFault:None").await;
+    host.send("G01 Y500").await;
+    tokio::time::sleep(ms(100)).await;
+    simulator.set_input("fault", 3.0).expect("fault");
+    host.expect("DriveFault:CODE=0x2310 NODE=3 SW=0x1608").await;
+    host.exchange("G01 Y700", STOPPED).await;
+    host.exchange("Emergency:Resume", RESUME_FAILED).await;
+    let state = host.ask("M463").await;
+    assert!(flag(&state, "fault"), "{state}");
+    host.exchange("M208", "DriveFault:ResetOK").await;
+    host.exchange("G01 Y700", "Ok").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_emergency_stop_button_latches() {
+    let (simulator, mut host) = start("elbot", false);
+    simulator.set_input("estop", 1.0).expect("press");
+    host.expect("Delta:EStop Pressing!").await;
+    host.exchange("G01 Y700", "Delta:EStop Pressing!").await;
+    host.exchange("Emergency:Resume", RESUME_FAILED).await;
+    simulator.set_input("estop", 0.0).expect("release");
+    host.exchange("Emergency:Resume", "Delta:Resume").await;
+    host.exchange("G01 Y700", "Ok").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn outputs_and_inputs() {
+    let (simulator, mut host) = start("elbot", false);
+    host.exchange("M03 D0 W1", "Ok").await;
+    host.exchange("M03 D1 T1", "Ok").await;
+    let snapshot = simulator.snapshot();
+    assert_eq!(snapshot["outputs"]["tool"], true);
+    assert_eq!(snapshot["outputs"]["flange"][1], true);
+    host.exchange("M05 D0", "Ok").await;
+    simulator.set_input("I7", 1.0).expect("input");
+    simulator.set_input("A2", 1000.0).expect("input");
+    assert_eq!(host.ask_lines("M07 I7 A2", 2).await, ["I7 V1", "A2 V1000"]);
+    assert!(simulator.set_input("I10", 1.0).is_err());
+}

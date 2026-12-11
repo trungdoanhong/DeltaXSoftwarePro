@@ -45,7 +45,7 @@ differently) needs a new family in `crates/deltax-protocol/src/family/`.
 | `id` | yes | Stable identifier, equal to the file name without `.toml`. |
 | `name` | yes | Name shown to the user. |
 | `kind` | yes | `robot`, `conveyor`, `encoder`, `slider`, `generic` or `io`. |
-| `family` | yes | `delta-x3`, `delta-x2`, `delta-xs`, `x-conveyor`, `slider-x`, `generic` or `signals`. |
+| `family` | yes | `delta-x3`, `delta-x2`, `delta-xs`, `elbot`, `x-conveyor`, `slider-x`, `generic` or `signals`. |
 | `description` | yes | One or two sentences for the device picker. |
 | `docs_url` | no | The maker's page for this model. |
 | `baud` | yes | Serial speed. |
@@ -295,6 +295,7 @@ matches a line wins, so the special forms come before the general one.
 | `effect` | no | What the command does to the state the application tracks. The names belong to the family (below). |
 | `params` | no | Which words set motion parameters: `{ F = "feed", A = "accel" }`. Fields: `feed`, `accel`, `jerk`, `start`, `end`, `start_end`. |
 | `operator_only` | no | `true` for a line that rewrites what the device stores or how it is reached (saved settings, factory reset, network and Wi-Fi setup, the completion text). Only the operator's console sends it; AI clients and programs get `confirmRequired`. |
+| `while_stopped` | no | `true` for a G/M code the firmware takes also while its software stop is latched (Elbot `M463`, `M208`): it passes the app's stop latch, and a question of that kind may be a connect question. |
 | `title`, `signature`, `summary`, `example` | no | The entry of the command reference. An entry without a `summary` is not listed. The `example` must be a line this profile accepts. |
 
 A command that is not in the table can still be sent: it counts as a change, is finished by
@@ -324,6 +325,8 @@ Effects of the robot families:
 | `state` | answers with the activity state in one word; a word of `stopped_states` sets the stop latch. |
 | `restart` | restarts the controller. The stop latch is cleared when it is written. |
 | `clear_queue` | discards the commands waiting in the robot's queue, without stopping a move that runs. Allowed while the stop latch is set; Home may send it before the line that resumes. |
+| `drives` | answers with the state of the drives (Elbot `MotorState:…`): a fault, the emergency-stop button, whether the drives are on, and the firmware's own emergency latch, which sets or clears the stop latch. |
+| `fault_reset` | clears a drive fault when it succeeds (Elbot `M208`). |
 
 Effects of the `x-conveyor` family: `mode`, `run`, `move`, `move_speed`, `stop_move`,
 `config`, `encoder_read`, `encoder_period`, `encoder_reset`, `encoder_config`,
@@ -339,7 +342,7 @@ Lines the device sends that are not the answer to a command.
 |---|---|
 | `pattern` | Regular expression of the whole line. |
 | `role` | `report` (default): the device talking by itself. `reject`: when it arrives instead of an acknowledgement, the command in flight has failed. `data`: extra information about the command in flight. |
-| `effect` | What the line does to the tracked state. Robot: `stopped` (sets the stop latch), `restarted`, `input`. Conveyor: `encoder`, `restarted`. |
+| `effect` | What the line does to the tracked state. Robot: `stopped` (sets the stop latch), `restarted`, `input`, `drive_fault` (a drive faulted: the robot is halted, Home is refused until the fault is cleared, and the cell faults). Conveyor: `encoder`, `restarted`. |
 
 A line that arrives while no command is waiting never finishes anything.
 
@@ -426,6 +429,20 @@ from the defaults in the robot's firmware source), and should be checked on a re
 | `M84` loses the home reference; no command switches the motors back on | [assumed] the effect is not stated. |
 | Connecting sends nothing | No state question is documented for this model, and the form of the `Position` answer is unclear. A robot stopped before connecting is not detected; Home resumes it. |
 | `Feedback:` may stay unanswered | [assumed] its exact form and reply are unclear. |
+
+Elbot (no page on the site: [fw] is the device page read from its firmware)
+
+| Value | Source |
+|---|---|
+| Vacuum on digital output D0 | [assumed] change `tool_output` and the tool lines to your wiring. The two outputs on the tool flange (`T1`) are not tracked. |
+| Workspace: a cylinder of 1100 mm from Z0 to Z1400, W and V ±180°, U ±90° | [assumed] the arm reaches about 1.3 m; Z0 is taken to be its mounting face. The firmware refuses what the arm cannot reach. |
+| Motion limits F1000, A10 000 | [assumed] well below what the firmware accepts (F4000, A60 000). |
+| Shortest move 0.2 mm | [fw]. |
+| `M85` succeeds when the drives are already on | [assumed] Home sends it every time. |
+| `M84` loses the home reference | [assumed] an arm without holding torque may have moved. |
+| `G02` turns clockwise seen from above | [assumed] not documented. |
+| Line length 200 | [fw] lines up to 255 characters are read. |
+| `M463` at connect | [fw] answered at once, also while stopped. |
 
 X Conveyor, Desktop Conveyor, X Encoder
 

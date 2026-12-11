@@ -1,7 +1,7 @@
 //! The part every Delta X robot firmware shares: text queries, homing, linear moves, tools,
 //! inputs and outputs, the safety gates and the tracked state. What differs between the
-//! Delta X 3, Delta X 2 and Delta X S dialects (how motion parameters travel) is behind
-//! [`Dialect`].
+//! Delta X 3, Delta X 2, Delta X S and Elbot dialects (how motion parameters travel, whether
+//! the robot reports its drives) is behind [`Dialect`].
 
 use super::{fold_identity, sequence, wrong_action, Base, Plan};
 use crate::kinematics::{check_radius, check_range, intersect, inverse, outside, DeltaGeometry};
@@ -12,10 +12,10 @@ use crate::line::{
 use crate::profile::{ProfileFile, RobotDef, ToolDef};
 use crate::table::{CommandEntry, Effect, MotionField, ReplyMatch};
 use deltax_contract::{
-    Axis, CommandClass, DeviceAction, DeviceIdentity, DeviceOptions, DeviceState, EncodeCtx,
-    EndEffectorKind, EndEffectorState, Error, ErrorCode, FollowSegment, FollowTarget, HomeState,
-    IoPoint, LineClass, MotionParams, Outgoing, Position, ProbeStep, ProfileInfo, Protocol,
-    ReferenceItem, Result, RobotState, SafetySettings, Workspace,
+    Axis, CommandClass, DeviceAction, DeviceIdentity, DeviceOptions, DeviceState, DriveState,
+    EncodeCtx, EndEffectorKind, EndEffectorState, Error, ErrorCode, FollowSegment, FollowTarget,
+    HomeState, IoPoint, LineClass, MotionParams, Outgoing, Position, ProbeStep, ProfileInfo,
+    Protocol, ReferenceItem, Result, RobotState, SafetySettings, Workspace,
 };
 
 /// State effects a robot profile may name in its command table.
@@ -60,6 +60,10 @@ pub(crate) enum Fx {
     State,
     /// Controller restart.
     Restart,
+    /// The answer is the state of the drives (Elbot `M463`).
+    Drives,
+    /// Clears a drive fault when it succeeds (Elbot `M208`).
+    FaultReset,
 }
 
 impl Effect for Fx {
@@ -87,6 +91,8 @@ impl Effect for Fx {
             "clear_queue" => Fx::ClearQueue,
             "state" => Fx::State,
             "restart" => Fx::Restart,
+            "drives" => Fx::Drives,
+            "fault_reset" => Fx::FaultReset,
             _ => return None,
         })
     }
@@ -101,6 +107,8 @@ pub(crate) enum Nx {
     Restarted,
     /// An input report (`I0 V1`, `A1 V512`).
     Input,
+    /// A drive faulted (Elbot `DriveFault:CODE=…`): every drive stopped.
+    DriveFault,
 }
 
 impl Effect for Nx {
@@ -109,6 +117,7 @@ impl Effect for Nx {
             "stopped" => Nx::Stopped,
             "restarted" => Nx::Restarted,
             "input" => Nx::Input,
+            "drive_fault" => Nx::DriveFault,
             _ => return None,
         })
     }
@@ -142,6 +151,11 @@ pub(crate) trait Dialect: Send + Sync {
 
     /// `G2` turns counter-clockwise (seen from above, +Z up) on this firmware.
     fn g2_counter_clockwise(&self) -> bool {
+        false
+    }
+
+    /// The robot reports the state of its drives (`RobotState::drives`).
+    fn reports_drives(&self) -> bool {
         false
     }
 }
@@ -313,6 +327,82 @@ fn set_point(points: &mut [IoPoint], index: u8, analog: bool, value: f64) {
     }
 }
 
+/// `T1` on an output line addresses the outputs on the tool flange (Elbot), which have no
+/// points of their own in the state.
+fn tool_scope(command: &Parsed) -> bool {
+    command.value('T').is_some_and(|t| t != 0.0)
+}
+
+/// Fold an Elbot drive report (`MotorState:axes=6 status_words=[0x27,…] valid=[1,…] fault=0
+/// maintenance_disabled=0 … estop_latched=0 estop_pressed=0 motion_stop=0 robot_stop=0
+/// busy=0`) into the state. A busy robot answers with samples it could not read, so the
+/// drives are then judged only by what is certain.
+fn fold_drive_report(robot: &mut RobotState, text: &str) {
+    let Some(rest) = text.strip_prefix("MotorState:") else {
+        return;
+    };
+    let mut flags = std::collections::HashMap::new();
+    let mut words = Vec::new();
+    let mut valid = Vec::new();
+    for token in rest.split_whitespace() {
+        let Some((key, value)) = token.split_once('=') else {
+            continue;
+        };
+        let list = || {
+            value
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .split(',')
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        match key {
+            "status_words" => {
+                words = list()
+                    .iter()
+                    .map(|w| u16::from_str_radix(w.trim_start_matches("0x"), 16).ok())
+                    .collect();
+            }
+            "valid" => valid = list().iter().map(|v| v == "1").collect(),
+            _ => {
+                flags.insert(key.to_string(), value == "1");
+            }
+        }
+    }
+    let flag = |key: &str| flags.get(key).copied();
+    let drives = robot.drives.get_or_insert_with(DriveState::default);
+    if let Some(pressed) = flag("estop_pressed") {
+        drives.estop_pressed = pressed;
+    }
+    if let Some(held) = flag("motion_stop") {
+        drives.motion_stop = held;
+    }
+    match flag("fault") {
+        Some(true) if drives.fault.is_none() => {
+            drives.fault = Some("a drive reports a fault".into());
+        }
+        Some(false) => drives.fault = None,
+        _ => {}
+    }
+    // The firmware's own word on its emergency latch. It clears the app's latch too: a
+    // stopped robot that the app thought was running would refuse Home's resume otherwise.
+    // Motion still waits for Home, because the latch already dropped the home reference.
+    match flag("estop_latched") {
+        Some(true) => latch(robot),
+        Some(false) => robot.stopped = false,
+        None => {}
+    }
+    let read = words.len() == valid.len() && !words.is_empty() && valid.iter().all(|v| *v);
+    if flag("maintenance_disabled") == Some(true) {
+        robot.motors_enabled = Some(false);
+    } else if read && flag("busy") != Some(true) {
+        // CiA 402 "operation enabled".
+        let on = words.iter().all(|w| w.is_some_and(|w| w & 0x6F == 0x27));
+        robot.motors_enabled = Some(on);
+    }
+}
+
 fn pin(value: f64) -> Option<u8> {
     (value.fract() == 0.0 && (0.0..=255.0).contains(&value)).then_some(value as u8)
 }
@@ -328,6 +418,7 @@ impl Robot {
             "delta-x3" => Box::new(super::delta_x3::DeltaX3),
             "delta-x2" => Box::new(super::delta_x2::DeltaX2),
             "delta-xs" => Box::new(super::delta_xs::DeltaXs),
+            "elbot" => Box::new(super::elbot::Elbot),
             other => return Err(format!("`{other}` is not a robot family")),
         };
         let geometry = def.geometry.map(|g| Geometry {
@@ -412,7 +503,9 @@ impl Robot {
                 .base
                 .in_flight(Some(line))
                 .is_some_and(|(command, entry)| {
-                    !command.is_code() && entry.is_some_and(|e| e.class == CommandClass::Query)
+                    entry.is_some_and(|e| {
+                        e.class == CommandClass::Query && (!command.is_code() || e.while_stopped)
+                    })
                 });
             if !asks {
                 return Err(format!(
@@ -533,6 +626,7 @@ impl Robot {
                 .chain(points(info.pwm_outputs, true))
                 .collect(),
             tracking: None,
+            drives: self.dialect.reports_drives().then(DriveState::default),
         }
     }
 
@@ -821,6 +915,10 @@ impl Robot {
         // Clearing the robot's queue is what a stopped robot is for: it runs nothing.
         let clears = listed.is_some_and(|entry| entry.effect == Some(Fx::ClearQueue));
         if !plan.parsed.is_code() && (asks || emergency || clears) {
+            return Ok(());
+        }
+        // A code the firmware answers at once even while stopped (Elbot `M463`).
+        if listed.is_some_and(|entry| entry.while_stopped) {
             return Ok(());
         }
         Err(Error::new(
@@ -1333,7 +1431,18 @@ impl Robot {
     ) -> Result<Vec<String>> {
         let info = &self.base.info;
         match action {
-            DeviceAction::Home => Ok(self.home_lines(robot, safety)),
+            DeviceAction::Home => {
+                if let Some(fault) = robot.drives.as_ref().and_then(|d| d.fault.as_ref()) {
+                    return Err(Error::new(
+                        ErrorCode::DriveFault,
+                        format!(
+                            "{} reports a drive fault ({fault}): check the arm, clear the fault from the console (M208), then home",
+                            info.name
+                        ),
+                    ));
+                }
+                Ok(self.home_lines(robot, safety))
+            }
             DeviceAction::Jog {
                 axis,
                 distance,
@@ -1524,6 +1633,9 @@ impl Robot {
     /// the line has one (`M03 D1 W0` switches it off, as on Delta X S); without `W` it is
     /// switched on.
     fn commit_io_on(&self, robot: &mut RobotState, command: &Parsed, pwm_scale: f64) {
+        if tool_scope(command) {
+            return;
+        }
         let mut any = false;
         let digital_on = command.value('W') != Some(0.0);
         for word in &command.words {
@@ -1569,6 +1681,9 @@ impl Robot {
 
     /// `M05`: bare = the selected tool, `D<n>` = one output, `P<n>` = one PWM output.
     fn commit_io_off(&self, robot: &mut RobotState, command: &Parsed) {
+        if tool_scope(command) {
+            return;
+        }
         let mut any = false;
         for word in &command.words {
             match (word.letter, word.value) {
@@ -1675,6 +1790,11 @@ impl Protocol for Robot {
             )));
         }
         let lines = self.action_lines(action, robot, ctx.safety, ctx.options)?;
+        // A typed action may use a line only the operator sends (Elbot's motors off: the arm
+        // loses its holding torque); AI clients and programs are refused it here too.
+        for line in &lines {
+            self.base.gate_operator_only(line, ctx.origin)?;
+        }
         sequence(self, &lines, ctx)
     }
 
@@ -1991,8 +2111,16 @@ impl Protocol for Robot {
                 latch(robot);
             }
         }
+        if is_data && effect == Some(Fx::Drives) {
+            fold_drive_report(robot, text);
+        }
         match note.and_then(|n| n.effect) {
             Some(Nx::Stopped) => latch(robot),
+            Some(Nx::DriveFault) => {
+                // Every drive quick-stopped: where the arm is, is unknown until it is homed.
+                halt(robot);
+                robot.drives.get_or_insert_with(DriveState::default).fault = Some(text.to_string());
+            }
             Some(Nx::Restarted) => {
                 // Only Home, or a reset this app sent, takes the stop latch off. A restart
                 // does not change what the firmware can do.
@@ -2080,6 +2208,11 @@ impl Protocol for Robot {
             Some(Fx::Resume) if ok => {
                 robot.stopped = false;
                 robot.stop_ignored = false;
+            }
+            Some(Fx::FaultReset) if ok => {
+                if let Some(drives) = robot.drives.as_mut() {
+                    drives.fault = None;
+                }
             }
             _ => {}
         }

@@ -31,6 +31,7 @@ export type ErrorCode =
   | "notHomed"
   | "stopped"
   | "emergencyStop"
+  | "driveFault"
   | "outOfWorkspace"
   | "scriptInvalid"
   | "scriptFault"
@@ -496,6 +497,18 @@ export interface RobotState {
   outputs: IoPoint[];
   /** Following a conveyor (`SYNC`): the belt velocity in robot coordinates, mm/s. */
   tracking?: Tracking | null;
+  /** What the robot's drives report, on a robot whose firmware says (Elbot). */
+  drives?: DriveState | null;
+}
+
+/** The drives of a robot that reports them (Elbot). */
+export interface DriveState {
+  /** A drive faulted: every drive stopped; the operator clears it (`M208`), then homes. */
+  fault: string | null;
+  /** The robot's emergency-stop button is pressed. */
+  estopPressed: boolean;
+  /** Held by `Motion:Stop`: only `Motion:Resume` from the console continues it. */
+  motionStop: boolean;
 }
 
 export interface Tracking {

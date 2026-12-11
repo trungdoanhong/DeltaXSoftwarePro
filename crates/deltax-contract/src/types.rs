@@ -888,6 +888,25 @@ pub struct RobotState {
     /// object, and the app turns them into robot coordinates. `None` when it does not.
     #[serde(default)]
     pub tracking: Option<Tracking>,
+    /// What the robot's drives report, on a robot whose firmware says (Elbot). `None` on the
+    /// others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drives: Option<DriveState>,
+}
+
+/// The drives of a robot that reports them (Elbot).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveState {
+    /// A drive faulted: the robot's own report of it. Every drive stopped and the robot takes
+    /// no move until the fault is cleared (on Elbot `M208`, from the operator's console).
+    pub fault: Option<String>,
+    /// The robot's emergency-stop button is pressed.
+    pub estop_pressed: bool,
+    /// The robot is held by a controlled stop that only its own resume command continues
+    /// (Elbot `Motion:Stop`, then `Motion:Resume` from the operator's console); Home is
+    /// refused by the robot meanwhile.
+    pub motion_stop: bool,
 }
 
 /// Conveyor tracking of one robot. From [`Tracking::anchor_s`] on, the coordinates of a move

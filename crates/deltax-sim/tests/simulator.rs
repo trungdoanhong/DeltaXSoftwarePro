@@ -34,7 +34,8 @@ async fn models_are_the_documented_ids() {
             "delta-x-s-d800",
             "x-conveyor",
             "x-encoder",
-            "slider-x"
+            "slider-x",
+            "elbot"
         ]
     );
     for model in Simulator::models() {
@@ -151,6 +152,7 @@ async fn snapshot_shows_the_state_of_every_kind() {
         ("x-conveyor", "conveyor"),
         ("x-encoder", "conveyor"),
         ("slider-x", "slider"),
+        ("elbot", "robot"),
     ] {
         let (simulator, _host) = start(model, false);
         let snapshot = simulator.snapshot();

@@ -1,0 +1,1070 @@
+//! Elbot, the six-axis arm (ELBOT-V1).
+//!
+//! Source: `docs/reference/devices/robot-elbot.md` only. Everything that page leaves open is
+//! marked `ASSUMPTION` here and listed in `ASSUMPTIONS.md` (section "Elbot").
+//!
+//! Model: text commands (and `M463`) are answered at once; `G`/`M` lines go into a FIFO and
+//! run one at a time, each answered when it completes. The arm is a chain of six joints: a
+//! linear move is solved along its path, so a target the arm cannot reach, or a path it
+//! cannot follow, is refused before anything moves.
+//!
+//! ASSUMPTION: every link is the arm's USB port, so its unsolicited lines go to all of them.
+
+use crate::arm::{self, Pose};
+use crate::device::{secs_to_micros, Device, LinkId, Micros, Outbox, MS};
+use crate::motion::Profile;
+use crate::parse::{fixed, int_in, parse_gline, GLine};
+use deltax_contract::{Error, Result};
+use serde_json::json;
+use std::collections::VecDeque;
+use std::f64::consts::TAU;
+
+// ASSUMPTION: the queue depth is not stated; 50 lines, and a line that does not fit is
+// answered `Unknown:Queue full!`.
+const QUEUE_DEPTH: usize = 50;
+/// Page §2: longer lines are dropped with a reply.
+const MAX_LINE: usize = 255;
+/// Page §4: a move shorter than this is not made.
+const MIN_MOVE: f64 = 0.2;
+/// Page §4: the firmware's motion value limits.
+const MAX_F: f64 = 4000.0;
+const MAX_A: f64 = 60_000.0;
+const MAX_J: f64 = 6_000_000.0;
+// ASSUMPTION: a linear path is checked every 5 mm (or 2° of turn); a joint that would
+// jump more than 15° between two checks makes the path discontinuous.
+const PATH_STEP_MM: f64 = 5.0;
+const PATH_STEP_DEG: f64 = 2.0;
+const MAX_JOINT_JUMP: f64 = 15.0;
+// ASSUMPTION: within 5° of a straight wrist, joints 4 and 6 may swing as far as they need.
+const WRIST_STRAIGHT: f64 = 5.0;
+// ASSUMPTION: no joint turns faster than 180°/s, whatever F says.
+const MAX_JOINT_SPEED: f64 = 180.0;
+// ASSUMPTION: clearing a drive fault (`M208`) takes 1 s.
+const FAULT_RESET_TIME: Micros = 1_000 * MS;
+// ASSUMPTION: `Emergency:Reset` restarts after 100 ms and boots for 1.5 s; lines sent
+// meanwhile are lost; the robot then says `Init Success!`.
+const RESET_DELAY: Micros = 100 * MS;
+const BOOT_TIME: Micros = 1_500 * MS;
+
+/// `F A J S E` of one motion group.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Motion {
+    f: f64,
+    a: f64,
+    j: f64,
+    s: f64,
+    e: f64,
+}
+
+/// Page §4: the power-on values.
+const MOVE_DEFAULT: Motion = Motion {
+    f: 100.0,
+    a: 100.0,
+    j: 5000.0,
+    s: 0.0,
+    e: 0.0,
+};
+/// Page §4: `G28`'s own profile, in joint degrees.
+// ASSUMPTION: the page names the command, not the values; 8°/s, 100°/s², 5000°/s³.
+const HOME_DEFAULT: Motion = Motion {
+    f: 8.0,
+    a: 100.0,
+    j: 5000.0,
+    s: 0.0,
+    e: 0.0,
+};
+
+#[derive(Clone, Debug, PartialEq)]
+struct Settings {
+    motion: Motion,
+    home: Motion,
+    ack: String,
+}
+
+impl Settings {
+    fn factory() -> Settings {
+        Settings {
+            motion: MOVE_DEFAULT,
+            home: HOME_DEFAULT,
+            ack: "Ok".to_string(),
+        }
+    }
+}
+
+/// A motion: joint angles sampled along it, run on one trapezoid.
+#[derive(Clone, Debug, PartialEq)]
+struct Path {
+    /// Joint angles at evenly spaced points of the path, first and last included.
+    samples: Vec<[f64; 6]>,
+    profile: Profile,
+}
+
+impl Path {
+    fn joints_at(&self, seconds: f64) -> [f64; 6] {
+        let last = self.samples.len() - 1;
+        let k = if self.profile.dist > 0.0 {
+            (self.profile.distance_at(seconds) / self.profile.dist).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let at = k * last as f64;
+        let i = (at.floor() as usize).min(last);
+        let j = (i + 1).min(last);
+        let f = at - i as f64;
+        let (a, b) = (self.samples[i], self.samples[j]);
+        std::array::from_fn(|n| a[n] + (b[n] - a[n]) * f)
+    }
+
+    fn end(&self) -> [f64; 6] {
+        self.samples[self.samples.len() - 1]
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Work {
+    Move(Path),
+    Dwell,
+    FaultReset,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Active {
+    seq: u64,
+    link: LinkId,
+    work: Work,
+    start: Micros,
+    end: Micros,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Queued {
+    seq: u64,
+    link: LinkId,
+    text: String,
+}
+
+#[derive(Default)]
+struct Counters {
+    commands_executed: u64,
+    moves_completed: u64,
+    errors: u64,
+    queue_overflows: u64,
+    overlong_lines: u64,
+    lines_lost_while_booting: u64,
+    outputs_switched_on: u64,
+    drive_faults: u64,
+}
+
+pub(crate) struct Elbot {
+    saved: Settings,
+    s: Settings,
+
+    /// Joint angles, degrees.
+    q: [f64; 6],
+    absolute: bool,
+    drives_on: bool,
+    /// Held: the emergency stop, motors off, a fault (page: `robot_stop`).
+    robot_stop: bool,
+    /// The emergency stop is latched until `Emergency:Resume`.
+    latched: bool,
+    estop_pressed: bool,
+    motion_stop: bool,
+    /// The node of a faulted drive.
+    fault: Option<u8>,
+    outputs: [bool; 8],
+    tool_outputs: [bool; 2],
+    digital_in: [bool; 10],
+    analog_in: [u16; 4],
+    tool_in: [bool; 2],
+    digital_reports: [Option<LinkId>; 10],
+
+    queue: VecDeque<Queued>,
+    active: Option<Active>,
+    rebooting_until: Option<Micros>,
+    counters: Counters,
+}
+
+/// `+000.000`: a sign, three decimals, no negative zero.
+fn signed3(v: f64) -> String {
+    let r = (v * 1000.0).round() / 1000.0;
+    let r = if r == 0.0 { 0.0 } else { r };
+    format!("{r:+08.3}")
+}
+
+/// Page §4: the limits of the motion values.
+fn valid(m: Motion) -> bool {
+    m.f > 0.0
+        && m.f <= MAX_F
+        && m.a > 0.0
+        && m.a <= MAX_A
+        && m.j > 0.0
+        && m.j <= MAX_J
+        && (0.0..=m.f).contains(&m.s)
+        && (0.0..=m.f).contains(&m.e)
+}
+
+fn pose_of(q: [f64; 6]) -> ([f64; 3], [f64; 3]) {
+    let pose = arm::forward(q);
+    (pose.p, arm::angles(&pose.r))
+}
+
+impl Elbot {
+    pub fn new() -> Elbot {
+        let s = Settings::factory();
+        Elbot {
+            saved: s.clone(),
+            s,
+            // ASSUMPTION: at power-on the arm stands at its home angles with its drives on;
+            // the drives always know where they are, so there is nothing to home.
+            q: [0.0; 6],
+            absolute: true,
+            drives_on: true,
+            robot_stop: false,
+            latched: false,
+            estop_pressed: false,
+            motion_stop: false,
+            fault: None,
+            outputs: [false; 8],
+            tool_outputs: [false; 2],
+            digital_in: [false; 10],
+            analog_in: [0; 4],
+            tool_in: [false; 2],
+            digital_reports: [None; 10],
+            queue: VecDeque::new(),
+            active: None,
+            rebooting_until: None,
+            counters: Counters::default(),
+        }
+    }
+
+    fn ack(&self, cmd: &Queued, out: &mut Outbox) {
+        out.reply(cmd.link, cmd.seq, self.s.ack.clone());
+    }
+
+    fn error(&mut self, cmd: &Queued, out: &mut Outbox, text: &str) {
+        self.counters.errors += 1;
+        out.reply(cmd.link, cmd.seq, text);
+    }
+
+    fn joints_at(&self, now: Micros) -> [f64; 6] {
+        match &self.active {
+            Some(Active {
+                work: Work::Move(path),
+                start,
+                ..
+            }) => path.joints_at(now.saturating_sub(*start) as f64 / 1e6),
+            _ => self.q,
+        }
+    }
+
+    fn position_text(&self, now: Micros) -> String {
+        let (p, r) = pose_of(self.joints_at(now));
+        p.iter()
+            .chain(r.iter())
+            .map(|v| signed3(*v))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    /// Stop whatever runs at once (the drives quick-stop); its reply is never sent.
+    fn abort(&mut self, now: Micros) {
+        let here = self.joints_at(now);
+        if let Some(active) = self.active.take() {
+            if matches!(active.work, Work::Move(_)) {
+                self.q = here;
+            }
+        }
+        self.queue.clear();
+    }
+
+    fn latch(&mut self, now: Micros) {
+        self.abort(now);
+        self.latched = true;
+        self.robot_stop = true;
+        self.motion_stop = false;
+    }
+
+    fn start(&mut self, t: Micros, cmd: &Queued, work: Work, seconds: f64) {
+        self.active = Some(Active {
+            seq: cmd.seq,
+            link: cmd.link,
+            work,
+            start: t,
+            end: t + secs_to_micros(seconds),
+        });
+    }
+
+    /// The motion values of a line: its own words over the current ones, checked.
+    fn line_motion(&self, g: &GLine, base: Motion) -> std::result::Result<Motion, ()> {
+        let m = Motion {
+            f: g.get('F').unwrap_or(base.f),
+            a: g.get('A').unwrap_or(base.a),
+            j: g.get('J').unwrap_or(base.j),
+            s: g.get('S').unwrap_or(base.s),
+            e: g.get('E').unwrap_or(base.e),
+        };
+        if valid(m) {
+            Ok(m)
+        } else {
+            Err(())
+        }
+    }
+
+    /// A joint path from the current angles to `to`, timed in joint degrees.
+    fn joint_path(&self, to: [f64; 6], m: Motion) -> Path {
+        let travel = (0..6)
+            .map(|i| (to[i] - self.q[i]).abs())
+            .fold(0.0, f64::max);
+        let profile = Profile::plan(travel, m.f.min(MAX_JOINT_SPEED), m.a, m.s, m.e);
+        Path {
+            samples: vec![self.q, to],
+            profile,
+        }
+    }
+
+    /// Solve a Cartesian path given as poses at fractions 0..=1 (`at`). `Err` with the
+    /// firmware's reply when the target or the path cannot be reached.
+    fn cartesian_path(
+        &self,
+        target: &Pose,
+        length: f64,
+        steps: usize,
+        at: impl Fn(f64) -> Pose,
+        m: Motion,
+    ) -> std::result::Result<Path, &'static str> {
+        if arm::inverse(target, self.q).is_none() {
+            return Err("Unknown:DesiredPoint is outside the moving area!");
+        }
+        let mut samples = vec![self.q];
+        let mut seed = self.q;
+        for n in 1..=steps {
+            let pose = at(n as f64 / steps as f64);
+            let Some(q) = arm::inverse(&pose, seed) else {
+                return Err("Unknown:Linear move is unreachable or discontinuous!");
+            };
+            // Near a straight wrist (J5 about 0) joints 4 and 6 turn against each other
+            // freely, so only the others count.
+            let straight = q[4].abs() < WRIST_STRAIGHT || seed[4].abs() < WRIST_STRAIGHT;
+            let jumps = (0..6)
+                .filter(|i| !(straight && (*i == 3 || *i == 5)))
+                .any(|i| (q[i] - seed[i]).abs() > MAX_JOINT_JUMP);
+            if jumps {
+                return Err("Unknown:Linear move is unreachable or discontinuous!");
+            }
+            samples.push(q);
+            seed = q;
+        }
+        // ASSUMPTION: the tool's speed is F; a turn counts its degrees as millimetres, and no
+        // joint goes faster than MAX_JOINT_SPEED.
+        let joint_travel = samples
+            .windows(2)
+            .map(|w| {
+                (0..6)
+                    .map(|i| (w[1][i] - w[0][i]).abs())
+                    .fold(0.0, f64::max)
+            })
+            .sum::<f64>();
+        let mut profile = Profile::plan(length, m.f, m.a, m.s, m.e);
+        let fastest = joint_travel / profile.duration().max(1e-9);
+        if fastest > MAX_JOINT_SPEED {
+            profile = profile.slowed(fastest / MAX_JOINT_SPEED);
+        }
+        Ok(Path { samples, profile })
+    }
+
+    fn linear_move(&mut self, t: Micros, cmd: &Queued, g: &GLine, out: &mut Outbox) {
+        let Ok(m) = self.line_motion(g, self.s.motion) else {
+            let text = "Unknown:Motion parameters require finite F/A/J > 0 and 0 <= Vs/Ve <= F";
+            return self.error(cmd, out, text);
+        };
+        self.s.motion = m;
+        let from = arm::forward(self.q);
+        let (p, r) = pose_of(self.q);
+        let word = |letter: char, now: f64| match (g.get(letter), self.absolute) {
+            (Some(v), true) => v,
+            (Some(v), false) => now + v,
+            (None, _) => now,
+        };
+        let axes = ['X', 'Y', 'Z', 'W', 'U', 'V'];
+        if !axes.iter().any(|a| g.has(*a)) {
+            // Motion words only.
+            return self.ack(cmd, out);
+        }
+        let to_p = [word('X', p[0]), word('Y', p[1]), word('Z', p[2])];
+        let to_r = [word('W', r[0]), word('U', r[1]), word('V', r[2])];
+        let target = Pose {
+            p: to_p,
+            r: arm::rotation(to_r[0], to_r[1], to_r[2]),
+        };
+        let length = crate::motion::distance(from.p, target.p);
+        let turn = arm::turn(&from, &target);
+        if length < MIN_MOVE && turn < MIN_MOVE {
+            return self.ack(cmd, out);
+        }
+        let steps = ((length / PATH_STEP_MM).max(turn / PATH_STEP_DEG).ceil() as usize).max(1);
+        match self.cartesian_path(
+            &target,
+            length.max(turn),
+            steps,
+            |k| arm::between(&from, &target, k),
+            m,
+        ) {
+            Ok(path) => {
+                let seconds = path.profile.duration();
+                self.start(t, cmd, Work::Move(path), seconds);
+            }
+            Err(text) => self.error(cmd, out, text),
+        }
+    }
+
+    fn arc_move(&mut self, t: Micros, cmd: &Queued, g: &GLine, out: &mut Outbox) {
+        let (Some(i), Some(j)) = (g.get('I'), g.get('J')) else {
+            return self.error(cmd, out, "Unknown:Gcode!");
+        };
+        // J is the centre here, not the jerk.
+        let mut m = self.s.motion;
+        for (letter, slot) in [
+            ('F', &mut m.f),
+            ('A', &mut m.a),
+            ('S', &mut m.s),
+            ('E', &mut m.e),
+        ] {
+            if let Some(v) = g.get(letter) {
+                *slot = v;
+            }
+        }
+        if !valid(m) {
+            let text = "Unknown:Motion parameters require finite F/A/J > 0 and 0 <= Vs/Ve <= F";
+            return self.error(cmd, out, text);
+        }
+        self.s.motion = m;
+        let from = arm::forward(self.q);
+        let p = from.p;
+        let rel = |letter: char, now: f64| match (g.get(letter), self.absolute) {
+            (Some(v), true) => v,
+            (Some(v), false) => now + v,
+            (None, _) => now,
+        };
+        let end = [rel('X', p[0]), rel('Y', p[1])];
+        let center = [p[0] + i, p[1] + j];
+        let radius = i.hypot(j);
+        let a0 = (p[1] - center[1]).atan2(p[0] - center[0]);
+        let a1 = (end[1] - center[1]).atan2(end[0] - center[0]);
+        // ASSUMPTION: G2 turns clockwise seen from above, G3 counter-clockwise.
+        let ccw = g.code == 3;
+        let same = (end[0] - p[0]).hypot(end[1] - p[1]) < 1e-6;
+        let sweep = if same {
+            TAU
+        } else if ccw {
+            (a1 - a0).rem_euclid(TAU)
+        } else {
+            (a0 - a1).rem_euclid(TAU)
+        };
+        let sweep = if ccw { sweep } else { -sweep };
+        let (_, r) = pose_of(self.q);
+        let to_r = [rel('W', r[0]), rel('U', r[1]), rel('V', r[2])];
+        let target_r = arm::rotation(to_r[0], to_r[1], to_r[2]);
+        let target = Pose {
+            p: [end[0], end[1], p[2]],
+            r: target_r,
+        };
+        let length = radius * sweep.abs();
+        let steps = ((length / PATH_STEP_MM).ceil() as usize).max(2);
+        let at = |k: f64| {
+            let angle = a0 + sweep * k;
+            let turned = arm::between(&from, &target, k);
+            Pose {
+                p: [
+                    center[0] + radius * angle.cos(),
+                    center[1] + radius * angle.sin(),
+                    p[2],
+                ],
+                r: turned.r,
+            }
+        };
+        match self.cartesian_path(&target, length, steps, at, m) {
+            Ok(path) => {
+                let seconds = path.profile.duration();
+                self.start(t, cmd, Work::Move(path), seconds);
+            }
+            Err(text) => self.error(cmd, out, text),
+        }
+    }
+
+    /// The angles of a joint line (`X Y Z W U R` = J1..J6); joints left out keep theirs.
+    fn joint_words(&self, g: &GLine) -> [f64; 6] {
+        let letters = ['X', 'Y', 'Z', 'W', 'U', 'R'];
+        std::array::from_fn(|i| match (g.get(letters[i]), self.absolute) {
+            (Some(v), true) => v,
+            (Some(v), false) => self.q[i] + v,
+            (None, _) => self.q[i],
+        })
+    }
+
+    fn execute(&mut self, t: Micros, cmd: &Queued, out: &mut Outbox) {
+        let Some(g) = parse_gline(&cmd.text) else {
+            return self.error(cmd, out, "Unknown:Gcode!");
+        };
+        if g.letter == 'G' {
+            // Page §3: a G code while the button is pressed, or while the robot is held.
+            if self.estop_pressed {
+                return self.error(cmd, out, "Delta:EStop Pressing!");
+            }
+            if self.robot_stop || self.motion_stop || self.latched {
+                return self.error(cmd, out, "Delta:Robot is stopped or paused!");
+            }
+            return self.g_code(t, cmd, &g, out);
+        }
+        self.m_code(t, cmd, &g, out);
+    }
+
+    fn g_code(&mut self, t: Micros, cmd: &Queued, g: &GLine, out: &mut Outbox) {
+        let moves = matches!(g.code, 0..=3 | 6 | 7 | 28);
+        if moves && !self.drives_on {
+            return self.error(cmd, out, "Unknown:Motors disabled");
+        }
+        match g.code {
+            0 | 1 => self.linear_move(t, cmd, g, out),
+            2 | 3 => self.arc_move(t, cmd, g, out),
+            4 => match g.get('P') {
+                Some(p) if (0.0..=86_400_000.0).contains(&p) => {
+                    self.start(t, cmd, Work::Dwell, p / 1000.0)
+                }
+                _ => self.error(cmd, out, "Unknown:G4 P must be 0..86400000 ms"),
+            },
+            6 => {
+                let to = self.joint_words(g);
+                if !arm::within_limits(&to) {
+                    return self.error(
+                        cmd,
+                        out,
+                        "Unknown:DesiredPoint is outside the moving area!",
+                    );
+                }
+                let from = arm::forward(self.q);
+                let target = arm::forward(to);
+                let length = crate::motion::distance(from.p, target.p);
+                let turn = arm::turn(&from, &target);
+                let steps =
+                    ((length / PATH_STEP_MM).max(turn / PATH_STEP_DEG).ceil() as usize).max(1);
+                let m = self.s.motion;
+                match self.cartesian_path(
+                    &target,
+                    length.max(turn),
+                    steps,
+                    |k| arm::between(&from, &target, k),
+                    m,
+                ) {
+                    Ok(mut path) => {
+                        // Arrive at exactly the angles asked for.
+                        let last = path.samples.len() - 1;
+                        path.samples[last] = to;
+                        let seconds = path.profile.duration();
+                        self.start(t, cmd, Work::Move(path), seconds);
+                    }
+                    Err(text) => self.error(cmd, out, text),
+                }
+            }
+            7 => {
+                let Ok(m) = self.line_motion(g, self.s.motion) else {
+                    let text =
+                        "Unknown:Motion parameters require finite F/A/J > 0 and 0 <= Vs/Ve <= F";
+                    return self.error(cmd, out, text);
+                };
+                self.s.motion = m;
+                let to = self.joint_words(g);
+                if !arm::within_limits(&to) {
+                    return self.error(
+                        cmd,
+                        out,
+                        "Unknown:DesiredPoint is outside the moving area!",
+                    );
+                }
+                // ASSUMPTION: F of a joint move is degrees/s of the joint that turns most.
+                let path = self.joint_path(to, m);
+                let seconds = path.profile.duration();
+                self.start(t, cmd, Work::Move(path), seconds);
+            }
+            28 => {
+                let path = self.joint_path([0.0; 6], self.s.home);
+                let seconds = path.profile.duration();
+                self.start(t, cmd, Work::Move(path), seconds);
+            }
+            90 => {
+                self.absolute = true;
+                self.ack(cmd, out);
+            }
+            91 => {
+                self.absolute = false;
+                self.ack(cmd, out);
+            }
+            // Page §4: the position line, nothing after it.
+            93 => out.reply(cmd.link, cmd.seq, self.position_text(t)),
+            _ => self.error(cmd, out, "Unknown:Gcode!"),
+        }
+    }
+
+    fn m_code(&mut self, t: Micros, cmd: &Queued, g: &GLine, out: &mut Outbox) {
+        match g.code {
+            3 | 5 => {
+                let on = g.code == 3 && g.get('W').unwrap_or(1.0) != 0.0;
+                let tool = g.get('T').unwrap_or(0.0) != 0.0;
+                let pins = g.all('D');
+                let max = if tool { 2.0 } else { 7.0 };
+                if pins.is_empty() || !pins.iter().all(|d| int_in(*d, 0.0, max)) {
+                    return self.error(cmd, out, "Unknown:Gcode!");
+                }
+                for d in pins {
+                    let slot = if tool {
+                        &mut self.tool_outputs[d as usize]
+                    } else {
+                        &mut self.outputs[d as usize]
+                    };
+                    if on && !*slot {
+                        self.counters.outputs_switched_on += 1;
+                    }
+                    *slot = on;
+                }
+                self.ack(cmd, out);
+            }
+            7 => {
+                let tool = g.get('T').unwrap_or(0.0) != 0.0;
+                let mut lines = Vec::new();
+                for w in &g.words {
+                    let n = w.value;
+                    match w.letter {
+                        'I' if tool && int_in(n, 0.0, 1.0) => {
+                            lines.push(format!("I{n} V{}", u8::from(self.tool_in[n as usize])))
+                        }
+                        'I' if !tool && int_in(n, 0.0, 9.0) => {
+                            lines.push(format!("I{n} V{}", u8::from(self.digital_in[n as usize])))
+                        }
+                        'A' if !tool && int_in(n, 0.0, 3.0) => {
+                            lines.push(format!("A{n} V{}", self.analog_in[n as usize]))
+                        }
+                        'T' => {}
+                        _ => return self.error(cmd, out, "Unknown:Gcode!"),
+                    }
+                }
+                if lines.is_empty() {
+                    return self.error(cmd, out, "Unknown:Gcode!");
+                }
+                // Page §4: one line per input, no Ok.
+                for line in lines {
+                    out.reply(cmd.link, cmd.seq, line);
+                }
+            }
+            8 => {
+                for n in g.all('I') {
+                    if int_in(n, 0.0, 9.0) {
+                        let on = g.get('B').unwrap_or(1.0) != 0.0;
+                        self.digital_reports[n as usize] = on.then_some(cmd.link);
+                    }
+                }
+                self.ack(cmd, out);
+            }
+            11 | 86 | 87 | 41 | 43 | 50..=56 | 430..=437 | 460 | 461 | 600..=602 => {
+                self.ack(cmd, out)
+            }
+            84 => {
+                if self.latched || self.fault.is_some() {
+                    return self.error(cmd, out, "DriveDisable:FAIL");
+                }
+                self.drives_on = false;
+                self.robot_stop = true;
+                self.ack(cmd, out);
+            }
+            85 => {
+                if self.latched || self.estop_pressed || self.motion_stop || self.fault.is_some() {
+                    return self.error(cmd, out, "DriveEnable:FAIL");
+                }
+                self.drives_on = true;
+                self.robot_stop = false;
+                self.ack(cmd, out);
+            }
+            208 => {
+                if self.fault.is_none() {
+                    return out.reply(cmd.link, cmd.seq, "DriveFault:None");
+                }
+                self.start(t, cmd, Work::FaultReset, FAULT_RESET_TIME as f64 / 1e6);
+            }
+            209 => {
+                if self.latched || self.fault.is_some() {
+                    let text = "Unknown:Set home blocked by active motion, prepared data, E-stop or drive fault";
+                    return self.error(cmd, out, text);
+                }
+                // The pose the arm is in becomes its home angles.
+                self.q = [0.0; 6];
+                out.reply(cmd.link, cmd.seq, "OK");
+            }
+            210 => match self.line_motion(g, self.s.motion) {
+                Ok(m) => {
+                    self.s.motion = m;
+                    self.ack(cmd, out);
+                }
+                Err(()) => self.error(
+                    cmd,
+                    out,
+                    "Unknown:Motion parameters require finite F/A/J > 0 and 0 <= Vs/Ve <= F",
+                ),
+            },
+            216 => {
+                if g.words.is_empty() {
+                    let h = self.s.home;
+                    let text = format!("HomeMotion:F{} A{} J{} S{} E{}", h.f, h.a, h.j, h.s, h.e);
+                    out.reply(cmd.link, cmd.seq, text);
+                    return self.ack(cmd, out);
+                }
+                match self.line_motion(g, self.s.home) {
+                    Ok(m) => {
+                        self.s.home = m;
+                        self.ack(cmd, out);
+                    }
+                    Err(()) => self.error(cmd, out, "Unknown:Gcode!"),
+                }
+            }
+            462 => {
+                out.reply(cmd.link, cmd.seq, "DriveMode=CSP cycle_ms=2.0");
+                out.reply(cmd.link, cmd.seq, "Timing: simulated");
+            }
+            500 => {
+                self.saved = self.s.clone();
+                self.ack(cmd, out);
+            }
+            501 => {
+                self.s = self.saved.clone();
+                self.ack(cmd, out);
+            }
+            502 => {
+                self.s = Settings::factory();
+                self.ack(cmd, out);
+            }
+            _ => self.error(cmd, out, "Unknown:Gcode!"),
+        }
+    }
+
+    fn motor_state(&self) -> String {
+        // CiA 402 status words: operation enabled, switch-on disabled, fault.
+        let word = if self.fault.is_some() {
+            "0x1608"
+        } else if self.drives_on && !self.latched {
+            "0x1637"
+        } else {
+            "0x1640"
+        };
+        let words = [word; 6].join(",");
+        let flag = |b: bool| u8::from(b);
+        format!(
+            "MotorState:axes=6 status_words=[{words}] valid=[1,1,1,1,1,1] fault={} maintenance_disabled={} config_pending=0 estop_latched={} estop_pressed={} motion_stop={} robot_stop={} busy={}",
+            flag(self.fault.is_some()),
+            flag(!self.drives_on),
+            flag(self.latched),
+            flag(self.estop_pressed),
+            flag(self.motion_stop),
+            flag(self.robot_stop),
+            flag(self.active.is_some()),
+        )
+    }
+
+    fn pump(&mut self, t: Micros, out: &mut Outbox) {
+        while self.active.is_none() && self.rebooting_until.is_none() {
+            let Some(cmd) = self.queue.pop_front() else {
+                break;
+            };
+            self.counters.commands_executed += 1;
+            self.execute(t, &cmd, out);
+        }
+    }
+
+    fn next_event(&self) -> Option<Micros> {
+        match (&self.active, self.rebooting_until) {
+            (Some(active), Some(r)) => Some(active.end.min(r)),
+            (Some(active), None) => Some(active.end),
+            (None, r) => r,
+        }
+    }
+
+    fn fire(&mut self, t: Micros, out: &mut Outbox) {
+        if self.rebooting_until.is_some_and(|at| at <= t) {
+            self.rebooting_until = None;
+            let saved = self.saved.clone();
+            let q = self.q;
+            *self = Elbot::new();
+            self.saved = saved.clone();
+            self.s = saved;
+            self.q = q;
+            out.broadcast("Init Success!");
+            return;
+        }
+        let Some(active) = self.active.clone().filter(|a| a.end <= t) else {
+            return;
+        };
+        self.active = None;
+        match &active.work {
+            Work::Move(path) => {
+                self.q = path.end();
+                self.counters.moves_completed += 1;
+                out.reply(active.link, active.seq, self.s.ack.clone());
+            }
+            Work::Dwell => out.reply(active.link, active.seq, self.s.ack.clone()),
+            Work::FaultReset => {
+                // Page §4: the drives come back; the emergency latch stays as it was.
+                self.fault = None;
+                self.robot_stop = self.latched;
+                out.reply(active.link, active.seq, "DriveFault:ResetOK");
+            }
+        }
+        self.pump(active.end, out);
+    }
+
+    // ───────────────────────── text commands ─────────────────────────
+
+    fn text_command(&mut self, now: Micros, cmd: &Queued, out: &mut Outbox) {
+        let reply = |out: &mut Outbox, text: &str| out.reply(cmd.link, cmd.seq, text.to_string());
+        match cmd.text.as_str() {
+            "IsElbot" => reply(out, "YesElbot"),
+            "Infor" => {
+                for text in [
+                    "@Delta X Robotics",
+                    "Main_board_version: V2.0",
+                    "Firmware_version: 1.00",
+                    "Model: ELBOT-V1",
+                ] {
+                    reply(out, text);
+                }
+            }
+            "FirmwareVersion" => reply(out, "FirmwareVersion:1.00"),
+            "ROBOTMODEL" => reply(out, "MODEL:ELBOT-V1"),
+            // ASSUMPTION: the identity text is not stated.
+            "IMEI" => reply(out, "IMEI:ELBOT-SIM-0001"),
+            "Position" => reply(out, &self.position_text(now)),
+            "Angle" => {
+                let q = self.joints_at(now);
+                let text = q.iter().map(|v| fixed(*v, 3)).collect::<Vec<_>>().join(",");
+                reply(out, &text);
+            }
+            "State" => {
+                let q = self.joints_at(now);
+                let (p, r) = pose_of(q);
+                let joints = q.iter().map(|v| fixed(*v, 4)).collect::<Vec<_>>().join(",");
+                let pose = p
+                    .iter()
+                    .chain(r.iter())
+                    .map(|v| fixed(*v, 4))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                reply(out, &format!("State:{joints};{pose}"));
+            }
+            "M463" => reply(out, &self.motor_state()),
+            "Emergency:Stop" | "Emergency:Pause" => {
+                self.latch(now);
+                let text = if cmd.text == "Emergency:Stop" {
+                    "Delta:Stop"
+                } else {
+                    "Delta:Pause"
+                };
+                reply(out, text);
+            }
+            "Emergency:Resume" => {
+                if !self.latched || self.estop_pressed || self.fault.is_some() {
+                    self.counters.errors += 1;
+                    return reply(
+                        out,
+                        "Unknown:Emergency resume failed; robot remains stopped",
+                    );
+                }
+                self.latched = false;
+                self.robot_stop = false;
+                self.drives_on = true;
+                reply(out, "Delta:Resume");
+            }
+            "Emergency:Reset" => {
+                self.abort(now);
+                reply(out, "Delta:Reset");
+                self.rebooting_until = Some(now + RESET_DELAY + BOOT_TIME);
+            }
+            "Motion:Stop" => {
+                // ASSUMPTION: the controlled stop takes no time in the simulator.
+                self.abort(now);
+                self.motion_stop = true;
+                reply(out, "Motion:Stopping");
+                reply(out, "Motion:Stopped");
+            }
+            "Motion:Resume" => {
+                if !self.motion_stop || self.latched || self.fault.is_some() {
+                    self.counters.errors += 1;
+                    return reply(
+                        out,
+                        "Unknown:Motion resume blocked: no motion stop to resume",
+                    );
+                }
+                // ASSUMPTION: the interrupted move is not continued (its queue was emptied).
+                self.motion_stop = false;
+                reply(out, "Motion:Resumed");
+            }
+            "Robot:QueueClear" => {
+                self.queue.clear();
+                self.ack(cmd, out);
+            }
+            text if text.starts_with("Feedback:") => {
+                // Page §3: the completion text can be changed.
+                let word = text["Feedback:".len()..].trim();
+                if !word.is_empty() {
+                    self.s.ack = word.to_string();
+                }
+                self.ack(cmd, out);
+            }
+            // ASSUMPTION: the jog of the firmware is not simulated yet.
+            text if text.starts_with("Jog:") => reply(out, "Jog:Rejected INVALID"),
+            _ => {
+                self.counters.errors += 1;
+                reply(out, "Unknown:Gcode!");
+            }
+        }
+    }
+
+    /// A drive faults: every drive quick-stops and the robot is held until `M208`.
+    fn drive_fault(&mut self, now: Micros, node: u8, out: &mut Outbox) {
+        self.abort(now);
+        self.fault = Some(node);
+        self.robot_stop = true;
+        self.counters.drive_faults += 1;
+        out.broadcast(format!("DriveFault:CODE=0x2310 NODE={node} SW=0x1608"));
+    }
+}
+
+impl Device for Elbot {
+    fn on_line(&mut self, now: Micros, from: LinkId, seq: u64, line: &str, out: &mut Outbox) {
+        if self.rebooting_until.is_some() {
+            self.counters.lines_lost_while_booting += 1;
+            return;
+        }
+        let cmd = Queued {
+            seq,
+            link: from,
+            text: line.trim().to_string(),
+        };
+        if line.chars().count() > MAX_LINE {
+            self.counters.overlong_lines += 1;
+            return out.reply(from, seq, "Unknown:Line too long, dropped");
+        }
+        let code = cmd.text.starts_with('G') || cmd.text.starts_with('M');
+        if code && cmd.text != "M463" {
+            let waiting = self.queue.len() + usize::from(self.active.is_some());
+            if waiting >= QUEUE_DEPTH {
+                self.counters.queue_overflows += 1;
+                return out.reply(from, seq, "Unknown:Queue full!");
+            }
+            self.queue.push_back(cmd);
+            self.pump(now, out);
+        } else {
+            self.text_command(now, &cmd, out);
+        }
+    }
+
+    fn poll(&mut self, now: Micros, out: &mut Outbox) {
+        while let Some(t) = self.next_event().filter(|t| *t <= now) {
+            self.fire(t, out);
+        }
+    }
+
+    fn deadline(&self) -> Option<Micros> {
+        self.next_event()
+    }
+
+    fn snapshot(&self, now: Micros) -> serde_json::Value {
+        let q = self.joints_at(now);
+        let (p, r) = pose_of(q);
+        let m = self.s.motion;
+        json!({
+            "kind": "robot",
+            "profile": "elbot",
+            // The drives always know where the arm is.
+            "homed": true,
+            "moving": matches!(self.active, Some(Active { work: Work::Move(_), .. })),
+            "position": { "x": p[0], "y": p[1], "z": p[2], "w": r[0], "u": r[1], "v": r[2] },
+            "joints": q,
+            "absolute": self.absolute,
+            "stopped": self.latched,
+            "motionStop": self.motion_stop,
+            "estopPressed": self.estop_pressed,
+            "fault": self.fault,
+            "rebooting": self.rebooting_until.is_some(),
+            "motorsEnabled": self.drives_on,
+            "motion": { "f": m.f, "a": m.a, "j": m.j, "s": m.s, "e": m.e },
+            "outputs": {
+                "digital": self.outputs,
+                "tool": self.outputs[0],
+                "flange": self.tool_outputs,
+            },
+            "inputs": { "digital": self.digital_in, "analog": self.analog_in, "flange": self.tool_in },
+            "queueLength": self.queue.len() + usize::from(self.active.is_some()),
+            "robot": {
+                "outputsSwitchedOn": self.counters.outputs_switched_on,
+                "commandsExecuted": self.counters.commands_executed,
+                "movesCompleted": self.counters.moves_completed,
+                "errors": self.counters.errors,
+                "queueOverflows": self.counters.queue_overflows,
+                "overlongLines": self.counters.overlong_lines,
+                "linesLostWhileBooting": self.counters.lines_lost_while_booting,
+                "driveFaults": self.counters.drive_faults,
+            },
+        })
+    }
+
+    fn set_input(&mut self, now: Micros, name: &str, value: f64, out: &mut Outbox) -> Result<()> {
+        let bad = || {
+            Error::invalid(format!(
+                "Elbot inputs are I0..I9, A0..A3, T0, T1 (tool flange), estop and fault, not {name}"
+            ))
+        };
+        let index = |max: usize| -> Option<usize> {
+            name.get(1..)?.parse::<usize>().ok().filter(|i| *i < max)
+        };
+        match name {
+            "estop" => {
+                let pressed = value != 0.0;
+                if pressed && !self.estop_pressed {
+                    self.latch(now);
+                    out.broadcast("Delta:EStop Pressing!");
+                }
+                self.estop_pressed = pressed;
+                Ok(())
+            }
+            "fault" => {
+                if !(1.0..=6.0).contains(&value) || value.fract() != 0.0 {
+                    return Err(Error::invalid("fault takes the node of a drive, 1 to 6"));
+                }
+                if self.fault.is_none() {
+                    self.drive_fault(now, value as u8, out);
+                }
+                Ok(())
+            }
+            _ => match name.chars().next() {
+                Some('I') => {
+                    let i = index(10).ok_or_else(bad)?;
+                    let level = value != 0.0;
+                    if self.digital_in[i] != level {
+                        self.digital_in[i] = level;
+                        if let Some(link) = self.digital_reports[i] {
+                            out.report(link, format!("I{i} V{}", u8::from(level)));
+                        }
+                    }
+                    Ok(())
+                }
+                Some('A') => {
+                    let i = index(4).ok_or_else(bad)?;
+                    // ASSUMPTION: 12-bit analog inputs.
+                    self.analog_in[i] = value.clamp(0.0, 4095.0).round() as u16;
+                    Ok(())
+                }
+                Some('T') => {
+                    let i = index(2).ok_or_else(bad)?;
+                    self.tool_in[i] = value != 0.0;
+                    Ok(())
+                }
+                _ => Err(bad()),
+            },
+        }
+    }
+}

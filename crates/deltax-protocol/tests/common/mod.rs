@@ -12,7 +12,7 @@ use deltax_protocol::ProfileRegistry;
 use std::sync::Arc;
 
 /// Longest line each built-in profile accepts (the `wire.max_line_len` of its file).
-pub const LINE_LIMITS: [(&str, usize); 10] = [
+pub const LINE_LIMITS: [(&str, usize); 11] = [
     ("delta-x-3", 79),
     ("delta-x-2", 79),
     ("delta-x-s-d400", 79),
@@ -23,6 +23,7 @@ pub const LINE_LIMITS: [(&str, usize); 10] = [
     ("x-encoder", 128),
     ("slider-x", 79),
     ("generic", 1024),
+    ("elbot", 200),
 ];
 
 pub fn registry() -> ProfileRegistry {
@@ -37,6 +38,9 @@ pub enum End {
     /// No completing line arrived (the runtime would time out).
     Pending,
 }
+
+/// What a healthy Elbot answers to `M463`: six drives on, nothing latched.
+pub const HEALTHY_DRIVES: &str = "MotorState:axes=6 status_words=[0x1637,0x1637,0x1637,0x1637,0x1637,0x1637] valid=[1,1,1,1,1,1] fault=0 maintenance_disabled=0 config_pending=0 estop_latched=0 estop_pressed=0 motion_stop=0 robot_stop=0 busy=0";
 
 pub struct Rig {
     pub protocol: Arc<dyn Protocol>,
@@ -253,9 +257,14 @@ impl Rig {
             "DeltaState" => "Free",
             "Position" | "G93" => position,
             "M220 I0" => "F:1500 A:15000 J:550000 S:50 E:50",
-            "Emergency:Resume" if profile == "delta-x-2" || profile.starts_with("delta-x-s-") => {
+            "Emergency:Resume"
+                if profile == "delta-x-2"
+                    || profile == "elbot"
+                    || profile.starts_with("delta-x-s-") =>
+            {
                 "Delta:Resume"
             }
+            "M463" => HEALTHY_DRIVES,
             _ => "Ok",
         }
     }
