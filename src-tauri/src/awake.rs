@@ -48,7 +48,7 @@ pub fn watch(engine: Arc<Engine>) {
     let spawned = std::thread::Builder::new()
         .name("awake".into())
         .spawn(move || {
-            let mut hold = platform::Hold::default();
+            let mut hold = platform::Hold::new();
             let mut current = Need::Nothing;
             loop {
                 let wanted = need(&engine);
@@ -73,12 +73,15 @@ mod platform {
     use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 
     /// The activity macOS was told about, ended when replaced.
-    #[derive(Default)]
     pub struct Hold {
         activity: Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
     }
 
     impl Hold {
+        pub fn new() -> Self {
+            Self { activity: None }
+        }
+
         pub fn set(&mut self, need: Need) {
             let info = NSProcessInfo::processInfo();
             if let Some(activity) = self.activity.take() {
@@ -115,10 +118,13 @@ mod platform {
 
     /// Windows keeps the settings itself; `set` always runs on the watching thread, which
     /// `SetThreadExecutionState` needs.
-    #[derive(Default)]
     pub struct Hold;
 
     impl Hold {
+        pub fn new() -> Self {
+            Self
+        }
+
         pub fn set(&mut self, need: Need) {
             let throttling = PROCESS_POWER_THROTTLING_EXECUTION_SPEED
                 | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
@@ -157,10 +163,13 @@ mod platform {
     use super::Need;
 
     /// Nothing to ask for on this system.
-    #[derive(Default)]
     pub struct Hold;
 
     impl Hold {
+        pub fn new() -> Self {
+            Self
+        }
+
         pub fn set(&mut self, _need: Need) {}
     }
 }
