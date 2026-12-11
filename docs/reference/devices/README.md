@@ -14,6 +14,7 @@ differences, not stated).
 | [slider-x.md](slider-x.md) | Slider X | **yes** |
 | [robot-useful-commands.md](robot-useful-commands.md) | Text commands shared by the robots (`IsDelta`, `Position`, `Infor`, `Emergency:…`) | **yes** |
 | [robot-xs-v5.md](robot-xs-v5.md) | Delta X S V5, D400 / D600 / D800 | **yes** (not tried on hardware; assumptions in `profiles/README.md`) |
+| [robot-elbot.md](robot-elbot.md) | Elbot six-axis arm (ELBOT-V1); read from its firmware and control software, no site page | **yes** (stage 34; not tried on hardware) |
 | [robot-x1.md](robot-x1.md), [robot-x2-plus.md](robot-x2-plus.md), [robot-x3-v2.md](robot-x3-v2.md), [robot-xs-v4.md](robot-xs-v4.md) | Other robots | later (profiles are data) |
 | [conveyor-industrial.md](conveyor-industrial.md), [conveyor-short.md](conveyor-short.md) | Other conveyors | later |
 | [macro-programming.md](macro-programming.md) | The PC software's macro language as documented on the site | background for GScript |
@@ -28,6 +29,10 @@ differences, not stated).
    use it where the site is silent; it was written from firmware source.
 4. `docs/product-brief.md` §6.1–6.2 — a summary of what the legacy app believed; superseded
    by the above where they differ.
+
+Elbot has no page on the site: for it, the behaviour of its firmware and the documents of its
+own control software (AlphaX), both read on 2026-12-11, stand in for 2 and 3
+([robot-elbot.md](robot-elbot.md)).
 
 Where sources disagree and no recording exists, **code the cautious reading and make the
 choice a profile setting**, never a constant buried in code, and list it under "Open
