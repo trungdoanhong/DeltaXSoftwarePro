@@ -45,6 +45,32 @@ export interface DryRunRequest {
   /** Play it in the 3D view ("view.draw"), under this name. */
   show?: boolean;
   name?: string;
+  /** With `show`: what the 3D view draws around the robot and the parts its tool carries. */
+  scene?: TryScene;
+}
+
+/** A box of a scene: the middle of its bottom face (robot mm), its size along its own X, Y and up (mm), turned about the vertical (degrees, counter-clockwise from above). */
+export interface SceneBox {
+  x: number;
+  y: number;
+  z: number;
+  size: [number, number, number];
+  turn?: number;
+  /** How it is drawn: wood ("board"), cardboard ("part") or grey ("machine"). */
+  look?: "board" | "part" | "machine";
+}
+
+/**
+ * What a try shown in the 3D view has around it. Drawn only: the dry run does not check
+ * against it (keep-out boxes of the project do that). At most 500 boxes and parts.
+ */
+export interface TryScene {
+  /** What stands still: a pallet's boards, a machine (drawn "machine" unless said). */
+  boxes?: SceneBox[];
+  /** Parts standing at the start: the tool takes one when it comes on at its top (drawn "part"). */
+  parts?: SceneBox[];
+  /** A part that lies at the tool's tip, its top there, each time the tool comes on where no part stands: it rides with the tool and stays where the tool lets it go. */
+  carried?: { size: [number, number, number]; turn?: number; look?: "board" | "part" | "machine" };
 }
 
 /** A dry run's report; see the app's GScript reference for all of it. */

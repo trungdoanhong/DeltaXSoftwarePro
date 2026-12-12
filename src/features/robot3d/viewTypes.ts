@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import type { Axis, DryRunCollision, DryRunPoint, KeepOut, PracticeWorld, RobotGeometry, TrackedList, Workspace } from "../../api/types";
 import type { CellBelt, CellCamera } from "../cellmap/model";
+import type { DryScene } from "../dryview/load";
 
 export interface Robot3DProps {
   profile: string;
@@ -25,6 +26,10 @@ export interface Robot3DProps {
   cell?: Cell3D | null;
   /** A dry run played back: its path, its collisions, and those that have happened by now. */
   playback?: { path: readonly DryRunPoint[]; hits: readonly DryRunCollision[] } | null;
+  /** A plugin's try played back: what it has around it and carries, along its path (see `dryview/load`). */
+  load?: { scene: DryScene; path: readonly DryRunPoint[] } | null;
+  /** The time of the dry run shown, ms: where the parts of `load` are. */
+  loadAt?: number;
   /** Taught points and boxes may be dragged; each drag that ends is handed to these. */
   editing?: boolean;
   onMovePoint?: (name: string, xy: [number, number]) => void;

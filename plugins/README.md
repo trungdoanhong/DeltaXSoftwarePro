@@ -303,7 +303,9 @@ tool swings round the robot's base between the pick and the pallet (a straight l
 it leaves the arm's reach). The count (`Pallet<key>_Done`) is a project variable: a program
 stopped half way and started again goes on at the next box, and the page shows and resets
 it. *Try* plays the whole pallet (each box once) on the robot's simulated twin in the 3D
-view and reports the time per box. `crates/deltax-core/tests/plugin_pallet.rs` runs three
+view and reports the time per box. The try is played with the pallet's boards and the boxes
+(or the tray of raw parts): a box lies at the pick, rides with the tool and stays where the
+tool let it go, so the stack grows as the twin built it. `crates/deltax-core/tests/plugin_pallet.rs` runs three
 fixtures the plugin's tests write on the simulated Elbot over TCP: an 18-box interlocked
 pallet in a work frame (every release where the box belongs), the real program going on from
 a count of 15, and a lathe fed from a 3-slot tray.

@@ -168,6 +168,8 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   if (hitsRef.current.key !== hitsKey) hitsRef.current = { key: hitsKey, hits: hitsNow };
   const hitsKept = hitsRef.current.hits;
   const played = useMemo(() => (playback ? { path: playback.points, hits: hitsKept } : null), [playback, hitsKept]);
+  const dryScene = dryShown?.scene ?? null;
+  const load = useMemo(() => (playback && dryScene ? { scene: dryScene, path: playback.points } : null), [playback, dryScene]);
 
   // ── the cell in 3D, and moving points and boxes there ──
   const [editing, setEditing] = useState(false);
@@ -776,7 +778,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             profile={device.config.profile}
             profileName={profile?.name ?? device.config.profile}
             geometry={profile?.geometry ?? null}
-            pos={sample ? { x: sample.x, y: sample.y, z: sample.z } : pos}
+            pos={sample ? { x: sample.x, y: sample.y, z: sample.z, w: sample.w } : pos}
             joints={sample ? sample.joints : connected ? (robot?.joints ?? null) : null}
             moving={sample || !connected ? undefined : robot?.moving}
             ws={ws}
@@ -784,6 +786,8 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             axes={profile ? fittedAxes(profile, device.config.options) : []}
             cell={cell3d}
             playback={played}
+            load={load}
+            loadAt={dryAt}
             editing={editing}
             onMovePoint={movePoint}
             onMoveBox={moveBox}

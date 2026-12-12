@@ -113,6 +113,10 @@ pub struct DryRunPoint {
     /// view poses the arm with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joints: Option<[f64; 6]>,
+    /// A path point of a robot with a turning axis W and no arm joints (a Delta X robot):
+    /// how far W is turned (degrees), which the 3D view turns what the tool carries with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub w: Option<f64>,
 }
 
 /// A robot's travel during the run.
@@ -437,6 +441,8 @@ struct Pose {
     moving: bool,
     /// The joint angles of a six-joint arm.
     joints: Option<[f64; 6]>,
+    /// The W axis of a robot without arm joints (degrees).
+    w: Option<f64>,
 }
 
 /// The simulated robot's pose. `tip`: an arm's tool tip in the flange's frame: the arm
@@ -469,6 +475,11 @@ fn pose(sim: &Simulator, tip: Option<[f64; 3]>) -> Option<Pose> {
             let q: Vec<f64> = q.iter().filter_map(|v| v.as_f64()).collect();
             <[f64; 6]>::try_from(q).ok()
         }),
+        w: if snap["joints"].is_array() {
+            None
+        } else {
+            p["w"].as_f64()
+        },
     })
 }
 
@@ -706,6 +717,9 @@ struct Track {
     /// A six-joint arm's joint angles now, and at the last point kept.
     joints: Option<[f64; 6]>,
     kept_joints: Option<[f64; 6]>,
+    /// The W axis now, and at the last point kept (a robot without arm joints).
+    w: Option<f64>,
+    kept_w: Option<f64>,
 }
 
 impl Track {
@@ -729,6 +743,8 @@ impl Track {
             kept: None,
             joints: first.joints,
             kept_joints: None,
+            w: first.w,
+            kept_w: None,
         }
     }
 
@@ -748,12 +764,13 @@ impl Track {
         }
         self.last = pose.at;
         self.joints = pose.joints;
+        self.w = pose.w;
         if keep_path {
             // An arm may turn its tool where it stands: its joints count as moving too.
             let turned = match (self.kept_joints, pose.joints) {
                 (Some(a), Some(b)) => (0..6).any(|i| (a[i] - b[i]).abs() >= PATH_STEP_DEG),
                 _ => false,
-            };
+            } || matches!((self.kept_w, pose.w), (Some(a), Some(b)) if (a - b).abs() >= PATH_STEP_DEG);
             let (keep, anchor) = match self.kept {
                 None => (true, true),
                 Some((at, tool, moving)) => {
@@ -767,9 +784,11 @@ impl Track {
             if keep {
                 self.kept = Some((pose.at, pose.tool, pose.moving));
                 self.kept_joints = pose.joints;
+                self.kept_w = pose.w;
                 let mut p = point(pose.at, Some(t), Some(pose.tool));
                 p.line = line;
                 p.joints = pose.joints.map(|q| q.map(|v| round(v, 2)));
+                p.w = pose.w.map(|v| round(v, 2));
                 self.path.push((p, anchor));
             }
         }
@@ -788,6 +807,7 @@ impl Track {
         if keep_path {
             let mut last = point(self.last, Some(end), Some(self.tool));
             last.joints = self.joints.map(|q| q.map(|v| round(v, 2)));
+            last.w = self.w.map(|v| round(v, 2));
             if kept.last().map(|(p, _)| (p.x, p.y, p.z, p.tool))
                 != Some((last.x, last.y, last.z, last.tool))
             {
@@ -835,6 +855,7 @@ fn point(at: [f64; 3], t: Option<Duration>, tool: Option<bool>) -> DryRunPoint {
         tool,
         line: None,
         joints: None,
+        w: None,
     }
 }
 

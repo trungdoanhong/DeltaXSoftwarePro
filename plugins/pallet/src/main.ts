@@ -10,6 +10,7 @@ import { DESIGN, firstLayer, freeSpot, PALLETS, problems, snap, stats, type Corn
 import { countVar, MOVES, palletProgram, varPrefix, writeProblem, type Job, type WriteProblem } from "./program";
 import { TENDING, tendingProblem, tendingProgram, type Output, type Tending } from "./tending";
 import { programWords, tendingWords, text, type Key, type Lang } from "./text";
+import { palletScene, tendingScene } from "./scene";
 import { boxAt, drawStack, drawTop, fromScreen, topMap, type Colors } from "./view";
 
 const app = connect();
@@ -669,7 +670,18 @@ async function tryIt(which: Page) {
   try {
     const source = which === "pallet" ? palletProgram(job(), bot, programWords(lang), true).source : tendingProgram(kept.tending, bot, tendingWords(lang), true);
     const boxes = which === "pallet" ? stats(d()).boxes : kept.tending.tray.columns * kept.tending.tray.rows;
-    const r = await app.dryRun({ source, device: bot.id, homed: true, maxSeconds: 3600, show: true, name: which === "pallet" ? kept.programName : kept.tendingName });
+    // The pallet (or the trays) and the boxes the tool carries, drawn with the try in the 3D view.
+    const scene = which === "pallet" ? palletScene(job(), frames()) : tendingScene(kept.tending, project.points);
+    const r = await app.dryRun({
+      source,
+      device: bot.id,
+      homed: true,
+      maxSeconds: 3600,
+      show: true,
+      pathPoints: 3000,
+      name: which === "pallet" ? kept.programName : kept.tendingName,
+      ...(scene ? { scene } : {}),
+    });
     tried = report(r, boxes);
   } catch (e) {
     tried = { kind: "error", text: message(e) };

@@ -12,6 +12,7 @@ import { DESIGN, firstLayer, footprint, freeSpot, layer, overlaps, placeOrder, p
 import { countVar, MOVES, palletProgram, tables, writeProblem, type Job } from "./program";
 import { TENDING, tendingProblem, tendingProgram } from "./tending";
 import { programWords, TEXT, tendingWords } from "./text";
+import { BOARDS_MM, palletScene, tendingScene } from "./scene";
 
 const elbot: Robot = {
   id: "robot0",
@@ -266,6 +267,33 @@ describe("machine tending", () => {
     expect(src).toContain("WHILE #robot0.I0 == 0");
     expect(src).toContain("#TendA_Slot = #TendA_Slot + 1");
     expect(src).toContain("W180 U0 V0");
+  });
+});
+
+describe("the scene shown with a try", () => {
+  it("puts the boards under the pallet, where the program puts it", () => {
+    const j = job({ placement: { frame: null, x: -600, y: 250, z: 0, turn: 90 }, moves: { ...MOVES, pickTurn: 30, placeTurn: 10 } });
+    const scene = palletScene(j, [])!;
+    const [boards] = scene.boxes!;
+    // The pallet's middle, 1200 × 800 turned a quarter turn from the corner.
+    expect([boards.x, boards.y, boards.z].map(Math.round)).toEqual([-1000, 850, -BOARDS_MM]);
+    expect(boards.size).toEqual([1200, 800, BOARDS_MM]);
+    expect(boards.turn).toBe(90);
+    expect(scene.carried).toEqual({ size: [500, 300, 200], turn: 20, look: "part" });
+    expect(palletScene(job(), [])).toBeNull();
+  });
+
+  it("fills the tray of a machine tended with its raw parts", () => {
+    const t = { ...TENDING, tray: { ...TENDING.tray, columns: 2, rows: 2, pitchX: 50, pitchY: -60 } };
+    const scene = tendingScene(t, [{ name: "PalletRaw", x: 400, y: 100, z: 120 }])!;
+    expect(scene.parts!.map((p) => [p.x, p.y, p.z])).toEqual([
+      [400, 100, 80],
+      [450, 100, 80],
+      [400, 40, 80],
+      [450, 40, 80],
+    ]);
+    expect(scene.boxes![0].size).toEqual([100, 120, 15]);
+    expect(tendingScene(t, [])).toBeNull();
   });
 });
 

@@ -785,6 +785,8 @@ export interface DryRunPoint {
   line?: number;
   /** A path point of a six-joint arm: its joint angles J1 to J6 (degrees). */
   joints?: number[] | null;
+  /** A path point of a robot with a turning axis W and no arm joints: how far W is turned (degrees). */
+  w?: number | null;
 }
 
 export interface DryRunRobot {

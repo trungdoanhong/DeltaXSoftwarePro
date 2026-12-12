@@ -12,6 +12,7 @@
 import type { ApiError, DryRunReport, PluginInfo, Workspace } from "../../api/types";
 import { MAX_POINTS, drawingProgram, drawingReach, drawingSeconds, drawingStats, drawingKind, parseDrawing, type DrawLayer, type Surface } from "../paths/drawing";
 import { orderStrokes, placeDrawing, type Pt } from "../paths/geometry";
+import { readScene, type DryScene } from "../dryview/load";
 import { CORE_CALLS } from "./calls";
 
 export const DX = "plugin/1";
@@ -63,7 +64,7 @@ export interface Host {
   pickSave?(name: string, extension: string): Promise<string | null>;
   pickFolder?(): Promise<string | null>;
   /** Play a dry run, or a planned path, on the robot in the 3D view (`view.draw`, which the core checked). */
-  showDryRun?(report: DryRunReport, name: string, device: string | null): void;
+  showDryRun?(report: DryRunReport, name: string, device: string | null, scene: DryScene | null): void;
   showPath?(path: ShownPath): void;
 }
 
@@ -254,12 +255,25 @@ export async function answer(request: PluginRequest, host: Host): Promise<Plugin
     } else if (method === "files.open" || method === "files.save" || method === "files.export") {
       result = await picked(method, params, host);
     } else if (CORE.has(method)) {
-      result = await host.core(method, request.params ?? null);
+      // A try's scene is drawn here, not sent: checked before the try runs.
+      let scene: DryScene | null = null;
+      let sent = request.params ?? null;
+      if (method === "programs.dryRun" && params.scene != null) {
+        if (!params.show) throw problem("invalidArgument", "scene goes with show: true");
+        try {
+          scene = readScene(params.scene);
+        } catch (e) {
+          throw problem("invalidArgument", e instanceof Error ? e.message : String(e));
+        }
+        const { scene: _drawn, ...rest } = params;
+        sent = rest;
+      }
+      result = await host.core(method, sent);
       // Shown only after the core allowed it.
       if (method === "view.show") host.showPath?.(result as ShownPath);
       if (method === "programs.dryRun" && params.show) {
         const name = typeof params.name === "string" ? params.name : host.plugin.manifest.name.en;
-        host.showDryRun?.(result as DryRunReport, name, typeof params.device === "string" ? params.device : null);
+        host.showDryRun?.(result as DryRunReport, name, typeof params.device === "string" ? params.device : null, scene);
       }
     } else {
       throw problem("unsupported", `${JSON.stringify(method)} is not a plugin call`);

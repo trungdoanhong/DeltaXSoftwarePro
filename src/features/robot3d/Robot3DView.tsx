@@ -22,7 +22,9 @@ import { usePracticeModels } from "./practiceModels";
 import { DragController, type DragTarget } from "./drag";
 import { poseArm, readArmRig, toolFrame } from "./armRig";
 import { modelUrl } from "./models";
-import { apply, multiply, platformAt, pose, readRig, rigidInverse, translation, type Vec3 } from "./rig";
+import { apply, multiply, platformAt, pose, readRig, rigidInverse, rotation, translation, type Mat4, type Vec3 } from "./rig";
+import { partAtTime, partTracks, standing, switches, type DryScene, type PartTrack, type SceneLook } from "../dryview/load";
+import type { DryRunPoint } from "../../api/types";
 import { addTcp, disposeTree, fitTool, hangOf, loadModel, showFitted, wristDepths } from "./robotModel";
 import { declutter, dropNeighbour, poseNeighbours, tickCell, type Neighbour, type Stage } from "./stage";
 import { cellColours, darkTheme, themeColour } from "./theme";
@@ -40,6 +42,35 @@ interface Dragging {
 
 type Status = "loading" | "ready" | "noModel" | "noWebgl" | "failed";
 
+/** A plugin's try drawn: its boxes, and each part over the run with its mesh. */
+interface LoadDrawn {
+  group: THREE.Group;
+  /** What it was built from: the try, and how the tool hangs. */
+  load: { scene: DryScene; path: readonly DryRunPoint[] } | null;
+  key: string;
+  tracks: PartTrack[];
+  meshes: THREE.Object3D[];
+}
+
+const LOOK_COLOURS: Record<SceneLook, { face: string; edge: string }> = {
+  part: { face: "#c9a273", edge: "#6b4f2e" },
+  board: { face: "#a5784a", edge: "#5e4126" },
+  machine: { face: "#9aa1ab", edge: "#565c66" },
+};
+
+/** A box drawn from the middle of its bottom up, placed by its matrix. */
+function sceneBox(size: readonly number[], look: SceneLook): THREE.Object3D {
+  const [l, w, h] = size;
+  const geometry = new THREE.BoxGeometry(l, w, h);
+  geometry.translate(0, 0, h / 2);
+  const colours = LOOK_COLOURS[look];
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: colours.face, roughness: 0.85, metalness: 0 }));
+  mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({ color: colours.edge })));
+  mesh.matrixAutoUpdate = false;
+  mesh.userData = { cell: "load" };
+  return mesh;
+}
+
 export default function Robot3DView(props: Robot3DProps) {
   const { profile, profileName, geometry, pos, joints = null, ws, points, axes, cell, playback, editing = false, revision = 0, effector = null, toolLength = null } = props;
   const toolOffsetKey = (props.toolOffset ?? []).join(",");
@@ -52,6 +83,7 @@ export default function Robot3DView(props: Robot3DProps) {
   const [theme, setTheme] = useState(0);
   const [dragging, setDragging] = useState<Dragging | null>(null);
   const [overlaps, setOverlaps] = useState<Overlap[]>([]);
+  const loadRef = useRef<LoadDrawn | null>(null);
   const latest = useRef({ pos, joints, geometry, axes, outside: false, setOutside, setOverlaps, overlapKey: "", props });
   latest.current = { ...latest.current, pos, joints, geometry, axes, setOutside, setOverlaps, props };
 
@@ -109,7 +141,10 @@ export default function Robot3DView(props: Robot3DProps) {
     const equipment = new THREE.Group();
     equipment.name = "equipment";
     const riders = new Riders(0, (list, o) => latest.current.props.cell?.colours?.[`${list.job ?? ""}:${o.kind}`] ?? "#8a8f99");
-    world.add(run, hits, trail, equipment, riders.group);
+    const loadGroup = new THREE.Group();
+    loadGroup.name = "load";
+    loadRef.current = { group: loadGroup, load: null, key: "", tracks: [], meshes: [] };
+    world.add(run, hits, trail, equipment, riders.group, loadGroup);
     scene.add(helpers, tool, world);
 
     // Dragging a taught point or a box: the mark moves here; the panel saves where it ends.
@@ -322,6 +357,70 @@ export default function Robot3DView(props: Robot3DProps) {
       return moving;
     };
 
+    // ── a plugin's try: its boxes, and the parts the tool carries (see `dryview/load`) ──
+
+    /** An arm's tool at these joints, drawn as `poseArmNow` draws it (the scene's frame). */
+    const armToolAt = (q: readonly number[]): Mat4 => {
+      const arm = s.arm!;
+      const posed = poseArm(arm, q);
+      const { effector, toolLength: set, toolOffset } = latest.current.props;
+      const { length } = armTool(effector, set, toolOffset);
+      const [ox, oy] = [toolOffset?.[0] ?? 0, toolOffset?.[1] ?? 0];
+      const link = posed.nodes.get(arm.joints[5].node);
+      const frameAt = link && s.toolMount ? multiply(link, s.toolMount.m) : toolFrame(posed.tool, [-90, 0, 0]);
+      const tip = apply(frameAt, [ox, -oy, -length]);
+      return multiply(translation([tip[0] - frameAt[12], tip[1] - frameAt[13], tip[2] - frameAt[14]]), frameAt);
+    };
+    const turnedBy = (w: number | null | undefined): Mat4 => rotation([0, 0, 1], ((w ?? 0) * Math.PI) / 180);
+    /** The tool's pose at a path point, in the robot's mm. */
+    const toolAtPoint = (p: DryRunPoint): Mat4 =>
+      s.arm && p.joints?.length === 6
+        ? multiply(translation([0, 0, -s.world.position.z]), armToolAt(p.joints))
+        : multiply(translation([p.x, p.y, p.z]), turnedBy(p.w));
+    /** The tool as drawn now, in the robot's mm: what a held part rides on. */
+    const toolNow = (): Mat4 => {
+      if (s.arm) return multiply(translation([0, 0, -s.world.position.z]), [...tool.matrix.elements]);
+      const p = latest.current.pos;
+      const at: Vec3 = s.shown ? [s.shown[0], s.shown[1], s.shown[2] - (latest.current.geometry?.zOffset ?? 0)] : p ? [p.x, p.y, p.z] : [0, 0, 0];
+      return multiply(translation(at), turnedBy(p?.w));
+    };
+    const drawLoad = () => {
+      const drawn = loadRef.current;
+      if (!drawn) return;
+      const { load, loadAt, effector, toolLength: set, toolOffset } = latest.current.props;
+      const key = load ? `${s.arm ? "arm" : "delta"}|${s.toolMount?.key ?? ""}|${effector ?? ""}|${set ?? ""}|${(toolOffset ?? []).join(",")}` : "";
+      if (drawn.load !== (load ?? null) || drawn.key !== key) {
+        disposeCell(drawn.group);
+        drawn.load = load ?? null;
+        drawn.key = key;
+        drawn.tracks = [];
+        drawn.meshes = [];
+        if (load) {
+          for (const b of load.scene.boxes) {
+            const mesh = sceneBox(b.size, b.look);
+            mesh.matrix.fromArray(standing(b));
+            drawn.group.add(mesh);
+          }
+          const events = switches(load.path);
+          drawn.tracks = partTracks(load.scene, events, events.map((e) => toolAtPoint(e.at)));
+          drawn.meshes = drawn.tracks.map((track) => sceneBox(track.size, track.look));
+          drawn.group.add(...drawn.meshes);
+        }
+      }
+      if (!load) return;
+      const t = loadAt ?? 0;
+      let held: Mat4 | null = null;
+      drawn.tracks.forEach((track, i) => {
+        const mesh = drawn.meshes[i];
+        const seg = partAtTime(track, t);
+        mesh.visible = seg != null;
+        if (!seg) return;
+        if ("stand" in seg) mesh.matrix.fromArray(seg.stand);
+        else mesh.matrix.fromArray(multiply((held ??= toolNow()), seg.grip));
+        mesh.matrixWorldNeedsUpdate = true;
+      });
+    };
+
     function tick(now: number) {
       frameId = 0;
       const dt = Math.min(0.1, (now - last) / 1000);
@@ -344,6 +443,7 @@ export default function Robot3DView(props: Robot3DProps) {
         tool.position.set(s.shown[0], s.shown[1], s.shown[2] - s.drop);
         tool.visible = p != null;
       }
+      drawLoad();
       if (poseNeighbours(s, zOffset, dt)) busy = true;
       if (tickCell(s, now, dt, latest.current)) busy = true;
       renderer.render(scene, camera);
@@ -447,6 +547,8 @@ export default function Robot3DView(props: Robot3DProps) {
       disposeCell(run);
       disposeCell(hits);
       disposeCell(trail);
+      disposeCell(loadGroup);
+      loadRef.current = null;
       environment.dispose();
       pmrem.dispose();
       room.dispose?.();
@@ -663,6 +765,11 @@ export default function Robot3DView(props: Robot3DProps) {
     s.riders.feed(tracked.lists, tracked.at, tracked.world ?? null);
     s.wake();
   }, [tracked, status, props.names]);
+
+  // ── a plugin's try: its parts move with the time shown (drawn in the frame loop) ──
+  useEffect(() => {
+    stage.current?.wake();
+  }, [props.load, props.loadAt, status]);
 
   // ── a dry run: its path, and where the tool ran into something so far ──
   const path = playback?.path ?? null;

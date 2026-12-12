@@ -46,7 +46,7 @@ function pointBefore(points: DryRunPoint[], tMs: number): number {
 export function sampleAt(
   pb: Playback,
   tMs: number,
-): { x: number; y: number; z: number; tool: boolean; line: number | null; joints: number[] | null } {
+): { x: number; y: number; z: number; tool: boolean; line: number | null; joints: number[] | null; w: number | null } {
   const t = Math.min(Math.max(Number.isFinite(tMs) ? tMs : 0, 0), pb.durationMs);
   const i = pointBefore(pb.points, t);
   const a = pb.points[i];
@@ -62,6 +62,8 @@ export function sampleAt(
     line: a.line ?? null,
     // A six-joint arm's joints, turned evenly between the two points.
     joints: a.joints ? (b?.joints ? a.joints.map((q, j) => q + (b.joints![j] - q) * k) : [...a.joints]) : null,
+    // A Delta X robot's W, turned evenly too.
+    w: a.w != null ? (b?.w != null ? a.w + (b.w - a.w) * k : a.w) : null,
   };
 }
 

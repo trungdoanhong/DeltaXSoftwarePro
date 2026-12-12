@@ -4,6 +4,7 @@
 // OWNER: ui-dryview.
 import { create } from "zustand";
 import type { DeviceId, DryRunReport, ProgramId } from "../../api/types";
+import type { DryScene } from "./load";
 import { playbackOf } from "./model";
 
 export interface DryShown {
@@ -12,6 +13,8 @@ export interface DryShown {
   programName: string;
   /** The robot it was opened for. */
   device: DeviceId;
+  /** What a plugin's try has around it and carries (its pallet, its parts); drawn in the 3D view. */
+  scene?: DryScene | null;
 }
 
 export type DrySpeed = 0.5 | 1 | 2;

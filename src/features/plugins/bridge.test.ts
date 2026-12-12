@@ -213,10 +213,27 @@ describe("what a plugin shows in the 3D view", () => {
     await answer({ dx: DX, id: 2, method: "programs.dryRun", params: { source: "G28" } }, h);
     expect(h.showDryRun).not.toHaveBeenCalled();
     await answer({ dx: DX, id: 3, method: "programs.dryRun", params: { source: "G28", show: true, name: "Square", device: "robot0" } }, h);
-    expect(h.showDryRun).toHaveBeenCalledWith(report, "Square", "robot0");
+    expect(h.showDryRun).toHaveBeenCalledWith(report, "Square", "robot0", null);
     const refused: Host = { ...host("en", async () => Promise.reject({ code: "permissionDenied", message: "no" })), showPath: vi.fn() };
     const reply = await answer({ dx: DX, id: 4, method: "view.show", params: path }, refused);
     expect("error" in reply && reply.error.code).toBe("permissionDenied");
     expect(refused.showPath).not.toHaveBeenCalled();
+  });
+
+  it("draws a try's scene, checked here and not sent to the core", async () => {
+    const report = { verdict: "completed", devices: [] };
+    const h: Host = { ...host("en", async () => report), showDryRun: vi.fn() };
+    const scene = { boxes: [{ x: -1000, y: 850, z: -144, size: [1200, 800, 144], turn: 90, look: "board" }], carried: { size: [400, 300, 250] } };
+    await answer({ dx: DX, id: 1, method: "programs.dryRun", params: { source: "G28", show: true, name: "Pallet", device: "robot0", scene } }, h);
+    expect(h.core).toHaveBeenCalledWith("programs.dryRun", { source: "G28", show: true, name: "Pallet", device: "robot0" });
+    expect(h.showDryRun).toHaveBeenCalledWith(report, "Pallet", "robot0", {
+      boxes: [{ x: -1000, y: 850, z: -144, size: [1200, 800, 144], turn: 90, look: "board" }],
+      parts: [],
+      carried: { size: [400, 300, 250], turn: 0, look: "part" },
+    });
+    const bad = await answer({ dx: DX, id: 2, method: "programs.dryRun", params: { source: "G28", show: true, scene: { carried: { size: [1, 2] } } } }, h);
+    expect("error" in bad && bad.error.code).toBe("invalidArgument");
+    const hidden = await answer({ dx: DX, id: 3, method: "programs.dryRun", params: { source: "G28", scene } }, h);
+    expect("error" in hidden && hidden.error.message).toMatch(/show/);
   });
 });

@@ -14,6 +14,7 @@ import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
+import type { DryScene } from "../dryview/load";
 import { plannedReport } from "../dryview/model";
 import { dryView } from "../dryview/store";
 import { robot3dUi } from "../robot3d/robot3dStore";
@@ -60,8 +61,8 @@ function useProjectKey(): string {
 }
 
 /** A plugin's dry run or planned path played on the robot in the Workspace panel's 3D view. */
-function showIn3d(report: DryRunReport, name: string, device: DeviceId) {
-  dryView.show({ report, program: "" as ProgramId, programName: name, device });
+function showIn3d(report: DryRunReport, name: string, device: DeviceId, scene: DryScene | null = null) {
+  dryView.show({ report, program: "" as ProgramId, programName: name, device, scene });
   ui.setActiveDevice(device);
   robot3dUi.setShow(true);
   openPanel("workspace");
@@ -105,9 +106,9 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
     pickOpen: async (extensions) => (await api.pickFiles({ title: plugin.manifest.name.en, extensions })).at(0) ?? null,
     pickSave: (name, extension) => api.pickSaveFile({ title: plugin.manifest.name.en, defaultName: name, extension }),
     pickFolder: () => api.pickFolder(plugin.manifest.name.en),
-    showDryRun: (report, name, device) => {
+    showDryRun: (report, name, device, scene) => {
       const robot = device ?? report.devices.find((d) => d.robot?.path?.length)?.id ?? null;
-      if (robot) showIn3d(report, `${plugin.manifest.name.en}: ${name}`, robot);
+      if (robot) showIn3d(report, `${plugin.manifest.name.en}: ${name}`, robot, scene);
     },
     showPath: (path) => {
       const info = useApp.getState().devices[path.device];

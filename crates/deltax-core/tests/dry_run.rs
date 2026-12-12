@@ -756,3 +756,49 @@ async fn an_elbots_dry_run_follows_the_tip_of_its_tool() {
     assert!(away < 0.5, "{path:?}");
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_delta_robots_path_says_how_far_w_is_turned() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::with_links(
+        dir.path().join("data"),
+        dir.path().join("projects"),
+        Arc::new(FastSims(Mutex::new(Vec::new()))),
+    )
+    .await
+    .unwrap();
+    engine
+        .start_demo(Some("delta-x-3".into()), manual())
+        .await
+        .unwrap();
+    // Turned where it stands, then carried across: what the tool holds turns with W.
+    let program = "G01 X0 Y0 Z-350 W0 F200\nG01 W90\nG01 X100 W90\n";
+    let report = engine
+        .dry_run(DryRunRequest {
+            homed: Some(true),
+            path: true,
+            ..text(program)
+        })
+        .await
+        .unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    let path = &robot(&report).path;
+    assert!(
+        path.iter().all(|p| p.w.is_some() && p.joints.is_none()),
+        "{path:?}"
+    );
+    // The simulator turns W at the start of a line. The turn on the spot is kept on the
+    // path: W is 0 there before it, and 90 before the robot goes across.
+    assert!(
+        path.iter()
+            .any(|p| p.line == Some(1) && near(p.w.unwrap(), 0.0)),
+        "{path:?}"
+    );
+    assert!(
+        path.iter()
+            .any(|p| near(p.w.unwrap(), 90.0) && p.x < 5.0 && p.line >= Some(2)),
+        "{path:?}"
+    );
+    assert!(near(path.last().unwrap().w.unwrap(), 90.0), "{path:?}");
+    engine.shutdown().await;
+}
