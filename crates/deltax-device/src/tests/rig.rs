@@ -156,6 +156,12 @@ impl Protocol for TestProtocol {
         &self.info
     }
 
+    /// A move that ends in `KEEP` runs only while `BEAT` comes every 20 ms.
+    fn keep_alive(&self, line: &str) -> Option<(String, u64)> {
+        let watched = line.starts_with("MOVE") && line.trim_end().ends_with(" KEEP");
+        watched.then(|| ("BEAT".to_string(), 20))
+    }
+
     fn initial_state(&self) -> DeviceState {
         match self.info.kind {
             DeviceKind::Robot => DeviceState {
@@ -513,7 +519,7 @@ impl Script {
                 (0, lines)
             }
             "POS" => (0, vec![self.pos.clone()]),
-            "STOP" | "NOP" => (0, Vec::new()),
+            "STOP" | "NOP" | "BEAT" => (0, Vec::new()),
             "MOVE" | "JOG" | "HOME" => (self.move_ms, vec!["Ok".to_string()]),
             _ => (0, vec!["Ok".to_string()]),
         }

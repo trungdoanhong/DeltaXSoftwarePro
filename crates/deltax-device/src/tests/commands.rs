@@ -565,3 +565,36 @@ async fn a_raw_line_is_followed_by_the_apps_own_lines_ahead_of_the_queue() {
             .count()
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_command_that_needs_a_beat_gets_it_while_it_runs_and_only_then() {
+    let rig = Rig::new();
+    let id = rig.connected(ROBOT, "a").await;
+    let device = rig.links.device("a");
+    rig.links.script("a", |s| s.move_ms = 300);
+
+    let plain = rig
+        .mgr
+        .execute(request(&id, "MOVE 1 0 0", CommandOrigin::Manual))
+        .await
+        .unwrap();
+    assert_eq!(plain.state, CommandState::Done);
+    assert_eq!(device.count("BEAT"), 0);
+
+    let watched = rig
+        .mgr
+        .execute(request(&id, "MOVE 2 0 0 KEEP", CommandOrigin::Manual))
+        .await
+        .unwrap();
+    assert_eq!(watched.state, CommandState::Done);
+    let beats = device.count("BEAT");
+    assert!((13..=16).contains(&beats), "{beats} beats in 300 ms");
+    // The beats are no commands: nothing in the history, nothing answered.
+    assert!(watched.replies == ["Ok"], "{:?}", watched.replies);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(
+        device.count("BEAT"),
+        beats,
+        "no beat after the command ended"
+    );
+}

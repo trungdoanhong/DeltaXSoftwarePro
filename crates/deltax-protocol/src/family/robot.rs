@@ -71,6 +71,11 @@ pub(crate) enum Fx {
     Jog,
     /// Stops the firmware's jog; answered once the robot has settled.
     JogStop,
+    /// Plays a move from the joint buffer (Elbot `G120`, `ARC:RUN`): written only by the app.
+    Buffer,
+    /// Uploads a move to the joint buffer, or gets the output watch ready for it: written
+    /// only by the app.
+    BufferUpload,
 }
 
 impl Effect for Fx {
@@ -103,6 +108,8 @@ impl Effect for Fx {
             "fault_reset" => Fx::FaultReset,
             "jog" => Fx::Jog,
             "jog_stop" => Fx::JogStop,
+            "buffer" => Fx::Buffer,
+            "buffer_upload" => Fx::BufferUpload,
             _ => return None,
         })
     }
@@ -176,6 +183,8 @@ pub(crate) trait Dialect: Send + Sync {
     }
 }
 
+mod buffer;
+pub(crate) mod ebuf;
 mod frame;
 mod keep_out;
 mod tool;
@@ -276,6 +285,8 @@ fn violation(value: f64, min: f64, max: f64) -> f64 {
 /// and the position and the home reference cannot be relied on.
 fn halt(robot: &mut RobotState) {
     robot.moving = false;
+    robot.queued_end = None;
+    robot.buffered_ends.clear();
     // Whatever the robot does now, it no longer follows a conveyor.
     robot.tracking = None;
     robot.position_trusted = false;
@@ -667,6 +678,9 @@ impl Robot {
             joints: None,
             jog_ended: None,
             tool: None,
+            queued_end: None,
+            buffered_ends: Vec::new(),
+            path_output_fault: false,
         }
     }
 
@@ -1069,6 +1083,12 @@ impl Robot {
         let Some(robot) = state.robot.as_mut() else {
             return class;
         };
+        // The output watch of a path latches its faults until it is cleared.
+        if text.starts_with("ARC:FAULT") || text.contains("Arc controller is not OFF") {
+            robot.path_output_fault = true;
+        } else if text.starts_with("ARC:CLEARED") {
+            robot.path_output_fault = false;
+        }
         let is_data = matches!(class, LineClass::Data { .. });
         if is_data && effect == Some(Fx::Position) {
             if let Some(mut position) = parse_position(text) {
@@ -1190,6 +1210,7 @@ impl Robot {
                 }
             }
             Some(Fx::Arc) => robot.moving = false,
+            Some(Fx::Buffer) => self.buffer_done(robot, ok),
             Some(Fx::Joint) => {
                 robot.moving = false;
                 if ok {
@@ -1589,6 +1610,10 @@ impl Robot {
                 self.check_jog_speed(&plan.parsed, safety)?;
                 Ok(self.base.outgoing(&plan, safety, None, None))
             }
+            Some(Fx::Buffer | Fx::BufferUpload) => Err(Error::invalid(format!(
+                "`{}` is written by the app itself, for a move that turns the tool or has an output on its path (OUT): write the move instead",
+                plan.parsed.head
+            ))),
             _ => Ok(self.base.outgoing(&plan, safety, None, None)),
         }
     }
@@ -2399,6 +2424,10 @@ impl Protocol for Robot {
         self.def.jog.as_ref().map(|jog| jog.every_ms)
     }
 
+    fn keep_alive(&self, line: &str) -> Option<(String, u64)> {
+        self.path_beat(line)
+    }
+
     /// `Start` is the profile's start line for the axis, its speed within the firmware's
     /// and the speed cap's; `Beat` the heartbeat; `End` the stop line and the position
     /// question (only the question when the robot is already stopped).
@@ -2684,11 +2713,28 @@ impl Protocol for Robot {
         ctx: &EncodeCtx<'_>,
         state: &mut DeviceState,
     ) -> Result<Vec<Outgoing>> {
+        // A line queued behind moves that have not ended starts where they leave the robot:
+        // it is checked from there, and so is a relative or partly written move.
+        let queued = queued_state(ctx.state);
+        let ctx = EncodeCtx {
+            state: queued.as_ref().unwrap_or(ctx.state),
+            safety: ctx.safety,
+            options: ctx.options,
+            origin: ctx.origin,
+            now_s: ctx.now_s,
+            baud: ctx.baud,
+        };
         // A line written in the work frame in use goes on in the robot's coordinates.
-        match self.line_out_of_frame(line, ctx)? {
-            Some(line) => self.admit_line(&line, ctx, state),
-            None => self.admit_line(line, ctx, state),
+        let framed = self.line_out_of_frame(line, &ctx)?;
+        let line = framed.as_deref().unwrap_or(line);
+        // A move whose tip keeps to its own path, played from the arm's joint buffer.
+        if let Some(buffered) = self.buffered(line, &ctx)? {
+            self.note_buffered(state, buffered.end);
+            return Ok(buffered.outs);
         }
+        let outs = self.admit_line(line, &ctx, state)?;
+        self.note_queued_end(ctx.state, &outs, state);
+        Ok(outs)
     }
 
     fn on_write(&self, state: &mut DeviceState, out: &mut Outgoing, ctx: &EncodeCtx<'_>) {
@@ -2706,11 +2752,19 @@ impl Protocol for Robot {
     }
 
     fn on_line(&self, state: &mut DeviceState, in_flight: Option<&str>, line: &str) -> LineClass {
-        self.at_flange(state, |state| {
+        let class = self.at_flange(state, |state| {
             let class = self.read_line(state, in_flight, line);
             self.track_joints(state);
             class
-        })
+        });
+        // Nothing in flight moves the robot: no queued move is waiting to end. (Lines still
+        // queued are then checked from where the robot is, as before they were tracked.)
+        if let Some(robot) = state.robot.as_mut() {
+            if !robot.moving && in_flight.is_none() {
+                robot.queued_end = None;
+            }
+        }
+        class
     }
 
     fn on_complete(&self, state: &mut DeviceState, line: &str, ok: bool) {
@@ -2718,6 +2772,21 @@ impl Protocol for Robot {
             self.complete(state, line, ok);
             self.track_joints(state);
         });
+        // The last move queued has ended (or one before it failed): the robot is where it
+        // is, nothing is waiting to move it further.
+        if let Some(robot) = state.robot.as_mut() {
+            let reached = match (&robot.queued_end, &robot.position) {
+                (Some(end), Some(at)) => {
+                    let mut flange = *at;
+                    tool::rebase(&mut flange, robot.tool, None);
+                    ok && same_place(end, &flange)
+                }
+                _ => false,
+            };
+            if reached || !ok {
+                robot.queued_end = None;
+            }
+        }
     }
 
     /// A firmware without a software stop says nothing to `Emergency:Resume`: there is no
@@ -2745,7 +2814,9 @@ impl Protocol for Robot {
             .in_flight(Some(line))
             .and_then(|(_, entry)| entry.and_then(|e| e.effect));
         // A move by joint angles leaves the tool's pose to be read back, with the angles.
-        if effect == Some(Fx::Joint) && robot.homed == HomeState::Homed && !robot.stopped {
+        let lost = effect == Some(Fx::Buffer) && !robot.position_trusted;
+        if (effect == Some(Fx::Joint) || lost) && robot.homed == HomeState::Homed && !robot.stopped
+        {
             let mut queries = vec![self.def.position_query.clone()];
             queries.extend(self.def.angles_query.clone());
             return queries
@@ -2791,7 +2862,65 @@ impl Protocol for Robot {
     }
 }
 
+/// `state` with the robot where the moves queued so far leave it, when some have not ended.
+fn queued_state(state: &DeviceState) -> Option<DeviceState> {
+    let robot = state.robot.as_ref()?;
+    let end = robot.queued_end?;
+    if !robot.position_trusted {
+        return None;
+    }
+    let mut queued = state.clone();
+    if let Some(robot) = queued.robot.as_mut() {
+        let mut at = end;
+        tool::rebase(&mut at, None, robot.tool);
+        robot.position = Some(at);
+    }
+    Some(queued)
+}
+
+/// Two positions are the same place (mm and degrees, within the firmware's rounding).
+fn same_place(a: &Position, b: &Position) -> bool {
+    let near = |p: f64, q: f64| (p - q).abs() < 0.05;
+    let near_opt = |p: Option<f64>, q: Option<f64>| match (p, q) {
+        (Some(p), Some(q)) => near(p, q),
+        (None, None) => true,
+        _ => false,
+    };
+    near(a.x, b.x)
+        && near(a.y, b.y)
+        && near(a.z, b.z)
+        && near_opt(a.w, b.w)
+        && near_opt(a.u, b.u)
+        && near_opt(a.v, b.v)
+}
+
 impl Robot {
+    /// Remember where `outs` leave the robot once they have run, starting from `from`, for
+    /// the lines queued after them. Only motion moves it; a line whose end is not known
+    /// (homing, a stop) leaves nothing to start from.
+    fn note_queued_end(&self, from: &DeviceState, outs: &[Outgoing], state: &mut DeviceState) {
+        if !outs.iter().any(|out| out.class == CommandClass::Motion) {
+            return;
+        }
+        let mut after = from.clone();
+        for out in outs {
+            self.on_sent(&mut after, &out.line);
+            self.on_complete(&mut after, &out.line, true);
+        }
+        let end = after
+            .robot
+            .as_ref()
+            .filter(|r| r.position_trusted)
+            .and_then(|r| {
+                let mut at = r.position?;
+                tool::rebase(&mut at, r.tool, None);
+                Some(at)
+            });
+        if let Some(robot) = state.robot.as_mut() {
+            robot.queued_end = end;
+        }
+    }
+
     /// Track what a line on its way changes (at the flange).
     fn sent(&self, state: &mut DeviceState, line: &str) {
         let Some(robot) = state.robot.as_mut() else {
@@ -2802,13 +2931,14 @@ impl Robot {
         };
         match entry.effect {
             Some(Fx::Home) => {
+                robot.queued_end = None;
                 robot.tracking = None;
                 robot.homed = HomeState::Homing;
                 robot.moving = true;
                 robot.position_trusted = false;
             }
             Some(Fx::Move) if has_axis_word(&command) => robot.moving = true,
-            Some(Fx::Arc | Fx::Joint | Fx::Jog) => robot.moving = true,
+            Some(Fx::Arc | Fx::Joint | Fx::Jog | Fx::Buffer) => robot.moving = true,
             Some(Fx::Stop) => latch(robot),
             // A restarted controller is not in its software stop.
             Some(Fx::Restart) => *robot = self.fresh(),

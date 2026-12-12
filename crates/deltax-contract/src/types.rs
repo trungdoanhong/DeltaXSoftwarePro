@@ -1190,6 +1190,19 @@ pub struct RobotState {
     /// is of; `None`: the position is the flange's. The robot itself only knows its flange.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<[f64; 3]>,
+    /// Where the moves queued so far leave the robot's flange, while one of them has not
+    /// ended: the next line is checked from there (reach, table, keep-out boxes). The app's
+    /// own bookkeeping, never sent to the window.
+    #[serde(skip)]
+    pub queued_end: Option<Position>,
+    /// A six-joint arm: where each move played from its joint buffer and not ended yet
+    /// leaves the flange, and the joint angles there, oldest first. The app's bookkeeping.
+    #[serde(skip)]
+    pub buffered_ends: Vec<(Position, [f64; 6])>,
+    /// The firmware's output watch for a path (Elbot `ARC`) faulted and waits to be cleared
+    /// before it takes another path. The app's bookkeeping.
+    #[serde(skip)]
+    pub path_output_fault: bool,
 }
 
 /// The drives of a robot that reports them (Elbot).

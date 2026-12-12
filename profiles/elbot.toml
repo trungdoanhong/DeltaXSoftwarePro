@@ -28,7 +28,16 @@ pwm_outputs = 0
 ack = "Ok"
 # [fw] errors start with Unknown:. A fault reset that fails answers DriveFault:ResetFail
 # instead of the reply M208 waits for, so it is an error too.
-error_prefixes = ["Unknown:", "DriveFault:ResetFail", "Jog:Rejected"]
+# [fw] a joint buffer that ran short or failed, and the output watch of a path that faulted,
+# end the move they belong to.
+error_prefixes = [
+    "Unknown:",
+    "DriveFault:ResetFail",
+    "Jog:Rejected",
+    "EBUF:UNDERRUN",
+    "EBUF:FAILED",
+    "ARC:FAULT",
+]
 # [fw] lines up to 255 characters are read; the app stays well below.
 max_line_len = 200
 
@@ -143,6 +152,20 @@ max = [170.0, 135.0, 90.0, 160.0, 125.0, 360.0]
 # V0), away from the straight wrist of Home, where moves along X and turns about Z fail.
 ready = [0.0, 0.0, 0.0, 0.0, -90.0, 0.0]
 
+# [fw] The joint buffer (EBUF): a move that turns the tool, or switches an output along its
+# path (OUT), is planned by the app at the tool's tip and played from joint samples, so the
+# tip keeps to its line or arc. Joint speed and acceleration limits are the firmware's
+# defaults. [assumed] 100 samples a second; the tip's acceleration when the robot's is not
+# known. The output on a path uses the firmware's ARC watch: a beat every 250 ms, the output
+# off and the arm stopped when none came for 1 s.
+[robot.buffer]
+hz = 100.0
+velocity = [180.0, 180.0, 180.0, 250.0, 250.0, 360.0]
+acceleration = [800.0, 800.0, 800.0, 800.0, 800.0, 800.0]
+accel = 500.0
+beat_ms = 250
+beat_timeout_ms = 1000
+
 # Hold-to-jog uses the firmware's jog: it moves while the heartbeat comes and stops by itself
 # 350 ms after the last one. X Y Z along and W U V about the base axes (F0) or the tool's own
 # (F1) (A B C on the wire).
@@ -164,8 +187,8 @@ tool = "I{x} J{y} K{z}"
 [[commands]]
 name = "G01"
 aliases = ["G00"]
-signature = "G01 [X<mm>] [Y<mm>] [Z<mm>] [W<deg>] [U<deg>] [V<deg>] [F<mm/s>] [A<mm/s2>] [J<mm/s3>] [S<mm/s>] [E<mm/s>]"
-summary = "Move the tool along a straight line to a position (X Y Z) and an orientation (W U V: degrees about X, Y and Z). Axes left out keep their value. F, A, J, S and E stay in effect for later moves. Ok comes when the move has finished; a target the arm cannot reach is refused before anything moves."
+signature = "G01 [X<mm>] [Y<mm>] [Z<mm>] [W<deg>] [U<deg>] [V<deg>] [F<mm/s>] [A<mm/s2>] [J<mm/s3>] [S<mm/s>] [E<mm/s>] [OUT D<output> [T1] [S<ms>] [E<ms>]]"
+summary = "Move the tool along a straight line to a position (X Y Z) and an orientation (W U V: degrees about X, Y and Z). Axes left out keep their value. F, A, J, S and E stay in effect for later moves. Ok comes when the move has finished; a target the arm cannot reach is refused before anything moves. With a tool set, a move that turns the tool keeps its tip on the line: the app works out the arm's joints along the way and the arm plays them (the joint buffer). OUT D2 S200 E100 at the end switches output D2 on 200 ms before the arm starts and off 100 ms after it stops (T1: an output on the tool flange); the arm stops and the output goes off if the app stops watching. Such a move starts and ends at rest."
 example = "G01 X400 Y0 Z300 W180 U0 V0 F100"
 class = "motion"
 completion = "ack"
@@ -176,8 +199,8 @@ params = { F = "feed", A = "accel", J = "jerk", S = "start", E = "end" }
 [[commands]]
 name = "G02"
 aliases = ["G03"]
-signature = "G02 I<mm> J<mm> [X<mm>] [Y<mm>] [W<deg>] [U<deg>] [V<deg>] [F<mm/s>] [A<mm/s2>] [S<mm/s>] [E<mm/s>]"
-summary = "Arc in the XY plane; I and J are the offsets from the start to the centre and are both required. The direction is not documented yet: try a small arc first."
+signature = "G02 I<mm> J<mm> [X<mm>] [Y<mm>] [W<deg>] [U<deg>] [V<deg>] [F<mm/s>] [A<mm/s2>] [S<mm/s>] [E<mm/s>] [OUT D<output> [T1] [S<ms>] [E<ms>]]"
+summary = "Arc in the XY plane, clockwise seen from above (G03: counter-clockwise); I and J are the offsets from the start to the centre and are both required; the end must lie on the circle (within 0.4 mm). With a tool set, an arc that turns the tool, or one with OUT (as for G01), is played from the joint buffer with the tip on the arc."
 example = "G02 X400 Y-50 I-50 J0 F50"
 class = "motion"
 completion = "ack"
@@ -628,6 +651,92 @@ operator_only = true
 completion = "reply"
 reply = '^Motion:Resumed$'
 timeout = 3000
+
+# [fw] The joint buffer. The app writes the upload (BEGIN, BLOCK, END), the run (G120) and the
+# output watch (ARC:ARM, ARC:RUN) itself for a move that turns the tool or switches an output
+# on its path (see G01); typed by hand they are refused (nothing would check where the arm
+# goes), and they are left out of the command reference. None of them is answered with Ok.
+[[commands]]
+name = "EBUF:BEGIN"
+class = "motion"
+completion = "reply"
+reply = '^EBUF:READY '
+effect = "buffer_upload"
+
+[[commands]]
+name = "EBUF:BLOCK"
+class = "motion"
+completion = "reply"
+reply = '^EBUF:BLOCKOK '
+effect = "buffer_upload"
+
+[[commands]]
+name = "EBUF:END"
+class = "motion"
+completion = "reply"
+reply = '^EBUF:DONE '
+effect = "buffer_upload"
+
+[[commands]]
+name = "G120"
+class = "motion"
+completion = "reply"
+reply = '^EBUF:FINISHED '
+effect = "buffer"
+
+[[commands]]
+name = "EBUF:STATUS"
+signature = "EBUF:STATUS"
+summary = "The joint buffer's banks and what plays."
+example = "EBUF:STATUS"
+class = "query"
+completion = "reply"
+reply = '^EBUF:STATUS'
+timeout = 1000
+
+[[commands]]
+name = "EBUF:CLEAR"
+signature = "EBUF:CLEAR [P<bank>]"
+summary = "Empty one bank or both (not while it plays). Answers EBUF:CLEARED."
+example = "EBUF:CLEAR"
+class = "change"
+completion = "reply"
+reply = '^EBUF:CLEARED'
+timeout = 1000
+
+[[commands]]
+name = "ARC:ARM"
+class = "motion"
+completion = "reply"
+reply = '^ARC:ARMED '
+effect = "buffer_upload"
+
+[[commands]]
+name = "ARC:RUN"
+class = "motion"
+completion = "reply"
+reply = '^ARC:DONE '
+effect = "buffer"
+
+[[commands]]
+name = "ARC:STATE"
+signature = "ARC:STATE"
+summary = "The output watch's state, answered as ARC:STATE S<OFF|ARMED|IGNITING|ACTIVE|ENDING|FAULT> with the job, the output and the last reason."
+example = "ARC:STATE"
+class = "query"
+completion = "reply"
+reply = '^ARC:STATE '
+timeout = 1000
+
+[[commands]]
+name = "ARC:CLEAR"
+signature = "ARC:CLEAR"
+summary = "Clear the output watch after a fault (it refuses to get ready again until then). Answers ARC:CLEARED; the app sends it itself before the next move with OUT."
+example = "ARC:CLEAR"
+class = "change"
+completion = "reply"
+reply = '^ARC:CLEARED'
+timeout = 1000
 
 [[commands]]
 name = "Robot:QueueClear"

@@ -167,6 +167,15 @@ pub(crate) struct InFlight {
     pub(crate) deadline: Instant,
     /// The data lines received so far (without the final acknowledgement).
     pub(crate) data: Vec<String>,
+    /// The protocol's beat while this command runs (`Protocol::keep_alive`).
+    pub(crate) beat: Option<Beat>,
+}
+
+/// A line written every `every` while a command is in flight; the next one is due at `due`.
+pub(crate) struct Beat {
+    pub(crate) line: String,
+    pub(crate) every: Duration,
+    pub(crate) due: Instant,
 }
 
 /// A command that just became final.
@@ -516,10 +525,23 @@ impl Shared {
         }
         self.publish(&pending.record);
         let deadline = now + Duration::from_millis(pending.out.timeout_ms.max(1));
+        let beat = core
+            .live
+            .as_ref()
+            .and_then(|live| live.protocol.keep_alive(&pending.out.line))
+            .map(|(line, ms)| {
+                let every = Duration::from_millis(ms.max(20));
+                Beat {
+                    line,
+                    every,
+                    due: now + every,
+                }
+            });
         core.in_flight = Some(InFlight {
             pending,
             deadline,
             data: Vec::new(),
+            beat,
         });
         self.touch(dev, core, false);
     }

@@ -61,6 +61,17 @@ struct Faults {
     reject_next: Option<String>,
 }
 
+/// What a link received.
+enum Inbound {
+    /// One line, terminator removed (a line-oriented link).
+    Line(String),
+    /// Binary bytes sent after a line on a line-oriented link's own channel.
+    Bytes(Vec<u8>),
+    /// Raw bytes of a byte stream (TCP, a pseudo-terminal): lines and binary blocks mixed,
+    /// split by the engine as the device asks.
+    Stream(Vec<u8>),
+}
+
 struct Delayed {
     at: Instant,
     dest: Dest,
@@ -74,6 +85,7 @@ struct Counters {
     replies_dropped: u64,
     commands_rejected: u64,
     lines_undeliverable: u64,
+    bytes_received: u64,
 }
 
 pub(crate) struct Core {
@@ -81,7 +93,9 @@ pub(crate) struct Core {
     links: BTreeMap<u32, Link>,
     next_link: u32,
     next_seq: u64,
-    inbox: VecDeque<(LinkId, String)>,
+    inbox: VecDeque<(LinkId, Inbound)>,
+    /// The partial line of every byte-stream link.
+    streams: BTreeMap<u32, LineSplitter>,
     faults: Faults,
     /// Recent `DropAcks` decisions per command, so that every line of one reply shares a fate.
     decisions: VecDeque<(u64, bool)>,
@@ -116,6 +130,7 @@ impl Shared {
                 next_link: 1,
                 next_seq: 1,
                 inbox: VecDeque::new(),
+                streams: BTreeMap::new(),
                 faults: Faults::default(),
                 decisions: VecDeque::new(),
                 outbox: VecDeque::new(),
@@ -171,9 +186,12 @@ impl Shared {
     }
 
     pub(crate) fn remove_link(&self, id: LinkId) {
-        if self.core.lock().links.remove(&id.n).is_some() {
+        let mut core = self.core.lock();
+        core.streams.remove(&id.n);
+        if core.links.remove(&id.n).is_some() {
             tracing::debug!(target: "deltax_sim::traffic", "link #{} detached", id.n);
         }
+        drop(core);
         self.wake.notify_one();
     }
 
@@ -183,7 +201,25 @@ impl Shared {
         if line.trim().is_empty() {
             return;
         }
-        self.core.lock().inbox.push_back((id, line.to_string()));
+        self.push(id, Inbound::Line(line.to_string()));
+    }
+
+    /// A line-oriented link received binary bytes (they follow the line that announced them).
+    pub(crate) fn push_bytes(&self, id: LinkId, bytes: Vec<u8>) {
+        if !bytes.is_empty() {
+            self.push(id, Inbound::Bytes(bytes));
+        }
+    }
+
+    /// A byte-stream link received raw bytes.
+    pub(crate) fn push_stream(&self, id: LinkId, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.push(id, Inbound::Stream(bytes.to_vec()));
+        }
+    }
+
+    fn push(&self, id: LinkId, item: Inbound) {
+        self.core.lock().inbox.push_back((id, item));
         self.wake.notify_one();
     }
 
@@ -327,6 +363,7 @@ impl Shared {
                     "repliesDropped": core.counters.replies_dropped,
                     "commandsRejected": core.counters.commands_rejected,
                     "linesUndeliverable": core.counters.lines_undeliverable,
+                    "bytesReceived": core.counters.bytes_received,
                 }),
             );
         }
@@ -354,17 +391,11 @@ impl Core {
         let real = Instant::now();
         let mut out = Outbox::default();
         self.device.poll(now, &mut out);
-        while let Some((from, line)) = self.inbox.pop_front() {
-            self.counters.lines_received += 1;
-            tracing::debug!(target: "deltax_sim::traffic", "#{} -> {}", from.n, line);
-            let seq = self.next_seq;
-            self.next_seq += 1;
-            match self.faults.reject_next.take() {
-                Some(reject) => {
-                    self.counters.commands_rejected += 1;
-                    out.reply(from, seq, reject);
-                }
-                None => self.device.on_line(now, from, seq, &line, &mut out),
+        while let Some((from, item)) = self.inbox.pop_front() {
+            match item {
+                Inbound::Line(line) => self.line(now, from, &line, &mut out),
+                Inbound::Bytes(bytes) => self.bytes(now, from, &bytes, &mut out),
+                Inbound::Stream(bytes) => self.stream(now, from, &bytes, &mut out),
             }
         }
         self.dispatch(out.lines, real);
@@ -379,6 +410,52 @@ impl Core {
             (Some(d), Some(o)) => Some(if o.0 < d.0 { o } else { d }),
             (d, o) => d.or(o),
         }
+    }
+
+    /// Hand one received line to the device.
+    fn line(&mut self, now: Micros, from: LinkId, line: &str, out: &mut Outbox) {
+        self.counters.lines_received += 1;
+        tracing::debug!(target: "deltax_sim::traffic", "#{} -> {}", from.n, line);
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        match self.faults.reject_next.take() {
+            Some(reject) => {
+                self.counters.commands_rejected += 1;
+                out.reply(from, seq, reject);
+            }
+            None => self.device.on_line(now, from, seq, line, out),
+        }
+    }
+
+    fn bytes(&mut self, now: Micros, from: LinkId, bytes: &[u8], out: &mut Outbox) {
+        self.counters.bytes_received += bytes.len() as u64;
+        tracing::debug!(target: "deltax_sim::traffic", "#{} -> ({} bytes)", from.n, bytes.len());
+        self.device.on_bytes(now, from, bytes, out);
+    }
+
+    /// Split raw bytes of a byte-stream link: binary while the device expects a block from
+    /// it, lines otherwise. The device is asked again after every line, so a block that
+    /// follows its line in the same packet is read as binary.
+    fn stream(&mut self, now: Micros, from: LinkId, mut bytes: &[u8], out: &mut Outbox) {
+        let mut splitter = self.streams.remove(&from.n).unwrap_or_default();
+        while !bytes.is_empty() {
+            let want = self.device.binary_expected(from);
+            if want > 0 && splitter.is_empty() {
+                let take = want.min(bytes.len());
+                self.bytes(now, from, &bytes[..take], out);
+                bytes = &bytes[take..];
+                continue;
+            }
+            let (line, used) = splitter.next_line(bytes);
+            bytes = &bytes[used..];
+            if let Some(line) = line {
+                let line = line.trim_end_matches('\r');
+                if !line.trim().is_empty() {
+                    self.line(now, from, line, out);
+                }
+            }
+        }
+        self.streams.insert(from.n, splitter);
     }
 
     /// Apply `DropAcks` and `DelayReplies`, then queue the lines for delivery.
@@ -523,11 +600,18 @@ async fn memory_link_task(
 ) {
     let mut poll = tokio::time::interval(CLOSE_POLL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut bytes_open = true;
     loop {
         tokio::select! {
+            // Lines first: a block's bytes always follow the line that announced it.
+            biased;
             line = peer.from_host.recv() => match line {
                 Some(line) => shared.push_line(id, &line),
                 None => break,
+            },
+            bytes = peer.from_host_bytes.recv(), if bytes_open => match bytes {
+                Some(bytes) => shared.push_bytes(id, bytes),
+                None => bytes_open = false,
             },
             cmd = rx.recv() => match cmd {
                 Some(LinkCmd::Line(text)) => {
@@ -556,13 +640,12 @@ async fn tcp_link_task(shared: Arc<Shared>, stream: TcpStream) {
         return;
     };
     let (mut reader, mut writer) = stream.into_split();
-    let mut splitter = LineSplitter::default();
     let mut buf = [0u8; 1024];
     loop {
         tokio::select! {
             read = reader.read(&mut buf) => match read {
                 Ok(0) | Err(_) => break,
-                Ok(n) => splitter.feed(&buf[..n], |line| shared.push_line(id, line)),
+                Ok(n) => shared.push_stream(id, &buf[..n]),
             },
             cmd = rx.recv() => match cmd {
                 Some(LinkCmd::Line(text)) => {
@@ -588,13 +671,35 @@ impl LineSplitter {
     /// Longest line kept while waiting for its terminator; more than any device accepts.
     const MAX: usize = 4096;
 
-    pub fn feed(&mut self, bytes: &[u8], mut on_line: impl FnMut(&str)) {
-        for &b in bytes {
+    /// Nothing of a line is waiting for its terminator.
+    pub fn is_empty(&self) -> bool {
+        self.buf.is_empty()
+    }
+
+    /// Read `bytes` up to and including the first `\n`: the line it ends, if any, and how
+    /// many bytes were used (all of them when no line ended).
+    pub fn next_line(&mut self, bytes: &[u8]) -> (Option<String>, usize) {
+        for (i, &b) in bytes.iter().enumerate() {
             if b == b'\n' {
-                on_line(&String::from_utf8_lossy(&self.buf));
+                let line = String::from_utf8_lossy(&self.buf).into_owned();
                 self.buf.clear();
-            } else if self.buf.len() < Self::MAX {
+                return (Some(line), i + 1);
+            }
+            if self.buf.len() < Self::MAX {
                 self.buf.push(b);
+            }
+        }
+        (None, bytes.len())
+    }
+
+    /// Every line ended by `bytes`.
+    #[cfg(test)]
+    fn feed(&mut self, mut bytes: &[u8], mut on_line: impl FnMut(&str)) {
+        while !bytes.is_empty() {
+            let (line, used) = self.next_line(bytes);
+            bytes = &bytes[used..];
+            if let Some(line) = line {
+                on_line(&line);
             }
         }
     }

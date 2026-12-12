@@ -143,6 +143,16 @@ pub trait Protocol: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// A line written again and again while `line` is in flight, and how often (ms): the
+    /// device keeps on with that command only while the computer shows it is still there
+    /// (the Elbot switches an output along a path under its own watch, and turns it off when
+    /// the beat stops). The beats are not commands: nothing answers them and they are not
+    /// written to the history. `None`, the default.
+    fn keep_alive(&self, line: &str) -> Option<(String, u64)> {
+        let _ = line;
+        None
+    }
+
     /// How often a firmware jog wants its heartbeat (ms), on a device whose firmware jogs
     /// while the computer keeps sending one (Elbot). `None`, the default: hold-to-jog moves
     /// in short segments ([`Protocol::encode_hold_segment`]).

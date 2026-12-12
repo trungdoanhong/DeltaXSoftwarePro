@@ -1035,7 +1035,42 @@ async fn play(
                 (t.x - p.x).abs() < 0.05 && (t.y - p.y).abs() < 0.05 && (t.z - p.z).abs() < 0.05
             })
         };
-        if let (true, Some(p)) = (at_real, stands.filter(|p| !already(p))) {
+        // An arm goes to the real one's joint angles: the same place can be reached in other
+        // poses, and a move that one pose makes may pass a pose another cannot hold. (The
+        // arm's move by joint angles, Elbot G07, J6 written R.)
+        let joints = real_state
+            .and_then(|s| s.robot.as_ref())
+            .filter(|r| r.position_trusted)
+            .and_then(|r| r.joints);
+        if let (true, Some(q), Some(_)) = (at_real, joints, stands) {
+            let line = format!(
+                "G07 X{} Y{} Z{} W{} U{} R{}",
+                q[0], q[1], q[2], q[3], q[4], q[5]
+            );
+            match engine
+                .send_command_wait(&config.id, &line, manual(), None)
+                .await
+            {
+                // The app reads the pose back after a move by joint angles.
+                Ok(_) => {
+                    for _ in 0..500 {
+                        let known = engine
+                            .get_device(&config.id)
+                            .ok()
+                            .and_then(|d| d.state.robot)
+                            .is_some_and(|r| r.position_trusted);
+                        if known {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                }
+                Err(e) => notes.push(format!(
+                    "{} starts at home: it could not take the real one's pose ({}).",
+                    config.name, e.message
+                )),
+            }
+        } else if let (true, Some(p)) = (at_real, stands.filter(|p| !already(p))) {
             let target = PositionTarget {
                 x: Some(p.x),
                 y: Some(p.y),

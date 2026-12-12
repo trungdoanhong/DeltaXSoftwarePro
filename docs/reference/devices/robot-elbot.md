@@ -92,7 +92,7 @@ Lines that also mean a command failed, without the `Unknown:` prefix [FW]:
 | Command | Reply | Meaning |
 |---|---|---|
 | `G00` / `G01 [X] [Y] [Z] [W] [U] [V] [F] [A] [J] [S] [E]` | `Ok` when done | Move the tool to a pose (mm, degrees) along a straight line. `G00` is the same command [assumed: the firmware plans the two a little differently; not stated how]. Axes left out keep their value (absolute mode) or do not move (relative mode). F, A, J, S, E set the motion values for this and later moves. |
-| `G02` / `G03 I<mm> J<mm> [X] [Y] [W] [U] [V] [F] [A] [S] [E]` | `Ok` when done | Arc in the XY plane; I and J (both required) are the offsets from the start to the centre. Direction: not stated [assumed: G02 clockwise seen from above]. |
+| `G02` / `G03 I<mm> J<mm> [X] [Y] [W] [U] [V] [F] [A] [S] [E]` | `Ok` when done | Arc in the XY plane; I and J (both required) are the offsets from the start to the centre. G02 is clockwise seen from above, G03 counter-clockwise; Z does not change. The end must lie on the circle within 0.4 mm (`Unknown:Incorrect move point!`); an end within 0.2 mm of the start is a full circle. |
 | `G04 P<ms>` | `Ok` after the wait | Wait (0 to 86 400 000 ms). |
 | `G06 [X] [Y] [Z] [W] [U] [R]` | `Ok` when done | Go to the pose of these joint angles (J1–J6 in degrees; J6 is `R`) along a straight tool path. |
 | `G07 [X] [Y] [Z] [W] [U] [R] [F] [A] [J] [S] [E]` | `Ok` when done | Joint move: every joint to its angle, all arriving together. Joints left out keep their angle. |
@@ -184,6 +184,45 @@ Reasons a jog stops: `USER`, `DEADMAN` (no heartbeat), `LIMIT`, `IK`, `IK_JUMP`,
 `INVALID`, `BUSY`, `LIMIT`, `POWER_NOT_READY`, `FEEDBACK`, `FK`, `DRIVE_NOT_READY`,
 `MOTION_STOP`, `ROBOT_STOP`, `ESTOP`, `DRIVE_FAULT` or `SETTLE_PENDING`. While a jog runs
 the robot may send `Jog:Info NORMAL`, `Jog:Info SPEED_REDUCED` or `Jog:Info WRIST_ASSIST`.
+
+### Joint buffer [FW]
+
+The computer plans a path itself and uploads the joint angles along it; the arm plays them
+at a fixed rate, joined smoothly. Two banks of at most 6000 samples. Over USB or Ethernet
+only. None of these lines is answered with `Ok`.
+
+| Command | Reply | Meaning |
+|---|---|---|
+| `EBUF:BEGIN P<0/1> N<samples> H<hz> S1 T1 J<job> K0 C0` | `EBUF:READY P.. N.. H.. MAX6000 J.. K.. C..` | Start uploading a bank: N samples (2 to 6000) at H samples a second; S1 T1: the path starts and ends at rest; J a job number. |
+| `EBUF:BLOCK P<b> I<first> N<count> C<crc>`, then the bytes | `EBUF:BLOCKOK P.. I.. N.. REC<received>` | Up to 128 samples of 32 bytes each, little-endian: six joint angles (float, radians), a speed (float, ≥ 0), then six zero bytes. C is the CRC-16/CCITT-FALSE of the bytes, in hex. |
+| `EBUF:END P<b>` | `EBUF:DONE P.. N..` | The bank is complete. |
+| `G120 P<b> H<hz>` | `EBUF:STARTED P..`, `EBUF:PATHDONE P..`, then `EBUF:FINISHED P..` once the arm has settled | Play a bank. Refused when its first sample is more than 0.5° from where the joints are, above 500 samples a second, or beyond a joint's speed or acceleration. |
+| `EBUF:STATUS` | `EBUF:STATUS …` | The banks and what plays. |
+| `EBUF:CLEAR [P<b>]` | `EBUF:CLEARED …` | Empty a bank (not while it plays). |
+
+A bank that runs short ends with `EBUF:UNDERRUN`, one that fails with `EBUF:FAILED P.. R<reason>`.
+Errors start with `Unknown:`. The joint limits used are 180, 180, 180, 250, 250 and 360 °/s
+and 800 °/s² [FW: the defaults].
+
+### Output on a path [FW]
+
+The arm switches one output on before a buffered path and off after it, under its own
+watch, while the computer sends a beat. Made for welding (an "arc OK" input may confirm the
+arc); used for any output that must be on along a path.
+
+| Command | Reply | Meaning |
+|---|---|---|
+| `ARC:ARM T<0/1> U<0/1> V<0/1> Q<0/1> R<0/1> D<out> I<in> A<ms> B<ms> L<ms> S<ms> E<ms> J<job>` | `ARC:ARMED J..` | Get ready: output D (T1 on the tool flange), Q1 waits for input I (U1 on the flange, V1 active high) for at most A ms (100–10 000), held B ms; L the beat's time limit (500–3000 ms); S ms between the output on and the arm starting, E ms between the arm stopping and the output off (0–60 000); R1 also needs the USB line to stay open. |
+| `ARC:RUN J<job> P<b> H<hz> [Q<b2>]` | `ARC:IGNITING`, (`ARC:ARCOK`), `ARC:ACTIVE`, the bank's `EBUF:` lines, `ARC:ENDING`, then `ARC:DONE J..` | Switch the output on and play the bank (a bank of that job cannot be played by `G120`). |
+| `ARC:HB J<job>` | nothing | The beat, from `ARC:ARM` until `ARC:DONE`. |
+| `ARC:STOP J<job>` | `ARC:STOPPED J.. R..` | Output off, the path stopped. |
+| `ARC:STATE` | `ARC:STATE S<OFF/ARMED/IGNITING/ACTIVE/ENDING/FAULT> J.. O<T/C><out> ARCOK<0/1> OUT<0/1> R<reason>` | |
+| `ARC:CLEAR` | `ARC:CLEARED J..` | Leave a fault; the watch takes no other path until then. |
+
+A fault turns the output off and stops the path: `ARC:FAULT J.. R<reason>` with
+`HEARTBEAT_TIMEOUT`, `USB_DISCONNECTED`, `ESTOP`, `DRIVE_FAULT`, `MOTION_STOPPED`,
+`POWER_LOSS`, `ARC_OK_TIMEOUT`, `ARC_OK_LOST`, `EBUF_UNDERRUN` and others. The output cannot be
+switched at a point in the middle of a path: G-code (`M03`) waits until the bank has played.
 
 ### Settings [FW]
 

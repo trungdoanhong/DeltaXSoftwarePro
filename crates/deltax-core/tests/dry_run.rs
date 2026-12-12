@@ -746,12 +746,13 @@ async fn an_elbots_dry_run_follows_the_tip_of_its_tool() {
         (last.x - 40.0).abs() < 0.5 && (last.y - 600.0).abs() < 0.5 && (last.z - 400.0).abs() < 0.5,
         "{last:?}"
     );
-    // Turning, the arm runs its flange straight: the tip leaves its place on the way.
-    let away = path
+    // Turning, the arm plays the turn from its joint buffer: the tip stays where it is.
+    let turning: Vec<_> = path.iter().filter(|p| p.line == Some(4)).collect();
+    assert!(turning.len() > 10, "{path:?}");
+    let away = turning
         .iter()
-        .filter(|p| p.line == Some(4))
-        .map(|p| (p.x - 40.0).hypot(p.y - 600.0))
+        .map(|p| (p.x - 40.0).hypot(p.y - 600.0).hypot(p.z - 400.0))
         .fold(0.0, f64::max);
-    assert!(away > 5.0, "{path:?}");
+    assert!(away < 0.5, "{path:?}");
     engine.shutdown().await;
 }

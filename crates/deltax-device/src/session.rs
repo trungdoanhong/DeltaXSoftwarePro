@@ -73,6 +73,8 @@ enum Step {
         immediate: bool,
     },
     Wait(Option<Instant>),
+    /// Write the beat of the command in flight (`Protocol::keep_alive`).
+    Beat(String),
     /// A deadline has passed: the settle window is over or the command timed out.
     Expired,
 }
@@ -649,6 +651,11 @@ impl Session {
                     Ev::Closed(reason) => return End::Lost(lost_reason(reason)),
                     Ev::Deadline | Ev::Woken => {}
                 },
+                Step::Beat(line) => {
+                    if let Err(e) = write_command(link, &line, None).await {
+                        return End::Lost(lost(&e));
+                    }
+                }
                 Step::Expired => self.expire(),
             }
         }
@@ -682,12 +689,18 @@ impl Session {
                     Step::Wait(Some(until))
                 };
             }
-            if let Some(flight) = &core.in_flight {
-                return if now >= flight.deadline {
-                    Step::Expired
-                } else {
-                    Step::Wait(Some(flight.deadline))
-                };
+            if let Some(flight) = core.in_flight.as_mut() {
+                if now >= flight.deadline {
+                    return Step::Expired;
+                }
+                if let Some(beat) = flight.beat.as_mut() {
+                    if now >= beat.due {
+                        beat.due = now + beat.every;
+                        return Step::Beat(beat.line.clone());
+                    }
+                    return Step::Wait(Some(flight.deadline.min(beat.due)));
+                }
+                return Step::Wait(Some(flight.deadline));
             }
             if core.quarantine.is_some() {
                 // Nothing is sent to a quarantined device; keep reading (and logging) it.

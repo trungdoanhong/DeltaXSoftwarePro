@@ -18,6 +18,7 @@
 mod arm;
 mod conveyor;
 mod device;
+mod ebuf;
 mod engine;
 mod motion;
 mod parse;

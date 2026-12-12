@@ -1,7 +1,9 @@
 //! Elbot, the six-axis arm (ELBOT-V1).
 //!
 //! Source: `docs/reference/devices/robot-elbot.md` only. Everything that page leaves open is
-//! marked `ASSUMPTION` here and listed in `ASSUMPTIONS.md` (section "Elbot").
+//! marked `ASSUMPTION` here and listed in `ASSUMPTIONS.md` (section "Elbot"). The joint buffer
+//! (`EBUF:`, `G120`, `src/ebuf.rs`) and the ARC controller (`ARC:`, `robot_elbot/arc.rs`) are
+//! not on the page: they follow the arm's firmware.
 //!
 //! Model: text commands (and `M463`) are answered at once; `G`/`M` lines go into a FIFO and
 //! run one at a time, each answered when it completes. The arm is a chain of six joints: a
@@ -12,6 +14,9 @@
 
 use crate::arm::{self, Pose};
 use crate::device::{secs_to_micros, Device, LinkId, Micros, Outbox, MS};
+use crate::ebuf::{self, ExecBuffer, Handled};
+
+mod arc;
 use crate::motion::Profile;
 use crate::parse::{fixed, int_in, parse_gline, GLine};
 use deltax_contract::{Error, Result};
@@ -129,9 +134,19 @@ impl Path {
     }
 }
 
+/// A joint buffer bank playing (`G120`), and the one queued behind it (`EBUF:QUEUE`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Playback {
+    bank: usize,
+    hz: f64,
+    queued: Option<(usize, f64)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Work {
     Move(Path),
+    /// `start`..`end` of the `Active` is the playing bank's own time.
+    Exec(Playback),
     Dwell,
     FaultReset,
 }
@@ -215,6 +230,8 @@ pub(crate) struct Elbot {
     active: Option<Active>,
     jog: Option<Jog>,
     rebooting_until: Option<Micros>,
+    ebuf: ExecBuffer,
+    arc: arc::ArcController,
     counters: Counters,
 }
 
@@ -277,6 +294,8 @@ impl Elbot {
             active: None,
             jog: None,
             rebooting_until: None,
+            ebuf: ExecBuffer::new(),
+            arc: arc::ArcController::new(),
             counters: Counters::default(),
         }
     }
@@ -297,6 +316,15 @@ impl Elbot {
                 start,
                 ..
             }) => path.joints_at(now.saturating_sub(*start) as f64 / 1e6),
+            Some(Active {
+                work: Work::Exec(play),
+                start,
+                ..
+            }) => {
+                // Sample k plays k / H seconds after the bank started.
+                let index = now.saturating_sub(*start) as f64 / 1e6 * play.hz;
+                self.ebuf.sample_deg(play.bank, index)
+            }
             _ => self.q,
         }
     }
@@ -310,16 +338,18 @@ impl Elbot {
             .join(",")
     }
 
-    /// Stop whatever runs at once (the drives quick-stop); its reply is never sent.
+    /// Stop whatever runs at once (the drives quick-stop); its reply is never sent. Every
+    /// joint buffer bank is purged, as the firmware's safety paths do.
     fn abort(&mut self, now: Micros) {
         let here = self.joints_at(now);
         if let Some(active) = self.active.take() {
-            if matches!(active.work, Work::Move(_)) {
+            if matches!(active.work, Work::Move(_) | Work::Exec(_)) {
                 self.q = here;
             }
         }
         self.queue.clear();
         self.jog = None;
+        self.ebuf.abort_all();
     }
 
     fn latch(&mut self, now: Micros) {
@@ -639,6 +669,7 @@ impl Elbot {
             }
             // Page §4: the position line, nothing after it.
             93 => out.reply(cmd.link, cmd.seq, self.position_text(t)),
+            120 => self.exec_start(t, cmd, g, out),
             _ => self.error(cmd, out, "Unknown:Gcode!"),
         }
     }
@@ -654,6 +685,9 @@ impl Elbot {
                     return self.error(cmd, out, "Unknown:Gcode!");
                 }
                 for d in pins {
+                    if !on {
+                        self.arc_output_off(t, tool, d as usize, out);
+                    }
                     let slot = if tool {
                         &mut self.tool_outputs[d as usize]
                     } else {
@@ -728,7 +762,7 @@ impl Elbot {
                 self.start(t, cmd, Work::FaultReset, FAULT_RESET_TIME as f64 / 1e6);
             }
             209 => {
-                if self.latched || self.fault.is_some() {
+                if self.latched || self.fault.is_some() || self.ebuf.has_prepared_data() {
                     let text = "Unknown:Set home blocked by active motion, prepared data, E-stop or drive fault";
                     return self.error(cmd, out, text);
                 }
@@ -821,6 +855,9 @@ impl Elbot {
             self.active.as_ref().map(|a| a.end),
             self.rebooting_until,
             self.jog.map(|j| j.at + JOG_TICK),
+            self.ebuf.deadline(),
+            self.arc_deadline()
+                .filter(|_| self.rebooting_until.is_none()),
         ]
         .into_iter()
         .flatten()
@@ -828,6 +865,12 @@ impl Elbot {
     }
 
     fn fire(&mut self, t: Micros, out: &mut Outbox) {
+        if self.ebuf.deadline().is_some_and(|at| at <= t) && self.rebooting_until.is_none() {
+            return self.ebuf.poll(t, out);
+        }
+        if self.arc_deadline().is_some_and(|at| at <= t) && self.rebooting_until.is_none() {
+            return self.arc_service(t, out);
+        }
         if self.rebooting_until.is_some_and(|at| at <= t) {
             self.rebooting_until = None;
             let saved = self.saved.clone();
@@ -849,8 +892,15 @@ impl Elbot {
         let Some(active) = self.active.clone().filter(|a| a.end <= t) else {
             return;
         };
+        if let Work::Exec(play) = active.work {
+            if let Some(next) = self.exec_end(&active, play, out) {
+                self.active = Some(next);
+                return;
+            }
+        }
         self.active = None;
         match &active.work {
+            Work::Exec(_) => {}
             Work::Move(path) => {
                 self.q = path.end();
                 self.counters.moves_completed += 1;
@@ -865,6 +915,128 @@ impl Elbot {
             }
         }
         self.pump(active.end, out);
+    }
+
+    // ───────────────────────── joint buffer ─────────────────────────
+
+    /// `G120 P<bank> [H<hz>]`: play a finished bank. Answered `EBUF:STARTED P<bank>` at once
+    /// and `EBUF:PATHDONE`, `EBUF:FINISHED P<bank>` at its end, never `Ok`.
+    fn exec_start(&mut self, t: Micros, cmd: &Queued, g: &GLine, out: &mut Outbox) {
+        let bank = match g.get('P') {
+            Some(p) if p.fract() == 0.0 && (0.0..ebuf::BANKS as f64).contains(&p) => p as usize,
+            _ => return self.error(cmd, out, "Unknown:Exec bank P must be 0 or 1"),
+        };
+        if g.get('H').is_some_and(|h| !h.is_finite() || h <= 0.0) {
+            return self.error(cmd, out, "Unknown:Exec servoHz H must be > 0");
+        }
+        let hz = g.get('H').map_or(self.ebuf.hz(bank), |h| h as f32);
+        match self.exec_begin(t, cmd, bank, hz, false) {
+            Ok(()) => out.reply(cmd.link, cmd.seq, format!("EBUF:STARTED P{bank}")),
+            Err(text) => self.error(cmd, out, text),
+        }
+    }
+
+    /// The firmware's `G120` after its own words are read: start playing `bank` at `hz`, or
+    /// the reply that refuses it. `arc_owned`: the ARC controller starts it (`ARC:RUN`).
+    fn exec_begin(
+        &mut self,
+        t: Micros,
+        cmd: &Queued,
+        bank: usize,
+        hz: f32,
+        arc_owned: bool,
+    ) -> std::result::Result<(), &'static str> {
+        if !self.drives_on {
+            return Err("Unknown:Motors disabled");
+        }
+        if !self.ebuf.is_ready(bank) || self.ebuf.count(bank) < 2 {
+            return Err("Unknown:Exec buffer not ready!");
+        }
+        if self.ebuf.is_running(bank) {
+            return Err("Unknown:Exec buffer is already running!");
+        }
+        if !self.arc.allows_exec_start(self.ebuf.job(bank), arc_owned) {
+            return Err("Unknown:Arc-managed exec buffer requires ARC:RUN");
+        }
+        self.ebuf.start_check(bank, &self.q)?;
+        let rate = f64::from(hz);
+        if !rate.is_finite() || rate <= 0.0 || rate > ebuf::max_sample_hz() + 0.001 {
+            return Err("Unknown:Exec buffer sample rate out of range!");
+        }
+        let (start, stop) = (self.ebuf.rest_start(bank), self.ebuf.rest_stop(bank));
+        if !self.ebuf.validate_dynamics(bank, hz, start, stop) {
+            return Err("Unknown:Exec buffer exceeds enabled joint dynamics limits!");
+        }
+        self.ebuf.set_running(bank, true);
+        let play = Playback {
+            bank,
+            hz: rate,
+            queued: None,
+        };
+        let seconds = self.ebuf.duration(bank, rate);
+        self.start(t, cmd, Work::Exec(play), seconds);
+        Ok(())
+    }
+
+    /// `EBUF:QUEUE`: let `bank` follow the playing one without a stop. Whether it was taken.
+    fn exec_queue(&mut self, bank: usize, hz: f32) -> bool {
+        let Some(Active {
+            work: Work::Exec(play),
+            ..
+        }) = self.active.as_mut()
+        else {
+            return false;
+        };
+        if play.queued.is_some() {
+            return false;
+        }
+        let Some(hz) = self.ebuf.queue_check(play.bank, play.hz, bank, hz) else {
+            return false;
+        };
+        play.queued = Some((bank, f64::from(hz)));
+        self.ebuf.set_running(bank, true)
+    }
+
+    /// The playing bank reached its last sample. Returns the activity that goes on (the
+    /// queued bank), or `None` when playback is over.
+    fn exec_end(&mut self, active: &Active, play: Playback, out: &mut Outbox) -> Option<Active> {
+        let reply = |out: &mut Outbox, text: String| out.reply(active.link, active.seq, text);
+        let bank = play.bank;
+        if let Some((next, hz)) = play.queued {
+            // The next bank starts where this one ended; its first sample is the seam.
+            self.ebuf.set_running(bank, false);
+            reply(out, format!("EBUF:SWITCH P{next} F{bank}"));
+            let seconds = self.ebuf.duration(next, hz);
+            return Some(Active {
+                work: Work::Exec(Playback {
+                    bank: next,
+                    hz,
+                    queued: None,
+                }),
+                start: active.end,
+                end: active.end + secs_to_micros(seconds),
+                ..active.clone()
+            });
+        }
+        self.q = self.ebuf.last_deg(bank);
+        self.counters.moves_completed += 1;
+        let job = self.ebuf.job(bank);
+        if job != 0 && self.ebuf.expects_continuation(bank) {
+            // The next part of the job did not come in time: the arm stops at the end of
+            // what it had, held as after `Motion:Stop`, and both banks are purged.
+            self.ebuf.abort_all();
+            self.motion_stop = true;
+            self.counters.errors += 1;
+            reply(out, format!("EBUF:UNDERRUN P{bank}"));
+            self.arc_underrun(active.end, job, out);
+            return None;
+        }
+        reply(out, format!("EBUF:PATHDONE P{bank}"));
+        self.arc_path_done(active.end, job, out);
+        // ASSUMPTION: the drives settle at once, so FINISHED follows PATHDONE.
+        self.ebuf.set_running(bank, false);
+        reply(out, format!("EBUF:FINISHED P{bank}"));
+        None
     }
 
     // ───────────────────────── text commands ─────────────────────────
@@ -929,11 +1101,13 @@ impl Elbot {
                 reply(out, "Delta:Resume");
             }
             "Emergency:Reset" => {
+                self.ebuf.forget_binary();
                 self.abort(now);
                 reply(out, "Delta:Reset");
                 self.rebooting_until = Some(now + RESET_DELAY + BOOT_TIME);
             }
             "Motion:Stop" => {
+                self.ebuf.abort_binary("Motion:UploadAborted", out);
                 // ASSUMPTION: the controlled stop takes no time in the simulator.
                 self.abort(now);
                 self.motion_stop = true;
@@ -965,6 +1139,23 @@ impl Elbot {
                 self.ack(cmd, out);
             }
             text if text.starts_with("Jog:") => self.jog_command(now, cmd, out),
+            text if text.starts_with("ARC:") || text.starts_with("arc:") => {
+                self.arc_command(now, cmd, &text["ARC:".len()..], out)
+            }
+            text if text.starts_with("EBUF:") || text.starts_with("ebuf:") => {
+                if let Handled::Queue { bank, hz } =
+                    self.ebuf
+                        .command(now, cmd.link, cmd.seq, &text["EBUF:".len()..], out)
+                {
+                    let text = if self.exec_queue(bank, hz) {
+                        format!("EBUF:QUEUED P{bank}")
+                    } else {
+                        self.counters.errors += 1;
+                        "Unknown:Exec buffer queue rejected!".to_string()
+                    };
+                    reply(out, &text);
+                }
+            }
             _ => {
                 self.counters.errors += 1;
                 reply(out, "Unknown:Gcode!");
@@ -1142,6 +1333,15 @@ impl Elbot {
         }
     }
 
+    /// What the firmware's main loop does next: a block whose bank a stop or `EBUF:CLEAR`
+    /// purged is dropped, and the ARC controller looks at the arm.
+    fn after_event(&mut self, now: Micros, out: &mut Outbox) {
+        if self.rebooting_until.is_none() {
+            self.ebuf.purge_stale_binary(out);
+            self.arc_service(now, out);
+        }
+    }
+
     /// A drive faults: every drive quick-stops and the robot is held until `M208`.
     fn drive_fault(&mut self, now: Micros, node: u8, out: &mut Outbox) {
         self.abort(now);
@@ -1167,8 +1367,11 @@ impl Device for Elbot {
             self.counters.overlong_lines += 1;
             return out.reply(from, seq, "Unknown:Line too long, dropped");
         }
+        // `M463` and `Motion:` lines are handled at once, ahead of the G/M queue (a stop
+        // must never wait behind the move it stops).
+        let immediate = cmd.text == "M463" || cmd.text.starts_with("Motion:");
         let code = cmd.text.starts_with('G') || cmd.text.starts_with('M');
-        if code && cmd.text != "M463" {
+        if code && !immediate {
             let waiting = self.queue.len() + usize::from(self.active.is_some());
             if waiting >= QUEUE_DEPTH {
                 self.counters.queue_overflows += 1;
@@ -1179,12 +1382,28 @@ impl Device for Elbot {
         } else {
             self.text_command(now, &cmd, out);
         }
+        self.after_event(now, out);
+    }
+
+    fn on_bytes(&mut self, now: Micros, from: LinkId, bytes: &[u8], out: &mut Outbox) {
+        if self.rebooting_until.is_none() {
+            self.ebuf.on_bytes(now, from, bytes, out);
+        }
+    }
+
+    fn binary_expected(&self, from: LinkId) -> usize {
+        if self.rebooting_until.is_some() {
+            0
+        } else {
+            self.ebuf.expects(from)
+        }
     }
 
     fn poll(&mut self, now: Micros, out: &mut Outbox) {
         while let Some(t) = self.next_event().filter(|t| *t <= now) {
             self.fire(t, out);
         }
+        self.after_event(now, out);
     }
 
     fn deadline(&self) -> Option<Micros> {
@@ -1201,7 +1420,9 @@ impl Device for Elbot {
             // The drives always know where the arm is.
             "homed": true,
             "moving": self.jog.is_some()
-                || matches!(self.active, Some(Active { work: Work::Move(_), .. })),
+                || matches!(self.active, Some(Active { work: Work::Move(_) | Work::Exec(_), .. })),
+            "ebuf": self.ebuf.snapshot(),
+            "arc": self.arc.snapshot(),
             "jogging": self.jog.is_some(),
             "position": { "x": p[0], "y": p[1], "z": p[2], "w": r[0], "u": r[1], "v": r[2] },
             "joints": q,
@@ -1248,6 +1469,7 @@ impl Device for Elbot {
                 if pressed && !self.estop_pressed {
                     self.latch(now);
                     out.broadcast("Delta:EStop Pressing!");
+                    self.after_event(now, out);
                 }
                 self.estop_pressed = pressed;
                 Ok(())
@@ -1258,6 +1480,7 @@ impl Device for Elbot {
                 }
                 if self.fault.is_none() {
                     self.drive_fault(now, value as u8, out);
+                    self.after_event(now, out);
                 }
                 Ok(())
             }

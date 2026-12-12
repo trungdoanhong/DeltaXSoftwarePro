@@ -2,6 +2,7 @@
 //! moves with the tool turned, STOP and Home again, a drive fault that faults the cell and
 //! that only the operator clears, and motors off refused to a program. No hardware.
 
+use deltax_core::dry_run::{DryRunRequest, DryRunVerdict};
 use deltax_core::*;
 use deltax_sim::{SimOptions, Simulator};
 use std::sync::Arc;
@@ -759,4 +760,204 @@ useFrame()
         flange(&sim)
     );
     engine.shutdown().await;
+}
+
+/// How far `p` lies from the segment `a`–`b` (mm).
+fn off_line(p: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let len2 = d.iter().map(|v| v * v).sum::<f64>();
+    let t = if len2 > 0.0 {
+        ((0..3).map(|i| (p[i] - a[i]) * d[i]).sum::<f64>() / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (0..3)
+        .map(|i| (p[i] - (a[i] + d[i] * t)).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
+/// The tip of `tool` (in the flange's frame) where the simulator's flange is, and whether
+/// digital output `out` is on.
+fn tip_and_output(sim: &Simulator, tool: [f64; 3], out: usize) -> ([f64; 3], bool) {
+    let snap = sim.snapshot();
+    let p = &snap["position"];
+    let at = ["x", "y", "z"].map(|k| p[k].as_f64().unwrap());
+    let turn = ["w", "u", "v"].map(|k| p[k].as_f64().unwrap());
+    let r = deltax_protocol::arm::rotation(turn);
+    let tip = [0, 1, 2].map(|i| at[i] + r[i][0] * tool[0] + r[i][1] * tool[1] + r[i][2] * tool[2]);
+    let on = snap["outputs"]["digital"][out]
+        .as_bool()
+        .or_else(|| snap["outputs"]["digital"][out].as_f64().map(|v| v > 0.0))
+        .unwrap_or(false);
+    (tip, on)
+}
+
+/// Run `line` on the simulated arm while watching the tip of `tool` every few ms: every tip
+/// seen, with the time and whether output `out` was on.
+async fn watch(
+    engine: &Engine,
+    sim: &Simulator,
+    id: &str,
+    line: &str,
+    tool: [f64; 3],
+    out: usize,
+) -> Vec<(Duration, [f64; 3], bool)> {
+    let started = tokio::time::Instant::now();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watcher = {
+        let (sim, done) = (sim.clone(), done.clone());
+        tokio::spawn(async move {
+            let mut seen = Vec::new();
+            while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                let (tip, on) = tip_and_output(&sim, tool, out);
+                seen.push((started.elapsed(), tip, on));
+                tokio::time::sleep(Duration::from_millis(4)).await;
+            }
+            seen
+        })
+    };
+    let result = engine.send_command_wait(id, line, manual(), None).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    let seen = watcher.await.unwrap();
+    let record = result.unwrap_or_else(|e| panic!("{line}: {e:?}"));
+    assert_eq!(record.state, CommandState::Done, "{line}: {record:?}");
+    seen
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turning_tools_tip_goes_straight_and_an_output_follows_its_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 1.0).await;
+    // A gun 150 mm long, 40 mm off the flange's axis.
+    let tool = [40.0, 0.0, 150.0];
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.tool_length = Some(150.0);
+    config.options.tool_offset = Some([40.0, 0.0]);
+    engine.update_device(config, manual()).unwrap();
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    engine
+        .send_command_wait(&id, "G07 X0 Y0 Z0 W0 U-90 R0", manual(), None)
+        .await
+        .expect("ready pose");
+    let start = eventually("the tip read after G07", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.z - 610.0).abs() < 0.01).then_some([p.x, p.y, p.z])
+    })
+    .await;
+    let (tip, _) = tip_and_output(&sim, tool, 2);
+    assert!(off_line(tip, start, start) < 0.01, "{tip:?} {start:?}");
+
+    // Down and along while the tool turns a quarter turn about Z: the tip keeps to the line.
+    let end = [100.0, 600.0, 350.0];
+    let seen = watch(
+        &engine,
+        &sim,
+        &id,
+        "G01 X100 Y600 Z350 W180 U0 V90 F100",
+        tool,
+        2,
+    )
+    .await;
+    let worst = seen
+        .iter()
+        .map(|(_, p, _)| off_line(*p, start, end))
+        .fold(0.0, f64::max);
+    assert!(worst < 0.5, "the tip went {worst:.3} mm off the line");
+    assert!(off_line(seen.last().unwrap().1, end, end) < 0.05);
+    let p = robot(&engine, &id).position.unwrap();
+    assert_eq!((p.x, p.y, p.z, p.v), (100.0, 600.0, 350.0, Some(90.0)));
+    assert!(robot(&engine, &id).position_trusted);
+
+    // A pass with output 2 on 300 ms before the arm starts and off 300 ms after it stops.
+    let (from, to) = (end, [100.0, 700.0, 350.0]);
+    let seen = watch(
+        &engine,
+        &sim,
+        &id,
+        "G01 Y700 F100 OUT D2 S300 E300",
+        tool,
+        2,
+    )
+    .await;
+    let moved = |p: &[f64; 3], q: [f64; 3]| off_line(*p, q, q) > 0.05;
+    let on = seen.iter().find(|s| s.2).expect("the output came on").0;
+    let off = seen
+        .iter()
+        .rev()
+        .find(|s| s.2)
+        .map(|s| s.0)
+        .expect("the output came on");
+    let started = seen.iter().find(|s| moved(&s.1, from)).unwrap().0;
+    let stopped = seen.iter().find(|s| !moved(&s.1, to)).unwrap().0;
+    let ms = |d: Duration| d.as_millis() as i64;
+    assert!(
+        (250..=450).contains(&(ms(started) - ms(on))),
+        "on {on:?}, moving from {started:?}"
+    );
+    assert!(
+        (250..=450).contains(&(ms(off) - ms(stopped))),
+        "at the end {stopped:?}, off after {off:?}"
+    );
+    assert!(!seen.last().unwrap().2, "the output is off at the end");
+    let worst = seen
+        .iter()
+        .map(|(_, p, _)| off_line(*p, from, to))
+        .fold(0.0, f64::max);
+    assert!(worst < 0.5, "the tip went {worst:.3} mm off the pass");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dry_run_draws_the_tip_straight_while_the_tool_turns() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (_sim, id) = elbot(&engine, 40.0).await;
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.tool_length = Some(150.0);
+    config.options.tool_offset = Some([40.0, 0.0]);
+    engine.update_device(config, manual()).unwrap();
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    engine
+        .send_command_wait(&id, "G07 X0 Y0 Z0 W0 U-90 R0", manual(), None)
+        .await
+        .expect("ready pose");
+    eventually("the tip read after G07", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.z - 610.0).abs() < 0.01).then_some(())
+    })
+    .await;
+    let report = engine
+        .dry_run(DryRunRequest {
+            source: Some("G01 X100 Y600 Z350 W180 U0 V90 F100\nG01 Y700 OUT D0 S100 E100\n".into()),
+            device: Some(id.clone()),
+            path: true,
+            path_points: Some(3000),
+            ..DryRunRequest::default()
+        })
+        .await
+        .expect("dry run");
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    let arm = report.devices[0].robot.as_ref().expect("the arm's travel");
+    let (a, b, c) = (
+        [40.0, 740.0, 610.0],
+        [100.0, 600.0, 350.0],
+        [100.0, 700.0, 350.0],
+    );
+    assert!(arm.path.len() > 50, "{} points", arm.path.len());
+    for point in &arm.path {
+        let p = [point.x, point.y, point.z];
+        let off = off_line(p, a, b).min(off_line(p, b, c));
+        assert!(off < 0.5, "{point:?} is {off:.3} mm off the lines");
+    }
+    // The pass with output 0 (the tool) on is drawn with the tool on.
+    assert!(arm.path.iter().any(|p| p.tool == Some(true)));
+    assert_eq!(arm.outputs_on, Some(1), "{arm:?}");
 }

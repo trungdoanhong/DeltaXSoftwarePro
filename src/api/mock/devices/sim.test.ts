@@ -27,6 +27,14 @@ describe("parseLine", () => {
     expect(parseLine("M317 R").words[0].letter).toBe("R");
     expect(Number.isNaN(parseLine("M317 R").words[0].value)).toBe(true);
   });
+
+  it("leaves out the output an arm's move switches on its path", () => {
+    const parsed = parseLine("G01 X10 F80 OUT D2 S200 E100");
+    expect(parsed.words).toEqual([
+      { letter: "X", value: 10 },
+      { letter: "F", value: 80 },
+    ]);
+  });
 });
 
 describe("helpers", () => {

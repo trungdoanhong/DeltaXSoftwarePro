@@ -35,6 +35,15 @@ impl Host {
             .unwrap_or_else(|e| panic!("cannot send {line:?}: {e}"));
     }
 
+    /// Write binary bytes after a line (the Elbot's `EBUF:BLOCK`).
+    pub async fn send_bytes(&self, bytes: &[u8]) {
+        self.link
+            .tx
+            .send_bytes(bytes)
+            .await
+            .unwrap_or_else(|e| panic!("cannot send {} bytes: {e}", bytes.len()));
+    }
+
     pub async fn try_send(&self, line: &str) -> Result<(), Error> {
         self.link.tx.send_line(line).await
     }
@@ -164,4 +173,90 @@ pub fn assert_close(actual: f64, expected: f64, tolerance: f64) {
         (actual - expected).abs() <= tolerance,
         "{actual} is not {expected} ± {tolerance}"
     );
+}
+
+// ───────────────────── Elbot joint buffer (EBUF) ─────────────────────
+
+/// CRC-16/CCITT-FALSE, written again here so the test does not trust the simulator's.
+pub fn crc(bytes: &[u8]) -> u16 {
+    let mut crc = 0xFFFF_u16;
+    for b in bytes {
+        crc ^= (*b as u16) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
+        }
+    }
+    crc
+}
+
+/// Joint samples in degrees, packed as the arm's Python client packs them (`<7fHBB`).
+pub fn encode(samples: &[[f64; 6]]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for s in samples {
+        for j in s {
+            bytes.extend_from_slice(&(j.to_radians() as f32).to_le_bytes());
+        }
+        bytes.extend_from_slice(&0f32.to_le_bytes());
+        bytes.extend_from_slice(&[0, 0, 0, 0]);
+    }
+    bytes
+}
+
+/// What a degree value becomes after the trip through f32 radians.
+pub fn f32_deg(deg: f64) -> f64 {
+    f64::from(deg.to_radians() as f32).to_degrees()
+}
+
+/// `n` samples of J1 going from `from` to `to` degrees, smooth at both ends; J2 follows at a
+/// third of J1.
+pub fn smooth(n: usize, from: f64, to: f64) -> Vec<[f64; 6]> {
+    (0..n)
+        .map(|k| {
+            let s = k as f64 / (n - 1) as f64;
+            let s = s * s * (3.0 - 2.0 * s);
+            let j1 = from + (to - from) * s;
+            [j1, j1 / 3.0, 0.0, 0.0, 0.0, 0.0]
+        })
+        .collect()
+}
+
+pub fn angles(text: &str) -> Vec<f64> {
+    text.split(',').map(|v| v.parse().unwrap()).collect()
+}
+
+/// `BEGIN` … `BLOCK` × n … `END`, every reply checked.
+pub async fn upload(host: &mut Host, bank: usize, hz: f64, extra: &str, samples: &[[f64; 6]]) {
+    let n = samples.len();
+    let begin = format!("EBUF:BEGIN P{bank} N{n} H{hz:.3} {extra}");
+    let ready = host.ask(begin.trim_end()).await;
+    assert!(
+        ready.starts_with(&format!("EBUF:READY P{bank} N{n} H{hz:.3} MAX6000 ")),
+        "{ready}"
+    );
+    for start in (0..n).step_by(128) {
+        let block = &samples[start..(start + 128).min(n)];
+        let bytes = encode(block);
+        host.send(&format!(
+            "EBUF:BLOCK P{bank} I{start} N{} C{:04X}",
+            block.len(),
+            crc(&bytes)
+        ))
+        .await;
+        host.send_bytes(&bytes).await;
+        host.expect(&format!(
+            "EBUF:BLOCKOK P{bank} I{start} N{} REC{}",
+            block.len(),
+            start + block.len()
+        ))
+        .await;
+    }
+    host.exchange(
+        &format!("EBUF:END P{bank}"),
+        &format!("EBUF:DONE P{bank} N{n}"),
+    )
+    .await;
 }

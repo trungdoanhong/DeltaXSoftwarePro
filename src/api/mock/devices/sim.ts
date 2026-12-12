@@ -103,6 +103,9 @@ export function parseLine(line: string): ParsedLine {
   if (!match) return { code: "", words: [], text };
   const words: Word[] = [];
   for (const token of (match[3] ?? "").split(/\s+/).filter(Boolean)) {
+    // `OUT D2 S200 E100` at the end of an arm's move: an output on along it (the mock
+    // moves without switching it).
+    if (token.toUpperCase() === "OUT") break;
     const value = token.length > 1 ? Number(token.slice(1)) : Number.NaN;
     words.push({ letter: token[0].toUpperCase(), value });
   }

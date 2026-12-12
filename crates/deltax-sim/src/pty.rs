@@ -5,7 +5,7 @@
 //! opening and closing it, exactly like a USB serial adapter that stays plugged in.
 
 use crate::device::LinkId;
-use crate::engine::{LineSplitter, LinkCmd, Shared, REPLY_TERMINATOR};
+use crate::engine::{LinkCmd, Shared, REPLY_TERMINATOR};
 use deltax_contract::{Error, Result};
 use std::ffi::CStr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -187,7 +187,6 @@ pub(crate) fn serve(
 
 fn read_loop(shared: &Shared, id: LinkId, pty: &Pty, stop: &AtomicBool) {
     let fd = pty.master.as_raw_fd();
-    let mut splitter = LineSplitter::default();
     let mut buf = [0u8; 1024];
     while !stop.load(Ordering::SeqCst) {
         let mut pfd = libc::pollfd {
@@ -203,7 +202,7 @@ fn read_loop(shared: &Shared, id: LinkId, pty: &Pty, stop: &AtomicBool) {
         // SAFETY: `buf` is valid for `buf.len()` bytes.
         let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
         if n > 0 {
-            splitter.feed(&buf[..n as usize], |line| shared.push_line(id, line));
+            shared.push_stream(id, &buf[..n as usize]);
         } else if n == 0 {
             break;
         } else {

@@ -106,6 +106,15 @@ UI stores ◀─ batched Channel ◀─ src-tauri ◀─ Bus (CoreEvent) ◀─ 
 - **Events** carry whole snapshots (`DeviceInfo`, `WorkerInfo`, `CellState`…); the UI never
   merges partial updates. High-volume streams (`log`, `workerOutput`) go to ring buffers,
   not the reactive store.
+- **A line may carry bytes** (`Outgoing::payload`, written right after it: the Elbot's
+  joint buffer blocks), and **a command may need a beat while it runs**
+  (`Protocol::keep_alive`: the session writes it between replies, outside the history; the
+  Elbot turns the output of a path off when it stops).
+- **An arm's tip path** (`deltax-protocol` `robot/ebuf.rs`, `robot/buffer.rs`): a program or
+  console move that turns a tool, or that carries `OUT` (an output on along the path), is
+  planned by the app at the tip, checked like any move, and uploaded to the Elbot's joint
+  buffer (`EBUF`, played by `G120` or by the output watch `ARC:RUN`). Typed moves (Go to,
+  jog clicks) stay the firmware's own G01.
 - **Timing-critical paths** (hold-to-jog heartbeat, script waits, timeouts) run in Rust
   tasks. The UI sends intents and renders.
 

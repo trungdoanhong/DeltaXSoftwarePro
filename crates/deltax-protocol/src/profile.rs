@@ -351,6 +351,25 @@ pub(crate) struct RobotDef {
     /// A six-joint arm's Denavit–Hartenberg table and joint limits (Elbot): the app checks
     /// that the arm reaches a target and works out the joint angles of where the tool is.
     pub arm: Option<ArmDef>,
+    /// A six-joint arm's joint buffer (Elbot `EBUF`): a move whose tool's tip must keep to
+    /// its path is planned by the app and played from joint samples.
+    pub buffer: Option<BufferDef>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BufferDef {
+    /// Samples a second.
+    pub hz: f64,
+    /// How fast each joint may turn (degrees/s) and change its speed (degrees/s²).
+    pub velocity: [f64; 6],
+    pub acceleration: [f64; 6],
+    /// The tip's acceleration along its path when the robot's own is not known (mm/s²).
+    pub accel: f64,
+    /// The output on a path: a beat every `beat_ms`, and the firmware turns it off (and stops
+    /// the arm) when none came for `beat_timeout_ms`.
+    pub beat_ms: u64,
+    pub beat_timeout_ms: u64,
 }
 
 #[derive(Deserialize, Clone, Debug)]

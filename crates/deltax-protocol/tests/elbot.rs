@@ -458,7 +458,11 @@ fn a_tool_is_moved_read_and_jogged_at_its_tip() {
     rig.options.tool_offset = Some([50.0, 0.0]);
     rig.run("G04 P1");
     assert_eq!(at(&rig), (150.0, 600.0, 320.0, Some(0.0)));
-    assert_eq!(rig.run("G01 V90"), ["G01 X150 Y550 Z420 W180 U0 V90"]);
+    // A turn keeps the tip where it is all the way: played from the joint buffer.
+    assert_eq!(
+        play(&mut rig, "G01 V90").last().unwrap(),
+        "G120 P0 H100.000"
+    );
     assert_eq!(at(&rig), (150.0, 600.0, 320.0, Some(90.0)));
     // What the robot reports is its flange: read as the tip.
     rig.send(
@@ -484,7 +488,7 @@ fn a_tool_is_moved_read_and_jogged_at_its_tip() {
     assert!(lines[0].contains(" V100"), "{lines:?}");
     let p = rig.robot().position.unwrap();
     assert_eq!((p.x, p.y, p.z), (155.0, 600.0, 320.0));
-    rig.run("G01 V90");
+    play(&mut rig, "G01 V90");
 
     // A held jog turns about the tip.
     assert_eq!(
@@ -737,7 +741,11 @@ fn a_move_into_the_table_or_a_keep_out_box_is_refused_before_it_is_sent() {
 #[test]
 fn the_speed_cap_holds_at_a_turning_tools_tip() {
     use deltax_protocol::arm::rotation;
-    let mut rig = homed();
+    // From the Ready pose: at Home the wrist is straight and cannot turn about Z on the way.
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
     rig.options.tool_offset = Some([50.0, 0.0]);
     rig.run("G04 P1");
     rig.safety.limit_speed = true;
@@ -758,15 +766,12 @@ fn the_speed_cap_holds_at_a_turning_tools_tip() {
         "G01 X{:.3} Y{:.3} Z{:.3} W{} U{} V{} F50",
         tip1[0], tip1[1], tip1[2], turn1[0], turn1[1], turn1[2]
     );
-    let sent = rig.run(&line);
-    let feed: f64 = sent[0]
-        .split_whitespace()
-        .find_map(|w| w.strip_prefix('F'))
-        .unwrap()
-        .parse()
-        .unwrap();
-    // The tip's swing is about 80 mm against the flange's 10.
-    assert!((5.0..8.0).contains(&feed), "{sent:?}");
+    // The tip goes straight, 10 mm, while the tool turns a quarter turn: the turn (at most
+    // 90 °/s) and the cap time it, and the speed kept for later moves is the cap.
+    let sent = play(&mut rig, &line);
+    assert_eq!(sent[0], "G01 F50");
+    let samples = begin_count(&sent);
+    assert!(samples >= 100, "{sent:?}");
     // Moving without a turn, tip and flange go alike and the cap stays.
     let line = format!("G01 X{:.3} F50", tip1[0] + 10.0);
     assert!(rig.run(&line)[0].ends_with("F50"), "{line}");
@@ -790,4 +795,365 @@ fn a_delta_keeps_out_of_its_table_and_boxes_too() {
     );
     rig.run("G01 Z-350");
     assert_eq!(rig.run("G01 X100"), ["G01 X100"]);
+}
+
+#[test]
+fn a_line_queued_behind_a_move_is_checked_from_where_that_move_ends() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    rig.options.keep_out = vec![keep_out("Feeder", [-50.0, 50.0], [600.0, 700.0], 400.0)];
+    // Over the feeder; not run yet.
+    let first = rig.admit("G01 Y650 Z450").unwrap();
+    // Straight down from where the robot is now would miss the feeder; from where the
+    // queued move leaves it, it goes in.
+    let error = rig.admit("G01 Z390").unwrap_err();
+    assert_eq!(error.code, ErrorCode::OutOfWorkspace, "{error:?}");
+    assert!(error.message.contains("\"Feeder\""), "{error:?}");
+    // Away from it first, then down, is fine.
+    let away = rig.admit("G01 Y850").unwrap();
+    let down = rig.admit("G01 Z390").unwrap();
+    // As the moves end, the last one queued is still waiting; after it, nothing is.
+    rig.exchange(&first[0], &["Ok"]);
+    assert!(rig.robot().queued_end.is_some());
+    rig.exchange(&away[0], &["Ok"]);
+    rig.exchange(&down[0], &["Ok"]);
+    assert_eq!(rig.robot().queued_end, None);
+    let at = rig.robot().position.unwrap();
+    assert_eq!((at.y, at.z), (850.0, 390.0));
+}
+
+/// What the Elbot firmware answers each line of a move played from its joint buffer (and
+/// `Ok` to the others), as the device page and the simulator do.
+fn firmware_answer(line: &str) -> Vec<String> {
+    let word = |letter: char| {
+        line.split_whitespace()
+            .skip(1)
+            .find_map(|w| w.strip_prefix(letter))
+            .unwrap_or("0")
+            .to_string()
+    };
+    let head = line.split_whitespace().next().unwrap_or_default();
+    match head {
+        "EBUF:BEGIN" => vec![format!(
+            "EBUF:READY P0 N{} H100.000 MAX6000 J{} K0 C0",
+            word('N'),
+            word('J')
+        )],
+        "EBUF:BLOCK" => vec![format!(
+            "EBUF:BLOCKOK P0 I{} N{} REC{}",
+            word('I'),
+            word('N'),
+            word('N')
+        )],
+        "EBUF:END" => vec!["EBUF:DONE P0 N1".into()],
+        "G120" => vec![
+            "EBUF:STARTED P0".into(),
+            "EBUF:PATHDONE P0".into(),
+            "EBUF:FINISHED P0".into(),
+        ],
+        "ARC:ARM" => vec![format!("ARC:ARMED J{}", word('J'))],
+        "ARC:CLEAR" => vec!["ARC:CLEARED J0".into()],
+        "ARC:RUN" => {
+            let j = word('J');
+            vec![
+                format!("ARC:IGNITING J{j}"),
+                format!("ARC:ARCOK J{j}"),
+                format!("ARC:ACTIVE J{j}"),
+                "EBUF:STARTED P0".into(),
+                "EBUF:PATHDONE P0".into(),
+                format!("ARC:ENDING J{j}"),
+                "EBUF:FINISHED P0".into(),
+                format!("ARC:DONE J{j}"),
+            ]
+        }
+        _ => vec!["Ok".into()],
+    }
+}
+
+/// Admit `line`, answer what it became as the firmware does, and check the uploaded blocks.
+fn play(rig: &mut Rig, line: &str) -> Vec<String> {
+    let outs = rig
+        .admit(line)
+        .unwrap_or_else(|error| panic!("{line:?} was refused: {error:?}"));
+    for out in &outs {
+        if out.line.starts_with("EBUF:BLOCK") {
+            check_block(&out.line, out.payload.as_deref());
+        } else {
+            assert_eq!(out.payload, None, "{}", out.line);
+        }
+        let replies = firmware_answer(&out.line);
+        let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
+        let (classes, end) = rig.exchange(out, &replies);
+        assert_eq!(end, End::Ok, "{} answered {classes:?}", out.line);
+    }
+    outs.into_iter().map(|out| out.line).collect()
+}
+
+fn crc16(data: &[u8]) -> u16 {
+    let mut crc: u16 = 0xFFFF;
+    for byte in data {
+        crc ^= u16::from(*byte) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
+        }
+    }
+    crc
+}
+
+fn check_block(line: &str, payload: Option<&[u8]>) {
+    let payload = payload.unwrap_or_else(|| panic!("{line} carries no bytes"));
+    let n: usize = line
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix('N'))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=128).contains(&n), "{line}");
+    assert_eq!(payload.len(), n * 32, "{line}");
+    assert!(
+        line.ends_with(&format!(" C{:04X}", crc16(payload))),
+        "{line}"
+    );
+}
+
+/// The joint angles (degrees) of every sample uploaded by `lines`' blocks.
+fn uploaded(outs: &[deltax_contract::Outgoing]) -> Vec<[f64; 6]> {
+    outs.iter()
+        .filter_map(|out| out.payload.as_deref())
+        .flat_map(|bytes| bytes.chunks(32))
+        .map(|sample| {
+            let f = |i: usize| f32::from_le_bytes(sample[i * 4..i * 4 + 4].try_into().unwrap());
+            assert!(f(6) >= 0.0);
+            assert_eq!(&sample[28..32], &[0, 0, 0, 0]);
+            [0, 1, 2, 3, 4, 5].map(|i| f64::from(f(i)).to_degrees())
+        })
+        .collect()
+}
+
+fn begin_count(lines: &[String]) -> usize {
+    lines
+        .iter()
+        .find(|l| l.starts_with("EBUF:BEGIN"))
+        .and_then(|l| l.split_whitespace().find_map(|w| w.strip_prefix('N')))
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn a_turning_tools_tip_is_played_from_the_joint_buffer() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    rig.options.tool_length = Some(150.0);
+    rig.options.tool_offset = Some([40.0, 0.0]);
+    rig.run("G04 P1");
+    let start = rig.robot().joints.unwrap();
+    // Down and along while the tool turns a quarter turn about Z.
+    let outs = rig.admit("G01 X100 Y600 Z350 W180 U0 V90 F100").unwrap();
+    let lines: Vec<&str> = outs.iter().map(|o| o.line.as_str()).collect();
+    assert_eq!(lines[0], "G01 F100");
+    assert!(lines[1].starts_with("EBUF:BEGIN P0 N"), "{lines:?}");
+    assert!(lines[1].ends_with(" H100.000 S1 T1 J1 K0 C0") || lines[1].contains(" S1 T1 J"));
+    assert_eq!(lines[lines.len() - 2], "EBUF:END P0");
+    assert_eq!(lines[lines.len() - 1], "G120 P0 H100.000");
+    let samples = uploaded(&outs);
+    assert_eq!(
+        samples.len(),
+        begin_count(&lines.iter().map(|l| l.to_string()).collect::<Vec<_>>())
+    );
+    // It starts where the arm is (the firmware refuses more than 0.5° off) and at rest.
+    for j in 0..6 {
+        assert!(
+            (samples[0][j] - start[j]).abs() < 0.01,
+            "{:?} {start:?}",
+            samples[0]
+        );
+        assert!((samples[1][j] - samples[0][j]).abs() < 0.01);
+    }
+    // Every line but the run is answered at once; the run takes the move's time.
+    let run = outs.last().unwrap();
+    assert!(run.timeout_ms > outs[1].timeout_ms);
+    // Played: the tip is where the line said, the joints are the last sample's.
+    for out in &outs {
+        let replies = firmware_answer(&out.line);
+        let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
+        assert_eq!(rig.exchange(out, &replies).1, End::Ok, "{}", out.line);
+    }
+    let p = rig.robot().position.unwrap();
+    assert_eq!((p.x, p.y, p.z, p.v), (100.0, 600.0, 350.0, Some(90.0)));
+    assert!(rig.robot().position_trusted);
+    let end = rig.robot().joints.unwrap();
+    let last = samples.last().unwrap();
+    assert!(
+        (0..6).all(|j| (end[j] - last[j]).abs() < 0.01),
+        "{end:?} {last:?}"
+    );
+    assert_eq!(rig.robot().motion.feed, Some(100.0));
+
+    // A move that does not turn the tool runs the flange straight, as before.
+    assert_eq!(rig.run("G01 Z360"), ["G01 X100 Y560 Z510 W180 U0 V90"]);
+    // Without a tool a turn is the firmware's own move too.
+    rig.options.tool_length = None;
+    rig.options.tool_offset = None;
+    rig.run("G04 P1");
+    let lines = rig.run("G01 V0");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("G01 "), "{lines:?}");
+
+    // The buffer's lines are the app's own: typed, the upload and the run are refused.
+    for line in [
+        "G120 P0 H100",
+        "EBUF:BEGIN P0 N10 H100 S1 T1 J1 K0 C0",
+        "EBUF:END P0",
+        "ARC:ARM T0 U0 V1 Q0 R0 D2 I0 A1000 B0 L1000 S0 E0 J1",
+        "ARC:RUN J1 P0 H100",
+    ] {
+        assert_eq!(
+            rig.admit(line).unwrap_err().code,
+            ErrorCode::InvalidArgument,
+            "{line}"
+        );
+    }
+    assert!(rig.admit("EBUF:STATUS").is_ok());
+    assert!(rig.admit("ARC:STATE").is_ok());
+}
+
+#[test]
+fn a_move_played_from_the_buffer_is_checked_like_any_other() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    rig.options.tool_offset = Some([50.0, 0.0]);
+    rig.run("G04 P1");
+    // Its own path into a box, the table under it, a pose the arm cannot reach.
+    rig.options.keep_out = vec![keep_out("Feeder", [-50.0, 50.0], [600.0, 700.0], 400.0)];
+    let error = rig.admit("G01 X0 Y650 Z350 W180 U0 V90").unwrap_err();
+    assert_eq!(error.code, ErrorCode::OutOfWorkspace);
+    assert!(error.message.contains("\"Feeder\""), "{error:?}");
+    rig.options.keep_out.clear();
+    rig.options.table_z = Some(400.0);
+    let error = rig.admit("G01 Z390 V45").unwrap_err();
+    assert!(error.message.contains("below the table"), "{error:?}");
+    rig.options.table_z = None;
+    let error = rig.admit("G01 X0 Y1600 Z300 V90").unwrap_err();
+    assert_eq!(error.code, ErrorCode::OutOfWorkspace, "{error:?}");
+    // Relative, it is refused; stopped, too.
+    rig.run("G91");
+    assert_eq!(
+        rig.admit("G01 X5 OUT D2").unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+    rig.run("G90");
+    // A move queued behind it starts where it ends.
+    let first = rig.admit("G01 X50 Y700 Z600 V90").unwrap();
+    assert!(first.last().unwrap().line.starts_with("G120"));
+    let second = rig.admit("G01 X0 V0").unwrap();
+    assert!(second.last().unwrap().line.starts_with("G120"));
+    let joints_second = uploaded(&second)[0];
+    let joints_first_end = *uploaded(&first).last().unwrap();
+    assert!((0..6).all(|j| (joints_second[j] - joints_first_end[j]).abs() < 0.05));
+}
+
+#[test]
+fn an_output_on_a_path_is_switched_by_the_firmwares_watch() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    rig.options.tool_length = Some(100.0);
+    rig.run("G04 P1");
+    // A straight pass with the gun on: the tool does not turn, the path is still the app's.
+    let outs = rig
+        .admit("G01 X100 Y740 Z600 F80 OUT D2 S200 E100")
+        .unwrap();
+    let lines: Vec<&str> = outs.iter().map(|o| o.line.as_str()).collect();
+    let n = lines.len();
+    let job = lines[n - 1]
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix('J'))
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        lines[n - 2],
+        format!("ARC:ARM T0 U0 V1 Q0 R0 D2 I0 A1000 B0 L1000 S200 E100 J{job}")
+    );
+    assert_eq!(lines[n - 1], format!("ARC:RUN J{job} P0 H100.000"));
+    assert!(lines.iter().any(|l| l.starts_with("EBUF:BEGIN")));
+    // While the watch is armed and while the path plays, the app keeps up its beat.
+    for line in &lines[n - 2..] {
+        assert_eq!(
+            rig.protocol.keep_alive(line),
+            Some((format!("ARC:HB J{job}"), 250)),
+            "{line}"
+        );
+    }
+    assert_eq!(rig.protocol.keep_alive(lines[0]), None);
+    // The run's time limit counts the delays.
+    for out in &outs {
+        let replies = firmware_answer(&out.line);
+        let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
+        assert_eq!(rig.exchange(out, &replies).1, End::Ok, "{}", out.line);
+    }
+    let p = rig.robot().position.unwrap();
+    assert_eq!((p.x, p.y, p.z), (100.0, 740.0, 600.0));
+
+    // An arc with the output on the tool flange.
+    let lines = play(&mut rig, "G02 X0 Y740 I-50 J0 OUT D1 T1");
+    assert!(
+        lines[lines.len() - 2].starts_with("ARC:ARM T1 U0 V1 Q0 R0 D1 "),
+        "{lines:?}"
+    );
+    let p = rig.robot().position.unwrap();
+    assert_eq!((p.x, p.y, p.z), (0.0, 740.0, 600.0));
+
+    // The watch faults part way (a missed beat): the move fails, where the arm is must be
+    // read, and the next path clears the watch first.
+    let outs = rig.admit("G01 X100 OUT D2").unwrap();
+    let (run, upload) = outs.split_last().unwrap();
+    for out in upload {
+        let replies = firmware_answer(&out.line);
+        let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
+        rig.exchange(out, &replies);
+    }
+    let (_, end) = rig.exchange(
+        run,
+        &[
+            "ARC:IGNITING J9",
+            "ARC:ACTIVE J9",
+            "ARC:FAULT J9 RHEARTBEAT_TIMEOUT",
+        ],
+    );
+    assert!(matches!(end, End::Failed(_)), "{end:?}");
+    assert!(!rig.robot().position_trusted);
+    assert!(rig.robot().path_output_fault);
+    rig.send(
+        "Position",
+        &["+050.000,+740.000,+700.000,+180.000,+000.000,+000.000"],
+    );
+    let lines = play(&mut rig, "G01 X0 OUT D2");
+    assert!(lines.contains(&"ARC:CLEAR".to_string()), "{lines:?}");
+    assert!(!rig.robot().path_output_fault);
+
+    // What OUT takes.
+    for line in [
+        "G28 OUT D2",
+        "G01 X10 OUT",
+        "G01 X10 OUT D2 S-1",
+        "G01 X10 OUT D2 W1",
+    ] {
+        assert_eq!(
+            rig.admit(line).unwrap_err().code,
+            ErrorCode::InvalidArgument,
+            "{line}"
+        );
+    }
 }

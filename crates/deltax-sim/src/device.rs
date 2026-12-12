@@ -107,6 +107,21 @@ pub(crate) trait Device: Send {
     /// Handle one received line (no terminator, never empty). `poll(now)` was called first.
     fn on_line(&mut self, now: Micros, from: LinkId, seq: u64, line: &str, out: &mut Outbox);
 
+    /// Binary bytes from a link: a block announced by a line (the Elbot's `EBUF:BLOCK`).
+    /// They arrive after that line, possibly in several pieces. `poll(now)` was called first.
+    /// Devices without binary commands ignore them.
+    fn on_bytes(&mut self, now: Micros, from: LinkId, bytes: &[u8], out: &mut Outbox) {
+        let _ = (now, from, bytes, out);
+    }
+
+    /// How many of the next bytes from `from` are binary rather than text: on a byte stream
+    /// (TCP, a pseudo-terminal) the engine asks after every line and hands that many bytes
+    /// to `on_bytes` before it looks for lines again.
+    fn binary_expected(&self, from: LinkId) -> usize {
+        let _ = from;
+        0
+    }
+
     /// Fire everything that is due at or before `now`, in time order.
     fn poll(&mut self, now: Micros, out: &mut Outbox);
 
