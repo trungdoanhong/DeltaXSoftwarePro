@@ -126,6 +126,20 @@ export function multiply(a: Mat4, b: Mat4): Mat4 {
   return out;
 }
 
+/** The inverse of a turn and a shift (no scaling): turned back, then shifted back. */
+export function rigidInverse(m: Mat4): Mat4 {
+  const [tx, ty, tz] = [m[12], m[13], m[14]];
+  return [
+    m[0], m[4], m[8], 0,
+    m[1], m[5], m[9], 0,
+    m[2], m[6], m[10], 0,
+    -(m[0] * tx + m[1] * ty + m[2] * tz),
+    -(m[4] * tx + m[5] * ty + m[6] * tz),
+    -(m[8] * tx + m[9] * ty + m[10] * tz),
+    1,
+  ];
+}
+
 export function apply(m: Mat4, [x, y, z]: Vec3): Vec3 {
   return [
     m[0] * x + m[4] * y + m[8] * z + m[12],

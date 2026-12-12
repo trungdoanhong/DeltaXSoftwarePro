@@ -5,6 +5,9 @@
 // Display only: nothing here sends anything to a device.
 // OWNER: ui-robot3d.
 import * as THREE from "three";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import type { DryRunCollision, DryRunPoint, KeepOut } from "../../api/types";
 import type { CellBelt, CellCamera, Xy } from "../cellmap/model";
@@ -426,9 +429,10 @@ export function buildTrail(points: readonly ([number, number, number] | null)[])
     if (a && b) pairs.push(new THREE.Vector3(...a), new THREE.Vector3(...b));
   }
   if (pairs.length === 0) return group;
-  const geometry = new THREE.BufferGeometry().setFromPoints(pairs);
-  const material = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95, depthTest: false });
-  const line = new THREE.LineSegments(geometry, material);
+  // A few pixels wide whatever the zoom: a plain line is one pixel, too thin to see in a small view.
+  const geometry = new LineSegmentsGeometry().setPositions(pairs.flatMap((v) => [v.x, v.y, v.z]));
+  const material = new LineMaterial({ color: 0xf59e0b, linewidth: 3, transparent: true, opacity: 0.95, depthTest: false });
+  const line = new LineSegments2(geometry, material);
   line.renderOrder = 12;
   line.userData = { cell: "trailLine" };
   group.add(line);

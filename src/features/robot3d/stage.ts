@@ -60,6 +60,10 @@ export interface Stage {
   /** A six-joint arm's rig (in place of `rig`), and the joint angles shown now. */
   arm: ArmRig | null;
   joints: number[] | null;
+  /** A six-joint arm: where its tool frame sits on its last link (the link's transform turns
+   * it with the arm), found from a report of the joints with the position; and what it was
+   * found from. */
+  toolMount: { m: number[]; key: string } | null;
   /** How the arm's joints and the platform are drawn between two reports of the robot. */
   armGlide: Glide;
   platformGlide: Glide;

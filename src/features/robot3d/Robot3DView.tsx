@@ -22,7 +22,7 @@ import { usePracticeModels } from "./practiceModels";
 import { DragController, type DragTarget } from "./drag";
 import { poseArm, readArmRig, toolFrame } from "./armRig";
 import { modelUrl } from "./models";
-import { apply, multiply, platformAt, pose, readRig, translation, type Vec3 } from "./rig";
+import { apply, multiply, platformAt, pose, readRig, rigidInverse, translation, type Vec3 } from "./rig";
 import { addTcp, disposeTree, fitTool, hangOf, loadModel, showFitted, wristDepths } from "./robotModel";
 import { declutter, dropNeighbour, poseNeighbours, tickCell, type Neighbour, type Stage } from "./stage";
 import { cellColours, darkTheme, themeColour } from "./theme";
@@ -174,6 +174,7 @@ export default function Robot3DView(props: Robot3DProps) {
       rig: null,
       arm: null,
       joints: null,
+      toolMount: null,
       armGlide: new Glide(90),
       platformGlide: new Glide(400),
       neighbours: new Map(),
@@ -280,7 +281,22 @@ export default function Robot3DView(props: Robot3DProps) {
       const [ox, oy] = [toolOffset?.[0] ?? 0, toolOffset?.[1] ?? 0];
       // The tool frame is the flange's turned half a turn about X: its Y and Z run the other way.
       const flangeAt = reported ? apply(toolFrame([p.x, p.y, p.z], turn), [-ox, oy, set ?? 0]) : null;
-      const frameAt = toolFrame(!moving && flangeAt ? (flangeAt as Vec3) : posed.tool, turn);
+      // The tool is fixed to the last link: it is drawn with the arm as the arm is drawn, a
+      // little behind the reports, not turned at each report while the arm glides (it shook,
+      // and a tip that should stay put wandered). Where it sits on the link comes from a report
+      // of the angles with the position: the robot answers the position first, then the
+      // angles, so a new set of angles goes with the position known then.
+      const link = posed.nodes.get(arm.joints[5].node);
+      const known = wanted && wanted.length === 6 && wanted.every(Number.isFinite);
+      const key = known && flangeAt ? `${wanted.join(",")}|${ox},${oy},${set ?? 0}` : "";
+      if (link && known && flangeAt && s.toolMount?.key !== key) {
+        const linkThen = poseArm(arm, wanted).nodes.get(arm.joints[5].node);
+        if (linkThen) s.toolMount = { m: multiply(rigidInverse(linkThen), toolFrame(flangeAt as Vec3, turn)), key };
+      }
+      const frameAt =
+        link && s.toolMount
+          ? multiply(link, s.toolMount.m)
+          : toolFrame(!moving && flangeAt ? (flangeAt as Vec3) : posed.tool, turn);
       const tip = apply(frameAt, [ox, -oy, -length]);
       tool.matrix.fromArray(multiply(translation([tip[0] - frameAt[12], tip[1] - frameAt[13], tip[2] - frameAt[14]]), frameAt));
       tool.matrixWorldNeedsUpdate = true;
@@ -365,6 +381,7 @@ export default function Robot3DView(props: Robot3DProps) {
           s.robot = robot;
           s.arm = arm;
           s.joints = null;
+          s.toolMount = null;
           s.armGlide.reset();
           scene.add(robot);
           setStatus("ready");
