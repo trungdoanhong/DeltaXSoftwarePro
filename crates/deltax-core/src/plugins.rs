@@ -873,7 +873,7 @@ impl Engine {
     ///
     /// | `method` | permission | `params` | answer |
     /// |---|---|---|---|
-    /// | `project.info` | `project.read` | – | name, robots (reach, position, state), taught points |
+    /// | `project.info` | `project.read` | – | name, robots (reach, position, state, an arm's tools and work frames), taught points |
     /// | `points.save` | `points.write` | `{ name, x, y, z }` | – (the name starts with the namespace) |
     /// | `programs.save` | `programs.write` | `{ name, source, device? }` | the program |
     /// | `storage.get` | – | – | what it kept for this project, or `null` |
@@ -1015,6 +1015,14 @@ impl Engine {
                         .filter(|_| connected)
                         .and_then(|r| r.position.as_ref())
                         .map(|p| json!({ "x": p.x, "y": p.y, "z": p.z })),
+                    // A six-joint arm's named tools and work frames, and those in use: a
+                    // plugin writes `useTool` / `useFrame` with these names and lays its work
+                    // out in a frame.
+                    "arm": profile.is_some_and(|p| p.joints.len() == 6),
+                    "tools": d.config.options.tools,
+                    "toolName": d.config.options.tool_name,
+                    "frames": d.config.options.frames,
+                    "frameName": d.config.options.frame_name,
                 })
             })
             .collect();

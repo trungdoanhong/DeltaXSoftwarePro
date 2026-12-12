@@ -52,6 +52,17 @@
         "plugins/learn"
       ],
       "port": 5196
+    },
+    {
+      "name": "plugin-pallet",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=5195",
+        "node",
+        "plugins/starter/scripts/dev.mjs",
+        "plugins/pallet"
+      ],
+      "port": 5195
     }
   ]
 }

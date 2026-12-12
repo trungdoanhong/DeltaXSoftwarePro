@@ -393,6 +393,11 @@ async function projectView() {
         homed: robot?.homed === "homed",
         workspace: w ? { radius: w.radius, zMin: w.zMin, zMax: w.zMax } : null,
         position: connected && robot?.position ? { x: robot.position.x, y: robot.position.y, z: robot.position.z } : null,
+        arm: profile?.joints?.length === 6,
+        tools: d.config.options.tools ?? [],
+        toolName: d.config.options.toolName ?? null,
+        frames: d.config.options.frames ?? [],
+        frameName: d.config.options.frameName ?? null,
       };
     });
   const points = [...db.vars.values()]

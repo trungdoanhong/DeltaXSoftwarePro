@@ -50,7 +50,8 @@ const USES = [
   { permission: "points.write", pattern: /(?<!\.\.)\.savePoint\(|["']points\.save["']/ },
   { permission: "programs.write", pattern: /(?<!\.\.)\.saveProgram\(|["']programs\.save["']/ },
   { permission: "programs.try", pattern: /(?<!\.\.)\.dryRun\(|["']programs\.dryRun["']/ },
-  { permission: "view.draw", pattern: /(?<!\.\.)\.showPath\(|["']view\.show["']/ },
+  // Drawing a path, or playing a dry run in the 3D view (`dryRun({ …, show: true })`).
+  { permission: "view.draw", pattern: /(?<!\.\.)\.showPath\(|["']view\.show["']|\bshow:\s*true\b/ },
   { permission: "camera.read", pattern: /(?<!\.\.)\.(visionJobs|picture|visionFound|journalPicture)\(|["'](vision\.jobs|vision\.picture|vision\.found|journal\.picture)["']/ },
   { permission: "journal.read", pattern: /(?<!\.\.)\.journal\(|["']journal\.report["']/ },
   { permission: "devices.read", pattern: /(?<!\.\.)\.(devices|deviceLog)\(|["']devices\.(list|log)["']/ },

@@ -77,6 +77,35 @@ export interface Robot {
   workspace: Workspace | null;
   /** Where the tool is now; null when not connected or not known. */
   position: { x: number; y: number; z: number } | null;
+  /** A six-joint arm (the Elbot): it has named tools and work frames. Left out by older apps. */
+  arm?: boolean;
+  /** An arm's tools by name (Control → Tools): `useTool("name")` in a program. */
+  tools?: NamedTool[];
+  /** The tool in use, by name; null when it has none. */
+  toolName?: string | null;
+  /** An arm's work frames (Control → Work frames): `useFrame("name")` in a program. */
+  frames?: WorkFrame[];
+  /** The frame moves are written in now; null: the robot's own coordinates. */
+  frameName?: string | null;
+}
+
+/** A tool of an arm: its tip from the flange, along the tool's axis and across it, mm; its mass, kg. */
+export interface NamedTool {
+  name: string;
+  length: number;
+  offset?: [number, number] | null;
+  mass?: number | null;
+}
+
+/**
+ * A work frame, taught by three points of the tool's tip in robot mm: its origin, a point
+ * along its X axis and a point in its XY plane on the side of its +Y. Its Z is X × Y.
+ */
+export interface WorkFrame {
+  name: string;
+  origin: [number, number, number];
+  xPoint: [number, number, number];
+  planePoint: [number, number, number];
 }
 
 export interface Project {

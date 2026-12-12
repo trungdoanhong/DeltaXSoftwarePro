@@ -138,7 +138,7 @@ const app = connect();   // once, at the start of main.ts
 
 | Call | Needs | What |
 |---|---|---|
-| `app.project()` | `project.read` | `{ name, robots, points }`. A robot: `id`, `name`, `model`, `modelName`, `connected`, `simulated`, `homed`, `workspace` (`{ radius, zMin, zMax }` in mm, or `null`), `position` (`{ x, y, z }` of the tool, or `null` when not known). Points: `{ name, x, y, z }`. |
+| `app.project()` | `project.read` | `{ name, robots, points }`. A robot: `id`, `name`, `model`, `modelName`, `connected`, `simulated`, `homed`, `workspace` (`{ radius, zMin, zMax }` in mm, or `null`), `position` (`{ x, y, z }` of the tool, or `null` when not known); on a six-joint arm (`arm: true`, the Elbot) also `tools` and `toolName` (its named tools, `useTool`) and `frames` and `frameName` (its work frames, each `{ name, origin, xPoint, planePoint }`, `useFrame`). Points: `{ name, x, y, z }`. |
 | `app.onProjectChange(fn)` | – | A robot was added, connected or homed, a point taught: call `app.project()` again. Positions change all the time and are not announced: read them when you need them (the moment the user presses *Teach here*), or call `app.project()` about twice a second only while the page shows where the tool is. |
 | `app.savePoint({ name, x, y, z })` | `points.write` | A taught point; the name begins with the namespace (letters, digits, `_`, at most 40). |
 | `app.saveProgram({ name, source, device? })` | `programs.write` | Creates the program (1 to 80 characters of name), or replaces the one this plugin made under that name. `device`: the robot's `id` it runs on. Returns `{ id, name }`. |

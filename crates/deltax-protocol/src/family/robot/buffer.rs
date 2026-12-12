@@ -290,6 +290,10 @@ impl Robot {
         let mut lines: Vec<(String, Option<Vec<u8>>)> = Vec::new();
         let mut kept = Vec::new();
         for letter in ['F', 'A', 'J', 'S', 'E'] {
+            // On an arc, J is its centre's offset, not the jerk.
+            if arc && letter == 'J' {
+                continue;
+            }
             if let Some(value) = plan.parsed.value(letter) {
                 let value = if letter == 'F' { speed } else { value };
                 kept.push(format!("{letter}{}", num(value)));

@@ -1,0 +1,96 @@
+; Delta X Pallet: tending the machine from a tray of 3 parts (Lathe).
+; For a try on the simulated twin: no waits, from an empty pallet, until it is full.
+; Check the heights, the speeds and the pallet on your machine, then change #Checked = 0 to #Checked = 1.
+#Checked = 0
+
+#Columns = 3            ; the tray of raw parts (from the taught first part)
+#Rows = 1
+#PitchX = 60
+#PitchY = 60
+#InX = 0                ; the way into the chuck, off the chuck point, mm
+#InY = -200
+#InZ = 0
+
+; Moves
+#TravelZ = 900          ; robot Z to travel at
+#Speed = 250            ; mm/s
+#Slow = 40              ; mm/s for the last part down and the first part up
+#GripMs = 400           ; ms to grip
+#ReleaseMs = 400        ; ms to let go
+#ChuckMs = 800          ; ms for the chuck (or the door) to move
+#StartMs = 500          ; ms the cycle start is held
+
+assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then set #Checked = 1")
+#TendA_TrySlot = 0
+#TendA_TryIn = 0
+assert(#TendA_TrySlot >= 0 AND #TendA_TrySlot <= #Columns * #Rows AND (#TendA_TryIn == 0 OR #TendA_TryIn == 1), "The slot or the part in the machine is out of range: set them again")
+
+G28                     ; home first
+G07 X0 Y0 Z0 W0 U-90 R0 ; the Ready pose: the tool straight down
+
+WHILE 1 == 1
+    ; wait for the machine
+    ; open the door
+    M03 D1 W1
+    M05 D1
+    IF #TendA_TryIn == 1
+        ; take the finished part out and put it away
+        G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#TravelZ] W180 U0 V0 F[#Speed]
+        G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#PalletChuck.Z + #InZ] W180 U0 V0 F[#Speed]
+        G01 X[#PalletChuck.X] Y[#PalletChuck.Y] Z[#PalletChuck.Z] W180 U0 V0 F[#Slow]
+        M03 D0 W1
+        G04 P[#GripMs]
+        M03 D4 W1
+        G04 P[#ChuckMs]
+        M05 D4
+        G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#PalletChuck.Z + #InZ] W180 U0 V0 F[#Slow]
+        G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#TravelZ] W180 U0 V0 F[#Speed]
+        #Col = (#TendA_TrySlot - 1) % #Columns
+        #Row = #floor((#TendA_TrySlot - 1) / #Columns)
+        #SX = #PalletRaw.X + #Col * #PitchX
+        #SY = #PalletRaw.Y + #Row * #PitchY
+        #SZ = #PalletRaw.Z
+        G01 X[#SX] Y[#SY] Z[#TravelZ] W180 U0 V0 F[#Speed]
+        G01 X[#SX] Y[#SY] Z[#SZ] W180 U0 V0 F[#Slow]
+        M05 D0
+        G04 P[#ReleaseMs]
+        G01 X[#SX] Y[#SY] Z[#TravelZ] W180 U0 V0 F[#Slow]
+        #TendA_TryIn = 0
+    ENDIF
+    IF #TendA_TrySlot >= #Columns * #Rows
+        logMessage("The tray is done: put a new one and set the slot to 0")
+        BREAK
+    ENDIF
+    ; take a raw part
+    #Col = #TendA_TrySlot % #Columns
+    #Row = #floor(#TendA_TrySlot / #Columns)
+    #SX = #PalletRaw.X + #Col * #PitchX
+    #SY = #PalletRaw.Y + #Row * #PitchY
+    #SZ = #PalletRaw.Z
+    G01 X[#SX] Y[#SY] Z[#TravelZ] W180 U0 V0 F[#Speed]
+    G01 X[#SX] Y[#SY] Z[#SZ] W180 U0 V0 F[#Slow]
+    M03 D0 W1
+    G04 P[#GripMs]
+    G01 X[#SX] Y[#SY] Z[#TravelZ] W180 U0 V0 F[#Slow]
+    ; put it in the chuck
+    G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#TravelZ] W180 U0 V0 F[#Speed]
+    G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#PalletChuck.Z + #InZ] W180 U0 V0 F[#Speed]
+    G01 X[#PalletChuck.X] Y[#PalletChuck.Y] Z[#PalletChuck.Z] W180 U0 V0 F[#Slow]
+    M03 D3 W1
+    G04 P[#ChuckMs]
+    M05 D3
+    M05 D0
+    G04 P[#ReleaseMs]
+    G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#PalletChuck.Z + #InZ] W180 U0 V0 F[#Slow]
+    G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#TravelZ] W180 U0 V0 F[#Speed]
+    #TendA_TrySlot = #TendA_TrySlot + 1
+    #TendA_TryIn = 1
+    M03 D2 W1
+    G04 P[#ChuckMs]
+    M05 D2
+    ; start the cycle
+    M03 D5 W1
+    G04 P[#StartMs]
+    M05 D5
+    ; the machine works; the next pass waits for it
+ENDWHILE

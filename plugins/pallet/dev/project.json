@@ -1,0 +1,38 @@
+{
+  "name": "Palletizing cell",
+  "robots": [
+    {
+      "id": "robot0",
+      "name": "Elbot",
+      "model": "elbot",
+      "modelName": "Elbot",
+      "connected": true,
+      "simulated": true,
+      "homed": true,
+      "workspace": { "radius": 1100, "zMin": 0, "zMax": 1400 },
+      "position": { "x": 800, "y": -200, "z": 400 },
+      "arm": true,
+      "tools": [{ "name": "Gripper", "length": 120, "mass": 1.2 }],
+      "toolName": "Gripper",
+      "frames": [{ "name": "Pallet", "origin": [-600, 250, 0], "xPoint": [600, 250, 0], "planePoint": [-600, 650, 0] }],
+      "frameName": null
+    },
+    {
+      "id": "robot1",
+      "name": "Delta X 3",
+      "model": "delta-x-3",
+      "modelName": "Delta X 3",
+      "connected": true,
+      "simulated": true,
+      "homed": true,
+      "workspace": { "radius": 170, "zMin": -518, "zMax": -300 },
+      "position": { "x": 120, "y": 0, "z": -420 }
+    }
+  ],
+  "points": [
+    { "name": "PalletPick", "x": 800, "y": -200, "z": 400 },
+    { "name": "PalletRaw", "x": -300, "y": 600, "z": 200 },
+    { "name": "PalletChuck", "x": 300, "y": 700, "z": 400 }
+  ],
+  "programs": [{ "name": "Main", "source": "; The user's own program: a plugin may not replace it.\nG28\n" }]
+}

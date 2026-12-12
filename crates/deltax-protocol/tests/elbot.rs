@@ -1171,6 +1171,12 @@ fn an_output_on_a_path_is_switched_by_the_firmwares_watch() {
     let p = rig.robot().position.unwrap();
     assert_eq!((p.x, p.y, p.z), (0.0, 740.0, 600.0));
 
+    // An arc's J is its centre, not the jerk the speed line keeps for later moves.
+    let lines = play(&mut rig, "G03 X50 Y690 I0 J-50 F80 OUT D1");
+    assert_eq!(lines[0], "G01 F80", "{lines:?}");
+    let p = rig.robot().position.unwrap();
+    assert_eq!((p.x, p.y, p.z), (50.0, 690.0, 600.0));
+
     // The watch faults part way (a missed beat): the move fails, where the arm is must be
     // read, and the next path clears the watch first.
     let outs = rig.admit("G01 X100 OUT D2").unwrap();

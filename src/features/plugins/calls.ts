@@ -147,6 +147,12 @@ export interface PluginRobot {
   homed: boolean;
   workspace: { radius: number; zMin: number; zMax: number } | null;
   position: { x: number; y: number; z: number } | null;
+  /** A six-joint arm: it has named tools and work frames (empty on other robots). */
+  arm?: boolean;
+  tools?: { name: string; length: number; offset?: [number, number] | null; mass?: number | null }[];
+  toolName?: string | null;
+  frames?: { name: string; origin: [number, number, number]; xPoint: [number, number, number]; planePoint: [number, number, number] }[];
+  frameName?: string | null;
 }
 
 export interface PluginProjectView {

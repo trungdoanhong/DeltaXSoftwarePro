@@ -1,0 +1,15 @@
+{
+  "id": "com.deltaxrobot.pallet",
+  "version": "0.1.0",
+  "sdk": 2,
+  "name": { "en": "Delta X Pallet", "vi": "Delta X Pallet" },
+  "description": {
+    "en": "Palletizing and machine tending for the Elbot (boxes into trays on a Delta X robot too). Design the pallet, the box and the layers (column, interlocked, pinwheel or by hand), place it by a work frame, pick from a fixed place or Vision. The page shows the stack in 3D, writes the GScript, keeps the count over a restart and tries a whole pallet on the simulated twin.",
+    "vi": "Xếp pallet và cấp phôi máy CNC cho Elbot (cả xếp thùng vào khay trên robot Delta X). Thiết kế pallet, thùng và các lớp (thẳng cột, đan xen, chong chóng hoặc tự xếp), đặt pallet bằng khung làm việc, lấy thùng từ chỗ cố định hoặc Vision. Trang hiện chồng thùng 3D, viết GScript, giữ số đếm qua lần khởi động lại và chạy thử cả pallet trên bản sao giả lập."
+  },
+  "author": "Delta X Robotics",
+  "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+  "license": "Apache-2.0",
+  "namespace": "Pallet",
+  "permissions": ["project.read", "points.write", "programs.write", "programs.try", "view.draw", "variables.read", "variables.write"]
+}

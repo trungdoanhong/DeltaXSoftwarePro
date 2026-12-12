@@ -6,8 +6,9 @@ given more, in three steps the user sees before installing ([Trust](#trust)): da
 pictures, the journal, devices, variables, files, the network), control of the cell (only
 while the person at the computer turns on its switch), and a helper program outside the
 frame. **Delta X Art** (`art/`), **Delta X Touch** (`touch/`, [below](#delta-x-touch)),
-**Delta X Print** (`print/`, [below](#delta-x-print)) and **Delta X Learn** (`learn/`,
-[below](#delta-x-learn)) are made here. Plugins reach users as a file
+**Delta X Print** (`print/`, [below](#delta-x-print)), **Delta X Learn** (`learn/`,
+[below](#delta-x-learn)) and **Delta X Pallet** (`pallet/`, [below](#delta-x-pallet)) are
+made here. Plugins reach users as a file
 or through the plugin store ([The store](#the-store)).
 
 ## The file
@@ -73,7 +74,7 @@ devices. It talks to the app with messages; `sdk/index.ts` wraps them.
 
 | Call (SDK) | Needs | |
 |---|---|---|
-| `project()` | `project.read` | The project's name; its robots with model, reach (`workspace`), whether connected, simulated and homed, and where the tool is; the taught points. |
+| `project()` | `project.read` | The project's name; its robots with model, reach (`workspace`), whether connected, simulated and homed, and where the tool is (an arm also its named tools and work frames); the taught points. |
 | `savePoint({ name, x, y, z })` | `points.write` | A taught point; its name must begin with the namespace. |
 | `saveProgram({ name, source, device? })` | `programs.write` | Creates the program, or replaces the one this plugin made with that name. The app puts a first line that marks it as the plugin's: a program without it, or one that is running, is never replaced. |
 | `dryRun({ source? / program?, device?, homed?, path?, show?, name? })` | `programs.try` | Tries a text, or a program the plugin saved, on the robots' simulated twins and returns the dry run's report (verdict, collisions, reach, time, the path with `path`). Nothing moves. With `show` (and `view.draw`) it is played in the 3D view. |
@@ -271,6 +272,41 @@ back in. `crates/deltax-core/tests/plugin_print.rs` runs three fixtures written 
 plugin's tests on the simulated robots: a clay vase spiralling on a Delta X S with the auger
 on W, a cream star through a valve on a Delta X 3, a plastic box from the Delta X 2's
 printer head.
+
+## Delta X Pallet
+
+`pallet/`: palletizing and machine tending, for the Elbot first (boxes into a tray work on a
+Delta X robot too). Two pages:
+
+- **Palletizing**. *Pallet*: a preset or the pallet's own sizes and overhang; the box
+  (sizes, mass); the layer pattern (column, interlocked, pinwheel, or the first layer laid by
+  hand: drag a box, it snaps to its neighbours; turn, remove or add one), how every other
+  layer differs (the same, turned half a turn, mirrored), the gap, the layers (or *Fill to*
+  a height) and the corner each layer starts from. *Placement*: a work frame of the robot
+  (`useFrame`), or a corner, a height and a turn in the robot's coordinates. *Pick*: a taught
+  point or a Vision job, a part-ready signal (the robot's input, a PLC input or a variable),
+  the turns at the pick and on the pallet. *Moves*: approach, clear height over the stack (or
+  over the full stack, worked out), speeds, grip and release times; the tool's lines come
+  from the robot's family (`M03 D0 W1` on an arm). *When full*: a signal to set, then wait for
+  a new pallet (the count reset or a signal) or end. *Run*: create the program, try it.
+- **Machine tending**: a tray of raw parts (columns, rows, pitch), the chuck's point and its
+  approach, the machine's signals (ready, door open and opened, chuck close and closed, start
+  of the cycle). A cycle unloads the finished part back to its slot (or to an out point),
+  loads the next raw part, closes the chuck and the door and starts the machine.
+
+The picture is the pallet from above (numbered in the order the boxes go down, the start
+corner, the frame's axes, where the robot stands) or in 3D (drag to turn, a slider for the
+layers shown, the next box from the count). The program is plain GScript: the settings at
+the top, `#Checked`, `G28`, the Ready pose on an arm, then a loop that works out the box's
+layer and place from the count, with a `SWITCH` table of each layer's places; on an arm the
+tool swings round the robot's base between the pick and the pallet (a straight line across
+it leaves the arm's reach). The count (`Pallet<key>_Done`) is a project variable: a program
+stopped half way and started again goes on at the next box, and the page shows and resets
+it. *Try* plays the whole pallet (each box once) on the robot's simulated twin in the 3D
+view and reports the time per box. `crates/deltax-core/tests/plugin_pallet.rs` runs three
+fixtures the plugin's tests write on the simulated Elbot over TCP: an 18-box interlocked
+pallet in a work frame (every release where the box belongs), the real program going on from
+a count of 15, and a lathe fed from a 3-slot tray.
 
 ## The store
 
