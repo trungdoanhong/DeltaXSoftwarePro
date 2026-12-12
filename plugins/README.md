@@ -49,8 +49,9 @@ The manifest:
 What a plugin may do comes in three steps, each shown and warned about before it is
 installed, and again when an update asks for more:
 
-1. **Data**: `camera.read`, `journal.read`, `devices.read`, `variables.read`,
-   `variables.write`, `files`, `files.pick`, `network`. Reads and keeps data, moves nothing.
+1. **Data**: `programs.try`, `view.draw`, `camera.read`, `journal.read`, `devices.read`,
+   `variables.read`, `variables.write`, `files`, `files.pick`, `network`. Reads and keeps
+   data, tries programs on simulated twins and draws in the 3D view; moves nothing.
    A plugin that asks for `camera.read` and `network` gets a warning: pictures of the parts
    can leave the computer.
 2. **Control**: `devices.control`. Runs programs, homes, jogs, moves, sets outputs and belts,
@@ -75,6 +76,8 @@ devices. It talks to the app with messages; `sdk/index.ts` wraps them.
 | `project()` | `project.read` | The project's name; its robots with model, reach (`workspace`), whether connected, simulated and homed, and where the tool is; the taught points. |
 | `savePoint({ name, x, y, z })` | `points.write` | A taught point; its name must begin with the namespace. |
 | `saveProgram({ name, source, device? })` | `programs.write` | Creates the program, or replaces the one this plugin made with that name. The app puts a first line that marks it as the plugin's: a program without it, or one that is running, is never replaced. |
+| `dryRun({ source? / program?, device?, homed?, path?, show?, name? })` | `programs.try` | Tries a text, or a program the plugin saved, on the robots' simulated twins and returns the dry run's report (verdict, collisions, reach, time, the path with `path`). Nothing moves. With `show` (and `view.draw`) it is played in the 3D view. |
+| `showPath({ device, name?, points })` | `view.draw` | Shows a planned path at the tool's tip on the robot in the Workspace panel's 3D view (on a six-axis arm the line only: the arm is not posed along it). Nothing moves. |
 | `openProgram(id)` | – | Shows a program in the editor. |
 | `load()`, `save(value)` | – | The plugin's own settings for the open project, at most 1 MB of JSON. |
 | `readDrawing(fileName, text, width)` | – | An SVG or DXF text as strokes in mm, centred on 0. |

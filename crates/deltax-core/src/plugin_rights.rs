@@ -9,6 +9,8 @@
 //!
 //! | `method` | permission | `params` | answer |
 //! |---|---|---|---|
+//! | `programs.dryRun` | `programs.try` (+ `view.draw` with `show`) | `{ program? / source?, device?, maxSeconds?, homed?, path?, pathPoints?, show? }` | the dry run's report; `program` only one it made |
+//! | `view.show` | `view.draw` | `{ device, name?, points: [{ x, y, z, tool? }] }` | the path, for the window to draw on the robot |
 //! | `vision.jobs` | `camera.read` | – | the Vision jobs: id, name, camera, calibrated, finder |
 //! | `vision.picture` | `camera.read` | `{ job }` | `{ job, name, width, height, jpeg, at }` (base64) |
 //! | `journal.picture` | `camera.read` | `{ path }` | `{ dataUrl }`: a failed part's picture |
@@ -89,6 +91,41 @@ fn refused(message: impl Into<String>) -> Error {
 fn params<T: serde::de::DeserializeOwned>(method: &str, value: Value) -> Result<T> {
     let value = if value.is_null() { json!({}) } else { value };
     serde_json::from_value(value).map_err(|e| Error::invalid(format!("{method}: {e}")))
+}
+
+/// `programs.dryRun`: what to try, as `dry_run`'s request; `show` also plays it in the 3D view.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct TryArgs {
+    program: Option<String>,
+    source: Option<String>,
+    device: Option<DeviceId>,
+    max_seconds: Option<f64>,
+    homed: Option<bool>,
+    path: bool,
+    path_points: Option<usize>,
+    show: bool,
+}
+
+/// The most points of a path a plugin shows in the 3D view.
+pub const MAX_SHOWN_POINTS: usize = 3000;
+
+/// `view.show`: a path planned by a plugin, at the tool's tip in the robot's own mm.
+#[derive(Deserialize)]
+struct ShowPath {
+    device: DeviceId,
+    #[serde(default)]
+    name: Option<String>,
+    points: Vec<ShownPoint>,
+}
+
+#[derive(Deserialize)]
+struct ShownPoint {
+    x: f64,
+    y: f64,
+    z: f64,
+    #[serde(default)]
+    tool: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -490,6 +527,44 @@ impl Engine {
         self.plugin_project_reach()
     }
 
+    /// `view.show`: the path checked (a robot of the project, 2 to 3000 finite points, a
+    /// short name) and given back for the window to draw. Nothing is kept or sent.
+    fn plugin_path(&self, args: ShowPath) -> Result<Value> {
+        let robot = self
+            .list_devices()
+            .into_iter()
+            .any(|d| d.config.id == args.device && d.config.kind == DeviceKind::Robot);
+        if !robot {
+            return Err(Error::not_found(format!("robot {}", args.device)));
+        }
+        if !(2..=MAX_SHOWN_POINTS).contains(&args.points.len()) {
+            return Err(Error::invalid(format!(
+                "a path has 2 to {MAX_SHOWN_POINTS} points"
+            )));
+        }
+        let finite = args.points.iter().all(|p| {
+            [p.x, p.y, p.z]
+                .iter()
+                .all(|v| v.is_finite() && v.abs() < 1e6)
+        });
+        if !finite {
+            return Err(Error::invalid("a path's points need finite x, y and z"));
+        }
+        let name = args.name.unwrap_or_default();
+        if name.chars().count() > 60 {
+            return Err(Error::invalid("a path's name has at most 60 characters"));
+        }
+        let points: Vec<Value> = args
+            .points
+            .iter()
+            .map(|p| match p.tool {
+                Some(tool) => json!({ "x": p.x, "y": p.y, "z": p.z, "tool": tool }),
+                None => json!({ "x": p.x, "y": p.y, "z": p.z }),
+            })
+            .collect();
+        Ok(json!({ "device": args.device, "name": name, "points": points }))
+    }
+
     // ───────────────────────────── the calls ─────────────────────────────
 
     /// The calls beyond the first ones; `plugin` is installed and on.
@@ -646,6 +721,39 @@ impl Engine {
                     ..LogQuery::default()
                 });
                 Ok(serde_json::to_value(page)?)
+            }
+            "programs.dryRun" => {
+                needs(PluginPermission::ProgramsTry)?;
+                let args: TryArgs = params(method, value)?;
+                if args.show {
+                    // The window shows it; the core only checks the plugin may.
+                    needs(PluginPermission::ViewDraw)?;
+                }
+                if let Some(program) = &args.program {
+                    let doc = self.get_program(program)?;
+                    if !crate::plugins::made_by(&doc.source, id) {
+                        return Err(refused(format!(
+                            "plugin {id} tries only the programs it made, or a text"
+                        )));
+                    }
+                }
+                let report = self
+                    .dry_run(crate::dry_run::DryRunRequest {
+                        program: args.program,
+                        source: args.source,
+                        device: args.device,
+                        max_seconds: args.max_seconds,
+                        homed: args.homed,
+                        path: args.path || args.show,
+                        path_points: args.path_points,
+                    })
+                    .await?;
+                Ok(serde_json::to_value(report)?)
+            }
+            "view.show" => {
+                needs(PluginPermission::ViewDraw)?;
+                let args: ShowPath = params(method, value)?;
+                self.plugin_path(args)
             }
             "variables.list" => {
                 needs(PluginPermission::VariablesRead)?;

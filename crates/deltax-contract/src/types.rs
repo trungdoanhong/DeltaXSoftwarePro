@@ -666,13 +666,14 @@ pub struct DeviceOptions {
     /// The signals of a PLC or an I/O module (`DeviceKind::Io`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signals: Option<SignalTable>,
-    /// A robot: the surface under it (the table, the belt), mm in its Z. A dry run reports a
-    /// tool that goes lower. Nothing is sent to the robot and a real run is not stopped by it.
+    /// A robot: the surface under it (the table, the belt), mm in its Z. A move whose tool
+    /// path goes lower (more than [`TABLE_TOLERANCE_MM`]) is refused before it is sent, and a
+    /// dry run reports it. Nothing is sent to the robot about it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_z: Option<f64>,
     /// A robot: things in its reach the tool must keep out of below their top (a feeder, a
-    /// camera stand, a fence), in its X, Y and Z. A dry run reports a tool that goes in; like
-    /// `table_z`, they do not stop a real run.
+    /// camera stand, a fence), in its X, Y and Z. Like `table_z`, a move whose tool path goes
+    /// in is refused before it is sent, and a dry run reports it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keep_out: Vec<KeepOut>,
     /// A robot: how long its tool is, from the flange to the tip, mm. A delta reports the
@@ -747,6 +748,10 @@ impl SimPlace {
 
 /// The most keep-out boxes a robot has.
 pub const MAX_KEEP_OUT: usize = 20;
+
+/// How far below the table the tool may go before a move is refused or a dry run reports it
+/// (a pen, a spring-loaded tip pressed onto the surface), mm.
+pub const TABLE_TOLERANCE_MM: f64 = 1.0;
 
 /// A box standing on the table, robot mm: from `x_min` to `x_max`, `y_min` to `y_max`, up to
 /// `top_z`.

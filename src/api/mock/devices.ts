@@ -40,6 +40,7 @@ import type {
 import { toApiError } from "../errors";
 import { flangeAt, tipAt, toolStep } from "../armPose";
 import { lineAtFlange, lineOutOfFrame, stateAtTip, toolTip, withToolInUse } from "./devices/armTool";
+import { keepOutProblem, stateWithTip, tipAfter } from "./devices/keepOut";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
 import { IoSim, cleanTable } from "./devices/ioSim";
@@ -104,6 +105,8 @@ interface Runtime {
   follow: Follow | null;
   reportTimer: ReturnType<typeof setInterval> | null;
   reportEvery: number;
+  /** Where the tool's tip will be once the moves queued so far are done (the core keeps it the same way). */
+  plannedTip: { x: number; y: number; z: number } | null;
 }
 
 const runtimes = new Map<DeviceId, Runtime>();
@@ -114,7 +117,7 @@ let nextLease = 1;
 function runtime(id: DeviceId): Runtime {
   let rt = runtimes.get(id);
   if (!rt) {
-    rt = { sim: null, queue: [], inFlight: null, session: 0, hold: null, follow: null, reportTimer: null, reportEvery: 0 };
+    rt = { sim: null, queue: [], inFlight: null, session: 0, hold: null, follow: null, reportTimer: null, reportEvery: 0, plannedTip: null };
     runtimes.set(id, rt);
   }
   return rt;
@@ -236,6 +239,19 @@ function submit(device: DeviceId, text: string, origin: CommandOrigin, timeoutMs
       note(device, problem.message, "error", origin);
       fail(problem.code, problem.message);
     }
+    // A line waits behind the moves queued before it: it starts where they leave the tip.
+    const here = armAtTip(info.config, rt.sim.state());
+    const busy = rt.inFlight != null || rt.queue.length > 0;
+    const start = busy && rt.plannedTip ? stateWithTip(here, rt.plannedTip) : here;
+    const blocked = keepOutProblem(line, start, info.config.options);
+    if (blocked) {
+      const message = `"${line}" was not sent: ${blocked}`;
+      note(device, message, "error", origin);
+      fail("outOfWorkspace", message);
+    }
+    const end = tipAfter(line, start);
+    if (end) rt.plannedTip = end;
+    else if (/^G28\b/i.test(line)) rt.plannedTip = null;
   }
   if (rt.hold) endHold(device, null);
   if (rt.follow) endFollow(device, null);

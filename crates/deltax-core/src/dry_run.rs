@@ -473,7 +473,7 @@ fn pose(sim: &Simulator, tip: Option<[f64; 3]>) -> Option<Pose> {
 }
 
 /// How far below a surface the tool may go before it counts (a pen, a spring tip), mm.
-const SURFACE_TOLERANCE_MM: f64 = 1.0;
+const SURFACE_TOLERANCE_MM: f64 = deltax_contract::TABLE_TOLERANCE_MM;
 /// How thick a bin's wall is taken to be, mm (the project gives only its inside).
 const BIN_WALL_MM: f64 = 5.0;
 /// A segment between two samples is checked at least every this many mm.

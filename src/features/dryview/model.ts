@@ -77,3 +77,58 @@ export function hitsUntil(pb: Playback, tMs: number): DryRunCollision[] {
   }
   return pb.collisions.slice(0, lo);
 }
+
+/** How fast a planned path is played back, mm/s: it has no times of its own. */
+export const PLANNED_SPEED_MM_S = 100;
+
+/**
+ * A path a plugin planned (`view.show`), as a dry run with only that path, timed at
+ * `PLANNED_SPEED_MM_S`, so the view and the timeline play it like a dry run. It ran nowhere:
+ * no collisions are known, and an arm's joints are not worked out.
+ */
+export function plannedReport(
+  device: DeviceId,
+  name: string,
+  profile: string,
+  points: { x: number; y: number; z: number; tool?: boolean }[],
+): DryRunReport {
+  let t = 0;
+  const path: DryRunPoint[] = points.map((p, i) => {
+    if (i > 0) {
+      const q = points[i - 1];
+      t += (Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) / PLANNED_SPEED_MM_S) * 1000;
+    }
+    return { tMs: Math.round(t), x: p.x, y: p.y, z: p.z, tool: p.tool ?? false };
+  });
+  const axis = (k: "x" | "y" | "z", pick: (...v: number[]) => number) => pick(...points.map((p) => p[k]));
+  const min = { x: axis("x", Math.min), y: axis("y", Math.min), z: axis("z", Math.min) };
+  const max = { x: axis("x", Math.max), y: axis("y", Math.max), z: axis("z", Math.max) };
+  const travel = path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i].x, p.y - path[i].y, p.z - path[i].z), 0);
+  return {
+    verdict: "completed",
+    simulatedMs: Math.round(t),
+    realMs: 0,
+    devices: [
+      {
+        id: device,
+        name,
+        profile,
+        simulated: true,
+        linesSent: 0,
+        robot: {
+          start: path[0],
+          end: path[path.length - 1],
+          min,
+          max,
+          travelMm: Math.round(travel * 10) / 10,
+          movingMs: Math.round(t),
+          homedAtStart: true,
+          path,
+        },
+      },
+    ],
+    collisions: [],
+    output: [],
+    variables: [],
+  };
+}

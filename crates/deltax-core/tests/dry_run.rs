@@ -438,22 +438,29 @@ async fn a_tool_going_into_the_table_a_keep_out_box_or_a_bin_is_reported() {
         top_z: -360.0,
     }];
     engine.update_device(config.clone(), manual()).unwrap();
+    // A move into the table or a box is refused before it is sent, as on the real robot: the
+    // run fails there, and nothing ran into anything.
     let report = engine.dry_run(homed(low)).await.unwrap();
-    // A collision does not stop the run: the robot does not know about it either.
-    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
-    assert_eq!(report.collisions.len(), 2, "{report:?}");
-    let table = &report.collisions[0];
-    assert_eq!(table.with, DryRunObstacle::Table);
-    assert_eq!(table.line, Some(2), "{table:?}");
-    assert!(near(table.depth_mm, 5.0), "{table:?}");
-    assert_eq!(table.times, 1);
-    let feeder = &report.collisions[1];
-    assert_eq!(feeder.with, DryRunObstacle::KeepOut);
-    assert_eq!(feeder.name.as_deref(), Some("Feeder"));
-    assert_eq!(feeder.line, Some(4), "{feeder:?}");
-    assert!((19.9..21.5).contains(&feeder.at.x), "{feeder:?}");
-    // The move goes down as it goes right: at X 60, where it leaves the box, Z is -376.
-    assert!((15.5..16.5).contains(&feeder.depth_mm), "{feeder:?}");
+    assert_eq!(report.verdict, DryRunVerdict::Failed, "{report:?}");
+    let error = report.error.as_ref().unwrap();
+    assert!(error.message.contains("below the table"), "{error:?}");
+    assert_eq!(report.line, Some(2), "{report:?}");
+    assert!(report.collisions.is_empty(), "{report:?}");
+    let report = engine
+        .dry_run(homed("G01 X0 Y0 Z-370 F200\nG01 X100 Z-380\n".into()))
+        .await
+        .unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Failed, "{report:?}");
+    assert!(
+        report
+            .error
+            .as_ref()
+            .unwrap()
+            .message
+            .contains("\"Feeder\""),
+        "{report:?}"
+    );
+    assert_eq!(report.line, Some(2), "{report:?}");
 
     // Over the feeder's top, and touching the table without pushing into it: nothing.
     let report = engine
@@ -629,24 +636,35 @@ async fn an_elbot_is_played_with_its_joints_and_meets_a_box_in_the_way() {
         y_max: 800.0,
         top_z: 300.0,
     }];
-    engine.update_device(config, manual()).unwrap();
+    engine.update_device(config.clone(), manual()).unwrap();
     // Tool down, then through the crate, then turned where it stands.
+    let program = "G01 X0 Y500 Z500 W180 U0 V0 F300\nG01 Y900 Z150\nG01 V90\n";
     let report = engine
         .dry_run(DryRunRequest {
             homed: Some(true),
             path: true,
-            ..text("G01 X0 Y500 Z500 W180 U0 V0 F300\nG01 Y900 Z150\nG01 V90\n")
+            ..text(program)
+        })
+        .await
+        .unwrap();
+    // The crate refuses the move through it, as on the real arm.
+    assert_eq!(report.verdict, DryRunVerdict::Failed, "{report:?}");
+    assert!(
+        report.error.as_ref().unwrap().message.contains("\"Crate\""),
+        "{report:?}"
+    );
+    assert_eq!(report.line, Some(2), "{report:?}");
+    config.options.keep_out.clear();
+    engine.update_device(config, manual()).unwrap();
+    let report = engine
+        .dry_run(DryRunRequest {
+            homed: Some(true),
+            path: true,
+            ..text(program)
         })
         .await
         .unwrap();
     assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
-    let crate_hit = report
-        .collisions
-        .iter()
-        .find(|c| c.with == DryRunObstacle::KeepOut)
-        .unwrap_or_else(|| panic!("the crate is in the way: {report:?}"));
-    assert_eq!(crate_hit.name.as_deref(), Some("Crate"));
-    assert_eq!(crate_hit.line, Some(2), "{crate_hit:?}");
     // Every path point carries the arm's joints, and turning the tool on the spot is kept.
     let path = &robot(&report).path;
     assert!(path.iter().all(|p| p.joints.is_some()), "{path:?}");
@@ -685,25 +703,42 @@ async fn an_elbots_dry_run_follows_the_tip_of_its_tool() {
     config.options.tool_length = Some(150.0);
     config.options.tool_offset = Some([40.0, 0.0]);
     config.options.table_z = Some(320.0);
-    engine.update_device(config, manual()).unwrap();
+    engine.update_device(config.clone(), manual()).unwrap();
     // The tip down to Z 300 (the flange stays at 450, above the table), then turned about
     // its own axis where it stands.
+    let program = "G01 X40 Y600 Z400 W180 U0 V0 F300\nG01 Z300\nG01 Z400\nG01 V90\n";
     let report = engine
         .dry_run(DryRunRequest {
             homed: Some(true),
             path: true,
-            ..text("G01 X40 Y600 Z400 W180 U0 V0 F300\nG01 Z300\nG01 Z400\nG01 V90\n")
+            ..text(program)
+        })
+        .await
+        .unwrap();
+    // It is the tip that would go into the table: the move is refused.
+    assert_eq!(report.verdict, DryRunVerdict::Failed, "{report:?}");
+    assert!(
+        report
+            .error
+            .as_ref()
+            .unwrap()
+            .message
+            .contains("20 mm below the table"),
+        "{report:?}"
+    );
+    assert_eq!(report.line, Some(2), "{report:?}");
+    config.options.table_z = Some(280.0);
+    engine.update_device(config, manual()).unwrap();
+    let report = engine
+        .dry_run(DryRunRequest {
+            homed: Some(true),
+            path: true,
+            ..text(program)
         })
         .await
         .unwrap();
     assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
-    let table = report
-        .collisions
-        .iter()
-        .find(|c| c.with == DryRunObstacle::Table)
-        .unwrap_or_else(|| panic!("the tip goes into the table: {report:?}"));
-    assert_eq!(table.line, Some(2), "{table:?}");
-    assert!((table.depth_mm - 20.0).abs() < 1.0, "{table:?}");
+    assert!(report.collisions.is_empty(), "{report:?}");
     // The path is the tip's: it ends where the program put the tip.
     let path = &robot(&report).path;
     let last = path.last().unwrap();

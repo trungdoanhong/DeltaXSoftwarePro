@@ -150,3 +150,19 @@ describe("hitsUntil", () => {
     expect(hitsUntil(playbackOf(report(path), "robot0")!, 2000)).toEqual([]);
   });
 });
+
+describe("plannedReport", () => {
+  it("times a planned path at the planned speed so it plays like a dry run", async () => {
+    const { plannedReport, PLANNED_SPEED_MM_S } = await import("./model");
+    const report = plannedReport("robot0", "Elbot", "elbot", [
+      { x: 0, y: 600, z: 400 },
+      { x: 100, y: 600, z: 400, tool: true },
+      { x: 100, y: 600, z: 300 },
+    ]);
+    const pb = playbackOf(report, "robot0")!;
+    expect(pb.points.map((p) => p.tMs)).toEqual([0, 1000, 2000].map((ms) => (ms * 100) / PLANNED_SPEED_MM_S));
+    expect(pb.collisions).toEqual([]);
+    expect(sampleAt(pb, 500)).toMatchObject({ x: 50, y: 600, z: 400 });
+    expect(report.devices[0].robot?.travelMm).toBe(200);
+  });
+});

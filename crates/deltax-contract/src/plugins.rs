@@ -50,6 +50,14 @@ pub enum PluginPermission {
     /// Create programs, and replace the programs it made itself.
     #[serde(rename = "programs.write")]
     ProgramsWrite,
+    /// Try a program on the robots' simulated twins (a dry run: collisions, reach, the cycle
+    /// time): a text, or a program it made itself. Nothing moves.
+    #[serde(rename = "programs.try")]
+    ProgramsTry,
+    /// Show a path it planned, or one of its dry runs, on the robot in the 3D view of the
+    /// Workspace panel. Nothing moves.
+    #[serde(rename = "view.draw")]
+    ViewDraw,
     /// See the pictures of the Vision jobs (the search area as the job sees it) and the
     /// pictures of failed parts the production journal keeps. Never changes a camera.
     #[serde(rename = "camera.read")]
@@ -88,10 +96,12 @@ pub enum PluginPermission {
 }
 
 impl PluginPermission {
-    pub const ALL: [PluginPermission; 13] = [
+    pub const ALL: [PluginPermission; 15] = [
         PluginPermission::ProjectRead,
         PluginPermission::PointsWrite,
         PluginPermission::ProgramsWrite,
+        PluginPermission::ProgramsTry,
+        PluginPermission::ViewDraw,
         PluginPermission::CameraRead,
         PluginPermission::JournalRead,
         PluginPermission::DevicesRead,
@@ -110,6 +120,8 @@ impl PluginPermission {
             PluginPermission::ProjectRead => "project.read",
             PluginPermission::PointsWrite => "points.write",
             PluginPermission::ProgramsWrite => "programs.write",
+            PluginPermission::ProgramsTry => "programs.try",
+            PluginPermission::ViewDraw => "view.draw",
             PluginPermission::CameraRead => "camera.read",
             PluginPermission::JournalRead => "journal.read",
             PluginPermission::DevicesRead => "devices.read",

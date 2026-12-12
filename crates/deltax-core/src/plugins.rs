@@ -50,7 +50,7 @@ pub fn program_mark(id: &str) -> String {
 }
 
 /// Whether `source` was written by plugin `id` and still says so on its first line.
-fn made_by(source: &str, id: &str) -> bool {
+pub(crate) fn made_by(source: &str, id: &str) -> bool {
     let first = source.lines().next().unwrap_or("").trim();
     first
         .strip_prefix(MARK)

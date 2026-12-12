@@ -21,7 +21,7 @@ import {
   type PluginWithdrawal,
   type StorePlugin,
 } from "../pluginTypes";
-import type { DeviceAction, VarValue } from "../types";
+import type { DeviceAction, DryRunRequest, VarValue } from "../types";
 import { devicesMock } from "./devices";
 import { notePluginCommand, productionMock } from "./production";
 import { programsMock } from "./programs";
@@ -422,6 +422,14 @@ const project: ProjectAccess = {
   storage,
   files: pluginFiles,
   rights: {
+    dryRun: (request) => programsMock.dryRun(request as unknown as DryRunRequest),
+    programSource: async (id) => {
+      try {
+        return (await programsMock.getProgram(id)).source;
+      } catch {
+        return null;
+      }
+    },
     visionJobs: async () =>
       (await visionMock.visionState()).jobs.map((job) => ({
         id: job.id,

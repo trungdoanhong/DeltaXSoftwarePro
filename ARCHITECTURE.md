@@ -688,13 +688,15 @@ core as `plugin_call`, which checks what the plugin was granted:
 | `project.info` | `project.read` | the project's name, robots (reach, position, state), taught points; no file paths |
 | `points.save` | `points.write` | a taught point whose name begins with the plugin's namespace |
 | `programs.save` | `programs.write` | a program whose first line marks it as the plugin's; it replaces only its own, never a running one |
+| `programs.dryRun` | `programs.try` (+ `view.draw` with `show`) | a dry run of a text or of a program it made; the window plays it in the 3D view with `show` |
+| `view.show` | `view.draw` | a planned path checked and given back; the window plays it on the robot in the 3D view |
 | `storage.get` / `storage.set` | – | its own JSON in `<project>/plugins/<id>.json`, at most 1 MB |
 
 **More rights** (`deltax-core/src/plugin_rights.rs`, `PluginLevel` in the contract), each
 shown before install and again when an update asks for more (a new permission, a new
 network address):
 
-- *Data*: `camera.read` (`vision.jobs`, `vision.picture`: the search area of a job, a JPEG;
+- *Data*: `programs.try` (`programs.dryRun`: a dry run of a text or of its own program), `view.draw` (`view.show`: a path played on the robot in the 3D view; nothing moves), `camera.read` (`vision.jobs`, `vision.picture`: the search area of a job, a JPEG;
   `journal.picture`), `journal.read` (`journal.report`), `devices.read` (`devices.list`,
   `devices.log`), `variables.read` / `variables.write` (not another plugin's namespace),
   `files` (`files.*` in `<project>/plugins/<id>/`, paths checked to stay inside, 12 MB a call,

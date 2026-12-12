@@ -852,3 +852,138 @@ async fn a_plugin_sees_what_vision_found_and_sets_a_job_to_its_finder() {
     assert!(after.parts[0].enabled && !after.parts[1].enabled);
     bench.engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plugin_tries_its_programs_and_shows_a_path() {
+    let bench = Bench::new().await;
+    let robot = bench.engine.start_demo(None, manual()).await.unwrap();
+    let device = robot.config.id.to_string();
+    let id = "com.tests.try";
+    bench.install(id, "Try", &["programs.write", "programs.try"]);
+    bench.install("com.tests.draw", "Draw", &["view.draw"]);
+    let source = "G28\nG01 X0 Y0 Z-350 F200\nG01 X50\n";
+
+    // A text, tried on the twin: nothing moves here.
+    let report = bench
+        .call(
+            id,
+            "programs.dryRun",
+            json!({ "source": source, "device": device, "homed": true, "path": true }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(report["verdict"], json!("completed"), "{report}");
+    let path = report["devices"][0]["robot"]["path"].as_array().unwrap();
+    assert!(path.len() > 2, "{report}");
+
+    // The table refuses the same move it would on the real robot.
+    let mut config = robot.config.clone();
+    config.options.table_z = Some(-340.0);
+    bench.engine.update_device(config, manual()).unwrap();
+    let report = bench
+        .call(
+            id,
+            "programs.dryRun",
+            json!({ "source": source, "device": device, "homed": true }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(report["verdict"], json!("failed"), "{report}");
+    assert!(
+        report["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("below the table"),
+        "{report}"
+    );
+
+    // Its own programs, not another's.
+    let saved = bench
+        .call(
+            id,
+            "programs.save",
+            json!({ "name": "Try square", "source": "G28\n" }),
+        )
+        .await
+        .unwrap();
+    let report = bench
+        .call(
+            id,
+            "programs.dryRun",
+            json!({ "program": saved["id"], "homed": true }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(report["verdict"], json!("completed"), "{report}");
+    let other = bench
+        .engine
+        .create_program("Mine", Some("G28\n".into()), manual())
+        .unwrap();
+    let e = bench
+        .call(id, "programs.dryRun", json!({ "program": other.id }))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::PermissionDenied, "{e}");
+    // Played in the 3D view only with "view.draw".
+    let e = bench
+        .call(
+            id,
+            "programs.dryRun",
+            json!({ "source": "G28\n", "show": true }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::PermissionDenied, "{e}");
+    let e = bench
+        .call(
+            "com.tests.draw",
+            "programs.dryRun",
+            json!({ "source": "G28\n" }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::PermissionDenied, "{e}");
+
+    // A planned path, checked and given back for the window to draw.
+    let points =
+        json!([{ "x": 0, "y": 0, "z": -350 }, { "x": 50, "y": 0, "z": -350, "tool": true }]);
+    let shown = bench
+        .call(
+            "com.tests.draw",
+            "view.show",
+            json!({ "device": device, "name": "Layer 1", "points": points }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(shown["name"], json!("Layer 1"));
+    assert_eq!(shown["points"][1]["tool"], json!(true));
+    for (params, code) in [
+        (
+            json!({ "device": "nobody", "points": points }),
+            ErrorCode::NotFound,
+        ),
+        (
+            json!({ "device": device, "points": [{ "x": 0, "y": 0, "z": 0 }] }),
+            ErrorCode::InvalidArgument,
+        ),
+        (
+            json!({ "device": device, "points": [{ "x": 0, "y": 0 }, { "x": 1, "y": 0, "z": 0 }] }),
+            ErrorCode::InvalidArgument,
+        ),
+    ] {
+        let e = bench
+            .call("com.tests.draw", "view.show", params)
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, code, "{e}");
+    }
+    let e = bench
+        .call(
+            id,
+            "view.show",
+            json!({ "device": device, "points": points }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::PermissionDenied, "{e}");
+}

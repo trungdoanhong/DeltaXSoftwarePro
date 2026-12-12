@@ -1348,7 +1348,12 @@ impl Robot {
     /// Points along an arc on the object, from `from` to `to` around the centre `I`/`J` away
     /// from the start, in the direction this firmware turns for `G2`/`G3`. Z goes evenly
     /// from the start height to the end height.
-    fn arc_points(&self, parsed: &Parsed, from: [f64; 3], to: [f64; 3]) -> Result<Vec<[f64; 3]>> {
+    pub(super) fn arc_points(
+        &self,
+        parsed: &Parsed,
+        from: [f64; 3],
+        to: [f64; 3],
+    ) -> Result<Vec<[f64; 3]>> {
         let (Some(i), Some(j)) = (parsed.value('I'), parsed.value('J')) else {
             return Err(Error::invalid(format!(
                 "{} needs the centre of the arc as I and J",

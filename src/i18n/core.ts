@@ -285,7 +285,7 @@ export const core: Dicts = {
     "control.cell.title": "Obstacles and tool",
     "control.cell.count": "{n} set",
     "control.cell.hint":
-      "For dry runs and the practice world: a dry run reports a tool that goes below the table or into a box, and a simulated robot takes a part only down at the table. Nothing is sent to the robot and a real run is not stopped by them. Robot mm.",
+      "Where the tool must not go. A move whose tool would go more than 1 mm below the table or into a box is refused before it is sent, and a dry run reports it; a move that starts inside may only go out or up. A simulated robot takes a part only down at the table. Nothing about them is sent to the robot. Robot mm.",
     "control.cell.table": "Table height (Z)",
     "control.cell.none": "Not set",
     "control.cell.useZ": "Use robot Z ({z})",
@@ -735,7 +735,7 @@ export const core: Dicts = {
     "control.cell.title": "Vật cản và dụng cụ",
     "control.cell.count": "{n} mục",
     "control.cell.hint":
-      "Dùng khi chạy thử và trong thế giới tập: chạy thử sẽ báo nếu dụng cụ xuống thấp hơn mặt bàn hoặc đi vào một vùng cấm, còn robot giả lập chỉ gắp được vật khi xuống tới mặt bàn. Không gửi gì xuống robot và không chặn lần chạy thật. Đơn vị mm của robot.",
+      "Những chỗ dụng cụ không được đi vào. Lệnh di chuyển làm dụng cụ xuống thấp hơn mặt bàn quá 1 mm hoặc đi vào một vùng cấm sẽ bị từ chối trước khi gửi, và chạy thử sẽ báo nó; nếu dụng cụ đang ở bên trong thì chỉ được đi ra hoặc đi lên. Robot giả lập chỉ gắp được vật khi xuống tới mặt bàn. Không gửi gì về chúng xuống robot. Đơn vị mm của robot.",
     "control.cell.table": "Độ cao mặt bàn (Z)",
     "control.cell.none": "Chưa đặt",
     "control.cell.useZ": "Lấy Z của robot ({z})",

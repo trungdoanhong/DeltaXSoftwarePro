@@ -9,7 +9,7 @@
 // dialog here first: the core then gets the path the user picked (`picked.*`), which a page
 // cannot send itself. Pure: the frame gives it a `Host`. OWNER: ui-plugins.
 
-import type { ApiError, PluginInfo, Workspace } from "../../api/types";
+import type { ApiError, DryRunReport, PluginInfo, Workspace } from "../../api/types";
 import { MAX_POINTS, drawingProgram, drawingReach, drawingSeconds, drawingStats, drawingKind, parseDrawing, type DrawLayer, type Surface } from "../paths/drawing";
 import { orderStrokes, placeDrawing, type Pt } from "../paths/geometry";
 import { CORE_CALLS } from "./calls";
@@ -62,6 +62,16 @@ export interface Host {
   pickOpen?(extensions: string[]): Promise<string | null>;
   pickSave?(name: string, extension: string): Promise<string | null>;
   pickFolder?(): Promise<string | null>;
+  /** Play a dry run, or a planned path, on the robot in the 3D view (`view.draw`, which the core checked). */
+  showDryRun?(report: DryRunReport, name: string, device: string | null): void;
+  showPath?(path: ShownPath): void;
+}
+
+/** What the core gives back for `view.show`. */
+export interface ShownPath {
+  device: string;
+  name: string;
+  points: { x: number; y: number; z: number; tool?: boolean }[];
 }
 
 /** A message from a page, or null for anything else. */
@@ -245,6 +255,12 @@ export async function answer(request: PluginRequest, host: Host): Promise<Plugin
       result = await picked(method, params, host);
     } else if (CORE.has(method)) {
       result = await host.core(method, request.params ?? null);
+      // Shown only after the core allowed it.
+      if (method === "view.show") host.showPath?.(result as ShownPath);
+      if (method === "programs.dryRun" && params.show) {
+        const name = typeof params.name === "string" ? params.name : host.plugin.manifest.name.en;
+        host.showDryRun?.(result as DryRunReport, name, typeof params.device === "string" ? params.device : null);
+      }
     } else {
       throw problem("unsupported", `${JSON.stringify(method)} is not a plugin call`);
     }

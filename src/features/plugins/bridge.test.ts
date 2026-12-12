@@ -201,3 +201,22 @@ describe("the drawing program of a plugin", () => {
     expect(readFileSync(file, "utf8")).toBe(source);
   });
 });
+
+describe("what a plugin shows in the 3D view", () => {
+  it("is shown only after the core allowed it", async () => {
+    const path = { device: "robot0", name: "Layer 1", points: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }] };
+    const h: Host = { ...host("en", async () => path), showPath: vi.fn(), showDryRun: vi.fn() };
+    await answer({ dx: DX, id: 1, method: "view.show", params: path }, h);
+    expect(h.showPath).toHaveBeenCalledWith(path);
+    const report = { verdict: "completed", devices: [] };
+    h.core = vi.fn(async () => report);
+    await answer({ dx: DX, id: 2, method: "programs.dryRun", params: { source: "G28" } }, h);
+    expect(h.showDryRun).not.toHaveBeenCalled();
+    await answer({ dx: DX, id: 3, method: "programs.dryRun", params: { source: "G28", show: true, name: "Square", device: "robot0" } }, h);
+    expect(h.showDryRun).toHaveBeenCalledWith(report, "Square", "robot0");
+    const refused: Host = { ...host("en", async () => Promise.reject({ code: "permissionDenied", message: "no" })), showPath: vi.fn() };
+    const reply = await answer({ dx: DX, id: 4, method: "view.show", params: path }, refused);
+    expect("error" in reply && reply.error.code).toBe("permissionDenied");
+    expect(refused.showPath).not.toHaveBeenCalled();
+  });
+});

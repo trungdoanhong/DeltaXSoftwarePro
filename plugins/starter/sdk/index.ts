@@ -29,6 +29,34 @@ export interface Workspace {
   zMax: number;
 }
 
+/** What `dryRun` tries: a text or a program of this plugin's. */
+export interface DryRunRequest {
+  source?: string;
+  program?: string;
+  /** The device for lines without a prefix. */
+  device?: string;
+  /** Stop after this much simulated time, s (default 300, at most 3600). */
+  maxSeconds?: number;
+  /** Robots start homed (true), not homed (false), or as the real ones are now (left out). */
+  homed?: boolean;
+  /** Also give each robot's path (`pathPoints` of them, default 300). */
+  path?: boolean;
+  pathPoints?: number;
+  /** Play it in the 3D view ("view.draw"), under this name. */
+  show?: boolean;
+  name?: string;
+}
+
+/** A dry run's report; see the app's GScript reference for all of it. */
+export interface DryRunReport {
+  verdict: "completed" | "failed" | "faulted" | "invalid" | "timeLimit" | "tooSlow";
+  error?: { code: string; message: string; line?: number };
+  simulatedMs: number;
+  collisions?: { device: string; with: string; name?: string; line?: number; at: { x: number; y: number; z: number }; depthMm: number }[];
+  devices: { id: string; name: string; robot?: { travelMm: number; movingMs: number; path?: { tMs?: number; x: number; y: number; z: number; tool?: boolean }[] } }[];
+  [more: string]: unknown;
+}
+
 export interface Point {
   name: string;
   x: number;
@@ -268,6 +296,17 @@ export interface App {
   /** STOP everything, as the app's STOP button. */
   stop(): void;
 
+  // ── try and show (stage 35): nothing moves ──
+  /**
+   * "programs.try": try a program on the robots' simulated twins and get the report (the
+   * verdict, collisions with the table and keep-out boxes, the reach, the time). `source` is a
+   * text; `program` only one this plugin saved. With `show` (also "view.draw") it is played
+   * on the robot in the 3D view.
+   */
+  dryRun(request: DryRunRequest): Promise<DryRunReport>;
+  /** "view.draw": show a path at the tool's tip (robot mm, 2 to 3000 points) on the robot in the 3D view. */
+  showPath(path: { device: string; name?: string; points: { x: number; y: number; z: number; tool?: boolean }[] }): Promise<void>;
+
   // ── data (stage 24) ──
   /** "camera.read": the vision jobs. */
   visionJobs(): Promise<VisionJobInfo[]>;
@@ -409,6 +448,10 @@ export function connect(): App {
     readDrawing: (fileName, text, width, detail) => call("paths.parse", { fileName, text, width, detail }),
     drawingProgram: (request) => call<Drawing>("paths.program", request),
     stop: () => void call("app.stop"),
+    dryRun: (request) => call<DryRunReport>("programs.dryRun", request),
+    showPath: async (path) => {
+      await call("view.show", path);
+    },
     visionJobs: () => call<VisionJobInfo[]>("vision.jobs"),
     picture: (job) => call<Picture>("vision.picture", { job }),
     visionFound: (job) => call<FoundPicture>("vision.found", { job }),

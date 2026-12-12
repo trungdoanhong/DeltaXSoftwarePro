@@ -155,6 +155,7 @@ const access: ProjectAccess = {
   storage,
   files,
   rights: {
+    programSource: async (id) => programs.find((x) => x.id === id)?.source ?? null,
     visionJobs: async () => [{ id: "job1", name: "Camera 1", camera: "camera1", finder: "app" }],
     visionPicture: async (job) => {
       if (job !== "job1") throw Object.assign(new Error(`no vision job ${job}`), { code: "notFound" });

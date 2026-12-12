@@ -177,6 +177,7 @@ pub(crate) trait Dialect: Send + Sync {
 }
 
 mod frame;
+mod keep_out;
 mod tool;
 mod tracking;
 
@@ -1436,14 +1437,29 @@ impl Robot {
             }
             _ => (line, robot),
         };
-        match self.speed_capped(line, robot, safety) {
-            Some(capped) => self.prepare_line(&capped, robot, safety, options),
-            None => self.prepare_line(line, robot, safety, options),
+        // A turning tool swings its tip faster than the flange: the cap holds at the tip.
+        let scale = match (robot, self.base.plan(line)) {
+            (Some(robot), Ok(plan)) if self.arm.is_some() && tool.is_some() => {
+                let moves = plan.entry.is_some_and(|e| e.effect == Some(Fx::Move))
+                    && has_axis_word(&plan.parsed);
+                if moves {
+                    let travel = self.travel(&plan.parsed, robot);
+                    self.tip_speed_scale(&plan.parsed, &travel, tool, safety)
+                } else {
+                    1.0
+                }
+            }
+            _ => 1.0,
+        };
+        let tip = if self.arm.is_some() { tool } else { None };
+        match self.speed_capped(line, robot, safety, scale) {
+            Some(capped) => self.prepare_line(&capped, robot, safety, options, tip),
+            None => self.prepare_line(line, robot, safety, options, tip),
         }
     }
 
-    /// The move line rewritten to respect the speed cap, or `None` when it already does (or
-    /// is no move). A faster `F` word is lowered to the cap. A move without one always gets
+    /// The move line rewritten to respect the speed cap (times `scale`, which keeps a turning
+    /// tool's tip to it), or `None` when it already does (or is no move). A faster `F` word is lowered to the cap. A move without one always gets
     /// an explicit `F`: the speed the app knows when it is within the cap, else the cap, so
     /// the limit never rests on the app's idea of the robot's speed. The comment of the line
     /// is dropped.
@@ -1452,8 +1468,9 @@ impl Robot {
         line: &str,
         robot: Option<&RobotState>,
         safety: &SafetySettings,
+        scale: f64,
     ) -> Option<String> {
-        let cap = safety.speed_cap()?;
+        let cap = safety.speed_cap()? * scale;
         let plan = self.base.plan(line).ok()?;
         let entry = plan.entry?;
         if !matches!(entry.effect, Some(Fx::Move | Fx::Arc)) || !has_axis_word(&plan.parsed) {
@@ -1505,6 +1522,7 @@ impl Robot {
         robot: Option<&RobotState>,
         safety: &SafetySettings,
         options: &DeviceOptions,
+        tool: Option<[f64; 3]>,
     ) -> Result<Outgoing> {
         let plan = self.base.plan(line)?;
         let fresh;
@@ -1546,6 +1564,7 @@ impl Robot {
                 let travel = self.travel(&plan.parsed, robot);
                 self.check_travel(&travel, options)?;
                 self.check_arm(&travel, robot, true)?;
+                self.check_keep_out(&plan.parsed, &travel, tool, false, options)?;
                 let seconds = self.move_seconds(entry, &plan.parsed, robot, &travel);
                 let timeout = self.base.motion_timeout(safety, seconds);
                 Ok(self.base.outgoing(&plan, safety, None, Some(timeout)))
@@ -1556,6 +1575,7 @@ impl Robot {
                 let travel = self.travel(&plan.parsed, robot);
                 self.check_travel(&travel, options)?;
                 self.check_arm(&travel, robot, false)?;
+                self.check_keep_out(&plan.parsed, &travel, tool, true, options)?;
                 Ok(self.base.outgoing(&plan, safety, None, None))
             }
             Some(Fx::Joint) => {

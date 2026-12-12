@@ -17,6 +17,8 @@ export type PluginPermission =
   | "project.read"
   | "points.write"
   | "programs.write"
+  | "programs.try"
+  | "view.draw"
   | "camera.read"
   | "journal.read"
   | "devices.read"
@@ -33,6 +35,8 @@ export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = [
   "project.read",
   "points.write",
   "programs.write",
+  "programs.try",
+  "view.draw",
   "camera.read",
   "journal.read",
   "devices.read",

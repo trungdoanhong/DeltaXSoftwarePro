@@ -5,8 +5,8 @@ mod common;
 
 use common::{jog, move_to, End, Rig, HEALTHY_DRIVES};
 use deltax_contract::{
-    Axis, CommandOrigin, DeviceAction, ErrorCode, FirmwareJog, HomeState, LineClass, ProgramId,
-    WorkFrame,
+    Axis, CommandOrigin, DeviceAction, ErrorCode, FirmwareJog, HomeState, KeepOut, LineClass,
+    ProgramId, WorkFrame,
 };
 use Axis::{V, W, X, Y, Z};
 
@@ -663,4 +663,131 @@ fn a_delta_has_no_work_frames_but_still_answers() {
         ErrorCode::Unsupported
     );
     assert!(rig.admit("Position").is_ok());
+}
+
+fn keep_out(name: &str, x: [f64; 2], y: [f64; 2], top_z: f64) -> KeepOut {
+    KeepOut {
+        name: name.into(),
+        x_min: x[0],
+        x_max: x[1],
+        y_min: y[0],
+        y_max: y[1],
+        top_z,
+    }
+}
+
+#[test]
+fn a_move_into_the_table_or_a_keep_out_box_is_refused_before_it_is_sent() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    rig.options.table_z = Some(300.0);
+    rig.options.keep_out = vec![keep_out("Feeder", [-50.0, 50.0], [600.0, 700.0], 400.0)];
+    let refused = |rig: &mut Rig, line: &str| {
+        let sent = rig.sent.len();
+        let error = rig.admit(line).unwrap_err();
+        assert_eq!(error.code, ErrorCode::OutOfWorkspace, "{line}: {error:?}");
+        assert_eq!(rig.sent.len(), sent, "{line} was sent");
+        error.message
+    };
+    // Down to the table, and a pen's millimetre into it, but not further.
+    assert_eq!(rig.run("G01 Z299.5"), ["G01 Z299.5"]);
+    assert!(refused(&mut rig, "G01 Z298").contains("below the table"));
+    // Across into a box below its top; over it is fine, down into it is not.
+    rig.run("G01 Z350");
+    assert!(refused(&mut rig, "G01 Y650").contains("\"Feeder\""));
+    rig.run("G01 Z450");
+    rig.run("G01 Y650");
+    rig.run("G01 Z410");
+    refused(&mut rig, "G01 Z390");
+    // A box drawn where the tool already is: it may leave, or rise, but not go deeper.
+    // Straight from above it down past its corner would cut it.
+    refused(&mut rig, "G01 Y740 Z350");
+    rig.run("G01 Y740");
+    rig.run("G01 Z350");
+    rig.options.keep_out = vec![keep_out("Fence", [-50.0, 50.0], [700.0, 800.0], 400.0)];
+    assert_eq!(rig.run("G01 Z360"), ["G01 Z360"]);
+    refused(&mut rig, "G01 Z340");
+    rig.run("G01 Y850");
+    // An arc is checked along its way, not only at its ends: a full circle round (50, 850)
+    // passes (100, 850).
+    rig.options.keep_out = vec![keep_out("Post", [95.0, 105.0], [840.0, 860.0], 400.0)];
+    rig.run("G01 X0 Y850 Z360");
+    assert!(refused(&mut rig, "G02 X0 Y850 I50 J0").contains("\"Post\""));
+    // A relative step is checked where it ends up.
+    rig.options.keep_out.clear();
+    rig.run("G91");
+    refused(&mut rig, "G01 Z-70");
+    rig.run("G90");
+    // With a tool, the tip is what must keep out: the flange stays 100 mm above it.
+    rig.options.tool_length = Some(100.0);
+    rig.run("G04 P1");
+    let tip = rig.robot().position.unwrap();
+    assert_eq!(tip.z, 260.0);
+    // The tip starts below the table now, so it may only come up.
+    refused(&mut rig, "G01 Z250");
+    assert_eq!(rig.run("G01 Z310"), ["G01 X0 Y850 Z410 W180 U0 V0"]);
+    refused(&mut rig, "G01 Z298");
+    // Without a table and boxes nothing is refused.
+    rig.options.table_z = None;
+    assert_eq!(rig.run("G01 Z200"), ["G01 X0 Y850 Z300 W180 U0 V0"]);
+}
+
+#[test]
+fn the_speed_cap_holds_at_a_turning_tools_tip() {
+    use deltax_protocol::arm::rotation;
+    let mut rig = homed();
+    rig.options.tool_offset = Some([50.0, 0.0]);
+    rig.run("G04 P1");
+    rig.safety.limit_speed = true;
+    rig.safety.speed_limit = 50.0;
+    let tip = rig.robot().position.unwrap();
+    let turn0 = [tip.w.unwrap(), tip.u.unwrap(), tip.v.unwrap()];
+    let turn1 = [turn0[0], turn0[1], turn0[2] + 90.0];
+    let tool = [50.0, 0.0, 0.0];
+    let reach = |turn: [f64; 3]| {
+        let r = rotation(turn);
+        [0, 1, 2].map(|i| r[i][0] * tool[0] + r[i][1] * tool[1] + r[i][2] * tool[2])
+    };
+    let (r0, r1) = (reach(turn0), reach(turn1));
+    // The flange goes 10 mm along X while the tool swings its tip a quarter turn round it.
+    let flange0 = [tip.x - r0[0], tip.y - r0[1], tip.z - r0[2]];
+    let tip1 = [0, 1, 2].map(|i| flange0[i] + if i == 0 { 10.0 } else { 0.0 } + r1[i]);
+    let line = format!(
+        "G01 X{:.3} Y{:.3} Z{:.3} W{} U{} V{} F50",
+        tip1[0], tip1[1], tip1[2], turn1[0], turn1[1], turn1[2]
+    );
+    let sent = rig.run(&line);
+    let feed: f64 = sent[0]
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix('F'))
+        .unwrap()
+        .parse()
+        .unwrap();
+    // The tip's swing is about 80 mm against the flange's 10.
+    assert!((5.0..8.0).contains(&feed), "{sent:?}");
+    // Moving without a turn, tip and flange go alike and the cap stays.
+    let line = format!("G01 X{:.3} F50", tip1[0] + 10.0);
+    assert!(rig.run(&line)[0].ends_with("F50"), "{line}");
+}
+
+#[test]
+fn a_delta_keeps_out_of_its_table_and_boxes_too() {
+    let mut rig = Rig::homed_robot("delta-x-3", "0,0,-750,0");
+    rig.run("G01 Z-350");
+    rig.options.table_z = Some(-420.0);
+    rig.options.keep_out = vec![keep_out("Camera", [40.0, 80.0], [-20.0, 20.0], -360.0)];
+    assert_eq!(rig.run("G01 Z-420.5"), ["G01 Z-420.5"]);
+    assert_eq!(
+        rig.admit("G01 Z-422").unwrap_err().code,
+        ErrorCode::OutOfWorkspace
+    );
+    rig.run("G01 Z-370");
+    assert_eq!(
+        rig.admit("G01 X100").unwrap_err().code,
+        ErrorCode::OutOfWorkspace
+    );
+    rig.run("G01 Z-350");
+    assert_eq!(rig.run("G01 X100"), ["G01 X100"]);
 }

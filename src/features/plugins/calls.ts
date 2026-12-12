@@ -22,6 +22,9 @@ export const CORE_CALLS: Record<string, PluginPermission | null> = {
   "programs.save": "programs.write",
   "storage.get": null,
   "storage.set": null,
+  // Try and show (stage 35): nothing moves.
+  "programs.dryRun": "programs.try",
+  "view.show": "view.draw",
   // Data (stage 24): reads and keeps data, moves nothing.
   "vision.jobs": "camera.read",
   "vision.picture": "camera.read",
@@ -186,6 +189,32 @@ export interface RightsAccess {
   stopProgram(id: string, program: string): Promise<unknown>;
   /** Other plugins' namespaces: their taught points are theirs. */
   namespaces(): { id: string; namespace: string }[];
+  /** A dry run, as `api.dryRun` takes it. */
+  dryRun(request: Record<string, unknown>): Promise<unknown>;
+  /** The text of program `id`, or null when there is none. */
+  programSource(id: string): Promise<string | null>;
+}
+
+/** The most points of a path a plugin shows in the 3D view (`MAX_SHOWN_POINTS` in the core). */
+export const MAX_SHOWN_POINTS = 3000;
+
+/** `view.show`: the path checked, given back for the window to draw. */
+async function shownPath(p: Record<string, unknown>, project: ProjectAccess): Promise<unknown> {
+  const device = typeof p.device === "string" ? p.device : "";
+  if (!(await project.view()).robots.some((r) => r.id === device)) refuse("notFound", `robot ${device}`);
+  const points = Array.isArray(p.points) ? p.points : [];
+  if (points.length < 2 || points.length > MAX_SHOWN_POINTS) refuse("invalidArgument", `a path has 2 to ${MAX_SHOWN_POINTS} points`);
+  const out = points.map((q) => {
+    const r = (q ?? {}) as Record<string, unknown>;
+    const [x, y, z] = [r.x, r.y, r.z];
+    if (![x, y, z].every((v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e6)) {
+      refuse("invalidArgument", "a path's points need finite x, y and z");
+    }
+    return typeof r.tool === "boolean" ? { x, y, z, tool: r.tool } : { x, y, z };
+  });
+  const name = typeof p.name === "string" ? p.name : "";
+  if ([...name].length > 60) refuse("invalidArgument", "a path's name has at most 60 characters");
+  return { device, name, points: out };
 }
 
 /** The project as a plugin's calls reach it. */
@@ -326,6 +355,22 @@ async function fetchCall(manifest: PluginManifest, url: string, p: Record<string
 async function rightsCall(manifest: PluginManifest, method: string, p: Record<string, unknown>, project: ProjectAccess): Promise<unknown> {
   const id = manifest.id;
   switch (method) {
+    case "programs.dryRun": {
+      if (p.show && !manifest.permissions.includes("view.draw")) {
+        refuse("permissionDenied", `plugin ${manifest.id} was not given "view.draw", which ${method} needs`);
+      }
+      if (typeof p.program === "string") {
+        const source = await played(project, "programSource")(p.program);
+        if (source == null) refuse("notFound", `program ${p.program}`);
+        if (!madeBy(source, manifest.id)) refuse("permissionDenied", `plugin ${manifest.id} tries only the programs it made, or a text`);
+      }
+      const request: Record<string, unknown> = {};
+      for (const key of ["program", "source", "device", "maxSeconds", "homed", "pathPoints"]) if (p[key] != null) request[key] = p[key];
+      request.path = Boolean(p.path || p.show);
+      return played(project, "dryRun")(request);
+    }
+    case "view.show":
+      return shownPath(p, project);
     case "vision.jobs":
       return played(project, "visionJobs")();
     case "vision.picture":

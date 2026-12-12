@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PluginManifest } from "../../api/pluginTypes";
-import { networkOrigin, plainPath, pluginCoreCall, urlAllowed, type ProjectAccess } from "./calls";
+import { networkOrigin, plainPath, pluginCoreCall, programMark, urlAllowed, type ProjectAccess } from "./calls";
 
 const manifest = (permissions: PluginManifest["permissions"], network?: string[]): PluginManifest => ({
   id: "com.tests.one",
@@ -89,5 +89,43 @@ describe("the calls of more rights, as the core checks them", () => {
     expect(await refused(pluginCoreCall(m, "control.act", home, access))).toBe("controlDisabled");
     access.rights!.controlAllowed = () => true;
     expect(await pluginCoreCall(m, "control.act", home, access)).toEqual({ ok: true });
+  });
+});
+
+describe("trying and showing, as the core checks them", () => {
+  const tryProject = (): ProjectAccess => {
+    const p = project();
+    p.view = async () => ({ name: "p", robots: [{ id: "robot0" } as never], points: [] });
+    p.rights = {
+      ...p.rights,
+      dryRun: async (request) => ({ verdict: "completed", request }),
+      programSource: async (id) => (id === "mine" ? `${programMark("com.tests.one")}\nG28` : id === "theirs" ? "G28" : null),
+    };
+    return p;
+  };
+
+  it("tries a text or its own program, and shows only with view.draw", async () => {
+    const p = tryProject();
+    const one = manifest(["programs.try"]);
+    const report = (await pluginCoreCall(one, "programs.dryRun", { source: "G28", homed: true }, p)) as { request: Record<string, unknown> };
+    expect(report.request).toEqual({ source: "G28", homed: true, path: false });
+    expect(await refused(pluginCoreCall(one, "programs.dryRun", { program: "mine" }, p))).toBe("answered");
+    expect(await refused(pluginCoreCall(one, "programs.dryRun", { program: "theirs" }, p))).toBe("permissionDenied");
+    expect(await refused(pluginCoreCall(one, "programs.dryRun", { source: "G28", show: true }, p))).toBe("permissionDenied");
+    const both = manifest(["programs.try", "view.draw"]);
+    const shown = (await pluginCoreCall(both, "programs.dryRun", { source: "G28", show: true }, p)) as { request: Record<string, unknown> };
+    expect(shown.request.path).toBe(true);
+    expect(await refused(pluginCoreCall(manifest(["view.draw"]), "programs.dryRun", { source: "G28" }, p))).toBe("permissionDenied");
+  });
+
+  it("gives a planned path back checked", async () => {
+    const p = tryProject();
+    const draw = manifest(["view.draw"]);
+    const points = [{ x: 0, y: 0, z: -350 }, { x: 50, y: 0, z: -350, tool: true }];
+    expect(await pluginCoreCall(draw, "view.show", { device: "robot0", name: "Layer 1", points }, p)).toEqual({ device: "robot0", name: "Layer 1", points });
+    expect(await refused(pluginCoreCall(draw, "view.show", { device: "nobody", points }, p))).toBe("notFound");
+    expect(await refused(pluginCoreCall(draw, "view.show", { device: "robot0", points: points.slice(1) }, p))).toBe("invalidArgument");
+    expect(await refused(pluginCoreCall(draw, "view.show", { device: "robot0", points: [{ x: 0, y: 0 }, points[1]] }, p))).toBe("invalidArgument");
+    expect(await refused(pluginCoreCall(manifest(["programs.try"]), "view.show", { device: "robot0", points }, p))).toBe("permissionDenied");
   });
 });

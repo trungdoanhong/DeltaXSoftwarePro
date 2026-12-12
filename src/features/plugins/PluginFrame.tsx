@@ -8,12 +8,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
-import type { PluginFrameSource, PluginInfo } from "../../api/types";
+import type { DeviceId, DryRunReport, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
 import { PLUGIN_SDK } from "../../api/pluginTypes";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
+import { plannedReport } from "../dryview/model";
+import { dryView } from "../dryview/store";
+import { robot3dUi } from "../robot3d/robot3dStore";
 import { stopEverything } from "../stop/stop";
 import { DX, PAGE_COLORS, answer, parseRequest, type Host, type PluginContext } from "./bridge";
 
@@ -56,6 +59,14 @@ function useProjectKey(): string {
   });
 }
 
+/** A plugin's dry run or planned path played on the robot in the Workspace panel's 3D view. */
+function showIn3d(report: DryRunReport, name: string, device: DeviceId) {
+  dryView.show({ report, program: "" as ProgramId, programName: name, device });
+  ui.setActiveDevice(device);
+  robot3dUi.setShow(true);
+  openPanel("workspace");
+}
+
 export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
   const t = useT();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -94,6 +105,16 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
     pickOpen: async (extensions) => (await api.pickFiles({ title: plugin.manifest.name.en, extensions })).at(0) ?? null,
     pickSave: (name, extension) => api.pickSaveFile({ title: plugin.manifest.name.en, defaultName: name, extension }),
     pickFolder: () => api.pickFolder(plugin.manifest.name.en),
+    showDryRun: (report, name, device) => {
+      const robot = device ?? report.devices.find((d) => d.robot?.path?.length)?.id ?? null;
+      if (robot) showIn3d(report, `${plugin.manifest.name.en}: ${name}`, robot);
+    },
+    showPath: (path) => {
+      const info = useApp.getState().devices[path.device];
+      const label = path.name || plugin.manifest.name.en;
+      const report = plannedReport(path.device, info?.config.name ?? path.device, info?.config.profile ?? "", path.points);
+      showIn3d(report, `${plugin.manifest.name.en}: ${label}`, path.device);
+    },
   };
 
   useEffect(() => {
