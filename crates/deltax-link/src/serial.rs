@@ -116,6 +116,21 @@ struct SerialSink {
 #[async_trait]
 impl LineSink for SerialSink {
     async fn send_line(&self, line: &str) -> Result<()> {
+        self.write(encode_line(line)).await
+    }
+
+    async fn send_bytes(&self, bytes: &[u8]) -> Result<()> {
+        self.write(bytes.to_vec()).await
+    }
+
+    async fn close(&self) {
+        self.close_port().await
+    }
+}
+
+impl SerialSink {
+    /// Queue `data` for the writer thread and wait until it is written.
+    async fn write(&self, data: Vec<u8>) -> Result<()> {
         let queue = self
             .shared
             .queue
@@ -124,10 +139,7 @@ impl LineSink for SerialSink {
             .ok_or_else(|| self.shared.closed())?;
         let (reply, outcome) = oneshot::channel();
         queue
-            .send(Write {
-                data: encode_line(line),
-                reply,
-            })
+            .send(Write { data, reply })
             .await
             .map_err(|_| self.shared.closed())?;
         // Not holding a sender while waiting lets the writer thread end when the link closes.
@@ -135,7 +147,7 @@ impl LineSink for SerialSink {
         outcome.await.map_err(|_| self.shared.closed())?
     }
 
-    async fn close(&self) {
+    async fn close_port(&self) {
         self.shared.stop.store(true, Ordering::Release);
         self.shared.queue.lock().take();
         let mut released = self.released.clone();

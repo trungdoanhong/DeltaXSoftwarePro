@@ -30,6 +30,12 @@ pub enum LinkEvent {
 pub trait LineSink: Send + Sync {
     /// Write one line. The link appends `\n` (a protocol that needs CRLF ends the line with `\r`).
     async fn send_line(&self, line: &str) -> Result<()>;
+    /// Write bytes as they are, with no terminator (a binary block that follows a line).
+    /// A link that cannot carry binary data refuses.
+    async fn send_bytes(&self, bytes: &[u8]) -> Result<()> {
+        let _ = bytes;
+        Err(Error::unsupported("this link cannot carry binary data"))
+    }
     /// Close the link. Idempotent. The receiver then yields `Closed { reason: None }`.
     async fn close(&self);
 }
@@ -80,6 +86,9 @@ pub trait LinkOpener: Send + Sync {
 pub struct MemoryPeer {
     /// Lines the host wrote, without terminator.
     pub from_host: mpsc::UnboundedReceiver<String>,
+    /// Binary blocks the host wrote with [`LineSink::send_bytes`], in order. A block always
+    /// follows the line that announced it on `from_host`.
+    pub from_host_bytes: mpsc::UnboundedReceiver<Vec<u8>>,
     to_host: mpsc::Sender<LinkEvent>,
     closed: Arc<AtomicBool>,
 }
@@ -119,6 +128,7 @@ impl MemoryPeer {
 
 struct MemorySink {
     to_peer: mpsc::UnboundedSender<String>,
+    bytes_to_peer: mpsc::UnboundedSender<Vec<u8>>,
     to_host: mpsc::Sender<LinkEvent>,
     closed: Arc<AtomicBool>,
 }
@@ -134,6 +144,15 @@ impl LineSink for MemorySink {
             .map_err(|_| Error::new(ErrorCode::Disconnected, "peer is gone"))
     }
 
+    async fn send_bytes(&self, bytes: &[u8]) -> Result<()> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(Error::new(ErrorCode::Disconnected, "link is closed"));
+        }
+        self.bytes_to_peer
+            .send(bytes.to_vec())
+            .map_err(|_| Error::new(ErrorCode::Disconnected, "peer is gone"))
+    }
+
     async fn close(&self) {
         if !self.closed.swap(true, Ordering::SeqCst) {
             let _ = self.to_host.send(LinkEvent::Closed { reason: None }).await;
@@ -145,10 +164,12 @@ impl LineSink for MemorySink {
 /// When the host closes, `MemoryPeer::from_host` ends once the `OpenLink` is dropped.
 pub fn memory_link(description: impl Into<String>) -> (OpenLink, MemoryPeer) {
     let (to_peer, from_host) = mpsc::unbounded_channel();
+    let (bytes_to_peer, from_host_bytes) = mpsc::unbounded_channel();
     let (to_host, rx) = mpsc::channel(1024);
     let closed = Arc::new(AtomicBool::new(false));
     let sink = MemorySink {
         to_peer,
+        bytes_to_peer,
         to_host: to_host.clone(),
         closed: closed.clone(),
     };
@@ -161,6 +182,7 @@ pub fn memory_link(description: impl Into<String>) -> (OpenLink, MemoryPeer) {
         },
         MemoryPeer {
             from_host,
+            from_host_bytes,
             to_host,
             closed,
         },
@@ -278,6 +300,8 @@ mod tests {
         let (mut link, mut peer) = memory_link("test");
         link.tx.send_line("IsDelta").await.unwrap();
         assert_eq!(peer.from_host.recv().await.as_deref(), Some("IsDelta"));
+        link.tx.send_bytes(&[0, 0xFF, 10]).await.unwrap();
+        assert_eq!(peer.from_host_bytes.recv().await, Some(vec![0, 0xFF, 10]));
         assert!(peer.send("YesDelta").await);
         match link.rx.recv().await {
             Some(LinkEvent::Line { text, .. }) => assert_eq!(text, "YesDelta"),

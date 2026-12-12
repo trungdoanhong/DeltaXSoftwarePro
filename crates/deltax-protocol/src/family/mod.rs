@@ -261,6 +261,7 @@ impl<E: Effect, N: Effect> Base<E, N> {
             completion,
             timeout_ms,
             class: class.unwrap_or(table_class),
+            payload: None,
         }
     }
 
@@ -309,6 +310,7 @@ impl<E: Effect, N: Effect> Base<E, N> {
                     completion: entry.completion,
                     timeout_ms: query.timeout_ms,
                     class: CommandClass::Query,
+                    payload: None,
                 })
             })
             .collect()
@@ -330,6 +332,7 @@ impl<E: Effect, N: Effect> Base<E, N> {
                     completion,
                     timeout_ms: self.timeouts.stop_ms,
                     class,
+                    payload: None,
                 })
             })
             .collect()

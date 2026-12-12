@@ -38,6 +38,7 @@ fn outgoing(line: String, class: CommandClass, timeout_ms: u64) -> Outgoing {
         completion: Completion::Ack,
         timeout_ms,
         class,
+        payload: None,
     }
 }
 

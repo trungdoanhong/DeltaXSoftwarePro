@@ -87,6 +87,7 @@ impl Protocol for Generic {
             timeout_ms: ctx.safety.command_timeout_ms,
             // Nothing is known about the line, so it is treated as one that changes state.
             class: CommandClass::Change,
+            payload: None,
         })
     }
 

@@ -68,6 +68,8 @@ enum Step {
     Send {
         id: CommandId,
         line: String,
+        /// Bytes written right after the line (see `Outgoing::payload`).
+        payload: Option<Vec<u8>>,
         immediate: bool,
     },
     Wait(Option<Instant>),
@@ -95,6 +97,21 @@ fn lost_reason(reason: Option<Error>) -> Error {
     match reason {
         Some(e) => lost(&e),
         None => Error::new(ErrorCode::Disconnected, "the link was closed"),
+    }
+}
+
+/// Write a command's line and the bytes that follow it, if any.
+async fn write_command(link: &OpenLink, line: &str, payload: Option<&[u8]>) -> Result<()> {
+    write_line(link, line).await?;
+    let Some(bytes) = payload else {
+        return Ok(());
+    };
+    match timeout(WRITE_TIMEOUT, link.tx.send_bytes(bytes)).await {
+        Ok(result) => result,
+        Err(_) => Err(Error::new(
+            ErrorCode::Timeout,
+            format!("writing took longer than {} ms", WRITE_TIMEOUT.as_millis()),
+        )),
     }
 }
 
@@ -419,7 +436,7 @@ impl Session {
         let limit = out.timeout_ms;
         let immediate = is_immediate(&out);
         let optional = out.completion == Completion::Optional;
-        let (deadline, line) = self
+        let (deadline, line, payload) = self
             .locked(|core| {
                 let record = self.shared.history.lock().create(
                     &self.dev.id,
@@ -438,9 +455,13 @@ impl Session {
                     },
                 );
                 // The line as the protocol wrote it out (see `Protocol::on_write`).
-                core.in_flight
-                    .as_ref()
-                    .map(|f| (f.deadline, f.pending.out.line.clone()))
+                core.in_flight.as_ref().map(|f| {
+                    (
+                        f.deadline,
+                        f.pending.out.line.clone(),
+                        f.pending.out.payload.clone(),
+                    )
+                })
             })
             .flatten()
             .ok_or_else(superseded)?;
@@ -455,7 +476,7 @@ impl Session {
             .ok_or_else(superseded)
         };
 
-        if let Err(e) = write_line(link, &line).await {
+        if let Err(e) = write_command(link, &line, payload.as_deref()).await {
             let e = lost(&e);
             finish(CommandState::Failed, Some(e.clone()), None)?;
             return Err(e);
@@ -595,9 +616,10 @@ impl Session {
                 Step::Send {
                     id,
                     line,
+                    payload,
                     immediate,
                 } => {
-                    if let Err(e) = write_line(link, &line).await {
+                    if let Err(e) = write_command(link, &line, payload.as_deref()).await {
                         return End::Lost(lost(&e));
                     }
                     if immediate {
@@ -678,14 +700,20 @@ impl Session {
                     self.shared.begin_flight(&self.dev, core, pending);
                     // The protocol may rewrite the line as it goes out (a tracked move is
                     // planned again for the moment it is written): send what it settled on.
-                    let line = core
+                    let (line, payload) = core
                         .in_flight
                         .as_ref()
-                        .map(|flight| flight.pending.out.line.clone())
+                        .map(|flight| {
+                            (
+                                flight.pending.out.line.clone(),
+                                flight.pending.out.payload.clone(),
+                            )
+                        })
                         .unwrap_or_default();
                     Step::Send {
                         id,
                         line,
+                        payload,
                         immediate,
                     }
                 }

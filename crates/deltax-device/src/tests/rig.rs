@@ -134,6 +134,7 @@ impl TestProtocol {
                 _ => safety.command_timeout_ms,
             },
             class,
+            payload: None,
         }
     }
 
@@ -191,6 +192,7 @@ impl Protocol for TestProtocol {
             completion: Completion::Ack,
             timeout_ms: 100,
             class: CommandClass::Query,
+            payload: None,
         }]
     }
 
@@ -363,6 +365,7 @@ impl Protocol for TestProtocol {
                 completion: Completion::Reply,
                 timeout_ms: 0,
                 class: CommandClass::Query,
+                payload: None,
             },
             self.line("MOVE 1", CommandClass::Motion, safety),
         ]
@@ -384,6 +387,7 @@ impl Protocol for TestProtocol {
                 completion: Completion::Immediate,
                 timeout_ms: 100,
                 class: CommandClass::Change,
+                payload: None,
             })
             .collect()
     }

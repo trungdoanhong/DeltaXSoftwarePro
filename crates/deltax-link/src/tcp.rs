@@ -94,6 +94,21 @@ struct TcpSink {
 #[async_trait]
 impl LineSink for TcpSink {
     async fn send_line(&self, line: &str) -> Result<()> {
+        self.write(encode_line(line)).await
+    }
+
+    async fn send_bytes(&self, bytes: &[u8]) -> Result<()> {
+        self.write(bytes.to_vec()).await
+    }
+
+    async fn close(&self) {
+        self.close_socket().await
+    }
+}
+
+impl TcpSink {
+    /// Queue `data` for the writer task and wait until it is written.
+    async fn write(&self, data: Vec<u8>) -> Result<()> {
         let shared = &self.shared;
         if !shared.is_open() {
             return Err(shared.closed());
@@ -102,16 +117,13 @@ impl LineSink for TcpSink {
         // Both waits end with an error when the writer task stops (link closed or lost).
         shared
             .queue
-            .send(Write {
-                data: encode_line(line),
-                reply,
-            })
+            .send(Write { data, reply })
             .await
             .map_err(|_| shared.closed())?;
         outcome.await.map_err(|_| shared.closed())?
     }
 
-    async fn close(&self) {
+    async fn close_socket(&self) {
         self.shared.leave_open(State::Closing);
         let mut released = self.released.clone();
         let wait = async {

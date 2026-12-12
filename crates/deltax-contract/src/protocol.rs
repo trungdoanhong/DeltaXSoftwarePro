@@ -40,6 +40,10 @@ pub struct Outgoing {
     pub completion: Completion,
     pub timeout_ms: u64,
     pub class: CommandClass,
+    /// Bytes written right after the line, as they are (an arm's joint-buffer block after
+    /// its `EBUF:BLOCK` line). `None` for an ordinary line. Only links that carry binary
+    /// data take them ([`crate::LineSink::send_bytes`]).
+    pub payload: Option<Vec<u8>>,
 }
 
 /// What a line does to the device — decides who may send it in which cell mode.
