@@ -439,14 +439,28 @@ struct Pose {
     joints: Option<[f64; 6]>,
 }
 
-fn pose(sim: &Simulator) -> Option<Pose> {
+/// The simulated robot's pose. `tip`: an arm's tool tip in the flange's frame: the arm
+/// reports its flange, the path and the collisions are of the tip.
+fn pose(sim: &Simulator, tip: Option<[f64; 3]>) -> Option<Pose> {
     let snap = sim.snapshot();
     if snap["kind"] != "robot" {
         return None;
     }
     let p = &snap["position"];
+    let mut at = [p["x"].as_f64()?, p["y"].as_f64()?, p["z"].as_f64()?];
+    if let (Some(tip), Some(w), Some(u), Some(v)) = (
+        tip.filter(|_| snap["joints"].is_array()),
+        p["w"].as_f64(),
+        p["u"].as_f64(),
+        p["v"].as_f64(),
+    ) {
+        let r = deltax_protocol::arm::rotation([w, u, v]);
+        for (i, row) in r.iter().enumerate() {
+            at[i] += row[0] * tip[0] + row[1] * tip[1] + row[2] * tip[2];
+        }
+    }
     Some(Pose {
-        at: [p["x"].as_f64()?, p["y"].as_f64()?, p["z"].as_f64()?],
+        at,
         tool: snap["outputs"]["tool"].as_bool().unwrap_or(false),
         switched_on: snap["robot"]["toolSwitchedOn"].as_u64(),
         outputs_on: snap["robot"]["outputsSwitchedOn"].as_u64(),
@@ -1098,9 +1112,14 @@ async fn play(
         .collect();
     let mut around = obstacles(engine, &robots);
     let mut tracks: HashMap<DeviceId, Track> = HashMap::new();
+    let tips: HashMap<DeviceId, Option<[f64; 3]>> = devices
+        .iter()
+        .map(|(c, _, _)| (c.id.clone(), c.options.tool_tip()))
+        .collect();
+    let tip = |device: &DeviceId| tips.get(device).copied().flatten();
     for (config, simulated, homed) in &devices {
         if let (true, Some(sim)) = (*simulated, links.sim(&config.id)) {
-            if let Some(first) = pose(&sim) {
+            if let Some(first) = pose(&sim, tip(&config.id)) {
                 let things = around.remove(&config.id).unwrap_or_default();
                 tracks.insert(
                     config.id.clone(),
@@ -1189,7 +1208,7 @@ async fn play(
         let worker = engine.list_workers().into_iter().find(|w| w.program == id);
         let line_now = worker.as_ref().and_then(|w| w.line).or(ended_line);
         for (device, track) in tracks.iter_mut() {
-            if let Some(pose) = links.sim(device).as_ref().and_then(pose) {
+            if let Some(pose) = links.sim(device).and_then(|sim| pose(&sim, tip(device))) {
                 track.add(&pose, t, keep_path, line_now);
             }
         }
@@ -1222,7 +1241,7 @@ async fn play(
     let elapsed = start.elapsed();
     // Where the run left each robot.
     for (device, track) in tracks.iter_mut() {
-        if let Some(pose) = links.sim(device).as_ref().and_then(pose) {
+        if let Some(pose) = links.sim(device).and_then(|sim| pose(&sim, tip(device))) {
             track.add(&pose, elapsed, keep_path, ended_line);
         }
     }

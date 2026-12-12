@@ -663,3 +663,60 @@ async fn an_elbot_is_played_with_its_joints_and_meets_a_box_in_the_way() {
     );
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_elbots_dry_run_follows_the_tip_of_its_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::with_links(
+        dir.path().join("data"),
+        dir.path().join("projects"),
+        Arc::new(FastSims(Mutex::new(Vec::new()))),
+    )
+    .await
+    .unwrap();
+    let id = engine
+        .start_demo(Some("elbot".into()), manual())
+        .await
+        .unwrap()
+        .config
+        .id;
+    // A tool 150 mm long, 40 mm off the flange's axis, over a table at Z 320.
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.tool_length = Some(150.0);
+    config.options.tool_offset = Some([40.0, 0.0]);
+    config.options.table_z = Some(320.0);
+    engine.update_device(config, manual()).unwrap();
+    // The tip down to Z 300 (the flange stays at 450, above the table), then turned about
+    // its own axis where it stands.
+    let report = engine
+        .dry_run(DryRunRequest {
+            homed: Some(true),
+            path: true,
+            ..text("G01 X40 Y600 Z400 W180 U0 V0 F300\nG01 Z300\nG01 Z400\nG01 V90\n")
+        })
+        .await
+        .unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    let table = report
+        .collisions
+        .iter()
+        .find(|c| c.with == DryRunObstacle::Table)
+        .unwrap_or_else(|| panic!("the tip goes into the table: {report:?}"));
+    assert_eq!(table.line, Some(2), "{table:?}");
+    assert!((table.depth_mm - 20.0).abs() < 1.0, "{table:?}");
+    // The path is the tip's: it ends where the program put the tip.
+    let path = &robot(&report).path;
+    let last = path.last().unwrap();
+    assert!(
+        (last.x - 40.0).abs() < 0.5 && (last.y - 600.0).abs() < 0.5 && (last.z - 400.0).abs() < 0.5,
+        "{last:?}"
+    );
+    // Turning, the arm runs its flange straight: the tip leaves its place on the way.
+    let away = path
+        .iter()
+        .filter(|p| p.line == Some(4))
+        .map(|p| (p.x - 40.0).hypot(p.y - 600.0))
+        .fold(0.0, f64::max);
+    assert!(away > 5.0, "{path:?}");
+    engine.shutdown().await;
+}

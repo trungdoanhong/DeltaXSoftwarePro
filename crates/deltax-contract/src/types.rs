@@ -746,6 +746,16 @@ pub struct KeepOut {
 impl DeviceOptions {
     /// Refuse a table height or keep-out boxes that cannot be: not numbers, a box without
     /// size or name, too many.
+    /// A six-joint arm's tool tip in the flange's frame (X Y across, Z along the tool, mm), or
+    /// `None` when no tool is set (the tip is the flange).
+    pub fn tool_tip(&self) -> Option<[f64; 3]> {
+        let length = self.tool_length.filter(|v| v.is_finite());
+        let offset = self.tool_offset.filter(|o| o.iter().all(|v| v.is_finite()));
+        let [x, y] = offset.unwrap_or([0.0, 0.0]);
+        let tip = [x, y, length.unwrap_or(0.0)];
+        tip.iter().any(|v| v.abs() > 1e-9).then_some(tip)
+    }
+
     pub fn check_cell(&self) -> crate::Result<()> {
         if self.sim_place.is_some_and(|p| !p.is_valid()) {
             return Err(Error::invalid(

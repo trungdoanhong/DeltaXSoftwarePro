@@ -15,16 +15,7 @@ use super::{Fx, AXES};
 
 /// Where the tip lies in the flange's frame, or `None` for a tool that is not set.
 pub(super) fn tool_of(options: &DeviceOptions) -> Option<[f64; 3]> {
-    let length = options.tool_length.filter(|v| v.is_finite());
-    let offset = options
-        .tool_offset
-        .filter(|o| o.iter().all(|v| v.is_finite()));
-    if length.is_none() && offset.is_none() {
-        return None;
-    }
-    let [x, y] = offset.unwrap_or([0.0, 0.0]);
-    let tool = [x, y, length.unwrap_or(0.0)];
-    (tool.iter().any(|v| v.abs() > 1e-9)).then_some(tool)
+    options.tool_tip()
 }
 
 fn round3(v: f64) -> f64 {
