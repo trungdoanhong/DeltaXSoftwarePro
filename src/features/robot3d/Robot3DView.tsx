@@ -16,7 +16,7 @@ import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer
 import { formatPlain } from "../../components/format";
 import { Glide } from "./glide";
 import { useT } from "../../i18n";
-import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent } from "./cellScene";
+import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, buildTrail, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent } from "./cellScene";
 import { buildCabinet, buildCameraBody, buildConveyor, dropOf, Riders, roomOf, SIZES } from "./cellEquipment";
 import { usePracticeModels } from "./practiceModels";
 import { DragController, type DragTarget } from "./drag";
@@ -105,10 +105,11 @@ export default function Robot3DView(props: Robot3DProps) {
     const world = new THREE.Group();
     const run = new THREE.Group();
     const hits = new THREE.Group();
+    const trail = new THREE.Group();
     const equipment = new THREE.Group();
     equipment.name = "equipment";
     const riders = new Riders(0, (list, o) => latest.current.props.cell?.colours?.[`${list.job ?? ""}:${o.kind}`] ?? "#8a8f99");
-    world.add(run, hits, equipment, riders.group);
+    world.add(run, hits, trail, equipment, riders.group);
     scene.add(helpers, tool, world);
 
     // Dragging a taught point or a box: the mark moves here; the panel saves where it ends.
@@ -165,6 +166,7 @@ export default function Robot3DView(props: Robot3DProps) {
       cell: null,
       run,
       hits,
+      trail,
       drag,
       pointTargets: [],
       boxTargets: [],
@@ -414,6 +416,7 @@ export default function Robot3DView(props: Robot3DProps) {
       if (s.cell) disposeCell(s.cell);
       disposeCell(run);
       disposeCell(hits);
+      disposeCell(trail);
       environment.dispose();
       pmrem.dispose();
       room.dispose?.();
@@ -636,6 +639,16 @@ export default function Robot3DView(props: Robot3DProps) {
     if (path && path.length > 1) s.run.add(buildPath(path, cellColours(el)));
     s.wake();
   }, [path, theme, status]);
+  // ── the trail the tool's tip left while the robot moved ──
+  const trailVersion = props.trail?.version ?? -1;
+  useEffect(() => {
+    const s = stage.current;
+    if (!s) return;
+    disposeCell(s.trail);
+    const points = latest.current.props.trail?.points;
+    if (points && points.length > 1) s.trail.add(buildTrail(points));
+    s.wake();
+  }, [trailVersion, status]);
   const hits = playback?.hits ?? null;
   useEffect(() => {
     const s = stage.current;

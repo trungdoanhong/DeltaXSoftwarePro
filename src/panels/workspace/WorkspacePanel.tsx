@@ -21,6 +21,8 @@ import {
   IconRoute,
   IconSquarePlus,
   IconTextPlus,
+  IconEraser,
+  IconScribble,
   IconX,
 } from "@tabler/icons-react";
 import {
@@ -50,6 +52,8 @@ import type { Cell3D, OtherRobot } from "../../features/robot3d/Robot3DView";
 import { PathLayer, PathNote, usePathView, type PathView } from "../../features/paths/PathLayer";
 import { modelUrl } from "../../features/robot3d/models";
 import { robot3dUi, useRobot3dStore } from "../../features/robot3d/robot3dStore";
+import { armToolSet } from "../../features/robot3d/toolLength";
+import { trailUi, useTcpTrail } from "../../features/robot3d/trailStore";
 import { pathsUi, usePathsUi } from "../../features/paths/pathsUi";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { useT } from "../../i18n";
@@ -142,6 +146,14 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const pathView = usePathView(showPath && ws != null);
   const has3d = modelUrl(device.config.profile) != null;
   const show3d = useRobot3dStore((s) => s.show) && has3d;
+  // The trail of the tool's tip, from where the robot reports it. On an arm with a tool the
+  // position is the tip's and the arm turns about it: the trail fills in how the tip swings.
+  const options = device.config.options;
+  const armTip =
+    (profile?.joints?.length ?? 0) === 6 && armToolSet(options.toolLength, options.toolOffset)
+      ? ([options.toolOffset?.[0] ?? 0, options.toolOffset?.[1] ?? 0, options.toolLength ?? 0] as [number, number, number])
+      : null;
+  const trail = useTcpTrail(id, robot?.positionTrusted ? pos : null, armTip);
   const showCell = useCellStore((s) => s.show);
   const cellView = useCellMap(id, ws, showCell);
 
@@ -598,6 +610,30 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             {t("robot3d.toggle")}
           </button>
         ) : null}
+        {show3d ? (
+          <button
+            type="button"
+            className={`btn sm wsv-mouse${trail ? " is-on" : ""}`}
+            aria-pressed={trail != null}
+            title={t("workspace.trail.hint")}
+            onClick={() => trailUi.setOn(trail == null)}
+          >
+            <IconScribble size={15} aria-hidden />
+            {t("workspace.trail")}
+          </button>
+        ) : null}
+        {show3d && trail ? (
+          <button
+            type="button"
+            className="btn ghost icon sm"
+            title={t("workspace.trail.clear")}
+            aria-label={t("workspace.trail.clear")}
+            disabled={trail.points.length < 2}
+            onClick={() => trailUi.clear(id)}
+          >
+            <IconEraser size={15} aria-hidden />
+          </button>
+        ) : null}
         {ws && !show3d ? (
           <button
             type="button"
@@ -762,6 +798,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             effector={device.config.options.endEffector ?? null}
             toolLength={device.config.options.toolLength ?? null}
             toolOffset={device.config.options.toolOffset ?? null}
+            trail={trail}
             names={[device.config.id, device.config.name]}
           />
         </Suspense>

@@ -45,6 +45,8 @@ export interface Robot3DProps {
   effector?: string | null;
   /** How long that tool is, flange to tip, mm; null = not set (a usual one is drawn). */
   toolLength?: number | null;
+  /** The trail the tool's tip left while the robot moved (null splits it); `version` grows with it. */
+  trail?: { points: readonly ([number, number, number] | null)[]; version: number } | null;
   /** A six-joint arm: its tool's tip off the flange's axis (X, Y in the flange's frame, mm). */
   toolOffset?: readonly number[] | null;
   /** This robot's id and name: a program claims parts for it by one of them. */

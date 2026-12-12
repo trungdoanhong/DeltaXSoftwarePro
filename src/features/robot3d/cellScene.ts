@@ -411,6 +411,30 @@ export function buildCollisions(collisions: readonly DryRunCollision[], colours:
   return group;
 }
 
+/**
+ * The trail the tool's tip left while the robot moved (null splits it): a warm line, drawn
+ * over the scene so the arm does not hide it.
+ */
+export function buildTrail(points: readonly ([number, number, number] | null)[]): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "trail";
+  group.userData = { cell: "trail" };
+  const pairs: THREE.Vector3[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    if (a && b) pairs.push(new THREE.Vector3(...a), new THREE.Vector3(...b));
+  }
+  if (pairs.length === 0) return group;
+  const geometry = new THREE.BufferGeometry().setFromPoints(pairs);
+  const material = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95, depthTest: false });
+  const line = new THREE.LineSegments(geometry, material);
+  line.renderOrder = 12;
+  line.userData = { cell: "trailLine" };
+  group.add(line);
+  return group;
+}
+
 export function disposeCell(group: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();

@@ -50,6 +50,8 @@ export interface Stage {
   cell: THREE.Group | null;
   run: THREE.Group;
   hits: THREE.Group;
+  /** The trail the tool's tip left while the robot moved. */
+  trail: THREE.Group;
   drag: DragController;
   pointTargets: DragTarget[];
   boxTargets: DragTarget[];
