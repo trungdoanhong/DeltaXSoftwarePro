@@ -63,6 +63,17 @@
         "plugins/pallet"
       ],
       "port": 5195
+    },
+    {
+      "name": "plugin-paint",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=5194",
+        "node",
+        "plugins/starter/scripts/dev.mjs",
+        "plugins/paint"
+      ],
+      "port": 5194
     }
   ]
 }

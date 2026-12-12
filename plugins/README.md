@@ -7,8 +7,8 @@ pictures, the journal, devices, variables, files, the network), control of the c
 while the person at the computer turns on its switch), and a helper program outside the
 frame. **Delta X Art** (`art/`), **Delta X Touch** (`touch/`, [below](#delta-x-touch)),
 **Delta X Print** (`print/`, [below](#delta-x-print)), **Delta X Learn** (`learn/`,
-[below](#delta-x-learn)) and **Delta X Pallet** (`pallet/`, [below](#delta-x-pallet)) are
-made here. Plugins reach users as a file
+[below](#delta-x-learn)), **Delta X Pallet** (`pallet/`, [below](#delta-x-pallet)) and
+**Delta X Paint** (`paint/`, [below](#delta-x-paint)) are made here. Plugins reach users as a file
 or through the plugin store ([The store](#the-store)).
 
 ## The file
@@ -309,6 +309,41 @@ tool let it go, so the stack grows as the twin built it. `crates/deltax-core/tes
 fixtures the plugin's tests write on the simulated Elbot over TCP: an 18-box interlocked
 pallet in a work frame (every release where the box belongs), the real program going on from
 a count of 15, and a lathe fed from a 3-slot tray.
+
+## Delta X Paint
+
+`paint/`: glue and paint with a six-joint arm (the Elbot). Two pages:
+
+- **Glue**: a DXF or SVG drawing (read by the app's own reader, `app.readDrawing`), its
+  width, its centre and turn on a work frame of the jig (or the robot's own coordinates), the
+  part's top, the nozzle's gap, the lift between strokes and the speeds. Each stroke is laid
+  as one path with the gun on (`PATH BEGIN F[#Speed] OUT D0 S50 E0` … `PATH END`): the arm
+  goes round its points without stopping, slowing only where a corner is sharp. Strokes go
+  nearest first (one may be laid backwards); a stroke longer than one joint buffer plays
+  (about 50 s, or 5000 points) is laid in pieces, the gun off and on where they meet, and the
+  page says so.
+- **Paint**: a face of a work frame (taught on the face: its origin a corner, X along a side,
+  the face in its XY plane; it may lean any way), its length and width, the spray's width and
+  overlap (the passes are as many as that needs, evenly spaced, the first and last on the
+  edges), the gun's stand-off, how far each pass goes past the edges, passes along X or Y,
+  coats (every other one across, if asked), the speed and acceleration along a pass. Each pass
+  is one move with the gun on (`G01 … F[#Speed] A1000 OUT D0 S50 E0`), the gun square to the
+  face (`W180 U0 V0` in the frame); the gun goes on before the arm starts and off after it
+  stops, both past the edges, and the page says how far the gun goes before it is at its
+  speed (the run-up) and warns when that is longer than the distance past the edge.
+
+The gun is an output of the arm (D0, the tool output, by default; or one on the tool flange),
+switched by the arm's output watch (stage 35 (d)) with its delays before and after. The
+picture is the drawing or the face seen in its frame: the strokes in order, numbered, the
+moves between them dashed; the face, what each pass covers, the passes and the turns. The
+program is plain GScript: the settings at the top, `#Checked`, the tool by `useTool`, the
+Ready pose, the frame by `useFrame`. *Try* plays it on the robot's simulated twin in the 3D
+view, the trail drawn where the gun was on. `crates/deltax-core/tests/plugin_paint.rs` tries
+two fixtures the plugin's tests write on the simulated Elbot: a 300 × 200 face of a frame
+leaning 30° (seven passes, every sprayed point at the stand-off on its pass, the gun square
+to the face within 1°, on and off past the edges, at its speed over the face) and beads
+along `fixtures/paths/plate.dxf` on a jig frame (every glued point at the nozzle's height on
+the plate).
 
 ## The store
 

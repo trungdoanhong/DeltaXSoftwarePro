@@ -1,0 +1,97 @@
+; Delta X Paint: glue along plate.dxf, 5 stroke(s), 557 mm.
+; For a try on the simulated twin.
+; Check the heights, the speeds and the gun on your machine, then change #Checked = 0 to #Checked = 1.
+#Checked = 0
+
+#Top = 10 ; the part's top, mm
+#Gap = 2 ; the nozzle over it, mm
+#Clear = 30 ; lift between strokes, mm
+#Speed = 20 ; along the bead, mm/s
+#Travel = 150 ; between strokes, mm/s
+
+assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then set #Checked = 1")
+useTool("Gun")
+G07 X0 Y0 Z0 W0 U-90 R0 ; the Ready pose: the tool straight down
+useFrame("Jig")
+
+; Stroke 1: 11 points, 391 mm
+G01 X90 Y60 Z[#Top + #Gap + #Clear] W180 U0 V0 F[#Travel]
+G01 Z[#Top + #Gap]
+PATH BEGIN F[#Speed] OUT D0 S50 E0
+G01 X210 Y60
+G01 X210 Y120
+G01 X209.29 Y125.32
+G01 X207.27 Y130.09
+G01 X204.14 Y134.14
+G01 X200.09 Y137.27
+G01 X195.32 Y139.29
+G01 X190 Y140
+G01 X90 Y140
+G01 X90 Y60
+PATH END
+G01 Z[#Top + #Gap + #Clear] F[#Travel]
+
+; Stroke 2: 21 points, 75 mm
+G01 X132 Y100 Z[#Top + #Gap + #Clear] F[#Travel]
+G01 Z[#Top + #Gap]
+PATH BEGIN F[#Speed] OUT D0 S50 E0
+G01 X131.39 Y103.79
+G01 X129.68 Y107.09
+G01 X127.09 Y109.68
+G01 X123.79 Y111.39
+G01 X120 Y112
+G01 X116.21 Y111.39
+G01 X112.91 Y109.68
+G01 X110.32 Y107.09
+G01 X108.61 Y103.79
+G01 X108 Y100
+G01 X108.61 Y96.21
+G01 X110.32 Y92.91
+G01 X112.91 Y90.32
+G01 X116.21 Y88.61
+G01 X120 Y88
+G01 X123.79 Y88.61
+G01 X127.09 Y90.32
+G01 X129.68 Y92.91
+G01 X131.39 Y96.21
+G01 X132 Y100
+PATH END
+G01 Z[#Top + #Gap + #Clear] F[#Travel]
+
+; Stroke 3: 2 points, 20 mm
+G01 X150 Y84 Z[#Top + #Gap + #Clear] F[#Travel]
+G01 Z[#Top + #Gap]
+PATH BEGIN F[#Speed] OUT D0 S50 E0
+G01 X170 Y84
+PATH END
+G01 Z[#Top + #Gap + #Clear] F[#Travel]
+
+; Stroke 4: 13 points, 50 mm
+G01 X170 Y84 Z[#Top + #Gap + #Clear] F[#Travel]
+G01 Z[#Top + #Gap]
+PATH BEGIN F[#Speed] OUT D0 S50 E0
+G01 X174.25 Y84.57
+G01 X178.08 Y86.18
+G01 X181.31 Y88.69
+G01 X183.82 Y91.92
+G01 X185.43 Y95.75
+G01 X186 Y100
+G01 X185.43 Y104.25
+G01 X183.82 Y108.08
+G01 X181.31 Y111.31
+G01 X178.08 Y113.82
+G01 X174.25 Y115.43
+G01 X170 Y116
+PATH END
+G01 Z[#Top + #Gap + #Clear] F[#Travel]
+
+; Stroke 5: 2 points, 20 mm
+G01 X170 Y116 Z[#Top + #Gap + #Clear] F[#Travel]
+G01 Z[#Top + #Gap]
+PATH BEGIN F[#Speed] OUT D0 S50 E0
+G01 X150 Y116
+PATH END
+G01 Z[#Top + #Gap + #Clear] F[#Travel]
+
+; Done: away from the part.
+useFrame()

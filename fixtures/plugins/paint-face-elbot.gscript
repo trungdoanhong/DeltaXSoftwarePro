@@ -1,0 +1,32 @@
+; Delta X Paint: a face 300 × 200 mm, 7 passes, 1 coat(s).
+; For a try on the simulated twin.
+; Check the heights, the speeds and the gun on your machine, then change #Checked = 0 to #Checked = 1.
+#Checked = 0
+
+#Standoff = 150 ; the gun's distance from the face, mm
+#Clear = 100 ; over the face before and after, mm
+#Speed = 150 ; along a pass, mm/s
+#Travel = 150 ; between passes, mm/s
+; Each pass starts and ends past the edges; the gun is at its speed 17.671 mm after it starts.
+
+assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then set #Checked = 1")
+useTool("Gun")
+G07 X0 Y0 Z0 W0 U-90 R0 ; the Ready pose: the tool straight down
+useFrame("Panel")
+G01 X-40 Y0 Z[#Standoff + #Clear] W180 U0 V0 F[#Travel]
+G01 Z[#Standoff]
+G01 X340 Y0 F[#Speed] A1000 OUT D0 S50 E0 ; pass 1
+G01 X340 Y33.333 F[#Travel]
+G01 X-40 Y33.333 F[#Speed] A1000 OUT D0 S50 E0 ; pass 2
+G01 X-40 Y66.667 F[#Travel]
+G01 X340 Y66.667 F[#Speed] A1000 OUT D0 S50 E0 ; pass 3
+G01 X340 Y100 F[#Travel]
+G01 X-40 Y100 F[#Speed] A1000 OUT D0 S50 E0 ; pass 4
+G01 X-40 Y133.333 F[#Travel]
+G01 X340 Y133.333 F[#Speed] A1000 OUT D0 S50 E0 ; pass 5
+G01 X340 Y166.667 F[#Travel]
+G01 X-40 Y166.667 F[#Speed] A1000 OUT D0 S50 E0 ; pass 6
+G01 X-40 Y200 F[#Travel]
+G01 X340 Y200 F[#Speed] A1000 OUT D0 S50 E0 ; pass 7
+G01 Z[#Standoff + #Clear] F[#Travel] ; away from the face
+useFrame()

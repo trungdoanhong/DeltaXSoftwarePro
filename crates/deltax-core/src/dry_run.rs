@@ -1168,11 +1168,14 @@ async fn play(
         .collect();
     let mut around = obstacles(engine, &robots);
     let mut tracks: HashMap<DeviceId, Track> = HashMap::new();
-    let tips: HashMap<DeviceId, Option<[f64; 3]>> = devices
-        .iter()
-        .map(|(c, _, _)| (c.id.clone(), c.options.tool_tip()))
-        .collect();
-    let tip = |device: &DeviceId| tips.get(device).copied().flatten();
+    // The tool in use now: a program may pick another with useTool, and the path, the trail
+    // and the collisions are of its tip from then on.
+    let tip = |device: &DeviceId| {
+        engine
+            .get_device(device)
+            .ok()
+            .and_then(|d| d.config.options.tool_tip())
+    };
     for (config, simulated, homed) in &devices {
         if let (true, Some(sim)) = (*simulated, links.sim(&config.id)) {
             if let Some(first) = pose(&sim, tip(&config.id)) {

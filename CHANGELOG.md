@@ -9,6 +9,14 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **A path through several points.** `PATH BEGIN F20 OUT D0 S50 E0` … `PATH END` runs a
+  robot's moves between them as one path: an Elbot goes round the points without stopping,
+  slowing only at sharp corners, with the output on along the whole path. For glue and
+  sealant along a part.
+- **Delta X Paint.** A plugin for glue and paint on the Elbot: beads along a DXF or SVG
+  drawing laid on a work frame, and a face painted by zig-zag passes with the gun square to
+  it, the passes spaced from the spray's width and the gun switched past the edges. It writes
+  the program and tries it in 3D.
 - **A practice report.** A run on the simulators tells, on the operator screen and in the
   production journal, how many parts the simulated tool truly took, how many times it missed,
   and how far from the parts' centres it took them on average: a calibration 5 mm off still
@@ -95,6 +103,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
+- **A try follows the tool a program picks.** After `useTool("Gun")`, a dry run drew
+  the path, the trail and the collisions at the gun's tip; it kept the tool in use when the
+  run began.
 - **A cell no longer slows down when nobody is at the computer.** macOS put the app to sleep
   (App Nap) when its window was covered and the user away: its timers ran late, a running cell
   lost a part in five and, after 20 minutes, faulted on a PLC timeout. While a device is
