@@ -285,7 +285,7 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 
 | Owner | Paths |
 |---|---|
-| **lead** | `crates/deltax-contract/**`, `crates/deltax-core/**`, root `Cargo.toml`, `package.json`, `ARCHITECTURE.md`, `docs/**`, `fixtures/**`, `src/api/{types,commands,index,errors}.ts`, `src/api/mock/{state,index}.ts`, `src/store/**`, `src/i18n/{index,shared}.ts`, `src/styles/**`, `src/workspace/**`, `src/panels/index.ts` |
+| **lead** | `crates/deltax-contract/**`, `crates/deltax-core/**`, root `Cargo.toml`, `package.json`, `ARCHITECTURE.md`, `docs/**`, `fixtures/**`, `src/api/{types,commands,index,errors,armPose}.ts`, `src/api/mock/{state,index}.ts`, `src/store/**`, `src/i18n/{index,shared}.ts`, `src/styles/**`, `src/workspace/**`, `src/panels/index.ts` |
 | **core-link** | `crates/deltax-link/**` |
 | **core-protocol** | `crates/deltax-protocol/**`, `profiles/**` |
 | **core-device** | `crates/deltax-device/**` |

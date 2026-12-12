@@ -2,6 +2,8 @@
 // the core: crates/deltax-protocol/src/arm.rs). Values from docs/reference/devices/robot-elbot.md.
 // OWNER: ui-core.
 
+import { turnOf, type M3 as M3Rows } from "../../armPose";
+
 const A = [140, 460, 100, 0, 0, 0];
 const D = [315, 0, 0, 600, 0, -115];
 const ALPHA = [90, 0, 90, -90, -90, 0];
@@ -53,16 +55,13 @@ export function elbotPose(q: readonly number[]): ArmPose {
     ]);
   }
   const t = mul(r, TOOL);
-  // t = Rz(v)·Ry(u)·Rx(w)
-  const u = Math.asin(Math.max(-1, Math.min(1, -t[2][0])));
-  const w = Math.atan2(t[2][1], t[2][2]);
-  const v = Math.atan2(t[1][0], t[0][0]);
+  const [w, u, v] = turnOf(t as M3Rows);
   return {
     x: round3(p[0]),
     y: round3(p[1]),
     z: round3(p[2]),
-    w: round3(w / RAD),
-    u: round3(u / RAD),
-    v: round3(v / RAD),
+    w: round3(w),
+    u: round3(u),
+    v: round3(v),
   };
 }

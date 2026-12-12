@@ -52,7 +52,7 @@ import type { Cell3D, OtherRobot } from "../../features/robot3d/Robot3DView";
 import { PathLayer, PathNote, usePathView, type PathView } from "../../features/paths/PathLayer";
 import { modelUrl } from "../../features/robot3d/models";
 import { robot3dUi, useRobot3dStore } from "../../features/robot3d/robot3dStore";
-import { armToolSet } from "../../features/robot3d/toolLength";
+import { toolTipOf } from "../../api/armPose";
 import { trailUi, useTcpTrail } from "../../features/robot3d/trailStore";
 import { pathsUi, usePathsUi } from "../../features/paths/pathsUi";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
@@ -149,10 +149,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   // The trail of the tool's tip, from where the robot reports it. On an arm with a tool the
   // position is the tip's and the arm turns about it: the trail fills in how the tip swings.
   const options = device.config.options;
-  const armTip =
-    (profile?.joints?.length ?? 0) === 6 && armToolSet(options.toolLength, options.toolOffset)
-      ? ([options.toolOffset?.[0] ?? 0, options.toolOffset?.[1] ?? 0, options.toolLength ?? 0] as [number, number, number])
-      : null;
+  const armTip = (profile?.joints?.length ?? 0) === 6 ? toolTipOf(options.toolLength, options.toolOffset) : null;
   const trail = useTcpTrail(id, robot?.positionTrusted ? pos : null, armTip);
   const showCell = useCellStore((s) => s.show);
   const cellView = useCellMap(id, ws, showCell);

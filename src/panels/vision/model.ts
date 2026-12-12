@@ -20,6 +20,7 @@ import type {
   VisionJob,
   VisionPart,
 } from "../../api/types";
+import { turnMatrix } from "../../api/armPose";
 import { hasChecks } from "./checks";
 
 export type StepId = "image" | "parts" | "calibration" | "output" | "run";
@@ -676,8 +677,7 @@ export function withStart(job: VisionJob, start: DetectorStart | null): VisionJo
  */
 export function toolPointsDown(position: { w?: number | null; u?: number | null } | null | undefined, arm: boolean): boolean {
   if (!arm || !position) return true;
-  const rad = Math.PI / 180;
-  // The tool's axis is the turned Z axis: its height is cos(U)·cos(W) of a turn Rz(V)·Ry(U)·Rx(W).
-  const height = Math.cos((position.u ?? 0) * rad) * Math.cos((position.w ?? 0) * rad);
-  return height <= -Math.cos(2 * rad);
+  // The tool's axis is the turned Z axis: its height is the turn's bottom right corner.
+  const height = turnMatrix([position.w ?? 0, position.u ?? 0, 0])[2][2];
+  return height <= -Math.cos((2 * Math.PI) / 180);
 }

@@ -1,18 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { between, quatOf, TcpTrail, turn, type Vec3 } from "./tcpTrail";
+import { quatOf, turned, turnedBy, turnMatrix } from "../../api/armPose";
+import { between, TcpTrail, type Vec3 } from "./tcpTrail";
 
-/** R = Rz(v) · Ry(u) · Rx(w) applied to `t`, as the robot turns its tool. */
 function byMatrix(w: number, u: number, v: number, t: Vec3): Vec3 {
-  const rad = Math.PI / 180;
-  const [sw, cw] = [Math.sin(w * rad), Math.cos(w * rad)];
-  const [su, cu] = [Math.sin(u * rad), Math.cos(u * rad)];
-  const [sv, cv] = [Math.sin(v * rad), Math.cos(v * rad)];
-  const r = [
-    [cv * cu, cv * su * sw - sv * cw, cv * su * cw + sv * sw],
-    [sv * cu, sv * su * sw + cv * cw, sv * su * cw - cv * sw],
-    [-su, cu * sw, cu * cw],
-  ];
-  return r.map((row) => row[0] * t[0] + row[1] * t[1] + row[2] * t[2]) as Vec3;
+  return turned(turnMatrix([w, u, v]), t);
 }
 
 const close = (a: Vec3, b: Vec3) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));
@@ -25,7 +16,7 @@ describe("the tool tip's trail", () => {
       [150, 20, -35],
       [-90, 45, 170],
     ]) {
-      close(turn(quatOf(w, u, v), [40, -10, 150]), byMatrix(w, u, v, [40, -10, 150]));
+      close(turnedBy(quatOf([w, u, v]), [40, -10, 150]), byMatrix(w, u, v, [40, -10, 150]));
     }
   });
 

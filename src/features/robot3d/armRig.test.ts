@@ -2,7 +2,7 @@
 // robot's own kinematics (the Elbot's Denavit–Hartenberg table) puts the tool.
 import { describe, expect, it } from "vitest";
 import { drawnAngles, poseArm, readArmRig, toolFrame, type ArmRig } from "./armRig";
-import { apply, type Vec3 } from "./rig";
+import { apply, multiply, rotation, translation, type Vec3 } from "./rig";
 
 const files = import.meta.glob<string>("./models/elbot.glb", { query: "?inline", import: "default", eager: true });
 
@@ -80,5 +80,21 @@ describe("the Elbot model", () => {
     expect(distance(p, [0, 865, 875])).toBeLessThan(1e-9);
     // Pointing down (W 180): down.
     expect(distance(apply(toolFrame([0, 700, 400], [180, 0, 0]), [0, 0, -10]), [0, 700, 390])).toBeLessThan(1e-9);
+  });
+});
+
+describe("the tool's frame", () => {
+  it("is the flange turned R = Rz(V)·Ry(U)·Rx(W), then half a turn about X", () => {
+    const rad = Math.PI / 180;
+    for (const [w, u, v] of [
+      [180, 0, 0],
+      [180, 34, 0],
+      [150, 20, -35],
+      [-90, 45, 170],
+    ] as Vec3[]) {
+      const turn = multiply(rotation([0, 0, 1], v * rad), multiply(rotation([0, 1, 0], u * rad), rotation([1, 0, 0], w * rad)));
+      const expected = multiply(translation([10, 20, 30]), multiply(turn, rotation([1, 0, 0], Math.PI)));
+      toolFrame([10, 20, 30], [w, u, v]).forEach((x, i) => expect(x).toBeCloseTo(expected[i], 9));
+    }
   });
 });

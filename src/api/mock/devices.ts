@@ -38,7 +38,8 @@ import type {
   SignalTable,
 } from "../types";
 import { toApiError } from "../errors";
-import { flangeAt, lineAtFlange, stateAtTip, tipAt, toolStep } from "./devices/armTool";
+import { flangeAt, tipAt, toolStep } from "../armPose";
+import { lineAtFlange, stateAtTip, toolTip } from "./devices/armTool";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
 import { IoSim, cleanTable } from "./devices/ioSim";
@@ -694,8 +695,8 @@ function toolNudge(device: DeviceId, sim: RobotSim, axis: Axis, delta: number): 
   const options = db.devices.get(device)?.config.options;
   const at = sim.state().robot?.position;
   if (!at) return null;
-  const next = toolStep(tipAt(at, options), axis, delta);
-  return next ? sim.placeAt(flangeAt(next, options)) : null;
+  const next = toolStep(tipAt(at, toolTip(options)), axis, delta);
+  return next ? sim.placeAt(flangeAt(next, toolTip(options))) : null;
 }
 
 const FOLLOW_TICK_MS = 50;
@@ -916,7 +917,7 @@ export const devicesMock: DevicesApi = {
       if (!(sim instanceof RobotSim) || !isArmConfig(need(device).config)) {
         return fail("unsupported", `${device} has no tool frame to jog in`);
       }
-      const to = at ? toolStep(tipAt(at, options), action.axis, action.distance) : null;
+      const to = at ? toolStep(tipAt(at, toolTip(options)), action.axis, action.distance) : null;
       if (!to) return fail("invalidArgument", "the app needs to know how the tool is turned to jog in its frame");
       action = {
         type: "moveTo",

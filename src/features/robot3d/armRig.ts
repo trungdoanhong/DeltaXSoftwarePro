@@ -6,6 +6,7 @@
 // rig, written by scripts/models/build_urdf.py, gives for each joint the point and axis it
 // turns about in that pose and the angle the robot's firmware gives the joint there.
 // OWNER: ui-robot3d.
+import { turnMatrix } from "../../api/armPose";
 import { apply, IDENTITY, multiply, rotation, translation, type Mat4, type Vec3 } from "./rig";
 
 export interface ArmJoint {
@@ -62,8 +63,9 @@ export function drawnAngles(rig: ArmRig): number[] {
  * points along the arm's tool axis.
  */
 export function toolFrame(at: Vec3, [w, u, v]: Vec3): Mat4 {
-  const rad = Math.PI / 180;
-  const turn = multiply(rotation([0, 0, 1], v * rad), multiply(rotation([0, 1, 0], u * rad), rotation([1, 0, 0], w * rad)));
+  const r = turnMatrix([w, u, v]);
+  // By columns, as the 3D view's matrices are.
+  const turn: Mat4 = [r[0][0], r[1][0], r[2][0], 0, r[0][1], r[1][1], r[2][1], 0, r[0][2], r[1][2], r[2][2], 0, 0, 0, 0, 1];
   return multiply(translation(at), multiply(turn, rotation([1, 0, 0], Math.PI)));
 }
 
