@@ -2713,6 +2713,11 @@ impl Protocol for Robot {
             now_s: ctx.now_s,
             baud: ctx.baud,
         };
+        // A path through several points, played from the arm's joint buffer as one move.
+        if let Some(buffered) = self.path_line(line, &ctx)? {
+            self.note_buffered(state, buffered.end);
+            return Ok(buffered.outs);
+        }
         // A line written in the work frame in use goes on in the robot's coordinates.
         let framed = self.line_out_of_frame(line, &ctx)?;
         let line = framed.as_deref().unwrap_or(line);

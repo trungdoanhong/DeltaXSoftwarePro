@@ -13,7 +13,7 @@
 //! solved before anything is sent. A move the planner cannot make is refused, not sent as an
 //! ordinary line.
 
-use super::ebuf::{self, JointDynamics, TipShape, BLOCK_SAMPLES, SAMPLE_BYTES};
+use super::ebuf::{self, JointDynamics, TipPlan, TipShape, BLOCK_SAMPLES, SAMPLE_BYTES};
 use super::tool::{self, rebase};
 use super::{has_axis_word, Fx, Robot, Travel};
 use crate::arm::ToolPose;
@@ -227,18 +227,7 @@ impl Robot {
         } else {
             TipShape::Line
         };
-        // The speed at the tip: the line's, else the robot's, within the speed cap.
-        let feed = plan.parsed.value('F').or(robot.motion.feed);
-        let speed = match (feed, ctx.safety.speed_cap()) {
-            (Some(feed), Some(cap)) => feed.min(cap),
-            (Some(feed), None) => feed,
-            (None, Some(cap)) => cap,
-            (None, None) => {
-                return Err(Error::invalid(
-                    "the app does not know the robot's speed: give the move an F",
-                ))
-            }
-        };
+        let speed = tip_speed(plan.parsed.value('F'), robot, ctx)?;
         let accel = plan
             .parsed
             .value('A')
@@ -252,20 +241,7 @@ impl Robot {
                 "the app needs the arm's joint angles for a move with OUT: read them (Angle)",
             ));
         };
-        let start_pose = ToolPose {
-            at: [flange_from.x, flange_from.y, flange_from.z],
-            turn: from.turn,
-        };
-        let start = if robot.queued_end.is_some() {
-            arm.inverse(&start_pose, &joints).ok_or_else(|| {
-                Error::new(
-                    ErrorCode::OutOfWorkspace,
-                    "the arm cannot reach where the move starts",
-                )
-            })?
-        } else {
-            joints
-        };
+        let start = start_joints(arm, robot, joints, &flange_from, from.turn)?;
         let dynamics = JointDynamics {
             velocity: def.velocity,
             acceleration: def.acceleration,
@@ -284,10 +260,7 @@ impl Robot {
         .map_err(|message| Error::new(ErrorCode::OutOfWorkspace, message))?;
         let end_joints = *path.samples.last().expect("a plan has samples");
 
-        // The lines: the speed kept for later moves, the upload, the run.
-        let job = next_job();
-        let hz = format!("{:.3}", def.hz);
-        let mut lines: Vec<(String, Option<Vec<u8>>)> = Vec::new();
+        // The speed kept for later moves.
         let mut kept = Vec::new();
         for letter in ['F', 'A', 'J', 'S', 'E'] {
             // On an arc, J is its centre's offset, not the jerk.
@@ -299,6 +272,233 @@ impl Robot {
                 kept.push(format!("{letter}{}", num(value)));
             }
         }
+        let outs = self.upload(&path, kept, output, robot, ctx)?;
+        Ok(Some(Buffered {
+            outs,
+            end: (flange_to, end_joints),
+        }))
+    }
+
+    /// `PATH [F<mm/s>] [A<mm/s²>] [OUT D<n> …] | G01 … | G02 … | …`: the moves after the
+    /// bars played as one move from the joint buffer, from rest to rest without stopping at
+    /// their points (a glue bead along a contour). F and A are for the path only. Each move
+    /// is checked as a buffered move is, from where the one before it ends; in a work frame,
+    /// each is written in it. `None` when the line is not a path.
+    pub(super) fn path_line(&self, line: &str, ctx: &EncodeCtx<'_>) -> Result<Option<Buffered>> {
+        let text = command_text(line).trim();
+        let mut parts = text.split('|');
+        let head = parts.next().unwrap_or("").trim();
+        let mut words = head.split_whitespace();
+        if !words.next().is_some_and(|w| w.eq_ignore_ascii_case("PATH")) {
+            return Ok(None);
+        }
+        let name = &self.base.info.name;
+        let (Some(def), Some(arm)) = (self.def.buffer.as_ref(), self.arm.as_ref()) else {
+            return Err(Error::unsupported(format!(
+                "{name} has no joint buffer: PATH is for a six-joint arm that plays one"
+            )));
+        };
+        if words
+            .next()
+            .is_some_and(|w| w.eq_ignore_ascii_case("BEGIN") || w.eq_ignore_ascii_case("END"))
+        {
+            return Err(Error::invalid(
+                "PATH BEGIN … PATH END goes in a program, a move on each line; on one line write PATH F<mm/s> | G01 … | G01 …",
+            ));
+        }
+        let (head, output) = split_output(head)?;
+        let (mut feed, mut accel) = (None, None);
+        for word in head.split_whitespace().skip(1) {
+            let mut chars = word.chars();
+            let letter = chars.next().map(|c| c.to_ascii_uppercase());
+            let value = chars
+                .as_str()
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite() && *v > 0.0);
+            match (letter, value) {
+                (Some('F'), Some(v)) => feed = Some(v),
+                (Some('A'), Some(v)) => accel = Some(v),
+                _ => {
+                    return Err(Error::invalid(format!(
+                        "PATH does not take `{word}`: it takes F (the speed along the path, mm/s), A (its acceleration, mm/s²) and OUT"
+                    )))
+                }
+            }
+        }
+        let segments: Vec<&str> = parts.map(str::trim).collect();
+        if segments.is_empty() || segments.iter().any(|s| s.is_empty()) {
+            return Err(Error::invalid(
+                "a path is written PATH F<mm/s> | G01 … | G01 …: a move after each bar",
+            ));
+        }
+        if segments.len() > ebuf::MAX_MOVES {
+            return Err(Error::invalid(format!(
+                "the path has {} moves, more than {}: split it",
+                segments.len(),
+                ebuf::MAX_MOVES
+            )));
+        }
+        let fresh;
+        let robot = match ctx.state.robot.as_ref() {
+            Some(robot) => robot,
+            None => {
+                fresh = self.fresh();
+                &fresh
+            }
+        };
+        if robot.tracking.is_some() {
+            return Err(Error::invalid(
+                "a path does not follow a conveyor: send SYNC OFF first",
+            ));
+        }
+        let tool = tool::tool_of(ctx.options);
+        let frame = match ctx.options.frame_name.as_deref() {
+            Some(frame) => Some(ctx.options.frame_named(frame).ok_or_else(|| {
+                Error::invalid(format!("there is no work frame \"{}\"", frame.trim()))
+            })?),
+            None => None,
+        };
+        let mut here = tool::rebased(robot, tool);
+        let mut moves = Vec::with_capacity(segments.len());
+        let mut start: Option<(Position, [f64; 3])> = None;
+        let mut last = None;
+        for (k, segment) in segments.iter().enumerate() {
+            let at = |e: Error| Error {
+                message: format!("move {} of the path (`{segment}`): {}", k + 1, e.message),
+                ..e
+            };
+            if split_output(segment).map_err(at)?.1.is_some() {
+                return Err(at(Error::invalid("OUT goes once, on PATH")));
+            }
+            let framed = match frame {
+                Some(frame) => self.line_from_frame(segment, &here, frame).map_err(at)?,
+                None => None,
+            };
+            let segment = framed.as_deref().unwrap_or(segment);
+            let plan = self.base.plan(segment).map_err(at)?;
+            let arc = match plan.entry.and_then(|e| e.effect) {
+                Some(Fx::Move) => false,
+                Some(Fx::Arc) => true,
+                _ => return Err(at(Error::invalid("a path holds moves: G01, G02 or G03"))),
+            };
+            if k == 0 {
+                self.gate_stop(&plan, robot)?;
+                self.gate_home(robot, ctx.safety)?;
+                if !robot.absolute {
+                    return Err(Error::invalid(
+                        "a path is written in absolute coordinates (G90)",
+                    ));
+                }
+            }
+            Self::check_words(&plan.parsed).map_err(at)?;
+            let speed_word = ['F', 'A', 'S', 'E'].into_iter().any(|l| plan.parsed.has(l))
+                || (!arc && plan.parsed.has('J'));
+            if speed_word {
+                return Err(at(Error::invalid(
+                    "the path's speed goes on PATH (F, A), not on its moves",
+                )));
+            }
+            if !has_axis_word(&plan.parsed) {
+                return Err(at(Error::invalid("a move of the path needs where it goes")));
+            }
+            let travel = self.travel(&plan.parsed, &here);
+            let (Some(from), Some(to)) = (pose(&travel.from), pose(&travel.to)) else {
+                return Err(Error::invalid(
+                    "the app needs to know where the tool is and how it is turned for a path: read the position first",
+                ));
+            };
+            let flange = |p: &ToolPose| {
+                let mut at = position(p);
+                rebase(&mut at, tool, None);
+                at
+            };
+            let (flange_from, flange_to) = (flange(&from), flange(&to));
+            let flange_travel = Travel {
+                from: axes(&flange_from),
+                to: axes(&flange_to),
+                moved: travel.moved,
+            };
+            self.check_travel(&flange_travel, ctx.options).map_err(at)?;
+            self.check_keep_out(&plan.parsed, &travel, None, arc, ctx.options)
+                .map_err(at)?;
+            let shape = if arc {
+                if plan.parsed.has('R') {
+                    return Err(at(Error::invalid(
+                        "an arc of a path is written with its centre (I J), not R",
+                    )));
+                }
+                TipShape::Arc {
+                    centre_offset: [
+                        plan.parsed.value('I').unwrap_or(0.0),
+                        plan.parsed.value('J').unwrap_or(0.0),
+                    ],
+                    clockwise: matches!(
+                        plan.parsed.head.trim_start_matches(['G', 'g']),
+                        "2" | "02"
+                    ),
+                }
+            } else {
+                TipShape::Line
+            };
+            moves.push(ebuf::PathMove { end: to, shape });
+            start.get_or_insert((flange_from, from.turn));
+            last = Some(flange_to);
+            here.position = Some(position(&to));
+        }
+        let (Some((flange_from, turn)), Some(flange_to)) = (start, last) else {
+            return Err(Error::invalid("the path has no moves"));
+        };
+        let speed = tip_speed(feed, robot, ctx)?;
+        let accel = accel
+            .or(robot.motion.accel)
+            .filter(|a| *a > 0.0)
+            .unwrap_or(def.accel);
+        let Some(joints) = robot.joints else {
+            return Err(Error::invalid(
+                "the app needs the arm's joint angles for a path: read them (Angle)",
+            ));
+        };
+        let start = start_joints(arm, robot, joints, &flange_from, turn)?;
+        let dynamics = JointDynamics {
+            velocity: def.velocity,
+            acceleration: def.acceleration,
+        };
+        let path = ebuf::plan_path(
+            arm,
+            tool.unwrap_or([0.0; 3]),
+            start,
+            &moves,
+            speed,
+            accel,
+            def.hz,
+            &dynamics,
+        )
+        .map_err(|message| Error::new(ErrorCode::OutOfWorkspace, message))?;
+        let end_joints = *path.samples.last().expect("a plan has samples");
+        let outs = self.upload(&path, Vec::new(), output, robot, ctx)?;
+        Ok(Some(Buffered {
+            outs,
+            end: (flange_to, end_joints),
+        }))
+    }
+
+    /// The lines that play `path`: `G01` with the words kept for later moves, the upload,
+    /// the run (with the output watch when an output goes on along it).
+    fn upload(
+        &self,
+        path: &TipPlan,
+        kept: Vec<String>,
+        output: Option<PathOutput>,
+        robot: &RobotState,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Vec<Outgoing>> {
+        let Some(def) = self.def.buffer.as_ref() else {
+            return Err(Error::unsupported("this robot has no joint buffer"));
+        };
+        let job = next_job();
+        let hz = format!("{:.3}", def.hz);
+        let mut lines: Vec<(String, Option<Vec<u8>>)> = Vec::new();
         if !kept.is_empty() {
             lines.push((format!("G01 {}", kept.join(" ")), None));
         }
@@ -360,10 +560,7 @@ impl Robot {
             out.payload = payload;
             outs.push(out);
         }
-        Ok(Some(Buffered {
-            outs,
-            end: (flange_to, end_joints),
-        }))
+        Ok(outs)
     }
 
     /// Note in `state` what an admitted buffered move changes for the lines after it.
@@ -405,6 +602,41 @@ impl Robot {
             .ok()?;
         Some((format!("ARC:HB J{job}"), def.beat_ms))
     }
+}
+
+/// The speed at the tip: the line's, else the robot's, within the speed cap.
+fn tip_speed(feed: Option<f64>, robot: &RobotState, ctx: &EncodeCtx<'_>) -> Result<f64> {
+    match (feed.or(robot.motion.feed), ctx.safety.speed_cap()) {
+        (Some(feed), Some(cap)) => Ok(feed.min(cap)),
+        (Some(feed), None) => Ok(feed),
+        (None, Some(cap)) => Ok(cap),
+        (None, None) => Err(Error::invalid(
+            "the app does not know the robot's speed: give the move an F",
+        )),
+    }
+}
+
+/// Where the arm starts: its joints now, or where the queued moves leave them.
+fn start_joints(
+    arm: &crate::arm::ArmGeometry,
+    robot: &RobotState,
+    joints: [f64; 6],
+    flange: &Position,
+    turn: [f64; 3],
+) -> Result<[f64; 6]> {
+    if robot.queued_end.is_none() {
+        return Ok(joints);
+    }
+    let pose = ToolPose {
+        at: [flange.x, flange.y, flange.z],
+        turn,
+    };
+    arm.inverse(&pose, &joints).ok_or_else(|| {
+        Error::new(
+            ErrorCode::OutOfWorkspace,
+            "the arm cannot reach where the move starts",
+        )
+    })
 }
 
 /// A pose of `[x y z w u v]`, when all are known.

@@ -372,6 +372,23 @@ G01 X10 Y0 Z-300 F50
 SYNC OFF
 ```
 
+### PATH
+
+`PATH BEGIN [F<mm/s>] [A<mm/s²>] [OUT D<output> [T1] [S<ms>] [E<ms>]] … PATH END`
+
+On a six-joint arm: the moves written between PATH BEGIN and PATH END (G01, G02 and G03, a move on each line; loops and variables may write them) go to the robot as one path that it plays without stopping at their points, as a glue bead along a contour needs. The tip keeps to the lines and arcs, slows down on sharp corners and stops where the path turns back. F is the speed along the path and A its acceleration, for this path only; OUT D2 S200 E100 switches output D2 on 200 ms before the arm starts and off 100 ms after it stops. Every move is checked from where the one before it ends, before anything moves; in a work frame they are written in it. Only moves go inside, without F; a path holds at most 5000 moves and about a minute of motion. The robot receives it as one line, PATH F40 | G01 … | G01 …, which the console takes as well.
+
+```gscript
+G01 X0 Y600 Z400 W180 U0 V0 F100
+PATH BEGIN F40 OUT D2 S200 E100
+G01 X80
+G01 Y650
+G03 X60 Y670 I-20 J0
+G01 X0
+G01 Y600
+PATH END
+```
+
 ### M98
 
 `M98 P<name>[(arguments)]`

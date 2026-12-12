@@ -29,6 +29,9 @@
 use crate::arm::{rotation, turn_of, ArmGeometry, Rotation, ToolPose};
 use std::f64::consts::{PI, TAU};
 
+mod path;
+pub(crate) use path::{plan_path, PathMove, MAX_MOVES};
+
 /// The most samples one bank of the buffer holds.
 pub(crate) const MAX_SAMPLES: usize = 6000;
 /// The most samples one upload block carries.
@@ -215,6 +218,17 @@ impl Path {
     ) -> Result<Self, String> {
         let (flange, start_turn) = geometry.forward_rotation(start_joints);
         let from = tip_of(flange, &start_turn, tool);
+        Self::between(tool, from, start_turn, end, shape)
+    }
+
+    /// The tip going from `from`, the tool turned `start_turn`, to `end`.
+    fn between(
+        tool: [f64; 3],
+        from: [f64; 3],
+        start_turn: Rotation,
+        end: ToolPose,
+        shape: TipShape,
+    ) -> Result<Self, String> {
         let to = end.at;
         let (axis, angle) = axis_angle(&mul(&transpose(&start_turn), &rotation(end.turn)));
         let dz = to[2] - from[2];
@@ -547,35 +561,16 @@ pub(crate) fn plan_tip(
     hz: f64,
     dynamics: &JointDynamics,
 ) -> Result<TipPlan, String> {
-    let positive = |v: f64| v.is_finite() && v > 0.0;
-    if !positive(speed_mm_s) || !positive(accel_mm_s2) {
-        return Err("the move needs a speed and an acceleration above 0".into());
-    }
-    if !positive(hz) || hz > MAX_HZ {
-        return Err(format!(
-            "the joint buffer plays between 0 and {} samples a second, not {}",
-            num(MAX_HZ),
-            num(hz)
-        ));
-    }
-    if !(0..6).all(|i| positive(dynamics.velocity[i]) && positive(dynamics.acceleration[i])) {
-        return Err("every joint needs a speed and an acceleration limit above 0".into());
-    }
-    let finite = |v: &[f64]| v.iter().all(|x| x.is_finite());
-    if !finite(&start_joints) || !finite(&end.at) || !finite(&end.turn) || !finite(&tool) {
-        return Err("the move has a number that is not a number".into());
-    }
-    if let Some(i) = (0..6).find(|&i| {
-        start_joints[i] < geometry.min[i] - 1e-3 || start_joints[i] > geometry.max[i] + 1e-3
-    }) {
-        return Err(format!(
-            "joint {} is at {}°, outside its limits ({}° to {}°): the move cannot start there",
-            i + 1,
-            num(start_joints[i]),
-            num(geometry.min[i]),
-            num(geometry.max[i])
-        ));
-    }
+    check_inputs(
+        geometry,
+        tool,
+        &start_joints,
+        std::iter::once(&end),
+        speed_mm_s,
+        accel_mm_s2,
+        hz,
+        dynamics,
+    )?;
     let path = Path::new(geometry, tool, &start_joints, end, shape)?;
     let turn_deg = path.turn_deg();
     if path.length < TINY_MM && turn_deg < TINY_DEG {
@@ -693,6 +688,51 @@ pub(crate) fn plan_tip(
     ))
 }
 
+/// What every plan needs: speeds, a sample rate and numbers that are numbers, and a start
+/// within the joints' limits.
+#[allow(clippy::too_many_arguments)]
+fn check_inputs<'a>(
+    geometry: &ArmGeometry,
+    tool: [f64; 3],
+    start_joints: &[f64; 6],
+    mut ends: impl Iterator<Item = &'a ToolPose>,
+    speed_mm_s: f64,
+    accel_mm_s2: f64,
+    hz: f64,
+    dynamics: &JointDynamics,
+) -> Result<(), String> {
+    let positive = |v: f64| v.is_finite() && v > 0.0;
+    if !positive(speed_mm_s) || !positive(accel_mm_s2) {
+        return Err("the move needs a speed and an acceleration above 0".into());
+    }
+    if !positive(hz) || hz > MAX_HZ {
+        return Err(format!(
+            "the joint buffer plays between 0 and {} samples a second, not {}",
+            num(MAX_HZ),
+            num(hz)
+        ));
+    }
+    if !(0..6).all(|i| positive(dynamics.velocity[i]) && positive(dynamics.acceleration[i])) {
+        return Err("every joint needs a speed and an acceleration limit above 0".into());
+    }
+    let finite = |v: &[f64]| v.iter().all(|x| x.is_finite());
+    if !finite(start_joints) || !finite(&tool) || ends.any(|e| !finite(&e.at) || !finite(&e.turn)) {
+        return Err("the move has a number that is not a number".into());
+    }
+    if let Some(i) = (0..6).find(|&i| {
+        start_joints[i] < geometry.min[i] - 1e-3 || start_joints[i] > geometry.max[i] + 1e-3
+    }) {
+        return Err(format!(
+            "joint {} is at {}°, outside its limits ({}° to {}°): the move cannot start there",
+            i + 1,
+            num(start_joints[i]),
+            num(geometry.min[i]),
+            num(geometry.max[i])
+        ));
+    }
+    Ok(())
+}
+
 /// The samples as the firmware reads them, 32 bytes each, little-endian: J1..J6 in radians
 /// (f32), the speed (f32, 0), the dwell (u16, 0), the flags (u8, 0) and a spare byte (0).
 pub(crate) fn encode_samples(samples: &[[f64; 6]]) -> Vec<u8> {
@@ -730,7 +770,7 @@ mod tests {
     use super::*;
 
     /// The Elbot's geometry, as `profiles/elbot.toml` gives it.
-    fn elbot() -> ArmGeometry {
+    pub(super) fn elbot() -> ArmGeometry {
         ArmGeometry {
             a: [140.0, 460.0, 100.0, 0.0, 0.0, 0.0],
             d: [315.0, 0.0, 0.0, 600.0, 0.0, -115.0],
@@ -745,8 +785,8 @@ mod tests {
     }
 
     /// The profile's Ready pose: the tool straight down at X0 Y740 Z760.
-    const READY: [f64; 6] = [0.0, 0.0, 0.0, 0.0, -90.0, 0.0];
-    const TOOL: [f64; 3] = [40.0, 0.0, 150.0];
+    pub(super) const READY: [f64; 6] = [0.0, 0.0, 0.0, 0.0, -90.0, 0.0];
+    pub(super) const TOOL: [f64; 3] = [40.0, 0.0, 150.0];
     const HZ: f64 = 100.0;
 
     fn tip(arm: &ArmGeometry, q: &[f64; 6], tool: [f64; 3]) -> [f64; 3] {
@@ -754,7 +794,7 @@ mod tests {
         tip_of(at, &r, tool)
     }
 
-    fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    pub(super) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
         (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
     }
 

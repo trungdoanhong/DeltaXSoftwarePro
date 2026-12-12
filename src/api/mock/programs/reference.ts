@@ -12,7 +12,7 @@ export const KEYWORDS = [
   "WHILE", "ENDWHILE", "BREAK", "CONTINUE",
   "SWITCH", "CASE", "DEFAULT", "ENDSWITCH",
   "FUNCTION", "ENDFUNCTION", "RETURN", "LOCAL",
-  "LABEL", "JUMP", "GOTO", "SELECT", "SYNC", "M98", "M99",
+  "LABEL", "JUMP", "GOTO", "SELECT", "SYNC", "PATH", "M98", "M99",
 ] as const;
 
 /** Word operators usable inside conditions. */
@@ -203,6 +203,7 @@ const KEYWORD_ROWS: Row[] = [
   ["GOTO", "GOTO number", "Continue at the line that starts with N<number>. Kept for older programs; prefer LABEL and JUMP.", "GOTO 100"],
   ["SELECT", "SELECT device", "Lines without a device name go to this device from here on.", "SELECT robot0"],
   ["SYNC", "SYNC [robot] (vx, vy, vz) [AT t] | SYNC [robot] OFF", "Follow a conveyor moving at (vx, vy, vz) mm/s: the moves after it are on the object, F is the speed along the object. With AT t, the coordinates are where the object lay at moment t (a vision part's #VisionItems.P.Time). SYNC OFF ends it. Without a robot named, the robot the program's moves go to.", "SYNC (0, 120, 0)"],
+  ["PATH", "PATH BEGIN [F<mm/s>] [A<mm/s²>] [OUT D<output> …] … PATH END", "On a six-joint arm: the moves between PATH BEGIN and PATH END (G01, G02, G03, a move on each line) are played as one path, without stopping at their points. F and A are the path's speed and acceleration; OUT switches an output on along it.", "PATH BEGIN F40 OUT D2\nG01 X80\nG01 Y50\nPATH END"],
   ["M98", "M98 Pname(arguments)", "Call a built-in command or a subprogram (older style). You can also write name(arguments).", 'M98 PlogMessage("Hello")'],
   ["M99", "M99", "End of a subprogram: go back to the line after its M98.", null],
   ["AND", "a AND b", "True when both sides are true.", "IF #x > 0 AND #y > 0"],

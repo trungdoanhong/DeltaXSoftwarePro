@@ -4,7 +4,7 @@ use crate::syntax::{PrimitiveKind, PRIMITIVES};
 use deltax_contract::{ReferenceCategory, ReferenceItem};
 
 /// name, signature, summary, example
-const KEYWORDS: [(&str, &str, &str, &str); 30] = [
+const KEYWORDS: [(&str, &str, &str, &str); 31] = [
     (
         "IF",
         "IF condition [THEN statement]",
@@ -172,6 +172,12 @@ const KEYWORDS: [(&str, &str, &str, &str); 30] = [
         "SYNC [robotId] (vx, vy, vz) [AT t] | SYNC [robotId] OFF",
         "Make a robot follow a conveyor that moves at (vx, vy, vz) mm/s. From this line on, the coordinates of the moves are on the object the belt carries, as it lay when SYNC ran, and F is the speed along the object; G02/G03 and G04 stay on the object too. With AT t the coordinates are where the object lay at moment t instead: give a vision part's #VisionItems.P.Time to pick it where the picture saw it. SYNC OFF ends it (the app does it when the program ends). Without a robot named, SYNC goes to the robot the program's moves go to. Jog, Go to and G91 wait for SYNC OFF; Home and STOP end it.",
         "SYNC (0, 120, 0)\nG01 X10 Y0 Z-300 F50\nSYNC OFF",
+    ),
+    (
+        "PATH",
+        "PATH BEGIN [F<mm/s>] [A<mm/s²>] [OUT D<output> [T1] [S<ms>] [E<ms>]] … PATH END",
+        "On a six-joint arm: the moves written between PATH BEGIN and PATH END (G01, G02 and G03, a move on each line; loops and variables may write them) go to the robot as one path that it plays without stopping at their points, as a glue bead along a contour needs. The tip keeps to the lines and arcs, slows down on sharp corners and stops where the path turns back. F is the speed along the path and A its acceleration, for this path only; OUT D2 S200 E100 switches output D2 on 200 ms before the arm starts and off 100 ms after it stops. Every move is checked from where the one before it ends, before anything moves; in a work frame they are written in it. Only moves go inside, without F; a path holds at most 5000 moves and about a minute of motion. The robot receives it as one line, PATH F40 | G01 … | G01 …, which the console takes as well.",
+        "G01 X0 Y600 Z400 W180 U0 V0 F100\nPATH BEGIN F40 OUT D2 S200 E100\nG01 X80\nG01 Y650\nG03 X60 Y670 I-20 J0\nG01 X0\nG01 Y600\nPATH END",
     ),
     (
         "M98",
@@ -486,7 +492,7 @@ mod tests {
         let items = items();
         let count =
             |category: ReferenceCategory| items.iter().filter(|i| i.category == category).count();
-        assert_eq!(count(ReferenceCategory::Keyword), 30);
+        assert_eq!(count(ReferenceCategory::Keyword), 31);
         assert_eq!(count(ReferenceCategory::Primitive), 26);
         assert_eq!(count(ReferenceCategory::Function), 16 + 25 + 2);
         let mut names = HashSet::new();

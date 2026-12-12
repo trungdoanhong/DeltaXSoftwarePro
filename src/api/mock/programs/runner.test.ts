@@ -88,6 +88,26 @@ describe("expressions", () => {
 });
 
 describe("toy runner", () => {
+  it("gathers a path's moves and sends them at PATH END", async () => {
+    const source = [
+      "G01 X0 Y600 Z400 F100",
+      "PATH BEGIN F40 OUT D2",
+      "FOR #i = 1 TO 2",
+      "G01 X[#i * 10]",
+      "ENDFOR",
+      "PATH END",
+      "G01 Z450",
+    ].join("\n");
+    const { result, sent } = await run(source);
+    expect(result).toEqual({ outcome: "completed" });
+    expect(sent.map((s) => s.text)).toEqual(["G01 X0 Y600 Z400 F100", "G01 X10", "G01 X20", "G01 Z450"]);
+    const open = await run("PATH BEGIN F40\nG01 X10");
+    expect(open.result).toMatchObject({ outcome: "failed", error: { line: 1 } });
+    expect(open.sent).toEqual([]);
+    const wait = await run("PATH BEGIN F40\nG04 P10\nPATH END");
+    expect(wait.result).toMatchObject({ outcome: "failed", error: { line: 2 } });
+  });
+
   it("walks a list of points with FOR EACH and reads an item by a counter", async () => {
     const h = harness();
     h.vars.set("Tray", {

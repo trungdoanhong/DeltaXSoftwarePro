@@ -4,6 +4,11 @@ SELECT robot0
 G28
 G01 X[10 + 5] F200
 robot1 G01 X20
+; On a six-joint arm, the moves between PATH BEGIN and PATH END go as one path.
+robot0 PATH BEGIN F40
+G01 X10
+G01 Y[5 + 5]
+PATH END
 conveyor0 M311 S10
 encoder0 M317
 slider0 M320

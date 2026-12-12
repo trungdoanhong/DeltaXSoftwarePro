@@ -35,7 +35,7 @@ export const KEYWORDS: ReadonlySet<string> = new Set([
   "WHILE", "ENDWHILE", "BREAK", "CONTINUE",
   "SWITCH", "CASE", "DEFAULT", "ENDSWITCH",
   "FUNCTION", "ENDFUNCTION", "RETURN", "LOCAL",
-  "LABEL", "JUMP", "GOTO", "SELECT", "SYNC",
+  "LABEL", "JUMP", "GOTO", "SELECT", "SYNC", "PATH",
 ]);
 
 export const WORD_OPERATORS: ReadonlySet<string> = new Set([

@@ -125,6 +125,8 @@ export class ToyRunner {
   private resolveStopped!: () => void;
   /** Robots this program made follow a conveyor. */
   private following = new Set<string | null>();
+  /** A path written between `PATH BEGIN` and `PATH END`: its moves, gathered. */
+  private path: { device: string | null; moves: string[]; line: number } | null = null;
 
   constructor(
     source: string,
@@ -155,6 +157,10 @@ export class ToyRunner {
     if (pc < 0) pc = this.stmts.length;
     try {
       await this.exec(pc, { locals: null, loops: new Map() });
+      if (this.path) {
+        this.line = this.path.line;
+        throw new ScriptError("GSR1502", `PATH BEGIN on line ${this.path.line} has no PATH END: the path was not sent.`);
+      }
       await this.release();
       return { outcome: "completed" };
     } catch (e) {
@@ -662,6 +668,32 @@ export class ToyRunner {
   private async deviceLine(text: string, frame: Frame) {
     const { device, rest } = splitDevicePrefix(text);
     const line = await this.substitute(rest, frame);
+    // A path: the core plays its moves as one; the mock moves through them one by one.
+    const path = /^PATH\s+(BEGIN|END)\b/i.exec(line.trim());
+    if (this.path) {
+      const open = this.path.line;
+      if (path?.[1].toUpperCase() === "END") {
+        const { device: target, moves } = this.path;
+        this.path = null;
+        if (!moves.length) throw new ScriptError("GSR1502", `The path from line ${open} has no moves.`);
+        this.setState("waitingForDevice");
+        for (const move of moves) await this.untilDone(this.host.send(target ?? this.selected, move));
+        return;
+      }
+      if (path || !/^G0*[0-3](?:\s|$)/i.test(line.trim())) {
+        throw new ScriptError(
+          "GSR1502",
+          `Only the path's moves (G01, G02, G03) go between PATH BEGIN on line ${open} and PATH END.`,
+        );
+      }
+      this.path.moves.push(line.trim());
+      return;
+    }
+    if (path?.[1].toUpperCase() === "BEGIN") {
+      this.path = { device: device ?? this.selected, moves: [], line: this.line ?? 1 };
+      return;
+    }
+    if (path) throw new ScriptError("GSR1502", "PATH END without PATH BEGIN.");
     const dwell = /^G0*4(?:\s|$)/i.test(line) ? /\bP\s*(-?\d+(?:\.\d+)?)/i.exec(line) : null;
     if (dwell) {
       this.setState("waitingForTimer");

@@ -1219,3 +1219,140 @@ fn an_output_on_a_path_is_switched_by_the_firmwares_watch() {
         );
     }
 }
+
+/// The Elbot's geometry, as `profiles/elbot.toml` gives it.
+fn elbot_arm() -> deltax_protocol::arm::ArmGeometry {
+    deltax_protocol::arm::ArmGeometry {
+        a: [140.0, 460.0, 100.0, 0.0, 0.0, 0.0],
+        d: [315.0, 0.0, 0.0, 600.0, 0.0, -115.0],
+        alpha: [90.0, 0.0, 90.0, -90.0, -90.0, 0.0],
+        offset: [0.0, 90.0, 0.0, 0.0, 0.0, 0.0],
+        direction: [1.0, 1.0, 1.0, 1.0, 1.0, -1.0],
+        base_turn: 90.0,
+        tool: [[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
+        min: [-170.0, -85.0, -80.0, -160.0, -125.0, -360.0],
+        max: [170.0, 135.0, 90.0, 160.0, 125.0, 360.0],
+    }
+}
+
+/// How far `p` (x y) is from the segment a–b.
+fn off_side(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    (p[0] - a[0] - dx * t).hypot(p[1] - a[1] - dy * t)
+}
+
+#[test]
+fn a_path_through_several_points_is_one_move_with_its_output_on() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    rig.options.tool_length = Some(100.0);
+    // A jig turned a quarter about Z: its X runs along the robot's Y, its Y along −X.
+    let origin = [0.0, 600.0, 500.0];
+    rig.options.frames = vec![frame(
+        "Jig",
+        origin,
+        [0.0, 700.0, 500.0],
+        [-100.0, 600.0, 500.0],
+    )];
+    rig.options.frame_name = Some("Jig".into());
+    rig.run("G04 P1");
+    rig.run("G01 X0 Y0 Z0 W180 U0 V0 F100");
+    let p = rig.robot().position.unwrap();
+    assert_eq!((p.x, p.y, p.z), (0.0, 600.0, 500.0));
+
+    // Round a part with a rounded corner, the glue on all the way.
+    let outs = rig
+        .admit("PATH F40 OUT D2 S200 E100 | G01 X80 Y0 Z0 | G01 Y50 | G03 X60 Y70 I-20 J0 | G01 X0 | G01 Y0")
+        .unwrap();
+    let lines: Vec<String> = outs.iter().map(|o| o.line.clone()).collect();
+    assert!(lines[0].starts_with("EBUF:BEGIN P0 N"), "{lines:?}");
+    let n = lines.len();
+    assert!(
+        lines[n - 2].starts_with("ARC:ARM T0 U0 V1 Q0 R0 D2 ")
+            && lines[n - 2].contains(" S200 E100 "),
+        "{lines:?}"
+    );
+    assert!(lines[n - 1].starts_with("ARC:RUN J"), "{lines:?}");
+    // Every sample puts the tip on the outline, at the jig's height, and it never stops on
+    // the way (the gun would leave a blob).
+    let arm = elbot_arm();
+    let samples = uploaded(&outs);
+    assert_eq!(samples.len(), begin_count(&lines));
+    let in_jig = |q: &[f64; 6]| {
+        let (at, r) = arm.forward_rotation(q);
+        let tip = [0, 1, 2].map(|i| at[i] + r[i][2] * 100.0);
+        // The jig's X is the robot's Y, its Y the robot's −X.
+        [tip[1] - origin[1], origin[0] - tip[0], tip[2] - origin[2]]
+    };
+    let sides = [
+        ([0.0, 0.0], [80.0, 0.0]),
+        ([80.0, 0.0], [80.0, 50.0]),
+        ([60.0, 70.0], [0.0, 70.0]),
+        ([0.0, 70.0], [0.0, 0.0]),
+    ];
+    let tips: Vec<[f64; 3]> = samples.iter().map(in_jig).collect();
+    for t in &tips {
+        assert!(t[2].abs() < 0.3, "{t:?}");
+        let on_side = sides
+            .iter()
+            .map(|(a, b)| off_side([t[0], t[1]], *a, *b))
+            .fold(f64::INFINITY, f64::min);
+        let on_arc = if t[0] >= 60.0 && t[1] >= 50.0 {
+            ((t[0] - 60.0).hypot(t[1] - 50.0) - 20.0).abs()
+        } else {
+            f64::INFINITY
+        };
+        assert!(on_side.min(on_arc) < 0.3, "{t:?} is off the outline");
+    }
+    let still = tips[1..tips.len() - 1]
+        .windows(2)
+        .filter(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) < 1e-3)
+        .count();
+    assert_eq!(still, 0, "the tip stops on the way");
+    let fastest = tips
+        .windows(2)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) * 100.0)
+        .fold(0.0, f64::max);
+    assert!(fastest > 35.0 && fastest < 40.5, "{fastest} mm/s");
+
+    // Played: the robot is back at the start, the speed of later moves is still its own.
+    for out in &outs {
+        let replies = firmware_answer(&out.line);
+        let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
+        assert_eq!(rig.exchange(out, &replies).1, End::Ok, "{}", out.line);
+    }
+    let p = rig.robot().position.unwrap();
+    assert_eq!((p.x, p.y, p.z), (0.0, 600.0, 500.0));
+    assert_eq!(rig.robot().motion.feed, Some(100.0));
+
+    // What a path takes.
+    for line in [
+        "PATH BEGIN",
+        "PATH F40",
+        "PATH F40 |",
+        "PATH F40 Q3 | G01 X10",
+        "PATH F40 | G01 X10 F20",
+        "PATH F40 | G01 X10 OUT D2",
+        "PATH F40 | G04 P10",
+        "PATH F40 | G01 X10 | G02 X20 Y0 R5",
+    ] {
+        assert_eq!(
+            rig.admit(line).unwrap_err().code,
+            ErrorCode::InvalidArgument,
+            "{line}"
+        );
+    }
+    let error = rig.admit("PATH F40 | G01 X10 | G01 X3000").unwrap_err();
+    assert_eq!(error.code, ErrorCode::OutOfWorkspace, "{error:?}");
+    assert!(error.message.starts_with("move 2 of the path"), "{error:?}");
+
+    // A delta has no joint buffer.
+    let mut delta = Rig::homed_robot("delta-x-3", "0.00,0.00,-350.00,0.00,0.00,0.00");
+    assert_eq!(
+        delta.admit("PATH F40 | G01 X10").unwrap_err().code,
+        ErrorCode::Unsupported
+    );
+}

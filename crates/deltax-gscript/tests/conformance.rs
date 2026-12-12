@@ -289,7 +289,7 @@ fn command_tour_covers_the_reference() {
         assert!(!item.signature.is_empty() && !item.summary.is_empty());
         assert!(item.example.is_some(), "{} has no example", item.name);
     }
-    assert_eq!((keywords, functions, primitives), (30, 43, 26));
+    assert_eq!((keywords, functions, primitives), (31, 43, 26));
 }
 
 // ───────────────────────────── Command tour ─────────────────────────────
@@ -662,6 +662,7 @@ async fn tour_10_device_routing() {
             "robot0:G28",
             "robot0:G01 X15 F200",
             "robot1:G01 X20",
+            "robot0:PATH F40 | G01 X10 | G01 Y10",
             "conveyor0:M311 S10",
             "encoder0:M317",
             "slider0:M320",

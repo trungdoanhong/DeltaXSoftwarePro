@@ -961,3 +961,120 @@ async fn a_dry_run_draws_the_tip_straight_while_the_tool_turns() {
     assert!(arm.path.iter().any(|p| p.tool == Some(true)));
     assert_eq!(arm.outputs_on, Some(1), "{arm:?}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_glue_path_goes_round_a_part_as_one_move_with_the_gun_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (_sim, id) = elbot(&engine, 40.0).await;
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.tool_length = Some(150.0);
+    engine.update_device(config, manual()).unwrap();
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    engine
+        .send_command_wait(&id, "G07 X0 Y0 Z0 W0 U-90 R0", manual(), None)
+        .await
+        .expect("ready pose");
+    eventually("the tip read after G07", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.z - 610.0).abs() < 0.01).then_some(())
+    })
+    .await;
+    // Over the part, then round it with the glue on, a move a line, the speed and the
+    // output on PATH BEGIN; the corners from a loop.
+    let source = "\
+G01 X0 Y600 Z400 W180 U0 V0 F100
+PATH BEGIN F40 OUT D0 S100 E100
+G01 X80
+G01 Y650
+G03 X60 Y670 I-20 J0
+FOR #i = 1 TO 2
+  IF #i == 1 THEN
+    G01 X0
+  ELSE
+    G01 Y600
+  ENDIF
+ENDFOR
+PATH END
+G01 Z450
+";
+    let report = engine
+        .dry_run(DryRunRequest {
+            source: Some(source.into()),
+            device: Some(id.clone()),
+            path: true,
+            path_points: Some(3000),
+            ..DryRunRequest::default()
+        })
+        .await
+        .expect("dry run");
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    let arm = report.devices[0].robot.as_ref().expect("the arm's travel");
+    assert_eq!(arm.outputs_on, Some(1), "{arm:?}");
+    let glued: Vec<[f64; 3]> = arm
+        .path
+        .iter()
+        .filter(|p| p.tool == Some(true))
+        .map(|p| [p.x, p.y, p.z])
+        .collect();
+    assert!(glued.len() > 50, "{} points with the gun on", glued.len());
+    let corners = [
+        [0.0, 600.0, 400.0],
+        [80.0, 600.0, 400.0],
+        [80.0, 650.0, 400.0],
+    ];
+    let back = [
+        [60.0, 670.0, 400.0],
+        [0.0, 670.0, 400.0],
+        [0.0, 600.0, 400.0],
+    ];
+    for p in &glued {
+        let side = off_line(*p, corners[0], corners[1])
+            .min(off_line(*p, corners[1], corners[2]))
+            .min(off_line(*p, back[0], back[1]))
+            .min(off_line(*p, back[1], back[2]));
+        let arc = if p[0] >= 60.0 && p[1] >= 650.0 {
+            ((p[0] - 60.0).hypot(p[1] - 650.0) - 20.0)
+                .abs()
+                .max((p[2] - 400.0).abs())
+        } else {
+            f64::INFINITY
+        };
+        assert!(side.min(arc) < 0.5, "{p:?} is off the outline");
+    }
+    // Round the part, about 291 mm at 40 mm/s; the gun does not wait at the corners.
+    let on: Vec<u64> = arm
+        .path
+        .iter()
+        .filter(|p| p.tool == Some(true))
+        .filter_map(|p| p.t_ms)
+        .collect();
+    let seconds = (on[on.len() - 1] - on[0]) as f64 / 1000.0;
+    assert!((7.2..9.5).contains(&seconds), "the gun was on {seconds} s");
+
+    // A path left open is an error on its line, and nothing of it was sent.
+    let report = engine
+        .dry_run(DryRunRequest {
+            source: Some("PATH BEGIN F40\nG01 X10 Y600 Z400\n".into()),
+            device: Some(id.clone()),
+            ..DryRunRequest::default()
+        })
+        .await
+        .expect("dry run");
+    assert_eq!(report.verdict, DryRunVerdict::Failed, "{report:?}");
+    assert_eq!(report.line, Some(1), "{report:?}");
+    // Only moves go inside.
+    let report = engine
+        .dry_run(DryRunRequest {
+            source: Some("PATH BEGIN F40\nG04 P10\nPATH END\n".into()),
+            device: Some(id.clone()),
+            ..DryRunRequest::default()
+        })
+        .await
+        .expect("dry run");
+    assert_eq!(report.verdict, DryRunVerdict::Failed, "{report:?}");
+    assert_eq!(report.line, Some(2), "{report:?}");
+}

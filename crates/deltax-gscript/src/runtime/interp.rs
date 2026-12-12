@@ -191,6 +191,32 @@ pub(crate) struct Interp {
     speed_noted: bool,
     /// Robots this program made follow a conveyor (`SYNC`) and has not released yet.
     following: Vec<String>,
+    /// A path being written between `PATH BEGIN` and `PATH END`.
+    path: Option<PathBlock>,
+}
+
+/// A path written between `PATH BEGIN` and `PATH END`, a move on each line: the moves are
+/// gathered, not sent, and go to the robot as one line, `PATH … | G01 … | …`, at its end.
+/// The robot plays them as one move without stopping at their points.
+struct PathBlock {
+    device: String,
+    /// `PATH` and the words written after `PATH BEGIN` (speed, output).
+    head: String,
+    moves: Vec<String>,
+    /// Index of the `PATH BEGIN` line.
+    line: usize,
+}
+
+/// The most moves in one path (the robot's own limit).
+const PATH_MOVES: usize = 5000;
+
+/// A straight or circular move, `G01` `G02` `G03` (`G00` `G0` `G1` … too).
+fn is_path_move(payload: &str) -> bool {
+    let head = payload.split_whitespace().next().unwrap_or_default();
+    let Some(code) = head.strip_prefix(['G', 'g']) else {
+        return false;
+    };
+    matches!(code.trim_start_matches('0'), "" | "1" | "2" | "3") && !code.is_empty()
 }
 
 /// The call stack as text. A long one (runaway recursion) keeps its two ends.
@@ -494,6 +520,7 @@ impl Interp {
             block_ends: HashMap::new(),
             speed_noted: false,
             following: Vec::new(),
+            path: None,
         }
     }
 
@@ -542,6 +569,13 @@ impl Interp {
         loop {
             self.check_signal()?;
             let Some(line) = program.lines.get(self.pc) else {
+                if let Some(block) = self.path.take() {
+                    self.line = block.line;
+                    return Err(Halt::Error(format!(
+                        "PATH BEGIN on line {} has no PATH END: the path was not sent",
+                        block.line + 1
+                    )));
+                }
                 return Ok(());
             };
             if matches!(line.unit, Unit::Static(Stmt::Nop)) {
@@ -1126,7 +1160,7 @@ impl Interp {
                     None => original.clone(),
                 };
                 let device = self.routing.route(&payload);
-                self.send(&device, &payload, None).await?;
+                self.device_line(&device, &payload).await?;
                 self.pc += 1;
             }
             Stmt::Device { device, payload } => {
@@ -1137,7 +1171,7 @@ impl Interp {
                     }
                     None => self.routing.route(payload),
                 };
-                self.send(&device, payload, None).await?;
+                self.device_line(&device, payload).await?;
                 self.pc += 1;
             }
         }
@@ -1707,6 +1741,76 @@ impl Interp {
     }
 
     // ───────────────────────────── Devices and waits ─────────────────────────────
+
+    /// A line for a device: sent, or gathered into the path being written.
+    async fn device_line(&mut self, device: &str, payload: &str) -> Res<()> {
+        let words: Vec<&str> = payload.split_whitespace().collect();
+        let is_path = words
+            .first()
+            .is_some_and(|w| w.eq_ignore_ascii_case("PATH"));
+        let word =
+            |i: usize, what: &str| words.get(i).is_some_and(|w| w.eq_ignore_ascii_case(what));
+        let (begins, ends) = (is_path && word(1, "BEGIN"), is_path && word(1, "END"));
+        if let Some(block) = self.path.as_mut() {
+            let open = block.line + 1;
+            if ends {
+                if words.len() > 2 {
+                    return Err(Halt::Error(
+                        "PATH END takes nothing after it: the speed and the output go on PATH BEGIN".into(),
+                    ));
+                }
+                let block = self.path.take().expect("a path is open");
+                if block.moves.is_empty() {
+                    return Err(Halt::Error(format!(
+                        "the path from line {open} has no moves: write them between PATH BEGIN and PATH END"
+                    )));
+                }
+                let line = format!("{} | {}", block.head, block.moves.join(" | "));
+                self.send(&block.device, &line, None).await?;
+                return Ok(());
+            }
+            if is_path {
+                return Err(Halt::Error(format!(
+                    "the path from line {open} is still open: end it with PATH END first"
+                )));
+            }
+            if device != block.device {
+                return Err(Halt::Error(format!(
+                    "the path from line {open} is {}'s: only its moves go before PATH END",
+                    block.device
+                )));
+            }
+            if !is_path_move(payload) || payload.contains('|') {
+                return Err(Halt::Error(format!(
+                    "only the path's moves (G01, G02, G03) go between PATH BEGIN on line {open} and PATH END"
+                )));
+            }
+            if block.moves.len() >= PATH_MOVES {
+                return Err(Halt::Error(format!(
+                    "the path from line {open} has more than {PATH_MOVES} moves: split it"
+                )));
+            }
+            block.moves.push(payload.trim().to_string());
+            return Ok(());
+        }
+        if begins {
+            self.path = Some(PathBlock {
+                device: device.to_string(),
+                head: std::iter::once("PATH")
+                    .chain(words[2..].iter().copied())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                moves: Vec::new(),
+                line: self.line,
+            });
+            return Ok(());
+        }
+        if ends {
+            return Err(Halt::Error("PATH END without PATH BEGIN".into()));
+        }
+        self.send(device, payload, None).await?;
+        Ok(())
+    }
 
     /// Send one command and wait until the device layer says it is final.
     async fn send(&mut self, device: &str, command: &str, timeout_ms: Option<u64>) -> Res<String> {
