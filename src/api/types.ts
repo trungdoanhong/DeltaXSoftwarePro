@@ -398,6 +398,21 @@ export interface DeviceOptions {
   /** A six-joint arm: how far the tool's tip lies off the flange's axis, X and Y in the flange's frame, mm. */
   toolOffset?: [number, number] | null;
   /**
+   * A six-joint arm: its tools by name. The one in use is `toolName`; the core then sets
+   * `toolLength` and `toolOffset` to its tip, and everything that reads the tip reads those.
+   */
+  tools?: NamedTool[];
+  /** The tool of `tools` in use, by name. Absent: the tool in use has no name. */
+  toolName?: string | null;
+  /** A six-joint arm: work frames, each taught by three points of the tip (a jig, a pallet). */
+  frames?: WorkFrame[];
+  /**
+   * The frame of `frames` that program and console moves are written in (`useFrame`). Absent:
+   * the robot's own coordinates. Positions read and typed moves (Go to, a jog) stay in the
+   * robot's own coordinates.
+   */
+  frameName?: string | null;
+  /**
    * A simulated robot: where it truly stands in the practice hall. What the app believes comes
    * from calibrations; the practice world plays this, so a calibration that is off shows as
    * misses. Absent: at the hall's origin, unturned.
@@ -896,6 +911,25 @@ export interface ProgramDoc {
 export interface Point2 {
   x: number;
   y: number;
+}
+
+/** A tool of an arm, by name: its tip in the flange's frame (mm) and its mass (kg, written down only). */
+export interface NamedTool {
+  name: string;
+  length: number;
+  offset?: [number, number] | null;
+  mass?: number | null;
+}
+
+/**
+ * A work frame, taught by three points of the tool's tip in the robot's coordinates (mm): its
+ * origin, a point along its X axis, a point in its XY plane on the side of its +Y.
+ */
+export interface WorkFrame {
+  name: string;
+  origin: [number, number, number];
+  xPoint: [number, number, number];
+  planePoint: [number, number, number];
 }
 
 export interface Point3 {

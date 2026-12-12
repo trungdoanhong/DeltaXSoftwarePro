@@ -7,7 +7,7 @@
 mod common;
 
 use common::Rig;
-use deltax_contract::{Axis, DeviceAction};
+use deltax_contract::{Axis, DeviceAction, WorkFrame};
 use deltax_protocol::arm::{rotation, turn_of};
 use serde_json::{json, Value};
 
@@ -108,10 +108,65 @@ fn written() -> Value {
         }
         poses.push(json!({ "flange": flange, "tool": tool, "tip": tip, "steps": steps }));
     }
+    // Work frames near the working pose, a little tilted, and moves written in them.
+    let mut frames = Vec::new();
+    for index in 0..6 {
+        let origin = [
+            seq.between(-80.0, 80.0),
+            seq.between(660.0, 760.0),
+            seq.between(620.0, 700.0),
+        ];
+        let turn = [
+            seq.between(-15.0, 15.0),
+            seq.between(-15.0, 15.0),
+            seq.between(-180.0, 180.0),
+        ];
+        let r = rotation(turn);
+        let at = |p: [f64; 3]| {
+            [0, 1, 2].map(|i| {
+                let v = origin[i] + r[i][0] * p[0] + r[i][1] * p[1] + r[i][2] * p[2];
+                (v * 1000.0).round() / 1000.0
+            })
+        };
+        let frame = WorkFrame {
+            name: format!("F{index}"),
+            origin,
+            x_point: at([seq.between(60.0, 200.0), 0.0, 0.0]),
+            plane_point: at([seq.between(-50.0, 50.0), seq.between(40.0, 150.0), 0.0]),
+        };
+        let mut moves = Vec::new();
+        for _ in 0..4 {
+            let pose = [
+                seq.between(-40.0, 40.0),
+                seq.between(-40.0, 40.0),
+                seq.between(20.0, 80.0),
+                seq.between(165.0, 195.0),
+                seq.between(-10.0, 10.0),
+                seq.between(-40.0, 40.0),
+            ];
+            let mut rig = Rig::homed_robot("elbot", "0,740,760,180,0,0");
+            rig.options.frames = vec![frame.clone()];
+            rig.options.frame_name = Some(frame.name.clone());
+            let line = format!(
+                "G01 X{} Y{} Z{} W{} U{} V{}",
+                pose[0], pose[1], pose[2], pose[3], pose[4], pose[5]
+            );
+            rig.run(&line);
+            moves.push(json!({ "inFrame": pose, "robot": pose_json(&rig) }));
+        }
+        frames.push(json!({
+            "origin": frame.origin,
+            "xPoint": frame.x_point,
+            "planePoint": frame.plane_point,
+            "axes": frame.axes().expect("a frame"),
+            "moves": moves,
+        }));
+    }
     json!({
         "about": "Written by crates/deltax-protocol/tests/arm_pose_fixture.rs; checked by src/api/armPose.test.ts.",
         "turns": turns,
         "poses": poses,
+        "frames": frames,
     })
 }
 

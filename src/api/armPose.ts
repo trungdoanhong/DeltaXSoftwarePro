@@ -8,7 +8,7 @@
 // - The robot reports and moves its flange; with a tool set the app reads and moves the tip,
 //   at the flange plus R times the tip. The turn is the same for both.
 // OWNER: lead.
-import type { Axis } from "./types";
+import type { Axis, NamedTool, WorkFrame } from "./types";
 
 export type Vec3 = [number, number, number];
 /** A turn as a matrix, by rows: `m[row][column]`. */
@@ -114,6 +114,70 @@ export function toolStep<P extends ArmPose>(p: P, axis: Axis, step: number): P |
   about[index] = step;
   const [w, u, v] = turnOf(times(r, turnMatrix(about)));
   return { ...p, w: round3(w), u: round3(u), v: round3(v) };
+}
+
+/** The tip of a named tool, or null for one at the flange. */
+export function namedToolTip(tool: NamedTool): ToolTip | null {
+  return toolTipOf(tool.length, tool.offset ?? null);
+}
+
+/** How far apart a frame's three points must be (mm), as the core asks. */
+export const FRAME_MIN_SPAN = 10;
+
+/**
+ * A work frame's axes in the robot's coordinates, as the columns of a turn (X, Y, Z = X × Y),
+ * or null when its points are too near each other or on one line (the core's `WorkFrame::axes`).
+ */
+export function frameAxes(frame: Pick<WorkFrame, "origin" | "xPoint" | "planePoint">): M3 | null {
+  const sub = (a: readonly number[], b: readonly number[]): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
+  const points = [frame.origin, frame.xPoint, frame.planePoint];
+  if (points.some((p) => p.some((v) => !Number.isFinite(v)))) return null;
+  const along = sub(frame.xPoint, frame.origin);
+  if (norm(along) < FRAME_MIN_SPAN) return null;
+  const x = along.map((v) => v / norm(along)) as Vec3;
+  const up = cross(x, sub(frame.planePoint, frame.origin));
+  if (norm(up) < FRAME_MIN_SPAN) return null;
+  const z = up.map((v) => v / norm(up)) as Vec3;
+  const y = cross(z, x);
+  return [0, 1, 2].map((i) => [x[i], y[i], z[i]]) as M3;
+}
+
+function transposed(m: M3): M3 {
+  return [0, 1, 2].map((i) => [m[0][i], m[1][i], m[2][i]]) as M3;
+}
+
+/**
+ * A pose written in `frame` in the robot's coordinates: X Y Z from its origin along its axes,
+ * the turn turned with it. Null for a frame that cannot be.
+ */
+export function fromFrame<P extends ArmPose>(p: P, frame: WorkFrame): P | null {
+  const axes = frameAxes(frame);
+  if (!axes) return null;
+  const d = turned(axes, [p.x, p.y, p.z]);
+  const out: P = { ...p, x: round3(frame.origin[0] + d[0]), y: round3(frame.origin[1] + d[1]), z: round3(frame.origin[2] + d[2]) };
+  const turn = turnOfPose(p);
+  if (turn) {
+    const [w, u, v] = turnOf(times(axes, turnMatrix(turn)));
+    Object.assign(out, { w: round3(w), u: round3(u), v: round3(v) });
+  }
+  return out;
+}
+
+/** A pose in the robot's coordinates written in `frame`. Null for a frame that cannot be. */
+export function inFrame<P extends ArmPose>(p: P, frame: WorkFrame): P | null {
+  const axes = frameAxes(frame);
+  if (!axes) return null;
+  const back = transposed(axes);
+  const d = turned(back, [p.x - frame.origin[0], p.y - frame.origin[1], p.z - frame.origin[2]]);
+  const out: P = { ...p, x: round3(d[0]), y: round3(d[1]), z: round3(d[2]) };
+  const turn = turnOfPose(p);
+  if (turn) {
+    const [w, u, v] = turnOf(times(back, turnMatrix(turn)));
+    Object.assign(out, { w: round3(w), u: round3(u), v: round3(v) });
+  }
+  return out;
 }
 
 /** A turn as a unit quaternion (w x y z), for the shortest way between two turns. */

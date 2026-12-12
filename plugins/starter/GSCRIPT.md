@@ -1190,6 +1190,29 @@ updateTracking(0)
 #x = #BeltParts.0.X
 ```
 
+### useFrame
+
+`useFrame(["frame"])`
+
+On a six-joint arm: the moves after it are in this work frame (Control → Work frames: taught by three points on a jig or a pallet): X Y Z from its origin along its axes, W U V turned with it. When the jig moves, teach the frame's three points again and the program goes on hitting the same spots on it. useFrame() without a name goes back to the robot's own coordinates. Positions read stay in the robot's own coordinates.
+
+```gscript
+useFrame("Pallet")
+G01 X0 Y0 Z50 W180 U0 V0
+useFrame()
+```
+
+### useTool
+
+`useTool("tool")`
+
+On a six-joint arm: from here on the robot carries this tool of its list (Control → Obstacles and tool): the moves after it put that tool's tip where they say, and the position read is of its tip. The choice is kept as the robot's setting, as if made in the Control panel. Change the tool where the robot stands still and nothing is held by a conveyor.
+
+```gscript
+useTool("Gun")
+G01 X300 Y600 Z200 W180 U0 V0
+```
+
 ### waitForPart
 
 `waitForPart("item", "X" | "Y", from[, to])`

@@ -128,6 +128,11 @@ pub(super) fn parse_sync(line: &str) -> Option<Result<Sync>> {
 
 /// `G01 X10 SYNC` → `G01 X10`: the line without a last word `SYNC` (comment dropped), or
 /// `None` when it has none.
+/// Whether a line is a SYNC line or a move that follows the conveyor (`… SYNC`).
+pub(super) fn mentions_sync(line: &str) -> bool {
+    parse_sync(line).is_some() || strip_sync_suffix(line).is_some()
+}
+
 fn strip_sync_suffix(line: &str) -> Option<&str> {
     let text = command_text(line).trim_end();
     let (head, last) = text.rsplit_once(char::is_whitespace)?;

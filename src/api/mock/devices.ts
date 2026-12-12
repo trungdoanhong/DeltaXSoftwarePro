@@ -39,7 +39,7 @@ import type {
 } from "../types";
 import { toApiError } from "../errors";
 import { flangeAt, tipAt, toolStep } from "../armPose";
-import { lineAtFlange, stateAtTip, toolTip } from "./devices/armTool";
+import { lineAtFlange, lineOutOfFrame, stateAtTip, toolTip, withToolInUse } from "./devices/armTool";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
 import { IoSim, cleanTable } from "./devices/ioSim";
@@ -207,8 +207,8 @@ interface Submitted {
 }
 
 /** Queue one raw line. Throws an ApiError when the line cannot be accepted at all. */
-function submit(device: DeviceId, text: string, origin: CommandOrigin, timeoutMs?: number): Submitted {
-  const line = text.trim();
+function submit(device: DeviceId, text: string, origin: CommandOrigin, timeoutMs?: number, raw = false): Submitted {
+  let line = text.trim();
   const info = need(device);
   const rt = runtime(device);
   const system = origin.type === "system";
@@ -216,6 +216,15 @@ function submit(device: DeviceId, text: string, origin: CommandOrigin, timeoutMs
   if (line.length > MAX_LINE) fail("invalidArgument", `the line is longer than ${MAX_LINE} characters`);
   const linkUp = info.connection === "connected" || (system && info.connection === "identifying");
   if (!rt.sim || !linkUp) fail("notConnected", `${device} is not connected`);
+  // A program's or the console's line in the work frame in use goes on in the robot's own
+  // coordinates; typed actions are in those already.
+  if (raw && isArmConfig(info.config)) {
+    try {
+      line = lineOutOfFrame(line, rt.sim.state(), info.config.options) ?? line;
+    } catch (e) {
+      fail("invalidArgument", (e as Error).message);
+    }
+  }
   if (info.queue.quarantined) {
     fail("quarantined", `${device} is held after a failed command: ${info.queue.quarantineReason ?? "reconnect it"}`);
   }
@@ -401,7 +410,7 @@ export function executeLine(
 ): Promise<CommandRecord> {
   return new Promise<CommandRecord>((resolve, reject) => {
     try {
-      submit(device, text, origin, timeoutMs).done.then(resolve, reject);
+      submit(device, text, origin, timeoutMs, true).done.then(resolve, reject);
     } catch (e) {
       reject(e);
     }
@@ -813,9 +822,15 @@ export const devicesMock: DevicesApi = {
     }
     const name = config.name.trim() || info.config.name;
     // As the core: what was set for the old model does not carry over to another one.
-    const options = retyped
+    let options = retyped
       ? { workspace: null, safeZ: null, endEffector: "none" as const, ...(config.options.signals ? { signals: config.options.signals } : {}) }
       : config.options;
+    // As the core: a named tool in use is the tip everything reads.
+    try {
+      options = withToolInUse(options);
+    } catch (e) {
+      return fail("invalidArgument", (e as Error).message);
+    }
     return publish(config.id, { config: { ...config, name, kind: profile.kind, options } });
   },
 
@@ -896,11 +911,11 @@ export const devicesMock: DevicesApi = {
       emit({ kind: "command", command: record });
       return record.id;
     }
-    return submit(device, text, MANUAL).id;
+    return submit(device, text, MANUAL, undefined, true).id;
   },
 
   async sendCommandWait(device, text, timeoutMs) {
-    return submit(device, text, MANUAL, timeoutMs).done;
+    return submit(device, text, MANUAL, timeoutMs, true).done;
   },
 
   async commandStatus(id) {

@@ -6,6 +6,7 @@ mod common;
 use common::{jog, move_to, End, Rig, HEALTHY_DRIVES};
 use deltax_contract::{
     Axis, CommandOrigin, DeviceAction, ErrorCode, FirmwareJog, HomeState, LineClass, ProgramId,
+    WorkFrame,
 };
 use Axis::{V, W, X, Y, Z};
 
@@ -559,4 +560,107 @@ fn a_delta_does_not_jog_in_a_tools_frame() {
         feed: None,
     });
     assert_eq!(refused.unwrap_err().code, ErrorCode::Unsupported);
+}
+
+fn frame(name: &str, origin: [f64; 3], x_point: [f64; 3], plane_point: [f64; 3]) -> WorkFrame {
+    WorkFrame {
+        name: name.into(),
+        origin,
+        x_point,
+        plane_point,
+    }
+}
+
+#[test]
+fn a_program_writes_its_moves_in_a_work_frame() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    // A jig turned a quarter about Z: its X runs along the robot's Y.
+    rig.options.frames = vec![frame(
+        "Jig",
+        [100.0, 600.0, 300.0],
+        [100.0, 700.0, 300.0],
+        [0.0, 600.0, 300.0],
+    )];
+    rig.options.frame_name = Some("Jig".into());
+    assert_eq!(
+        rig.run("G01 X10 Y20 Z5 W180 U0 V0 F100"),
+        ["G01 X80 Y610 Z305 W180 U0 V90 F100"]
+    );
+    // Words left out keep where the tool is in the frame.
+    assert_eq!(rig.run("G01 Z50"), ["G01 X80 Y610 Z350 W180 U0 V90"]);
+    // A level frame turns an arc's end and centre with it.
+    assert_eq!(rig.run("G01 X0 Y0 Z5"), ["G01 X100 Y600 Z305 W180 U0 V90"]);
+    assert_eq!(rig.run("G02 X20 Y0 I10 J0"), ["G02 X100 Y620 I0 J10"]);
+    // A relative step goes along the frame's axes.
+    rig.run("G91");
+    assert_eq!(rig.run("G01 X10"), ["G01 X0 Y10"]);
+    assert_eq!(
+        rig.admit("G01 V10").unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+    rig.run("G90");
+    // Questions, other lines and joint moves are not in the frame.
+    assert_eq!(rig.run("G04 P1"), ["G04 P1"]);
+    // Typed actions (Go to, a jog) stay in the robot's own coordinates.
+    assert_eq!(
+        rig.run_action(&move_to(&[(X, 0.0), (Y, 700.0), (Z, 400.0)])),
+        rig.lines(&move_to(&[(X, 0.0), (Y, 700.0), (Z, 400.0)]))
+    );
+    let p = rig.robot().position.unwrap();
+    assert_eq!((p.x, p.y, p.z), (0.0, 700.0, 400.0));
+    // A conveyor is followed in the robot's own coordinates.
+    assert_eq!(
+        rig.admit("SYNC (10, 0, 0)").unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+
+    // A tool and a frame: the line is of the tip in the frame, the wire of the flange.
+    rig.options.tool_length = Some(100.0);
+    rig.run("G04 P1");
+    assert_eq!(
+        rig.run("G01 X10 Y20 Z5 W180 U0 V0"),
+        ["G01 X80 Y610 Z405 W180 U0 V90"]
+    );
+
+    // A tilted frame: the turn goes with it; an arc, which runs in the robot's XY plane, is
+    // refused.
+    rig.options.tool_length = None;
+    rig.options.frames = vec![frame(
+        "Ramp",
+        [0.0, 600.0, 300.0],
+        [100.0, 600.0, 300.0],
+        [0.0, 700.0, 400.0],
+    )];
+    rig.options.frame_name = Some("Ramp".into());
+    rig.run("G04 P1");
+    let written = rig.run("G01 X0 Y100 Z0 W180 U0 V0");
+    assert_eq!(written, ["G01 X0 Y670.711 Z370.711 W-135 U0 V0"]);
+    assert_eq!(
+        rig.admit("G02 X20 Y0 I10 J0").unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+
+    // Back in the robot's own coordinates.
+    rig.options.frame_name = None;
+    assert_eq!(rig.run("G01 X0 Y700 Z400"), ["G01 X0 Y700 Z400"]);
+}
+
+#[test]
+fn a_delta_has_no_work_frames_but_still_answers() {
+    let mut rig = Rig::homed_robot("delta-x-3", "0,0,-750,0");
+    rig.options.frames = vec![frame(
+        "Jig",
+        [0.0, 0.0, -800.0],
+        [100.0, 0.0, -800.0],
+        [0.0, 100.0, -800.0],
+    )];
+    rig.options.frame_name = Some("Jig".into());
+    assert_eq!(
+        rig.admit("G01 X10").unwrap_err().code,
+        ErrorCode::Unsupported
+    );
+    assert!(rig.admit("Position").is_ok());
 }

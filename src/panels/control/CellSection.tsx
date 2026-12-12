@@ -12,6 +12,7 @@ import { usualToolLength } from "../../features/robot3d/toolLength";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
+import { FrameList, ToolList, frameDraftOf, framesOf, toolDraftOf, toolsOf, type FrameDraft, type ToolDraft } from "./armSetup";
 import { pointForTool, taughtPoints, toolTipOf } from "./points";
 
 const MAX_BOXES = 20;
@@ -27,6 +28,12 @@ type Draft = {
   toolY: number | null;
   keepOut: BoxDraft[];
   simPlace: PlaceDraft;
+  /** An arm's tools by name and the one in use (then its tip is the tool's). */
+  tools: ToolDraft[];
+  toolName: string | null;
+  /** An arm's work frames and the one programs write in. */
+  frames: FrameDraft[];
+  frameName: string | null;
 };
 
 const fromDevice = (device: DeviceInfo): Draft => {
@@ -38,6 +45,10 @@ const fromDevice = (device: DeviceInfo): Draft => {
     toolY: device.config.options.toolOffset?.[1] ?? null,
     keepOut: (device.config.options.keepOut ?? []).map((b) => ({ ...b })),
     simPlace: { x: place?.x ?? null, y: place?.y ?? null, turn: place?.turn ?? null },
+    tools: (device.config.options.tools ?? []).map(toolDraftOf),
+    toolName: device.config.options.toolName ?? null,
+    frames: (device.config.options.frames ?? []).map(frameDraftOf),
+    frameName: device.config.options.frameName ?? null,
   };
 };
 
@@ -61,8 +72,11 @@ function boxesOf(draft: Draft): KeepOut[] | null {
 
 /** The tool as the core takes it: a length above 0 and an offset that is not all 0, or none. */
 function toolOf(draft: Draft): { toolLength: number | null; toolOffset: [number, number] | null } {
-  const toolLength = draft.toolLength != null && draft.toolLength > 0 ? draft.toolLength : null;
-  const offset: [number, number] = [draft.toolX ?? 0, draft.toolY ?? 0];
+  // A named tool in use is the tip.
+  const named = draft.toolName ? draft.tools.find((d) => d.name.trim().toLowerCase() === draft.toolName?.trim().toLowerCase()) : undefined;
+  const length = named ? named.length : draft.toolLength;
+  const toolLength = length != null && length > 0 ? length : null;
+  const offset: [number, number] = named ? [named.x ?? 0, named.y ?? 0] : [draft.toolX ?? 0, draft.toolY ?? 0];
   return { toolLength, toolOffset: offset.some((v) => v !== 0) ? offset : null };
 }
 
@@ -86,7 +100,16 @@ export function CellSection({ device, robot, arm = false }: Props) {
 
   const boxes = boxesOf(draft);
   const changed = JSON.stringify(draft) !== saved;
-  const problem = boxes == null ? t("control.cell.incomplete") : null;
+  const tools = arm ? toolsOf(draft.tools) : [];
+  const frames = arm ? framesOf(draft.frames) : [];
+  const problem =
+    boxes == null
+      ? t("control.cell.incomplete")
+      : tools == null
+        ? t("control.tools.incomplete")
+        : frames == null
+          ? t("control.frames.incomplete")
+          : null;
   const z = robot.position?.z ?? null;
   const effector = device.config.options.endEffector ?? "none";
   const simulated = device.config.link.type === "simulated";
@@ -97,11 +120,14 @@ export function CellSection({ device, robot, arm = false }: Props) {
   const movable = toolChanged ? taughtPoints(vars).filter((p) => pointForTool(p.point, before, after) != null) : [];
 
   const save = async () => {
-    if (!boxes) return;
+    if (!boxes || !tools || !frames) return;
     setSaving(true);
     try {
       const simPlace = simulated ? placeOf(draft.simPlace) : (device.config.options.simPlace ?? null);
-      const options = { ...device.config.options, tableZ: draft.tableZ, ...(arm ? tool : { toolLength: tool.toolLength }), keepOut: boxes, simPlace };
+      const armOptions = arm
+        ? { ...tool, tools, toolName: tools.length ? draft.toolName : null, frames, frameName: draft.frameName }
+        : { toolLength: tool.toolLength };
+      const options = { ...device.config.options, tableZ: draft.tableZ, ...armOptions, keepOut: boxes, simPlace };
       await api.updateDevice({ ...device.config, options });
       if (toolChanged) {
         if (movePoints) {
@@ -169,6 +195,7 @@ export function CellSection({ device, robot, arm = false }: Props) {
       {arm ? (
         <fieldset className="ctl-cell-box" title={t("control.cell.toolArmHint")}>
           <p className="ctl-foot-note">{t("control.cell.toolArmHint")}</p>
+          {draft.tools.length === 0 ? (
           <div className="ctl-grid">
             <div className="ctl-field">
               <label className="label" htmlFor="cell-tool">
@@ -203,6 +230,14 @@ export function CellSection({ device, robot, arm = false }: Props) {
               </div>
             ))}
           </div>
+          ) : null}
+          <ToolList
+            tools={draft.tools}
+            inUse={draft.toolName}
+            onTools={(list) => setDraft((d) => ({ ...d, tools: list }))}
+            onInUse={(name) => setDraft((d) => ({ ...d, toolName: name }))}
+            unnamed={{ name: "", length: draft.toolLength, x: draft.toolX, y: draft.toolY, mass: null }}
+          />
           {movable.length > 0 ? (
             <label className="ctl-checked" title={t("control.cell.toolMove.hint")}>
               <input type="checkbox" checked={movePoints} onChange={(e) => setMovePoints(e.target.checked)} />
@@ -231,6 +266,21 @@ export function CellSection({ device, robot, arm = false }: Props) {
             />
           </div>
         </div>
+      ) : null}
+
+      {arm ? (
+        <fieldset className="ctl-cell-box" title={t("control.frames.hint")}>
+          <p className="ctl-foot-note">
+            <strong>{t("control.frames.title")}</strong>
+          </p>
+          <FrameList
+            frames={draft.frames}
+            inUse={draft.frameName}
+            onFrames={(list) => setDraft((d) => ({ ...d, frames: list }))}
+            onInUse={(name) => setDraft((d) => ({ ...d, frameName: name }))}
+            tip={robot.positionTrusted ? (robot.position ?? null) : null}
+          />
+        </fieldset>
       ) : null}
 
       {simulated ? (

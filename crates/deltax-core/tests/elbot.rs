@@ -628,3 +628,135 @@ async fn a_held_jog_in_the_tools_frame_moves_along_the_tool() {
     );
     engine.shutdown().await;
 }
+
+/// Run `source` as a program on `id` and wait for its end.
+async fn run_to_end(engine: &Engine, id: &str, name: &str, source: &str) -> WorkerInfo {
+    let program = engine
+        .create_program(name, Some(source.to_string()), manual())
+        .expect("program saved");
+    engine
+        .run_program(
+            &program.id,
+            RunOptions {
+                default_device: Some(id.to_string()),
+                from_line: None,
+            },
+            manual(),
+        )
+        .expect("program starts");
+    eventually("the program to finish", 30, || {
+        engine
+            .list_workers()
+            .into_iter()
+            .find(|w| w.program == program.id && !w.state.is_active() && w.finished_at.is_some())
+    })
+    .await
+}
+
+fn flange(sim: &Simulator) -> [f64; 3] {
+    let at = &sim.snapshot()["position"];
+    ["x", "y", "z"].map(|k| at[k].as_f64().unwrap())
+}
+
+fn near(a: [f64; 3], b: [f64; 3]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_picks_its_tool_and_writes_its_moves_on_a_jig() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 20.0).await;
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.tools = vec![
+        NamedTool {
+            name: "Gripper".into(),
+            length: 50.0,
+            offset: None,
+            mass: Some(0.8),
+        },
+        NamedTool {
+            name: "Gun".into(),
+            length: 150.0,
+            offset: Some([20.0, 0.0]),
+            mass: Some(1.5),
+        },
+    ];
+    config.options.tool_name = Some("gripper".into());
+    // A jig turned a quarter about Z: its X runs along the robot's Y.
+    config.options.frames = vec![WorkFrame {
+        name: "Jig".into(),
+        origin: [100.0, 600.0, 300.0],
+        x_point: [100.0, 700.0, 300.0],
+        plane_point: [0.0, 600.0, 300.0],
+    }];
+    let saved = engine.update_device(config, manual()).unwrap().config;
+    // The named tool in use is the tip everything reads.
+    assert_eq!(saved.options.tool_name.as_deref(), Some("Gripper"));
+    assert_eq!(saved.options.tool_length, Some(50.0));
+    assert_eq!(saved.options.tool_offset, None);
+
+    let source = "\
+G28
+G01 X0 Y700 Z400 W180 U0 V0 F200
+useTool(\"Gun\")
+useFrame(\"Jig\")
+G01 X10 Y20 Z5 W180 U0 V0
+useFrame()
+G01 Z400
+";
+    let ended = run_to_end(&engine, &id, "On the jig", source).await;
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    let options = engine.get_device(&id).unwrap().config.options;
+    assert_eq!(options.tool_name.as_deref(), Some("Gun"));
+    assert_eq!(
+        (options.tool_length, options.tool_offset),
+        (Some(150.0), Some([20.0, 0.0]))
+    );
+    assert_eq!(options.frame_name, None);
+    // The gun's tip went to the jig's (10, 20, 5), the robot's (80, 610, 305), turned a
+    // quarter with the jig: the flange stands 150 above it and 20 back along the robot's Y.
+    let state = robot(&engine, &id);
+    let p = state.position.unwrap();
+    assert!(near([p.x, p.y, p.z], [80.0, 610.0, 400.0]), "{p:?}");
+    assert!(
+        near(flange(&sim), [80.0, 590.0, 550.0]),
+        "{:?}",
+        flange(&sim)
+    );
+
+    // The jig moved 50 mm along the robot's X: its three points taught again, the same
+    // program reaches the same spot on it.
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.frames[0] = WorkFrame {
+        name: "Jig".into(),
+        origin: [150.0, 600.0, 300.0],
+        x_point: [150.0, 700.0, 300.0],
+        plane_point: [50.0, 600.0, 300.0],
+    };
+    engine.update_device(config, manual()).unwrap();
+    let source = "\
+useFrame(\"Jig\")
+G01 X10 Y20 Z5 W180 U0 V0
+useFrame()
+";
+    let ended = run_to_end(&engine, &id, "On the moved jig", source).await;
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    assert!(
+        near(flange(&sim), [130.0, 590.0, 455.0]),
+        "{:?}",
+        flange(&sim)
+    );
+
+    // A tool the robot does not have stops the program there.
+    let ended = run_to_end(&engine, &id, "Wrong tool", "useTool(\"Torch\")\nG01 Z500\n").await;
+    assert_eq!(ended.state, WorkerState::Failed);
+    let error = format!("{:?}", ended.error);
+    assert!(error.contains("Torch"), "{error}");
+    assert!(
+        near(flange(&sim), [130.0, 590.0, 455.0]),
+        "{:?}",
+        flange(&sim)
+    );
+    engine.shutdown().await;
+}

@@ -686,6 +686,24 @@ pub struct DeviceOptions {
     /// flange's own frame, mm (a gripper mounted to one side). `None`: on the axis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_offset: Option<[f64; 2]>,
+    /// A six-joint arm: its tools by name (a gripper, a spray gun, a torch). The one in use is
+    /// `tool_name`; `tool_length` and `tool_offset` are then its tip
+    /// ([`DeviceOptions::with_tool_in_use`] keeps them so), and everything that moves, reads
+    /// or draws the tip reads those two.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<NamedTool>,
+    /// The tool of `tools` in use, by name. `None`: the tool in use has no name (or none is
+    /// set).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_name: Option<String>,
+    /// A six-joint arm: work frames, each taught by three points of the tip (a jig, a pallet).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<WorkFrame>,
+    /// The frame of `frames` that moves are written in (by a program's `useFrame`, or chosen
+    /// in the Control panel). `None`: the robot's own coordinates. Positions read stay in the
+    /// robot's own coordinates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame_name: Option<String>,
     /// A simulated robot: where it truly stands in the practice hall (the practice world's
     /// coordinates). What the app believes comes from calibrations; this is what the practice
     /// world plays, so a calibration that is off shows as misses. `None`: at the hall's
@@ -743,7 +761,116 @@ pub struct KeepOut {
     pub top_z: f64,
 }
 
+/// How many named tools and work frames a robot keeps.
+pub const MAX_TOOLS: usize = 20;
+pub const MAX_FRAMES: usize = 20;
+
+/// A tool of an arm, by name: its tip in the flange's frame (`length` along the tool's axis,
+/// `offset` across it, mm) and its mass (kg), which is written down for the person who sets
+/// the arm up (the firmware is not told).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedTool {
+    pub name: String,
+    pub length: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass: Option<f64>,
+}
+
+/// A work frame, taught by three points of the tool's tip in the robot's own coordinates
+/// (mm): its origin, a point along its X axis, and a point in its XY plane on the side of
+/// its +Y. Its Z is X × Y (up from a table taught from above).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkFrame {
+    pub name: String,
+    pub origin: [f64; 3],
+    pub x_point: [f64; 3],
+    pub plane_point: [f64; 3],
+}
+
+/// How far apart a frame's three points must be (mm), so a slip of a few tenths while
+/// teaching them does not turn the frame much.
+pub const FRAME_MIN_SPAN: f64 = 10.0;
+
+impl WorkFrame {
+    /// The frame's axes in the robot's coordinates, as the columns of a rotation (X, Y, Z),
+    /// or `None` when its points are too near each other or on one line.
+    pub fn axes(&self) -> Option<[[f64; 3]; 3]> {
+        let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let cross = |a: [f64; 3], b: [f64; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        let norm = |a: [f64; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+        let along = sub(self.x_point, self.origin);
+        let side = sub(self.plane_point, self.origin);
+        let points = [self.origin, self.x_point, self.plane_point];
+        if points.iter().flatten().any(|v| !v.is_finite()) || norm(along) < FRAME_MIN_SPAN {
+            return None;
+        }
+        let x = along.map(|v| v / norm(along));
+        let up = cross(x, side);
+        // The plane point's distance from the X line.
+        if norm(up) < FRAME_MIN_SPAN {
+            return None;
+        }
+        let z = up.map(|v| v / norm(up));
+        let y = cross(z, x);
+        Some([0, 1, 2].map(|i| [x[i], y[i], z[i]]))
+    }
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
 impl DeviceOptions {
+    /// The named tool `name`, the case and spaces around it ignored.
+    pub fn tool_named(&self, name: &str) -> Option<&NamedTool> {
+        self.tools.iter().find(|t| same_name(&t.name, name))
+    }
+
+    /// The work frame `name`, the case and spaces around it ignored.
+    pub fn frame_named(&self, name: &str) -> Option<&WorkFrame> {
+        self.frames.iter().find(|f| same_name(&f.name, name))
+    }
+
+    /// The work frame moves are written in, `None` for the robot's own coordinates.
+    pub fn frame_in_use(&self) -> Option<&WorkFrame> {
+        self.frame_name.as_deref().and_then(|n| self.frame_named(n))
+    }
+
+    /// These options with `tool_length` and `tool_offset` set from the named tool in use, so
+    /// what reads the tip reads that tool. Fails when `tool_name` or `frame_name` names
+    /// nothing.
+    pub fn with_tool_in_use(mut self) -> crate::Result<Self> {
+        if let Some(name) = self.frame_name.clone() {
+            if self.frame_named(&name).is_none() {
+                return Err(Error::invalid(format!(
+                    "There is no work frame \"{}\".",
+                    name.trim()
+                )));
+            }
+        }
+        let Some(name) = self.tool_name.clone() else {
+            return Ok(self);
+        };
+        let tool = self
+            .tool_named(&name)
+            .cloned()
+            .ok_or_else(|| Error::invalid(format!("There is no tool \"{}\".", name.trim())))?;
+        self.tool_name = Some(tool.name.clone());
+        self.tool_length = (tool.length.abs() > 1e-9).then_some(tool.length);
+        self.tool_offset = tool.offset.filter(|o| o.iter().any(|v| v.abs() > 1e-9));
+        Ok(self)
+    }
+
     /// Refuse a table height or keep-out boxes that cannot be: not numbers, a box without
     /// size or name, too many.
     /// A six-joint arm's tool tip in the flange's frame (X Y across, Z along the tool, mm), or
@@ -783,6 +910,7 @@ impl DeviceOptions {
                 "The tool's tip must be within 500 mm of the flange's axis.",
             ));
         }
+        self.check_tools_and_frames()?;
         if self.keep_out.len() > MAX_KEEP_OUT {
             return Err(crate::Error::invalid(format!(
                 "A robot has at most {MAX_KEEP_OUT} keep-out boxes."
@@ -799,6 +927,89 @@ impl DeviceOptions {
             if numbers.iter().any(|v| !v.is_finite()) || b.x_min >= b.x_max || b.y_min >= b.y_max {
                 return Err(crate::Error::invalid(format!(
                     "Keep-out box \"{name}\": X from must be less than X to, and Y from less than Y to."
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_tools_and_frames(&self) -> crate::Result<()> {
+        if self.tools.len() > MAX_TOOLS {
+            return Err(Error::invalid(format!(
+                "A robot has at most {MAX_TOOLS} tools."
+            )));
+        }
+        if self.frames.len() > MAX_FRAMES {
+            return Err(Error::invalid(format!(
+                "A robot has at most {MAX_FRAMES} work frames."
+            )));
+        }
+        let names_ok = |names: Vec<&str>, what: &str| -> crate::Result<()> {
+            for (i, name) in names.iter().enumerate() {
+                let trimmed = name.trim();
+                if trimmed.is_empty() || trimmed.chars().count() > 40 {
+                    return Err(Error::invalid(format!(
+                        "Give each {what} a name of 1 to 40 characters."
+                    )));
+                }
+                if names[..i].iter().any(|other| same_name(other, name)) {
+                    return Err(Error::invalid(format!(
+                        "Two {what}s are called \"{trimmed}\": give each its own name."
+                    )));
+                }
+            }
+            Ok(())
+        };
+        names_ok(self.tools.iter().map(|t| t.name.as_str()).collect(), "tool")?;
+        names_ok(
+            self.frames.iter().map(|f| f.name.as_str()).collect(),
+            "work frame",
+        )?;
+        for tool in &self.tools {
+            let name = tool.name.trim();
+            if !tool.length.is_finite() || !(0.0..=1000.0).contains(&tool.length) {
+                return Err(Error::invalid(format!(
+                    "Tool \"{name}\": its length must be 0 to 1000 mm."
+                )));
+            }
+            if tool
+                .offset
+                .is_some_and(|o| o.iter().any(|v| !v.is_finite() || v.abs() > 500.0))
+            {
+                return Err(Error::invalid(format!(
+                    "Tool \"{name}\": its tip must be within 500 mm of the flange's axis."
+                )));
+            }
+            if tool
+                .mass
+                .is_some_and(|m| !m.is_finite() || !(0.0..=100.0).contains(&m))
+            {
+                return Err(Error::invalid(format!(
+                    "Tool \"{name}\": its mass must be 0 to 100 kg."
+                )));
+            }
+        }
+        for frame in &self.frames {
+            if frame.axes().is_none() {
+                return Err(Error::invalid(format!(
+                    "Work frame \"{}\": its three points must be at least {FRAME_MIN_SPAN} mm apart and not on one line.",
+                    frame.name.trim()
+                )));
+            }
+        }
+        if let Some(name) = &self.tool_name {
+            if self.tool_named(name).is_none() {
+                return Err(Error::invalid(format!(
+                    "There is no tool \"{}\".",
+                    name.trim()
+                )));
+            }
+        }
+        if let Some(name) = &self.frame_name {
+            if self.frame_named(name).is_none() {
+                return Err(Error::invalid(format!(
+                    "There is no work frame \"{}\".",
+                    name.trim()
                 )));
             }
         }

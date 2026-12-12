@@ -50,6 +50,8 @@ export interface RunnerHost {
   detect?(job: string, list?: string | null): Promise<Detection & { time?: number; belt?: [number, number] | null }>;
   /** Choose the product by its name, code or number; reject like the API does. */
   selectProduct?(key: string | number): Promise<void>;
+  /** An arm's tool (`useTool`) or work frame (`useFrame`, null: the robot's own) for the program's robot; reject like the API does. */
+  useArm?(what: "tool" | "frame", name: string | null): Promise<string | null>;
 }
 
 export interface RunnerOptions {
@@ -797,6 +799,19 @@ export class ToyRunner {
         const value: Record<string, VarValue> = row?.type === "map" ? { ...row.value, Found: num(1) } : { Found: num(0) };
         value.Index = num(index);
         this.host.setVar(`VisionItems.${item}`, { type: "map", value });
+        return;
+      }
+      case "usetool":
+      case "useframe": {
+        if (!this.host.useArm) throw new ScriptError("GSR1402", `${name} is not available here.`);
+        const value = args[0]?.trim() ? formatValue(await this.eval(args[0], frame)) : null;
+        try {
+          await this.host.useArm(key === "usetool" ? "tool" : "frame", value);
+        } catch (e) {
+          const message = (e as { message?: string })?.message;
+          if (typeof message !== "string" || e instanceof ScriptError) throw e;
+          throw new ScriptError("GSR1002", `${name} failed: ${message}`);
+        }
         return;
       }
       case "selectproduct": {

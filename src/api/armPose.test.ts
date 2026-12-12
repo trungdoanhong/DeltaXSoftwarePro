@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flangeAt, forTool, tipAt, toolStep, turnMatrix, turnOf, type ArmPose, type M3, type Vec3 } from "./armPose";
+import { flangeAt, forTool, frameAxes, fromFrame, inFrame, tipAt, toolStep, turnMatrix, turnOf, type ArmPose, type M3, type Vec3 } from "./armPose";
 import type { Axis } from "./types";
 
 const down = { x: 0, y: 740, z: 660, w: 180, u: 0, v: 0 };
@@ -30,6 +30,7 @@ const fixture = Object.values(
   import.meta.glob<{
     turns: { turn: Vec3; matrix: M3; back: Vec3 }[];
     poses: { flange: number[]; tool: Vec3; tip: number[]; steps: { axis: Axis; step: number; to: number[] }[] }[];
+    frames: { origin: Vec3; xPoint: Vec3; planePoint: Vec3; axes: M3; moves: { inFrame: number[]; robot: number[] }[] }[];
   }>("../../fixtures/arm/poses.json", { eager: true, import: "default" }),
 )[0];
 
@@ -74,5 +75,27 @@ describe("the arm arithmetic is the core's", () => {
     for (const { flange, tool, tip } of fixture.poses) {
       near(forTool(poseOf(flange), null, tool)!, poseOf(tip), 0.001);
     }
+  });
+
+  it("reads a work frame's axes and moves in it as the core does", () => {
+    expect(fixture.frames.length).toBeGreaterThan(3);
+    for (const { origin, xPoint, planePoint, axes, moves } of fixture.frames) {
+      const frame = { name: "F", origin, xPoint, planePoint };
+      const m = frameAxes(frame)!;
+      m.forEach((row, i) => row.forEach((v, j) => expect(v).toBeCloseTo(axes[i][j], 9)));
+      for (const move of moves) {
+        near(fromFrame(poseOf(move.inFrame), frame)!, poseOf(move.robot), 0.002);
+        near(inFrame(poseOf(move.robot), frame)!, poseOf(move.inFrame), 0.002);
+      }
+    }
+  });
+});
+
+describe("a work frame", () => {
+  it("needs three points apart and not on one line", () => {
+    const frame = { name: "J", origin: [0, 600, 300] as Vec3, xPoint: [100, 600, 300] as Vec3, planePoint: [0, 700, 300] as Vec3 };
+    expect(frameAxes(frame)).not.toBeNull();
+    expect(frameAxes({ ...frame, xPoint: [5, 600, 300] })).toBeNull();
+    expect(frameAxes({ ...frame, planePoint: [200, 600, 300] })).toBeNull();
   });
 });

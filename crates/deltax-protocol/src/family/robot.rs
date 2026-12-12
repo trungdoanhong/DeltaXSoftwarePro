@@ -176,6 +176,7 @@ pub(crate) trait Dialect: Send + Sync {
     }
 }
 
+mod frame;
 mod tool;
 mod tracking;
 
@@ -2663,7 +2664,11 @@ impl Protocol for Robot {
         ctx: &EncodeCtx<'_>,
         state: &mut DeviceState,
     ) -> Result<Vec<Outgoing>> {
-        self.admit_line(line, ctx, state)
+        // A line written in the work frame in use goes on in the robot's coordinates.
+        match self.line_out_of_frame(line, ctx)? {
+            Some(line) => self.admit_line(&line, ctx, state),
+            None => self.admit_line(line, ctx, state),
+        }
     }
 
     fn on_write(&self, state: &mut DeviceState, out: &mut Outgoing, ctx: &EncodeCtx<'_>) {

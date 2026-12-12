@@ -182,6 +182,30 @@ type DevicesModule = {
   executeLine?: (device: DeviceId, text: string, origin: CommandOrigin, timeoutMs?: number) => Promise<CommandRecord>;
 };
 
+/**
+ * `useTool` / `useFrame` on the program's robot, as the core: the device setting changed through
+ * the same update as the Control panel's.
+ */
+async function useArm(device: DeviceId | null, what: "tool" | "frame", name: string | null): Promise<string | null> {
+  const info = device ? db.devices.get(device) : undefined;
+  if (!info) throw new ScriptError("GSR1501", "No robot is chosen for this program.");
+  const arm = (db.profiles.find((p) => p.id === info.config.profile)?.joints?.length ?? 0) === 6;
+  if (!arm) throw new ScriptError("GSR1002", `${info.config.name} is not a six-joint arm: use${what === "tool" ? "Tool" : "Frame"} is for an arm's tools and work frames`);
+  const options = { ...info.config.options };
+  const list: { name: string }[] = (what === "tool" ? options.tools : options.frames) ?? [];
+  const found = name ? list.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase()) : null;
+  if (what === "tool") {
+    if (!found) throw new ScriptError("GSR1002", `${info.config.name} has no tool "${name ?? ""}" (Control → Obstacles and tool)`);
+    options.toolName = found.name;
+  } else {
+    if (name && !found) throw new ScriptError("GSR1002", `${info.config.name} has no work frame "${name}" (Control → Work frames)`);
+    options.frameName = found?.name ?? null;
+  }
+  const devices = (await import("./devices")) as unknown as DevicesModule;
+  await devices.devicesMock.updateDevice({ ...info.config, options });
+  return found?.name ?? null;
+}
+
 /** Run one line on a device through the devices slice; a fixed delay when it cannot yet. */
 /** The fields of a device a program may ask that the mock knows: `robot0.Simulated`, `robot0.Connected`. */
 function deviceField(name: string): VarValue | undefined {
@@ -259,6 +283,7 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
       // A role of the products (operator setup) means the chosen product's job.
       detect: async (job, list) => mockDetect(roleJob(job) ?? job, list),
       selectProduct: (key) => selectProductBy(key),
+      useArm: (what, name) => useArm(defaultDevice, what, name),
       setVar: (name, value) => writeVar(name, value),
       varNames: () => db.vars.keys(),
       output: (level, line, text) => output(id, level, line, text),

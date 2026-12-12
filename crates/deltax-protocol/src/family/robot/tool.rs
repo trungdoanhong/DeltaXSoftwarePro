@@ -213,7 +213,7 @@ impl Robot {
     }
 
     /// `line` with every axis word replaced by the six of `pose`, its other words kept.
-    fn with_pose(&self, line: &str, parsed: &Parsed, pose: [f64; 6]) -> String {
+    pub(super) fn with_pose(&self, line: &str, parsed: &Parsed, pose: [f64; 6]) -> String {
         let name = command_text(line)
             .split_whitespace()
             .next()
@@ -232,7 +232,7 @@ impl Robot {
     }
 
     /// `line` with the words `change` gives a new value for replaced, the others kept.
-    fn rewritten(
+    pub(super) fn rewritten(
         &self,
         line: &str,
         parsed: &Parsed,

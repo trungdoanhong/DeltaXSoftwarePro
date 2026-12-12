@@ -464,6 +464,28 @@
   flex: 1 1 160px;
   min-width: 0;
 }
+/* An arm's named tool or work frame inside the tool box. */
+.ctl-arm-item {
+  background: var(--bg-sunken);
+}
+.ctl-in-use {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.ctl-frame-point {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ctl-frame-point > .btn {
+  align-self: flex-start;
+}
+.ctl-warn {
+  color: var(--warning, var(--text-2));
+}
 
 /* ── inputs and outputs ── */
 .ctl-io {

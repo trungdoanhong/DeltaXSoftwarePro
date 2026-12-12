@@ -362,6 +362,7 @@ pub(crate) fn names() -> Vec<String> {
     VISION_NAMES
         .iter()
         .chain(crate::tracking_ext::NAMES.iter())
+        .chain(crate::arm_ext::NAMES.iter())
         .map(|n| n.to_string())
         .collect()
 }
@@ -1189,6 +1190,9 @@ impl VisionExtension {
             "selectproduct" => self.select_product(args),
             other if crate::tracking_ext::NAMES.contains(&other) => {
                 self.tracking_call(program, robot, other, args).await
+            }
+            other if crate::arm_ext::NAMES.contains(&other) => {
+                self.arm_call(program, robot, other, args).await
             }
             other => Err(Error::unsupported(format!(
                 "{other} is not a vision command"
