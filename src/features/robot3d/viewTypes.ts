@@ -49,6 +49,9 @@ export interface Robot3DProps {
   trail?: { points: readonly ([number, number, number] | null)[]; version: number } | null;
   /** A six-joint arm: its tool's tip off the flange's axis (X, Y in the flange's frame, mm). */
   toolOffset?: readonly number[] | null;
+  /** The axes drawn at the tool's tip: the tool's own (`tool`) or the robot's (`robot`), as
+   *  the jog buttons go. */
+  tcpAxes?: "robot" | "tool";
   /** This robot's id and name: a program claims parts for it by one of them. */
   names?: readonly string[];
 }

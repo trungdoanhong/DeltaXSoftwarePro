@@ -18,7 +18,8 @@ import { formatCoord, formatPlain, inRange } from "../../components/format";
 import { updateSettings } from "../../components/settings";
 import { api } from "../../api";
 import { useT } from "../../i18n";
-import { ui } from "../../store/ui";
+import { ui, useUi } from "../../store/ui";
+import { armToolSet } from "../../features/robot3d/toolLength";
 import { axisCounts, fittedAxes } from "./axes";
 import { JointPad, JogPad } from "./JogPad";
 import { CellSection } from "./CellSection";
@@ -76,9 +77,13 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   const steps = settings.jog.steps.includes(step) ? settings.jog.steps : [...settings.jog.steps, step].sort((a, b) => a - b);
 
   const jointLimits = profile.joints ?? [];
-  // An arm jogs along and about the robot's axes or its tool's own, from the tool's tip.
-  const [frame, setFrame] = useState<"base" | "tool">("base");
-  const toolFrame = jointLimits.length === 6 && frame === "tool";
+  // An arm jogs along and about the robot's axes or, once a tool is set, its tool's own; it
+  // turns about the tool's tip either way. Without a tool the two would be the same.
+  const toolSet = jointLimits.length === 6 && armToolSet(device.config.options.toolLength, device.config.options.toolOffset);
+  const frameChosen = useUi((s) => s.toolFrameJog[id] === true);
+  const toolFrame = toolSet && frameChosen;
+  const frame: "base" | "tool" = toolFrame ? "tool" : "base";
+  const setFrame = (f: "base" | "tool") => ui.setToolFrameJog(id, f === "tool");
   const jog = useJog(id, step, jogFeed, settings.jog.holdFeed, moveBlock == null, robot.joints ?? null, toolFrame);
   // An arm's pose to work from: the tool straight down, away from the straight wrist of Home.
   const ready = profile.readyPose?.length === 6 ? jointsLine(profile.readyPose) : null;
@@ -205,7 +210,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
             ) : null}
           </div>
 
-          {jointLimits.length === 6 ? (
+          {toolSet ? (
             <div className="ctl-field-row ctl-frame">
               <span className="label">{t("control.jog.frame")}</span>
               <Segmented

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flangeAt, forTool, frameAxes, fromFrame, inFrame, tipAt, toolStep, turnMatrix, turnOf, type ArmPose, type M3, type Vec3 } from "./armPose";
+import { flangeAt, forTool, frameAxes, fromFrame, inFrame, robotTurnStep, tipAt, toolStep, turnMatrix, turnOf, type ArmPose, type M3, type Vec3 } from "./armPose";
 import type { Axis } from "./types";
 
 const down = { x: 0, y: 740, z: 660, w: 180, u: 0, v: 0 };
@@ -29,7 +29,13 @@ describe("a step in an arm's tool frame", () => {
 const fixture = Object.values(
   import.meta.glob<{
     turns: { turn: Vec3; matrix: M3; back: Vec3 }[];
-    poses: { flange: number[]; tool: Vec3; tip: number[]; steps: { axis: Axis; step: number; to: number[] }[] }[];
+    poses: {
+      flange: number[];
+      tool: Vec3;
+      tip: number[];
+      steps: { axis: Axis; step: number; to: number[] }[];
+      turns: { axis: Axis; step: number; to: number[] }[];
+    }[];
     frames: { origin: Vec3; xPoint: Vec3; planePoint: Vec3; axes: M3; moves: { inFrame: number[]; robot: number[] }[] }[];
   }>("../../fixtures/arm/poses.json", { eager: true, import: "default" }),
 )[0];
@@ -68,6 +74,12 @@ describe("the arm arithmetic is the core's", () => {
   it("ends a step in the tool's frame where the core does", () => {
     for (const { tip, steps } of fixture.poses) {
       for (const { axis, step, to } of steps) near(toolStep(poseOf(tip), axis, step)!, poseOf(to), 0.002);
+    }
+  });
+
+  it("ends a turn in the robot's frame where the core does", () => {
+    for (const { tip, turns } of fixture.poses) {
+      for (const { axis, step, to } of turns) near(robotTurnStep(poseOf(tip), axis, step)!, poseOf(to), 0.002);
     }
   });
 

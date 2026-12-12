@@ -34,6 +34,9 @@ export interface UiState {
   importOpen: boolean;
   /** The Add device dialog of the workbench (also opened from New project). */
   addDeviceOpen: boolean;
+  /** The arms jogged in their tool's frame (the Control panel's switch; the 3D view draws the
+   *  axes the jog buttons go along). Not listed: the robot's frame. */
+  toolFrameJog: Partial<Record<DeviceId, boolean>>;
   toasts: Toast[];
 }
 
@@ -46,6 +49,7 @@ export const useUi = create<UiState>(() => ({
   paletteOpen: false,
   importOpen: false,
   addDeviceOpen: false,
+  toolFrameJog: {},
   toasts: [],
 }));
 
@@ -77,6 +81,8 @@ export const ui = {
   closeAddDevice: () => useUi.setState({ addDeviceOpen: false }),
   setActiveDevice: (device: DeviceId | null) => useUi.setState({ activeDevice: device }),
   setActiveProgram: (program: ProgramId | null) => useUi.setState({ activeProgram: program }),
+  setToolFrameJog: (device: DeviceId, on: boolean) =>
+    useUi.setState((s) => ({ toolFrameJog: { ...s.toolFrameJog, [device]: on } })),
 
   openSettings: (section: SettingsSection = "general") =>
     useUi.setState({ settingsOpen: true, settingsSection: section }),

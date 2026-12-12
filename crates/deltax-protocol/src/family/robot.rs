@@ -1939,27 +1939,16 @@ impl Robot {
                 };
                 self.check_motion(&motion)?;
                 let motion = self.move_motion(motion, robot, safety);
-                // An arm with a tool turns about its tip: a relative turn would swing it, so
-                // the step is written as the absolute pose it ends at.
-                let tool = self.arm.as_ref().and_then(|_| tool::tool_of(options));
-                if let (Some(tool), true, true) = (
-                    tool,
-                    matches!(axis, Axis::W | Axis::U | Axis::V),
-                    robot.absolute,
-                ) {
-                    let here = tool::rebased(robot, Some(tool));
-                    let Some(p) = here.position.filter(|_| here.position_trusted) else {
-                        return Err(Error::invalid(
-                            "with a tool set, the app needs to know where the tool is: home the robot first",
-                        ));
-                    };
-                    let (Some(w), Some(u), Some(v)) = (p.w, p.u, p.v) else {
-                        return Err(Error::invalid(
-                            "with a tool set, the app needs to know how the tool is turned: read the position first",
-                        ));
-                    };
-                    let mut pose = [p.x, p.y, p.z, w, u, v];
-                    pose[axis_index(*axis)] += step;
+                // An arm turns about the tool's tip (the flange without a tool) and about the
+                // robot's own axes, like its held jog: the step is written as the absolute pose
+                // it ends at. A relative turn would swing the tip, and adding the step to the
+                // angle would turn about other axes.
+                if self.arm.is_some()
+                    && matches!(axis, Axis::W | Axis::U | Axis::V)
+                    && robot.absolute
+                {
+                    let pose = self.robot_turn_step(robot, options, *axis, step)?;
+                    let here = tool::rebased(robot, tool::tool_of(options));
                     let coords = AXES
                         .iter()
                         .zip(pose)

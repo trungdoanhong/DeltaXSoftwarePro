@@ -92,7 +92,7 @@ export function addTcp(tool: THREE.Object3D, length: number, offset: readonly nu
     tool.add(bar);
   }
   const axes = new THREE.AxesHelper(40);
-  axes.userData = { cell: "stub" };
+  axes.userData = { cell: "stub", tcpAxes: true };
   axes.scale.set(1, -1, -1);
   const material = axes.material as THREE.LineBasicMaterial;
   material.depthTest = false;

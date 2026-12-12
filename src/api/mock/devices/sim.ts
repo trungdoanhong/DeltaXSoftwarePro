@@ -415,7 +415,7 @@ export class RobotSim implements Sim {
     };
   }
 
-  private isArm(): boolean {
+  isArm(): boolean {
     return (this.profile.joints?.length ?? 0) === 6;
   }
 

@@ -142,6 +142,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const connected = device.connection === "connected";
   const pos = connected ? (robot?.position ?? null) : null;
   const actions = useDeviceActions(id);
+  const toolFrameJog = useUi((s) => s.toolFrameJog[id] === true);
   const showPath = usePathsUi((s) => s.show);
   const pathView = usePathView(showPath && ws != null);
   const has3d = modelUrl(device.config.profile) != null;
@@ -795,6 +796,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             effector={device.config.options.endEffector ?? null}
             toolLength={device.config.options.toolLength ?? null}
             toolOffset={device.config.options.toolOffset ?? null}
+            tcpAxes={toolFrameJog ? "tool" : "robot"}
             trail={trail}
             names={[device.config.id, device.config.name]}
           />

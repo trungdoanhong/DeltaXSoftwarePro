@@ -98,7 +98,8 @@ fn moves_carry_the_six_axes_and_their_motion() {
         rig.lines(&move_to(&[(X, 400.0), (Z, 300.0), (W, 180.0), (V, 45.0)])),
         ["G01 X400 Z300 W180 V45"]
     );
-    assert_eq!(rig.lines(&jog(V, 5.0)), ["G91", "G01 V5", "G90"]);
+    // A turn is written as the pose it ends at, about the robot's axes (see below).
+    assert_eq!(rig.lines(&jog(V, 5.0)), ["G01 X0 Y855 Z875 W-90 U0 V5"]);
     // Below the firmware's smallest move.
     assert_eq!(rig.refusal(&jog(X, 0.1)), ErrorCode::InvalidArgument);
     // The tilt U stays within ±90.
@@ -422,14 +423,69 @@ fn the_tool_turns_on_past_half_a_turn() {
         "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
     );
     // W+ goes on to −175 instead of being refused at 185; V the same the other way.
-    rig.act(&jog(W, 5.0), &[&["Ok"], &["Ok"], &["Ok"]]);
+    rig.act(&jog(W, 5.0), &[&["Ok"]]);
     assert_eq!(rig.robot().position.and_then(|p| p.w), Some(-175.0));
-    rig.act(&jog(W, -10.0), &[&["Ok"], &["Ok"], &["Ok"]]);
+    rig.act(&jog(W, -10.0), &[&["Ok"]]);
     assert_eq!(rig.robot().position.and_then(|p| p.w), Some(175.0));
-    rig.act(&jog(V, -185.0), &[&["Ok"], &["Ok"], &["Ok"]]);
+    rig.act(&jog(V, -185.0), &[&["Ok"]]);
     assert_eq!(rig.robot().position.and_then(|p| p.v), Some(175.0));
     // U is not wrapped: past ±90 the arm is turned another way, and that is refused.
-    assert_eq!(rig.refusal(&jog(Axis::U, 95.0)), ErrorCode::OutOfWorkspace);
+    assert_eq!(
+        rig.refusal(&move_to(&[(Axis::U, 95.0)])),
+        ErrorCode::OutOfWorkspace
+    );
+}
+
+/// The direction the tool points (its Z) for the pose's W U V.
+fn pointing(rig: &Rig) -> [f64; 3] {
+    let p = rig.robot().position.unwrap();
+    let r = deltax_protocol::arm::rotation([p.w.unwrap(), p.u.unwrap(), p.v.unwrap()]);
+    [r[0][2], r[1][2], r[2][2]]
+}
+
+#[test]
+fn a_click_in_the_robots_frame_turns_about_the_robots_axes_through_the_tip() {
+    // A tool off the flange's axis, tilted and turned: the angles W U V no longer line up
+    // with the robot's axes, so adding a step to one would turn about another axis.
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+700.000,+500.000,+160.000,+020.000,+030.000",
+    );
+    rig.options.tool_length = Some(120.0);
+    rig.options.tool_offset = Some([30.0, 0.0]);
+    rig.run("G04 P1");
+    let tip = |rig: &Rig| {
+        let p = rig.robot().position.unwrap();
+        [p.x, p.y, p.z]
+    };
+    let close =
+        |a: [f64; 3], b: [f64; 3], tolerance: f64| (0..3).all(|i| (a[i] - b[i]).abs() < tolerance);
+    let angle = |a: [f64; 3], b: [f64; 3]| {
+        let dot: f64 = (0..3).map(|i| a[i] * b[i]).sum();
+        dot.clamp(-1.0, 1.0).acos().to_degrees()
+    };
+    let start = tip(&rig);
+    // About the robot's Z (V), X (W) and Y (U): the pointing keeps its part along that axis
+    // and turns by the step; the tip stays where it is.
+    for (axis, index) in [(V, 2), (W, 0), (Axis::U, 1)] {
+        let before = pointing(&rig);
+        rig.run_action(&jog(axis, 10.0));
+        let after = pointing(&rig);
+        assert!(close(tip(&rig), start, 0.01), "{axis:?}: {:?}", tip(&rig));
+        assert!(
+            (after[index] - before[index]).abs() < 1e-3,
+            "{axis:?}: {before:?} -> {after:?}"
+        );
+        // The pointing's turn about that axis: its part across the axis turned 10°.
+        let across = |d: [f64; 3]| {
+            let mut d = d;
+            d[index] = 0.0;
+            let n = (0..3).map(|i| d[i] * d[i]).sum::<f64>().sqrt();
+            d.map(|c| c / n)
+        };
+        let turned = angle(across(before), across(after));
+        assert!((turned - 10.0).abs() < 0.05, "{axis:?} turned {turned}");
+    }
 }
 
 #[test]

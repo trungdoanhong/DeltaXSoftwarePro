@@ -48,6 +48,17 @@ pub(super) fn rebase(p: &mut Position, from: Option<[f64; 3]>, to: Option<[f64; 
     p.z = round3(p.z + shift[2]);
 }
 
+/// The product of two turns, `a` after `b` (`a · b`).
+fn times(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let mut out = [[0.0; 3]; 3];
+    for (i, row) in out.iter_mut().enumerate() {
+        for (j, cell) in row.iter_mut().enumerate() {
+            *cell = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    out
+}
+
 /// The robot with its position of the tip of `tool` (`None`: the flange).
 pub(super) fn rebased(robot: &RobotState, tool: Option<[f64; 3]>) -> RobotState {
     let mut out = robot.clone();
@@ -172,6 +183,32 @@ impl Robot {
         axis: Axis,
         step: f64,
     ) -> Result<[f64; 6]> {
+        self.frame_step(robot, options, axis, step, true)
+    }
+
+    /// The pose a turn step in the robot's frame ends at: about the robot's own X Y Z (W U V,
+    /// degrees), through the tool's tip, which stays where it is. Adding the step to the
+    /// angle would not do: the angles are applied V, then U, then W, so a W turn written that
+    /// way is about the tool's X, and a U turn about an axis between the two frames. A held
+    /// jog turns about the robot's axes too (the firmware's own jog).
+    pub(super) fn robot_turn_step(
+        &self,
+        robot: &RobotState,
+        options: &DeviceOptions,
+        axis: Axis,
+        step: f64,
+    ) -> Result<[f64; 6]> {
+        self.frame_step(robot, options, axis, step, false)
+    }
+
+    fn frame_step(
+        &self,
+        robot: &RobotState,
+        options: &DeviceOptions,
+        axis: Axis,
+        step: f64,
+        in_tool: bool,
+    ) -> Result<[f64; 6]> {
         if self.arm.is_none() {
             return Err(Error::unsupported(format!(
                 "{} has no tool frame to jog in",
@@ -181,15 +218,31 @@ impl Robot {
         let here = rebased(robot, tool_of(options));
         let Some(p) = here.position.filter(|_| here.position_trusted) else {
             return Err(Error::invalid(
-                "the app needs to know where the tool is to jog in its frame: home the robot first",
+                "the app needs to know where the tool is to jog it: home the robot first",
             ));
         };
         let (Some(w), Some(u), Some(v)) = (p.w, p.u, p.v) else {
             return Err(Error::invalid(
-                "the app needs to know how the tool is turned to jog in its frame: read the position first",
+                "the app needs to know how the tool is turned to jog it: read the position first",
             ));
         };
         let r = rotation([w, u, v]);
+        if !in_tool {
+            let mut about = [0.0; 3];
+            match axis {
+                Axis::W => about[0] = step,
+                Axis::U => about[1] = step,
+                Axis::V => about[2] = step,
+                _ => {
+                    return Err(Error::invalid(
+                        "a step along the robot's X Y Z is a relative move, not a turn",
+                    ))
+                }
+            }
+            let next = times(&rotation(about), &r);
+            let [nw, nu, nv] = turn_of(&next);
+            return Ok([p.x, p.y, p.z, round3(nw), round3(nu), round3(nv)]);
+        }
         let index = match axis {
             Axis::X | Axis::W => 0,
             Axis::Y | Axis::U => 1,
@@ -201,13 +254,7 @@ impl Robot {
         }
         let mut about = [0.0; 3];
         about[index] = step;
-        let turn = rotation(about);
-        let mut next = [[0.0; 3]; 3];
-        for (i, row) in next.iter_mut().enumerate() {
-            for (j, cell) in row.iter_mut().enumerate() {
-                *cell = (0..3).map(|k| r[i][k] * turn[k][j]).sum();
-            }
-        }
+        let next = times(&r, &rotation(about));
         let [nw, nu, nv] = turn_of(&next);
         Ok([p.x, p.y, p.z, round3(nw), round3(nu), round3(nv)])
     }

@@ -106,7 +106,28 @@ fn written() -> Value {
             assert_ne!(to, tip, "the step {name} {step} from {tip} was refused");
             steps.push(json!({ "axis": name, "step": step, "to": to }));
         }
-        poses.push(json!({ "flange": flange, "tool": tool, "tip": tip, "steps": steps }));
+        // A turn in the robot's frame: about the robot's axes, through the tip.
+        let mut turns = Vec::new();
+        for (axis, name, step) in [
+            (Axis::W, "w", 5.0),
+            (Axis::U, "u", -6.0),
+            (Axis::V, "v", 12.0),
+        ] {
+            let mut moved = Rig::homed_robot("elbot", &position_line(flange));
+            moved.options = rig.options.clone();
+            moved.run("G04 P1");
+            moved.run_action(&DeviceAction::Jog {
+                axis,
+                distance: step,
+                feed: None,
+            });
+            let to = pose_json(&moved);
+            assert_ne!(to, tip, "the turn {name} {step} from {tip} was refused");
+            turns.push(json!({ "axis": name, "step": step, "to": to }));
+        }
+        poses.push(
+            json!({ "flange": flange, "tool": tool, "tip": tip, "steps": steps, "turns": turns }),
+        );
     }
     // Work frames near the working pose, a little tilted, and moves written in them.
     let mut frames = Vec::new();

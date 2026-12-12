@@ -371,6 +371,41 @@ describe("manual control", () => {
     expect(slid.device.state.slider).toMatchObject({ homed: "homed", position: 50, speed: 50, accel: 400 });
     expect((await rejection(api.deviceAction(slider.config.id, { type: "home" }))).code).toBe("unsupported");
   });
+
+  it("turns an arm about the robot's axes through the tool's tip, clicked or held", async () => {
+    const arm = await settle(api.startDemo("elbot"));
+    const id = arm.config.id;
+    await settle(api.deviceAction(id, { type: "home" }), 20000);
+    await settle(
+      api.updateDevice({ ...arm.config, options: { ...arm.config.options, toolLength: 120, toolOffset: [30, 0] } }),
+    );
+    // Tilted and turned: the angles no longer line up with the robot's axes.
+    await settle(
+      api.deviceAction(id, {
+        type: "moveTo",
+        target: { x: 0, y: 700, z: 400, w: 160, u: 20, v: 30 },
+        relative: false,
+        motion: null,
+      }),
+      30000,
+    );
+    const pose = () => {
+      const p = db.devices.get(id)!.state.robot!.position!;
+      return { tip: [p.x, p.y, p.z], w: p.w!, u: p.u!, v: p.v! };
+    };
+    const start = pose();
+    await settle(api.deviceAction(id, { type: "jog", axis: "w", distance: 10, feed: null }), 20000);
+    const clicked = pose();
+    clicked.tip.forEach((c, i) => expect(c).toBeCloseTo(start.tip[i], 1));
+    // About the robot's X: not the same as adding 10 to W, which turns about the tool's X.
+    expect(Math.abs(clicked.w - (start.w + 10)) + Math.abs(clicked.u - start.u)).toBeGreaterThan(1);
+    // Held, it turns about the same axis and keeps the tip too.
+    const lease = await api.jogStart({ device: id, axis: "w", direction: 1, feed: 20, joint: null, toolFrame: false });
+    await vi.advanceTimersByTimeAsync(300);
+    await api.jogStop(lease.id);
+    await vi.advanceTimersByTimeAsync(100);
+    pose().tip.forEach((c, i) => expect(c).toBeCloseTo(start.tip[i], 1));
+  }, 60000);
 });
 
 describe("faults", () => {

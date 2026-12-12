@@ -116,6 +116,19 @@ export function toolStep<P extends ArmPose>(p: P, axis: Axis, step: number): P |
   return { ...p, w: round3(w), u: round3(u), v: round3(v) };
 }
 
+/**
+ * The pose a turn in the robot's frame ends at, from the tip at `p`: about the robot's own
+ * X Y Z (W U V) by `step` degrees, the tip kept. Null without the turn, or for X Y Z.
+ */
+export function robotTurnStep<P extends ArmPose>(p: P, axis: Axis, step: number): P | null {
+  const turn = turnOfPose(p);
+  if (!turn || (axis !== "w" && axis !== "u" && axis !== "v")) return null;
+  const about: Vec3 = [0, 0, 0];
+  about[axis === "w" ? 0 : axis === "u" ? 1 : 2] = step;
+  const [w, u, v] = turnOf(times(turnMatrix(about), turnMatrix(turn)));
+  return { ...p, w: round3(w), u: round3(u), v: round3(v) };
+}
+
 /** The tip of a named tool, or null for one at the flange. */
 export function namedToolTip(tool: NamedTool): ToolTip | null {
   return toolTipOf(tool.length, tool.offset ?? null);

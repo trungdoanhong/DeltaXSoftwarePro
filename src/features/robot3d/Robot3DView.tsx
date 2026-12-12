@@ -300,6 +300,19 @@ export default function Robot3DView(props: Robot3DProps) {
       const tip = apply(frameAt, [ox, -oy, -length]);
       tool.matrix.fromArray(multiply(translation([tip[0] - frameAt[12], tip[1] - frameAt[13], tip[2] - frameAt[14]]), frameAt));
       tool.matrixWorldNeedsUpdate = true;
+      // The axes at the tip are those the jog buttons go along: the tool's own, or the
+      // robot's (turned back by the tool's turn).
+      const axesAtTip = tool.children.find((c) => c.userData.tcpAxes);
+      if (axesAtTip) {
+        if (latest.current.props.tcpAxes === "tool") {
+          axesAtTip.quaternion.identity();
+          axesAtTip.scale.set(1, -1, -1);
+        } else {
+          axesAtTip.quaternion.setFromRotationMatrix(tool.matrix).invert();
+          axesAtTip.scale.set(1, 1, 1);
+        }
+        axesAtTip.updateMatrix();
+      }
       tool.visible = p != null;
       // The core refuses what the arm cannot reach: the note "outside the reach" is a delta's.
       if (latest.current.outside) {
@@ -445,6 +458,11 @@ export default function Robot3DView(props: Robot3DProps) {
     // The labels' text follows the language through the effect below; the scene is per model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile]);
+
+  // ── the axes at the tool's tip follow the jog's frame ──
+  useEffect(() => {
+    stage.current?.wake();
+  }, [props.tcpAxes]);
 
   // ── the fitted axes: show the parts of those only ──
   const axesKey = axes.join("");

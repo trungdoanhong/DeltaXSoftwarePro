@@ -38,7 +38,7 @@ import type {
   SignalTable,
 } from "../types";
 import { toApiError } from "../errors";
-import { flangeAt, tipAt, toolStep } from "../armPose";
+import { flangeAt, robotTurnStep, tipAt, toolStep } from "../armPose";
 import { lineAtFlange, lineOutOfFrame, stateAtTip, toolTip, withToolInUse } from "./devices/armTool";
 import { keepOutProblem, stateWithTip, tipAfter } from "./devices/keepOut";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
@@ -706,13 +706,27 @@ function holdTick(device: DeviceId) {
       ? sim.jointNudge(hold.joint, delta)
       : hold.toolFrame
         ? toolNudge(device, sim, hold.axis, delta)
-        : sim.nudge(hold.axis, delta);
+        : isTurn(hold.axis) && sim.isArm()
+          ? turnNudge(device, sim, hold.axis, delta)
+          : sim.nudge(hold.axis, delta);
   if (!line) {
     return endHold(device, { code: "outOfWorkspace", message: "the edge of the reachable area was reached" });
   }
   pushLog({ device, dir: "tx", text: `${line} F${hold.feed}`, origin: MANUAL, command: null });
   pushLog({ device, dir: "rx", text: "Ok", origin: MANUAL, command: null });
   publish(device);
+}
+
+const isTurn = (axis: Axis) => axis === "w" || axis === "u" || axis === "v";
+
+/** One step of a held turn of an arm in the robot's frame: about the robot's axes, through
+ *  the tip, like the firmware's jog. */
+function turnNudge(device: DeviceId, sim: RobotSim, axis: Axis, delta: number): string | null {
+  const options = db.devices.get(device)?.config.options;
+  const at = sim.state().robot?.position;
+  if (!at) return null;
+  const next = robotTurnStep(tipAt(at, toolTip(options)), axis, delta);
+  return next ? sim.placeAt(flangeAt(next, toolTip(options))) : null;
 }
 
 /** One step of a held jog in an arm's tool frame: worked out at the tip, put at the flange. */
@@ -949,7 +963,20 @@ export const devicesMock: DevicesApi = {
         return fail("unsupported", `${device} has no tool frame to jog in`);
       }
       const to = at ? toolStep(tipAt(at, toolTip(options)), action.axis, action.distance) : null;
-      if (!to) return fail("invalidArgument", "the app needs to know how the tool is turned to jog in its frame");
+      if (!to) return fail("invalidArgument", "the app needs to know how the tool is turned to jog it");
+      action = {
+        type: "moveTo",
+        target: { x: to.x, y: to.y, z: to.z, w: to.w, u: to.u, v: to.v },
+        relative: false,
+        motion: { feed: action.feed ?? db.settings.jog.feed },
+      };
+    }
+    // A click turning an arm goes about the robot's axes through the tip, as in the core.
+    if (action.type === "jog" && isTurn(action.axis) && sim instanceof RobotSim && sim.isArm()) {
+      const options = db.devices.get(device)?.config.options;
+      const at = sim.state().robot?.position;
+      const to = at ? robotTurnStep(tipAt(at, toolTip(options)), action.axis, action.distance) : null;
+      if (!to) return fail("invalidArgument", "the app needs to know how the tool is turned to jog it");
       action = {
         type: "moveTo",
         target: { x: to.x, y: to.y, z: to.z, w: to.w, u: to.u, v: to.v },
