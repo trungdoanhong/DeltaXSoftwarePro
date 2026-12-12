@@ -11,6 +11,7 @@ fn hold(device: &str, direction: i8, feed: Option<f64>) -> JogHoldRequest {
         direction,
         feed,
         joint: None,
+        tool_frame: false,
     }
 }
 
@@ -420,6 +421,7 @@ async fn a_robot_without_a_joint_jog_refuses_to_turn_a_joint() {
     let (rig, robot) = jog_rig().await;
     let request = JogHoldRequest {
         joint: Some(1),
+        tool_frame: false,
         ..hold(&robot, 1, Some(10.0))
     };
     let refused = rig

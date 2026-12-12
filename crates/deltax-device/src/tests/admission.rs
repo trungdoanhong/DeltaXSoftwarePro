@@ -113,6 +113,7 @@ async fn while_a_program_runs_everyone_else_may_only_ask() {
         direction: 1,
         feed: None,
         joint: None,
+        tool_frame: false,
     };
     assert_eq!(
         code(rig.mgr.jog_start(jog, CommandOrigin::Manual).await),
@@ -231,6 +232,7 @@ async fn a_faulted_cell_only_answers_questions() {
         direction: -1,
         feed: None,
         joint: None,
+        tool_frame: false,
     };
     assert_eq!(
         code(rig.mgr.jog_start(jog, CommandOrigin::Manual).await),

@@ -277,6 +277,11 @@ pub enum FirmwareJog {
         axis: Axis,
         speed: f64,
     },
+    /// An arm: move along or about one of its tool's own axes, from the tool's tip.
+    Tool {
+        axis: Axis,
+        speed: f64,
+    },
     /// Turn one joint of an arm (1 to 6) at `speed` degrees/s; the sign is the direction.
     Joint {
         joint: u8,

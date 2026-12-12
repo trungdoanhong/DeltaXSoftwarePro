@@ -519,6 +519,7 @@ async fn shutdown_is_bounded_when_a_link_will_not_close() {
                 direction: 1,
                 feed: None,
                 joint: None,
+                tool_frame: false,
             },
             CommandOrigin::Manual,
         )

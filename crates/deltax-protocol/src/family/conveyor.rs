@@ -300,6 +300,7 @@ impl Conveyor {
             }
             DeviceAction::Home
             | DeviceAction::Jog { .. }
+            | DeviceAction::ToolJog { .. }
             | DeviceAction::MoveTo { .. }
             | DeviceAction::SetMotion { .. }
             | DeviceAction::SetEndEffector { .. }

@@ -642,6 +642,8 @@ export interface LogPage {
 export type DeviceAction =
   | { type: "home" }
   | { type: "jog"; axis: Axis; distance: number; feed: number | null }
+  /** A six-joint arm: a step in its tool's frame, from the tip (mm along X Y Z, degrees about W U V). */
+  | { type: "toolJog"; axis: Axis; distance: number; feed: number | null }
   | { type: "moveTo"; target: PositionTarget; relative: boolean; motion: MotionParams | null }
   | { type: "setMotion"; motion: MotionParams }
   | { type: "setEndEffector"; on: boolean; value: number | null }
@@ -675,6 +677,8 @@ export interface JogHoldRequest {
   feed: number | null;
   /** A six-joint arm's joint (1 to 6) to turn instead of moving along `axis`; feed in degrees/s. */
   joint?: number | null;
+  /** A six-joint arm: along or about the tool's own axes, from its tip, instead of the robot's. */
+  toolFrame?: boolean;
 }
 
 export interface JogLease {

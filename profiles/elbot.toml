@@ -144,9 +144,10 @@ max = [170.0, 135.0, 90.0, 160.0, 125.0, 360.0]
 ready = [0.0, 0.0, 0.0, 0.0, -90.0, 0.0]
 
 # Hold-to-jog uses the firmware's jog: it moves while the heartbeat comes and stops by itself
-# 350 ms after the last one. X Y Z along and W U V about the base axes (A B C on the wire).
+# 350 ms after the last one. X Y Z along and W U V about the base axes (F0) or the tool's own
+# (F1) (A B C on the wire).
 [robot.jog]
-start = "Jog:START T1 F0 {word}{speed}"
+start = "Jog:START T1 F{frame} {word}{speed}"
 # [fw] one joint at a time, N counted from 0, Q in degrees/s.
 joint_start = "Jog:START T0 N{index} Q{speed}"
 words = { x = "X", y = "Y", z = "Z", w = "A", u = "B", v = "C" }

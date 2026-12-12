@@ -38,7 +38,7 @@ import type {
   SignalTable,
 } from "../types";
 import { toApiError } from "../errors";
-import { lineAtFlange, stateAtTip } from "./devices/armTool";
+import { flangeAt, lineAtFlange, stateAtTip, tipAt, toolStep } from "./devices/armTool";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
 import { IoSim, cleanTable } from "./devices/ioSim";
@@ -74,6 +74,8 @@ interface Hold {
   axis: Axis;
   /** A six-joint arm's joint turned instead (degrees/s in `feed`). */
   joint: number | null;
+  /** A six-joint arm: along or about its tool's own axes, from the tip. */
+  toolFrame: boolean;
   direction: number;
   feed: number;
   startedAt: number;
@@ -673,13 +675,27 @@ function holdTick(device: DeviceId) {
     return endHold(device, { code: "cancelled", message: `a hold lasts at most ${JOG_MAX_MS / 1000} s` });
   }
   const delta = (hold.direction * hold.feed * JOG_TICK_MS) / 1000;
-  const line = hold.joint != null ? sim.jointNudge(hold.joint, delta) : sim.nudge(hold.axis, delta);
+  const line =
+    hold.joint != null
+      ? sim.jointNudge(hold.joint, delta)
+      : hold.toolFrame
+        ? toolNudge(device, sim, hold.axis, delta)
+        : sim.nudge(hold.axis, delta);
   if (!line) {
     return endHold(device, { code: "outOfWorkspace", message: "the edge of the reachable area was reached" });
   }
   pushLog({ device, dir: "tx", text: `${line} F${hold.feed}`, origin: MANUAL, command: null });
   pushLog({ device, dir: "rx", text: "Ok", origin: MANUAL, command: null });
   publish(device);
+}
+
+/** One step of a held jog in an arm's tool frame: worked out at the tip, put at the flange. */
+function toolNudge(device: DeviceId, sim: RobotSim, axis: Axis, delta: number): string | null {
+  const options = db.devices.get(device)?.config.options;
+  const at = sim.state().robot?.position;
+  if (!at) return null;
+  const next = toolStep(tipAt(at, options), axis, delta);
+  return next ? sim.placeAt(flangeAt(next, options)) : null;
 }
 
 const FOLLOW_TICK_MS = 50;
@@ -890,8 +906,25 @@ export const devicesMock: DevicesApi = {
     return db.commands.get(id) ?? fail("notFound", `there is no command ${id}`);
   },
 
-  async deviceAction(device, action): Promise<ActionOutcome> {
-    const sim = guardManual(device, action);
+  async deviceAction(device, request): Promise<ActionOutcome> {
+    const sim = guardManual(device, request);
+    let action = request;
+    // A step in an arm's tool frame is a move of the tip to the pose it ends at, like the core's.
+    if (action.type === "toolJog") {
+      const options = db.devices.get(device)?.config.options;
+      const at = sim instanceof RobotSim ? sim.state().robot?.position : null;
+      if (!(sim instanceof RobotSim) || !isArmConfig(need(device).config)) {
+        return fail("unsupported", `${device} has no tool frame to jog in`);
+      }
+      const to = at ? toolStep(tipAt(at, options), action.axis, action.distance) : null;
+      if (!to) return fail("invalidArgument", "the app needs to know how the tool is turned to jog in its frame");
+      action = {
+        type: "moveTo",
+        target: { x: to.x, y: to.y, z: to.z, w: to.w, u: to.u, v: to.v },
+        relative: false,
+        motion: { feed: action.feed ?? db.settings.jog.feed },
+      };
+    }
     let lines: string[];
     try {
       lines = sim.lines(action, { jogFeed: db.settings.jog.feed, cautious: db.settings.safety.cautiousMotion });
@@ -928,6 +961,9 @@ export const devicesMock: DevicesApi = {
       return fail("notHomed", `${request.device} is not homed`);
     }
     if (rt.inFlight || rt.queue.length) return fail("busy", `${request.device} is still executing a command`);
+    if (request.toolFrame && !isArmConfig(need(request.device).config)) {
+      return fail("unsupported", `${request.device} does not jog in its tool's frame`);
+    }
     if (request.joint != null && !sim.jointNudge(request.joint, 0)) {
       return fail("unsupported", `${request.device} does not jog joint ${request.joint}`);
     }
@@ -943,6 +979,7 @@ export const devicesMock: DevicesApi = {
       lease,
       axis: request.axis,
       joint: request.joint ?? null,
+      toolFrame: request.toolFrame === true && request.joint == null,
       direction: request.direction,
       // A joint turns at 10°/s unless asked otherwise, as in the core.
       feed: Math.max(1, request.feed ?? (request.joint != null ? 10 : db.settings.jog.feed)),

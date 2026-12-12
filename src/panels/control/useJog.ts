@@ -47,12 +47,13 @@ export function useJog(
   holdFeed: number | null,
   enabled: boolean,
   joints: readonly number[] | null = null,
+  toolFrame = false,
 ): JogControls {
   const [pressed, setPressed] = useState<JogControls["pressed"]>(null);
   const [outOfReach, setOutOfReach] = useState(false);
   const reachTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ device, step, feed, holdFeed, enabled, joints });
-  latest.current = { device, step, feed, holdFeed, enabled, joints };
+  const latest = useRef({ device, step, feed, holdFeed, enabled, joints, toolFrame });
+  latest.current = { device, step, feed, holdFeed, enabled, joints, toolFrame };
   const source = useRef<JogSource | null>(null);
 
   const press = useMemo(
@@ -69,7 +70,7 @@ export function useJog(
             });
           }
           return api.deviceAction(dev, {
-            type: "jog",
+            type: latest.current.toolFrame ? "toolJog" : "jog",
             axis: t.axis,
             distance: t.direction * by,
             feed: latest.current.feed,
@@ -83,6 +84,7 @@ export function useJog(
             direction: t.direction,
             feed: t.joint != null ? null : latest.current.holdFeed,
             joint: t.joint ?? null,
+            toolFrame: t.joint == null && latest.current.toolFrame,
           }),
         pulse: (lease) => api.jogPulse(lease),
         stop: (lease) => api.jogStop(lease),

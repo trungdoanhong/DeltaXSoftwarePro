@@ -7,7 +7,7 @@ use common::{jog, move_to, End, Rig, HEALTHY_DRIVES};
 use deltax_contract::{
     Axis, CommandOrigin, DeviceAction, ErrorCode, FirmwareJog, HomeState, LineClass, ProgramId,
 };
-use Axis::{V, W, X, Z};
+use Axis::{V, W, X, Y, Z};
 
 const HOME_POSE: &str = "+000.000,+855.000,+875.000,-090.000,+000.000,+000.000";
 
@@ -502,4 +502,61 @@ fn a_tool_is_moved_read_and_jogged_at_its_tip() {
     rig.options.tool_offset = None;
     rig.run("G04 P1");
     assert_eq!(at(&rig), (155.0, 550.0, 420.0, Some(90.0)));
+}
+
+#[test]
+fn a_jog_in_the_tools_frame_goes_along_and_about_the_tool() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    rig.options.tool_length = Some(100.0);
+    rig.run("G04 P1");
+    let tool_jog = |axis, distance| DeviceAction::ToolJog {
+        axis,
+        distance,
+        feed: None,
+    };
+    let at = |rig: &Rig| {
+        let p = rig.robot().position.unwrap();
+        (p.x, p.y, p.z, p.w, p.v)
+    };
+    // The tool points down: along its Z is down, and the tip goes there.
+    let lines = rig.run_action(&tool_jog(Z, 10.0));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(at(&rig), (0.0, 740.0, 650.0, Some(180.0), Some(0.0)));
+    // Turned over, the tool's Y runs against the robot's.
+    rig.run_action(&tool_jog(Y, 5.0));
+    assert_eq!(at(&rig), (0.0, 735.0, 650.0, Some(180.0), Some(0.0)));
+    // About the tool's own axis, at its tip: the tip stays.
+    rig.run_action(&tool_jog(V, 10.0));
+    assert_eq!(at(&rig), (0.0, 735.0, 650.0, Some(180.0), Some(-10.0)));
+
+    // Held: the firmware's tool frame, turning about the tip.
+    let start = rig
+        .firmware_jog(&FirmwareJog::Tool {
+            axis: Z,
+            speed: 20.0,
+        })
+        .unwrap();
+    assert_eq!(texts(start), ["Jog:START T1 F1 Z20 I0 J0 K100"]);
+    // The robot's axes stay F0.
+    let start = rig
+        .firmware_jog(&FirmwareJog::Start {
+            axis: Z,
+            speed: 20.0,
+        })
+        .unwrap();
+    assert_eq!(texts(start), ["Jog:START T1 F0 Z20 I0 J0 K100"]);
+}
+
+#[test]
+fn a_delta_does_not_jog_in_a_tools_frame() {
+    let rig = Rig::homed_robot("delta-x-3", "0.00,0.00,-291.28");
+    let refused = rig.encode(&DeviceAction::ToolJog {
+        axis: Z,
+        distance: 5.0,
+        feed: None,
+    });
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Unsupported);
 }

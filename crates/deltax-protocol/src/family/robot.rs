@@ -1930,6 +1930,30 @@ impl Robot {
                 lines.extend(self.restore_lines(&motion, robot)?);
                 Ok(lines)
             }
+            DeviceAction::ToolJog {
+                axis,
+                distance,
+                feed,
+            } => {
+                let step = self.jog_step(*axis, *distance)?;
+                let motion = MotionParams {
+                    feed: *feed,
+                    ..MotionParams::default()
+                };
+                self.check_motion(&motion)?;
+                let motion = self.move_motion(motion, robot, safety);
+                let pose = self.tool_step(robot, options, *axis, step)?;
+                let coords = AXES
+                    .iter()
+                    .zip(pose)
+                    .map(|(letter, value)| format!("{letter}{}", fmt(value)))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let here = tool::rebased(robot, tool::tool_of(options));
+                let mut lines = self.dialect.move_lines(self, &coords, &motion, &here)?;
+                lines.extend(self.restore_lines(&motion, robot)?);
+                Ok(lines)
+            }
             DeviceAction::MoveTo {
                 target,
                 relative,
@@ -2250,7 +2274,10 @@ impl Protocol for Robot {
         };
         let moves = matches!(
             action,
-            DeviceAction::Jog { .. } | DeviceAction::MoveTo { .. } | DeviceAction::SetMotion { .. }
+            DeviceAction::Jog { .. }
+                | DeviceAction::ToolJog { .. }
+                | DeviceAction::MoveTo { .. }
+                | DeviceAction::SetMotion { .. }
         );
         if moves && robot.tracking.is_some() {
             return Err(Error::invalid(format!(
@@ -2366,7 +2393,18 @@ impl Protocol for Robot {
             )));
         };
         let lines = match step {
-            FirmwareJog::Start { axis, speed } => {
+            FirmwareJog::Start { axis, speed } | FirmwareJog::Tool { axis, speed } => {
+                let frame = if matches!(step, FirmwareJog::Tool { .. }) {
+                    if self.arm.is_none() || !jog.start.contains("{frame}") {
+                        return Err(Error::unsupported(format!(
+                            "{} does not jog in its tool's frame",
+                            self.base.info.name
+                        )));
+                    }
+                    "1"
+                } else {
+                    "0"
+                };
                 if ctx
                     .state
                     .robot
@@ -2394,6 +2432,7 @@ impl Protocol for Robot {
                 let speed = (speed * 100.0).round() / 100.0;
                 let mut line = jog
                     .start
+                    .replace("{frame}", frame)
                     .replace("{word}", word)
                     .replace("{speed}", &fmt(speed));
                 // An arm's tool: the firmware turns about its tip, as the app shows it.

@@ -241,6 +241,7 @@ segments.
 | `heartbeat`, `every_ms` | The line that keeps the jog going, and how often it is sent. |
 | `stop` | The line that stops the jog. |
 | `joint_start` | Optional: the line that starts turning one joint of an arm, `{index}` the joint counted from 0, `{speed}` its signed speed in degrees/s (at most `max_turn`). The Control panel's joint buttons use it; a joint at its limit is only turned back. |
+| `start`'s `{frame}` | Optional: where the start line names the frame, `0` for the robot's axes and `1` for the tool's own (an arm's "Tool" jog frame). A profile without it does not jog in the tool's frame. |
 | `max_feed`, `max_turn` | The firmware's fastest jog along X, Y, Z (mm/s) and about W, U, V (degrees/s). |
 | `tool` | Optional, an arm: words added to the start line so a turn turns about the tool's tip, `{x}` `{y}` `{z}` the tip in the flange's frame (mm), from the robot's tool settings. Left out when no tool is set. |
 

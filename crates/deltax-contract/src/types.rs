@@ -1292,6 +1292,13 @@ pub enum DeviceAction {
         distance: f64,
         feed: Option<f64>,
     },
+    /// A six-joint arm: a step in its tool's frame, from the tool's tip: along the tool's X Y
+    /// Z (mm) or about them (W U V, degrees), signed.
+    ToolJog {
+        axis: Axis,
+        distance: f64,
+        feed: Option<f64>,
+    },
     /// Linear move. `relative` = offsets from the current position.
     MoveTo {
         target: PositionTarget,
@@ -1377,6 +1384,10 @@ pub struct JogHoldRequest {
     /// in degrees/s. Only a robot whose firmware jogs its joints (Elbot) takes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joint: Option<u8>,
+    /// A six-joint arm: move along or about the tool's own axes, from its tip, instead of the
+    /// robot's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tool_frame: bool,
 }
 
 /// Lease for a hold-to-jog: call `jog_pulse` at least every `heartbeat_ms`, else it stops.

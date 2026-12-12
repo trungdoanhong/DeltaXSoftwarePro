@@ -121,6 +121,7 @@ impl Slider {
             DeviceAction::SliderRelease => Ok(vec!["M323".to_string()]),
             DeviceAction::Home
             | DeviceAction::Jog { .. }
+            | DeviceAction::ToolJog { .. }
             | DeviceAction::MoveTo { .. }
             | DeviceAction::SetMotion { .. }
             | DeviceAction::SetEndEffector { .. }

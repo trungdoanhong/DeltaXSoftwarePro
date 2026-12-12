@@ -225,6 +225,7 @@ async fn hold_to_jog_drives_the_firmware_jog() {
                 direction: 1,
                 feed: Some(40.0),
                 joint: None,
+                tool_frame: false,
             },
             manual(),
         )
@@ -264,6 +265,7 @@ async fn hold_to_jog_drives_the_firmware_jog() {
                 direction: -1,
                 feed: Some(20.0),
                 joint: None,
+                tool_frame: false,
             },
             manual(),
         )
@@ -298,6 +300,7 @@ async fn a_held_joint_turns_alone_and_the_app_reads_its_angles() {
                 direction: -1,
                 feed: Some(20.0),
                 joint: Some(1),
+                tool_frame: false,
             },
             manual(),
         )
@@ -334,6 +337,7 @@ async fn a_held_joint_turns_alone_and_the_app_reads_its_angles() {
                 direction: 1,
                 feed: Some(500.0),
                 joint: Some(9),
+                tool_frame: false,
             },
             manual(),
         )
@@ -441,6 +445,7 @@ async fn from_the_ready_pose_every_axis_jogs_and_the_tool_turns_past_half_a_turn
                 direction: 1,
                 feed: None,
                 joint: None,
+                tool_frame: false,
             },
             manual(),
         )
@@ -538,6 +543,7 @@ async fn the_app_moves_reads_and_turns_the_tip_of_a_tool() {
                 direction: 1,
                 feed: None,
                 joint: None,
+                tool_frame: false,
             },
             manual(),
         )
@@ -566,6 +572,59 @@ async fn the_app_moves_reads_and_turns_the_tip_of_a_tool() {
     assert!(
         ((fx - after.x).hypot(fy - after.y) - 40.0).abs() < 0.5,
         "{swung}"
+    );
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_held_jog_in_the_tools_frame_moves_along_the_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (_sim, id) = elbot(&engine, 1.0).await;
+    let mut config = engine.get_device(&id).unwrap().config;
+    config.options.tool_length = Some(100.0);
+    engine.update_device(config, manual()).unwrap();
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    engine
+        .send_command_wait(&id, "G07 X0 Y0 Z0 W0 U-90 R0", manual(), None)
+        .await
+        .expect("ready pose");
+    let before = eventually("the tip read after G07", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.z - 660.0).abs() < 0.01).then_some(p)
+    })
+    .await;
+    // The tool points down: along its +Z the tip goes down, and stays over the same spot.
+    let lease = engine
+        .jog_start(
+            JogHoldRequest {
+                device: id.clone(),
+                axis: Axis::Z,
+                direction: 1,
+                feed: Some(20.0),
+                joint: None,
+                tool_frame: true,
+            },
+            manual(),
+        )
+        .await
+        .expect("jog starts");
+    for _ in 0..6 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        engine.jog_pulse(lease.id).unwrap();
+    }
+    engine.jog_stop(lease.id).await.unwrap();
+    let after = eventually("the position read after the jog", 5, || {
+        let p = robot(&engine, &id).position?;
+        (p.z < before.z - 5.0 && !robot(&engine, &id).moving).then_some(p)
+    })
+    .await;
+    assert!(
+        (after.x - before.x).abs() < 0.5 && (after.y - before.y).abs() < 0.5,
+        "{before:?} {after:?}"
     );
     engine.shutdown().await;
 }

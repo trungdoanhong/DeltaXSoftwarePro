@@ -104,6 +104,7 @@ pub(crate) fn action_name(action: &DeviceAction) -> &'static str {
     match action {
         DeviceAction::Home => "home",
         DeviceAction::Jog { .. } => "jog",
+        DeviceAction::ToolJog { .. } => "tool jog",
         DeviceAction::MoveTo { .. } => "move",
         DeviceAction::SetMotion { .. } => "set motion",
         DeviceAction::SetEndEffector { .. } => "end effector",

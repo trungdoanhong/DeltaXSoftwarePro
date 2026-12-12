@@ -143,6 +143,12 @@ impl Shared {
                 request.device
             )));
         }
+        if request.tool_frame {
+            return Err(Error::unsupported(format!(
+                "{} does not jog in its tool's frame",
+                request.device
+            )));
+        }
 
         let distance = self.jog_segment(&dev, &request) * f64::from(request.direction);
         let action = DeviceAction::Jog {
@@ -236,13 +242,13 @@ impl Shared {
             }
             None => {
                 let speed = self.jog_feed(&dev, &request) * f64::from(request.direction);
-                (
-                    FirmwareJog::Start {
-                        axis: request.axis,
-                        speed,
-                    },
-                    speed,
-                )
+                let axis = request.axis;
+                let step = if request.tool_frame {
+                    FirmwareJog::Tool { axis, speed }
+                } else {
+                    FirmwareJog::Start { axis, speed }
+                };
+                (step, speed)
             }
         };
         let (_, tickets) = self.enqueue(

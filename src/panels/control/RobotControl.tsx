@@ -75,8 +75,11 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   const step = settings.jog.step;
   const steps = settings.jog.steps.includes(step) ? settings.jog.steps : [...settings.jog.steps, step].sort((a, b) => a - b);
 
-  const jog = useJog(id, step, jogFeed, settings.jog.holdFeed, moveBlock == null, robot.joints ?? null);
   const jointLimits = profile.joints ?? [];
+  // An arm jogs along and about the robot's axes or its tool's own, from the tool's tip.
+  const [frame, setFrame] = useState<"base" | "tool">("base");
+  const toolFrame = jointLimits.length === 6 && frame === "tool";
+  const jog = useJog(id, step, jogFeed, settings.jog.holdFeed, moveBlock == null, robot.joints ?? null, toolFrame);
   // An arm's pose to work from: the tool straight down, away from the straight wrist of Home.
   const ready = profile.readyPose?.length === 6 ? jointsLine(profile.readyPose) : null;
   const goReady = () => {
@@ -202,6 +205,21 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
             ) : null}
           </div>
 
+          {jointLimits.length === 6 ? (
+            <div className="ctl-field-row ctl-frame">
+              <span className="label">{t("control.jog.frame")}</span>
+              <Segmented
+                label={t("control.jog.frame")}
+                title={t("control.jog.frame.hint")}
+                options={[
+                  { value: "base", label: t("control.jog.frame.base") },
+                  { value: "tool", label: t("control.jog.frame.tool") },
+                ]}
+                value={frame}
+                onChange={setFrame}
+              />
+            </div>
+          ) : null}
           <JogPad axes={axes} jog={jog} reason={moveReason} />
           {jointLimits.length ? (
             <div className="ctl-joints">

@@ -7,9 +7,9 @@
 //! its flange straight, so the tip does not follow a straight line.
 
 use super::Robot;
-use crate::arm::rotation;
+use crate::arm::{rotation, turn_of};
 use crate::line::{command_text, split_code, Parsed};
-use deltax_contract::{DeviceOptions, DeviceState, Error, Position, Result, RobotState};
+use deltax_contract::{Axis, DeviceOptions, DeviceState, Error, Position, Result, RobotState};
 
 use super::{Fx, AXES};
 
@@ -160,6 +160,56 @@ impl Robot {
             parsed,
             [flange.x, flange.y, flange.z, w, u, v],
         )))
+    }
+
+    /// The pose (X Y Z W U V of the tip) a step in the tool's own frame ends at: along the
+    /// tool's X Y Z (mm) or about them (W U V, degrees), from the tool's tip. `robot` is at the
+    /// tip of whatever tool it last had.
+    pub(super) fn tool_step(
+        &self,
+        robot: &RobotState,
+        options: &DeviceOptions,
+        axis: Axis,
+        step: f64,
+    ) -> Result<[f64; 6]> {
+        if self.arm.is_none() {
+            return Err(Error::unsupported(format!(
+                "{} has no tool frame to jog in",
+                self.base.info.name
+            )));
+        }
+        let here = rebased(robot, tool_of(options));
+        let Some(p) = here.position.filter(|_| here.position_trusted) else {
+            return Err(Error::invalid(
+                "the app needs to know where the tool is to jog in its frame: home the robot first",
+            ));
+        };
+        let (Some(w), Some(u), Some(v)) = (p.w, p.u, p.v) else {
+            return Err(Error::invalid(
+                "the app needs to know how the tool is turned to jog in its frame: read the position first",
+            ));
+        };
+        let r = rotation([w, u, v]);
+        let index = match axis {
+            Axis::X | Axis::W => 0,
+            Axis::Y | Axis::U => 1,
+            Axis::Z | Axis::V => 2,
+        };
+        if matches!(axis, Axis::X | Axis::Y | Axis::Z) {
+            let d = [r[0][index] * step, r[1][index] * step, r[2][index] * step];
+            return Ok([p.x + d[0], p.y + d[1], p.z + d[2], w, u, v]);
+        }
+        let mut about = [0.0; 3];
+        about[index] = step;
+        let turn = rotation(about);
+        let mut next = [[0.0; 3]; 3];
+        for (i, row) in next.iter_mut().enumerate() {
+            for (j, cell) in row.iter_mut().enumerate() {
+                *cell = (0..3).map(|k| r[i][k] * turn[k][j]).sum();
+            }
+        }
+        let [nw, nu, nv] = turn_of(&next);
+        Ok([p.x, p.y, p.z, round3(nw), round3(nu), round3(nv)])
     }
 
     /// `line` with every axis word replaced by the six of `pose`, its other words kept.

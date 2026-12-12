@@ -839,6 +839,18 @@ export class RobotSim implements Sim {
     return `G01 ${axis.toUpperCase()}${fmt(target[axis] ?? 0)}`;
   }
 
+  /** A held jog in an arm's tool frame: the flange put at `target` (all six axes). The wire
+   *  line, or null when it is out of reach. */
+  placeAt(target: Position): string | null {
+    if (!this.isArm() || !this.reachable(target)) return null;
+    this.pos = { ...target };
+    this.known = { ...target };
+    this.trusted = true;
+    this.armJoints = null;
+    const t = target;
+    return `G01 X${fmt(t.x)} Y${fmt(t.y)} Z${fmt(t.z)} W${fmt(t.w ?? 0)} U${fmt(t.u ?? 0)} V${fmt(t.v ?? 0)}`;
+  }
+
   /** Follow: move straight toward `target` by at most `maxStep` mm; the line, or null
    * when the robot is already there or the next point is out of reach. */
   stepToward(target: { x: number; y: number; z: number }, maxStep: number): string | null {
