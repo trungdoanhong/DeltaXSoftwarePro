@@ -196,7 +196,8 @@ describe("the palletizing program", () => {
     expect(src).toContain("IF #Layer % 2 == 0");
     expect(b[0]).not.toEqual(a[0]);
     expect(src).toContain("G01 X[#X] Y[#Y] Z[#Z]" + " W180 U0 V[#PlaceTurn + #T] F[#Slow]");
-    expect(w.places).toHaveLength(2 * 3 * a.length);
+    // Each place, its approach and the clear height over it, on 3 layers.
+    expect(w.places).toHaveLength(3 * 3 * a.length);
     // The trial: no waits, from 0, ends when full.
     const trial = palletProgram(j, elbot, programWords("en"), true).source;
     expect(trial).toContain("#PalletA_Try = 0");

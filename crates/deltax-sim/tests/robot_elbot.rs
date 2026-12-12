@@ -95,6 +95,25 @@ async fn a_linear_move_goes_where_it_was_sent_and_ends_with_ok() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_arc_goes_far_round_the_base() {
+    // From the pick side of the arm to the far side of a pallet: 155° round the base, the
+    // tool kept pointing down. The end cannot be solved straight from where the arm starts.
+    let (simulator, mut host) = start("elbot", false);
+    host.exchange("G90", "Ok").await;
+    host.exchange("M210 F300 A2000 J100000 S0 E0", "Ok").await;
+    host.exchange("G07 X0 Y0 Z0 W0 U-90 R0", "Ok").await;
+    host.exchange("G01 X700 Y-250 Z650 W180 U0 V0", "Ok").await;
+    host.exchange("G03 X-525.595 Y525.595 I-700 J250 W180 U0 V0", "Ok")
+        .await;
+    let snapshot = simulator.snapshot();
+    assert_close(number(&snapshot, "/position/x"), -525.595, 0.01);
+    assert_close(number(&snapshot, "/position/y"), 525.595, 0.01);
+    assert_close(number(&snapshot, "/position/z"), 650.0, 0.01);
+    // Still refused: an end out of reach.
+    host.exchange("G03 X-2000 Y0 I-1000 J0", OUTSIDE).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_joint_move_and_home() {
     let (simulator, mut host) = start("elbot", false);
     host.exchange("G07 X30 Y10 Z-5 W0 U20 R45 F60", "Ok").await;

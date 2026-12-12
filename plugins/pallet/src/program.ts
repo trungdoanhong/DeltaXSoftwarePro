@@ -350,9 +350,11 @@ export function palletProgram(job: Job, robot: Robot, words: ProgramWords, trial
   if (inFrame) push("useFrame()");
   push(`G01 Z[#TravelZ] F[#Speed]`);
 
+  // Where the tool goes over the pallet: each place, its approach and the clear height above it.
   const places: V3[] = stack(d).flatMap((p): V3[] => [
     [p.x, p.y, p.top],
     [p.x, p.y, p.top + m.approach],
+    [p.x, p.y, Math.max(m.clear, p.top + m.approach)],
   ]);
   return { source: out.join("\n") + "\n", boxes: s.boxes, places };
 }

@@ -255,7 +255,7 @@ function cellTab(): string {
   if (j.placement.frame && isArm && !map) place += `<p class="error">${t("cell.frameBad")}</p>`;
   if (map && !level(map)) place += `<p class="warn">${t("cell.notLevel")}</p>`;
   const r = reach();
-  const reachLine = !bot ? "" : !r.known ? `<p class="hint">${t("cell.reachUnknown")}</p>` : r.outside ? `<p class="error">${t("cell.reachBad", { n: r.outside })}</p>` : `<p class="ok">${t("cell.reachOk")}</p>`;
+  const reachLine = !bot ? "" : !r.known ? `<p class="hint">${t("cell.reachUnknown")}</p>` : r.outside ? `<p class="error">${t("cell.reachBad", { n: r.outside })}</p>` : `<p class="ok">${t(arm() ? "cell.reachArm" : "cell.reachOk")}</p>`;
   const tools = isArm
     ? select("cell.namedTool", "job.toolName", j.toolName ?? "", [["", t("cell.toolInUse")], ...(bot?.tools ?? []).map((x) => [x.name, `${x.name} (${fix(x.length, 1)} mm)`] as [string, string])], 'data-null="1"')
     : select("cell.turnAxis", "job.turnAxis", j.turnAxis, [
@@ -933,6 +933,13 @@ async function start() {
     kept.tending.tool = { ...TOOL_LINES[fam] };
     const frame = (bot?.frames ?? []).find((f) => /pallet/i.test(f.name)) ?? null;
     if (fam === "arm" && frame) kept.job.placement.frame = frame.name;
+    if (fam === "arm" && !frame) {
+      // An arm without a pallet frame: a pallet on the floor beside it and two layers, which
+      // the Elbot reaches all over with the tool down (tried on its simulated twin).
+      kept.job.placement = { frame: null, x: -600, y: 250, z: 0, turn: 0 };
+      kept.job.design = { ...kept.job.design, layers: 2 };
+      kept.job.moves = { ...kept.job.moves, clear: 650, travelZ: 650 };
+    }
     if (fam !== "arm" && bot?.workspace) {
       // A Delta X robot: a small tray under it, and small boxes.
       const z = Math.round(bot.workspace.zMin + 40);

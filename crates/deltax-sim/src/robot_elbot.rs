@@ -407,19 +407,21 @@ impl Elbot {
         at: impl Fn(f64) -> Pose,
         m: Motion,
     ) -> std::result::Result<Path, &'static str> {
-        if arm::inverse(target, self.q).is_none() {
-            return Err("Unknown:DesiredPoint is outside the moving area!");
-        }
+        // The target solved from where the arm is; when that does not converge (a long arc
+        // round the base), the path's own last step tells.
+        let target_known = arm::inverse(target, self.q).is_some();
         let mut samples = vec![self.q];
         let mut seed = self.q;
         for n in 1..=steps {
             let pose = at(n as f64 / steps as f64);
-            let Some(q) = arm::inverse(&pose, seed) else {
-                return Err("Unknown:Linear move is unreachable or discontinuous!");
+            let q = arm::inverse(&pose, seed).filter(|q| !jumps(&seed, q));
+            let Some(q) = q else {
+                return Err(if target_known {
+                    "Unknown:Linear move is unreachable or discontinuous!"
+                } else {
+                    "Unknown:DesiredPoint is outside the moving area!"
+                });
             };
-            if jumps(&seed, &q) {
-                return Err("Unknown:Linear move is unreachable or discontinuous!");
-            }
             samples.push(q);
             seed = q;
         }
