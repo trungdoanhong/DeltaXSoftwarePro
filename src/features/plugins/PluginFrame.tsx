@@ -44,14 +44,17 @@ function useThemeKey(): number {
 
 /**
  * What a page reading the project would see change: the robots (added, connected, homed,
- * renamed) and the taught points. Not positions, which change all the time: a page asks
+ * renamed, tools and frames edited) and the taught points. Not positions, which change all the time: a page asks
  * for those when it needs them.
  */
 function useProjectKey(): string {
   return useApp((s) => {
     const robots = s.deviceOrder.map((id) => {
       const d = s.devices[id];
-      return d ? `${id}:${d.config.name}:${d.connection}:${d.state.robot?.homed ?? ""}` : id;
+      if (!d) return id;
+      const o = d.config.options;
+      const setup = JSON.stringify([o.frames, o.frameName, o.tools, o.toolName, o.toolLength, o.toolOffset]);
+      return `${id}:${d.config.name}:${d.connection}:${d.state.robot?.homed ?? ""}:${setup}`;
     });
     const points = Object.values(s.vars)
       .filter((v) => v.value.type === "point3")

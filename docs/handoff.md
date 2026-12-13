@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` ends with this hand-over, **58 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stage 39(b), **59 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -29,14 +29,17 @@ button; plugin permission `phone` and SDK 3; one drive for the phone in the wind
 (`plugins/paint/src/hand.ts`, `main.ts`): link, follow, record, and a program of one
 `PATH … END` per stroke at the hand's speed. The app's own Phone panel was removed.
 
-Next, only when the owner says so:
+**39(b) is built locally.** In Control, teach the grid's lower left, lower right and upper
+left corners as a work frame. Choose it on *By hand*. The sheet size and camera teaching
+are there too. Recordings now store poses in the selected frame. Older recordings were
+in robot space even if a frame was named, so they now replay in robot coordinates.
 
-- **(b) The sheet as the work frame**: the sheet laid by the part taught as a work frame of the
-  arm, the phone's moves taken in it; with AR, the page aligns its space to the sheet when it
-  sees it. With it, bring back into Delta X Paint what went with the Phone panel: teaching a
-  phone's camera for the sheet and the sheet's square size (`phoneLink.teachStart` and the
-  core's `phone_camera_teach` still exist; without them a phone on the sheet uses a usual
-  lens).
+**Deployment still pending.** The app and plugin in `bundles/` predate (b). The current
+plugin is in `plugins/paint/dist/` and needs the updated app. The public phone page still
+needs the new `web/phone/index.html` for *AR + sheet*. Publish only with the owner's approval.
+Check camera orientation, drift, AR startup with the phone held still, and re-registration
+between holds on hardware. The browser tests used a stand-in camera, WebXR and pose finder.
+
 - Optional in (d), not built: switching the real gun with Spray while teaching (off by
   default).
 - Stage 38 (Weld) is not started.

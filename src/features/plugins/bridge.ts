@@ -78,6 +78,7 @@ export const PHONE_CALLS: Record<string, "devices.control" | null> = {
   "phone.close": null,
   "phone.state": null,
   "phone.zero": null,
+  "phone.sheet": null,
   "phone.drive": "devices.control",
   "phone.stopDrive": null,
 };

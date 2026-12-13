@@ -128,6 +128,7 @@ describe("answering a plugin page", () => {
       return h;
     };
     const none = withPhone(["project.read"]);
+    expect(await answer(call("phone.sheet"), none)).toMatchObject({ error: { code: "permissionDenied" } });
     expect(await answer(call("phone.state"), none)).toMatchObject({ error: { code: "permissionDenied" } });
     expect(none.phone).not.toHaveBeenCalled();
     const look = withPhone(["phone"]);

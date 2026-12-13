@@ -3,6 +3,11 @@
 // which pictures teach a camera well. Lengths in mm, the sheet's frame (X right, Y up the
 // sheet, Z out of the paper). OWNER: ui-phone.
 
+import { inFrame, times, turned, turnMatrix, turnOf as wuvOf } from "../../api/armPose";
+import type { FollowTarget, WorkFrame } from "../../api/types";
+
+export { turnMatrix, wuvOf };
+
 export type V3 = [number, number, number];
 /** Rows: the camera's axes (x right in the picture, y down, z where it looks) in the sheet's frame. */
 export type M3 = [V3, V3, V3];
@@ -22,7 +27,8 @@ export const length = (a: V3) => Math.hypot(a[0], a[1], a[2]);
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** A displacement in the sheet's frame, in the robot's frame. */
-export function turnSheet(d: V3, turn: SheetTurn): V3 {
+export function turnSheet(d: V3, turn: SheetTurn | M3): V3 {
+  if (typeof turn !== "number") return turned(turn, d);
   switch (turn) {
     case 90:
       return [-d[1], d[0], d[2]];
@@ -51,7 +57,7 @@ export function phoneTarget(
   phoneBase: V3,
   phoneNow: V3,
   scale: number,
-  turn: SheetTurn,
+  turn: SheetTurn | M3,
   box = BOX_MM,
 ): { target: Xyz; held: boolean } {
   const d = turnSheet(sub(phoneNow, phoneBase), turn).map((v) => v * scale) as V3;
@@ -108,25 +114,6 @@ function rotationOf(k: V3): M3 {
   ];
 }
 
-/** `R = Rz(V) · Ry(U) · Rx(W)` of `[W, U, V]` in degrees (the arm's convention). */
-export function turnMatrix([w, u, v]: V3): M3 {
-  const r = Math.PI / 180;
-  const [sw, cw, su, cu, sv, cv] = [Math.sin(w * r), Math.cos(w * r), Math.sin(u * r), Math.cos(u * r), Math.sin(v * r), Math.cos(v * r)];
-  return [
-    [cv * cu, cv * su * sw - sv * cw, cv * su * cw + sv * sw],
-    [sv * cu, sv * su * sw + cv * cw, sv * su * cw - cv * sw],
-    [-su, cu * sw, cu * cw],
-  ];
-}
-
-/** `[W, U, V]` in degrees of a rotation, W and V within ±180 (the core takes the short way). */
-export function wuvOf(m: M3): V3 {
-  const d = 180 / Math.PI;
-  return [Math.atan2(m[2][1], m[2][2]) * d, Math.asin(Math.max(-1, Math.min(1, -m[2][0]))) * d, Math.atan2(m[1][0], m[0][0]) * d];
-}
-
-const times = (a: M3, b: M3): M3 => a.map((row) => [0, 1, 2].map((j) => row[0] * b[0][j] + row[1] * b[1][j] + row[2] * b[2][j])) as M3;
-
 /**
  * Which way the tool points: its direction when the hold began (`toolBase`, W U V), turned
  * as the phone has turned since then (one degree for one degree, about the robot's axes,
@@ -136,7 +123,7 @@ export function phoneToolTurn(
   toolBase: V3,
   phoneBase: M3,
   phoneNow: M3,
-  turn: SheetTurn,
+  turn: SheetTurn | M3,
   max = TURN_MAX_DEG,
 ): { turn: V3; degrees: number; held: boolean } {
   let k = turnSheet(turnFrom(phoneBase, phoneNow), turn);
@@ -161,4 +148,15 @@ export function teachesMore(kept: { position: V3; rotation: M3 }[], pose: { posi
   return kept.every(
     (k) => viewAngle(k.rotation, pose.rotation) >= TEACH_TURN_DEG || length(sub(k.position, pose.position)) >= TEACH_MOVE_MM,
   );
+}
+
+/** Follow always takes robot coordinates. A recording replayed under useFrame needs
+ * the inverse transform once, including the tool's orientation even for position-only follow. */
+export function recordingTarget(target: FollowTarget, frame: WorkFrame | null, fixedTurn: V3 | null): FollowTarget | null {
+  const turn = target.turn ?? fixedTurn;
+  if (!frame) return { ...target, ...(turn ? { turn } : {}) };
+  if (!turn) return null;
+  const [w, u, v] = turn;
+  const local = inFrame({ x: target.x, y: target.y, z: target.z, w, u, v }, frame);
+  return local && { x: local.x, y: local.y, z: local.z, turn: [local.w, local.u, local.v] };
 }

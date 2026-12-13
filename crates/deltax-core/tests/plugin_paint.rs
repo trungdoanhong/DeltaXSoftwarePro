@@ -265,9 +265,18 @@ async fn a_glue_bead_from_a_dxf_follows_the_plate_on_the_jig() {
 /// gun on, played at the hand's speed; between them the gun backs off along its axis.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_painting_taught_by_hand_is_painted_again_as_the_hand_did() {
+    check_hand("paint-hand-elbot.gscript").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_same_strokes_recorded_in_a_tilted_sheet_frame_replay_in_place() {
+    check_hand("paint-hand-sheet-elbot.gscript").await;
+}
+
+async fn check_hand(name: &str) {
     let dir = tempfile::tempdir().unwrap();
     let (engine, _sim, id) = elbot(&dir).await;
-    let run = try_it(&engine, &id, "paint-hand-elbot.gscript").await;
+    let run = try_it(&engine, &id, name).await;
     assert_eq!(run.outputs_on, Some(2), "one switch-on a stroke");
     let geometry = arm();
     let sprayed: Vec<&DryRunPoint> = run.path.iter().filter(|p| p.tool == Some(true)).collect();

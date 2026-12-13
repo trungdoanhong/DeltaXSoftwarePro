@@ -5,7 +5,10 @@
 // permissions before a call comes here. OWNER: ui-phone.
 import { api } from "../../api";
 import type { ApiError } from "../../api/types";
-import { PANEL, phoneDrive, usePhoneDrive, type DriveSettings } from "./drive";
+import { frameAxes, turnOfPose } from "../../api/armPose";
+import { useApp } from "../../store/app";
+import { recordingTarget, TEACH_NEED } from "./motion";
+import { PANEL, phoneDrive, toolKey, usePhoneDrive, type DriveSettings } from "./drive";
 import type { M3, SheetTurn, V3 } from "./motion";
 import { phoneLink, usePhone } from "./phoneLink";
 
@@ -18,6 +21,11 @@ export interface PhoneView {
   phone: { name: string } | null;
   /** How the phone is tracked: by itself in AR, or against the printed sheet. */
   tracking: "ar" | "sheet" | null;
+  /** AR is registered to the printed sheet. */
+  aligned: boolean;
+  squareMm: number;
+  camera: "taught" | "guessed" | null;
+  teach: { count: number; need: number; solving: boolean } | null;
   /** The phone is tracked now (a pose within the last 300 ms). */
   seen: boolean;
   hold: boolean;
@@ -40,6 +48,10 @@ export interface PhoneView {
     ended: boolean;
     atEdge: boolean;
     atTurnEdge: boolean;
+    /** The selected sheet frame, or null for robot coordinates. */
+    frame: string | null;
+    /** Target expressed in that frame, including the fixed tool turn. */
+    sample: { x: number; y: number; z: number; turn?: [number, number, number] } | null;
     /** Where the tip is sent now (mm; `turn`: the tool's W U V, degrees). */
     target: { x: number; y: number; z: number; turn?: V3 } | null;
   };
@@ -52,6 +64,7 @@ function problem(code: ApiError["code"], message: string): ApiError {
 export function phoneView(owner: string): PhoneView {
   const p = usePhone.getState();
   const d = usePhoneDrive.getState();
+  const at = d.settings && useApp.getState().devices[d.settings.device]?.state.robot?.position;
   const mine = d.settings?.owner === owner;
   const found = p.pose?.found && p.pose.position && p.pose.rotation ? { position: p.pose.position, rotation: p.pose.rotation } : null;
   return {
@@ -60,6 +73,10 @@ export function phoneView(owner: string): PhoneView {
     link: p.link,
     phone: p.phone ? { name: p.phone.name } : null,
     tracking: p.source,
+    aligned: p.aligned,
+    squareMm: p.squareMm,
+    camera: p.source === "sheet" ? p.pose?.camera ?? null : null,
+    teach: p.teach ? { count: p.teach.pictures.length, need: TEACH_NEED, solving: p.teaching } : null,
     seen: p.tracking,
     hold: p.hold,
     spray: p.trigger,
@@ -75,6 +92,8 @@ export function phoneView(owner: string): PhoneView {
       ended: mine && d.ended,
       atEdge: mine && d.atEdge,
       atTurnEdge: mine && d.atTurnEdge,
+      frame: mine ? d.settings?.frame?.name ?? null : null,
+      sample: mine && d.target ? recordingTarget(d.target, d.settings?.frame ?? null, at ? turnOfPose(at) : null) : null,
       target: mine && d.target ? { x: d.target.x, y: d.target.y, z: d.target.z, ...(d.target.turn ? { turn: d.target.turn } : {}) } : null,
     },
   };
@@ -93,7 +112,7 @@ export interface PhoneCallContext {
   controlAllowed(): Promise<boolean>;
 }
 
-/** `phone.open`, `phone.close`, `phone.state`, `phone.zero`, `phone.drive`, `phone.stopDrive`. */
+/** `phone.open`, `phone.close`, `phone.state`, `phone.zero`, `phone.sheet`, `phone.drive`, `phone.stopDrive`. */
 export async function phoneCall(method: string, params: Record<string, unknown>, c: PhoneCallContext): Promise<unknown> {
   switch (method) {
     case "phone.state":
@@ -116,6 +135,20 @@ export async function phoneCall(method: string, params: Record<string, unknown>,
     case "phone.zero":
       phoneLink.setZero();
       return phoneView(c.owner);
+    case "phone.sheet": {
+      const p = usePhone.getState();
+      const drive = usePhoneDrive.getState();
+      if (drive.settings?.on || drive.moving || p.hold || p.teaching) throw problem("busy", "stop following and release the phone first");
+      if (params.squareMm != null) {
+        if (p.teach || p.aligned) throw problem("busy", "finish teaching or end aligned AR first");
+        phoneLink.setSquare(num(params.squareMm, p.squareMm, 2, 200, "squareMm"));
+      }
+      if (params.teach === true) {
+        if (p.status !== "connected" || p.source !== "sheet" || !p.phone) throw problem("notConnected", "link a phone in printed sheet mode");
+        phoneLink.teachStart();
+      } else if (params.teach === false) phoneLink.teachCancel();
+      return phoneView(c.owner);
+    }
     case "phone.drive": {
       const device = params.device;
       if (typeof device !== "string" || !device) throw problem("invalidArgument", "device must be a robot's id");
@@ -125,7 +158,19 @@ export async function phoneCall(method: string, params: Record<string, unknown>,
       if (now && now.owner !== c.owner && now.owner !== PANEL && now.on) throw problem("conflict", "another plugin's page drives the robot with the phone now");
       const turn = params.turn ?? 0;
       if (turn !== 0 && turn !== 90 && turn !== 180 && turn !== 270) throw problem("invalidArgument", "turn must be 0, 90, 180 or 270");
+      const p = usePhone.getState();
+      if (on && (p.hold || p.teach || p.teaching)) throw problem("busy", "release the phone and finish teaching first");
+      const options = useApp.getState().devices[device]?.config.options;
+      const frame = options?.frames?.find((f) => f.name === params.frame) ?? null;
+      const axes = frame && frameAxes(frame);
+      if (params.frame != null && (!axes || turn !== 0)) throw problem("invalidArgument", "choose a valid sheet frame without a manual turn");
+      if (frame && p.source !== "sheet" && !p.aligned) throw problem("invalidArgument", "align AR to the sheet first");
       const settings: DriveSettings = {
+        frame: frame ? structuredClone(frame) : null,
+        axes,
+        tool: toolKey(device),
+        source: p.source,
+        aligned: p.aligned,
         owner: c.owner,
         device,
         on,

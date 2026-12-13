@@ -11,7 +11,8 @@
 // robot stops being movable, when its owner goes away (`release`) and, for a plugin, when its
 // control switch goes off. It tells the phone what to show. OWNER: ui-phone.
 import { create } from "zustand";
-import type { FollowTarget } from "../../api/types";
+import { turnOfPose } from "../../api/armPose";
+import type { FollowTarget, WorkFrame } from "../../api/types";
 import { t } from "../../i18n";
 import { controlBlock, deviceBlock, motionBlock } from "../../panels/control/guard";
 import { Follower } from "../../panels/workspace/useFollow";
@@ -30,6 +31,12 @@ export interface DriveSettings {
   on: boolean;
   scale: number;
   turn: SheetTurn;
+  /** Snapshot the taught frame. Editing it while armed must stop the drive. */
+  frame: WorkFrame | null;
+  axes: M3 | null;
+  tool: string;
+  source: "sheet" | "ar" | null;
+  aligned: boolean;
   /** Top speed, mm/s. */
   feed: number;
   /** The tool turns as the phone turns (an arm whose position has W U V). */
@@ -82,8 +89,21 @@ function blockOf(s: DriveSettings): string | null {
     : null;
   if (block) return t(`control.block.${block}`);
   if (!robot?.position) return t("control.positionUnknown");
-  if (usePhone.getState().teach) return t("phone.drive.teaching");
+  const p = usePhone.getState();
+  if (p.teach || p.teaching) return t("phone.drive.teaching");
+  if (s.source !== p.source || s.aligned !== p.aligned || p.status !== "connected") return t("phone.drive.link");
+  if (s.tool !== toolKey(s.device)) return t("phone.drive.changed");
+  if (s.frame) {
+    if (p.source !== "sheet" && !p.aligned) return t("phone.drive.align");
+    const current = device.config.options.frames?.find((f) => f.name === s.frame?.name);
+    if (!current || !s.axes || !turnOfPose(robot.position) || JSON.stringify(current) !== JSON.stringify(s.frame)) return t("phone.drive.changed");
+  }
   return null;
+}
+
+export function toolKey(device: string) {
+  const o = useApp.getState().devices[device]?.config.options;
+  return JSON.stringify([o?.toolName, o?.toolLength, o?.toolOffset]);
 }
 
 function letGo() {
@@ -102,7 +122,12 @@ function step() {
   const pose = p.pose;
   const ready = !!s && s.on && !d.blocked && p.status === "connected" && p.hold && p.tracking && !!pose?.found && !!pose.position;
   if (!ready || !s || !follower) {
+    const interrupted = holding && p.hold && s?.on && !d.blocked;
     letGo();
+    if (interrupted) {
+      holding = true;
+      if (!d.ended) set({ ended: true });
+    } else if (d.ended) set({ ended: false });
     return;
   }
   const now = pose!.position!;
@@ -119,11 +144,11 @@ function step() {
     return;
   }
   const { base, phoneBase, toolBase, phoneTurnBase } = session;
-  const next = phoneTarget(base, phoneBase, now, s.scale, s.turn);
+  const next = phoneTarget(base, phoneBase, now, s.scale, s.axes ?? s.turn);
   let target: FollowTarget = next.target;
   let atTurnEdge = false;
   if (toolBase && phoneTurnBase && pose!.rotation) {
-    const tool = phoneToolTurn(toolBase, phoneTurnBase, pose!.rotation, s.turn);
+    const tool = phoneToolTurn(toolBase, phoneTurnBase, pose!.rotation, s.axes ?? s.turn);
     atTurnEdge = tool.held;
     target = { ...next.target, turn: tool.turn };
   }
@@ -149,7 +174,7 @@ function sameFollow(a: DriveSettings | null, b: DriveSettings | null) {
 
 /** What makes a running hold start again from where the tip is. */
 function sameHold(a: DriveSettings | null, b: DriveSettings | null) {
-  return sameFollow(a, b) && a!.on === b!.on && a!.scale === b!.scale && a!.turn === b!.turn && a!.turnTool === b!.turnTool;
+  return sameFollow(a, b) && a!.on === b!.on && a!.scale === b!.scale && a!.frame?.name === b!.frame?.name && a!.turn === b!.turn && a!.turnTool === b!.turnTool;
 }
 
 const onKey = (e: KeyboardEvent) => {
@@ -214,10 +239,14 @@ function watch(on: boolean) {
   }
   let lastPose = usePhone.getState().pose;
   const offPhone = usePhone.subscribe((p, prev) => {
+    // WebRTC can take seconds to report that a tab vanished. A stale stream
+    // must not leave an armed drive waiting for the first returning packet.
+    if (prev.tracking && !p.tracking) phoneDrive.off();
     // A new pose moves the target; a button, the link or the freshness may end it.
-    if (p.pose !== lastPose || p.hold !== prev.hold || p.tracking !== prev.tracking || p.status !== prev.status || p.teach !== prev.teach) {
+    const changed = p.teach !== prev.teach || p.status !== prev.status || p.source !== prev.source || p.aligned !== prev.aligned;
+    if (changed || p.pose !== lastPose || p.hold !== prev.hold || p.tracking !== prev.tracking) {
       lastPose = p.pose;
-      if (p.teach !== prev.teach) recheck();
+      if (changed) recheck();
       else step();
       say();
     }

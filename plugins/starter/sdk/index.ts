@@ -326,6 +326,11 @@ export interface PhoneState {
   phone: { name: string } | null;
   /** How the phone is tracked: by itself in AR, or against the printed Delta X sheet. */
   tracking: "ar" | "sheet" | null;
+  /** AR is registered to the printed sheet. */
+  aligned: boolean;
+  squareMm: number;
+  camera: "taught" | "guessed" | null;
+  teach: { count: number; need: number; solving: boolean } | null;
   /** Tracked now (a pose within the last 300 ms). */
   seen: boolean;
   /** "Hold to move" (or Spray) is held. */
@@ -350,6 +355,10 @@ export interface PhoneState {
     ended: boolean;
     atEdge: boolean;
     atTurnEdge: boolean;
+    /** The selected sheet frame, or null for robot coordinates. */
+    frame: string | null;
+    /** Target expressed in that frame, including the fixed tool turn. */
+    sample: { x: number; y: number; z: number; turn?: [number, number, number] } | null;
     /** Where the tip is sent now (robot mm; `turn`: the tool's W U V in degrees, on an arm). */
     target: { x: number; y: number; z: number; turn?: [number, number, number] } | null;
   };
@@ -364,6 +373,8 @@ export interface PhoneDriveRequest {
   scale?: number;
   /** How the tracking frame's X lies against the robot's X, about Z: 0, 90, 180 or 270. */
   turn?: 0 | 90 | 180 | 270;
+  /** A taught frame of this robot. Requires sheet tracking or aligned AR. Replaces turn. */
+  frame?: string | null;
   /** Top speed, mm/s (default 50). */
   feed?: number;
   /** On an arm, the tool turns as the phone turns. */
@@ -492,6 +503,8 @@ export interface App {
      */
     drive(request: PhoneDriveRequest): Promise<PhoneState>;
     stopDrive(): Promise<PhoneState>;
+    /** Set the printed square size (2–200 mm) or start/cancel camera teaching while stopped. */
+    sheet(options: { squareMm?: number; teach?: boolean }): Promise<PhoneState>;
     /** The phone moved or a button changed: up to about 30 times a second, after the first phone call. */
     onChange(listener: (state: PhoneState) => void): () => void;
   };
@@ -632,6 +645,7 @@ export function connect(): App {
       state: () => call<PhoneState>("phone.state"),
       zero: () => call<PhoneState>("phone.zero"),
       drive: (request) => call<PhoneState>("phone.drive", request),
+      sheet: (options) => call<PhoneState>("phone.sheet", options),
       stopDrive: () => call<PhoneState>("phone.stopDrive"),
       onChange: (listener) => {
         phoneListeners.add(listener);

@@ -4,7 +4,8 @@
 // `UPDATE_FIXTURES=1 npx vitest run plugins/paint` writes it again.
 
 import { describe, expect, it } from "vitest";
-import type { Robot } from "../../sdk";
+import { recordingTarget } from "../../../src/features/phone/motion";
+import type { Robot, WorkFrame } from "../../sdk";
 import { GUN } from "./common";
 import { HAND, handProblem, handProgram, handStats, pack, pieces, unpack, sprayRuns, strokesOf, thin, toolAxis, wrap, type Pose, type Recording, type Sample, type V3 } from "./hand";
 import { handWords, TEXT } from "./text";
@@ -166,6 +167,14 @@ describe("painting taught by hand", () => {
     expect(handProgram(recording(), HAND, GUN, elbot, handWords("vi"), "09:30")).toContain("; Delta X Paint: sơn dạy bằng tay lúc 09:30, 2 nét");
   });
 
+  it("keeps old robot samples in robot coordinates and refuses a missing work frame", () => {
+    const rec = { ...recording(), frame: "Panel" };
+    const saved = pack(rec);
+    expect(unpack({ ...saved, local: undefined })?.frame).toBeNull();
+    expect(unpack(saved)?.frame).toBe("Panel");
+    expect(handProblem(rec, HAND, elbot)).toBe("hand.frame");
+  });
+
   it("is the fixture the core runs", async () => {
     const text = handProgram(recording(), HAND, GUN, elbot, handWords("en"), "2026-12-13 09:30", true);
     interface Fs {
@@ -177,6 +186,22 @@ describe("painting taught by hand", () => {
     const fs: Fs = await import("node:fs");
     const update = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.UPDATE_FIXTURES;
     const path = new URL("../../../fixtures/plugins/paint-hand-elbot.gscript", import.meta.url);
+    // The same robot poses written in a tilted, translated sheet frame. Both programs
+    // must paint the same strokes in robot space on the simulated arm.
+    const frame: WorkFrame = { name: "Panel", origin: [-150, 700, 250], xPoint: [250, 700, 250], planePoint: [-150, 873.2, 350] };
+    const rec = recording();
+    rec.frame = frame.name;
+    for (const sample of rec.samples) {
+      const [x, y, z] = sample.p;
+      const local = recordingTarget({ x, y, z, turn: sample.turn! }, frame, null)!;
+      sample.p = [local.x, local.y, local.z];
+      sample.turn = local.turn!;
+    }
+    const framed = handProgram(unpack(pack(rec))!, HAND, GUN, { ...elbot, frames: [frame] }, handWords("en"), "2026-12-13 09:30", true);
+    expect(framed).toContain('useFrame("Panel")');
+    const panel = new URL("paint-hand-sheet-elbot.gscript", path);
+    if (update) fs.writeFileSync(panel, framed);
+    expect(fs.existsSync(panel) ? fs.readFileSync(panel, "utf8") : "").toBe(framed);
     if (update) fs.writeFileSync(path, text);
     expect(fs.existsSync(path) ? fs.readFileSync(path, "utf8") : "", "UPDATE_FIXTURES=1 npx vitest run plugins/paint").toBe(text);
   });

@@ -24,6 +24,7 @@ interface Follow {
   feed: number;
   turnTool: boolean;
   turn: 0 | 90 | 180 | 270;
+  frame: string | null;
 }
 
 interface Kept {
@@ -54,7 +55,7 @@ let kept: Kept = {
   glueName: "Glue",
   paintName: "Paint",
   handName: "Paint by hand",
-  follow: { scale: 0.5, feed: 100, turnTool: true, turn: 0 },
+  follow: { scale: 0.5, feed: 100, turnTool: true, turn: 0, frame: null },
   hand: { ...HAND },
   recording: null,
 };
@@ -248,13 +249,13 @@ function phoneLine(): { kind: "ok" | "warn" | "error" | "hint"; text: string } {
   if (p.status !== "connected") return { kind: "warn", text: t(p.status === "connecting" ? "phone.connecting" : "phone.waiting") };
   const name = p.phone?.name || t("phone.aPhone");
   if (!p.seen) return { kind: "warn", text: t("phone.lost", { name }) };
-  return { kind: "ok", text: t("phone.seen", { name, how: t(p.tracking === "ar" ? "phone.ar" : "phone.sheet"), rate: Math.round(p.rate) }) };
+  return { kind: "ok", text: t("phone.seen", { name, how: t(p.aligned ? "sheet.aligned" : p.tracking === "ar" ? "phone.ar" : "phone.sheet"), rate: Math.round(p.rate) }) };
 }
 
 function driveLine(): { kind: "ok" | "warn" | "error" | "hint"; text: string } {
   const d = phone?.drive;
+  if (d?.mine && d.blocked) return { kind: "error", text: d.blocked };
   if (!d?.mine || !d.on) return { kind: "hint", text: t(d && !d.mine && d.on ? "drive.other" : "drive.isOff") };
-  if (d.blocked) return { kind: "error", text: d.blocked };
   if (d.ended) return { kind: "warn", text: t("drive.ended") };
   if (d.atEdge) return { kind: "warn", text: t("drive.atEdge") };
   if (d.moving) return { kind: "ok", text: t(phone?.spray ? "drive.spraying" : "drive.moving") };
@@ -285,6 +286,27 @@ function qr(): string {
     ${links.length > 1 ? `<label class="field">${t("phone.network")}<select data-link="1">${nets.map(([v, l]) => `<option value="${v}" ${Number(v) === link ? "selected" : ""}>${escape(l)}</option>`).join("")}</select></label>` : ""}`;
 }
 
+function sheetSection(p: PhoneState, problem: string | null) {
+  const frame = kept.follow.frame;
+  const frames: [string, string][] = [["", t("sheet.manual")]];
+  for (const name of frameNames()) frames.push([name, name]);
+  if (frame && !frameOf(frame)) frames.push([frame, frame]);
+  const door = p.link?.links[link]?.door ?? p.link?.links[0]?.door;
+  const teach = p.teach;
+  const locked = p.drive.on || p.hold || !!teach || p.aligned;
+  return section(
+    "sheet.title",
+    select("sheet.frame", "follow.frame", frame ?? "", frames, true),
+    `<small>${t("sheet.how")}</small>`,
+    problem ? `<p class="warn">${problem}</p>` : "",
+    `<label class="field">${t("sheet.size")}<input id="square" type="number" min="2" max="200" step="any" value="${p.squareMm}" ${locked ? "disabled" : ""}></label>`,
+    door && p.status !== "connected" ? `<small class="url">${t("sheet.print")}<br>${escape(door)}/phone/sheet.svg?square=${p.squareMm}</small>` : "",
+    p.tracking !== "sheet" ? "" : `<p class="hint">${teach ? teach.solving ? t("sheet.solving") : t("sheet.progress", { n: teach.count, total: teach.need }) : t(p.camera === "taught" ? "sheet.taught" : "sheet.guessed")}</p>
+      <div class="tools"><button class="btn" data-act="teach" ${p.drive.on || p.hold || teach?.solving ? "disabled" : ""}>${t(teach ? "sheet.cancel" : "sheet.calibrate")}</button></div>`,
+    p.error ? `<p class="error">${escape(p.error)}</p>` : "",
+  );
+}
+
 function handPage(bot: Robot): string {
   const p = phone;
   const open = !!p && p.status !== "closed";
@@ -298,6 +320,9 @@ function handPage(bot: Robot): string {
   const problem = rec ? null : why ? t(`${why}.bad` as Key) : null;
   const source = problem || rec ? null : handProgram(r!, h, kept.gun, bot, handWords(lang), when(r!.at));
   const stats = handStats(r, h);
+  const sheetProblem = p && !p.squareMm ? t("sheet.update")
+    : f.frame && !frameOf(f.frame) ? t("sheet.missing")
+    : f.frame && p?.tracking === "ar" && !p.aligned ? t("sheet.align") : null;
   const turns: [string, string][] = ["0", "90", "180", "270"].map((v) => [v, `${v}°`]);
   return [
     `<section><p class="hint">${t("hand.intro")}</p></section>`,
@@ -312,13 +337,14 @@ function handPage(bot: Robot): string {
       </div>`,
       open ? "" : `<small>${t("phone.linkHint")}</small>`,
     ),
+    p?.squareMm ? sheetSection(p, sheetProblem) : sheetProblem ? `<p class="warn">${sheetProblem}</p>` : "",
     section(
       "drive.title",
       allowed ? "" : `<p class="warn">${t("drive.noControl")}</p><div class="tools"><button class="btn" data-act="recheck">${t("drive.recheck")}</button></div>`,
       row(num("drive.scale", "follow.scale", f.scale, "0.05"), num("drive.speed", "follow.feed", f.feed, "10")),
-      p?.tracking === "sheet" ? select("drive.sheetTurn", "follow.turn", String(f.turn), turns) : "",
+      !f.frame && (p?.tracking === "sheet" || p?.aligned) ? select("drive.sheetTurn", "follow.turn", String(f.turn), turns) : "",
       check("drive.turnTool", "follow.turnTool", f.turnTool),
-      `<div class="tools"><button class="btn ${on ? "" : "primary"}" data-act="${on ? "driveOff" : "driveOn"}" ${!on && (!allowed || p?.status !== "connected") ? "disabled" : ""}>${t(on ? "drive.off" : "drive.on")}</button></div>`,
+      `<div class="tools"><button class="btn ${on ? "" : "primary"}" data-act="${on ? "driveOff" : "driveOn"}" ${!on && (!allowed || p?.status !== "connected" || !p.seen || p.hold || p.teach || sheetProblem) ? "disabled" : ""}>${t(on ? "drive.off" : "drive.on")}</button></div>`,
       line("driveLine", driveLine()),
       `<small>${t("drive.hint")}</small>`,
     ),
@@ -346,7 +372,11 @@ function handPage(bot: Robot): string {
 
 /** The parts of the By hand page that change with every pose, without drawing it all again. */
 function live() {
-  const key = JSON.stringify([phone?.status, phone?.link?.code, phone?.tracking, phone?.drive.mine && phone?.drive.on, control?.allowed, !!rec]);
+  const key = JSON.stringify([
+    phone?.status, phone?.link?.code, phone?.tracking, phone?.aligned, phone?.camera, phone?.teach,
+    phone?.error, phone?.squareMm, !phone?.drive.on && [phone?.hold, phone?.seen],
+    phone?.drive.mine && phone?.drive.on, control?.allowed, !!rec,
+  ]);
   if (key !== liveKey) {
     liveKey = key;
     return render();
@@ -367,13 +397,20 @@ function live() {
 function onPhone(state: PhoneState) {
   phone = state;
   const d = state.drive;
-  if (rec && d.mine && d.target) {
+  if (rec && (!d.mine || !d.on || d.device !== rec.robot || d.frame !== rec.frame)) stopRecording();
+  // A release clears the target. Keep the break so two separate presses of Spray
+  // cannot become one painted line across the gap.
+  if (rec && !d.sample) {
+    const last = rec.samples.at(-1);
+    if (last?.spray) rec.samples.push({ ...last, t: Math.max(last.t + 1, Math.round(performance.now() - recStart)), spray: false });
+  }
+  if (rec && d.sample) {
     const now = performance.now();
     if (!rec.samples.length) recStart = now;
     const s = rec.samples[rec.samples.length - 1];
     const tm = Math.round(now - recStart);
     if (!s || tm > s.t) {
-      rec.samples.push({ t: tm, p: [d.target.x, d.target.y, d.target.z], turn: d.target.turn ?? null, spray: state.spray && d.moving });
+      rec.samples.push({ t: tm, p: [d.sample.x, d.sample.y, d.sample.z], turn: d.sample.turn ?? null, spray: state.spray && d.moving });
       if (rec.samples.length >= MAX_SAMPLES) {
         stopRecording();
         note = { kind: "warn", text: t("rec.full") };
@@ -408,7 +445,8 @@ async function phoneCall(what: () => Promise<PhoneState>) {
 function driveRequest(on: boolean) {
   const bot = robot()!;
   const f = kept.follow;
-  return { device: bot.id, on, scale: f.scale, turn: f.turn, feed: f.feed, turnTool: f.turnTool, spray: true };
+  const turn = f.frame || (phone?.tracking === "ar" && !phone.aligned) ? 0 : f.turn;
+  return { device: bot.id, on, scale: f.scale, frame: f.frame, turn, feed: f.feed, turnTool: f.turnTool, spray: true };
 }
 
 async function readControl() {
@@ -594,6 +632,10 @@ async function readDrawing(file: File) {
 function act(what: string, arg: string) {
   switch (what) {
     case "page":
+      if (kept.page === "hand" && arg !== "hand") {
+        stopRecording();
+        if (phone?.drive.mine && phone.drive.on) void phoneCall(() => app.phone.stopDrive());
+      }
       kept.page = arg as Page;
       saved = null;
       tried = null;
@@ -610,13 +652,15 @@ function act(what: string, arg: string) {
       return void phoneCall(() => app.phone.close());
     case "recheck":
       return void readControl().then(render);
+    case "teach":
+      return void phoneCall(() => app.phone.sheet({ teach: !phone?.teach }));
     case "driveOn":
       return void phoneCall(() => app.phone.drive(driveRequest(true)));
     case "driveOff":
       stopRecording();
       return void phoneCall(() => app.phone.stopDrive());
     case "recStart":
-      rec = { robot: robot()!.id, tool: robot()!.toolName ?? null, frame: robot()!.frameName ?? null, at: Date.now(), samples: [] };
+      rec = { robot: robot()!.id, tool: robot()!.toolName ?? null, frame: phone!.drive.frame, at: Date.now(), samples: [] };
       note = null;
       return render();
     case "recStop":
@@ -656,6 +700,10 @@ function bind() {
       link = Number(input.value) || 0;
       return render();
     }
+    if (input.id === "square") {
+      if (!input.value || !input.checkValidity()) return render();
+      return void phoneCall(() => app.phone.sheet({ squareMm: Number(input.value) }));
+    }
     if (input.id === "drawing") {
       const file = input.files?.[0];
       if (file) void readDrawing(file);
@@ -671,11 +719,18 @@ function bind() {
         setPath(path, value);
       } else if (input.dataset.null) setPath(path, input.value || null);
       else setPath(path, input.value);
-      if (path === "robot") kept.tool = null;
+      if (path === "robot") {
+        kept.tool = null;
+        kept.follow.frame = null;
+      }
       if (path === "follow.turn") kept.follow.turn = Number(input.value) as Follow["turn"];
     } else return;
-    // A change of how the robot follows reaches the drive at once.
-    if ((input.dataset.set ?? input.dataset.check ?? "").startsWith("follow.") && phone?.drive.mine && phone.drive.on) void phoneCall(() => app.phone.drive(driveRequest(true)));
+    // Changing robot or axes always requires a fresh decision to follow.
+    const field = input.dataset.set ?? input.dataset.check ?? "";
+    if ((field === "robot" || field.startsWith("follow.")) && phone?.drive.mine && phone.drive.on) {
+      stopRecording();
+      void phoneCall(() => app.phone.stopDrive());
+    }
     saved = null;
     tried = null;
     keep();

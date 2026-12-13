@@ -312,7 +312,7 @@ a count of 15, and a lathe fed from a 3-slot tray.
 
 ## Delta X Paint
 
-`paint/`: glue and paint with a six-joint arm (the Elbot). Two pages:
+`paint/`: glue and paint with a six-joint arm (the Elbot). Three pages:
 
 - **Glue**: a DXF or SVG drawing (read by the app's own reader, `app.readDrawing`), its
   width, its centre and turn on a work frame of the jig (or the robot's own coordinates), the
@@ -331,6 +331,17 @@ a count of 15, and a lathe fed from a 3-slot tray.
   face (`W180 U0 V0` in the frame); the gun goes on before the arm starts and off after it
   stops, both past the edges, and the page says how far the gun goes before it is at its
   speed (the run-up) and warns when that is longer than the distance past the edge.
+- **By hand**. Link a phone and choose *Printed sheet*, *AR + sheet* or *AR only*.
+  For a sheet, enter the measured side of one square in mm. In *Printed sheet* mode,
+  *Teach camera* takes 15 different views of the complete grid. In Control, teach a work
+  frame with the tool tip at the lower left, lower right and upper left corners of the
+  grid, in that order, with the printed caption below. Select that frame in Paint.
+  In *AR + sheet*, hold still from the last picture until AR starts. On devices with
+  camera access in AR, show the sheet between holds to correct drift.
+  *Follow the phone* requires the plugin's control switch. The tool follows relative to
+  each press. *Record* keeps the targets in the chosen frame. *Spray* marks a stroke
+  for playback and leaves the physical output off during teaching. Release to stop.
+  A stale stream or an edit to the selected frame turns following off.
 
 The gun is an output of the arm (D0, the tool output, by default; or one on the tool flange),
 switched by the arm's output watch (stage 35 (d)) with its delays before and after. The
@@ -339,7 +350,8 @@ moves between them dashed; the face, what each pass covers, the passes and the t
 program is plain GScript: the settings at the top, `#Checked`, the tool by `useTool`, the
 Ready pose, the frame by `useFrame`. *Try* plays it on the robot's simulated twin in the 3D
 view, the trail drawn where the gun was on. `crates/deltax-core/tests/plugin_paint.rs` tries
-two fixtures the plugin's tests write on the simulated Elbot: a 300 × 200 face of a frame
+the fixtures written by the plugin tests on the simulated Elbot, including hand recordings
+in robot and sheet coordinates, a 300 × 200 face of a frame
 leaning 30° (seven passes, every sprayed point at the stand-off on its pass, the gun square
 to the face within 1°, on and off past the edges, at its speed over the face) and beads
 along `fixtures/paths/plate.dxf` on a jig frame (every glued point at the nozzle's height on

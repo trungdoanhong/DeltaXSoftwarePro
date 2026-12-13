@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   Delta X Software Pro: the phone page (roadmap stage 39). Published on GitHub Pages (HTTPS,
-  which a phone needs for its camera); opened from the QR code of the app's Phone panel with
+  which a phone needs for its camera); opened from the QR code of Delta X Paint with
   ?app=<the app's remote door>&code=<the link's code>.
 
   It connects to the app's window over WebRTC (the offer and the answer go through the door's
@@ -109,10 +109,12 @@
   .holds.two { grid-template-columns: 1fr 1fr; }
   .hold.spray.down { background: var(--danger); border-color: var(--danger); color: #fff; }
   .hold.spray.down small { color: #fff; }
-  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--bg-selected); margin: 0 0 12px; }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--bg-selected); margin: 0 0 12px; }
   .modes button { min-height: 38px; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; cursor: pointer; }
   .modes button.on { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
   .ar-box { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; color: #e7e5e4; text-align: center; font-size: 14px; }
+  .ar-box.scan { justify-content: flex-end; padding: 8px; }
+  .scan #arNote { background: rgba(0,0,0,.7); padding: 4px; border-radius: 4px; }
   /* In AR the camera's picture is drawn behind the page: let it through. */
   html.in-ar, html.in-ar body { background: transparent; }
   .in-ar .bar { background: rgba(20,20,19,.7); color: #fff; border-color: transparent; }
@@ -133,6 +135,7 @@
     <h1 id="t-title"></h1>
     <div id="modes" class="modes hidden" role="group">
       <button id="modeAr" type="button"></button>
+      <button id="modeBoth" type="button"></button>
       <button id="modeSheet" type="button"></button>
     </div>
     <p id="t-intro"></p>
@@ -200,7 +203,7 @@ const WORDS = {
     cam: "Turn on the camera",
     conn: "Connect to the app",
     foot: "Pictures go only to the app on your network; nothing is uploaded.",
-    noApp: "Open this page from the QR code in the app's Phone panel.",
+    noApp: "Open this page from the QR code in Delta X Paint.",
     camFailed: "The camera could not start: ",
     camDenied: "Allow the camera for this page in the browser's settings, then try again.",
     noRtc: "This browser cannot connect to the app (no WebRTC). Use Safari or Chrome.",
@@ -230,7 +233,15 @@ const WORDS = {
     moving: "The robot is moving",
     teach: "Teaching the camera: {n} of {need}",
     teachHow: "Move slowly around the sheet: from each side, tilted, nearer and farther.",
-    modeAr: "AR, no sheet",
+    modeAr: "AR only",
+    modeBoth: "AR + sheet",
+    introBoth: "Register AR to a printed sheet. The app receives pictures to correct drift while the buttons are released.",
+    s3Both: "Keep the entire grid visible. Hold the phone still from the last picture until AR starts.",
+    scan: "Show the entire grid",
+    still: "Sheet found. Hold still until AR starts.",
+    anchored: "AR + sheet",
+    refresh: "Last sheet sighting {s} s ago",
+    fixed: "Aligned at startup only",
     modeSheet: "Printed sheet",
     introAr: "This phone tracks itself in space (AR): no sheet is needed.",
     s2Ar: "Move slowly, in good light, with things in view (not a bare wall).",
@@ -252,7 +263,7 @@ const WORDS = {
     cam: "Bật camera",
     conn: "Kết nối với phần mềm",
     foot: "Ảnh chỉ gửi tới phần mềm trong mạng của bạn; không tải lên đâu cả.",
-    noApp: "Mở trang này từ mã QR trong bảng Điện thoại của phần mềm.",
+    noApp: "Mở trang này từ mã QR trong Delta X Paint.",
     camFailed: "Không bật được camera: ",
     camDenied: "Cho phép trang này dùng camera trong cài đặt trình duyệt, rồi thử lại.",
     noRtc: "Trình duyệt này không kết nối được với phần mềm (không có WebRTC). Hãy dùng Safari hoặc Chrome.",
@@ -282,7 +293,15 @@ const WORDS = {
     moving: "Robot đang di chuyển",
     teach: "Đang hiệu chuẩn camera: {n} / {need}",
     teachHow: "Di chuyển chậm quanh tờ mã: từ mọi phía, nghiêng, gần và xa.",
-    modeAr: "AR, không cần mã",
+    modeAr: "Chỉ AR",
+    modeBoth: "AR + tờ mã",
+    introBoth: "Căn AR theo tờ mã in. Khi thả nút, ứng dụng nhận ảnh để chỉnh độ trôi.",
+    s3Both: "Giữ trọn lưới trong ảnh. Giữ yên điện thoại từ ảnh cuối đến khi AR bắt đầu.",
+    scan: "Đưa toàn bộ lưới vào ảnh",
+    still: "Đã thấy tờ mã. Giữ yên đến khi AR bắt đầu.",
+    anchored: "AR + tờ mã",
+    refresh: "Thấy mã {s} giây trước",
+    fixed: "Chỉ căn lúc bắt đầu",
     modeSheet: "Tờ mã in",
     introAr: "Điện thoại tự định vị trong không gian (AR): không cần tờ mã.",
     s2Ar: "Di chuyển chậm, đủ sáng, camera thấy đồ vật (không phải tường trơn).",
@@ -314,7 +333,7 @@ let wake = null;
 // AR (WebXR): available here, chosen, and the running session.
 let arAvailable = false;
 let mode = "sheet";
-let xr = null; // { session, space, gl, yaw, sent, ok }
+let xr = null;
 
 function phoneId() {
   let id = localStorage.getItem("deltax.phone.id");
@@ -342,12 +361,15 @@ function words() {
   const ar = mode === "ar";
   for (const k of ["title", "intro", "s1", "s2", "s3", "foot", "teachHow"]) {
     const arWord = { intro: "introAr", s2: "s2Ar", s3: "s3Ar" }[k];
-    $("t-" + k).textContent = t(ar && arWord ? arWord : k);
+    const bothWord = { intro: "introBoth", s3: "s3Both" }[k];
+    $("t-" + k).textContent = t(mode === "both" && bothWord ? bothWord : ar && arWord ? arWord : k);
   }
   $("modeAr").textContent = t("modeAr");
+  $("modeBoth").textContent = t("modeBoth");
+  $("modeBoth").classList.toggle("on", mode === "both");
   $("modeSheet").textContent = t("modeSheet");
   $("modeAr").classList.toggle("on", ar);
-  $("modeSheet").classList.toggle("on", !ar);
+  $("modeSheet").classList.toggle("on", mode === "sheet");
   $("arBtn").textContent = t("arStart");
   $("align").textContent = t("align");
   $("camBtn").textContent = t("cam");
@@ -394,7 +416,13 @@ $("camBtn").onclick = async () => {
 };
 
 // The way the phone is tracked: AR where the browser has it, else the sheet.
+function stopCamera() {
+  if (stream) stream.getTracks().forEach((track) => track.stop());
+  stream = null;
+  video.srcObject = null;
+}
 function setMode(m) {
+  if (m === "ar") stopCamera();
   mode = m;
   localStorage.setItem("deltax.phone.mode", m);
   const ar = m === "ar";
@@ -403,6 +431,7 @@ function setMode(m) {
   words();
 }
 $("modeAr").onclick = () => setMode("ar");
+$("modeBoth").onclick = () => setMode("both");
 $("modeSheet").onclick = () => setMode("sheet");
 
 // The connecting window must open inside the tap, so it opens first and the offer follows.
@@ -464,7 +493,8 @@ function connect(errWhere) {
     dc.send(JSON.stringify({ type: "hello", phone: phoneId(), name: phoneName() }));
     buttons();
     keepAwake();
-    if (mode === "sheet") video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
+    if (mode === "both" && !stream) void resumeScan();
+    else if (mode !== "ar") video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
     show();
   };
   dc.onclose = () => { if (link === me) lost(t("lost")); };
@@ -477,8 +507,26 @@ function connect(errWhere) {
       const sent = me.sentAt.get(m.id);
       if (sent !== undefined) { me.lag = performance.now() - sent; me.sentAt.delete(m.id); }
       if (me.waiting === m.id) me.waiting = null;
+      if (mode === "both") {
+        const pending = me.registration;
+        if (!pending || pending.id !== m.id || hold || performance.now() - pending.time > 500) return;
+        if (pending.session !== xr) return;
+        if (xr) {
+          // Never change the axes of a move in progress, even for a late reply.
+          if (m.anchor && m.anchor.squareMm === xr.sheet.squareMm) {
+            xr.anchor = registration(pending.pose, m.anchor);
+            xr.sighted = performance.now();
+          }
+        } else {
+          me.sheet = m.anchor;
+          me.sighted = pending.time;
+        }
+      }
       found = !!m.found;
       acks.push(performance.now());
+      show();
+    } else if (m.type === "teach") {
+      says = { ...says, teach: m.teach };
       show();
     } else if (m.type === "state") {
       says = m;
@@ -488,6 +536,8 @@ function connect(errWhere) {
 }
 
 function hangUp() {
+  endAr();
+  found = null;
   const old = link;
   link = null;
   if (old) { try { old.dc.close(); old.pc.close(); } catch {} }
@@ -500,32 +550,39 @@ function lost(why) {
   show();
 }
 
-$("stop").onclick = () => { endAr(); hangUp(); setHold(false); error("liveErr", ""); show(); };
+$("stop").onclick = () => { hangUp(); stopCamera(); setHold(false); error("liveErr", ""); setMode(mode); };
 $("zero").onclick = () => { if (link && link.dc.readyState === "open") link.dc.send(JSON.stringify({ type: "zero" })); };
 
 // ── pictures: one at a time, the next when the app has used the last (or after 500 ms) ──
 function loop(now, meta) {
   const me = link;
-  if (!me || me.dc.readyState !== "open") return;
+  if (!me || me.dc.readyState !== "open" || !stream || xr) return;
   const when = meta && meta.captureTime ? meta.captureTime : performance.now();
   const stale = me.waiting !== null && when - me.last > 500;
   if ((me.waiting === null || stale) && when - me.last >= 50 && me.dc.bufferedAmount < 512 * 1024 && video.videoWidth) {
     me.last = when;
-    const id = ++me.id;
-    me.waiting = id;
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     ctx.drawImage(video, 0, 0);
-    canvas.toBlob(async (blob) => {
-      if (!blob || link !== me || me.dc.readyState !== "open") return;
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      me.sentAt.set(id, performance.now());
-      if (me.sentAt.size > 50) me.sentAt.delete(me.sentAt.keys().next().value);
-      me.dc.send(JSON.stringify({ type: "frame", id, n: bytes.length, hold, trigger: spray }));
-      for (let i = 0; i < bytes.length; i += CHUNK) me.dc.send(bytes.subarray(i, i + CHUNK));
-    }, "image/jpeg", 0.8);
+    sendPicture(me, null);
   }
   video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
+}
+
+function sendPicture(me, pose) {
+  const id = ++me.id;
+  me.waiting = id;
+  const anchor = mode === "both";
+  if (anchor) me.registration = { id, pose, time: performance.now(), session: xr };
+  canvas.toBlob(async (blob) => {
+    if (!blob || link !== me || me.dc.readyState !== "open") return;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (link !== me || me.dc.readyState !== "open" || me.waiting !== id || (anchor && (hold || !me.registration || me.registration.session !== xr))) return;
+    me.sentAt.set(id, performance.now());
+    if (me.sentAt.size > 50) me.sentAt.delete(me.sentAt.keys().next().value);
+    me.dc.send(JSON.stringify({ type: "frame", anchor, id, n: bytes.length, hold, trigger: spray }));
+    for (let i = 0; i < bytes.length; i += CHUNK) me.dc.send(bytes.subarray(i, i + CHUNK));
+  }, "image/jpeg", 0.8);
 }
 
 // ── AR: the phone tracks itself (WebXR immersive-ar) and sends its pose ──
@@ -547,32 +604,126 @@ function cameraAxes(q) {
 /** Where a camera looks, as a turn about Z (radians), in the app's frame before `yaw`. */
 function lookYaw(axes) { const z = fromXr(axes[2]); return Math.atan2(z[1], z[0]); }
 
+// Both poses describe the same camera at the same instant. Camera axes are rows,
+// so R = sheetᵀ · raw. Translate positions around that sighting, rotate axes only.
+function registration(raw, sheet) {
+  const rotate = v => {
+    const local = raw.rotation.map(a => a[0]*v[0] + a[1]*v[1] + a[2]*v[2]);
+    return sheet.position.map((_, i) => sheet.rotation.reduce((sum, a, j) => sum + a[i]*local[j], 0));
+  };
+  return pose => ({
+    position: rotate(pose.position.map((v, i) => v - raw.position[i])).map((v, i) => v + sheet.position[i]),
+    rotation: pose.rotation.map(rotate),
+  });
+}
+
+async function resumeScan() {
+  if (link && mode === "both" && !xr && await openCamera()) {
+    video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
+  }
+}
+
+// XR camera textures are opaque. Sample into our own framebuffer while the
+// XRFrame is active, reversing WebGL's bottom-up rows for the JPEG encoder.
+function cameraReader(gl, binding) {
+  const program = gl.createProgram();
+  function attach(kind, source) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+  }
+  attach(gl.VERTEX_SHADER, "attribute vec2 p; varying vec2 uv; void main(){uv=vec2(p.x,-p.y)*0.5+0.5;gl_Position=vec4(p,0.,1.);}");
+  attach(gl.FRAGMENT_SHADER, "precision mediump float; varying vec2 uv; uniform sampler2D image; void main(){gl_FragColor=texture2D(image,uv);}");
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const pos = gl.getAttribLocation(program, "p");
+  const fb = gl.createFramebuffer();
+  const colour = gl.createRenderbuffer();
+  let pixels;
+  return view => {
+    const camera = view?.camera;
+    if (!camera) return false;
+    const texture = binding.getCameraImage(camera);
+    if (!texture) return false;
+    const scale = Math.min(1, 1280 / Math.max(camera.width, camera.height));
+    const w = Math.round(camera.width * scale), h = Math.round(camera.height * scale);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    if (!pixels || w !== canvas.width || h !== canvas.height) {
+      canvas.width = w;
+      canvas.height = h;
+      pixels = ctx.createImageData(w, h);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, colour);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA4, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, colour);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
+    }
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(pos);
+    gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.data.buffer));
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    ctx.putImageData(pixels, 0, 0);
+    return true;
+  };
+}
+
 async function startAr() {
   error("liveErr", "");
   if (!navigator.xr) return;
-  let session;
+  const sheet = mode === "both" ? link?.sheet : null;
+  if (mode === "both" && (!sheet || performance.now() - link.sighted > 500)) return;
+  const owner = link;
+  stopCamera();
+  let session, gl, space;
   try {
     session = await navigator.xr.requestSession("immersive-ar", {
       requiredFeatures: ["local"],
-      optionalFeatures: ["dom-overlay"],
+      optionalFeatures: sheet ? ["dom-overlay", "camera-access"] : ["dom-overlay"],
       domOverlay: { root: document.body },
     });
+    const surface = document.createElement("canvas");
+    gl = surface.getContext("webgl", { xrCompatible: true, alpha: true });
+    session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
+    space = await session.requestReferenceSpace("local");
   } catch (err) {
+    if (session) await session.end().catch(() => {});
+    if (sheet && owner === link) await resumeScan();
     error("liveErr", t("arFailed") + ((err && err.message) || err));
     return;
   }
-  const canvas = document.createElement("canvas");
-  const gl = canvas.getContext("webgl", { xrCompatible: true, alpha: true });
-  session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
-  const space = await session.requestReferenceSpace("local");
-  const me = { session, space, gl, yaw: null, sent: 0, ok: false, align: false };
+  if (!owner || link !== owner) { await session.end(); return; }
+  const me = { session, space, gl, yaw: null, sent: 0, ok: false, align: false, sheet,
+    anchor: null, sighted: performance.now(), lastImage: -Infinity, capture: null };
+  if (sheet && window.XRWebGLBinding) {
+    try { me.capture = cameraReader(gl, new XRWebGLBinding(session, gl)); } catch {}
+  }
+  owner.registration = null;
+  owner.sheet = null;
+  owner.waiting = null;
   xr = me;
   document.documentElement.classList.add("in-ar");
+  // A changed XR origin invalidates the registration. Reacquire it before following.
+  space.addEventListener?.("reset", () => {
+    if (xr === me) {
+      setHold(false);
+      session.end().catch(() => {});
+    }
+  });
   session.addEventListener("end", () => {
     document.documentElement.classList.remove("in-ar");
     if (xr !== me) return;
     xr = null;
     setHold(false);
+    if (link?.dc.readyState === "open") link.dc.send(JSON.stringify({ type: "reset" }));
+    if (sheet && link) void resumeScan();
     error("liveErr", link ? t("arEnded") : "");
     show();
   });
@@ -593,9 +744,21 @@ async function startAr() {
     if (now - me.sent < AR_EVERY_MS || !link || link.dc.readyState !== "open" || link.dc.bufferedAmount > 64 * 1024) return;
     me.sent = now;
     const p = pose.transform.position;
-    const position = turnZ(fromXr([p.x, p.y, p.z]), me.yaw).map((v) => v * 1000);
-    const rotation = axes.map((a) => turnZ(fromXr(a), me.yaw));
-    link.dc.send(JSON.stringify({ type: "pose", position, rotation, hold, trigger: spray }));
+    let position = turnZ(fromXr([p.x, p.y, p.z]), me.yaw).map((v) => v * 1000);
+    let rotation = axes.map((a) => turnZ(fromXr(a), me.yaw));
+    if (sheet) {
+      const raw = { position, rotation };
+      me.anchor ??= registration(raw, sheet);
+      ({ position, rotation } = me.anchor(raw));
+      if (!hold && me.capture && now - me.lastImage >= 1000) {
+        me.lastImage = now;
+        try {
+          if (me.capture(pose.views[0])) sendPicture(link, raw);
+          else me.capture = null;
+        } catch { me.capture = null; }
+      }
+    }
+    link.dc.send(JSON.stringify({ type: "pose", position, rotation, squareMm: sheet?.squareMm, hold, trigger: spray }));
     acks.push(performance.now());
   });
   show();
@@ -606,7 +769,7 @@ function endAr() {
   if (old) old.session.end().catch(() => {});
 }
 $("arBtn").onclick = () => startAr();
-$("align").onclick = () => { if (xr) xr.align = true; };
+$("align").onclick = () => { if (xr && !xr.sheet && !hold) xr.align = true; };
 
 // ── the hold buttons: the robot follows only while one is pressed; Spray (shown when the
 // app teaches painting) also paints: it is sent as the trigger ──
@@ -615,6 +778,9 @@ const sprayBtn = $("spray");
 let holdDown = false;
 let sprayDown = false;
 function buttons() {
+  // Start from a pose captured after registration, never the previous axes.
+  // Releases still go immediately, even when the XR camera has stopped.
+  if (xr && hold) return;
   if (link && link.dc.readyState === "open") link.dc.send(JSON.stringify({ type: "buttons", hold, trigger: spray }));
 }
 function press(which, v) {
@@ -623,6 +789,7 @@ function press(which, v) {
   const nextSpray = sprayDown;
   if (nextHold === hold && nextSpray === spray) return;
   if (navigator.vibrate && ((nextHold && !hold) || (nextSpray && !spray))) navigator.vibrate(12);
+  if (nextHold && link) link.registration = null;
   hold = nextHold;
   spray = nextSpray;
   buttons();
@@ -637,13 +804,18 @@ for (const [btn, which] of [[holdBtn, "hold"], [sprayBtn, "spray"]]) {
   btn.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 window.addEventListener("blur", () => setHold(false));
-window.addEventListener("pagehide", () => setHold(false));
+window.addEventListener("pagehide", () => {
+  setHold(false);
+  hangUp();
+  stopCamera();
+  setMode(mode);
+});
 
 // A phone may stop the camera while another window is in front: open it again on return.
 document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState !== "visible") { setHold(false); return; }
   const track = stream && stream.getVideoTracks()[0];
-  if (mode === "sheet" && track && track.readyState === "ended" && (await openCamera()) && link && link.dc.readyState === "open")
+  if (mode !== "ar" && !xr && track && track.readyState === "ended" && (await openCamera()) && link && link.dc.readyState === "open")
     video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
   keepAwake();
 });
@@ -656,7 +828,8 @@ async function keepAwake() {
 function show() {
   const open = !!(link && link.dc.readyState === "open");
   const connecting = !!(link && !open);
-  const ar = mode === "ar";
+  const ar = mode !== "sheet";
+  const scanning = mode === "both" && !xr;
   const live = (ar || !!stream) && (open || connecting || !$("liveErr").classList.contains("hidden"));
   $("start").classList.toggle("hidden", live);
   $("live").classList.toggle("hidden", !live);
@@ -669,19 +842,20 @@ function show() {
   while (acks.length && now - acks[0] > 2000) acks.shift();
   $("rate").textContent = open ? `${(acks.length / 2).toFixed(0)}${t("perSecond")}${!ar && link.lag != null ? ` · ${link.lag.toFixed(0)} ms` : ""}` : "";
   // In AR: tracked while the session gives a pose with a position.
-  const isSeen = ar ? (xr ? xr.ok : null) : found;
+  const isSeen = scanning ? !!link?.sheet && now - link.sighted <= 500 : ar ? (xr ? xr.ok : null) : found;
   const view = $("view");
   view.classList.toggle("seen", open && isSeen === true);
   view.classList.toggle("lost", open && isSeen === false);
-  $("video").classList.toggle("hidden", ar);
+  $("video").classList.toggle("hidden", ar && !scanning);
+  $("arBox").classList.toggle("scan", scanning);
   $("arBox").classList.toggle("hidden", !ar || !!xr);
-  $("arNote").textContent = open ? t("arReady") : "";
-  $("arBtn").disabled = !open;
-  $("align").classList.toggle("hidden", !ar);
-  $("align").disabled = !xr;
+  $("arNote").textContent = scanning ? t(isSeen ? "still" : "scan") : open ? t("arReady") : "";
+  $("arBtn").disabled = !open || (scanning && (!stream || !isSeen));
+  $("align").classList.toggle("hidden", mode !== "ar");
+  $("align").disabled = !xr || hold;
   const seen = $("seen");
   seen.className = "chip tag " + (isSeen ? "ok" : "warn") + (!open || isSeen === null ? " hidden" : "");
-  seen.textContent = ar ? (isSeen ? t("arOn") : t("arLost")) : isSeen ? t("seen") : t("notSeen");
+  seen.textContent = xr?.sheet && isSeen ? t("anchored") : ar && !scanning ? (isSeen ? t("arOn") : t("arLost")) : isSeen ? t("seen") : t("notSeen");
 
   const d = says && says.delta;
   ["dx", "dy", "dz"].forEach((id, i) => { $(id).textContent = d ? (Math.abs(d[i]) < 0.05 ? 0 : d[i]).toFixed(1) : "—"; });
@@ -693,6 +867,10 @@ function show() {
   $("stateText").textContent = !says ? "—" : moving ? t("moving") : armed ? t("armed") : says.reason || t("off");
   $("stateMore").textContent = says && says.robot ? says.robot : says ? t("noRobot") : "";
 
+  if (xr?.sheet) {
+    const hint = xr.capture ? t("refresh", { s: Math.round((now - xr.sighted) / 1000) }) : t("fixed");
+    $("stateMore").textContent = [says?.robot, hint].filter(Boolean).join(" · ");
+  }
   const teach = says && says.teach;
   $("teach").classList.toggle("hidden", !teach);
   if (teach) {
@@ -705,12 +883,12 @@ function show() {
   sprayBtn.classList.toggle("hidden", !two);
   sprayBtn.classList.toggle("down", spray);
   sprayBtn.classList.toggle("armed", armed && !hold);
-  sprayBtn.disabled = !open;
+  sprayBtn.disabled = !open || (ar && !xr) || !!teach;
   $("sprayText").textContent = t("spray");
   $("sprayMore").textContent = spray ? t("spraying") : t("sprayOff");
   holdBtn.classList.toggle("down", hold && !spray);
   holdBtn.classList.toggle("armed", armed && !hold);
-  holdBtn.disabled = !open;
+  holdBtn.disabled = !open || (ar && !xr) || !!teach;
   $("holdText").textContent = hold && !spray ? t("holding") : t("hold");
   $("holdMore").textContent = hold && !spray ? t("holdingMore") : armed ? t("holdOn") : t("holdOff");
   $("zero").disabled = !open;
@@ -723,7 +901,8 @@ words();
 (async () => {
   try { arAvailable = !!navigator.xr && (await navigator.xr.isSessionSupported("immersive-ar")); } catch { arAvailable = false; }
   $("modes").classList.toggle("hidden", !arAvailable);
-  setMode(arAvailable && localStorage.getItem("deltax.phone.mode") !== "sheet" ? "ar" : "sheet");
+  const saved = localStorage.getItem("deltax.phone.mode");
+  setMode(arAvailable && saved !== "sheet" ? (saved === "both" ? "both" : "ar") : "sheet");
 })();
 </script>
 </body>

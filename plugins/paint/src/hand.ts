@@ -10,7 +10,7 @@ import { checkLine, comment, num, outWords, PATH_MOVES, PATH_SECONDS, readyLine,
 
 export type V3 = [number, number, number];
 
-/** One pose the robot was sent: ms since the recording began, robot mm, the tool's W U V (degrees) when it turned with the phone. */
+/** One pose the robot was sent: ms since the recording began, recording frame mm and tool W U V (degrees). */
 export interface Sample {
   t: number;
   p: V3;
@@ -230,11 +230,12 @@ export function handStats(rec: Recording | null, hand: Hand): HandStats {
   };
 }
 
-export type HandProblem = "hand.none" | "hand.robot" | "hand.numbers";
+export type HandProblem = "hand.none" | "hand.frame" | "hand.robot" | "hand.numbers";
 
 export function handProblem(rec: Recording | null, hand: Hand, robot: Robot): HandProblem | null {
   if (!rec || strokesOf(rec, hand).length === 0) return "hand.none";
   if (rec.robot !== robot.id) return "hand.robot";
+  if (rec.frame && !robot.frames?.some((f) => f.name === rec.frame)) return "hand.frame";
   const ok = (v: number, min: number, max: number) => Number.isFinite(v) && v >= min && v <= max;
   if (!ok(hand.smooth, 0, 30) || !ok(hand.tolerance, 0.01, 50) || !ok(hand.pace, 1, 300) || !ok(hand.lift, 0, 500) || !ok(hand.travel, 1, 1000) || !ok(hand.minLength, 0, 1000))
     return "hand.numbers";
@@ -321,6 +322,8 @@ export function handProgram(rec: Recording, hand: Hand, gun: Gun, robot: Robot, 
 
 /** A recording as kept with the page's settings: each sample `[t, x, y, z, s]` or `[t, x, y, z, s, w, u, v]`, s 1 while Spray was held. */
 export interface Packed {
+  /** Earlier recordings stored robot coordinates even when they named an active frame. */
+  local?: boolean;
   robot: string;
   tool: string | null;
   frame: string | null;
@@ -332,6 +335,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export function pack(rec: Recording): Packed {
   return {
+    local: true,
     robot: rec.robot,
     tool: rec.tool,
     frame: rec.frame,
@@ -347,5 +351,5 @@ export function unpack(k: Packed | null | undefined): Recording | null {
     if (!Array.isArray(a) || a.length < 5 || !a.every(Number.isFinite)) continue;
     samples.push({ t: a[0], p: [a[1], a[2], a[3]], spray: a[4] === 1, turn: a.length >= 8 ? [a[5], a[6], a[7]] : null });
   }
-  return { robot: String(k.robot ?? ""), tool: k.tool ?? null, frame: k.frame ?? null, at: Number(k.at) || 0, samples };
+  return { robot: String(k.robot ?? ""), tool: k.tool ?? null, frame: k.local ? k.frame ?? null : null, at: Number(k.at) || 0, samples };
 }

@@ -275,7 +275,12 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
     one drive (`src/features/phone/drive.ts`), which moves a robot through the same follow
     as the workspace view's mouse: only while the phone's button is held, the plugin's
     switch is on and the pose is fresh (300 ms); it ends on Esc, the window losing focus and
-    the plugin's page closing. Delta X Paint's *By hand* page is the one that does.
+    the plugin's page closing. Delta X Paint's *By hand* page uses `phone.sheet` for the
+    grid size and camera teaching. In *AR + sheet* a registration picture gets a pose back
+    in its acknowledgement and never enters the drive. The phone registers its XR poses
+    to the grid between holds. The window applies the selected work frame's axes to moves
+    and turns, sends robot coordinates to follow and gives the plugin a local `drive.sample`
+    for replay with `useFrame`.
 - **Without a window**: `deltax-pro serve` (`src-tauri/src/headless.rs`) builds the same
   `Engine`, serves the embedded interface through the door (always open there) and never
   starts the webview. `deltax-pro remote pair | password` write the same files the running
