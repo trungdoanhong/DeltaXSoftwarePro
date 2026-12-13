@@ -1,0 +1,43 @@
+; Delta X Paint: painted by hand 2026-12-13 09:30, 2 stroke(s), 388 mm.
+; For a try on the simulated twin.
+; Check the heights, the speeds and the gun on your machine, then change #Checked = 0 to #Checked = 1.
+#Checked = 0
+
+#Pace = 100 ; speed, % of the hand's
+#Lift = 50 ; the gun backs off this far along its axis between strokes, mm
+#Travel = 100 ; between strokes, mm/s
+
+assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then set #Checked = 1")
+useTool("Gun")
+useFrame()
+G07 X0 Y0 Z0 W0 U-90 R0 ; the Ready pose: the tool straight down
+
+; Stroke 1: 2 points, 200 mm at 100 mm/s
+G01 X-99.74 Y699.769 Z[450.288 + #Lift] W180 U0 V0 F[#Travel]
+G01 X-99.74 Y699.769 Z450.288 W180 U0 V0
+PATH BEGIN F[99.781 * #Pace / 100] OUT D0 S50 E0
+G01 X99.724 Y699.85 Z449.82 W180 U0 V30
+PATH END
+G01 X99.724 Y699.85 Z[449.82 + #Lift] W180 U0 V30 F[#Travel]
+
+; Stroke 2: 14 points, 188 mm at 60 mm/s
+G01 X60.378 Y760.4 Z[450.3 + #Lift] W180 U0 V0 F[#Travel]
+G01 X60.378 Y760.4 Z450.3 W180 U0 V0
+PATH BEGIN F[60.094 * #Pace / 100] OUT D0 S50 E0
+G01 X57.734 Y775.871 Z449.959 W-179.149 U0 V0
+G01 X54.326 Y785.202 Z450.037 W-178.617 U0 V0
+G01 X48.188 Y795.57 Z450.031 W-177.979 U0 V0
+G01 X41.642 Y803.046 Z449.975 W-177.447 U0 V0
+G01 X32.201 Y810.522 Z449.984 W-176.809 U0 V0
+G01 X23.396 Y815.138 Z450.007 W-176.277 U0 V0
+G01 X11.909 Y818.728 Z449.997 W-175.638 U0 V0
+G01 X-0.003 Y819.884 Z449.986 W-175 U0 V0
+G01 X-13.865 Y818.241 Z450.025 W-174.255 U0 V0
+G01 X-25.194 Y814.364 Z450.032 W-173.617 U0 V0
+G01 X-43.031 Y801.68 Z449.959 W-172.447 U0 V0
+G01 X-55.117 Y783.432 Z450.041 W-171.277 U0 V0
+G01 X-60.398 Y759.666 Z449.773 W-170 U0 V0
+PATH END
+G01 X-60.398 Y[759.666 - #Lift * 0.174] Z[449.773 + #Lift * 0.985] W-170 U0 V0 F[#Travel]
+
+; Done.

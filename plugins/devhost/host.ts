@@ -16,6 +16,7 @@ import { program } from "../../src/i18n/program";
 import { validateGScript } from "../../src/api/mock/programs/checker";
 import { DX, PAGE_COLORS, answer, parseRequest, type Host, type PluginContext } from "../../src/features/plugins/bridge";
 import { pluginCoreCall, type PluginProjectView, type PluginRobot, type ProjectAccess } from "../../src/features/plugins/calls";
+import { standInPhone, type PhoneChange } from "./phone";
 
 type Lang = "en" | "vi";
 type Theme = "light" | "dark";
@@ -316,6 +317,13 @@ function info(): PluginInfo {
   };
 }
 
+const phone = standInPhone({
+  controlOn: () => controlOn,
+  robot: (id) => project.robots.find((x) => x.id === id),
+  moved: () => projectChanged(),
+  post: (view) => post({ dx: DX, event: "phone", data: view }),
+});
+
 const host: Host = {
   get plugin() {
     return info();
@@ -331,6 +339,7 @@ const host: Host = {
     render();
   },
   stop: () => stopped(),
+  phone: (method, params) => phone.call(method, params),
 };
 
 // ───────────────────────────── the frame ─────────────────────────────
@@ -391,7 +400,10 @@ async function loadPage() {
   if (!f) return;
   const ticket = ++loading;
   const page = await (await fetch(`/page?v=${encodeURIComponent(version)}`)).text();
-  if (ticket === loading) f.srcdoc = page;
+  if (ticket !== loading) return;
+  // As in the app, the drive a page set up ends with the page.
+  phone.pageClosed();
+  f.srcdoc = page;
 }
 
 async function readPlugin() {
@@ -551,6 +563,7 @@ function bind() {
   $("reload")?.addEventListener("click", () => void loadPage());
   $<HTMLInputElement>("control")?.addEventListener("change", (e) => {
     controlOn = (e.target as HTMLInputElement).checked;
+    phone.controlChanged();
     render();
   });
   $("reset")?.addEventListener("click", () => {
@@ -632,7 +645,17 @@ Object.assign(window, {
     /** Turn the control switch on or off, as the person at the computer does in the app. */
     setControl(on: boolean) {
       controlOn = on;
+      phone.controlChanged();
       render();
+    },
+    /** What the page's phone link is now, as `app.phone.state()` tells it. */
+    get phoneState() {
+      return phone.view;
+    },
+    /** The pretend phone: `{ connected: true }` joins the link the page opened; then `hold`,
+     * `spray`, `at` (mm from where the button went down) and `turn` (W U V degrees) move it. */
+    phone(change: PhoneChange) {
+      return phone.set(change);
     },
     /** Change a robot (connected, homed, position…) as the app would see it. */
     setRobot(id: string, change: Partial<PluginRobot>) {

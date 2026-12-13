@@ -22,9 +22,9 @@ interface Map2 {
 }
 
 /** Fit the box [x0, y0]–[x1, y1] (with the origin) into w × h, Y up. */
-function fit(points: Pt[], w: number, h: number): Map2 {
-  const xs = [0, ...points.map((p) => p[0])];
-  const ys = [0, ...points.map((p) => p[1])];
+function fit(points: Pt[], w: number, h: number, origin = true): Map2 {
+  const xs = [...(origin ? [0] : []), ...points.map((p) => p[0])];
+  const ys = [...(origin ? [0] : []), ...points.map((p) => p[1])];
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const pad = 36;
   const scale = Math.min((w - 2 * pad) / Math.max(1, x1 - x0), (h - 2 * pad) / Math.max(1, y1 - y0));
@@ -154,4 +154,63 @@ export function drawBeads(g: CanvasRenderingContext2D, w: number, h: number, str
     g.fillText(String(i + 1), p0[0] + 5, p0[1] - 5);
   });
   axes(g, m, c);
+}
+
+/**
+ * A painting taught by hand, seen from above in robot coordinates: the hand's path while it
+ * was recorded (thin), the strokes the program paints (thick, numbered), the moves between
+ * them (dashed).
+ */
+export function drawHand(g: CanvasRenderingContext2D, w: number, h: number, path: Pt[], strokes: Pt[][], c: Colors, empty: string) {
+  g.clearRect(0, 0, w, h);
+  const all = [...path, ...strokes.flat()];
+  if (all.length < 2) {
+    g.fillStyle = c.text3;
+    g.font = "13px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.fillText(empty, w / 2, h / 2);
+    g.textAlign = "start";
+    return;
+  }
+  const m = fit(all, w, h, false);
+  g.lineJoin = "round";
+  g.strokeStyle = c.line;
+  g.lineWidth = 1;
+  g.beginPath();
+  path.forEach((p, k) => (k ? g.lineTo(...m.at(p)) : g.moveTo(...m.at(p))));
+  g.stroke();
+  g.setLineDash([4, 4]);
+  g.strokeStyle = c.text3;
+  for (let i = 1; i < strokes.length; i++) {
+    g.beginPath();
+    g.moveTo(...m.at(strokes[i - 1][strokes[i - 1].length - 1]));
+    g.lineTo(...m.at(strokes[i][0]));
+    g.stroke();
+  }
+  g.setLineDash([]);
+  g.strokeStyle = c.accent;
+  g.fillStyle = c.accent;
+  g.lineWidth = 3;
+  strokes.forEach((s, i) => {
+    g.beginPath();
+    s.forEach((p, k) => (k ? g.lineTo(...m.at(p)) : g.moveTo(...m.at(p))));
+    g.stroke();
+    const p0 = m.at(s[0]);
+    g.beginPath();
+    g.arc(p0[0], p0[1], 3.5, 0, Math.PI * 2);
+    g.fill();
+    g.font = "11px system-ui, sans-serif";
+    g.fillText(String(i + 1), p0[0] + 5, p0[1] - 5);
+  });
+  // A 50 mm scale bar, bottom left.
+  const bar = 50 * m.scale;
+  g.strokeStyle = c.text3;
+  g.fillStyle = c.text3;
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(16, h - 16);
+  g.lineTo(16 + bar, h - 16);
+  g.stroke();
+  g.font = "11px system-ui, sans-serif";
+  g.fillText("50 mm", 16, h - 22);
 }

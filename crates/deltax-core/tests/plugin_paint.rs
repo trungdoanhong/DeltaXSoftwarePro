@@ -258,3 +258,50 @@ async fn a_glue_bead_from_a_dxf_follows_the_plate_on_the_jig() {
     let near = |x: f64, y: f64| glued.iter().any(|f| (f[0] - x).hypot(f[1] - y) < 2.0);
     assert!(near(90.0, 100.0) && near(210.0, 90.0), "the outline");
 }
+
+/// `paint-hand-elbot.gscript`: a painting taught by hand (the recording of the plugin's test),
+/// two strokes at 450 mm, the gun pointing down and turning with the hand: a 200 mm line along
+/// X at Y 700, then a half circle of radius 60 about (0, 760). Each stroke is one path with the
+/// gun on, played at the hand's speed; between them the gun backs off along its axis.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_painting_taught_by_hand_is_painted_again_as_the_hand_did() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, _sim, id) = elbot(&dir).await;
+    let run = try_it(&engine, &id, "paint-hand-elbot.gscript").await;
+    assert_eq!(run.outputs_on, Some(2), "one switch-on a stroke");
+    let geometry = arm();
+    let sprayed: Vec<&DryRunPoint> = run.path.iter().filter(|p| p.tool == Some(true)).collect();
+    assert!(sprayed.len() > 100, "{} points sprayed", sprayed.len());
+    let (mut line, mut arc) = (Vec::new(), Vec::new());
+    for p in &sprayed {
+        assert!((p.z - 450.0).abs() < 1.0, "{p:?}: not at the hand's height");
+        let on_line = (p.y - 700.0).abs() < 1.0 && (-101.0..=101.0).contains(&p.x);
+        let on_arc = ((p.x).hypot(p.y - 760.0) - 60.0).abs() < 1.5 && p.y > 758.0;
+        assert!(on_line || on_arc, "{p:?} is on neither stroke");
+        if on_line {
+            line.push(*p)
+        } else {
+            arc.push(*p)
+        }
+        // The gun points down, within the 10° the hand leaned it.
+        let q = p.joints.expect("the arm's joints");
+        let (_, r) = geometry.forward_rotation(&q);
+        let off = (-r[2][2]).clamp(-1.0, 1.0).acos().to_degrees();
+        assert!(off < 11.0, "{p:?}: the gun leans {off:.1}°");
+    }
+    // At the hand's speed: 200 mm in about 2 s, the half circle (188 mm) in about 3 s.
+    let seconds = |ps: &[&DryRunPoint]| {
+        let t: Vec<u64> = ps.iter().filter_map(|p| p.t_ms).collect();
+        (t.iter().max().unwrap() - t.iter().min().unwrap()) as f64 / 1000.0
+    };
+    assert!(
+        (1.9..2.4).contains(&seconds(&line)),
+        "the line took {} s",
+        seconds(&line)
+    );
+    assert!(
+        (2.9..3.5).contains(&seconds(&arc)),
+        "the arc took {} s",
+        seconds(&arc)
+    );
+}

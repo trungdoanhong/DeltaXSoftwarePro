@@ -16,7 +16,7 @@
 //   templates.ts (ui-templates) — app templates of "New project" and the programs they write
 //   plugins.ts   (ui-plugins)   — the Plugins panel, installing a plugin, the frame it runs in
 //   touch.ts     (ui-touch)     — touch mode and the app's own on-screen keyboard
-//   phone.ts     (ui-phone)     — the Phone panel: a phone tracked in space moves a robot
+//   phone.ts     (ui-phone)     — a phone linked by a plugin moves a robot: why it cannot
 // Keys are dotted: "start.title". Vars: t("x", { n: 3 }) with "{n}" in the text.
 // Adding a language = one more key in every dictionary + `Language` in the contract.
 // OWNER: lead (contract).

@@ -187,7 +187,11 @@ With `"sdk": 3`, a phone (needs an app of SDK 3 or newer):
 
 The stand-in app plays these calls: a drawn camera picture, files and variables in memory,
 the robots of `dev/project.json` moved only while its *Allow this plugin to control* box is
-ticked, and `fetch` from the browser (the server must allow it). It runs no helper program: run
+ticked, and `fetch` from the browser (the server must allow it). Its phone is a pretend one:
+after the page calls `app.phone.open()`, `dxDev.phone({ connected: true })` joins it (tracked in
+AR), then `dxDev.phone({ hold, spray, at: [x, y, z], turn: [w, u, v] })` holds its buttons and
+moves it (mm and degrees from where the button went down); the drive moves the sample robot
+after it, and `dxDev.phoneState` is what the page is told. It runs no helper program: run
 yours by hand and open the stand-in with `?helper=http://127.0.0.1:<port>`; the helper must
 allow the stand-in's origin (CORS).
 

@@ -1,14 +1,14 @@
 {
   "id": "com.deltaxrobot.paint",
   "version": "0.1.0",
-  "sdk": 2,
+  "sdk": 3,
   "name": {
     "en": "Delta X Paint",
     "vi": "Delta X Paint"
   },
   "description": {
-    "en": "Glue and paint with the Elbot. Glue: beads along a DXF or SVG drawing laid on a work frame, each stroke one path with the gun on. Paint: a face of a work frame covered by zig-zag passes, the gun square to it, the passes spaced from the spray's width and switched past the edges. Writes the GScript and tries it on the simulated twin in 3D.",
-    "vi": "Tra keo và sơn bằng Elbot. Tra keo: đường keo theo bản vẽ DXF hoặc SVG đặt trên khung làm việc, mỗi nét một đường liền với súng bật. Sơn: phủ một mặt của khung làm việc bằng các lượt zig-zag, súng vuông góc với mặt, khoảng cách lượt theo bề rộng tia, bật tắt ngoài mép. Viết GScript và chạy thử trên bản sao giả lập trong 3D."
+    "en": "Glue and paint with the Elbot. Glue: beads along a DXF or SVG drawing on a work frame. Paint: zig-zag passes over a face of a work frame, the gun square to it. By hand: the gun follows a phone while its button is held, Spray marks where to paint, and the recording becomes a program that paints it again. Writes the GScript and tries it on the simulated twin in 3D.",
+    "vi": "Tra keo và sơn bằng Elbot. Tra keo: đường keo theo bản vẽ DXF hoặc SVG trên khung làm việc. Sơn: các lượt zig-zag trên một mặt, súng vuông góc với mặt. Dạy bằng tay: súng đi theo điện thoại khi giữ nút, giữ Phun ở chỗ cần sơn, bản ghi thành chương trình sơn lại. Viết GScript và chạy thử trên bản sao giả lập trong 3D."
   },
   "author": "Delta X Robotics",
   "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
@@ -18,6 +18,8 @@
     "project.read",
     "programs.write",
     "programs.try",
-    "view.draw"
+    "view.draw",
+    "phone",
+    "devices.control"
   ]
 }

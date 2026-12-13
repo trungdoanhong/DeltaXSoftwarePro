@@ -2,18 +2,29 @@
 // along the strokes of a DXF or SVG drawing placed on a work frame (glue.ts); the Paint page
 // covers a face of a work frame with zig-zag passes, the gun square to it (spray.ts). Each
 // writes a GScript program the user reads and runs, tries it on the robot's simulated twin and
-// plays the try in the app's 3D view.
+// plays the try in the app's 3D view. The By hand page links a phone: the robot's gun follows
+// it while its button is held, Spray marks where to paint, and a recording of that becomes a
+// program that paints it again (hand.ts).
 
-import { AppError, connect, type DryRunReport, type Project, type Robot } from "../../sdk";
+import { AppError, connect, type ControlState, type DryRunReport, type PhoneState, type Project, type Robot } from "../../sdk";
 import { GUN, gunProblem, isArm, tilt, type Gun } from "./common";
 import { BEAD, beadProblem, beadStats, glueProgram, ordered, placed, type Bead } from "./glue";
+import { HAND, handProblem, handProgram, handStats, MAX_SAMPLES, pack, sprayRuns, strokesOf, unpack, type Hand, type Packed, type Recording } from "./hand";
 import { FACE, faceProblem, passCount, passes, runUp, sprayProgram, type Face } from "./spray";
-import { glueWords, sprayWords, text, type Key, type Lang } from "./text";
-import { drawBeads, drawFace, type Colors } from "./view";
+import { glueWords, handWords, sprayWords, text, type Key, type Lang } from "./text";
+import { drawBeads, drawFace, drawHand, type Colors } from "./view";
 
 const app = connect();
 
-type Page = "glue" | "paint";
+type Page = "glue" | "paint" | "hand";
+
+/** How the robot follows the phone on the By hand page. */
+interface Follow {
+  scale: number;
+  feed: number;
+  turnTool: boolean;
+  turn: 0 | 90 | 180 | 270;
+}
 
 interface Kept {
   page: Page;
@@ -24,6 +35,11 @@ interface Kept {
   face: Face;
   glueName: string;
   paintName: string;
+  handName: string;
+  follow: Follow;
+  hand: Hand;
+  /** The last painting recorded on the By hand page. */
+  recording: Packed | null;
   /** Names of the programs this page has saved: saving one again replaces it. */
   made?: string[];
 }
@@ -37,7 +53,20 @@ let kept: Kept = {
   face: { ...FACE },
   glueName: "Glue",
   paintName: "Paint",
+  handName: "Paint by hand",
+  follow: { scale: 0.5, feed: 100, turnTool: true, turn: 0 },
+  hand: { ...HAND },
+  recording: null,
 };
+
+// The By hand page: the phone as the app last told it, the plugin's control switch, a recording
+// under way.
+let phone: PhoneState | null = null;
+let control: ControlState | null = null;
+let rec: Recording | null = null;
+let recStart = 0;
+let link = 0;
+let liveKey = "";
 
 let project: Project = { name: "", robots: [], points: [] };
 let lang: Lang = "en";
@@ -134,7 +163,7 @@ function gunSection(): string {
   );
 }
 
-function programSection(problem: string | null, name: "glueName" | "paintName", source: string | null): string {
+function programSection(problem: string | null, name: "glueName" | "paintName" | "handName", source: string | null): string {
   const replace = saved !== null || (kept.made ?? []).includes(kept[name].trim());
   return section(
     "program.title",
@@ -202,14 +231,221 @@ function paintPage(bot: Robot): string {
   ].join("");
 }
 
+// ---- By hand ----
+
+const recording = (): Recording | null => rec ?? unpack(kept.recording);
+
+function when(at: number): string {
+  const d = new Date(at);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** What the phone and the drive are doing, in one line. */
+function phoneLine(): { kind: "ok" | "warn" | "error" | "hint"; text: string } {
+  const p = phone;
+  if (!p || p.status === "closed") return { kind: "hint", text: p?.error ?? t("phone.closed") };
+  if (p.status !== "connected") return { kind: "warn", text: t(p.status === "connecting" ? "phone.connecting" : "phone.waiting") };
+  const name = p.phone?.name || t("phone.aPhone");
+  if (!p.seen) return { kind: "warn", text: t("phone.lost", { name }) };
+  return { kind: "ok", text: t("phone.seen", { name, how: t(p.tracking === "ar" ? "phone.ar" : "phone.sheet"), rate: Math.round(p.rate) }) };
+}
+
+function driveLine(): { kind: "ok" | "warn" | "error" | "hint"; text: string } {
+  const d = phone?.drive;
+  if (!d?.mine || !d.on) return { kind: "hint", text: t(d && !d.mine && d.on ? "drive.other" : "drive.isOff") };
+  if (d.blocked) return { kind: "error", text: d.blocked };
+  if (d.ended) return { kind: "warn", text: t("drive.ended") };
+  if (d.atEdge) return { kind: "warn", text: t("drive.atEdge") };
+  if (d.moving) return { kind: "ok", text: t(phone?.spray ? "drive.spraying" : "drive.moving") };
+  return { kind: "hint", text: t("drive.ready") };
+}
+
+function recLine(): string {
+  if (rec) {
+    const last = rec.samples[rec.samples.length - 1];
+    return t("rec.live", { samples: rec.samples.length, seconds: fix(last ? last.t / 1000 : 0), strokes: sprayRuns(rec.samples).length });
+  }
+  const r = unpack(kept.recording);
+  if (!r) return t("rec.none");
+  const s = handStats(r, kept.hand);
+  return t("rec.kept", { samples: s.samples, seconds: fix(s.recorded), when: when(r.at) });
+}
+
+const line = (id: string, l: { kind: string; text: string }) => `<p id="${id}" class="${l.kind}">${escape(l.text)}</p>`;
+
+function qr(): string {
+  const links = phone?.link?.links ?? [];
+  if (!links.length || phone?.status === "connected") return "";
+  const at = links[Math.min(link, links.length - 1)];
+  const nets: [string, string][] = links.map((l, i) => [String(i), l.door] as [string, string]);
+  return `<img class="qr" alt="QR" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(at.qrSvg)}">
+    <small>${t("phone.scan")}</small>
+    <small class="url">${escape(at.url)}</small>
+    ${links.length > 1 ? `<label class="field">${t("phone.network")}<select data-link="1">${nets.map(([v, l]) => `<option value="${v}" ${Number(v) === link ? "selected" : ""}>${escape(l)}</option>`).join("")}</select></label>` : ""}`;
+}
+
+function handPage(bot: Robot): string {
+  const p = phone;
+  const open = !!p && p.status !== "closed";
+  const d = p?.drive;
+  const on = !!d?.mine && d.on;
+  const allowed = control?.allowed ?? false;
+  const f = kept.follow;
+  const h = kept.hand;
+  const r = recording();
+  const why = rec ? null : (gunProblem(kept.gun) ?? handProblem(r, h, bot));
+  const problem = rec ? null : why ? t(`${why}.bad` as Key) : null;
+  const source = problem || rec ? null : handProgram(r!, h, kept.gun, bot, handWords(lang), when(r!.at));
+  const stats = handStats(r, h);
+  const turns: [string, string][] = ["0", "90", "180", "270"].map((v) => [v, `${v}°`]);
+  return [
+    `<section><p class="hint">${t("hand.intro")}</p></section>`,
+    section(
+      "phone.title",
+      line("phoneLine", phoneLine()),
+      qr(),
+      `<div class="tools">
+        ${open ? "" : `<button class="btn primary" data-act="link" ${busy ? "disabled" : ""}>${t("phone.link")}</button>`}
+        ${open && p?.status !== "connected" ? `<button class="btn" data-act="newCode">${t("phone.newCode")}</button>` : ""}
+        ${open ? `<button class="btn" data-act="unlink">${t("phone.unlink")}</button>` : ""}
+      </div>`,
+      open ? "" : `<small>${t("phone.linkHint")}</small>`,
+    ),
+    section(
+      "drive.title",
+      allowed ? "" : `<p class="warn">${t("drive.noControl")}</p><div class="tools"><button class="btn" data-act="recheck">${t("drive.recheck")}</button></div>`,
+      row(num("drive.scale", "follow.scale", f.scale, "0.05"), num("drive.speed", "follow.feed", f.feed, "10")),
+      p?.tracking === "sheet" ? select("drive.sheetTurn", "follow.turn", String(f.turn), turns) : "",
+      check("drive.turnTool", "follow.turnTool", f.turnTool),
+      `<div class="tools"><button class="btn ${on ? "" : "primary"}" data-act="${on ? "driveOff" : "driveOn"}" ${!on && (!allowed || p?.status !== "connected") ? "disabled" : ""}>${t(on ? "drive.off" : "drive.on")}</button></div>`,
+      line("driveLine", driveLine()),
+      `<small>${t("drive.hint")}</small>`,
+    ),
+    section(
+      "rec.title",
+      `<div class="tools">
+        <button class="btn ${rec ? "on" : ""}" data-act="${rec ? "recStop" : "recStart"}" ${!rec && !on ? "disabled" : ""}>${rec ? `<span class="dot"></span> ${t("rec.stop")}` : t("rec.start")}</button>
+        ${!rec && kept.recording ? `<button class="btn" data-act="recClear">${t("rec.clear")}</button>` : ""}
+      </div>`,
+      `<p id="recLine" class="hint">${escape(recLine())}</p>`,
+      r && !rec ? `<small>${t("rec.where", { tool: r.tool ?? t("rec.flange"), frame: r.frame ?? t("rec.robotFrame") })}</small>` : "",
+      `<small>${t("rec.hint")}</small>`,
+    ),
+    section(
+      "hand.title",
+      row(num("hand.smooth", "hand.smooth", h.smooth, "1"), num("hand.tolerance", "hand.tolerance", h.tolerance, "0.5")),
+      row(num("hand.pace", "hand.pace", h.pace, "10"), num("hand.minLength", "hand.minLength", h.minLength, "1")),
+      row(num("hand.lift", "hand.lift", h.lift, "5"), num("hand.travel", "hand.travel", h.travel, "10")),
+      stats.strokes ? `<small>${t("hand.stats", { strokes: stats.strokes, points: stats.points, length: fix(stats.length, 0), time: duration(stats.seconds) })}</small>` : "",
+    ),
+    gunSection(),
+    programSection(problem, "handName", source),
+  ].join("");
+}
+
+/** The parts of the By hand page that change with every pose, without drawing it all again. */
+function live() {
+  const key = JSON.stringify([phone?.status, phone?.link?.code, phone?.tracking, phone?.drive.mine && phone?.drive.on, control?.allowed, !!rec]);
+  if (key !== liveKey) {
+    liveKey = key;
+    return render();
+  }
+  const put = (id: string, l: { kind: string; text: string }) => {
+    const el = document.getElementById(id);
+    if (el && (el.textContent !== l.text || el.className !== l.kind)) {
+      el.textContent = l.text;
+      el.className = l.kind;
+    }
+  };
+  put("phoneLine", phoneLine());
+  put("driveLine", driveLine());
+  put("recLine", { kind: "hint", text: recLine() });
+  if (rec) draw();
+}
+
+function onPhone(state: PhoneState) {
+  phone = state;
+  const d = state.drive;
+  if (rec && d.mine && d.target) {
+    const now = performance.now();
+    if (!rec.samples.length) recStart = now;
+    const s = rec.samples[rec.samples.length - 1];
+    const tm = Math.round(now - recStart);
+    if (!s || tm > s.t) {
+      rec.samples.push({ t: tm, p: [d.target.x, d.target.y, d.target.z], turn: d.target.turn ?? null, spray: state.spray && d.moving });
+      if (rec.samples.length >= MAX_SAMPLES) {
+        stopRecording();
+        note = { kind: "warn", text: t("rec.full") };
+        return render();
+      }
+    }
+  }
+  if (kept.page === "hand") live();
+}
+
+function stopRecording() {
+  if (!rec) return;
+  // The time of the first sample is the start: a pause before it is not kept.
+  kept.recording = rec.samples.length ? pack(rec) : kept.recording;
+  rec = null;
+  saved = null;
+  tried = null;
+  keep();
+}
+
+async function phoneCall(what: () => Promise<PhoneState>) {
+  try {
+    onPhone(await what());
+    note = null;
+  } catch (e) {
+    const code = e instanceof AppError ? e.code : "";
+    note = { kind: "error", text: code === "controlDisabled" ? t("drive.noControl") : code === "conflict" ? t("drive.other") : message(e) };
+  }
+  render();
+}
+
+function driveRequest(on: boolean) {
+  const bot = robot()!;
+  const f = kept.follow;
+  return { device: bot.id, on, scale: f.scale, turn: f.turn, feed: f.feed, turnTool: f.turnTool, spray: true };
+}
+
+async function readControl() {
+  try {
+    control = await app.controlState();
+  } catch {
+    control = null;
+  }
+}
+
+let controlTimer = 0;
+async function enterHand() {
+  await readControl();
+  try {
+    phone = await app.phone.state();
+  } catch (e) {
+    note = { kind: "error", text: message(e) };
+  }
+  window.clearInterval(controlTimer);
+  controlTimer = window.setInterval(() => {
+    if (kept.page !== "hand") return window.clearInterval(controlTimer);
+    const was = control?.allowed;
+    void readControl().then(() => {
+      if (control?.allowed !== was) live();
+    });
+  }, 2000);
+  render();
+}
+
 function render() {
   const bot = robot();
   const side = document.querySelector("aside")?.scrollTop ?? 0;
   const robots = project.robots
     .map((x) => `<option value="${escape(x.id)}" ${x.id === bot?.id ? "selected" : ""}>${escape(x.name)}${x.modelName ? ` · ${escape(x.modelName)}` : ""}${x.simulated ? ` (${t("simulated")})` : ""}</option>`)
     .join("");
-  const pages = (["glue", "paint"] as Page[]).map((p) => `<button class="tab ${kept.page === p ? "on" : ""}" data-act="page" data-i="${p}">${t(`page.${p}` as Key)}</button>`).join("");
-  const body = !bot ? "" : !isArm(bot) ? `<section><p class="warn">${t("robot.notArm")}</p></section>` : kept.page === "glue" ? gluePage(bot) : paintPage(bot);
+  const pages = (["glue", "paint", "hand"] as Page[]).map((p) => `<button class="tab ${kept.page === p ? "on" : ""}" data-act="page" data-i="${p}">${t(`page.${p}` as Key)}</button>`).join("");
+  const body = !bot ? "" : !isArm(bot) ? `<section><p class="warn">${t("robot.notArm")}</p></section>` : kept.page === "glue" ? gluePage(bot) : kept.page === "paint" ? paintPage(bot) : handPage(bot);
   document.body.innerHTML = `
   <main>
     <aside>
@@ -260,7 +496,12 @@ function draw() {
   if (!g) return;
   g.scale(dpr, dpr);
   if (!isArm(robot())) return g.clearRect(0, 0, box.width, box.height);
-  if (kept.page === "glue") drawBeads(g, box.width, box.height, ordered(placed(kept.bead)), colors(), t("view.empty"));
+  if (kept.page === "hand") {
+    const r = recording();
+    const path = (r?.samples ?? []).map((q) => [q.p[0], q.p[1]] as [number, number]);
+    const strokes = r && !rec ? strokesOf(r, kept.hand).map((s) => s.poses.map((q) => [q.p[0], q.p[1]] as [number, number])) : [];
+    drawHand(g, box.width, box.height, path, strokes, colors(), t("view.hand"));
+  } else if (kept.page === "glue") drawBeads(g, box.width, box.height, ordered(placed(kept.bead)), colors(), t("view.empty"));
   else drawFace(g, box.width, box.height, kept.face, faceProblem(kept.face, frameNames()) === "face.frame" || !faceProblem(kept.face, frameNames()) ? passes(kept.face) : [], colors());
 }
 
@@ -277,7 +518,17 @@ function report(r: DryRunReport) {
 }
 
 function source(bot: Robot, trial: boolean): string {
+  if (kept.page === "hand") {
+    const r = recording()!;
+    return handProgram(r, kept.hand, kept.gun, bot, handWords(lang), when(r.at), trial);
+  }
   return kept.page === "glue" ? glueProgram(kept.bead, kept.gun, kept.tool, bot, glueWords(lang), trial) : sprayProgram(kept.face, kept.gun, kept.tool, bot, sprayWords(lang), trial);
+}
+
+function programName(): string {
+  const names = { glue: [kept.glueName, "Glue"], paint: [kept.paintName, "Paint"], hand: [kept.handName, "Paint by hand"] };
+  const [name, fallback] = names[kept.page];
+  return name.trim() || fallback;
 }
 
 async function create() {
@@ -286,7 +537,7 @@ async function create() {
   busy = true;
   render();
   try {
-    const name = (kept.page === "glue" ? kept.glueName : kept.paintName).trim() || (kept.page === "glue" ? "Glue" : "Paint");
+    const name = programName();
     saved = await app.saveProgram({ name, source: source(bot, false), device: bot.id });
     kept.made = [...new Set([...(kept.made ?? []), saved.name])];
     keep();
@@ -312,7 +563,7 @@ async function tryIt() {
       maxSeconds: 3600,
       show: true,
       pathPoints: 3000,
-      name: kept.page === "glue" ? kept.glueName : kept.paintName,
+      name: programName(),
     });
     tried = report(r);
   } catch (e) {
@@ -348,6 +599,34 @@ function act(what: string, arg: string) {
       tried = null;
       note = null;
       keep();
+      if (kept.page === "hand") void enterHand();
+      return render();
+    case "link":
+      return void phoneCall(() => app.phone.open({ openDoor: true }));
+    case "newCode":
+      return void phoneCall(() => app.phone.open({ newCode: true }));
+    case "unlink":
+      stopRecording();
+      return void phoneCall(() => app.phone.close());
+    case "recheck":
+      return void readControl().then(render);
+    case "driveOn":
+      return void phoneCall(() => app.phone.drive(driveRequest(true)));
+    case "driveOff":
+      stopRecording();
+      return void phoneCall(() => app.phone.stopDrive());
+    case "recStart":
+      rec = { robot: robot()!.id, tool: robot()!.toolName ?? null, frame: robot()!.frameName ?? null, at: Date.now(), samples: [] };
+      note = null;
+      return render();
+    case "recStop":
+      stopRecording();
+      return render();
+    case "recClear":
+      kept.recording = null;
+      saved = null;
+      tried = null;
+      keep();
       return render();
     case "create":
       return void create();
@@ -373,6 +652,10 @@ function bind() {
   });
   document.body.addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement;
+    if (input.dataset.link) {
+      link = Number(input.value) || 0;
+      return render();
+    }
     if (input.id === "drawing") {
       const file = input.files?.[0];
       if (file) void readDrawing(file);
@@ -389,7 +672,10 @@ function bind() {
       } else if (input.dataset.null) setPath(path, input.value || null);
       else setPath(path, input.value);
       if (path === "robot") kept.tool = null;
+      if (path === "follow.turn") kept.follow.turn = Number(input.value) as Follow["turn"];
     } else return;
+    // A change of how the robot follows reaches the drive at once.
+    if ((input.dataset.set ?? input.dataset.check ?? "").startsWith("follow.") && phone?.drive.mine && phone.drive.on) void phoneCall(() => app.phone.drive(driveRequest(true)));
     saved = null;
     tried = null;
     keep();
@@ -416,6 +702,8 @@ function restore(stored: Partial<Kept> | null) {
     gun: { ...GUN, ...stored.gun },
     bead: { ...BEAD, ...stored.bead },
     face: { ...FACE, ...stored.face },
+    follow: { ...kept.follow, ...stored.follow },
+    hand: { ...HAND, ...stored.hand },
   };
 }
 
@@ -427,6 +715,7 @@ async function start() {
   });
   app.onProjectChange(() => void reread());
   bind();
+  app.phone.onChange(onPhone);
   const stored = await app.load<Partial<Kept>>().catch(() => null);
   restore(stored);
   await reread();
@@ -440,6 +729,7 @@ async function start() {
     kept.face.frame = names.find((n) => /face|panel|paint|mặt|sơn/i.test(n)) ?? names[0] ?? null;
     render();
   }
+  if (kept.page === "hand") void enterHand();
 }
 
 void start();

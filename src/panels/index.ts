@@ -1,8 +1,7 @@
 // Registers the built-in panels. Import this once (main.tsx) before rendering.
 // OWNER: lead (contract). Each panel's folder belongs to the agent named below.
 
-import { IconAdjustmentsHorizontal, IconBook2, IconChartBar, IconCode, IconDeviceMobile, IconEye, IconPlugConnected, IconRadar2, IconTerminal2, IconVariable } from "@tabler/icons-react";
-import { PhonePanel } from "../features/phone/PhonePanel"; // ui-phone
+import { IconAdjustmentsHorizontal, IconBook2, IconChartBar, IconCode, IconEye, IconPlugConnected, IconRadar2, IconTerminal2, IconVariable } from "@tabler/icons-react";
 import { PluginsPanel } from "../features/plugins/PluginsPanel"; // ui-plugins
 import { registerPanel } from "../workspace/panels";
 import { ConsolePanel } from "./console/ConsolePanel"; // ui-core
@@ -94,13 +93,4 @@ registerPanel({
   defaultPosition: "center",
   // A tab of the default layout, so a newcomer finds the plugin store.
   defaultOpen: true,
-});
-registerPanel({
-  id: "phone",
-  titleKey: "panel.phone.title",
-  icon: IconDeviceMobile,
-  component: PhonePanel,
-  defaultPosition: "center",
-  // Under "+ Add panel": a phone tracked over a printed sheet moves a robot's tool (stage 39).
-  defaultOpen: false,
 });
