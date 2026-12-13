@@ -1,8 +1,8 @@
 // Follow: while a button is held (the left button over the workspace view, the button on a
 // phone), the robot goes after a target. The core plans a smooth path and stops it when the
-// targets stop coming, so this only keeps a lease, sends the latest target at most once per
-// frame (each one is also the heartbeat), repeats it while the target rests, and lets go on
-// release. `Follower` is the plain object (the phone's drive keeps one outside any view);
+// targets stop coming, so each target also acts as a heartbeat. Mouse moves are batched per
+// frame and repeated at rest. A live pose stream supplies its own heartbeat, independent
+// of display frames. `Follower` is the plain object (the phone's drive keeps one outside any view);
 // `useFollow` holds one for a view and lets go when the window loses focus. OWNER: ui-core.
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
@@ -39,6 +39,8 @@ export class Follower {
     private readonly device: string,
     private readonly feed: number,
     private readonly changed: (state: FollowState) => void = () => {},
+    /** A live stream must still be fresh when a delayed lease arrives. */
+    private readonly streamFresh?: () => boolean,
   ) {}
 
   private set(state: FollowState) {
@@ -96,8 +98,13 @@ export class Follower {
           return;
         }
         this.lease = granted.id;
+        if (this.streamFresh && !this.streamFresh()) {
+          this.stop();
+          return;
+        }
         this.set("on");
         this.send();
+        if (this.streamFresh) return;
         this.pulse = setInterval(() => {
           if (performance.now() - this.sentAt >= PULSE_MS - 10) this.send();
         }, PULSE_MS);
@@ -112,7 +119,11 @@ export class Follower {
 
   move = (to: FollowTarget) => {
     this.latest = to;
-    if (this.lease != null && this.frame == null) this.frame = requestAnimationFrame(this.send);
+    if (this.lease == null) return;
+    if (this.streamFresh) {
+      if (this.streamFresh()) this.send();
+      else this.stop();
+    } else if (this.frame == null) this.frame = requestAnimationFrame(this.send);
   };
 }
 

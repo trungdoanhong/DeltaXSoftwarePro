@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stage 39(c), **63 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stage 39(c), **64 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -39,6 +39,13 @@ identity. STOP (including Esc in Paint), focus loss, Auto, a stale pose stream, 
 a revoked switch or closing the page also cancel pending requests. After a stop, release
 the button and enable following again at the computer. Checked with unit tests and the
 mock app over WebRTC.
+
+**Phone heartbeat follow-up.** An iPhone tracked the sheet at 5–8 poses/s with a
+simulated Elbot. The log showed a late heartbeat after 12 segments. The window now
+sends each fresh phone pose directly, independent of painting the window. Only the
+mouse repeats a stationary target on a timer. The 300 ms tracking and 450 ms core
+timeouts are unchanged. Retest with the iPhone after rebuilding Dev. A stalled UI
+was reproduced in a test, but the cause of the original delay is unconfirmed.
 
 **Dev build updated on 2026-12-13.** The Dev app in `bundles/` was rebuilt from
 `f69c4c5` for 39(c). The ad hoc signature, version and embedded frontend were verified.

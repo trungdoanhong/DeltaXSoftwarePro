@@ -16,7 +16,7 @@ import { controlBlock, deviceBlock, motionBlock } from "../../panels/control/gua
 import { Follower } from "../../panels/workspace/useFollow";
 import { useApp } from "../../store/app";
 import { useStop } from "../stop/stop";
-import { phoneTarget, phoneToolTurn, sub, TEACH_NEED, type M3, type SheetTurn, type V3, type Xyz } from "./motion";
+import { phoneTarget, phoneToolTurn, sub, STALE_MS, TEACH_NEED, type M3, type SheetTurn, type V3, type Xyz } from "./motion";
 import { phoneLink, usePhone } from "./phoneLink";
 
 /** Each plugin page has its own identity, even after reopening the same plugin. */
@@ -116,8 +116,13 @@ function letGo() {
   set({ target: null, atEdge: false, atTurnEdge: false, ended: false });
 }
 
+function streamFresh() {
+  const p = usePhone.getState();
+  return p.hold && p.tracking && performance.now() - p.foundAt < STALE_MS;
+}
+
 /** A new pose, a button, the link or the robot changed: move the target, start or let go. */
-function step() {
+function step(newPose = false) {
   const d = usePhoneDrive.getState();
   const s = d.settings;
   const p = usePhone.getState();
@@ -145,6 +150,8 @@ function step() {
     follower.start(base);
     return;
   }
+  // Robot telemetry and control checks must never renew a phone heartbeat.
+  if (!newPose) return;
   const { base, phoneBase, toolBase, phoneTurnBase } = session;
   const next = phoneTarget(base, phoneBase, now, s.scale, s.axes ?? s.turn);
   let target: FollowTarget = next.target;
@@ -229,7 +236,6 @@ function watch(on: boolean) {
     window.removeEventListener("blur", onBlur);
     return;
   }
-  let lastPose = usePhone.getState().pose;
   const offPhone = usePhone.subscribe((p, prev) => {
     // WebRTC can take seconds to report that a tab vanished. A stale stream
     // must not leave an armed drive waiting for the first returning packet.
@@ -237,10 +243,9 @@ function watch(on: boolean) {
     if (pending && (p.hold || !p.pose?.found || p.phone !== prev.phone)) phoneDrive.off(pending.owner);
     // A new pose moves the target; a button, the link or the freshness may end it.
     const changed = p.teach !== prev.teach || p.status !== prev.status || p.source !== prev.source || p.aligned !== prev.aligned;
-    if (changed || p.pose !== lastPose || p.hold !== prev.hold || p.tracking !== prev.tracking) {
-      lastPose = p.pose;
+    if (changed || p.pose !== prev.pose || p.hold !== prev.hold || p.tracking !== prev.tracking) {
       if (changed) recheck();
-      else step();
+      else step(p.pose !== prev.pose);
       say();
     }
   });
@@ -288,7 +293,7 @@ export const phoneDrive = {
       pending = null;
     }
     letGo();
-    follower = new Follower(next.device, next.feed, followChanged);
+    follower = new Follower(next.device, next.feed, followChanged, streamFresh);
     set({ settings: next, blocked: blockOf(next), moving: false, ended: false });
     watch(true);
     recheck();

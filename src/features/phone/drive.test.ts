@@ -50,9 +50,40 @@ describe("the window's sheet drive", () => {
     phoneDrive.release(context.owner);
     usePhone.setState(usePhone.getInitialState());
     useApp.setState(useApp.getInitialState());
+    vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+  it("pulses on each sheet pose even when rendering and timers are suspended", async () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    await arm();
+    usePhone.setState({ hold: true });
+    await Promise.resolve();
+    // Deliver six camera updates without running any frame or timer callbacks.
+    for (let i = 1; i <= 6; i++) {
+      now += 160;
+      usePhone.setState({ pose: pose(i * 10), foundAt: performance.now() });
+      expect(api.followTarget).toHaveBeenLastCalledWith(17, { x: 100, y: 640 + i * 5, z: 350 });
+      useApp.setState({ devices: { arm: robot([sheet]) } });
+    }
+    expect(api.followTarget).toHaveBeenCalledTimes(7);
+    usePhone.setState({ hold: false });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.followTarget).toHaveBeenCalledTimes(7);
+  });
+
+  it("returns a delayed lease without sending a stale phone target", async () => {
+    await arm();
+    usePhone.setState({ hold: true });
+    vi.spyOn(performance, "now").mockReturnValue(301);
+    await Promise.resolve();
+    expect(api.followStop).toHaveBeenCalledWith(17);
+    expect(api.followTarget).not.toHaveBeenCalled();
+    expect(view().drive).toMatchObject({ moving: false, ended: true, target: null });
+  });
+
   it("sends robot coordinates, records local ones and disarms on a corner edit", async () => {
     await arm();
     usePhone.setState({ hold: true });
