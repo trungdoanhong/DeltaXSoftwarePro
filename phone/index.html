@@ -105,6 +105,10 @@
   .hold.armed { border-color: var(--warning); }
   .hold.down { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); transform: scale(.985); }
   .hold.down small { color: var(--accent-fg); opacity: .85; }
+  .holds { display: grid; gap: 10px; }
+  .holds.two { grid-template-columns: 1fr 1fr; }
+  .hold.spray.down { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .hold.spray.down small { color: #fff; }
   .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--bg-selected); margin: 0 0 12px; }
   .modes button { min-height: 38px; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; cursor: pointer; }
   .modes button.on { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
@@ -172,7 +176,10 @@
     <button id="align" class="btn sm hidden" type="button"></button>
     <button id="stop" class="btn sm" type="button"></button>
   </div>
-  <button id="hold" class="hold" type="button"><span id="holdText"></span><small id="holdMore"></small></button>
+  <div id="holds" class="holds">
+    <button id="spray" class="hold spray hidden" type="button"><span id="sprayText"></span><small id="sprayMore"></small></button>
+    <button id="hold" class="hold" type="button"><span id="holdText"></span><small id="holdMore"></small></button>
+  </div>
 </main>
 
 <script>
@@ -210,6 +217,9 @@ const WORDS = {
     zero: "Set zero",
     stop: "Disconnect",
     hold: "Hold to move",
+    spray: "Spray",
+    sprayOff: "Hold: move and paint",
+    spraying: "Painting…",
     holdOff: "The robot does not follow",
     holdOn: "The robot follows while held",
     holding: "Moving…",
@@ -259,6 +269,9 @@ const WORDS = {
     zero: "Đặt điểm 0",
     stop: "Ngắt kết nối",
     hold: "Giữ để di chuyển",
+    spray: "Phun",
+    sprayOff: "Giữ: di chuyển và sơn",
+    spraying: "Đang sơn…",
     holdOff: "Robot không đi theo",
     holdOn: "Robot đi theo khi đang giữ",
     holding: "Đang di chuyển…",
@@ -291,6 +304,7 @@ let stream = null;
 let link = null; // { pc, dc, id, waiting, last }
 let says = null; // the app's last {type:"state"}
 let hold = false;
+let spray = false;
 let found = null;
 const acks = [];
 const CHUNK = 16 * 1024;
@@ -507,7 +521,7 @@ function loop(now, meta) {
       const bytes = new Uint8Array(await blob.arrayBuffer());
       me.sentAt.set(id, performance.now());
       if (me.sentAt.size > 50) me.sentAt.delete(me.sentAt.keys().next().value);
-      me.dc.send(JSON.stringify({ type: "frame", id, n: bytes.length, hold, trigger: false }));
+      me.dc.send(JSON.stringify({ type: "frame", id, n: bytes.length, hold, trigger: spray }));
       for (let i = 0; i < bytes.length; i += CHUNK) me.dc.send(bytes.subarray(i, i + CHUNK));
     }, "image/jpeg", 0.8);
   }
@@ -581,7 +595,7 @@ async function startAr() {
     const p = pose.transform.position;
     const position = turnZ(fromXr([p.x, p.y, p.z]), me.yaw).map((v) => v * 1000);
     const rotation = axes.map((a) => turnZ(fromXr(a), me.yaw));
-    link.dc.send(JSON.stringify({ type: "pose", position, rotation, hold, trigger: false }));
+    link.dc.send(JSON.stringify({ type: "pose", position, rotation, hold, trigger: spray }));
     acks.push(performance.now());
   });
   show();
@@ -594,21 +608,34 @@ function endAr() {
 $("arBtn").onclick = () => startAr();
 $("align").onclick = () => { if (xr) xr.align = true; };
 
-// ── the hold button: the robot follows only while it is pressed ──
+// ── the hold buttons: the robot follows only while one is pressed; Spray (shown when the
+// app teaches painting) also paints: it is sent as the trigger ──
 const holdBtn = $("hold");
+const sprayBtn = $("spray");
+let holdDown = false;
+let sprayDown = false;
 function buttons() {
-  if (link && link.dc.readyState === "open") link.dc.send(JSON.stringify({ type: "buttons", hold, trigger: false }));
+  if (link && link.dc.readyState === "open") link.dc.send(JSON.stringify({ type: "buttons", hold, trigger: spray }));
 }
-function setHold(v) {
-  if (hold === v) return;
-  hold = v;
-  if (v && navigator.vibrate) navigator.vibrate(12);
+function press(which, v) {
+  if (which === "spray") sprayDown = v; else holdDown = v;
+  const nextHold = holdDown || sprayDown;
+  const nextSpray = sprayDown;
+  if (nextHold === hold && nextSpray === spray) return;
+  if (navigator.vibrate && ((nextHold && !hold) || (nextSpray && !spray))) navigator.vibrate(12);
+  hold = nextHold;
+  spray = nextSpray;
   buttons();
   show();
 }
-holdBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); holdBtn.setPointerCapture(e.pointerId); setHold(true); });
-for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) holdBtn.addEventListener(ev, () => setHold(false));
-holdBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+function setHold(v) {
+  if (!v) { holdDown = false; sprayDown = false; press("hold", false); }
+}
+for (const [btn, which] of [[holdBtn, "hold"], [sprayBtn, "spray"]]) {
+  btn.addEventListener("pointerdown", (e) => { e.preventDefault(); btn.setPointerCapture(e.pointerId); press(which, true); });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) btn.addEventListener(ev, () => press(which, false));
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());
+}
 window.addEventListener("blur", () => setHold(false));
 window.addEventListener("pagehide", () => setHold(false));
 
@@ -673,11 +700,19 @@ function show() {
     $("teachBar").style.width = `${Math.min(100, (teach.count / teach.need) * 100)}%`;
   }
 
-  holdBtn.classList.toggle("down", hold);
+  const two = !!(says && says.spray);
+  $("holds").classList.toggle("two", two);
+  sprayBtn.classList.toggle("hidden", !two);
+  sprayBtn.classList.toggle("down", spray);
+  sprayBtn.classList.toggle("armed", armed && !hold);
+  sprayBtn.disabled = !open;
+  $("sprayText").textContent = t("spray");
+  $("sprayMore").textContent = spray ? t("spraying") : t("sprayOff");
+  holdBtn.classList.toggle("down", hold && !spray);
   holdBtn.classList.toggle("armed", armed && !hold);
   holdBtn.disabled = !open;
-  $("holdText").textContent = hold ? t("holding") : t("hold");
-  $("holdMore").textContent = hold ? t("holdingMore") : armed ? t("holdOn") : t("holdOff");
+  $("holdText").textContent = hold && !spray ? t("holding") : t("hold");
+  $("holdMore").textContent = hold && !spray ? t("holdingMore") : armed ? t("holdOn") : t("holdOff");
   $("zero").disabled = !open;
 }
 setInterval(show, 500);
