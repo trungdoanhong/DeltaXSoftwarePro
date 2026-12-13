@@ -7,7 +7,9 @@
 // helpers of the path tools (read an SVG, write the drawing program) run here, change
 // nothing and need none. `files.open`, `files.save` and `files.export` show the system's
 // dialog here first: the core then gets the path the user picked (`picked.*`), which a page
-// cannot send itself. Pure: the frame gives it a `Host`. OWNER: ui-plugins.
+// cannot send itself. The `phone.*` calls (permission `phone`; `phone.drive` also
+// `devices.control`) are the window's: the phone's link and drive live here, not in the core.
+// Pure: the frame gives it a `Host`. OWNER: ui-plugins.
 
 import type { ApiError, DryRunReport, PluginInfo, Workspace } from "../../api/types";
 import { MAX_POINTS, drawingProgram, drawingReach, drawingSeconds, drawingStats, drawingKind, parseDrawing, type DrawLayer, type Surface } from "../paths/drawing";
@@ -66,7 +68,19 @@ export interface Host {
   /** Play a dry run, or a planned path, on the robot in the 3D view (`view.draw`, which the core checked). */
   showDryRun?(report: DryRunReport, name: string, device: string | null, scene: DryScene | null): void;
   showPath?(path: ShownPath): void;
+  /** The `phone.*` calls (`features/phone/forPlugins.ts`); absent where there is no phone link. */
+  phone?(method: string, params: Record<string, unknown>): Promise<unknown>;
 }
+
+/** The phone's calls, and what each needs besides `phone`. */
+export const PHONE_CALLS: Record<string, "devices.control" | null> = {
+  "phone.open": null,
+  "phone.close": null,
+  "phone.state": null,
+  "phone.zero": null,
+  "phone.drive": "devices.control",
+  "phone.stopDrive": null,
+};
 
 /** What the core gives back for `view.show`. */
 export interface ShownPath {
@@ -210,6 +224,16 @@ function mayPick(host: Host) {
 
 const cancelled = () => ({ cancelled: true });
 
+/** `phone.*`: the plugin was given `phone` (and `devices.control` to drive). */
+async function phone(method: string, params: Record<string, unknown>, host: Host): Promise<unknown> {
+  const has = host.plugin.manifest.permissions;
+  if (!has.includes("phone")) throw problem("permissionDenied", `plugin ${host.plugin.manifest.id} was not given "phone", which links a phone`);
+  const also = PHONE_CALLS[method];
+  if (also && !has.includes(also)) throw problem("permissionDenied", `plugin ${host.plugin.manifest.id} was not given "${also}", which lets the phone move a robot`);
+  if (!host.phone) throw problem("unsupported", "there is no phone link here");
+  return host.phone(method, params);
+}
+
 /** `files.open`, `files.save`, `files.export`: the user picks in the system's dialog, then the core reads or writes there. */
 async function picked(method: string, params: Record<string, unknown>, host: Host): Promise<unknown> {
   mayPick(host);
@@ -254,6 +278,8 @@ export async function answer(request: PluginRequest, host: Host): Promise<Plugin
       result = null;
     } else if (method === "files.open" || method === "files.save" || method === "files.export") {
       result = await picked(method, params, host);
+    } else if (Object.hasOwn(PHONE_CALLS, method)) {
+      result = await phone(method, params, host);
     } else if (CORE.has(method)) {
       // A try's scene is drawn here, not sent: checked before the try runs.
       let scene: DryScene | null = null;

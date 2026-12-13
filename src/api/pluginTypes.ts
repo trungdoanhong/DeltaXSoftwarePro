@@ -4,7 +4,7 @@
 import type { DetectorRun } from "./types";
 
 /** Version of the calls a plugin page may make (`PLUGIN_SDK`). */
-export const PLUGIN_SDK = 2;
+export const PLUGIN_SDK = 3;
 /** `format` of a `.dxplugin` file. */
 export const PLUGIN_FILE_FORMAT = "dxplugin/1";
 /** Extension of a plugin file, without the dot. */
@@ -27,6 +27,7 @@ export type PluginPermission =
   | "files"
   | "files.pick"
   | "network"
+  | "phone"
   | "devices.control"
   | "helper";
 
@@ -45,6 +46,7 @@ export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = [
   "files",
   "files.pick",
   "network",
+  "phone",
   "devices.control",
   "helper",
 ];

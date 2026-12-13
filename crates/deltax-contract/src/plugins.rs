@@ -9,7 +9,7 @@
 //!
 //! Three steps of trust:
 //! - **Data** (`camera.read`, `journal.read`, `devices.read`, `variables.*`, `files*`,
-//!   `network`): the plugin reads and keeps data; it moves nothing.
+//!   `network`, `phone`): the plugin reads and keeps data; it moves nothing.
 //! - **Control** (`devices.control`): the plugin is a door of its own, like AI control. It
 //!   moves devices only while the person at the computer turned on its switch, which is off
 //!   again whenever the app starts, and only through the engine's commands and their checks.
@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 
 /// Version of the calls a plugin page may make. A plugin written for a newer one is refused
 /// with "update the app"; the app keeps answering older ones.
-pub const PLUGIN_SDK: u32 = 2;
+pub const PLUGIN_SDK: u32 = 3;
 /// `format` of a `.dxplugin` file.
 pub const PLUGIN_FILE_FORMAT: &str = "dxplugin/1";
 /// Extension of a plugin file, without the dot.
@@ -85,6 +85,11 @@ pub enum PluginPermission {
     /// ([`PluginManifest::network`]).
     #[serde(rename = "network")]
     Network,
+    /// Link a phone (a QR code on the local network) and see where it is and which of its
+    /// buttons are held. With `devices.control` too, let the phone move a robot's tool (the
+    /// app's drive, with its rules) while its switch is on. Since SDK 3.
+    #[serde(rename = "phone")]
+    Phone,
     /// Move devices: home, jog, move, outputs, belts, run and stop programs. Only while its
     /// switch is on, the cell is in Manual, and through the engine's checks.
     #[serde(rename = "devices.control")]
@@ -96,7 +101,7 @@ pub enum PluginPermission {
 }
 
 impl PluginPermission {
-    pub const ALL: [PluginPermission; 15] = [
+    pub const ALL: [PluginPermission; 16] = [
         PluginPermission::ProjectRead,
         PluginPermission::PointsWrite,
         PluginPermission::ProgramsWrite,
@@ -110,6 +115,7 @@ impl PluginPermission {
         PluginPermission::Files,
         PluginPermission::FilesPick,
         PluginPermission::Network,
+        PluginPermission::Phone,
         PluginPermission::DevicesControl,
         PluginPermission::Helper,
     ];
@@ -130,6 +136,7 @@ impl PluginPermission {
             PluginPermission::Files => "files",
             PluginPermission::FilesPick => "files.pick",
             PluginPermission::Network => "network",
+            PluginPermission::Phone => "phone",
             PluginPermission::DevicesControl => "devices.control",
             PluginPermission::Helper => "helper",
         }

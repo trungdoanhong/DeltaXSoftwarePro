@@ -18,7 +18,7 @@
 // `--dx-<token>` on <html>, and `data-theme="light|dark"`) and passes Esc on to the app as
 // STOP, as everywhere in the app.
 
-export const SDK = 2;
+export const SDK = 3;
 const DX = "plugin/1";
 
 export type Pt = [number, number];
@@ -317,6 +317,61 @@ export interface ControlState {
   cell: { mode: string; running: string[] };
 }
 
+/** A phone linked to the app (SDK 3, "phone"): `phone.state()` and `phone.onChange()`. */
+export interface PhoneState {
+  status: "closed" | "opening" | "waiting" | "connecting" | "connected";
+  error: string | null;
+  /** The code, and for each address of the app the phone page's URL and its QR code (an SVG text). */
+  link: { code: string; links: { url: string; door: string; qrSvg: string }[] } | null;
+  phone: { name: string } | null;
+  /** How the phone is tracked: by itself in AR, or against the printed Delta X sheet. */
+  tracking: "ar" | "sheet" | null;
+  /** Tracked now (a pose within the last 300 ms). */
+  seen: boolean;
+  /** "Hold to move" (or Spray) is held. */
+  hold: boolean;
+  /** Spray is held (shown on the phone while the drive's `spray` is on). */
+  spray: boolean;
+  /** mm; `rotation` rows: the camera's axes (x right, y down, z where it looks), in the tracking frame. */
+  pose: { position: [number, number, number]; rotation: [number, number, number][] } | null;
+  /** Where "Set zero" was pressed. */
+  zero: { position: [number, number, number]; rotation: [number, number, number][] } | null;
+  /** Poses a second. */
+  rate: number;
+  drive: {
+    /** This plugin set the drive up. */
+    mine: boolean;
+    device: string | null;
+    on: boolean;
+    /** Why the robot cannot move now, in the app's language. */
+    blocked: string | null;
+    moving: boolean;
+    /** The follow ended while the button was held: it waits for a new press. */
+    ended: boolean;
+    atEdge: boolean;
+    atTurnEdge: boolean;
+    /** Where the tip is sent now (robot mm; `turn`: the tool's W U V in degrees, on an arm). */
+    target: { x: number; y: number; z: number; turn?: [number, number, number] } | null;
+  };
+}
+
+/** The phone moves a robot's tool: the app's drive, with the app's rules. */
+export interface PhoneDriveRequest {
+  device: string;
+  /** The robot follows only while this is on and the phone's button is held. */
+  on: boolean;
+  /** Robot mm per phone mm, 0.05 to 1 (default 0.5). */
+  scale?: number;
+  /** How the tracking frame's X lies against the robot's X, about Z: 0, 90, 180 or 270. */
+  turn?: 0 | 90 | 180 | 270;
+  /** Top speed, mm/s (default 50). */
+  feed?: number;
+  /** On an arm, the tool turns as the phone turns. */
+  turnTool?: boolean;
+  /** The phone shows a Spray button next to Hold to move. */
+  spray?: boolean;
+}
+
 export class AppError extends Error {
   constructor(
     readonly code: string,
@@ -420,6 +475,26 @@ export interface App {
    * asked for it in the page; refused while a program runs.
    */
   useFinder(job: string, classes: string[], minConfidence?: number): Promise<FinderJob>;
+
+  // ── phone (SDK 3) ──
+  phone: {
+    /** "phone": a code and a QR code for the phone page; `openDoor` turns on the app's remote door if it is off. */
+    open(options?: { openDoor?: boolean; newCode?: boolean }): Promise<PhoneState>;
+    /** "phone": drop the phone and the code. */
+    close(): Promise<PhoneState>;
+    state(): Promise<PhoneState>;
+    /** "phone": the phone's zero is where it is now. */
+    zero(): Promise<PhoneState>;
+    /**
+     * "phone" + "devices.control": the phone moves a robot's tool while `on`, this plugin's
+     * control switch is on and the phone's button is held. Stops on release, a lost phone,
+     * Esc, the window losing focus, the switch, and when the page closes.
+     */
+    drive(request: PhoneDriveRequest): Promise<PhoneState>;
+    stopDrive(): Promise<PhoneState>;
+    /** The phone moved or a button changed: up to about 30 times a second, after the first phone call. */
+    onChange(listener: (state: PhoneState) => void): () => void;
+  };
 }
 
 const FALLBACK: Context = { sdk: SDK, language: "en", theme: "light", colors: {} };
@@ -444,6 +519,7 @@ export function connect(): App {
   const waiting = new Map<number, { resolve(value: unknown): void; reject(error: AppError): void }>();
   const listeners = new Set<(context: Context) => void>();
   const projectListeners = new Set<() => void>();
+  const phoneListeners = new Set<(state: PhoneState) => void>();
 
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
@@ -457,6 +533,11 @@ export function connect(): App {
     }
     if (m.event === "project") {
       projectListeners.forEach((l) => l());
+      return;
+    }
+    if (m.event === "phone" && m.data) {
+      const state = m.data as unknown as PhoneState;
+      phoneListeners.forEach((l) => l(state));
       return;
     }
     if (typeof m.id !== "number") return;
@@ -545,6 +626,18 @@ export function connect(): App {
     helperState: () => call("helper.state"),
     helper: (path, options) => call<FetchAnswer>("helper.fetch", { path, ...options }),
     useFinder: (job, classes, minConfidence) => call<FinderJob>("vision.useFinder", { job, classes, minConfidence: minConfidence ?? null }),
+    phone: {
+      open: (options) => call<PhoneState>("phone.open", options ?? {}),
+      close: () => call<PhoneState>("phone.close"),
+      state: () => call<PhoneState>("phone.state"),
+      zero: () => call<PhoneState>("phone.zero"),
+      drive: (request) => call<PhoneState>("phone.drive", request),
+      stopDrive: () => call<PhoneState>("phone.stopDrive"),
+      onChange: (listener) => {
+        phoneListeners.add(listener);
+        return () => phoneListeners.delete(listener);
+      },
+    },
   };
   void call<Context>("app.context").then((c) => {
     context = c;

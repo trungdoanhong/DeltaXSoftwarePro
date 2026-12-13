@@ -175,6 +175,14 @@ English: catch it and show it in the page. For the codes the user can meet (`con
 | `app.helperState()`, `app.helper(path, options)` | `helper` | A program in `helper/`, run by the app (`"helper": { "command", "args", "finder" }`); `{port}` in `args` is its port. With `"finder": true` it answers Vision (the Delta X Detector API). Installed from a file only in developer mode. |
 | `app.useFinder(job, classes, minConfidence?)` | `helper` (a finder) | The job finds its parts with this plugin's finder: one part per class name, a class gone turns its part off. Refused (`cellAuto`) while a program runs. |
 
+With `"sdk": 3`, a phone (needs an app of SDK 3 or newer):
+
+| Call | Needs | What |
+|---|---|---|
+| `app.phone.open({ openDoor? })`, `.close()`, `.state()`, `.zero()` | `phone` | Link a phone: `link.links[].qrSvg` is the QR code to show (an SVG text), the phone scans it. Then `pose` (mm, the camera's axes), `seen`, `hold`, `spray`. `openDoor: true` turns on the app's remote door, which the phone reaches. |
+| `app.phone.onChange(fn)` | `phone` | The phone moved or a button changed: up to about 30 times a second, after the first phone call. |
+| `app.phone.drive({ device, on, scale?, turn?, feed?, turnTool?, spray? })`, `.stopDrive()` | `phone`, `devices.control` | The app's own drive: while `on`, the plugin's switch is on and the phone's *Hold to move* is held, the robot's tip follows the phone (scaled, within 150 mm, at most `feed` mm/s). `drive.target` in the state is where the tip is sent. It stops on release, a lost phone, Esc, the window losing focus, the switch, and when the page closes. `spray: true` shows a *Spray* button on the phone (`spray` in the state). |
+
 `"panel": { "place": "right" }` lists the plugin under **+ Add panel** of the workbench.
 
 The stand-in app plays these calls: a drawn camera picture, files and variables in memory,

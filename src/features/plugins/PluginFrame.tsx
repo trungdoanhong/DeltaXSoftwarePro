@@ -18,6 +18,7 @@ import type { DryScene } from "../dryview/load";
 import { plannedReport } from "../dryview/model";
 import { dryView } from "../dryview/store";
 import { robot3dUi } from "../robot3d/robot3dStore";
+import { phoneCall, watchPhone } from "../phone/forPlugins";
 import { stopEverything } from "../stop/stop";
 import { DX, PAGE_COLORS, answer, parseRequest, type Host, type PluginContext } from "./bridge";
 
@@ -91,6 +92,17 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
     };
   }, [id, plugin.sha256, plugin.enabled]);
 
+  // The phone: told to the page from its first `phone.*` call, until it goes away.
+  const phoneWatch = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      phoneWatch.current?.();
+      phoneWatch.current = null;
+    },
+    [id],
+  );
+  const controlAllowed = async () => ((await api.pluginCall(id, "control.state", null)) as { allowed?: boolean }).allowed === true;
+
   // The window's side: answer this frame's calls, nobody else's.
   const hostRef = useRef<Host | null>(null);
   hostRef.current = {
@@ -109,6 +121,14 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
     showDryRun: (report, name, device, scene) => {
       const robot = device ?? report.devices.find((d) => d.robot?.path?.length)?.id ?? null;
       if (robot) showIn3d(report, `${plugin.manifest.name.en}: ${name}`, robot, scene);
+    },
+    phone: (method, params) => {
+      phoneWatch.current ??= watchPhone(
+        id,
+        (view) => frame.current?.contentWindow?.postMessage({ dx: DX, event: "phone", data: view }, "*"),
+        controlAllowed,
+      );
+      return phoneCall(method, params, { owner: id, controlAllowed });
     },
     showPath: (path) => {
       const info = useApp.getState().devices[path.device];

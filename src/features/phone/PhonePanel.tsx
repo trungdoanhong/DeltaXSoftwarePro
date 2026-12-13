@@ -13,21 +13,20 @@ import {
   IconRefresh,
   IconTarget,
 } from "@tabler/icons-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import type { RemoteStatus } from "../../api/types";
 import { NumberField } from "../../components/NumberField";
 import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
-import { controlBlock, deviceBlock, motionBlock } from "../../panels/control/guard";
 import { Switch } from "../ui/controls";
 import { useT } from "../../i18n";
-import { useApp, useDevices } from "../../store/app";
+import { useDevices } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
 import { length, sub, TEACH_NEED, turnFrom, BOX_MM, TURN_MAX_DEG, type SheetTurn } from "./motion";
 import { onTaught, phoneLink, usePhone } from "./phoneLink";
-import { usePhoneDrive } from "./usePhoneDrive";
+import { PANEL, phoneDrive, usePhoneDrive, type DriveSettings } from "./drive";
 import "./phone.css";
 
 const PhoneView3D = lazy(() => import("./PhoneView3D"));
@@ -311,15 +310,11 @@ const TURNS: SheetTurn[] = [0, 90, 180, 270];
 function DriveCard() {
   const t = useT();
   const devices = useDevices();
-  const cell = useApp((s) => s.cell);
-  const settings = useApp((s) => s.settings);
   const active = useUi((s) => s.activeDevice);
   const robots = devices.filter((d) => d.config.kind === "robot");
   const [chosen, setChosen] = useState<string | null>(null);
   const device = robots.find((d) => d.config.id === chosen) ?? robots.find((d) => d.config.id === active) ?? robots[0] ?? null;
   const robot = device?.state.robot ?? null;
-  // Off whenever the panel opens: moving a robot by hand is switched on at the computer.
-  const [on, setOn] = useState(false);
   const [scale, setScale] = useState<"1" | "0.5" | "0.25">("0.5");
   const [turn, setTurn] = useState<SheetTurn>(0);
   const [feed, setFeed] = useState<number | null>(50);
@@ -329,54 +324,32 @@ function DriveCard() {
   const hold = usePhone((s) => s.hold);
   const tracking = usePhone((s) => s.tracking);
   const ar = usePhone((s) => s.source === "ar");
-  const teach = usePhone((s) => s.teach);
-
-  const block = device && cell ? motionBlock(controlBlock(deviceBlock(device, cell), robot?.stopped ?? false), robot?.homed ?? "unknown", settings?.safety.requireHome ?? true) : null;
-  const blocked = !device ? t("phone.drive.noRobot") : block ? t(`control.block.${block}`) : !robot?.position ? t("control.positionUnknown") : teach ? t("phone.drive.teaching") : null;
-  const drive = usePhoneDrive({
-    device: device?.config.id ?? null,
-    on,
-    blocked,
-    position: robot?.position ?? null,
-    scale: Number(scale),
-    turn,
-    feed: feed ?? 50,
-    turnTool: turns && follows === "turn",
-  });
-
-  // Esc is STOP everywhere (the app stops every device); here it also turns the switch off.
+  const live = usePhoneDrive();
+  const mine = live.settings?.owner === PANEL;
+  // A plugin may drive now: this panel shows only its own drive.
+  const drive = mine ? live : { moving: false, ended: false, atEdge: false, atTurnEdge: false };
+  // Off whenever the panel opens: moving a robot by hand is switched on at the computer.
+  const on = mine && !!live.settings?.on;
+  const blocked = mine ? live.blocked : null;
+  const settings = (next: boolean): DriveSettings | null =>
+    device
+      ? { owner: PANEL, device: device.config.id, on: next, scale: Number(scale), turn, feed: feed ?? 50, turnTool: turns && follows === "turn", spray: false }
+      : null;
+  const setOn = (next: boolean) => {
+    const s = settings(next);
+    if (s) phoneDrive.set(s);
+  };
+  // Settings changed while this panel drives: the drive starts again from where the tip is.
+  const id = device?.config.id ?? null;
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOn(false);
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, []);
-  // A robot that stops being movable turns the switch off: it is switched on again by hand.
-  const wasBlocked = useRef(blocked);
-  useEffect(() => {
-    if (blocked && !wasBlocked.current) setOn(false);
-    wasBlocked.current = blocked;
-  }, [blocked]);
-
-  // Tell the phone what to show, a few times a second at most.
-  const zero = usePhone((s) => s.zero);
-  const pose = usePhone((s) => s.pose);
-  const sent = useRef(0);
-  useEffect(() => {
-    const now = performance.now();
-    if (now - sent.current < 150 && drive.moving) return;
-    sent.current = now;
-    const d = pose?.found && pose.position && zero ? sub(pose.position, zero.position) : null;
-    phoneLink.say({
-      robot: device?.config.name ?? null,
-      armed: on && !blocked && !drive.ended,
-      moving: drive.moving,
-      reason: on ? (blocked ?? (drive.ended ? t("phone.drive.ended") : null)) : t("phone.drive.offOnPhone"),
-      teach: teach ? { count: teach.pictures.length, need: TEACH_NEED } : null,
-      delta: d,
-    });
-  }, [device, on, blocked, drive.moving, drive.ended, teach, pose, zero, t]);
+    const now = usePhoneDrive.getState().settings;
+    if (now?.owner !== PANEL) return;
+    const s = settings(now.on);
+    if (s) phoneDrive.set(s);
+    else phoneDrive.release(PANEL);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, scale, turn, feed, follows, turns]);
+  useEffect(() => () => phoneDrive.release(PANEL), []);
 
   const state = !on
     ? t("phone.drive.off")

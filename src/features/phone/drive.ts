@@ -1,0 +1,273 @@
+// The phone drives a robot (roadmap stage 39): one drive for the whole window, whoever set it
+// up, the Phone panel or a plugin with the `phone` permission (Delta X Paint teaches painting
+// with it). While it is on and the button on the phone is held, the tip goes where it was
+// when the hold began plus the phone's move since then, scaled, turned into the robot's frame
+// and kept within a box, through the core's follow (smooth, speed-capped, stopped by the core
+// when the targets stop coming). On an arm the tool can turn as the phone turns (one degree
+// for one degree, within TURN_MAX_DEG); otherwise its direction is kept.
+//
+// The safety rules live here, once: it lets go when the button is released, the phone is not
+// seen for STALE_MS, the link drops or the window loses focus; it turns off on Esc, when the
+// robot stops being movable, when its owner goes away (`release`) and, for a plugin, when its
+// control switch goes off. It tells the phone what to show. OWNER: ui-phone.
+import { create } from "zustand";
+import type { FollowTarget } from "../../api/types";
+import { t } from "../../i18n";
+import { controlBlock, deviceBlock, motionBlock } from "../../panels/control/guard";
+import { Follower } from "../../panels/workspace/useFollow";
+import { useApp } from "../../store/app";
+import { phoneTarget, phoneToolTurn, sub, TEACH_NEED, type M3, type SheetTurn, type V3, type Xyz } from "./motion";
+import { phoneLink, usePhone } from "./phoneLink";
+
+/** Who set the drive up: the Phone panel, or a plugin by its id. */
+export type DriveOwner = string;
+export const PANEL: DriveOwner = "panel";
+
+export interface DriveSettings {
+  owner: DriveOwner;
+  device: string;
+  /** The switch: the robot follows only while it is on. */
+  on: boolean;
+  scale: number;
+  turn: SheetTurn;
+  /** Top speed, mm/s. */
+  feed: number;
+  /** The tool turns as the phone turns (an arm whose position has W U V). */
+  turnTool: boolean;
+  /** The phone shows a Spray button next to Hold to move (teaching paint). */
+  spray: boolean;
+}
+
+export interface DriveState {
+  settings: DriveSettings | null;
+  /** Why the robot cannot move now, in the app's language, or null. */
+  blocked: string | null;
+  moving: boolean;
+  /** The target is at the edge of the box. */
+  atEdge: boolean;
+  /** The tool's turn is at its limit. */
+  atTurnEdge: boolean;
+  /** Where the tip is asked to go now (with the tool's turn when it turns). */
+  target: FollowTarget | null;
+  /** The follow ended while the button was still held (refused, out of reach, stopped,
+   *  the window lost focus): the robot waits for the button to be let go and pressed again. */
+  ended: boolean;
+}
+
+export const usePhoneDrive = create<DriveState>(() => ({
+  settings: null,
+  blocked: null,
+  moving: false,
+  atEdge: false,
+  atTurnEdge: false,
+  target: null,
+  ended: false,
+}));
+
+const set = (part: Partial<DriveState>) => usePhoneDrive.setState(part);
+
+let follower: Follower | null = null;
+let session: { base: Xyz; phoneBase: V3; toolBase: V3 | null; phoneTurnBase: M3 | null } | null = null;
+/** The button is held and a session began: a follow that ends now leaves `ended` until release. */
+let holding = false;
+
+/** Why the drive's robot cannot move now, in words, or null. */
+function blockOf(s: DriveSettings): string | null {
+  const app = useApp.getState();
+  const device = app.devices[s.device];
+  if (!device || device.config.kind !== "robot") return t("phone.drive.noRobot");
+  const robot = device.state.robot ?? null;
+  const block = app.cell
+    ? motionBlock(controlBlock(deviceBlock(device, app.cell), robot?.stopped ?? false), robot?.homed ?? "unknown", app.settings?.safety.requireHome ?? true)
+    : null;
+  if (block) return t(`control.block.${block}`);
+  if (!robot?.position) return t("control.positionUnknown");
+  if (usePhone.getState().teach) return t("phone.drive.teaching");
+  return null;
+}
+
+function letGo() {
+  holding = false;
+  if (!session) return;
+  session = null;
+  follower?.stop();
+  set({ target: null, atEdge: false, atTurnEdge: false, ended: false });
+}
+
+/** A new pose, a button, the link or the robot changed: move the target, start or let go. */
+function step() {
+  const d = usePhoneDrive.getState();
+  const s = d.settings;
+  const p = usePhone.getState();
+  const pose = p.pose;
+  const ready = !!s && s.on && !d.blocked && p.status === "connected" && p.hold && p.tracking && !!pose?.found && !!pose.position;
+  if (!ready || !s || !follower) {
+    letGo();
+    return;
+  }
+  const now = pose!.position!;
+  if (!session) {
+    if (holding) return; // the follow ended while held: wait for a new press
+    const at = useApp.getState().devices[s.device]?.state.robot?.position;
+    if (!at) return;
+    const base = { x: at.x, y: at.y, z: at.z };
+    const toolBase: V3 | null = s.turnTool && at.w != null && at.u != null && at.v != null ? [at.w, at.u, at.v] : null;
+    session = { base, phoneBase: now, toolBase, phoneTurnBase: toolBase ? pose!.rotation : null };
+    holding = true;
+    set({ target: base, ended: false });
+    follower.start(base);
+    return;
+  }
+  const { base, phoneBase, toolBase, phoneTurnBase } = session;
+  const next = phoneTarget(base, phoneBase, now, s.scale, s.turn);
+  let target: FollowTarget = next.target;
+  let atTurnEdge = false;
+  if (toolBase && phoneTurnBase && pose!.rotation) {
+    const tool = phoneToolTurn(toolBase, phoneTurnBase, pose!.rotation, s.turn);
+    atTurnEdge = tool.held;
+    target = { ...next.target, turn: tool.turn };
+  }
+  set({ target, atEdge: next.held, atTurnEdge });
+  follower.move(target);
+}
+
+function followChanged(state: "idle" | "starting" | "on") {
+  const moving = state !== "idle";
+  if (!moving && session) {
+    // The core ended it (refused, out of reach, stopped) or the window lost focus: hold
+    // still until the button is let go and pressed again.
+    session = null;
+    set({ moving, ended: holding, target: null, atEdge: false, atTurnEdge: false });
+  } else set({ moving });
+  say();
+}
+
+/** Same robot and speed: the follower is kept. */
+function sameFollow(a: DriveSettings | null, b: DriveSettings | null) {
+  return !!a && !!b && a.device === b.device && a.feed === b.feed;
+}
+
+/** What makes a running hold start again from where the tip is. */
+function sameHold(a: DriveSettings | null, b: DriveSettings | null) {
+  return sameFollow(a, b) && a!.on === b!.on && a!.scale === b!.scale && a!.turn === b!.turn && a!.turnTool === b!.turnTool;
+}
+
+const onKey = (e: KeyboardEvent) => {
+  // Esc is STOP everywhere (the app stops every device); it also turns the drive off.
+  if (e.key === "Escape") phoneDrive.off();
+};
+const onBlur = () => follower?.stop();
+
+/** The robot stopped being movable: the switch goes off and is turned on again by hand. */
+let wasBlocked: string | null = null;
+function recheck() {
+  const s = usePhoneDrive.getState().settings;
+  const blocked = s ? blockOf(s) : null;
+  if (blocked !== usePhoneDrive.getState().blocked) set({ blocked });
+  if (s?.on && blocked && !wasBlocked) {
+    wasBlocked = blocked;
+    phoneDrive.off();
+    return;
+  }
+  wasBlocked = blocked;
+  step();
+}
+
+let saidAt = 0;
+let sayTimer: ReturnType<typeof setTimeout> | null = null;
+/** Tell the phone what to show, a few times a second at most while moving. */
+function say() {
+  const now = performance.now();
+  const d = usePhoneDrive.getState();
+  if (d.moving && now - saidAt < 150) {
+    sayTimer ??= setTimeout(() => {
+      sayTimer = null;
+      say();
+    }, 150);
+    return;
+  }
+  saidAt = now;
+  const s = d.settings;
+  const p = usePhone.getState();
+  const delta = p.pose?.found && p.pose.position && p.zero ? sub(p.pose.position, p.zero.position) : null;
+  const robot = s ? (useApp.getState().devices[s.device]?.config.name ?? null) : null;
+  phoneLink.say({
+    robot,
+    armed: !!s?.on && !d.blocked && !d.ended,
+    moving: d.moving,
+    reason: s?.on ? (d.blocked ?? (d.ended ? t("phone.drive.ended") : null)) : t("phone.drive.offOnPhone"),
+    teach: p.teach ? { count: p.teach.pictures.length, need: TEACH_NEED } : null,
+    delta,
+    spray: !!s?.spray,
+  });
+}
+
+let unsubscribe: (() => void) | null = null;
+function watch(on: boolean) {
+  if (on === !!unsubscribe) return;
+  if (!on) {
+    unsubscribe?.();
+    unsubscribe = null;
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("blur", onBlur);
+    return;
+  }
+  let lastPose = usePhone.getState().pose;
+  const offPhone = usePhone.subscribe((p, prev) => {
+    // A new pose moves the target; a button, the link or the freshness may end it.
+    if (p.pose !== lastPose || p.hold !== prev.hold || p.tracking !== prev.tracking || p.status !== prev.status || p.teach !== prev.teach) {
+      lastPose = p.pose;
+      if (p.teach !== prev.teach) recheck();
+      else step();
+      say();
+    }
+  });
+  const offApp = useApp.subscribe((a, prev) => {
+    if (a.devices !== prev.devices || a.cell !== prev.cell || a.settings !== prev.settings) recheck();
+  });
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("blur", onBlur);
+  unsubscribe = () => {
+    offPhone();
+    offApp();
+  };
+}
+
+export const phoneDrive = {
+  /** Set the drive up, or change it. A new robot, speed, scale or turn lets go: a hold
+   *  starts again from where the tip is. */
+  set(next: DriveSettings) {
+    const prev = usePhoneDrive.getState().settings;
+    if (!sameHold(prev, next)) letGo();
+    if (!sameFollow(prev, next)) {
+      follower?.stop();
+      follower = new Follower(next.device, next.feed, followChanged);
+    }
+    wasBlocked = next.on ? null : wasBlocked;
+    set({ settings: next, blocked: blockOf(next), moving: follower?.state !== "idle" && !!follower });
+    watch(true);
+    recheck();
+    say();
+  },
+
+  /** Turn the switch off (the settings stay). */
+  off() {
+    const s = usePhoneDrive.getState().settings;
+    if (!s?.on) return;
+    letGo();
+    set({ settings: { ...s, on: false }, ended: false });
+    say();
+  },
+
+  /** Its owner went away (the panel closed, the plugin's page closed): off and forgotten. */
+  release(owner: DriveOwner) {
+    const s = usePhoneDrive.getState().settings;
+    if (!s || s.owner !== owner) return;
+    letGo();
+    follower?.stop();
+    follower = null;
+    watch(false);
+    set({ settings: null, blocked: null, moving: false, ended: false, target: null, atEdge: false, atTurnEdge: false });
+    say();
+  },
+};

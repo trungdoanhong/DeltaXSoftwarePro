@@ -122,6 +122,28 @@ describe("answering a plugin page", () => {
     expect(h.core).not.toHaveBeenCalled();
   });
 
+  it("the phone's calls need phone, and driving with it also devices.control", async () => {
+    const withPhone = (permissions: PluginInfo["manifest"]["permissions"]) => {
+      const h = { ...host(), plugin: { ...plugin, manifest: { ...plugin.manifest, permissions } }, phone: vi.fn(async (method: string) => ({ method })) };
+      return h;
+    };
+    const none = withPhone(["project.read"]);
+    expect(await answer(call("phone.state"), none)).toMatchObject({ error: { code: "permissionDenied" } });
+    expect(none.phone).not.toHaveBeenCalled();
+    const look = withPhone(["phone"]);
+    expect(await answer(call("phone.state"), look)).toMatchObject({ result: { method: "phone.state" } });
+    expect(await answer(call("phone.drive", { device: "robot0", on: true }), look)).toMatchObject({ error: { code: "permissionDenied" } });
+    expect(look.phone).toHaveBeenCalledTimes(1);
+    const drive = withPhone(["phone", "devices.control"]);
+    expect(await answer(call("phone.drive", { device: "robot0", on: true }), drive)).toMatchObject({ result: { method: "phone.drive" } });
+    expect(drive.phone).toHaveBeenCalledWith("phone.drive", { device: "robot0", on: true });
+    // Never the core: the phone's link and drive are the window's.
+    expect(drive.core).not.toHaveBeenCalled();
+    // Without a phone link (the stand-in app), refused plainly.
+    const { phone: _no, ...bare } = drive;
+    expect(await answer(call("phone.open"), bare)).toMatchObject({ error: { code: "unsupported" } });
+  });
+
   it("STOP, the context and opening a program are the window's own", async () => {
     const h = host("vi");
     expect(await answer(call("app.stop"), h)).toEqual({ dx: DX, id: 7, result: null });

@@ -41,6 +41,8 @@ export interface PhoneSays {
   teach: { count: number; need: number } | null;
   /** The phone's displacement from its zero (mm). */
   delta: V3 | null;
+  /** Show the Spray button next to Hold to move (teaching paint). */
+  spray?: boolean;
 }
 
 export interface Zero {

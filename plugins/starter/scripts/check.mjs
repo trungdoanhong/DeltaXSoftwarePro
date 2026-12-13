@@ -12,7 +12,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The plugin calls this kit's SDK knows (`sdk/index.ts`). */
-export const SDK = 2;
+export const SDK = 3;
 export const PERMISSIONS = [
   "project.read",
   "points.write",
@@ -27,6 +27,7 @@ export const PERMISSIONS = [
   "files",
   "files.pick",
   "network",
+  "phone",
   "devices.control",
   "helper",
 ];
@@ -60,7 +61,8 @@ const USES = [
   { permission: "files", pattern: /(?<!\.\.)\.files\.(list|read|write|delete|export)\(|["']files\.(list|read|write|delete|export)["']/ },
   { permission: "files.pick", pattern: /(?<!\.\.)\.files\.(open|save|export)\(|["']files\.(open|save|export)["']/ },
   { permission: "network", pattern: /\bapp\.fetch\(|["']net\.fetch["']/ },
-  { permission: "devices.control", pattern: /(?<!\.\.)\.(controlState|act|run|stopProgram)\(|["']control\.(state|act|run|stopProgram)["']/ },
+  { permission: "phone", pattern: /(?<!\.\.)\.phone\.(open|close|state|zero|drive|stopDrive|onChange)\(|["']phone\.(open|close|state|zero|drive|stopDrive)["']/ },
+  { permission: "devices.control", pattern: /(?<!\.\.)\.(controlState|act|run|stopProgram)\(|(?<!\.\.)\.phone\.drive\(|["']phone\.drive["']|["']control\.(state|act|run|stopProgram)["']/ },
   { permission: "helper", pattern: /(?<!\.\.)\.(helper|helperState|useFinder)\(|["'](helper\.(fetch|state)|vision\.useFinder)["']/ },
 ];
 
