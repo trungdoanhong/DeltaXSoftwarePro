@@ -85,6 +85,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Changed
 
+- **Vision's start page.** Without a job, Vision now puts New job first, then the practice
+  scenes as cards grouped by what they teach (find and pick, check and read, hard cases),
+  each with a picture of its scene, in place of ten buttons and a long paragraph.
 - **The cell is laid out in one place.** Where the other robots stand, what each camera sees
   and where each belt runs are worked out once by the core, as the programs use them, and the
   2D cell map, the 3D view and the browser preview all draw that. Before, the window worked

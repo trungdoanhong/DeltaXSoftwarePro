@@ -2,7 +2,7 @@
 // set up in five steps — Image, Calibration, Parts, Output, Run — next to the live picture.
 // The panel never moves a robot: for calibration the user brings the tool to a mark
 // themselves and the panel only reads where it is. OWNER: ui-vision.
-import { IconAlertTriangle, IconCamera, IconCheck, IconEye, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconAlertTriangle, IconCamera, IconCheck, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import type { TeachBox, TeachBy, TeachProposal, TextReads, VisionJob, VisionRegion } from "../../api/types";
@@ -37,6 +37,7 @@ import {
 import { OutputStep } from "./OutputStep";
 import { PartsStep } from "./PartsStep";
 import { Picture, type Marker } from "./Picture";
+import { PracticeStart, type PracticeKind } from "./PracticeStart";
 import { RunStep } from "./RunStep";
 import { isTypingTarget } from "../control/jog";
 import { useDetectors, usePicture, useVision } from "./useVision";
@@ -44,6 +45,19 @@ import "./VisionPanel.css";
 
 /** From this width on the picture and the step stand side by side. */
 const WIDE = 720;
+
+/** What `vision.practice` takes for each ready-made practice job. */
+const PRACTICE_ARGS: Record<PracticeKind, [boolean?, boolean?, boolean?, boolean?, boolean?, boolean?, boolean?, boolean?]> = {
+  table: [],
+  belt: [true],
+  checks: [false, true],
+  codes: [false, false, true],
+  shiny: [false, false, false, true],
+  bin: [false, false, false, false, true],
+  text: [false, false, false, false, false, true],
+  wide: [false, false, false, false, false, false, true],
+  kinds: [false, false, false, false, false, false, false, true],
+};
 
 export function VisionPanel(_props: PanelProps) {
   const t = useT();
@@ -182,44 +196,8 @@ export function VisionPanel(_props: PanelProps) {
 
   if (!job) {
     return (
-      <div className="vis vis-empty" ref={root}>
-        <IconEye size={30} stroke={1.4} aria-hidden />
-        <h2>{t("vision.empty.title")}</h2>
-        <p>{t("vision.empty.text")}</p>
-        <div className="row vis-wrap">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void practice()}>
-            {t("vision.empty.practice")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void practice(true)}>
-            {t("vision.empty.belt")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, true)}>
-            {t("vision.empty.checks")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, true)}>
-            {t("vision.empty.codes")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, false, false, true)}>
-            {t("vision.empty.readText")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, true)}>
-            {t("vision.empty.shiny")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, false, true)}>
-            {t("vision.empty.bin")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, false, false, false, true)}>
-            {t("vision.empty.wide")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void practice(false, false, false, false, false, false, false, true)}>
-            {t("vision.empty.kinds")}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void create()}>
-            <IconPlus size={15} aria-hidden />
-            {t("vision.empty.new")}
-          </button>
-        </div>
-        <p className="vis-note">{t("vision.empty.practiceHint")}</p>
+      <div className="vis" ref={root}>
+        <PracticeStart busy={busy} onNew={() => void create()} onPractice={(kind) => void practice(...PRACTICE_ARGS[kind])} />
       </div>
     );
   }
