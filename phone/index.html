@@ -4,11 +4,17 @@
   which a phone needs for its camera); opened from the QR code of the app's Phone panel with
   ?app=<the app's remote door>&code=<the link's code>.
 
-  It shows the back camera, connects to the app's window over WebRTC (the offer and the
-  answer go through the door's /phone page, opened in a second window), sends each picture
-  as a JPEG and the hold button's state, and shows what the app says: how far the phone moved,
-  whether the robot follows, the camera teaching's progress. The robot moves only while the
-  hold button is pressed and the switch at the computer is on.
+  It connects to the app's window over WebRTC (the offer and the answer go through the door's
+  /phone page, opened in a second window) and tells it where the phone is, one of two ways:
+  - AR (where the browser has WebXR's immersive-ar, Android's Chrome): the phone tracks itself
+    in space without any marker and sends its pose (mm, the camera's axes; Z up from gravity,
+    X where the phone pointed when AR started or when *Set robot X* was tapped), up to 30 a
+    second;
+  - the sheet: it sends each picture of the back camera as a JPEG and the app finds the phone
+    against the printed Delta X sheet.
+  It shows what the app says: how far the phone moved, whether the robot follows, the camera
+  teaching's progress. The robot moves only while the hold button is pressed and the switch
+  at the computer is on.
 -->
 <html lang="en">
 <head>
@@ -99,6 +105,15 @@
   .hold.armed { border-color: var(--warning); }
   .hold.down { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); transform: scale(.985); }
   .hold.down small { color: var(--accent-fg); opacity: .85; }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: var(--radius); background: var(--bg-selected); margin: 0 0 12px; }
+  .modes button { min-height: 38px; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .modes button.on { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .ar-box { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; color: #e7e5e4; text-align: center; font-size: 14px; }
+  /* In AR the camera's picture is drawn behind the page: let it through. */
+  html.in-ar, html.in-ar body { background: transparent; }
+  .in-ar .bar { background: rgba(20,20,19,.7); color: #fff; border-color: transparent; }
+  .in-ar .lang { color: var(--text); }
+  .in-ar .view { background: transparent; max-height: none; }
 </style>
 </head>
 <body>
@@ -112,6 +127,10 @@
 <main id="start">
   <section class="card">
     <h1 id="t-title"></h1>
+    <div id="modes" class="modes hidden" role="group">
+      <button id="modeAr" type="button"></button>
+      <button id="modeSheet" type="button"></button>
+    </div>
     <p id="t-intro"></p>
     <ol>
       <li id="t-s1"></li>
@@ -130,6 +149,10 @@
     <video id="video" playsinline muted autoplay></video>
     <span id="seen" class="chip tag"></span>
     <span id="rate" class="rate"></span>
+    <div id="arBox" class="ar-box hidden">
+      <span id="arNote"></span>
+      <button id="arBtn" class="btn primary" type="button"></button>
+    </div>
   </div>
   <div class="nums">
     <div class="num"><small>ΔX mm</small><b id="dx">—</b></div>
@@ -146,6 +169,7 @@
   <button id="reconnect" class="btn primary wide hidden" type="button"></button>
   <div class="row">
     <button id="zero" class="btn sm" type="button"></button>
+    <button id="align" class="btn sm hidden" type="button"></button>
     <button id="stop" class="btn sm" type="button"></button>
   </div>
   <button id="hold" class="hold" type="button"><span id="holdText"></span><small id="holdMore"></small></button>
@@ -196,6 +220,18 @@ const WORDS = {
     moving: "The robot is moving",
     teach: "Teaching the camera: {n} of {need}",
     teachHow: "Move slowly around the sheet: from each side, tilted, nearer and farther.",
+    modeAr: "AR, no sheet",
+    modeSheet: "Printed sheet",
+    introAr: "This phone tracks itself in space (AR): no sheet is needed.",
+    s2Ar: "Move slowly, in good light, with things in view (not a bare wall).",
+    s3Ar: "When AR starts, point the phone along the robot's X axis.",
+    arStart: "Start AR tracking",
+    arReady: "Connected. AR uses the camera and shows it behind this page.",
+    arFailed: "AR could not start: ",
+    arEnded: "AR has ended.",
+    arOn: "AR tracking",
+    arLost: "AR lost: move slowly",
+    align: "Set robot X",
   },
   vi: {
     title: "Điều khiển robot bằng điện thoại",
@@ -233,6 +269,18 @@ const WORDS = {
     moving: "Robot đang di chuyển",
     teach: "Đang hiệu chuẩn camera: {n} / {need}",
     teachHow: "Di chuyển chậm quanh tờ mã: từ mọi phía, nghiêng, gần và xa.",
+    modeAr: "AR, không cần mã",
+    modeSheet: "Tờ mã in",
+    introAr: "Điện thoại tự định vị trong không gian (AR): không cần tờ mã.",
+    s2Ar: "Di chuyển chậm, đủ sáng, camera thấy đồ vật (không phải tường trơn).",
+    s3Ar: "Khi bắt đầu AR, chĩa điện thoại dọc theo trục X của robot.",
+    arStart: "Bắt đầu theo dõi AR",
+    arReady: "Đã kết nối. AR dùng camera và hiện hình phía sau trang này.",
+    arFailed: "Không bắt đầu được AR: ",
+    arEnded: "AR đã dừng.",
+    arOn: "Đang theo dõi AR",
+    arLost: "Mất định vị AR: di chuyển chậm lại",
+    align: "Đặt trục X robot",
   },
 };
 const t = (k, v = {}) => (WORDS[lang][k] || k).replace(/\{(\w+)\}/g, (_, n) => v[n] ?? "");
@@ -249,6 +297,10 @@ const CHUNK = 16 * 1024;
 const canvas = document.createElement("canvas");
 const ctx = canvas.getContext("2d");
 let wake = null;
+// AR (WebXR): available here, chosen, and the running session.
+let arAvailable = false;
+let mode = "sheet";
+let xr = null; // { session, space, gl, yaw, sent, ok }
 
 function phoneId() {
   let id = localStorage.getItem("deltax.phone.id");
@@ -273,7 +325,17 @@ function phoneName() {
 function words() {
   document.documentElement.lang = lang;
   $("lang").textContent = lang === "vi" ? "EN" : "VI";
-  for (const k of ["title", "intro", "s1", "s2", "s3", "foot", "teachHow"]) $("t-" + k).textContent = t(k);
+  const ar = mode === "ar";
+  for (const k of ["title", "intro", "s1", "s2", "s3", "foot", "teachHow"]) {
+    const arWord = { intro: "introAr", s2: "s2Ar", s3: "s3Ar" }[k];
+    $("t-" + k).textContent = t(ar && arWord ? arWord : k);
+  }
+  $("modeAr").textContent = t("modeAr");
+  $("modeSheet").textContent = t("modeSheet");
+  $("modeAr").classList.toggle("on", ar);
+  $("modeSheet").classList.toggle("on", !ar);
+  $("arBtn").textContent = t("arStart");
+  $("align").textContent = t("align");
   $("camBtn").textContent = t("cam");
   $("connBtn").textContent = t("conn");
   $("reconnect").textContent = t("reconnect");
@@ -317,8 +379,25 @@ $("camBtn").onclick = async () => {
   $("camBtn").disabled = false;
 };
 
+// The way the phone is tracked: AR where the browser has it, else the sheet.
+function setMode(m) {
+  mode = m;
+  localStorage.setItem("deltax.phone.mode", m);
+  const ar = m === "ar";
+  $("camBtn").classList.toggle("hidden", ar || !!stream);
+  $("connBtn").classList.toggle("hidden", !ar && !stream);
+  words();
+}
+$("modeAr").onclick = () => setMode("ar");
+$("modeSheet").onclick = () => setMode("sheet");
+
 // The connecting window must open inside the tap, so it opens first and the offer follows.
-$("connBtn").onclick = () => connect("startErr");
+$("connBtn").onclick = () => {
+  error("startErr", "");
+  if (!app || !code) { error("startErr", t("noApp")); return; }
+  if (typeof RTCPeerConnection === "undefined") { error("startErr", t("noRtc")); return; }
+  connect("startErr");
+};
 $("reconnect").onclick = () => connect("liveErr");
 
 function gathered(pc, ms) {
@@ -371,7 +450,7 @@ function connect(errWhere) {
     dc.send(JSON.stringify({ type: "hello", phone: phoneId(), name: phoneName() }));
     buttons();
     keepAwake();
-    video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
+    if (mode === "sheet") video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
     show();
   };
   dc.onclose = () => { if (link === me) lost(t("lost")); };
@@ -407,7 +486,7 @@ function lost(why) {
   show();
 }
 
-$("stop").onclick = () => { hangUp(); setHold(false); error("liveErr", ""); show(); };
+$("stop").onclick = () => { endAr(); hangUp(); setHold(false); error("liveErr", ""); show(); };
 $("zero").onclick = () => { if (link && link.dc.readyState === "open") link.dc.send(JSON.stringify({ type: "zero" })); };
 
 // ── pictures: one at a time, the next when the app has used the last (or after 500 ms) ──
@@ -435,6 +514,86 @@ function loop(now, meta) {
   video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
 }
 
+// ── AR: the phone tracks itself (WebXR immersive-ar) and sends its pose ──
+// WebXR's local space: Y up (gravity), −Z where the phone looked when AR started, metres.
+// Sent in the app's frame: X, Y level, Z up, in mm, turned about Z by `yaw` so that X is
+// where the phone pointed when AR started (or when Set robot X was tapped).
+const AR_EVERY_MS = 33;
+function fromXr(v) { return [v[0], -v[2], v[1]]; }
+function turnZ(v, a) { const c = Math.cos(a), s = Math.sin(a); return [c * v[0] + s * v[1], -s * v[0] + c * v[1], v[2]]; }
+/** The camera's axes (x right, y down, z where it looks) of a viewer pose, in XR space. */
+function cameraAxes(q) {
+  const [x, y, z, w] = [q.x, q.y, q.z, q.w];
+  // Columns of the quaternion's rotation: the viewer's own X, Y, Z in XR space.
+  const X = [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)];
+  const Y = [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)];
+  const Z = [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)];
+  return [X, Y.map((v) => -v), Z.map((v) => -v)];
+}
+/** Where a camera looks, as a turn about Z (radians), in the app's frame before `yaw`. */
+function lookYaw(axes) { const z = fromXr(axes[2]); return Math.atan2(z[1], z[0]); }
+
+async function startAr() {
+  error("liveErr", "");
+  if (!navigator.xr) return;
+  let session;
+  try {
+    session = await navigator.xr.requestSession("immersive-ar", {
+      requiredFeatures: ["local"],
+      optionalFeatures: ["dom-overlay"],
+      domOverlay: { root: document.body },
+    });
+  } catch (err) {
+    error("liveErr", t("arFailed") + ((err && err.message) || err));
+    return;
+  }
+  const canvas = document.createElement("canvas");
+  const gl = canvas.getContext("webgl", { xrCompatible: true, alpha: true });
+  session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
+  const space = await session.requestReferenceSpace("local");
+  const me = { session, space, gl, yaw: null, sent: 0, ok: false, align: false };
+  xr = me;
+  document.documentElement.classList.add("in-ar");
+  session.addEventListener("end", () => {
+    document.documentElement.classList.remove("in-ar");
+    if (xr !== me) return;
+    xr = null;
+    setHold(false);
+    error("liveErr", link ? t("arEnded") : "");
+    show();
+  });
+  session.requestAnimationFrame(function frame(now, f) {
+    if (xr !== me) return;
+    session.requestAnimationFrame(frame);
+    const layer = session.renderState.baseLayer;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const pose = f.getViewerPose(space);
+    // A pose only from the sensors' turn (no position) is not tracking.
+    const ok = !!pose && !pose.emulatedPosition;
+    if (ok !== me.ok) { me.ok = ok; show(); }
+    if (!ok) return;
+    const axes = cameraAxes(pose.transform.orientation);
+    if (me.yaw === null || me.align) { me.yaw = lookYaw(axes); me.align = false; }
+    if (now - me.sent < AR_EVERY_MS || !link || link.dc.readyState !== "open" || link.dc.bufferedAmount > 64 * 1024) return;
+    me.sent = now;
+    const p = pose.transform.position;
+    const position = turnZ(fromXr([p.x, p.y, p.z]), me.yaw).map((v) => v * 1000);
+    const rotation = axes.map((a) => turnZ(fromXr(a), me.yaw));
+    link.dc.send(JSON.stringify({ type: "pose", position, rotation, hold, trigger: false }));
+    acks.push(performance.now());
+  });
+  show();
+}
+function endAr() {
+  const old = xr;
+  xr = null;
+  if (old) old.session.end().catch(() => {});
+}
+$("arBtn").onclick = () => startAr();
+$("align").onclick = () => { if (xr) xr.align = true; };
+
 // ── the hold button: the robot follows only while it is pressed ──
 const holdBtn = $("hold");
 function buttons() {
@@ -457,7 +616,7 @@ window.addEventListener("pagehide", () => setHold(false));
 document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState !== "visible") { setHold(false); return; }
   const track = stream && stream.getVideoTracks()[0];
-  if (track && track.readyState === "ended" && (await openCamera()) && link && link.dc.readyState === "open")
+  if (mode === "sheet" && track && track.readyState === "ended" && (await openCamera()) && link && link.dc.readyState === "open")
     video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
   keepAwake();
 });
@@ -470,7 +629,8 @@ async function keepAwake() {
 function show() {
   const open = !!(link && link.dc.readyState === "open");
   const connecting = !!(link && !open);
-  const live = !!stream && (open || connecting || !$("liveErr").classList.contains("hidden"));
+  const ar = mode === "ar";
+  const live = (ar || !!stream) && (open || connecting || !$("liveErr").classList.contains("hidden"));
   $("start").classList.toggle("hidden", live);
   $("live").classList.toggle("hidden", !live);
   const chip = $("chip");
@@ -480,14 +640,21 @@ function show() {
 
   const now = performance.now();
   while (acks.length && now - acks[0] > 2000) acks.shift();
-  $("rate").textContent = open ? `${(acks.length / 2).toFixed(0)}${t("perSecond")}${link.lag != null ? ` · ${link.lag.toFixed(0)} ms` : ""}` : "";
+  $("rate").textContent = open ? `${(acks.length / 2).toFixed(0)}${t("perSecond")}${!ar && link.lag != null ? ` · ${link.lag.toFixed(0)} ms` : ""}` : "";
+  // In AR: tracked while the session gives a pose with a position.
+  const isSeen = ar ? (xr ? xr.ok : null) : found;
   const view = $("view");
-  view.classList.toggle("seen", open && found === true);
-  view.classList.toggle("lost", open && found === false);
+  view.classList.toggle("seen", open && isSeen === true);
+  view.classList.toggle("lost", open && isSeen === false);
+  $("video").classList.toggle("hidden", ar);
+  $("arBox").classList.toggle("hidden", !ar || !!xr);
+  $("arNote").textContent = open ? t("arReady") : "";
+  $("arBtn").disabled = !open;
+  $("align").classList.toggle("hidden", !ar);
+  $("align").disabled = !xr;
   const seen = $("seen");
-  seen.classList.toggle("hidden", !open || found === null);
-  seen.className = "chip tag " + (found ? "ok" : "warn") + (!open || found === null ? " hidden" : "");
-  seen.textContent = found ? t("seen") : t("notSeen");
+  seen.className = "chip tag " + (isSeen ? "ok" : "warn") + (!open || isSeen === null ? " hidden" : "");
+  seen.textContent = ar ? (isSeen ? t("arOn") : t("arLost")) : isSeen ? t("seen") : t("notSeen");
 
   const d = says && says.delta;
   ["dx", "dy", "dz"].forEach((id, i) => { $(id).textContent = d ? (Math.abs(d[i]) < 0.05 ? 0 : d[i]).toFixed(1) : "—"; });
@@ -517,6 +684,12 @@ setInterval(show, 500);
 
 if (!app || !code) error("startErr", t("noApp"));
 words();
+// AR where the browser has it (Android's Chrome); the sheet otherwise.
+(async () => {
+  try { arAvailable = !!navigator.xr && (await navigator.xr.isSessionSupported("immersive-ar")); } catch { arAvailable = false; }
+  $("modes").classList.toggle("hidden", !arAvailable);
+  setMode(arAvailable && localStorage.getItem("deltax.phone.mode") !== "sheet" ? "ar" : "sheet");
+})();
 </script>
 </body>
 </html>
