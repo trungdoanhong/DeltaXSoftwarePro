@@ -1,0 +1,522 @@
+<!doctype html>
+<!--
+  Delta X Software Pro: the phone page (roadmap stage 39). Published on GitHub Pages (HTTPS,
+  which a phone needs for its camera); opened from the QR code of the app's Phone panel with
+  ?app=<the app's remote door>&code=<the link's code>.
+
+  It shows the back camera, connects to the app's window over WebRTC (the offer and the
+  answer go through the door's /phone page, opened in a second window), sends each picture
+  as a JPEG and the hold button's state, and shows what the app says: how far the phone moved,
+  whether the robot follows, the camera teaching's progress. The robot moves only while the
+  hold button is pressed and the switch at the computer is on.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141413" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Delta X · Phone</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --radius: 6px; --radius-lg: 10px;
+    --bg: #ffffff; --bg-sunken: #f5f5f4; --bg-selected: rgba(0,0,0,.09);
+    --border: rgba(0,0,0,.1); --border-strong: rgba(0,0,0,.2);
+    --text: #1c1c1a; --text-2: #5f5e5a; --text-3: #8b8a84;
+    --accent: #2563eb; --accent-fg: #fff; --accent-bg: rgba(37,99,235,.1);
+    --success: #15803d; --success-bg: rgba(21,128,61,.1);
+    --warning: #a16207; --warning-bg: rgba(202,138,4,.14);
+    --danger: #dc2626; --danger-bg: rgba(220,38,38,.1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1b1b1a; --bg-sunken: #141413; --bg-selected: rgba(255,255,255,.11);
+      --border: rgba(255,255,255,.09); --border-strong: rgba(255,255,255,.18);
+      --text: #ecebe6; --text-2: #a9a8a2; --text-3: #75746e;
+      --accent: #60a5fa; --accent-fg: #0b1220; --accent-bg: rgba(96,165,250,.14);
+      --success: #4ade80; --success-bg: rgba(74,222,128,.12);
+      --warning: #fbbf24; --warning-bg: rgba(251,191,36,.14);
+      --danger: #f87171; --danger-bg: rgba(248,113,113,.12);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg-sunken); color: var(--text); font: 15px/1.4 var(--font-ui); -webkit-text-size-adjust: 100%; }
+  body { display: flex; flex-direction: column; min-height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button { font: inherit; color: inherit; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-sunken); }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; letter-spacing: .01em; }
+  .brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: inline-block; position: relative; }
+  .brand i::after { content: ""; position: absolute; inset: 6px; border: 2px solid var(--accent-fg); border-radius: 2px; }
+  .grow { flex: 1; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; background: var(--bg-selected); color: var(--text-2); white-space: nowrap; }
+  .chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .chip.ok { background: var(--success-bg); color: var(--success); }
+  .chip.warn { background: var(--warning-bg); color: var(--warning); }
+  .chip.bad { background: var(--danger-bg); color: var(--danger); }
+  .chip.accent { background: var(--accent-bg); color: var(--accent); }
+  .lang { border: 1px solid var(--border); background: var(--bg); border-radius: var(--radius); padding: 3px 8px; font-size: 12px; }
+  main { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 16px; min-height: 0; }
+  .card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px; }
+  .card h1 { font-size: 20px; margin: 0 0 6px; }
+  .card p { margin: 0 0 8px; color: var(--text-2); }
+  ol { margin: 6px 0 12px; padding-left: 1.3em; color: var(--text-2); display: grid; gap: 4px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: var(--radius); border: 1px solid var(--border-strong); background: var(--bg); font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .btn.wide { width: 100%; }
+  .btn.sm { min-height: 34px; padding: 0 12px; font-weight: 500; font-size: 14px; }
+  .btn:disabled { opacity: .5; }
+  .err { color: var(--danger); background: var(--danger-bg); border-radius: var(--radius); padding: 8px 10px; font-size: 14px; }
+  .faint { color: var(--text-3); font-size: 12px; }
+  .hidden { display: none !important; }
+
+  /* live */
+  .view { position: relative; border-radius: var(--radius-lg); overflow: hidden; background: #000; flex: 1 1 auto; min-height: 180px; max-height: 46dvh; border: 3px solid var(--border-strong); transition: border-color .15s; }
+  .view.seen { border-color: var(--success); }
+  .view.lost { border-color: var(--warning); }
+  .view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .view .tag { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.55); color: #4ade80; }
+  .view .tag.warn { color: #fbbf24; }
+  .view .rate { position: absolute; right: 8px; top: 8px; font: 12px var(--font-mono); color: #fff; background: rgba(0,0,0,.45); padding: 2px 8px; border-radius: 999px; }
+  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .num { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 8px 10px; }
+  .num small { display: block; color: var(--text-3); font-size: 12px; }
+  .num b { font: 600 22px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
+  .state { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-lg); background: var(--bg); border: 1px solid var(--border); font-weight: 600; }
+  .state.armed { background: var(--warning-bg); color: var(--warning); border-color: transparent; }
+  .state.moving { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+  .state small { display: block; font-weight: 400; color: var(--text-2); font-size: 13px; }
+  .teach { display: grid; gap: 6px; }
+  .progress { height: 8px; border-radius: 999px; background: var(--bg-selected); overflow: hidden; }
+  .progress span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  .row { display: flex; gap: 8px; }
+  .row .btn { flex: 1; }
+  .hold { position: relative; width: 100%; min-height: 96px; border-radius: 18px; border: 2px solid var(--border-strong); background: var(--bg); font-size: 19px; font-weight: 700; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; transition: transform .06s, background .1s; }
+  .hold small { display: block; font-size: 13px; font-weight: 500; color: var(--text-2); }
+  .hold.armed { border-color: var(--warning); }
+  .hold.down { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); transform: scale(.985); }
+  .hold.down small { color: var(--accent-fg); opacity: .85; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <span class="brand"><i aria-hidden="true"></i>Delta X</span>
+  <span class="grow"></span>
+  <span id="chip" class="chip">—</span>
+  <button id="lang" class="lang" type="button">VI</button>
+</header>
+
+<main id="start">
+  <section class="card">
+    <h1 id="t-title"></h1>
+    <p id="t-intro"></p>
+    <ol>
+      <li id="t-s1"></li>
+      <li id="t-s2"></li>
+      <li id="t-s3"></li>
+    </ol>
+    <div id="startErr" class="err hidden"></div>
+    <button id="camBtn" class="btn primary wide" type="button"></button>
+    <button id="connBtn" class="btn primary wide hidden" type="button"></button>
+  </section>
+  <p class="faint" id="t-foot"></p>
+</main>
+
+<main id="live" class="hidden">
+  <div id="view" class="view">
+    <video id="video" playsinline muted autoplay></video>
+    <span id="seen" class="chip tag"></span>
+    <span id="rate" class="rate"></span>
+  </div>
+  <div class="nums">
+    <div class="num"><small>ΔX mm</small><b id="dx">—</b></div>
+    <div class="num"><small>ΔY mm</small><b id="dy">—</b></div>
+    <div class="num"><small>ΔZ mm</small><b id="dz">—</b></div>
+  </div>
+  <div id="state" class="state"><div><span id="stateText"></span><small id="stateMore"></small></div></div>
+  <div id="teach" class="card teach hidden">
+    <strong id="teachText"></strong>
+    <div class="progress"><span id="teachBar"></span></div>
+    <span class="faint" id="t-teachHow"></span>
+  </div>
+  <div id="liveErr" class="err hidden"></div>
+  <button id="reconnect" class="btn primary wide hidden" type="button"></button>
+  <div class="row">
+    <button id="zero" class="btn sm" type="button"></button>
+    <button id="stop" class="btn sm" type="button"></button>
+  </div>
+  <button id="hold" class="hold" type="button"><span id="holdText"></span><small id="holdMore"></small></button>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const app = (params.get("app") || "").replace(/\/+$/, "");
+const code = params.get("code") || "";
+let lang = (localStorage.getItem("deltax.phone.lang") || navigator.language || "en").toLowerCase().startsWith("vi") ? "vi" : "en";
+
+const WORDS = {
+  en: {
+    title: "Move a robot with this phone",
+    intro: "The app follows this phone over the printed Delta X sheet.",
+    s1: "Be on the same Wi-Fi as the computer.",
+    s2: "Lay the printed sheet flat, in good light.",
+    s3: "Hold the phone so its back camera sees the whole sheet.",
+    cam: "Turn on the camera",
+    conn: "Connect to the app",
+    foot: "Pictures go only to the app on your network; nothing is uploaded.",
+    noApp: "Open this page from the QR code in the app's Phone panel.",
+    camFailed: "The camera could not start: ",
+    camDenied: "Allow the camera for this page in the browser's settings, then try again.",
+    noRtc: "This browser cannot connect to the app (no WebRTC). Use Safari or Chrome.",
+    blocked: "The browser blocked the connecting window. Allow pop-ups for this page, then tap Connect again.",
+    connecting: "Connecting…",
+    failed: "Could not connect: ",
+    lost: "The connection to the app was lost.",
+    reconnect: "Connect again",
+    notConnected: "Not connected",
+    connected: "Connected",
+    seen: "Sheet seen",
+    notSeen: "Sheet not seen",
+    perSecond: "/s",
+    zero: "Set zero",
+    stop: "Disconnect",
+    hold: "Hold to move",
+    holdOff: "The robot does not follow",
+    holdOn: "The robot follows while held",
+    holding: "Moving…",
+    holdingMore: "Let go to stop",
+    noRobot: "No robot",
+    off: "Switched off at the computer",
+    armed: "Ready: hold the button",
+    moving: "The robot is moving",
+    teach: "Teaching the camera: {n} of {need}",
+    teachHow: "Move slowly around the sheet: from each side, tilted, nearer and farther.",
+  },
+  vi: {
+    title: "Điều khiển robot bằng điện thoại",
+    intro: "Phần mềm theo dõi điện thoại này trên tờ mã Delta X đã in.",
+    s1: "Dùng cùng Wi-Fi với máy tính.",
+    s2: "Đặt tờ mã phẳng, đủ sáng.",
+    s3: "Cầm điện thoại để camera sau thấy cả tờ mã.",
+    cam: "Bật camera",
+    conn: "Kết nối với phần mềm",
+    foot: "Ảnh chỉ gửi tới phần mềm trong mạng của bạn; không tải lên đâu cả.",
+    noApp: "Mở trang này từ mã QR trong bảng Điện thoại của phần mềm.",
+    camFailed: "Không bật được camera: ",
+    camDenied: "Cho phép trang này dùng camera trong cài đặt trình duyệt, rồi thử lại.",
+    noRtc: "Trình duyệt này không kết nối được với phần mềm (không có WebRTC). Hãy dùng Safari hoặc Chrome.",
+    blocked: "Trình duyệt đã chặn cửa sổ kết nối. Cho phép cửa sổ bật lên cho trang này, rồi bấm Kết nối lại.",
+    connecting: "Đang kết nối…",
+    failed: "Không kết nối được: ",
+    lost: "Mất kết nối với phần mềm.",
+    reconnect: "Kết nối lại",
+    notConnected: "Chưa kết nối",
+    connected: "Đã kết nối",
+    seen: "Thấy tờ mã",
+    notSeen: "Không thấy tờ mã",
+    perSecond: "/s",
+    zero: "Đặt điểm 0",
+    stop: "Ngắt kết nối",
+    hold: "Giữ để di chuyển",
+    holdOff: "Robot không đi theo",
+    holdOn: "Robot đi theo khi đang giữ",
+    holding: "Đang di chuyển…",
+    holdingMore: "Thả tay để dừng",
+    noRobot: "Không có robot",
+    off: "Đã tắt ở máy tính",
+    armed: "Sẵn sàng: giữ nút",
+    moving: "Robot đang di chuyển",
+    teach: "Đang hiệu chuẩn camera: {n} / {need}",
+    teachHow: "Di chuyển chậm quanh tờ mã: từ mọi phía, nghiêng, gần và xa.",
+  },
+};
+const t = (k, v = {}) => (WORDS[lang][k] || k).replace(/\{(\w+)\}/g, (_, n) => v[n] ?? "");
+
+// ── state ──
+const video = $("video");
+let stream = null;
+let link = null; // { pc, dc, id, waiting, last }
+let says = null; // the app's last {type:"state"}
+let hold = false;
+let found = null;
+const acks = [];
+const CHUNK = 16 * 1024;
+const canvas = document.createElement("canvas");
+const ctx = canvas.getContext("2d");
+let wake = null;
+
+function phoneId() {
+  let id = localStorage.getItem("deltax.phone.id");
+  if (!id) {
+    const b = new Uint8Array(8);
+    crypto.getRandomValues(b);
+    id = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem("deltax.phone.id", id);
+  }
+  return id;
+}
+function phoneName() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+  const m = ua.match(/Android [\d.]+; ([^;)]+?)(?: Build|\))/);
+  if (m && m[1] && m[1] !== "K") return m[1].trim();
+  return /Android/.test(ua) ? "Android" : "Phone";
+}
+
+// ── words ──
+function words() {
+  document.documentElement.lang = lang;
+  $("lang").textContent = lang === "vi" ? "EN" : "VI";
+  for (const k of ["title", "intro", "s1", "s2", "s3", "foot", "teachHow"]) $("t-" + k).textContent = t(k);
+  $("camBtn").textContent = t("cam");
+  $("connBtn").textContent = t("conn");
+  $("reconnect").textContent = t("reconnect");
+  $("zero").textContent = t("zero");
+  $("stop").textContent = t("stop");
+  show();
+}
+$("lang").onclick = () => { lang = lang === "vi" ? "en" : "vi"; localStorage.setItem("deltax.phone.lang", lang); words(); };
+
+function error(where, text) {
+  const el = $(where);
+  el.textContent = text || "";
+  el.classList.toggle("hidden", !text);
+}
+
+// ── the camera ──
+async function openCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+    });
+  } catch (err) {
+    error("startErr", err && err.name === "NotAllowedError" ? t("camDenied") : t("camFailed") + (err && err.message));
+    return false;
+  }
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  return true;
+}
+
+$("camBtn").onclick = async () => {
+  error("startErr", "");
+  if (!app || !code) { error("startErr", t("noApp")); return; }
+  if (typeof RTCPeerConnection === "undefined") { error("startErr", t("noRtc")); return; }
+  $("camBtn").disabled = true;
+  if (await openCamera()) {
+    $("camBtn").classList.add("hidden");
+    $("connBtn").classList.remove("hidden");
+  }
+  $("camBtn").disabled = false;
+};
+
+// The connecting window must open inside the tap, so it opens first and the offer follows.
+$("connBtn").onclick = () => connect("startErr");
+$("reconnect").onclick = () => connect("liveErr");
+
+function gathered(pc, ms) {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((done) => {
+    const timer = setTimeout(done, ms);
+    pc.addEventListener("icegatheringstatechange", () => {
+      if (pc.iceGatheringState === "complete") { clearTimeout(timer); done(); }
+    });
+  });
+}
+
+function connect(errWhere) {
+  error(errWhere, "");
+  hangUp();
+  const appOrigin = new URL(app).origin;
+  const win = window.open(`${app}/phone?code=${encodeURIComponent(code)}&from=${encodeURIComponent(location.origin)}`, "deltax-phone");
+  if (!win) { error(errWhere, t("blocked")); return; }
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  const dc = pc.createDataChannel("deltax-phone", { ordered: true });
+  dc.binaryType = "arraybuffer";
+  const me = { pc, dc, id: 0, waiting: null, last: -1e9, sentAt: new Map(), lag: null };
+  link = me;
+  says = null;
+  show();
+  let offer = null;
+  let ready = false;
+  const post = () => { if (ready && offer) win.postMessage({ type: "dx-phone-offer", sdp: offer }, appOrigin); };
+  const listen = async (e) => {
+    if (e.origin !== appOrigin || !e.data || typeof e.data !== "object" || link !== me) return;
+    if (e.data.type === "dx-phone-ready") { ready = true; post(); }
+    else if (e.data.type === "dx-phone-answer") {
+      window.removeEventListener("message", listen);
+      try { await pc.setRemoteDescription({ type: "answer", sdp: e.data.sdp }); }
+      catch (err) { lost(t("failed") + err.message); }
+    } else if (e.data.type === "dx-phone-failed") {
+      window.removeEventListener("message", listen);
+      lost(t("failed") + e.data.error);
+    }
+  };
+  window.addEventListener("message", listen);
+  (async () => {
+    await pc.setLocalDescription(await pc.createOffer());
+    await gathered(pc, 3000);
+    offer = pc.localDescription.sdp;
+    post();
+  })().catch((err) => lost(t("failed") + err.message));
+  dc.onopen = () => {
+    if (link !== me) return;
+    dc.send(JSON.stringify({ type: "hello", phone: phoneId(), name: phoneName() }));
+    buttons();
+    keepAwake();
+    video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
+    show();
+  };
+  dc.onclose = () => { if (link === me) lost(t("lost")); };
+  pc.onconnectionstatechange = () => { if (link === me && pc.connectionState === "failed") lost(t("lost")); };
+  dc.onmessage = (e) => {
+    if (typeof e.data !== "string" || link !== me) return;
+    let m;
+    try { m = JSON.parse(e.data); } catch { return; }
+    if (m.type === "ack") {
+      const sent = me.sentAt.get(m.id);
+      if (sent !== undefined) { me.lag = performance.now() - sent; me.sentAt.delete(m.id); }
+      if (me.waiting === m.id) me.waiting = null;
+      found = !!m.found;
+      acks.push(performance.now());
+      show();
+    } else if (m.type === "state") {
+      says = m;
+      show();
+    }
+  };
+}
+
+function hangUp() {
+  const old = link;
+  link = null;
+  if (old) { try { old.dc.close(); old.pc.close(); } catch {} }
+}
+
+function lost(why) {
+  hangUp();
+  setHold(false);
+  error("liveErr", why);
+  show();
+}
+
+$("stop").onclick = () => { hangUp(); setHold(false); error("liveErr", ""); show(); };
+$("zero").onclick = () => { if (link && link.dc.readyState === "open") link.dc.send(JSON.stringify({ type: "zero" })); };
+
+// ── pictures: one at a time, the next when the app has used the last (or after 500 ms) ──
+function loop(now, meta) {
+  const me = link;
+  if (!me || me.dc.readyState !== "open") return;
+  const when = meta && meta.captureTime ? meta.captureTime : performance.now();
+  const stale = me.waiting !== null && when - me.last > 500;
+  if ((me.waiting === null || stale) && when - me.last >= 50 && me.dc.bufferedAmount < 512 * 1024 && video.videoWidth) {
+    me.last = when;
+    const id = ++me.id;
+    me.waiting = id;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0);
+    canvas.toBlob(async (blob) => {
+      if (!blob || link !== me || me.dc.readyState !== "open") return;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      me.sentAt.set(id, performance.now());
+      if (me.sentAt.size > 50) me.sentAt.delete(me.sentAt.keys().next().value);
+      me.dc.send(JSON.stringify({ type: "frame", id, n: bytes.length, hold, trigger: false }));
+      for (let i = 0; i < bytes.length; i += CHUNK) me.dc.send(bytes.subarray(i, i + CHUNK));
+    }, "image/jpeg", 0.8);
+  }
+  video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
+}
+
+// ── the hold button: the robot follows only while it is pressed ──
+const holdBtn = $("hold");
+function buttons() {
+  if (link && link.dc.readyState === "open") link.dc.send(JSON.stringify({ type: "buttons", hold, trigger: false }));
+}
+function setHold(v) {
+  if (hold === v) return;
+  hold = v;
+  if (v && navigator.vibrate) navigator.vibrate(12);
+  buttons();
+  show();
+}
+holdBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); holdBtn.setPointerCapture(e.pointerId); setHold(true); });
+for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) holdBtn.addEventListener(ev, () => setHold(false));
+holdBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+window.addEventListener("blur", () => setHold(false));
+window.addEventListener("pagehide", () => setHold(false));
+
+// A phone may stop the camera while another window is in front: open it again on return.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible") { setHold(false); return; }
+  const track = stream && stream.getVideoTracks()[0];
+  if (track && track.readyState === "ended" && (await openCamera()) && link && link.dc.readyState === "open")
+    video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
+  keepAwake();
+});
+
+async function keepAwake() {
+  try { if (navigator.wakeLock && !wake && document.visibilityState === "visible") { wake = await navigator.wakeLock.request("screen"); wake.addEventListener("release", () => { wake = null; }); } } catch {}
+}
+
+// ── what the screen shows ──
+function show() {
+  const open = !!(link && link.dc.readyState === "open");
+  const connecting = !!(link && !open);
+  const live = !!stream && (open || connecting || !$("liveErr").classList.contains("hidden"));
+  $("start").classList.toggle("hidden", live);
+  $("live").classList.toggle("hidden", !live);
+  const chip = $("chip");
+  chip.className = "chip " + (open ? "ok" : connecting ? "accent" : "");
+  chip.textContent = open ? t("connected") : connecting ? t("connecting") : t("notConnected");
+  $("reconnect").classList.toggle("hidden", open || connecting);
+
+  const now = performance.now();
+  while (acks.length && now - acks[0] > 2000) acks.shift();
+  $("rate").textContent = open ? `${(acks.length / 2).toFixed(0)}${t("perSecond")}${link.lag != null ? ` · ${link.lag.toFixed(0)} ms` : ""}` : "";
+  const view = $("view");
+  view.classList.toggle("seen", open && found === true);
+  view.classList.toggle("lost", open && found === false);
+  const seen = $("seen");
+  seen.classList.toggle("hidden", !open || found === null);
+  seen.className = "chip tag " + (found ? "ok" : "warn") + (!open || found === null ? " hidden" : "");
+  seen.textContent = found ? t("seen") : t("notSeen");
+
+  const d = says && says.delta;
+  ["dx", "dy", "dz"].forEach((id, i) => { $(id).textContent = d ? (Math.abs(d[i]) < 0.05 ? 0 : d[i]).toFixed(1) : "—"; });
+
+  const st = $("state");
+  const armed = !!(says && says.armed);
+  const moving = !!(says && says.moving);
+  st.className = "state" + (moving ? " moving" : armed ? " armed" : "");
+  $("stateText").textContent = !says ? "—" : moving ? t("moving") : armed ? t("armed") : says.reason || t("off");
+  $("stateMore").textContent = says && says.robot ? says.robot : says ? t("noRobot") : "";
+
+  const teach = says && says.teach;
+  $("teach").classList.toggle("hidden", !teach);
+  if (teach) {
+    $("teachText").textContent = t("teach", { n: teach.count, need: teach.need });
+    $("teachBar").style.width = `${Math.min(100, (teach.count / teach.need) * 100)}%`;
+  }
+
+  holdBtn.classList.toggle("down", hold);
+  holdBtn.classList.toggle("armed", armed && !hold);
+  holdBtn.disabled = !open;
+  $("holdText").textContent = hold ? t("holding") : t("hold");
+  $("holdMore").textContent = hold ? t("holdingMore") : armed ? t("holdOn") : t("holdOff");
+  $("zero").disabled = !open;
+}
+setInterval(show, 500);
+
+if (!app || !code) error("startErr", t("noApp"));
+words();
+</script>
+</body>
+</html>
