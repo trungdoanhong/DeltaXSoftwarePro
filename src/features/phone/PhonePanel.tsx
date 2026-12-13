@@ -25,7 +25,7 @@ import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
-import { length, sub, TEACH_NEED, turnFrom, BOX_MM, type SheetTurn } from "./motion";
+import { length, sub, TEACH_NEED, turnFrom, BOX_MM, TURN_MAX_DEG, type SheetTurn } from "./motion";
 import { onTaught, phoneLink, usePhone } from "./phoneLink";
 import { usePhoneDrive } from "./usePhoneDrive";
 import "./phone.css";
@@ -316,6 +316,9 @@ function DriveCard() {
   const [scale, setScale] = useState<"1" | "0.5" | "0.25">("0.5");
   const [turn, setTurn] = useState<SheetTurn>(0);
   const [feed, setFeed] = useState<number | null>(50);
+  // The tool's direction can follow too on a robot that reports one (an arm).
+  const [follows, setFollows] = useState<"move" | "turn">("move");
+  const turns = robot?.position?.w != null && robot.position.u != null && robot.position.v != null;
   const hold = usePhone((s) => s.hold);
   const tracking = usePhone((s) => s.tracking);
   const teach = usePhone((s) => s.teach);
@@ -330,6 +333,7 @@ function DriveCard() {
     scale: Number(scale),
     turn,
     feed: feed ?? 50,
+    turnTool: turns && follows === "turn",
   });
 
   // Esc is STOP everywhere (the app stops every device); here it also turns the switch off.
@@ -375,7 +379,9 @@ function DriveCard() {
         : drive.moving
         ? drive.atEdge
           ? t("phone.drive.atEdge", { mm: BOX_MM })
-          : t("phone.drive.moving")
+          : drive.atTurnEdge
+            ? t("phone.drive.atTurnEdge", { deg: TURN_MAX_DEG })
+            : t("phone.drive.moving")
         : !tracking
           ? t("phone.drive.noSheet")
           : hold
@@ -418,6 +424,22 @@ function DriveCard() {
           <NumberField value={feed} onChange={setFeed} min={1} max={300} unit="mm/s" width="96px" label={t("phone.drive.speed")} />
         </div>
       </div>
+      {turns && (
+        <div className="field">
+          <span className="label" title={t("phone.drive.followHint", { deg: TURN_MAX_DEG })}>
+            {t("phone.drive.follow")}
+          </span>
+          <Segmented
+            label={t("phone.drive.follow")}
+            value={follows}
+            onChange={setFollows}
+            options={[
+              { value: "move", label: t("phone.drive.followMove") },
+              { value: "turn", label: t("phone.drive.followTurn") },
+            ]}
+          />
+        </div>
+      )}
       <div className="field">
         <span className="label" title={t("phone.drive.turnHint")}>
           {t("phone.drive.turn")}

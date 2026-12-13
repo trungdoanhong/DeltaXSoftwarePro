@@ -1119,6 +1119,7 @@ async fn the_tip_follows_a_moving_target_and_keeps_the_tools_direction() {
                     x,
                     y: 600.0,
                     z: 300.0,
+                    turn: None,
                 },
             )
             .expect("target taken");
@@ -1140,5 +1141,93 @@ async fn the_tip_follows_a_moving_target_and_keeps_the_tools_direction() {
             "{start:?} → {end:?}"
         );
     }
+    engine.shutdown().await;
+}
+
+/// Stage 39: the tool turns with the target too. From tool-down (W 180, where the arm reports
+/// W ±180), the target turns W past half a turn and V a third of the way to a right angle
+/// while the tip moves: the tool turns the short way and ends on both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_tool_turns_with_a_follow_target_the_short_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (_sim, id) = elbot(&engine, 1.0).await;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    engine
+        .send_command_wait(&id, "G01 X0 Y600 Z300 W180 U0 V0 F200", manual(), None)
+        .await
+        .expect("move");
+    eventually("the start read", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.z - 300.0).abs() < 0.01).then_some(p)
+    })
+    .await;
+    let lease = engine
+        .follow_start(
+            FollowRequest {
+                device: id.clone(),
+                feed: Some(100.0),
+            },
+            manual(),
+        )
+        .await
+        .expect("follow starts");
+    // 40 mm along X, W 180 → 190 and V 0 → 30 in about 1.5 s, then held for a second.
+    for tick in 0..125 {
+        let k = (f64::from(tick) / 75.0).min(1.0);
+        let w = 180.0 + 10.0 * k;
+        engine
+            .follow_target(
+                lease.id,
+                FollowTarget {
+                    x: 40.0 * k,
+                    y: 600.0,
+                    z: 300.0,
+                    // As a caller would send it: within ±180.
+                    turn: Some([if w > 180.0 { w - 360.0 } else { w }, 0.0, 30.0 * k]),
+                },
+            )
+            .expect("target taken");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    engine.follow_stop(lease.id).await.unwrap();
+    let end = eventually("the tool on the target", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.x - 40.0).abs() < 0.5 && (p.v? - 30.0).abs() < 0.5).then_some(p)
+    })
+    .await;
+    // W 190 is reported as −170.
+    let w = end.w.unwrap();
+    assert!((w.rem_euclid(360.0) - 190.0).abs() < 0.5, "{end:?}");
+    assert!(end.u.unwrap().abs() < 0.5, "{end:?}");
+    let log = engine.log_query(LogQuery {
+        device: Some(id.clone()),
+        limit: 5000,
+        ..LogQuery::default()
+    });
+    let text: Vec<_> = log.lines.iter().map(|e| e.text.as_str()).collect();
+    assert!(
+        text.iter().any(|t| t.contains("the tool turns up to")),
+        "{text:?}"
+    );
+    // Never the long way round: every W sent is near 180, none near −180 + a turn.
+    for line in text
+        .iter()
+        .filter(|t| t.starts_with("G01") && t.contains(" W"))
+    {
+        let w: f64 = line
+            .split(' ')
+            .find_map(|word| word.strip_prefix('W'))
+            .and_then(|v| v.parse().ok())
+            .unwrap();
+        assert!((170.0..=200.0).contains(&w), "{line}");
+    }
+    assert!(
+        !text.iter().any(|t| t.contains("did not complete")),
+        "{text:?}"
+    );
     engine.shutdown().await;
 }

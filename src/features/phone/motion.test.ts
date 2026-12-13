@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { phoneTarget, teachesMore, turnFrom, turnSheet, type M3 } from "./motion";
+import { phoneTarget, phoneToolTurn, teachesMore, turnFrom, turnMatrix, turnSheet, type M3 } from "./motion";
 
 const I: M3 = [
   [1, 0, 0],
@@ -58,5 +58,27 @@ describe("phone motion", () => {
       [0, -Math.sin(0.3), Math.cos(0.3)],
     ];
     expect(teachesMore(kept, { position: [0, 0, 300], rotation: tilted })).toBe(true);
+  });
+
+  it("turns the tool as the phone turns, about the robot's axes, within the limit", () => {
+    const near = (a: number[], b: number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));
+    // Tool down; the phone turns 20° about Z: the tool too, whichever way the sheet lies.
+    near(phoneToolTurn([180, 0, 0], I, aboutZ(20), 0).turn, [180, 0, 20]);
+    near(phoneToolTurn([180, 0, 0], I, aboutZ(20), 90).turn, [180, 0, 20]);
+    // Turned 80°: held at 60.
+    const held = phoneToolTurn([180, 0, 0], I, aboutZ(80), 0);
+    expect(held.held).toBe(true);
+    near(held.turn, [180, 0, 60]);
+    // Nothing turned: the direction it had.
+    near(phoneToolTurn([170, 10, -30], I, I, 270).turn, [170, 10, -30]);
+    // A turn about the sheet's X is a turn about the robot's Y when the sheet lies at 90°.
+    const a = (10 * Math.PI) / 180;
+    const aboutX: M3 = [
+      [1, 0, 0],
+      [0, Math.cos(a), Math.sin(a)],
+      [0, -Math.sin(a), Math.cos(a)],
+    ];
+    const t = phoneToolTurn([0, 0, 0], I, aboutX, 90).turn;
+    near(turnMatrix(t)[0], turnMatrix([0, 10, 0])[0]);
   });
 });

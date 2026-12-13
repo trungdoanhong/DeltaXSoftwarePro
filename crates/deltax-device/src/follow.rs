@@ -13,11 +13,18 @@
 //! would turn into jerks (see [`Protocol::encode_follow_segment`]). The speed toward the
 //! target is never more than the robot can still brake from before reaching it, so it
 //! stops on the target without overshooting.
+//!
+//! On a robot that turns its tool (a six-axis arm) a target may also give the tool's
+//! direction. The turn is planned the same way, in degrees, about the tool's own axes: from
+//! the direction it has to the one asked, at most [`FOLLOW_TURN_TOP`] and changing its speed
+//! by at most [`FOLLOW_TURN_ACCEL`]. A segment carries both; its speeds are the larger of
+//! the move's (mm/s) and the turn's (degrees/s), as the arm counts a turn's degrees as mm.
 
 use crate::broker::{Dev, Ticket, Work};
 use crate::shared::Shared;
 use crate::tuning::{
-    FOLLOW_ACCEL, FOLLOW_SEGMENT_SECONDS, JOG_FALLBACK_FEED, JOG_HEARTBEAT_MS, JOG_MAX_MS,
+    FOLLOW_ACCEL, FOLLOW_SEGMENT_SECONDS, FOLLOW_TURN_ACCEL, FOLLOW_TURN_MIN, FOLLOW_TURN_TOP,
+    JOG_FALLBACK_FEED, JOG_HEARTBEAT_MS, JOG_MAX_MS,
 };
 use deltax_contract::{
     CommandClass, CommandOrigin, CommandState, ConnectionState, DeviceState, Error, ErrorCode,
@@ -43,6 +50,80 @@ fn scale(a: V3, k: f64) -> V3 {
 }
 fn norm(a: V3) -> f64 {
     (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+/// A rotation: its rows, in the robot's base frame.
+type Rot = [[f64; 3]; 3];
+
+fn mul(a: &Rot, b: &Rot) -> Rot {
+    let mut out = [[0.0; 3]; 3];
+    for (i, row) in out.iter_mut().enumerate() {
+        for (j, cell) in row.iter_mut().enumerate() {
+            *cell = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    out
+}
+
+fn transpose(a: &Rot) -> Rot {
+    [0, 1, 2].map(|i| [a[0][i], a[1][i], a[2][i]])
+}
+
+/// `R = Rz(V) · Ry(U) · Rx(W)` of `[W, U, V]` in degrees (the arm's convention).
+fn rot_of(turn: V3) -> Rot {
+    let (sw, cw) = turn[0].to_radians().sin_cos();
+    let (su, cu) = turn[1].to_radians().sin_cos();
+    let (sv, cv) = turn[2].to_radians().sin_cos();
+    [
+        [cv * cu, cv * su * sw - sv * cw, cv * su * cw + sv * sw],
+        [sv * cu, sv * su * sw + cv * cw, sv * su * cw - cv * sw],
+        [-su, cu * sw, cu * cw],
+    ]
+}
+
+/// `[W, U, V]` in degrees of a rotation, `U` within ±90, `W` and `V` the nearest to `near`
+/// (a turn past half a turn goes on, 181 rather than −179: never the long way round).
+fn turn_of(r: &Rot, near: V3) -> V3 {
+    let u = (-r[2][0]).atan2(r[2][1].hypot(r[2][2])).to_degrees();
+    let w = r[2][1].atan2(r[2][2]).to_degrees();
+    let v = r[1][0].atan2(r[0][0]).to_degrees();
+    let unwrap = |a: f64, near: f64| a + 360.0 * ((near - a) / 360.0).round();
+    [unwrap(w, near[0]), u, unwrap(v, near[2])]
+}
+
+/// The rotation of a rotation vector (degrees; its length is the angle).
+fn exp(k: V3) -> Rot {
+    let angle = norm(k).to_radians();
+    if angle < 1e-12 {
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    }
+    let [x, y, z] = scale(k, 1.0 / norm(k));
+    let (s, c) = angle.sin_cos();
+    let t = 1.0 - c;
+    [
+        [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+        [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+        [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+    ]
+}
+
+/// The rotation vector (degrees) of a rotation.
+fn log(r: &Rot) -> V3 {
+    let cos = ((r[0][0] + r[1][1] + r[2][2] - 1.0) / 2.0).clamp(-1.0, 1.0);
+    let angle = cos.acos();
+    if angle < 1e-9 {
+        return [0.0; 3];
+    }
+    let axis = if std::f64::consts::PI - angle < 1e-6 {
+        // Half a turn: the column of `R + I` with the largest length.
+        let k = (0..3)
+            .max_by(|&a, &b| r[a][a].total_cmp(&r[b][b]))
+            .unwrap_or(0);
+        [0, 1, 2].map(|i| r[i][k] + if i == k { 1.0 } else { 0.0 })
+    } else {
+        [r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1]]
+    };
+    scale(axis, angle.to_degrees() / norm(axis))
 }
 
 /// How the path is planned.
@@ -152,6 +233,8 @@ pub(crate) struct Follow {
     pub(crate) device: String,
     last_pulse: Mutex<Instant>,
     target: Mutex<V3>,
+    /// The tool's direction asked for; `None` on a robot that does not turn its tool.
+    turn: Mutex<Option<Rot>>,
     /// A new target came.
     moved: Notify,
     /// Let go: slow down and stop.
@@ -199,7 +282,10 @@ async fn segment_done(tickets: &mut Vec<Ticket>) -> bool {
 }
 
 fn finite(t: &FollowTarget) -> bool {
-    t.x.is_finite() && t.y.is_finite() && t.z.is_finite()
+    t.x.is_finite()
+        && t.y.is_finite()
+        && t.z.is_finite()
+        && t.turn.is_none_or(|w| w.iter().all(|v| v.is_finite()))
 }
 
 impl Shared {
@@ -235,8 +321,18 @@ impl Shared {
                 ),
             ));
         };
+        let turn_at = match (at.w, at.u, at.v) {
+            (Some(w), Some(u), Some(v)) => Some([w, u, v]),
+            _ => None,
+        };
         let at = [at.x, at.y, at.z];
         let planner = self.follow_planner(&dev, &request);
+        let turner = Planner {
+            dt: planner.dt,
+            top: FOLLOW_TURN_TOP.min(planner.top),
+            accel: FOLLOW_TURN_ACCEL,
+            min_step: FOLLOW_TURN_MIN,
+        };
 
         let mut cell_changes = self.cell_epoch.subscribe();
         cell_changes.borrow_and_update();
@@ -271,6 +367,7 @@ impl Shared {
                 device: request.device.clone(),
                 last_pulse: Mutex::new(Instant::now()),
                 target: Mutex::new(at),
+                turn: Mutex::new(turn_at.map(rot_of)),
                 moved: Notify::new(),
                 released: AtomicBool::new(false),
                 ended: AtomicBool::new(false),
@@ -289,10 +386,16 @@ impl Shared {
         self.log(
             Some(&request.device),
             LogDir::Info,
-            &format!(
-                "follow started: up to {} mm/s, {} mm/s²",
-                planner.top, planner.accel
-            ),
+            &match turn_at {
+                Some(_) => format!(
+                    "follow started: up to {} mm/s, {} mm/s²; the tool turns up to {} °/s",
+                    planner.top, planner.accel, turner.top
+                ),
+                None => format!(
+                    "follow started: up to {} mm/s, {} mm/s²",
+                    planner.top, planner.accel
+                ),
+            },
             Some(&origin),
             None,
         );
@@ -301,8 +404,9 @@ impl Shared {
             dev,
             follow,
             planner,
+            turner,
             origin,
-            at,
+            (at, turn_at),
             cell_changes,
             start,
             turn,
@@ -360,6 +464,16 @@ impl Shared {
             follow.end();
             return Err(Error::not_found(format!("follow lease {lease}")));
         }
+        if let Some(turn) = target.turn {
+            let mut asked = follow.turn.lock();
+            if asked.is_none() {
+                return Err(Error::invalid(format!(
+                    "{} does not turn its tool: follow a position only",
+                    follow.device
+                )));
+            }
+            *asked = Some(rot_of(turn));
+        }
         let clamped = self.follow_clamped(&follow.device, target);
         *follow.last_pulse.lock() = now;
         *follow.target.lock() = [clamped.x, clamped.y, clamped.z];
@@ -402,14 +516,18 @@ async fn run_follow(
     dev: Arc<Dev>,
     follow: Arc<Follow>,
     planner: Planner,
+    turner: Planner,
     origin: CommandOrigin,
-    mut at: V3,
+    (mut at, mut sent_turn): (V3, Option<V3>),
     mut cell_changes: watch::Receiver<u64>,
     start: DeviceState,
     _turn: tokio::sync::OwnedMutexGuard<()>,
 ) {
     let max_at = Instant::now() + Duration::from_millis(JOG_MAX_MS);
     let mut v: V3 = [0.0; 3];
+    // The tool's direction and its turning speed (degrees/s about the tool's own axes).
+    let mut turn_at: Option<Rot> = sent_turn.map(rot_of);
+    let mut w: V3 = [0.0; 3];
     let mut tickets: Vec<Ticket> = Vec::new();
     let mut group = 0;
     let mut segments = 0u64;
@@ -436,30 +554,54 @@ async fn run_follow(
             break "stopped".to_string();
         }
         let released = follow.released.load(Ordering::SeqCst);
-        // Let go: brake along the way the robot is going, to where it can stop.
-        let target = if released {
-            let speed = norm(v);
-            if speed < 1e-9 {
+        // Let go: brake along the way the robot is going (and turning), to where it can stop.
+        let (target, turn_error) = if released {
+            let (speed, turning) = (norm(v), norm(w));
+            if speed < 1e-9 && turning < 1e-9 {
                 break "released".to_string();
             }
-            add(at, scale(v, speed / (2.0 * planner.accel)))
+            (
+                add(at, scale(v, speed / (2.0 * planner.accel))),
+                scale(w, turning / (2.0 * turner.accel)),
+            )
         } else {
-            *follow.target.lock()
+            let error = match (turn_at, *follow.turn.lock()) {
+                (Some(now), Some(asked)) => log(&mul(&transpose(&now), &asked)),
+                _ => [0.0; 3],
+            };
+            (*follow.target.lock(), error)
         };
-        let Some(next) = planner.next(at, v, target) else {
+        let next = planner.next(at, v, target);
+        let turned = turn_at.and_then(|_| turner.next([0.0; 3], w, turn_error));
+        if next.is_none() {
             v = [0.0; 3];
+        }
+        if turned.is_none() {
+            w = [0.0; 3];
+        }
+        if next.is_none() && turned.is_none() {
             if released {
                 break "released".to_string();
             }
             continue;
+        }
+        let speeds =
+            |step: &Option<Step>| step.map_or((0.0, 0.0), |s| (s.start_speed, s.end_speed));
+        let (move_speeds, turn_speeds) = (speeds(&next), speeds(&turned));
+        let to = next.map_or(at, |s| s.to);
+        let new_turn = match (turn_at, turned) {
+            (Some(now), Some(step)) => Some(mul(&now, &exp(step.to))),
+            _ => None,
         };
+        let turn_words = new_turn.map(|r| turn_of(&r, sent_turn.unwrap_or([0.0; 3])));
         let segment = FollowSegment {
-            x: next.to[0],
-            y: next.to[1],
-            z: next.to[2],
-            start_speed: next.start_speed,
-            end_speed: next.end_speed,
-            top_speed: planner.top,
+            x: to[0],
+            y: to[1],
+            z: to[2],
+            start_speed: move_speeds.0.max(turn_speeds.0),
+            end_speed: move_speeds.1.max(turn_speeds.1),
+            top_speed: planner.top.max(turner.top),
+            turn: turn_words,
         };
         group = shared.new_group();
         match shared.enqueue(
@@ -471,8 +613,15 @@ async fn run_follow(
         ) {
             Ok((_, queued)) if !queued.is_empty() => {
                 tickets = queued;
-                at = next.to;
-                v = next.velocity;
+                at = to;
+                if let Some(step) = next {
+                    v = step.velocity;
+                }
+                if let (Some(r), Some(step)) = (new_turn, turned) {
+                    turn_at = Some(r);
+                    w = step.velocity;
+                    sent_turn = turn_words;
+                }
                 segments += 1;
             }
             Ok(_) => break "the device has no follow move".to_string(),
@@ -548,6 +697,22 @@ mod tests {
         }
         // Cruises at the top speed in the middle.
         assert!(steps.iter().any(|s| (s.end_speed - 100.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn a_turn_goes_through_its_rotation_vector_and_never_the_long_way() {
+        let a = rot_of([180.0, 0.0, 0.0]);
+        let b = rot_of([-170.0, 5.0, 30.0]);
+        let k = log(&mul(&transpose(&a), &b));
+        // About 31.6° in all, not a turn of 350.
+        assert!(norm(k) < 35.0, "{k:?}");
+        let back = mul(&a, &exp(k));
+        let turn = turn_of(&back, [180.0, 0.0, 0.0]);
+        assert!((turn[0] - 190.0).abs() < 1e-6, "{turn:?}");
+        assert!((turn[1] - 5.0).abs() < 1e-6 && (turn[2] - 30.0).abs() < 1e-6);
+        // Near −180 it stays there.
+        let turn = turn_of(&rot_of([-179.0, 0.0, 0.0]), [-178.0, 0.0, 0.0]);
+        assert!((turn[0] + 179.0).abs() < 1e-6, "{turn:?}");
     }
 
     #[test]

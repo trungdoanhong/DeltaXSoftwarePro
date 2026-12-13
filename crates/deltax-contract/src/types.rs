@@ -1650,6 +1650,10 @@ pub struct FollowTarget {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    /// The tool's direction to turn to, `[W, U, V]` in degrees, on a robot that turns its
+    /// tool (a six-axis arm). `None`: the direction is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<[f64; 3]>,
 }
 
 /// One segment of a follow: a straight move to `x y z` whose speed goes from `start_speed`
@@ -1663,6 +1667,10 @@ pub struct FollowSegment {
     pub start_speed: f64,
     pub end_speed: f64,
     pub top_speed: f64,
+    /// The tool's direction at the end, `[W, U, V]` in degrees; `None` keeps it. A turn is
+    /// counted in degrees as a move is in mm (the speeds above cover both).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<[f64; 3]>,
 }
 
 // ───────────────────────────── Cell (safety supervisor) ─────────────────────────────

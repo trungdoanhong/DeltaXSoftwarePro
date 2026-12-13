@@ -715,6 +715,8 @@ export interface FollowTarget {
   x: number;
   y: number;
   z: number;
+  /** The tool's direction to turn to, [W, U, V] in degrees, on a six-axis arm; absent: kept. */
+  turn?: [number, number, number];
 }
 
 // ───────────── a phone tracked in space (stage 39) ─────────────

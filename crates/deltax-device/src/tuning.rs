@@ -73,3 +73,10 @@ pub(crate) const FOLLOW_SEGMENT_SECONDS: f64 = 0.1;
 /// Follow acceleration (mm/s²): the speed changes by at most 40 mm/s from one segment to
 /// the next, about the start speed a Delta X 2 uses for every move anyway.
 pub(crate) const FOLLOW_ACCEL: f64 = 400.0;
+/// A follow that turns the tool (a six-axis arm): at most this fast (degrees/s), and the turn
+/// speed changes by at most this much per second (degrees/s²). Slower than a move: a turn
+/// swings the tool's far end round.
+pub(crate) const FOLLOW_TURN_TOP: f64 = 45.0;
+pub(crate) const FOLLOW_TURN_ACCEL: f64 = 180.0;
+/// A turn smaller than this (degrees) is not made: the phone's own wobble.
+pub(crate) const FOLLOW_TURN_MIN: f64 = 0.2;

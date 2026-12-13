@@ -2591,9 +2591,16 @@ impl Protocol for Robot {
             start_speed,
             end_speed,
             top_speed,
+            turn,
         } = *segment;
+        if turn.is_some() {
+            for axis in [Axis::W, Axis::U, Axis::V] {
+                self.need_axis(axis)?;
+            }
+        }
         if ![x, y, z, start_speed, end_speed, top_speed]
             .iter()
+            .chain(turn.iter().flatten())
             .all(|v| v.is_finite())
             || start_speed < 0.0
             || end_speed < 0.0
@@ -2634,12 +2641,20 @@ impl Protocol for Robot {
             }
         };
         self.check_motion(&motion)?;
-        let coords = format!(
+        let mut coords = format!(
             "X{} Y{} Z{}",
             fmt(round3(x)),
             fmt(round3(y)),
             fmt(round3(z))
         );
+        if let Some([w, u, v]) = turn {
+            coords.push_str(&format!(
+                " W{} U{} V{}",
+                fmt(round3(w)),
+                fmt(round3(u)),
+                fmt(round3(v))
+            ));
+        }
         let lines = self.dialect.move_lines(self, &coords, &motion, robot)?;
         sequence(self, &lines, ctx)
     }

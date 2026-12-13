@@ -94,7 +94,12 @@ fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 fn target(x: f64, y: f64) -> FollowTarget {
-    FollowTarget { x, y, z: Z }
+    FollowTarget {
+        x,
+        y,
+        z: Z,
+        turn: None,
+    }
 }
 
 /// Speeds (mm/s) over successive 50 ms windows of positions sampled every 10 ms.

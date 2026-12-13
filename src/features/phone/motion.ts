@@ -90,6 +90,62 @@ export function turnFrom(zero: M3, now: M3): V3 {
   return [(axis[0] / n) * deg, (axis[1] / n) * deg, (axis[2] / n) * deg];
 }
 
+/** The tool turns at most this far (degrees) from its direction when the hold began. */
+export const TURN_MAX_DEG = 60;
+
+/** The rotation (rows) of a rotation vector in degrees. */
+function rotationOf(k: V3): M3 {
+  const deg = length(k);
+  if (deg < 1e-9) return [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const [x, y, z] = k.map((v) => v / deg);
+  const a = (deg * Math.PI) / 180;
+  const [s, c] = [Math.sin(a), Math.cos(a)];
+  const t = 1 - c;
+  return [
+    [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+    [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+    [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+  ];
+}
+
+/** `R = Rz(V) · Ry(U) · Rx(W)` of `[W, U, V]` in degrees (the arm's convention). */
+export function turnMatrix([w, u, v]: V3): M3 {
+  const r = Math.PI / 180;
+  const [sw, cw, su, cu, sv, cv] = [Math.sin(w * r), Math.cos(w * r), Math.sin(u * r), Math.cos(u * r), Math.sin(v * r), Math.cos(v * r)];
+  return [
+    [cv * cu, cv * su * sw - sv * cw, cv * su * cw + sv * sw],
+    [sv * cu, sv * su * sw + cv * cw, sv * su * cw - cv * sw],
+    [-su, cu * sw, cu * cw],
+  ];
+}
+
+/** `[W, U, V]` in degrees of a rotation, W and V within ±180 (the core takes the short way). */
+export function wuvOf(m: M3): V3 {
+  const d = 180 / Math.PI;
+  return [Math.atan2(m[2][1], m[2][2]) * d, Math.asin(Math.max(-1, Math.min(1, -m[2][0]))) * d, Math.atan2(m[1][0], m[0][0]) * d];
+}
+
+const times = (a: M3, b: M3): M3 => a.map((row) => [0, 1, 2].map((j) => row[0] * b[0][j] + row[1] * b[1][j] + row[2] * b[2][j])) as M3;
+
+/**
+ * Which way the tool points: its direction when the hold began (`toolBase`, W U V), turned
+ * as the phone has turned since then (one degree for one degree, about the robot's axes,
+ * with the sheet's turn), at most `max` degrees. `held` says it was at the limit.
+ */
+export function phoneToolTurn(
+  toolBase: V3,
+  phoneBase: M3,
+  phoneNow: M3,
+  turn: SheetTurn,
+  max = TURN_MAX_DEG,
+): { turn: V3; degrees: number; held: boolean } {
+  let k = turnSheet(turnFrom(phoneBase, phoneNow), turn);
+  const deg = length(k);
+  const held = deg > max;
+  if (held) k = k.map((v) => (v * max) / deg) as V3;
+  return { turn: wuvOf(times(rotationOf(k), turnMatrix(toolBase))), degrees: Math.min(deg, max), held };
+}
+
 /** The angle (degrees) between two view directions. */
 export function viewAngle(a: M3, b: M3): number {
   return (Math.acos(Math.min(1, Math.max(-1, dot(a[2], b[2])))) * 180) / Math.PI;

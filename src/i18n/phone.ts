@@ -76,8 +76,13 @@ export const phone: Dicts = {
     "phone.drive.moving": "Moving with the phone",
     "phone.drive.atEdge": "At the edge: {mm} mm from the start",
     "phone.drive.ended": "The robot stopped: let go of the button, then hold it again",
+    "phone.drive.follow": "Follows",
+    "phone.drive.followMove": "Position",
+    "phone.drive.followTurn": "Position + direction",
+    "phone.drive.followHint": "With direction, the tool also turns as the phone turns, degree for degree, at most {deg}°",
+    "phone.drive.atTurnEdge": "The tool's turn is at its limit: {deg}° from the start",
     "phone.drive.hint":
-      "The tool moves while the button on the phone is held, from where it is, by the phone's move times the scale, at most {mm} mm each way; its direction is kept. It stops when the button is let go, the sheet is lost, the link drops, Esc is pressed or this window loses focus.",
+      "The tool moves while the button on the phone is held, from where it is, by the phone's move times the scale, at most {mm} mm each way; its direction is kept unless it follows the phone's direction too. It stops when the button is let go, the sheet is lost, the link drops, Esc is pressed or this window loses focus.",
   },
   vi: {
     "panel.phone.title": "Điện thoại",
@@ -151,7 +156,12 @@ export const phone: Dicts = {
     "phone.drive.moving": "Đang di chuyển theo điện thoại",
     "phone.drive.atEdge": "Đến giới hạn: {mm} mm từ điểm bắt đầu",
     "phone.drive.ended": "Robot đã dừng: thả nút rồi giữ lại",
+    "phone.drive.follow": "Bám theo",
+    "phone.drive.followMove": "Vị trí",
+    "phone.drive.followTurn": "Vị trí + hướng",
+    "phone.drive.followHint": "Khi bám cả hướng, công cụ xoay theo điện thoại, mỗi độ một độ, tối đa {deg}°",
+    "phone.drive.atTurnEdge": "Hướng công cụ đến giới hạn: {deg}° từ lúc bắt đầu",
     "phone.drive.hint":
-      "Đầu công cụ di chuyển khi giữ nút trên điện thoại, từ vị trí hiện tại, bằng độ dịch chuyển của điện thoại nhân tỉ lệ, tối đa {mm} mm mỗi phía; hướng công cụ giữ nguyên. Robot dừng khi thả nút, mất tờ mã, mất kết nối, bấm Esc hoặc cửa sổ này mất tiêu điểm.",
+      "Đầu công cụ di chuyển khi giữ nút trên điện thoại, từ vị trí hiện tại, bằng độ dịch chuyển của điện thoại nhân tỉ lệ, tối đa {mm} mm mỗi phía; hướng công cụ giữ nguyên, trừ khi chọn bám cả hướng. Robot dừng khi thả nút, mất tờ mã, mất kết nối, bấm Esc hoặc cửa sổ này mất tiêu điểm.",
   },
 };
