@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
-import type { DeviceId, DryRunReport, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
+import type { ApiError, CellState, DeviceId, DryRunReport, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
 import { PLUGIN_SDK } from "../../api/pluginTypes";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
@@ -18,6 +18,7 @@ import type { DryScene } from "../dryview/load";
 import { plannedReport } from "../dryview/model";
 import { dryView } from "../dryview/store";
 import { robot3dUi } from "../robot3d/robot3dStore";
+import { phoneDrive } from "../phone/drive";
 import { phoneCall, watchPhone } from "../phone/forPlugins";
 import { stopEverything } from "../stop/stop";
 import { DX, PAGE_COLORS, answer, parseRequest, type Host, type PluginContext } from "./bridge";
@@ -96,15 +97,26 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
   }, [id, plugin.sha256, plugin.enabled]);
 
   // The phone: told to the page from its first `phone.*` call, until it goes away.
+  const owner = useMemo(() => Symbol(id), [id, plugin.sha256, plugin.enabled]);
+  const loaded = useRef<HTMLIFrameElement | null>(null);
   const phoneWatch = useRef<(() => void) | null>(null);
   useEffect(
     () => () => {
       phoneWatch.current?.();
       phoneWatch.current = null;
     },
-    [id],
+    [owner],
   );
-  const controlAllowed = async () => ((await api.pluginCall(id, "control.state", null)) as { allowed?: boolean }).allowed === true;
+  useEffect(() => {
+    if (!plugin.control) phoneDrive.off(owner);
+  }, [owner, plugin.control]);
+  const controlAllowed = async () => {
+    const { allowed, cell } = (await api.pluginCall(id, "control.state", null)) as { allowed: boolean; cell: CellState };
+    if (cell.mode !== "ready") {
+      throw { code: cell.mode === "autoRunning" ? "cellAuto" : "busy", message: "the cell is not ready for manual motion" } satisfies ApiError;
+    }
+    return allowed === true;
+  };
 
   // The window's side: answer this frame's calls, nobody else's.
   const hostRef = useRef<Host | null>(null);
@@ -127,11 +139,11 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
     },
     phone: (method, params) => {
       phoneWatch.current ??= watchPhone(
-        id,
+        owner,
         (view) => frame.current?.contentWindow?.postMessage({ dx: DX, event: "phone", data: view }, "*"),
         controlAllowed,
       );
-      return phoneCall(method, params, { owner: id, controlAllowed });
+      return phoneCall(method, params, { owner, controlAllowed });
     },
     showPath: (path) => {
       const info = useApp.getState().devices[path.device];
@@ -185,7 +197,12 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       allow=""
-      onLoad={sendContext}
+      onLoad={(event) => {
+        // Reloading a document can keep the iframe and its WindowProxy alive.
+        if (loaded.current === event.currentTarget) phoneDrive.release(owner);
+        loaded.current = event.currentTarget;
+        sendContext();
+      }}
       {...("src" in source ? { src: source.src } : { srcDoc: source.srcdoc })}
     />
   );

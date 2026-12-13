@@ -1,19 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeviceInfo, PhonePose, WorkFrame } from "../../api/types";
 import { useApp } from "../../store/app";
+import { stopEverything } from "../stop/stop";
 import { phoneDrive } from "./drive";
-import { phoneCall, phoneView } from "./forPlugins";
-import { usePhone } from "./phoneLink";
+import { phoneCall, phoneView, watchPhone } from "./forPlugins";
+import { phoneLink, usePhone } from "./phoneLink";
 
-vi.mock("../../api", () => ({ api: {} }));
-vi.mock("../../i18n", () => ({ t: (key: string) => key }));
-vi.mock("../../panels/workspace/useFollow", () => ({
-  Follower: class {
-    start() {}
-    move() {}
-    stop() {}
-  },
+const api = vi.hoisted(() => ({
+  followStart: vi.fn(async () => ({ id: 17 })),
+  followTarget: vi.fn(async () => {}),
+  followStop: vi.fn(async () => {}),
+  stopAll: vi.fn(async () => {}),
+  phoneLinkOpen: async () => ({ code: "test", links: [] }),
+  phoneLinkClose: async () => {},
+  phoneCameras: async () => [],
+  phoneOfferTake: async () => ({ id: 1, sdp: "" }),
+  phoneAnswerPut: async () => {},
 }));
+vi.mock("../../api", () => ({ api }));
+vi.mock("../../i18n", () => ({ t: (key: string) => key }));
+vi.mock("../../store/ui", () => ({ ui: { toast: vi.fn(), toastError: vi.fn() } }));
 
 const sheet: WorkFrame = { name: "Grid", origin: [0, 600, 300], xPoint: [0, 792, 300], planePoint: [0, 600, 492] };
 const robot = (frames: WorkFrame[]) => ({
@@ -25,14 +31,18 @@ const robot = (frames: WorkFrame[]) => ({
 const pose = (x: number) => ({
   found: true, position: [x, 0, 320], rotation: [[1, 0, 0], [0, -1, 0], [0, 0, -1]],
 }) as PhonePose;
-const context = { owner: "paint", controlAllowed: async () => true };
+const context = { owner: Symbol("paint"), controlAllowed: async () => true };
 const view = () => phoneView(context.owner);
 const arm = (params = {}) => phoneCall("phone.drive", { device: "arm", on: true, frame: "Grid", ...params }, context);
 const setup = (params: object) => phoneCall("phone.sheet", { ...params }, context);
 
 describe("the window's sheet drive", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
     vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 16));
+    vi.stubGlobal("cancelAnimationFrame", clearTimeout);
     useApp.setState({ devices: { arm: robot([sheet]) } });
     usePhone.setState({ status: "connected", phone: { id: "test", name: "Test" }, source: "sheet", pose: pose(0), tracking: true });
   });
@@ -40,6 +50,7 @@ describe("the window's sheet drive", () => {
     phoneDrive.release(context.owner);
     usePhone.setState(usePhone.getInitialState());
     useApp.setState(useApp.getInitialState());
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
   it("sends robot coordinates, records local ones and disarms on a corner edit", async () => {
@@ -82,6 +93,124 @@ describe("the window's sheet drive", () => {
     usePhone.setState({ aligned: false });
     expect(view().drive.on).toBe(false);
   });
+  const stops = [
+    { reason: "STOP", stop: () => stopEverything() },
+    { reason: "Escape", stop: () => window.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" })) },
+    { reason: "blur", stop: () => window.dispatchEvent(new Event("blur")) },
+    { reason: "Auto", stop: () => useApp.setState(({ cell }) => ({ cell: { ...cell, mode: "autoRunning" } })) },
+    { reason: "disconnect", stop: () => usePhone.setState({ status: "waiting" }) },
+    { reason: "page close", stop: () => phoneDrive.release(context.owner) },
+    { reason: "stopDrive", stop: () => phoneCall("phone.stopDrive", {}, context) },
+  ];
+
+  it.each(stops)("ends the lease on $reason and cannot resume on its own", async ({ stop }) => {
+    await arm({ feed: 35 });
+    usePhone.setState({ hold: true });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(api.followStart).toHaveBeenCalledWith({ device: "arm", feed: 35 });
+    expect(view().drive.moving).toBe(true);
+    await stop();
+    expect(api.followStop).toHaveBeenCalledWith(17);
+    useApp.setState({ cell: useApp.getInitialState().cell });
+    usePhone.setState({ hold: false, status: "connected" });
+    usePhone.setState({ hold: true, pose: pose(100) });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.followStart).toHaveBeenCalledTimes(1);
+    expect(view().drive).toMatchObject({ on: false, moving: false, sample: null, target: null });
+  });
+
+  it.each([...stops, { reason: "early hold", stop: () => usePhone.setState({ hold: true }) }])(
+    "cancels a pending switch check on $reason",
+    async ({ stop }) => {
+      const request = arm();
+      void stop();
+      await expect(request).rejects.toMatchObject({ code: "cancelled" });
+      expect(view().drive.on).toBe(false);
+      expect(api.followStart).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not send a target when the follow lease arrives after STOP", async () => {
+    await arm();
+    usePhone.setState({ hold: true });
+    await stopEverything();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(api.followStop).toHaveBeenCalledWith(17);
+    expect(api.followTarget).not.toHaveBeenCalled();
+  });
+
+  it("isolates pages even for the same plugin and ignores a previous page's late switch reply", async () => {
+    let reply!: (allowed: boolean) => void;
+    const close = watchPhone(context.owner, () => {}, () => new Promise<boolean>((resolve) => { reply = resolve; }));
+    const other = { ...context, owner: Symbol("paint") };
+    const drive = () => phoneCall("phone.drive", { device: "arm", on: true }, other);
+    try {
+      await arm();
+      await expect(drive()).rejects.toMatchObject({ code: "conflict" });
+      await vi.advanceTimersByTimeAsync(1000);
+      close();
+      await drive();
+      reply(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(phoneView(other.owner).drive).toMatchObject({ mine: true, on: true });
+    } finally {
+      close();
+      phoneDrive.release(other.owner);
+    }
+  });
+
+  it("refuses a disabled switch and disarms if the switch check fails during a hold", async () => {
+    await expect(phoneCall("phone.drive", { device: "arm", on: true }, {
+      ...context, controlAllowed: async () => false,
+    })).rejects.toMatchObject({ code: "controlDisabled" });
+    const close = watchPhone(context.owner, () => {}, async () => { throw new Error("offline"); });
+    try {
+      await arm();
+      usePhone.setState({ hold: true });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(view().drive.on).toBe(false);
+      expect(api.followStop).toHaveBeenCalledWith(17);
+    } finally {
+      close();
+    }
+  });
+
+  it("expires AR tracking 300 ms after the last pose and requires a new arm request", async () => {
+    let peer!: RTCPeerConnection;
+    vi.stubGlobal("RTCPeerConnection", class {
+      constructor() { peer = this as unknown as RTCPeerConnection; }
+      iceGatheringState = "complete";
+      async setRemoteDescription() {}
+      async createAnswer() {}
+      async setLocalDescription() {}
+      close() {}
+    });
+    await phoneLink.open();
+    try {
+      await vi.advanceTimersByTimeAsync(600);
+      const channel = {} as RTCDataChannel;
+      peer.ondatachannel!({ channel } as RTCDataChannelEvent);
+      channel.onopen!(new Event("open"));
+      const send = (hold: boolean) => channel.onmessage!(new MessageEvent("message", {
+        data: JSON.stringify({ type: "pose", ...pose(0), hold }),
+      }));
+      send(false);
+      await arm({ frame: null });
+      await vi.advanceTimersByTimeAsync(33);
+      send(true);
+      await vi.advanceTimersByTimeAsync(299);
+      expect(view().drive.moving).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(view().seen).toBe(false);
+      await expect(arm({ frame: null })).rejects.toMatchObject({ code: "busy" });
+      send(true);
+      expect(view().drive).toMatchObject({ on: false, moving: false, target: null });
+      expect(api.followStop).toHaveBeenCalledWith(17);
+    } finally {
+      phoneLink.close();
+    }
+  });
+
   it("invalidates the old scale and keeps calibration separate from motion", async () => {
     await expect(setup({ squareMm: 201 })).rejects.toMatchObject({ code: "invalidArgument" });
     await setup({ squareMm: 19.8 });

@@ -1,28 +1,26 @@
-// The phone drives a robot (roadmap stage 39): one drive for the whole window, whoever set it
-// up, the Phone panel or a plugin with the `phone` permission (Delta X Paint teaches painting
-// with it). While it is on and the button on the phone is held, the tip goes where it was
-// when the hold began plus the phone's move since then, scaled, turned into the robot's frame
+// The phone drives a robot (roadmap stage 39): one drive for the whole window, owned by
+// one plugin page at a time. While the button is held, the tip goes where it was when the
+// hold began plus the phone's move since then, scaled, turned into the robot's frame
 // and kept within a box, through the core's follow (smooth, speed-capped, stopped by the core
 // when the targets stop coming). On an arm the tool can turn as the phone turns (one degree
 // for one degree, within TURN_MAX_DEG); otherwise its direction is kept.
 //
-// The safety rules live here, once: it lets go when the button is released, the phone is not
-// seen for STALE_MS, the link drops or the window loses focus; it turns off on Esc, when the
-// robot stops being movable, when its owner goes away (`release`) and, for a plugin, when its
-// control switch goes off. It tells the phone what to show. OWNER: ui-phone.
+// Releasing the button ends a hold. A stale pose stream, lost link or focus, STOP, a
+// blocked robot, a closed page or a revoked switch also disarms the drive, including
+// pending requests. It tells the phone what to show. OWNER: ui-phone.
 import { create } from "zustand";
 import { turnOfPose } from "../../api/armPose";
-import type { FollowTarget, WorkFrame } from "../../api/types";
+import type { ApiError, FollowTarget, WorkFrame } from "../../api/types";
 import { t } from "../../i18n";
 import { controlBlock, deviceBlock, motionBlock } from "../../panels/control/guard";
 import { Follower } from "../../panels/workspace/useFollow";
 import { useApp } from "../../store/app";
+import { useStop } from "../stop/stop";
 import { phoneTarget, phoneToolTurn, sub, TEACH_NEED, type M3, type SheetTurn, type V3, type Xyz } from "./motion";
 import { phoneLink, usePhone } from "./phoneLink";
 
-/** Who set the drive up: the Phone panel, or a plugin by its id. */
-export type DriveOwner = string;
-export const PANEL: DriveOwner = "panel";
+/** Each plugin page has its own identity, even after reopening the same plugin. */
+export type DriveOwner = symbol;
 
 export interface DriveSettings {
   owner: DriveOwner;
@@ -73,6 +71,8 @@ export const usePhoneDrive = create<DriveState>(() => ({
 
 const set = (part: Partial<DriveState>) => usePhoneDrive.setState(part);
 
+// A stop must also invalidate a switch check that has not answered yet.
+let pending: DriveSettings | null = null;
 let follower: Follower | null = null;
 let session: { base: Xyz; phoneBase: V3; toolBase: V3 | null; phoneTurnBase: M3 | null } | null = null;
 /** The button is held and a session began: a follow that ends now leaves `ended` until release. */
@@ -84,9 +84,11 @@ function blockOf(s: DriveSettings): string | null {
   const device = app.devices[s.device];
   if (!device || device.config.kind !== "robot") return t("phone.drive.noRobot");
   const robot = device.state.robot ?? null;
-  const block = app.cell
-    ? motionBlock(controlBlock(deviceBlock(device, app.cell), robot?.stopped ?? false), robot?.homed ?? "unknown", app.settings?.safety.requireHome ?? true)
-    : null;
+  const block = motionBlock(
+    controlBlock(deviceBlock(device, app.cell), robot?.stopped ?? false),
+    robot?.homed ?? "unknown",
+    app.settings?.safety.requireHome ?? true,
+  );
   if (block) return t(`control.block.${block}`);
   if (!robot?.position) return t("control.positionUnknown");
   const p = usePhone.getState();
@@ -167,34 +169,22 @@ function followChanged(state: "idle" | "starting" | "on") {
   say();
 }
 
-/** Same robot and speed: the follower is kept. */
-function sameFollow(a: DriveSettings | null, b: DriveSettings | null) {
-  return !!a && !!b && a.device === b.device && a.feed === b.feed;
-}
-
-/** What makes a running hold start again from where the tip is. */
-function sameHold(a: DriveSettings | null, b: DriveSettings | null) {
-  return sameFollow(a, b) && a!.on === b!.on && a!.scale === b!.scale && a!.frame?.name === b!.frame?.name && a!.turn === b!.turn && a!.turnTool === b!.turnTool;
-}
-
 const onKey = (e: KeyboardEvent) => {
   // Esc is STOP everywhere (the app stops every device); it also turns the drive off.
   if (e.key === "Escape") phoneDrive.off();
 };
-const onBlur = () => follower?.stop();
+const onBlur = () => phoneDrive.off();
 
 /** The robot stopped being movable: the switch goes off and is turned on again by hand. */
-let wasBlocked: string | null = null;
 function recheck() {
+  if (pending && blockOf(pending)) phoneDrive.off(pending.owner);
   const s = usePhoneDrive.getState().settings;
   const blocked = s ? blockOf(s) : null;
   if (blocked !== usePhoneDrive.getState().blocked) set({ blocked });
-  if (s?.on && blocked && !wasBlocked) {
-    wasBlocked = blocked;
+  if (s?.on && blocked) {
     phoneDrive.off();
     return;
   }
-  wasBlocked = blocked;
   step();
 }
 
@@ -233,6 +223,8 @@ function watch(on: boolean) {
   if (!on) {
     unsubscribe?.();
     unsubscribe = null;
+    if (sayTimer) clearTimeout(sayTimer);
+    sayTimer = null;
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("blur", onBlur);
     return;
@@ -242,6 +234,7 @@ function watch(on: boolean) {
     // WebRTC can take seconds to report that a tab vanished. A stale stream
     // must not leave an armed drive waiting for the first returning packet.
     if (prev.tracking && !p.tracking) phoneDrive.off();
+    if (pending && (p.hold || !p.pose?.found || p.phone !== prev.phone)) phoneDrive.off(pending.owner);
     // A new pose moves the target; a button, the link or the freshness may end it.
     const changed = p.teach !== prev.teach || p.status !== prev.status || p.source !== prev.source || p.aligned !== prev.aligned;
     if (changed || p.pose !== lastPose || p.hold !== prev.hold || p.tracking !== prev.tracking) {
@@ -254,48 +247,71 @@ function watch(on: boolean) {
   const offApp = useApp.subscribe((a, prev) => {
     if (a.devices !== prev.devices || a.cell !== prev.cell || a.settings !== prev.settings) recheck();
   });
+  // STOP also arrives from the top bar and from Esc inside a sandboxed plugin.
+  const offStop = useStop.subscribe((s, prev) => {
+    if (s.sending > prev.sending) phoneDrive.off();
+  });
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("blur", onBlur);
   unsubscribe = () => {
     offPhone();
     offApp();
+    offStop();
   };
 }
 
 export const phoneDrive = {
-  /** Set the drive up, or change it. A new robot, speed, scale or turn lets go: a hold
-   *  starts again from where the tip is. */
-  set(next: DriveSettings) {
+  /** An arm request belongs to one page and one setup until the switch check answers. */
+  async set(next: DriveSettings, controlAllowed: () => Promise<boolean>) {
     const prev = usePhoneDrive.getState().settings;
-    if (!sameHold(prev, next)) letGo();
-    if (!sameFollow(prev, next)) {
-      follower?.stop();
-      follower = new Follower(next.device, next.feed, followChanged);
+    if ((pending && pending.owner !== next.owner) || (prev?.on && prev.owner !== next.owner)) {
+      throw { code: "conflict", message: "another plugin's page drives the robot with the phone now" } satisfies ApiError;
     }
-    wasBlocked = next.on ? null : wasBlocked;
-    set({ settings: next, blocked: blockOf(next), moving: follower?.state !== "idle" && !!follower });
+    // A previous setup must not react to a new hold during the permission check.
+    this.off(next.owner);
+    if (next.on) {
+      const p = usePhone.getState();
+      const focused = typeof document === "undefined" || document.hasFocus();
+      if (!focused || useStop.getState().sending || p.hold || p.teach || p.teaching || !p.tracking || !p.pose?.found || !p.source) {
+        throw { code: "busy", message: "check tracking, release the phone and return to the app before following" } satisfies ApiError;
+      }
+      pending = next;
+      watch(true);
+      try {
+        const allowed = await controlAllowed();
+        if (pending !== next) throw { code: "cancelled", message: "the phone drive request was stopped" } satisfies ApiError;
+        if (!allowed) throw { code: "controlDisabled", message: "turn on this plugin's control switch in the Plugins panel first" } satisfies ApiError;
+      } catch (e) {
+        if (pending === next) this.off(next.owner);
+        throw e;
+      }
+      pending = null;
+    }
+    letGo();
+    follower = new Follower(next.device, next.feed, followChanged);
+    set({ settings: next, blocked: blockOf(next), moving: false, ended: false });
     watch(true);
     recheck();
     say();
   },
 
   /** Turn the switch off (the settings stay). */
-  off() {
+  off(owner?: DriveOwner) {
+    if (owner == null || pending?.owner === owner) pending = null;
     const s = usePhoneDrive.getState().settings;
-    if (!s?.on) return;
+    if (!s && !pending) watch(false);
+    if (!s?.on || (owner && s.owner !== owner)) return;
     letGo();
     set({ settings: { ...s, on: false }, ended: false });
     say();
   },
 
-  /** Its owner went away (the panel closed, the plugin's page closed): off and forgotten. */
+  /** The plugin's page closed: off and forgotten. */
   release(owner: DriveOwner) {
-    const s = usePhoneDrive.getState().settings;
-    if (!s || s.owner !== owner) return;
-    letGo();
-    follower?.stop();
+    this.off(owner);
+    if (usePhoneDrive.getState().settings?.owner !== owner) return;
     follower = null;
-    watch(false);
+    watch(!!pending);
     set({ settings: null, blocked: null, moving: false, ended: false, target: null, atEdge: false, atTurnEdge: false });
     say();
   },

@@ -274,8 +274,11 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
     (`src/features/phone/forPlugins.ts`), and with `devices.control` sets up the window's
     one drive (`src/features/phone/drive.ts`), which moves a robot through the same follow
     as the workspace view's mouse: only while the phone's button is held, the plugin's
-    switch is on and the pose is fresh (300 ms); it ends on Esc, the window losing focus and
-    the plugin's page closing. Delta X Paint's *By hand* page uses `phone.sheet` for the
+    switch is on, the cell is ready for manual motion and the pose is fresh (300 ms).
+    Each plugin page owns its own requests. STOP (including Esc in the frame), lost focus,
+    loss of tracking or control, Auto and page teardown disarm the drive and invalidate
+    pending checks. A late reply cannot restart it or stop a new owner's drive.
+    Delta X Paint's *By hand* page uses `phone.sheet` for the
     grid size and camera teaching. In *AR + sheet* a registration picture gets a pose back
     in its acknowledgement and never enters the drive. The phone registers its XR poses
     to the grid between holds. The window applies the selected work frame's axes to moves

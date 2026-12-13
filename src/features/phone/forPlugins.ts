@@ -8,7 +8,7 @@ import type { ApiError } from "../../api/types";
 import { frameAxes, turnOfPose } from "../../api/armPose";
 import { useApp } from "../../store/app";
 import { recordingTarget, TEACH_NEED } from "./motion";
-import { PANEL, phoneDrive, toolKey, usePhoneDrive, type DriveSettings } from "./drive";
+import { phoneDrive, toolKey, usePhoneDrive, type DriveOwner, type DriveSettings } from "./drive";
 import type { M3, SheetTurn, V3 } from "./motion";
 import { phoneLink, usePhone } from "./phoneLink";
 
@@ -61,7 +61,7 @@ function problem(code: ApiError["code"], message: string): ApiError {
   return { code, message };
 }
 
-export function phoneView(owner: string): PhoneView {
+export function phoneView(owner: DriveOwner): PhoneView {
   const p = usePhone.getState();
   const d = usePhoneDrive.getState();
   const at = d.settings && useApp.getState().devices[d.settings.device]?.state.robot?.position;
@@ -106,8 +106,8 @@ const num = (v: unknown, fallback: number, min: number, max: number, name: strin
 };
 
 export interface PhoneCallContext {
-  /** The plugin's id: the drive's owner. */
-  owner: string;
+  /** The page that owns this drive. */
+  owner: DriveOwner;
   /** Whether the person at the computer turned on its control switch (`control.state`). */
   controlAllowed(): Promise<boolean>;
 }
@@ -153,13 +153,9 @@ export async function phoneCall(method: string, params: Record<string, unknown>,
       const device = params.device;
       if (typeof device !== "string" || !device) throw problem("invalidArgument", "device must be a robot's id");
       const on = params.on === true;
-      if (on && !(await c.controlAllowed())) throw problem("controlDisabled", "turn on this plugin's control switch in the Plugins panel first");
-      const now = usePhoneDrive.getState().settings;
-      if (now && now.owner !== c.owner && now.owner !== PANEL && now.on) throw problem("conflict", "another plugin's page drives the robot with the phone now");
       const turn = params.turn ?? 0;
       if (turn !== 0 && turn !== 90 && turn !== 180 && turn !== 270) throw problem("invalidArgument", "turn must be 0, 90, 180 or 270");
       const p = usePhone.getState();
-      if (on && (p.hold || p.teach || p.teaching)) throw problem("busy", "release the phone and finish teaching first");
       const options = useApp.getState().devices[device]?.config.options;
       const frame = options?.frames?.find((f) => f.name === params.frame) ?? null;
       const axes = frame && frameAxes(frame);
@@ -180,11 +176,11 @@ export async function phoneCall(method: string, params: Record<string, unknown>,
         turnTool: params.turnTool === true,
         spray: params.spray === true,
       };
-      phoneDrive.set(settings);
+      await phoneDrive.set(settings, c.controlAllowed);
       return phoneView(c.owner);
     }
     case "phone.stopDrive":
-      if (usePhoneDrive.getState().settings?.owner === c.owner) phoneDrive.off();
+      phoneDrive.off(c.owner);
       return phoneView(c.owner);
     default:
       throw problem("unsupported", `${JSON.stringify(method)} is not a plugin call`);
@@ -196,7 +192,7 @@ export async function phoneCall(method: string, params: Record<string, unknown>,
  * its drive is on, check its control switch once a second (the drive goes off with it).
  * Returns the way to stop.
  */
-export function watchPhone(owner: string, post: (view: PhoneView) => void, controlAllowed: () => Promise<boolean>): () => void {
+export function watchPhone(owner: DriveOwner, post: (view: PhoneView) => void, controlAllowed: () => Promise<boolean>): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let last = 0;
   const flush = () => {
@@ -213,10 +209,12 @@ export function watchPhone(owner: string, post: (view: PhoneView) => void, contr
   const check = setInterval(() => {
     const s = usePhoneDrive.getState().settings;
     if (s?.owner !== owner || !s.on) return;
-    void controlAllowed().then(
-      (allowed) => !allowed && phoneDrive.off(),
-      () => phoneDrive.off(),
-    );
+    const revoke = () => {
+      if (usePhoneDrive.getState().settings === s) phoneDrive.off(owner);
+    };
+    void controlAllowed().then((allowed) => {
+      if (!allowed) revoke();
+    }, revoke);
   }, 1000);
   flush();
   return () => {

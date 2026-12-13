@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stage 39(b), **61 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stage 39(c), **62 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -33,6 +33,12 @@ button; plugin permission `phone` and SDK 3; one drive for the phone in the wind
 left corners as a work frame. Choose it on *By hand*. The sheet size and camera teaching
 are there too. Recordings now store poses in the selected frame. Older recordings were
 in robot space even if a frame was named, so they now replay in robot coordinates.
+
+**39(c) updated locally.** The window owns the drive. Each plugin page has its own
+identity. STOP (including Esc in Paint), focus loss, Auto, a stale pose stream, a lost link,
+a revoked switch or closing the page also cancel pending requests. After a stop, release
+the button and enable following again at the computer. Checked with unit tests and the
+mock app over WebRTC. The Dev app below predates these changes.
 
 **Dev build and phone page updated on 2026-12-13.** The signed Dev app and the matching
 Paint package in `bundles/` come from `c36023f`. The owner still installs the plugin from

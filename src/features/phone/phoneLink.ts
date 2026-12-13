@@ -118,7 +118,21 @@ let incoming: { anchor: boolean; id: number; n: number; parts: Uint8Array[]; got
 let busy = false;
 const seen: number[] = [];
 
-const set = (part: Partial<PhoneState>) => usePhone.setState(part);
+// Expire tracking from the last good pose, independently of the rate display.
+// A returning pose may beat a delayed timeout when the window was busy.
+let expiry: ReturnType<typeof setTimeout> | null = null;
+function set(part: Partial<PhoneState>) {
+  if (part.tracking != null) {
+    if (expiry != null) clearTimeout(expiry);
+    expiry = null;
+    if (part.tracking && part.foundAt != null) {
+      const prev = usePhone.getState();
+      if (prev.tracking && part.foundAt - prev.foundAt >= STALE_MS) usePhone.setState({ tracking: false });
+      expiry = setTimeout(() => set({ tracking: false }), STALE_MS);
+    }
+  }
+  usePhone.setState(part);
+}
 
 function message(e: unknown): string {
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
@@ -231,14 +245,13 @@ function stopPolling() {
   ticker = null;
 }
 
-/** Fresh or stale: checked often, so the robot stops within STALE_MS of the last pose. */
+/** Update the rate display, including when pictures stop coming. */
 function tick() {
   const s = usePhone.getState();
   const now = performance.now();
   while (seen.length && now - seen[0] > 2000) seen.shift();
-  const tracking = s.status === "connected" && s.foundAt > 0 && now - s.foundAt < STALE_MS;
   const rate = seen.length / 2;
-  if (tracking !== s.tracking || Math.abs(rate - s.rate) >= 0.5) set({ tracking, rate });
+  if (Math.abs(rate - s.rate) >= 0.5) set({ rate });
 }
 
 function hangUp() {
