@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stage 39(b), **59 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stage 39(b), **60 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -18,7 +18,7 @@ longer true, when the state changes.
 - An old worktree, `.claude/worktrees/musing-cerf-0d457b` (branch `claude/plugin-rights`), was
   merged long ago (`7ff5936`). Never commit `.claude/worktrees/`.
 - `gh-pages` holds only public pages: `/phone/` (a copy of `web/phone/index.html`, last
-  `22442b3`) and `/phone-trial/` (a copy of `tools/phone-trial/index.html`). When either file
+  `f0ed599`) and `/phone-trial/` (a copy of `tools/phone-trial/index.html`). When either file
   changes, it must be copied there again, and that push needs the owner's word each time.
 
 ## The stage in progress: 39, paint taught by hand with a phone
@@ -34,9 +34,12 @@ left corners as a work frame. Choose it on *By hand*. The sheet size and camera 
 are there too. Recordings now store poses in the selected frame. Older recordings were
 in robot space even if a frame was named, so they now replay in robot coordinates.
 
-**Deployment still pending.** The app and plugin in `bundles/` predate (b). The current
-plugin is in `plugins/paint/dist/` and needs the updated app. The public phone page still
-needs the new `web/phone/index.html` for *AR + sheet*. Publish only with the owner's approval.
+**Dev build and phone page updated on 2026-12-13.** The signed Dev app and the matching
+Paint package in `bundles/` come from `c36023f`. The owner still installs the plugin from
+file. GitHub Pages serves the same phone HTML byte for byte (`gh-pages` at `f0ed599`).
+Only `gh-pages` was pushed. Before a future main push, Clippy 1.100.0 reports
+`chunks_exact_to_as_chunks` at `crates/deltax-sim/src/ebuf.rs:365`.
+
 Check camera orientation, drift, AR startup with the phone held still, and re-registration
 between holds on hardware. The browser tests used a stand-in camera, WebXR and pose finder.
 
@@ -53,9 +56,9 @@ network. Each roadmap stage ends with that session; write down what was not trie
 
 ## The owner's machine
 
-- The owner's app: `bundles/Delta X Software Pro Dev.app` (release build of `5593135`, signed
+- The owner's app: `bundles/Delta X Software Pro Dev.app` (release build of `c36023f`, signed
   ad hoc). Older copies sit beside it as `… (date, before …).app`; the owner deletes them.
-- `bundles/delta-x-paint-0.1.0.dxplugin`: the Paint plugin with By hand, for the owner to
+- `bundles/delta-x-paint-0.1.0.dxplugin`: the Paint plugin with sheet frames, for the owner to
   install from file (it replaces the installed 0.1.0).
 - Build it again only after the owner has quit the app; never kill it.
 
