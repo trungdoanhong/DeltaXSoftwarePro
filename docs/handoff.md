@@ -1,0 +1,90 @@
+# Where the work stands (hand-over, 2026-12-13)
+
+Written when the work moved from Claude Code to Codex. The rules are in
+[AGENTS.md](../AGENTS.md); what each stage is and what was checked is in the Status table of
+[roadmap.md](roadmap.md). This page is what those do not say. Update it, or delete what is no
+longer true, when the state changes.
+
+## The repository
+
+- `main` ends with this hand-over, **58 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+  29, 32 (b)–(d), 33 to 37 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
+  and Paint plugins, the phone). Push only when the owner says so.
+- **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
+  meshes used for its 3D model (`src/features/robot3d/models/elbot.glb`, built by
+  `scripts/models/build_urdf.py`). It is the owner's question, not yours.
+- `.claude/launch.json` has local changes that are not committed on purpose (a second mock
+  port). Leave it.
+- An old worktree, `.claude/worktrees/musing-cerf-0d457b` (branch `claude/plugin-rights`), was
+  merged long ago (`7ff5936`). Never commit `.claude/worktrees/`.
+- `gh-pages` holds only public pages: `/phone/` (a copy of `web/phone/index.html`, last
+  `22442b3`) and `/phone-trial/` (a copy of `tools/phone-trial/index.html`). When either file
+  changes, it must be copied there again, and that push needs the owner's word each time.
+
+## The stage in progress: 39, paint taught by hand with a phone
+
+Built (all local): the phone's page with AR (WebXR) or the printed sheet, and a **Spray**
+button; plugin permission `phone` and SDK 3; one drive for the phone in the window
+(`src/features/phone/drive.ts`, `forPlugins.ts`); Delta X Paint's **By hand** page
+(`plugins/paint/src/hand.ts`, `main.ts`): link, follow, record, and a program of one
+`PATH … END` per stroke at the hand's speed. The app's own Phone panel was removed.
+
+Next, only when the owner says so:
+
+- **(b) The sheet as the work frame**: the sheet laid by the part taught as a work frame of the
+  arm, the phone's moves taken in it; with AR, the page aligns its space to the sheet when it
+  sees it. With it, bring back into Delta X Paint what went with the Phone panel: teaching a
+  phone's camera for the sheet and the sheet's square size (`phoneLink.teachStart` and the
+  core's `phone_camera_teach` still exist; without them a phone on the sheet uses a usual
+  lens).
+- Optional in (d), not built: switching the real gun with Spray while teaching (off by
+  default).
+- Stage 38 (Weld) is not started.
+
+## What is owed on hardware (the owner runs it, never you)
+
+Nothing from stage 29 on was tried on a machine. Owed: a session on the real Elbot (stages
+34, 35, 37, 39: EBUF, firmware ARC, PATH with the gun, the follow), the phone on a real
+Android (WebXR drift, the overlay) and a real iPhone (the sheet), two machines on one
+network. Each roadmap stage ends with that session; write down what was not tried.
+
+## The owner's machine
+
+- The owner's app: `bundles/Delta X Software Pro Dev.app` (release build of `5593135`, signed
+  ad hoc). Older copies sit beside it as `… (date, before …).app`; the owner deletes them.
+- `bundles/delta-x-paint-0.1.0.dxplugin`: the Paint plugin with By hand, for the owner to
+  install from file (it replaces the installed 0.1.0).
+- Build it again only after the owner has quit the app; never kill it.
+
+## How things were checked, and the traps
+
+- **Mock UI** (`npx vite --port 1420 --strictPort`): a reload resets the mock. To reach the
+  app's own modules from a script, import them with the exact URL the page loaded,
+  `?t=…` included, or you get a second copy of the module (fetch the importing module's
+  source to see the URL it uses). Plugins install there with
+  `api.pluginInstall('/mock/Downloads/<file>.dxplugin')` (the mock lists
+  `plugins/*/dist/*.dxplugin` at load) and `api.pluginSetControl(id, true)`.
+- **Plugin stand-in**: `PORT=5194 node plugins/starter/scripts/dev.mjs plugins/paint`;
+  `window.dxDev` (see `plugins/starter/AGENTS.md`), now with a pretend phone
+  (`dxDev.phone({ connected: true })`, then `hold`, `spray`, `at`, `turn`). Changing
+  `plugins/devhost/` needs `npm run plugins`, which rebuilds `plugins/starter/dev/host.js`
+  (a test compares them).
+- **Real core**: `target/debug/deltax-pro serve --data-dir <scratch> --port 8899 --ui dist`
+  with `settings.json` `{ "safety": { "autoProbePorts": false } }`; pair with
+  `deltax-pro remote pair --data-dir <scratch>`. The remote door refuses every plugin command
+  ("only at the computer"), so plugins are checked in the mock or the stand-in. Check 3D, jog
+  and arm-pose changes on the real core with the simulated robot, not only the mock: the
+  mock hid two bugs before. Arm math lives in `src/api/armPose.ts`.
+- **A throwaway real app window** needs the owner's app closed (one instance per Tauri id);
+  the GUI ignores `--data-dir`: run it with `HOME=<scratch>/apphome` and the settings above.
+- Plugin fixtures: `UPDATE_FIXTURES=1 npx vitest run plugins/<name>` writes
+  `fixtures/plugins/*.gscript`; the core's tests (`crates/deltax-core/tests/plugin_*.rs`) try
+  them on the simulated robots.
+- A flaky test: `packing_puts_each_part_into_a_place_of_a_carton_the_sensor_saw`
+  (`crates/deltax-core/tests/templates.rs`) can fail on timing when the machine is loaded; it
+  passes alone.
+- With a robot connected, one UI action at a time and a fresh screenshot before each: a
+  batch of clicks once homed the robot.
+- Look at 3D at full size for collisions, floating or missing parts before calling it right.
+- The disk is nearly full: after a release build delete `target/release/bundle`, `dist` and
+  `target/debug/incremental`.
