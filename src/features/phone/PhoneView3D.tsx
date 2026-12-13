@@ -136,6 +136,16 @@ export default function PhoneView3D({ fitLabel }: { fitLabel: string }) {
 
     let side = 0;
     const fit = () => {
+      const st = usePhone.getState();
+      if (st.source === "ar" && st.zero) {
+        // In AR there is no sheet: the phone's zero in the middle, seen from the front.
+        const [x, y, z] = st.zero.position;
+        controls.target.set(x, z, -y);
+        camera.position.set(x + 380, z + 420, -y + 820);
+        controls.update();
+        render();
+        return;
+      }
       const s = side || 192;
       // From the front and a little above, the sheet's centre in the middle.
       // The phone is usually 200 to 400 mm above the sheet: keep both in view.
@@ -177,8 +187,20 @@ export default function PhoneView3D({ fitLabel }: { fitLabel: string }) {
       });
     }
 
+    let fittedAr = false;
     const update = (s = usePhone.getState()) => {
       placeSheet(s.squareMm);
+      // In AR (no sheet): no sheet drawn, the floor grid 300 mm below the zero, the view
+      // fitted once on the zero.
+      const ar = s.source === "ar";
+      sheet.visible = paper.visible = !ar;
+      if (ar && s.zero) grid.position.y = s.zero.position[2] - 300;
+      else if (!ar) grid.position.y = -0.8;
+      if (ar && s.zero && !fittedAr) {
+        fittedAr = true;
+        fit();
+      }
+      if (!ar) fittedAr = false;
       const p = s.pose;
       const seen = !!(p?.found && p.position && p.rotation);
       phone.visible = seen || s.trail.length > 0;

@@ -1,12 +1,17 @@
 // The app's side of a phone's link (roadmap stage 39). The Phone panel opens a link (a code
 // and a QR code); the phone's page hands its WebRTC offer to the remote door, this window
 // takes it, answers, and from then on the phone talks to this window directly over a data
-// channel. Each picture it sends goes to the core for the phone's pose; the pose, the
-// phone's buttons and how fresh the pose is are kept here for the panel and the robot.
+// channel. The phone is tracked one of two ways: in AR (WebXR on the phone, no marker) it
+// sends its pose itself; with the sheet it sends pictures and each goes to the core for the
+// phone's pose. The pose, the phone's buttons and how fresh the pose is are kept here for
+// the panel and the robot.
 //
 // The data channel, phone → app: JSON text messages
 //   {type:"hello", phone, name}               who the phone is (its own random id)
 //   {type:"frame", id, n, hold, trigger}      then `n` bytes of JPEG in binary messages
+//   {type:"pose", position, rotation, hold, trigger}
+//                                             AR: the phone's pose (mm; rows: the camera's
+//                                             axes; Z up, X where the phone pointed at start)
 //   {type:"buttons", hold, trigger}           at once when a button changes
 //   {type:"zero"}                             the phone asks for a new zero
 // and app → phone:
@@ -19,6 +24,8 @@ import type { PhoneCamera, PhoneLink, PhonePose } from "../../api/types";
 import { STALE_MS, TEACH_NEED, teachesMore, type M3, type V3 } from "./motion";
 
 export type LinkStatus = "closed" | "opening" | "waiting" | "connecting" | "connected";
+/** How the phone is tracked: by itself in AR, or against the printed sheet. */
+export type Tracking = "ar" | "sheet";
 
 /** What the app tells the phone to show. */
 export interface PhoneSays {
@@ -47,6 +54,8 @@ export interface PhoneState {
   error: string | null;
   phone: { id: string; name: string } | null;
   pose: PhonePose | null;
+  /** How the phone is tracked, once it has said. */
+  source: Tracking | null;
   /** The newest pose that found the phone (performance.now() ms). */
   foundAt: number;
   /** The phone was seen within STALE_MS. */
@@ -72,6 +81,7 @@ export const usePhone = create<PhoneState>(() => ({
   error: null,
   phone: null,
   pose: null,
+  source: null,
   foundAt: 0,
   tracking: false,
   rate: 0,
@@ -127,13 +137,13 @@ export const phoneLink = {
     stopPolling();
     hangUp();
     void api.phoneLinkClose().catch(() => {});
-    set({ status: "closed", link: null, phone: null, pose: null, tracking: false, hold: false, trigger: false, teach: null });
+    set({ status: "closed", link: null, phone: null, pose: null, source: null, tracking: false, hold: false, trigger: false, teach: null });
   },
 
   /** Drop the phone but keep waiting for one. */
   disconnect() {
     hangUp();
-    set({ status: usePhone.getState().link ? "waiting" : "closed", phone: null, tracking: false, hold: false, trigger: false });
+    set({ status: usePhone.getState().link ? "waiting" : "closed", phone: null, source: null, tracking: false, hold: false, trigger: false });
   },
 
   setZero() {
@@ -292,8 +302,13 @@ async function received(data: unknown) {
           phone: { id: String(m.phone ?? "phone").slice(0, 100), name: String(m.name ?? "Phone").slice(0, 60) },
         });
         break;
+      case "pose":
+        buttons(m);
+        arPose(m);
+        break;
       case "frame":
         buttons(m);
+        if (usePhone.getState().source !== "sheet") set({ source: "sheet", zero: null, trail: [] });
         incoming = { id: Number(m.id) || 0, n: Math.min(Number(m.n) || 0, 4 << 20), parts: [], got: 0 };
         break;
       case "buttons":
@@ -312,6 +327,40 @@ async function received(data: unknown) {
   const picture = incoming;
   incoming = null;
   await locate(picture.id, picture.parts);
+}
+
+const isV3 = (v: unknown): v is V3 => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n));
+
+/** A pose the phone found itself in AR. */
+function arPose(m: Record<string, unknown>) {
+  const { position, rotation } = m;
+  if (!isV3(position) || !Array.isArray(rotation) || rotation.length !== 3 || !rotation.every(isV3)) return;
+  const now = usePhone.getState();
+  const fresh = now.source !== "ar";
+  const pose: PhonePose = {
+    found: true,
+    position,
+    rotation: rotation as M3,
+    rmsPx: null,
+    corners: 0,
+    squares: 0,
+    camera: "guessed",
+    width: 0,
+    height: 0,
+    ms: 0,
+    why: null,
+  };
+  seen.push(performance.now());
+  const trail = fresh ? [] : now.trail;
+  set({
+    source: "ar",
+    pose,
+    foundAt: performance.now(),
+    tracking: true,
+    trail: [...trail.slice(-(TRAIL - 1)), position],
+    zero: fresh || !now.zero ? { position, rotation: rotation as M3 } : now.zero,
+    teach: null,
+  });
 }
 
 function buttons(m: Record<string, unknown>) {

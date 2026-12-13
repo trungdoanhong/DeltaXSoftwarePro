@@ -69,8 +69,8 @@ export function PhonePanel(_props: PanelProps) {
           <IconDeviceMobile size={14} aria-hidden />
           {connected
             ? s.tracking
-              ? t("phone.status.tracking", { name: s.phone?.name ?? t("phone.aPhone") })
-              : t("phone.status.noSheet", { name: s.phone?.name ?? t("phone.aPhone") })
+              ? t(s.source === "ar" ? "phone.status.trackingAr" : "phone.status.tracking", { name: s.phone?.name ?? t("phone.aPhone") })
+              : t(s.source === "ar" ? "phone.status.lostAr" : "phone.status.noSheet", { name: s.phone?.name ?? t("phone.aPhone") })
             : t(`phone.status.${s.status}`)}
         </span>
         {connected && (
@@ -112,11 +112,15 @@ export function PhonePanel(_props: PanelProps) {
             <Suspense fallback={<div className="phone-3d placeholder"><Spinner /></div>}>
               <PhoneView3D fitLabel={t("phone.fit")} />
             </Suspense>
-            {!s.tracking && <div className="phone-stage-note">{s.pose?.found === false ? t("phone.noSheet") : t("phone.waitingPicture")}</div>}
+            {!s.tracking && (
+              <div className="phone-stage-note">
+                {s.source === "ar" ? t("phone.lostAr") : s.pose?.found === false ? t("phone.noSheet") : t("phone.waitingPicture")}
+              </div>
+            )}
           </div>
           <div className="phone-side">
             <Readout />
-            <CameraCard taught={!!camera} rms={camera?.rmsPx ?? null} />
+            {s.source !== "ar" && <CameraCard taught={!!camera} rms={camera?.rmsPx ?? null} />}
             <DriveCard />
           </div>
         </div>
@@ -215,6 +219,7 @@ function Readout() {
   const t = useT();
   const pose = usePhone((s) => s.pose);
   const zero = usePhone((s) => s.zero);
+  const ar = usePhone((s) => s.source === "ar");
   const at = pose?.found ? pose.position : null;
   const d = at && zero ? sub(at, zero.position) : null;
   const turn = pose?.found && pose.rotation && zero ? turnFrom(zero.rotation, pose.rotation) : null;
@@ -244,12 +249,14 @@ function Readout() {
             <span className="mono">{turn ? `${fmt(turn[i])}°` : "—"}</span>
           </div>
         ))}
-        <div className="phone-num">
-          <span className="label">{t("phone.move.height")}</span>
-          <span className="mono">{at ? fmt(at[2]) : "—"}</span>
-        </div>
+        {!ar && (
+          <div className="phone-num">
+            <span className="label">{t("phone.move.height")}</span>
+            <span className="mono">{at ? fmt(at[2]) : "—"}</span>
+          </div>
+        )}
       </div>
-      <p className="faint small">{t("phone.move.hint")}</p>
+      <p className="faint small">{t(ar ? "phone.move.hintAr" : "phone.move.hint")}</p>
     </section>
   );
 }
@@ -321,6 +328,7 @@ function DriveCard() {
   const turns = robot?.position?.w != null && robot.position.u != null && robot.position.v != null;
   const hold = usePhone((s) => s.hold);
   const tracking = usePhone((s) => s.tracking);
+  const ar = usePhone((s) => s.source === "ar");
   const teach = usePhone((s) => s.teach);
 
   const block = device && cell ? motionBlock(controlBlock(deviceBlock(device, cell), robot?.stopped ?? false), robot?.homed ?? "unknown", settings?.safety.requireHome ?? true) : null;
@@ -383,7 +391,7 @@ function DriveCard() {
             ? t("phone.drive.atTurnEdge", { deg: TURN_MAX_DEG })
             : t("phone.drive.moving")
         : !tracking
-          ? t("phone.drive.noSheet")
+          ? t(ar ? "phone.drive.lostAr" : "phone.drive.noSheet")
           : hold
             ? t("phone.drive.starting")
             : t("phone.drive.ready");
@@ -441,10 +449,10 @@ function DriveCard() {
         </div>
       )}
       <div className="field">
-        <span className="label" title={t("phone.drive.turnHint")}>
-          {t("phone.drive.turn")}
+        <span className="label" title={t(ar ? "phone.drive.turnHintAr" : "phone.drive.turnHint")}>
+          {t(ar ? "phone.drive.turnAr" : "phone.drive.turn")}
         </span>
-        <Segmented label={t("phone.drive.turn")} value={turn} onChange={setTurn} options={TURNS.map((v) => ({ value: v, label: `${v}°` }))} />
+        <Segmented label={t(ar ? "phone.drive.turnAr" : "phone.drive.turn")} value={turn} onChange={setTurn} options={TURNS.map((v) => ({ value: v, label: `${v}°` }))} />
       </div>
       <div className="phone-drive-state" role="status">
         {drive.moving ? <IconFocus2 size={16} aria-hidden /> : <IconHandFinger size={16} aria-hidden />}
