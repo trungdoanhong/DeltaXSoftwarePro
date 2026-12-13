@@ -713,10 +713,7 @@ impl Glb {
                 None => (0..positions.len()).collect(),
             };
             let corners: Vec<[usize; 3]> = match mode {
-                4 => indices
-                    .chunks_exact(3)
-                    .map(|t| [t[0], t[1], t[2]])
-                    .collect(),
+                4 => indices.as_chunks::<3>().0.to_vec(),
                 5 => (2..indices.len())
                     .map(|i| {
                         if i % 2 == 0 {

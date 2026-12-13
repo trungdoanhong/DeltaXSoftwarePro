@@ -67,7 +67,7 @@ pub(crate) struct Point {
 
 impl Point {
     /// Read one sample from 32 little-endian bytes.
-    pub fn read(b: &[u8]) -> Point {
+    pub fn read(b: &[u8; POINT_SIZE]) -> Point {
         let f = |i: usize| f32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
         Point {
             joints: std::array::from_fn(|n| f(n * 4)),
@@ -350,7 +350,8 @@ impl ExecBuffer {
     }
 
     fn upload_block(&mut self, bank: usize, start: u16, payload: &[u8], count: u16) -> bool {
-        if bank >= BANKS || count == 0 || payload.len() < usize::from(count) * POINT_SIZE {
+        let (samples, _) = payload.as_chunks::<POINT_SIZE>();
+        if bank >= BANKS || count == 0 || samples.len() < usize::from(count) {
             return false;
         }
         let dynamics = self.dynamics.clone();
@@ -361,9 +362,8 @@ impl ExecBuffer {
         if u32::from(start) + u32::from(count) > u32::from(m.expected) {
             return false;
         }
-        let incoming: Vec<Point> = payload
-            .chunks_exact(POINT_SIZE)
-            .take(usize::from(count))
+        let incoming: Vec<Point> = samples[..usize::from(count)]
+            .iter()
             .map(Point::read)
             .collect();
         let mut max_velocity = m.max_velocity;
@@ -1077,12 +1077,24 @@ mod tests {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
         bytes.extend_from_slice(&[0x34, 0x12, 5, 6]);
-        let p = Point::read(&bytes);
+        let p = Point::read(bytes.as_slice().try_into().unwrap());
         assert_eq!(p.joints, [0.5, -1.0, 0.0, 0.25, 2.0, -3.0]);
         assert_eq!(
             (p.speed, p.dwell_ms, p.flags, p.reserved),
             (7.0, 0x1234, 5, 6)
         );
+    }
+
+    #[test]
+    fn a_block_needs_complete_samples_and_reads_only_the_declared_count() {
+        let mut ebuf = ExecBuffer::new();
+        assert!(ebuf.begin(0, 2, 50.0, true, true, 0, 0, false));
+        let bytes = [0; 2 * POINT_SIZE];
+        assert!(!ebuf.upload_block(0, 0, &bytes[..bytes.len() - 1], 2));
+        assert!(ebuf.upload_block(0, 0, &bytes, 1));
+        assert_eq!(ebuf.banks[0].points.len(), 1);
+        assert!(ebuf.upload_block(0, 1, &bytes[..POINT_SIZE], 1));
+        assert!(ebuf.finish(0));
     }
 
     #[test]

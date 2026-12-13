@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stage 39(b), **60 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stage 39(b), **61 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -37,8 +37,7 @@ in robot space even if a frame was named, so they now replay in robot coordinate
 **Dev build and phone page updated on 2026-12-13.** The signed Dev app and the matching
 Paint package in `bundles/` come from `c36023f`. The owner still installs the plugin from
 file. GitHub Pages serves the same phone HTML byte for byte (`gh-pages` at `f0ed599`).
-Only `gh-pages` was pushed. Before a future main push, Clippy 1.100.0 reports
-`chunks_exact_to_as_chunks` at `crates/deltax-sim/src/ebuf.rs:365`.
+Only `gh-pages` was pushed.
 
 Check camera orientation, drift, AR startup with the phone held still, and re-registration
 between holds on hardware. The browser tests used a stand-in camera, WebXR and pose finder.
