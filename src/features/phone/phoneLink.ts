@@ -1,0 +1,389 @@
+// The app's side of a phone's link (roadmap stage 39). The Phone panel opens a link (a code
+// and a QR code); the phone's page hands its WebRTC offer to the remote door, this window
+// takes it, answers, and from then on the phone talks to this window directly over a data
+// channel. Each picture it sends goes to the core for the phone's pose; the pose, the
+// phone's buttons and how fresh the pose is are kept here for the panel and the robot.
+//
+// The data channel, phone → app: JSON text messages
+//   {type:"hello", phone, name}               who the phone is (its own random id)
+//   {type:"frame", id, n, hold, trigger}      then `n` bytes of JPEG in binary messages
+//   {type:"buttons", hold, trigger}           at once when a button changes
+//   {type:"zero"}                             the phone asks for a new zero
+// and app → phone:
+//   {type:"ack", id, found, ms}               a picture was used: send the next one
+//   {type:"state", ...PhoneSays}              what the app says on the phone's screen
+// OWNER: ui-phone.
+import { create } from "zustand";
+import { api } from "../../api";
+import type { PhoneCamera, PhoneLink, PhonePose } from "../../api/types";
+import { STALE_MS, TEACH_NEED, teachesMore, type M3, type V3 } from "./motion";
+
+export type LinkStatus = "closed" | "opening" | "waiting" | "connecting" | "connected";
+
+/** What the app tells the phone to show. */
+export interface PhoneSays {
+  /** The robot it would move, or null when the phone moves nothing. */
+  robot: string | null;
+  /** The robot follows while the phone's button is held. */
+  armed: boolean;
+  /** The robot is following now. */
+  moving: boolean;
+  /** Why the phone cannot move the robot now, in the app's language. */
+  reason: string | null;
+  /** Teaching the camera: pictures kept of those needed. */
+  teach: { count: number; need: number } | null;
+  /** The phone's displacement from its zero (mm). */
+  delta: V3 | null;
+}
+
+export interface Zero {
+  position: V3;
+  rotation: M3;
+}
+
+export interface PhoneState {
+  status: LinkStatus;
+  link: PhoneLink | null;
+  error: string | null;
+  phone: { id: string; name: string } | null;
+  pose: PhonePose | null;
+  /** The newest pose that found the phone (performance.now() ms). */
+  foundAt: number;
+  /** The phone was seen within STALE_MS. */
+  tracking: boolean;
+  /** Pictures a second over the last two seconds. */
+  rate: number;
+  hold: boolean;
+  trigger: boolean;
+  zero: Zero | null;
+  /** The phone's last positions (sheet frame), for the 3D trail. */
+  trail: V3[];
+  squareMm: number;
+  teach: { pictures: string[]; poses: Zero[] } | null;
+  teaching: boolean;
+  cameras: PhoneCamera[];
+}
+
+const TRAIL = 400;
+
+export const usePhone = create<PhoneState>(() => ({
+  status: "closed",
+  link: null,
+  error: null,
+  phone: null,
+  pose: null,
+  foundAt: 0,
+  tracking: false,
+  rate: 0,
+  hold: false,
+  trigger: false,
+  zero: null,
+  trail: [],
+  squareMm: readSquare(),
+  teach: null,
+  teaching: false,
+  cameras: [],
+}));
+
+function readSquare(): number {
+  const v = Number(globalThis.localStorage?.getItem("deltax.phone.squareMm"));
+  return v >= 2 && v <= 200 ? v : 24;
+}
+
+let pc: RTCPeerConnection | null = null;
+let channel: RTCDataChannel | null = null;
+let poll: ReturnType<typeof setInterval> | null = null;
+let ticker: ReturnType<typeof setInterval> | null = null;
+let lastOffer = 0;
+let polling = false;
+/** The picture being received: its header and the bytes so far. */
+let incoming: { id: number; n: number; parts: Uint8Array[]; got: number } | null = null;
+let busy = false;
+const seen: number[] = [];
+
+const set = (part: Partial<PhoneState>) => usePhone.setState(part);
+
+function message(e: unknown): string {
+  if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
+  return String(e);
+}
+
+export const phoneLink = {
+  /** Open a link (a new code) and wait for a phone. */
+  async open() {
+    set({ status: "opening", error: null });
+    try {
+      const link = await api.phoneLinkOpen();
+      set({ link, status: pc ? usePhone.getState().status : "waiting" });
+      void api.phoneCameras().then((cameras) => set({ cameras }), () => {});
+      startPolling();
+    } catch (e) {
+      set({ status: "closed", error: message(e) });
+    }
+  },
+
+  /** Close the link and drop the phone. */
+  close() {
+    stopPolling();
+    hangUp();
+    void api.phoneLinkClose().catch(() => {});
+    set({ status: "closed", link: null, phone: null, pose: null, tracking: false, hold: false, trigger: false, teach: null });
+  },
+
+  /** Drop the phone but keep waiting for one. */
+  disconnect() {
+    hangUp();
+    set({ status: usePhone.getState().link ? "waiting" : "closed", phone: null, tracking: false, hold: false, trigger: false });
+  },
+
+  setZero() {
+    const p = usePhone.getState().pose;
+    if (p?.found && p.position && p.rotation) set({ zero: { position: p.position, rotation: p.rotation }, trail: [] });
+  },
+
+  setSquare(mm: number) {
+    globalThis.localStorage?.setItem("deltax.phone.squareMm", String(mm));
+    set({ squareMm: mm, zero: null, trail: [] });
+  },
+
+  teachStart() {
+    set({ teach: { pictures: [], poses: [] } });
+  },
+
+  teachCancel() {
+    set({ teach: null, teaching: false });
+  },
+
+  async forgetCamera(phone: string) {
+    const cameras = await api.phoneCameraForget(phone);
+    set({ cameras });
+  },
+
+  /** Tell the phone what to show. */
+  say(says: PhoneSays) {
+    send({ type: "state", ...says });
+  },
+};
+
+function send(value: unknown) {
+  if (channel?.readyState === "open") {
+    try {
+      channel.send(JSON.stringify(value));
+    } catch {
+      // The channel is closing: its close event follows.
+    }
+  }
+}
+
+function startPolling() {
+  if (poll) return;
+  poll = setInterval(() => {
+    if (polling) return;
+    polling = true;
+    api
+      .phoneOfferTake(lastOffer)
+      .then((offer) => {
+        if (offer) {
+          lastOffer = offer.id;
+          void answer(offer.id, offer.sdp);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        polling = false;
+      });
+  }, 600);
+  ticker ??= setInterval(tick, 50);
+}
+
+function stopPolling() {
+  if (poll) clearInterval(poll);
+  poll = null;
+  if (ticker) clearInterval(ticker);
+  ticker = null;
+}
+
+/** Fresh or stale: checked often, so the robot stops within STALE_MS of the last pose. */
+function tick() {
+  const s = usePhone.getState();
+  const now = performance.now();
+  while (seen.length && now - seen[0] > 2000) seen.shift();
+  const tracking = s.status === "connected" && s.foundAt > 0 && now - s.foundAt <= STALE_MS;
+  const rate = seen.length / 2;
+  if (tracking !== s.tracking || Math.abs(rate - s.rate) >= 0.5) set({ tracking, rate });
+}
+
+function hangUp() {
+  incoming = null;
+  busy = false;
+  const old = pc;
+  pc = null;
+  channel = null;
+  try {
+    old?.close();
+  } catch {
+    // Already closed.
+  }
+}
+
+/** Wait until the candidates are gathered (no trickle: the door passes one answer). */
+function gathered(peer: RTCPeerConnection, ms: number): Promise<void> {
+  if (peer.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((done) => {
+    const timer = setTimeout(done, ms);
+    peer.addEventListener("icegatheringstatechange", () => {
+      if (peer.iceGatheringState === "complete") {
+        clearTimeout(timer);
+        done();
+      }
+    });
+  });
+}
+
+async function answer(id: number, sdp: string) {
+  // A newer phone (or the same one after it slept) takes over.
+  hangUp();
+  set({ status: "connecting", error: null });
+  const peer = new RTCPeerConnection({ iceServers: [] });
+  pc = peer;
+  peer.ondatachannel = (e) => {
+    if (pc !== peer) return;
+    const ch = e.channel;
+    ch.binaryType = "arraybuffer";
+    channel = ch;
+    ch.onopen = () => {
+      if (pc === peer) set({ status: "connected", zero: null, trail: [] });
+    };
+    ch.onclose = () => {
+      if (pc === peer) phoneLink.disconnect();
+    };
+    ch.onmessage = (m) => {
+      if (pc === peer) void received(m.data);
+    };
+  };
+  peer.onconnectionstatechange = () => {
+    if (pc !== peer) return;
+    if (peer.connectionState === "failed" || peer.connectionState === "closed") phoneLink.disconnect();
+  };
+  try {
+    await peer.setRemoteDescription({ type: "offer", sdp });
+    await peer.setLocalDescription(await peer.createAnswer());
+    await gathered(peer, 3000);
+    if (pc !== peer) return;
+    await api.phoneAnswerPut(id, peer.localDescription?.sdp ?? "");
+  } catch (e) {
+    if (pc !== peer) return;
+    hangUp();
+    set({ status: "waiting", error: message(e) });
+  }
+}
+
+async function received(data: unknown) {
+  if (typeof data === "string") {
+    let m: Record<string, unknown>;
+    try {
+      m = JSON.parse(data) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    switch (m.type) {
+      case "hello":
+        set({
+          phone: { id: String(m.phone ?? "phone").slice(0, 100), name: String(m.name ?? "Phone").slice(0, 60) },
+        });
+        break;
+      case "frame":
+        buttons(m);
+        incoming = { id: Number(m.id) || 0, n: Math.min(Number(m.n) || 0, 4 << 20), parts: [], got: 0 };
+        break;
+      case "buttons":
+        buttons(m);
+        break;
+      case "zero":
+        phoneLink.setZero();
+        break;
+    }
+    return;
+  }
+  if (!(data instanceof ArrayBuffer) || !incoming) return;
+  incoming.parts.push(new Uint8Array(data));
+  incoming.got += data.byteLength;
+  if (incoming.got < incoming.n) return;
+  const picture = incoming;
+  incoming = null;
+  await locate(picture.id, picture.parts);
+}
+
+function buttons(m: Record<string, unknown>) {
+  const hold = m.hold === true;
+  const trigger = m.trigger === true;
+  const s = usePhone.getState();
+  if (hold !== s.hold || trigger !== s.trigger) set({ hold, trigger });
+}
+
+function base64(parts: Uint8Array[]): string {
+  let text = "";
+  for (const part of parts) {
+    for (let i = 0; i < part.length; i += 0x8000) {
+      text += String.fromCharCode(...part.subarray(i, i + 0x8000));
+    }
+  }
+  return btoa(text);
+}
+
+async function locate(id: number, parts: Uint8Array[]) {
+  if (busy) return;
+  busy = true;
+  const s = usePhone.getState();
+  const frame = base64(parts);
+  try {
+    const pose = await api.phonePose({ phone: s.phone?.id ?? "phone", frame, squareMm: s.squareMm });
+    seen.push(performance.now());
+    const update: Partial<PhoneState> = { pose };
+    if (pose.found && pose.position && pose.rotation) {
+      const now = usePhone.getState();
+      update.foundAt = performance.now();
+      update.tracking = true;
+      update.trail = [...now.trail.slice(-(TRAIL - 1)), pose.position];
+      if (!now.zero) update.zero = { position: pose.position, rotation: pose.rotation };
+      const at: Zero = { position: pose.position, rotation: pose.rotation };
+      if (now.teach && !now.teaching && now.teach.pictures.length < TEACH_NEED && teachesMore(now.teach.poses, at)) {
+        update.teach = { pictures: [...now.teach.pictures, frame], poses: [...now.teach.poses, at] };
+      }
+    }
+    set(update);
+    send({ type: "ack", id, found: pose.found, ms: Math.round(pose.ms) });
+    const t = usePhone.getState().teach;
+    if (t && !usePhone.getState().teaching && t.pictures.length >= TEACH_NEED) void teach();
+  } catch (e) {
+    send({ type: "ack", id, found: false, ms: 0 });
+    set({ error: message(e) });
+  } finally {
+    busy = false;
+  }
+}
+
+async function teach() {
+  const s = usePhone.getState();
+  if (!s.teach) return;
+  set({ teaching: true });
+  try {
+    const camera = await api.phoneCameraTeach({
+      phone: s.phone?.id ?? "phone",
+      label: s.phone?.name ?? "Phone",
+      frames: s.teach.pictures,
+      squareMm: s.squareMm,
+    });
+    const cameras = await api.phoneCameras();
+    set({ cameras, teach: null, teaching: false, zero: null, trail: [], error: null });
+    phoneTaught?.(camera);
+  } catch (e) {
+    set({ teach: null, teaching: false, error: message(e) });
+  }
+}
+
+/** Told when a camera was taught (the panel shows a note). */
+let phoneTaught: ((camera: PhoneCamera) => void) | null = null;
+export function onTaught(handler: ((camera: PhoneCamera) => void) | null) {
+  phoneTaught = handler;
+}

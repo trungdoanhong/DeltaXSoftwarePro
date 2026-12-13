@@ -29,6 +29,12 @@ import type {
   ExternalState,
   FollowRequest,
   FollowTarget,
+  PhoneCamera,
+  PhoneCameraTeach,
+  PhoneLink,
+  PhoneOffer,
+  PhonePose,
+  PhonePoseRequest,
   FrameOptions,
   JogHoldRequest,
   JogLease,
@@ -177,6 +183,24 @@ export interface Api {
   followStart(request: FollowRequest): Promise<JogLease>;
   followTarget(lease: number, target: FollowTarget): Promise<void>;
   followStop(lease: number): Promise<void>;
+
+  // ── a phone tracked in space (stage 39) ──
+  /** A new link for a phone (the old code stops working): its code and QR codes. */
+  phoneLinkOpen(): Promise<PhoneLink>;
+  phoneLinkClose(): Promise<void>;
+  /** The newest phone offer after `after`, if any (poll it while the Phone panel is open). */
+  phoneOfferTake(after: number): Promise<PhoneOffer | null>;
+  /** The window's answer to a phone's offer. */
+  phoneAnswerPut(id: number, sdp: string): Promise<void>;
+  /** The phone's pose in one picture of its camera. */
+  phonePose(request: PhonePoseRequest): Promise<PhonePose>;
+  /** Teach a phone's camera from pictures of the sheet seen from several sides, and keep it. */
+  phoneCameraTeach(request: PhoneCameraTeach): Promise<PhoneCamera>;
+  phoneCameras(): Promise<PhoneCamera[]>;
+  phoneCameraForget(phone: string): Promise<PhoneCamera[]>;
+  /** The Delta X sheet to print, as an SVG page at true size. */
+  phoneSheetSvg(squareMm: number): Promise<string>;
+
   stopDevice(device: DeviceId): Promise<void>;
   /** The STOP button: every device and every program. */
   stopAll(): Promise<void>;
@@ -491,6 +515,15 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   followStart: (request) => invoke("follow_start", { request }),
   followTarget: (lease, target) => invoke("follow_target", { lease, target }),
   followStop: (lease) => invoke("follow_stop", { lease }),
+  phoneLinkOpen: () => invoke("phone_link_open"),
+  phoneLinkClose: () => invoke("phone_link_close"),
+  phoneOfferTake: (after) => invoke("phone_offer_take", { after }),
+  phoneAnswerPut: (id, sdp) => invoke("phone_answer_put", { id, sdp }),
+  phonePose: (request) => invoke("phone_pose", { request }),
+  phoneCameraTeach: (request) => invoke("phone_camera_teach", { request }),
+  phoneCameras: () => invoke("phone_cameras"),
+  phoneCameraForget: (phone) => invoke("phone_camera_forget", { phone }),
+  phoneSheetSvg: (squareMm) => invoke("phone_sheet_svg", { squareMm }),
   stopDevice: (device) => invoke("stop_device", { device }),
   stopAll: () => invoke("stop_all"),
   logQuery: (query) => invoke("log_query", { query }),

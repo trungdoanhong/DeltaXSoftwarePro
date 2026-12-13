@@ -1,0 +1,90 @@
+<!doctype html>
+<!--
+  The remote door's /phone page (roadmap stage 39). The public phone page opens it in a
+  second window: it hands the phone's WebRTC offer to the app with the link's code, waits
+  for the app's window to answer, gives the answer back to the phone page and closes. The
+  phone and the app's window then talk directly; nothing else passes through here.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Delta X Software Pro</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --text: #1c1c1a; --text-2: #5f5e5a; --accent: #2563eb; --danger: #dc2626; --success: #15803d; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1b1b1a; --text: #ecebe8; --text-2: #a8a69f; --accent: #3b82f6; --danger: #ef4444; --success: #22c55e; } }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; box-sizing: border-box; text-align: center; }
+  .brand { font-weight: 600; font-size: 13px; color: var(--text-2); letter-spacing: .02em; }
+  .spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: s 0.9s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .ok .spin { animation: none; border-color: var(--success); }
+  .bad .spin { animation: none; border-color: var(--danger); }
+  #say { font-size: 17px; font-weight: 600; max-width: 320px; }
+  #more { color: var(--text-2); max-width: 320px; font-size: 14px; }
+</style>
+</head>
+<body>
+<main id="main">
+  <div class="brand">Delta X Software Pro</div>
+  <div class="spin"></div>
+  <div id="say"></div>
+  <div id="more"></div>
+</main>
+<script>
+"use strict";
+const vi = (navigator.language || "").toLowerCase().startsWith("vi");
+const W = vi ? {
+  wait: "Đang kết nối với app…", waitMore: "App phải đang mở bảng Điện thoại.",
+  done: "Đã kết nối", doneMore: "Đang quay lại trang điện thoại…",
+  alone: "Mở trang này từ trang điện thoại", aloneMore: "Quét mã QR trong bảng Điện thoại của app.",
+  noAnswer: "App chưa trả lời", noAnswerMore: "Mở bảng Điện thoại trong app rồi thử lại.",
+} : {
+  wait: "Connecting to the app…", waitMore: "The app must have its Phone panel open.",
+  done: "Connected", doneMore: "Going back to the phone page…",
+  alone: "Open this page from the phone page", aloneMore: "Scan the QR code in the app's Phone panel.",
+  noAnswer: "The app did not answer", noAnswerMore: "Open the Phone panel in the app and try again.",
+};
+const show = (cls, say, more) => {
+  document.getElementById("main").className = cls;
+  document.getElementById("say").textContent = say;
+  document.getElementById("more").textContent = more;
+};
+const params = new URLSearchParams(location.search);
+const code = params.get("code") || "";
+const from = params.get("from") || "";
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+if (!window.opener || !from || !code) {
+  show("bad", W.alone, W.aloneMore);
+} else {
+  show("", W.wait, W.waitMore);
+  window.addEventListener("message", async (e) => {
+    if (e.origin !== from || !e.data || e.data.type !== "dx-phone-offer") return;
+    try {
+      const q = `code=${encodeURIComponent(code)}`;
+      const res = await fetch(`/api/phone/offer?${q}`, { method: "POST", body: e.data.sdp, headers: { "content-type": "text/plain" } });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || res.statusText);
+      const { id } = await res.json();
+      let sdp = null;
+      for (const end = Date.now() + 30000; Date.now() < end && !sdp; ) {
+        const a = await fetch(`/api/phone/answer?${q}&id=${id}`);
+        if (a.status === 200) sdp = await a.text();
+        else if (a.status !== 204) throw new Error((await a.json().catch(() => ({}))).message || a.statusText);
+        else await sleep(300);
+      }
+      if (!sdp) { show("bad", W.noAnswer, W.noAnswerMore); e.source.postMessage({ type: "dx-phone-failed", error: W.noAnswer }, from); return; }
+      e.source.postMessage({ type: "dx-phone-answer", sdp }, from);
+      show("ok", W.done, W.doneMore);
+      setTimeout(() => window.close(), 500);
+    } catch (err) {
+      show("bad", W.noAnswer, err.message);
+      e.source.postMessage({ type: "dx-phone-failed", error: err.message }, from);
+    }
+  });
+  window.opener.postMessage({ type: "dx-phone-ready" }, from);
+}
+</script>
+</body>
+</html>

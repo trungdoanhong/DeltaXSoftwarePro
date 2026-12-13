@@ -61,6 +61,10 @@ export type ProductionKeys =
   | "productionSetup" | "setProductionSetup" | "productionReport" | "productionFindParts" | "productionPicture"
   | "exportProduction" | "clearProduction";
 
+export type PhoneKeys =
+  | "phoneLinkOpen" | "phoneLinkClose" | "phoneOfferTake" | "phoneAnswerPut" | "phonePose"
+  | "phoneCameraTeach" | "phoneCameras" | "phoneCameraForget" | "phoneSheetSvg";
+
 export type LineKeys = "lineSetup" | "setLineSetup" | "lineStatus" | "setLineSettings" | "setDeviceSignals";
 
 export type PluginKeys =
@@ -69,6 +73,7 @@ export type PluginKeys =
 
 export type DevicesApi = Pick<Api, DeviceKeys>;
 export type LineApi = Pick<Api, LineKeys>;
+export type PhoneApi = Pick<Api, PhoneKeys>;
 export type PluginsApi = Pick<Api, PluginKeys>;
 export type ProductionApi = Pick<Api, ProductionKeys>;
 export type OperatorApi = Pick<Api, OperatorKeys>;

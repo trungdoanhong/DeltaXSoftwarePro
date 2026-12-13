@@ -44,6 +44,8 @@ pub(crate) const SERVER: &[(&str, Level)] = &[
     ("remote_start_pairing", Level::Engineer),
     ("remote_cancel_pairing", Level::Engineer),
     ("remote_remove_device", Level::Engineer),
+    // The phone page's address carries the door's: the server knows it.
+    ("phone_link_open", Level::Engineer),
 ];
 
 const READ: &[&str] = &[
@@ -168,6 +170,14 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "follow_start",
     "follow_target",
     "follow_stop",
+    "phone_link_close",
+    "phone_offer_take",
+    "phone_answer_put",
+    "phone_pose",
+    "phone_camera_teach",
+    "phone_cameras",
+    "phone_camera_forget",
+    "phone_sheet_svg",
     "stop_device",
     "stop_all",
     "log_query",
@@ -446,6 +456,44 @@ pub(crate) async fn dispatch(
             let lease: u64 = arg(&mut raw, "lease")?;
             let done: Result<()> = { engine.jog_stop(lease).await };
             reply(done)
+        }
+        "phone_link_close" => {
+            engine.phone_link_close();
+            reply(Ok(()))
+        }
+        "phone_offer_take" => {
+            let after: u64 = arg(&mut raw, "after")?;
+            reply(Ok(engine.phone_offer_take(after)))
+        }
+        "phone_answer_put" => {
+            let id: u64 = arg(&mut raw, "id")?;
+            let sdp: String = arg(&mut raw, "sdp")?;
+            reply(engine.phone_answer_put(id, &sdp))
+        }
+        "phone_pose" => {
+            let request: PhonePoseRequest = arg(&mut raw, "request")?;
+            let engine = engine.clone();
+            let done = tokio::task::spawn_blocking(move || engine.phone_pose(&request))
+                .await
+                .map_err(|e| Error::internal(e.to_string()))?;
+            reply(done)
+        }
+        "phone_camera_teach" => {
+            let request: PhoneCameraTeach = arg(&mut raw, "request")?;
+            let engine = engine.clone();
+            let done = tokio::task::spawn_blocking(move || engine.phone_camera_teach(&request))
+                .await
+                .map_err(|e| Error::internal(e.to_string()))?;
+            reply(done)
+        }
+        "phone_cameras" => reply(engine.phone_cameras()),
+        "phone_camera_forget" => {
+            let phone: String = arg(&mut raw, "phone")?;
+            reply(engine.phone_camera_forget(&phone))
+        }
+        "phone_sheet_svg" => {
+            let square_mm: f64 = arg(&mut raw, "squareMm")?;
+            reply(engine.phone_sheet_svg(square_mm))
         }
         "follow_start" => {
             let request: FollowRequest = arg(&mut raw, "request")?;

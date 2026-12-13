@@ -16,6 +16,7 @@
 //   templates.ts (ui-templates) — app templates of "New project" and the programs they write
 //   plugins.ts   (ui-plugins)   — the Plugins panel, installing a plugin, the frame it runs in
 //   touch.ts     (ui-touch)     — touch mode and the app's own on-screen keyboard
+//   phone.ts     (ui-phone)     — the Phone panel: a phone tracked in space moves a robot
 // Keys are dotted: "start.title". Vars: t("x", { n: 3 }) with "{n}" in the text.
 // Adding a language = one more key in every dictionary + `Language` in the contract.
 // OWNER: lead (contract).
@@ -29,6 +30,7 @@ import { dryview } from "./dryview";
 import { line } from "./line";
 import { operator } from "./operator";
 import { paths } from "./paths";
+import { phone } from "./phone";
 import { plugins } from "./plugins";
 import { production } from "./production";
 import { program } from "./program";
@@ -43,8 +45,8 @@ export type Dict = Record<string, string>;
 export type Dicts = Record<Language, Dict>;
 
 const dicts: Dicts = {
-  en: { ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en, ...operator.en, ...production.en, ...line.en, ...paths.en, ...cellmap.en, ...robot3d.en, ...dryview.en, ...access.en, ...templates.en, ...plugins.en, ...touch.en },
-  vi: { ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi, ...operator.vi, ...production.vi, ...line.vi, ...paths.vi, ...cellmap.vi, ...robot3d.vi, ...dryview.vi, ...access.vi, ...templates.vi, ...plugins.vi, ...touch.vi },
+  en: { ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en, ...operator.en, ...production.en, ...line.en, ...paths.en, ...cellmap.en, ...robot3d.en, ...dryview.en, ...access.en, ...templates.en, ...plugins.en, ...touch.en, ...phone.en },
+  vi: { ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi, ...operator.vi, ...production.vi, ...line.vi, ...paths.vi, ...cellmap.vi, ...robot3d.vi, ...dryview.vi, ...access.vi, ...templates.vi, ...plugins.vi, ...touch.vi, ...phone.vi },
 };
 
 let current: Language = "en";

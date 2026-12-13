@@ -1183,6 +1183,46 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         json!({ "request": { "path": ini, "project": "none", "programFiles": [] } }),
     );
 
+    // ── a phone tracked in space (stage 39): the link, its code, a picture without the sheet ──
+    let link = shell.ok("phone_link_open", json!({}));
+    let code = link["code"].as_str().expect("a code").to_string();
+    assert_eq!(code.len(), 10);
+    assert!(shell
+        .ok("phone_offer_take", json!({ "after": 0 }))
+        .is_null());
+    assert_eq!(
+        shell.rejected("phone_answer_put", json!({ "id": 1, "sdp": "v=0\r\n" })),
+        "notFound"
+    );
+    let blank = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        deltax_core::vision::frame::Frame::new(64, 48, vec![200; 64 * 48 * 3])
+            .and_then(|f| f.to_jpeg(80))
+            .expect("jpeg"),
+    );
+    let pose = shell.ok(
+        "phone_pose",
+        json!({ "request": { "phone": "test", "frame": blank, "squareMm": 24.0 } }),
+    );
+    assert_eq!(pose["found"], false);
+    assert_eq!(
+        shell.rejected(
+            "phone_camera_teach",
+            json!({ "request": { "phone": "test", "label": "Test", "frames": [blank], "squareMm": 24.0 } })
+        ),
+        "invalidArgument"
+    );
+    assert_eq!(shell.ok("phone_cameras", json!({})), json!([]));
+    assert_eq!(
+        shell.ok("phone_camera_forget", json!({ "phone": "test" })),
+        json!([])
+    );
+    assert!(shell
+        .ok("phone_sheet_svg", json!({ "squareMm": 24.0 }))
+        .as_str()
+        .is_some_and(|svg| svg.starts_with("<svg")));
+    shell.ok("phone_link_close", json!({}));
+
     // ── every command was exercised ──
     let called = shell.called.borrow();
     let never: Vec<_> = shell.ui.keys().filter(|c| !called.contains(*c)).collect();

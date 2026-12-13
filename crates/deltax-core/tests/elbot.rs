@@ -1078,3 +1078,67 @@ G01 Z450
     assert_eq!(report.verdict, DryRunVerdict::Failed, "{report:?}");
     assert_eq!(report.line, Some(2), "{report:?}");
 }
+
+/// Stage 39 (e): the tip follows a target the caller keeps moving (a phone, as the workspace
+/// view's mouse), keeping the tool's direction, and stops on it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_tip_follows_a_moving_target_and_keeps_the_tools_direction() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (_sim, id) = elbot(&engine, 1.0).await;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .expect("Home");
+    engine
+        .send_command_wait(&id, "G01 X0 Y600 Z300 W180 U0 V0 F200", manual(), None)
+        .await
+        .expect("move");
+    let start = eventually("the start read", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.z - 300.0).abs() < 0.01).then_some(p)
+    })
+    .await;
+    let lease = engine
+        .follow_start(
+            FollowRequest {
+                device: id.clone(),
+                feed: Some(100.0),
+            },
+            manual(),
+        )
+        .await
+        .expect("follow starts");
+    // 100 mm along X in 2 s, 50 targets a second, then the same target for a second.
+    for tick in 0..150 {
+        let x = (f64::from(tick) * 1.0).min(100.0);
+        engine
+            .follow_target(
+                lease.id,
+                FollowTarget {
+                    x,
+                    y: 600.0,
+                    z: 300.0,
+                },
+            )
+            .expect("target taken");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    engine.follow_stop(lease.id).await.unwrap();
+    let end = eventually("the tip on the target", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.x - 100.0).abs() < 0.5).then_some(p)
+    })
+    .await;
+    assert!(
+        (end.y - 600.0).abs() < 0.5 && (end.z - 300.0).abs() < 0.5,
+        "{end:?}"
+    );
+    for (a, b) in [(start.w, end.w), (start.u, end.u), (start.v, end.v)] {
+        assert!(
+            (a.unwrap_or(0.0) - b.unwrap_or(0.0)).abs() < 0.1,
+            "{start:?} → {end:?}"
+        );
+    }
+    engine.shutdown().await;
+}

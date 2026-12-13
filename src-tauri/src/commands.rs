@@ -31,6 +31,9 @@ use deltax_core::{
     VisionFrame, VisionJob, VisionState,
 };
 use deltax_core::{LineSettings, LineSetup, LineStatus, SignalTable};
+use deltax_core::{
+    PhoneCamera, PhoneCameraTeach, PhoneLink, PhoneOffer, PhonePose, PhonePoseRequest,
+};
 use deltax_core::{PluginInfo, PluginPreview, PluginStoreView};
 use deltax_mcp::{McpController, ToolSummary};
 use deltax_remote::RemoteController;
@@ -462,6 +465,56 @@ pub async fn follow_target(engine: Eng<'_>, lease: u64, target: FollowTarget) ->
 #[tauri::command]
 pub async fn follow_stop(engine: Eng<'_>, lease: u64) -> Cmd<()> {
     engine.follow_stop(lease).await
+}
+
+// ── a phone tracked in space (stage 39) ──
+
+/// A new link for a phone, with the remote door's addresses in the phone page's address.
+#[tauri::command]
+pub async fn phone_link_open(engine: Eng<'_>, remote: State<'_, Remote>) -> Cmd<PhoneLink> {
+    let doors = remote.0.status().await.urls;
+    engine.phone_link_open(&doors)
+}
+
+#[tauri::command]
+pub async fn phone_link_close(engine: Eng<'_>) -> Cmd<()> {
+    engine.phone_link_close();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn phone_offer_take(engine: Eng<'_>, after: u64) -> Cmd<Option<PhoneOffer>> {
+    Ok(engine.phone_offer_take(after))
+}
+
+#[tauri::command]
+pub async fn phone_answer_put(engine: Eng<'_>, id: u64, sdp: String) -> Cmd<()> {
+    engine.phone_answer_put(id, &sdp)
+}
+
+#[tauri::command]
+pub async fn phone_pose(engine: Eng<'_>, request: PhonePoseRequest) -> Cmd<PhonePose> {
+    blocking(&engine, move |e| e.phone_pose(&request)).await
+}
+
+#[tauri::command]
+pub async fn phone_camera_teach(engine: Eng<'_>, request: PhoneCameraTeach) -> Cmd<PhoneCamera> {
+    blocking(&engine, move |e| e.phone_camera_teach(&request)).await
+}
+
+#[tauri::command]
+pub async fn phone_cameras(engine: Eng<'_>) -> Cmd<Vec<PhoneCamera>> {
+    blocking(&engine, |e| e.phone_cameras()).await
+}
+
+#[tauri::command]
+pub async fn phone_camera_forget(engine: Eng<'_>, phone: String) -> Cmd<Vec<PhoneCamera>> {
+    blocking(&engine, move |e| e.phone_camera_forget(&phone)).await
+}
+
+#[tauri::command]
+pub async fn phone_sheet_svg(engine: Eng<'_>, square_mm: f64) -> Cmd<String> {
+    engine.phone_sheet_svg(square_mm)
 }
 
 #[tauri::command]
@@ -1262,6 +1315,15 @@ registered![
     follow_start,
     follow_target,
     follow_stop,
+    phone_link_open,
+    phone_link_close,
+    phone_offer_take,
+    phone_answer_put,
+    phone_pose,
+    phone_camera_teach,
+    phone_cameras,
+    phone_camera_forget,
+    phone_sheet_svg,
     stop_device,
     stop_all,
     log_query,

@@ -7,6 +7,10 @@
 //! | `POST /api/call` `{name, args}` | paired | one call of the frontend contract |
 //! | `GET /api/events` | paired | the core's events, in batches (server-sent events) |
 //! | `POST /api/forget` | paired | unpairs this browser |
+//! | `GET /phone` | anyone | the page a phone's page opens to connect (stage 39) |
+//! | `GET /phone/sheet.svg?square=` | anyone | the Delta X sheet to print, at true size |
+//! | `POST /api/phone/offer?code=` | anyone with the phone link's code | a phone's WebRTC offer |
+//! | `GET /api/phone/answer?code=&id=` | anyone with the phone link's code | the window's answer |
 //! | `GET /…` | anyone | the interface itself (the same files the app's window shows) |
 //!
 //! Security, as far as plain HTTP on a local network goes:
@@ -231,6 +235,10 @@ pub(crate) fn router(door: Arc<Door>, cancel: CancellationToken) -> axum::Router
         .route("/api/call", post(call))
         .route("/api/events", get(events))
         .route("/api/forget", post(forget))
+        .route("/phone", get(phone_page))
+        .route("/phone/sheet.svg", get(phone_sheet))
+        .route("/api/phone/offer", post(phone_offer))
+        .route("/api/phone/answer", get(phone_answer))
         .fallback(asset)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(Arc::new(Shared { door, cancel }))
@@ -349,6 +357,79 @@ fn cross_origin() -> Response {
             "The request came from another web page.",
         ),
     )
+}
+
+// ───────────────────────────── a phone's link (stage 39) ─────────────────────────────
+
+/// One `name=value` of the query (codes and ids: no escapes to undo).
+fn query_value<'a>(uri: &'a Uri, name: &str) -> Option<&'a str> {
+    uri.query()?
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value)
+}
+
+async fn phone_page() -> Response {
+    let mut response = (StatusCode::OK, include_str!("phone.html")).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+}
+
+async fn phone_sheet(State(shared): Ctx, uri: Uri) -> Response {
+    let square = query_value(&uri, "square")
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(24.0);
+    match shared.door.engine.phone_sheet_svg(square) {
+        Ok(svg) => {
+            let mut response = (StatusCode::OK, svg).into_response();
+            response.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("image/svg+xml"),
+            );
+            response
+        }
+        Err(e) => refused(&e),
+    }
+}
+
+async fn phone_offer(State(shared): Ctx, headers: HeaderMap, uri: Uri, body: Bytes) -> Response {
+    if !same_origin(&headers) {
+        return cross_origin();
+    }
+    let code = query_value(&uri, "code").unwrap_or_default();
+    let sdp = String::from_utf8_lossy(&body);
+    match shared.door.engine.phone_offer_put(code, &sdp) {
+        Ok(id) => json_response(StatusCode::OK, &json!({ "id": id })),
+        Err(e) => refused(&e),
+    }
+}
+
+async fn phone_answer(State(shared): Ctx, uri: Uri) -> Response {
+    let code = query_value(&uri, "code").unwrap_or_default();
+    let id = query_value(&uri, "id")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    match shared.door.engine.phone_answer_get(code, id) {
+        Ok(Some(sdp)) => {
+            let mut response = (StatusCode::OK, sdp).into_response();
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => refused(&e),
+    }
 }
 
 fn body_object(body: &Bytes) -> Result<Map<String, Value>> {
@@ -548,6 +629,7 @@ async fn answer(
             reply(Ok(door.access(device)))
         }
         "remote_status" => reply(Ok(door.status(true))),
+        "phone_link_open" => reply(door.engine.phone_link_open(&door.status(true).urls)),
         "remote_start_pairing" => reply(door.start_pairing()),
         "remote_cancel_pairing" => reply(door.cancel_pairing()),
         "remote_remove_device" => {

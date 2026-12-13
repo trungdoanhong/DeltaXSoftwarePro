@@ -717,6 +717,84 @@ export interface FollowTarget {
   z: number;
 }
 
+// ───────────── a phone tracked in space (stage 39) ─────────────
+
+/** The link a phone opens: the code, and the phone page's address per door address. */
+export interface PhoneLink {
+  code: string;
+  links: PhoneLinkUrl[];
+}
+
+export interface PhoneLinkUrl {
+  /** The phone page with the door's address and the code. */
+  url: string;
+  /** The door's address it carries, e.g. `http://192.168.1.20:8787`. */
+  door: string;
+  /** The QR code of `url`, as an SVG picture. */
+  qrSvg: string;
+}
+
+/** A phone asks to connect: its WebRTC offer. */
+export interface PhoneOffer {
+  id: number;
+  sdp: string;
+}
+
+/** One picture of a phone's camera to find the phone in. */
+export interface PhonePoseRequest {
+  /** The phone's own id: which taught camera to use. */
+  phone: string;
+  /** A JPEG, in base64. */
+  frame: string;
+  /** The printed sheet's square (mm). */
+  squareMm: number;
+}
+
+export type PhoneCameraUse = "taught" | "guessed";
+
+/**
+ * Where the phone was, in the sheet's frame: origin at the printed sheet's bottom-left
+ * corner, X right, Y up the sheet, Z out of the paper (mm).
+ */
+export interface PhonePose {
+  found: boolean;
+  /** The camera's centre (mm). */
+  position: [number, number, number] | null;
+  /** Rows: the camera's axes (x right in the picture, y down, z where it looks) in the sheet's frame. */
+  rotation: [[number, number, number], [number, number, number], [number, number, number]] | null;
+  rmsPx: number | null;
+  corners: number;
+  squares: number;
+  camera: PhoneCameraUse;
+  width: number;
+  height: number;
+  ms: number;
+  why: string | null;
+}
+
+export interface PhoneCameraTeach {
+  phone: string;
+  label: string;
+  /** JPEGs in base64, all the same size. */
+  frames: string[];
+  squareMm: number;
+}
+
+/** A phone's camera, taught: one per phone and picture size. */
+export interface PhoneCamera {
+  phone: string;
+  label: string;
+  width: number;
+  height: number;
+  focal: number;
+  centre: [number, number];
+  k1: number;
+  k2: number;
+  rmsPx: number;
+  pictures: number;
+  taughtAt: number;
+}
+
 // ───────────── cell ─────────────
 
 export type CellMode = "ready" | "autoRunning" | "stopping" | "faulted" | "recovering";

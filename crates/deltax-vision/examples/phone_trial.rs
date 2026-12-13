@@ -691,10 +691,25 @@ fn synth(folder: &Path, square: f64) -> Result<(), String> {
         ([60.0, 40.0, 380.0], [0.0, -1.0, 0.0]),
         ([250.0, -60.0, 300.0], [1.0, 1.0, 0.0]),
     ];
+    // Ten more from all round, tilted and at two heights: enough for the app's camera
+    // teaching, which keeps 15 pictures from different sides.
+    let round = (0..10).map(|i| {
+        let a = i as f64 * std::f64::consts::TAU / 10.0;
+        let (r, h) = if i % 2 == 0 {
+            (230.0, 300.0)
+        } else {
+            (160.0, 380.0)
+        };
+        (
+            [mid[0] + r * a.cos(), mid[1] + r * a.sin(), h],
+            [-a.sin(), a.cos(), 0.0],
+        )
+    });
     let calib = eyes
-        .iter()
+        .into_iter()
+        .chain(round)
         .enumerate()
-        .map(|(i, (eye, up))| (i as f64 * 500.0, picture(&looking(*eye, mid, *up))))
+        .map(|(i, (eye, up))| (i as f64 * 500.0, picture(&looking(eye, mid, up))))
         .collect();
     write("a-calibrate.dxrec", "calibrate", calib, vec![])?;
     let held = looking([mid[0], 0.0, 330.0], mid, [0.0, 1.0, 0.0]);

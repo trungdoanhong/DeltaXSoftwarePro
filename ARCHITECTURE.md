@@ -257,6 +257,21 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
     equal to `Host`. Not there: TLS. The door is for a trusted network.
   - Events: each message carries the newest log sequence as its id; a browser that
     reconnects sends it back and first gets `Engine::resync_events`, the current state.
+  - **A phone tracked in space** (stage 39) uses three more routes, open to anyone who has the
+    Phone panel's one-time code (`Engine::phone_link_open`; a new link ends the old code, 20
+    wrong codes close it): `GET /phone` (the door's small page that a phone's page opens in a
+    second window), `POST /api/phone/offer?code=` (the phone's WebRTC offer, `Origin` equal
+    to `Host`) and `GET /api/phone/answer?code=&id=` (the window's answer); `GET
+    /phone/sheet.svg?square=` is the sheet to print. The phone's page itself
+    (`web/phone/index.html`) is public on GitHub Pages (`/phone/`, the `gh-pages` branch):
+    a phone gives its camera only to an HTTPS page. After the hand-over the phone talks to
+    the app's window alone over a WebRTC data channel (`src/features/phone/phoneLink.ts`):
+    JPEG pictures and the hold button in, what to show out. The window asks the core for
+    each picture's pose (`phone_pose`, `crates/deltax-core/src/phone.rs`; the phone's camera
+    taught once and kept in `<data dir>/phones.json`) and moves a robot through the same
+    follow as the workspace view's mouse (`usePhoneDrive`): only while the phone's button is
+    held, the Phone panel's switch is on (off whenever the panel opens) and the pose is
+    fresh (300 ms).
 - **Without a window**: `deltax-pro serve` (`src-tauri/src/headless.rs`) builds the same
   `Engine`, serves the embedded interface through the door (always open there) and never
   starts the webview. `deltax-pro remote pair | password` write the same files the running

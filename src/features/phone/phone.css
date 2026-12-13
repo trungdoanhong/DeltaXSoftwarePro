@@ -1,0 +1,241 @@
+/* The Phone panel (stage 39). Tokens only. OWNER: ui-phone. */
+.phone-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+.phone-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-sunken);
+  flex-wrap: wrap;
+}
+.phone-error {
+  padding: var(--gap-xs) var(--gap-md);
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+/* waiting for a phone */
+.phone-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-md);
+  padding: var(--gap-md);
+  overflow: auto;
+  align-content: flex-start;
+}
+.phone-qr-card {
+  display: flex;
+  gap: var(--gap-lg);
+  align-items: flex-start;
+  flex: 1 1 420px;
+  max-width: 640px;
+  min-height: 200px;
+}
+.phone-qr {
+  width: 200px;
+  height: 200px;
+  flex: none;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  image-rendering: pixelated;
+  background: #fff;
+}
+.phone-qr-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  min-width: 0;
+}
+.phone-steps {
+  margin: 0;
+  padding-left: 1.3em;
+  color: var(--text-2);
+  display: grid;
+  gap: var(--gap-xs);
+}
+.phone-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-door {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  align-items: flex-start;
+}
+.phone-door p,
+.phone-sheet-card p,
+.phone-card p {
+  margin: 0;
+}
+.phone-sheet-card {
+  flex: 1 1 260px;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.phone-sheet-row {
+  align-items: flex-end;
+  gap: var(--gap-sm);
+  flex-wrap: wrap;
+}
+
+/* a phone connected */
+.phone-live {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--gap-md);
+  padding: var(--gap-md);
+}
+.phone-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 240px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.phone-3d {
+  position: absolute;
+  inset: 0;
+}
+.phone-3d.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.phone-3d canvas {
+  display: block;
+}
+.phone-3d-fit {
+  position: absolute;
+  top: var(--gap-sm);
+  right: var(--gap-sm);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+}
+.phone-stage-note {
+  position: absolute;
+  left: 50%;
+  bottom: var(--gap-md);
+  transform: translateX(-50%);
+  padding: var(--gap-xs) var(--gap-md);
+  border-radius: 999px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: var(--font-size-sm);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+.phone-side {
+  flex: 0 0 300px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  overflow: auto;
+  min-height: 0;
+}
+.phone-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.phone-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-sm);
+}
+.phone-card-actions {
+  gap: var(--gap-sm);
+}
+.phone-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--gap-xs) var(--gap-sm);
+}
+.phone-num {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.phone-num .mono {
+  font-size: var(--font-size-lg);
+  font-variant-numeric: tabular-nums;
+}
+.phone-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-selected);
+  overflow: hidden;
+}
+.phone-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--dur);
+}
+.phone-drive-row {
+  display: flex;
+  gap: var(--gap-sm);
+  flex-wrap: wrap;
+}
+.phone-drive.is-armed {
+  border-color: var(--warning);
+}
+.phone-drive.is-moving {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.phone-drive-state {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-weight: 600;
+}
+.phone-drive.is-armed .phone-drive-state {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.phone-drive.is-moving .phone-drive-state {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+/* narrow: the 3D on top, the cards under it */
+@container phone (max-width: 620px) {
+  .phone-live {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .phone-stage {
+    flex: none;
+    height: 300px;
+  }
+  .phone-side {
+    flex: none;
+    overflow: visible;
+  }
+  .phone-qr-card {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+.phone-panel {
+  container: phone / inline-size;
+}

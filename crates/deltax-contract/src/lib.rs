@@ -13,6 +13,7 @@
 
 pub mod error;
 pub mod events;
+pub mod phone;
 pub mod plugins;
 pub mod ports;
 pub mod protocol;
@@ -22,6 +23,7 @@ pub mod vision;
 
 pub use error::{Error, ErrorCode, Result};
 pub use events::{Bus, CoreEvent};
+pub use phone::*;
 pub use plugins::*;
 pub use ports::*;
 pub use protocol::*;

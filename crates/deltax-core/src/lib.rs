@@ -21,6 +21,7 @@ pub mod dry_run;
 mod line;
 mod links;
 pub mod operator;
+pub mod phone;
 pub mod plugin_market;
 mod plugin_rights;
 pub mod plugins;
@@ -104,6 +105,8 @@ pub struct Engine {
     control_this_run: AtomicBool,
     /// A dry run is going: one at a time.
     dry_running: AtomicBool,
+    /// A phone tracked in space: its link to the window, its taught cameras.
+    phone: phone::PhoneState,
     /// Watches the serial ports (not in the twin of a dry run).
     _ports: Option<deltax_link::PortWatcher>,
 }
@@ -210,6 +213,7 @@ impl Engine {
             }),
             control_this_run: AtomicBool::new(false),
             dry_running: AtomicBool::new(false),
+            phone: phone::PhoneState::default(),
         });
         engine.scripts.set_engine(Arc::downgrade(&engine));
         engine.watch_production();
