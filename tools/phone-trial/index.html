@@ -1,0 +1,325 @@
+<!doctype html>
+<!--
+  Delta X phone trial (roadmap stage 39 (a)): the recording page. It is meant to be served
+  over HTTPS from a public address (a phone gives its camera and motion sensors only to a
+  secure page). It records pictures of a Delta X sheet, the motion sensors and a trigger,
+  all on one clock, and hands each recording to the app's page on the local network
+  (receive.html, opened in a second window, the two talking by postMessage) or saves it as
+  a file. Nothing is sent anywhere else.
+
+  Query: ?app=http://192.168.1.7:8850&code=123456 (the address and code serve.mjs prints).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Delta X phone trial</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2563eb; --bad: #dc2626; --ok: #16a34a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 -apple-system, system-ui, sans-serif; }
+  header { padding: 10px 14px; font-weight: 600; display: flex; justify-content: space-between; }
+  main { padding: 0 14px 120px; }
+  video { width: 100%; max-height: 42vh; background: #000; border-radius: 8px; object-fit: contain; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  button, select { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid #8884; background: transparent; color: inherit; }
+  button.main { background: var(--accent); color: #fff; border: none; }
+  button:disabled { opacity: .45; }
+  #spray { position: fixed; left: 14px; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 84px;
+           font-size: 20px; background: #f59e0b; color: #000; border: none; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #spray.on { background: var(--bad); color: #fff; }
+  .hint { opacity: .8; font-size: 14px; }
+  .status { font-size: 13px; opacity: .85; white-space: pre-line; }
+  .bad { color: var(--bad); } .ok { color: var(--ok); }
+  ul { padding-left: 18px; } li { margin: 4px 0; }
+  li button { padding: 4px 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+<header><span data-t="title"></span><button id="lang" style="padding:2px 8px"></button></header>
+<main>
+  <p class="hint" data-t="intro"></p>
+  <div class="row"><button id="start" class="main" data-t="start"></button></div>
+  <video id="video" playsinline muted></video>
+  <div class="status" id="camera"></div>
+  <div class="row">
+    <select id="kind">
+      <option value="calibrate" data-t="kind.calibrate"></option>
+      <option value="still" data-t="kind.still"></option>
+      <option value="ruler" data-t="kind.ruler"></option>
+      <option value="swing" data-t="kind.swing"></option>
+    </select>
+    <button id="record" class="main" disabled data-t="record"></button>
+  </div>
+  <p class="hint" id="how"></p>
+  <div class="status" id="live"></div>
+  <h3 data-t="recordings"></h3>
+  <ul id="list"></ul>
+  <div class="row">
+    <button id="send" disabled data-t="send"></button>
+  </div>
+  <div class="status" id="sent"></div>
+</main>
+<button id="spray" data-t="spray"></button>
+<script>
+"use strict";
+const WORDS = {
+  en: {
+    title: "Delta X phone trial", lang: "Tiếng Việt",
+    intro: "Measures how well this phone finds itself against a printed Delta X sheet. Nothing moves; the recordings go only to the app on your network.",
+    start: "Start the camera and sensors", record: "Record", stop: "Stop",
+    "kind.calibrate": "1. Teach the camera", "kind.still": "2. Held still", "kind.ruler": "3. Along a ruler (100 mm)", "kind.swing": "4. Paint in the air",
+    "how.calibrate": "Move slowly round the sheet for about 20 s: from the left, the right, above and below, tilted, near and far. Keep the whole sheet in the picture.",
+    "how.still": "Lay the phone on something that does not move, the whole sheet in view at 30–40 cm. Record 10 s without touching it.",
+    "how.ruler": "Put a ruler along the sheet's bottom edge. Hold the phone against it 2 s, slide it 100 mm without turning it, hold 2 s, then stop.",
+    "how.swing": "Paint the sheet in the air like a spray gun: quick passes, the gun turning at the ends. Hold the orange button while you spray.",
+    recordings: "Recordings", send: "Send to the app", save: "Save file", spray: "Hold to spray",
+    noApp: "No app address in the link: scan the QR code the app shows. You can still save files.",
+    sending: "Opening the app's page…", blocked: "The app's page did not open (pop-ups blocked?). Save the file instead.",
+    noAnswer: "The app's page did not answer. Is the phone on the same network? Save the file instead.",
+    saved: "Saved in the app: ", failed: "Not saved: ",
+    camera: "Camera", sensors: "Motion sensors", noSensors: "no motion sensors", denied: "refused",
+    frames: "pictures", dropped: "dropped", motion: "motion readings",
+  },
+  vi: {
+    title: "Đo thử bằng điện thoại Delta X", lang: "English",
+    intro: "Đo xem điện thoại này tự định vị theo tờ bảng mã Delta X in ra tốt đến đâu. Không có gì chuyển động; bản ghi chỉ gửi về app trong mạng của anh/chị.",
+    start: "Bật camera và cảm biến", record: "Ghi", stop: "Dừng",
+    "kind.calibrate": "1. Hiệu chuẩn camera", "kind.still": "2. Để yên", "kind.ruler": "3. Dọc thước (100 mm)", "kind.swing": "4. Sơn trên không",
+    "how.calibrate": "Di chuyển chậm quanh tờ giấy khoảng 20 giây: từ trái, phải, trên, dưới, nghiêng, gần và xa. Giữ cả tờ trong khung hình.",
+    "how.still": "Đặt điện thoại lên chỗ không rung, thấy cả tờ ở khoảng 30–40 cm. Ghi 10 giây, không chạm vào.",
+    "how.ruler": "Đặt thước dọc mép dưới tờ giấy. Áp điện thoại vào thước, giữ 2 giây, trượt đúng 100 mm mà không xoay, giữ 2 giây rồi dừng.",
+    "how.swing": "Sơn tờ giấy trên không như cầm súng phun: các lượt nhanh, quay súng ở hai đầu. Giữ nút cam trong lúc phun.",
+    recordings: "Bản ghi", send: "Gửi về app", save: "Lưu tệp", spray: "Giữ để phun",
+    noApp: "Đường dẫn không có địa chỉ app: hãy quét mã QR app hiện ra. Vẫn lưu tệp được.",
+    sending: "Đang mở trang của app…", blocked: "Trang của app không mở được (trình duyệt chặn cửa sổ?). Hãy lưu tệp.",
+    noAnswer: "Trang của app không trả lời. Điện thoại có cùng mạng không? Hãy lưu tệp.",
+    saved: "Đã lưu trong app: ", failed: "Chưa lưu được: ",
+    camera: "Camera", sensors: "Cảm biến chuyển động", noSensors: "không có cảm biến chuyển động", denied: "bị từ chối",
+    frames: "hình", dropped: "bỏ", motion: "số đo chuyển động",
+  },
+};
+let lang = (navigator.language || "en").toLowerCase().startsWith("vi") ? "vi" : "en";
+const t = (k) => WORDS[lang][k] ?? k;
+function words() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
+  document.getElementById("lang").textContent = t("lang");
+  document.getElementById("how").textContent = t("how." + kind.value);
+  if (recorder) document.getElementById("record").textContent = t("stop");
+  renderList();
+}
+const $ = (id) => document.getElementById(id);
+const video = $("video"), kind = $("kind");
+const params = new URLSearchParams(location.search);
+const appUrl = (params.get("app") || "").replace(/\/+$/, "");
+const code = params.get("code") || "";
+
+// One clock for everything: performance.now() in ms.
+let stream = null, track = null, sensors = "";
+const motion = [], orientation = [];
+let recorder = null;   // the recording being made
+const done = [];       // finished recordings: { name, bytes, size, sent }
+
+function onMotion(e) {
+  if (!recorder) return;
+  const a = e.acceleration || {}, g = e.accelerationIncludingGravity || {}, r = e.rotationRate || {};
+  recorder.motion.push([performance.now(), a.x ?? null, a.y ?? null, a.z ?? null, g.x ?? null, g.y ?? null, g.z ?? null,
+    r.alpha ?? null, r.beta ?? null, r.gamma ?? null, e.interval ?? null]);
+}
+function onOrientation(e) {
+  if (!recorder) return;
+  recorder.orientation.push([performance.now(), e.alpha, e.beta, e.gamma]);
+}
+
+$("start").onclick = async () => {
+  $("start").disabled = true;
+  // iOS asks for the motion sensors on a tap.
+  sensors = "on";
+  try {
+    if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+      // Both asked at once, while the tap still counts.
+      const [answer] = await Promise.all([
+        DeviceMotionEvent.requestPermission(),
+        typeof DeviceOrientationEvent.requestPermission === "function" ? DeviceOrientationEvent.requestPermission() : "granted",
+      ]);
+      if (answer !== "granted") sensors = t("denied");
+    }
+    if (typeof DeviceMotionEvent === "undefined") sensors = t("noSensors");
+  } catch (err) { sensors = String(err); }
+  window.addEventListener("devicemotion", onMotion);
+  window.addEventListener("deviceorientation", onOrientation);
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+    });
+  } catch (err) {
+    $("camera").innerHTML = `<span class="bad">${t("camera")}: ${err.name} ${err.message}</span>`;
+    $("start").disabled = false;
+    return;
+  }
+  track = stream.getVideoTracks()[0];
+  video.srcObject = stream;
+  await video.play();
+  const s = track.getSettings();
+  $("camera").textContent = `${t("camera")}: ${s.width}×${s.height} @ ${s.frameRate ?? "?"} fps · ${t("sensors")}: ${sensors}` +
+    `\nsecure: ${window.isSecureContext} · ${navigator.userAgent}`;
+  $("record").disabled = false;
+};
+
+kind.onchange = () => { $("how").textContent = t("how." + kind.value); };
+$("lang").onclick = () => { lang = lang === "vi" ? "en" : "vi"; words(); };
+
+// Pictures: each new camera frame drawn and encoded as JPEG, skipped while one is still
+// being encoded; teaching the camera takes two a second.
+const canvas = document.createElement("canvas");
+const ctx = canvas.getContext("2d");
+let encoding = false;
+function frameLoop(now, meta) {
+  if (!recorder) return;
+  const r = recorder;
+  const when = meta && meta.captureTime ? meta.captureTime : now;
+  r.timeSource = meta && meta.captureTime ? "captureTime" : "callback";
+  const gap = r.kind === "calibrate" ? 500 : 0;
+  if (encoding || when - r.lastFrame < gap) {
+    if (encoding) r.dropped++;
+  } else {
+    r.lastFrame = when;
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0);
+    encoding = true;
+    canvas.toBlob(async (blob) => {
+      encoding = false;
+      if (!blob || recorder !== r) return;
+      r.frames.push({ t: when, blob });
+      r.width = canvas.width; r.height = canvas.height;
+    }, "image/jpeg", 0.9);
+  }
+  showLive();
+  video.requestVideoFrameCallback(frameLoop);
+}
+function showLive() {
+  if (!recorder) return;
+  const r = recorder, secs = (performance.now() - r.started) / 1000;
+  $("live").textContent = `${secs.toFixed(1)} s · ${r.frames.length} ${t("frames")} (${(r.frames.length / Math.max(secs, 0.1)).toFixed(1)}/s), ` +
+    `${r.dropped} ${t("dropped")} · ${r.motion.length} ${t("motion")}`;
+}
+
+$("record").onclick = async () => {
+  if (!recorder) {
+    if (typeof video.requestVideoFrameCallback !== "function") { alert("requestVideoFrameCallback missing"); return; }
+    recorder = { kind: kind.value, started: performance.now(), startedAt: Date.now(), frames: [], motion: [], orientation: [], trigger: [],
+                 dropped: 0, lastFrame: -1e9, timeSource: "", width: 0, height: 0 };
+    $("record").textContent = t("stop");
+    kind.disabled = true;
+    video.requestVideoFrameCallback(frameLoop);
+    return;
+  }
+  const r = recorder;
+  recorder = null;
+  $("record").textContent = t("record");
+  kind.disabled = false;
+  done.push(await pack(r));
+  renderList();
+};
+
+// The trigger.
+const spray = $("spray");
+const press = (on) => (e) => {
+  e.preventDefault();
+  spray.classList.toggle("on", on);
+  if (recorder) recorder.trigger.push([performance.now(), on ? 1 : 0]);
+};
+spray.addEventListener("pointerdown", press(true));
+spray.addEventListener("pointerup", press(false));
+spray.addEventListener("pointercancel", press(false));
+spray.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// A recording file: a 4-byte little-endian length, that much JSON, then the pictures.
+async function pack(r) {
+  const parts = [], frames = [];
+  let offset = 0;
+  for (const f of r.frames) {
+    const buf = new Uint8Array(await f.blob.arrayBuffer());
+    frames.push({ t: f.t, offset, length: buf.length });
+    parts.push(buf);
+    offset += buf.length;
+  }
+  const head = {
+    format: "deltax-phone-recording", version: 1, kind: r.kind, startedAt: r.startedAt,
+    started: r.started, ended: performance.now(), userAgent: navigator.userAgent,
+    video: { width: r.width, height: r.height, settings: track ? track.getSettings() : {}, timeSource: r.timeSource },
+    frames, dropped: r.dropped, motion: r.motion, orientation: r.orientation, trigger: r.trigger,
+    motionColumns: ["t", "ax", "ay", "az", "gx", "gy", "gz", "rateAlpha", "rateBeta", "rateGamma", "interval"],
+    orientationColumns: ["t", "alpha", "beta", "gamma"],
+  };
+  const json = new TextEncoder().encode(JSON.stringify(head));
+  const len = new Uint8Array(4);
+  new DataView(len.buffer).setUint32(0, json.length, true);
+  const blob = new Blob([len, json, ...parts], { type: "application/octet-stream" });
+  const stamp = new Date(r.startedAt).toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  return { name: `${stamp}-${r.kind}.dxrec`, blob, size: blob.size, sent: "", frames: frames.length };
+}
+
+function renderList() {
+  const ul = $("list");
+  ul.innerHTML = "";
+  done.forEach((d, i) => {
+    const li = document.createElement("li");
+    li.textContent = `${d.name} · ${d.frames} ${t("frames")} · ${(d.size / 1e6).toFixed(1)} MB ${d.sent} `;
+    const b = document.createElement("button");
+    b.textContent = t("save");
+    b.onclick = () => saveFile(d);
+    li.append(b);
+    ul.append(li);
+  });
+  $("send").disabled = !appUrl || done.every((d) => d.sent.startsWith("✓"));
+}
+
+function saveFile(d) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(d.blob);
+  a.download = d.name;
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+}
+
+// Hand the recordings to the app's page: open it, wait for it to say it is ready, pass
+// each recording, and keep what it answers.
+let appWindow = null;
+$("send").onclick = () => {
+  if (!appUrl) return;
+  const appOrigin = new URL(appUrl).origin;
+  $("sent").textContent = t("sending");
+  appWindow = window.open(`${appUrl}/receive?code=${encodeURIComponent(code)}&from=${encodeURIComponent(location.origin)}`, "deltax-app");
+  if (!appWindow) { $("sent").innerHTML = `<span class="bad">${t("blocked")}</span>`; return; }
+  const timer = setTimeout(() => { $("sent").innerHTML = `<span class="bad">${t("noAnswer")}</span>`; }, 15000);
+  const listen = async (e) => {
+    if (e.origin !== appOrigin || !e.data || typeof e.data !== "object") return;
+    if (e.data.type === "dx-ready") {
+      clearTimeout(timer);
+      $("sent").textContent = "";
+      for (const d of done.filter((d) => !d.sent.startsWith("✓"))) {
+        const bytes = await d.blob.arrayBuffer();
+        appWindow.postMessage({ type: "dx-recording", name: d.name, bytes }, appOrigin, [bytes]);
+      }
+    } else if (e.data.type === "dx-saved" || e.data.type === "dx-failed") {
+      const d = done.find((d) => d.name === e.data.name);
+      if (d) d.sent = e.data.type === "dx-saved" ? "✓" : "✗ " + e.data.error;
+      const line = document.createElement("div");
+      line.className = e.data.type === "dx-saved" ? "ok" : "bad";
+      line.textContent = (e.data.type === "dx-saved" ? t("saved") : t("failed")) + e.data.name + (e.data.error ? " — " + e.data.error : "");
+      $("sent").append(line);
+      renderList();
+    }
+  };
+  window.addEventListener("message", listen);
+};
+
+if (!appUrl) $("sent").textContent = t("noApp");
+words();
+</script>
+</body>
+</html>

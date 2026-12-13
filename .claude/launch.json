@@ -74,6 +74,31 @@
         "plugins/paint"
       ],
       "port": 5194
+    },
+    {
+      "name": "phone-trial-app",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/phone-trial/serve.mjs",
+        "/private/tmp/claude-501/s/748586554392/scratchpad/phone-recordings",
+        "--page",
+        "http://localhost:8851/index.html"
+      ],
+      "port": 8850
+    },
+    {
+      "name": "phone-trial-page",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8851",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "tools/phone-trial"
+      ],
+      "port": 8851
     }
   ]
 }

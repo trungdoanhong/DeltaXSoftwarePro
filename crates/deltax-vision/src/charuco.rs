@@ -59,23 +59,72 @@ struct Seen {
 /// The Delta X board in `frame`. `Err` says in plain words what is missing; it starts with
 /// "no marker" when the picture shows no marker at all (then it is not a ChArUco sheet).
 pub fn find(frame: &Frame) -> Result<Found, String> {
+    let (squares, _, markers, grid) = find_grid(frame)?;
+    let n = squares as usize - 1;
+    let corners = board::order(&grid, n, n)
+        .ok_or("the corners of the Delta X calibration sheet do not form a grid")?;
+    Ok(Found {
+        squares,
+        markers,
+        corners,
+    })
+}
+
+/// A Delta X board found in a picture, its corners named by their place on the sheet (not
+/// by how the picture is turned): what tracking needs to tell where the camera is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnSheet {
+    /// Squares each way (4 or 8).
+    pub squares: u32,
+    /// The squares that hold the markers: (column + row) % 2 == parity.
+    pub parity: u32,
+    /// Markers read and in place.
+    pub markers: u32,
+    /// Each inner corner: its place on the sheet in squares (column, row from the printed
+    /// sheet's top left outer corner, 1 to squares − 1) and its pixel, sub-pixel.
+    pub corners: Vec<([u32; 2], [f64; 2])>,
+}
+
+/// The Delta X board in `frame`, each corner with its place on the sheet. Errors as
+/// [`find`].
+pub fn find_on_sheet(frame: &Frame) -> Result<OnSheet, String> {
+    let (squares, parity, markers, grid) = find_grid(frame)?;
+    let mut corners = Vec::new();
+    for row in 0..grid[0].len() {
+        for (column, list) in grid.iter().enumerate() {
+            corners.push(([column as u32 + 1, row as u32 + 1], list[row]));
+        }
+    }
+    Ok(OnSheet {
+        squares,
+        parity,
+        markers,
+        corners,
+    })
+}
+
+/// The board's size, the parity of its marker squares, the markers in place and its inner
+/// corners as `grid[column][row]` (corner (column + 1, row + 1) of the sheet in squares).
+type Grid = (u32, u32, u32, Vec<Vec<[f64; 2]>>);
+
+fn find_grid(frame: &Frame) -> Result<Grid, String> {
     let grey = Grey::of(frame);
     let seen = markers(&grey);
     if seen.is_empty() {
         return Err("no marker of a Delta X calibration sheet was found".into());
     }
-    let mut best: Option<(Vec<Placed>, u32)> = None;
+    let mut best: Option<(Vec<Placed>, u32, u32)> = None;
     for (squares, least) in LAYOUTS {
         for parity in [0, 1] {
             let Some(placed) = place(&seen, squares, parity, least) else {
                 continue;
             };
-            if best.as_ref().is_none_or(|(b, _)| placed.len() > b.len()) {
-                best = Some((placed, squares));
+            if best.as_ref().is_none_or(|(b, _, _)| placed.len() > b.len()) {
+                best = Some((placed, squares, parity));
             }
         }
     }
-    let Some((placed, squares)) = best else {
+    let Some((placed, squares, parity)) = best else {
         return Err(format!(
             "{} markers of a Delta X calibration sheet were read, too few or out of place: \
              show the whole sheet, sharp, without glare",
@@ -98,13 +147,7 @@ pub fn find(frame: &Frame) -> Result<Found, String> {
     if !board::unfolded(&grid) {
         return Err("the corners of the Delta X calibration sheet do not form a grid".into());
     }
-    let corners = board::order(&grid, n, n)
-        .ok_or("the corners of the Delta X calibration sheet do not form a grid")?;
-    Ok(Found {
-        squares,
-        markers: placed.len() as u32,
-        corners,
-    })
+    Ok((squares, parity, placed.len() as u32, grid))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -543,6 +586,61 @@ pub fn render(
         lens,
         size,
     )
+}
+
+/// A Delta X sheet to print at true size: an SVG page in millimetres, `squares` × `squares`
+/// squares of `square_mm`, markers taking `marker_share` of their square on the squares of
+/// `parity`, with a line under it saying its size (to check the print with a ruler).
+pub fn sheet_svg(squares: u32, parity: u32, square_mm: f64, marker_share: f64) -> String {
+    let n = squares as usize;
+    let s = square_mm;
+    let margin = 10.0;
+    let side = n as f64 * s;
+    let (w, h) = (side + 2.0 * margin, side + 2.0 * margin + 12.0);
+    let mut out = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" \
+         viewBox=\"0 0 {w} {h}\">\n<rect width=\"{w}\" height=\"{h}\" fill=\"#fff\"/>\n\
+         <g fill=\"#000\" shape-rendering=\"crispEdges\">\n"
+    );
+    let rect = |out: &mut String, x: f64, y: f64, a: f64| {
+        out.push_str(&format!(
+            "<rect x=\"{:.3}\" y=\"{:.3}\" width=\"{a:.3}\" height=\"{a:.3}\"/>\n",
+            margin + x,
+            margin + y
+        ));
+    };
+    let mut k = 0;
+    for j in 0..n {
+        for i in 0..n {
+            let (x, y) = (i as f64 * s, j as f64 * s);
+            if (i + j) % 2 != parity as usize {
+                rect(&mut out, x, y, s);
+                continue;
+            }
+            let cell = s * marker_share / 6.0;
+            let start = s * (1.0 - marker_share) / 2.0;
+            for r in 0..6 {
+                for c in 0..6 {
+                    let border = r == 0 || r == 5 || c == 0 || c == 5;
+                    if border || k >= CODES.len() || bit(CODES[k], r - 1, c - 1) == 0 {
+                        rect(
+                            &mut out,
+                            x + start + c as f64 * cell,
+                            y + start + r as f64 * cell,
+                            cell,
+                        );
+                    }
+                }
+            }
+            k += 1;
+        }
+    }
+    out.push_str(&format!(
+        "</g>\n<text x=\"{margin}\" y=\"{:.1}\" font-family=\"sans-serif\" font-size=\"4\">\
+         Delta X sheet {n} × {n}, squares {s} mm: measure one square after printing.</text>\n</svg>\n",
+        margin + side + 8.0
+    ));
+    out
 }
 
 // ---------------------------------------------------------------------------------------

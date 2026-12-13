@@ -34,6 +34,7 @@ pub mod launch;
 pub mod light;
 pub mod model;
 pub mod ocr;
+pub mod pose;
 pub mod print;
 pub mod scene;
 mod service;

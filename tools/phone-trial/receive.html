@@ -1,0 +1,86 @@
+<!doctype html>
+<!--
+  Delta X phone trial (roadmap stage 39 (a)): the app's page on the local network. The
+  public recording page opens it and passes recordings by postMessage; it sends them to the
+  app on the same address. A recording saved as a file can be chosen here too.
+  Served by serve.mjs at /receive.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delta X: receive recordings</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 14px; font: 15px/1.4 -apple-system, system-ui, sans-serif; }
+  .ok { color: #16a34a; } .bad { color: #dc2626; }
+  input, button { font: inherit; }
+</style>
+</head>
+<body>
+<h3 id="title"></h3>
+<p id="state"></p>
+<div id="log"></div>
+<p><label><span id="pick"></span><br><input type="file" id="file" multiple accept=".dxrec,application/octet-stream"></label></p>
+<script>
+"use strict";
+const vi = (navigator.language || "").toLowerCase().startsWith("vi");
+const W = vi
+  ? { title: "Nhận bản ghi Delta X", waiting: "Đang chờ bản ghi từ trang ghi…", alone: "Trang này không được mở từ trang ghi: chọn tệp bên dưới.",
+      saved: "Đã lưu: ", failed: "Không lưu được: ", pick: "Hoặc chọn tệp bản ghi (.dxrec) đã lưu:", back: "Xong. Có thể quay lại trang ghi." }
+  : { title: "Delta X: receive recordings", waiting: "Waiting for recordings from the recording page…", alone: "This page was not opened by the recording page: choose files below.",
+      saved: "Saved: ", failed: "Not saved: ", pick: "Or choose saved recording files (.dxrec):", back: "Done. You can go back to the recording page." };
+document.getElementById("title").textContent = W.title;
+document.getElementById("pick").textContent = W.pick;
+const params = new URLSearchParams(location.search);
+const code = params.get("code") || "";
+const from = params.get("from") || "";
+
+function line(cls, text) {
+  const d = document.createElement("div");
+  d.className = cls;
+  d.textContent = text;
+  document.getElementById("log").append(d);
+}
+
+async function upload(name, bytes) {
+  const res = await fetch(`/recordings?name=${encodeURIComponent(name)}&code=${encodeURIComponent(code)}`, {
+    method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" },
+  });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+if (window.opener && from) {
+  document.getElementById("state").textContent = W.waiting;
+  window.addEventListener("message", async (e) => {
+    if (e.origin !== from || !e.data || e.data.type !== "dx-recording") return;
+    const { name, bytes } = e.data;
+    try {
+      const saved = await upload(name, bytes);
+      line("ok", W.saved + saved.name + ` (${(saved.size / 1e6).toFixed(1)} MB)`);
+      e.source.postMessage({ type: "dx-saved", name }, from);
+      document.getElementById("state").textContent = W.back;
+    } catch (err) {
+      line("bad", W.failed + name + " — " + err.message);
+      e.source.postMessage({ type: "dx-failed", name, error: err.message }, from);
+    }
+  });
+  window.opener.postMessage({ type: "dx-ready" }, from);
+} else {
+  document.getElementById("state").textContent = W.alone;
+}
+
+document.getElementById("file").onchange = async (e) => {
+  for (const f of e.target.files) {
+    try {
+      const saved = await upload(f.name, await f.arrayBuffer());
+      line("ok", W.saved + saved.name);
+    } catch (err) {
+      line("bad", W.failed + f.name + " — " + err.message);
+    }
+  }
+};
+</script>
+</body>
+</html>
