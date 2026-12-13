@@ -3,7 +3,8 @@
   Delta X phone trial (roadmap stage 39 (a)): the app's page on the local network. The
   public recording page opens it and passes recordings by postMessage; it sends them to the
   app on the same address. A recording saved as a file can be chosen here too.
-  Served by serve.mjs at /receive.
+  Opened with live=1 it only carries the live view's WebRTC offer to the app and the
+  answer back, then closes. Served by serve.mjs at /receive.
 -->
 <html lang="en">
 <head>
@@ -27,9 +28,11 @@
 const vi = (navigator.language || "").toLowerCase().startsWith("vi");
 const W = vi
   ? { title: "Nhận bản ghi Delta X", waiting: "Đang chờ bản ghi từ trang ghi…", alone: "Trang này không được mở từ trang ghi: chọn tệp bên dưới.",
-      saved: "Đã lưu: ", failed: "Không lưu được: ", pick: "Hoặc chọn tệp bản ghi (.dxrec) đã lưu:", back: "Xong. Có thể quay lại trang ghi." }
+      saved: "Đã lưu: ", failed: "Không lưu được: ", pick: "Hoặc chọn tệp bản ghi (.dxrec) đã lưu:", back: "Xong. Có thể quay lại trang ghi.",
+      liveWait: "Đang chờ trang xem trực tiếp trên máy tính trả lời…", liveDone: "Đã kết nối. Quay lại trang ghi…", liveNone: "Máy tính chưa mở trang xem trực tiếp." }
   : { title: "Delta X: receive recordings", waiting: "Waiting for recordings from the recording page…", alone: "This page was not opened by the recording page: choose files below.",
-      saved: "Saved: ", failed: "Not saved: ", pick: "Or choose saved recording files (.dxrec):", back: "Done. You can go back to the recording page." };
+      saved: "Saved: ", failed: "Not saved: ", pick: "Or choose saved recording files (.dxrec):", back: "Done. You can go back to the recording page.",
+      liveWait: "Waiting for the live page on the computer to answer…", liveDone: "Connected. Going back to the recording page…", liveNone: "The live page is not open on the computer." };
 document.getElementById("title").textContent = W.title;
 document.getElementById("pick").textContent = W.pick;
 const params = new URLSearchParams(location.search);
@@ -51,7 +54,35 @@ async function upload(name, bytes) {
   return res.json();
 }
 
-if (window.opener && from) {
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+if (window.opener && from && params.get("live") === "1") {
+  document.getElementById("state").textContent = W.liveWait;
+  window.addEventListener("message", async (e) => {
+    if (e.origin !== from || !e.data || e.data.type !== "dx-live-offer") return;
+    try {
+      const q = `code=${encodeURIComponent(code)}`;
+      const res = await fetch(`/live/offer?${q}`, { method: "POST", body: e.data.sdp });
+      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      const { id } = await res.json();
+      let sdp = null;
+      for (const end = Date.now() + 30000; Date.now() < end && !sdp; ) {
+        const a = await fetch(`/live/answer?${q}&id=${id}`);
+        if (a.status === 200) sdp = await a.text();
+        else if (a.status !== 204) throw new Error(`${a.status} ${await a.text()}`);
+        else await sleep(300);
+      }
+      if (!sdp) throw new Error(W.liveNone);
+      e.source.postMessage({ type: "dx-live-answer", sdp }, from);
+      document.getElementById("state").textContent = W.liveDone;
+      setTimeout(() => window.close(), 400);
+    } catch (err) {
+      line("bad", err.message);
+      e.source.postMessage({ type: "dx-live-failed", error: err.message }, from);
+    }
+  });
+  window.opener.postMessage({ type: "dx-live-ready" }, from);
+} else if (window.opener && from) {
   document.getElementById("state").textContent = W.waiting;
   window.addEventListener("message", async (e) => {
     if (e.origin !== from || !e.data || e.data.type !== "dx-recording") return;

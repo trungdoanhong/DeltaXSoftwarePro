@@ -5,6 +5,7 @@
 //! cargo run --release -p deltax-vision --example phone_trial -- sheet sheet.svg [--square 24]
 //! cargo run --release -p deltax-vision --example phone_trial -- qr <text> qr.svg
 //! cargo run --release -p deltax-vision --example phone_trial -- report <folder> [--square 24]
+//! cargo run --release -p deltax-vision --example phone_trial -- live <folder> [--square 24]
 //! ```
 //!
 //! `report` teaches the camera from the newest "calibrate" recording, then finds the phone's
@@ -12,6 +13,10 @@
 //! asks for (held still: how much the pose wanders; along a ruler: the length of a 100 mm
 //! slide; painting in the air: how often the sheet is lost, and how far the gyroscope's
 //! clock is from the camera's), into `report.txt`, with each pose in `<name>.poses.csv`.
+//!
+//! `live` is the live view's worker (`serve.mjs` runs it): pictures come on stdin and each
+//! gets the phone's pose as one JSON line on stdout, with the camera taught from the
+//! folder's newest "calibrate" recording, or guessed when there is none.
 
 use deltax_vision::charuco;
 use deltax_vision::codes::qr;
@@ -35,9 +40,10 @@ fn main() {
         Some("report") if args.len() == 2 => report(Path::new(&args[1]), square),
         Some("synth") if args.len() == 2 => synth(Path::new(&args[1]), square),
         Some("find") if args.len() == 2 => find(Path::new(&args[1])),
+        Some("live") if args.len() == 2 => live(Path::new(&args[1]), square),
         _ => Err(
-            "usage: phone_trial sheet <out.svg> | qr <text> <out.svg> | report <folder> \
-                  [--square mm]"
+            "usage: phone_trial sheet <out.svg> | qr <text> <out.svg> | report <folder> | \
+             live <folder> [--square mm]"
                 .into(),
         ),
     };
@@ -518,6 +524,107 @@ fn correlation(pairs: &[(f64, f64)]) -> f64 {
         bb += (b - mb).powi(2);
     }
     ab / (aa * bb).sqrt().max(1e-12)
+}
+
+// ---------------------------------------------------------------------------------------
+// The live view's worker.
+
+/// Reads pictures from stdin, each a 4-byte little-endian length and a JPEG, and writes one
+/// JSON line per picture: the phone's pose against the sheet (the camera's centre in mm,
+/// and the rotation that takes a sheet direction into the camera's frame), or why not.
+/// The first line says which camera is used.
+fn live(folder: &Path, square: f64) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let taught = newest_calibration(folder).and_then(|r| {
+        let mut notes = String::new();
+        match teach(&r, square, &mut notes) {
+            Ok(c) => Some((c, r.name)),
+            Err(e) => {
+                eprintln!("{}: {e}", r.name);
+                None
+            }
+        }
+    });
+    let mut out = std::io::stdout().lock();
+    let hello = match &taught {
+        Some((c, name)) => serde_json::json!({
+            "ready": true, "camera": "taught", "from": name, "size": c.size,
+            "focal": c.focal, "square": square,
+        }),
+        None => serde_json::json!({ "ready": true, "camera": "guess", "square": square }),
+    };
+    let say = |out: &mut std::io::StdoutLock, v: Value| -> Result<(), String> {
+        writeln!(out, "{v}")
+            .and_then(|_| out.flush())
+            .map_err(|e| e.to_string())
+    };
+    say(&mut out, hello)?;
+    let mut input = std::io::stdin().lock();
+    // The pose of the picture before, when it was found: a start for the next one.
+    let mut last: Option<Pose> = None;
+    loop {
+        let mut len = [0u8; 4];
+        if input.read_exact(&mut len).is_err() {
+            return Ok(());
+        }
+        let mut jpeg = vec![0; u32::from_le_bytes(len) as usize];
+        input.read_exact(&mut jpeg).map_err(|e| e.to_string())?;
+        let started = std::time::Instant::now();
+        let answer = match Frame::decode(&jpeg)
+            .map_err(|e| e.to_string())
+            .and_then(|frame| {
+                let size = [frame.width, frame.height];
+                charuco::find_on_sheet(&frame).map(|found| (found, size))
+            }) {
+            Err(why) => {
+                last = None;
+                serde_json::json!({ "found": false, "why": why })
+            }
+            Ok((found, size)) => {
+                let (camera, which) = match &taught {
+                    Some((c, _)) if c.size == size => (*c, "taught"),
+                    _ => (Camera::guess(size), "guess"),
+                };
+                let v: View = found
+                    .corners
+                    .iter()
+                    .map(|(at, px)| (pose::sheet_point(*at, found.squares, square), *px))
+                    .collect();
+                match pose::locate(&camera, &v, last.as_ref()) {
+                    Some(l) => {
+                        last = Some(l.pose);
+                        serde_json::json!({
+                            "found": true, "position": l.pose.position(),
+                            "rotation": l.pose.rotation, "rms": l.rms_px,
+                            "corners": v.len(), "squares": found.squares, "camera": which,
+                        })
+                    }
+                    None => {
+                        last = None;
+                        serde_json::json!({ "found": false, "why": "no pose from the corners" })
+                    }
+                }
+            }
+        };
+        let mut answer = answer;
+        answer["ms"] = (started.elapsed().as_secs_f64() * 1000.0).into();
+        say(&mut out, answer)?;
+    }
+}
+
+/// The folder's newest recording of step 1 (teach the camera), if any.
+fn newest_calibration(folder: &Path) -> Option<Recording> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.to_string_lossy().ends_with("calibrate.dxrec"))
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .rev()
+        .filter_map(|p| read(p).ok())
+        .find(|r| r.kind == "calibrate")
 }
 
 // ---------------------------------------------------------------------------------------

@@ -7,6 +7,11 @@
   (receive.html, opened in a second window, the two talking by postMessage) or saves it as
   a file. Nothing is sent anywhere else.
 
+  Live view: the page and the computer's live page (live.html) agree on a WebRTC connection
+  through the same second window (it carries the offer and the answer, then closes), and
+  the pictures and the trigger then go straight to the computer over that connection, on
+  the local network.
+
   Query: ?app=http://192.168.1.7:8850&code=123456 (the address and code serve.mjs prints).
 -->
 <html lang="en">
@@ -42,6 +47,8 @@
   <div class="row"><button id="start" class="main" data-t="start"></button></div>
   <video id="video" playsinline muted></video>
   <div class="status" id="camera"></div>
+  <div class="row"><button id="liveBtn" disabled data-t="live"></button></div>
+  <div class="status" id="liveState"></div>
   <div class="row">
     <select id="kind">
       <option value="calibrate" data-t="kind.calibrate"></option>
@@ -80,6 +87,11 @@ const WORDS = {
     saved: "Saved in the app: ", failed: "Not saved: ",
     camera: "Camera", sensors: "Motion sensors", noSensors: "no motion sensors", denied: "refused",
     frames: "pictures", dropped: "dropped", motion: "motion readings",
+    live: "Live view on the computer", liveStop: "Stop the live view",
+    liveOpening: "Opening the app's page to connect…",
+    liveWaiting: "Connecting… If it takes long, open the live page on the computer.",
+    liveOn: "Live", perSecond: "pictures/s", delay: "delay", seen: "sheet seen",
+    liveLost: "The live connection was lost.", liveFailed: "Live view failed: ",
   },
   vi: {
     title: "Đo thử bằng điện thoại Delta X", lang: "English",
@@ -97,6 +109,11 @@ const WORDS = {
     saved: "Đã lưu trong app: ", failed: "Chưa lưu được: ",
     camera: "Camera", sensors: "Cảm biến chuyển động", noSensors: "không có cảm biến chuyển động", denied: "bị từ chối",
     frames: "hình", dropped: "bỏ", motion: "số đo chuyển động",
+    live: "Xem trực tiếp trên máy tính", liveStop: "Dừng xem trực tiếp",
+    liveOpening: "Đang mở trang của app để kết nối…",
+    liveWaiting: "Đang kết nối… Nếu lâu, hãy mở trang xem trực tiếp trên máy tính.",
+    liveOn: "Trực tiếp", perSecond: "hình/giây", delay: "trễ", seen: "thấy tờ giấy",
+    liveLost: "Mất kết nối trực tiếp.", liveFailed: "Không xem trực tiếp được: ",
   },
 };
 let lang = (navigator.language || "en").toLowerCase().startsWith("vi") ? "vi" : "en";
@@ -107,6 +124,7 @@ function words() {
   document.getElementById("lang").textContent = t("lang");
   document.getElementById("how").textContent = t("how." + kind.value);
   if (recorder) document.getElementById("record").textContent = t("stop");
+  if (live) document.getElementById("liveBtn").textContent = t("liveStop");
   renderList();
 }
 const $ = (id) => document.getElementById(id);
@@ -149,6 +167,12 @@ $("start").onclick = async () => {
   } catch (err) { sensors = String(err); }
   window.addEventListener("devicemotion", onMotion);
   window.addEventListener("deviceorientation", onOrientation);
+  if (!(await openCamera())) { $("start").disabled = false; return; }
+  $("record").disabled = false;
+  $("liveBtn").disabled = !appUrl || typeof RTCPeerConnection === "undefined";
+};
+
+async function openCamera() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
@@ -156,8 +180,7 @@ $("start").onclick = async () => {
     });
   } catch (err) {
     $("camera").innerHTML = `<span class="bad">${t("camera")}: ${err.name} ${err.message}</span>`;
-    $("start").disabled = false;
-    return;
+    return false;
   }
   track = stream.getVideoTracks()[0];
   video.srcObject = stream;
@@ -165,8 +188,17 @@ $("start").onclick = async () => {
   const s = track.getSettings();
   $("camera").textContent = `${t("camera")}: ${s.width}×${s.height} @ ${s.frameRate ?? "?"} fps · ${t("sensors")}: ${sensors}` +
     `\nsecure: ${window.isSecureContext} · ${navigator.userAgent}`;
-  $("record").disabled = false;
-};
+  return true;
+}
+
+// A phone may stop the camera while another window is in front: open it again on return.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !track || track.readyState !== "ended") return;
+  if (await openCamera()) {
+    if (recorder) video.requestVideoFrameCallback(frameLoop);
+    if (live) video.requestVideoFrameCallback(liveLoop);
+  }
+});
 
 kind.onchange = () => { $("how").textContent = t("how." + kind.value); };
 $("lang").onclick = () => { lang = lang === "vi" ? "en" : "vi"; words(); };
@@ -226,10 +258,13 @@ $("record").onclick = async () => {
 
 // The trigger.
 const spray = $("spray");
+let sprayOn = false;
 const press = (on) => (e) => {
   e.preventDefault();
   spray.classList.toggle("on", on);
+  sprayOn = on;
   if (recorder) recorder.trigger.push([performance.now(), on ? 1 : 0]);
+  if (live && live.dc.readyState === "open") live.dc.send(JSON.stringify({ spray: on ? 1 : 0, t: performance.now() }));
 };
 spray.addEventListener("pointerdown", press(true));
 spray.addEventListener("pointerup", press(false));
@@ -317,6 +352,109 @@ $("send").onclick = () => {
   };
   window.addEventListener("message", listen);
 };
+
+// Live view. A picture goes when the one before was answered (or after half a second),
+// at most 20 a second, so pictures never queue up on the way.
+let live = null;
+const liveCanvas = document.createElement("canvas");
+const liveCtx = liveCanvas.getContext("2d");
+const CHUNK = 16 * 1024;
+$("liveBtn").onclick = () => (live ? stopLive("") : startLive());
+
+function gathered(pc, ms) {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((done) => {
+    const timer = setTimeout(done, ms);
+    pc.addEventListener("icegatheringstatechange", () => {
+      if (pc.iceGatheringState === "complete") { clearTimeout(timer); done(); }
+    });
+  });
+}
+
+async function startLive() {
+  if (!appUrl || !stream) return;
+  const appOrigin = new URL(appUrl).origin;
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  const dc = pc.createDataChannel("deltax-live", { ordered: true });
+  dc.binaryType = "arraybuffer";
+  live = { pc, dc, id: 0, waiting: null, last: -1e9, sentAt: new Map(), lag: null, answered: 0, found: 0, since: performance.now() };
+  const me = live;
+  $("liveBtn").textContent = t("liveStop");
+  $("liveState").textContent = t("liveOpening");
+  await pc.setLocalDescription(await pc.createOffer());
+  await gathered(pc, 3000);
+  const win = window.open(`${appUrl}/receive?code=${encodeURIComponent(code)}&from=${encodeURIComponent(location.origin)}&live=1`, "deltax-live");
+  if (!win) { stopLive(t("blocked")); return; }
+  const listen = async (e) => {
+    if (e.origin !== appOrigin || !e.data || typeof e.data !== "object" || live !== me) return;
+    if (e.data.type === "dx-live-ready") {
+      win.postMessage({ type: "dx-live-offer", sdp: pc.localDescription.sdp }, appOrigin);
+      $("liveState").textContent = t("liveWaiting");
+    } else if (e.data.type === "dx-live-answer") {
+      window.removeEventListener("message", listen);
+      try { await pc.setRemoteDescription({ type: "answer", sdp: e.data.sdp }); }
+      catch (err) { stopLive(t("liveFailed") + err.message); }
+    } else if (e.data.type === "dx-live-failed") {
+      window.removeEventListener("message", listen);
+      stopLive(t("liveFailed") + e.data.error);
+    }
+  };
+  window.addEventListener("message", listen);
+  dc.onopen = () => { if (live === me) { me.since = performance.now(); video.requestVideoFrameCallback(liveLoop); } };
+  dc.onclose = () => { if (live === me) stopLive(t("liveLost")); };
+  pc.onconnectionstatechange = () => { if (live === me && pc.connectionState === "failed") stopLive(t("liveLost")); };
+  dc.onmessage = (e) => {
+    if (typeof e.data !== "string") return;
+    const m = JSON.parse(e.data);
+    if (m.a === undefined) return;
+    const sent = me.sentAt.get(m.a);
+    if (sent !== undefined) { me.lag = performance.now() - sent; me.sentAt.delete(m.a); }
+    if (me.waiting === m.a) me.waiting = null;
+    me.answered++;
+    if (m.found) me.found++;
+    showLiveState();
+  };
+}
+
+function stopLive(why) {
+  if (!live) return;
+  const { pc, dc } = live;
+  live = null;
+  try { dc.close(); pc.close(); } catch {}
+  $("liveBtn").textContent = t("live");
+  $("liveState").innerHTML = why ? `<span class="bad">${why}</span>` : "";
+}
+
+function showLiveState() {
+  if (!live) return;
+  const secs = Math.max((performance.now() - live.since) / 1000, 0.1);
+  $("liveState").textContent = `${t("liveOn")} · ${(live.answered / secs).toFixed(1)} ${t("perSecond")}` +
+    (live.lag !== null ? ` · ${t("delay")} ${live.lag.toFixed(0)} ms` : "") +
+    ` · ${t("seen")} ${live.answered ? Math.round((100 * live.found) / live.answered) : 0}%`;
+}
+
+function liveLoop(now, meta) {
+  const me = live;
+  if (!me || me.dc.readyState !== "open") return;
+  const when = meta && meta.captureTime ? meta.captureTime : now;
+  const stale = me.waiting !== null && when - me.last > 500;
+  if ((me.waiting === null || stale) && when - me.last >= 50 && me.dc.bufferedAmount < 512 * 1024) {
+    me.last = when;
+    const id = ++me.id;
+    me.waiting = id;
+    liveCanvas.width = video.videoWidth; liveCanvas.height = video.videoHeight;
+    liveCtx.drawImage(video, 0, 0);
+    liveCanvas.toBlob(async (blob) => {
+      if (!blob || live !== me || me.dc.readyState !== "open") return;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      me.sentAt.set(id, when);
+      if (me.sentAt.size > 50) me.sentAt.delete(me.sentAt.keys().next().value);
+      me.dc.send(JSON.stringify({ f: id, t: when, n: bytes.length, spray: sprayOn ? 1 : 0, lag: me.lag }));
+      for (let i = 0; i < bytes.length; i += CHUNK) me.dc.send(bytes.subarray(i, i + CHUNK));
+    }, "image/jpeg", 0.8);
+  }
+  video.requestVideoFrameCallback(liveLoop);
+}
 
 if (!appUrl) $("sent").textContent = t("noApp");
 words();
