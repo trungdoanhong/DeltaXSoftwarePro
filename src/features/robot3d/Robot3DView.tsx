@@ -10,9 +10,8 @@
 export type { Cell3D, OtherRobot, Overlap, Robot3DProps } from "./viewTypes";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
+import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { createSurface } from "./sceneSurface";
 import { formatPlain } from "../../components/format";
 import { buildWeld } from "./weld";
 import { Glide } from "./glide";
@@ -110,45 +109,12 @@ export default function Robot3DView(props: Robot3DProps) {
     const el = host.current;
     const url = modelUrl(profile);
     if (!el || !url) return;
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
-    } catch {
+    const surface = createSurface(el, t("robot3d.label"), tick, () => frame());
+    if (!surface) {
       setStatus("noWebgl");
       return;
     }
-    renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
-    renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.domElement.className = "r3d-canvas";
-    renderer.domElement.setAttribute("role", "img");
-    renderer.domElement.setAttribute("aria-label", t("robot3d.label"));
-    el.prepend(renderer.domElement);
-
-    const labels = new CSS2DRenderer();
-    labels.domElement.className = "r3d-labels";
-    el.append(labels.domElement);
-
-    const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const room = new RoomEnvironment();
-    const environment = pmrem.fromScene(room, 0.04).texture;
-    scene.environment = environment;
-    scene.environmentIntensity = 0.9;
-    const key = new THREE.DirectionalLight(0xffffff, 1.6);
-    key.position.set(300, -500, 900);
-    scene.add(key);
-    const fill = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 0.5);
-    fill.position.set(0, 0, 1);
-    scene.add(fill);
-
-    const camera = new THREE.PerspectiveCamera(32, 1, 5, 20000);
-    camera.up.set(0, 0, 1);
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.12;
-    controls.zoomSpeed = 0.8;
-    controls.minDistance = 150;
-    controls.maxDistance = 6000;
+    const { renderer, labels, scene, camera, controls } = surface;
 
     const helpers = new THREE.Group();
     const tool = new THREE.Group();
@@ -205,7 +171,6 @@ export default function Robot3DView(props: Robot3DProps) {
       wake: () => s.wake(),
     });
 
-    let frameId = 0;
     let last = performance.now();
     const s: Stage = {
       renderer,
@@ -233,9 +198,7 @@ export default function Robot3DView(props: Robot3DProps) {
       neighbours: new Map(),
       shown: null,
       target: null,
-      wake: () => {
-        if (!frameId) frameId = requestAnimationFrame(tick);
-      },
+      wake: surface.wake,
       frame: () => frame(),
       others: () => latest.current.props.others ?? [],
       equipment,
@@ -448,7 +411,6 @@ export default function Robot3DView(props: Robot3DProps) {
     };
 
     function tick(now: number) {
-      frameId = 0;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       let busy = controls.update();
@@ -478,22 +440,6 @@ export default function Robot3DView(props: Robot3DProps) {
       if (busy) s.wake();
     }
 
-    controls.addEventListener("change", s.wake);
-    const reset = () => frame();
-    renderer.domElement.addEventListener("dblclick", reset);
-
-    const resize = () => {
-      const width = Math.max(160, el.clientWidth);
-      const height = Math.round(Math.min(560, Math.max(260, width * 0.95)));
-      renderer.setSize(width, height);
-      labels.setSize(width, height);
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
-      s.wake();
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(el);
-    resize();
     frame();
 
     let gone = false;
@@ -553,12 +499,7 @@ export default function Robot3DView(props: Robot3DProps) {
 
     return () => {
       gone = true;
-      cancelAnimationFrame(frameId);
-      observer.disconnect();
-      controls.removeEventListener("change", s.wake);
-      renderer.domElement.removeEventListener("dblclick", reset);
       drag.dispose();
-      controls.dispose();
       disposeTree(helpers);
       disposeTree(tool);
       for (const n of s.neighbours.values()) dropNeighbour(scene, n);
@@ -575,12 +516,7 @@ export default function Robot3DView(props: Robot3DProps) {
       disposeCell(trail);
       disposeCell(loadGroup);
       loadRef.current = null;
-      environment.dispose();
-      pmrem.dispose();
-      room.dispose?.();
-      renderer.dispose();
-      renderer.domElement.remove();
-      labels.domElement.remove();
+      surface.dispose();
       stage.current = null;
     };
     // The labels' text follows the language through the effect below; the scene is per model.
