@@ -1,15 +1,9 @@
+import { poseArm, readArmRig, type ArmRig, disposeCell, buildRuns, torchModel, phaseAt, weldTrack, sampleAt, type Timeline, elbot, type WeldPass, torchLength } from "../../../shared/robot3d";
 // One persistent WebGL surface. Only the core's recorded joints pose the Elbot.
 // In edit mode the torch is a direction indicator at the selected seam.
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import elbot from "../../../src/features/robot3d/models/elbot.glb?url";
-import { poseArm, readArmRig, type ArmRig } from "../../../src/features/robot3d/armRig";
-import { disposeCell } from "../../../src/features/robot3d/cellScene";
-import { buildRuns, torchModel } from "../../../src/features/robot3d/weld";
-import { phaseAt, weldTrack } from "../../../src/features/dryview/weld";
-import type { WeldPass } from "../../../src/features/dryview/load";
-import { sampleAt, type Playback } from "../../../src/features/dryview/model";
 import type { DryRunReport } from "../../sdk";
 import { point, type Job, type Point } from "./model";
 import { centreline, nodes, plan, xyz, type Run } from "./plan";
@@ -50,7 +44,7 @@ export class Viewport {
   }
   private work=new T.Group();
   private guides=new T.Group();
-  private indicator=torchModel(150);
+  private indicator=torchModel(torchLength);
   private grid=new T.GridHelper(2500,100,0x6989a7,0x7894ad);
   private labels: {el:HTMLElement;p:T.Vector3}[]=[];
   private part!:Part;
@@ -64,7 +58,7 @@ export class Viewport {
   snap=true;
   private rig?:ArmRig;
   private robot?:T.Group;
-  private playback?:{pb:Playback; weld:ReturnType<typeof buildRuns>; pass:WeldPass; track:NonNullable<ReturnType<typeof weldTrack>>};
+  private playback?:{pb:Timeline; weld:ReturnType<typeof buildRuns>; pass:WeldPass; track:NonNullable<ReturnType<typeof weldTrack>>};
   private frame=0;
   private last=0;
   private ms=0;
@@ -428,7 +422,7 @@ export class Viewport {
     const track=weldTrack(pass,points);
     if (!track) return false;
     this.stop();
-    const pb:Playback={device,points,durationMs:Math.max(report.simulatedMs,points[points.length-1].tMs??0),collisions:[]};
+    const pb:Timeline={points,durationMs:Math.max(report.simulatedMs,points[points.length-1].tMs??0)};
     this.handles.clear();
     const weld=buildRuns(pass,points,pass.runs??[[pass.start,pass.end]],false,
       runs.map(r=>({width:r.options.beadWidth,height:r.options.beadHeight})));

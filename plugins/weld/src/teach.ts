@@ -1,4 +1,4 @@
-import { fromFrame } from "../../../src/api/armPose";
+import { fromFrame } from "../../../shared/robot3d";
 import type { PhoneState, WorkFrame } from "../../sdk";
 import { point, type Point, type Seam } from "./model";
 import { round } from "./plan";

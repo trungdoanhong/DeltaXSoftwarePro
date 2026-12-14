@@ -4,7 +4,7 @@ import { dryview } from "../../i18n/dryview";
 import { program } from "../../i18n/program";
 import type { DryRunObstacle, DryRunVerdict } from "../../api/types";
 
-const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
+const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "../../../shared/robot3d/track.ts", "!**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe("ui-dryview dictionary", () => {

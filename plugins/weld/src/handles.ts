@@ -1,6 +1,6 @@
+import { disposeCell } from "../../../shared/robot3d";
 import * as T from "three";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import { disposeCell } from "../../../src/features/robot3d/cellScene";
 import type { Job, Point, Seam } from "./model";
 import { centreline, nodes, round, settings } from "./plan";
 import { centre, features, radians, type Part } from "./part";

@@ -1,3 +1,4 @@
+import type { Axis, NamedTool, WorkFrame, DryRunPoint } from "../../shared/robot3d/types";
 // Mirror of crates/deltax-contract/src/{types,error,events}.rs — keep 1:1.
 // OWNER: lead (contract). Do not edit from a feature module; report a "contract issue".
 //
@@ -260,7 +261,7 @@ export interface DetectedDevice {
 
 // ───────────── profiles ─────────────
 
-export type Axis = "x" | "y" | "z" | "w" | "u" | "v";
+export type { Axis } from "../../shared/robot3d/types";
 
 export interface AxisRange {
   min: number;
@@ -857,19 +858,7 @@ export interface DryRunRequest {
 export type DryRunVerdict = "completed" | "failed" | "faulted" | "invalid" | "timeLimit" | "tooSlow";
 export type DryRunObstacle = "table" | "keepOut" | "binWall" | "binFloor";
 
-export interface DryRunPoint {
-  tMs?: number;
-  x: number;
-  y: number;
-  z: number;
-  tool?: boolean;
-  /** A path point: the program line running then (the first point may have none). */
-  line?: number;
-  /** A path point of a six-joint arm: its joint angles J1 to J6 (degrees). */
-  joints?: number[] | null;
-  /** A path point of a robot with a turning axis W and no arm joints: how far W is turned (degrees). */
-  w?: number | null;
-}
+export type { DryRunPoint } from "../../shared/robot3d/types";
 
 export interface DryRunRobot {
   start: DryRunPoint;
@@ -998,23 +987,13 @@ export interface Point2 {
 }
 
 /** A tool of an arm, by name: its tip in the flange's frame (mm) and its mass (kg, written down only). */
-export interface NamedTool {
-  name: string;
-  length: number;
-  offset?: [number, number] | null;
-  mass?: number | null;
-}
+export type { NamedTool } from "../../shared/robot3d/types";
 
 /**
  * A work frame, taught by three points of the tool's tip in the robot's coordinates (mm): its
  * origin, a point along its X axis, a point in its XY plane on the side of its +Y.
  */
-export interface WorkFrame {
-  name: string;
-  origin: [number, number, number];
-  xPoint: [number, number, number];
-  planePoint: [number, number, number];
-}
+export type { WorkFrame } from "../../shared/robot3d/types";
 
 export interface Point3 {
   x: number;

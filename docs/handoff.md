@@ -11,7 +11,7 @@ longer true, when the state changes.
   29, 32 (b)–(d), 33 to 37, 38 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
-  meshes used for its 3D model (`src/features/robot3d/models/elbot.glb`, built by
+  meshes used for its 3D model (`shared/robot3d/models/elbot.glb`, built by
   `scripts/models/build_urdf.py`). It is the owner's question, not yours.
 - `.claude/launch.json` has local changes that are not committed on purpose (a second mock
   port). Leave it.

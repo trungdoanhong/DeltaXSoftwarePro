@@ -4,10 +4,10 @@
 
 The folder is the robot's description package (`elbot_s5_description`): `urdf/<name>.urdf`
 and the binary STL meshes it names under `meshes/visual/`. Writes
-`src/features/robot3d/models/<id>.glb`: one node per link, each drawn where the URDF's zero
+`shared/robot3d/models/<id>.glb`: one node per link, each drawn where the URDF's zero
 pose puts it, in the robot's frame (mm, Z up). The rig in the scene's extras (`armRig`)
 gives, for every joint, the point and axis it turns about in that pose and the angle the
-firmware gives it there, so `src/features/robot3d/armRig.ts` can pose the model from the
+firmware gives it there, so `shared/robot3d/armRig.ts` can pose the model from the
 robot's joint angles.
 
 The URDF's zero pose is the CAD's, not the robot's: which way each joint turns and its angle
@@ -164,7 +164,7 @@ def main():
     cfg_path, folder = Path(sys.argv[1]), Path(sys.argv[2])
     cfg = json.loads(cfg_path.read_text())
     repo = Path(__file__).resolve().parents[2]
-    out = repo / "src/features/robot3d/models" / f"{cfg['id']}.glb"
+    out = repo / "shared/robot3d/models" / f"{cfg['id']}.glb"
     urdf = next(folder.glob("urdf/*.urdf"))
     links, joints = read_urdf(urdf)
     base, moving = chain(joints)

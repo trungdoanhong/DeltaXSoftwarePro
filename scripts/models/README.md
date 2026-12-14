@@ -81,7 +81,7 @@ meshes to where its joint is (the URDF draws every link in its own frame), turns
 frame into the robot's (`turn`), merges the corners closer than `simplify` mm and smooths the
 normals where faces meet at less than `crease` degrees. It writes one node per link, and in
 the scene's extras an `armRig`: for each joint the point and axis it turns about in the drawn
-pose and the angle the firmware gives it there (`src/features/robot3d/armRig.ts` reads it).
+pose and the angle the firmware gives it there (`shared/robot3d/armRig.ts` reads it).
 
 The URDF's zero pose is its CAD's, not the robot's. The config gives each joint's turning
 direction (`signs`) and a first guess of its angle in the drawn pose (`zero`); the build finds

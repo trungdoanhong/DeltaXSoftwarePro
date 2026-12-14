@@ -1,3 +1,4 @@
+import { torchLength } from "../../../shared/robot3d";
 import type { App } from "../../sdk";
 import type { RecordEntry } from "./model";
 import { measure, type Run } from "./plan";
@@ -13,7 +14,7 @@ interface Selection {
 export function weldScene(runs:Run[], sourceId?:string) {
   const paths = runs.map(r => r.poses.map(p => p.point));
   return {
-    start: paths[0][0], end: paths[0][paths[0].length-1], torchLength:150,
+    start: paths[0][0], end: paths[0][paths[0].length-1], torchLength,
     ...(sourceId ? {sourceId} : {}),
     process:runs.map(({seam,options:{pre,current,crater,post}})=>({seam:seam+1,pre,current,crater,post})),
     runs:paths.length===1 && paths[0].length===2 ? undefined : paths,

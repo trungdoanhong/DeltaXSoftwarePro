@@ -20,15 +20,8 @@ export interface SceneBox {
   look: SceneLook;
 }
 
-export interface WeldPass {
-  start: [number, number, number];
-  end: [number, number, number];
-  torchLength: number;
-  sourceId?: string;
-  process?: { pre:number; current:number; crater:number; post:number; seam:number }[];
-  /** Ordered contact polylines. Travel between them is always cold. */
-  runs?: [number, number, number][][];
-}
+import type { WeldPass } from "../../../shared/robot3d/types";
+export type { WeldPass } from "../../../shared/robot3d/types";
 
 export interface DryScene {
   /** One or more simulated passes. A visual effect only, independent of all outputs. */

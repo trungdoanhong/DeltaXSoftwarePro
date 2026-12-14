@@ -4,10 +4,10 @@ import { describe, expect, it } from "vitest";
 import { drawnAngles, poseArm, readArmRig, toolFrame, type ArmRig } from "./armRig";
 import { apply, multiply, rotation, translation, type Vec3 } from "./rig";
 
-const files = import.meta.glob<string>("./models/elbot.glb", { query: "?inline", import: "default", eager: true });
+const files = import.meta.glob<string>("../../../shared/robot3d/models/elbot.glb", { query: "?inline", import: "default", eager: true });
 
 function rigOf(): ArmRig {
-  const data = files["./models/elbot.glb"];
+  const data = files["../../../shared/robot3d/models/elbot.glb"];
   expect(data).toBeDefined();
   const bytes = Uint8Array.from(atob(data.slice(data.indexOf(",") + 1)), (c) => c.charCodeAt(0));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

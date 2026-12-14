@@ -118,3 +118,20 @@ it("keeps inline and Workspace replay aligned across a gap and a backward seek",
   disposeCell(workspace.group);
   disposeCell(editor.group);
 });
+
+it("scales the tool mesh and the clearance probes on the same axis", async () => {
+  const { torchLength, torchClearance, torchModel } = await import("../../../shared/robot3d");
+  const { Box3 } = await import("three");
+  for (const length of [torchLength, 225]) {
+    const model = torchModel(length);
+    const bounds = new Box3().setFromObject(model);
+    expect(bounds.max.z).toBeCloseTo(length);
+    const probes = torchClearance(length);
+    expect(probes.at(-1)![0]).toBeCloseTo(148*length/150);
+    for (const [z,r] of probes) {
+      expect(z).toBeLessThanOrEqual(bounds.max.z);
+      expect(r).toBeLessThanOrEqual(bounds.max.x);
+    }
+    disposeCell(model);
+  }
+});

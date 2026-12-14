@@ -1,8 +1,7 @@
+import { poseArm, type ArmRig, apply, torchClearance } from "../../../shared/robot3d";
 // Sampled clearances in the plugin's reference geometry. The core separately
 // decides reachability, cell collisions and the verdict of the simulated job.
 import { Euler, Vector3 } from "three";
-import { poseArm, type ArmRig } from "../../../src/features/robot3d/armRig";
-import { apply } from "../../../src/features/robot3d/rig";
 import type { DryRunReport, Robot } from "../../sdk";
 import type { Point, Seam } from "./model";
 import { bodies, bounds, local, radians, type Part } from "./part";
@@ -33,8 +32,7 @@ function clearance(p:Part) {
 
 const axis=(pose:Pose)=>new Vector3(0,0,1).applyEuler(new Euler((pose.w-180)*radians,pose.u*radians,0,"ZYX"));
 const tip=(pose:Pose)=>new Vector3(...pose.point);
-// Section centres and radii approximate the existing 150 mm visual tool.
-const sections=[[6,1],[13,5],[19,8],[28,10],[40,12],[53,10],[71,9],[88,14],[103,20],[121,20],[139,26],[148,30]];
+const sections = torchClearance();
 function probe(distance:ReturnType<typeof clearance>,q:Vector3,dir:Vector3):Finding|null {
   if (distance(q)<-0.2) return {level:"bad",reason:"insidePart",point:xyz(q)};
   for (const [z,r] of sections) {

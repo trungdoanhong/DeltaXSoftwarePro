@@ -7,7 +7,7 @@ import deltaX3 from "./models/delta-x-3.glb?url";
 import deltaXsD400 from "./models/delta-x-s-d400.glb?url";
 import deltaXsD600 from "./models/delta-x-s-d600.glb?url";
 import deltaXsD800 from "./models/delta-x-s-d800.glb?url";
-import elbot from "./models/elbot.glb?url";
+import elbot from "../../../shared/robot3d/models/elbot.glb?url";
 
 /** Model file (in ./models) of each delta robot profile. */
 export const MODEL_FILES: Record<string, string> = {
@@ -18,7 +18,7 @@ export const MODEL_FILES: Record<string, string> = {
   "delta-x-s-d800": "delta-x-s-d800.glb",
 };
 
-/** Model file (in ./models) of each six-joint arm profile. */
+/** Model file (in shared/robot3d/models) of each six-joint arm profile. */
 export const ARM_MODEL_FILES: Record<string, string> = {
   elbot: "elbot.glb",
 };
