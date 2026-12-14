@@ -25,6 +25,8 @@ describe("ui-dryview dictionary", () => {
     for (const text of Object.values(sources)) for (const match of text.matchAll(/"(dryview\.[A-Za-z0-9_.]+)"/g)) used.add(match[1]);
     // The button that opens a dry run in 3D sits in the program panel's dry-run pane (ui-program).
     for (const key of ["dryview.open", "dryview.open.hint"]) used.add(key);
+    // PluginFrame watches the selected simulated power source during a weld replay.
+    used.add("dryview.weld.lost");
     // A count of one takes the ".one" form of the key.
     for (const key of [...used]) if (`${key}.one` in dryview.en) used.add(`${key}.one`);
     expect([...used].filter((key) => !(key in dryview.en))).toEqual([]);

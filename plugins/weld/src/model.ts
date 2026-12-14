@@ -1,25 +1,57 @@
 // Robot coordinates in mm. The preview moves the twin, never the project devices.
 import type { DeviceInfo, Robot } from "../../sdk";
 
+import { validOffsets, type Offset } from "./offsets";
+import { centreline, measure, plan, validOptions, type Options, type Plan, type Pose } from "./plan";
+
 export type Point = [number, number, number];
-export interface Seam { start: Point; end: Point }
-export interface Job { seams: Seam[]; selected: number }
+export interface Seam {
+  start: Point; end: Point; via?: Point[]; kind?: "line"|"arc"|"curve";
+  options?: Partial<Options>; draft?: boolean; offsets?:Offset[];
+}
+export interface RecordEntry { date:number; seam:number; mm:number; runs:number; ok:boolean; seconds:number }
+export interface Job {
+  seams: Seam[]; selected: number; recipe?:Partial<Options>; records?:RecordEntry[];
+}
 export const limit = 50;
 export const sample = (): Job => ({ seams: [{ start: [-100, 650, 450], end: [100, 650, 450] }], selected: 0 });
-export const length = (s: Seam) => Math.hypot(...s.end.map((v, i) => v - s.start[i]));
+export const length = (s: Seam) => measure(centreline(s));
 export const validCoordinate = (v: number) => Number.isFinite(v) && Math.abs(v) <= 10000 && Math.round(v * 1000) / 1000 === v;
-const point = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(validCoordinate);
+export const point = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(validCoordinate);
 
+function validSeam(s:Seam) {
+  return !!s && point(s.start) && point(s.end) && (s.draft===undefined || typeof s.draft==="boolean")
+    && (s.offsets===undefined || validOffsets(s.offsets))
+    && (s.options===undefined || validOptions(s.options))
+    && (s.via===undefined || (Array.isArray(s.via) && s.via.length<=20 && s.via.every(point)))
+    && (s.kind==="arc" ? s.via?.length===1 : s.kind==="curve" ? !!s.via?.length
+      : (s.kind===undefined || s.kind==="line") && !s.via?.length);
+}
 export function validJob(j: Job): boolean {
-  return Array.isArray(j.seams) && j.seams.length <= limit && Number.isInteger(j.selected)
-    && j.selected >= 0 && j.selected < j.seams.length && j.seams.every(s => s && point(s.start) && point(s.end));
+  return !!j && Array.isArray(j.seams) && j.seams.length <= limit && Number.isInteger(j.selected)
+    && j.selected >= 0 && j.selected < j.seams.length && j.seams.every(validSeam)
+    && (j.recipe===undefined || validOptions(j.recipe))
+    && (j.records===undefined || (Array.isArray(j.records) && j.records.length<=100 && j.records.every(r =>
+      r && [r.date,r.seam,r.mm,r.runs,r.seconds].every(Number.isFinite) && r.date>=0 && r.date<8640000000000000 && Number.isInteger(r.seam) && typeof r.ok==="boolean")));
+}
+
+export function check(seams:Seam[], arm?:Robot, offset=0):Plan {
+  if (!seams.length || !seams.every(validSeam)) return {error:"invalid",runs:[]};
+  const result = plan(seams,offset), w = arm?.workspace;
+  for (const r of result.runs) {
+    for (const pose of [r.before,...r.poses,r.after]) {
+      if (!pose) continue;
+      const [x,y,z] = pose.point;
+      if (!point(pose.point) || (w && (Math.hypot(x,y)>w.radius || z<w.zMin || z>w.zMax))) {
+        return {error:"outside",seam:r.seam,runs:[]};
+      }
+    }
+  }
+  return result;
 }
 
 export function problem(s: Seam, arm?: Robot) {
-  if (length(s) < 0.01) return "short";
-  const w = arm?.workspace;
-  if (w && [s.start, s.end].some(([x,y,z]) => Math.hypot(x,y) > w.radius || z < w.zMin || z > w.zMax)) return "outside";
-  return null;
+  return check([s],arm).error ?? null;
 }
 
 export function sourceState(d?: DeviceInfo) {
@@ -32,15 +64,40 @@ export function sourceState(d?: DeviceInfo) {
 }
 
 export function preview(s: Seam, arm: Robot, power: DeviceInfo, vi: boolean): string | null {
-  if (!arm.simulated || !arm.connected || arm.model !== "elbot" || !arm.arm || sourceState(power) !== "ready"
+  return compile(check([s],arm),arm,power,vi);
+}
+
+export function compile({runs,error}:Plan, arm:Robot, power:DeviceInfo, vi:boolean) {
+  if (error || !runs.length || !arm.simulated || !arm.connected || arm.model !== "elbot" || !arm.arm || sourceState(power) !== "ready"
       || ![arm.id, power.id].every(id => /^[A-Za-z_][A-Za-z_0-9]*$/.test(id))
-      || !point(s.start) || !point(s.end) || problem(s, arm)) return null;
+      ) return null;
   const io = "#" + power.id;
-  const move = ([x,y,z]: Point, feed: number) => `G01 X${x} Y${y} Z${z} W180 U0 V0 F${feed}`;
-  return [
+  const move = ({point:[x,y,z],w,u}:Pose, feed?:number) => `G01 X${x} Y${y} Z${z} W${w} U${u} V0${feed ? " F"+feed : ""}`;
+  const lines = [
     "; Delta X Weld · " + (vi ? "Chỉ xem chuyển động · Tắt hồ quang" : "Motion preview only · Arc off"),
     `assert(#${arm.id}.Simulated == 1 AND ${io}.Simulated == 1, "${vi ? "Chỉ mô phỏng" : "Simulation only"}")`,
     `assert(${io}.Ready == 1 AND ${io}.Fault == 0 AND ${io}.ArcOn == 0, "${vi ? "Kiểm tra Weld Simulator" : "Check Weld Simulator"}")`,
-    "useFrame()", "G90", "G07 X0 Y0 Z0 W0 U-90 R0", move(s.start, 100), move(s.end, 50), "",
-  ].join("\n");
+    "useFrame()", "G90", "G07 X0 Y0 Z0 W0 U-90 R0",
+  ];
+  const dwell = (ms:number,label:string) => { if (ms) lines.push(`G04 P${ms} ; ${label}`); };
+  for (const [i,r] of runs.entries()) {
+    const o = r.options;
+    if (runs.length>1 || o.current || o.pre || o.crater || o.post) {
+      lines.push(`; ${vi?"Mối":"Seam"} ${r.seam+1} · ${vi?"Lượt":"Run"} ${i+1}`);
+    }
+    if (r.before) lines.push(move(r.before,100));
+    lines.push(move(r.poses[0],100));
+    dwell(o.pre,vi?"Khí trước":"Pre-flow");
+    if (o.current) lines.push(`; ${vi?"Hồ quang mô phỏng":"Simulated arc"} · ${o.current} A`);
+    if (r.poses.length===2) lines.push(move(r.poses[1],o.speed));
+    else {
+      lines.push("PATH BEGIN F"+o.speed);
+      for (const pose of r.poses.slice(1)) lines.push(move(pose));
+      lines.push("PATH END");
+    }
+    dwell(o.crater,vi?"Lấp lõm":"Crater");
+    dwell(o.post,vi?"Khí sau":"Post-flow");
+    if (r.after) lines.push(move(r.after,100));
+  }
+  return lines.join("\n")+"\n";
 }

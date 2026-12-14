@@ -107,6 +107,55 @@ async fn a_virtual_source_and_a_cold_pass_on_the_elbot_twin() {
         arm.state.robot.unwrap().position
     );
     assert_eq!(values()["ArcOn"], 0.);
+    // A woven arc followed by three stitches. Test the same coordinates,
+    // angles and dwell sequence emitted by the plugin, with no output words.
+    let job = include_str!("../../../fixtures/plugins/weld-job.gscript");
+    let checked = engine.gscript_validate(job);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    let report = engine
+        .dry_run(DryRunRequest {
+            source: Some(job.into()),
+            device: Some(arm.config.id.clone()),
+            homed: Some(true),
+            path: true,
+            path_points: Some(3000),
+            preview_tool_length: Some(150.0),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    assert!(report.collisions.is_empty());
+    let robot = report
+        .devices
+        .iter()
+        .find_map(|d| d.robot.as_ref())
+        .unwrap();
+    assert_eq!(robot.outputs_on.unwrap_or_default(), 0);
+    assert!(robot
+        .path
+        .iter()
+        .all(|p| p.joints.is_some() && p.tool != Some(true)));
+    let mut samples = robot.path.iter();
+    for (x, y, z) in [
+        (-100., 650., 450.),
+        (0., 690., 450.),
+        (100., 650., 450.),
+        (100., 585., 450.),
+        (55., 585., 450.),
+        (20., 585., 450.),
+        (-25., 585., 450.),
+        (-60., 585., 450.),
+        (-100., 585., 450.),
+        (-100., 585., 470.),
+    ] {
+        assert!(
+            samples
+                .any(|p| (p.x - x).abs() < 2.5 && (p.y - y).abs() < 2.5 && (p.z - z).abs() < 2.5),
+            "missing {x}, {y}, {z}"
+        );
+    }
+    assert_eq!(values()["ArcOn"], 0.);
     engine.disconnect_device(id, manual.clone()).await.unwrap();
     let mut changed = source.config;
     changed.link = LinkConfig::Simulated {

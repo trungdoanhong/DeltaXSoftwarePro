@@ -24,10 +24,14 @@ export interface WeldPass {
   start: [number, number, number];
   end: [number, number, number];
   torchLength: number;
+  sourceId?: string;
+  process?: { pre:number; current:number; crater:number; post:number; seam:number }[];
+  /** Ordered contact polylines. Travel between them is always cold. */
+  runs?: [number, number, number][][];
 }
 
 export interface DryScene {
-  /** One straight pass. A visual effect only, independent of all outputs. */
+  /** One or more simulated passes. A visual effect only, independent of all outputs. */
   weld?: WeldPass;
   /** What stands still: a pallet's boards, a machine. */
   boxes: SceneBox[];
@@ -109,6 +113,33 @@ export function readScene(value: unknown): DryScene | null {
       throw new Error("A weld needs a 50–1000 mm torch and two distinct endpoints");
     }
     scene.weld = { start, end, torchLength };
+    if (w.sourceId != null) {
+      if (typeof w.sourceId !== "string" || !/^[A-Za-z_]\w{0,63}$/.test(w.sourceId)) throw new Error("Invalid source ID");
+      scene.weld.sourceId = w.sourceId;
+    }
+    if (w.process != null) {
+      if (!Array.isArray(w.process) || w.process.length > 120 ||
+        w.process.length !== (Array.isArray(w.runs) ? w.runs.length : 1)) throw new Error("Expected one process per weld run");
+      scene.weld.process = w.process.map(({pre,current,crater,post,seam}) => {
+        if (![pre,current,crater,post,seam].every(v => Number.isInteger(v) && v >= 0 && v <= 5000)
+          || current > 500 || seam < 1 || seam > 50) throw new Error("Invalid simulated weld process");
+        return {pre,current,crater,post,seam};
+      });
+    }
+    if (w.runs != null) {
+      if (!Array.isArray(w.runs) || !w.runs.length || w.runs.length > 120) throw new Error("Expected 1–120 weld runs");
+      let remaining = 2400;
+      scene.weld.runs = w.runs.map(run => {
+        if (!Array.isArray(run) || run.length < 2 || (remaining -= run.length) < 0) throw new Error("Invalid weld path size");
+        const points = run.map(point);
+        if (points.some((p,i) => i && p.every((v,k) => v === points[i-1][k]))) throw new Error("Duplicate weld point");
+        return points;
+      });
+      const first = scene.weld.runs[0];
+      if (start.some((v,i) => v !== first[0][i]) || end.some((v,i) => v !== first[first.length-1][i])) {
+        throw new Error("Expected the first weld run's endpoints");
+      }
+    }
   }
   if (o.carried != null) {
     if (typeof o.carried !== "object") throw new Error("scene.carried must be { size, turn?, look? }");

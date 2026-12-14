@@ -9,6 +9,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
+- **Delta X Weld 0.2.0** teaches seams on a simulated Elbot and replays curved,
+  woven and multi-pass jobs with a torch, workpiece, guide, simulated arc and
+  bead. Includes phone and DXF drafts, offline measured offsets and CSV simulation
+  records. No welding output.
+
 - **A path through several points.** `PATH BEGIN F20 OUT D0 S50 E0` … `PATH END` runs a
   robot's moves between them as one path: an Elbot goes round the points without stopping,
   slowing only at sharp corners, with the output on along the whole path. For glue and

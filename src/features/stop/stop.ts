@@ -3,6 +3,7 @@
 // OWNER: ui-workspace.
 
 import { create } from "zustand";
+import { dryView, useDryView } from "../dryview/store";
 import { api } from "../../api";
 import { t } from "../../i18n";
 import { useApp } from "../../store/app";
@@ -33,7 +34,9 @@ export async function stopEverything(): Promise<void> {
   const active = somethingToStop();
   useStop.setState((s) => ({ sending: s.sending + 1, lastAt: Date.now() }));
   try {
-    await api.stopAll();
+    const sent = api.stopAll();
+    if (useDryView.getState().shown?.scene?.weld) dryView.close();
+    await sent;
     // Say that it went out; stay quiet when nothing was connected or running.
     if (active) ui.toast("info", t("stop.sent"));
   } catch (e) {

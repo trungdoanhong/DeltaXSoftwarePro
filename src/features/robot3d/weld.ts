@@ -1,4 +1,4 @@
-// Visuals for a simulated straight weld. Robot coordinates, Z up, millimetres.
+// Visuals for simulated welds. Robot coordinates, Z up, millimetres.
 // The plates are illustrative. Nothing here participates in collision checks or I/O.
 import * as THREE from "three";
 import type { DryRunPoint } from "../../api/types";
@@ -82,6 +82,7 @@ function arcModel() {
 }
 
 export function buildWeld(pass: WeldPass, path: readonly DryRunPoint[]) {
+  if (pass.runs) return buildRuns(pass,path,pass.runs);
   const track = weldTrack(pass, path);
   const group = new THREE.Group();
   const joint = new THREE.Group();
@@ -132,6 +133,72 @@ export function buildWeld(pass: WeldPass, path: readonly DryRunPoint[]) {
         arc.position.x = mm;
         animate(t);
       }
+    },
+  };
+}
+
+// Curves and separated passes share a plate and two instanced strokes.
+// Only the current segment has to be shortened as the replay advances.
+function buildRuns(pass: WeldPass, path: readonly DryRunPoint[], runs: NonNullable<WeldPass["runs"]>) {
+  const group = new THREE.Group(), torch = torchModel(pass.torchLength);
+  const track = weldTrack(pass,path);
+  const {arc,animate} = arcModel();
+  const bounds = new THREE.Box3();
+  let length = 0;
+  const edges = runs.flatMap(run => run.slice(1).map((p,i) => {
+    const a = new THREE.Vector3(...run[i]), b = new THREE.Vector3(...p);
+    bounds.expandByPoint(a).expandByPoint(b);
+    const start = length;
+    length += a.distanceTo(b);
+    return {a,b,start,end:length};
+  }));
+  const centre = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(size.x+90,size.y+110,12),metal(0x889cb0));
+  plate.position.set(centre.x,centre.y,bounds.min.z-6);
+  plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(plate.geometry),solid(0x485668)));
+  centre.z += pass.torchLength*0.38;
+  const stroke = (r:number, material:THREE.Material) => {
+    const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(r,r,1,12).rotateX(Math.PI/2),material,edges.length);
+    mesh.geometry.addEventListener("dispose", () => mesh.dispose());
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    return mesh;
+  };
+  const guide = stroke(1.6,solid(0x00cfff)), bead = stroke(3.4,metal(0xe8ae69));
+  const pose = new THREE.Object3D();
+  function segment(mesh:typeof guide, i:number, part:number) {
+    const {a,b,end,start} = edges[i];
+    pose.position.copy(a).lerp(b,part/2);
+    pose.quaternion.setFromUnitVectors(Z,b.clone().sub(a).normalize());
+    pose.scale.z = (end-start)*part;
+    pose.updateMatrix();
+    mesh.setMatrixAt(i,pose.matrix);
+  }
+  edges.forEach((_,i) => {segment(guide,i,1);segment(bead,i,1);});
+  bead.count = 0;
+  group.add(torch,arc,plate);
+  let partial = -1;
+  return {
+    group, torch, arc, guide, bead, centre,
+    direction: new THREE.Vector3(0.36,1,0.65).normalize(),
+    span: Math.max(size.length()+115, pass.torchLength*2.1),
+    update(t:number,p:Pick<DryRunPoint,"x"|"y"|"z">,flange:readonly number[]|null) {
+      torch.position.set(p.x,p.y,p.z);
+      if (flange) torch.quaternion.setFromUnitVectors(Z,new THREE.Vector3(...flange).sub(torch.position).normalize());
+      const {mm,arc:on} = track?.at(t,p) ?? {mm:0,arc:false};
+      if (partial >= 0) segment(bead,partial,1);
+      partial = edges.findIndex(e => e.end > mm);
+      if (partial >= 0) {
+        const e = edges[partial];
+        segment(bead,partial,(mm-e.start)/(e.end-e.start));
+      }
+      bead.count = partial < 0 ? edges.length : partial+1;
+      bead.instanceMatrix.needsUpdate = true;
+      bead.visible = mm > 0;
+      guide.visible = mm < length;
+      arc.position.copy(torch.position);
+      arc.visible = on;
+      if (on) animate(t);
     },
   };
 }

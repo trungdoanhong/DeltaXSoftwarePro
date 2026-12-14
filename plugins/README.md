@@ -359,28 +359,49 @@ the plate).
 
 ## Delta X Weld
 
-Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.1.1.dxplugin`
-from file. Use a build that supports the weld scene and preview tool length.
+Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.2.0.dxplugin`
+from file with the matching host. Existing 0.1.1 projects open as straight seams.
 
-1. Add **Elbot** and **Weld Simulator** from the simulator list.
-2. Open Delta X Weld. The example runs from A to B over 200 mm. Edit the endpoints
-   in robot coordinates (mm), reverse the direction or add another straight seam.
-   Select a seam in the list or drawing. Drag to rotate the view.
-3. **Preview pass** checks the approach and seam on a fresh twin fitted with a
-   temporary 150 mm torch pointing down during the pass. The project tool stays
-   unchanged. Workspace opens at the seam on a successful, collision-free run.
-   **Replay seam** starts at A. Drag the timeline back to see the approach.
-   **Seam close-up** restores the close view. Cyan marks the path ahead, gold the
-   bead behind the tip. The arc is a visual effect only. The two sample plates
-   illustrate the joint and are excluded from collision checks. **Path only**
-   shows the line without the welding scene. Expand **Preview GScript** to read
-   the moves. The editor saves the design per project.
-4. To try a source fault, select Weld Simulator in Control and turn on `TestFault`.
-   The source reports `Fault`, clears `Ready` and the plugin disables the preview.
-   Clear `TestFault` to restore readiness. `ArcOn` is read-only and always off.
+1. Add **Elbot** and **Weld Simulator** from the simulator list. Open Delta X Weld.
+   Click **Simulate** for the 200 mm example, or **Add woven arc** and **Simulate**.
+   The twin gets a temporary 150 mm torch. The project tool stays unchanged.
+   Workspace opens at the first seam. **Replay seam** jumps back to contact.
+   Scrub backwards for approach and pre-flow. Use **Seam close-up** to reframe.
+   Cyan is the guide, gold the deposited bead. The arc and workpiece are illustrative.
+   Plates are excluded from collision checks. **Path only** shows a single stroke.
+2. Select a seam and choose **Line**, **Arc** (three points) or **Spline**.
+   Drag the background to orbit. Drag a point in the view plane, or set XYZ in mm.
+   Under **Teach a point**, choose the destination and read a project point or the
+   reported position of a homed simulated Elbot. Check the active tool offset.
+   **Torch & speed** uses work and travel tilt from vertical across and along the
+   local XY heading. Approach and withdrawal follow the torch axis.
+3. **Simulated process** saves one project preset for speed, current, dwell times
+   and weave. Gas and crater times are delays, current is a display value.
+   Under **Pattern & layers**, set coverage, passes, layers and linked copies.
+   Alternate copies can be mirrored. Z steps index each successive copy around
+   the XY pivot before translation. Set both translation steps to zero for rotation alone.
+   These are static part placements. No positioner is driven.
+4. Preview the selection, the whole job or the remaining seams after reviewing the
+   restart point and approach. Limits are 50 design seams, 120 contact runs and
+   2400 contact samples per preview. Inspect **Preview GScript** and the latest
+   100 simulation records. CSV rows give planned seam quantities, the overall
+   job verdict and total job time. They do not record production or certify a weld.
+5. Under **Teach a point**, choose axes for drafts. With a phone already connected,
+   align the sheet axes, set an anchor, select another point and capture the displacement.
+   **Compare again** measures disagreement, not absolute accuracy. Verify independently.
+   Alternatively choose an ASCII DXF (mm or assumed mm if unitless, first 500 model
+   LINE / ARC edges in default extrusion) and place an edge start at the selected point.
+   Phone and file access are user-initiated. Weld never opens a phone link or follows it.
+6. **Measured offsets** accepts an offline CSV with header `percent,dx,dy,dz`.
+   Use a single row starting at 0 for a measured translation, or 2–128 rows
+   increasing from 0 to 100 for a scan. Offsets in robot mm (±100 per axis)
+   interpolate by nominal seam length before copying. Recheck after any edit.
+7. Esc closes the weld replay and sends the normal application STOP. For a simulated
+   source fault, turn on `TestFault` in Control. The preview closes and is disabled
+   until the source is ready again. `ArcOn` is read-only and always off.
 
-This version has no control permission and sends no weld commands.
-The result is not a weld process qualification or a check against unmodelled fixtures. Real power sources, teaching and production are outside this version.
+No control permission or welding outputs. No live source, sensor, laser, coordinated
+external axis or physical interlock has been commissioned.
 
 ## The store
 

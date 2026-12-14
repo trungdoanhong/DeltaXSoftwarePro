@@ -10,17 +10,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import type { ApiError, CellState, DeviceId, DryRunReport, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
 import { PLUGIN_SDK } from "../../api/pluginTypes";
-import { useT } from "../../i18n";
+import { t, useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
 import type { DryScene } from "../dryview/load";
 import { plannedReport } from "../dryview/model";
-import { dryView } from "../dryview/store";
+import { dryView, useDryView } from "../dryview/store";
 import { robot3dUi } from "../robot3d/robot3dStore";
 import { phoneDrive } from "../phone/drive";
 import { phoneCall, watchPhone } from "../phone/forPlugins";
-import { stopEverything } from "../stop/stop";
+import { stopEverything, useStop } from "../stop/stop";
 import { DX, PAGE_COLORS, answer, parseRequest, type Host, type PluginContext } from "./bridge";
 
 function currentColors(): { theme: "light" | "dark"; colors: Record<string, string> } {
@@ -65,9 +65,30 @@ function useProjectKey(): string {
   });
 }
 
+function readySource(id: string) {
+  const d = useApp.getState().devices[id as DeviceId];
+  const v = d?.state.signals?.values;
+  return d?.config.profile === "welder-sim" && d.config.link.type === "simulated"
+    && d.connection === "connected" && v?.Ready === 1 && v.Fault === 0 && v.ArcOn === 0 && v.TestFault === 0;
+}
+
 /** A plugin's dry run or planned path played on the robot in the Workspace panel's 3D view. */
 function showIn3d(report: DryRunReport, name: string, device: DeviceId, scene: DryScene | null = null) {
+  const source = scene?.weld?.sourceId;
+  if (source && !readySource(source)) throw { code: "busy", message: t("dryview.weld.lost") };
   dryView.show({ report, program: "" as ProgramId, programName: name, device, scene });
+  if (source) {
+    const shown = useDryView.getState().shown;
+    const off = useApp.subscribe(() => {
+      if (useDryView.getState().shown === shown && !readySource(source)) {
+        dryView.close();
+        ui.toast("error", t("dryview.weld.lost"));
+      }
+    });
+    const unwatch = useDryView.subscribe(s => {
+      if (s.shown !== shown) { off(); unwatch(); }
+    });
+  }
   ui.setActiveDevice(device);
   robot3dUi.setShow(true);
   openPanel("workspace");
@@ -124,7 +145,14 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
     plugin,
     t,
     context: (): PluginContext => ({ sdk: PLUGIN_SDK, language, ...currentColors() }),
-    core: (method, params) => api.pluginCall(id, method, params),
+    core: async (method, params) => {
+      const stop = useStop.getState();
+      const result = await api.pluginCall(id, method, params);
+      if (method === "programs.dryRun" && (stop.sending || useStop.getState() !== stop)) {
+        throw { code: "cancelled", message: t("stop.sent") };
+      }
+      return result;
+    },
     openProgram: (program) => {
       ui.setActiveProgram(program);
       openPanel("program");

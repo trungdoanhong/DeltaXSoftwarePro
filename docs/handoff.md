@@ -61,19 +61,19 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 
 ## Delta X Weld
 
-- Stage 38(a) built on 2026-12-14, simulation only. See the
-  [setup and example](../plugins/README.md#delta-x-weld). The packaged plugin is in
-  `bundles/delta-x-weld-0.1.1.dxplugin`. The signed Dev build and installed plugin
-  were updated together. With **Preview pass**, the dry-run twin alone has a
-  temporary 150 mm torch. The replay opens at the seam, with two illustrative
-  plates, the path ahead, an arc effect and the bead. **Replay seam** jumps to A.
-  The plates do not participate in collision checks. **Path only** shows no torch.
-  Checked the 200 mm example through the core's plugin call in a scratch project
-  with automatic probing off (8.15 simulated seconds), and replayed the recorded
-  path in the browser. The core test checks tip, joints, unchanged project tool
-  and no outputs. UI checks covered English/light, Vietnamese/dark and a narrow
-  workspace. No physical robot or source tested.
-  Next on the owner's go-ahead: 38(b), teaching, torch orientation and entry/exit paths.
+- 2026-12-14, 0.2.0. See the [setup and example](../plugins/README.md#delta-x-weld).
+  Use the matching Dev build and `bundles/delta-x-weld-0.2.0.dxplugin`. Adds
+  `phone` for user-initiated pose reads and `files.pick` for DXF and CSV. No control
+  permission. The previous straight seam format remains readable.
+- Checked the 200 mm seam and the multi-run fixture (woven arc, three stitches,
+  tilted tool, dwell and retraction) on the real core with simulated Elbot and
+  Weld Simulator, automatic port probing off. The latter took 23.88 simulated
+  seconds in the plugin-call harness. No collision reported or output activated.
+  Mock checks included both languages, narrow layout, Esc, TestFault during replay
+  and restart review. The workpiece is illustrative, excluded from collision checks.
+- Open hardware gates in roadmap 38 and decisions 3–4. The phone comparison and
+  measured CSV corrections are drafts. No physical phone precision test, power
+  source, gas, arc, sensor, positioner or robot tested. The owner runs hardware.
 
 ## What is owed on hardware (the owner runs it, never you)
 
@@ -84,7 +84,7 @@ network. Each roadmap stage ends with that session; write down what was not trie
 
 ## The owner's machine
 
-- The owner's app: `bundles/Delta X Software Pro Dev.app` (Weld 0.1.1 preview build, signed
+- The owner's app: `bundles/Delta X Software Pro Dev.app` (Weld 0.2.0 preview build, signed
   ad hoc). Older copies sit beside it as `… (date, before …).app`; the owner deletes them.
 - `bundles/delta-x-paint-0.1.0.dxplugin`: the Paint plugin with sheet frames, for the owner to
   install from file (it replaces the installed 0.1.0).

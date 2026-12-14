@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readScene, type WeldPass } from "../dryview/load";
-import { weldTrack } from "../dryview/weld";
+import { phaseAt, weldTrack } from "../dryview/weld";
 import { buildWeld } from "./weld";
 import { disposeCell } from "./cellScene";
 
@@ -51,4 +51,35 @@ describe("the simulated weld", () => {
     expect(scene.guide.scale.x).toBe(200);
     disposeCell(scene.group);
   });
+});
+
+it("replays curves and skips the gap between separate runs, in either direction", () => {
+  const runs = [[pass.start,[-80,660,450],[-60,650,450]],[[30,650,450],pass.end]];
+  const weld = readScene({weld:{...pass,end:runs[0][2],runs}})!.weld!;
+  const path = [tip(-100,10),{...tip(-80,20),y:660},tip(-60,30),tip(30,100),tip(100,200)];
+  const track = weldTrack(weld,path)!;
+  expect(track.at(20,path[1]).arc).toBe(true);
+  expect(track.at(60,tip(0,60)).arc).toBe(false);
+  expect(track.at(140,tip(50,140)).mm).toBeCloseTo(Math.sqrt(500)*2+20);
+  expect(weldTrack(weld,path.slice(0,-1))).toBeNull();
+  const scene = buildWeld(weld,path);
+  scene.update(200,path[4],null);
+  expect(scene.guide.visible).toBe(false);
+  scene.update(20,path[1],null);
+  expect(scene.arc.visible && scene.guide.visible).toBe(true);
+  scene.update(0,path[0],null);
+  expect(scene.bead.visible).toBe(false);
+  disposeCell(scene.group);
+  for (const bad of [[],[[pass.start]],Array(121).fill(runs[0]),[[pass.start,pass.start]],[[pass.start,[NaN,0,0]]]]) {
+    expect(() => readScene({weld:{...pass,runs:bad}})).toThrow();
+  }
+});
+
+it("bounds process metadata and distinguishes gas, contact, crater and idle",()=>{
+  const process=[{seam:1,current:80,pre:200,crater:100,post:300}];
+  const intervals=[{from:1000,to:2000}];
+  const phase=(t:number)=>phaseAt(process,intervals,t)?.label;
+  expect([799,800,1000,2000,2100,2400].map(phase)).toEqual([undefined,"dryview.weld.pre",null,"dryview.weld.crater","dryview.weld.post",undefined]);
+  expect(()=>readScene({weld:{...pass,process:[]}})).toThrow();
+  expect(()=>readScene({weld:{...pass,process:[{...process[0],current:-1}]}})).toThrow();
 });
