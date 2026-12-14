@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a)–(b) for simulation, **74 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stages 39(c) and 38(a)–(b) for simulation, **75 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37, 38 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -20,6 +20,9 @@ longer true, when the state changes.
 - `gh-pages` holds only public pages: `/phone/` (a copy of `web/phone/index.html`, last
   `f0ed599`) and `/phone-trial/` (a copy of `tools/phone-trial/index.html`). When either file
   changes, it must be copied there again, and that push needs the owner's word each time.
+
+The [maintenance plan](design/maintenance-plan.md) starts with Weld 0.4.3
+regression tests. It is a proposal. No refactoring has started.
 
 ## The stage in progress: 39, paint taught by hand with a phone
 
