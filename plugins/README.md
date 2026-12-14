@@ -7,8 +7,8 @@ pictures, the journal, devices, variables, files, the network), control of the c
 while the person at the computer turns on its switch), and a helper program outside the
 frame. **Delta X Art** (`art/`), **Delta X Touch** (`touch/`, [below](#delta-x-touch)),
 **Delta X Print** (`print/`, [below](#delta-x-print)), **Delta X Learn** (`learn/`,
-[below](#delta-x-learn)), **Delta X Pallet** (`pallet/`, [below](#delta-x-pallet)) and
-**Delta X Paint** (`paint/`, [below](#delta-x-paint)) are made here. Plugins reach users as a file
+[below](#delta-x-learn)), **Delta X Pallet** (`pallet/`, [below](#delta-x-pallet)),
+**Delta X Paint** (`paint/`, [below](#delta-x-paint)) and **Delta X Weld** ([below](#delta-x-weld)) are made here. Plugins reach users as a file
 or through the plugin store ([The store](#the-store)).
 
 ## The file
@@ -356,6 +356,27 @@ leaning 30° (seven passes, every sprayed point at the stand-off on its pass, th
 to the face within 1°, on and off past the edges, at its speed over the face) and beads
 along `fixtures/paths/plate.dxf` on a jig frame (every glued point at the nozzle's height on
 the plate).
+
+## Delta X Weld
+
+Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.1.0.dxplugin`
+from file. Use an app build that offers **Weld Simulator** under **Add device → Simulator**.
+
+1. Add **Elbot** and **Weld Simulator** from the simulator list.
+2. Open Delta X Weld. The example runs from A to B over 200 mm. Edit the endpoints
+   in robot coordinates (mm), reverse the direction or add another straight seam.
+   Select a seam in the list or drawing. Drag to rotate the view.
+3. **Show in 3D** draws the selected line in Workspace. **Preview pass** checks and
+   plays the selected seam on a fresh twin, including travel from the Ready pose.
+   Expand **Preview GScript** to read the moves. The template uses a fixed downward
+   orientation and the current simulated tool. The editor saves the design per project.
+4. To try a source fault, select Weld Simulator in Control and turn on `TestFault`.
+   The source reports `Fault`, clears `Ready` and the plugin disables the preview.
+   Clear `TestFault` to restore readiness. `ArcOn` is read-only and always off.
+
+This version has no control permission and sends no weld commands. It previews motion
+only. The result is not a weld process qualification or a check against unmodelled
+fixtures. Real power sources, teaching and production are outside this version.
 
 ## The store
 

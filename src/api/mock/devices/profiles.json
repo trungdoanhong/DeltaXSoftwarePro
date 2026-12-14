@@ -759,5 +759,28 @@
       "zMax": 1400.0,
       "zMin": 0.0
     }
+  },
+  {
+    "analogInputs": 0,
+    "axes": [],
+    "baud": 9600,
+    "conveyorModes": [],
+    "description": "Simulated welding power source. Read Ready, Fault and ArcOn. Set TestFault to 1 to simulate a source fault or 0 to clear it. The arc stays off.",
+    "digitalInputs": 0,
+    "digitalOutputs": 0,
+    "docsUrl": null,
+    "endEffectors": [],
+    "family": "signals",
+    "geometry": null,
+    "id": "welder-sim",
+    "kind": "io",
+    "motion": null,
+    "name": "Weld Simulator",
+    "pwmOutputs": 0,
+    "simulated": true,
+    "tcp": null,
+    "tools": [],
+    "travel": null,
+    "workspace": null
   }
 ]

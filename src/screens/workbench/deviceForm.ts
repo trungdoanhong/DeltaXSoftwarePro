@@ -48,7 +48,7 @@ export function deviceNameProblem(text: string, taken: string[]): string | null 
  */
 export function modelChoices(profiles: readonly ProfileInfo[], device: DeviceConfig): ProfileInfo[] {
   const modbus = device.kind === "io";
-  return profiles.filter((p) => (p.kind === "io") === modbus);
+  return profiles.filter((p) => (p.kind === "io") === modbus && (p.id === "welder-sim") === (device.profile === "welder-sim"));
 }
 
 /**

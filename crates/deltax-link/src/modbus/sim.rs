@@ -190,3 +190,43 @@ impl Bank for MemoryBank {
         Ok(())
     }
 }
+
+/// Fixed signal map from signal_lines::welder_signals. Only fault injection
+/// is writable, even if a client attempts to address the bank directly.
+#[derive(Default)]
+struct Welder {
+    fault: Mutex<bool>,
+}
+
+pub fn open_welder() -> deltax_contract::OpenLink {
+    super::open_bank(std::sync::Arc::new(Welder::default()), "Weld Simulator")
+}
+
+impl Bank for Welder {
+    fn read_bits(&self, coils: bool, address: u16, count: u16) -> BankResult<Vec<bool>> {
+        let fault = *self.fault.lock();
+        if coils {
+            span(&[fault], address, count.into())
+        } else {
+            span(&[!fault, fault, false], address, count.into())
+        }
+    }
+
+    fn write_bits(&self, address: u16, values: &[bool]) -> BankResult<()> {
+        match (address, values) {
+            (0, [fault]) => {
+                *self.fault.lock() = *fault;
+                Ok(())
+            }
+            _ => Err(Exception::IllegalDataAddress),
+        }
+    }
+
+    fn read_words(&self, _: bool, _: u16, _: u16) -> BankResult<Vec<u16>> {
+        Err(Exception::IllegalDataAddress)
+    }
+
+    fn write_words(&self, _: u16, _: &[u16]) -> BankResult<()> {
+        Err(Exception::IllegalDataAddress)
+    }
+}

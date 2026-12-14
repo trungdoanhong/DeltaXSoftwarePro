@@ -1,0 +1,8 @@
+# A virtual power source for Delta X Weld. No physical port or arc output.
+id = "welder-sim"
+name = "Weld Simulator"
+kind = "io"
+family = "signals"
+description = "Simulated welding power source. Read Ready, Fault and ArcOn. Set TestFault to 1 to simulate a source fault or 0 to clear it. The arc stays off."
+baud = 9600
+simulated = true

@@ -51,6 +51,17 @@ const reply = (text: string, rejected = false): SimStep => ({
   finish: () => ({ replies: [text], rejected }),
 });
 
+export const welderTable = (): SignalTable => ({
+  pollMs: 100,
+  lowWordFirst: false,
+  signals: [
+    { name: "Ready", area: "discreteInput", data: "bit", address: 0 },
+    { name: "Fault", area: "discreteInput", data: "bit", address: 1 },
+    { name: "ArcOn", area: "discreteInput", data: "bit", address: 2 },
+    { name: "TestFault", area: "coil", data: "bit", address: 0 },
+  ],
+});
+
 export class IoSim implements Sim {
   readonly kind = "io" as const;
   /** What was written, by area and address (the scaled value of the signal). */
@@ -61,6 +72,7 @@ export class IoSim implements Sim {
   constructor(
     private table: SignalTable,
     private readonly now: () => number = Date.now,
+    private readonly welder = false,
   ) {
     this.born = now();
   }
@@ -86,6 +98,10 @@ export class IoSim implements Sim {
   }
 
   private read(def: SignalDef): number {
+    if (this.welder && def.area === "discreteInput") {
+      const fault = this.bits.get(0) ?? 0;
+      return [1 - fault, fault, 0][def.address];
+    }
     const bit = def.area === "coil" || def.area === "discreteInput";
     if (!bit && def.area === "inputRegister" && def.address === 100) {
       return Math.floor((this.now() - this.born) / 1000) % 65536;

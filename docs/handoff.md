@@ -1,4 +1,4 @@
-# Where the work stands (hand-over, 2026-12-13)
+# Where the work stands (hand-over, 2026-12-14)
 
 Written when the work moved from Claude Code to Codex. The rules are in
 [AGENTS.md](../AGENTS.md); what each stage is and what was checked is in the Status table of
@@ -7,8 +7,8 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stage 39(c), **65 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
-  29, 32 (b)–(d), 33 to 37 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
+- `main` includes stages 39(c) and 38(a), **66 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+  29, 32 (b)–(d), 33 to 37, 38(a) and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
   meshes used for its 3D model (`src/features/robot3d/models/elbot.glb`, built by
@@ -58,7 +58,17 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 
 - Optional in (d), not built: switching the real gun with Spray while teaching (off by
   default).
-- Stage 38 (Weld) is not started.
+
+## Delta X Weld
+
+- Stage 38(a) built on 2026-12-14, simulation only. See the
+  [setup and example](../plugins/README.md#delta-x-weld). The packaged plugin is in
+  `bundles/delta-x-weld-0.1.0.dxplugin`. The current Dev app predates the Weld Simulator
+  device and must be rebuilt before trying the pair on desktop. Do not replace a running
+  app. The mock UI covered English/light and Vietnamese/dark, a narrow panel, editing,
+  reopening, fault and workspace checks. `plugin_weld` runs the same GScript fixture
+  against the core's Elbot and source simulators. No physical robot or source tested.
+  Next on the owner's go-ahead: 38(b), teaching, torch orientation and entry/exit paths.
 
 ## What is owed on hardware (the owner runs it, never you)
 

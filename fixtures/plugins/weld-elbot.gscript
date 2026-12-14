@@ -1,0 +1,8 @@
+; Delta X Weld · Motion preview only · Arc off
+assert(#robot0.Simulated == 1 AND #io0.Simulated == 1, "Simulation only")
+assert(#io0.Ready == 1 AND #io0.Fault == 0 AND #io0.ArcOn == 0, "Check Weld Simulator")
+useFrame()
+G90
+G07 X0 Y0 Z0 W0 U-90 R0
+G01 X-100 Y650 Z450 W180 U0 V0 F100
+G01 X100 Y650 Z450 W180 U0 V0 F50

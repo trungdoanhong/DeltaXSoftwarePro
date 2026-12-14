@@ -226,7 +226,7 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
                       <ModelSelect
                         className="wb-add-model"
                         label={t("device.add.model")}
-                        profiles={profiles}
+                        profiles={profiles.filter((p) => p.id !== "welder-sim")}
                         value={model}
                         disabled={busy !== ""}
                         placeholder={t("device.add.model.choose")}

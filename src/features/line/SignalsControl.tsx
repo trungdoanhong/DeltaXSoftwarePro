@@ -49,10 +49,12 @@ export function SignalsControl({ device, cell, actions }: Props) {
     <div className="ln-ctl">
       <div className="ln-ctl-head">
         <span className="label">{t("signals.count", { n: signals.length })}</span>
-        <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>
-          <IconPencil size={13} aria-hidden />
-          {t("signals.edit")}
-        </button>
+        {device.config.profile !== "welder-sim" && (
+          <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>
+            <IconPencil size={13} aria-hidden />
+            {t("signals.edit")}
+          </button>
+        )}
       </div>
       <ul className="ln-list">
         {signals.map((def) => (

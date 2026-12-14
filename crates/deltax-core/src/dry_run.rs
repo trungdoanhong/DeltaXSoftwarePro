@@ -371,6 +371,11 @@ struct TwinLinks {
 impl LinkOpener for TwinLinks {
     async fn open(&self, config: &LinkConfig) -> Result<OpenLink> {
         match config {
+            LinkConfig::Simulated { model }
+                if model == deltax_contract::signal_lines::WELDER_SIM =>
+            {
+                Ok(deltax_link::modbus::sim::open_welder())
+            }
             LinkConfig::Simulated { model } if model == deltax_link::modbus::SIMULATED_MODEL => {
                 Ok(deltax_link::modbus::open_simulated())
             }
@@ -405,8 +410,10 @@ impl TwinLinks {
 
 /// The simulator model that plays a device of this profile.
 fn sim_model(profile: &str) -> Option<String> {
-    (profile == deltax_link::modbus::SIMULATED_MODEL || Simulator::models().contains(&profile))
-        .then(|| profile.to_string())
+    (profile == deltax_link::modbus::SIMULATED_MODEL
+        || profile == deltax_contract::signal_lines::WELDER_SIM
+        || Simulator::models().contains(&profile))
+    .then(|| profile.to_string())
 }
 
 /// Copy a project folder without its hidden files and folders (the production journal, the

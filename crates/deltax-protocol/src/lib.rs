@@ -76,8 +76,12 @@ const EMBEDDED: &[(&str, &str)] = &[
         "modbus-io.toml",
         include_str!("../../../profiles/modbus-io.toml"),
     ),
-    // Last, so the devices found before it are probed as they always were.
+    // After the other robots, so the devices found before it are probed as they always were.
     ("elbot.toml", include_str!("../../../profiles/elbot.toml")),
+    (
+        "welder-sim.toml",
+        include_str!("../../../profiles/welder-sim.toml"),
+    ),
 ];
 
 /// How a profile is recognised from what a device says about itself.

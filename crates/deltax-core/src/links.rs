@@ -26,6 +26,11 @@ impl LinkOpener for EngineLinks {
     async fn open(&self, config: &LinkConfig) -> Result<OpenLink> {
         match config {
             // The simulated I/O module is a register bank, not a firmware simulator.
+            LinkConfig::Simulated { model }
+                if model == deltax_contract::signal_lines::WELDER_SIM =>
+            {
+                Ok(deltax_link::modbus::sim::open_welder())
+            }
             LinkConfig::Simulated { model } if model == deltax_link::modbus::SIMULATED_MODEL => {
                 Ok(deltax_link::modbus::open_simulated())
             }

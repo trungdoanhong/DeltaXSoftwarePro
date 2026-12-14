@@ -1039,6 +1039,13 @@ impl Shared {
                     ),
                 });
             }
+            super::DeviceManager::check_simulator(&core.config.profile, &core.config.link)?;
+            if core.config.profile == deltax_contract::signal_lines::WELDER_SIM
+                && core.config.options.signals
+                    != Some(deltax_contract::signal_lines::welder_signals())
+            {
+                return Err(Error::invalid("Invalid Weld Simulator signals"));
+            }
             let Some(protocol) = self.profiles.get(&core.config.profile) else {
                 let error = Error::not_found(format!("profile {}", core.config.profile));
                 core.connection = ConnectionState::Disconnected;

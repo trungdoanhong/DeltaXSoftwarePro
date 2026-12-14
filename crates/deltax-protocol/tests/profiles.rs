@@ -11,7 +11,7 @@ use deltax_contract::{
 };
 use std::collections::BTreeSet;
 
-const IDS: [&str; 12] = [
+const IDS: [&str; 13] = [
     "delta-x-3",
     "delta-x-2",
     "delta-x-s-d400",
@@ -24,6 +24,7 @@ const IDS: [&str; 12] = [
     "generic",
     "modbus-io",
     "elbot",
+    "welder-sim",
 ];
 
 #[test]
@@ -48,7 +49,7 @@ fn every_profile_loads_once_in_a_stable_order() {
     let with_lines: Vec<&str> = IDS
         .iter()
         .copied()
-        .filter(|id| *id != "modbus-io")
+        .filter(|id| !matches!(*id, "modbus-io" | "welder-sim"))
         .collect();
     assert_eq!(limited, with_lines);
 }

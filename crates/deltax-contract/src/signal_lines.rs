@@ -19,6 +19,31 @@
 use crate::error::{Error, Result};
 use crate::types::{SignalArea, SignalData, SignalDef, SignalTable};
 
+/// A virtual power source, with no equivalent physical link or arc output.
+pub const WELDER_SIM: &str = "welder-sim";
+
+pub fn welder_signals() -> SignalTable {
+    use SignalArea::{Coil, DiscreteInput};
+    SignalTable {
+        signals: [
+            ("Ready", DiscreteInput, 0),
+            ("Fault", DiscreteInput, 1),
+            ("ArcOn", DiscreteInput, 2),
+            ("TestFault", Coil, 0),
+        ]
+        .into_iter()
+        .map(|(name, area, address)| SignalDef {
+            name: name.into(),
+            area,
+            address,
+            data: SignalData::Bit,
+            scale: None,
+        })
+        .collect(),
+        ..SignalTable::default()
+    }
+}
+
 /// The line that ends a command that was done.
 pub const ACK: &str = "Ok";
 /// How a refused line starts.

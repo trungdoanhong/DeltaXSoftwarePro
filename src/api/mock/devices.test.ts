@@ -56,10 +56,18 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+it("models a welder fault without energising the arc", async () => {
+  const info = await settle(api.startDemo("welder-sim"));
+  const id = info.config.id;
+  expect(info.state.signals?.values).toEqual({ Ready: 1, Fault: 0, ArcOn: 0, TestFault: 0 });
+  await settle(api.deviceAction(id, { type: "writeSignal", name: "TestFault", value: 1 }));
+  expect(db.devices.get(id)?.state.signals?.values).toEqual({ Ready: 0, Fault: 1, ArcOn: 0, TestFault: 1 });
+});
+
 describe("discovery", () => {
   it("offers the profiles the UI builds its panels from", async () => {
     const ids = (await api.listProfiles()).map((p) => p.id);
-    expect(ids).toEqual(["delta-x-3", "delta-x-2", "delta-x-s-d400", "delta-x-s-d600", "delta-x-s-d800", "x-conveyor", "desktop-conveyor", "x-encoder", "slider-x", "generic", "modbus-io", "elbot"]);
+    expect(ids).toEqual(["delta-x-3", "delta-x-2", "delta-x-s-d400", "delta-x-s-d600", "delta-x-s-d800", "x-conveyor", "desktop-conveyor", "x-encoder", "slider-x", "generic", "modbus-io", "elbot", "welder-sim"]);
   });
 
   it("lists two ports, one recognised as a Delta X 3", async () => {

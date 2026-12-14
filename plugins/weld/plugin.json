@@ -1,0 +1,15 @@
+{
+  "id": "com.deltaxrobot.weld",
+  "version": "0.1.0",
+  "sdk": 3,
+  "name": { "en": "Delta X Weld", "vi": "Delta X Weld" },
+  "description": {
+    "en": "Design straight seams in 3D and preview one pass on a simulated Elbot with Weld Simulator. No arc or machine control.",
+    "vi": "Thiết kế đường hàn thẳng trong 3D và mô phỏng từng lượt trên Elbot với Weld Simulator. Không bật hồ quang hay điều khiển máy."
+  },
+  "author": "Delta X Robotics",
+  "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
+  "license": "Apache-2.0",
+  "namespace": "Weld",
+  "permissions": ["project.read", "devices.read", "programs.try", "view.draw"]
+}

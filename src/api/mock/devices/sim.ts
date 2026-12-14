@@ -1431,7 +1431,7 @@ function invalid(message: string): SimError {
 export function createSim(profile: ProfileInfo, now: () => number = Date.now, options?: DeviceOptions): Sim {
   switch (profile.kind) {
     case "io":
-      return new IoSim(options?.signals ?? { pollMs: 100, lowWordFirst: false, signals: [] }, now);
+      return new IoSim(options?.signals ?? { pollMs: 100, lowWordFirst: false, signals: [] }, now, profile.id === "welder-sim");
     case "robot":
       return new RobotSim(profile, now);
     case "conveyor":

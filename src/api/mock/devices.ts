@@ -43,7 +43,7 @@ import { lineAtFlange, lineOutOfFrame, stateAtTip, toolTip, withToolInUse } from
 import { keepOutProblem, stateWithTip, tipAfter } from "./devices/keepOut";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
-import { IoSim, cleanTable } from "./devices/ioSim";
+import { IoSim, cleanTable, welderTable } from "./devices/ioSim";
 import { RobotSim, createSim, unknownState, type Sim, type SimError, type SimStep } from "./devices/sim";
 import { noteStop } from "./production";
 import { db, delay, emit, fail, now, pushLog, type DevicesApi } from "./state";
@@ -619,9 +619,16 @@ function uniqueName(base: string): string {
   }
 }
 
+function checkSimulator(profile: string, link: LinkConfig) {
+  if ((profile === "welder-sim") !== (link.type === "simulated" && link.model === "welder-sim")) {
+    fail("invalidArgument", "Weld Simulator only accepts its own simulated link");
+  }
+}
+
 function add(device: NewDevice): DeviceInfo {
   const profile = findProfile(device.profile);
   if (!profile) return fail("invalidArgument", `there is no profile "${device.profile}"`);
+  checkSimulator(profile.id, device.link);
   const id = nextId(profile.kind);
   const config: DeviceConfig = {
     id,
@@ -630,7 +637,12 @@ function add(device: NewDevice): DeviceInfo {
     profile: profile.id,
     link: device.link,
     autoConnect: false,
-    options: { workspace: null, safeZ: null, endEffector: profile.endEffectors[0] ?? "none" },
+    options: {
+      workspace: null,
+      safeZ: null,
+      endEffector: profile.endEffectors[0] ?? "none",
+      ...(profile.id === "welder-sim" ? { signals: welderTable() } : {}),
+    },
   };
   const info: DeviceInfo = {
     config,
@@ -792,6 +804,7 @@ export function replaceSignals(id: DeviceId, table: SignalTable): DeviceInfo {
   if (info.config.kind !== "io") {
     return fail("unsupported", `${info.config.name} has no signal table: only a PLC or I/O module has one`);
   }
+  if (info.config.profile === "welder-sim") fail("invalidArgument", "Weld Simulator has a fixed signal table");
   if (db.cell.mode === "autoRunning") fail("busy", "Stop the cell before changing the signals of a device.");
   let clean: SignalTable;
   try {
@@ -842,6 +855,11 @@ export const devicesMock: DevicesApi = {
     const info = need(config.id);
     const profile = findProfile(config.profile);
     if (!profile) return fail("invalidArgument", `there is no profile "${config.profile}"`);
+    checkSimulator(config.profile, config.link);
+    if ((config.profile === "welder-sim" || info.config.profile === "welder-sim") &&
+        (config.profile !== info.config.profile || JSON.stringify(config.options.signals) !== JSON.stringify(welderTable()))) {
+      return fail("invalidArgument", "Weld Simulator has a fixed model and signal table");
+    }
     const rewired = config.profile !== info.config.profile || !sameLink(config.link, info.config.link);
     if (rewired && info.connection !== "disconnected") {
       return fail("busy", "disconnect the device before changing its model or port");

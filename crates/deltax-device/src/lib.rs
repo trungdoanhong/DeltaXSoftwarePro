@@ -220,8 +220,25 @@ impl DeviceManager {
         }
     }
 
+    // Check restored projects at connect time too, before opening any link.
+    fn check_simulator(profile: &str, link: &LinkConfig) -> Result<()> {
+        let welder =
+            matches!(link, LinkConfig::Simulated { model } if model == signal_lines::WELDER_SIM);
+        if (profile == signal_lines::WELDER_SIM) != welder {
+            return Err(Error::invalid(
+                "Weld Simulator only accepts its own simulated link",
+            ));
+        }
+        Ok(())
+    }
+
     /// Add a device; assigns the next free id for its kind (`robot0`, `robot1`, …).
     pub fn add(&self, new: NewDevice) -> Result<DeviceInfo> {
+        Self::check_simulator(&new.profile, &new.link)?;
+        let mut options = DeviceOptions::default();
+        if new.profile == signal_lines::WELDER_SIM {
+            options.signals = Some(signal_lines::welder_signals());
+        }
         let shared = &self.shared;
         let protocol = shared
             .profiles
@@ -251,7 +268,7 @@ impl DeviceManager {
                 // A device of the project connects again when the project opens; the
                 // operator turns this off per device.
                 auto_connect: true,
-                options: DeviceOptions::default(),
+                options,
                 usb: None,
             });
             devices.push(dev.clone());
@@ -270,6 +287,16 @@ impl DeviceManager {
         let dev = shared.find(&config.id)?;
         let protocol = shared.profiles.get(&config.profile);
         let mut core = dev.core.lock();
+        Self::check_simulator(&config.profile, &config.link)?;
+        if (config.profile == signal_lines::WELDER_SIM
+            || core.config.profile == signal_lines::WELDER_SIM)
+            && (config.profile != core.config.profile
+                || config.options.signals != Some(signal_lines::welder_signals()))
+        {
+            return Err(Error::invalid(
+                "Weld Simulator has a fixed model and signal table",
+            ));
+        }
         let rewired = core.config.link != config.link || core.config.profile != config.profile;
         if rewired {
             if core.live.is_some() {

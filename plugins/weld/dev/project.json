@@ -1,0 +1,10 @@
+{
+  "name": "Weld cell",
+  "robots": [{
+    "id": "robot0", "name": "Elbot", "model": "elbot", "modelName": "Elbot",
+    "connected": true, "simulated": true, "homed": true, "arm": true,
+    "workspace": { "radius": 1100, "zMin": 0, "zMax": 1400 },
+    "position": { "x": 20, "y": 740, "z": 660 }
+  }],
+  "points": []
+}
