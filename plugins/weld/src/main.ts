@@ -1,4 +1,5 @@
-import { connect, numberField, usePluginStyles, type DeviceInfo, type Robot } from "../../sdk";
+import { WeldDevices, watchDevices } from "./devices";
+import { connect, numberField, usePluginStyles } from "../../sdk";
 import { length, limit, check, compile, point, sample, sourceState, validJob, type Job, type Point, type Seam } from "./model";
 import { studio as words } from "./text";
 import { readOffsets } from "./offsets";
@@ -34,18 +35,8 @@ const seconds = (ms:number) => (ms/1000).toFixed(2).replace(".",lang==="vi"?",":
 let lang = app.context().language;
 let job = sample();
 const undo: Job[] = [];
-let arm: Robot | undefined;
-let arms: Robot[] = [];
-let sources: DeviceInfo[] = [];
-// Keep the selected source ID across disconnects. Only the checkbox can turn testing off.
-let sourceTest: { id?: string } | null = null;
-function power(): DeviceInfo | "off" | undefined {
-  if (!sourceTest) return "off";
-  const { id } = sourceTest;
-  return sources.find(d => d.id === id);
-}
-let reading: Promise<void> | null = null;
-let readError = false;
+const devices = new WeldDevices(app, devicesUpdated);
+const refresh = () => devices.refresh();
 let busy = false;
 let view = { ...iso };
 let revision = 0;
@@ -55,13 +46,12 @@ const title = (i: number) => words[lang].seam + " " + String(i+1).padStart(2,"0"
 let scope: "single"|"resume"|"all" = "single";
 let axes = "";
 let target = 0;
-let taught:Awaited<ReturnType<typeof app.project>>["points"] = [];
 let cad:Seam[] = [];
 let anchor:{robot:Point; sample:NonNullable<ReturnType<typeof phoneSample>>}|null = null;
 const selectBox = (id:string) => el(id) as HTMLSelectElement;
 const range = () => scope==="single" ? [active()] : job.seams.slice(scope==="all"?0:job.selected);
-const plan = () => check(range(),arm,scope==="all"?0:job.selected);
-const program = () => arm ? compile(plan(), arm, power(), lang === "vi") : null;
+const plan = () => check(range(),devices.arm,scope==="all"?0:job.selected);
+const program = () => devices.arm ? compile(plan(), devices.arm, devices.power, lang === "vi") : null;
 const invalid = () => !!document.querySelector("input:invalid");
 const reviewed = () => scope!=="resume" || (el("review") as HTMLInputElement).checked;
 function history() {
@@ -72,8 +62,8 @@ function history() {
   el("history").hidden = !job.records?.length;
 }
 function choices() {
-  selectBox("taught").replaceChildren(...taught.map((p,i)=>new Option(p.name,String(i))));
-  el("taught").hidden=el("apply").hidden=!taught.length;
+  selectBox("taught").replaceChildren(...devices.points.map((p,i)=>new Option(p.name,String(i))));
+  el("taught").hidden=el("apply").hidden=!devices.points.length;
   selectBox("edges").replaceChildren(...cad.map((s,i)=>new Option(`${i+1} · ${words[lang][s.kind??"line"]} · ${fmt(length(s))} mm · ${s.start.join(", ")}`,String(i))));
   el("edges").hidden=el("addEdge").hidden=!cad.length;
 }
@@ -99,20 +89,20 @@ function picker(id: string, items: { id: string; name: string }[], selected?: st
 }
 
 function updateStatus() {
-  const frames=arm?.frames??[];
+  const frames=devices.arm?.frames??[];
   const select=selectBox("frame");
-  const key=JSON.stringify([lang,arm?.id,frames]);
+  const key=JSON.stringify([lang,devices.arm?.id,frames]);
   if (select.dataset.frames!==key) {
     select.dataset.frames=key;
     select.replaceChildren(new Option(words[lang].base,""),...frames.map(f=>new Option(f.name,f.name)));
     if (!frames.some(f=>f.name===axes)) axes="";
     select.value=axes;
   }
-  picker("arm", arms, arm?.id);
-  el("sourcePicker").hidden = !sourceTest || !sources.length;
-  picker("power", sources, sourceTest?.id);
+  picker("arm", devices.arms, devices.arm?.id);
+  el("sourcePicker").hidden = !devices.test || !devices.sources.length;
+  picker("power", devices.sources, devices.test?.id);
   const t = words[lang];
-  const state = sourceState(power());
+  const state = sourceState(devices.power);
   const src = program();
   const valid = !invalid();
   const result=plan();
@@ -120,12 +110,12 @@ function updateStatus() {
   el("summary").textContent = why ? "" : (scope==="single"?t.planned:t[scope])+" · "+result.runs.length+" "+(result.runs.length===1?t.oneRun:t.runs)+" · "+fmt(result.runs.reduce((v,r)=>v+measure(r.poses.map(p=>p.point)),0))+" mm";
   el("reviewLabel").hidden=scope!=="resume";
   const sourceProblem = state === "off" || state === "ready" ? ""
-    : state === "noSource" && sources.length ? t.selectSource : t[state];
-  const problem = readError ? t.readError : [!arm && t.noArm, sourceProblem].filter(Boolean).join(" ");
+    : state === "noSource" && devices.sources.length ? t.selectSource : t[state];
+  const problem = devices.error ? t.readError : [!devices.arm && t.noArm, sourceProblem].filter(Boolean).join(" ");
   const ready = !problem;
   const status = el("status");
   status.className=ready?"ready":"bad";
-  status.textContent = problem || (sourceTest ? t.sourceReady : t.ready);
+  status.textContent = problem || (devices.test ? t.sourceReady : t.ready);
   for (const key of steps) {
     const field = el("panel-"+key).querySelector("input:invalid");
     el("tab-"+key).classList.toggle("invalid",!!field);
@@ -134,7 +124,7 @@ function updateStatus() {
   notice("warning",why ? (result.seam==null?"":title(result.seam)+" · ")+t[why] : "",true);
   (el("check") as HTMLButtonElement).disabled=!!draft || !valid || busy;
   (el("run") as HTMLButtonElement).disabled = busy || !!draft || !valid || !src || !reviewed();
-  (el("draw") as HTMLButtonElement).disabled = busy || !!why || !arm || result.runs.length!==1;
+  (el("draw") as HTMLButtonElement).disabled = busy || !!why || !devices.arm || result.runs.length!==1;
   const label=busy?t.running:t.preview;
   if (el("run").dataset.label!==label) {
     el("run").dataset.label=label;
@@ -145,33 +135,9 @@ function updateStatus() {
   el("source").hidden = !valid || !src;
 }
 
-// Signal changes are not robot project changes. Poll the read-only device snapshot
-// without rebuilding the editor while the operator is typing.
-const deviceKey = () => JSON.stringify([arm?.id, arm?.frames, sourceTest?.id, sourceState(power())]);
-async function readDevices(full: boolean) {
-  const previous = deviceKey();
-  const test = sourceTest;
-  try {
-    if (full || readError) {
-      const project = await app.project();
-      if (JSON.stringify(taught)!==JSON.stringify(project.points)) { taught=project.points; choices(); }
-      arms = project.robots.filter(r => r.model === "elbot" && r.arm && r.simulated && r.connected);
-      arm = arms.find(r => r.id === arm?.id) ?? arms[0];
-    }
-    if (test && test === sourceTest) {
-      const devices = await app.devices();
-      if (test !== sourceTest) return;
-      sources = devices.filter(d => d.model === "welder-sim" && d.simulated && d.kind === "io");
-      test.id ??= (sources.find(d => d.connection === "connected") ?? sources[0])?.id;
-    }
-    readError = false;
-  } catch {
-    arm = undefined;
-    arms = [];
-    sources = [];
-    readError = true;
-  }
-  if (previous !== deviceKey()) {
+function devicesUpdated(changed:boolean, pointsChanged:boolean) {
+  if (pointsChanged) choices();
+  if (changed) {
     reportHit=null;
     if (stage?.replaying || busy) stop();
     else if (stage?.tool==="inspect") draw();
@@ -180,12 +146,6 @@ async function readDevices(full: boolean) {
     anchor=null;
   }
   updateStatus();
-}
-
-function refresh(full = true): Promise<void> {
-  if (reading) return full ? reading.then(() => refresh(true)) : reading;
-  reading = readDevices(full).finally(() => { reading = null; });
-  return reading;
 }
 
 function draw() {
@@ -198,7 +158,7 @@ function draw() {
   el("pose").hidden=!stage || !app.context().inlineReplay;
   const tool=stage?.tool??"select";
   const checking=tool==="inspect";
-  findings=checking?job.seams.map(s=>inspect(s,job.part!,arm)):[];
+  findings=checking?job.seams.map(s=>inspect(s,job.part!,devices.arm)):[];
   if (checking && reportHit) findings[reportHit.seam]=reportHit.hit;
   if (stage) stage.draw(job,job.part!,draft,target,findings);
   else el("view").innerHTML = scene(job,view);
@@ -295,7 +255,7 @@ function render() {
       <div class="actions">${btn("pose",t.pose,"pose",undefined,true)}</div>
     </section>
     <section>
-      <label class="tick"><input type="checkbox" id="testSource" ${sourceTest?"checked":""}>${t.testSource}</label>
+      <label class="tick"><input type="checkbox" id="testSource" ${devices.test?"checked":""}>${t.testSource}</label>
       <label id="sourcePicker" hidden>${t.sourceLabel}<select id="power"></select></label>
     </section>
     <section id="inspection" hidden><div id="issues"></div><p class="sub">${t.estimate}</p></section>
@@ -658,15 +618,15 @@ function bindView() {
 }
 
 async function show(run: boolean,paused=false) {
-  if (busy || draft || !arm || document.querySelector("input:invalid")) return;
+  if (busy || draft || !devices.arm || document.querySelector("input:invalid")) return;
   const version = revision;
   if (stage?.replaying) draw();
   if (run) {
     reportHit=null;
     const offset=scope==="all"?0:job.selected;
-    const bad=range().findIndex(s=>inspect(s,job.part!,arm)?.level==="bad");
+    const bad=range().findIndex(s=>inspect(s,job.part!,devices.arm)?.level==="bad");
     if (bad>=0) {
-      if (!stage) return notice("result",words[lang][inspect(job.seams[offset+bad],job.part!,arm)!.reason],true);
+      if (!stage) return notice("result",words[lang][inspect(job.seams[offset+bad],job.part!,devices.arm)!.reason],true);
       useTool("inspect");
       review(offset+bad);
       return;
@@ -681,12 +641,12 @@ async function show(run: boolean,paused=false) {
     if (!run) {
       const paths = plan().runs;
       if (paths.length!==1) return;
-      await app.showPath({device:arm.id,name:title(job.selected),points:paths[0].poses.map(({point:[x,y,z]})=>({x,y,z}))});
+      await app.showPath({device:devices.arm.id,name:title(job.selected),points:paths[0].poses.map(({point:[x,y,z]})=>({x,y,z}))});
       if (revision===version) notice("result",words[lang].shown);
       return;
     }
     // The twin starts with fresh signals. Recheck the project source before creating it.
-    const device = arm.id;
+    const device = devices.arm.id;
     const source = program();
     await refresh();
     if (!source || version !== revision || source !== program()) return;
@@ -696,7 +656,7 @@ async function show(run: boolean,paused=false) {
     const start = paths[0][0], end = paths[0][paths[0].length-1];
     const inline=!!stage && app.context().inlineReplay===true;
     const weld={ start, end, torchLength:150,
-      ...(sourceTest ? {sourceId:sourceTest.id} : {}),
+      ...(devices.test ? {sourceId:devices.test.id} : {}),
       process:runs.map(({seam,options:{pre,current,crater,post}})=>({seam:seam+1,pre,current,crater,post})),
       runs:paths.length===1 && paths[0].length===2 ? undefined : paths };
     const report = await app.dryRun({
@@ -834,13 +794,12 @@ function bind() {
     if (field.id==="target") {target=Number(field.value); return draw();}
     if (field.id==="scope") scope=field.value as typeof scope;
     else if (field.id === "testSource") {
-      sourceTest = field.checked ? {} : null;
-      sources = [];
+      devices.setTest(field.checked);
       void refresh();
     }
-    else if (field.id === "power" && sourceTest) sourceTest.id = field.value;
+    else if (field.id === "power" && devices.test) devices.test.id = field.value;
     else if (field.id === "arm") {
-      arm = arms.find(r => r.id === field.value);
+      devices.selectArm(field.value);
       anchor=null;
       axes="";
       reportHit=null;
@@ -1002,11 +961,18 @@ async function start() {
   try { stage=createStage(); } catch (error) { console.warn("Weld 3D unavailable",error); }
   render();
   bind();
-  app.onStop(()=>{ if (stage) stage.tool="select"; stop(); void refresh(); });
-  app.onContext(c => { if (lang!==c.language) { lang=c.language; revision++; render(); } });
-  app.onProjectChange(() => void refresh());
+  const offStop = app.onStop(()=>{ if (stage) stage.tool="select"; stop(); void refresh(); });
+  const offContext = app.onContext(c => { if (lang!==c.language) { lang=c.language; revision++; render(); } });
+  const unwatch = watchDevices(app, devices, () => {
+    if (busy || stage?.replaying) stop();
+  });
+  window.addEventListener("pagehide", () => {
+    revision++;
+    unwatch();
+    offContext();
+    offStop();
+  }, {once:true});
   await refresh();
-  window.setInterval(() => { if (!document.hidden && (sourceTest || readError)) void refresh(false); },1500);
 }
 void start();
 
@@ -1032,7 +998,7 @@ async function teach(id:string) {
       choices();
       return report(cad.length?"":t.badFile);
     }
-    const frame=arm?.frames?.find(f=>f.name===axes);
+    const frame=devices.arm?.frames?.find(f=>f.name===axes);
     if (axes && !frame) return report(t.frameError);
     if (id==="addEdge") {
       const s=cad[selectBox("edges").selectedIndex];
@@ -1045,8 +1011,8 @@ async function teach(id:string) {
     }
     let p:Point;
     if (id==="capture" || id==="apply") {
-      const pos=id==="apply" ? taught[selectBox("taught").selectedIndex] :
-        (await app.project()).robots.find(r=>r.id===arm?.id && r.connected && r.homed && r.simulated && r.model==="elbot")?.position;
+      const pos=id==="apply" ? devices.points[selectBox("taught").selectedIndex] :
+        (await app.project()).robots.find(r=>r.id===devices.arm?.id && r.connected && r.homed && r.simulated && r.model==="elbot")?.position;
       if (!pos) return report(t.noPoint);
       p=[round(pos.x),round(pos.y),round(pos.z)];
     } else {
