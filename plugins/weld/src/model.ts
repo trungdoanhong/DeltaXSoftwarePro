@@ -8,7 +8,7 @@ import { centreline, measure, plan, validOptions, type Options, type Plan, type 
 export type Point = [number, number, number];
 export interface Seam {
   start: Point; end: Point; via?: Point[]; kind?: "line"|"arc"|"curve";
-  options?: Partial<Options>; draft?: boolean; offsets?:Offset[];
+  mirrorYaw?: number; options?: Partial<Options>; draft?: boolean; offsets?:Offset[];
 }
 export interface RecordEntry { date:number; seam:number; mm:number; runs:number; ok:boolean; seconds:number }
 export interface Job {
@@ -22,7 +22,7 @@ export const validCoordinate = (v: number) => Number.isFinite(v) && Math.abs(v) 
 export const point = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(validCoordinate);
 
 function validSeam(s:Seam) {
-  return !!s && point(s.start) && point(s.end) && (s.draft===undefined || typeof s.draft==="boolean")
+  return !!s && (s.mirrorYaw===undefined || (Number.isFinite(s.mirrorYaw) && Math.abs(s.mirrorYaw)<=360)) && point(s.start) && point(s.end) && (s.draft===undefined || typeof s.draft==="boolean")
     && (s.offsets===undefined || validOffsets(s.offsets))
     && (s.options===undefined || validOptions(s.options))
     && (s.via===undefined || (Array.isArray(s.via) && s.via.length<=20 && s.via.every(point)))

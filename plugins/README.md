@@ -359,7 +359,7 @@ the plate).
 
 ## Delta X Weld
 
-Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.3.0.dxplugin`
+Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.4.0.dxplugin`
 from file with the matching host. Earlier designs get a reference plate fitted
 around the existing seams. The previous host still opens playback in Workspace.
 Without WebGL, the plugin offers the original projected editor.
@@ -370,16 +370,21 @@ Without WebGL, the plugin offers the original projected editor.
    Playback starts at contact in the editor. Use **Elbot** for the whole arm,
    **3D** for a close-up, ↺ to replay, or scrub backwards for approach and pre-flow.
    The arm needs recorded joint angles. A tip-only trace is labelled as such.
-   Cyan shows the path and gold shows the deposited bead. The arc and workpiece
-   are illustrative. Plates are excluded from collision checks. **Edit** returns
-   to the design. **Path only** under **Preview GScript** opens a single stroke in Workspace.
-2. Open **Workpiece** to choose a plate, butt joint or lap joint. Set dimensions
-   and the top centre of the base plate in robot mm. Moving the part leaves the
-   seams fixed. Choose **Top**, pick **Line**, **Arc** or **Spline**, then **Mark seam**.
-   Click two points for a line, three for an arc or 3–22 followed by **Finish**
-   for a spline. The upper lap plate adds one thickness. Toggle **Snap 5 mm**
-   for finer placement. Drag the background to orbit, or drag a point to adjust
-   its position. Use the numeric fields for exact XYZ.
+   Cyan shows the path and gold shows the deposited bead. Select **Follow tip**
+   for a close-up with a whole-arm inset. Jump to a layer on the timeline.
+   Bead height and width affect the display only. **Edit** returns to the design.
+   **Path only** under **Preview GScript** opens a single stroke in Workspace.
+   Collapse the side panels or maximize the tab for a larger view.
+2. Open **Workpiece** to choose a plate, butt, lap, T or L joint, box or pipe.
+   Set dimensions and position in robot mm. Drag the axes to move the part or
+   the ring to rotate about Z. **Move seams with part** links translation and
+   rotation. Resizing keeps seam lengths. Toggle **Snap · 5 mm / 5°** for fine
+   adjustments. Use **Pick edge** on a blue edge or gold joint to create a seam
+   with a suggested work angle. Review both angles with **Torch angle**.
+   For a custom path, choose **Top**, pick **Line**, **Arc** or **Spline**, then
+   **Mark seam**. Click two points for a line, three for an arc or 3–22 followed
+   by **Finish** for a spline. Drag the background to orbit, drag a point to
+   adjust its position or use the numeric fields for exact XYZ.
    Under **Teach a point**, choose the destination and read a project point or the
    reported position of a homed simulated Elbot. Check the active tool offset.
    **Torch & speed** uses work and travel tilt from vertical across and along the
@@ -390,7 +395,13 @@ Without WebGL, the plugin offers the original projected editor.
    Alternate copies can be mirrored. Z steps index each successive copy around
    the XY pivot before translation. Set both translation steps to zero for rotation alone.
    These are static part placements. No positioner is driven.
-4. Preview the selection, the whole job or the remaining seams after reviewing the
+4. Click **Check** and select a marked location to inspect the finding. Red
+   conflicts block simulation of affected seams. Review amber warnings. Green
+   means the geometry samples passed. **Check poses** pauses the simulated run
+   for inspection with the time slider. The plugin approximates the torch and
+   links against the selected workpiece and can miss contact. Arm checks need
+   a joint trace. The core checks simulated motion separately.
+   Preview the selection, the whole job or the remaining seams after reviewing the
    restart point and approach. Limits are 50 design seams, 120 contact runs and
    2400 contact samples per preview. Inspect **Preview GScript** and the latest
    100 simulation records. CSV rows give planned seam quantities, the overall

@@ -1,11 +1,11 @@
 {
   "id": "com.deltaxrobot.weld",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "sdk": 3,
   "name": { "en": "Delta X Weld", "vi": "Delta X Weld" },
   "description": {
-    "en": "Mark seams on a 3D workpiece and replay the Elbot twin in the same view. No welding output.",
-    "vi": "Vẽ đường hàn trên phôi 3D và xem Elbot giả lập ngay trong cùng khung nhìn. Không bật đầu ra hàn."
+    "en": "Pick joint edges, adjust the torch and inspect a simulated Elbot weld in 3D. No welding output.",
+    "vi": "Chọn cạnh phôi, chỉnh mỏ và kiểm tra mối hàn với Elbot giả lập trong không gian 3D. Không bật đầu ra hàn."
   },
   "author": "Delta X Robotics",
   "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",

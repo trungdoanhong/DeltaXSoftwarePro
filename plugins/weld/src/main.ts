@@ -4,13 +4,22 @@ import { studio as words } from "./text";
 import { readOffsets } from "./offsets";
 import { editor } from "./editor";
 import { anchored, edges, phoneSample } from "./teach";
-import { distance, measure, nodes, round, settings, type Field } from "./plan";
+import { distance, measure, nodes, round, settings, type Field, type Run } from "./plan";
 import { iso, scene, projection } from "./view";
 
 import { Viewport } from "./viewport";
-import { dimensions, fitPart, marked, shapes, type Dimension, type Mode, type Shape } from "./part";
+import { icon } from "./icons";
+import { inspect, type Finding } from "./inspect";
+import type { Tool } from "./handles";
+import { dimensions, extra, fitPart, marked, place, shapes, wall, type Part, type Dimension, type Mode, type Shape } from "./part";
 
 let stage:Viewport|undefined;
+let linked=true;
+let findings:(Finding|null)[]=[];
+let playbackRuns:Run[]=[];
+let inputOrigin:Job|undefined;
+let restorePanels:{tree:boolean;props:boolean}|null=null;
+let reportHit:{hit:Finding;seam:number}|null=null;
 let draft:Point[]|null=null;
 let mode:Mode="line";
 const app = connect();
@@ -103,7 +112,12 @@ function updateStatus() {
   notice("warning",why ? (result.seam==null?"":title(result.seam)+" · ")+t[why] : "",true);
   (el("run") as HTMLButtonElement).disabled = busy || !!draft || !valid || !src || !reviewed();
   (el("draw") as HTMLButtonElement).disabled = busy || !!why || !arm || result.runs.length!==1;
-  el("run").textContent = busy ? t.running : t.preview;
+  const label=busy?t.running:t.preview;
+  if (el("run").dataset.label!==label) {
+    el("run").dataset.label=label;
+    el("run").innerHTML=busy?t.running:icon("play")+" "+t.preview.replace("▶ ","");
+  }
+  (el("pose") as HTMLButtonElement).disabled=(el("run") as HTMLButtonElement).disabled;
   el("code").textContent = valid ? src ?? "" : "";
   el("source").hidden = !valid || !src;
 }
@@ -129,7 +143,9 @@ async function readDevices(full: boolean) {
     readError = true;
   }
   if (previous!==JSON.stringify([arm?.id,arm?.frames,power?.id,sourceState(power)])) {
+    reportHit=null;
     if (stage?.replaying || busy) stop();
+    else if (stage?.tool==="inspect") draw();
     notice("result","");
     (el("review") as HTMLInputElement).checked=false;
     anchor=null;
@@ -144,23 +160,52 @@ function refresh(full = true): Promise<void> {
 }
 
 function draw() {
+  if (restorePanels) {
+    treeOpen=restorePanels.tree;
+    propsOpen=restorePanels.props;
+    restorePanels=null;
+    updatePanels();
+  }
   el("timeline").hidden=true;
   el("cellView").hidden=true;
-  if (stage) stage.draw(job,job.part!,draft,target);
+  el("pose").hidden=!stage || !app.context().inlineReplay;
+  const tool=stage?.tool??"select";
+  const checking=tool==="inspect";
+  findings=checking?job.seams.map(s=>inspect(s,job.part!,arm)):[];
+  if (checking && reportHit) findings[reportHit.seam]=reportHit.hit;
+  if (stage) stage.draw(job,job.part!,draft,target,findings);
   else el("view").innerHTML = scene(job,view);
   const t=words[lang];
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-tool]")) b.setAttribute("aria-pressed",String(b.dataset.tool===tool));
+  el("toolExit").hidden=tool==="select";
+  el("toolInfo").textContent=tool==="edge"?t.edgeHint:tool==="tilt"?t.tiltHint:
+    tool==="translate" || tool==="rotate"?t.transformHint:checking?t.checkHint:"";
+  el("inspection").hidden=!checking;
+  el("angles").hidden=tool!=="tilt";
+  showAngles(active());
+  el("issues").innerHTML=checking?findings.map((f,i)=>`<button class="finding ${f?.level??"good"}" data-review="${i}">
+    <strong>${title(i)} · ${f?.level==="bad"?t.conflict:f?t.caution:t.clear}</strong>
+    ${f?`<span>${t[f.reason]}</span><small>${f.point.join(", ")} mm</small>`:""}</button>`).join(""):"";
   el("length").textContent = t.length+" · "+fmt(length(active()))+" mm";
+  el("wallNote").textContent=["tee","angle","pipe"].includes(job.part!.shape) && wall(job.part!)<job.part!.thickness?t.bodyWarning:"";
   el("total").textContent = t.total+" · "+fmt(job.seams.reduce((sum,s) => sum+length(s),0))+" mm";
   el("list").innerHTML = job.seams.map((s,i) =>
-    `<button data-pick="${i}" aria-pressed="${i===job.selected}">${title(i)}${s.draft?" · "+t.draft:""}<span>${fmt(length(s))} mm</span></button>`).join("");
-  el("list").scrollLeft=(el("list").children[job.selected] as HTMLElement).offsetLeft;
-  el("hint").textContent = draft ? [t.markHint,draft.length+" / "+(mode==="line"?2:mode==="arc"?3:22)].join(" · ") : stage?t.move:t.fallback;
-  el("inspector").inert=!!draft;
+    `<button data-pick="${i}" class="${checking?findings[i]?.level??"good":""}" aria-pressed="${i===job.selected}">${title(i)}${s.draft?" · "+t.draft:""}<span>${fmt(length(s))} mm</span></button>`).join("");
+  const list=el("list"),current=list.children[job.selected] as HTMLElement;
+  list.scrollTop=Math.max(0,current.offsetTop+current.offsetHeight-list.clientHeight);
+  list.scrollLeft=Math.max(0,current.offsetLeft+current.offsetWidth-list.clientWidth);
+  el("hint").textContent = tool!=="select"?t.orbit:draft ? [t.markHint,draft.length+" / "+(mode==="line"?2:mode==="arc"?3:22)].join(" · ") : stage?t.move:t.fallback;
+  el("properties").inert=el("inspector").inert=!!draft;
+  el("check").hidden=!stage;
+  (el("check") as HTMLButtonElement).disabled=!!draft;
+  el("toolInfo").hidden=false;
+  el("follow").hidden=true;
   el("tools").hidden=!!draft || !stage;
   el("marking").hidden=!draft;
   (el("stepBack") as HTMLButtonElement).disabled=!draft?.length;
   el("finish").hidden=mode!=="curve";
   (el("finish") as HTMLButtonElement).disabled=!draft || draft.length<3;
+  for (const id of ["edge","mark"]) (el(id) as HTMLButtonElement).disabled=job.seams.length>=limit;
 }
 
 function render() {
@@ -168,21 +213,34 @@ function render() {
   document.documentElement.lang = lang;
   const open = [...document.querySelectorAll("details[open]")].map(d=>d.id);
   const scroll = document.getElementById("inspector")?.scrollTop??0;
+  const propScroll=document.getElementById("properties")?.scrollTop??0;
+  inputOrigin=undefined;
   target = Math.min(target,nodes(active()).length-1);
   const error = document.getElementById("save")?.textContent ?? "";
   const full=job.seams.length>=limit?"disabled":"";
   const part=job.part!;
   const options=(items:readonly (keyof typeof t)[])=>items.map(k=>`<option value="${k}">${t[k]}</option>`).join("");
+  const btn=(id:string,label:string,name:Parameters<typeof icon>[0],tool?:Tool,show=false)=>
+    `<button id="${id}" title="${label}" aria-label="${label}" ${tool?`data-tool="${tool}"`:""}>${icon(name)}${show?`<span>${label}</span>`:""}</button>`;
+  const dims=(Object.keys(dimensions) as Dimension[]).filter(k=>{
+    if (k==="height") return ["box","pipe","angle","tee"].includes(part.shape);
+    if (k==="depth") return part.shape!=="pipe";
+    if (k==="thickness") return part.shape!=="box";
+    return true;
+  });
   document.body.innerHTML = `
     <header>
-      <div class="actions"><h1>Delta X Weld</h1><span>${t.simulation}</span></div>
-      <div class="actions"><select id="scope" aria-label="${t.scope}">${options(["single","all","resume"])}</select>
-        <button class="primary" id="run"></button></div>
+      <div class="actions">${btn("toggleTree",t.part,"left",undefined,true)}<h1>Delta X Weld</h1><span class="chip">${t.simulation}</span></div>
+      <div class="actions mainActions">
+        ${btn("check",t.checks,"check","inspect",true)}
+        ${btn("pose",t.pose,"pose",undefined,true)}
+        <select id="scope" aria-label="${t.scope}">${options(["single","all","resume"])}</select>
+        <button class="primary" id="run"></button>${btn("toggleProps",t.properties,"right")}</div>
     </header>
     <div class="devices actions"><p id="status"></p>
       <select id="arm" aria-label="Elbot" hidden></select>
       <select id="power" aria-label="Weld Simulator" hidden></select>
-      <button id="refresh" aria-label="${t.retry}" title="${t.retry}">↻</button>
+      <button id="refresh" aria-label="${t.retry}" title="${t.retry}">${icon("refresh")}</button>
       <small id="summary"></small>
     </div>
     <label id="reviewLabel" hidden><input type="checkbox" id="review">${t.review}</label>
@@ -191,8 +249,12 @@ function render() {
       <div class="plot">
         <div class="bar toolbar">
           <div id="tools" class="actions">
+            ${btn("edge",t.edge,"edge","edge",true)}
+            ${btn("translate",t.translate,"translate","translate")}
+            ${btn("rotate",t.spin,"rotate","rotate")}
+            ${btn("tilt",t.tilt,"tilt","tilt")}
             <select id="mode" aria-label="${t.mark}">${options(["line","arc","curve"])}</select>
-            <button id="mark" ${full}>＋ ${t.mark}</button>
+            <button id="mark" title="${t.mark}" aria-label="${t.mark}" ${full}>${icon("mark")}<span>${t.mark}</span></button>
           </div>
           <div id="marking" class="actions">
             <button id="stepBack" aria-label="${t.undo}">↶</button><button id="finish">${t.finish}</button>
@@ -200,14 +262,16 @@ function render() {
           </div>
           <div class="actions views">
             <button id="iso">${t.iso}</button><button id="top">${t.top}</button><button id="front">${t.front}</button>
-            <button id="cellView">Elbot</button>
+            <button id="cellView">Elbot</button>${btn("follow",t.follow,"follow",undefined,true)}
           </div>
         </div>
+        <div class="toolStrip"><small id="toolInfo"></small><span id="angles"></span><button id="toolExit">${t.wipe}</button></div>
         <div id="surface" aria-label="${t.rotate}">${stage?"":'<svg id="view" viewBox="0 0 510 300"></svg>'}</div>
         <div id="timeline" hidden>
-          <div class="bar"><strong id="phase"></strong><small id="clock"></small></div>
+          <div class="bar"><strong id="phase"></strong><small id="layer"></small><small id="clock"></small></div>
+          <div id="events"></div>
           <div class="actions">
-            <button id="rewind" title="${t.rewind}">↺</button><button id="pause"></button>
+            ${btn("rewind",t.rewind,"replay")}<button id="pause"></button>
             <input id="seek" type="range" min="0" step="1" aria-label="${t.seek}">
             <select id="speed" aria-label="${t.rate}">${[0.25,0.5,1,2,4].map(v=>`<option value="${v}">${v}×</option>`).join("")}</select>
             <button id="editAgain">${t.editAgain}</button>
@@ -216,11 +280,14 @@ function render() {
         <div class="bar caption"><small id="hint"></small><strong id="length"></strong></div>
       </div>
       <aside id="inspector">
+        <h2 class="panelTitle">${icon("box")}${t.tree}</h2>
         <details id="workpiece" ${stage?"":"hidden"}><summary>${t.part} · ${t[part.shape]}</summary>
           <select id="shape" aria-label="${t.part}">${options(shapes)}</select>
-          <div class="options dimensions">${(Object.keys(dimensions) as Dimension[]).map(k=>`<label>${t[k]}<input type="number" data-part="${k}" min="${dimensions[k][0]}" max="${dimensions[k][1]}" step="0.001" required value="${part[k]}"></label>`).join("")}</div>
+          <div class="options dimensions">${dims.map(k=>`<label>${k==="width" && part.shape==="pipe"?t.diameter:t[k]}<input type="number" data-part="${k}" min="${dimensions[k][0]}" max="${dimensions[k][1]}" step="0.001" required value="${part[k]}"></label>`).join("")}</div>
+          <p><label><input type="checkbox" id="linkPart" ${linked?"checked":""}>${t.linked}</label></p>
           <div class="actions"><button id="fitPart">${t.fitPart}</button><label><input type="checkbox" id="snap" ${stage?.snap?"checked":""}>${t.snap}</label></div>
           <p class="sub">${t.visual}</p>
+          <p class="warn" id="wallNote"></p>
         </details>
         <div class="bar"><h2>${t.job} · ${job.seams.length}</h2><small id="total"></small></div>
         <div id="list"></div>
@@ -231,6 +298,10 @@ function render() {
           <button id="back" title="${t.back}" ${!job.selected?"disabled":""}>←</button>
           <button id="forward" title="${t.forward}" ${job.selected===job.seams.length-1?"disabled":""}>→</button>
         </div>
+      </aside>
+      <aside id="properties">
+        <h2 class="panelTitle">${icon("settings")}${t.properties}</h2>
+        <section id="inspection" hidden><div id="issues"></div><p class="sub">${t.estimate}</p></section>
         <section id="edit">
           <div class="bar"><h2>${title(job.selected)}</h2><small>${t.xyz}</small></div>
           ${editor(job,t,target)}
@@ -252,6 +323,8 @@ function render() {
   draw();
   updateStatus();
   el("inspector").scrollTop=scroll;
+  el("properties").scrollTop=propScroll;
+  updatePanels();
 }
 
 function mark(p:Point|null) {
@@ -286,9 +359,125 @@ function stop() {
   updateStatus();
 }
 
+const narrow=window.matchMedia("(max-width: 940px)");
+let treeOpen=!narrow.matches,propsOpen=true;
+function updatePanels() {
+  document.body.classList.toggle("noTree",!treeOpen);
+  document.body.classList.toggle("noProps",!propsOpen);
+  el("toggleTree").setAttribute("aria-pressed",String(treeOpen));
+  el("toggleProps").setAttribute("aria-pressed",String(propsOpen));
+}
+narrow.addEventListener("change",()=>{
+  treeOpen=!narrow.matches;
+  if (document.getElementById("toggleTree")) updatePanels();
+});
+
+function properties() {
+  propsOpen=true;
+  if (narrow.matches) treeOpen=false;
+  updatePanels();
+  el("properties").scrollTop=0;
+}
+
+function showAngles(s:Seam) {
+  const t=words[lang],o=settings(s);
+  el("angles").innerHTML=`<b>${t.work.split(" ·")[0]} ${o.work}°</b> · <b>${t.travel.split(" ·")[0]} ${o.travel}°</b>`;
+}
+
+function useTool(tool:Tool) {
+  if (!stage || draft) return;
+  revision++;
+  stage.tool=tool;
+  notice("result","");
+  draw();
+  if (tool==="inspect" || tool==="tilt") properties();
+  if (tool==="tilt") {
+    el("torch").setAttribute("open","");
+    if (plan().error) notice("result",words[lang].noTilt,true);
+  }
+  updateStatus();
+}
+
+function review(index:number) {
+  if (index!==job.selected) select(index);
+  const issue=findings[index];
+  properties();
+  if (issue) stage?.focus(issue.point);
+  const item=el("issues").children[index] as HTMLElement;
+  if (item) el("issues").scrollTop=item.offsetTop-(el("issues").firstElementChild as HTMLElement).offsetTop;
+  notice("result",issue?words[lang][issue.reason]:words[lang].geometryOk,!!issue && issue.level==="bad");
+}
+
+function transform(p:Part,commit:boolean) {
+  const out=place(job,p,linked);
+  if (!validJob(out)) {
+    if (commit) draw();
+    return notice("result",words[lang].badField,true);
+  }
+  if (commit) {
+    remember();
+    job=out;
+    return changed();
+  }
+  for (const field of document.querySelectorAll<HTMLInputElement>("[data-part]")) {
+    field.value=String(p[field.dataset.part as Dimension]);
+  }
+  stage?.draw(out,p,null,target);
+}
+
+function tilt(key:"travel"|"work",value:number,commit:boolean) {
+  if (commit) {
+    remember();
+    (active().options??={})[key]=value;
+    return changed();
+  }
+  const out=structuredClone(job);
+  const s=out.seams[out.selected];
+  (s.options??={})[key]=value;
+  showAngles(s);
+  for (const input of document.querySelectorAll<HTMLInputElement>(`[data-field="${key}"],[data-angle="${key}"]`)) input.value=String(value);
+  stage?.draw(out,out.part!,null,target);
+}
+
+function eventStrip(end:number) {
+  const t=words[lang];
+  const intervals=stage?.intervals??[];
+  const items:string[]=[];
+  let cursor=0;
+  function segment(type:"pre"|"contact"|"crater"|"post"|"move",label:string,start:number,to:number) {
+    const from=Math.min(end,Math.max(cursor,start));
+    const until=Math.min(end,to);
+    if (until<=from) return;
+    const width=(until-from)*100/end;
+    items.push(`<button class="${type}" data-time="${from}" aria-label="${label}" title="${label} · ${fmt((until-from)/1000)} s"
+      style="left:${from*100/end}%;width:${width}%">${width>=8?label:""}</button>`);
+    cursor=until;
+  }
+  for (const [i,{from,to}] of intervals.entries()) {
+    const run=playbackRuns[i];
+    const {pre,crater,post}=run.options;
+    segment("move",t.transit,cursor,from-pre);
+    segment("pre",t.earlier,from-pre,from);
+    segment("contact",title(run.seam)+" · "+t.layer+" "+(run.layer+1),from,to);
+    segment("crater",t.fillEnd,to,to+crater);
+    segment("post",t.later,to+crater,to+crater+post);
+  }
+  segment("move",t.transit,cursor,end);
+  el("events").innerHTML=items.join("");
+}
+
 function createStage() {
   return new Viewport({
-    mark, pick:select,
+    mark, pick:select, review, transform, tilt,
+    edge(seam) {
+      if (!stage) return;
+      if (job.seams.length>=limit || !validJob({seams:[seam],selected:0})) return notice("result",words[lang].badField,true);
+      stage.tool="select";
+      target=0;
+      add(seam);
+      properties();
+      notice("result",words[lang].edgeAdded+" "+settings(seam).work+"°");
+    },
     move(k,p) {
       const node=nodes(active())[k];
       target=k;
@@ -298,8 +487,19 @@ function createStage() {
       node.splice(0,3,...p);
       changed();
     },
-    tick(ms,end,playing,phase,arc,robot) {
+    tick(ms,end,playing,phase,arc,robot,index) {
       const t=words[lang];
+      if (el("timeline").hidden) {
+        eventStrip(end);
+        restorePanels={tree:treeOpen,props:propsOpen};
+        propsOpen=false;
+        updatePanels();
+      }
+      el("toolInfo").hidden=el("angles").hidden=el("toolExit").hidden=true;
+      el("follow").hidden=false;
+      el("follow").setAttribute("aria-pressed",String(!!stage?.follow));
+      const run=playbackRuns[index];
+      el("layer").textContent=t.layer+" "+(run.layer+1)+" / "+run.options.layers+" · "+t.passNo+" "+(run.pass+1)+" / "+run.options.passes;
       el("tools").hidden=true;
       el("timeline").hidden=false;
       el("cellView").hidden=!robot;
@@ -308,7 +508,11 @@ function createStage() {
       const seek=el("seek") as HTMLInputElement;
       seek.max=String(end);
       seek.value=String(ms);
-      el("pause").textContent=playing?"Ⅱ":"▶";
+      if (el("pause").dataset.playing!==String(playing)) {
+        el("pause").innerHTML=icon(playing?"pause":"play");
+        el("pause").dataset.playing=String(playing);
+        el("pause").setAttribute("aria-label",playing?t.pause:t.play);
+      }
       el("pause").title=playing?t.pause:t.play;
       const lit=phase?.current ? t.arcOn+" · "+phase.current+" A" : t.arcOn;
       el("phase").textContent=phase ? title(phase.seam-1)+" · "+(phase.label?t[phase.label]:arc?lit:t.transit)
@@ -319,6 +523,7 @@ function createStage() {
 }
 
 function changed() {
+  reportHit=null;
   revision++;
   saveJob();
   render();
@@ -332,7 +537,10 @@ function remember() {
 function select(i: number) {
   if (i === job.selected) return;
   job.selected = i;
-  changed();
+  target=0;
+  revision++;
+  saveJob();
+  render();
 }
 
 function bindView() {
@@ -371,10 +579,23 @@ function bindView() {
   };
 }
 
-async function show(run: boolean) {
+async function show(run: boolean,paused=false) {
   if (busy || draft || !arm || document.querySelector("input:invalid")) return;
   const version = revision;
   if (stage?.replaying) draw();
+  if (run) {
+    reportHit=null;
+    const offset=scope==="all"?0:job.selected;
+    const bad=range().findIndex(s=>inspect(s,job.part!,arm)?.level==="bad");
+    if (bad>=0) {
+      if (!stage) return notice("result",words[lang][inspect(job.seams[offset+bad],job.part!,arm)!.reason],true);
+      useTool("inspect");
+      review(offset+bad);
+      return;
+    }
+    if (stage) stage.tool="select";
+    draw();
+  }
   busy = true;
   notice("result","");
   updateStatus();
@@ -406,7 +627,9 @@ async function show(run: boolean) {
     if (revision !== version || source !== program() || !reviewed()) return;
     const t = words[lang];
     const hit = report.collisions?.[0];
-    const ok = !hit && report.verdict==="completed";
+    const trace=report.devices.find(d=>d.id===device)?.robot?.path??[];
+    if (inline && report.verdict==="completed" && !hit) reportHit=stage?.evaluate(trace,runs)??null;
+    const ok = !hit && !reportHit && report.verdict==="completed";
     const records = [...new Set(runs.map(r=>r.seam))].map(seam=>{
       const subset=runs.filter(r=>r.seam===seam);
       return {seam,date:Date.now(),ok,runs:subset.length,mm:subset.reduce((n,r)=>n+measure(r.poses.map(p=>p.point)),0),seconds:report.simulatedMs/1000};
@@ -414,9 +637,16 @@ async function show(run: boolean) {
     job.records=[...records,...job.records??[]].slice(0,100);
     history();
     saveJob();
-    if (hit) notice("result",t.collision + " · " + (hit.name ?? hit.with),true);
+    playbackRuns=runs;
+    if (reportHit) {
+      useTool("inspect");
+      review(reportHit.seam);
+    }
+    else if (hit) notice("result",t.collision + " · " + (hit.name ?? hit.with),true);
     else if (report.verdict !== "completed") notice("result",t.failed+" · "+(report.error?.message ?? report.verdict),true);
-    else if (inline && !stage?.play(report,device,weld)) notice("result",t.noTrack,true);
+    else if (inline && !stage?.play(report,device,weld,runs,paused)) notice("result",t.noTrack,true);
+    else if (inline && !stage?.armChecked) notice("result",t.limited,true);
+    else if (paused && inline) notice("result",t.poseHint3d);
     else if (!inline) notice("result",t.done+" · "+fmt(report.simulatedMs/1000)+" s");
   } catch (e) {
     if (revision===version) notice("result",String(e),true);
@@ -445,10 +675,30 @@ function bind() {
     revision++;
     (el("review") as HTMLInputElement).checked=false;
     notice("result","");
+    reportHit=null;
+    if (input.dataset.part) input.setCustomValidity("");
     if (input.validity.valid) {
       if (input.dataset.edited !== "1") remember();
       input.dataset.edited = "1";
-      if (input.dataset.part) job.part![input.dataset.part as Dimension]=input.valueAsNumber;
+      if (input.dataset.part) {
+        inputOrigin??=structuredClone(job);
+        const next={...job.part!,[input.dataset.part]:input.valueAsNumber};
+        const out=place(inputOrigin,next,linked);
+        if (!validJob(out)) {
+          input.setCustomValidity(words[lang].badField);
+          return updateStatus();
+        }
+        job=out;
+        const pts=nodes(active());
+        const opts=settings(active());
+        for (const k of ["dx","dy","pivotX","pivotY"] as const) {
+          const field=document.querySelector<HTMLInputElement>(`[data-field="${k}"]`);
+          if (field) field.value=String(opts[k]);
+        }
+        for (const num of document.querySelectorAll<HTMLInputElement>("input[data-node]")) {
+          num.value=String(pts[Number(num.dataset.node)][Number(num.dataset.axis)]);
+        }
+      }
       else if (input.dataset.field) {
         (active().options??={})[input.dataset.field as Field]=input.valueAsNumber;
         const angle=document.querySelector<HTMLInputElement>(`input[data-angle="${input.dataset.field}"]`);
@@ -468,11 +718,21 @@ function bind() {
       delete document.querySelector<HTMLInputElement>(`input[data-field="${field.dataset.angle}"]`)!.dataset.edited;
       return;
     }
-    if (field.dataset.part && field.validity.valid) return stage?.fit();
-    if (field.id==="snap" && stage) { stage.snap=field.checked; return; }
+    if (field.id==="linkPart") { linked=field.checked; return; }
+    if (field.dataset.part) {
+      inputOrigin=undefined;
+      if (field.validity.valid) stage?.fit();
+      return;
+    }
+    if (field.id==="snap" && stage) { stage.snap=field.checked; return draw(); }
     if (field.id==="speed" && stage) { stage.speed=Number(field.value); return; }
     if (field.id==="mode") { mode=field.value as Mode; return; }
-    if (field.id==="shape") { remember(); job.part!.shape=field.value as Shape; return changed(); }
+    if (field.id==="shape") {
+      remember();
+      job.part!.shape=field.value as Shape;
+      changed();
+      return stage?.fit("iso");
+    }
     if (field.dataset.choice) {
       remember();
       active().options={...active().options,[field.dataset.choice]:field.value};
@@ -483,7 +743,13 @@ function bind() {
     if (field.id==="target") {target=Number(field.value); return draw();}
     if (field.id==="scope") scope=field.value as typeof scope;
     else if (field.id === "power") power = sources.find(d => d.id === field.value);
-    else if (field.id === "arm") {arm = arms.find(r => r.id === field.value); anchor=null; axes="";}
+    else if (field.id === "arm") {
+      arm = arms.find(r => r.id === field.value);
+      anchor=null;
+      axes="";
+      reportHit=null;
+      if (stage?.tool==="inspect") draw();
+    }
     else return;
     if (stage?.replaying) draw();
     revision++;
@@ -494,7 +760,13 @@ function bind() {
   document.body.onclick = e => {
     const b = (e.target as HTMLElement).closest("button");
     if (!b || b.disabled) return;
-    if (b.dataset.pick) return select(Number(b.dataset.pick));
+    if (b.dataset.time) return stage?.jump(Number(b.dataset.time));
+    if (b.dataset.review) return review(Number(b.dataset.review));
+    if (b.dataset.tool) return useTool(stage?.tool===b.dataset.tool?"select":b.dataset.tool as Tool);
+    if (b.dataset.pick) {
+      if (stage?.tool==="inspect") return review(Number(b.dataset.pick));
+      return select(Number(b.dataset.pick));
+    }
     const s = active();
     if (b.dataset.kind) {
       const kind=b.dataset.kind as Seam["kind"];
@@ -507,11 +779,39 @@ function bind() {
       s.via=kind==="line"?[]:[mid.map((v,i)=>round(Math.max(-10000,Math.min(10000,v+off[i])))) as Point];
       return changed();
     }
-    if (stage && (b.id==="iso" || b.id==="top" || b.id==="front")) return stage.fit(b.id);
+    if (stage && (b.id==="iso" || b.id==="top" || b.id==="front")) {
+      stage.fit(b.id);
+      if (stage.follow && stage.replaying) stage.seek(Number((el("seek") as HTMLInputElement).value));
+      return;
+    }
     switch (b.id) {
-      case "cellView": return stage?.fit("cell");
+      case "toggleTree":
+        treeOpen=!treeOpen;
+        if (treeOpen && stage) el("workpiece").setAttribute("open","");
+        if (treeOpen && narrow.matches) propsOpen=false;
+        return updatePanels();
+      case "toggleProps":
+        propsOpen=!propsOpen;
+        if (propsOpen && narrow.matches) treeOpen=false;
+        return updatePanels();
+      case "pose": return void show(true,true);
+      case "toolExit": return useTool("select");
+      case "follow":
+        if (stage) {
+          stage.follow=!stage.follow;
+          stage.fit("iso");
+          stage.seek(Number((el("seek") as HTMLInputElement).value));
+        }
+        return;
+      case "cellView":
+        if (stage) {
+          stage.follow=false;
+          el("follow").setAttribute("aria-pressed","false");
+          stage.fit("cell");
+        }
+        return;
       case "fitPart": remember(); job.part=fitPart(job,job.part!.shape); changed(); return stage?.fit("iso");
-      case "mark": revision++; draft=[]; notice("result",""); draw(); return updateStatus();
+      case "mark": useTool("select"); revision++; draft=[]; notice("result",""); draw(); return updateStatus();
       case "stepBack": draft?.pop(); notice("result",""); return draw();
       case "finish": return finish();
       case "cancel": case "editAgain": return stop();
@@ -545,8 +845,8 @@ function bind() {
       }
       case "trim": remember(); s.via!.pop(); return changed();
       case "saveRecipe": {
-        const {speed,current,pre,crater,post,weave,width,pitch}=settings(s);
-        job.recipe=JSON.parse(JSON.stringify({speed,current,pre,crater,post,weave,width,pitch}));
+        const {speed,current,pre,crater,post,weave,width,pitch,beadWidth,beadHeight}=settings(s);
+        job.recipe=JSON.parse(JSON.stringify({speed,current,pre,crater,post,weave,width,pitch,beadWidth,beadHeight}));
         changed();
         return notice("recipe",words[lang].recipeSaved);
       }
@@ -563,8 +863,10 @@ function bind() {
         return changed();
       }
       case "example":
+        if (stage) stage.tool="select";
         return add({...sample().seams[0],kind:"arc",via:[[0,690,450]],options:{work:5,travel:4,approach:20,withdraw:25,speed:40,current:80,pre:200,post:300,crater:100,weave:"zigzag",pitch:30,width:4}});
       case "add": {
+        if (stage) stage.tool="select";
         remember();
         const y = s.end[1] > 9900 ? -60 : 60;
         job.seams.push({ start: [...s.end], end: [s.end[0],Number((s.end[1]+y).toFixed(3)),s.end[2]] });
@@ -578,6 +880,8 @@ function bind() {
         return changed();
       case "reverse":
         remember();
+        if (s.options?.work) s.options.work=-s.options.work;
+        if (s.options?.travel) s.options.travel=-s.options.travel;
         s.via?.reverse();
         if (s.offsets && s.offsets.length>1) s.offsets=s.offsets.reverse().map(([pct,x,y,z])=>[100-pct,x,y,z]);
         [s.start,s.end] = [s.end,s.start];
@@ -606,11 +910,11 @@ async function start() {
   }
   // The context can arrive while the saved design is loading.
   lang = app.context().language;
-  job.part??=fitPart(job);
+  job.part=job.part?Object.assign({},extra,job.part):fitPart(job);
   try { stage=createStage(); } catch (error) { console.warn("Weld 3D unavailable",error); }
   render();
   bind();
-  app.onStop(()=>{ stop(); void refresh(); });
+  app.onStop(()=>{ if (stage) stage.tool="select"; stop(); void refresh(); });
   app.onContext(c => { if (lang!==c.language) { lang=c.language; revision++; render(); } });
   app.onProjectChange(() => void refresh());
   await refresh();

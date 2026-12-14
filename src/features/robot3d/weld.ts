@@ -139,18 +139,19 @@ export function buildWeld(pass: WeldPass, path: readonly DryRunPoint[]) {
 
 // Curves and separated passes share a plate and two instanced strokes.
 // Only the current segment has to be shortened as the replay advances.
-export function buildRuns(pass: WeldPass, path: readonly DryRunPoint[], runs: NonNullable<WeldPass["runs"]>, withPlate = true) {
+export function buildRuns(pass: WeldPass, path: readonly DryRunPoint[], runs: NonNullable<WeldPass["runs"]>, withPlate = true,
+  profile?: {width:number; height:number}[]) {
   const group = new THREE.Group(), torch = torchModel(pass.torchLength);
   const track = weldTrack(pass,path);
   const {arc,animate} = arcModel();
   const bounds = new THREE.Box3();
   let length = 0;
-  const edges = runs.flatMap(run => run.slice(1).map((p,i) => {
+  const edges = runs.flatMap((run,index) => run.slice(1).map((p,i) => {
     const a = new THREE.Vector3(...run[i]), b = new THREE.Vector3(...p);
     bounds.expandByPoint(a).expandByPoint(b);
     const start = length;
     length += a.distanceTo(b);
-    return {a,b,start,end:length};
+    return {a,b,start,end:length,profile:profile?.[index]};
   }));
   const centre = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
   if (withPlate) {
@@ -173,7 +174,15 @@ export function buildRuns(pass: WeldPass, path: readonly DryRunPoint[], runs: No
     const {a,b,end,start} = edges[i];
     pose.position.copy(a).lerp(b,part/2);
     pose.quaternion.setFromUnitVectors(Z,b.clone().sub(a).normalize());
-    pose.scale.z = (end-start)*part;
+    const shape=mesh===bead ? edges[i].profile : undefined;
+    if (shape) {
+      const along=b.clone().sub(a).normalize();
+      const side=Z.clone().cross(along);
+      if (side.lengthSq()<1e-9) side.set(1,0,0);
+      side.normalize();
+      pose.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side,along.clone().cross(side),along));
+    }
+    pose.scale.set(shape ? shape.width/6.8 : 1,shape ? shape.height/3.4 : 1,(end-start)*part);
     pose.updateMatrix();
     mesh.setMatrixAt(i,pose.matrix);
   }

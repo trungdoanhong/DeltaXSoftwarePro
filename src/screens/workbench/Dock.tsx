@@ -23,7 +23,7 @@ import {
   type SerializedDockview,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { IconAlertTriangle, IconLayoutBoardSplit, IconX } from "@tabler/icons-react";
+import { IconAlertTriangle, IconLayoutBoardSplit, IconMaximize, IconMinimize, IconX } from "@tabler/icons-react";
 import { useT } from "../../i18n";
 import { getPanel, listPanels, type PanelDef } from "../../workspace/panels";
 import { openPanel, resetDockLayout, setDockHost, useDock, type OpenPanelOptions } from "./dockHost";
@@ -113,7 +113,15 @@ function ensureComponent(kind: string) {
   if (!COMPONENTS[kind]) COMPONENTS[kind] = makePanelComponent(kind);
 }
 
-function PanelTab({ api, params }: IDockviewPanelHeaderProps) {
+function PanelTab({ api, params, containerApi }: IDockviewPanelHeaderProps) {
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    const update = () => setExpanded(api.isMaximized());
+    const sub = containerApi.onDidMaximizedGroupChange(update);
+    update();
+    return () => sub.dispose();
+  }, [containerApi, api]);
+  const SizeIcon = expanded ? IconMinimize : IconMaximize;
   const t = useT();
   const def = getPanel(panelKindOf(api.id));
   const Icon = def?.icon;
@@ -136,6 +144,21 @@ function PanelTab({ api, params }: IDockviewPanelHeaderProps) {
         </span>
       )}
       <span className="wb-tab-title">{title}</span>
+      <button
+        type="button"
+        className="wb-tab-close wb-tab-size"
+        title={t(expanded ? "dock.restore" : "dock.expand")}
+        aria-label={t(expanded ? "dock.restore" : "dock.expand")}
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (api.isMaximized()) api.exitMaximized();
+          else { api.setActive(); api.maximize(); }
+        }}
+      >
+        <SizeIcon size={13} stroke={1.8} />
+      </button>
       <button
         type="button"
         className="wb-tab-close"

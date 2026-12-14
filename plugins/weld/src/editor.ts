@@ -33,7 +33,7 @@ export function editor(job:Job,t:Text,target:number) {
     </details>
     <details id="torch"><summary>${t.torch}</summary><div class="options">${nums("work","travel","speed","approach","withdraw")}</div></details>
     <details id="process"><summary>${t.process}</summary><p class="sub">${t.sequence}</p>
-      <div class="options">${nums("current","pre","crater","post")}${pick("weave")}${o.weave!=="none"?nums("width","pitch"):""}</div>
+      <div class="options">${nums("current","pre","crater","post","beadWidth","beadHeight")}${pick("weave")}${o.weave!=="none"?nums("width","pitch"):""}</div>
       <div class="actions"><button id="saveRecipe">${t.saveRecipe}</button><button id="loadRecipe" ${!job.recipe?"disabled":""}>${t.loadRecipe}</button></div><p id="recipe"></p>
     </details>
     <details id="pattern"><summary>${t.pattern}</summary><div class="options">

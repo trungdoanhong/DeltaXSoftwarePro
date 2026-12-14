@@ -9,12 +9,13 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
-- **Delta X Weld 0.3.0** lets you mark seams on a plate, butt joint or lap joint,
-  adjust the torch and replay the Elbot twin in the same 3D view. A second camera
-  shows the whole arm while you inspect the arc. You can replay curved,
-  woven and multi-pass jobs with a torch, workpiece, guide, simulated arc and
-  bead. Includes phone and DXF drafts, offline measured offsets and CSV simulation
-  records. No welding output.
+- **Delta X Weld 0.4.0** lets you pick an edge on a plate, joint, box or pipe
+  and move the seams with the part. Adjust torch angles in 3D, review possible
+  contact and scrub through Elbot poses. Follow the arc layer by layer with the
+  full arm in a second view. Includes phone and DXF drafts, offline measured
+  offsets and CSV simulation records. Simulation only, with no welding output.
+- Maximize the active workbench panel or restore the layout from its tab.
+  The application STOP stays visible.
 
 - **A path through several points.** `PATH BEGIN F20 OUT D0 S50 E0` … `PATH END` runs a
   robot's moves between them as one path: an Elbot goes round the points without stopping,

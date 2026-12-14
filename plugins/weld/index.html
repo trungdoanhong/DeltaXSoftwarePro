@@ -6,45 +6,60 @@
 <title>Delta X Weld</title>
 <style>
 :root {
-  --bg:var(--dx-bg,#fff); --panel:var(--dx-bg-sunken,#f5f6f7); --border:var(--dx-border-strong,#dadce0);
-  --ink:var(--dx-text,#202427); --muted:var(--dx-text-2,#606670); --blue:var(--dx-accent,#2466ca);
-  --err:var(--dx-danger,#c53d25); --ok:var(--dx-success,#15803d);
-  background:var(--bg); color:var(--ink); font:13px/1.45 var(--dx-font-ui,system-ui,sans-serif);
+  --bg:var(--dx-bg,#fff); --panel:var(--dx-bg-sunken,#f5f5f4); --border:var(--dx-border,#0002);
+  --line:var(--dx-border-strong,#0003); --hover:var(--dx-bg-hover,#0001); --selected:var(--dx-accent-bg,#2563eb18);
+  --ink:var(--dx-text,#1c1c1a); --muted:var(--dx-text-2,#5f5e5a); --blue:var(--dx-accent,#2563eb);
+  --err:var(--dx-danger,#dc2626); --ok:var(--dx-success,#15803d); --amber:var(--dx-warning,#a16207);
+  --radius:var(--dx-radius,6px);
+  background:var(--bg); color:var(--ink); font:13px/1.4 var(--dx-font-ui,system-ui,sans-serif);
 }
 * {box-sizing:border-box}
 body,h1,h2,p {margin:0}
-
-[hidden] {display:none!important}
-body {height:100dvh;display:flex;flex-direction:column;font-variant-numeric:tabular-nums;font-size:12px}
-header,.bar,.actions {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+[hidden],.noProps #properties,.noTree #inspector {display:none!important}
+body {height:100dvh;display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+header,.bar,.actions,.panelTitle,.toolStrip {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 header,.bar {justify-content:space-between}
 header {padding:8px 12px 0}
-header span {font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--blue);font-weight:650;border:1px solid var(--border);border-radius:12px;padding:3px 7px}
-h1 {font-size:16px;letter-spacing:-.035em}
+.chip {font-size:11px;color:var(--blue);background:var(--selected);font-weight:600;border-radius:12px;padding:3px 8px}
+h1 {font-size:15px;letter-spacing:-.02em}
 h2 {font-size:13px}
 small,.sub {color:var(--muted);font-size:11px}
-.devices,.alerts,#reviewLabel {padding:0 12px}
+.devices,.alerts,#reviewLabel {padding:0 12px;font-size:12px}
 .devices {margin:4px 0 6px}
 .devices small {margin-left:auto}
-#refresh {min-height:20px;padding:0 5px}
+#refresh {min-height:22px;padding:0 4px;border-color:transparent}
 .alerts p:not(:empty),#reviewLabel {margin-bottom:6px}
-.good {color:var(--ok)} .bad {color:var(--err)}
-main {flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(254px,30%,330px);border-top:1px solid var(--border)}
-aside {min-width:0;overflow:auto;padding:10px;border-left:1px solid var(--border)}
-.plot {background:var(--panel);min-width:0;min-height:0;display:flex;flex-direction:column}
-.toolbar,.caption,#timeline {padding:8px 10px}
-.caption {font-size:11px}
-#surface {position:relative;flex:1;min-height:0;overflow:hidden;background:radial-gradient(ellipse at center,#354660,#152131 85%)}
-.viewport,canvas,svg {position:absolute;inset:0;height:100%;width:100%;touch-action:none;user-select:none}
-svg {background:var(--panel)}
-.pin {position:absolute;transform:translate(-50%,-50%);pointer-events:none;user-select:none;padding:2px 5px;min-width:21px;text-align:center;background:#172231;color:#fff;border:1px solid #fff;border-radius:50%;line-height:15px;font-weight:700;box-shadow:0 1px 5px #0005}
-.pin.focus {background:#00d9ff;color:#092136}
-#timeline {color:#fff;background:#162131}
-#timeline small {color:#d6e5f5}
-#timeline .actions {margin-top:6px}
-#timeline .lit {color:#53ddff}
-#seek {flex:1;min-width:48px}
-#pause {min-width:30px}
+.good {color:var(--ok)} .bad {color:var(--err)} .warn {color:var(--amber)}
+main {flex:1;min-height:0;display:flex;border-top:1px solid var(--border)}
+aside {min-width:0;overflow:auto;padding:0 12px 12px;flex:none;font-size:12px}
+#inspector {order:-1;width:clamp(204px,17vw,240px);border-right:1px solid var(--border)}
+#properties {width:clamp(254px,21vw,304px);border-left:1px solid var(--border)}
+.panelTitle {border-bottom:1px solid var(--border);margin:0 -12px 10px;padding:0 12px;height:40px;background:var(--panel)}
+.plot {flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;container-type:inline-size}
+.toolbar,.caption,#timeline {padding:6px 8px;background:var(--panel)}
+.toolbar {gap:5px}
+.views,#tools {gap:4px}
+.caption {border-top:1px solid var(--border);font-size:11px}
+.toolStrip {background:var(--selected);padding:5px 10px;font-size:12px}
+.toolStrip:has(#toolExit[hidden]) {display:none}
+#toolExit {margin-left:auto;min-height:24px}
+#angles b:first-child {color:var(--blue)}
+#angles b:last-child {color:var(--amber)}
+#surface {position:relative;flex:1;min-height:0;overflow:hidden;background:radial-gradient(ellipse at center,var(--bg),var(--panel))}
+.viewport,canvas,#view {position:absolute;inset:0;height:100%;width:100%;touch-action:none;user-select:none}
+svg.icon {width:16px;height:16px;flex:none;stroke-width:1.8;pointer-events:none}
+.pin {position:absolute;transform:translate(-50%,-50%);pointer-events:none;user-select:none;padding:2px 5px;min-width:21px;text-align:center;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:50%;line-height:15px;font-weight:700;box-shadow:0 1px 5px #0004}
+.pin.focus {background:var(--blue);color:var(--dx-accent-fg,#fff)}
+#timeline {border-top:1px solid var(--border);font-size:12px}
+#timeline .actions {margin-top:5px}
+#timeline .lit {color:var(--blue)}
+#seek {flex:1;min-width:50px}
+#events {position:relative;height:18px;margin-top:6px}
+#events button {position:absolute;min-height:0;height:18px;padding:0;border-radius:2px;overflow:hidden;font-size:10px;white-space:nowrap;background:var(--dx-bg-selected,#8882);border:0;border-right:1px solid var(--bg)}
+#events .contact {background:var(--selected);color:var(--blue)}
+#events .pre,#events .post {background:var(--ok);color:var(--bg)}
+#events .crater {background:var(--amber);color:var(--bg)}
+#events button:hover {outline:1px solid var(--blue)}
 svg:active {cursor:grabbing}
 .grid {stroke:var(--border);stroke-width:1;opacity:.56}
 .axis,.path,.drop {stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
@@ -54,50 +69,87 @@ svg:active {cursor:grabbing}
 .active .path {stroke-width:5} .hit {stroke:transparent;stroke-width:18}
 text {fill:currentColor;font:bold 15px system-ui} .unit {fill:var(--muted);font-size:13px}
 circle {stroke:var(--bg);stroke-width:2}
-select {width:100%;margin-top:6px}
-button,input,select {font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--border);border-radius:5px;min-height:30px;padding:4px 9px}
-button,summary {cursor:pointer}
-button:hover:enabled {border-color:var(--blue)}
-button:disabled {opacity:.48;cursor:default}
-button.primary {background:var(--blue);color:var(--dx-accent-fg,#fff);border-color:var(--blue)}
-button[aria-pressed=true] {border-color:var(--blue);color:var(--blue);background:color-mix(in srgb,var(--blue) 9%,var(--bg))}
 
-button,input,select {min-height:28px;padding:3px 6px;min-width:0;max-width:100%}
+button,input,select {font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);min-height:30px;padding:3px 7px;min-width:0;max-width:100%}
+select {width:100%;margin-top:6px}
+button,summary {cursor:pointer}
+button {display:inline-flex;align-items:center;justify-content:center;gap:4px;transition:background 120ms}
+button:hover:enabled {background:var(--hover)}
+button:disabled {opacity:.5;cursor:default}
+button.primary {background:var(--blue);color:var(--dx-accent-fg,#fff);border-color:var(--blue);font-weight:600;padding:0 12px}
+button.primary:hover:enabled {background:var(--blue);filter:brightness(1.08)}
+button[aria-pressed=true] {border-color:var(--blue);color:var(--blue);background:var(--selected)}
 .actions select {width:auto;margin:0;flex-shrink:1}
-#run {min-height:32px;padding:4px 14px;font-weight:650}
-#mark {color:var(--blue);font-weight:650}
-#list {display:flex;position:relative;overflow:auto;gap:5px;margin:7px 0}
-#list button {white-space:nowrap;text-align:left;flex:none;padding:5px 9px}
-#list button span {display:block;font-size:11px;opacity:.85}
+#tools button:disabled {opacity:.45}
+#mark {color:var(--blue)}
+#list {display:flex;flex-direction:column;position:relative;max-height:38vh;overflow:auto;gap:4px;margin:8px 0}
+#inspector>.actions button {flex:auto}
+#list button {justify-content:space-between;text-align:left;flex:none;padding:6px 8px;flex-wrap:wrap}
+#list button span {font-size:11px}
+#list .bad:before,#list .good:before,#list .warn:before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+#list .bad:before {background:var(--err)}
+#list .good:before {background:var(--ok)}
+#list .warn:before {background:var(--amber)}
+#issues {max-height:32vh;overflow:auto;position:relative}
+#inspection {padding-bottom:10px;border-bottom:1px solid var(--border);margin-bottom:10px}
+.finding {display:flex;flex-direction:column;align-items:start;width:100%;text-align:left;margin:4px 0}
 input[type=checkbox] {width:auto;min-height:auto;vertical-align:middle}
 input[type=range] {padding:0;accent-color:var(--blue);cursor:pointer}
 .fields {display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));align-items:center;gap:6px;text-align:center;margin:10px 0}
 .fields label {text-align:left;font-weight:600}
 input {width:100%;min-width:0;padding:3px 5px}
 input:invalid {border-color:var(--err)}
-
-aside p:not(:empty),aside .actions,#edit {margin-top:8px}
-#edit {padding:10px 0 0;border-top:1px solid var(--border)}
-details {border-top:1px solid var(--border);padding-top:8px;margin-top:8px}
+aside p:not(:empty),aside .actions {margin-top:8px}
+details {border-top:1px solid var(--border);padding-top:10px;margin-top:10px}
 summary {font-weight:600}
-#workpiece {border:0;margin:0 0 10px;padding:0 0 9px;border-bottom:1px solid var(--border)}
+#workpiece {border:0;margin:0 0 10px;padding:0 0 10px;border-bottom:1px solid var(--border)}
 .options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
-.dimensions {grid-template-columns:repeat(3,minmax(0,1fr))}
 .options label,#teach label {font-size:11px;color:var(--muted);min-width:0}
 .options input,.options select {display:block;margin-top:3px}
 .kinds button {flex:auto;padding:3px;white-space:nowrap}
-#example {margin-right:auto}
-pre {background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;padding:8px;max-height:260px;overflow:auto}
+pre {font:11px var(--dx-font-mono,monospace);background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;max-height:260px;overflow:auto}
 polyline {fill:none;stroke-linejoin:round}
 .active circle {cursor:move}
-@media(max-width:580px) {
-  main {display:flex;flex-direction:column;overflow:auto}
-  .plot {flex:none;height:clamp(290px,55vh,470px)}
-  aside {overflow:visible;border:none}
-  header,.devices {padding-inline:7px}
-  header {padding-top:5px}
+@container (max-width:670px) {
+  #mark span {display:none}
+  .toolbar button,.toolbar select {padding:3px 5px}
+  .toolbar {font-size:12px}
+}
+@container (max-width:560px) {
+  #follow span {display:none}
+  .toolbar button,.toolbar select {padding:3px 4px}
+  #tools select {max-width:88px}
+}
+@container (max-width:445px) {
+  #edge span {display:none}
+}
+@media(max-width:1000px) {
+  header,.bar,.actions {gap:4px}
+  header {font-size:12px;padding:6px 8px 0}
+  #pose span {display:none}
+  .devices {padding-inline:8px}
+}
+@media(min-width:621px) and (max-width:800px) {
+  #toggleTree span {font-size:11px}
+  h1 {font-size:13px}
+  .chip {display:none}
+}
+@media(max-width:770px) {
+  #check span {display:none}
+  .chip {font-size:10px;padding:2px 5px}
+  .mainActions select {max-width:125px}
+}
+
+@media(max-width:620px) {
+  main {flex-direction:column;overflow:auto}
+  .plot {flex:none;height:clamp(310px,55vh,470px)}
+  #inspector,#properties {order:1;width:100%;overflow:visible;border:none}
   .devices {font-size:11px}
   .toolbar,.caption,#timeline {padding:5px}
+  .mainActions {width:100%;justify-content:space-between}
+  #run {padding-inline:6px}
+  .mainActions select {flex:1;min-width:55px}
+  #timeline button,#speed {padding-inline:4px}
 }
 </style>
 </head>

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readScene, type WeldPass } from "../dryview/load";
 import { phaseAt, weldTrack } from "../dryview/weld";
-import { buildWeld } from "./weld";
+import { Matrix4, Vector3 } from "three";
+import { buildRuns, buildWeld } from "./weld";
 import { disposeCell } from "./cellScene";
 
 const pass: WeldPass = { start: [-100, 650, 450], end: [100, 650, 450], torchLength: 150 };
@@ -9,6 +10,20 @@ const tip = (x: number, tMs: number, z = 450) => ({ x, y: 650, z, tMs });
 const path = [tip(-100, 0, 600), tip(-100, 1000), tip(-100, 1050), tip(0, 3050), tip(100, 5050)];
 
 describe("the simulated weld", () => {
+  it("keeps bead width and height through seeking and allows a custom fixture", () => {
+    const view = buildRuns(pass, path, [[pass.start,pass.end]], false, [{width:10,height:2}]);
+    const m = new Matrix4();
+    for (const i of [4,3]) {
+      view.update(path[i].tMs,path[i],null);
+      view.bead.getMatrixAt(0,m);
+      const scale = new Vector3().setFromMatrixScale(m);
+      expect(scale.x * 6.8).toBeCloseTo(10);
+      expect(scale.y * 3.4).toBeCloseTo(2);
+      expect(scale.z).toBeCloseTo(i===4?200:100);
+    }
+    disposeCell(view.group);
+  });
+
   it("bounds the temporary tool and both endpoints before drawing", () => {
     expect(readScene({ weld: pass })?.weld).toEqual(pass);
     for (const bad of [{ torchLength: 0 }, { torchLength: Infinity }, { end: pass.start }, { start: [0, 1] }, { end: [0, 1, NaN] }]) {

@@ -115,6 +115,8 @@
   opacity: 0;
   transition: opacity var(--dur), background var(--dur);
 }
+.wb-tab-size { margin-right: 0; }
+.dv-tab:not(.dv-active-tab) .wb-tab-size { display: none; }
 .dv-tab:hover .wb-tab-close,
 .dv-active-tab .wb-tab-close,
 .wb-tab-close:focus-visible {

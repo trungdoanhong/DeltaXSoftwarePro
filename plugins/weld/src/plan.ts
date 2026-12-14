@@ -5,6 +5,7 @@ import type { Seam, Point } from "./model";
 
 // [default, minimum, maximum, step] for simulation, never a qualified welding recipe.
 export const fields = {
+  beadWidth:[6,1,40,0.1], beadHeight:[2,0.2,15,0.1],
   speed:[50,1,200,1], work:[0,-45,45,0.1], travel:[0,-45,45,0.1],
   approach:[0,0,250,0.1], withdraw:[0,0,250,0.1],
   current:[0,0,500,1], pre:[0,0,5000,1], crater:[0,0,5000,1], post:[0,0,5000,1],
@@ -66,7 +67,7 @@ export function centreline(s:Seam):Point[] {
 }
 
 export interface Pose { point:Point; w:number; u:number }
-export interface Run { poses:Pose[]; before?:Pose; after?:Pose; options:Options; seam:number }
+export interface Run { layer:number; pass:number; copy:number; poses:Pose[]; before?:Pose; after?:Pose; options:Options; seam:number }
 export type Issue = "short"|"outside"|"curveError"|"tooMany"|"invalid"|"overlap";
 export type Plan = {runs:Run[]; error?:Issue; seam?:number};
 const rad = Math.PI/180;
@@ -125,8 +126,11 @@ export function plan(seams:Seam[],offset=0):Plan {
           axis.normalize();
           if (copy%2 && o.mirror!=="none") {
             const k = o.mirror==="flipX" ? "x" : "y";
-            p[k] = points[0][k]+points[points.length-1][k]-p[k];
-            axis[k] *= -1;
+            const normal=new Vector3(k==="x"?1:0,k==="y"?1:0,0)
+              .applyAxisAngle(new Vector3(0,0,1),(s.mirrorYaw??0)*rad);
+            const mid=points[0].clone().lerp(points[points.length-1],0.5);
+            p.sub(mid).reflect(normal).add(mid);
+            axis.reflect(normal);
           }
           if (copy && o.indexAngle) {
             const pivot=new Vector3(o.pivotX,o.pivotY,0), up=new Vector3(0,0,1);
@@ -146,7 +150,7 @@ export function plan(seams:Seam[],offset=0):Plan {
         if (poses.length<2 || distance(a.point,b.point)<0.01) return fail("curveError");
         const before = o.approach ? {...a,point:xyz(vec(a.point).addScaledVector(firstAxis,o.approach))} : undefined;
         const after = o.withdraw ? {...b,point:xyz(vec(b.point).addScaledVector(lastAxis,o.withdraw))} : undefined;
-        runs.push({seam:i+offset,poses,before,after,options:o});
+        runs.push({seam:i+offset,layer,pass,copy,poses,before,after,options:o});
       }
     }
   }
