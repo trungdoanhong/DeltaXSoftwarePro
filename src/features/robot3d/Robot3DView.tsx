@@ -14,6 +14,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { formatPlain } from "../../components/format";
+import { buildWeld } from "./weld";
 import { Glide } from "./glide";
 import { useT } from "../../i18n";
 import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, buildTrail, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent } from "./cellScene";
@@ -83,6 +84,23 @@ export default function Robot3DView(props: Robot3DProps) {
   const [theme, setTheme] = useState(0);
   const [dragging, setDragging] = useState<Dragging | null>(null);
   const [overlaps, setOverlaps] = useState<Overlap[]>([]);
+  const weldRef = useRef<ReturnType<typeof buildWeld> | null>(null);
+  const weld = props.load?.scene.weld;
+  const focusWeld = () => {
+    const s = stage.current;
+    const model = weldRef.current;
+    if (!model || !s) return;
+    const { camera, controls } = s;
+    const distance = model.span / (2 * Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
+    controls.target.copy(model.centre);
+    controls.target.z += s.world.position.z;
+    camera.position.copy(controls.target).addScaledVector(model.direction, distance);
+    camera.near = 1;
+    camera.far = Math.max(20000, distance * 3);
+    camera.updateProjectionMatrix();
+    controls.update();
+    s.wake();
+  };
   const loadRef = useRef<LoadDrawn | null>(null);
   const latest = useRef({ pos, joints, geometry, axes, outside: false, setOutside, setOverlaps, overlapKey: "", props });
   latest.current = { ...latest.current, pos, joints, geometry, axes, setOutside, setOverlaps, props };
@@ -297,14 +315,22 @@ export default function Robot3DView(props: Robot3DProps) {
       // Without the robot's angles the arm stays as it was last drawn, at first at home (all 0°).
       const target =
         wanted && wanted.length === 6 && wanted.every(Number.isFinite) ? [...wanted] : (s.joints ?? arm.joints.map(() => 0));
-      const moving = s.armGlide.step(target, clock, latest.current.props.moving === false);
-      s.joints = s.armGlide.shown!;
+      // The timeline already interpolates the joints. A second glide would leave
+      // the flange behind the torch when playing or dragging the time slider.
+      const weld = weldRef.current;
+      const moving = !weld && s.armGlide.step(target, clock, latest.current.props.moving === false);
+      s.joints = weld ? target : s.armGlide.shown!;
       const posed = poseArm(arm, s.joints);
       for (const [name, m] of posed.nodes) {
         const node = robot.getObjectByName(name);
         if (!node) continue;
         node.matrix.fromArray(m);
         node.matrixWorldNeedsUpdate = true;
+      }
+      if (weld && p) {
+        tool.visible = false;
+        weld.update(latest.current.props.loadAt ?? 0, p, wanted ? posed.tool : null);
+        return false;
       }
       // The tool hangs from the flange; its tip lies its length further along the tool's axis
       // (and its offset across). With a tool set the app reports the tip, else the flange.
@@ -404,7 +430,7 @@ export default function Robot3DView(props: Robot3DProps) {
           const events = switches(load.path);
           drawn.tracks = partTracks(load.scene, events, events.map((e) => toolAtPoint(e.at)));
           drawn.meshes = drawn.tracks.map((track) => sceneBox(track.size, track.look));
-          drawn.group.add(...drawn.meshes);
+          if (drawn.meshes.length) drawn.group.add(...drawn.meshes);
         }
       }
       if (!load) return;
@@ -766,6 +792,23 @@ export default function Robot3DView(props: Robot3DProps) {
     s.wake();
   }, [tracked, status, props.names]);
 
+  // Keep the scene for the whole pass. Only the torch, bead and light change per sample.
+  useEffect(() => {
+    const s = stage.current;
+    if (!s?.arm || !weld || !props.load || status !== "ready") return;
+    const model = buildWeld(weld, props.load.path);
+    weldRef.current = model;
+    s.world.add(model.group);
+    focusWeld();
+    return () => {
+      weldRef.current = null;
+      s.world.remove(model.group);
+      disposeCell(model.group);
+      s.armGlide.reset();
+      if (stage.current === s) s.frame();
+    };
+  }, [weld, props.load, status, profile]);
+
   // ── a plugin's try: its parts move with the time shown (drawn in the frame loop) ──
   useEffect(() => {
     stage.current?.wake();
@@ -903,6 +946,9 @@ export default function Robot3DView(props: Robot3DProps) {
     <figure className="r3d">
       <div className="r3d-stage" ref={host} data-status={status}>
         {status === "loading" ? <p className="r3d-wait">{t("robot3d.loading")}</p> : null}
+        {status === "ready" && weld ? (
+          <button type="button" className="btn sm r3d-weld" onClick={focusWeld}>{t("robot3d.weld.focus")}</button>
+        ) : null}
         {status === "ready" ? (
           <button type="button" className="btn sm r3d-reset" onClick={() => stage.current?.frame()} title={t("robot3d.help")}>
             {t("robot3d.reset")}
@@ -928,7 +974,7 @@ export default function Robot3DView(props: Robot3DProps) {
               {t("robot3d.overlap", { name: o.name, gap: formatPlain(o.gap, 0), need: formatPlain(o.need, 0) })}
             </span>
           ))}
-          <span>{t("robot3d.legend")}</span>
+          <span>{t(weld ? "robot3d.weld.legend" : "robot3d.legend")}</span>
           <span>{t("robot3d.help")}</span>
         </figcaption>
       ) : null}

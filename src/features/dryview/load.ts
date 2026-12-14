@@ -20,7 +20,15 @@ export interface SceneBox {
   look: SceneLook;
 }
 
+export interface WeldPass {
+  start: [number, number, number];
+  end: [number, number, number];
+  torchLength: number;
+}
+
 export interface DryScene {
+  /** One straight pass. A visual effect only, independent of all outputs. */
+  weld?: WeldPass;
   /** What stands still: a pallet's boards, a machine. */
   boxes: SceneBox[];
   /** Parts standing at the start, which the tool may pick up. */
@@ -86,6 +94,22 @@ export function readScene(value: unknown): DryScene | null {
     carried: null,
   };
   if (scene.boxes.length + scene.parts.length > SCENE_LIMIT) throw new Error(`a scene has at most ${SCENE_LIMIT} boxes and parts`);
+  if (o.weld != null) {
+    const point = (p: unknown): WeldPass["start"] => {
+      if (!Array.isArray(p) || p.length !== 3 || !p.every(n => Number.isFinite(n) && Math.abs(n) <= SIDE_MAX)) {
+        throw new Error("A weld endpoint must be three coordinates within ±10000 mm");
+      }
+      return [p[0], p[1], p[2]];
+    };
+    const w = o.weld as Record<string, unknown>;
+    const start = point(w.start);
+    const end = point(w.end);
+    const torchLength = finite(w.torchLength, "scene.weld.torchLength");
+    if (torchLength < 50 || torchLength > 1000 || Math.hypot(...end.map((v, i) => v - start[i])) < 0.01) {
+      throw new Error("A weld needs a 50–1000 mm torch and two distinct endpoints");
+    }
+    scene.weld = { start, end, torchLength };
+  }
   if (o.carried != null) {
     if (typeof o.carried !== "object") throw new Error("scene.carried must be { size, turn?, look? }");
     const c = o.carried as Record<string, unknown>;

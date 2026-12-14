@@ -46,6 +46,11 @@
   color: var(--text-3);
   font-size: var(--font-size-sm);
 }
+.r3d-weld {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+}
 .r3d-reset {
   position: absolute;
   top: 8px;

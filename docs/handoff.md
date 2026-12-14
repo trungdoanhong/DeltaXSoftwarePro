@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a), **67 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stages 39(c) and 38(a), **68 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37, 38(a) and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -63,15 +63,16 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 
 - Stage 38(a) built on 2026-12-14, simulation only. See the
   [setup and example](../plugins/README.md#delta-x-weld). The packaged plugin is in
-  `bundles/delta-x-weld-0.1.0.dxplugin`. The Dev app was rebuilt from `c818b48` on
-  2026-12-14. Verified the ad hoc signature, embedded frontend and simulator profile.
-  Installed Weld 0.1.0 in a scratch session with automatic probing off. Preview pass
-  finished the 200 mm example on the simulated Elbot with Weld Simulator in 9.44 s
-  of simulated time, arc off. Copied only the installed plugin to the owner's plugin
-  folder and verified its package hash, page and enabled state. The owner's projects
-  were left alone. The mock UI covered English/light and Vietnamese/dark, a narrow panel, editing,
-  reopening, fault and workspace checks. `plugin_weld` runs the same GScript fixture
-  against the core's Elbot and source simulators. No physical robot or source tested.
+  `bundles/delta-x-weld-0.1.1.dxplugin`. The signed Dev build and installed plugin
+  were updated together. With **Preview pass**, the dry-run twin alone has a
+  temporary 150 mm torch. The replay opens at the seam, with two illustrative
+  plates, the path ahead, an arc effect and the bead. **Replay seam** jumps to A.
+  The plates do not participate in collision checks. **Path only** shows no torch.
+  Checked the 200 mm example through the core's plugin call in a scratch project
+  with automatic probing off (8.15 simulated seconds), and replayed the recorded
+  path in the browser. The core test checks tip, joints, unchanged project tool
+  and no outputs. UI checks covered English/light, Vietnamese/dark and a narrow
+  workspace. No physical robot or source tested.
   Next on the owner's go-ahead: 38(b), teaching, torch orientation and entry/exit paths.
 
 ## What is owed on hardware (the owner runs it, never you)
@@ -83,7 +84,7 @@ network. Each roadmap stage ends with that session; write down what was not trie
 
 ## The owner's machine
 
-- The owner's app: `bundles/Delta X Software Pro Dev.app` (release build of `c818b48`, signed
+- The owner's app: `bundles/Delta X Software Pro Dev.app` (Weld 0.1.1 preview build, signed
   ad hoc). Older copies sit beside it as `… (date, before …).app`; the owner deletes them.
 - `bundles/delta-x-paint-0.1.0.dxplugin`: the Paint plugin with sheet frames, for the owner to
   install from file (it replaces the installed 0.1.0).

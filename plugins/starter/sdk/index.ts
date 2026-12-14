@@ -65,6 +65,8 @@ export interface SceneBox {
  * against it (keep-out boxes of the project do that). At most 500 boxes and parts.
  */
 export interface TryScene {
+  /** Simulated Elbot starting homed only. A straight pass with a temporary axial torch on the twin (mm). No output. */
+  weld?: { start: [number, number, number]; end: [number, number, number]; torchLength: number };
   /** What stands still: a pallet's boards, a machine (drawn "machine" unless said). */
   boxes?: SceneBox[];
   /** Parts standing at the start: the tool takes one when it comes on at its top (drawn "part"). */

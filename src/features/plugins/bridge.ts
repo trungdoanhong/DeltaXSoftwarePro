@@ -282,7 +282,7 @@ export async function answer(request: PluginRequest, host: Host): Promise<Plugin
     } else if (Object.hasOwn(PHONE_CALLS, method)) {
       result = await phone(method, params, host);
     } else if (CORE.has(method)) {
-      // A try's scene is drawn here, not sent: checked before the try runs.
+      // Only the axial tool length affects the twin. Scene geometry stays in the window.
       let scene: DryScene | null = null;
       let sent = request.params ?? null;
       if (method === "programs.dryRun" && params.scene != null) {
@@ -293,7 +293,7 @@ export async function answer(request: PluginRequest, host: Host): Promise<Plugin
           throw problem("invalidArgument", e instanceof Error ? e.message : String(e));
         }
         const { scene: _drawn, ...rest } = params;
-        sent = rest;
+        sent = scene?.weld ? { ...rest, previewToolLength: scene.weld.torchLength } : rest;
       }
       result = await host.core(method, sent);
       // Shown only after the core allowed it.

@@ -254,6 +254,11 @@ describe("what a plugin shows in the 3D view", () => {
       parts: [],
       carried: { size: [400, 300, 250], turn: 0, look: "part" },
     });
+    const weld = { start: [-100, 650, 450], end: [100, 650, 450], torchLength: 150 };
+    const args = { device: "robot0", source: "G90", homed: true, show: true, name: "Seam" };
+    await answer({ dx: DX, id: 4, method: "programs.dryRun", params: { ...args, scene: { weld } } }, h);
+    expect(h.core).toHaveBeenLastCalledWith("programs.dryRun", { ...args, previewToolLength: 150 });
+    expect(h.showDryRun).toHaveBeenLastCalledWith(report, "Seam", "robot0", { boxes: [], parts: [], carried: null, weld });
     const bad = await answer({ dx: DX, id: 2, method: "programs.dryRun", params: { source: "G28", show: true, scene: { carried: { size: [1, 2] } } } }, h);
     expect("error" in bad && bad.error.code).toBe("invalidArgument");
     const hidden = await answer({ dx: DX, id: 3, method: "programs.dryRun", params: { source: "G28", scene } }, h);

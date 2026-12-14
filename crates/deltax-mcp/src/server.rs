@@ -2243,6 +2243,7 @@ impl DeltaXMcp {
                     path: p.path.unwrap_or(false),
                     // An assistant reads the path: the default 300 points are enough.
                     path_points: None,
+                    preview_tool_length: None,
                 })
                 .await?;
             ok(dry_run_summary(&report), dry_run_json(&report))

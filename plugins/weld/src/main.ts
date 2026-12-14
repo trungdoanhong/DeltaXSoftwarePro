@@ -206,7 +206,10 @@ async function show(run: boolean) {
     const source = program();
     await refresh();
     if (!source || version !== revision || source !== program()) return;
-    const report = await app.dryRun({device,source,homed:true,path:true,pathPoints:3000,show:true,name:title(job.selected)});
+    const report = await app.dryRun({
+      device, source, homed: true, path: true, pathPoints: 3000, show: true, name: title(job.selected),
+      scene: { weld: { ...active(), torchLength: 150 } },
+    });
     if (revision !== version || source !== program()) return;
     const t = words[lang];
     const hit = report.collisions?.[0];
@@ -295,6 +298,8 @@ async function start() {
     document.body.textContent = words[lang].loadError;
     return;
   }
+  // The context can arrive while the saved design is loading.
+  lang = app.context().language;
   render();
   bind();
   app.onContext(c => { lang = c.language; render(); });

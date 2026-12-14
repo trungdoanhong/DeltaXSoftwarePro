@@ -64,6 +64,7 @@ async fn a_virtual_source_and_a_cold_pass_on_the_elbot_twin() {
             homed: Some(true),
             path: true,
             path_points: Some(3000),
+            preview_tool_length: Some(150.0),
             ..Default::default()
         })
         .await
@@ -76,6 +77,16 @@ async fn a_virtual_source_and_a_cold_pass_on_the_elbot_twin() {
         .find_map(|d| d.robot.as_ref())
         .unwrap();
     assert_eq!(robot.outputs_on.unwrap_or_default(), 0);
+    // At home the flange faces +Y, so the temporary tip is 150 mm beyond it.
+    assert!((robot.start.y - 1005.).abs() < 0.1, "{:?}", robot.start);
+    assert!(engine
+        .get_device(&arm.config.id)
+        .unwrap()
+        .config
+        .options
+        .tool_tip()
+        .is_none());
+    assert!(robot.path.iter().all(|p| p.joints.is_some()));
     for x in [-100., 0., 100.] {
         assert!(
             robot.path.iter().any(|p| (p.x - x).abs() < 1.

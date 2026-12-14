@@ -65,6 +65,18 @@ describe("the dry-run view store", () => {
     expect(useDryView.getState()).toMatchObject({ at: 0, playing: true });
   });
 
+  it("opens at the start of a weld and keeps the approach available", () => {
+    const run = structuredClone(shown);
+    run.scene = { boxes: [], parts: [], carried: null, weld: { start: [0, 0, -300], end: [100, 0, -300], torchLength: 150 } };
+    const path = run.report.devices[0].robot!.path!;
+    path[0].tMs = 300;
+    path.unshift({ ...p, z: -200, tMs: 0 });
+    dryView.show(run);
+    expect(useDryView.getState().at).toBe(300);
+    dryView.setAt(0);
+    expect(useDryView.getState().at).toBe(0);
+  });
+
   it("stands still when paused, and forgets the run when closed", () => {
     dryView.show(shown);
     dryView.setPlaying(false);

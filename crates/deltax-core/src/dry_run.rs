@@ -64,6 +64,9 @@ pub struct DryRunRequest {
     pub path: bool,
     /// With `path`: give at most this many points per robot (default 300, at most 3000).
     pub path_points: Option<usize>,
+    /// Temporary axial tip on a simulated Elbot starting at home. Only the twin changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_tool_length: Option<f64>,
 }
 
 /// How a dry run ended.
@@ -270,7 +273,20 @@ impl Engine {
                 ))
             }
         }
-        if let Some(device) = &request.device {
+        if let Some(length) = request.preview_tool_length {
+            let device = request
+                .device
+                .as_ref()
+                .ok_or_else(|| Error::invalid("A preview tool needs a robot."))?;
+            let config = self.get_device(device)?.config;
+            if !(length > 0.0 && length <= 1000.0)
+                || request.homed != Some(true)
+                || config.profile != "elbot"
+                || !matches!(config.link, LinkConfig::Simulated { .. })
+            {
+                return Err(Error::invalid("A preview tool requires a simulated Elbot starting at home and a length in (0, 1000] mm."));
+            }
+        } else if let Some(device) = &request.device {
             self.get_device(device)?;
         }
         let max = request.max_seconds.unwrap_or(DEFAULT_MAX_SECONDS);
@@ -1000,6 +1016,13 @@ async fn play(
         twin_config.link = LinkConfig::Simulated { model };
         twin_config.auto_connect = false;
         twin_config.usb = None;
+        if plan.request.device.as_ref() == Some(&config.id) {
+            if let Some(length) = plan.request.preview_tool_length {
+                twin_config.options.tool_name = None;
+                twin_config.options.tool_offset = None;
+                twin_config.options.tool_length = Some(length);
+            }
+        }
         let connected = async {
             engine.update_device(twin_config, manual())?;
             *links.next.lock() = Some(config.id.clone());

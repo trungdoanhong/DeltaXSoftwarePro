@@ -6,6 +6,7 @@ import { IconAlertTriangle, IconPlayerPauseFilled, IconPlayerPlayFilled, IconRef
 import { useMemo } from "react";
 import type { DeviceId, DryRunCollision } from "../../api/types";
 import { useT } from "../../i18n";
+import { weldTrack } from "./weld";
 import { hitsUntil, playbackOf, sampleAt } from "./model";
 import { dryView, useDryView, type DrySpeed } from "./store";
 import "./dryview.css";
@@ -28,6 +29,8 @@ export function DryRunTimeline({ device }: { device: DeviceId }) {
   const playing = useDryView((s) => s.playing);
   const speed = useDryView((s) => s.speed);
   const pb = useMemo(() => (shown ? playbackOf(shown.report, device) : null), [shown, device]);
+  const pass = shown?.device === device ? shown.scene?.weld : null;
+  const weld = useMemo(() => (pass && pb ? weldTrack(pass, pb.points) : null), [pass, pb]);
   if (!shown || !pb) return null;
 
   const report = shown.report;
@@ -68,6 +71,17 @@ export function DryRunTimeline({ device }: { device: DeviceId }) {
         </button>
       </div>
 
+      {weld ? (
+        <div className="dry-row">
+          <button type="button" className="btn sm" onClick={() => {
+            dryView.setAt(weld.from);
+            dryView.setPlaying(true);
+          }}>
+            <IconPlayerPlayFilled size={14} aria-hidden />{t("dryview.weld.replay")}
+          </button>
+          {weld.at(now, sample).arc ? <span className="chip accent">{t("dryview.weld.arc")}</span> : null}
+        </div>
+      ) : null}
       <div className="dry-track">
         <input
           type="range"

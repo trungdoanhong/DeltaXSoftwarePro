@@ -359,24 +359,28 @@ the plate).
 
 ## Delta X Weld
 
-Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.1.0.dxplugin`
-from file. Use an app build that offers **Weld Simulator** under **Add device → Simulator**.
+Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.1.1.dxplugin`
+from file. Use a build that supports the weld scene and preview tool length.
 
 1. Add **Elbot** and **Weld Simulator** from the simulator list.
 2. Open Delta X Weld. The example runs from A to B over 200 mm. Edit the endpoints
    in robot coordinates (mm), reverse the direction or add another straight seam.
    Select a seam in the list or drawing. Drag to rotate the view.
-3. **Show in 3D** draws the selected line in Workspace. **Preview pass** checks and
-   plays the selected seam on a fresh twin, including travel from the Ready pose.
-   Expand **Preview GScript** to read the moves. The template uses a fixed downward
-   orientation and the current simulated tool. The editor saves the design per project.
+3. **Preview pass** checks the approach and seam on a fresh twin fitted with a
+   temporary 150 mm torch pointing down during the pass. The project tool stays
+   unchanged. Workspace opens at the seam on a successful, collision-free run.
+   **Replay seam** starts at A. Drag the timeline back to see the approach.
+   **Seam close-up** restores the close view. Cyan marks the path ahead, gold the
+   bead behind the tip. The arc is a visual effect only. The two sample plates
+   illustrate the joint and are excluded from collision checks. **Path only**
+   shows the line without the welding scene. Expand **Preview GScript** to read
+   the moves. The editor saves the design per project.
 4. To try a source fault, select Weld Simulator in Control and turn on `TestFault`.
    The source reports `Fault`, clears `Ready` and the plugin disables the preview.
    Clear `TestFault` to restore readiness. `ArcOn` is read-only and always off.
 
-This version has no control permission and sends no weld commands. It previews motion
-only. The result is not a weld process qualification or a check against unmodelled
-fixtures. Real power sources, teaching and production are outside this version.
+This version has no control permission and sends no weld commands.
+The result is not a weld process qualification or a check against unmodelled fixtures. Real power sources, teaching and production are outside this version.
 
 ## The store
 

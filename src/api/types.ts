@@ -850,6 +850,8 @@ export interface DryRunRequest {
   path?: boolean;
   /** With `path`: at most this many points per robot (default 300, at most 3000). */
   pathPoints?: number | null;
+  /** Temporary axial tool on the simulated Elbot twin, starting at home (mm). */
+  previewToolLength?: number | null;
 }
 
 export type DryRunVerdict = "completed" | "failed" | "faulted" | "invalid" | "timeLimit" | "tooSlow";

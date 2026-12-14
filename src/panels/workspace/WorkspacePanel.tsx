@@ -168,7 +168,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   if (hitsRef.current.key !== hitsKey) hitsRef.current = { key: hitsKey, hits: hitsNow };
   const hitsKept = hitsRef.current.hits;
   const played = useMemo(() => (playback ? { path: playback.points, hits: hitsKept } : null), [playback, hitsKept]);
-  const dryScene = dryShown?.scene ?? null;
+  const dryScene = dryShown?.scene?.weld && dryShown.device !== id ? null : dryShown?.scene ?? null;
   const load = useMemo(() => (playback && dryScene ? { scene: dryScene, path: playback.points } : null), [playback, dryScene]);
 
   // ── the cell in 3D, and moving points and boxes there ──

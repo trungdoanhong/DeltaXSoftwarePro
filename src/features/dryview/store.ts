@@ -6,6 +6,7 @@ import { create } from "zustand";
 import type { DeviceId, DryRunReport, ProgramId } from "../../api/types";
 import type { DryScene } from "./load";
 import { playbackOf } from "./model";
+import { weldTrack } from "./weld";
 
 export interface DryShown {
   report: DryRunReport;
@@ -81,10 +82,14 @@ function stopClock() {
 }
 
 export const dryView = {
-  /** Show a dry run from its start, playing. */
+  /** Open a successful weld at the seam. The full approach stays on the timeline. */
   show(shown: DryShown) {
     stopClock();
-    useDryView.setState({ shown, at: 0, playing: true });
+    const { report, scene, device } = shown;
+    const pass = scene?.weld;
+    const pb = pass && report.verdict === "completed" && !report.collisions?.length ? playbackOf(report, device) : null;
+    const at = pass && pb ? weldTrack(pass, pb.points)?.from ?? 0 : 0;
+    useDryView.setState({ shown, at, playing: true });
     startClock();
   },
   close() {

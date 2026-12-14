@@ -104,6 +104,7 @@ struct TryArgs {
     homed: Option<bool>,
     path: bool,
     path_points: Option<usize>,
+    preview_tool_length: Option<f64>,
     show: bool,
 }
 
@@ -746,6 +747,7 @@ impl Engine {
                         homed: args.homed,
                         path: args.path || args.show,
                         path_points: args.path_points,
+                        preview_tool_length: args.preview_tool_length,
                     })
                     .await?;
                 Ok(serde_json::to_value(report)?)
