@@ -1,3 +1,4 @@
+import { requestPreview, previewRecords } from "./preview";
 import { WeldDevices, watchDevices } from "./devices";
 import { connect, numberField, usePluginStyles } from "../../sdk";
 import { length, limit, check, compile, point, sample, sourceState, validJob, type Job, type Point, type Seam } from "./model";
@@ -645,34 +646,18 @@ async function show(run: boolean,paused=false) {
       if (revision===version) notice("result",words[lang].shown);
       return;
     }
-    // The twin starts with fresh signals. Recheck the project source before creating it.
-    const device = devices.arm.id;
-    const source = program();
-    await refresh();
-    if (!source || version !== revision || source !== program()) return;
-    if (!reviewed()) return;
     const runs = plan().runs;
-    const paths = runs.map(r=>r.poses.map(p=>p.point));
-    const start = paths[0][0], end = paths[0][paths[0].length-1];
-    const inline=!!stage && app.context().inlineReplay===true;
-    const weld={ start, end, torchLength:150,
-      ...(devices.test ? {sourceId:devices.test.id} : {}),
-      process:runs.map(({seam,options:{pre,current,crater,post}})=>({seam:seam+1,pre,current,crater,post})),
-      runs:paths.length===1 && paths[0].length===2 ? undefined : paths };
-    const report = await app.dryRun({
-      device, source, homed: true, path: true, pathPoints: 3000, show: true, inline,
-      name: scope==="single" ? title(job.selected) : words[lang][scope], scene:{weld},
-    });
-    if (revision !== version || source !== program() || !reviewed()) return;
+    const inline = !!stage && app.context().inlineReplay === true;
+    const reply = await requestPreview(app, refresh, () => ({
+      revision, device:devices.arm?.id, sourceId:devices.test?.id, source:program(), reviewed:reviewed(),
+    }), runs, scope==="single" ? title(job.selected) : words[lang][scope], inline);
+    if (!reply || revision !== version) return;
+    const {report,device,weld,trace} = reply;
     const t = words[lang];
     const hit = report.collisions?.[0];
-    const trace=report.devices.find(d=>d.id===device)?.robot?.path??[];
     if (inline && report.verdict==="completed" && !hit) reportHit=stage?.evaluate(trace,runs)??null;
     const ok = !hit && !reportHit && report.verdict==="completed";
-    const records = [...new Set(runs.map(r=>r.seam))].map(seam=>{
-      const subset=runs.filter(r=>r.seam===seam);
-      return {seam,date:Date.now(),ok,runs:subset.length,mm:subset.reduce((n,r)=>n+measure(r.poses.map(p=>p.point)),0),seconds:report.simulatedMs/1000};
-    });
+    const records = previewRecords(runs,ok,report.simulatedMs);
     job.records=[...records,...job.records??[]].slice(0,100);
     history();
     saveJob();
