@@ -57,7 +57,11 @@ export function problem(s: Seam, arm?: Robot) {
   return check([s],arm).error ?? null;
 }
 
-export function sourceState(d?: DeviceInfo) {
+// Only an explicit opt-out permits an Elbot-only preview. A missing selection blocks a source test.
+type PreviewSource = DeviceInfo | "off" | undefined;
+
+export function sourceState(d: PreviewSource) {
+  if (d === "off") return "off";
   if (!d || d.model !== "welder-sim" || !d.simulated || d.kind !== "io") return "noSource";
   if (d.connection !== "connected") return "offline";
   const v = (d.state.signals as { values?: Record<string, number> } | null)?.values;
@@ -66,22 +70,24 @@ export function sourceState(d?: DeviceInfo) {
   return "ready";
 }
 
-export function preview(s: Seam, arm: Robot, power: DeviceInfo, vi: boolean): string | null {
+export function preview(s: Seam, arm: Robot, power: PreviewSource, vi: boolean): string | null {
   return compile(check([s],arm),arm,power,vi);
 }
 
-export function compile({runs,error}:Plan, arm:Robot, power:DeviceInfo, vi:boolean) {
-  if (error || !runs.length || !arm.simulated || !arm.connected || arm.model !== "elbot" || !arm.arm || sourceState(power) !== "ready"
-      || ![arm.id, power.id].every(id => /^[A-Za-z_][A-Za-z_0-9]*$/.test(id))
-      ) return null;
-  const io = "#" + power.id;
+export function compile({runs,error}:Plan, arm:Robot, power:PreviewSource, vi:boolean) {
+  const validId = (id: string) => /^[A-Za-z_][A-Za-z_0-9]*$/.test(id);
+  if (error || !runs.length || !arm.simulated || !arm.connected || arm.model !== "elbot" || !arm.arm || !validId(arm.id)) return null;
+  if (power !== "off" && (!power || sourceState(power) !== "ready" || !validId(power.id))) return null;
+  const io = power === "off" ? null : "#" + power.id;
   const move = ({point:[x,y,z],w,u}:Pose, feed?:number) => `G01 X${x} Y${y} Z${z} W${w} U${u} V0${feed ? " F"+feed : ""}`;
   const lines = [
     "; Delta X Weld · " + (vi ? "Chỉ xem chuyển động · Tắt hồ quang" : "Motion preview only · Arc off"),
-    `assert(#${arm.id}.Simulated == 1 AND ${io}.Simulated == 1, "${vi ? "Chỉ mô phỏng" : "Simulation only"}")`,
-    `assert(${io}.Ready == 1 AND ${io}.Fault == 0 AND ${io}.ArcOn == 0, "${vi ? "Kiểm tra Weld Simulator" : "Check Weld Simulator"}")`,
-    "useFrame()", "G90", "G07 X0 Y0 Z0 W0 U-90 R0",
+    `assert(#${arm.id}.Simulated == 1${io ? ` AND ${io}.Simulated == 1` : ""}, "${vi ? "Chỉ mô phỏng" : "Simulation only"}")`,
   ];
+  if (io) lines.push(
+    `assert(${io}.Ready == 1 AND ${io}.Fault == 0 AND ${io}.ArcOn == 0, "${vi ? "Kiểm tra Weld Simulator" : "Check Weld Simulator"}")`,
+  );
+  lines.push("useFrame()", "G90", "G07 X0 Y0 Z0 W0 U-90 R0");
   const dwell = (ms:number,label:string) => { if (ms) lines.push(`G04 P${ms} ; ${label}`); };
   for (const [i,r] of runs.entries()) {
     const o = r.options;

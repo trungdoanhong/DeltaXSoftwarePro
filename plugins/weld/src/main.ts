@@ -35,9 +35,15 @@ let lang = app.context().language;
 let job = sample();
 const undo: Job[] = [];
 let arm: Robot | undefined;
-let power: DeviceInfo | undefined;
 let arms: Robot[] = [];
 let sources: DeviceInfo[] = [];
+// Keep the selected source ID across disconnects. Only the checkbox can turn testing off.
+let sourceTest: { id?: string } | null = null;
+function power(): DeviceInfo | "off" | undefined {
+  if (!sourceTest) return "off";
+  const { id } = sourceTest;
+  return sources.find(d => d.id === id);
+}
 let reading: Promise<void> | null = null;
 let readError = false;
 let busy = false;
@@ -55,7 +61,7 @@ let anchor:{robot:Point; sample:NonNullable<ReturnType<typeof phoneSample>>}|nul
 const selectBox = (id:string) => el(id) as HTMLSelectElement;
 const range = () => scope==="single" ? [active()] : job.seams.slice(scope==="all"?0:job.selected);
 const plan = () => check(range(),arm,scope==="all"?0:job.selected);
-const program = () => arm && power ? compile(plan(), arm, power, lang === "vi") : null;
+const program = () => arm ? compile(plan(), arm, power(), lang === "vi") : null;
 const invalid = () => !!document.querySelector("input:invalid");
 const reviewed = () => scope!=="resume" || (el("review") as HTMLInputElement).checked;
 function history() {
@@ -103,20 +109,23 @@ function updateStatus() {
     select.value=axes;
   }
   picker("arm", arms, arm?.id);
-  picker("power", sources, power?.id);
+  el("sourcePicker").hidden = !sourceTest || !sources.length;
+  picker("power", sources, sourceTest?.id);
   const t = words[lang];
-  const state = sourceState(power);
+  const state = sourceState(power());
   const src = program();
   const valid = !invalid();
   const result=plan();
   const why = !valid ? "badField" : result.error;
   el("summary").textContent = why ? "" : (scope==="single"?t.planned:t[scope])+" · "+result.runs.length+" "+(result.runs.length===1?t.oneRun:t.runs)+" · "+fmt(result.runs.reduce((v,r)=>v+measure(r.poses.map(p=>p.point)),0))+" mm";
   el("reviewLabel").hidden=scope!=="resume";
-  const ready = !readError && !!arm && state==="ready";
-  const problem = readError ? t.readError : [!arm && t.noArm, state!=="ready" && t[state]].filter(Boolean).join(" ");
+  const sourceProblem = state === "off" || state === "ready" ? ""
+    : state === "noSource" && sources.length ? t.selectSource : t[state];
+  const problem = readError ? t.readError : [!arm && t.noArm, sourceProblem].filter(Boolean).join(" ");
+  const ready = !problem;
   const status = el("status");
   status.className=ready?"ready":"bad";
-  status.textContent=ready?t.ready:problem;
+  status.textContent = problem || (sourceTest ? t.sourceReady : t.ready);
   for (const key of steps) {
     const field = el("panel-"+key).querySelector("input:invalid");
     el("tab-"+key).classList.toggle("invalid",!!field);
@@ -138,8 +147,10 @@ function updateStatus() {
 
 // Signal changes are not robot project changes. Poll the read-only device snapshot
 // without rebuilding the editor while the operator is typing.
+const deviceKey = () => JSON.stringify([arm?.id, arm?.frames, sourceTest?.id, sourceState(power())]);
 async function readDevices(full: boolean) {
-  const previous = JSON.stringify([arm?.id,arm?.frames,power?.id,sourceState(power)]);
+  const previous = deviceKey();
+  const test = sourceTest;
   try {
     if (full || readError) {
       const project = await app.project();
@@ -147,16 +158,20 @@ async function readDevices(full: boolean) {
       arms = project.robots.filter(r => r.model === "elbot" && r.arm && r.simulated && r.connected);
       arm = arms.find(r => r.id === arm?.id) ?? arms[0];
     }
-    sources = (await app.devices()).filter(d => d.model === "welder-sim" && d.simulated && d.kind === "io");
-    power = sources.find(d => d.id === power?.id) ?? sources.find(d => d.connection === "connected") ?? sources[0];
+    if (test && test === sourceTest) {
+      const devices = await app.devices();
+      if (test !== sourceTest) return;
+      sources = devices.filter(d => d.model === "welder-sim" && d.simulated && d.kind === "io");
+      test.id ??= (sources.find(d => d.connection === "connected") ?? sources[0])?.id;
+    }
     readError = false;
   } catch {
-    arm = power = undefined;
+    arm = undefined;
     arms = [];
     sources = [];
     readError = true;
   }
-  if (previous!==JSON.stringify([arm?.id,arm?.frames,power?.id,sourceState(power)])) {
+  if (previous !== deviceKey()) {
     reportHit=null;
     if (stage?.replaying || busy) stop();
     else if (stage?.tool==="inspect") draw();
@@ -279,6 +294,10 @@ function render() {
       <label>${t.scope}<select id="scope">${options(["single","all","resume"])}</select></label>
       <div class="actions">${btn("pose",t.pose,"pose",undefined,true)}</div>
     </section>
+    <section>
+      <label class="tick"><input type="checkbox" id="testSource" ${sourceTest?"checked":""}>${t.testSource}</label>
+      <label id="sourcePicker" hidden>${t.sourceLabel}<select id="power"></select></label>
+    </section>
     <section id="inspection" hidden><div id="issues"></div><p class="sub">${t.estimate}</p></section>
     <details id="source"><summary>${t.program}</summary><button id="draw">${t.draw}</button><pre id="code"></pre></details>
     <details id="history"><summary>${t.history}</summary><button id="export">${t.export}</button><pre id="historyList"></pre></details>`;
@@ -289,13 +308,12 @@ function render() {
           <section>
             <div class="options">
               <label>${t.robot}<select id="arm"></select></label>
-              <label>${t.sourceLabel}<select id="power"></select></label>
+              <label>${t.activeSeam}<select id="chosen"></select></label>
             </div>
             <div class="devices actions">
               <small>${t.simulation}</small><small id="status"></small><small id="outputOff" hidden>${t.outputOff}</small>
               ${btn("refresh",t.retry,"refresh")}
             </div>
-            <label>${t.activeSeam}<select id="chosen"></select></label>
           </section>
           ${tabs(t,step,!!stage)}
           ${panel("part",workpiece)}
@@ -672,12 +690,13 @@ async function show(run: boolean,paused=false) {
     const source = program();
     await refresh();
     if (!source || version !== revision || source !== program()) return;
-    if (!power || !reviewed()) return;
+    if (!reviewed()) return;
     const runs = plan().runs;
     const paths = runs.map(r=>r.poses.map(p=>p.point));
     const start = paths[0][0], end = paths[0][paths[0].length-1];
     const inline=!!stage && app.context().inlineReplay===true;
-    const weld={ start,end,sourceId:power.id,torchLength:150,
+    const weld={ start, end, torchLength:150,
+      ...(sourceTest ? {sourceId:sourceTest.id} : {}),
       process:runs.map(({seam,options:{pre,current,crater,post}})=>({seam:seam+1,pre,current,crater,post})),
       runs:paths.length===1 && paths[0].length===2 ? undefined : paths };
     const report = await app.dryRun({
@@ -814,7 +833,12 @@ function bind() {
     if (field.id==="frame") { axes=field.value; anchor=null; revision++; return; }
     if (field.id==="target") {target=Number(field.value); return draw();}
     if (field.id==="scope") scope=field.value as typeof scope;
-    else if (field.id === "power") power = sources.find(d => d.id === field.value);
+    else if (field.id === "testSource") {
+      sourceTest = field.checked ? {} : null;
+      sources = [];
+      void refresh();
+    }
+    else if (field.id === "power" && sourceTest) sourceTest.id = field.value;
     else if (field.id === "arm") {
       arm = arms.find(r => r.id === field.value);
       anchor=null;
@@ -982,7 +1006,7 @@ async function start() {
   app.onContext(c => { if (lang!==c.language) { lang=c.language; revision++; render(); } });
   app.onProjectChange(() => void refresh());
   await refresh();
-  window.setInterval(() => { if (!document.hidden) void refresh(false); },1500);
+  window.setInterval(() => { if (!document.hidden && (sourceTest || readError)) void refresh(false); },1500);
 }
 void start();
 

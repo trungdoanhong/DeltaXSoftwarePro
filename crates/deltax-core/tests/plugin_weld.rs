@@ -1,9 +1,9 @@
-//! The same device pair and preview that Delta X Weld uses. No real links.
+//! Delta X Weld on Elbot alone, then with the optional source test. No real links.
 use deltax_core::dry_run::{DryRunRequest, DryRunVerdict};
 use deltax_core::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_virtual_source_and_a_cold_pass_on_the_elbot_twin() {
+async fn elbot_preview_with_and_without_a_virtual_source() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     std::fs::create_dir(&data).unwrap();
@@ -20,40 +20,6 @@ async fn a_virtual_source_and_a_cold_pass_on_the_elbot_twin() {
         .start_demo(Some("elbot".into()), manual.clone())
         .await
         .unwrap();
-    let source = engine
-        .start_demo(Some("welder-sim".into()), manual.clone())
-        .await
-        .unwrap();
-    let id = &source.config.id;
-    assert_eq!(id, "io0");
-    assert_eq!(source.config.kind, DeviceKind::Io);
-
-    let values = || engine.get_device(id).unwrap().state.signals.unwrap().values;
-    assert_eq!(values()["Ready"], 1.);
-    assert_eq!(values()["ArcOn"], 0.);
-    let write = |name: &str, value| DeviceAction::WriteSignal {
-        name: name.into(),
-        value,
-    };
-    assert!(engine
-        .device_action(id, write("ArcOn", 1.), manual.clone())
-        .await
-        .is_err());
-    for fault in [1., 0.] {
-        engine
-            .device_action(id, write("TestFault", fault), manual.clone())
-            .await
-            .unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(3), async {
-            while values()["Fault"] != fault || values()["Ready"] != 1. - fault {
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .unwrap();
-        assert_eq!(values()["ArcOn"], 0.);
-    }
-
     let program = include_str!("../../../fixtures/plugins/weld-elbot.gscript");
     let checked = engine.gscript_validate(program);
     assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
@@ -71,6 +37,7 @@ async fn a_virtual_source_and_a_cold_pass_on_the_elbot_twin() {
         .unwrap();
     assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
     assert!(report.collisions.is_empty());
+    assert_eq!(report.devices.len(), 1);
     let robot = report
         .devices
         .iter()
@@ -106,7 +73,41 @@ async fn a_virtual_source_and_a_cold_pass_on_the_elbot_twin() {
             .position,
         arm.state.robot.unwrap().position
     );
+
+    let source = engine
+        .start_demo(Some("welder-sim".into()), manual.clone())
+        .await
+        .unwrap();
+    let id = &source.config.id;
+    assert_eq!(id, "io0");
+    assert_eq!(source.config.kind, DeviceKind::Io);
+
+    let values = || engine.get_device(id).unwrap().state.signals.unwrap().values;
+    assert_eq!(values()["Ready"], 1.);
     assert_eq!(values()["ArcOn"], 0.);
+    let write = |name: &str, value| DeviceAction::WriteSignal {
+        name: name.into(),
+        value,
+    };
+    assert!(engine
+        .device_action(id, write("ArcOn", 1.), manual.clone())
+        .await
+        .is_err());
+    for fault in [1., 0.] {
+        engine
+            .device_action(id, write("TestFault", fault), manual.clone())
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while values()["Fault"] != fault || values()["Ready"] != 1. - fault {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(values()["ArcOn"], 0.);
+    }
+
     // A woven arc followed by three stitches. Test the same coordinates,
     // angles and dwell sequence emitted by the plugin, with no output words.
     let job = include_str!("../../../fixtures/plugins/weld-job.gscript");

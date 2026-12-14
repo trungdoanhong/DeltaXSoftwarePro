@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a)–(b) for simulation, **73 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stages 39(c) and 38(a)–(b) for simulation, **74 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37, 38 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -60,6 +60,16 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
   default).
 
 ## Delta X Weld
+
+- 2026-12-14, 0.4.3. Open Weld with a simulated Elbot and run the example.
+  **Simulation → Test welding source** opts into Weld Simulator checks for this
+  session. No host or permission changes. Packaged locally as
+  `bundles/delta-x-weld-0.4.3.dxplugin`. The owner's Dev installation is unchanged.
+  The offline Rust integration test covered both modes. An isolated core with
+  automatic probing off ran the packaged plugin's 200 mm example on Elbot alone
+  (8.15 s, 489 samples, no outputs). Replayed the matching report in the browser
+  mock. Checked EN/VI, light/dark, a narrow panel, Esc, missing and disconnected
+  sources and TestFault during replay. No native installation or hardware test.
 
 - 2026-12-14, 0.4.2. See the [editor and checks](../plugins/README.md#delta-x-weld).
   Packaged as `bundles/delta-x-weld-0.4.2.dxplugin`. One left panel holds five

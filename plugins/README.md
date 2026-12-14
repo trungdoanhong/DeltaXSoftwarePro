@@ -378,12 +378,12 @@ the plate).
 
 ## Delta X Weld
 
-Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.4.2.dxplugin`
+Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.4.3.dxplugin`
 from file with the matching host. Earlier designs get a reference plate fitted
 around the existing seams. The previous host still opens playback in Workspace.
 Without WebGL, the plugin offers the original projected editor.
 
-1. Add **Elbot** and **Weld Simulator** from the simulator list. Open Delta X Weld.
+1. Add **Elbot** from the simulator list. Open Delta X Weld.
    Click **Run simulation** for the 200 mm example. For a curved path, choose
    **Seams → Add woven arc**, then **Run simulation**. The left panel has five
    tabs. Use Left, Right, Home or End while a tab has focus. A red dot flags
@@ -441,9 +441,13 @@ Without WebGL, the plugin offers the original projected editor.
    Use a single row starting at 0 for a measured translation, or 2–128 rows
    increasing from 0 to 100 for a scan. Offsets in robot mm (±100 per axis)
    interpolate by nominal seam length before copying. Recheck after any edit.
-7. Esc closes the weld replay and sends the normal application STOP. For a simulated
-   source fault, turn on `TestFault` in Control. The preview closes and is disabled
-   until the source is ready again. `ArcOn` is read-only and always off.
+7. Esc closes the weld replay and sends the normal application STOP.
+   To test a simulated power source, add **Weld Simulator** in Devices and
+   enable **Simulation → Test welding source**. This option starts off each time
+   you open Weld. With it on, disconnecting the selected source or turning on
+   `TestFault` in Control stops playback and blocks a new run. Restore the source,
+   select another ready simulator or turn off the test to preview Elbot alone.
+   `ArcOn` is read-only and always off.
 
 No control permission or welding outputs. No live source, sensor, laser, coordinated
 external axis or physical interlock has been commissioned.

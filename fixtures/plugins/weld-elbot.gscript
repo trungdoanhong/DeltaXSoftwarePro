@@ -1,6 +1,5 @@
 ; Delta X Weld · Motion preview only · Arc off
-assert(#robot0.Simulated == 1 AND #io0.Simulated == 1, "Simulation only")
-assert(#io0.Ready == 1 AND #io0.Fault == 0 AND #io0.ArcOn == 0, "Check Weld Simulator")
+assert(#robot0.Simulated == 1, "Simulation only")
 useFrame()
 G90
 G07 X0 Y0 Z0 W0 U-90 R0

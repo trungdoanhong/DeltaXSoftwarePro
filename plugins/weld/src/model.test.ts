@@ -25,18 +25,27 @@ const seam = sample().seams[0];
 describe("Delta X Weld", () => {
   it("previews the exact 200 mm pass tested on the core without outputs", () => {
     expect(length(seam)).toBe(200);
-    expect(preview(seam,arm,power,false)).toBe(script);
+    expect(preview(seam,arm,"off",false)).toBe(script);
+    expect(script).toContain("assert(#robot0.Simulated == 1,");
+    expect(script).not.toMatch(/#io|Weld Simulator/);
+    expect(preview(seam,arm,"off",true)).toContain('assert(#robot0.Simulated == 1, "Chỉ mô phỏng")');
     expect(script).not.toMatch(/OUT |M0[35]|ArcOn=[^=]/);
     expect(preview({ start: seam.end, end: seam.start },arm,power,true)).toContain("G01 X-100 Y650 Z450 W180 U0 V0 F50");
     expect(Object.keys(words.vi)).toEqual(Object.keys(words.en));
   });
 
-  it("requires a connected simulated pair, known source signals and valid identifiers", () => {
+  it("always requires a connected simulated Elbot and only skips source checks when opted out", () => {
     for (const change of [{ simulated:false }, { connected:false }, { model:"delta-x-3" }, { id:"robot0\nG28" }]) {
+      expect(preview(seam,{...arm,...change},"off",false)).toBeNull();
       expect(preview(seam,{...arm,...change},power,false)).toBeNull();
     }
+    expect(preview(seam,arm,undefined,false)).toBeNull();
+    for (const fault of [{Ready:0},{Fault:1},{TestFault:1},{ArcOn:1}]) {
+      const state = {signals:{values:{Ready:1,Fault:0,TestFault:0,ArcOn:0,...fault}}};
+      expect(preview(seam,arm,{...power,state},false)).toBeNull();
+    }
     for (const change of [{ simulated:false }, { model:"modbus-io" }, { connection:"lost" }, { state:{} },
-        { id:"io0\nG28" }, { state:{signals:{values:{ Ready:1, Fault:0, ArcOn:1, TestFault:0 }}} }]) {
+        { id:"io0\nG28" }]) {
       expect(preview(seam,arm,{...power,...change},false)).toBeNull();
     }
     expect(sourceState({...power,state:{signals:{values:{ TestFault:1 }}}})).toBe("fault");
@@ -79,6 +88,8 @@ describe("Weld job geometry",()=>{
     const result=check([curve,stitch],arm);
     expect(result.runs).toHaveLength(4);
     expect(compile(result,arm,power,false)).toBe(complex);
+    const motion = (script:string) => script.slice(script.indexOf("useFrame()"));
+    expect(motion(compile(result,arm,"off",false)!)).toBe(motion(complex));
     expect(complex).not.toMatch(/\bOUT\b|\bM0[35]\b/);
     expect(result.runs[0].before!.point[2]).toBeGreaterThan(450);
     expect(result.runs[1].poses[1].point).toEqual([55,585,450]);
