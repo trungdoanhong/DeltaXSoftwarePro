@@ -98,3 +98,23 @@ it("bounds process metadata and distinguishes gas, contact, crater and idle",()=
   expect(()=>readScene({weld:{...pass,process:[]}})).toThrow();
   expect(()=>readScene({weld:{...pass,process:[{...process[0],current:-1}]}})).toThrow();
 });
+
+it("keeps inline and Workspace replay aligned across a gap and a backward seek", () => {
+  const runs: NonNullable<WeldPass["runs"]> = [
+    [pass.start, [-60,660,450], [-20,650,450]], [[40,650,450],pass.end],
+  ];
+  const job = {...pass, runs};
+  const trace = [tip(-100,10),{...tip(-60,50),y:660},tip(-20,90),tip(40,150),tip(100,210)];
+  const workspace = buildWeld(job,trace);
+  const editor = buildRuns(job,trace,runs,false);
+  for (const index of [4,1,3,2,1]) {
+    const p = trace[index];
+    for (const view of [workspace,editor]) view.update(p.tMs,p,null);
+    expect(editor.torch.position.toArray()).toEqual(workspace.torch.position.toArray());
+    expect(editor.arc.visible).toBe(workspace.arc.visible);
+    expect(editor.bead.visible).toBe(workspace.bead.visible);
+    expect(editor.guide.visible).toBe(workspace.guide.visible);
+  }
+  disposeCell(workspace.group);
+  disposeCell(editor.group);
+});

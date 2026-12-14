@@ -41,7 +41,8 @@ async fn elbot_preview_with_and_without_a_virtual_source() {
     let robot = report
         .devices
         .iter()
-        .find_map(|d| d.robot.as_ref())
+        .find(|d| d.id == arm.config.id)
+        .and_then(|d| d.robot.as_ref())
         .unwrap();
     assert_eq!(robot.outputs_on.unwrap_or_default(), 0);
     // At home the flange faces +Y, so the temporary tip is 150 mm beyond it.
@@ -73,6 +74,32 @@ async fn elbot_preview_with_and_without_a_virtual_source() {
             .position,
         arm.state.robot.unwrap().position
     );
+
+    // A project may contain another Elbot first. Select the trace by ID.
+    let other = engine
+        .start_demo(Some("elbot".into()), manual.clone())
+        .await
+        .unwrap();
+    assert_ne!(arm.config.id, other.config.id);
+    let second = program.replace("#robot0.", &format!("#{}.", other.config.id));
+    let replay = engine
+        .dry_run(DryRunRequest {
+            source: Some(second),
+            device: Some(other.config.id.clone()),
+            homed: Some(true),
+            path: true,
+            path_points: Some(3000),
+            preview_tool_length: Some(150.0),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(replay.verdict, DryRunVerdict::Completed, "{replay:?}");
+    for device in &replay.devices {
+        let trace = device.robot.as_ref().unwrap();
+        assert_eq!(trace.outputs_on.unwrap_or_default(), 0);
+        assert_eq!(trace.path.len() > 1, device.id == other.config.id);
+    }
 
     let source = engine
         .start_demo(Some("welder-sim".into()), manual.clone())
@@ -130,7 +157,8 @@ async fn elbot_preview_with_and_without_a_virtual_source() {
     let robot = report
         .devices
         .iter()
-        .find_map(|d| d.robot.as_ref())
+        .find(|d| d.id == arm.config.id)
+        .and_then(|d| d.robot.as_ref())
         .unwrap();
     assert_eq!(robot.outputs_on.unwrap_or_default(), 0);
     assert!(robot

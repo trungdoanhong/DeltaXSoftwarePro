@@ -164,3 +164,26 @@ it("applies offline touch and scan offsets before fixture indexing and checks th
   expect(result.runs[1].poses[1].point).toEqual([-5,650,452]);
   expect(problem({...seam,offsets:[[0,0,0,50]],options:{copies:2,dy:0,indexAngle:180,pivotY:1000}},arm)).toBe("outside");
 });
+
+describe("Weld 0.4.3 compatibility", () => {
+  it("keeps source mode explicit and addresses only the selected IDs", () => {
+    const other = {...arm, id:"robot7"};
+    const alone = preview(seam,other,"off",false)!;
+    expect(alone).toBe(script.replaceAll("#robot0.", "#robot7."));
+    expect(preview(seam,other,{...power,id:"io3"},false)).toContain("#io3.Ready == 1");
+    for (const connection of ["lost","disconnected"]) {
+      expect(preview(seam,other,{...power,connection},false)).toBeNull();
+    }
+    expect(preview(seam,other,undefined,false)).toBeNull();
+    expect(preview(seam,other,"off",false)).toBe(alone);
+  });
+
+  it("accepts saved jobs predating workpiece dimensions without mutating them", () => {
+    const old = {selected:1,seams:[curve,stitch],recipe:{speed:30}};
+    const before = JSON.stringify(old);
+    expect(validJob(old)).toBe(true);
+    expect(compile(check(old.seams, arm), arm, power, false)).toBe(complex);
+    expect(JSON.stringify(old)).toBe(before);
+    expect(validJob({...old, selected:2})).toBe(false);
+  });
+});
