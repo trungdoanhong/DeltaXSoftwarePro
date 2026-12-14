@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-contract"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "async-trait",
  "serde",
@@ -998,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-core"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1026,7 +1026,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-device"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "async-trait",
  "deltax-contract",
@@ -1038,7 +1038,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-gscript"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "async-trait",
  "deltax-contract",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-link"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "async-trait",
  "deltax-contract",
@@ -1066,7 +1066,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-mcp"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "axum",
  "deltax-contract",
@@ -1090,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-pro"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "base64 0.22.1",
  "deltax-core",
@@ -1119,7 +1119,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-project"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "deltax-contract",
  "dirs 6.0.0",
@@ -1134,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-protocol"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "deltax-contract",
  "deltax-sim",
@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-remote"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "axum",
  "deltax-core",
@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-sim"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "async-trait",
  "deltax-contract",
@@ -1184,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "deltax-vision"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "base64 0.22.1",
  "deltax-contract",

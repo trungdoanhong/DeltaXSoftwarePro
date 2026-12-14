@@ -7,6 +7,13 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.6] - 2026-12-14
+
+This beta adds Elbot simulation, 3D playback and practice cells. Weld, Paint
+and Print are separate plugins. Weld previews run on a simulated Elbot only.
+The new Elbot and phone workflows have been tested in simulation. Trials on
+a physical robot are still pending.
+
 ### Added
 
 - **Delta X Weld 0.4.4** lets you pick an edge on a plate, joint, box or pipe
