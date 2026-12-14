@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a)–(b) for simulation, **90 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stages 39(c) and 38(a)–(b) for simulation, **91 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37, 38 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -49,7 +49,8 @@ the UI build, version check and Weld, Paint, Print and starter packages passed.
 Cargo still reports third-party macOS warnings and a manifest warning about
 `tracing` in `deltax-gscript`. Vite reports chunk size and mock import warnings.
 The local packages in `bundles/` are Weld 0.4.4, Paint 0.1.1 and Print 0.1.1.
-No store change, native Dev rebuild, installation on the owner's profile or hardware trial.
+The Dev build and all three plugins were installed locally on 2026-12-14.
+No store publication or hardware trial.
 
 ## The stage in progress: 39, paint taught by hand with a phone
 
@@ -98,13 +99,13 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
   mock. Checked the editor and Workspace at 6.07 s, STOP and Esc, optional
   source loss and TestFault. With WebGL disabled in the plugin frame, a
   delayed result after Esc or a change to the project's devices did not open
-  Workspace. A fresh request opened the correct robot there. The owner's
-  Dev build still has 0.4.0. The mesh licence question above still applies.
+  Workspace. A fresh request opened the correct robot there. The mesh licence
+  question above still applies.
 
 - 2026-12-14, 0.4.3. Open Weld with a simulated Elbot and run the example.
   **Simulation → Test welding source** opts into Weld Simulator checks for this
   session. No host or permission changes. Packaged locally as
-  `bundles/delta-x-weld-0.4.3.dxplugin`. The owner's Dev installation is unchanged.
+  `bundles/delta-x-weld-0.4.3.dxplugin`. Skipped native installation of 0.4.3.
   The offline Rust integration test covered both modes. An isolated core with
   automatic probing off ran the packaged plugin's 200 mm example on Elbot alone
   (8.15 s, 489 samples, no outputs). Replayed the matching report in the browser
@@ -114,8 +115,7 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 - 2026-12-14, 0.4.2. See the [editor and checks](../plugins/README.md#delta-x-weld).
   Packaged as `bundles/delta-x-weld-0.4.2.dxplugin`. One left panel holds five
   tabs, with the same label placement and preview layout as Paint and Print.
-  Rebuild the host for touch sizing. The owner's Dev app
-  has 0.4.0 installed. Its isolated native demo replayed a 17.33 s woven arc.
+  The isolated native 0.4.0 demo replayed a 17.33 s woven arc.
   The Elbot model licence question above also applies to Weld.
 - Checked 0.4.2 in the browser mock with English and Vietnamese, light and dark,
   touch mode, keyboard tabs, a 365 px frame, linked translation and rotation,
@@ -159,9 +159,15 @@ network. Each roadmap stage ends with that session; write down what was not trie
 
 ## The owner's machine
 
-- The owner's app: `bundles/Delta X Software Pro Dev.app` (Weld 0.4.0 preview build, signed
-  ad hoc). Older copies sit beside it as `… (date, before …).app`; the owner deletes them.
-- `bundles/delta-x-paint-0.1.1.dxplugin` includes sheet frames and the shared controls.
+- `bundles/Delta X Software Pro Dev.app` was rebuilt offline from `ad5f9aa`
+  on 2026-12-14. Verified the ad hoc signature, version 1.0.0-beta.5 and embedded
+  frontend assets. The owner's GUI was left closed.
+- Weld 0.4.4, Paint 0.1.1 and Print 0.1.1 are installed from local files, enabled
+  with device control off. The permission sets are unchanged. Print was previously
+  from the store. Verified installed pages and package hashes and loaded copies
+  with the release core in an isolated profile with automatic probing off.
+- The previous app and the three previous plugin folders are in `bundles/`,
+  marked `2026-12-14 18h06, before maintenance`. Leave backups for the owner.
 - Build it again only after the owner has quit the app; never kill it.
 
 ## How things were checked, and the traps
