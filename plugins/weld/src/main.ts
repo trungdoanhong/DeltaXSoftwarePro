@@ -101,6 +101,14 @@ function updateStatus() {
   picker("arm", devices.arms, devices.arm?.id);
   el("sourcePicker").hidden = !devices.test || !devices.sources.length;
   picker("power", devices.sources, devices.test?.id);
+  // Workspace opens the report before the SDK promise resolves. Keep its target
+  // fixed during that handoff. Inline replay can discard a changed selection.
+  const handingOff = busy && (!stage || !app.context().inlineReplay);
+  if (handingOff) {
+    selectBox("arm").disabled = true;
+    selectBox("power").disabled = true;
+  }
+  (el("testSource") as HTMLInputElement).disabled = handingOff;
   const t = words[lang];
   const state = sourceState(devices.power);
   const src = program();
