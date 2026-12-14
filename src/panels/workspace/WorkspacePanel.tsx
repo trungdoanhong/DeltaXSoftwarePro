@@ -45,8 +45,7 @@ import { CellLayer, CellNote } from "../../features/cellmap/CellLayer";
 import { cellUi, useCellStore } from "../../features/cellmap/cellStore";
 import { useCellMap, type CellView } from "../../features/cellmap/useCellMap";
 import { useTracked } from "../../features/cellmap/useTracked";
-import { hitsUntil, playbackOf, sampleAt } from "../../features/dryview/model";
-import { useDryView } from "../../features/dryview/store";
+import { useWorkspaceReplay } from "../../features/dryview/useWorkspaceReplay";
 import { DryRunTimeline } from "../../features/dryview/Timeline";
 import type { Cell3D, OtherRobot } from "../../features/robot3d/Robot3DView";
 import { PathLayer, PathNote, usePathView, type PathView } from "../../features/paths/PathLayer";
@@ -155,21 +154,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const showCell = useCellStore((s) => s.show);
   const cellView = useCellMap(id, ws, showCell);
 
-  // ── a dry run played back on this robot (the 3D robot follows it instead of the real one) ──
-  const dryShown = useDryView((s) => s.shown);
-  const dryAt = useDryView((s) => s.at);
-  const playback = useMemo(() => (dryShown && show3d ? playbackOf(dryShown.report, id) : null), [dryShown, show3d, id]);
-  const sample = playback ? sampleAt(playback, dryAt) : null;
-  // The collisions so far change a few times in a run, not every frame: keep the same list
-  // until one more has happened, so the view does not redraw its markers at every step.
-  const hitsNow = playback ? hitsUntil(playback, dryAt) : [];
-  const hitsKey = hitsNow.map((h) => `${h.with}:${h.name ?? ""}:${h.at.tMs ?? 0}`).join("|");
-  const hitsRef = useRef({ key: "", hits: hitsNow });
-  if (hitsRef.current.key !== hitsKey) hitsRef.current = { key: hitsKey, hits: hitsNow };
-  const hitsKept = hitsRef.current.hits;
-  const played = useMemo(() => (playback ? { path: playback.points, hits: hitsKept } : null), [playback, hitsKept]);
-  const dryScene = dryShown?.scene?.weld && dryShown.device !== id ? null : dryShown?.scene ?? null;
-  const load = useMemo(() => (playback && dryScene ? { scene: dryScene, path: playback.points } : null), [playback, dryScene]);
+  const { dryAt, playback, sample, played, load } = useWorkspaceReplay(id, show3d);
 
   // ── the cell in 3D, and moving points and boxes there ──
   const [editing, setEditing] = useState(false);

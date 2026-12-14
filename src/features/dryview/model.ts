@@ -34,7 +34,10 @@ export { sampleAt } from "../../../shared/robot3d/sample";
 
 /** The collisions of this robot that have happened by tMs (by at.tMs; one without a time counts from the start). */
 export function hitsUntil(pb: Playback, tMs: number): DryRunCollision[] {
-  // The collisions are in time order: find how many have happened.
+  return pb.collisions.slice(0, hitCount(pb, tMs));
+}
+
+export function hitCount(pb: Playback, tMs: number): number {
   let lo = 0;
   let hi = pb.collisions.length;
   while (lo < hi) {
@@ -42,7 +45,7 @@ export function hitsUntil(pb: Playback, tMs: number): DryRunCollision[] {
     if (hitTime(pb.collisions[mid]) <= tMs) lo = mid + 1;
     else hi = mid;
   }
-  return pb.collisions.slice(0, lo);
+  return lo;
 }
 
 /** How fast a planned path is played back, mm/s: it has no times of its own. */

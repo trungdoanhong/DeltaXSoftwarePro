@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { DryRunCollision, DryRunPoint, DryRunReport } from "../../api/types";
 import { hitsUntil, playbackOf, sampleAt } from "./model";
+import type { DryShown } from "./store";
+import { workspaceReplay } from "./useWorkspaceReplay";
 
 function report(path: DryRunPoint[] | undefined, collisions: DryRunCollision[] = [], simulatedMs = 0): DryRunReport {
   const p = { x: 0, y: 0, z: -300 };
@@ -67,6 +69,32 @@ describe("playbackOf", () => {
     const pb = playbackOf(report([{ x: 0, y: 0, z: 0 }, { tMs: 100, x: 1, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }]), "robot0")!;
     expect(pb.points.map((p) => p.tMs)).toEqual([0, 100, 100]);
     expect(pb.durationMs).toBe(100);
+  });
+});
+
+describe("workspaceReplay", () => {
+  it("keeps the weld on its own arm and clears it on close", () => {
+    const run = report(path);
+    run.devices.push({ ...run.devices[1], id: "robot1" });
+    const shown: DryShown = {
+      report: run, program: "p", programName: "Weld", device: "robot1",
+      scene: { boxes: [], parts: [], carried: null, weld: { start: [0, 0, -300], end: [100, 0, -300], torchLength: 150 } },
+    };
+    expect(workspaceReplay(shown, "robot0")).toMatchObject({ playback: { device: "robot0" }, load: null });
+    expect(workspaceReplay(shown, "robot1").load?.scene).toBe(shown.scene);
+    expect(workspaceReplay(null, "robot1")).toEqual({ playback: null, load: null });
+  });
+
+  it("uses the new hit geometry even when the names and times match", () => {
+    const marker = hit(200, "A");
+    const shown = { program: "p", programName: "Test", device: "robot0", report: report(path, [marker]) };
+    const first = workspaceReplay(shown, "robot0").playback!;
+    const next = structuredClone(shown);
+    next.report.collisions![0].at.x = 12;
+    const second = workspaceReplay(next, "robot0").playback!;
+    expect(hitsUntil(first, 200)[0].at.x).toBe(0);
+    expect(hitsUntil(second, 200)[0].at.x).toBe(12);
+    expect(hitsUntil(second, 199)).toEqual([]);
   });
 });
 
