@@ -1,3 +1,4 @@
+import { Design } from "./design";
 import { requestPreview, previewRecords } from "./preview";
 import { WeldDevices, watchDevices } from "./devices";
 import { connect, numberField, usePluginStyles } from "../../sdk";
@@ -13,7 +14,7 @@ import { Viewport } from "./viewport";
 import { icon } from "./icons";
 import { inspect, type Finding } from "./inspect";
 import type { Tool } from "./handles";
-import { dimensions, extra, fitPart, marked, place, shapes, wall, type Part, type Dimension, type Mode, type Shape } from "./part";
+import { dimensions, fitPart, marked, place, shapes, wall, type Part, type Dimension, type Mode, type Shape } from "./part";
 
 let stage:Viewport|undefined;
 let linked=true;
@@ -34,15 +35,14 @@ const decimal = {en:new Intl.NumberFormat("en",{useGrouping:false,maximumFractio
 const fmt = (n:number) => decimal[lang].format(n);
 const seconds = (ms:number) => (ms/1000).toFixed(2).replace(".",lang==="vi"?",":".");
 let lang = app.context().language;
-let job = sample();
-const undo: Job[] = [];
+let design: Design;
 const devices = new WeldDevices(app, devicesUpdated);
 const refresh = () => devices.refresh();
 let busy = false;
 let view = { ...iso };
 let revision = 0;
-let save = Promise.resolve();
-const active = () => job.seams[job.selected];
+
+const active = () => design.active;
 const title = (i: number) => words[lang].seam + " " + String(i+1).padStart(2,"0");
 let scope: "single"|"resume"|"all" = "single";
 let axes = "";
@@ -50,17 +50,17 @@ let target = 0;
 let cad:Seam[] = [];
 let anchor:{robot:Point; sample:NonNullable<ReturnType<typeof phoneSample>>}|null = null;
 const selectBox = (id:string) => el(id) as HTMLSelectElement;
-const range = () => scope==="single" ? [active()] : job.seams.slice(scope==="all"?0:job.selected);
-const plan = () => check(range(),devices.arm,scope==="all"?0:job.selected);
+const range = () => scope==="single" ? [active()] : design.job.seams.slice(scope==="all"?0:design.job.selected);
+const plan = () => check(range(),devices.arm,scope==="all"?0:design.job.selected);
 const program = () => devices.arm ? compile(plan(), devices.arm, devices.power, lang === "vi") : null;
 const invalid = () => !!document.querySelector("input:invalid");
 const reviewed = () => scope!=="resume" || (el("review") as HTMLInputElement).checked;
 function history() {
   const t=words[lang];
-  el("historyList").textContent = (job.records??[]).map(r =>
+  el("historyList").textContent = (design.job.records??[]).map(r =>
     new Date(r.date).toLocaleString(lang)+" · "+title(r.seam)+" · "+(r.ok?t.done:t.failed)+" · "+r.runs+" "+t.runs+" · "+fmt(r.mm)+" mm · "+t.cycle+" "+fmt(r.seconds)+" s"
   ).join("\n");
-  el("history").hidden = !job.records?.length;
+  el("history").hidden = !design.job.records?.length;
 }
 function choices() {
   selectBox("taught").replaceChildren(...devices.points.map((p,i)=>new Option(p.name,String(i))));
@@ -74,8 +74,7 @@ function notice(id: string, message: string, bad = false) {
 }
 
 function saveJob() {
-  const data = structuredClone(job);
-  save = save.then(() => app.save(data)).then(() => notice("save",""))
+  void design.save().then(() => notice("save",""))
     .catch(() => notice("save",words[lang].saveError,true));
 }
 
@@ -159,10 +158,10 @@ function draw() {
   el("pose").hidden=!stage || !app.context().inlineReplay;
   const tool=stage?.tool??"select";
   const checking=tool==="inspect";
-  findings=checking?job.seams.map(s=>inspect(s,job.part!,devices.arm)):[];
+  findings=checking?design.job.seams.map(s=>inspect(s,design.job.part!,devices.arm)):[];
   if (checking && reportHit) findings[reportHit.seam]=reportHit.hit;
-  if (stage) stage.draw(job,job.part!,draft,target,findings);
-  else el("view").innerHTML = scene(job,view);
+  if (stage) stage.draw(design.job,design.job.part!,draft,target,findings);
+  else el("view").innerHTML = scene(design.job,view);
   const t=words[lang];
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-tool]")) b.setAttribute("aria-pressed",String(b.dataset.tool===tool));
   el("toolExit").hidden=tool==="select";
@@ -175,21 +174,21 @@ function draw() {
     <strong>${title(i)} · ${f?.level==="bad"?t.conflict:f?t.caution:t.clear}</strong>
     ${f?`<span>${t[f.reason]}</span><small>${f.point.join(", ")} mm</small>`:""}</button>`).join(""):"";
   el("length").innerHTML = `${t.design} <span class="dx-value">${fmt(length(active()))} mm</span>`;
-  el("wallNote").textContent=["tee","angle","pipe"].includes(job.part!.shape) && wall(job.part!)<job.part!.thickness?t.bodyWarning:"";
-  el("total").textContent = t.total+" · "+fmt(job.seams.reduce((sum,s) => sum+length(s),0))+" mm";
-  el("list").innerHTML = job.seams.map((s,i) =>
-    `<button data-pick="${i}" class="${checking?findings[i]?.level??"good":""}" aria-pressed="${i===job.selected}">${title(i)}${s.draft?" · "+t.draft:""}<span class="dx-value">${fmt(length(s))} mm</span></button>`).join("");
+  el("wallNote").textContent=["tee","angle","pipe"].includes(design.job.part!.shape) && wall(design.job.part!)<design.job.part!.thickness?t.bodyWarning:"";
+  el("total").textContent = t.total+" · "+fmt(design.job.seams.reduce((sum,s) => sum+length(s),0))+" mm";
+  el("list").innerHTML = design.job.seams.map((s,i) =>
+    `<button data-pick="${i}" class="${checking?findings[i]?.level??"good":""}" aria-pressed="${i===design.job.selected}">${title(i)}${s.draft?" · "+t.draft:""}<span class="dx-value">${fmt(length(s))} mm</span></button>`).join("");
   const chosen = selectBox("chosen");
-  const labels = job.seams.map((s,i)=>title(i)+" · "+fmt(length(s))+" mm");
+  const labels = design.job.seams.map((s,i)=>title(i)+" · "+fmt(length(s))+" mm");
   if (chosen.length!==labels.length || labels.some((text,i)=>chosen.options[i].text!==text)) {
     chosen.replaceChildren(...labels.map((text,i)=>new Option(text,String(i))));
   }
-  chosen.value=String(job.selected);
+  chosen.value=String(design.job.selected);
   scrollToSelection();
   el("hint").textContent = tool!=="select"?t.orbit:draft ? [t.markHint,draft.length+" / "+(mode==="line"?2:mode==="arc"?3:22)].join(" · ") : stage?t.move:t.fallback;
   el("settings").inert=!!draft;
   el("check").hidden=!stage;
-  (el("undo") as HTMLButtonElement).disabled=!!draft || !undo.length;
+  (el("undo") as HTMLButtonElement).disabled=!!draft || !design.canUndo;
   el("toolInfo").hidden=false;
   el("follow").hidden=true;
   el("tools").hidden=!!draft || !stage;
@@ -197,7 +196,7 @@ function draw() {
   (el("stepBack") as HTMLButtonElement).disabled=!draft?.length;
   el("finish").hidden=mode!=="curve";
   (el("finish") as HTMLButtonElement).disabled=!draft || draft.length<3;
-  for (const id of ["edge","mark"]) (el(id) as HTMLButtonElement).disabled=job.seams.length>=limit;
+  for (const id of ["edge","mark"]) (el(id) as HTMLButtonElement).disabled=design.job.seams.length>=limit;
 }
 
 function render() {
@@ -208,8 +207,8 @@ function render() {
   inputOrigin=undefined;
   target = Math.min(target,nodes(active()).length-1);
   const error = document.getElementById("save")?.textContent ?? "";
-  const full=job.seams.length>=limit?"disabled":"";
-  const part=job.part!;
+  const full=design.job.seams.length>=limit?"disabled":"";
+  const part=design.job.part!;
   const options=(items:readonly (keyof typeof t)[])=>items.map(k=>`<option value="${k}">${t[k]}</option>`).join("");
   const btn=(id:string,label:string,name:Parameters<typeof icon>[0],tool?:Tool,show=false)=>
     `<button id="${id}" title="${label}" aria-label="${label}" ${tool?`data-tool="${tool}"`:""}>${icon(name)}${show?`<span>${label}</span>`:""}</button>`;
@@ -219,7 +218,7 @@ function render() {
     if (k==="thickness") return part.shape!=="box";
     return true;
   });
-  const fields=editor(job,t,target);
+  const fields=editor(design.job,t,target);
   const workpiece = `
     <section id="workpiece">
       <label>${t.shape}<select id="shape">${options(shapes)}</select></label>
@@ -235,19 +234,19 @@ function render() {
     </section>`;
   const seams = `
       <section>
-        <div class="bar"><h2>${t.job} · ${job.seams.length}</h2><small id="total"></small></div>
+        <div class="bar"><h2>${t.job} · ${design.job.seams.length}</h2><small id="total"></small></div>
         <div id="list"></div>
         <div class="actions seamActions">
           <button id="add" ${full}>${icon("mark")}${t.add}</button>
           <button id="example" ${full}>${t.example}</button>
           <div class="reorder">
-            <button id="back" title="${t.back}" aria-label="${t.back}" ${!job.selected?"disabled":""}>${icon("up")}</button>
-            <button id="forward" title="${t.forward}" aria-label="${t.forward}" ${job.selected===job.seams.length-1?"disabled":""}>${icon("down")}</button>
+            <button id="back" title="${t.back}" aria-label="${t.back}" ${!design.job.selected?"disabled":""}>${icon("up")}</button>
+            <button id="forward" title="${t.forward}" aria-label="${t.forward}" ${design.job.selected===design.job.seams.length-1?"disabled":""}>${icon("down")}</button>
           </div>
         </div>
       </section>
       <section id="edit">
-        <div class="bar"><h2>${title(job.selected)}</h2><small>${t.xyz}</small></div>
+        <div class="bar"><h2>${title(design.job.selected)}</h2><small>${t.xyz}</small></div>
         ${fields.seam}
       </section>`;
   const simulation = `
@@ -288,7 +287,7 @@ function render() {
           <label class="tick" id="reviewLabel" hidden><input type="checkbox" id="review">${t.review}</label>
           <div class="alerts"><p id="save" role="alert"></p><p id="warning" role="alert"></p><p id="result" role="status"></p></div>
           <div class="actions">
-            <button id="undo" title="${t.undo}" aria-label="${t.undo}" ${undo.length?"":"disabled"}>${icon("undo")}</button>
+            <button id="undo" title="${t.undo}" aria-label="${t.undo}" ${design.canUndo?"":"disabled"}>${icon("undo")}</button>
             ${btn("check",t.checks,"check","inspect",true)}
             <button class="primary" id="run"></button>
           </div>
@@ -377,7 +376,7 @@ function stop() {
 }
 
 function scrollToSelection() {
-  const list=el("list"),current=list.children[job.selected] as HTMLElement|undefined;
+  const list=el("list"),current=list.children[design.job.selected] as HTMLElement|undefined;
   if (!current || !list.clientHeight) return;
   if (current.offsetTop<list.scrollTop) list.scrollTop=current.offsetTop;
   else if (current.offsetTop+current.offsetHeight>list.scrollTop+list.clientHeight) {
@@ -439,7 +438,7 @@ function useTool(tool:Tool) {
 }
 
 function review(index:number) {
-  if (index!==job.selected) select(index);
+  if (index!==design.job.selected) select(index);
   const issue=findings[index];
   showStep("cell");
   if (issue) stage?.focus(issue.point);
@@ -449,14 +448,14 @@ function review(index:number) {
 }
 
 function transform(p:Part,commit:boolean) {
-  const out=place(job,p,linked);
+  const out=place(design.job,p,linked);
   if (!validJob(out)) {
     if (commit) draw();
     return notice("result",words[lang].badField,true);
   }
   if (commit) {
-    remember();
-    job=out;
+    design.remember();
+    design.job=out;
     return changed();
   }
   for (const field of document.querySelectorAll<HTMLInputElement>("[data-part]")) {
@@ -467,11 +466,11 @@ function transform(p:Part,commit:boolean) {
 
 function tilt(key:"travel"|"work",value:number,commit:boolean) {
   if (commit) {
-    remember();
+    design.remember();
     (active().options??={})[key]=value;
     return changed();
   }
-  const out=structuredClone(job);
+  const out=structuredClone(design.job);
   const s=out.seams[out.selected];
   (s.options??={})[key]=value;
   showAngles(s);
@@ -511,7 +510,7 @@ function createStage() {
     mark, pick(i) { select(i); showStep("seamTab"); }, review, transform, tilt,
     edge(seam) {
       if (!stage) return;
-      if (job.seams.length>=limit || !validJob({seams:[seam],selected:0})) return notice("result",words[lang].badField,true);
+      if (design.job.seams.length>=limit || !validJob({seams:[seam],selected:0})) return notice("result",words[lang].badField,true);
       stage.tool="select";
       target=0;
       add(seam);
@@ -522,7 +521,7 @@ function createStage() {
       target=k;
       selectBox("target").value=String(k);
       if (!distance(node,p)) return draw();
-      remember();
+      design.remember();
       node.splice(0,3,...p);
       changed();
     },
@@ -568,14 +567,9 @@ function changed() {
   render();
 }
 
-function remember() {
-  undo.push(structuredClone(job));
-  if (undo.length>50) undo.shift();
-}
-
 function select(i: number) {
-  if (i === job.selected) return;
-  job.selected = i;
+  if (i === design.job.selected) return;
+  design.job.selected = i;
   target=0;
   revision++;
   saveJob();
@@ -587,7 +581,7 @@ function bindView() {
   svg.onpointerdown = e => {
     const pick = (e.target as Element).closest("[data-pick]")?.getAttribute("data-pick");
     const key = (e.target as Element).getAttribute("data-node");
-    const start = view, camera=projection(job,view);
+    const start = view, camera=projection(design.job,view);
     const node = key!==null ? nodes(active())[Number(key)] : null;
     const origin = node?.slice() as Point;
     const scale = (svg as unknown as SVGSVGElement).getScreenCTM()?.a || 1;
@@ -600,15 +594,15 @@ function bindView() {
       if (node) {
         const p=camera.shift(origin,dx/scale,dy/scale);
         if (!point(p) || revision!==version) return;
-        if (!moved) remember();
+        if (!moved) design.remember();
         moved=true;
         node.splice(0,3,...p);
-        svg.innerHTML=scene(job,view,camera);
+        svg.innerHTML=scene(design.job,view,camera);
         return;
       }
       moved = true;
       view = { yaw: start.yaw+dx/100, pitch: Math.max(-1.57,Math.min(1.57,start.pitch+dy/100)) };
-      svg.innerHTML = scene(job,view);
+      svg.innerHTML = scene(design.job,view);
     };
     svg.onlostpointercapture = () => {
       svg.onpointermove = null;
@@ -624,10 +618,10 @@ async function show(run: boolean,paused=false) {
   if (stage?.replaying) draw();
   if (run) {
     reportHit=null;
-    const offset=scope==="all"?0:job.selected;
-    const bad=range().findIndex(s=>inspect(s,job.part!,devices.arm)?.level==="bad");
+    const offset=scope==="all"?0:design.job.selected;
+    const bad=range().findIndex(s=>inspect(s,design.job.part!,devices.arm)?.level==="bad");
     if (bad>=0) {
-      if (!stage) return notice("result",words[lang][inspect(job.seams[offset+bad],job.part!,devices.arm)!.reason],true);
+      if (!stage) return notice("result",words[lang][inspect(design.job.seams[offset+bad],design.job.part!,devices.arm)!.reason],true);
       useTool("inspect");
       review(offset+bad);
       return;
@@ -642,7 +636,7 @@ async function show(run: boolean,paused=false) {
     if (!run) {
       const paths = plan().runs;
       if (paths.length!==1) return;
-      await app.showPath({device:devices.arm.id,name:title(job.selected),points:paths[0].poses.map(({point:[x,y,z]})=>({x,y,z}))});
+      await app.showPath({device:devices.arm.id,name:title(design.job.selected),points:paths[0].poses.map(({point:[x,y,z]})=>({x,y,z}))});
       if (revision===version) notice("result",words[lang].shown);
       return;
     }
@@ -650,7 +644,7 @@ async function show(run: boolean,paused=false) {
     const inline = !!stage && app.context().inlineReplay === true;
     const reply = await requestPreview(app, refresh, () => ({
       revision, device:devices.arm?.id, sourceId:devices.test?.id, source:program(), reviewed:reviewed(),
-    }), runs, scope==="single" ? title(job.selected) : words[lang][scope], inline);
+    }), runs, scope==="single" ? title(design.job.selected) : words[lang][scope], inline);
     if (!reply || revision !== version) return;
     const {report,device,weld,trace} = reply;
     const t = words[lang];
@@ -658,7 +652,7 @@ async function show(run: boolean,paused=false) {
     if (inline && report.verdict==="completed" && !hit) reportHit=stage?.evaluate(trace,runs)??null;
     const ok = !hit && !reportHit && report.verdict==="completed";
     const records = previewRecords(runs,ok,report.simulatedMs);
-    job.records=[...records,...job.records??[]].slice(0,100);
+    design.job.records=[...records,...design.job.records??[]].slice(0,100);
     history();
     saveJob();
     playbackRuns=runs;
@@ -713,17 +707,17 @@ function bind() {
     reportHit=null;
     if (input.dataset.part) input.setCustomValidity("");
     if (input.validity.valid) {
-      if (input.dataset.edited !== "1") remember();
+      if (input.dataset.edited !== "1") design.remember();
       input.dataset.edited = "1";
       if (input.dataset.part) {
-        inputOrigin??=structuredClone(job);
-        const next={...job.part!,[input.dataset.part]:input.valueAsNumber};
+        inputOrigin??=structuredClone(design.job);
+        const next={...design.job.part!,[input.dataset.part]:input.valueAsNumber};
         const out=place(inputOrigin,next,linked);
         if (!validJob(out)) {
           input.setCustomValidity(words[lang].badField);
           return updateStatus();
         }
-        job=out;
+        design.job=out;
         const pts=nodes(active());
         const opts=settings(active());
         for (const k of ["dx","dy","pivotX","pivotY"] as const) {
@@ -764,13 +758,13 @@ function bind() {
     if (field.id==="speed" && stage) { stage.speed=Number(field.value); return; }
     if (field.id==="mode") { mode=field.value as Mode; return; }
     if (field.id==="shape") {
-      remember();
-      job.part!.shape=field.value as Shape;
+      design.remember();
+      design.job.part!.shape=field.value as Shape;
       changed();
       return stage?.fit("iso");
     }
     if (field.dataset.choice) {
-      remember();
+      design.remember();
       active().options={...active().options,[field.dataset.choice]:field.value};
       return changed();
     }
@@ -812,7 +806,7 @@ function bind() {
     if (b.dataset.kind) {
       const kind=b.dataset.kind as Seam["kind"];
       if (kind===(s.kind??"line")) return;
-      remember();
+      design.remember();
       s.kind=kind;
       const mid=s.start.map((v,i)=>round((v+s.end[i])/2)) as Point;
       const [x,y,z]=s.end.map((v,i)=>v-s.start[i]);
@@ -842,14 +836,14 @@ function bind() {
           stage.fit("cell");
         }
         return;
-      case "fitPart": remember(); job.part=fitPart(job,job.part!.shape); changed(); return stage?.fit("iso");
+      case "fitPart": design.remember(); design.job.part=fitPart(design.job,design.job.part!.shape); changed(); return stage?.fit("iso");
       case "mark": useTool("select"); revision++; draft=[]; notice("result",""); draw(); return updateStatus();
       case "stepBack": draft?.pop(); notice("result",""); return draw();
       case "finish": return finish();
       case "cancel": case "editAgain": return stop();
       case "pause": return stage?.toggle();
       case "rewind": return stage?.rewind();
-      case "clearOffsets": remember(); delete s.offsets; return changed();
+      case "clearOffsets": design.remember(); delete s.offsets; return changed();
       case "loadOffsets": {
         const version=revision;
         return void app.files.open(["csv"]).then(file=>{
@@ -857,13 +851,13 @@ function bind() {
           if (version!==revision) return notice("offsetError",words[lang].stale,true);
           const rows="text" in file && readOffsets(file.text);
           if (!rows) return notice("offsetError",words[lang].badOffsets,true);
-          remember();
+          design.remember();
           s.offsets=rows;
           changed();
         }).catch(e=>notice("offsetError",String(e),true));
       }
       case "export": {
-        const rows=(job.records??[]).map(r=>[new Date(r.date).toISOString(),r.seam+1,r.runs,csvNumber(r.mm),r.ok,csvNumber(r.seconds)].join(","));
+        const rows=(design.job.records??[]).map(r=>[new Date(r.date).toISOString(),r.seam+1,r.runs,csvNumber(r.mm),r.ok,csvNumber(r.seconds)].join(","));
         const text=["simulation_utc,seam,planned_runs,planned_mm,job_ok,job_seconds",...rows].join("\r\n");
         return void app.files.save("weld-sim.csv",{text}).catch(e=>notice("result",String(e),true));
       }
@@ -871,54 +865,37 @@ function bind() {
         return void teach(b.id);
       case "insert": {
         const a=s.via![s.via!.length-1];
-        remember();
+        design.remember();
         s.via!.push(a.map((v,i)=>round((v+s.end[i])/2)) as Point);
         return changed();
       }
-      case "trim": remember(); s.via!.pop(); return changed();
+      case "trim": design.remember(); s.via!.pop(); return changed();
       case "saveRecipe": {
         const {speed,current,pre,crater,post,weave,width,pitch,beadWidth,beadHeight}=settings(s);
-        job.recipe=JSON.parse(JSON.stringify({speed,current,pre,crater,post,weave,width,pitch,beadWidth,beadHeight}));
+        design.job.recipe=JSON.parse(JSON.stringify({speed,current,pre,crater,post,weave,width,pitch,beadWidth,beadHeight}));
         changed();
         return notice("recipe",words[lang].recipeSaved);
       }
       case "loadRecipe": {
-        remember();
-        s.options={...s.options,...job.recipe};
+        design.remember();
+        s.options={...s.options,...design.job.recipe};
         return changed();
       }
-      case "back": case "forward": {
-        remember();
-        job.seams.splice(job.selected,1);
-        job.selected+=b.id==="back"?-1:1;
-        job.seams.splice(job.selected,0,s);
+      case "back": case "forward":
+        design.reorder(b.id==="back" ? -1 : 1);
         return changed();
-      }
       case "example":
         if (stage) stage.tool="select";
         return add({...sample().seams[0],kind:"arc",via:[[0,690,450]],options:{work:5,travel:4,approach:20,withdraw:25,speed:40,current:80,pre:200,post:300,crater:100,weave:"zigzag",pitch:30,width:4}});
       case "add": {
         if (stage) stage.tool="select";
-        remember();
         const y = s.end[1] > 9900 ? -60 : 60;
-        job.seams.push({ start: [...s.end], end: [s.end[0],Number((s.end[1]+y).toFixed(3)),s.end[2]] });
-        job.selected = job.seams.length-1;
+        design.add({ start: [...s.end], end: [s.end[0],Number((s.end[1]+y).toFixed(3)),s.end[2]] });
         return changed();
       }
-      case "remove":
-        remember();
-        job.seams.splice(job.selected,1);
-        job.selected = Math.min(job.selected,job.seams.length-1);
-        return changed();
-      case "reverse":
-        remember();
-        if (s.options?.work) s.options.work=-s.options.work;
-        if (s.options?.travel) s.options.travel=-s.options.travel;
-        s.via?.reverse();
-        if (s.offsets && s.offsets.length>1) s.offsets=s.offsets.reverse().map(([pct,x,y,z])=>[100-pct,x,y,z]);
-        [s.start,s.end] = [s.end,s.start];
-        return changed();
-      case "undo": job = {...undo.pop()!,records:job.records}; return changed();
+      case "remove": design.remove(); return changed();
+      case "reverse": design.reverse(); return changed();
+      case "undo": design.undo(); return changed();
       case "iso": view = {...iso}; return draw();
       case "top": view = { yaw:0, pitch:Math.PI/2 }; return draw();
       case "front": view = { yaw:0, pitch:0 }; return draw();
@@ -931,18 +908,13 @@ function bind() {
 
 async function start() {
   try {
-    const data = await app.load<Job>();
-    if (data !== null) {
-      if (!validJob(data)) throw new Error();
-      job = data;
-    }
+    design = new Design(await app.load<Job>(),app);
   } catch {
     document.body.textContent = words[lang].loadError;
     return;
   }
   // The context can arrive while the saved design is loading.
   lang = app.context().language;
-  job.part=job.part?Object.assign({},extra,job.part):fitPart(job);
   try { stage=createStage(); } catch (error) { console.warn("Weld 3D unavailable",error); }
   render();
   bind();
@@ -962,10 +934,7 @@ async function start() {
 void start();
 
 function add(s:Seam) {
-  if (job.seams.length>=limit || !validJob({seams:[s],selected:0})) return notice("message",words[lang].badField,true);
-  remember();
-  job.seams.push(s);
-  job.selected=job.seams.length-1;
+  if (!design.add(s)) return notice("message",words[lang].badField,true);
   changed();
   showStep("seamTab");
 }
@@ -1017,7 +986,7 @@ async function teach(id:string) {
     }
     if (stale()) return report(t.stale);
     if (!point(p)) return report(t.invalid);
-    remember();
+    design.remember();
     if (id==="phone") active().draft=true;
     dest.splice(0,3,...p);
     changed();
