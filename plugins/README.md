@@ -142,6 +142,25 @@ check accepts. Its `GSCRIPT.md` is the app's reference
 (`UPDATE_FIXTURES=1 cargo test -p deltax-core --test plugin_starter` writes it again).
 Change the SDK in `starter/sdk/index.ts`; `sdk/index.ts` here re-exports it.
 
+### Optional app typography and unit fields
+
+Import `usePluginStyles` and `numberField` from the SDK. Call `usePluginStyles()`
+once after `connect()` to use the app's fonts and right-aligned numeric inputs.
+Use `--dx-body`, `--dx-small`, `--dx-caption`, `--dx-title` and `--dx-control`
+for text sizes and control height. They follow touch mode on updated hosts
+and default to desktop sizes on earlier ones. Use `dx-value` for numeric readouts.
+
+```ts
+const row = numberField({
+  label: text.speed, unit: "mm/s", value: 40, min: 1, max: 200, step: 1,
+  data: { field: "speed" },
+});
+```
+
+Insert the returned label markup into the panel. Read the input's `valueAsNumber`
+after native validation. The suffix is separate from the value. No extra
+permissions are needed.
+
 ## Helper programs
 
 A plugin with `helper` carries its program's files (`helper/` of its folder; the kit packs
@@ -359,7 +378,7 @@ the plate).
 
 ## Delta X Weld
 
-Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.4.0.dxplugin`
+Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.4.1.dxplugin`
 from file with the matching host. Earlier designs get a reference plate fitted
 around the existing seams. The previous host still opens playback in Workspace.
 Without WebGL, the plugin offers the original projected editor.
@@ -375,6 +394,8 @@ Without WebGL, the plugin offers the original projected editor.
    Bead height and width affect the display only. **Edit** returns to the design.
    **Path only** under **Preview GScript** opens a single stroke in Workspace.
    Collapse the side panels or maximize the tab for a larger view.
+   **Design length** measures the selected seam. **Planned** sums contact
+   paths in the preview range, including weave, layers and repeated passes.
 2. Open **Workpiece** to choose a plate, butt, lap, T or L joint, box or pipe.
    Set dimensions and position in robot mm. Drag the axes to move the part or
    the ring to rotate about Z. **Move seams with part** links translation and

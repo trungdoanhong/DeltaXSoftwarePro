@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a)–(b) for simulation, **71 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stages 39(c) and 38(a)–(b) for simulation, **72 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37, 38 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -61,18 +61,23 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 
 ## Delta X Weld
 
-- 2026-12-14, 0.4.0. See the [editor and checks](../plugins/README.md#delta-x-weld).
-  Packaged as `bundles/delta-x-weld-0.4.0.dxplugin`. The owner's Dev app still
-  has 0.3.0 installed. Rebuild the host for the maximize and restore buttons
-  on active tabs. The Elbot model licence question above also applies to Weld.
-- Used an isolated core harness with simulated Elbot and Weld Simulator and
+- 2026-12-14, 0.4.1. See the [editor and checks](../plugins/README.md#delta-x-weld).
+  Packaged as `bundles/delta-x-weld-0.4.1.dxplugin`. Shared SDK typography and
+  unit fields are opt-in. Rebuild the host for touch sizing. The owner's Dev app
+  has 0.4.0 installed. Its isolated native demo replayed a 17.33 s woven arc.
+  The Elbot model licence question above also applies to Weld.
+- Checked 0.4.1 in the browser mock with both languages, light and dark themes,
+  touch sizes, invalid and signed decimal inputs, a 365 px frame and Esc.
+  Replayed the isolated core's result for the same two-layer woven arc script
+  on simulated Elbot and Weld Simulator (32.25 s, 884 joint samples, automatic
+  port probing off). No native 0.4.1 installation or physical test.
+- 0.4.0 used an isolated core harness with simulated Elbot and Weld Simulator and
   automatic probing off. A two-layer pipe rim ran for 27.64 simulated seconds
   with 1,230 joint samples. A T joint took 10.99 seconds. Replayed core reports
   for matching scripts and tools in the browser mock. Checked linked translation
   and Z rotation, edge picking, two deliberate torch conflicts, pose scrubbing,
   follow view, Esc, TestFault, tab sizing, Vietnamese dark and narrow English light.
-  Clearance checks sample approximate geometry and can miss contact. No native
-  0.4.0 installation or hardware trial.
+  Clearance checks sample approximate geometry and can miss contact.
 - 2026-12-14, 0.2.0. See the [setup and example](../plugins/README.md#delta-x-weld).
   Use the matching Dev build and `bundles/delta-x-weld-0.2.0.dxplugin`. Adds
   `phone` for user-initiated pose reads and `files.pick` for DXF and CSV. No control
@@ -96,7 +101,7 @@ network. Each roadmap stage ends with that session; write down what was not trie
 
 ## The owner's machine
 
-- The owner's app: `bundles/Delta X Software Pro Dev.app` (Weld 0.3.0 preview build, signed
+- The owner's app: `bundles/Delta X Software Pro Dev.app` (Weld 0.4.0 preview build, signed
   ad hoc). Older copies sit beside it as `… (date, before …).app`; the owner deletes them.
 - `bundles/delta-x-paint-0.1.0.dxplugin`: the Paint plugin with sheet frames, for the owner to
   install from file (it replaces the installed 0.1.0).

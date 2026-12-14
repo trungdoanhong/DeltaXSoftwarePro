@@ -20,6 +20,7 @@ import { dryView, useDryView } from "../dryview/store";
 import { robot3dUi } from "../robot3d/robot3dStore";
 import { phoneDrive } from "../phone/drive";
 import { phoneCall, watchPhone } from "../phone/forPlugins";
+import { useTouch } from "../touch/touchStore";
 import { stopEverything, useStop } from "../stop/stop";
 import { DX, PAGE_COLORS, answer, parseRequest, type Host, type PluginContext } from "./bridge";
 
@@ -101,6 +102,7 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
   const [failed, setFailed] = useState<string | null>(null);
   const language = useApp((s) => s.settings?.language ?? "en");
   const themeKey = useThemeKey();
+  const touch = useTouch((s) => s.active);
   const projectKey = useProjectKey();
   const id = plugin.manifest.id;
 
@@ -222,7 +224,7 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
     const host = hostRef.current;
     frame.current?.contentWindow?.postMessage({ dx: DX, event: "context", data: host?.context() }, "*");
   };
-  useEffect(sendContext, [language, themeKey]);
+  useEffect(sendContext, [language, themeKey, touch]);
 
   // Tell it the project changed; it reads what it may (`project.info` checks the permission).
   const first = useRef(true);

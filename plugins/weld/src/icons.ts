@@ -15,7 +15,12 @@ import undo from "@tabler/icons/outline/arrow-back-up.svg?raw";
 import settings from "@tabler/icons/outline/adjustments.svg?raw";
 import refresh from "@tabler/icons/outline/refresh.svg?raw";
 import pose from "@tabler/icons/outline/view-360.svg?raw";
-const icons={left,right,edge,translate,rotate,tilt,check,play,pause,follow,replay,box,mark,undo,settings,refresh,pose};
+import up from "@tabler/icons/outline/arrow-up.svg?raw";
+import down from "@tabler/icons/outline/arrow-down.svg?raw";
+import swap from "@tabler/icons/outline/arrows-exchange.svg?raw";
+import minus from "@tabler/icons/outline/minus.svg?raw";
+import trash from "@tabler/icons/outline/trash.svg?raw";
+const icons={up,down,swap,minus,trash,left,right,edge,translate,rotate,tilt,check,play,pause,follow,replay,box,mark,undo,settings,refresh,pose};
 export function icon(name:keyof typeof icons) {
   return icons[name].replace("<svg",'<svg aria-hidden="true"');
 }
