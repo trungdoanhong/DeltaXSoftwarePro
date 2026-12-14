@@ -8,7 +8,8 @@ export function editor(job:Job,t:Text,target:number) {
   const s = job.seams[job.selected], o = settings(s);
   const nums = (...keys:Field[]) => keys.map(key => {
     const [,min,max,step] = fields[key];
-    return `<label>${t[key]}<input type="number" data-field="${key}" min="${min}" max="${max}" step="${step}" required value="${o[key]}"></label>`;
+    return `<label>${t[key]}<input type="number" data-field="${key}" min="${min}" max="${max}" step="${step}" required value="${o[key]}">${key==="work" || key==="travel" ?
+      `<input type="range" data-angle="${key}" min="${min}" max="${max}" step="${step}" value="${o[key]}" aria-label="${t[key]}">` : ""}</label>`;
   }).join("");
   const pick = (key:keyof typeof choices) => `<label>${t[key]}<select data-choice="${key}">${choices[key].map(k=>`<option value="${k}" ${k===o[key]?"selected":""}>${t[k]}</option>`).join("")}</select></label>`;
   return `
@@ -30,7 +31,7 @@ export function editor(job:Job,t:Text,target:number) {
         <div class="actions"><button id="dxf">${t.dxf}</button><select id="edges" aria-label="DXF" hidden></select><button id="addEdge" hidden>${t.addEdge}</button></div>
       </details><p id="message" role="status"></p>
     </details>
-    <details id="torch"><summary>${t.torch}</summary><div class="options">${nums("speed","work","travel","approach","withdraw")}</div></details>
+    <details id="torch"><summary>${t.torch}</summary><div class="options">${nums("work","travel","speed","approach","withdraw")}</div></details>
     <details id="process"><summary>${t.process}</summary><p class="sub">${t.sequence}</p>
       <div class="options">${nums("current","pre","crater","post")}${pick("weave")}${o.weave!=="none"?nums("width","pitch"):""}</div>
       <div class="actions"><button id="saveRecipe">${t.saveRecipe}</button><button id="loadRecipe" ${!job.recipe?"disabled":""}>${t.loadRecipe}</button></div><p id="recipe"></p>

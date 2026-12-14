@@ -140,11 +140,26 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
   };
 
   // The window's side: answer this frame's calls, nobody else's.
+  const replaySource = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const stopReplay = () => {
+      replaySource.current = undefined;
+      frame.current?.contentWindow?.postMessage({ dx: DX, event: "stop" }, "*");
+    };
+    const unstop = useStop.subscribe((s, prev) => {
+      if (s.sending > prev.sending) stopReplay();
+    });
+    const unwatch = useApp.subscribe(() => {
+      if (replaySource.current && !readySource(replaySource.current)) stopReplay();
+    });
+    return () => { unstop(); unwatch(); replaySource.current = undefined; };
+  }, [owner]);
+
   const hostRef = useRef<Host | null>(null);
   hostRef.current = {
     plugin,
     t,
-    context: (): PluginContext => ({ sdk: PLUGIN_SDK, language, ...currentColors() }),
+    context: (): PluginContext => ({ sdk: PLUGIN_SDK, language, inlineReplay: true, ...currentColors() }),
     core: async (method, params) => {
       const stop = useStop.getState();
       const result = await api.pluginCall(id, method, params);
@@ -161,6 +176,11 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
     pickOpen: async (extensions) => (await api.pickFiles({ title: plugin.manifest.name.en, extensions })).at(0) ?? null,
     pickSave: (name, extension) => api.pickSaveFile({ title: plugin.manifest.name.en, defaultName: name, extension }),
     pickFolder: () => api.pickFolder(plugin.manifest.name.en),
+    inlineReplay: (scene) => {
+      const source = scene?.weld?.sourceId;
+      if (source && !readySource(source)) throw { code: "busy", message: t("dryview.weld.lost") };
+      replaySource.current = source;
+    },
     showDryRun: (report, name, device, scene) => {
       const robot = device ?? report.devices.find((d) => d.robot?.path?.length)?.id ?? null;
       if (robot) showIn3d(report, `${plugin.manifest.name.en}: ${name}`, robot, scene);

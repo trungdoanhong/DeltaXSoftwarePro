@@ -108,8 +108,8 @@ export function phaseAt(process:NonNullable<WeldPass["process"]>, intervals:read
     const {pre,crater,post,seam,current} = process[i];
     if (t < from-pre) break;
     if (t >= to+crater+post) continue;
-    const label = t<from ? "dryview.weld.pre" : t<to ? null :
-      t<to+crater ? "dryview.weld.crater" : "dryview.weld.post";
+    const label = t<from ? "dryview.weld.pre" as const : t<to ? null :
+      t<to+crater ? "dryview.weld.crater" as const : "dryview.weld.post" as const;
     return {seam,current,label};
   }
   return null;

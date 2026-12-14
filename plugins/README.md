@@ -359,18 +359,27 @@ the plate).
 
 ## Delta X Weld
 
-Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.2.0.dxplugin`
-from file with the matching host. Existing 0.1.1 projects open as straight seams.
+Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.3.0.dxplugin`
+from file with the matching host. Earlier designs get a reference plate fitted
+around the existing seams. The previous host still opens playback in Workspace.
+Without WebGL, the plugin offers the original projected editor.
 
 1. Add **Elbot** and **Weld Simulator** from the simulator list. Open Delta X Weld.
    Click **Simulate** for the 200 mm example, or **Add woven arc** and **Simulate**.
    The twin gets a temporary 150 mm torch. The project tool stays unchanged.
-   Workspace opens at the first seam. **Replay seam** jumps back to contact.
-   Scrub backwards for approach and pre-flow. Use **Seam close-up** to reframe.
-   Cyan is the guide, gold the deposited bead. The arc and workpiece are illustrative.
-   Plates are excluded from collision checks. **Path only** shows a single stroke.
-2. Select a seam and choose **Line**, **Arc** (three points) or **Spline**.
-   Drag the background to orbit. Drag a point in the view plane, or set XYZ in mm.
+   Playback starts at contact in the editor. Use **Elbot** for the whole arm,
+   **3D** for a close-up, ↺ to replay, or scrub backwards for approach and pre-flow.
+   The arm needs recorded joint angles. A tip-only trace is labelled as such.
+   Cyan shows the path and gold shows the deposited bead. The arc and workpiece
+   are illustrative. Plates are excluded from collision checks. **Edit** returns
+   to the design. **Path only** under **Preview GScript** opens a single stroke in Workspace.
+2. Open **Workpiece** to choose a plate, butt joint or lap joint. Set dimensions
+   and the top centre of the base plate in robot mm. Moving the part leaves the
+   seams fixed. Choose **Top**, pick **Line**, **Arc** or **Spline**, then **Mark seam**.
+   Click two points for a line, three for an arc or 3–22 followed by **Finish**
+   for a spline. The upper lap plate adds one thickness. Toggle **Snap 5 mm**
+   for finer placement. Drag the background to orbit, or drag a point to adjust
+   its position. Use the numeric fields for exact XYZ.
    Under **Teach a point**, choose the destination and read a project point or the
    reported position of a homed simulated Elbot. Check the active tool offset.
    **Torch & speed** uses work and travel tilt from vertical across and along the

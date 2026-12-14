@@ -1,11 +1,11 @@
 {
   "id": "com.deltaxrobot.weld",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "sdk": 3,
   "name": { "en": "Delta X Weld", "vi": "Delta X Weld" },
   "description": {
-    "en": "Teach seams, import DXF edges and simulate multi-pass jobs on the Elbot twin. No welding output.",
-    "vi": "Dạy đường hàn, nhập cạnh DXF và mô phỏng nhiều lượt trên Elbot giả lập. Không bật đầu ra hàn."
+    "en": "Mark seams on a 3D workpiece and replay the Elbot twin in the same view. No welding output.",
+    "vi": "Vẽ đường hàn trên phôi 3D và xem Elbot giả lập ngay trong cùng khung nhìn. Không bật đầu ra hàn."
   },
   "author": "Delta X Robotics",
   "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",

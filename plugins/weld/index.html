@@ -13,23 +13,38 @@
 }
 * {box-sizing:border-box}
 body,h1,h2,p {margin:0}
-body {padding:12px; font-variant-numeric:tabular-nums}
-header,.bar,.actions {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+[hidden] {display:none!important}
+body {height:100dvh;display:flex;flex-direction:column;font-variant-numeric:tabular-nums;font-size:12px}
+header,.bar,.actions {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 header,.bar {justify-content:space-between}
-header {margin-bottom:12px}
-header span {font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--blue);font-weight:650}
-h1 {font-size:17px;letter-spacing:-.025em}
+header {padding:8px 12px 0}
+header span {font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--blue);font-weight:650;border:1px solid var(--border);border-radius:12px;padding:3px 7px}
+h1 {font-size:16px;letter-spacing:-.035em}
 h2 {font-size:13px}
-small,.sub,summary {color:var(--muted);font-size:12px}
-main {display:grid;grid-template-columns:minmax(230px, 33%) minmax(0,1fr);gap:12px}
-section,aside {min-width:0}
-aside {grid-area:1/1}
-.plot {grid-area:1/2}
-#edit {grid-area:2/2}
-#simulation {grid-area:2/1}
-section,aside,.plot {border:1px solid var(--border);padding:12px;border-radius:8px}
-.plot {background:var(--panel);padding:8px;min-width:0;display:flex;flex-direction:column}
-svg {width:100%;max-height:44vh;min-height:144px;flex:1;touch-action:none;cursor:grab;user-select:none}
+small,.sub {color:var(--muted);font-size:11px}
+.devices,.alerts,#reviewLabel {padding:0 12px}
+.devices {margin:4px 0 6px}
+.devices small {margin-left:auto}
+#refresh {min-height:20px;padding:0 5px}
+.alerts p:not(:empty),#reviewLabel {margin-bottom:6px}
+.good {color:var(--ok)} .bad {color:var(--err)}
+main {flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(254px,30%,330px);border-top:1px solid var(--border)}
+aside {min-width:0;overflow:auto;padding:10px;border-left:1px solid var(--border)}
+.plot {background:var(--panel);min-width:0;min-height:0;display:flex;flex-direction:column}
+.toolbar,.caption,#timeline {padding:8px 10px}
+.caption {font-size:11px}
+#surface {position:relative;flex:1;min-height:0;overflow:hidden;background:radial-gradient(ellipse at center,#354660,#152131 85%)}
+.viewport,canvas,svg {position:absolute;inset:0;height:100%;width:100%;touch-action:none;user-select:none}
+svg {background:var(--panel)}
+.pin {position:absolute;transform:translate(-50%,-50%);pointer-events:none;user-select:none;padding:2px 5px;min-width:21px;text-align:center;background:#172231;color:#fff;border:1px solid #fff;border-radius:50%;line-height:15px;font-weight:700;box-shadow:0 1px 5px #0005}
+.pin.focus {background:#00d9ff;color:#092136}
+#timeline {color:#fff;background:#162131}
+#timeline small {color:#d6e5f5}
+#timeline .actions {margin-top:6px}
+#timeline .lit {color:#53ddff}
+#seek {flex:1;min-width:48px}
+#pause {min-width:30px}
 svg:active {cursor:grabbing}
 .grid {stroke:var(--border);stroke-width:1;opacity:.56}
 .axis,.path,.drop {stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
@@ -46,59 +61,43 @@ button:hover:enabled {border-color:var(--blue)}
 button:disabled {opacity:.48;cursor:default}
 button.primary {background:var(--blue);color:var(--dx-accent-fg,#fff);border-color:var(--blue)}
 button[aria-pressed=true] {border-color:var(--blue);color:var(--blue);background:color-mix(in srgb,var(--blue) 9%,var(--bg))}
-#list {display:grid;max-height:24vh;overflow:auto;gap:4px;margin:10px 0}
-#list button {text-align:left}
-#list button span {font-size:12px}
+
+button,input,select {min-height:28px;padding:3px 6px;min-width:0;max-width:100%}
+.actions select {width:auto;margin:0;flex-shrink:1}
+#run {min-height:32px;padding:4px 14px;font-weight:650}
+#mark {color:var(--blue);font-weight:650}
+#list {display:flex;position:relative;overflow:auto;gap:5px;margin:7px 0}
+#list button {white-space:nowrap;text-align:left;flex:none;padding:5px 9px}
+#list button span {display:block;font-size:11px;opacity:.85}
+input[type=checkbox] {width:auto;min-height:auto;vertical-align:middle}
+input[type=range] {padding:0;accent-color:var(--blue);cursor:pointer}
 .fields {display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));align-items:center;gap:6px;text-align:center;margin:10px 0}
 .fields label {text-align:left;font-weight:600}
 input {width:100%;min-width:0;padding:3px 5px}
 input:invalid {border-color:var(--err)}
-.actions {margin-top:9px}
-#status {margin-top:6px}
-.good {color:var(--ok)} .bad {color:var(--err)}
-p:not(:empty),details {margin-top:8px;overflow-wrap:anywhere}
-pre {background:var(--panel);white-space:pre-wrap;font-size:11px;padding:8px}
-@media(min-width:980px) {
-  main {grid-template-columns:210px minmax(0,1fr) 320px}
-  aside {grid-area:1/1/3/2} #list {max-height:56vh}
-  .plot {grid-area:1/2/3/3} svg {max-height:70vh}
-  #edit {grid-area:1/3} #simulation {grid-area:2/3}
-}
-@media(min-width:651px) and (max-width:979px) {
-  body {padding:8px} main {gap:8px}
-  .plot,section,aside {padding:8px}
-  svg {max-height:32vh}
-  header {margin-bottom:7px}
-  .actions button {padding:4px 6px}
-}
-@media(max-width:650px) {main {display:flex;flex-direction:column;gap:8px} .plot {order:-1} #list {display:flex;max-height:none} #list button {min-width:max-content;gap:10px} body {padding:8px} section,aside {padding:9px}}
+
+aside p:not(:empty),aside .actions,#edit {margin-top:8px}
+#edit {padding:10px 0 0;border-top:1px solid var(--border)}
+details {border-top:1px solid var(--border);padding-top:8px;margin-top:8px}
+summary {font-weight:600}
+#workpiece {border:0;margin:0 0 10px;padding:0 0 9px;border-bottom:1px solid var(--border)}
+.options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
+.dimensions {grid-template-columns:repeat(3,minmax(0,1fr))}
+.options label,#teach label {font-size:11px;color:var(--muted);min-width:0}
+.options input,.options select {display:block;margin-top:3px}
+.kinds button {flex:auto;padding:3px;white-space:nowrap}
+#example {margin-right:auto}
+pre {background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;padding:8px;max-height:260px;overflow:auto}
 polyline {fill:none;stroke-linejoin:round}
 .active circle {cursor:move}
-#review {width:auto;vertical-align:middle;min-height:auto}
-#reviewLabel {font-size:12px}
-#edit details {border-top:1px solid var(--border);padding-top:8px}
-#edit summary {font-weight:600;color:var(--ink)}
-.options {display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:8px;margin-top:8px}
-.options label,#teach label {font-size:12px;color:var(--muted);min-width:0}
-.options input,.options select {display:block;margin-top:3px}
-.kinds button {flex:1;white-space:nowrap}
-pre {max-height:260px;overflow:auto}
-#run {flex:1;font-weight:600;min-height:36px}
-#summary {font-weight:600}
-#status {font-size:12px}
-#simulation,#edit,aside {align-self:start}
-#simulation {grid-area:1/1}
-aside {grid-area:2/1}
-@media(min-width:980px) {
-  #simulation {grid-area:1/1} aside {grid-area:2/1}
-  #edit {grid-area:1/3/3/4}
-}
-@media(max-width:650px) {
-  #simulation {order:-2}
-  .plot {order:-1}
-  svg {max-height:30vh}
-  #simulation,#edit,aside {align-self:stretch}
-  .kinds button {padding:3px}
+@media(max-width:580px) {
+  main {display:flex;flex-direction:column;overflow:auto}
+  .plot {flex:none;height:clamp(290px,55vh,470px)}
+  aside {overflow:visible;border:none}
+  header,.devices {padding-inline:7px}
+  header {padding-top:5px}
+  .devices {font-size:11px}
+  .toolbar,.caption,#timeline {padding:5px}
 }
 </style>
 </head>

@@ -41,6 +41,7 @@ export interface PluginRequest {
 export type PluginReply = { dx: typeof DX; id: number; result: unknown } | { dx: typeof DX; id: number; error: ApiError };
 
 export interface PluginContext {
+  inlineReplay?: boolean;
   sdk: number;
   language: "en" | "vi";
   theme: "light" | "dark";
@@ -66,6 +67,7 @@ export interface Host {
   pickSave?(name: string, extension: string): Promise<string | null>;
   pickFolder?(): Promise<string | null>;
   /** Play a dry run, or a planned path, on the robot in the 3D view (`view.draw`, which the core checked). */
+  inlineReplay?(scene: DryScene | null): void;
   showDryRun?(report: DryRunReport, name: string, device: string | null, scene: DryScene | null): void;
   showPath?(path: ShownPath): void;
   /** The `phone.*` calls (`features/phone/forPlugins.ts`); absent where there is no phone link. */
@@ -292,7 +294,7 @@ export async function answer(request: PluginRequest, host: Host): Promise<Plugin
         } catch (e) {
           throw problem("invalidArgument", e instanceof Error ? e.message : String(e));
         }
-        const { scene: _drawn, ...rest } = params;
+        const { scene: _drawn, inline: _inline, ...rest } = params;
         sent = scene?.weld ? { ...rest, previewToolLength: scene.weld.torchLength } : rest;
       }
       result = await host.core(method, sent);
@@ -300,7 +302,8 @@ export async function answer(request: PluginRequest, host: Host): Promise<Plugin
       if (method === "view.show") host.showPath?.(result as ShownPath);
       if (method === "programs.dryRun" && params.show) {
         const name = typeof params.name === "string" ? params.name : host.plugin.manifest.name.en;
-        host.showDryRun?.(result as DryRunReport, name, typeof params.device === "string" ? params.device : null, scene);
+        if (params.inline === true && host.inlineReplay) host.inlineReplay(scene);
+        else host.showDryRun?.(result as DryRunReport, name, typeof params.device === "string" ? params.device : null, scene);
       }
     } else {
       throw problem("unsupported", `${JSON.stringify(method)} is not a plugin call`);

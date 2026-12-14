@@ -9,7 +9,7 @@ const Z = new THREE.Vector3(0, 0, 1);
 const metal = (color: number) => new THREE.MeshStandardMaterial({ color, metalness: 0.64, roughness: 0.36 });
 const solid = (color: number) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
 
-function torchModel(length: number) {
+export function torchModel(length: number) {
   const torch = new THREE.Group();
   // From contact point towards the flange. Wire, copper nozzle, insulator,
   // neck, cooling fins and mounting collar.
@@ -139,7 +139,7 @@ export function buildWeld(pass: WeldPass, path: readonly DryRunPoint[]) {
 
 // Curves and separated passes share a plate and two instanced strokes.
 // Only the current segment has to be shortened as the replay advances.
-function buildRuns(pass: WeldPass, path: readonly DryRunPoint[], runs: NonNullable<WeldPass["runs"]>) {
+export function buildRuns(pass: WeldPass, path: readonly DryRunPoint[], runs: NonNullable<WeldPass["runs"]>, withPlate = true) {
   const group = new THREE.Group(), torch = torchModel(pass.torchLength);
   const track = weldTrack(pass,path);
   const {arc,animate} = arcModel();
@@ -153,9 +153,12 @@ function buildRuns(pass: WeldPass, path: readonly DryRunPoint[], runs: NonNullab
     return {a,b,start,end:length};
   }));
   const centre = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(size.x+90,size.y+110,12),metal(0x889cb0));
-  plate.position.set(centre.x,centre.y,bounds.min.z-6);
-  plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(plate.geometry),solid(0x485668)));
+  if (withPlate) {
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(size.x+90,size.y+110,12),metal(0x889cb0));
+    plate.position.set(centre.x,centre.y,bounds.min.z-6);
+    plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(plate.geometry),solid(0x485668)));
+    group.add(plate);
+  }
   centre.z += pass.torchLength*0.38;
   const stroke = (r:number, material:THREE.Material) => {
     const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(r,r,1,12).rotateX(Math.PI/2),material,edges.length);
@@ -176,7 +179,7 @@ function buildRuns(pass: WeldPass, path: readonly DryRunPoint[], runs: NonNullab
   }
   edges.forEach((_,i) => {segment(guide,i,1);segment(bead,i,1);});
   bead.count = 0;
-  group.add(torch,arc,plate);
+  group.add(torch,arc);
   let partial = -1;
   return {
     group, torch, arc, guide, bead, centre,

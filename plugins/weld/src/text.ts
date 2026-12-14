@@ -100,4 +100,26 @@ const advancedVi:typeof advanced = {
   move:"Kéo điểm để sửa · Kéo nền để xoay", pathHint:"Xem các lượt mô phỏng trong Vùng làm việc. Phôi chỉ để minh họa.",
   actual:"Đường hàn", stale:"Dữ liệu đã thay đổi. Hãy thử lại.", draftHint:"Tọa độ nháp cần được đo kiểm độc lập.",
 };
-export const studio = {en:{...en,...advanced},vi:{...vi,...advancedVi}};
+const space = {
+  oneRun:"run", part:"Workpiece", plate:"Plate", butt:"Butt joint", lap:"Lap joint", x:"X · mm", y:"Y · mm", z:"Z · mm",
+  depth:"Depth · mm", thickness:"Thickness · mm", fitPart:"Fit to seams", snap:"Snap 5 mm",
+  visual:"Reference geometry only. No collision checks against this workpiece. Changing it leaves seam coordinates fixed.",
+  mark:"Mark seam", cancel:"Cancel", finish:"Finish", markHint:"Click points on the top face", miss:"Click on a top face of the workpiece.",
+  retryPoint:"Choose a different point to form a valid seam.", fallback:"WebGL unavailable · 2D editor and Workspace preview",
+  seek:"Position", rate:"Playback speed", rewind:"Replay from first contact", editAgain:"Edit", play:"Play", pause:"Pause",
+  orbit:"Drag to rotate · Scroll to zoom", tipOnly:"Tip only · No arm pose available", arcOn:"Arc", transit:"Travel",
+  "dryview.weld.pre":"Pre-flow", "dryview.weld.crater":"Crater fill", "dryview.weld.post":"Post-flow",
+  noTrack:"The twin completed but its trace could not be matched to the seam.",
+};
+const spaceVi:Record<keyof typeof space,string> = {
+  oneRun:"lượt", part:"Phôi", plate:"Tấm phẳng", butt:"Giáp mối", lap:"Chồng mí", x:"X · mm", y:"Y · mm", z:"Z · mm",
+  depth:"Chiều sâu · mm", thickness:"Độ dày · mm", fitPart:"Vừa đường hàn", snap:"Bắt điểm 5 mm",
+  visual:"Phôi chỉ để minh họa, chưa kiểm tra va chạm với phôi. Thay phôi sẽ giữ nguyên tọa độ mối hàn.",
+  mark:"Vẽ mối hàn", cancel:"Hủy", finish:"Hoàn tất", markHint:"Chấm điểm trên mặt phôi", miss:"Hãy chọn điểm trên mặt trên của phôi.",
+  retryPoint:"Chọn một điểm khác để tạo đường hàn hợp lệ.", fallback:"Thiếu WebGL · Chỉnh sửa 2D và xem trong Vùng làm việc",
+  seek:"Vị trí", rate:"Tốc độ phát", rewind:"Phát lại từ đầu mối", editAgain:"Chỉnh sửa", play:"Phát", pause:"Tạm dừng",
+  orbit:"Kéo để xoay · Cuộn để phóng to", tipOnly:"Chỉ xem đầu mỏ · Thiếu tư thế robot", arcOn:"Hồ quang", transit:"Di chuyển",
+  "dryview.weld.pre":"Khí trước", "dryview.weld.crater":"Lấp lõm", "dryview.weld.post":"Khí sau",
+  noTrack:"Mô phỏng đã xong nhưng quỹ đạo ghi lại không khớp với mối hàn.",
+};
+export const studio = {en:{...en,...advanced,...space},vi:{...vi,...advancedVi,...spaceVi}};

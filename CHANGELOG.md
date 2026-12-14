@@ -9,7 +9,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
-- **Delta X Weld 0.2.0** teaches seams on a simulated Elbot and replays curved,
+- **Delta X Weld 0.3.0** lets you mark seams on a plate, butt joint or lap joint,
+  adjust the torch and replay the Elbot twin in the same 3D view. A second camera
+  shows the whole arm while you inspect the arc. You can replay curved,
   woven and multi-pass jobs with a torch, workpiece, guide, simulated arc and
   bead. Includes phone and DXF drafts, offline measured offsets and CSV simulation
   records. No welding output.

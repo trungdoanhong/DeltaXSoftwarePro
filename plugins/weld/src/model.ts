@@ -1,6 +1,7 @@
 // Robot coordinates in mm. The preview moves the twin, never the project devices.
 import type { DeviceInfo, Robot } from "../../sdk";
 
+import { validPart, type Part } from "./part";
 import { validOffsets, type Offset } from "./offsets";
 import { centreline, measure, plan, validOptions, type Options, type Plan, type Pose } from "./plan";
 
@@ -11,6 +12,7 @@ export interface Seam {
 }
 export interface RecordEntry { date:number; seam:number; mm:number; runs:number; ok:boolean; seconds:number }
 export interface Job {
+  part?: Part;
   seams: Seam[]; selected: number; recipe?:Partial<Options>; records?:RecordEntry[];
 }
 export const limit = 50;
@@ -30,6 +32,7 @@ function validSeam(s:Seam) {
 export function validJob(j: Job): boolean {
   return !!j && Array.isArray(j.seams) && j.seams.length <= limit && Number.isInteger(j.selected)
     && j.selected >= 0 && j.selected < j.seams.length && j.seams.every(validSeam)
+    && (j.part===undefined || validPart(j.part))
     && (j.recipe===undefined || validOptions(j.recipe))
     && (j.records===undefined || (Array.isArray(j.records) && j.records.length<=100 && j.records.every(r =>
       r && [r.date,r.seam,r.mm,r.runs,r.seconds].every(Number.isFinite) && r.date>=0 && r.date<8640000000000000 && Number.isInteger(r.seam) && typeof r.ok==="boolean")));

@@ -7,8 +7,8 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a), **68 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
-  29, 32 (b)–(d), 33 to 37, 38(a) and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
+- `main` includes stages 39(c) and 38(a)–(b) for simulation, **70 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+  29, 32 (b)–(d), 33 to 37, 38 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
   meshes used for its 3D model (`src/features/robot3d/models/elbot.glb`, built by
@@ -61,6 +61,18 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 
 ## Delta X Weld
 
+- 2026-12-14, 0.3.0. The dedicated 3D workpiece editor reuses the app's Elbot
+  model, weld rendering and core trace. Build the host from this checkout for
+  inline replay and install `bundles/delta-x-weld-0.3.0.dxplugin`. The owner's
+  Dev app and installed plugin are still on the earlier preview. The licence
+  question above applies to the plugin too, which embeds the same model.
+- Checked the built package in an isolated core harness with simulated Elbot
+  and Weld Simulator, automatic probing off. A three-click arc on a butt joint,
+  with weave and tilt, ran for 13.27 simulated seconds with 469 joint samples
+  and no reported collision. Played that report back in the browser mock for
+  the exact generated script. Also checked the inset, seek, replay, Esc,
+  TestFault, lap height, spline, undo, Vietnamese dark and narrow English light.
+  No native 0.3.0 Dev install or hardware check.
 - 2026-12-14, 0.2.0. See the [setup and example](../plugins/README.md#delta-x-weld).
   Use the matching Dev build and `bundles/delta-x-weld-0.2.0.dxplugin`. Adds
   `phone` for user-initiated pose reads and `files.pick` for DXF and CSV. No control

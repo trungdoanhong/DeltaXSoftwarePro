@@ -44,6 +44,8 @@ export interface DryRunRequest {
   pathPoints?: number;
   /** Play it in the 3D view ("view.draw"), under this name. */
   show?: boolean;
+  /** With show and a supported host, play the report inside the plugin. Listen to onStop. */
+  inline?: boolean;
   name?: string;
   /** With `show`: what the 3D view draws around the robot and the parts its tool carries. */
   scene?: TryScene;
@@ -83,7 +85,7 @@ export interface DryRunReport {
   error?: { code: string; message: string; line?: number };
   simulatedMs: number;
   collisions?: { device: string; with: string; name?: string; line?: number; at: { x: number; y: number; z: number }; depthMm: number }[];
-  devices: { id: string; name: string; robot?: { travelMm: number; movingMs: number; path?: { tMs?: number; x: number; y: number; z: number; tool?: boolean }[] } }[];
+  devices: { id: string; name: string; robot?: { travelMm: number; movingMs: number; path?: { tMs?: number; x: number; y: number; z: number; tool?: boolean; joints?: number[] | null; line?: number }[] } }[];
   [more: string]: unknown;
 }
 
@@ -145,6 +147,7 @@ export interface Project {
 }
 
 export interface Context {
+  inlineReplay?: boolean;
   sdk: number;
   language: "en" | "vi";
   theme: "light" | "dark";
@@ -399,6 +402,8 @@ export class AppError extends Error {
 export interface App {
   /** The app's language and colours now. */
   context(): Context;
+  /** Clear inline playback on STOP or loss of its simulated source. */
+  onStop(listener: () => void): () => void;
   onContext(listener: (context: Context) => void): () => void;
   /** The project changed: a robot added, connected or homed, a point taught. Read it again with `project()`. */
   onProjectChange(listener: () => void): () => void;
@@ -535,6 +540,7 @@ export function connect(): App {
   let context = FALLBACK;
   const waiting = new Map<number, { resolve(value: unknown): void; reject(error: AppError): void }>();
   const listeners = new Set<(context: Context) => void>();
+  const stopListeners = new Set<() => void>();
   const projectListeners = new Set<() => void>();
   const phoneListeners = new Set<(state: PhoneState) => void>();
 
@@ -546,6 +552,10 @@ export function connect(): App {
       context = m.data;
       apply(context);
       listeners.forEach((l) => l(context));
+      return;
+    }
+    if (m.event === "stop") {
+      stopListeners.forEach((l) => l());
       return;
     }
     if (m.event === "project") {
@@ -583,6 +593,10 @@ export function connect(): App {
 
   connected = {
     context: () => context,
+    onStop: (listener) => {
+      stopListeners.add(listener);
+      return () => stopListeners.delete(listener);
+    },
     onContext: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
