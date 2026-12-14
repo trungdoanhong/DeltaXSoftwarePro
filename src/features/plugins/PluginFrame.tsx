@@ -7,6 +7,7 @@
 // OWNER: ui-plugins.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { sourceReady } from "./replay";
 import { api } from "../../api";
 import type { ApiError, CellState, DeviceId, DryRunReport, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
 import { PLUGIN_SDK } from "../../api/pluginTypes";
@@ -49,28 +50,23 @@ function useThemeKey(): number {
  * renamed, tools and frames edited) and the taught points. Not positions, which change all the time: a page asks
  * for those when it needs them.
  */
-function useProjectKey(): string {
-  return useApp((s) => {
-    const robots = s.deviceOrder.map((id) => {
-      const d = s.devices[id];
-      if (!d) return id;
-      const o = d.config.options;
-      const setup = JSON.stringify([o.frames, o.frameName, o.tools, o.toolName, o.toolLength, o.toolOffset]);
-      return `${id}:${d.config.name}:${d.connection}:${d.state.robot?.homed ?? ""}:${setup}`;
-    });
-    const points = Object.values(s.vars)
-      .filter((v) => v.value.type === "point3")
-      .map((v) => `${v.name}=${JSON.stringify(v.value)}`)
-      .sort();
-    return `${s.project?.path ?? ""}|${robots.join(",")}|${points.join(",")}`;
+function projectKeyOf(s: ReturnType<typeof useApp.getState>): string {
+  const robots = s.deviceOrder.map((id) => {
+    const d = s.devices[id];
+    if (!d) return id;
+    const o = d.config.options;
+    const setup = JSON.stringify([o.frames, o.frameName, o.tools, o.toolName, o.toolLength, o.toolOffset]);
+    return `${id}:${d.config.name}:${d.connection}:${d.state.robot?.homed ?? ""}:${setup}`;
   });
+  const points = Object.values(s.vars)
+    .filter((v) => v.value.type === "point3")
+    .map((v) => `${v.name}=${JSON.stringify(v.value)}`)
+    .sort();
+  return `${s.project?.path ?? ""}|${robots.join(",")}|${points.join(",")}`;
 }
 
 function readySource(id: string) {
-  const d = useApp.getState().devices[id as DeviceId];
-  const v = d?.state.signals?.values;
-  return d?.config.profile === "welder-sim" && d.config.link.type === "simulated"
-    && d.connection === "connected" && v?.Ready === 1 && v.Fault === 0 && v.ArcOn === 0 && v.TestFault === 0;
+  return sourceReady(useApp.getState().devices[id as DeviceId]);
 }
 
 /** A plugin's dry run or planned path played on the robot in the Workspace panel's 3D view. */
@@ -103,7 +99,7 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
   const language = useApp((s) => s.settings?.language ?? "en");
   const themeKey = useThemeKey();
   const touch = useTouch((s) => s.active);
-  const projectKey = useProjectKey();
+  const projectKey = useApp(projectKeyOf);
   const id = plugin.manifest.id;
 
   useEffect(() => {
@@ -167,6 +163,10 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
       const result = await api.pluginCall(id, method, params);
       if (method === "programs.dryRun" && (stop.sending || useStop.getState() !== stop)) {
         throw { code: "cancelled", message: t("stop.sent") };
+      }
+      // A project event to the frame is debounced. Guard Workspace replay here too.
+      if (method === "programs.dryRun" && projectKey !== projectKeyOf(useApp.getState())) {
+        throw { code: "cancelled", message: t("error.cancelled") };
       }
       return result;
     },
