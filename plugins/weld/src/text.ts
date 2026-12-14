@@ -59,7 +59,7 @@ const advanced = {
   curveError:"Check via points. An arc needs three distinct, non-collinear points.",
   tooMany:"Split this preview into smaller groups (120 runs, 2400 points).",
   scope:"Preview range", single:"Selected seam", all:"Whole job", resume:"From selected seam",
-  review:"I reviewed the restart seam and its approach.", history:"Simulation history", runs:"runs", preview:"Simulate", example:"Add woven arc",
+  review:"I reviewed the restart seam and its approach.", history:"Simulation history", runs:"runs", preview:"Run simulation", example:"Add woven arc",
   draft:"Draft", import:"Phone & CAD drafts", dxf:"Open DXF", addEdge:"Add edge", badFile:"No supported model edges in this DXF.",
   dxfHint:"LINE / ARC · mm · first 500 edges. Align the edge start to the selected point.",
   phoneHint:"On a connected phone, align the sheet axes to the selected frame. Set an anchor here, move the phone, then capture another point. Repeat to compare.",
@@ -90,7 +90,7 @@ const advancedVi:typeof advanced = {
   curveError:"Kiểm tra điểm trung gian. Cung cần ba điểm khác nhau, không thẳng hàng.",
   tooMany:"Hãy chia nhỏ lần mô phỏng (tối đa 120 lượt, 2400 điểm).",
   scope:"Phạm vi mô phỏng", single:"Mối đang chọn", all:"Toàn bộ công việc", resume:"Từ mối đang chọn",
-  review:"Tôi đã kiểm tra mối bắt đầu lại và đường tiếp cận.", history:"Lịch sử mô phỏng", runs:"lượt", preview:"Mô phỏng", example:"Thêm cung zích zắc",
+  review:"Tôi đã kiểm tra mối bắt đầu lại và đường tiếp cận.", history:"Lịch sử mô phỏng", runs:"lượt", preview:"Chạy mô phỏng", example:"Thêm cung zích zắc",
   draft:"Bản nháp", import:"Lấy điểm từ điện thoại và CAD", dxf:"Mở DXF", addEdge:"Thêm cạnh", badFile:"Không tìm thấy cạnh phù hợp trong tệp DXF.",
   dxfHint:"LINE / ARC · mm · 500 cạnh đầu. Đặt đầu cạnh tại điểm đang chọn.",
   phoneHint:"Trên điện thoại đã kết nối, căn trục tờ giấy theo hệ trục đã chọn. Đặt mốc, di chuyển điện thoại rồi ghi điểm khác. Đo lại để so sánh.",
@@ -101,6 +101,8 @@ const advancedVi:typeof advanced = {
   actual:"Đường hàn", stale:"Dữ liệu đã thay đổi. Hãy thử lại.", draftHint:"Tọa độ nháp cần được đo kiểm độc lập.",
 };
 const space = {
+  robot:"Robot", sourceLabel:"Welding source", activeSeam:"Selected seam", shape:"Shape",
+  torchTab:"Torch", processTab:"Process", steps:"Weld settings", seamTab:"Seams",
   oneRun:"run", planned:"Planned", design:"Design length", part:"Workpiece", plate:"Plate", butt:"Butt joint", lap:"Lap joint", x:"X", y:"Y", z:"Z",
   depth:"Depth", thickness:"Thickness", fitPart:"Fit to seams", snap:"Snap · 5 mm / 5°",
   visual:"Resizing keeps seam lengths. Check the path after each change.",
@@ -120,8 +122,6 @@ const space = {
   tilt:"Torch angle",
   tiltHint:"Drag the blue work arc or the orange travel arc.",
   checks:"Check",
-  properties:"Properties",
-  tree:"Job",
   pose:"Check poses",
   follow:"Follow tip",
   layer:"Layer",
@@ -159,6 +159,8 @@ const space = {
   noTrack:"The twin completed but its trace could not be matched to the seam.",
 };
 const spaceVi:Record<keyof typeof space,string> = {
+  robot:"Robot", sourceLabel:"Nguồn hàn", activeSeam:"Mối hàn đang chọn", shape:"Dạng phôi",
+  torchTab:"Mỏ hàn", processTab:"Quy trình", steps:"Thiết lập hàn", seamTab:"Mối hàn",
   oneRun:"lượt", planned:"Dự kiến", design:"Chiều dài thiết kế", part:"Phôi", plate:"Tấm phẳng", butt:"Giáp mối", lap:"Chồng mí", x:"X", y:"Y", z:"Z",
   depth:"Chiều sâu", thickness:"Độ dày", fitPart:"Khớp với đường hàn", snap:"Bắt điểm 5 mm / 5°",
   visual:"Chiều dài mối hàn giữ nguyên khi đổi kích thước phôi. Hãy kiểm tra lại đường hàn.",
@@ -178,8 +180,6 @@ const spaceVi:Record<keyof typeof space,string> = {
   tilt:"Góc mỏ",
   tiltHint:"Kéo vòng xanh để chỉnh góc làm việc, vòng cam để chỉnh góc di chuyển.",
   checks:"Kiểm tra",
-  properties:"Thuộc tính",
-  tree:"Công việc",
   pose:"Xem tư thế",
   follow:"Bám mỏ",
   layer:"Lớp",

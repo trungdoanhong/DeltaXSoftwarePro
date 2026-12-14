@@ -9,13 +9,13 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
-- **Delta X Weld 0.4.1** lets you pick an edge on a plate, joint, box or pipe
+- **Delta X Weld 0.4.2** lets you pick an edge on a plate, joint, box or pipe
   and move the seams with the part. Adjust torch angles in 3D, review possible
   contact and scrub through Elbot poses. Follow the arc layer by layer with the
-  full arm in a second view. Numeric fields align values and show units separately.
-  The plugin SDK now offers the same controls and text sizes to other plugins.
-  Includes phone and DXF drafts, offline measured
-  offsets and CSV simulation records. Simulation only, with no welding output.
+  full arm in a second view. Five tabs in a single sidebar leave more room for
+  the 3D preview. Includes phone and DXF drafts, offline measured offsets and
+  CSV simulation records. Simulation only, with no welding output.
+- The plugin SDK offers shared text sizes and numeric fields with optional units.
 - Maximize the active workbench panel or restore the layout from its tab.
   The application STOP stays visible.
 

@@ -378,13 +378,16 @@ the plate).
 
 ## Delta X Weld
 
-Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.4.1.dxplugin`
+Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.4.2.dxplugin`
 from file with the matching host. Earlier designs get a reference plate fitted
 around the existing seams. The previous host still opens playback in Workspace.
 Without WebGL, the plugin offers the original projected editor.
 
 1. Add **Elbot** and **Weld Simulator** from the simulator list. Open Delta X Weld.
-   Click **Simulate** for the 200 mm example, or **Add woven arc** and **Simulate**.
+   Click **Run simulation** for the 200 mm example. For a curved path, choose
+   **Seams → Add woven arc**, then **Run simulation**. The left panel has five
+   tabs. Use Left, Right, Home or End while a tab has focus. A red dot flags
+   a tab with an invalid numeric input. The bottom actions stay in view.
    The twin gets a temporary 150 mm torch. The project tool stays unchanged.
    Playback starts at contact in the editor. Use **Elbot** for the whole arm,
    **3D** for a close-up, ↺ to replay, or scrub backwards for approach and pre-flow.
@@ -392,8 +395,9 @@ Without WebGL, the plugin offers the original projected editor.
    Cyan shows the path and gold shows the deposited bead. Select **Follow tip**
    for a close-up with a whole-arm inset. Jump to a layer on the timeline.
    Bead height and width affect the display only. **Edit** returns to the design.
-   **Path only** under **Preview GScript** opens a single stroke in Workspace.
-   Collapse the side panels or maximize the tab for a larger view.
+   **Simulation → Preview GScript → Path only** opens a single stroke in Workspace.
+   Maximize the Weld tab for a larger view. In narrow panels the preview sits
+   below the settings.
    **Design length** measures the selected seam. **Planned** sums contact
    paths in the preview range, including weave, layers and repeated passes.
 2. Open **Workpiece** to choose a plate, butt, lap, T or L joint, box or pipe.
@@ -406,11 +410,11 @@ Without WebGL, the plugin offers the original projected editor.
    **Mark seam**. Click two points for a line, three for an arc or 3–22 followed
    by **Finish** for a spline. Drag the background to orbit, drag a point to
    adjust its position or use the numeric fields for exact XYZ.
-   Under **Teach a point**, choose the destination and read a project point or the
+   Under **Seams → Teach a point**, choose the destination and read a project point or the
    reported position of a homed simulated Elbot. Check the active tool offset.
-   **Torch & speed** uses work and travel tilt from vertical across and along the
+   **Torch** uses work and travel tilt from vertical across and along the
    local XY heading. Approach and withdrawal follow the torch axis.
-3. **Simulated process** saves one project preset for speed, current, dwell times
+3. **Process** saves one project preset for speed, current, dwell times
    and weave. Gas and crater times are delays, current is a display value.
    Under **Pattern & layers**, set coverage, passes, layers and linked copies.
    Alternate copies can be mirrored. Z steps index each successive copy around
@@ -418,7 +422,7 @@ Without WebGL, the plugin offers the original projected editor.
    These are static part placements. No positioner is driven.
 4. Click **Check** and select a marked location to inspect the finding. Red
    conflicts block simulation of affected seams. Review amber warnings. Green
-   means the geometry samples passed. **Check poses** pauses the simulated run
+   means the geometry samples passed. **Simulation → Check poses** pauses the simulated run
    for inspection with the time slider. The plugin approximates the torch and
    links against the selected workpiece and can miss contact. Arm checks need
    a joint trace. The core checks simulated motion separately.

@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a)–(b) for simulation, **72 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stages 39(c) and 38(a)–(b) for simulation, **73 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37, 38 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -61,11 +61,19 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 
 ## Delta X Weld
 
-- 2026-12-14, 0.4.1. See the [editor and checks](../plugins/README.md#delta-x-weld).
-  Packaged as `bundles/delta-x-weld-0.4.1.dxplugin`. Shared SDK typography and
-  unit fields are opt-in. Rebuild the host for touch sizing. The owner's Dev app
+- 2026-12-14, 0.4.2. See the [editor and checks](../plugins/README.md#delta-x-weld).
+  Packaged as `bundles/delta-x-weld-0.4.2.dxplugin`. One left panel holds five
+  tabs, with the same label placement and preview layout as Paint and Print.
+  Rebuild the host for touch sizing. The owner's Dev app
   has 0.4.0 installed. Its isolated native demo replayed a 17.33 s woven arc.
   The Elbot model licence question above also applies to Weld.
+- Checked 0.4.2 in the browser mock with English and Vietnamese, light and dark,
+  touch mode, keyboard tabs, a 365 px frame, linked translation and rotation,
+  invalid inputs, a deliberate torch conflict, Esc and replay. At 1264 × 832
+  the preview column matches Print at 864 px. Used the isolated core with
+  automatic probing off, Elbot and Weld Simulator for a T joint (10.99 s)
+  and a two-layer woven arc (32.25 s, 884 joint samples). Replayed matching
+  reports in the browser. No native 0.4.2 installation or hardware trial.
 - Checked 0.4.1 in the browser mock with both languages, light and dark themes,
   touch sizes, invalid and signed decimal inputs, a 365 px frame and Esc.
   Replayed the isolated core's result for the same two-layer woven arc script

@@ -2,7 +2,7 @@ import { connect, numberField, usePluginStyles, type DeviceInfo, type Robot } fr
 import { length, limit, check, compile, point, sample, sourceState, validJob, type Job, type Point, type Seam } from "./model";
 import { studio as words } from "./text";
 import { readOffsets } from "./offsets";
-import { editor } from "./editor";
+import { editor, panel, steps, tabs, type Step } from "./editor";
 import { anchored, edges, phoneSample } from "./teach";
 import { distance, measure, nodes, round, settings, type Field, type Run } from "./plan";
 import { iso, scene, projection } from "./view";
@@ -18,7 +18,8 @@ let linked=true;
 let findings:(Finding|null)[]=[];
 let playbackRuns:Run[]=[];
 let inputOrigin:Job|undefined;
-let restorePanels:{tree:boolean;props:boolean}|null=null;
+let step:Step="part";
+let beforeReplay:Step|null=null;
 let reportHit:{hit:Finding;seam:number}|null=null;
 let draft:Point[]|null=null;
 let mode:Mode="line";
@@ -83,9 +84,8 @@ function saveJob() {
 
 function picker(id: string, items: { id: string; name: string }[], selected?: string) {
   const select = el(id) as HTMLSelectElement;
-  select.hidden = items.length < 2;
-  if (select.hidden) return;
-  const labels = items.map(item => item.name + " · " + item.id);
+  select.disabled = !items.length;
+  const labels = items.map(item => items.length===1 ? item.name : item.name+" · "+item.id);
   if (select.length !== items.length || items.some((item,i) => select.options[i].value !== item.id || select.options[i].text !== labels[i])) {
     select.replaceChildren(...items.map((item,i) => new Option(labels[i],item.id)));
   }
@@ -110,17 +110,20 @@ function updateStatus() {
   const valid = !invalid();
   const result=plan();
   const why = !valid ? "badField" : result.error;
-  el("summary").textContent = why ? "" : t.planned+" · "+result.runs.length+" "+(result.runs.length===1?t.oneRun:t.runs)+" · "+fmt(result.runs.reduce((v,r)=>v+measure(r.poses.map(p=>p.point)),0))+" mm";
+  el("summary").textContent = why ? "" : (scope==="single"?t.planned:t[scope])+" · "+result.runs.length+" "+(result.runs.length===1?t.oneRun:t.runs)+" · "+fmt(result.runs.reduce((v,r)=>v+measure(r.poses.map(p=>p.point)),0))+" mm";
   el("reviewLabel").hidden=scope!=="resume";
   const ready = !readError && !!arm && state==="ready";
-  const names = [arm?.name,power?.name].filter(Boolean).join(" / ");
   const problem = readError ? t.readError : [!arm && t.noArm, state!=="ready" && t[state]].filter(Boolean).join(" ");
   const status = el("status");
   status.className=ready?"ready":"bad";
   status.textContent=ready?t.ready:problem;
-  el("deviceNames").textContent=names;
+  for (const key of steps) {
+    const field = el("panel-"+key).querySelector("input:invalid");
+    el("tab-"+key).classList.toggle("invalid",!!field);
+  }
   el("outputOff").hidden=!ready;
   notice("warning",why ? (result.seam==null?"":title(result.seam)+" · ")+t[why] : "",true);
+  (el("check") as HTMLButtonElement).disabled=!!draft || !valid || busy;
   (el("run") as HTMLButtonElement).disabled = busy || !!draft || !valid || !src || !reviewed();
   (el("draw") as HTMLButtonElement).disabled = busy || !!why || !arm || result.runs.length!==1;
   const label=busy?t.running:t.preview;
@@ -171,11 +174,9 @@ function refresh(full = true): Promise<void> {
 }
 
 function draw() {
-  if (restorePanels) {
-    treeOpen=restorePanels.tree;
-    propsOpen=restorePanels.props;
-    restorePanels=null;
-    updatePanels();
+  if (beforeReplay) {
+    showStep(beforeReplay);
+    beforeReplay=null;
   }
   el("timeline").hidden=true;
   el("cellView").hidden=true;
@@ -202,13 +203,17 @@ function draw() {
   el("total").textContent = t.total+" · "+fmt(job.seams.reduce((sum,s) => sum+length(s),0))+" mm";
   el("list").innerHTML = job.seams.map((s,i) =>
     `<button data-pick="${i}" class="${checking?findings[i]?.level??"good":""}" aria-pressed="${i===job.selected}">${title(i)}${s.draft?" · "+t.draft:""}<span class="dx-value">${fmt(length(s))} mm</span></button>`).join("");
-  const list=el("list"),current=list.children[job.selected] as HTMLElement;
-  list.scrollTop=Math.max(0,current.offsetTop+current.offsetHeight-list.clientHeight);
-  list.scrollLeft=Math.max(0,current.offsetLeft+current.offsetWidth-list.clientWidth);
+  const chosen = selectBox("chosen");
+  const labels = job.seams.map((s,i)=>title(i)+" · "+fmt(length(s))+" mm");
+  if (chosen.length!==labels.length || labels.some((text,i)=>chosen.options[i].text!==text)) {
+    chosen.replaceChildren(...labels.map((text,i)=>new Option(text,String(i))));
+  }
+  chosen.value=String(job.selected);
+  scrollToSelection();
   el("hint").textContent = tool!=="select"?t.orbit:draft ? [t.markHint,draft.length+" / "+(mode==="line"?2:mode==="arc"?3:22)].join(" · ") : stage?t.move:t.fallback;
-  el("properties").inert=el("inspector").inert=!!draft;
+  el("settings").inert=!!draft;
   el("check").hidden=!stage;
-  (el("check") as HTMLButtonElement).disabled=!!draft;
+  (el("undo") as HTMLButtonElement).disabled=!!draft || !undo.length;
   el("toolInfo").hidden=false;
   el("follow").hidden=true;
   el("tools").hidden=!!draft || !stage;
@@ -223,8 +228,7 @@ function render() {
   const t = words[lang];
   document.documentElement.lang = lang;
   const open = [...document.querySelectorAll("details[open]")].map(d=>d.id);
-  const scroll = document.getElementById("inspector")?.scrollTop??0;
-  const propScroll=document.getElementById("properties")?.scrollTop??0;
+  const scroll = document.getElementById("settings")?.scrollTop??0;
   inputOrigin=undefined;
   target = Math.min(target,nodes(active()).length-1);
   const error = document.getElementById("save")?.textContent ?? "";
@@ -239,26 +243,79 @@ function render() {
     if (k==="thickness") return part.shape!=="box";
     return true;
   });
+  const fields=editor(job,t,target);
+  const workpiece = `
+    <section id="workpiece">
+      <label>${t.shape}<select id="shape">${options(shapes)}</select></label>
+      <div class="options dimensions">${dims.map(k=>numberField({
+        label:(k==="width" && part.shape==="pipe"?t.diameter:t[k])+", "+(k==="yaw"?"°":"mm"),
+        data:{part:k},min:dimensions[k][0],max:dimensions[k][1],step:0.001,value:part[k],
+      })).join("")}</div>
+      <label class="tick"><input type="checkbox" id="linkPart" ${linked?"checked":""}>${t.linked}</label>
+      <label class="tick"><input type="checkbox" id="snap" ${stage?.snap?"checked":""}>${t.snap}</label>
+      <div class="actions"><button id="fitPart">${t.fitPart}</button></div>
+      <p class="sub">${t.visual}</p>
+      <p class="warn" id="wallNote"></p>
+    </section>`;
+  const seams = `
+      <section>
+        <div class="bar"><h2>${t.job} · ${job.seams.length}</h2><small id="total"></small></div>
+        <div id="list"></div>
+        <div class="actions seamActions">
+          <button id="add" ${full}>${icon("mark")}${t.add}</button>
+          <button id="example" ${full}>${t.example}</button>
+          <div class="reorder">
+            <button id="back" title="${t.back}" aria-label="${t.back}" ${!job.selected?"disabled":""}>${icon("up")}</button>
+            <button id="forward" title="${t.forward}" aria-label="${t.forward}" ${job.selected===job.seams.length-1?"disabled":""}>${icon("down")}</button>
+          </div>
+        </div>
+      </section>
+      <section id="edit">
+        <div class="bar"><h2>${title(job.selected)}</h2><small>${t.xyz}</small></div>
+        ${fields.seam}
+      </section>`;
+  const simulation = `
+    <section>
+      <label>${t.scope}<select id="scope">${options(["single","all","resume"])}</select></label>
+      <div class="actions">${btn("pose",t.pose,"pose",undefined,true)}</div>
+    </section>
+    <section id="inspection" hidden><div id="issues"></div><p class="sub">${t.estimate}</p></section>
+    <details id="source"><summary>${t.program}</summary><button id="draw">${t.draw}</button><pre id="code"></pre></details>
+    <details id="history"><summary>${t.history}</summary><button id="export">${t.export}</button><pre id="historyList"></pre></details>`;
   document.body.innerHTML = `
-    <header>
-      <div class="actions">${btn("toggleTree",t.part,"left",undefined,true)}<h1>Delta X Weld</h1><span class="chip">${t.simulation}</span></div>
-      <div class="actions mainActions">
-        ${btn("check",t.checks,"check","inspect",true)}
-        ${btn("pose",t.pose,"pose",undefined,true)}
-        <select id="scope" aria-label="${t.scope}">${options(["single","all","resume"])}</select>
-        <button class="primary" id="run"></button>${btn("toggleProps",t.properties,"right")}</div>
-    </header>
-    <div class="devices actions">
-      <span id="deviceNames"></span><span id="status"></span><span id="outputOff" hidden>${t.outputOff}</span>
-      <select id="arm" aria-label="Elbot" hidden></select>
-      <select id="power" aria-label="Weld Simulator" hidden></select>
-      <button id="refresh" aria-label="${t.retry}" title="${t.retry}">${icon("refresh")}</button>
-      <small id="summary"></small>
-    </div>
-    <label id="reviewLabel" hidden><input type="checkbox" id="review">${t.review}</label>
-    <div class="alerts"><p id="save" role="alert"></p><p id="warning" role="alert"></p><p id="result" role="status"></p></div>
     <main>
-      <div class="plot">
+      <aside id="inspector">
+        <div id="settings">
+          <section>
+            <div class="options">
+              <label>${t.robot}<select id="arm"></select></label>
+              <label>${t.sourceLabel}<select id="power"></select></label>
+            </div>
+            <div class="devices actions">
+              <small>${t.simulation}</small><small id="status"></small><small id="outputOff" hidden>${t.outputOff}</small>
+              ${btn("refresh",t.retry,"refresh")}
+            </div>
+            <label>${t.activeSeam}<select id="chosen"></select></label>
+          </section>
+          ${tabs(t,step,!!stage)}
+          ${panel("part",workpiece)}
+          ${panel("seamTab",seams)}
+          ${panel("torchTab",fields.torch)}
+          ${panel("processTab",fields.process)}
+          ${panel("cell",simulation)}
+        </div>
+        <footer>
+          <p id="summary" class="sub"></p>
+          <label class="tick" id="reviewLabel" hidden><input type="checkbox" id="review">${t.review}</label>
+          <div class="alerts"><p id="save" role="alert"></p><p id="warning" role="alert"></p><p id="result" role="status"></p></div>
+          <div class="actions">
+            <button id="undo" title="${t.undo}" aria-label="${t.undo}" ${undo.length?"":"disabled"}>${icon("undo")}</button>
+            ${btn("check",t.checks,"check","inspect",true)}
+            <button class="primary" id="run"></button>
+          </div>
+        </footer>
+      </aside>
+      <div class="plot" id="preview">
         <div class="bar toolbar">
           <div id="tools" class="actions">
             ${btn("edge",t.edge,"edge","edge",true)}
@@ -291,40 +348,8 @@ function render() {
         </div>
         <div class="bar caption"><small id="hint"></small><span id="length"></span></div>
       </div>
-      <aside id="inspector">
-        <h2 class="panelTitle">${icon("box")}${t.tree}</h2>
-        <details id="workpiece" ${stage?"":"hidden"}><summary>${t.part} · ${t[part.shape]}</summary>
-          <select id="shape" aria-label="${t.part}">${options(shapes)}</select>
-          <div class="options dimensions">${dims.map(k=>numberField({
-            label:k==="width" && part.shape==="pipe"?t.diameter:t[k],unit:k==="yaw"?"°":"mm",
-            data:{part:k},min:dimensions[k][0],max:dimensions[k][1],step:0.001,value:part[k],
-          })).join("")}</div>
-          <p><label><input type="checkbox" id="linkPart" ${linked?"checked":""}>${t.linked}</label></p>
-          <div class="actions"><button id="fitPart">${t.fitPart}</button><label><input type="checkbox" id="snap" ${stage?.snap?"checked":""}>${t.snap}</label></div>
-          <p class="sub">${t.visual}</p>
-          <p class="warn" id="wallNote"></p>
-        </details>
-        <div class="bar"><h2>${t.job} · ${job.seams.length}</h2><small id="total"></small></div>
-        <div id="list"></div>
-        <div class="actions">
-          <button id="add" ${full}>${icon("mark")}${t.add}</button>
-          <button id="undo" ${undo.length?"":"disabled"}>${icon("undo")}${t.undo}</button>
-          <button id="example" ${full}>${t.example}</button>
-          <button id="back" title="${t.back}" aria-label="${t.back}" ${!job.selected?"disabled":""}>${icon("up")}</button>
-          <button id="forward" title="${t.forward}" aria-label="${t.forward}" ${job.selected===job.seams.length-1?"disabled":""}>${icon("down")}</button>
-        </div>
-      </aside>
-      <aside id="properties">
-        <h2 class="panelTitle">${icon("settings")}${t.properties}</h2>
-        <section id="inspection" hidden><div id="issues"></div><p class="sub">${t.estimate}</p></section>
-        <section id="edit">
-          <div class="bar"><h2>${title(job.selected)}</h2><small>${t.xyz}</small></div>
-          ${editor(job,t,target)}
-        </section>
-        <details id="source"><summary>${t.program}</summary><button id="draw">${t.draw}</button><pre id="code"></pre></details>
-        <details id="history"><summary>${t.history}</summary><button id="export">${t.export}</button><pre id="historyList"></pre></details>
-      </aside>
     </main>`;
+  showStep(step,false);
   selectBox("scope").value=scope;
   selectBox("shape").value=part.shape;
   selectBox("mode").value=mode;
@@ -337,9 +362,7 @@ function render() {
   notice("save",error,true);
   draw();
   updateStatus();
-  el("inspector").scrollTop=scroll;
-  el("properties").scrollTop=propScroll;
-  updatePanels();
+  el("settings").scrollTop=scroll;
 }
 
 function mark(p:Point|null) {
@@ -374,25 +397,44 @@ function stop() {
   updateStatus();
 }
 
-const narrow=window.matchMedia("(max-width: 940px)");
-let treeOpen=!narrow.matches,propsOpen=true;
-function updatePanels() {
-  document.body.classList.toggle("noTree",!treeOpen);
-  document.body.classList.toggle("noProps",!propsOpen);
-  el("toggleTree").setAttribute("aria-pressed",String(treeOpen));
-  el("toggleProps").setAttribute("aria-pressed",String(propsOpen));
+function scrollToSelection() {
+  const list=el("list"),current=list.children[job.selected] as HTMLElement|undefined;
+  if (!current || !list.clientHeight) return;
+  if (current.offsetTop<list.scrollTop) list.scrollTop=current.offsetTop;
+  else if (current.offsetTop+current.offsetHeight>list.scrollTop+list.clientHeight) {
+    list.scrollTop=current.offsetTop+current.offsetHeight-list.clientHeight;
+  }
 }
-narrow.addEventListener("change",()=>{
-  treeOpen=!narrow.matches;
-  if (restorePanels) restorePanels.tree=treeOpen;
-  if (document.getElementById("toggleTree")) updatePanels();
-});
 
-function properties() {
-  propsOpen=true;
-  if (narrow.matches) treeOpen=false;
-  updatePanels();
-  el("properties").scrollTop=0;
+function showStep(next:Step, reset=true) {
+  step=next==="part" && !stage?"seamTab":next;
+  for (const key of steps) {
+    const selected=step===key;
+    const button=el("tab-"+key);
+    button.setAttribute("aria-selected",String(selected));
+    button.tabIndex=selected?0:-1;
+    el("panel-"+key).hidden=!selected;
+  }
+  if (reset) {
+    const settings=el("settings");
+    // On a short panel, keep the selected tab and its first inputs in view.
+    settings.scrollTop=settings.clientHeight<410 ? settings.querySelector("section")!.offsetHeight : 0;
+  }
+  if (step==="seamTab" && reset) scrollToSelection();
+}
+
+function switchStep(next:Step) {
+  if (next===step || draft) return;
+  if (stage && (stage.replaying || stage.tool!=="select")) {
+    stage.tool="select";
+    stop();
+  }
+  showStep(next);
+}
+
+// Stacked layouts put the tools above the preview. Bring the active tool into view.
+function revealPreview() {
+  if (window.matchMedia("(max-width: 760px)").matches) el("preview").scrollIntoView({block:"nearest"});
 }
 
 function showAngles(s:Seam) {
@@ -406,18 +448,21 @@ function useTool(tool:Tool) {
   stage.tool=tool;
   notice("result","");
   draw();
-  if (tool==="inspect" || tool==="tilt") properties();
+  if (tool==="inspect") showStep("cell");
+  if (tool==="translate" || tool==="rotate") showStep("part");
+  if (tool==="edge") showStep("seamTab");
   if (tool==="tilt") {
-    el("torch").setAttribute("open","");
+    showStep("torchTab");
     if (plan().error) notice("result",words[lang].noTilt,true);
   }
+  if (tool!=="select") revealPreview();
   updateStatus();
 }
 
 function review(index:number) {
   if (index!==job.selected) select(index);
   const issue=findings[index];
-  properties();
+  showStep("cell");
   if (issue) stage?.focus(issue.point);
   const item=el("issues").children[index] as HTMLElement;
   if (item) el("issues").scrollTop=item.offsetTop-(el("issues").firstElementChild as HTMLElement).offsetTop;
@@ -484,14 +529,13 @@ function eventStrip(end:number) {
 
 function createStage() {
   return new Viewport({
-    mark, pick:select, review, transform, tilt,
+    mark, pick(i) { select(i); showStep("seamTab"); }, review, transform, tilt,
     edge(seam) {
       if (!stage) return;
       if (job.seams.length>=limit || !validJob({seams:[seam],selected:0})) return notice("result",words[lang].badField,true);
       stage.tool="select";
       target=0;
       add(seam);
-      properties();
       notice("result",words[lang].edgeAdded+" "+settings(seam).work+"°");
     },
     move(k,p) {
@@ -507,9 +551,9 @@ function createStage() {
       const t=words[lang];
       if (el("timeline").hidden) {
         eventStrip(end);
-        restorePanels={tree:treeOpen,props:propsOpen};
-        propsOpen=false;
-        updatePanels();
+        beforeReplay=step;
+        showStep("cell");
+        revealPreview();
       }
       el("toolInfo").hidden=el("angles").hidden=el("toolExit").hidden=true;
       el("follow").hidden=false;
@@ -591,7 +635,7 @@ function bindView() {
       svg.onpointermove = null;
       if (node && moved) changed();
     };
-    svg.onpointerup = () => { if (!moved && pick) select(Number(pick)); };
+    svg.onpointerup = () => { if (!moved && pick) { select(Number(pick)); showStep("seamTab"); } };
   };
 }
 
@@ -673,6 +717,17 @@ async function show(run: boolean,paused=false) {
 }
 
 function bind() {
+  document.body.onkeydown = e => {
+    const tab=(e.target as HTMLElement).closest<HTMLButtonElement>("[data-step]");
+    if (!tab || !["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+    e.preventDefault();
+    const available=steps.filter(k=>!(el("tab-"+k) as HTMLButtonElement).disabled);
+    const index=available.indexOf(step);
+    const next=e.key==="Home"?0:e.key==="End"?available.length-1:
+      (index+(e.key==="ArrowRight"?1:-1)+available.length)%available.length;
+    switchStep(available[next]);
+    el("tab-"+step).focus();
+  };
   document.body.oninput = e => {
     const input = e.target as HTMLInputElement;
     if (input.id==="review") {
@@ -734,6 +789,7 @@ function bind() {
       delete document.querySelector<HTMLInputElement>(`input[data-field="${field.dataset.angle}"]`)!.dataset.edited;
       return;
     }
+    if (field.id==="chosen") return select(Number(field.value));
     if (field.id==="linkPart") { linked=field.checked; return; }
     if (field.dataset.part) {
       inputOrigin=undefined;
@@ -776,6 +832,7 @@ function bind() {
   document.body.onclick = e => {
     const b = (e.target as HTMLElement).closest("button");
     if (!b || b.disabled) return;
+    if (b.dataset.step) return switchStep(b.dataset.step as Step);
     if (b.dataset.time) return stage?.jump(Number(b.dataset.time));
     if (b.dataset.review) return review(Number(b.dataset.review));
     if (b.dataset.tool) return useTool(stage?.tool===b.dataset.tool?"select":b.dataset.tool as Tool);
@@ -801,15 +858,6 @@ function bind() {
       return;
     }
     switch (b.id) {
-      case "toggleTree":
-        treeOpen=!treeOpen;
-        if (treeOpen && stage) el("workpiece").setAttribute("open","");
-        if (treeOpen && narrow.matches) propsOpen=false;
-        return updatePanels();
-      case "toggleProps":
-        propsOpen=!propsOpen;
-        if (propsOpen && narrow.matches) treeOpen=false;
-        return updatePanels();
       case "pose": return void show(true,true);
       case "toolExit": return useTool("select");
       case "follow":
@@ -944,7 +992,7 @@ function add(s:Seam) {
   job.seams.push(s);
   job.selected=job.seams.length-1;
   changed();
-  el("inspector").scrollTop=0;
+  showStep("seamTab");
 }
 
 async function teach(id:string) {

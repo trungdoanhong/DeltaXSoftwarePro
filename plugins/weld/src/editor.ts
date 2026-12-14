@@ -6,6 +6,21 @@ import { studio } from "./text";
 
 type Text = typeof studio.en;
 
+export const steps = ["part","seamTab","torchTab","processTab","cell"] as const;
+export type Step = typeof steps[number];
+
+export function tabs(t:Text, active:Step, has3D:boolean) {
+  const items = steps.map(key => `<button role="tab" id="tab-${key}" data-step="${key}"
+    aria-selected="${key===active}" aria-controls="panel-${key}" tabindex="${key===active?0:-1}"
+    ${key==="part" && !has3D?"disabled":""}>${t[key]}</button>`);
+  return `<nav class="tabs" role="tablist" aria-label="${t.steps}">${items.join("")}</nav>`;
+}
+
+export function panel(key:Step, body:string) {
+  return `<div role="tabpanel" id="panel-${key}" aria-labelledby="tab-${key}" hidden>${body}</div>`;
+}
+
+
 // Units are independent of the translated labels and never enter the numeric value.
 export const units: Record<Field,string> = {
   work:"°", travel:"°", speed:"mm/s", approach:"mm", withdraw:"mm",
@@ -19,14 +34,15 @@ export function editor(job:Job,t:Text,target:number) {
   const s = job.seams[job.selected], o = settings(s);
   const nums = (...keys:Field[]) => keys.map(key => {
     const [,min,max,step] = fields[key];
-    const input = numberField({label:t[key], unit:units[key], value:o[key], min,max,step, data:{field:key}});
+    const label = [t[key], units[key]].filter(Boolean).join(", ");
+    const input = numberField({label, value:o[key], min,max,step, data:{field:key}});
     if (key!=="work" && key!=="travel") return input;
     return `<div class="angle">${input}
       <input type="range" data-angle="${key}" min="${min}" max="${max}" step="${step}" value="${o[key]}" aria-label="${t[key]} (°)">
     </div>`;
   }).join("");
   const pick = (key:keyof typeof choices) => `<label class="dx-field"><span>${t[key]}</span><select data-choice="${key}">${choices[key].map(k=>`<option value="${k}" ${k===o[key]?"selected":""}>${t[k]}</option>`).join("")}</select></label>`;
-  return `
+  const seam = `
     <div class="actions kinds">${(["line","arc","curve"] as const).map(k=>`<button data-kind="${k}" aria-pressed="${(s.kind??"line")===k}">${t[k]}</button>`).join("")}</div>
     <div class="fields"><span></span><span>X</span><span>Y</span><span>Z</span>
     ${nodes(s).map((p,k) => `<label>${label(s,k)}</label>`+p.map((v,i)=>`<input aria-label="${label(s,k)} ${"XYZ"[i]} (mm)" data-node="${k}" data-axis="${i}" type="number" required min="-10000" max="10000" step="0.001" value="${v}">`).join("")).join("")}</div>
@@ -45,16 +61,19 @@ export function editor(job:Job,t:Text,target:number) {
         <div class="actions"><button id="dxf">${t.dxf}</button><select id="edges" aria-label="DXF" hidden></select><button id="addEdge" hidden>${t.addEdge}</button></div>
       </details><p id="message" role="status"></p>
     </details>
-    <details id="torch"><summary>${t.torch}</summary><div class="options">${nums("work","travel","speed","approach","withdraw")}</div></details>
-    <details id="process"><summary>${t.process}</summary><p class="sub">${t.sequence}</p>
+  `;
+  const torch = `<section id="torch"><h2>${t.torch}</h2>
+    <div class="options">${nums("work","travel","speed","approach","withdraw")}</div>
+  </section>`;
+  const process = `<section id="process"><h2>${t.process}</h2><p class="sub">${t.sequence}</p>
       <div class="options">${nums("current","pre","crater","post","beadWidth","beadHeight")}${pick("weave")}${o.weave!=="none"?nums("width","pitch"):""}</div>
       <div class="actions"><button id="saveRecipe">${t.saveRecipe}</button><button id="loadRecipe" ${!job.recipe?"disabled":""}>${t.loadRecipe}</button></div><p id="recipe"></p>
-    </details>
-    <details id="pattern"><summary>${t.pattern}</summary><div class="options">
+    </section>
+    <section id="pattern"><h2>${t.pattern}</h2><div class="options">
       ${pick("mode")}${o.mode==="intermittent"?nums("stitch"):""}${o.mode!=="continuous"?nums("gap"):""}
       ${nums("passes","layers","copies")}${o.passes>1?nums("step"):""}${o.layers>1?nums("rise"):""}
       ${o.copies>1?nums("dx","dy","indexAngle","pivotX","pivotY")+pick("mirror"):""}
-    </div></details>
+    </div></section>
     <details id="offsets"><summary>${t.offsets}${s.offsets?" · "+s.offsets.length:""}</summary>
       <p class="sub">${t.offsetHint}</p>
       <div class="actions"><button id="loadOffsets">${t.loadOffsets}</button>
@@ -62,4 +81,5 @@ export function editor(job:Job,t:Text,target:number) {
       <p id="offsetError" role="status"></p>
       ${s.offsets?`<pre>percent,dx,dy,dz\n${s.offsets.join("\n")}</pre>`:""}
     </details>`;
+  return {seam,torch,process};
 }
