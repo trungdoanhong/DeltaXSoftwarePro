@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a), **66 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stages 39(c) and 38(a), **67 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37, 38(a) and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -47,7 +47,7 @@ mouse repeats a stationary target on a timer. The 300 ms tracking and 450 ms cor
 timeouts are unchanged. Retest the rebuilt Dev app with the iPhone. A stalled UI
 was reproduced in a test, but the cause of the original delay is unconfirmed.
 
-**Dev build updated on 2026-12-13.** The Dev app in `bundles/` was rebuilt from
+**Previous Dev build (2026-12-13).** The Dev app in `bundles/` was rebuilt from
 `855028e` for 39(c). The ad hoc signature, version and embedded frontend were verified.
 The Paint package from `c36023f` is unchanged. If the sheet-frame version is already
 installed, keep it. The phone HTML still matches `gh-pages` at `f0ed599`. No push was
@@ -63,9 +63,13 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 
 - Stage 38(a) built on 2026-12-14, simulation only. See the
   [setup and example](../plugins/README.md#delta-x-weld). The packaged plugin is in
-  `bundles/delta-x-weld-0.1.0.dxplugin`. The current Dev app predates the Weld Simulator
-  device and must be rebuilt before trying the pair on desktop. Do not replace a running
-  app. The mock UI covered English/light and Vietnamese/dark, a narrow panel, editing,
+  `bundles/delta-x-weld-0.1.0.dxplugin`. The Dev app was rebuilt from `c818b48` on
+  2026-12-14. Verified the ad hoc signature, embedded frontend and simulator profile.
+  Installed Weld 0.1.0 in a scratch session with automatic probing off. Preview pass
+  finished the 200 mm example on the simulated Elbot with Weld Simulator in 9.44 s
+  of simulated time, arc off. Copied only the installed plugin to the owner's plugin
+  folder and verified its package hash, page and enabled state. The owner's projects
+  were left alone. The mock UI covered English/light and Vietnamese/dark, a narrow panel, editing,
   reopening, fault and workspace checks. `plugin_weld` runs the same GScript fixture
   against the core's Elbot and source simulators. No physical robot or source tested.
   Next on the owner's go-ahead: 38(b), teaching, torch orientation and entry/exit paths.
@@ -79,7 +83,7 @@ network. Each roadmap stage ends with that session; write down what was not trie
 
 ## The owner's machine
 
-- The owner's app: `bundles/Delta X Software Pro Dev.app` (release build of `855028e`, signed
+- The owner's app: `bundles/Delta X Software Pro Dev.app` (release build of `c818b48`, signed
   ad hoc). Older copies sit beside it as `… (date, before …).app`; the owner deletes them.
 - `bundles/delta-x-paint-0.1.0.dxplugin`: the Paint plugin with sheet frames, for the owner to
   install from file (it replaces the installed 0.1.0).
