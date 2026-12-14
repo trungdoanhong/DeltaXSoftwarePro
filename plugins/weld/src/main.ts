@@ -1,7 +1,7 @@
 import { Design } from "./design";
 import { requestPreview, previewRecords } from "./preview";
 import { WeldDevices, watchDevices } from "./devices";
-import { connect, numberField, usePluginStyles } from "../../sdk";
+import { bindTabs, connect, numberField, usePluginStyles } from "../../sdk";
 import { length, limit, check, compile, point, sample, sourceState, validJob, type Job, type Point, type Seam } from "./model";
 import { studio as words } from "./text";
 import { readOffsets } from "./offsets";
@@ -270,7 +270,7 @@ function render() {
               <label>${t.robot}<select id="arm"></select></label>
               <label>${t.activeSeam}<select id="chosen"></select></label>
             </div>
-            <div class="devices actions">
+            <div class="devices actions dx-status" role="status">
               <small>${t.simulation}</small><small id="status"></small><small id="outputOff" hidden>${t.outputOff}</small>
               ${btn("refresh",t.retry,"refresh")}
             </div>
@@ -286,7 +286,7 @@ function render() {
           <p id="summary" class="sub"></p>
           <label class="tick" id="reviewLabel" hidden><input type="checkbox" id="review">${t.review}</label>
           <div class="alerts"><p id="save" role="alert"></p><p id="warning" role="alert"></p><p id="result" role="status"></p></div>
-          <div class="actions">
+          <div class="dx-actions">
             <button id="undo" title="${t.undo}" aria-label="${t.undo}" ${design.canUndo?"":"disabled"}>${icon("undo")}</button>
             ${btn("check",t.checks,"check","inspect",true)}
             <button class="primary" id="run"></button>
@@ -675,17 +675,7 @@ async function show(run: boolean,paused=false) {
 }
 
 function bind() {
-  document.body.onkeydown = e => {
-    const tab=(e.target as HTMLElement).closest<HTMLButtonElement>("[data-step]");
-    if (!tab || !["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
-    e.preventDefault();
-    const available=steps.filter(k=>!(el("tab-"+k) as HTMLButtonElement).disabled);
-    const index=available.indexOf(step);
-    const next=e.key==="Home"?0:e.key==="End"?available.length-1:
-      (index+(e.key==="ArrowRight"?1:-1)+available.length)%available.length;
-    switchStep(available[next]);
-    el("tab-"+step).focus();
-  };
+  bindTabs(key => switchStep(key as Step));
   document.body.oninput = e => {
     const input = e.target as HTMLInputElement;
     if (input.id==="review") {
@@ -794,7 +784,6 @@ function bind() {
   document.body.onclick = e => {
     const b = (e.target as HTMLElement).closest("button");
     if (!b || b.disabled) return;
-    if (b.dataset.step) return switchStep(b.dataset.step as Step);
     if (b.dataset.time) return stage?.jump(Number(b.dataset.time));
     if (b.dataset.review) return review(Number(b.dataset.review));
     if (b.dataset.tool) return useTool(stage?.tool===b.dataset.tool?"select":b.dataset.tool as Tool);

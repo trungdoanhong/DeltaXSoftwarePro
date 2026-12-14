@@ -37,10 +37,6 @@ small,.sub {color:var(--dx-text-3,#8b8a84);font-size:var(--dx-caption)}
 .good {color:var(--ok)} .bad {color:var(--err)} .warn {color:var(--amber)}
 #settings {flex:1;overflow:auto;min-height:140px;scroll-padding-top:calc(var(--dx-control) + 8px);container-type:inline-size}
 #settings,.tabs {background:var(--panel)}
-.tabs {position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
-.tabs button {flex:1 0 auto;padding:0 5px;border:0;border-radius:0;border-bottom:2px solid transparent;background:none;color:var(--muted)}
-.tabs [aria-selected=true] {color:var(--ink);border-bottom-color:var(--blue);font-weight:600}
-.tabs .invalid::after {content:"";width:6px;height:6px;border-radius:50%;background:var(--err)}
 footer {flex:none;border-top:1px solid var(--border);background:var(--panel);padding:10px 0 14px;display:grid;gap:8px}
 #run {flex:1}
 #length,#clock {white-space:nowrap;font-size:var(--dx-caption);color:var(--muted)}
@@ -104,9 +100,6 @@ input[type=range] {min-height:18px;padding:0;accent-color:var(--blue);cursor:poi
 .tick {flex-direction:row;align-items:center;gap:0}
 .options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .options label {align-items:stretch}
-aside .dx-number {background:var(--dx-bg-elev,#fff)}
-aside .dx-number input[type=number] {font-size:inherit;padding:0 8px}
-.dx-ui aside input[type=number] {font-family:inherit;text-align:left}
 input:invalid {border-color:var(--err)}
 button,summary {cursor:pointer}
 :focus-visible {outline:2px solid var(--blue);outline-offset:1px}

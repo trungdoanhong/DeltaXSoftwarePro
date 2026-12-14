@@ -5,7 +5,7 @@
 // sets it, or an axis that turns with the path. Hooks add the process's own steps (wait,
 // lift the robot on a slider, wait for the operator). The user reads the program and runs it.
 
-import { AppError, connect, type Project, type Robot } from "../../sdk";
+import { AppError, bindTabs, numberField, tabList, tabPanel, usePluginStyles, connect, type Project, type Robot } from "../../sdk";
 import type { Pt } from "./geom";
 import { build, type JobResult, type Note, type RobotInfo } from "./job";
 import { DIALECTS, familyOf, PLACEMENT, type Placement } from "./machine";
@@ -17,6 +17,7 @@ import { programTexts, text, type Key, type Lang } from "./text";
 import { ACTIONS, toolLines, type Action, type ToolKind } from "./tool";
 import { ROUND, TEXTURE, type Modifier } from "./toolpath";
 
+usePluginStyles();
 const app = connect();
 
 type Tab = "form" | "path" | "material" | "tool" | "machine" | "process" | "program";
@@ -126,7 +127,10 @@ function duration(seconds: number): string {
 // ---- Fields ----
 
 function num(label: Key, path: string, value: number, step = "any") {
-  return `<label class="field">${t(label)}<input type="number" step="${step}" data-set="${path}" data-num="1" value="${fix(value, 3)}"></label>`;
+  return numberField({
+    label:t(label), value:Number(fix(value,3)), step:step === "any" ? step : Number(step),
+    data:{set:path,num:"1"},
+  });
 }
 
 function select<T extends string | number>(label: Key | null, path: string, value: T, options: [T, string][], numeric = false) {
@@ -376,7 +380,7 @@ function programTab(): string {
   return `<section>
       <label class="field">${t("program.name")}<input data-set="programName" value="${escape(kept.programName)}" placeholder="${escape(r().name)}"></label>
       ${stats}
-      <div class="tools">
+      <div class="dx-actions">
         <button class="btn primary" data-act="save" ${res.problems.length || !p || busy ? "disabled" : ""}>${t("program.save")}</button>
         ${saved ? `<button class="btn" data-act="open">${t("program.open")}</button>` : ""}
       </div>
@@ -413,13 +417,16 @@ function recipeSection(): string {
 }
 
 function render() {
+  const tabFocused = document.activeElement?.matches(".dx-tabs [role=tab]");
   const bot = robot();
   const scrolled = { page: window.scrollY, side: document.querySelector("aside")?.scrollTop ?? 0 };
   const robots = project.robots
     .map((x) => `<option value="${escape(x.id)}" ${x.id === bot?.id ? "selected" : ""}>${escape(x.name)}${x.modelName ? ` · ${escape(x.modelName)}` : ""}${x.simulated ? ` (${t("simulated")})` : ""}</option>`)
     .join("");
   const res = current();
-  const tabs = TABS.map((x) => `<button class="tab ${tab === x ? "on" : ""}" data-act="tab" data-i="${x}">${t(`tab.${x}` as Key)}${x === "program" && res.problems.length ? ` <span class="dot"></span>` : ""}</button>`).join("");
+  const tabs = tabList("Delta X Print", TABS.map(key => ({
+    key, label:t(`tab.${key}` as Key), invalid:key === "program" && !!res.problems.length,
+  })),tab);
   const body = { form: formTab, path: pathTab, material: materialTab, tool: toolTab, machine: machineTab, process: processTab, program: programTab }[tab]();
   const layers = res.toolpath?.layers.length ?? 0;
   document.body.innerHTML = `
@@ -427,11 +434,11 @@ function render() {
     <aside>
       <section>
         ${bot ? `<label class="field">${t("robot.label")}<select data-set="robot">${robots}</select></label>
-          <small>${t(bot.connected ? "connected" : "offline")} · ${t(bot.homed ? "homed" : "notHomed")}</small>` : `<p class="hint">${t("robot.none")}</p>`}
+          <small class="dx-status" role="status">${t(bot.connected ? "connected" : "offline")} · ${t(bot.homed ? "homed" : "notHomed")}</small>` : `<p class="hint">${t("robot.none")}</p>`}
       </section>
       ${recipeSection()}
-      <nav class="tabs">${tabs}</nav>
-      ${body}
+      ${tabs}
+      ${TABS.map(key=>tabPanel(key,key===tab?body:"",key!==tab)).join("")}
       ${notes()}
     </aside>
     <div class="preview">
@@ -443,6 +450,7 @@ function render() {
       </div>
     </div>
   </main>`;
+  if (tabFocused) document.querySelector<HTMLButtonElement>('.dx-tabs [aria-selected=true]')?.focus({preventScroll:true});
   document.querySelector("aside")?.scrollTo(0, scrolled.side);
   window.scrollTo(0, scrolled.page);
   draw();
@@ -711,6 +719,7 @@ async function readDrawing(name: string, source: string) {
 }
 
 function bind() {
+  bindTabs(key => act("tab",key));
   document.body.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     const button = target.closest<HTMLElement>("[data-act]");

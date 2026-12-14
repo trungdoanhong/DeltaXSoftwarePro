@@ -9,7 +9,7 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Added
 
-- **Delta X Weld 0.4.3** lets you pick an edge on a plate, joint, box or pipe
+- **Delta X Weld 0.4.4** lets you pick an edge on a plate, joint, box or pipe
   and move the seams with the part. Adjust torch angles in 3D, review possible
   contact and scrub through Elbot poses. Follow the arc layer by layer with the
   full arm in a second view. Five tabs in a single sidebar leave more room for

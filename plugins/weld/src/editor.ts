@@ -1,4 +1,4 @@
-import { numberField } from "../../sdk";
+import { numberField, tabList, tabPanel } from "../../sdk";
 import { icon } from "./icons";
 import type { Job, Seam } from "./model";
 import { choices, fields, nodes, settings, type Field } from "./plan";
@@ -10,16 +10,14 @@ export const steps = ["part","seamTab","torchTab","processTab","cell"] as const;
 export type Step = typeof steps[number];
 
 export function tabs(t:Text, active:Step, has3D:boolean) {
-  const items = steps.map(key => `<button role="tab" id="tab-${key}" data-step="${key}"
-    aria-selected="${key===active}" aria-controls="panel-${key}" tabindex="${key===active?0:-1}"
-    ${key==="part" && !has3D?"disabled":""}>${t[key]}</button>`);
-  return `<nav class="tabs" role="tablist" aria-label="${t.steps}">${items.join("")}</nav>`;
+  return tabList(t.steps, steps.map(key => ({
+    key, label:t[key], disabled:key==="part" && !has3D,
+  })),active);
 }
 
 export function panel(key:Step, body:string) {
-  return `<div role="tabpanel" id="panel-${key}" aria-labelledby="tab-${key}" hidden>${body}</div>`;
+  return tabPanel(key,body,true);
 }
-
 
 // Units are independent of the translated labels and never enter the numeric value.
 export const units: Record<Field,string> = {

@@ -378,7 +378,7 @@ the plate).
 
 ## Delta X Weld
 
-Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.4.3.dxplugin`
+Build with `npm run plugins -- weld`. Install `weld/dist/delta-x-weld-0.4.4.dxplugin`
 from file with the matching host. Earlier designs get a reference plate fitted
 around the existing seams. The previous host still opens playback in Workspace.
 Without WebGL, the plugin offers the original projected editor.

@@ -18,7 +18,7 @@
 // `--dx-<token>` on <html>, and `data-theme="light|dark"`) and passes Esc on to the app as
 // STOP, as everywhere in the app.
 
-export { numberField, usePluginStyles } from "./ui";
+export { numberField, usePluginStyles, tabList, tabPanel, bindTabs } from "./ui";
 
 export const SDK = 3;
 const DX = "plugin/1";

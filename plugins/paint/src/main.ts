@@ -6,7 +6,7 @@
 // it while its button is held, Spray marks where to paint, and a recording of that becomes a
 // program that paints it again (hand.ts).
 
-import { AppError, connect, type ControlState, type DryRunReport, type PhoneState, type Project, type Robot } from "../../sdk";
+import { AppError, bindTabs, numberField, tabList, tabPanel, usePluginStyles, connect, type ControlState, type DryRunReport, type PhoneState, type Project, type Robot } from "../../sdk";
 import { GUN, gunProblem, isArm, tilt, type Gun } from "./common";
 import { BEAD, beadProblem, beadStats, glueProgram, ordered, placed, type Bead } from "./glue";
 import { HAND, handProblem, handProgram, handStats, MAX_SAMPLES, pack, sprayRuns, strokesOf, unpack, type Hand, type Packed, type Recording } from "./hand";
@@ -14,6 +14,7 @@ import { FACE, faceProblem, passCount, passes, runUp, sprayProgram, type Face } 
 import { glueWords, handWords, sprayWords, text, type Key, type Lang } from "./text";
 import { drawBeads, drawFace, drawHand, type Colors } from "./view";
 
+usePluginStyles();
 const app = connect();
 
 type Page = "glue" | "paint" | "hand";
@@ -109,7 +110,10 @@ function setPath(path: string, value: unknown) {
 // ---- Fields ----
 
 function num(label: Key, path: string, value: number, step = "any") {
-  return `<label class="field">${t(label)}<input type="number" step="${step}" data-set="${path}" data-num="1" value="${fix(value, 3)}"></label>`;
+  return numberField({
+    label:t(label), value:Number(fix(value,3)), step:step === "any" ? step : Number(step),
+    data:{set:path,num:"1"},
+  });
 }
 
 function str(label: Key, path: string, value: string) {
@@ -170,7 +174,7 @@ function programSection(problem: string | null, name: "glueName" | "paintName" |
     "program.title",
     str("program.name", name, kept[name]),
     problem ? `<p class="warn">${escape(problem)}</p>` : "",
-    `<div class="tools">
+    `<div class="dx-actions">
       <button class="btn primary" data-act="create" ${problem || busy ? "disabled" : ""}>${t(replace ? "program.update" : "program.create")}</button>
       <button class="btn" data-act="try" ${problem || busy ? "disabled" : ""}>${t("program.try")}</button>
       ${saved ? `<button class="btn" data-act="open">${t("program.open")}</button>` : ""}
@@ -477,26 +481,31 @@ async function enterHand() {
 }
 
 function render() {
+  const tabFocused = document.activeElement?.matches(".dx-tabs [role=tab]");
   const bot = robot();
   const side = document.querySelector("aside")?.scrollTop ?? 0;
   const robots = project.robots
     .map((x) => `<option value="${escape(x.id)}" ${x.id === bot?.id ? "selected" : ""}>${escape(x.name)}${x.modelName ? ` · ${escape(x.modelName)}` : ""}${x.simulated ? ` (${t("simulated")})` : ""}</option>`)
     .join("");
-  const pages = (["glue", "paint", "hand"] as Page[]).map((p) => `<button class="tab ${kept.page === p ? "on" : ""}" data-act="page" data-i="${p}">${t(`page.${p}` as Key)}</button>`).join("");
+  const keys: Page[] = ["glue","paint","hand"];
+  const pages = tabList("Delta X Paint", keys.map(key => ({
+    key, label:t(`page.${key}` as Key),
+  })),kept.page);
   const body = !bot ? "" : !isArm(bot) ? `<section><p class="warn">${t("robot.notArm")}</p></section>` : kept.page === "glue" ? gluePage(bot) : kept.page === "paint" ? paintPage(bot) : handPage(bot);
   document.body.innerHTML = `
   <main>
     <aside>
-      <nav class="tabs pages">${pages}</nav>
+      ${pages}
       <section>
         ${bot ? `<label class="field">${t("robot.label")}<select data-set="robot">${robots}</select></label>
-          <small>${t(bot.connected ? "connected" : "offline")} · ${t(bot.homed ? "homed" : "notHomed")}${bot.modelName ? ` · ${escape(bot.modelName)}` : ""}</small>` : `<p class="hint">${t("robot.none")}</p>`}
+          <small class="dx-status" role="status">${t(bot.connected ? "connected" : "offline")} · ${t(bot.homed ? "homed" : "notHomed")}${bot.modelName ? ` · ${escape(bot.modelName)}` : ""}</small>` : `<p class="hint">${t("robot.none")}</p>`}
       </section>
-      ${body}
+      ${keys.map(key=>tabPanel(key,key===kept.page?body:"",key!==kept.page)).join("")}
       ${note ? `<p class="${note.kind}">${escape(note.text)}</p>` : ""}
     </aside>
     <div class="preview"><canvas id="view"></canvas></div>
   </main>`;
+  if (tabFocused) document.querySelector<HTMLButtonElement>('.dx-tabs [aria-selected=true]')?.focus({preventScroll:true});
   const aside = document.querySelector("aside");
   if (aside) aside.scrollTop = side;
   draw();
@@ -690,6 +699,7 @@ function rescale(from: number, to: number) {
 }
 
 function bind() {
+  bindTabs(key => act("page",key));
   document.body.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-act]");
     if (button && !(button as HTMLButtonElement).disabled) act(button.dataset.act!, button.dataset.i ?? "");
