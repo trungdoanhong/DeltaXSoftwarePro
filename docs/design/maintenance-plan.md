@@ -1,9 +1,9 @@
 # Maintenance plan for Delta X Software Pro
 
-Proposed on 2026-12-14 against `6dc246a` (Weld 0.4.3). No implementation has
-started. This work preserves the [product roadmap](../roadmap.md) and the
-[architecture](../../ARCHITECTURE.md). Start with the Weld checks below when
-the owner asks to proceed.
+All five sections were implemented locally on 2026-12-14. The plan below
+records the baseline at `6dc246a` (Weld 0.4.3) and the acceptance checks.
+See the [handoff](../handoff.md#maintenance) for commits, results and limitations.
+The [product roadmap](../roadmap.md) and hardware gates still apply.
 
 ## 1. Capture current behaviour
 

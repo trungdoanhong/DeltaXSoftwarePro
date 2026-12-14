@@ -7,7 +7,7 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a)–(b) for simulation, **75 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
+- `main` includes stages 39(c) and 38(a)–(b) for simulation, **90 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
   29, 32 (b)–(d), 33 to 37, 38 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
   and Paint plugins, the phone). Push only when the owner says so.
 - **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
@@ -21,8 +21,35 @@ longer true, when the state changes.
   `f0ed599`) and `/phone-trial/` (a copy of `tools/phone-trial/index.html`). When either file
   changes, it must be copied there again, and that push needs the owner's word each time.
 
-The [maintenance plan](design/maintenance-plan.md) starts with Weld 0.4.3
-regression tests. It is a proposal. No refactoring has started.
+## Maintenance
+
+All five sections of the [maintenance plan](design/maintenance-plan.md) are local.
+
+1. `909e88e` captured Elbot selection, legacy designs and replay behaviour before
+   refactoring. Both Weld GScript fixtures and plugin permissions are unchanged.
+2. `db227a5`, `94d2e89` and `1a6a73d` separated device reads and selection,
+   preview requests and results, and edits, undo and queued saves.
+3. `213f3a1` and `78157e7` shared offline rendering and added import checks.
+   The host independently checks project changes and simulated source readiness.
+   `5e9a17a` keeps the fallback target fixed while Workspace opens a report.
+4. `65d4ecb` shared SDK controls across Weld, Paint and Print. `b668d0b` kept
+   STOP visible at narrow widths. Checked English/light and Vietnamese/dark,
+   keyboard navigation, touch, 365 px panels, signed decimals and invalid inputs
+   in the browser mock. Checked STOP placement at 18 widths in both modes.
+5. `8a32e9b`, `1c46226` and `19ce37b` isolated practice cameras and jobs,
+   arm joint tracking and reach checks, and the core Vision API. `0f08165` and
+   `d1c0695` separated Workspace replay and the 3D renderer lifetime. In the
+   mock, switching to Delta X 3 and back and reopening Workspace left one
+   canvas and label layer. Closing removed both. Esc stopped the replay.
+
+Offline workspace tests passed (1,275 passed and 3 ignored by default, for
+the published store, YOLO training and a diagnostic image). Formatting,
+Clippy 1.96 and 1.100 with warnings denied, type checks, 1,079 frontend tests,
+the UI build, version check and Weld, Paint, Print and starter packages passed.
+Cargo still reports third-party macOS warnings and a manifest warning about
+`tracing` in `deltax-gscript`. Vite reports chunk size and mock import warnings.
+The local packages in `bundles/` are Weld 0.4.4, Paint 0.1.1 and Print 0.1.1.
+No store change, native Dev rebuild, installation on the owner's profile or hardware trial.
 
 ## The stage in progress: 39, paint taught by hand with a phone
 
@@ -63,6 +90,16 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
   default).
 
 ## Delta X Weld
+
+- 2026-12-14, 0.4.4. Installed the packaged plugin in an isolated Rust core
+  with automatic port probing off. The 200 mm example on simulated Elbot
+  alone completed in 8.15 simulated seconds with 489 samples and no outputs.
+  Replayed the matching program, device and 150 mm tool report in the browser
+  mock. Checked the editor and Workspace at 6.07 s, STOP and Esc, optional
+  source loss and TestFault. With WebGL disabled in the plugin frame, a
+  delayed result after Esc or a change to the project's devices did not open
+  Workspace. A fresh request opened the correct robot there. The owner's
+  Dev build still has 0.4.0. The mesh licence question above still applies.
 
 - 2026-12-14, 0.4.3. Open Weld with a simulated Elbot and run the example.
   **Simulation → Test welding source** opts into Weld Simulator checks for this
@@ -124,8 +161,7 @@ network. Each roadmap stage ends with that session; write down what was not trie
 
 - The owner's app: `bundles/Delta X Software Pro Dev.app` (Weld 0.4.0 preview build, signed
   ad hoc). Older copies sit beside it as `… (date, before …).app`; the owner deletes them.
-- `bundles/delta-x-paint-0.1.0.dxplugin`: the Paint plugin with sheet frames, for the owner to
-  install from file (it replaces the installed 0.1.0).
+- `bundles/delta-x-paint-0.1.1.dxplugin` includes sheet frames and the shared controls.
 - Build it again only after the owner has quit the app; never kill it.
 
 ## How things were checked, and the traps
@@ -146,7 +182,7 @@ network. Each roadmap stage ends with that session; write down what was not trie
   `deltax-pro remote pair --data-dir <scratch>`. The remote door refuses every plugin command
   ("only at the computer"), so plugins are checked in the mock or the stand-in. Check 3D, jog
   and arm-pose changes on the real core with the simulated robot, not only the mock: the
-  mock hid two bugs before. Arm math lives in `src/api/armPose.ts`.
+  mock hid two bugs before. Arm math lives in `shared/robot3d/armPose.ts`, re-exported by `src/api/armPose.ts`.
 - **A throwaway real app window** needs the owner's app closed (one instance per Tauri id);
   the GUI ignores `--data-dir`: run it with `HOME=<scratch>/apphome` and the settings above.
 - Plugin fixtures: `UPDATE_FIXTURES=1 npx vitest run plugins/<name>` writes

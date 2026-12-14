@@ -341,7 +341,7 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **ui-access** | `src/features/access/**` (pairing screen, Settings → Access, leaving the operator screen, the connection banner), `src/api/remote.ts`, `src/api/mock/access.ts`, `src/i18n/access.ts` |
 | **ui-paths** | `src/features/paths/**` (tray / pallet, drawing from SVG / DXF, the path layer of the workspace view: all in TypeScript, they write GScript and save through the existing `Api`), `src/i18n/paths.ts` |
 | **ui-cellmap** | `src/features/cellmap/**` (the cell layer of the workspace view: the belt, what each camera sees, the parts of the last pictures, the pick window, the trays. It reads the vision jobs, the variables and the device state through the existing `Api` and store, and sends nothing to a device), `src/i18n/cellmap.ts` |
-| **ui-robot3d** | `src/features/robot3d/**` (the robot drawn in 3D in the workspace view, posed from the tool position with the profile's arm geometry; three.js, loaded only when the view is opened; display only), `src/i18n/robot3d.ts`, `scripts/models/**` (makes the models from the robots' STEP files with FreeCAD and Blender) |
+| **ui-robot3d** | `shared/robot3d/**`, `src/features/robot3d/**` (the robot drawn in 3D in the workspace view, posed from the tool position with the profile's arm geometry; three.js, loaded only when the view is opened; display only), `src/i18n/robot3d.ts`, `scripts/models/**` (makes the models from the robots' STEP files with FreeCAD and Blender) |
 | **ui-templates** | `src/features/templates/**` (the New project wizard and its four cell templates: a plan of taught points, one GScript program and the operator screen, put into the new project through the existing `Api`; nothing a user could not make by hand), `src/i18n/templates.ts`, `fixtures/templates/**` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
 | **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the starter kit with the plugin SDK, its stand-in app, the build and store scripts and the plugins made here: Delta X Art, Touch, Label, YOLO Finder), `store/**` (the plugin store the app reads) |
@@ -762,6 +762,13 @@ Plugins are used only at the computer: the core refuses MCP, the remote door and
 tells the page the language, theme and colours (`event: "context"`) and that the project
 changed (`event: "project"`: robots added, connected or homed, points taught). Esc in the
 page is sent as `app.stop`, which is STOP.
+
+**Shared rendering.** The workbench and Weld bundle the same Elbot model, arm
+math, pose sampling, torch geometry and weld tracks from `shared/robot3d/`. Plugins
+use its public entry point. React state, device checks and STOP stay in the host.
+The SDK supplies controls through `plugins/starter/sdk/ui.ts`. The import tests in
+`plugins/devhost/boundaries.test.ts` check that shipped plugins cannot depend on
+app internals through relative imports or re-exports. Shared code depends on neither.
 
 **Making one.** Authors start from the starter kit, `plugins/starter`, which needs no copy
 of the app: the SDK a page imports (`sdk/index.ts`, `connect()`), an example plugin, the

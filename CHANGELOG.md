@@ -16,7 +16,8 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   the 3D preview. Includes phone and DXF drafts, offline measured offsets and
   CSV simulation records. A simulated Elbot alone can run the preview. Source
   fault testing is optional. Simulation only, with no welding output.
-- The plugin SDK offers shared text sizes and numeric fields with optional units.
+- Weld, Paint and Print share keyboard navigation across tabs, numeric fields
+  with optional units and touch-sized actions through the plugin SDK.
 - Maximize the active workbench panel or restore the layout from its tab.
   The application STOP stays visible.
 
@@ -117,6 +118,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ### Fixed
 
+- The workbench keeps STOP visible when touch controls need a second row.
+- Switching dry runs refreshes collision markers even when their names and
+  timestamps match. Weld discards late previews after STOP or a project change.
 - **A try follows the tool a program picks.** After `useTool("Gun")`, a dry run drew
   the path, the trail and the collisions at the gun's tip; it kept the tool in use when the
   run began.
