@@ -1,4 +1,4 @@
-# Where the work stands (hand-over, 2026-12-14)
+# Where the work stands (hand-over, 2026-12-15)
 
 Written when the work moved from Claude Code to Codex. The rules are in
 [AGENTS.md](../AGENTS.md); what each stage is and what was checked is in the Status table of
@@ -7,12 +7,11 @@ longer true, when the state changes.
 
 ## The repository
 
-- `main` includes stages 39(c) and 38(a)–(b) for simulation, **91 commits ahead of `origin/main` (`23fb905`), not pushed**: stages
-  29, 32 (b)–(d), 33 to 37, 38 and 39 (Elbot, its 3D and poses, practice world, 3D parts, Pallet
-  and Paint plugins, the phone). Push only when the owner says so.
-- **Before any push of the Elbot work**, the owner must settle the licence of the ELBOT-S5
-  meshes used for its 3D model (`shared/robot3d/models/elbot.glb`, built by
-  `scripts/models/build_urdf.py`). It is the owner's question, not yours.
+- `main` includes stages 29, 32 (b)–(d), 33 to 37, 38 and 39 for the
+  1.0.0-beta.6 release. Weld remains simulation-only.
+- On 2026-12-15 the owner confirmed the right to distribute the ELBOT-S5
+  model used in the app and Weld (`shared/robot3d/models/elbot.glb`, built
+  by `scripts/models/build_urdf.py`).
 - `.claude/launch.json` has local changes that are not committed on purpose (a second mock
   port). Leave it.
 - An old worktree, `.claude/worktrees/musing-cerf-0d457b` (branch `claude/plugin-rights`), was
@@ -23,7 +22,7 @@ longer true, when the state changes.
 
 ## Maintenance
 
-All five sections of the [maintenance plan](design/maintenance-plan.md) are local.
+All five sections of the [maintenance plan](design/maintenance-plan.md) are in beta.6.
 
 1. `909e88e` captured Elbot selection, legacy designs and replay behaviour before
    refactoring. Both Weld GScript fixtures and plugin permissions are unchanged.
@@ -99,8 +98,7 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
   mock. Checked the editor and Workspace at 6.07 s, STOP and Esc, optional
   source loss and TestFault. With WebGL disabled in the plugin frame, a
   delayed result after Esc or a change to the project's devices did not open
-  Workspace. A fresh request opened the correct robot there. The mesh licence
-  question above still applies.
+  Workspace. A fresh request opened the correct robot there.
 
 - 2026-12-14, 0.4.3. Open Weld with a simulated Elbot and run the example.
   **Simulation → Test welding source** opts into Weld Simulator checks for this
@@ -116,7 +114,6 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
   Packaged as `bundles/delta-x-weld-0.4.2.dxplugin`. One left panel holds five
   tabs, with the same label placement and preview layout as Paint and Print.
   The isolated native 0.4.0 demo replayed a 17.33 s woven arc.
-  The Elbot model licence question above also applies to Weld.
 - Checked 0.4.2 in the browser mock with English and Vietnamese, light and dark,
   touch mode, keyboard tabs, a 365 px frame, linked translation and rotation,
   invalid inputs, a deliberate torch conflict, Esc and replay. At 1264 × 832

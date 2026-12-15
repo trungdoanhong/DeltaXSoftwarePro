@@ -7,7 +7,7 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
-## [1.0.0-beta.6] - 2026-12-14
+## [1.0.0-beta.6] - 2026-12-15
 
 This beta adds Elbot simulation, 3D playback and practice cells. Weld, Paint
 and Print are separate plugins. Weld previews run on a simulated Elbot only.
