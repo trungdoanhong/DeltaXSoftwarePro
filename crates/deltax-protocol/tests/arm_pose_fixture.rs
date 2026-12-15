@@ -191,6 +191,40 @@ fn written() -> Value {
     })
 }
 
+// Platform math libraries can differ in the last bits of sin_cos, atan2 and hypot.
+// Only the unrounded matrices and recovered angles need a tolerance. Protocol
+// coordinates, steps, inputs, names and the shape of the fixture must match exactly.
+fn check_value(expected: &Value, actual: &Value, path: &str, unrounded: bool) {
+    match (expected, actual) {
+        (Value::Object(a), Value::Object(b)) => {
+            assert_eq!(a.len(), b.len(), "{path}: field count");
+            for (key, value) in a {
+                let child = format!("{path}.{key}");
+                let other = b.get(key).unwrap_or_else(|| panic!("missing {child}"));
+                check_value(
+                    value,
+                    other,
+                    &child,
+                    matches!(key.as_str(), "matrix" | "axes" | "back"),
+                );
+            }
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            assert_eq!(a.len(), b.len(), "{path}: array length");
+            for (i, (left, right)) in a.iter().zip(b).enumerate() {
+                check_value(left, right, &format!("{path}[{i}]"), unrounded);
+            }
+        }
+        (Value::Number(a), Value::Number(b)) if unrounded => {
+            assert!(
+                (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() <= 1e-10,
+                "{path}: expected {a}, got {b}"
+            );
+        }
+        _ => assert_eq!(expected, actual, "{path}"),
+    }
+}
+
 #[test]
 fn the_fixture_says_what_the_core_does() {
     let path =
@@ -201,9 +235,11 @@ fn the_fixture_says_what_the_core_does() {
         std::fs::write(&path, &text).unwrap();
         return;
     }
-    let kept = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(
-        kept == text,
-        "fixtures/arm/poses.json is not what the core does: run UPDATE_FIXTURES=1 cargo test -p deltax-protocol --test arm_pose_fixture"
+    let kept = std::fs::read_to_string(&path).unwrap();
+    check_value(
+        &serde_json::from_str(&kept).unwrap(),
+        &serde_json::from_str(&text).unwrap(),
+        "fixtures/arm/poses.json",
+        false,
     );
 }
