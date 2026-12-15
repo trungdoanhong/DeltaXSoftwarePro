@@ -370,20 +370,28 @@ impl Cell {
     /// Wait until `ready`, in simulated time; the program must still be running unless
     /// `ready` says otherwise.
     async fn wait(&self, what: &str, secs: u64, mut ready: impl FnMut(&Cell) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(secs);
-        // Paused time only moves while everything waits: a program that never waits would
-        // keep this test going for ever in real time.
-        let real_deadline = std::time::Instant::now() + Duration::from_secs(90);
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(secs);
+        // The PLC-paced clock can run much slower than wall time on a VM.
+        // Bound each simulated second in real time, not the entire program.
+        let mut progress = start;
+        let mut last_progress = std::time::Instant::now();
         while !ready(self) {
             let failed = self.engine.list_workers().into_iter().find(|w| {
                 (w.program == self.program || self.more.contains(&w.program)) && w.error.is_some()
             });
             assert!(failed.is_none(), "the program failed: {failed:?}");
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            let now = Instant::now();
+            assert!(now < deadline, "timed out waiting for {what}");
             assert!(
-                std::time::Instant::now() < real_deadline,
-                "timed out waiting for {what} (real time)"
+                last_progress.elapsed() < Duration::from_secs(90),
+                "simulation stalled after {:?} waiting for {what}",
+                now - start
             );
+            if now - progress >= Duration::from_secs(1) {
+                progress = now;
+                last_progress = std::time::Instant::now();
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
