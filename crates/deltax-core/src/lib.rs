@@ -33,6 +33,7 @@ mod tracking_ext;
 mod tracks;
 mod vision_api;
 mod vision_ext;
+pub mod vision_home;
 
 pub use deltax_contract as contract;
 pub use deltax_contract::*;

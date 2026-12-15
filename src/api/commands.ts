@@ -81,6 +81,8 @@ import type {
   ValidateResult,
   VarEntry,
   VarValue,
+  HomeObservation,
+  HomeView,
   VisionFrame,
   VisionJob,
   VisionState,
@@ -308,6 +310,8 @@ export interface Api {
   setLayout(layout: unknown): Promise<void>;
 
   // ── vision ──
+  /** Read the virtual camera of a connected local Elbot simulator. */
+  visionHome(device: DeviceId, view: HomeView): Promise<HomeObservation>;
   /** Cameras, calibrations and vision jobs of the open project. */
   visionState(): Promise<VisionState>;
   /** The external detectors of the open project's jobs, and those the app runs. */
@@ -590,6 +594,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   getLayout: () => invoke("get_layout"),
   setLayout: (layout) => invoke("set_layout", { layout }),
 
+  visionHome: (device, view) => invoke("vision_home", { device, view }),
   visionState: () => invoke("vision_state"),
   visionDetectors: () => invoke("vision_detectors"),
   visionAllowDetector: (job) => invoke("vision_allow_detector", { job }),

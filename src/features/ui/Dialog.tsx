@@ -11,6 +11,8 @@ export interface DialogProps {
   open: boolean;
   title: ReactNode;
   onClose(): void;
+  /** Optional topmost-dialog shortcut, e.g. preserve STOP while reviewing a robot. */
+  onEscape?(): void;
   children: ReactNode;
   footer?: ReactNode;
   /** CSS width in px (clamped to the viewport). Default 460. */
@@ -34,12 +36,12 @@ export function isDialogOpen(): boolean {
   return stack.length > 0;
 }
 
-export function Dialog({ open, title, onClose, children, footer, width = 460, className, flush, busy, strict }: DialogProps) {
+export function Dialog({ open, title, onClose, onEscape, children, footer, width = 460, className, flush, busy, strict }: DialogProps) {
   const t = useT();
   const titleId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  const escapeRef = useRef(onEscape ?? onClose);
+  escapeRef.current = onEscape ?? onClose;
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
@@ -61,7 +63,7 @@ export function Dialog({ open, title, onClose, children, footer, width = 460, cl
       if (e.key === "Escape") {
         e.stopPropagation();
         e.preventDefault();
-        if (!busyRef.current) closeRef.current();
+        if (!busyRef.current) escapeRef.current();
       } else if (e.key === "Tab" && box) {
         const items = Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
         if (items.length === 0) {

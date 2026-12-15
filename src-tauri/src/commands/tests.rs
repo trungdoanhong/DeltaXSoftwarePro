@@ -489,6 +489,10 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // Installing restarts the app: never while a device is connected.
     assert_eq!(shell.rejected("install_update", json!({})), "busy");
     let robot_id = id_of(&robot);
+    assert_eq!(
+        shell.rejected("vision_home", json!({"device":robot_id,"view":"live"})),
+        "invalidArgument"
+    );
     let listed = shell.ok("list_devices", json!({}));
     assert_eq!(listed.as_array().map(Vec::len), Some(1));
     let _ = shell.call("update_device", json!({ "config": robot["config"] }));

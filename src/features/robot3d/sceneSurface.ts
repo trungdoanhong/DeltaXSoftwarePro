@@ -25,7 +25,7 @@ export function sceneFrames(tick: FrameRequestCallback) {
   };
 }
 
-export function createSurface(el: HTMLElement, label: string, tick: FrameRequestCallback, reset: () => void) {
+export function createSurface(el: HTMLElement, label: string, tick: FrameRequestCallback, reset: () => void, fitHost = false) {
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
@@ -71,7 +71,7 @@ export function createSurface(el: HTMLElement, label: string, tick: FrameRequest
 
   const resize = () => {
     const width = Math.max(160, el.clientWidth);
-    const height = Math.round(Math.min(560, Math.max(260, width * 0.95)));
+    const height = fitHost ? Math.max(1, el.clientHeight) : Math.round(Math.min(560, Math.max(260, width * 0.95)));
     renderer.setSize(width, height);
     labels.setSize(width, height);
     camera.aspect = width / height;

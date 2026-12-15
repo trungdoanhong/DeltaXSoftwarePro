@@ -1856,3 +1856,40 @@ pub struct PracticeHeld {
     /// Its colour, R, G, B.
     pub color: [u8; 3],
 }
+
+/// Inputs to the desktop-only Elbot simulation. Samples never move the current device.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum HomeView {
+    Live,
+    Example,
+    Straight,
+    Obscured,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum HomeQuality {
+    Measured,
+    Moving,
+    PoorView,
+    Singular,
+    Unreachable,
+}
+
+/// One inseparable snapshot. The virtual encoder readings have lost their zeros.
+/// Branches include whole turns; none is a command or a verified home.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeObservation {
+    pub jpeg: String,
+    pub quality: HomeQuality,
+    pub reported: [f64; 6],
+    pub candidates: Vec<[f64; 6]>,
+    /// Common estimated flange pose X Y Z W U V across all branches.
+    pub flange: Option<[f64; 6]>,
+    pub rms_px: Option<f64>,
+    pub size: [u32; 2],
+    /// Base then wrist corners in raw sensor pixels.
+    pub boards: Vec<Vec<[f64; 2]>>,
+}

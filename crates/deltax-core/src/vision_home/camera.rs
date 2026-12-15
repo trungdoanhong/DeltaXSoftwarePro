@@ -73,7 +73,10 @@ fn render(board: Pose, square: f64, parity: u32) -> Frame {
         parity,
         square,
         0.75,
-        &|[x, y]| cam.project(&sheet, [x, 8. * square - y, 0.]).unwrap(),
+        &|[x, y]| {
+            cam.project(&sheet, [x, 8. * square - y, 0.])
+                .unwrap_or([-1e6; 2])
+        },
         cam.lens,
         cam.size,
     )
@@ -84,14 +87,16 @@ pub struct Scene {
     seed: u32,
 }
 
-impl Scene {
-    pub fn new() -> Self {
+impl Default for Scene {
+    fn default() -> Self {
         Self {
             stand: render(base_mount(), BASE_MM, 1),
             seed: 12345,
         }
     }
+}
 
+impl Scene {
     pub fn capture(&mut self, flange: Pose) -> Frame {
         let mut frame = render(compose(flange, wrist_mount()), WRIST_MM, 0);
         let stride = frame.width as usize * 3;

@@ -498,6 +498,15 @@ pub async fn phone_pose(engine: Eng<'_>, request: PhonePoseRequest) -> Cmd<Phone
 }
 
 #[tauri::command]
+pub async fn vision_home(
+    engine: Eng<'_>,
+    device: DeviceId,
+    view: deltax_core::HomeView,
+) -> Cmd<deltax_core::HomeObservation> {
+    blocking(&engine, move |e| e.vision_home(&device, view)).await
+}
+
+#[tauri::command]
 pub async fn phone_camera_teach(engine: Eng<'_>, request: PhoneCameraTeach) -> Cmd<PhoneCamera> {
     blocking(&engine, move |e| e.phone_camera_teach(&request)).await
 }
@@ -1320,6 +1329,7 @@ registered![
     phone_offer_take,
     phone_answer_put,
     phone_pose,
+    vision_home,
     phone_camera_teach,
     phone_cameras,
     phone_camera_forget,

@@ -1,8 +1,9 @@
 //! Vision Home Recovery experiment. All movement is confined to an in-memory Elbot.
 //! Run with cargo test --offline -p deltax-core --test vision_home_recovery -- --nocapture
 //! Optionally save the simulated recovery image with VISION_HOME_FRAME=/path/to/frame.jpg.
-mod camera;
-mod fit;
+use deltax_core::vision_home::{
+    calibration_pose, camera, fit, Joints, EXAMPLE, RESET_BIAS, TRAIN_BIAS,
+};
 
 use camera::{detect, Scene};
 use deltax_contract::{LinkEvent, OpenLink};
@@ -11,8 +12,6 @@ use deltax_sim::{SimOptions, Simulator};
 use deltax_vision::pose::Pose;
 use fit::{corrected, Calibration, Reject, Sample};
 use std::time::Duration;
-
-type Joints = [f64; 6];
 
 async fn settle(sim: &Simulator, link: &mut OpenLink, target: Joints) -> (Joints, Pose) {
     let [x, y, z, w, u, r] = target;
@@ -72,14 +71,13 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
     )
     .unwrap();
     let mut link = sim.connect();
-    let mut scene = Scene::new();
+    let mut scene = Scene::default();
     let arm = arm::elbot();
-    let bias = [3.4, -2.6, 5.2, -4.6, 2.1, 7.0];
+    let bias = TRAIN_BIAS;
     let mut samples = Vec::new();
     let mut truth = Vec::new();
     for i in 0..40 {
-        let q = [(7, 17), (5, 19), (11, 25), (29, 83), (17, 41), (23, 73)]
-            .map(|(a, b)| f64::from((i * a) % b - b / 2));
+        let q = calibration_pose(i);
         let (actual, flange) = settle(&sim, &mut link, q).await;
         truth.push((actual, flange.translation));
         samples.push(Sample {
@@ -90,10 +88,7 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
     let (training, held_out) = samples.split_at(32);
     let unseen = &truth[training.len()..];
     let model = Calibration::fit(&arm, training).unwrap();
-    let before = Calibration {
-        offset: [0.; 6],
-        ..model
-    };
+    let before = model.uncorrected();
     let initial = before.wrist_rms(&arm, held_out);
     let final_px = model.wrist_rms(&arm, held_out);
     let max_mm = held_out
@@ -117,7 +112,7 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
 
     // Replay each unseen view independently with changed references, without
     // feeding any previous recovery into the next one.
-    let reset_bias = [-7., 3., -4., 6., -2., 8.];
+    let reset_bias = RESET_BIAS;
     let mut accepted = 0;
     for (s, &(actual, position)) in held_out.iter().zip(unseen) {
         let near = difference(actual, reset_bias);
@@ -146,7 +141,7 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
 
     // Simulated loss of joint references at rest. These new errors are unrelated
     // to the training set. The estimator never sees the simulator's true angles.
-    let (actual, flange) = settle(&sim, &mut link, [4., -4., 2., 35., -30., 15.]).await;
+    let (actual, flange) = settle(&sim, &mut link, EXAMPLE).await;
     drop(link);
     let reported = difference(actual, reset_bias);
     let frame = scene.capture(flange);
@@ -194,4 +189,80 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
         xy[0] += 5.;
     }
     assert_eq!(model.recover(&arm, &moved, prior), Err(Reject::PoorView));
+}
+
+#[tokio::test]
+async fn desktop_views_read_only_a_connected_simulated_arm() {
+    use deltax_core::{CommandOrigin::Manual, Engine, HomeQuality, HomeView};
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+        .await
+        .unwrap();
+    let id = engine
+        .start_demo(Some("elbot".into()), Manual)
+        .await
+        .unwrap()
+        .config
+        .id;
+    let before = engine.get_device(&id).unwrap().state.robot.unwrap();
+    for (view, quality) in [
+        (HomeView::Example, HomeQuality::Measured),
+        (HomeView::Straight, HomeQuality::Singular),
+        (HomeView::Obscured, HomeQuality::PoorView),
+        (HomeView::Live, HomeQuality::Singular),
+    ] {
+        let obs = engine.vision_home(&id, view).unwrap();
+        assert_eq!(obs.quality, quality, "{view:?}");
+        if quality == HomeQuality::Measured {
+            assert_eq!(obs.candidates.len(), 4);
+            assert_eq!(obs.boards.len(), 2);
+            assert!(obs.rms_px.unwrap() < 0.5);
+            assert_eq!(
+                obs.candidates
+                    .iter()
+                    .filter(|q| max_error(**q, obs.reported) <= 15.)
+                    .count(),
+                1
+            );
+        } else {
+            assert!(obs.candidates.is_empty());
+        }
+        // Optional compact replay for the browser mock, with original sensor coordinates.
+        if let Some(dir) = std::env::var_os("VISION_HOME_FIXTURES") {
+            use base64::{engine::general_purpose::STANDARD, Engine as _};
+            use deltax_vision::frame::Frame;
+            let mut obs = obs;
+            let jpeg = STANDARD.decode(&obs.jpeg).unwrap();
+            obs.jpeg = STANDARD.encode(
+                Frame::decode(&jpeg)
+                    .unwrap()
+                    .scaled_down(576)
+                    .to_jpeg(75)
+                    .unwrap(),
+            );
+            for xy in obs.boards.iter_mut().flatten() {
+                *xy = xy.map(|v| (v * 10.).round() / 10.);
+            }
+            let path = std::path::PathBuf::from(dir).join(format!("{view:?}.json"));
+            std::fs::write(path, serde_json::to_vec(&obs).unwrap()).unwrap();
+        }
+    }
+    let after = engine.get_device(&id).unwrap().state.robot.unwrap();
+    assert_eq!(
+        (before.homed, before.joints, before.position),
+        (after.homed, after.joints, after.position)
+    );
+    // Move only the in-memory simulator via the normal engine, then read it live.
+    for line in ["G28", "G07 X4 Y-4 Z2 W35 U-30 R15"] {
+        let reply = engine
+            .send_command_wait(&id, line, Manual, None)
+            .await
+            .unwrap();
+        assert_eq!(reply.state, deltax_core::CommandState::Done);
+    }
+    let live = engine.vision_home(&id, HomeView::Live).unwrap();
+    assert_eq!(live.quality, HomeQuality::Measured);
+    assert!(live.candidates.iter().any(|q| max_error(*q, EXAMPLE) < 0.5));
+    engine.disconnect_device(&id, Manual).await.unwrap();
+    assert!(engine.vision_home(&id, HomeView::Example).is_err());
 }

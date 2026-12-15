@@ -1,0 +1,129 @@
+/* Vision Home Recovery uses the same dialog and 3D surface as the workbench. */
+.vh.ws-dialog { max-height: calc(100dvh - 32px); }
+.vh .ws-dialog-title, .vh-toolbar, .vh-summary, .vh h3, .vh label:not(.vh-row), .vh-row > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.vh-toolbar, .vh-summary {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.vh-toolbar label { flex-wrap: wrap; }
+.vh-toolbar select.input { width: auto; max-width: 100%; }
+.vh-device {
+  color: var(--text-2);
+  margin-left: auto;
+  overflow-wrap: anywhere;
+}
+.vh-views {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-md);
+  margin: var(--gap-md) 0;
+}
+.vh h3 {
+  margin: 0 0 var(--gap-sm);
+  font-size: var(--font-size);
+  font-weight: 600;
+}
+.vh h3 span {
+  margin-left: auto;
+  font: var(--font-size-sm) var(--font-mono);
+  color: var(--text-2);
+}
+.vh-empty, .vh-image, .vh .r3d-stage {
+  position: relative;
+  height: clamp(198px, 100vh - 494px, 352px);
+  min-height: 0;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.vh-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-2);
+  gap: var(--gap-sm);
+  padding: var(--gap-lg);
+}
+.vh-toolbar + .vh-empty { margin-top: var(--gap-md); }
+.vh-image img, .vh-image svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.vh-image svg { fill: var(--accent); stroke: var(--accent-fg); stroke-width: 1.5; }
+.vh-image g + g { fill: var(--success); }
+.vh-key {
+  position: absolute;
+  inset: auto var(--gap-sm) var(--gap-sm);
+  display: flex;
+  justify-content: space-between;
+}
+.vh-key span {
+  background: var(--bg-elev);
+  padding: var(--gap-xs) var(--gap-sm);
+  border-radius: var(--radius);
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+.vh-key span + span, .vh-delta { color: var(--success); }
+.vh-status {
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  margin-top: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  border-radius: var(--radius);
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+.vh-status[data-ok="true"] { color: var(--success); background: var(--success-bg); }
+.vh-scroll {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-top: var(--gap-sm);
+}
+.vh-table { min-width: 530px; }
+.vh-row {
+  display: grid;
+  grid-template-columns: 1.55fr repeat(6, 1fr);
+  align-items: center;
+  padding: 0 var(--gap-md);
+  min-height: var(--h-control);
+  text-align: right;
+  font: var(--font-size-sm) var(--font-mono);
+}
+.vh-row > span:first-child { font-family: var(--font-ui); text-align: left; }
+.vh-row + .vh-row { border-top: 1px solid var(--border); }
+.vh-head { background: var(--bg-sunken); color: var(--text-2); }
+.vh input { margin: 0; accent-color: var(--accent); }
+label.vh-row { cursor: pointer; }
+label.vh-row:hover { background: var(--bg-hover); }
+label.vh-row[data-selected="true"] { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.vh .ws-dialog-foot { flex-wrap: wrap; }
+.vh .ws-foot-note { color: var(--text-2); }
+@media (max-width: 690px) {
+  .vh-views { grid-template-columns: minmax(0, 1fr); }
+  .vh .ws-dialog-foot .ws-foot-note { flex-basis: 100%; }
+  .vh .ws-dialog-title { flex-wrap: wrap; }
+  .vh-device { display: none; }
+  .vh-empty, .vh-image, .vh .r3d-stage { height: clamp(185px, 26vh, 260px); }
+}
+@media (max-width: 610px) {
+  .vh-table { min-width: 0; }
+  .vh-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: var(--gap-sm);
+    row-gap: var(--gap-xs);
+    text-align: left;
+  }
+  .vh-head { display: none; }
+  .vh-row > span:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .vh-row [data-axis]::before {
+    content: attr(data-axis) " ";
+    font-size: var(--font-size-xs);
+    color: var(--text-2);
+  }
+  .vh-row [data-axis]::after { content: "°"; }
+}

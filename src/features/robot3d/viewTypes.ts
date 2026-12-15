@@ -17,6 +17,8 @@ export interface Robot3DProps {
   /** The robot says whether it is moving; `false` once it has stopped (an arm's drawing then
    * catches up with the last report at once). Unknown: left out. */
   moving?: boolean;
+  /** Independent IK solutions, with no implied path from one to the next. */
+  still?: boolean;
   /** The robot's reach; null when its profile gives none. */
   ws: Workspace | null;
   points: { name: string; point: { x: number; y: number; z: number } }[];

@@ -109,7 +109,7 @@ export default function Robot3DView(props: Robot3DProps) {
     const el = host.current;
     const url = modelUrl(profile);
     if (!el || !url) return;
-    const surface = createSurface(el, t("robot3d.label"), tick, () => frame());
+    const surface = createSurface(el, t("robot3d.label"), tick, () => frame(), props.still);
     if (!surface) {
       setStatus("noWebgl");
       return;
@@ -226,7 +226,7 @@ export default function Robot3DView(props: Robot3DProps) {
       for (const child of helpers.children) if (!child.userData.floor) box.expandByObject(child);
       if (box.isEmpty()) box.set(new THREE.Vector3(-300, -300, -500), new THREE.Vector3(300, 300, 100));
       const centre = box.getCenter(new THREE.Vector3());
-      const direction = new THREE.Vector3(0.5, -1, 0.42).normalize();
+      const direction = (props.still ? new THREE.Vector3(1, -0.48, 0.32) : new THREE.Vector3(0.5, -1, 0.42)).normalize();
       const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(
         (i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z),
       );
@@ -281,8 +281,9 @@ export default function Robot3DView(props: Robot3DProps) {
       // The timeline already interpolates the joints. A second glide would leave
       // the flange behind the torch when playing or dragging the time slider.
       const weld = weldRef.current;
-      const moving = !weld && s.armGlide.step(target, clock, latest.current.props.moving === false);
-      s.joints = weld ? target : s.armGlide.shown!;
+      const immediate = weld || latest.current.props.still;
+      const moving = !immediate && s.armGlide.step(target, clock, latest.current.props.moving === false);
+      s.joints = immediate ? target : s.armGlide.shown!;
       const posed = poseArm(arm, s.joints);
       for (const [name, m] of posed.nodes) {
         const node = robot.getObjectByName(name);
@@ -469,6 +470,7 @@ export default function Robot3DView(props: Robot3DProps) {
           s.toolMount = null;
           s.armGlide.reset();
           scene.add(robot);
+          if (props.still) poseArmNow(0);
           setStatus("ready");
           frame();
           return;
@@ -521,7 +523,7 @@ export default function Robot3DView(props: Robot3DProps) {
     };
     // The labels' text follows the language through the effect below; the scene is per model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile]);
+  }, [profile, props.still]);
 
   // ── the axes at the tool's tip follow the jog's frame ──
   useEffect(() => {
@@ -893,7 +895,7 @@ export default function Robot3DView(props: Robot3DProps) {
       </div>
       {props.below}
       {note ? <p className="wsv-note">{note}</p> : null}
-      {status === "ready" ? (
+      {status === "ready" && !props.still ? (
         <figcaption className="r3d-notes">
           {dragging ? (
             <span data-tone={dragging.refused ? "danger" : undefined} className="selectable">

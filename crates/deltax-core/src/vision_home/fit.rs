@@ -1,5 +1,5 @@
 //! Estimation only. No simulator handle, motion commands or stored home.
-use crate::{
+use super::{
     camera::{base_mount, camera, compose, inverse, wrist_mount, Observation},
     Joints,
 };
@@ -29,13 +29,12 @@ pub fn corrected(reported: Joints, offset: Joints) -> Joints {
     std::array::from_fn(|j| reported[j] + offset[j])
 }
 
-fn locate(view: &View) -> Result<Pose, Reject> {
+fn locate(view: &View) -> Result<pose::Located, Reject> {
     if view.len() != 49 {
         return Err(Reject::PoorView);
     }
     pose::locate(&camera(), view, None)
         .filter(|p| p.rms_px <= MAX_RMS_PX)
-        .map(|p| p.pose)
         .ok_or(Reject::PoorView)
 }
 
@@ -49,6 +48,13 @@ pub struct Calibration {
 }
 
 impl Calibration {
+    pub fn uncorrected(&self) -> Self {
+        Self {
+            offset: [0.; 6],
+            ..*self
+        }
+    }
+
     fn residuals(&self, arm: &ArmGeometry, sample: &Sample, out: &mut Vec<f64>) {
         let (translation, rotation) =
             arm.forward_rotation(&corrected(sample.reported, self.offset));
@@ -91,7 +97,7 @@ impl Calibration {
         {
             return Err(Reject::InsufficientMotion);
         }
-        let seed = compose(locate(&samples[0].image.base)?, inverse(base_mount()));
+        let seed = compose(locate(&samples[0].image.base)?.pose, inverse(base_mount()));
         let unpack = |p: &[f64]| Self {
             offset: std::array::from_fn(|j| p[j]),
             camera_from_base: Pose {
@@ -140,35 +146,49 @@ impl Calibration {
     }
 
     // After power loss the old offsets are invalid. Only the camera calibration
-    // survives. Bounds must come from independent information, never from vision.
-    pub fn recover(
+    // survives. Enumerate branches before consulting any external reference.
+    pub(super) fn branches(
         &self,
         arm: &ArmGeometry,
         image: &Observation,
-        prior: Option<(Joints, Joints)>,
-    ) -> Result<Joints, Reject> {
+    ) -> Result<(Vec<Joints>, f64), Reject> {
         self.check_base(image)?;
-        let wrist = compose(inverse(self.camera_from_base), locate(&image.wrist)?);
+        let located = locate(&image.wrist)?;
+        let wrist = compose(inverse(self.camera_from_base), located.pose);
         let flange = compose(wrist, inverse(wrist_mount()));
         let target = ToolPose {
             at: flange.translation,
             turn: arm::turn_of(&flange.rotation),
         };
-        let (near, bounds) = prior.unwrap_or(([0.; 6], [f64::INFINITY; 6]));
         let mut candidates = Vec::new();
-        for branch in arm.solutions(&target, &near) {
-            // The protocol's IK returns only the closest whole turn. On Elbot
-            // only J6 spans more than 360 degrees. Do not lose its other turns.
+        for branch in arm.solutions(&target, &[0.; 6]) {
+            // Only J6 spans more than 360 degrees. IK gives its closest turn.
             for turns in -2..=2 {
                 let mut q = branch;
                 q[5] += f64::from(turns) * 360.;
-                if arm.within_limits(&q) && (0..6).all(|j| (q[j] - near[j]).abs() <= bounds[j]) {
+                if arm.within_limits(&q) {
                     if q[4].abs() < MIN_BEND_DEG {
                         return Err(Reject::Singular);
                     }
                     candidates.push(q);
                 }
             }
+        }
+        if candidates.is_empty() {
+            return Err(Reject::Inconsistent);
+        }
+        Ok((candidates, located.rms_px))
+    }
+
+    pub fn recover(
+        &self,
+        arm: &ArmGeometry,
+        image: &Observation,
+        prior: Option<(Joints, Joints)>,
+    ) -> Result<Joints, Reject> {
+        let (mut candidates, _) = self.branches(arm, image)?;
+        if let Some((near, bounds)) = prior {
+            candidates.retain(|q| (0..6).all(|j| (q[j] - near[j]).abs() <= bounds[j]));
         }
         match candidates.as_slice() {
             [] => Err(Reject::Inconsistent),

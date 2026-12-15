@@ -16,7 +16,8 @@ import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
 import { formatCoord, formatPlain, inRange } from "../../components/format";
 import { updateSettings } from "../../components/settings";
-import { api } from "../../api";
+import { api, remoteSession } from "../../api";
+import { VisionHome } from "./VisionHome";
 import { useT } from "../../i18n";
 import { ui, useUi } from "../../store/ui";
 import { armToolSet } from "../../features/robot3d/toolLength";
@@ -204,6 +205,10 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
                 {actions.isPending("ready") ? <Spinner /> : <IconArrowBarToDown size={16} aria-hidden />}
                 {t("control.ready")}
               </button>
+            ) : null}
+            {!remoteSession && device.connection === "connected" && device.config.profile === "elbot" &&
+              device.config.link.type === "simulated" && device.config.link.model === "elbot" ? (
+              <VisionHome device={device} profile={profile} />
             ) : null}
             {needsHome ? (
               <span className="ctl-note">{t(stopped ? "control.stoppedNote" : "control.homeFirst")}</span>

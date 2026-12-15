@@ -1652,6 +1652,19 @@ function practiceWide(): VisionJob {
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 export const visionMock: VisionApi = {
+  // Compact snapshots exported by the core test with VISION_HOME_FIXTURES.
+  // The browser replays the simulator's starting pose for the live view.
+  visionHome: async (id, view) => {
+    const d = db.devices.get(id);
+    if (d?.connection !== "connected" || d.config.profile !== "elbot" ||
+        d.config.link.type !== "simulated" || d.config.link.model !== "elbot") {
+      return fail("invalidArgument", "Select a connected simulated Elbot.");
+    }
+    const sample = view === "example" ? await import("./vision/home/Example.json")
+      : view === "obscured" ? await import("./vision/home/Obscured.json")
+      : await import("./vision/home/Straight.json");
+    return structuredClone(sample.default) as import("../types").HomeObservation;
+  },
   visionState: async () => {
     const s = store();
     const cameras: CameraInfo[] = [

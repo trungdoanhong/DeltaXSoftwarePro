@@ -2357,3 +2357,16 @@ export type CoreEvent =
   | { kind: "plugins" };
 
 export * from "./pluginTypes";
+
+// One read-only frame from the virtual Elbot camera, including alternate J6 turns.
+export type HomeView = "live" | "example" | "straight" | "obscured";
+export interface HomeObservation {
+  jpeg: string;
+  quality: "measured" | "moving" | "poorView" | "singular" | "unreachable";
+  reported: number[];
+  candidates: number[][];
+  flange: number[] | null;
+  rmsPx: number | null;
+  size: number[];
+  boards: number[][][];
+}
