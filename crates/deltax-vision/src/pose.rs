@@ -258,9 +258,9 @@ pub fn locate(camera: &Camera, view: &View, guess: Option<&Pose>) -> Option<Loca
     rms_px.is_finite().then_some(Located { pose, rms_px })
 }
 
-/// Each corner's miss (seen − projected, x then y); a point behind the camera misses by
+/// Append each corner’s miss (projected − seen, x then y); a point behind the camera misses by
 /// a large amount.
-fn push_misses(cam: &Camera, pose: &Pose, view: &View, out: &mut Vec<f64>) {
+pub fn push_misses(cam: &Camera, pose: &Pose, view: &View, out: &mut Vec<f64>) {
     for (p, seen) in view {
         match cam.project(pose, *p) {
             Some(q) => {
@@ -339,7 +339,9 @@ fn first_pose(camera: &Camera, view: &View) -> Option<Pose> {
 // Levenberg–Marquardt on a numeric Jacobian (the problems here are small).
 
 /// Minimise the sum of squares `residuals` writes, from `p`, in at most `rounds` rounds.
-fn least_squares(
+/// The callback must replace the output with a fixed number of residuals
+/// on every evaluation. A non-finite cost rejects a trial step.
+pub fn least_squares(
     mut p: Vec<f64>,
     residuals: &dyn Fn(&[f64], &mut Vec<f64>),
     rounds: usize,

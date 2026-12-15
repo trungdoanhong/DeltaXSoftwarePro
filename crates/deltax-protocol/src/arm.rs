@@ -106,6 +106,31 @@ pub fn turn_of(r: &Rotation) -> [f64; 3] {
     [w.to_degrees(), u.to_degrees(), v.to_degrees()]
 }
 
+impl From<&crate::profile::ArmDef> for ArmGeometry {
+    fn from(a: &crate::profile::ArmDef) -> Self {
+        Self {
+            a: a.a,
+            d: a.d,
+            alpha: a.alpha,
+            offset: a.offset,
+            direction: a.direction,
+            base_turn: a.base_turn,
+            tool: a.tool,
+            min: a.min,
+            max: a.max,
+        }
+    }
+}
+
+/// Nominal Elbot kinematics for offline calculations. A controller may have
+/// different settings. The simulator maintains an independent model.
+pub fn elbot() -> ArmGeometry {
+    let profile = crate::ProfileFile::parse(include_str!("../../../profiles/elbot.toml"))
+        .expect("built-in Elbot profile");
+    let arm = profile.robot.and_then(|r| r.arm).expect("Elbot arm table");
+    ArmGeometry::from(&arm)
+}
+
 impl ArmGeometry {
     fn theta(&self, i: usize, q: f64) -> f64 {
         self.direction[i] * q + self.offset[i]
@@ -336,21 +361,6 @@ fn about(axis: [f64; 3], angle: f64) -> Rotation {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The Elbot's compiled geometry (device page §1).
-    pub(crate) fn elbot() -> ArmGeometry {
-        ArmGeometry {
-            a: [140.0, 460.0, 100.0, 0.0, 0.0, 0.0],
-            d: [315.0, 0.0, 0.0, 600.0, 0.0, -115.0],
-            alpha: [90.0, 0.0, 90.0, -90.0, -90.0, 0.0],
-            offset: [0.0, 90.0, 0.0, 0.0, 0.0, 0.0],
-            direction: [1.0, 1.0, 1.0, 1.0, 1.0, -1.0],
-            base_turn: 90.0,
-            tool: [[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
-            min: [-170.0, -85.0, -80.0, -160.0, -125.0, -360.0],
-            max: [170.0, 135.0, 90.0, 160.0, 125.0, 360.0],
-        }
-    }
 
     fn close(a: &[f64], b: &[f64], tolerance: f64) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tolerance)

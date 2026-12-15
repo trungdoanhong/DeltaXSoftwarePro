@@ -464,17 +464,7 @@ impl Robot {
             theta_min: g.theta_min,
             theta_max: g.theta_max,
         });
-        let arm = def.arm.as_ref().map(|a| ArmGeometry {
-            a: a.a,
-            d: a.d,
-            alpha: a.alpha,
-            offset: a.offset,
-            direction: a.direction,
-            base_turn: a.base_turn,
-            tool: a.tool,
-            min: a.min,
-            max: a.max,
-        });
+        let arm = def.arm.as_ref().map(ArmGeometry::from);
         let robot = Self {
             workspace: file.workspace.as_ref().map(|w| w.to_workspace()),
             base,

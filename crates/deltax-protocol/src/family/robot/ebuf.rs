@@ -769,20 +769,7 @@ pub(crate) fn crc16_ccitt_false(data: &[u8]) -> u16 {
 mod tests {
     use super::*;
 
-    /// The Elbot's geometry, as `profiles/elbot.toml` gives it.
-    pub(super) fn elbot() -> ArmGeometry {
-        ArmGeometry {
-            a: [140.0, 460.0, 100.0, 0.0, 0.0, 0.0],
-            d: [315.0, 0.0, 0.0, 600.0, 0.0, -115.0],
-            alpha: [90.0, 0.0, 90.0, -90.0, -90.0, 0.0],
-            offset: [0.0, 90.0, 0.0, 0.0, 0.0, 0.0],
-            direction: [1.0, 1.0, 1.0, 1.0, 1.0, -1.0],
-            base_turn: 90.0,
-            tool: [[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
-            min: [-170.0, -85.0, -80.0, -160.0, -125.0, -360.0],
-            max: [170.0, 135.0, 90.0, 160.0, 125.0, 360.0],
-        }
-    }
+    pub(super) use crate::arm::elbot;
 
     /// The profile's Ready pose: the tool straight down at X0 Y740 Z760.
     pub(super) const READY: [f64; 6] = [0.0, 0.0, 0.0, 0.0, -90.0, 0.0];
