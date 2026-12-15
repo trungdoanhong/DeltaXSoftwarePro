@@ -10,6 +10,8 @@
 //! vacuum comes on (a pick) and when it goes off (a place). Time is tokio's paused clock,
 //! which the simulator, the practice belt and the pictures all run on.
 
+mod common;
+
 use async_trait::async_trait;
 use deltax_core::*;
 use deltax_sim::{SimOptions, Simulator};
@@ -609,10 +611,10 @@ async fn the_tray_is_filled_place_by_place_and_the_run_ends() {
 }
 
 /// Packing: parts off the practice belt into the cartons the practice light barrier sees on
-/// a second belt. On the real clock: the simulated I/O module is read off the runtime, which
-/// a paused clock would let run far ahead between two reads.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+/// a second belt. Keep the tool sampler on the same clock as the practice belt.
+#[tokio::test(start_paused = true)]
 async fn packing_puts_each_part_into_a_place_of_a_carton_the_sensor_saw() {
+    let pacer = common::pace_plc();
     let mut cell = Cell::make("pack").await;
     cell.home_and_run().await;
     cell.wait("two full cartons", 120, |c| c.number("Full") >= 2.0)
@@ -623,6 +625,7 @@ async fn packing_puts_each_part_into_a_place_of_a_carton_the_sensor_saw() {
         cell.number("Made"),
     );
     let pairs = cell.stop().await;
+    pacer.abort();
     let missed = cell.number("Practice.Missed");
     let box_y = point(&cell.plan, "BoxFirst").y;
     let part_z = point(&cell.plan, "Part").z;

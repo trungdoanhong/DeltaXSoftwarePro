@@ -3,6 +3,8 @@
 //! barrier goes dark each time a practice carton passes, from the belt's own travel, and a
 //! program that waits for the sensor is told where the belt was then.
 
+mod common;
+
 use deltax_core::*;
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,15 +63,14 @@ fn field(engine: &Engine, var: &str, key: &str) -> f64 {
         .unwrap_or_else(|| panic!("{var}.{key} missing: {map:?}"))
 }
 
-// On the real clock: the simulated I/O module is read off the runtime, which a paused test
-// clock would let run hundreds of milliseconds ahead between two reads.
 /// How late a switch may be told, mm of belt: one read of the PLC every 20 ms (2 mm at
 /// 100 mm/s) and a tick of the practice world. A busy machine (the whole test suite at once)
 /// does take a whole read.
 const LATE_MM: f64 = 2.5;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test(start_paused = true)]
 async fn a_practice_light_barrier_sees_each_carton_where_the_belt_brings_it() {
+    let pacer = common::pace_plc();
     let dir = tempfile::tempdir().expect("temp dir");
     let engine = open_engine(&dir).await;
     let io = engine
@@ -144,6 +145,7 @@ async fn a_practice_light_barrier_sees_each_carton_where_the_belt_brings_it() {
         .expect("program starts");
     let worker = finished(&engine, &program.id).await;
     send(&engine, &conveyor, "M311 0").await;
+    pacer.abort();
     assert!(
         worker.error.is_none(),
         "the program failed: {:?}",
