@@ -183,7 +183,7 @@ describe("the palletizing program", () => {
     const src = w.source;
     expect(countVar(j)).toBe("PalletA_Done");
     expect(src).toContain('assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then set #Checked = 1")');
-    expect(src).toContain('useTool("Gripper")');
+    expect(src).toMatch(/G07 [^\n]+\nPosition\nAngle\nuseTool\("Gripper"\)/);
     expect(src).toContain('useFrame("Pallet")');
     expect(src).toContain("#Box = #PalletA_Done");
     expect(src).toContain("#PalletA_Done = #Box + 1");

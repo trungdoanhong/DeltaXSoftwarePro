@@ -47,6 +47,8 @@ ENDFUNCTION
 
 G28                     ; home first
 G07 X0 Y0 Z0 W0 U-90 R0 ; the Ready pose: the tool straight down
+Position
+Angle
 useTool("Gripper")
 #PalletA_Full = 0
 

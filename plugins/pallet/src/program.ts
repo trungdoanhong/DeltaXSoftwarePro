@@ -236,7 +236,10 @@ export function palletProgram(job: Job, robot: Robot, words: ProgramWords, trial
     );
   }
   push(note(`G28`, words.home));
-  if (readyLine(robot)) push(note(readyLine(robot), words.ready));
+  const ready = readyLine(robot);
+  // Swing reads the current TCP before it queues the first arc. Wait for the
+  // Ready pose to be reported so the calculation cannot use the home pose.
+  if (ready) push(note(ready, words.ready), "Position", "Angle");
   if (job.toolName && arm) push(`useTool("${job.toolName}")`);
   if (job.tool.select.trim()) push(note(job.tool.select.trim(), words.tool));
   push(`#${fullVar} = 0`, "");
