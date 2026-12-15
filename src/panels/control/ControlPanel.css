@@ -297,6 +297,9 @@
   border-radius: var(--radius);
   background: var(--bg);
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   transition: background var(--dur);
 }
 .ctl-jog-btn.flat {

@@ -8,11 +8,12 @@ import {
   IconMinus,
   IconPlus,
 } from "@tabler/icons-react";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import type { Axis, AxisRange } from "../../api/types";
 import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
 import { sameTarget, type JogDirection, type JogTarget } from "./jog";
+import { jogPointerHandlers, type JogPointer } from "./jogPointer";
 import type { JogControls } from "./useJog";
 
 interface PadProps {
@@ -33,6 +34,7 @@ interface ButtonProps extends Omit<PadProps, "axes"> {
 
 function JogButton({ axis, direction, joint, jog, reason, className, children }: ButtonProps) {
   const t = useT();
+  const pointer = useRef<JogPointer | null>(null);
   const target: JogTarget = joint != null ? { axis, direction, joint } : { axis, direction };
   const active = sameTarget(jog.pressed?.target, target);
   const name = `${joint != null ? `J${joint}` : axis.toUpperCase()}${direction > 0 ? "+" : "−"}`;
@@ -45,19 +47,8 @@ function JogButton({ axis, direction, joint, jog, reason, className, children }:
       disabled={reason != null}
       title={reason ?? t("control.jog.buttonHint", { axis: name })}
       aria-label={t("control.jog.button", { axis: name })}
-      onPointerDown={(e) => {
-        if (e.button === 0) jog.down(target, "pointer");
-      }}
-      onPointerUp={(e) => {
-        if (e.button === 0) jog.up();
-      }}
-      onPointerLeave={jog.pointerGone}
-      onPointerCancel={jog.cancel}
+      {...jogPointerHandlers(jog, target, pointer)}
       onBlur={jog.focusGone}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        jog.cancel();
-      }}
       onKeyDown={(e) => {
         if (e.key !== " " && e.key !== "Enter") return;
         e.preventDefault();

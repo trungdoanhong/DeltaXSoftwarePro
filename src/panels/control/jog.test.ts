@@ -12,6 +12,7 @@ import {
   type JogBackend,
   type JogTarget,
 } from "./jog";
+import { jogPointerHandlers, type JogPointer } from "./jogPointer";
 
 const X_PLUS: JogTarget = { axis: "x", direction: 1 };
 const Z_MINUS: JogTarget = { axis: "z", direction: -1 };
@@ -158,6 +159,83 @@ describe("JogPress", () => {
     jog.release();
     await vi.advanceTimersByTimeAsync(10);
     expect(errors).toEqual([[failed, "step"]]);
+  });
+});
+
+describe("jog button pointers", () => {
+  function button() {
+    const { backend, calls } = fakeBackend();
+    const press = new JogPress(backend);
+    const jog = {
+      down: (target: JogTarget) => press.press(target),
+      up: () => press.release(),
+      cancel: () => press.cancel(),
+      pointerGone: () => press.cancel(),
+    };
+    const pointer = { current: null as JogPointer | null };
+    const handlers = () => jogPointerHandlers(jog, X_PLUS, pointer);
+    const event = {
+      pointerId: 5, pointerType: "touch", isPrimary: true, button: 0, clientX: 20, clientY: 20,
+      preventDefault: vi.fn(),
+      currentTarget: {
+        setPointerCapture: vi.fn(),
+        getBoundingClientRect: () => ({ left: 0, top: 0, right: 40, bottom: 40 }),
+      },
+    };
+    return { handlers, event, calls };
+  }
+
+  it("keeps pulsing through a touch context menu until the finger lifts", async () => {
+    const { handlers, event, calls } = button();
+    handlers().onPointerDown(event);
+    expect(event.currentTarget.setPointerCapture).toHaveBeenCalledWith(5);
+    await vi.advanceTimersByTimeAsync(500);
+    const menu = { preventDefault: vi.fn() };
+    handlers().onContextMenu(menu);
+    expect(menu.preventDefault).toHaveBeenCalledOnce();
+    handlers().onPointerMove({ ...event, clientY: 22 });
+    handlers().onPointerUp({ ...event, pointerId: 6 });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(calls.at(-1)).toBe("pulse 7");
+    handlers().onPointerUp(event);
+    handlers().onLostPointerCapture(event);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(calls).toEqual(["start x1", "pulse 7", "pulse 7", "pulse 7", "pulse 7", "stop 7"]);
+  });
+
+  it.each(["onPointerCancel", "onLostPointerCapture", "onPointerLeave", "onPointerMove"] as const)(
+    "stops on %s outside without restarting on re-entry",
+    async (action) => {
+      const { handlers, event, calls } = button();
+      handlers().onPointerDown(event);
+      await vi.advanceTimersByTimeAsync(HOLD_DELAY_MS);
+      handlers()[action]({ ...event, clientX: 41 });
+      handlers().onPointerMove(event);
+      handlers().onPointerUp(event);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(calls).toEqual(["start x1", "stop 7"]);
+    },
+  );
+
+  it("steps once on tap, never on release outside or a second finger", () => {
+    const { handlers, event, calls } = button();
+    handlers().onPointerDown(event);
+    handlers().onPointerUp({ ...event, clientX: -1 });
+    handlers().onPointerDown(event);
+    handlers().onPointerDown({ ...event, isPrimary: false, pointerId: 6 });
+    handlers().onPointerUp(event);
+    expect(calls).toEqual([]);
+    handlers().onPointerDown(event);
+    handlers().onPointerUp(event);
+    expect(calls).toEqual(["step x1"]);
+  });
+
+  it("still cancels a mouse hold on a context menu", async () => {
+    const { handlers, event, calls } = button();
+    handlers().onPointerDown({ ...event, pointerType: "mouse" });
+    await vi.advanceTimersByTimeAsync(HOLD_DELAY_MS);
+    handlers().onContextMenu(event);
+    expect(calls).toEqual(["start x1", "stop 7"]);
   });
 });
 
