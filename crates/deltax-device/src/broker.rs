@@ -186,6 +186,8 @@ pub(crate) struct Finished {
 
 /// The session side of a device: request flags raised by the API, progress reported back.
 pub(crate) struct Live {
+    /// Invalidates a pending Home review even if a move has already finished.
+    changes: u64,
     pub(crate) epoch: u64,
     pub(crate) protocol: Arc<dyn Protocol>,
     pub(crate) close_requested: bool,
@@ -207,6 +209,7 @@ impl Live {
     pub(crate) fn new(epoch: u64, protocol: Arc<dyn Protocol>) -> Self {
         let (progress, _) = watch::channel(Progress::default());
         Self {
+            changes: 0,
             epoch,
             protocol,
             close_requested: false,
@@ -269,12 +272,70 @@ impl StopWait {
     }
 }
 
+/// Bound to one quiet connection. Never serialized or reconstructed from client data.
+pub struct ElbotHomeReview {
+    pub(crate) device: DeviceId,
+    epoch: u64,
+    changes: u64,
+    stops: u64,
+    expires: Instant,
+}
+
+impl Core {
+    pub(crate) fn review_elbot_home(&self) -> Result<ElbotHomeReview> {
+        let live = self
+            .live
+            .as_ref()
+            .filter(|l| !l.close_requested && self.connection == ConnectionState::Connected)
+            .ok_or_else(|| Error::new(ErrorCode::NotConnected, "Elbot is not connected"))?;
+        if self.config.profile != "elbot" || live.protocol.info().id != "elbot" {
+            return Err(Error::unsupported("Select an Elbot to save Home"));
+        }
+        let robot = self
+            .state
+            .robot
+            .as_ref()
+            .ok_or_else(|| Error::invalid("No arm state"))?;
+        let drives = robot
+            .drives
+            .as_ref()
+            .ok_or_else(|| Error::invalid("No Elbot drive status"))?;
+        if robot.stopped || drives.estop_pressed || drives.motion_stop || drives.fault.is_some() {
+            return Err(Error::new(
+                ErrorCode::Stopped,
+                "Cannot save Home during a stop or drive fault",
+            ));
+        }
+        if live.stopping()
+            || self.quarantine.is_some()
+            || self.in_flight.is_some()
+            || !self.queue.is_empty()
+            || robot.moving
+            || robot.tracking.is_some()
+            || robot.homed == deltax_contract::HomeState::Homing
+        {
+            return Err(Error::new(
+                ErrorCode::Busy,
+                "Elbot must be idle to save Home",
+            ));
+        }
+        Ok(ElbotHomeReview {
+            device: self.config.id.clone(),
+            epoch: live.epoch,
+            changes: live.changes,
+            stops: live.stop_requested,
+            expires: Instant::now() + Duration::from_secs(30),
+        })
+    }
+}
+
 /// What to queue.
 pub(crate) enum Work<'a> {
     Raw {
         text: &'a str,
         timeout_ms: Option<u64>,
     },
+    SaveElbotHome(&'a ElbotHomeReview),
     Action(&'a DeviceAction),
     /// One segment of a hold-to-jog ([`Protocol::encode_hold_segment`]).
     HoldSegment(&'a DeviceAction),
@@ -386,6 +447,20 @@ impl Shared {
                 }
             };
 
+            // Do not plan another move against coordinates about to be replaced.
+            if core.config.profile == "elbot"
+                && core
+                    .queue
+                    .iter()
+                    .chain(core.in_flight.iter().map(|f| &f.pending))
+                    .any(|p| p.out.line.eq_ignore_ascii_case("M209"))
+            {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    "Saving the Elbot Home reference",
+                ));
+            }
+
             let ctx = EncodeCtx {
                 state: &core.state,
                 safety: &safety,
@@ -414,6 +489,23 @@ impl Shared {
                         outs
                     }
                 }
+                Work::SaveElbotHome(review) => {
+                    let current = core.review_elbot_home()?;
+                    if review.device != current.device
+                        || review.epoch != current.epoch
+                        || review.stops != current.stops
+                        || review.changes != current.changes
+                        || Instant::now() >= review.expires
+                    {
+                        return Err(Error::new(
+                            ErrorCode::ConfirmRequired,
+                            "Review the Elbot pose again",
+                        ));
+                    }
+                    protocol
+                        .encode_elbot_home_reference(&ctx)
+                        .map(|out| vec![out])
+                }
                 Work::Action(action) => protocol.encode(action, &ctx),
                 Work::HoldSegment(action) => protocol.encode_hold_segment(action, &ctx),
                 Work::HoldEnd(start) => protocol.encode_hold_end(start, &ctx),
@@ -441,6 +533,11 @@ impl Shared {
                 ));
             }
 
+            if outs.iter().any(|out| out.class != CommandClass::Query) {
+                if let Some(live) = &mut core.live {
+                    live.changes += 1;
+                }
+            }
             if let Some(next) = admitted {
                 core.state = next;
             }

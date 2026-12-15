@@ -37,6 +37,8 @@ pub(crate) enum Level {
 pub(crate) const SERVER: &[(&str, Level)] = &[
     ("wait_until_ready", Level::Read),
     ("access_status", Level::Read),
+    ("review_elbot_home", Level::Engineer),
+    ("save_elbot_home", Level::Engineer),
     ("access_unlock", Level::Read),
     ("access_lock", Level::Read),
     ("access_set_password", Level::Engineer),
@@ -1093,10 +1095,12 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The `invoke("…")` names of `src/api/commands.ts`.
+    /// Invoke names shared with the desktop or specific to a browser session.
     fn contract_names() -> BTreeSet<String> {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/api/commands.ts");
-        let text = std::fs::read_to_string(path).expect("src/api/commands.ts");
+        let mut text = std::fs::read_to_string(path).expect("src/api/commands.ts");
+        // The browser also has session-specific calls, unavailable to Tauri.
+        text.push_str(include_str!("../../../src/api/remote.ts"));
         let mut names = BTreeSet::new();
         let mut rest = text.as_str();
         while let Some(at) = rest.find("invoke") {
@@ -1151,6 +1155,8 @@ mod tests {
         assert_eq!(OPERATE.len(), 12);
         for name in [
             "run_program",
+            "review_elbot_home",
+            "save_elbot_home",
             "send_command",
             "set_var",
             "save_program",

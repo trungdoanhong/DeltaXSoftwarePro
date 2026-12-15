@@ -124,6 +124,13 @@ pub trait Protocol: Send + Sync {
     /// `unsupported`, `invalidArgument`, `notHomed`, `outOfWorkspace`.
     fn encode(&self, action: &DeviceAction, ctx: &EncodeCtx<'_>) -> Result<Vec<Outgoing>>;
 
+    /// Only the dedicated, confirmed Elbot calibration operation. Never accepts raw text.
+    fn encode_elbot_home_reference(&self, _ctx: &EncodeCtx<'_>) -> Result<Outgoing> {
+        Err(Error::unsupported(
+            "This device cannot save an Elbot Home reference",
+        ))
+    }
+
     /// One segment of a hold-to-jog (`action` is a [`DeviceAction::Jog`]). Segments follow
     /// each other for as long as the button is held, so a protocol may write one as plainly
     /// as it can (one move line, its working motion values left as the segment set them)

@@ -29,7 +29,14 @@ async fn cell() -> Cell {
     )
     .unwrap();
     std::fs::write(ui.join("assets/app-1a2b.js"), "console.log(1)").unwrap();
-    let engine = Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("settings.json"),
+        r#"{"safety":{"autoProbePorts":false}}"#,
+    )
+    .unwrap();
+    let engine = Engine::with_dirs(data, dir.path().join("projects"))
         .await
         .expect("engine starts");
     let door = RemoteController::new(
@@ -493,7 +500,14 @@ async fn another_web_page_cannot_use_the_cookie() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_door_is_closed_until_it_is_switched_on_at_the_app() {
     let dir = tempfile::tempdir().unwrap();
-    let engine = Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("settings.json"),
+        r#"{"safety":{"autoProbePorts":false}}"#,
+    )
+    .unwrap();
+    let engine = Engine::with_dirs(data, dir.path().join("projects"))
         .await
         .unwrap();
     let door = RemoteController::new(engine.clone(), deltax_remote::no_assets(), None);
@@ -582,4 +596,132 @@ async fn a_browser_that_reconnects_gets_the_current_state_first() {
     .unwrap_or_else(|_| panic!("the current state did not arrive; got: {seen}"));
     assert!(seen.contains("\"kind\":\"cell\""), "{seen}");
     assert!(seen.starts_with("id:") || seen.contains("\nid:"), "{seen}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn elbot_home_is_one_confirmed_write_by_the_same_engineer_on_the_same_connection() {
+    let cell = cell().await;
+    let arm = cell
+        .engine
+        .start_demo(Some("elbot".into()), manual())
+        .await
+        .unwrap();
+    let id = arm.config.id;
+    let other = cell
+        .engine
+        .start_demo(Some("delta-x-3".into()), manual())
+        .await
+        .unwrap()
+        .config
+        .id;
+    cell.engine
+        .access_set_password(None, Some("test engineer"), manual())
+        .unwrap();
+    let mut phone = Browser::new(&cell);
+    let mut tablet = Browser::new(&cell);
+    let target = json!({"device": id});
+    let unlock = json!({"password": "test engineer"});
+    let review = "review_elbot_home";
+    let save = "save_elbot_home";
+    let confirm = |nonce: Value| json!({"device": id, "nonce": nonce, "confirmed": true});
+
+    for browser in [&mut phone, &mut tablet] {
+        browser.pair(&cell, "Engineer").await;
+        for name in [review, save] {
+            assert_eq!(browser.refused(name, target.clone()).await.0, 403);
+        }
+        browser.ok("access_unlock", unlock.clone()).await;
+    }
+    assert!(cell
+        .engine
+        .review_elbot_home(&id, CommandOrigin::Mcp)
+        .is_err());
+    assert_eq!(
+        phone.refused(review, json!({"device":other})).await.1,
+        "unsupported"
+    );
+    for name in ["send_command", "send_command_wait"] {
+        for line in ["M209", "M84", "M502"] {
+            assert_eq!(
+                phone
+                    .refused(name, json!({"device":id,"text":line}))
+                    .await
+                    .1,
+                "confirmRequired"
+            );
+        }
+    }
+
+    let token = phone.ok(review, target.clone()).await;
+    let args = confirm(token);
+    assert_eq!(
+        tablet.refused(save, args.clone()).await.1,
+        "confirmRequired"
+    );
+    let mut wrong = args.clone();
+    wrong["device"] = json!(other);
+    assert_eq!(phone.refused(save, wrong).await.1, "confirmRequired");
+    assert_eq!(phone.refused(save, args).await.1, "confirmRequired");
+    for (key, value) in [("confirmed", json!(false)), ("text", json!("M502"))] {
+        let mut args = confirm(phone.ok(review, target.clone()).await);
+        args[key] = value;
+        assert_eq!(phone.refused(save, args).await.1, "confirmRequired");
+    }
+
+    let args = confirm(phone.ok(review, target.clone()).await);
+    phone.ok("access_lock", json!({})).await;
+    phone.ok("access_unlock", unlock).await;
+    assert_eq!(phone.refused(save, args).await.1, "confirmRequired");
+    let args = confirm(phone.ok(review, target.clone()).await);
+    cell.engine.disconnect_device(&id, manual()).await.unwrap();
+    cell.engine.connect_device(&id, manual()).await.unwrap();
+    assert_eq!(phone.refused(save, args).await.1, "confirmRequired");
+
+    let args = confirm(phone.ok(review, target.clone()).await);
+    phone
+        .ok("send_command_wait", json!({"device":id,"text":"M85"}))
+        .await;
+    assert_eq!(phone.refused(save, args).await.1, "confirmRequired");
+
+    let args = confirm(phone.ok(review, target.clone()).await);
+    let record = phone.ok(save, args.clone()).await;
+    assert_eq!(record["device"], id);
+    assert_eq!(record["origin"]["type"], "api");
+    assert_eq!(record["state"], "done");
+    assert_eq!(record["text"], "M209");
+    assert_eq!(record["replies"], json!(["OK"]));
+    assert_eq!(phone.refused(save, args).await.1, "confirmRequired");
+
+    let args = confirm(phone.ok(review, target.clone()).await);
+    phone.ok("stop_all", json!({})).await;
+    phone.refused(save, args).await;
+    phone.refused(review, target).await;
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_unconfirmed_home_review_expires_without_sending_a_command() {
+    let cell = cell().await;
+    let arm = cell
+        .engine
+        .start_demo(Some("elbot".into()), manual())
+        .await
+        .unwrap();
+    let id = arm.config.id;
+    let review = cell
+        .engine
+        .review_elbot_home(&id, CommandOrigin::Api)
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await;
+    tokio::time::resume();
+    let error = cell
+        .engine
+        .save_elbot_home(review, CommandOrigin::Api)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ConfirmRequired);
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
 }

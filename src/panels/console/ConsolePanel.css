@@ -235,3 +235,25 @@
 .con-cmd .btn {
   flex: none;
 }
+
+/* Keep STOP and the console log accessible while a Home change is pending. */
+.con-home {
+  display: grid;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--danger);
+  background: var(--bg-elev);
+  line-height: 1.4;
+}
+.con-home label,
+.con-home-actions {
+  display: flex;
+  gap: var(--gap-sm);
+  align-items: center;
+}
+.con-home-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}

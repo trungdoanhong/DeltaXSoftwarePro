@@ -4,7 +4,7 @@
 // engineer after the engineer password.
 // OWNER: lead (contract).
 import { makeApi, type Api, type Invoke } from "./commands";
-import type { AccessStatus, ApiError, CoreEvent } from "./types";
+import type { AccessStatus, ApiError, CommandRecord, CoreEvent, DeviceId } from "./types";
 
 /** The door marks the page it serves; everywhere else this is false. */
 export const isRemoteDoor =
@@ -68,6 +68,13 @@ async function request<T>(path: string, body?: unknown, whenUnpaired?: () => voi
 }
 
 const invoke: Invoke = (name, args) => request("/api/call", { name, args: args ?? {} }, onUnpaired);
+
+/** A review belongs to the paired browser. It cannot authorize arbitrary console text. */
+export const elbotCalibration = isRemoteDoor ? {
+  review: (device: DeviceId) => invoke<string>("review_elbot_home", { device }),
+  save: (device: DeviceId, nonce: string) =>
+    invoke<CommandRecord>("save_elbot_home", { device, nonce, confirmed: true }),
+} : null;
 
 const linkListeners = new Set<(connected: boolean) => void>();
 let linked = true;

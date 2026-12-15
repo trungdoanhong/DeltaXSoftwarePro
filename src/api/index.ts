@@ -18,6 +18,7 @@ export const remoteSession: RemoteSession | null = isRemoteDoor
     ? mockRemoteSession
     : null;
 export type { Api, PickFileOptions } from "./commands";
+export { elbotCalibration } from "./remote";
 export type { RemoteSession } from "./remote";
 export * from "./types";
 export * from "./errors";

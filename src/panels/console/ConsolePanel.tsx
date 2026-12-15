@@ -24,7 +24,8 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { api } from "../../api";
+import { api, elbotCalibration } from "../../api";
+import { ElbotHomeReview } from "./ElbotHomeReview";
 import type { CommandOrigin, ConfirmCommand, DeviceId, LogLine } from "../../api/types";
 import { formatTime } from "../../components/format";
 import { updateSettings } from "../../components/settings";
@@ -194,6 +195,14 @@ export function ConsolePanel(_props: PanelProps) {
   // A line that can hurt or lose something waits for the operator's yes.
   const [asking, setAsking] = useState<{ text: string; confirm: ConfirmCommand } | null>(null);
 
+  const [homeTarget, setHomeTarget] = useState<DeviceId | null>(null);
+  const closeReview = useCallback(() => setHomeTarget(null), []);
+  const [savingHome, setSavingHome] = useState(false);
+  const reviewing = homeTarget != null && homeTarget === target?.config.id && canSend && target.config.profile === "elbot";
+  useEffect(() => {
+    if (!reviewing) setHomeTarget(null);
+  }, [reviewing]);
+
   const dispatch = (text: string) => {
     if (!target) return;
     commands.add(text);
@@ -206,6 +215,13 @@ export function ConsolePanel(_props: PanelProps) {
   const send = () => {
     const text = command.trim();
     if (!text || !target || !canSend) return;
+    if (savingHome || reviewing) return;
+    if (elbotCalibration && target.config.profile === "elbot" && text.toUpperCase() === "M209") {
+      setHomeTarget(target.config.id);
+      setCommand("");
+      setFollowing(true);
+      return;
+    }
     const confirm = confirmFor(targetProfile, text);
     if (confirm) setAsking({ text, confirm });
     else dispatch(text);
@@ -376,6 +392,17 @@ export function ConsolePanel(_props: PanelProps) {
         ) : null}
       </div>
 
+      {reviewing && elbotCalibration ? (
+        <ElbotHomeReview
+          key={homeTarget}
+          device={homeTarget}
+          name={target.config.name}
+          calibration={elbotCalibration}
+          close={closeReview}
+          saving={setSavingHome}
+        />
+      ) : null}
+      {savingHome ? <div className="con-home" role="status">{t("console.elbot.wait")}</div> : null}
       <div className="con-cmd" data-disabled={!canSend}>
         <span className="con-prompt" title={target?.config.name}>
           {target ? target.config.name : t("console.scope.none")}
@@ -386,7 +413,7 @@ export function ConsolePanel(_props: PanelProps) {
           type="text"
           className="input con-input"
           value={command}
-          disabled={!canSend}
+          disabled={!canSend || reviewing || savingHome}
           placeholder={canSend ? t("console.commandPlaceholder") : t("console.commandDisabled")}
           aria-label={t("console.command")}
           spellCheck={false}
@@ -402,7 +429,7 @@ export function ConsolePanel(_props: PanelProps) {
         <button
           type="button"
           className="btn sm primary"
-          disabled={!canSend || !command.trim()}
+          disabled={!canSend || reviewing || savingHome || !command.trim()}
           title={t("console.sendHint")}
           onClick={send}
         >

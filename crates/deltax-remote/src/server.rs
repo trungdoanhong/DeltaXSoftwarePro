@@ -65,14 +65,26 @@ const MAX_BATCH: usize = 500;
 const WRONG_CODE_DELAY: Duration = Duration::from_millis(400);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
+struct EngineerSession {
+    until: u64,
+    /// At most one outstanding review per browser. Locking discards it.
+    home: Option<HomeConfirmation>,
+}
+
+struct HomeConfirmation {
+    nonce: String,
+    device: String,
+    review: deltax_core::ElbotHomeReview,
+}
+
 /// What the door knows, shared by every request.
 pub(crate) struct Door {
     pub engine: Arc<Engine>,
     pub store: Store,
     pub assets: Assets,
     pub headless: bool,
-    /// Device id → engineer until (ms since the Unix epoch).
-    engineers: Mutex<HashMap<String, u64>>,
+    /// Paired browser id → authenticated engineer session.
+    engineers: Mutex<HashMap<String, EngineerSession>>,
     /// The code this process made, to show it again while it waits.
     shown: Mutex<Option<PairingCode>>,
     /// The port the door listens on, while it does.
@@ -151,7 +163,7 @@ impl Door {
     fn role_of(&self, device: &PairedDevice) -> Role {
         let mut engineers = self.engineers.lock();
         match engineers.get(&device.id) {
-            Some(until) if *until > now_ms() => Role::Engineer,
+            Some(session) if session.until > now_ms() => Role::Engineer,
             Some(_) => {
                 engineers.remove(&device.id);
                 Role::Operator
@@ -584,6 +596,56 @@ async fn answer(
     match name {
         "wait_until_ready" => Ok(Value::Null),
         "access_status" => reply(Ok(door.access(device))),
+        "review_elbot_home" => {
+            let target: String = arg(&mut args, "device")?;
+            if !args.is_empty() {
+                return Err(Error::invalid("Expected only an Elbot device"));
+            }
+            let nonce = crate::store::random_hex(24)?;
+            let mut engineers = door.engineers.lock();
+            let session = engineers
+                .get_mut(&device.id)
+                .filter(|s| s.until > now_ms())
+                .ok_or_else(needs_engineer)?;
+            session.home = None;
+            let review = door
+                .engine
+                .review_elbot_home(&target, deltax_core::CommandOrigin::Api)?;
+            session.home = Some(HomeConfirmation {
+                nonce: nonce.clone(),
+                device: target,
+                review,
+            });
+            Ok(Value::String(nonce))
+        }
+        "save_elbot_home" => {
+            // Consume before awaiting the broker, including on refusal. No raw command
+            // text, alternate device or client-supplied origin can enter this operation.
+            let pending = {
+                let mut engineers = door.engineers.lock();
+                let session = engineers
+                    .get_mut(&device.id)
+                    .filter(|s| s.until > now_ms())
+                    .ok_or_else(needs_engineer)?;
+                session.home.take()
+            };
+            let target: String = arg(&mut args, "device")?;
+            let nonce: String = arg(&mut args, "nonce")?;
+            let confirmed: bool = arg(&mut args, "confirmed")?;
+            let pending = pending
+                .filter(|p| confirmed && args.is_empty() && p.nonce == nonce && p.device == target)
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::ConfirmRequired,
+                        "Confirm the current Elbot Home reference first",
+                    )
+                })?;
+            reply(
+                door.engine
+                    .save_elbot_home(pending.review, deltax_core::CommandOrigin::Api)
+                    .await,
+            )
+        }
         "access_unlock" => {
             let password: String = arg(&mut args, "password")?;
             if !door.engine.access_has_password() {
@@ -604,9 +666,13 @@ async fn answer(
                     "That is not the engineer password.",
                 ));
             }
-            door.engineers
-                .lock()
-                .insert(device.id.clone(), now_ms() + ENGINEER_MS);
+            door.engineers.lock().insert(
+                device.id.clone(),
+                EngineerSession {
+                    until: now_ms() + ENGINEER_MS,
+                    home: None,
+                },
+            );
             tracing::info!(device = %device.name, "a paired browser became engineer");
             reply(Ok(door.access(device)))
         }

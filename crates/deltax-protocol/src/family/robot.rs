@@ -2178,6 +2178,26 @@ impl Protocol for Robot {
         sequence(self, &lines, ctx)
     }
 
+    fn encode_elbot_home_reference(&self, ctx: &EncodeCtx<'_>) -> Result<Outgoing> {
+        if self.info().id != "elbot"
+            || self.info().family != "elbot"
+            || !matches!(ctx.origin, deltax_contract::CommandOrigin::Api)
+        {
+            return Err(Error::unsupported(
+                "Only a confirmed remote Elbot calibration is supported",
+            ));
+        }
+        // Fixed operation, with the same preparation and stop checks as the local console.
+        // The operator-only gate on raw lines remains in force for every remote caller.
+        let out = self.prepare("M209", ctx.state.robot.as_ref(), ctx.safety, ctx.options)?;
+        if out.class != CommandClass::Change || out.line != "M209" {
+            return Err(Error::unsupported(
+                "Unexpected Elbot Home reference command",
+            ));
+        }
+        Ok(out)
+    }
+
     /// A segment of X, Y or Z, on a robot that is where the app thinks, in absolute mode
     /// and not following a conveyor, is one move to the next point: `G01 X12.5 F20`. No
     /// `G91 … G90` around it and no working speed put back after it (the hold's end does

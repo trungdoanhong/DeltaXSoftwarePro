@@ -45,6 +45,7 @@ mod tuning;
 mod tests;
 
 use async_trait::async_trait;
+pub use broker::ElbotHomeReview;
 use broker::{Dev, Work};
 use deltax_contract::*;
 use shared::Shared;
@@ -406,6 +407,48 @@ impl DeviceManager {
         shared.end_holds(Some(id));
         shared.close_session(&dev).await;
         shared.connect(id).await
+    }
+
+    /// Review is read-only. An active jog or other action must not make this wait.
+    pub fn review_elbot_home(&self, device: &str) -> Result<ElbotHomeReview> {
+        let dev = self.shared.find(device)?;
+        let _turn = dev
+            .actions
+            .try_lock()
+            .map_err(|_| Error::new(ErrorCode::Busy, "Elbot is busy"))?;
+        let cell = self.shared.cell.lock();
+        cell.admit(&CommandOrigin::Api, CommandClass::Change)?;
+        let core = dev.core.lock();
+        core.review_elbot_home()
+    }
+
+    /// Consume the review once. Never queue behind another operation or retry this write.
+    pub async fn save_elbot_home(&self, review: ElbotHomeReview) -> Result<CommandRecord> {
+        let dev = self.shared.find(&review.device)?;
+        let _turn = dev
+            .actions
+            .try_lock()
+            .map_err(|_| Error::new(ErrorCode::Busy, "Elbot is busy"))?;
+        let (target, mut tickets) = self.shared.enqueue(
+            &review.device,
+            Work::SaveElbotHome(&review),
+            &CommandOrigin::Api,
+            true,
+            None,
+        )?;
+        let ticket = tickets
+            .pop()
+            .ok_or_else(|| Error::internal("No Home command queued"))?;
+        let mut take_back = TakeBack {
+            shared: self.shared.clone(),
+            dev: target,
+            ids: vec![ticket.id],
+            group: None,
+            armed: true,
+        };
+        let record = ticket.wait().await?;
+        take_back.armed = false;
+        done_or_error(record)
     }
 
     // ── hold-to-jog ──
