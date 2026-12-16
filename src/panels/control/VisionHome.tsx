@@ -1,7 +1,7 @@
 // A local simulation review only. No Home, jog, console or device write API.
 import { IconCamera, IconCube, IconDownload, IconFocus2, IconPlayerPause, IconPlayerPlay, IconRefresh } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { api, type DeviceInfo, type HomeObservation, type HomeView, type ProfileInfo } from "../../api";
+import { api, hasCode, isTauri, type DeviceInfo, type HomeObservation, type HomeView, type ProfileInfo } from "../../api";
 import { Spinner } from "../../components/Spinner";
 import { formatCoord } from "../../components/format";
 import { stopEverything } from "../../features/stop/stop";
@@ -43,7 +43,7 @@ function Recovery({ device, profile, close, settings, change }: Props & {
   const [attempt, setAttempt] = useState(0);
   const [held, setHeld] = useState(false);
   const [frame, setFrame] = useState<HomeObservation | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"vh.failed" | "vh.noReplay" | null>(null);
   const [selected, setSelected] = useState(0);
   const [bounded, setBounded] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -63,10 +63,10 @@ function Recovery({ device, profile, close, settings, change }: Props & {
         if (!active) return;
         setFrame(next);
         if (view === "live") timer = window.setTimeout(read, 450);
-      } catch {
+      } catch (e) {
         if (active) {
           setFrame(null);
-          setError(true);
+          setError(!isTauri && hasCode(e, "unsupported") ? "vh.noReplay" : "vh.failed");
         }
       }
     }
@@ -80,7 +80,7 @@ function Recovery({ device, profile, close, settings, change }: Props & {
   function restart(source: HomeView) {
     setView(source);
     setFrame(null);
-    setError(false);
+    setError(null);
     setSelected(0);
     setBounded(false);
     setConfirmed(false);
@@ -119,7 +119,7 @@ function Recovery({ device, profile, close, settings, change }: Props & {
             {t(held ? "vh.resume" : "vh.hold")}
           </button>
         ) : (
-          <button type="button" className="btn" disabled={!frame && !error} onClick={() => restart(view)}>
+          <button type="button" className="btn" disabled={error === "vh.noReplay" || (!frame && !error)} onClick={() => restart(view)}>
             <IconRefresh size={15} />{t("vh.reset")}
           </button>
         )}
@@ -134,7 +134,7 @@ function Recovery({ device, profile, close, settings, change }: Props & {
           change(next);
         }} />}
       {!frame || !result ? (
-        <div role="status" className="vh-empty">{!error && <Spinner />}{t(error ? "vh.failed" : "vh.loading")}</div>
+        <div role="status" className="vh-empty">{!error && <Spinner />}{t(error ?? "vh.loading")}</div>
       ) : (
         <>
           <div className="vh-views">

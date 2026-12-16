@@ -23,6 +23,7 @@ pub mod cell;
 pub mod charuco;
 pub mod codes;
 pub mod detect;
+pub mod document;
 pub mod external;
 pub mod frame;
 pub mod http;

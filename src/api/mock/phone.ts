@@ -1,6 +1,7 @@
 // Mock backend slice: a phone tracked in space (stage 39). A link with a made-up address
 // and a QR-like picture, no phone ever connects, and taught cameras kept in memory.
 // OWNER: ui-phone.
+import { spec } from "../../../shared/vision/boards";
 import type { PhoneCamera, PhonePose } from "../types";
 import { delay, fail, type PhoneApi } from "./state";
 
@@ -77,7 +78,7 @@ export const phoneMock: PhoneApi = {
   },
   async phoneSheetSvg(squareMm) {
     if (!(squareMm >= 2 && squareMm <= 200)) fail("invalidArgument", "the sheet's square must be between 2 and 200 mm");
-    const side = 8 * squareMm + 20;
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${side}mm" height="${side + 12}mm" viewBox="0 0 ${side} ${side + 12}"><rect width="${side}" height="${side + 12}" fill="#fff"/></svg>`;
+    const side = spec.grid * squareMm + 2 * spec.margin;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${side}mm" height="${side + spec.captionHeight}mm" viewBox="0 0 ${side} ${side + spec.captionHeight}"><rect width="${side}" height="${side + spec.captionHeight}" fill="#fff"/></svg>`;
   },
 };

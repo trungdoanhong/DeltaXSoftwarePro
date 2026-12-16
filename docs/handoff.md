@@ -51,6 +51,19 @@ The local packages in `bundles/` are Weld 0.4.4, Paint 0.1.1 and Print 0.1.1.
 The Dev build and all three plugins were installed locally on 2026-12-14.
 No store publication or hardware trial.
 
+## Local Vision Home Recovery work after beta.6
+
+The simulator review and print picker are on local main. The estimator receives a
+surveyed rig. Its independent test uses different optics and mounts. Core tests
+read the PDF and SVG grid geometry on every run. For a separate raster check,
+`VISION_HOME_PRINTS` writes pages to an existing folder and `VISION_HOME_RASTERS`
+reads the corresponding `<filename>.png` images on the next run.
+
+`VISION_HOME_FIXTURES` exports the default and two-board A4 replays for
+`src/api/mock/vision/home/`. The browser uses the straight pose for Live.
+Custom sizes require the desktop simulator. No physical camera or robot was
+tested. See [Vision](../ARCHITECTURE.md#vision) for module boundaries.
+
 ## The stage in progress: 39, paint taught by hand with a phone
 
 Built (all local): the phone's page with AR (WebXR) or the printed sheet, and a **Spray**

@@ -263,7 +263,7 @@ impl Engine {
 
     /// The Delta X sheet to print, as an SVG page at true size.
     pub fn phone_sheet_svg(&self, square_mm_wanted: f64) -> Result<String> {
-        Ok(charuco::sheet_svg(8, 0, square_mm(square_mm_wanted)?, 0.75))
+        Ok(charuco::phone_sheet_svg(square_mm(square_mm_wanted)?))
     }
 
     fn taught(&self, phone: &str, size: [u32; 2]) -> Result<Option<Camera>> {

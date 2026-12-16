@@ -403,6 +403,21 @@ Delta X Detector API over HTTP (`deltax-vision/src/external.rs`, `http.rs`, `lau
 
 ## Vision
 
+`deltax-vision/src/service.rs` owns project state and lifetime. Its child modules
+separate camera inventory, capture and triggers, jobs, training, external detectors,
+detection and calibration. The public `VisionService` remains the entry point.
+
+**Vision Home Recovery** is local to a connected simulated Elbot. In
+`deltax-core/src/vision_home`, only `simulation/` owns the synthetic camera, offsets
+and training set. Detection supplies pixel observations. The estimator accepts
+a surveyed rig and samples independently of the image source. The engine checks
+the device before reading a snapshot or exporting a board.
+
+[Sheet geometry](shared/vision/charuco.json) supplies the Rust contract, print
+picker and browser mock. Phone and Home sheets use the same marker drawing
+and [vector writer](crates/deltax-vision/src/document.rs). The writer deals
+only in millimetres and text. File selection and writes stay with the callers.
+
 `deltax-vision` owns the cameras (`usb:<name>` through nokhwa, `gige:<serial>` and
 `u3v:<serial>` industrial cameras through the pure-Rust GenICam library `viva-genicam`
 (`industrial.rs`: a background search, one thread per open camera running free, exposure

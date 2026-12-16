@@ -1864,23 +1864,55 @@ pub struct HomeSquares {
     pub wrist: u8,
 }
 
-impl Default for HomeSquares {
-    fn default() -> Self {
-        Self {
-            base: 60,
-            wrist: 31,
-        }
+/// Shared phone and home sheet geometry in mm. Phone and wrist indexing are independent.
+/// The largest grids supported by the mounts are also the default grids.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CharucoSpec {
+    pub grid: u32,
+    pub marker_share: f64,
+    pub phone_parity: u32,
+    pub caption_height: u16,
+    pub parity: std::collections::BTreeMap<HomeBoard, u32>,
+    pub max_square: HomeSquares,
+    pub min_square: u8,
+    pub margin: u16,
+    pub paper: std::collections::BTreeMap<HomePaper, [u16; 2]>,
+}
+
+pub fn charuco_spec() -> &'static CharucoSpec {
+    static SPEC: std::sync::LazyLock<CharucoSpec> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../../shared/vision/charuco.json"))
+            .expect("valid built-in ChArUco specification")
+    });
+    &SPEC
+}
+
+impl CharucoSpec {
+    pub fn corners(&self) -> usize {
+        (self.grid as usize - 1).pow(2)
+    }
+
+    pub fn fits_mounts(&self, sizes: HomeSquares) -> bool {
+        (self.min_square..=self.max_square.base).contains(&sizes.base)
+            && (self.min_square..=self.max_square.wrist).contains(&sizes.wrist)
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+impl Default for HomeSquares {
+    fn default() -> Self {
+        charuco_spec().max_square
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum HomeBoard {
     Base,
     Wrist,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HomePaper {
     A1,
     A2,

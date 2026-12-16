@@ -1,0 +1,11 @@
+{
+  "grid": 8,
+  "markerShare": 0.75,
+  "phoneParity": 0,
+  "captionHeight": 12,
+  "parity": { "base": 1, "wrist": 0 },
+  "maxSquare": { "base": 60, "wrist": 31 },
+  "minSquare": 20,
+  "margin": 10,
+  "paper": { "A4": [210, 297], "A3": [297, 420], "A2": [420, 594], "A1": [594, 841] }
+}

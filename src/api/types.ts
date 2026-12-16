@@ -2359,8 +2359,8 @@ export type CoreEvent =
 export * from "./pluginTypes";
 
 // One read-only frame from the virtual Elbot camera, including alternate J6 turns.
-export type HomeBoard = "base" | "wrist";
-export type HomePaper = "A1" | "A2" | "A3" | "A4";
+export type HomeBoard = keyof typeof import("../../shared/vision/charuco.json").maxSquare;
+export type HomePaper = keyof typeof import("../../shared/vision/charuco.json").paper;
 export type HomeSquares = Record<HomeBoard, number>;
 export interface HomePrint {
   board: HomeBoard;

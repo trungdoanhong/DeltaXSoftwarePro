@@ -33,8 +33,7 @@ fn main() {
         .unwrap_or(24.0);
     let result = match args.first().map(String::as_str) {
         Some("sheet") if args.len() == 2 => {
-            std::fs::write(&args[1], charuco::sheet_svg(8, 0, square, 0.75))
-                .map_err(|e| e.to_string())
+            std::fs::write(&args[1], charuco::phone_sheet_svg(square)).map_err(|e| e.to_string())
         }
         Some("qr") if args.len() == 3 => qr_svg(&args[1], &args[2]),
         Some("report") if args.len() == 2 => report(Path::new(&args[1]), square),
@@ -643,14 +642,15 @@ fn synth(folder: &Path, square: f64) -> Result<(), String> {
             k2: 0.02,
         },
     };
-    let side = 8.0 * square;
+    let spec = deltax_contract::charuco_spec();
+    let side = f64::from(spec.grid) * square;
     let mid = [side / 2.0, side / 2.0, 0.0];
     let picture = |p: &Pose| -> Vec<u8> {
         charuco::render(
-            8,
-            0,
+            spec.grid,
+            spec.phone_parity,
             square,
-            0.75,
+            spec.marker_share,
             &|b| {
                 cam.ideal(pose::apply(p, [b[0], side - b[1], 0.0]))
                     .unwrap_or([-1e6, -1e6])

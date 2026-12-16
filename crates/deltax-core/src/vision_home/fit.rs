@@ -1,8 +1,9 @@
 //! Estimation only. No simulator handle, motion commands or stored home.
 use super::{
-    camera::{base_mount, camera, compose, inverse, wrist_mount, Observation},
+    geometry::{compose, inverse, Observation, Rig},
     Joints,
 };
+use crate::charuco_spec;
 use deltax_protocol::arm::{self, ArmGeometry, ToolPose};
 use deltax_vision::pose::{self, Pose, View};
 
@@ -29,11 +30,11 @@ pub fn corrected(reported: Joints, offset: Joints) -> Joints {
     std::array::from_fn(|j| reported[j] + offset[j])
 }
 
-fn locate(view: &View) -> Result<pose::Located, Reject> {
-    if view.len() != 49 {
+fn locate(rig: &Rig, view: &View) -> Result<pose::Located, Reject> {
+    if view.len() != charuco_spec().corners() {
         return Err(Reject::PoorView);
     }
-    pose::locate(&camera(), view, None)
+    pose::locate(&rig.camera, view, None)
         .filter(|p| p.rms_px <= MAX_RMS_PX)
         .ok_or(Reject::PoorView)
 }
@@ -44,7 +45,8 @@ fn rms(residuals: &[f64]) -> f64 {
 
 pub struct Calibration {
     pub offset: Joints,
-    pub(super) camera_from_base: Pose,
+    rig: Rig,
+    camera_from_base: Pose,
 }
 
 impl Calibration {
@@ -63,10 +65,10 @@ impl Calibration {
                 translation,
                 rotation,
             },
-            wrist_mount(sample.image.squares.wrist),
+            self.rig.wrist_mount(sample.image.squares.wrist),
         );
         pose::push_misses(
-            &camera(),
+            &self.rig.camera,
             &compose(self.camera_from_base, wrist),
             &sample.image.wrist,
             out,
@@ -83,7 +85,7 @@ impl Calibration {
 
     // Estimate a common fixed camera and six constant zero errors. The known base
     // board anchors J1; the indexed flange mount anchors J6.
-    pub fn fit(arm: &ArmGeometry, samples: &[Sample]) -> Result<Self, Reject> {
+    pub fn fit(arm: &ArmGeometry, rig: Rig, samples: &[Sample]) -> Result<Self, Reject> {
         if samples.len() < 12
             || (0..6).any(|j| {
                 let (min, max) = samples
@@ -98,10 +100,11 @@ impl Calibration {
             return Err(Reject::InsufficientMotion);
         }
         let seed = compose(
-            locate(&samples[0].image.base)?.pose,
-            inverse(base_mount(samples[0].image.squares.base)),
+            locate(&rig, &samples[0].image.base)?.pose,
+            inverse(rig.base_mount(samples[0].image.squares.base)),
         );
         let unpack = |p: &[f64]| Self {
+            rig,
             offset: std::array::from_fn(|j| p[j]),
             camera_from_base: Pose {
                 rotation: pose::mul(&pose::rot([p[6], p[7], p[8]]), &seed.rotation),
@@ -112,8 +115,8 @@ impl Calibration {
             out.clear();
             let model = unpack(p);
             for s in samples {
-                let base = compose(model.camera_from_base, base_mount(s.image.squares.base));
-                pose::push_misses(&camera(), &base, &s.image.base, out);
+                let base = compose(model.camera_from_base, rig.base_mount(s.image.squares.base));
+                pose::push_misses(&rig.camera, &base, &s.image.base, out);
                 model.residuals(arm, s, out);
             }
         };
@@ -123,7 +126,7 @@ impl Calibration {
             model.check_base(&s.image)?;
             let error = model.wrist_rms(arm, std::slice::from_ref(s));
             if !arm.within_limits(&corrected(s.reported, model.offset))
-                || s.image.wrist.len() != 49
+                || s.image.wrist.len() != charuco_spec().corners()
                 || !error.is_finite()
                 || error > MAX_RMS_PX
             {
@@ -136,12 +139,15 @@ impl Calibration {
     fn check_base(&self, image: &Observation) -> Result<(), Reject> {
         let mut errors = Vec::new();
         pose::push_misses(
-            &camera(),
-            &compose(self.camera_from_base, base_mount(image.squares.base)),
+            &self.rig.camera,
+            &compose(
+                self.camera_from_base,
+                self.rig.base_mount(image.squares.base),
+            ),
             &image.base,
             &mut errors,
         );
-        if image.base.len() == 49 && rms(&errors) <= MAX_RMS_PX {
+        if image.base.len() == charuco_spec().corners() && rms(&errors) <= MAX_RMS_PX {
             Ok(())
         } else {
             Err(Reject::PoorView)
@@ -156,9 +162,9 @@ impl Calibration {
         image: &Observation,
     ) -> Result<(Vec<Joints>, f64), Reject> {
         self.check_base(image)?;
-        let located = locate(&image.wrist)?;
+        let located = locate(&self.rig, &image.wrist)?;
         let wrist = compose(inverse(self.camera_from_base), located.pose);
-        let flange = compose(wrist, inverse(wrist_mount(image.squares.wrist)));
+        let flange = compose(wrist, inverse(self.rig.wrist_mount(image.squares.wrist)));
         let target = ToolPose {
             at: flange.translation,
             turn: arm::turn_of(&flange.rotation),

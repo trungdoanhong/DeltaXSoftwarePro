@@ -39,7 +39,7 @@ apply only to the simulator and are not saved to the robot or project.
 
 ## 2. Match the scene to the image
 
-![Simulated Elbot with the fixed reference board on the left, a smaller wrist board and a camera on the right](rig.png)
+![Simulated Elbot with the fixed reference board on the left, a smaller wrist board and a camera on the right](../../shared/vision/elbot-rig.png)
 
 In this illustration, the board on the stand stays fixed relative to the robot base.
 The second board follows the wrist. The dashed lines show the camera looking at both.

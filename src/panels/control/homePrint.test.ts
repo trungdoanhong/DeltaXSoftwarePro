@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { defaults, maxSquare, papers, saveBoard, withPaper } from "./homePrint";
+import { maxSquare, papers } from "../../../shared/vision/boards";
+import { defaults, saveBoard, withPaper } from "./homePrint";
 
 describe("ChArUco prints", () => {
   it("keeps margins on each paper and respects the size of each mount", () => {

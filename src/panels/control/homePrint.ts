@@ -1,3 +1,4 @@
+import { spec, maxSquare, smallestPaper } from "../../../shared/vision/boards";
 import type { Api, DeviceId, HomeBoard, HomePaper, HomePrint, HomeSquares } from "../../api";
 
 export interface HomeSettings {
@@ -6,18 +7,9 @@ export interface HomeSettings {
 }
 
 export const defaults: HomeSettings = {
-  squares: { base: 60, wrist: 31 },
-  paper: { base: "A1", wrist: "A3" },
+  squares: { ...spec.maxSquare },
+  paper: { base: smallestPaper("base"), wrist: smallestPaper("wrist") },
 };
-
-export const minSquare = 20;
-export const papers: HomePaper[] = ["A4", "A3", "A2", "A1"];
-const width: Record<HomePaper, number> = { A4: 210, A3: 297, A2: 420, A1: 594 };
-
-// Whole millimetres, with at least 10 mm clear on each side of the grid.
-export function maxSquare(board: HomeBoard, paper: HomePaper) {
-  return Math.min(defaults.squares[board], Math.floor((width[paper] - 20) / 8));
-}
 
 export function withPaper(settings: HomeSettings, board: HomeBoard, paper: HomePaper): HomeSettings {
   return {

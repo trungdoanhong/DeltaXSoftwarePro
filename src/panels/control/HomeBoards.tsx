@@ -5,8 +5,9 @@ import { stopEverything } from "../../features/stop/stop";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
-import rig from "../../../docs/vision-home-recovery/rig.png";
-import { defaults, maxSquare, minSquare, papers, saveBoard, withPaper, type HomeSettings } from "./homePrint";
+import rig from "../../../shared/vision/elbot-rig.png";
+import { spec, papers, maxSquare } from "../../../shared/vision/boards";
+import { defaults, saveBoard, withPaper, type HomeSettings } from "./homePrint";
 
 interface Props {
   device: DeviceId;
@@ -45,7 +46,7 @@ export function HomeBoards({ device, settings, change, close }: Props) {
       <div className="vh-rig">
         <img src={rig} alt="" />
         <div>
-          <h3>{t("vh.print.mount")}</h3>
+          <h3>{t("vh.print.mount", { n: spec.grid })}</h3>
           <p>{t("vh.print.rig")}</p>
           <span>{t("vh.print.sync")}</span>
         </div>
@@ -56,7 +57,7 @@ export function HomeBoards({ device, settings, change, close }: Props) {
         const title = t(`vh.print.${board}`);
         return (
           <section key={board} className="vh-sheet" aria-label={title}>
-            <div><h3>{title}</h3><span>{size * 8} × {size * 8} mm</span></div>
+            <div><h3>{title}</h3><span>{size * spec.grid} × {size * spec.grid} mm</span></div>
             <label>{t("vh.print.paper")}
               <select className="input" value={paper[board]} disabled={saving}
                 onChange={(e) => change(withPaper(settings, board, e.target.value as HomePaper))}>
@@ -66,7 +67,7 @@ export function HomeBoards({ device, settings, change, close }: Props) {
             <label>{t("vh.print.square")}
               <select className="input" value={size} disabled={saving}
                 onChange={(e) => change({ ...settings, squares: { ...squares, [board]: Number(e.target.value) } })}>
-                {Array.from({ length: max - minSquare + 1 }, (_, i) => (
+                {Array.from({ length: max - spec.minSquare + 1 }, (_, i) => (
                   <option key={i} value={max - i}>{max - i} mm</option>
                 ))}
               </select>

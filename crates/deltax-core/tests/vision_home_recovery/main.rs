@@ -2,16 +2,20 @@
 //! Run with cargo test --offline -p deltax-core --test vision_home_recovery -- --nocapture
 //! Optionally save the simulated recovery image with VISION_HOME_FRAME=/path/to/frame.jpg.
 use deltax_core::vision_home::{
-    calibration_pose, camera, fit, Joints, EXAMPLE, RESET_BIAS, TRAIN_BIAS,
+    fit,
+    simulation::{calibration_pose, rig, Scene, EXAMPLE, RESET_BIAS, TRAIN_BIAS},
+    Joints,
 };
 
-use camera::{detect, Scene};
 use deltax_contract::{LinkEvent, OpenLink};
 use deltax_protocol::arm;
 use deltax_sim::{SimOptions, Simulator};
 use deltax_vision::pose::Pose;
 use fit::{corrected, Calibration, Reject, Sample};
 use std::time::Duration;
+
+mod independent;
+mod prints;
 
 async fn settle(sim: &Simulator, link: &mut OpenLink, target: Joints) -> (Joints, Pose) {
     let [x, y, z, w, u, r] = target;
@@ -80,14 +84,15 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
         let q = calibration_pose(i);
         let (actual, flange) = settle(&sim, &mut link, q).await;
         truth.push((actual, flange.translation));
+        let frame = scene.capture(flange);
         samples.push(Sample {
             reported: difference(actual, bias),
-            image: detect(&scene.capture(flange), Default::default()).unwrap(),
+            image: scene.detect(&frame).unwrap(),
         });
     }
     let (training, held_out) = samples.split_at(32);
     let unseen = &truth[training.len()..];
-    let model = Calibration::fit(&arm, training).unwrap();
+    let model = Calibration::fit(&arm, rig(), training).unwrap();
     let before = model.uncorrected();
     let initial = before.wrist_rms(&arm, held_out);
     let final_px = model.wrist_rms(&arm, held_out);
@@ -106,7 +111,7 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
     assert!(final_px < 0.5 && final_px < initial / 10.);
     assert!(max_mm < 1.);
     assert!(matches!(
-        Calibration::fit(&arm, &vec![samples[0].clone(); 32]),
+        Calibration::fit(&arm, rig(), &vec![samples[0].clone(); 32]),
         Err(Reject::InsufficientMotion)
     ));
 
@@ -136,7 +141,8 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
     assert_eq!(accepted, 7);
 
     let (_, straight) = settle(&sim, &mut link, [0.; 6]).await;
-    let view = detect(&scene.capture(straight), Default::default()).unwrap();
+    let straight_frame = scene.capture(straight);
+    let view = scene.detect(&straight_frame).unwrap();
     assert_eq!(model.recover(&arm, &view, None), Err(Reject::Singular));
 
     // Simulated loss of joint references at rest. These new errors are unrelated
@@ -148,12 +154,10 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
     if let Some(path) = std::env::var_os("VISION_HOME_FRAME") {
         std::fs::write(path, frame.to_jpeg(93).unwrap()).unwrap();
     }
-    let image = detect(&frame, Default::default()).unwrap();
+    let image = scene.detect(&frame).unwrap();
     let mut obscured = frame;
-    for row in obscured.rgb.chunks_exact_mut(obscured.width as usize * 3) {
-        row[camera::SPLIT as usize * 3..].fill(80);
-    }
-    assert!(detect(&obscured, Default::default()).is_err());
+    scene.obscure_wrist(&mut obscured);
+    assert!(scene.detect(&obscured).is_err());
     let unknown = model.recover(&arm, &image, None);
     println!("One image, no prior: {unknown:?}");
     assert_eq!(unknown, Err(Reject::Ambiguous(4)));
@@ -205,49 +209,60 @@ async fn desktop_views_read_only_a_connected_simulated_arm() {
         .config
         .id;
     let before = engine.get_device(&id).unwrap().state.robot.unwrap();
-    for (view, quality) in [
-        (HomeView::Example, HomeQuality::Measured),
-        (HomeView::Straight, HomeQuality::Singular),
-        (HomeView::Obscured, HomeQuality::PoorView),
-        (HomeView::Live, HomeQuality::Singular),
+    for (prefix, squares) in [
+        ("", deltax_core::HomeSquares::default()),
+        (
+            "A4",
+            deltax_core::HomeSquares {
+                base: 23,
+                wrist: 23,
+            },
+        ),
     ] {
-        let obs = engine.vision_home(&id, view, Default::default()).unwrap();
-        assert_eq!(obs.quality, quality, "{view:?}");
-        if quality == HomeQuality::Measured {
-            assert_eq!(obs.candidates.len(), 4);
-            assert_eq!(obs.boards.len(), 2);
-            assert!(obs.rms_px.unwrap() < 0.5);
-            assert_eq!(
-                obs.candidates
-                    .iter()
-                    .filter(|q| max_error(**q, obs.reported) <= 15.)
-                    .count(),
-                1
-            );
-        } else {
-            assert!(obs.candidates.is_empty());
-        }
-        // Optional compact replay for the browser mock, with original sensor coordinates.
-        if let Some(dir) = std::env::var_os("VISION_HOME_FIXTURES") {
-            use base64::{engine::general_purpose::STANDARD, Engine as _};
-            use deltax_vision::frame::Frame;
-            let mut obs = obs;
-            let jpeg = STANDARD.decode(&obs.jpeg).unwrap();
-            obs.jpeg = STANDARD.encode(
-                Frame::decode(&jpeg)
-                    .unwrap()
-                    .scaled_down(576)
-                    .to_jpeg(75)
-                    .unwrap(),
-            );
-            for xy in obs.boards.iter_mut().flatten() {
-                *xy = xy.map(|v| (v * 10.).round() / 10.);
+        for (view, quality) in [
+            (HomeView::Example, HomeQuality::Measured),
+            (HomeView::Straight, HomeQuality::Singular),
+            (HomeView::Obscured, HomeQuality::PoorView),
+            (HomeView::Live, HomeQuality::Singular),
+        ] {
+            let obs = engine.vision_home(&id, view, squares).unwrap();
+            assert_eq!(obs.quality, quality, "{view:?}");
+            if quality == HomeQuality::Measured {
+                assert_eq!(obs.candidates.len(), 4);
+                assert_eq!(obs.boards.len(), 2);
+                assert!(obs.rms_px.unwrap() < 0.5);
+                assert_eq!(
+                    obs.candidates
+                        .iter()
+                        .filter(|q| max_error(**q, obs.reported) <= 15.)
+                        .count(),
+                    1
+                );
+            } else {
+                assert!(obs.candidates.is_empty());
             }
-            let path = std::path::PathBuf::from(dir).join(format!("{view:?}.json"));
-            std::fs::write(path, serde_json::to_vec(&obs).unwrap()).unwrap();
+            // Optional compact replay for the browser mock, with original sensor coordinates.
+            if let Some(dir) = std::env::var_os("VISION_HOME_FIXTURES") {
+                use base64::{engine::general_purpose::STANDARD, Engine as _};
+                use deltax_vision::frame::Frame;
+                let mut obs = obs;
+                let jpeg = STANDARD.decode(&obs.jpeg).unwrap();
+                obs.jpeg = STANDARD.encode(
+                    Frame::decode(&jpeg)
+                        .unwrap()
+                        .scaled_down(576)
+                        .to_jpeg(75)
+                        .unwrap(),
+                );
+                for xy in obs.boards.iter_mut().flatten() {
+                    *xy = xy.map(|v| (v * 10.).round() / 10.);
+                }
+                let path = std::path::PathBuf::from(dir).join(format!("{prefix}{view:?}.json"));
+                std::fs::write(path, serde_json::to_vec(&obs).unwrap()).unwrap();
+            }
         }
     }
-    for (base, wrist) in [(23, 23), (34, 31), (50, 31), (20, 20), (60, 20), (20, 31)] {
+    for (base, wrist) in [(34, 31), (50, 31), (20, 20), (60, 20), (20, 31)] {
         let sizes = deltax_core::HomeSquares { base, wrist };
         let obs = engine.vision_home(&id, HomeView::Example, sizes).unwrap();
         assert_eq!(obs.quality, HomeQuality::Measured, "{sizes:?}");
@@ -349,6 +364,7 @@ async fn true_size_prints_for_each_simulated_mount() {
                 .export_home_board(&id, request, path.to_str().unwrap())
                 .unwrap();
             let page = std::fs::read_to_string(path).unwrap();
+            prints::check_grid(&page, width, height, square, parity);
             assert!(page.contains(&format!("{square} mm")));
             assert!(page.contains("100 mm"));
             match format {

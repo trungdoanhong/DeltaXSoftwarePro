@@ -1,5 +1,6 @@
 // A visual selection never resolves ambiguity. Compare absolute readings,
 // including the turn of J6, only under the explicit simulated error bound.
+import { spec } from "../../../shared/vision/boards";
 import type { HomeObservation } from "../../api/types";
 
 export const BOUND = 15;
@@ -10,7 +11,7 @@ function valid(q: number[]) {
 
 export function review(frame: HomeObservation, bounded: boolean, selected: number) {
   const measured = frame.quality === "measured" && frame.flange && valid(frame.flange) &&
-    frame.boards.length === 2 && frame.boards.every((board) => board.length === 49) &&
+    frame.boards.length === 2 && frame.boards.every((board) => board.length === (spec.grid - 1) ** 2) &&
     frame.rmsPx != null && Number.isFinite(frame.rmsPx) &&
     valid(frame.reported) && frame.candidates.every(valid);
   const choices = measured ? frame.candidates.map((q, index) => ({

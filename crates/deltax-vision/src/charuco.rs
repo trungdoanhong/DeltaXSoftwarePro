@@ -625,33 +625,30 @@ pub fn sheet_ink(
     }
 }
 
+/// The phone teaching page and the offline trial share the same printed pattern.
+pub fn phone_sheet_svg(square_mm: f64) -> String {
+    let spec = deltax_contract::charuco_spec();
+    sheet_svg(spec.grid, spec.phone_parity, square_mm, spec.marker_share)
+}
+
 /// A Delta X sheet to print at true size: an SVG page in millimetres, `squares` × `squares`
 /// squares of `square_mm`, markers taking `marker_share` of their square on the squares of
 /// `parity`, with a line under it saying its size (to check the print with a ruler).
 pub fn sheet_svg(squares: u32, parity: u32, square_mm: f64, marker_share: f64) -> String {
-    let n = squares as usize;
-    let s = square_mm;
-    let margin = 10.0;
-    let side = n as f64 * s;
-    let (w, h) = (side + 2.0 * margin, side + 2.0 * margin + 12.0);
-    let mut out = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" \
-         viewBox=\"0 0 {w} {h}\">\n<rect width=\"{w}\" height=\"{h}\" fill=\"#fff\"/>\n\
-         <g fill=\"#000\" shape-rendering=\"crispEdges\">\n"
-    );
-    sheet_ink(squares, parity, s, marker_share, |x, y, a| {
-        out.push_str(&format!(
-            "<rect x=\"{:.3}\" y=\"{:.3}\" width=\"{a:.3}\" height=\"{a:.3}\"/>\n",
-            margin + x,
-            margin + y
-        ));
+    use crate::document::{Page, SvgInk};
+    let spec = deltax_contract::charuco_spec();
+    let margin = f64::from(spec.margin);
+    let side = f64::from(squares) * square_mm;
+    let width = side + 2. * margin;
+    let mut page = Page::new(width, width + f64::from(spec.caption_height));
+    sheet_ink(squares, parity, square_mm, marker_share, |x, y, a| {
+        page.rect(margin + x, margin + y, a, a);
     });
-    out.push_str(&format!(
-        "</g>\n<text x=\"{margin}\" y=\"{:.1}\" font-family=\"sans-serif\" font-size=\"4\">\
-         Delta X sheet {n} × {n}, squares {s} mm: measure one square after printing.</text>\n</svg>\n",
-        margin + side + 8.0
-    ));
-    out
+    let caption = format!(
+        "Delta X sheet {squares} × {squares}, squares {square_mm} mm: measure one square after printing."
+    );
+    page.label(margin, margin + side + 8., caption);
+    page.svg(SvgInk::Rects)
 }
 
 // ---------------------------------------------------------------------------------------
