@@ -7,9 +7,15 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.7] - 2026-12-16
+
+Try Vision Home Recovery on a simulated Elbot. The remote Home calibration
+feature is separate and can change a real robot's reference. These changes
+have not been validated on physical hardware.
+
 ### Added
 
-- [Vision Home Recovery](docs/vision-home-recovery/README.md) for the built-in
+- [Vision Home Recovery](https://github.com/trungdoanhong/DeltaXSoftwarePro/blob/v1.0.0-beta.7/docs/vision-home-recovery/README.md) for the built-in
   Elbot simulator. Compare joint solutions and export the two ChArUco boards
   as PDF or SVG. Confirmation leaves Home and the device unchanged.
 - A paired remote engineer can review and explicitly confirm an Elbot Home
