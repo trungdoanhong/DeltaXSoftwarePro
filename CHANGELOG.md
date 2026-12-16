@@ -7,6 +7,18 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Added
+
+- [Vision Home Recovery](docs/vision-home-recovery/README.md) for the built-in
+  Elbot simulator. Compare joint solutions and export the two ChArUco boards
+  as PDF or SVG. Confirmation leaves Home and the device unchanged.
+- A paired remote engineer can review and explicitly confirm an Elbot Home
+  reference for one connection. This is separate from the simulator experiment.
+
+### Fixed
+
+- A long press on a touch jog button no longer opens the browser menu during a hold.
+
 ## [1.0.0-beta.6] - 2026-12-15
 
 This beta adds Elbot simulation, 3D playback and practice cells. Weld, Paint

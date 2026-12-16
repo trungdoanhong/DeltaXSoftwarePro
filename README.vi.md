@@ -8,14 +8,11 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 
 </div>
 
-> **Trạng thái: bản thử trước phát hành.** Đây là bản viết lại từ đầu của Delta X Software
-> (C++/Qt) bằng Tauri 2 + Rust + React. Mọi thứ mô tả dưới đây đã được kiểm tra với bộ giả
-> lập thiết bị đi kèm. **Trên phần cứng thật mới thử với một Delta X 2** (kết nối, về gốc và
-> một chương trình chạy trên không) và một camera USB (hình trực tiếp); cho tới khi làm xong
-> các bước trong [docs/hardware-checklist.md](docs/hardware-checklist.md), hãy để tay gần công
-> tắc nguồn của robot và coi mọi chuyển động là chưa được kiểm chứng.
+> **Bản beta.** Delta X Software Pro dùng Tauri 2, Rust và React.
+> Xem [nhật ký kiểm tra phần cứng](docs/hardware-checklist.md) để biết các phép thử đã ghi nhận.
+> Với chuyển động chưa được thử trên máy thật, hãy giữ công tắc nguồn trong tầm tay.
 >
-> **Mới dùng?** Đọc [hướng dẫn sử dụng](docs/user-guide.md) (tiếng Anh).
+> [Hướng dẫn sử dụng](docs/user-guide.md) · [Hướng dẫn cho lập trình viên](CONTRIBUTING.md) (tiếng Anh)
 
 ## Phần mềm làm được gì
 
@@ -87,24 +84,28 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 | Thiết bị | Ghi chú |
 |---|---|
 | Delta X 2 | serial |
+| Elbot | robot sáu trục, có giả lập và cấu hình serial |
+| I/O Modbus | xem [cấu hình module](profiles/modbus-io.toml) |
+| Nguồn hàn giả lập | tùy chọn để thử lỗi trong Weld, chỉ dùng mô phỏng |
 | Delta X 3 (firmware dưới 2.0) | serial hoặc Ethernet |
 | Delta X S V5 (D400, D600, D800) | serial; chưa chạy thử trên robot thật, một số chi tiết là giả định (xem [`profiles/README.md`](profiles/README.md)) |
 | Bo X Conveyor / X Encoder (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
 | Slider X | serial, thêm bằng tay (thiết bị không có lệnh nhận dạng) |
 | Thiết bị khác giao tiếp bằng dòng văn bản | "Generic device": chỉ có console |
-| Camera USB hoặc camera của máy | dùng cho vision; chưa hỗ trợ camera điện thoại |
+| Camera USB hoặc camera của máy | dùng cho Vision. Tính năng bám điện thoại hoạt động riêng |
 | Camera công nghiệp GigE Vision hoặc USB3 Vision (Hikrobot, Basler …) | dùng cho vision, không cần phần mềm của hãng; mới thử với camera giả lập |
 
 Mỗi dòng máy là một file dữ liệu trong [`profiles/`](profiles/), viết theo
 <https://docs.deltaxrobot.com>; tài liệu trích ra và các điểm còn cần ghi lại từ máy thật nằm ở
 [`docs/reference/devices/`](docs/reference/devices/README.md).
 
-**Chưa có trong bản này**
+### Phạm vi phiên bản
 
-- Detector ngoài (Python, YOLO), nhóm hàm hiệu chuẩn nhiều điểm "cloud point".
-- Vẽ (SVG / DXF / ảnh thành đường đi), bố trí cell 3D, điều khiển từ điện thoại.
-- Các model khác: Delta X 1, Delta X 2 Plus, Delta X 3 firmware 2.0 trở lên, Delta X S
-  khác V5.
+- [Beta.6](CHANGELOG.md) có giả lập Elbot, phát lại 3D và hỗ trợ dạy bằng điện thoại.
+  [Weld, Paint và Print](plugins/README.md) được cài riêng. Weld chỉ chạy mô phỏng.
+  Công cụ vẽ hỗ trợ SVG và DXF.
+- [Vision Home Recovery](docs/vision-home-recovery/README.md) là thử nghiệm dành
+  cho Elbot giả lập, cần bản build có các thay đổi sau beta.6.
 
 ## Cài đặt
 
@@ -123,11 +124,12 @@ cắm lại.
 
 App đã cài sẽ kiểm tra bản mới vài giây sau khi mở, và trong **Settings → About → Updates**.
 Bản mới chỉ được báo, không tự cài; việc cài bị từ chối khi đang kết nối thiết bị hoặc đang
-chạy chương trình. Bản thử (`-beta`) không được báo như một bản cập nhật.
+chạy chương trình. Ứng dụng kiểm tra bản phát hành được đánh dấu Latest trên
+GitHub. Bản beta được phát hành theo cách này cũng có thể được đề xuất cập nhật.
 
 ## Dùng thử không cần phần cứng
 
-- Trong phần mềm: **Try the simulator** ở màn hình đầu sẽ thêm một robot Delta X 3 giả lập.
+- Trong phần mềm: chọn **Elbot** trong phần giả lập ở màn hình đầu rồi nhấn **Bắt đầu**.
 - Từ terminal, chạy một thiết bị giả lập qua TCP hoặc cổng serial ảo rồi kết nối như thiết bị
   thật:
 
@@ -144,19 +146,11 @@ Bộ giả lập được viết từ tài liệu thiết bị, độc lập v�
 
 ## Build từ mã nguồn
 
-Cần [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22 trở lên và các
-[thành phần Tauri 2 yêu cầu](https://tauri.app/start/prerequisites/) cho hệ điều hành của bạn.
+Làm theo [hướng dẫn thiết lập](docs/engineering/setup.md) để chuẩn bị Node 22.12+,
+Rust stable, Tauri và các gói theo phiên bản đã khóa. Sau đó chạy kiểm tra Elbot.
 
 ```bash
-npm ci
-```
-
-```bash
-npm run tauri dev
-```
-
-```bash
-npm run tauri build
+npm run handover
 ```
 
 Chỉ làm giao diện: `npm run dev` mở giao diện trong trình duyệt với backend giả
@@ -166,18 +160,12 @@ cửa sổ trắng; hãy dùng `npm run tauri dev` để chạy cả hai.
 
 ### Phát hành
 
-Các phiên bản có tag được GitHub Actions build cho cả ba hệ điều hành, và ứng dụng đã cài tự
-cập nhật; xem [docs/release.md](docs/release.md) và [CHANGELOG.md](CHANGELOG.md).
+Tag phiên bản khởi động quy trình build bản nháp cho ba hệ điều hành. Xem
+[quy trình phát hành](docs/release.md) và [lịch sử thay đổi](CHANGELOG.md).
 
-### Test
+### Kiểm thử
 
-```bash
-cargo test --workspace
-```
-
-```bash
-npm test
-```
+Chạy [bộ kiểm tra đầy đủ](docs/engineering/setup.md#full-local-checks) trước khi gửi thay đổi.
 
 `crates/deltax-core/tests/e2e.rs` chạy engine thật với bộ giả lập qua TCP nội bộ: kết nối, về
 gốc, di chuyển, chạy chương trình, dừng, lỗi và khôi phục, khởi động lại.

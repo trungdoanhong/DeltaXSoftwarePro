@@ -1,9 +1,31 @@
-# Where the work stands (hand-over, 2026-12-15)
+# Engineering handoff · 2026-12-16
 
-Written when the work moved from Claude Code to Codex. The rules are in
-[AGENTS.md](../AGENTS.md); what each stage is and what was checked is in the Status table of
-[roadmap.md](roadmap.md). This page is what those do not say. Update it, or delete what is no
-longer true, when the state changes.
+Start at [Contributing](../CONTRIBUTING.md). Use the [roadmap status](roadmap.md#status)
+for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
+Check the exact revision. The local main branch includes work after 1.0.0-beta.6
+without a version bump.
+
+## Engineering handover verification
+
+- Clean local clones on macOS arm64, Node 22.12.0, npm 10.9.0 and Rust 1.96.
+  Source baseline `8d6441c`. The initial npm cache was incomplete. An approved
+  install used the lockfile. Subsequent `npm ci --offline` succeeded.
+  Cargo used the existing dependency cache and an isolated build directory.
+- Full checks on the unchanged application sources passed. Rust workspace
+  1,285 passed, 3 ignored (published store, YOLO training, diagnostic image).
+  Frontend 1,099 passed. Formatting, Clippy with warnings denied, version check,
+  typecheck, frontend build and unsigned desktop debug build passed.
+- [Elbot lab](engineering/elbot-lab.md) baseline had 18 frontend and 20 Rust
+  checks. A disposable branch reproduced the missing helper failure, then passed
+  with one additional frontend case. The solution stays outside the main tree.
+  A deliberately broken link failed the handover check as expected.
+- Browser mock checked English at desktop width and Vietnamese in dark mode
+  at 375 px. The A4 pair showed two 184 mm grids. A size change cleared the
+  review. Both blocked views refused confirmation and Esc triggered STOP.
+- Scope was local. No clean OS installation, Windows, Linux, hosted CI, packaged
+  installer, live camera or physical robot was tested in this handover.
+  The next team member should repeat the [setup](engineering/setup.md) on
+  their own machine and send the maintainer a local review using the template.
 
 ## The repository
 
@@ -64,20 +86,20 @@ reads the corresponding `<filename>.png` images on the next run.
 Custom sizes require the desktop simulator. No physical camera or robot was
 tested. See [Vision](../ARCHITECTURE.md#vision) for module boundaries.
 
-## The stage in progress: 39, paint taught by hand with a phone
+## Stage 39 history and open phone checks
 
-Built (all local): the phone's page with AR (WebXR) or the printed sheet, and a **Spray**
+Included in beta.6: the phone's page with AR (WebXR) or the printed sheet, and a **Spray**
 button; plugin permission `phone` and SDK 3; one drive for the phone in the window
 (`src/features/phone/drive.ts`, `forPlugins.ts`); Delta X Paint's **By hand** page
 (`plugins/paint/src/hand.ts`, `main.ts`): link, follow, record, and a program of one
 `PATH … END` per stroke at the hand's speed. The app's own Phone panel was removed.
 
-**39(b) is built locally.** In Control, teach the grid's lower left, lower right and upper
+**39(b) work frames.** In Control, teach the grid's lower left, lower right and upper
 left corners as a work frame. Choose it on *By hand*. The sheet size and camera teaching
 are there too. Recordings now store poses in the selected frame. Older recordings were
 in robot space even if a frame was named, so they now replay in robot coordinates.
 
-**39(c) updated locally.** The window owns the drive. Each plugin page has its own
+**39(c) drive ownership.** The window owns the drive. Each plugin page has its own
 identity. STOP (including Esc in Paint), focus loss, Auto, a stale pose stream, a lost link,
 a revoked switch or closing the page also cancel pending requests. After a stop, release
 the button and enable following again at the computer. Checked with unit tests and the
@@ -162,12 +184,14 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 
 ## What is owed on hardware (the owner runs it, never you)
 
-Nothing from stage 29 on was tried on a machine. Owed: a session on the real Elbot (stages
+Pending validation includes a session on the real Elbot (stages
 34, 35, 37, 39: EBUF, firmware ARC, PATH with the gun, the follow), the phone on a real
 Android (WebXR drift, the overlay) and a real iPhone (the sheet), two machines on one
 network. Each roadmap stage ends with that session; write down what was not tried.
 
-## The owner's machine
+## Local installation snapshot from 2026-12-14
+
+Historical observations only. Recheck the installed build before relying on it.
 
 - `bundles/Delta X Software Pro Dev.app` was rebuilt offline from `ad5f9aa`
   on 2026-12-14. Verified the ad hoc signature, version 1.0.0-beta.5 and embedded

@@ -8,14 +8,11 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 
 </div>
 
-> **Status: pre-release.** This is a from-scratch rewrite of Delta X Software (C++/Qt) on
-> Tauri 2 + Rust + React. Everything described here is tested against the built-in device
-> simulators. **On real hardware only a Delta X 2 has been tried so far** (connecting, Home
-> and one program moving in the air) and one USB camera (a live picture); until the checks
-> in [docs/hardware-checklist.md](docs/hardware-checklist.md) (Vietnamese) are done, keep a
-> hand on the robot's power switch and treat every motion as untested.
+> **Beta software.** Delta X Software Pro uses Tauri 2, Rust and React.
+> See the [hardware checklist](docs/hardware-checklist.md) for recorded trials.
+> Treat unverified motion as untested and keep the power switch within reach.
 >
-> **New here?** Read the [user guide](docs/user-guide.md).
+> [User guide](docs/user-guide.md) · [Developer onboarding](CONTRIBUTING.md)
 
 ## What it does
 
@@ -85,24 +82,29 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 | Device | Notes |
 |---|---|
 | Delta X 2 | serial |
+| Elbot | six-axis arm, built-in simulator and serial profile |
+| Modbus I/O | see [module profile](profiles/modbus-io.toml) |
+| Weld source simulator | optional fault testing in Weld, simulation only |
 | Delta X 3 (firmware below 2.0) | serial or Ethernet |
 | Delta X S V5 (D400, D600, D800) | serial; not yet tried on a real robot, several details assumed (see [`profiles/README.md`](profiles/README.md)) |
 | X Conveyor / X Encoder board (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
 | Slider X | serial, added by hand (it has no handshake) |
 | Anything else that talks in text lines | "Generic device": console only |
-| USB or built-in camera | for vision; phone cameras are not supported yet |
+| USB or built-in camera | vision input. Phone tracking uses a separate workflow |
 | Industrial camera, GigE Vision or USB3 Vision (Hikrobot, Basler …) | for vision, without the maker's software; tried only with a simulated camera so far |
 
 Each model is a data file in [`profiles/`](profiles/), written from
 <https://docs.deltaxrobot.com>; the extracted reference and the open questions that need a
 recording from real hardware are in [`docs/reference/devices/`](docs/reference/devices/README.md).
 
-**Not in this version yet**
+### What is included
 
-- External detectors (Python, YOLO), the multi-point "cloud point" calibration functions.
-- Drawing (SVG / DXF / pictures to paths), the 3D cell view, control from a phone.
-- Other models: Delta X 1, Delta X 2 Plus, Delta X 3 with firmware 2.0 or newer, Delta X S
-  other than V5.
+- [Beta.6](CHANGELOG.md) includes Elbot simulation, 3D playback and phone
+  teaching support. [Weld, Paint and Print](plugins/README.md) install separately.
+  Weld runs in simulation only. The drawing tools support SVG and DXF.
+- The [Vision Home Recovery experiment](docs/vision-home-recovery/README.md)
+  requires a build containing the changes after beta.6. It only reviews
+  a simulated Elbot.
 
 ## Install
 
@@ -121,12 +123,12 @@ again.
 
 Installed apps check for a newer version a few seconds after they start, and from
 **Settings → About → Updates**. A new version is offered, never installed on its own, and
-installing is refused while a device is connected or a program runs. Pre-releases (`-beta`)
-are not offered as updates.
+installing is refused while a device is connected or a program runs. The updater reads
+GitHub's latest published release. A beta published as Latest can be offered.
 
 ## Try it without hardware
 
-- In the app: **Try the simulator** on the start screen adds a simulated Delta X 3.
+- In the app: **Try the simulator** on the start screen lets you pick a model. Choose **Elbot** and press **Start**.
 - From a terminal, serve a simulated device on TCP or a virtual serial port and connect to it
   like a real one:
 
@@ -143,19 +145,11 @@ The simulators are written from the device documents independently of the app's 
 
 ## Build from source
 
-You need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22 or newer and the
-[Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your system.
+Follow the [setup guide](docs/engineering/setup.md) for Node 22.12+, stable Rust,
+Tauri prerequisites and the locked dependency install. Then run the Elbot checks.
 
 ```bash
-npm ci
-```
-
-```bash
-npm run tauri dev
-```
-
-```bash
-npm run tauri build
+npm run handover
 ```
 
 To work on the UI alone, `npm run dev` opens it in a browser against a mock backend
@@ -165,18 +159,13 @@ shows an empty window; use `npm run tauri dev`, which starts both.
 
 ### Releases
 
-Tagged versions are built for all three systems by GitHub Actions and installed apps update
-themselves; see [docs/release.md](docs/release.md) and [CHANGELOG.md](CHANGELOG.md).
+Version tags start draft builds for three platforms. See the
+[release runbook](docs/release.md) and [changelog](CHANGELOG.md).
 
 ### Tests
 
-```bash
-cargo test --workspace
-```
-
-```bash
-npm test
-```
+Run the [full local checks](docs/engineering/setup.md#full-local-checks)
+before submitting changes.
 
 `crates/deltax-core/tests/e2e.rs` drives the real engine against the simulators over loopback
 TCP: connect, home, move, run programs, stop, faults and recovery, restart.

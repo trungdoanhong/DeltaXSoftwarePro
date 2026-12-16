@@ -1,0 +1,4 @@
+# The repository owner is the initial reviewer for every path.
+# See docs/engineering/modules.md for domain reviewers. Add verified accounts
+# below the fallback as they join. The last matching pattern takes precedence.
+* @trungdoanhong

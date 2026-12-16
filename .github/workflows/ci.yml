@@ -57,6 +57,10 @@ jobs:
         if: runner.os == 'Linux'
         run: node scripts/bump-version.mjs --check
 
+      - name: Check engineering handover
+        if: runner.os == 'Linux'
+        run: npm run check:handover
+
       - name: Typecheck
         run: npm run typecheck
 

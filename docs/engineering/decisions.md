@@ -1,0 +1,62 @@
+# Engineering decisions
+
+[Module map](modules.md) · [Architecture](../../ARCHITECTURE.md) · [Review process](../../CONTRIBUTING.md)
+
+These records describe decisions already implemented. When a change breaks
+an assumption, add the reason, migration and new evidence in the same review.
+Mark the old entry as superseded and link its successor.
+
+### 01 · One engine behind all clients
+
+Desktop, remote and AI clients share device state. Separate engines could
+each believe they own a connection. The Rust Engine coordinates work and the
+shell adapts commands. The UI uses a typed API with a separate browser mock.
+The cost is keeping multiple adapters in sync. For every new command, review
+the [frontend contract](../../ARCHITECTURE.md#frontend-contract), shell tests,
+mock behaviour and explicit [remote classification](../../crates/deltax-remote/src/dispatch.rs).
+Revisit before adding a transport or a second process that owns devices.
+
+### 02 · An ambiguous reply stops progress
+
+A timeout cannot distinguish a lost command from a completed move with a
+lost acknowledgement. The broker serializes requests, avoids replaying
+motion and quarantines the connection. A cell fault needs operator recovery.
+This can interrupt a run even if the move succeeded. Keep STOP available,
+including Esc. Exercise lost replies and disconnects in [device tests](../../crates/deltax-device/src/tests/).
+Require new protocol evidence before changing retry or recovery semantics.
+
+### 03 · Separate protocol and simulator implementations
+
+A shared decoder could reproduce the same error on both ends. Simulators
+work from device descriptions. They carry [explicit assumptions](../../crates/deltax-sim/ASSUMPTIONS.md)
+that require independent review. Run loopback tests and track gaps in the
+[hardware checklist](../hardware-checklist.md). Reconcile discrepancies
+against owner recordings before revising a profile. A passing mock proves
+UI behaviour only.
+
+### 04 · Make generated work inspectable
+
+Helpers generate visible GScript where a program is needed. Plugins consume
+an SDK, the host checks rights and the shared renderer displays offline
+poses. Changes to SDK behaviour can affect multiple tools. Review generated
+[fixtures](../../fixtures/plugins/) and exercise denied operations before
+expanding a permission. Weld preview is confined to simulation. A physical
+process would require a separate decision and hardware validation.
+
+### 05 · Separate observation from the answer
+
+Using ground truth during fitting would hide calibration errors. Vision
+Home Recovery estimates from observations and a supplied rig. An independent
+fixture varies optics and mounts. Shared [print geometry](../../shared/vision/charuco.json)
+keeps both clients consistent. One image cannot disambiguate all joint turns.
+Keep the bound explicit and confirmation local to the review. Run the
+[Elbot lab](elbot-lab.md) when changing the estimator, grid or viewer.
+Physical reference recovery is outside this experiment.
+
+### 06 · Separate publishing from building
+
+A version tag builds a draft. Installed copies check the signed update feed
+on GitHub's latest release. The beta suffix alone cannot select that channel.
+This requires a deliberate publication choice and an asset review across
+platforms. Verify version parity locally and follow the [release runbook](../release.md)
+before changing channels, signing configuration or the distribution host.

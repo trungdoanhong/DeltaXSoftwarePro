@@ -490,7 +490,8 @@ millimetres:
   carried past the pick window before the robot could go;
 - **the trays**: the outline and the name of every list of places.
 
-With **3D** on (Delta X 2, Delta X 3 and the three sizes of Delta X S), the panel draws the
+With **3D** on, Elbot uses a six-axis arm model. For Delta X 2, Delta X 3 and the three
+sizes of Delta X S, the panel draws the
 robot itself in 3D instead of the two views: the base, the three arms, the six rods and the
 platform (on a Delta X S, also the shaft that turns its fourth axis and, on the D800, the
 wrist of its fifth and sixth, each drawn only when **Axes** counts it), posed where the

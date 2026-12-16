@@ -8,6 +8,9 @@ control the same core.
 Read `docs/product-brief.md` (Vietnamese, to be translated) for who the app is for, the v1
 scope and the "hard truths" the app must match. This file is how the code is organised.
 
+For code paths and review roles see the [module map](docs/engineering/modules.md).
+The [decision log](docs/engineering/decisions.md) explains the main tradeoffs.
+
 ## Principles
 
 1. **The core does not know the UI.** Everything works headless: tests, the MCP stdio mode
@@ -26,7 +29,7 @@ scope and the "hard truths" the app must match. This file is how the code is org
 ## Layout
 
 ```
-Cargo.toml                    workspace (version 1.0.0-beta.1, Apache-2.0)
+Cargo.toml                    workspace version and license (Apache-2.0)
 crates/
   deltax-contract/   ★ types.rs, error.rs, events.rs (Bus), ports.rs (traits, memory_link)
   deltax-link/         serial + TCP line links, port list, hot-plug watcher, Modbus (client
@@ -43,7 +46,9 @@ crates/
 src-tauri/             desktop shell: commands, event streaming, plugins, packaging
 profiles/              device profiles (*.toml), embedded in deltax-protocol
 fixtures/              conformance programs, recorded wire sessions
-docs/                  product brief, device reference
+shared/                robot3d renderer and vision board spec
+plugins/               SDK, development host, build tools and extensions
+docs/                  engineering guides, product brief, device reference
 src/                   React UI
   api/               ★ types.ts, commands.ts (Api), index.ts, errors.ts, mock/ (browser backend)
   store/             ★ app.ts (reactive snapshot), buffers.ts (log/output rings), ui.ts,
@@ -55,7 +60,7 @@ src/                   React UI
   screens/, features/, components/
 ```
 
-★ = contract, owned by the lead. Everything else has exactly one owner (table below).
+★ = shared contract. Coordinate changes with the lead and affected reviewers.
 
 ## Dependencies between crates
 
@@ -123,17 +128,18 @@ UI stores ◀─ batched Channel ◀─ src-tauri ◀─ Bus (CoreEvent) ◀─ 
 `CellMode`: `ready` → `autoRunning` (a program holds it) → `ready`; any device timeout,
 dropped link mid-command or runtime fault → `faulted`: all devices are stopped, all workers
 end, the faulty device is **quarantined** (every command refused) until a new connection
-session. `recover` reconnects it; `cellResetFault(confirmSafe)` returns to `ready` and is
-refused for AI/remote callers (`confirmRequired`). `stopAll` works in every mode for every
-caller.
+session. `cellRecoverDevice` reconnects it. A person in the app or a paired
+browser can request `cellResetFault(confirmSafe)` after checking the cell.
+The engine rejects AI and plugin resets with `confirmRequired`. `stopAll`
+works in every mode for every caller.
 
-**Who may change things is checked by the engine.** Every `Engine` method that changes a
-device, a program, a variable, the settings or the project takes the caller's
-`CommandOrigin`; AI and remote callers get `controlDisabled` until the operator turns on
-"Allow AI control", and only the operator (`Manual`) may change AI access itself. Lines a
-profile marks `operator_only` (stored settings, network setup) are refused by the protocol
-for AI clients and programs alike. The MCP server adds nothing to these rules; it only
-reports them.
+**Control permissions depend on the caller.** The engine checks `CommandOrigin`.
+MCP control requires the local AI switch. Plugin control requires a grant for
+that plugin. A paired browser uses its own role checks at the remote door.
+Lines a profile marks `operator_only` (stored settings, network setup) are
+refused by the protocol for AI clients and programs alike. Follow the
+[engine checks](crates/deltax-core/src/lib.rs) and [dispatch policy](crates/deltax-remote/src/dispatch.rs)
+together when reviewing access changes.
 
 **Updates never restart a working cell.** Installing an update restarts the app, so the
 shell (`src-tauri/src/updater.rs`) refuses it (`busy`) while any device is connected or any
@@ -253,6 +259,9 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
     only.
   - Calls reach the same `Engine` methods as the window, with `CommandOrigin::Api`; runs are
     journalled with `Door::Remote`. A paired person may reset a fault; AI still cannot.
+  - Remote Home calibration uses a separate engineer review tied to a session
+    and an Elbot connection. It can write a reference. Vision Home Recovery
+    is a local simulator review only. Its commands are classified as local.
   - Checked on every request: the cookie (only its hash is stored, `remote.json`), `Origin`
     equal to `Host`. Not there: TLS. The door is for a trusted network.
   - Events: each message carries the newest log sequence as its id; a browser that
@@ -289,8 +298,8 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
   starts the webview. `deltax-pro remote pair | password` write the same files the running
   app watches.
 - **Frontend**: `makeApi(transport)` in `src/api/commands.ts` builds the one `Api` from an
-  `invoke`, an event subscription and the native dialogs. The Tauri transport, the remote
-  transport (`src/api/remote.ts`: `fetch` + `EventSource`) and the mock all go through it,
+  `invoke`, an event subscription and the native dialogs. The Tauri and remote
+  transports both use it. The browser mock implements the same interface,
   so a command added to `Api` exists at every door or is refused by name. The page served by
   the door carries `<meta name="deltax-door" content="remote">`. A paired operator gets only
   `<OperatorScreen/>`.
@@ -301,7 +310,7 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
   `kind`). `src/api/commands.ts` declares `Api`: one method per Tauri command, the command
   name is the snake_case of the method name, arguments are passed by the names shown there.
 - `src/api/index.ts` exports `api`: the Tauri implementation inside the app, the **mock
-  backend** (`src/api/mock/`) in a plain browser (`npm run dev`). The mock is three slices
+  backend** (`src/api/mock/`) in a plain browser (`npm run dev`). The mock combines feature slices
   over one in-memory `db` and must behave like the core closely enough to develop and
   screenshot every screen without hardware.
 - Every rejected call rejects with `{ code, message }`. Show errors with `ui.toastError(e)`
@@ -317,7 +326,8 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
 
 ## Ownership
 
-One owner per path. Nobody edits another owner's files; ask the lead instead.
+These are review areas. Agree on shared changes with the relevant reviewers.
+The [module map](docs/engineering/modules.md) groups them by expertise.
 
 | Owner | Paths |
 |---|---|
@@ -328,13 +338,13 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **core-gscript** | `crates/deltax-gscript/**` |
 | **core-project** | `crates/deltax-project/**` |
 | **sim** | `crates/deltax-sim/**` |
-| **vision** | `crates/deltax-vision/**` |
+| **vision** | `crates/deltax-vision/**`, `shared/vision/**` |
 | **mcp** | `crates/deltax-mcp/**` |
 | **remote** | `crates/deltax-remote/**` |
 | **shell** | `src-tauri/**` |
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
 | **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
-| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`, `cellmap`, `robot3d`, `access`, `templates`, `plugins`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`, `cellmap`, `robot3d`, `access`, `templates`, `plugins`, `phone`, `dryview`, `touch`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
 | **ui-operator** | `src/screens/operator/**`, `src/api/mock/operator.ts`, `src/i18n/operator.ts` |
 | **ui-production** | `src/panels/production/**`, `src/features/production/**`, `src/api/mock/production.ts`, `src/i18n/production.ts` |
 | **ui-line** | `src/features/line/**`, `src/api/mock/line.ts`, `src/api/mock/devices/ioSim.ts`, `src/i18n/line.ts` |
@@ -344,35 +354,16 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
 | **ui-robot3d** | `shared/robot3d/**`, `src/features/robot3d/**` (the robot drawn in 3D in the workspace view, posed from the tool position with the profile's arm geometry; three.js, loaded only when the view is opened; display only), `src/i18n/robot3d.ts`, `scripts/models/**` (makes the models from the robots' STEP files with FreeCAD and Blender) |
 | **ui-templates** | `src/features/templates/**` (the New project wizard and its four cell templates: a plan of taught points, one GScript program and the operator screen, put into the new project through the existing `Api`; nothing a user could not make by hand), `src/i18n/templates.ts`, `fixtures/templates/**` |
 | **ui-vision** | `src/panels/vision/**`, `src/api/mock/vision.ts`, `src/api/mock/vision/**`, `src/i18n/vision.ts` |
-| **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the starter kit with the plugin SDK, its stand-in app, the build and store scripts and the plugins made here: Delta X Art, Touch, Label, YOLO Finder), `store/**` (the plugin store the app reads) |
+| **ui-phone** | `src/features/phone/**`, `web/phone/**`, `tools/phone-trial/**` |
+| **ui-preview** | `src/features/dryview/**`, `src/features/touch/**` |
+| **ui-plugins** | `src/features/plugins/**` (the Plugins panel, the sealed frame a plugin page runs in and the window's side of its calls), `src/api/pluginTypes.ts`, `src/api/mock/plugins.ts`, `src/i18n/plugins.ts`, `plugins/**` (the starter kit with the plugin SDK, its stand-in app, the build and store scripts and the plugins made here: Delta X Art, Touch, Print, Learn, Pallet, Paint and Weld), `store/**` (the plugin store the app reads) |
 
-## Rules for parallel work
+## Coordination
 
-1. **Stay in your paths.** Need a change elsewhere (a type, an `Api` method, a dependency, a
-   shared CSS class)? Do not make it. Work around it locally and report it under
-   "Contract issues" in your final report.
-2. **Public signatures in the scaffold are the contract.** Keep every `pub` item's name and
-   signature. Add private modules and helpers freely inside your crate/folder.
-3. **Never touch** `~/Developer/Delta-X-Software` (the legacy app): read-only reference.
-   Never open a real serial port that has a device on it, never send anything to real
-   hardware. Tests use `memory_link`, PTYs, loopback TCP and the simulators.
-4. **No git commands** that change anything (no add/commit/stash/checkout/reset). No
-   `npm install`, no new dependencies without them being listed in your brief — report the
-   need instead. Rust crates may add dependencies to **their own** `Cargo.toml` only.
-5. **Disk is tight** (the machine has ~30 GB free). Rust: build with the `CARGO_TARGET_DIR`
-   given in your brief, only your own package (`cargo check -p <crate>`, `cargo test -p
-   <crate>`); never build the whole workspace or a release build. Do not create other
-   target dirs.
-6. **Another crate does not compile?** It is being written by someone else. Wait a minute
-   and retry; never fix it.
-7. **Done means verified**: `cargo fmt -p <crate>`, `cargo clippy -p <crate> --all-targets
-   -- -D warnings`, `cargo test -p <crate>` all pass; for UI `npx tsc -b --noEmit` and
-   `npx vitest run <your folder>` pass. Remove the scaffold's `#![allow(unused_variables,
-   dead_code)]` when your crate is implemented.
-8. **Report honestly**: what works, what was tested and how, what was not, open questions,
-   and "Contract issues".
-9. Code, comments, identifiers and docs are **English**. UI strings exist in English and
-   Vietnamese.
+Use the [team workflow](CONTRIBUTING.md) for changes spanning multiple areas.
+Review API, shell, mock and access policy together. Run the focused tests
+during development and the [full checks](docs/engineering/setup.md#full-local-checks)
+before integration.
 
 ## Testing
 
@@ -388,18 +379,13 @@ One owner per path. Nobody edits another owner's files; ask the lead instead.
   full-window, `?demo=1` asks the mock to start with a connected simulated robot,
   `?door=remote` shows the interface as a browser at the remote door sees it (pairing code
   `123456`), with `&offline=1` as it is while the app cannot be reached.
-- The remote door for real, without the window: `npm run build`, then
-  `cargo run -p deltax-pro -- serve --data-dir <scratch folder> --ui dist`.
+- For the headless remote server, prepare an isolated scratch folder first
+  with `settings.json` containing `{"safety":{"autoProbePorts":false}}`.
+  Run `npm run build` then `cargo run --locked --offline -p deltax-pro -- serve --data-dir "<scratch folder>" --ui dist`
+  using the prepared folder. Keep hardware disconnected.
 - Real hardware is tested only by the project owner.
 
-## Not in the scaffold yet
-
-Drawing, 3D cell view (see the brief). Vision finds parts lying still and parts on a belt
-(steady or followed by an encoder), with touched-point or chessboard calibration; several
-shape matching and vision tools for AI clients are still to come. So are the `cloudPoint` functions (an `Extension` entry of
-`deltax-gscript/src/syntax.rs` that no extension handles yet: warning `GS2903`, and a run
-stops at the line), and industrial cameras. External detectors (YOLO…) answer the
-Delta X Detector API over HTTP (`deltax-vision/src/external.rs`, `http.rs`, `launch.rs`).
+For delivered features and remaining validation see [roadmap status](docs/roadmap.md#status).
 
 ## Vision
 
@@ -814,6 +800,9 @@ with the parts Vision's finder saw (`vision.found`), has a person box them, trai
 model in its helper `learn.py`, tests it, and sets a vision job to it (`vision.useFinder`).
 `tests/plugin_rights.rs` covers the rights and refusals; `tests/plugin_learn.rs` (ignored,
 needs Ultralytics) trains on the practice belt and finds its parts.
+For Pallet, Paint and Weld see the [plugin catalog](plugins/README.md).
+The [Weld preview trace](docs/engineering/modules.md#a-weld-preview) connects
+the design, simulated target and host checks.
 
 **The store.** `store/` of this repository, read by the app from GitHub
 (`raw.githubusercontent.com/…/main/store/`), is the plugin store: `index.json`

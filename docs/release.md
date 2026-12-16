@@ -6,7 +6,7 @@ when a `v*` tag is pushed:
 | Platform | Runner | Files |
 |---|---|---|
 | macOS universal (Apple Silicon and Intel) | `macos-latest`, `--target universal-apple-darwin` | `.dmg`, `.app.tar.gz` (update) |
-| Windows x64 | `windows-latest` | NSIS `-setup.exe`, `.msi` |
+| Windows x64 | `windows-latest` | NSIS `-setup.exe`, plus `.msi` for final releases |
 | Linux x64 | `ubuntu-22.04` | `.AppImage`, `.deb`, `.rpm` |
 
 Everything goes into a **draft** release. Nothing is public until a maintainer reviews the
@@ -32,15 +32,14 @@ Signing is optional; without a secret the build still succeeds:
   purpose first.
 - Only the operator can install: the updater plugin's own commands are not allowed in the
   webview, and the MCP server has no update tool.
-- `releases/latest` skips drafts and pre-releases. A tag with a `-` (`3.1.0-beta.1`) becomes a
-  pre-release and is **not** offered as an update. While every release is a beta, untick
-  *Set as a pre-release* (and tick *Set as the latest release*) when publishing one that
-  installed copies should get; otherwise `latest.json` answers 404 and every check fails.
-- The feed must be readable without signing in. While this repository is **private**, the
-  app cannot fetch `latest.json`, and the check reports an error. Updates start working when
-  the repository (or a separate public repository for releases) is public.
-- Development builds and forks have an empty `pubkey`: they never check and say so in
-  Settings.
+- `releases/latest` skips drafts and pre-releases. To offer a beta to installed
+  copies, clear *Set as a pre-release* and select *Set as the latest release*.
+  Check the published feed points to this version. Otherwise clients can see an
+  older release or receive a missing-feed error.
+- The feed must be readable without signing in. A private release needs a
+  separate public distribution endpoint for this updater.
+- A build with an empty `pubkey` skips update checks. Verify the configuration
+  for the target build before testing updates.
 
 ## Versioning
 
@@ -117,7 +116,9 @@ release can never be signed with a key the app does not know.
 
 ## Each release
 
-1. Tag only a commit whose CI is green on all three systems.
+1. Confirm the owner has authorized each external action (push, tag and
+   publication). Tag only a commit whose CI is green on all three systems.
+   The commands below illustrate a final release. Check the draft flags for a beta.
 2. Set the version and write the notes:
 
    ```bash
@@ -127,18 +128,15 @@ release can never be signed with a key the app does not know.
    In `CHANGELOG.md`, move the notes from `## [Unreleased]` to `## [3.1.0] - YYYY-MM-DD`.
    The release text is copied from that section.
 
-3. Commit, tag and push (the tag starts the build):
-
-   ```bash
-   git commit -am "release: v3.1.0"
-   ```
+3. Stage only the version and release note changes and inspect the staged diff.
+   Commit locally with a reason and any applicable co-author trailer. After
+   approval, push the release commit through the agreed review workflow and wait
+   for green CI on the final main commit. Verify that HEAD is that commit.
+   The authorized tag push starts the build.
 
    ```bash
    git tag -a v3.1.0 -m "Delta X Software Pro 3.1.0"
-   ```
-
-   ```bash
-   git push origin main v3.1.0
+   git push origin v3.1.0
    ```
 
 4. Watch the build, then check the draft has every file and, with the update key, a
@@ -155,7 +153,7 @@ release can never be signed with a key the app does not know.
 5. Try the installers from the draft, then publish it:
 
    ```bash
-   gh release edit v3.1.0 --draft=false --latest
+   gh release edit v3.1.0 --draft=false --prerelease=false --latest
    ```
 
 6. On a machine with the previous version: *Settings → About → Check for updates*, install,
@@ -163,5 +161,6 @@ release can never be signed with a key the app does not know.
 
 ## The first installed copy
 
-An app built locally has an empty update key and never updates. Install one release build
-from GitHub once; from then on it updates itself.
+Check that the installed build has both an update endpoint and a public key.
+If either is missing, install a configured release from GitHub manually.
+Future updates still require the operator to choose installation.
