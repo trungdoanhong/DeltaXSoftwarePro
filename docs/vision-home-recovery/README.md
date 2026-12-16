@@ -17,6 +17,26 @@ simulator in the local desktop window.
 4. On first use, wait for the virtual camera to be prepared from 32 synthetic poses.
    Leave **Camera view** on **Example · Lost references** and the ±15° box clear.
 
+### Optional print files
+
+In **Vision Home Recovery**, select **Download ChArUco boards**. Choose a paper size
+for each board, then choose the square side if you want a smaller grid. Select **PDF**
+or **SVG** on that board’s row and choose where to save it. Repeat for the other board.
+
+| Board | Default paper | Square | Printed grid |
+| --- | --- | --- | --- |
+| Base | A1 | 60 mm | 480 × 480 mm |
+| Wrist | A3 | 31 mm | 248 × 248 mm |
+
+Both grids have 8 × 8 squares. Their marker positions differ even at the same size.
+Selecting A4 gives 23 mm squares and a 184 × 184 mm grid. Print at **100% / Actual size**
+with **Fit to page** off. Measure the 100 mm scale and one square. Keep the white border
+and use the label to identify the top edge and the mount.
+
+Changing a square size clears the review. Close the print dialog to see the updated
+simulation. **Restore defaults** returns to the example dimensions. These settings
+apply only to the simulator and are not saved to the robot or project.
+
 ## 2. Match the scene to the image
 
 ![Simulated Elbot with the fixed reference board on the left, a smaller wrist board and a camera on the right](rig.png)

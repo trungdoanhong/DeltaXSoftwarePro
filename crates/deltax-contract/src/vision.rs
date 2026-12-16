@@ -1857,6 +1857,52 @@ pub struct PracticeHeld {
     pub color: [u8; 3],
 }
 
+/// Square side lengths in millimetres. Both 8 x 8 boards are centre-mounted.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HomeSquares {
+    pub base: u8,
+    pub wrist: u8,
+}
+
+impl Default for HomeSquares {
+    fn default() -> Self {
+        Self {
+            base: 60,
+            wrist: 31,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum HomeBoard {
+    Base,
+    Wrist,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum HomePaper {
+    A1,
+    A2,
+    A3,
+    A4,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HomeFormat {
+    Pdf,
+    Svg,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct HomePrint {
+    pub board: HomeBoard,
+    pub paper: HomePaper,
+    pub squares: HomeSquares,
+    pub format: HomeFormat,
+}
+
 /// Inputs to the desktop-only Elbot simulation. Samples never move the current device.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

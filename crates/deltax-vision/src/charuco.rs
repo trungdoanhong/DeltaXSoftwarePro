@@ -588,6 +588,43 @@ pub fn render(
     )
 }
 
+/// Every black square of a printable board, in mm from its upper left corner.
+/// Share the same dictionary, border and marker order across vector formats.
+pub fn sheet_ink(
+    squares: u32,
+    parity: u32,
+    s: f64,
+    marker_share: f64,
+    mut rect: impl FnMut(f64, f64, f64),
+) {
+    let n = squares as usize;
+    let mut k = 0;
+    for j in 0..n {
+        for i in 0..n {
+            let (x, y) = (i as f64 * s, j as f64 * s);
+            if (i + j) % 2 != parity as usize {
+                rect(x, y, s);
+                continue;
+            }
+            let cell = s * marker_share / 6.0;
+            let start = s * (1.0 - marker_share) / 2.0;
+            for r in 0..6 {
+                for c in 0..6 {
+                    let border = r == 0 || r == 5 || c == 0 || c == 5;
+                    if border || k >= CODES.len() || bit(CODES[k], r - 1, c - 1) == 0 {
+                        rect(
+                            x + start + c as f64 * cell,
+                            y + start + r as f64 * cell,
+                            cell,
+                        );
+                    }
+                }
+            }
+            k += 1;
+        }
+    }
+}
+
 /// A Delta X sheet to print at true size: an SVG page in millimetres, `squares` × `squares`
 /// squares of `square_mm`, markers taking `marker_share` of their square on the squares of
 /// `parity`, with a line under it saying its size (to check the print with a ruler).
@@ -602,39 +639,13 @@ pub fn sheet_svg(squares: u32, parity: u32, square_mm: f64, marker_share: f64) -
          viewBox=\"0 0 {w} {h}\">\n<rect width=\"{w}\" height=\"{h}\" fill=\"#fff\"/>\n\
          <g fill=\"#000\" shape-rendering=\"crispEdges\">\n"
     );
-    let rect = |out: &mut String, x: f64, y: f64, a: f64| {
+    sheet_ink(squares, parity, s, marker_share, |x, y, a| {
         out.push_str(&format!(
             "<rect x=\"{:.3}\" y=\"{:.3}\" width=\"{a:.3}\" height=\"{a:.3}\"/>\n",
             margin + x,
             margin + y
         ));
-    };
-    let mut k = 0;
-    for j in 0..n {
-        for i in 0..n {
-            let (x, y) = (i as f64 * s, j as f64 * s);
-            if (i + j) % 2 != parity as usize {
-                rect(&mut out, x, y, s);
-                continue;
-            }
-            let cell = s * marker_share / 6.0;
-            let start = s * (1.0 - marker_share) / 2.0;
-            for r in 0..6 {
-                for c in 0..6 {
-                    let border = r == 0 || r == 5 || c == 0 || c == 5;
-                    if border || k >= CODES.len() || bit(CODES[k], r - 1, c - 1) == 0 {
-                        rect(
-                            &mut out,
-                            x + start + c as f64 * cell,
-                            y + start + r as f64 * cell,
-                            cell,
-                        );
-                    }
-                }
-            }
-            k += 1;
-        }
-    }
+    });
     out.push_str(&format!(
         "</g>\n<text x=\"{margin}\" y=\"{:.1}\" font-family=\"sans-serif\" font-size=\"4\">\
          Delta X sheet {n} × {n}, squares {s} mm: measure one square after printing.</text>\n</svg>\n",

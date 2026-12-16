@@ -324,6 +324,25 @@ fn mcp_tools_work() -> bool {
 }
 
 #[test]
+fn the_elbot_board_picker_exports_both_formats_locally() {
+    let shell = Shell::new();
+    let id = id_of(&shell.ok("start_demo", json!({ "model": "elbot" })));
+    let squares = json!({ "base": 23, "wrist": 21 });
+    for (board, format, label) in [("base", "pdf", "23 mm"), ("wrist", "svg", "21 mm")] {
+        let dest = shell.path(&format!("Elbot-{board}.{format}"));
+        shell.ok(
+            "export_home_board",
+            json!({
+                "device": id,
+                "request": { "board": board, "paper": "A4", "squares": squares, "format": format },
+                "dest": dest,
+            }),
+        );
+        assert!(std::fs::read_to_string(dest).unwrap().contains(label));
+    }
+}
+
+#[test]
 fn every_command_accepts_the_arguments_the_ui_sends() {
     let shell = Shell::new();
     let sim = json!({ "type": "simulated", "model": deltax_core::DEFAULT_DEMO_MODEL });
@@ -490,7 +509,24 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert_eq!(shell.rejected("install_update", json!({})), "busy");
     let robot_id = id_of(&robot);
     assert_eq!(
-        shell.rejected("vision_home", json!({"device":robot_id,"view":"live"})),
+        shell.rejected(
+            "vision_home",
+            json!({"device":robot_id,"view":"live","squares":{"base":60,"wrist":31}})
+        ),
+        "invalidArgument"
+    );
+    assert_eq!(
+        shell.rejected(
+            "export_home_board",
+            json!({
+                "device": robot_id,
+                "request": {
+                    "board": "base", "paper": "A1",
+                    "squares": {"base": 60, "wrist": 31}, "format": "pdf"
+                },
+                "dest": shell.path("board.pdf")
+            })
+        ),
         "invalidArgument"
     );
     let listed = shell.ok("list_devices", json!({}));

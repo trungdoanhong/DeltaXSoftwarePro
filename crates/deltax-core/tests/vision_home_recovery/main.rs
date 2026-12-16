@@ -82,7 +82,7 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
         truth.push((actual, flange.translation));
         samples.push(Sample {
             reported: difference(actual, bias),
-            image: detect(&scene.capture(flange)).unwrap(),
+            image: detect(&scene.capture(flange), Default::default()).unwrap(),
         });
     }
     let (training, held_out) = samples.split_at(32);
@@ -136,7 +136,7 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
     assert_eq!(accepted, 7);
 
     let (_, straight) = settle(&sim, &mut link, [0.; 6]).await;
-    let view = detect(&scene.capture(straight)).unwrap();
+    let view = detect(&scene.capture(straight), Default::default()).unwrap();
     assert_eq!(model.recover(&arm, &view, None), Err(Reject::Singular));
 
     // Simulated loss of joint references at rest. These new errors are unrelated
@@ -148,12 +148,12 @@ async fn estimate_joint_zeros_then_recover_at_rest() {
     if let Some(path) = std::env::var_os("VISION_HOME_FRAME") {
         std::fs::write(path, frame.to_jpeg(93).unwrap()).unwrap();
     }
-    let image = detect(&frame).unwrap();
+    let image = detect(&frame, Default::default()).unwrap();
     let mut obscured = frame;
     for row in obscured.rgb.chunks_exact_mut(obscured.width as usize * 3) {
         row[camera::SPLIT as usize * 3..].fill(80);
     }
-    assert!(detect(&obscured).is_err());
+    assert!(detect(&obscured, Default::default()).is_err());
     let unknown = model.recover(&arm, &image, None);
     println!("One image, no prior: {unknown:?}");
     assert_eq!(unknown, Err(Reject::Ambiguous(4)));
@@ -211,7 +211,7 @@ async fn desktop_views_read_only_a_connected_simulated_arm() {
         (HomeView::Obscured, HomeQuality::PoorView),
         (HomeView::Live, HomeQuality::Singular),
     ] {
-        let obs = engine.vision_home(&id, view).unwrap();
+        let obs = engine.vision_home(&id, view, Default::default()).unwrap();
         assert_eq!(obs.quality, quality, "{view:?}");
         if quality == HomeQuality::Measured {
             assert_eq!(obs.candidates.len(), 4);
@@ -247,6 +247,23 @@ async fn desktop_views_read_only_a_connected_simulated_arm() {
             std::fs::write(path, serde_json::to_vec(&obs).unwrap()).unwrap();
         }
     }
+    for (base, wrist) in [(23, 23), (34, 31), (50, 31), (20, 20), (60, 20), (20, 31)] {
+        let sizes = deltax_core::HomeSquares { base, wrist };
+        let obs = engine.vision_home(&id, HomeView::Example, sizes).unwrap();
+        assert_eq!(obs.quality, HomeQuality::Measured, "{sizes:?}");
+        assert!(obs.candidates.iter().any(|q| max_error(*q, EXAMPLE) < 0.5));
+        assert_eq!(
+            obs.boards.iter().map(Vec::len).collect::<Vec<_>>(),
+            [49, 49]
+        );
+    }
+    assert!(engine
+        .vision_home(
+            &id,
+            HomeView::Example,
+            deltax_core::HomeSquares { base: 0, wrist: 31 }
+        )
+        .is_err());
     let after = engine.get_device(&id).unwrap().state.robot.unwrap();
     assert_eq!(
         (before.homed, before.joints, before.position),
@@ -260,9 +277,135 @@ async fn desktop_views_read_only_a_connected_simulated_arm() {
             .unwrap();
         assert_eq!(reply.state, deltax_core::CommandState::Done);
     }
-    let live = engine.vision_home(&id, HomeView::Live).unwrap();
+    let live = engine
+        .vision_home(&id, HomeView::Live, Default::default())
+        .unwrap();
     assert_eq!(live.quality, HomeQuality::Measured);
     assert!(live.candidates.iter().any(|q| max_error(*q, EXAMPLE) < 0.5));
     engine.disconnect_device(&id, Manual).await.unwrap();
-    assert!(engine.vision_home(&id, HomeView::Example).is_err());
+    assert!(engine
+        .vision_home(&id, HomeView::Example, Default::default())
+        .is_err());
+}
+
+#[tokio::test]
+async fn true_size_prints_for_each_simulated_mount() {
+    use deltax_core::{
+        CommandOrigin::Manual, Engine, HomeBoard::*, HomeFormat::*, HomePaper::*, HomePrint,
+        HomeSquares,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
+        .await
+        .unwrap();
+    let id = engine
+        .start_demo(Some("elbot".into()), Manual)
+        .await
+        .unwrap()
+        .config
+        .id;
+    let small = HomeSquares {
+        base: 23,
+        wrist: 23,
+    };
+    let mut request = HomePrint {
+        board: Base,
+        paper: A1,
+        squares: HomeSquares::default(),
+        format: Pdf,
+    };
+    let dest = dir.path().join("sheet.pdf");
+    for (board, paper, squares, width, height, parity) in [
+        (Base, A1, HomeSquares::default(), 594, 841, 1),
+        (Wrist, A3, HomeSquares::default(), 297, 420, 0),
+        (
+            Base,
+            A2,
+            HomeSquares {
+                base: 50,
+                wrist: 31,
+            },
+            420,
+            594,
+            1,
+        ),
+        (Base, A4, small, 210, 297, 1),
+        (Wrist, A4, small, 210, 297, 0),
+    ] {
+        let square = if board == Base {
+            squares.base
+        } else {
+            squares.wrist
+        };
+        for (format, ext) in [(Pdf, "pdf"), (Svg, "svg")] {
+            request = HomePrint {
+                board,
+                paper,
+                squares,
+                format,
+            };
+            let path = dest.with_extension(ext);
+            engine
+                .export_home_board(&id, request, path.to_str().unwrap())
+                .unwrap();
+            let page = std::fs::read_to_string(path).unwrap();
+            assert!(page.contains(&format!("{square} mm")));
+            assert!(page.contains("100 mm"));
+            match format {
+                Pdf => {
+                    assert!(page.contains(&format!(
+                        "/MediaBox [0 0 {:.6} {:.6}]",
+                        f64::from(width) * 72. / 25.4,
+                        f64::from(height) * 72. / 25.4
+                    )));
+                    let offset: usize = page.lines().rev().nth(1).unwrap().parse().unwrap();
+                    assert!(page[offset..].starts_with("xref\n"));
+                }
+                Svg => assert!(page.contains(&format!(r#"width="{width}mm" height="{height}mm""#))),
+            }
+            // Optional round trip through independent PDF and SVG rasterizers.
+            let name = format!("Elbot-{board:?}-{paper:?}-{square}mm.{ext}");
+            if let Some(folder) = std::env::var_os("VISION_HOME_PRINTS") {
+                std::fs::write(std::path::Path::new(&folder).join(&name), page).unwrap();
+            }
+            if let Some(folder) = std::env::var_os("VISION_HOME_RASTERS") {
+                use deltax_vision::{charuco, frame::Frame};
+                let bytes =
+                    std::fs::read(std::path::Path::new(&folder).join(format!("{name}.png")))
+                        .unwrap();
+                let frame = Frame::decode(&bytes).unwrap();
+                let found =
+                    charuco::find_on_sheet(&frame).unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert_eq!(
+                    (found.parity, found.markers, found.corners.len()),
+                    (parity, 32, 49),
+                    "{name}"
+                );
+                let mm_per_px = f64::from(height) / f64::from(frame.height);
+                for ([col, row], [x, y]) in found.corners {
+                    let expected = |index: u32, extent: i32| {
+                        f64::from(extent) / 2. + (f64::from(index) - 4.) * f64::from(square)
+                    };
+                    assert!(
+                        (x * mm_per_px - expected(col, width)).abs() < 1.5 * mm_per_px,
+                        "{name}"
+                    );
+                    assert!(
+                        (y * mm_per_px - expected(row, height)).abs() < 1.5 * mm_per_px,
+                        "{name}"
+                    );
+                }
+            }
+        }
+    }
+    let out = dest.to_str().unwrap();
+    std::fs::write(out, "keep").unwrap();
+    assert!(engine.export_home_board(&id, request, out).is_err()); // SVG with a PDF suffix
+    request.format = Pdf;
+    request.squares = HomeSquares::default();
+    assert!(engine.export_home_board(&id, request, out).is_err()); // too large for A4
+    engine.disconnect_device(&id, Manual).await.unwrap();
+    request.paper = A3;
+    assert!(engine.export_home_board(&id, request, out).is_err());
+    assert_eq!(std::fs::read_to_string(out).unwrap(), "keep");
 }

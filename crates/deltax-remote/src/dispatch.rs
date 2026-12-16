@@ -109,6 +109,7 @@ const OPERATE: &[&str] = &[
 /// Not offered through the remote door.
 pub(crate) const LOCAL: &[&str] = &[
     "vision_home",
+    "export_home_board",
     // The event stream is `GET /api/events`.
     "subscribe_events",
     "unsubscribe_events",

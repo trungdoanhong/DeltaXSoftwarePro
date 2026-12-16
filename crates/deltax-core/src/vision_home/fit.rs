@@ -63,7 +63,7 @@ impl Calibration {
                 translation,
                 rotation,
             },
-            wrist_mount(),
+            wrist_mount(sample.image.squares.wrist),
         );
         pose::push_misses(
             &camera(),
@@ -97,7 +97,10 @@ impl Calibration {
         {
             return Err(Reject::InsufficientMotion);
         }
-        let seed = compose(locate(&samples[0].image.base)?.pose, inverse(base_mount()));
+        let seed = compose(
+            locate(&samples[0].image.base)?.pose,
+            inverse(base_mount(samples[0].image.squares.base)),
+        );
         let unpack = |p: &[f64]| Self {
             offset: std::array::from_fn(|j| p[j]),
             camera_from_base: Pose {
@@ -108,8 +111,8 @@ impl Calibration {
         let residuals = |p: &[f64], out: &mut Vec<f64>| {
             out.clear();
             let model = unpack(p);
-            let base = compose(model.camera_from_base, base_mount());
             for s in samples {
+                let base = compose(model.camera_from_base, base_mount(s.image.squares.base));
                 pose::push_misses(&camera(), &base, &s.image.base, out);
                 model.residuals(arm, s, out);
             }
@@ -134,7 +137,7 @@ impl Calibration {
         let mut errors = Vec::new();
         pose::push_misses(
             &camera(),
-            &compose(self.camera_from_base, base_mount()),
+            &compose(self.camera_from_base, base_mount(image.squares.base)),
             &image.base,
             &mut errors,
         );
@@ -155,7 +158,7 @@ impl Calibration {
         self.check_base(image)?;
         let located = locate(&image.wrist)?;
         let wrist = compose(inverse(self.camera_from_base), located.pose);
-        let flange = compose(wrist, inverse(wrist_mount()));
+        let flange = compose(wrist, inverse(wrist_mount(image.squares.wrist)));
         let target = ToolPose {
             at: flange.translation,
             turn: arm::turn_of(&flange.rotation),

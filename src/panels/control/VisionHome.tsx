@@ -1,5 +1,5 @@
 // A local simulation review only. No Home, jog, console or device write API.
-import { IconCamera, IconCube, IconFocus2, IconPlayerPause, IconPlayerPlay, IconRefresh } from "@tabler/icons-react";
+import { IconCamera, IconCube, IconDownload, IconFocus2, IconPlayerPause, IconPlayerPlay, IconRefresh } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { api, type DeviceInfo, type HomeObservation, type HomeView, type ProfileInfo } from "../../api";
 import { Spinner } from "../../components/Spinner";
@@ -7,6 +7,8 @@ import { formatCoord } from "../../components/format";
 import { stopEverything } from "../../features/stop/stop";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
+import { HomeBoards } from "./HomeBoards";
+import { defaults, type HomeSettings } from "./homePrint";
 import { BOUND, review } from "./homeReview";
 import "./VisionHome.css";
 
@@ -16,6 +18,7 @@ const views: HomeView[] = ["example", "live", "straight", "obscured"];
 type Props = { device: DeviceInfo; profile: ProfileInfo };
 
 export function VisionHome(props: Props) {
+  const [settings, setSettings] = useState(defaults);
   const [open, setOpen] = useState(false);
   const t = useT();
   return (
@@ -23,12 +26,18 @@ export function VisionHome(props: Props) {
       <button type="button" className="btn" onClick={() => setOpen(true)}>
         <IconFocus2 size={16} aria-hidden />{t("vh.title")}
       </button>
-      {open && <Recovery {...props} close={() => setOpen(false)} />}
+      {open && <Recovery {...props} settings={settings} change={setSettings} close={() => setOpen(false)} />}
     </>
   );
 }
 
-function Recovery({ device, profile, close }: Props & { close(): void }) {
+function Recovery({ device, profile, close, settings, change }: Props & {
+  close(): void;
+  settings: HomeSettings;
+  change(next: HomeSettings): void;
+}) {
+  const [printing, setPrinting] = useState(false);
+  const { squares } = settings;
   const t = useT();
   const [view, setView] = useState<HomeView>("example");
   const [attempt, setAttempt] = useState(0);
@@ -44,13 +53,13 @@ function Recovery({ device, profile, close }: Props & { close(): void }) {
   // One request at a time. A late frame cannot replace the frozen review,
   // another source or another device's snapshot.
   useEffect(() => {
-    if (held) return;
+    if (held || printing) return;
     let active = true;
     let timer: number;
     async function read() {
       if (!active) return;
       try {
-        const next = await api.visionHome(id, view);
+        const next = await api.visionHome(id, view, squares);
         if (!active) return;
         setFrame(next);
         if (view === "live") timer = window.setTimeout(read, 450);
@@ -66,7 +75,7 @@ function Recovery({ device, profile, close }: Props & { close(): void }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [id, view, attempt, held]);
+  }, [id, view, attempt, held, printing, squares]);
 
   function restart(source: HomeView) {
     setView(source);
@@ -114,8 +123,16 @@ function Recovery({ device, profile, close }: Props & { close(): void }) {
             <IconRefresh size={15} />{t("vh.reset")}
           </button>
         )}
+        <button type="button" className="btn" onClick={() => setPrinting(true)}>
+          <IconDownload size={15} aria-hidden />{t("vh.print.title")}
+        </button>
         <span className="vh-device">{device.config.name}</span>
       </div>
+      {printing && <HomeBoards device={id} settings={settings} close={() => setPrinting(false)}
+        change={(next) => {
+          if (next.squares.base !== squares.base || next.squares.wrist !== squares.wrist) restart(view);
+          change(next);
+        }} />}
       {!frame || !result ? (
         <div role="status" className="vh-empty">{!error && <Spinner />}{t(error ? "vh.failed" : "vh.loading")}</div>
       ) : (

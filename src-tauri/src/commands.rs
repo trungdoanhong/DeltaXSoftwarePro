@@ -502,8 +502,22 @@ pub async fn vision_home(
     engine: Eng<'_>,
     device: DeviceId,
     view: deltax_core::HomeView,
+    squares: deltax_core::HomeSquares,
 ) -> Cmd<deltax_core::HomeObservation> {
-    blocking(&engine, move |e| e.vision_home(&device, view)).await
+    blocking(&engine, move |e| e.vision_home(&device, view, squares)).await
+}
+
+#[tauri::command]
+pub async fn export_home_board(
+    engine: Eng<'_>,
+    device: DeviceId,
+    request: deltax_core::HomePrint,
+    dest: String,
+) -> Cmd<()> {
+    blocking(&engine, move |e| {
+        e.export_home_board(&device, request, &dest)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1330,6 +1344,7 @@ registered![
     phone_answer_put,
     phone_pose,
     vision_home,
+    export_home_board,
     phone_camera_teach,
     phone_cameras,
     phone_camera_forget,
