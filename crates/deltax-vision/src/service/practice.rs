@@ -1,5 +1,6 @@
 //! Practice cameras, virtual scenes and their ready-made jobs. Live acquisition
 //! and calibration remain with the surrounding vision service.
+use super::training::kind_circle;
 use super::*;
 
 impl VisionService {
