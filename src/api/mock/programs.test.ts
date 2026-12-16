@@ -195,12 +195,10 @@ describe("mock programs slice", () => {
     await api.setVar("T.Speed", { type: "number", value: 120 }, true);
     expect(db.vars.get("T.Speed")).toMatchObject({ value: { type: "number", value: 120 }, persistent: true });
     expect(await rejection(api.setVar("1bad name", { type: "null" }, false))).toMatchObject({ code: "invalidArgument" });
-    await sleep(80);
-    expect(ofKind("vars").flatMap((e) => e.changed.map((v) => v.name))).toContain("T.Speed");
+    await expect.poll(() => ofKind("vars").flatMap((e) => e.changed.map((v) => v.name))).toContain("T.Speed");
     await api.deleteVar("T.Speed");
     expect(await rejection(api.deleteVar("T.Speed"))).toMatchObject({ code: "notFound" });
-    await sleep(30);
-    expect(ofKind("vars").flatMap((e) => e.removed)).toContain("T.Speed");
+    await expect.poll(() => ofKind("vars").flatMap((e) => e.removed)).toContain("T.Speed");
   });
 
   it("lists reference items for the language and the device kind", async () => {
