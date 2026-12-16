@@ -111,6 +111,10 @@ A robot does not know where it is until it is homed. Press **Home** before the f
 after a STOP, and whenever the app asks for it. Until then the move controls stay disabled
 and say why.
 
+**Practising on a simulated Elbot?** Try the [illustrated Vision Home Recovery tutorial](vision-home-recovery/README.md)
+to compare four possible joint poses from one virtual camera image. This review works before
+homing and leaves Home unchanged.
+
 ### Jogging
 
 - Pick a **step** (0.1 to 50 mm) and a **speed**, then press an arrow on the jog pad. A short
