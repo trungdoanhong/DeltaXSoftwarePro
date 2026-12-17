@@ -5,15 +5,21 @@ import { withPolicy } from "./plugins/starter/scripts/dev.mjs";
 import react from "@vitejs/plugin-react";
 
 const host = process.env.TAURI_DEV_HOST;
+let serve = false;
 
 export default defineConfig({
   plugins: [react(), {
     name: "remote-plugin-preview",
     enforce: "pre",
+    configResolved(config) { serve = config.command === "serve"; },
     async load(id) {
       if (!id.endsWith("/index.html?dx-preview")) return;
-      const page = await buildPage(dirname(id));
-      return `export default ${JSON.stringify(withPolicy(page))}`;
+      const page = withPolicy(await buildPage(dirname(id)));
+      // srcdoc inherits the Remote workbench's script-src 'self'. A separate
+      // document keeps the starter kit policy without relaxing the workbench.
+      if (serve) return `export default {srcdoc: ${JSON.stringify(page)}}`;
+      const ref = this.emitFile({ type: "asset", name: "plugin.html", source: page });
+      return `export default {src: import.meta.ROLLUP_FILE_URL_${ref}}`;
     },
   }],
   // The robots' 3D models (src/features/robot3d/models).

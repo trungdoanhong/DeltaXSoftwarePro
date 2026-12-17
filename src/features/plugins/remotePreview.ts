@@ -1,12 +1,12 @@
 // Only pages shipped with this build. The Pi's installed plugins, helpers and project
 // never enter the preview. Each tab gets its own disposable sample project.
-import type { PluginInfo, PluginManifest, DryRunRequest } from "../../api/types";
+import type { PluginInfo, PluginFrameSource, PluginManifest, DryRunRequest } from "../../api/types";
 import { mockDryRun } from "../../api/mock/programs/dryRun";
 import { pluginCoreCall, type PluginProjectView, type ProjectAccess } from "./calls";
 
 const manifests = import.meta.glob<PluginManifest>("../../../plugins/*/plugin.json", { eager: true, import: "default" });
 const icons = import.meta.glob<string>("../../../plugins/*/icon.svg", { eager: true, query: "?raw", import: "default" });
-const pages = import.meta.glob<string>("../../../plugins/{art,learn,paint,pallet,print,starter,touch,weld}/index.html", {
+const pages = import.meta.glob<PluginFrameSource>("../../../plugins/{art,learn,paint,pallet,print,starter,touch,weld}/index.html", {
   query: "?dx-preview", import: "default",
 });
 const samples = import.meta.glob<PluginProjectView>("../../../plugins/*/dev/project.json", { eager: true, import: "default" });
@@ -19,7 +19,7 @@ export const previews = Object.entries(pages).map(([path, load]) => {
     source: "file", installedAt: 0, sha256: "", size: 0,
   };
   const sample = samples[dir + "dev/project.json"] ?? samples["../../../plugins/starter/dev/project.json"];
-  return { plugin, sample, load: async () => ({ srcdoc: await load() }) };
+  return { plugin, sample, load };
 });
 
 export type Preview = typeof previews[number];

@@ -7,7 +7,9 @@ describe("Remote plugin previews", () => {
       "art", "learn", "paint", "pallet", "print", "square", "touch", "weld",
     ]);
     for (const preview of previews) {
-      const { srcdoc } = await preview.load();
+      const page = await preview.load();
+      if (!("srcdoc" in page)) throw new Error("Expected dev preview");
+      const { srcdoc } = page;
       expect(srcdoc).toContain("<script>");
       expect(srcdoc.split("<script>")[0]).toContain("connect-src 'none'");
       expect(preview.plugin.control).toBe(false);
