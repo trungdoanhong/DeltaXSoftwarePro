@@ -160,6 +160,15 @@ describe("mock programs slice", () => {
     await api.deleteVar("T.i");
   });
 
+  it("ends a program in a delay without running the next line", async () => {
+    const meta = await api.createProgram("t-end", "delay(30000)\n#T.AfterEnd = 1\n");
+    await api.runProgram(meta.id);
+    await api.finishProgram(meta.id);
+    expect(await finished(meta.id)).toMatchObject({ state: "idle", error: null });
+    expect(db.vars.has("T.AfterEnd")).toBe(false);
+    expect(db.cell.mode).toBe("ready");
+  });
+
   it("refuses to run a program with errors and stops a running one", async () => {
     const bad = await api.createProgram("t-bad", "IF #a > 1\nG28\n");
     expect(await rejection(api.runProgram(bad.id))).toMatchObject({ code: "scriptInvalid" });

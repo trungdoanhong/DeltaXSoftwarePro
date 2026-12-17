@@ -144,6 +144,12 @@ export class ToyRunner {
     this.index();
   }
 
+  /** Wake a script delay, but keep waiting for any command already sent. */
+  finishAfterCommand() {
+    this.stopRequested = true;
+    this.wake?.();
+  }
+
   /** Ask the run to end; `run()` resolves with `stopped` shortly after. */
   stop() {
     this.stopRequested = true;

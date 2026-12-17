@@ -451,6 +451,14 @@ export const programsMock: ProgramsApi = {
     return start(doc, options?.defaultDevice ?? doc.meta.defaultDevice ?? fallbackDevice(), options?.fromLine ?? null);
   },
 
+  async finishProgram(id) {
+    needProgram(id);
+    const run = runs.get(id);
+    if (!run) return;
+    patchWorker(id, { state: "stopping" });
+    run.runner.finishAfterCommand();
+  },
+
   async stopProgram(id) {
     needProgram(id);
     return stop(id, "operator");

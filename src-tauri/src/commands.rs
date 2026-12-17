@@ -678,6 +678,11 @@ pub async fn run_program(
 }
 
 #[tauri::command]
+pub async fn finish_program(engine: Eng<'_>, id: ProgramId) -> Cmd<()> {
+    engine.finish_program(&id)
+}
+
+#[tauri::command]
 pub async fn stop_program(engine: Eng<'_>, id: ProgramId) -> Cmd<WorkerInfo> {
     engine.stop_program(&id).await
 }
@@ -1369,6 +1374,7 @@ registered![
     delete_program,
     list_workers,
     run_program,
+    finish_program,
     stop_program,
     stop_all_programs,
     project_start_list,

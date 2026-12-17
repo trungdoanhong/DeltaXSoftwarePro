@@ -1231,3 +1231,75 @@ async fn the_tool_turns_with_a_follow_target_the_short_way() {
     );
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn finish_program_keeps_elbot_homed_and_waits_for_the_current_move() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    std::fs::write(
+        dir.path().join("data/settings.json"),
+        r#"{"safety":{"autoProbePorts":false}}"#,
+    )
+    .unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 5.0).await;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .unwrap();
+    let program = engine
+        .create_program(
+            "Finish",
+            Some("G07 X10 Y0 Z0 W0 U-30 R0 F10\nG07 X20 Y0 Z0 W0 U-40 R0 F10".into()),
+            manual(),
+        )
+        .unwrap();
+    engine
+        .run_program(
+            &program.id,
+            RunOptions {
+                default_device: Some(id.clone()),
+                from_line: None,
+            },
+            manual(),
+        )
+        .unwrap();
+    let sent = || {
+        engine
+            .log_query(LogQuery {
+                device: Some(id.clone()),
+                limit: 1000,
+                ..Default::default()
+            })
+            .lines
+            .into_iter()
+            .filter(|l| l.dir == LogDir::Tx)
+            .map(|l| l.text)
+            .collect::<Vec<_>>()
+    };
+    eventually("joint move", 5, || {
+        sent()
+            .iter()
+            .any(|s| s.starts_with("G07 X10"))
+            .then_some(())
+    })
+    .await;
+    engine.finish_program(&program.id).unwrap();
+    let end = eventually("finished", 8, || {
+        engine
+            .list_workers()
+            .into_iter()
+            .find(|w| w.program == program.id && !w.state.is_active())
+    })
+    .await;
+    assert_eq!(end.state, WorkerState::Idle, "{end:?}");
+    let state = robot(&engine, &id);
+    assert!(!state.stopped);
+    assert_eq!(state.homed, HomeState::Homed);
+    assert_eq!(state.motors_enabled, Some(true));
+    assert!(!sent().iter().any(|s| s.starts_with("Emergency:Stop")
+        || s.starts_with("M84")
+        || s.starts_with("G07 X20")));
+    assert!((sim.snapshot()["joints"][0].as_f64().unwrap() - 10.).abs() < 0.1);
+    engine.shutdown().await;
+}

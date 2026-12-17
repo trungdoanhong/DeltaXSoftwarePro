@@ -88,6 +88,11 @@ impl WorkerPool {
         self.pool.start(request)
     }
 
+    /// End at the current command boundary. The worker remains active until the reply.
+    pub fn finish_program(&self, program: &str) -> Result<()> {
+        self.pool.finish_program(program)
+    }
+
     /// Stop a program and wait until it ended: at most 2 s, after which the worker is
     /// abandoned and reported `failed`. A stopped program ends `idle`.
     pub async fn stop(&self, program: &str) -> Result<WorkerInfo> {

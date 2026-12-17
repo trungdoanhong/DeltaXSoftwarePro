@@ -9,7 +9,7 @@ export const program: Dicts = {
     "panel.variables.title": "Variables",
 
     "program.action.run": "Run the open program",
-    "program.action.stop": "Stop the open program",
+    "program.action.stop": "End the open program after the current command",
     "program.action.new": "New program",
 
     "program.defaultName": "Program",
@@ -36,7 +36,8 @@ export const program: Dicts = {
     "program.imported.many": "{n} files were imported.",
 
     "program.run.hint": "Try this program on its own (F5). A try is not counted in Production: Run project and the operator screen are.",
-    "program.stop.hint": "Stop this program (Shift+F5)",
+    "program.stop.after": "Stop after command",
+    "program.stop.hint": "Finish the current robot move, then end this program (Shift+F5). For an immediate stop use STOP or Esc.",
     "program.runFromLine": "Run from line {n}",
     "program.runFromStart": "Run from the start",
     "program.lineMenu.label": "Line {n}",
@@ -399,7 +400,7 @@ export const program: Dicts = {
     "panel.variables.title": "Biến",
 
     "program.action.run": "Chạy chương trình đang mở",
-    "program.action.stop": "Dừng chương trình đang mở",
+    "program.action.stop": "Dừng chương trình đang mở sau lệnh hiện tại",
     "program.action.new": "Chương trình mới",
 
     "program.defaultName": "Chương trình",
@@ -426,7 +427,8 @@ export const program: Dicts = {
     "program.imported.many": "Đã nhập {n} file.",
 
     "program.run.hint": "Chạy thử riêng chương trình này (F5). Chạy thử không được tính vào bảng Sản xuất: chỉ Chạy dự án và màn hình vận hành được tính.",
-    "program.stop.hint": "Dừng chương trình này (Shift+F5)",
+    "program.stop.after": "Dừng sau lệnh này",
+    "program.stop.hint": "Chờ robot đi hết lệnh hiện tại rồi kết thúc chương trình (Shift+F5). Để dừng ngay, dùng STOP hoặc Esc.",
     "program.runFromLine": "Chạy từ dòng {n}",
     "program.runFromStart": "Chạy từ đầu",
     "program.lineMenu.label": "Dòng {n}",

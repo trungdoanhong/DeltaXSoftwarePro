@@ -251,6 +251,27 @@ impl Pool {
         Ok(snapshot)
     }
 
+    pub fn finish_program(&self, program: &str) -> Result<()> {
+        let entry = self
+            .state
+            .workers
+            .lock()
+            .get(program)
+            .cloned()
+            .ok_or_else(|| Error::not_found(format!("worker '{program}'")))?;
+        if entry.reporter.snapshot().state.is_active() {
+            entry.signal.send_if_modified(|signal| {
+                if *signal != Signal::None {
+                    return false;
+                }
+                *signal = Signal::Finish;
+                true
+            });
+            entry.reporter.set_stopping();
+        }
+        Ok(())
+    }
+
     pub async fn stop(&self, program: &str) -> Result<WorkerInfo> {
         let entry = self
             .state
@@ -312,7 +333,7 @@ fn request_stop(entry: &Entry) {
     }
     entry.reporter.set_stopping();
     entry.signal.send_if_modified(|signal| {
-        if *signal == Signal::None {
+        if matches!(*signal, Signal::None | Signal::Finish) {
             *signal = Signal::Stop;
             true
         } else {

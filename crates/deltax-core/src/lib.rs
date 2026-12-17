@@ -1113,6 +1113,10 @@ impl Engine {
             .map(|c| c.id.clone())
     }
 
+    pub fn finish_program(&self, id: &str) -> Result<()> {
+        self.workers.finish_program(id)
+    }
+
     pub async fn stop_program(&self, id: &str) -> Result<WorkerInfo> {
         self.workers.stop(id).await
     }

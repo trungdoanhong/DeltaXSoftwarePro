@@ -201,6 +201,7 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "delete_program",
     "list_workers",
     "run_program",
+    "finish_program",
     "stop_program",
     "stop_all_programs",
     "project_start_list",
@@ -633,6 +634,10 @@ pub(crate) async fn dispatch(
                 .await
             };
             reply(done)
+        }
+        "finish_program" => {
+            let id: ProgramId = arg(&mut raw, "id")?;
+            reply(engine.finish_program(&id))
         }
         "stop_program" => {
             let id: ProgramId = arg(&mut raw, "id")?;
@@ -1157,6 +1162,7 @@ mod tests {
         assert_eq!(OPERATE.len(), 12);
         for name in [
             "run_program",
+            "finish_program",
             "review_elbot_home",
             "save_elbot_home",
             "send_command",

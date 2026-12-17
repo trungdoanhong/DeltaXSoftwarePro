@@ -432,7 +432,7 @@ function ProgramView({ meta, editor }: ViewProps) {
           onClick={stop}
         >
           <IconPlayerStopFilled size={14} aria-hidden />
-          {t("common.stop")}
+          {t("program.stop.after")}
         </button>
         <select
           className="select pg-device"

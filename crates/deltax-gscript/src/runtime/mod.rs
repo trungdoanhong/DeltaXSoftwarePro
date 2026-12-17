@@ -17,6 +17,8 @@ const LINE_EVENT_INTERVAL: Duration = Duration::from_millis(33);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
     None,
+    /// End the program without interrupting a finite robot move.
+    Finish,
     /// The operator stopped the program.
     Stop,
     /// The cell faulted for a reason outside this program. Wins over `Stop`.
@@ -32,10 +34,11 @@ const CELL_POLL: Duration = Duration::from_millis(100);
 pub(crate) async fn interrupted(
     signal: &mut watch::Receiver<Signal>,
     cell: &Arc<dyn CellGate>,
+    wait_for_ack: bool,
 ) -> Signal {
     loop {
         let current = *signal.borrow_and_update();
-        if current != Signal::None {
+        if current != Signal::None && !(wait_for_ack && current == Signal::Finish) {
             return current;
         }
         if cell.state().mode == CellMode::Faulted {

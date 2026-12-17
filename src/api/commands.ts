@@ -238,6 +238,7 @@ export interface Api {
   listWorkers(): Promise<WorkerInfo[]>;
   /** Runs the saved text. Rejects with `scriptInvalid` when it has blocking diagnostics. */
   runProgram(id: ProgramId, options?: RunOptions): Promise<WorkerInfo>;
+  finishProgram(id: ProgramId): Promise<void>;
   stopProgram(id: ProgramId): Promise<WorkerInfo>;
   stopAllPrograms(): Promise<void>;
   /** The programs Run project starts, in order. */
@@ -554,6 +555,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   deleteProgram: (id) => invoke("delete_program", { id }),
   listWorkers: () => invoke("list_workers"),
   runProgram: (id, options) => invoke("run_program", { id, options: options ?? {} }),
+  finishProgram: (id) => invoke("finish_program", { id }),
   stopProgram: (id) => invoke("stop_program", { id }),
   stopAllPrograms: () => invoke("stop_all_programs"),
   projectStartList: () => invoke("project_start_list"),

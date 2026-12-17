@@ -2313,3 +2313,46 @@ async fn for_each_walks_a_list_of_points() {
     );
     assert_eq!(rig.num("Place"), 2.0);
 }
+
+#[tokio::test(start_paused = true)]
+async fn finish_waits_for_a_robot_move_without_abandoning_it_or_sending_more() {
+    for command in ["G01 X20", "G07 X1", "G90", "G04 P200", "G02 X5 Y0 I5 J0"] {
+        let rig = Rig::new();
+        rig.gateway.on("robot0", command, Reply::after_ms(5000));
+        rig.start("end", &format!("robot0 {command}\nrobot0 G01 X30\n"))
+            .unwrap();
+        rig.wait_sent(1).await;
+        rig.pool.finish_program("end").unwrap();
+        rig.pool.finish_program("end").unwrap();
+        tokio::time::advance(ms(3000)).await;
+        assert_eq!(rig.pool.get("end").unwrap().state, WorkerState::Stopping);
+        assert_eq!(rig.gateway.pending(), 1);
+        tokio::time::advance(ms(2100)).await;
+        assert_eq!(rig.wait_done("end").await.state, WorkerState::Idle);
+        assert_eq!(rig.sent().len(), 1);
+        assert_eq!(rig.gateway.pending(), 0);
+        assert!(rig.gateway.stops().is_empty());
+        assert!(rig.cell.balanced());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_all_and_cell_fault_override_finish() {
+    for fault in [false, true] {
+        let rig = Rig::new();
+        rig.gateway.on("robot0", "G01 X20", Reply::Hang);
+        rig.start("end", "robot0 G01 X20\nrobot0 G01 X30").unwrap();
+        rig.wait_sent(1).await;
+        rig.pool.finish_program("end").unwrap();
+        settle().await;
+        if fault {
+            rig.cell.fault_from_outside("cell fault");
+            assert_eq!(rig.wait_done("end").await.state, WorkerState::Faulted);
+        } else {
+            rig.pool.stop_all().await;
+            assert_eq!(rig.wait_done("end").await.state, WorkerState::Idle);
+            assert_eq!(rig.gateway.stops(), vec!["robot0"]);
+        }
+        assert_eq!(rig.sent().len(), 1);
+    }
+}

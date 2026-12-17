@@ -115,7 +115,7 @@ export async function runProgram(id: ProgramId, request: RunRequest = {}): Promi
 
 export async function stopProgram(id: ProgramId): Promise<void> {
   try {
-    adoptWorker(await api.stopProgram(id));
+    await api.finishProgram(id);
   } catch (e) {
     ui.toastError(e);
   }

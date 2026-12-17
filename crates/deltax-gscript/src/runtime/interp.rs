@@ -186,6 +186,8 @@ pub(crate) struct Interp {
     routing: Routing,
     /// The device this program commanded last, while that device may still be moving.
     active_device: Option<String>,
+    /// A completed, finite robot command needs no device stop on a normal program end.
+    finite_robot_command: bool,
     block_ends: HashMap<usize, Option<usize>>,
     /// The output already says that the speed limit slowed a move of this run.
     speed_noted: bool,
@@ -287,6 +289,18 @@ fn is_point_move(device: &str, command: &str) -> bool {
             word.to_ascii_uppercase().as_str(),
             "G0" | "G00" | "G1" | "G01" | "G6" | "G06" | "G7" | "G07"
         )
+}
+
+/// Only wait for commands with a known endpoint. Continuous motion and unknown
+/// commands retain the existing device-stop behaviour.
+fn finite_robot_command(device: &str, command: &str) -> bool {
+    let word = command.split_whitespace().next().unwrap_or("");
+    is_point_move(device, command)
+        || (device_kind_prefix(device) == Some("robot")
+            && matches!(
+                word.to_ascii_uppercase().as_str(),
+                "G2" | "G02" | "G3" | "G03" | "G4" | "G04" | "G28" | "G90" | "G91" | "PATH"
+            ))
 }
 
 /// A plain `G28` (home every axis), the line a program homes a robot with.
@@ -517,6 +531,7 @@ impl Interp {
             next_nesting: 0,
             routing: Routing::new(default_device),
             active_device: None,
+            finite_robot_command: false,
             block_ends: HashMap::new(),
             speed_noted: false,
             following: Vec::new(),
@@ -545,7 +560,10 @@ impl Interp {
         }
         // A program that ends early must not leave what it started running: the device it
         // commanded last is stopped, unless that command was a finished point move.
-        if matches!(halt, Some(Halt::Stopped | Halt::Error(_))) {
+        let finished_command = matches!(halt, Some(Halt::Stopped))
+            && *self.signal.borrow() == Signal::Finish
+            && self.finite_robot_command;
+        if !finished_command && matches!(halt, Some(Halt::Stopped | Halt::Error(_))) {
             if let Some(device) = self.active_device.take() {
                 let origin = CommandOrigin::Script {
                     program: self.id.clone(),
@@ -1814,9 +1832,12 @@ impl Interp {
 
     /// Send one command and wait until the device layer says it is final.
     async fn send(&mut self, device: &str, command: &str, timeout_ms: Option<u64>) -> Res<String> {
+        self.check_signal()?;
         let info_query = is_info_query(device, command);
+        let finite = finite_robot_command(device, command);
         if !info_query {
             self.active_device = Some(device.to_string());
+            self.finite_robot_command = finite;
         }
         self.reporter.set_state(WorkerState::WaitingForDevice);
         let devices = self.ctx.devices.clone();
@@ -1837,17 +1858,17 @@ impl Interp {
             tokio::select! {
                 biased;
                 result = &mut execute => result,
-                received = interrupted(&mut signal, &cell) => {
+                received = interrupted(&mut signal, &cell, finite || info_query) => {
                     // The operator stopped the program while the device was working: stop
                     // that device too, then give the pending command a moment to end.
-                    if received == Signal::Stop && !info_query {
+                    if received != Signal::CellFault && !info_query {
                         let stop = devices.stop_device(device, origin.clone());
                         let _ = tokio::time::timeout(DEVICE_STOP_GRACE, stop).await;
                     }
                     self.active_device = None;
                     // After a cell fault the supervisor stops every device itself, and this
                     // worker has to end promptly.
-                    let settle = if received == Signal::Stop {
+                    let settle = if received != Signal::CellFault {
                         DEVICE_SETTLE_GRACE
                     } else {
                         FAULT_SETTLE_GRACE
@@ -1877,6 +1898,7 @@ impl Interp {
             // the program homes it: that is what the Home button is for, so do what Home
             // does. The refused line never reached the wire.
             Err(error) if error.code == ErrorCode::Stopped && is_home_line(command) => {
+                self.check_signal()?;
                 self.home_from_stop(device, command, origin).await
             }
             Err(error) => {
@@ -1914,7 +1936,7 @@ impl Interp {
             tokio::select! {
                 biased;
                 result = &mut home => result,
-                received = interrupted(&mut signal, &cell) => {
+                received = interrupted(&mut signal, &cell, true) => {
                     if received == Signal::Stop {
                         let stop = devices.stop_device(device, origin);
                         let _ = tokio::time::timeout(DEVICE_STOP_GRACE, stop).await;
@@ -2048,7 +2070,7 @@ impl Interp {
         let cell = self.ctx.cell.clone();
         tokio::select! {
             biased;
-            received = interrupted(&mut signal, &cell) => Err(signal_halt(received)),
+            received = interrupted(&mut signal, &cell, false) => Err(signal_halt(received)),
             _ = tokio::time::sleep(duration) => Ok(()),
         }
     }
@@ -2078,7 +2100,7 @@ impl Interp {
         let result = tokio::select! {
             biased;
             result = extension.call_for(&program, &robot, name, &arguments) => result,
-            received = interrupted(&mut signal, &cell) => return Err(signal_halt(received)),
+            received = interrupted(&mut signal, &cell, false) => return Err(signal_halt(received)),
         };
         self.reporter.set_state(WorkerState::Running);
         result.map_err(|error| Halt::Extension {
