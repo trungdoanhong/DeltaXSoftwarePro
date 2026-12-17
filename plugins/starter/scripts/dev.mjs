@@ -55,7 +55,7 @@ async function page() {
 }
 
 /** The page with the app's policy in it, for a frame that gets the page itself. */
-function withPolicy(page) {
+export function withPolicy(page) {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}">`;
   return /<head[^>]*>/i.test(page) ? page.replace(/<head[^>]*>/i, (head) => `${head}\n${meta}`) : meta + page;
 }

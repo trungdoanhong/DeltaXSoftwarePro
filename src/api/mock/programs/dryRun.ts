@@ -72,7 +72,10 @@ export function thinPath(points: DryRunPoint[], max: number): DryRunPoint[] {
   return points.filter((_, i) => kept.has(i));
 }
 
-export function mockDryRun(request: DryRunRequest, source: string, robot: DeviceInfo | null): DryRunReport {
+export function mockDryRun(request: DryRunRequest, source: string, robot: {
+  config: Pick<DeviceInfo["config"], "id" | "name" | "profile"> & { options?: DeviceInfo["config"]["options"] };
+  state: { robot?: { homed: string; position: { x: number; y: number; z: number } | null } | null };
+} | null): DryRunReport {
   const started = performance.now();
   const checked = validateGScript(source);
   const diagnostics = checked.diagnostics;

@@ -758,11 +758,17 @@ network address):
   beyond the widest robot reach become `IgnoredWhy::OutOfReach`. `npm run store` refuses a
   helper plugin whose file was not the one reviewed (`helperReviewed`).
 
-Plugins are used only at the computer: the core refuses MCP, the remote door and programs
+Installed plugins are used only at the computer: the core refuses MCP, the remote door and programs
 (`CommandOrigin` other than `Manual`), and the remote door has no plugin command. The window
 tells the page the language, theme and colours (`event: "context"`) and that the project
 changed (`event: "project"`: robots added, connected or homed, points taught). Esc in the
 page is sent as `app.stop`, which is STOP.
+
+**Remote previews.** Engineers can open the eight bundled examples in the Plugins panel.
+Vite builds their pages with the starter kit policy. Each sandboxed frame has a separate
+in-memory sample project (`remotePreview.ts`), with the browser mock's approximate dry run.
+It has no connection to installed plugins, hardware, helpers, phone or project data. Esc
+still reaches the host STOP. Closing the tab discards the sample.
 
 **Shared rendering.** The workbench and Weld bundle the same Elbot model, arm
 math, pose sampling, torch geometry and weld tracks from `shared/robot3d/`. Plugins

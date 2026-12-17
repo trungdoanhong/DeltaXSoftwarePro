@@ -37,6 +37,8 @@ import { ui } from "../../store/ui";
 import { openPanel, type PanelProps } from "../../workspace/panels";
 import { Dialog } from "../ui/Dialog";
 import { localText } from "./bridge";
+import { previews } from "./remotePreview";
+import { useAccess } from "../access/accessStore";
 import { PluginFrame } from "./PluginFrame";
 import "./plugins.css";
 
@@ -667,9 +669,46 @@ function PluginPage({ id }: { id: string }) {
   return <PluginFrame plugin={plugin} />;
 }
 
-export function PluginsPanel({ params }: PanelProps) {
+function RemotePlugins({ id }: { id: string | null }) {
   const t = useT();
-  if (isRemoteDoor) return <div className="plg-frame-note muted">{t("plugins.remoteOnly")}</div>;
+  const lang = useApp(s => s.settings?.language ?? "en");
+  const role = useAccess(s => s.status?.role);
+  if (role !== "engineer") return null;
+  const preview = previews.find(p => p.plugin.manifest.id === id);
+  if (preview) return (
+    <div className="plg-preview">
+      <div className="small">{t("plugins.previewOnly")}</div>
+      <PluginFrame key={id} plugin={preview.plugin} preview={preview} />
+    </div>
+  );
+  return (
+    <div className="plg scroll">
+      <strong className="plg-name">{t("plugins.previewTitle")}</strong>
+      <p className="plg-lead muted">{t("plugins.previewOnly")}</p>
+      <div className="plg-list">
+        {previews.map(({ plugin }) => {
+          const m = plugin.manifest;
+          return (
+            <div key={m.id} className="card plg-card">
+              <div className="row plg-head">
+                <Icon icon={plugin.icon} />
+                <div className="col grow plg-title">
+                  <strong className="plg-name">{localText(m.name, lang)}</strong>
+                  <span className="small muted">{m.version}</span>
+                </div>
+                <button className="btn primary sm" onClick={() => openPlugin(plugin, lang)}>{t("plugins.open")}</button>
+              </div>
+              <p className="plg-desc muted">{localText(m.description, lang)}</p>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function PluginsPanel({ params }: PanelProps) {
   const id = typeof params?.plugin === "string" ? params.plugin : null;
+  if (isRemoteDoor) return <RemotePlugins id={id} />;
   return id ? <PluginPage id={id} /> : <Manager />;
 }

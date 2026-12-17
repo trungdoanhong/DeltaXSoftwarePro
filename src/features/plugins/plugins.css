@@ -24,7 +24,7 @@
 
 .plg-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: var(--gap-md);
 }
 
@@ -279,4 +279,37 @@
   overflow: auto;
   white-space: pre-wrap;
   font-size: var(--font-size-sm);
+}
+
+.plg-preview {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.plg-preview > .small {
+  padding: var(--gap-sm) var(--gap-md);
+  background: var(--accent-bg);
+  overflow-wrap: anywhere;
+}
+
+.plg-preview .plg-frame {
+  min-width: 0;
+}
+
+.plg-preview {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.plg-plot {
+  position: absolute;
+  inset: 0;
+  grid-row: 2;
+  background: var(--bg);
+  padding: var(--gap-md);
+}
+
+.plg-plot .r3d-stage {
+  height: 55vh;
 }

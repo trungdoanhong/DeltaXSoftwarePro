@@ -625,6 +625,8 @@ async function start() {
   app = connect();
   lang = app.context().language;
   app.onContext((c) => {
+    // Context may arrive before the initial project and settings have loaded.
+    if (!document.getElementById("preview")) return;
     if (c.language !== lang) {
       lang = c.language;
       frame();

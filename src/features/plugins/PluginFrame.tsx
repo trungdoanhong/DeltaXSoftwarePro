@@ -6,7 +6,8 @@
 // itself. Only messages from this frame's own window are answered (`bridge.ts`).
 // OWNER: ui-plugins.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { previewCore, type Preview } from "./remotePreview";
 import { sourceReady } from "./replay";
 import { api } from "../../api";
 import type { ApiError, CellState, DeviceId, DryRunReport, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
@@ -24,6 +25,8 @@ import { phoneCall, watchPhone } from "../phone/forPlugins";
 import { useTouch } from "../touch/touchStore";
 import { stopEverything, useStop } from "../stop/stop";
 import { DX, PAGE_COLORS, answer, parseRequest, type Host, type PluginContext } from "./bridge";
+
+const SampleView = lazy(() => import("../robot3d/Robot3DView"));
 
 function currentColors(): { theme: "light" | "dark"; colors: Record<string, string> } {
   const style = getComputedStyle(document.documentElement);
@@ -91,7 +94,7 @@ function showIn3d(report: DryRunReport, name: string, device: DeviceId, scene: D
   openPanel("workspace");
 }
 
-export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
+export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?: Preview }) {
   const t = useT();
   const frame = useRef<HTMLIFrameElement>(null);
   const [source, setSource] = useState<PluginFrameSource | null>(null);
@@ -99,21 +102,22 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
   const language = useApp((s) => s.settings?.language ?? "en");
   const themeKey = useThemeKey();
   const touch = useTouch((s) => s.active);
-  const projectKey = useApp(projectKeyOf);
+  const projectKey = useApp(preview ? () => "" : projectKeyOf);
+  const sampleCore = useMemo(() => preview && previewCore(preview), [preview]);
   const id = plugin.manifest.id;
 
   useEffect(() => {
     let live = true;
     setSource(null);
     setFailed(null);
-    api.pluginFrame(id).then(
+    (preview ? preview.load() : api.pluginFrame(id)).then(
       (next) => live && setSource(next),
       (e) => live && setFailed(typeof e?.message === "string" ? e.message : String(e)),
     );
     return () => {
       live = false;
     };
-  }, [id, plugin.sha256, plugin.enabled]);
+  }, [id, plugin.sha256, plugin.enabled, preview]);
 
   // The phone: told to the page from its first `phone.*` call, until it goes away.
   const owner = useMemo(() => Symbol(id), [id, plugin.sha256, plugin.enabled]);
@@ -153,11 +157,30 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
     return () => { unstop(); unwatch(); replaySource.current = undefined; };
   }, [owner]);
 
+  // Keep sample paths out of the live Workspace, even if a device has the same id.
+  const [plot, setPlot] = useState<{ report: DryRunReport; name: string; scene: DryScene | null } | null>(null);
   const hostRef = useRef<Host | null>(null);
-  hostRef.current = {
+  const context = (): PluginContext => ({ sdk: PLUGIN_SDK, language, inlineReplay: true, ...currentColors() });
+  const stop = () => void stopEverything();
+  hostRef.current = sampleCore ? {
+    plugin, t, context, stop,
+    core: sampleCore,
+    inlineReplay: () => {}, // Weld draws its own replay inside the frame.
+    showDryRun: (report, name, _device, scene) => {
+      if (report.devices[0]?.robot?.path?.length) setPlot({ report, name, scene });
+    },
+    showPath: path => {
+      const robot = preview?.sample.robots.find(r => r.id === path.device && r.simulated);
+      if (robot) setPlot({
+        report: plannedReport(robot.id, robot.name, robot.model, path.points),
+        name: path.name, scene: null,
+      });
+    },
+    openProgram: () => { throw { code: "unsupported", message: t("plugins.previewOnly") }; },
+  } : {
     plugin,
     t,
-    context: (): PluginContext => ({ sdk: PLUGIN_SDK, language, inlineReplay: true, ...currentColors() }),
+    context,
     core: async (method, params) => {
       const stop = useStop.getState();
       const result = await api.pluginCall(id, method, params);
@@ -174,7 +197,7 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
       ui.setActiveProgram(program);
       openPanel("program");
     },
-    stop: () => void stopEverything(),
+    stop,
     pickOpen: async (extensions) => (await api.pickFiles({ title: plugin.manifest.name.en, extensions })).at(0) ?? null,
     pickSave: (name, extension) => api.pickSaveFile({ title: plugin.manifest.name.en, defaultName: name, extension }),
     pickFolder: () => api.pickFolder(plugin.manifest.name.en),
@@ -239,7 +262,7 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
 
   if (failed) return <div className="plg-frame-note muted">{failed}</div>;
   if (!source) return <div className="plg-frame-note muted">{t("plugins.frame.loading")}</div>;
-  return (
+  const page = (
     <iframe
       ref={frame}
       className="plg-frame"
@@ -256,4 +279,22 @@ export function PluginFrame({ plugin }: { plugin: PluginInfo }) {
       {...("src" in source ? { src: source.src } : { srcDoc: source.srcdoc })}
     />
   );
+  const device = plot?.report.devices[0];
+  const path = device?.robot?.path;
+  return <>
+    {page}
+    {preview && plot && device && path && (
+      <div className="plg-plot scroll">
+        <div className="row">
+          <strong className="grow">{plot.name}</strong>
+          <button className="btn" onClick={() => setPlot(null)}>{t("common.close")}</button>
+        </div>
+        <Suspense fallback={t("plugins.frame.loading")}>
+          <SampleView profile={device.profile} profileName={device.name} geometry={null}
+            pos={path[0]} ws={null} points={[]} axes={[]} playback={{ path, hits: [] }}
+            load={plot.scene ? { scene: plot.scene, path } : null} />
+        </Suspense>
+      </div>
+    )}
+  </>;
 }
