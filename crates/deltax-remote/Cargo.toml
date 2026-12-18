@@ -22,6 +22,7 @@ tokio-util = "0.7"
 if-addrs = "0.15"
 
 [dev-dependencies]
+deltax-sim.workspace = true
 tempfile.workspace = true
 reqwest = { version = "0.13", default-features = false }
 # In a build of the whole workspace the updater turns on reqwest's `rustls-no-provider`:

@@ -68,13 +68,13 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 struct EngineerSession {
     until: u64,
     /// At most one outstanding review per browser. Locking discards it.
-    home: Option<HomeConfirmation>,
+    elbot: Option<ElbotConfirmation>,
 }
 
-struct HomeConfirmation {
+struct ElbotConfirmation {
     nonce: String,
     device: String,
-    review: deltax_core::ElbotHomeReview,
+    review: deltax_core::ElbotReview,
 }
 
 /// What the door knows, shared by every request.
@@ -596,10 +596,15 @@ async fn answer(
     match name {
         "wait_until_ready" => Ok(Value::Null),
         "access_status" => reply(Ok(door.access(device))),
-        "review_elbot_home" => {
+        "review_elbot_home" | "review_elbot_drive_reset" => {
+            let fault: Option<String> = if name == "review_elbot_drive_reset" {
+                Some(arg(&mut args, "fault")?)
+            } else {
+                None
+            };
             let target: String = arg(&mut args, "device")?;
             if !args.is_empty() {
-                return Err(Error::invalid("Expected only an Elbot device"));
+                return Err(Error::invalid("Unexpected review arguments"));
             }
             let nonce = crate::store::random_hex(24)?;
             let mut engineers = door.engineers.lock();
@@ -607,18 +612,22 @@ async fn answer(
                 .get_mut(&device.id)
                 .filter(|s| s.until > now_ms())
                 .ok_or_else(needs_engineer)?;
-            session.home = None;
-            let review = door
-                .engine
-                .review_elbot_home(&target, deltax_core::CommandOrigin::Api)?;
-            session.home = Some(HomeConfirmation {
+            session.elbot = None;
+            let origin = deltax_core::CommandOrigin::Api;
+            let review = match fault {
+                Some(fault) => door
+                    .engine
+                    .review_elbot_drive_reset(&target, &fault, origin)?,
+                None => door.engine.review_elbot_home(&target, origin)?,
+            };
+            session.elbot = Some(ElbotConfirmation {
                 nonce: nonce.clone(),
                 device: target,
                 review,
             });
             Ok(Value::String(nonce))
         }
-        "save_elbot_home" => {
+        "save_elbot_home" | "reset_elbot_drive" => {
             // Consume before awaiting the broker, including on refusal. No raw command
             // text, alternate device or client-supplied origin can enter this operation.
             let pending = {
@@ -627,24 +636,31 @@ async fn answer(
                     .get_mut(&device.id)
                     .filter(|s| s.until > now_ms())
                     .ok_or_else(needs_engineer)?;
-                session.home.take()
+                session.elbot.take()
             };
             let target: String = arg(&mut args, "device")?;
             let nonce: String = arg(&mut args, "nonce")?;
             let confirmed: bool = arg(&mut args, "confirmed")?;
             let pending = pending
-                .filter(|p| confirmed && args.is_empty() && p.nonce == nonce && p.device == target)
+                .filter(|p| {
+                    confirmed
+                        && args.is_empty()
+                        && p.nonce == nonce
+                        && p.device == target
+                        && p.review.is_drive_reset() == (name == "reset_elbot_drive")
+                })
                 .ok_or_else(|| {
                     Error::new(
                         ErrorCode::ConfirmRequired,
-                        "Confirm the current Elbot Home reference first",
+                        "Confirm the current Elbot operation first",
                     )
                 })?;
-            reply(
-                door.engine
-                    .save_elbot_home(pending.review, deltax_core::CommandOrigin::Api)
-                    .await,
-            )
+            let origin = deltax_core::CommandOrigin::Api;
+            if name == "reset_elbot_drive" {
+                reply(door.engine.reset_elbot_drive(pending.review, origin).await)
+            } else {
+                reply(door.engine.save_elbot_home(pending.review, origin).await)
+            }
         }
         "access_unlock" => {
             let password: String = arg(&mut args, "password")?;
@@ -670,7 +686,7 @@ async fn answer(
                 device.id.clone(),
                 EngineerSession {
                     until: now_ms() + ENGINEER_MS,
-                    home: None,
+                    elbot: None,
                 },
             );
             tracing::info!(device = %device.name, "a paired browser became engineer");

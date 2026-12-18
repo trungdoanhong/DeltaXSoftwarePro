@@ -2168,22 +2168,28 @@ impl Protocol for Robot {
         sequence(self, &lines, ctx)
     }
 
-    fn encode_elbot_home_reference(&self, ctx: &EncodeCtx<'_>) -> Result<Outgoing> {
+    fn encode_confirmed_elbot(
+        &self,
+        operation: deltax_contract::ElbotOperation,
+        ctx: &EncodeCtx<'_>,
+    ) -> Result<Outgoing> {
         if self.info().id != "elbot"
             || self.info().family != "elbot"
             || !matches!(ctx.origin, deltax_contract::CommandOrigin::Api)
         {
             return Err(Error::unsupported(
-                "Only a confirmed remote Elbot calibration is supported",
+                "Only a confirmed remote Elbot operation is supported",
             ));
         }
         // Fixed operation, with the same preparation and stop checks as the local console.
         // The operator-only gate on raw lines remains in force for every remote caller.
-        let out = self.prepare("M209", ctx.state.robot.as_ref(), ctx.safety, ctx.options)?;
-        if out.class != CommandClass::Change || out.line != "M209" {
-            return Err(Error::unsupported(
-                "Unexpected Elbot Home reference command",
-            ));
+        let line = match operation {
+            deltax_contract::ElbotOperation::SaveHome => "M209",
+            deltax_contract::ElbotOperation::ResetDrive => "M208",
+        };
+        let out = self.prepare(line, ctx.state.robot.as_ref(), ctx.safety, ctx.options)?;
+        if out.class != CommandClass::Change || out.line != line {
+            return Err(Error::unsupported("Unexpected Elbot command"));
         }
         Ok(out)
     }

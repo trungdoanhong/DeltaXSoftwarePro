@@ -725,3 +725,133 @@ async fn an_unconfirmed_home_review_expires_without_sending_a_command() {
     cell.door.shutdown().await;
     cell.engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_the_reviewed_drive_fault_can_be_reset_once_without_resuming() {
+    use deltax_sim::{SimOptions, Simulator};
+    let cell = cell().await;
+    let sim = Simulator::spawn(
+        "elbot",
+        SimOptions {
+            start_homed: false,
+            time_scale: 10.0,
+        },
+    )
+    .unwrap();
+    let addr = sim.serve_tcp("127.0.0.1:0").await.unwrap();
+    let id = cell
+        .engine
+        .quick_connect(
+            LinkConfig::Tcp {
+                host: addr.ip().to_string(),
+                port: addr.port(),
+            },
+            Some("elbot".into()),
+            manual(),
+        )
+        .await
+        .unwrap()
+        .config
+        .id;
+    let robot = || cell.engine.get_device(&id).unwrap().state.robot.unwrap();
+    cell.engine
+        .access_set_password(None, Some("test engineer"), manual())
+        .unwrap();
+    let mut phone = Browser::new(&cell);
+    phone.pair(&cell, "Engineer").await;
+    let review = "review_elbot_drive_reset";
+    let reset = "reset_elbot_drive";
+    for name in [review, reset] {
+        assert_eq!(phone.refused(name, json!({"device":id})).await.0, 403);
+    }
+    phone
+        .ok("access_unlock", json!({"password":"test engineer"}))
+        .await;
+    let stale = json!({"device":id,"fault":"wrong node"});
+    assert_eq!(
+        phone.refused(review, stale.clone()).await.1,
+        "confirmRequired"
+    );
+    sim.set_input("fault", 6.0).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while cell.engine.cell_state().mode != CellMode::Faulted || !robot().stopped {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let fault = robot().drives.unwrap().fault.unwrap();
+    assert!(fault.contains("NODE=6"), "{fault}");
+    let request = json!({"device":id, "fault":fault});
+    assert_eq!(
+        phone.refused(review, request.clone()).await.1,
+        "cellFaulted"
+    );
+    cell.engine.cell_reset_fault(true, manual()).unwrap();
+    let wait_for_idle = |reported: String| {
+        let engine = &cell.engine;
+        let device = &id;
+        async move {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match engine.review_elbot_drive_reset(device, &reported, CommandOrigin::Api) {
+                        Ok(_) => break,
+                        Err(e) if e.code == ErrorCode::Busy => {
+                            tokio::time::sleep(Duration::from_millis(20)).await
+                        }
+                        Err(e) => panic!("unexpected review error {e:?}"),
+                    }
+                }
+            })
+            .await
+            .unwrap();
+        }
+    };
+    // The cell fault is visible before its asynchronous stop has settled.
+    wait_for_idle(fault.clone()).await;
+    assert_eq!(phone.refused(review, stale).await.1, "confirmRequired");
+    assert_eq!(
+        phone
+            .refused("send_command_wait", json!({"device":id,"text":"M208"}))
+            .await
+            .1,
+        "confirmRequired"
+    );
+    let confirm = |nonce: Value| json!({"device":id,"nonce":nonce,"confirmed":true});
+    let args = confirm(phone.ok(review, request.clone()).await);
+    assert_eq!(
+        phone.refused("save_elbot_home", args.clone()).await.1,
+        "confirmRequired"
+    );
+    assert_eq!(phone.refused(reset, args).await.1, "confirmRequired");
+    for (key, value) in [("confirmed", json!(false)), ("text", json!("M209"))] {
+        let mut args = confirm(phone.ok(review, request.clone()).await);
+        args[key] = value;
+        assert_eq!(phone.refused(reset, args).await.1, "confirmRequired");
+    }
+    let args = confirm(phone.ok(review, request.clone()).await);
+    // After reconnect M463 reports the fault flag without the previous code.
+    cell.engine.disconnect_device(&id, manual()).await.unwrap();
+    cell.engine.connect_device(&id, manual()).await.unwrap();
+    let current = robot().drives.unwrap().fault.unwrap();
+    assert_eq!(current, "a drive reports a fault");
+    if cell.engine.cell_state().fault.is_some() {
+        cell.engine.cell_reset_fault(true, manual()).unwrap();
+    }
+    wait_for_idle(current.clone()).await;
+    assert_eq!(phone.refused(reset, args).await.1, "confirmRequired");
+    assert_eq!(phone.refused(review, request).await.1, "confirmRequired");
+    let request = json!({"device":id,"fault":current});
+    let args = confirm(phone.ok(review, request.clone()).await);
+    let record = phone.ok(reset, args.clone()).await;
+    assert_eq!(record["text"], "M208");
+    assert_eq!(record["state"], "done");
+    assert_eq!(record["replies"], json!(["DriveFault:ResetOK"]));
+    assert_eq!(phone.refused(reset, args).await.1, "confirmRequired");
+    assert_eq!(phone.refused(review, request).await.1, "confirmRequired");
+    assert!(robot().drives.unwrap().fault.is_none());
+    assert!(robot().stopped && !robot().moving);
+    assert_ne!(robot().homed, HomeState::Homed);
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}

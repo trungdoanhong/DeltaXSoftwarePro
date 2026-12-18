@@ -273,23 +273,30 @@ impl StopWait {
 }
 
 /// Bound to one quiet connection. Never serialized or reconstructed from client data.
-pub struct ElbotHomeReview {
+pub struct ElbotReview {
     pub(crate) device: DeviceId,
+    fault: Option<String>,
     epoch: u64,
     changes: u64,
     stops: u64,
     expires: Instant,
 }
 
+impl ElbotReview {
+    pub fn is_drive_reset(&self) -> bool {
+        self.fault.is_some()
+    }
+}
+
 impl Core {
-    pub(crate) fn review_elbot_home(&self) -> Result<ElbotHomeReview> {
+    pub(crate) fn review_elbot(&self, expected_fault: Option<&str>) -> Result<ElbotReview> {
         let live = self
             .live
             .as_ref()
             .filter(|l| !l.close_requested && self.connection == ConnectionState::Connected)
             .ok_or_else(|| Error::new(ErrorCode::NotConnected, "Elbot is not connected"))?;
         if self.config.profile != "elbot" || live.protocol.info().id != "elbot" {
-            return Err(Error::unsupported("Select an Elbot to save Home"));
+            return Err(Error::unsupported("Select an Elbot"));
         }
         let robot = self
             .state
@@ -300,10 +307,19 @@ impl Core {
             .drives
             .as_ref()
             .ok_or_else(|| Error::invalid("No Elbot drive status"))?;
-        if robot.stopped || drives.estop_pressed || drives.motion_stop || drives.fault.is_some() {
+        if drives.estop_pressed
+            || drives.motion_stop
+            || (expected_fault.is_none() && (robot.stopped || drives.fault.is_some()))
+        {
             return Err(Error::new(
                 ErrorCode::Stopped,
-                "Cannot save Home during a stop or drive fault",
+                "Elbot stop or drive fault prevents this operation",
+            ));
+        }
+        if expected_fault != drives.fault.as_deref() {
+            return Err(Error::new(
+                ErrorCode::ConfirmRequired,
+                "Review the current drive fault",
             ));
         }
         if live.stopping()
@@ -314,12 +330,10 @@ impl Core {
             || robot.tracking.is_some()
             || robot.homed == deltax_contract::HomeState::Homing
         {
-            return Err(Error::new(
-                ErrorCode::Busy,
-                "Elbot must be idle to save Home",
-            ));
+            return Err(Error::new(ErrorCode::Busy, "Elbot must be idle"));
         }
-        Ok(ElbotHomeReview {
+        Ok(ElbotReview {
+            fault: drives.fault.clone(),
             device: self.config.id.clone(),
             epoch: live.epoch,
             changes: live.changes,
@@ -335,7 +349,7 @@ pub(crate) enum Work<'a> {
         text: &'a str,
         timeout_ms: Option<u64>,
     },
-    SaveElbotHome(&'a ElbotHomeReview),
+    ConfirmedElbot(&'a ElbotReview),
     Action(&'a DeviceAction),
     /// One segment of a hold-to-jog ([`Protocol::encode_hold_segment`]).
     HoldSegment(&'a DeviceAction),
@@ -447,18 +461,18 @@ impl Shared {
                 }
             };
 
-            // Do not plan another move against coordinates about to be replaced.
+            // Do not queue behind a Home write or a drive reset.
             if core.config.profile == "elbot"
                 && core
                     .queue
                     .iter()
                     .chain(core.in_flight.iter().map(|f| &f.pending))
-                    .any(|p| p.out.line.eq_ignore_ascii_case("M209"))
+                    .any(|p| {
+                        p.out.line.eq_ignore_ascii_case("M209")
+                            || p.out.line.eq_ignore_ascii_case("M208")
+                    })
             {
-                return Err(Error::new(
-                    ErrorCode::Busy,
-                    "Saving the Elbot Home reference",
-                ));
+                return Err(Error::new(ErrorCode::Busy, "Elbot operation in progress"));
             }
 
             let ctx = EncodeCtx {
@@ -489,21 +503,23 @@ impl Shared {
                         outs
                     }
                 }
-                Work::SaveElbotHome(review) => {
-                    let current = core.review_elbot_home()?;
+                Work::ConfirmedElbot(review) => {
+                    let current = core.review_elbot(review.fault.as_deref())?;
                     if review.device != current.device
                         || review.epoch != current.epoch
                         || review.stops != current.stops
                         || review.changes != current.changes
                         || Instant::now() >= review.expires
                     {
-                        return Err(Error::new(
-                            ErrorCode::ConfirmRequired,
-                            "Review the Elbot pose again",
-                        ));
+                        return Err(Error::new(ErrorCode::ConfirmRequired, "Review Elbot again"));
                     }
+                    let operation = if review.is_drive_reset() {
+                        deltax_contract::ElbotOperation::ResetDrive
+                    } else {
+                        deltax_contract::ElbotOperation::SaveHome
+                    };
                     protocol
-                        .encode_elbot_home_reference(&ctx)
+                        .encode_confirmed_elbot(operation, &ctx)
                         .map(|out| vec![out])
                 }
                 Work::Action(action) => protocol.encode(action, &ctx),

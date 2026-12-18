@@ -74,6 +74,10 @@ export const elbotCalibration = isRemoteDoor ? {
   review: (device: DeviceId) => invoke<string>("review_elbot_home", { device }),
   save: (device: DeviceId, nonce: string) =>
     invoke<CommandRecord>("save_elbot_home", { device, nonce, confirmed: true }),
+  reviewDrive: (device: DeviceId, fault: string) =>
+    invoke<string>("review_elbot_drive_reset", { device, fault }),
+  resetDrive: (device: DeviceId, nonce: string) =>
+    invoke<CommandRecord>("reset_elbot_drive", { device, nonce, confirmed: true }),
 } : null;
 
 const linkListeners = new Set<(connected: boolean) => void>();

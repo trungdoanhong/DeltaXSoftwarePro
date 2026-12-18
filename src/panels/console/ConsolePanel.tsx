@@ -25,7 +25,8 @@ import {
   type MouseEvent,
 } from "react";
 import { api, elbotCalibration } from "../../api";
-import { ElbotHomeReview } from "./ElbotHomeReview";
+import { useAccess } from "../../features/access/accessStore";
+import { ElbotReview } from "./ElbotHomeReview";
 import type { CommandOrigin, ConfirmCommand, DeviceId, LogLine } from "../../api/types";
 import { formatTime } from "../../components/format";
 import { updateSettings } from "../../components/settings";
@@ -195,12 +196,20 @@ export function ConsolePanel(_props: PanelProps) {
   // A line that can hurt or lose something waits for the operator's yes.
   const [asking, setAsking] = useState<{ text: string; confirm: ConfirmCommand } | null>(null);
 
-  const [homeTarget, setHomeTarget] = useState<DeviceId | null>(null);
-  const closeReview = useCallback(() => setHomeTarget(null), []);
-  const [savingHome, setSavingHome] = useState(false);
-  const reviewing = homeTarget != null && homeTarget === target?.config.id && canSend && target.config.profile === "elbot";
+  const engineer = useAccess((s) => s.status?.role === "engineer" && !s.offline);
+  const cellMode = useApp((s) => s.cell.mode);
+  const remoteElbot = elbotCalibration && engineer && canSend && target.config.profile === "elbot";
+  const drives = target?.state.robot?.drives;
+  const fault = drives?.fault ?? null;
+  const faultLabel = fault === "a drive reports a fault" ? t("console.drive.unknown") : fault;
+  const canReset = cellMode === "ready" && !drives?.estopPressed && !drives?.motionStop;
+  const [review, setReview] = useState<{ device: DeviceId; fault: string | null } | null>(null);
+  const closeReview = useCallback(() => setReview(null), []);
+  const [saving, setSaving] = useState<"home" | "drive" | null>(null);
+  const reviewing = !!remoteElbot && review !== null && review.device === target.config.id &&
+    review.fault === fault && (fault === null || canReset);
   useEffect(() => {
-    if (!reviewing) setHomeTarget(null);
+    if (!reviewing) setReview(null);
   }, [reviewing]);
 
   const dispatch = (text: string) => {
@@ -215,9 +224,13 @@ export function ConsolePanel(_props: PanelProps) {
   const send = () => {
     const text = command.trim();
     if (!text || !target || !canSend) return;
-    if (savingHome || reviewing) return;
-    if (elbotCalibration && target.config.profile === "elbot" && text.toUpperCase() === "M209") {
-      setHomeTarget(target.config.id);
+    if (saving || reviewing) return;
+    if (remoteElbot && (text.toUpperCase() === "M209" || text.toUpperCase() === "M208")) {
+      const reset = text.toUpperCase() === "M208";
+      if (reset && fault === null) return ui.toast("warning", t("console.drive.none"));
+      if (!reset && fault !== null) return ui.toast("warning", t("error.driveFault"));
+      if (reset && !canReset) return ui.toast("warning", t("console.drive.blocked"));
+      setReview({ device: target.config.id, fault: reset ? fault : null });
       setCommand("");
       setFollowing(true);
       return;
@@ -392,17 +405,31 @@ export function ConsolePanel(_props: PanelProps) {
         ) : null}
       </div>
 
+      {remoteElbot && fault !== null && !reviewing && !saving ? (
+        <div className="con-home">
+          <strong>{target.config.name} · {faultLabel}</strong>
+          {!canReset ? <div>{t(cellMode === "faulted" ? "console.drive.cell" : "console.drive.blocked")}</div> : null}
+          <div className="con-home-actions">
+            <button className="btn" type="button" disabled={!canReset || !!asking}
+              onClick={() => setReview({ device: target.config.id, fault })}>
+              {t("console.drive.review")}
+            </button>
+          </div>
+        </div>
+      ) : null}
       {reviewing && elbotCalibration ? (
-        <ElbotHomeReview
-          key={homeTarget}
-          device={homeTarget}
+        <ElbotReview
+          key={review.device}
+          device={review.device}
+          fault={review.fault}
+          faultLabel={faultLabel}
           name={target.config.name}
           calibration={elbotCalibration}
           close={closeReview}
-          saving={setSavingHome}
+          saving={setSaving}
         />
       ) : null}
-      {savingHome ? <div className="con-home" role="status">{t("console.elbot.wait")}</div> : null}
+      {saving ? <div className="con-home" role="status">{t(saving === "drive" ? "console.drive.wait" : "console.elbot.wait")}</div> : null}
       <div className="con-cmd" data-disabled={!canSend}>
         <span className="con-prompt" title={target?.config.name}>
           {target ? target.config.name : t("console.scope.none")}
@@ -413,7 +440,7 @@ export function ConsolePanel(_props: PanelProps) {
           type="text"
           className="input con-input"
           value={command}
-          disabled={!canSend || reviewing || savingHome}
+          disabled={!canSend || reviewing || !!saving}
           placeholder={canSend ? t("console.commandPlaceholder") : t("console.commandDisabled")}
           aria-label={t("console.command")}
           spellCheck={false}
@@ -429,7 +456,7 @@ export function ConsolePanel(_props: PanelProps) {
         <button
           type="button"
           className="btn sm primary"
-          disabled={!canSend || reviewing || savingHome || !command.trim()}
+          disabled={!canSend || reviewing || !!saving || !command.trim()}
           title={t("console.sendHint")}
           onClick={send}
         >

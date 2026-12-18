@@ -15,6 +15,13 @@ use crate::types::{
 };
 use std::sync::Arc;
 
+/// The only Elbot operations available through a one-use engineer confirmation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ElbotOperation {
+    SaveHome,
+    ResetDrive,
+}
+
 /// What ends a command on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Completion {
@@ -124,10 +131,14 @@ pub trait Protocol: Send + Sync {
     /// `unsupported`, `invalidArgument`, `notHomed`, `outOfWorkspace`.
     fn encode(&self, action: &DeviceAction, ctx: &EncodeCtx<'_>) -> Result<Vec<Outgoing>>;
 
-    /// Only the dedicated, confirmed Elbot calibration operation. Never accepts raw text.
-    fn encode_elbot_home_reference(&self, _ctx: &EncodeCtx<'_>) -> Result<Outgoing> {
+    /// Only the dedicated, confirmed Elbot operation. Never accepts raw text.
+    fn encode_confirmed_elbot(
+        &self,
+        _operation: ElbotOperation,
+        _ctx: &EncodeCtx<'_>,
+    ) -> Result<Outgoing> {
         Err(Error::unsupported(
-            "This device cannot save an Elbot Home reference",
+            "This device does not support confirmed Elbot operations",
         ))
     }
 

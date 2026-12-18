@@ -43,7 +43,7 @@ pub use deltax_vision as vision;
 pub use line::plc;
 
 use deltax_device::DeviceManager;
-pub use deltax_device::ElbotHomeReview;
+pub use deltax_device::ElbotReview;
 use deltax_gscript::{RunRequest, RuntimeContext, WorkerPool};
 use deltax_project::{legacy, ProjectStore, SettingsStore};
 use deltax_protocol::ProfileRegistry;
@@ -820,23 +820,34 @@ impl Engine {
     // ───────────────────────────── commands ─────────────────────────────
 
     /// Remote engineers review one Elbot connection before confirming a Home write.
-    pub fn review_elbot_home(
-        &self,
-        device: &str,
-        origin: CommandOrigin,
-    ) -> Result<ElbotHomeReview> {
+    pub fn review_elbot_home(&self, device: &str, origin: CommandOrigin) -> Result<ElbotReview> {
         if origin != CommandOrigin::Api {
             return Err(Error::new(
                 ErrorCode::PermissionDenied,
                 "Remote engineer required",
             ));
         }
-        self.devices.review_elbot_home(device)
+        self.devices.review_elbot(device, None)
+    }
+
+    pub fn review_elbot_drive_reset(
+        &self,
+        device: &str,
+        fault: &str,
+        origin: CommandOrigin,
+    ) -> Result<ElbotReview> {
+        if origin != CommandOrigin::Api {
+            return Err(Error::new(
+                ErrorCode::PermissionDenied,
+                "Remote engineer required",
+            ));
+        }
+        self.devices.review_elbot(device, Some(fault))
     }
 
     pub async fn save_elbot_home(
         &self,
-        review: ElbotHomeReview,
+        review: ElbotReview,
         origin: CommandOrigin,
     ) -> Result<CommandRecord> {
         if origin != CommandOrigin::Api {
@@ -845,7 +856,27 @@ impl Engine {
                 "Remote engineer required",
             ));
         }
-        self.devices.save_elbot_home(review).await
+        if review.is_drive_reset() {
+            return Err(Error::new(
+                ErrorCode::ConfirmRequired,
+                "Confirm saving Home",
+            ));
+        }
+        self.devices.confirm_elbot(review).await
+    }
+
+    pub async fn reset_elbot_drive(
+        &self,
+        review: ElbotReview,
+        origin: CommandOrigin,
+    ) -> Result<CommandRecord> {
+        if origin != CommandOrigin::Api || !review.is_drive_reset() {
+            return Err(Error::new(
+                ErrorCode::ConfirmRequired,
+                "Confirm the drive reset",
+            ));
+        }
+        self.devices.confirm_elbot(review).await
     }
 
     /// Queue one raw line; returns at once with the command id.
