@@ -12,33 +12,19 @@ import {
 } from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, DeviceId, ProgramId, ProgramMeta, WorkerState } from "../../api/types";
+import { isActive, startList } from "../../api/programState";
+import type { ApiError, DeviceId, ProgramId } from "../../api/types";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { ui } from "../../store/ui";
 
-const ACTIVE: WorkerState[] = [
-  "validating",
-  "running",
-  "waitingForDevice",
-  "waitingForTimer",
-  "waitingForCondition",
-  "stopping",
-];
-
-function startList(programs: Record<ProgramId, ProgramMeta>): ProgramMeta[] {
-  return Object.values(programs)
-    .filter((p) => p.startOrder != null)
-    .sort((a, b) => (a.startOrder ?? 0) - (b.startOrder ?? 0));
-}
-
 export function RunProjectButton() {
   const t = useT();
   const programs = useApp((s) => s.programs);
   const workers = useApp((s) => s.workers);
-  const list = useMemo(() => startList(programs), [programs]);
-  const running = list.some((p) => ACTIVE.includes(workers[p.id]?.state ?? "idle"));
+  const list = useMemo(() => startList(Object.values(programs)), [programs]);
+  const running = list.some((p) => isActive(workers[p.id]?.state));
   const [busy, setBusy] = useState(false);
   /** The start-list dialog: "run" when Run project opened it with nothing to start yet. */
   const [choosing, setChoosing] = useState<false | "edit" | "run">(false);
@@ -60,13 +46,13 @@ export function RunProjectButton() {
       ui.toast("error", w.error?.message ? `${text} ${w.error.message}` : text, w.error?.code);
       return;
     }
-    if (!list.some((p) => ACTIVE.includes(workers[p.id]?.state ?? "idle"))) startedAt.current = null;
+    if (!list.some((p) => isActive(workers[p.id]?.state))) startedAt.current = null;
   }, [workers, list, t]);
 
   // Stops only the project's own programs: devices keep their state and other programs keep
   // running. The global STOP (Esc) is still the one that halts everything.
   const stop = async () => {
-    const active = list.filter((p) => ACTIVE.includes(workers[p.id]?.state ?? "idle"));
+    const active = list.filter((p) => isActive(workers[p.id]?.state));
     setBusy(true);
     try {
       const results = await Promise.allSettled(active.map((p) => api.stopProgram(p.id)));
@@ -179,7 +165,7 @@ export function StartListDialog({ onClose, onRun }: { onClose(): void; onRun?: (
   const programs = useApp((s) => s.programs);
   const devices = useDevices();
   const [rows, setRows] = useState<Row[]>(() => {
-    const listed = startList(programs);
+    const listed = startList(Object.values(programs));
     const rest = Object.values(programs)
       .filter((p) => p.startOrder == null)
       .sort((a, b) => a.name.localeCompare(b.name));

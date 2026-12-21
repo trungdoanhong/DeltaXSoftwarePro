@@ -11,6 +11,8 @@ export interface Action {
   groupKey: string;
   /** Extra search words (not shown). */
   keywords?: string[];
+  /** Exact terms used for navigation. */
+  aliases?: string[];
   /** Display string such as "⌘K" / "Ctrl+K"; the registering module binds the key itself. */
   shortcut?: string;
   /** Hide the action when this returns false (e.g. no device connected). */

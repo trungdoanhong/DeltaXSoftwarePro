@@ -1,12 +1,12 @@
 import type { DockviewApi } from "dockview-react";
+import { getPanel, listPanels } from "../../workspace/panels";
 import { panelKindOf } from "./layout";
 import { NARROW_QUERY } from "./useNarrow";
 
 export function taskLayout(id: string, narrow: boolean) {
-  const kind = panelKindOf(id);
-  if (narrow || kind === "vision" || kind === "plugins") return { expand: true };
-  const side = kind === "program" ? "variables" : kind === "control" ? "workspace" : undefined;
-  return { expand: false, side };
+  const def = getPanel(panelKindOf(id));
+  if (narrow || def?.expand) return { expand: true };
+  return { expand: false, side: def?.companion };
 }
 
 // Keep the same panel instances and split sizes through task and viewport changes.
@@ -56,7 +56,8 @@ export function followTask(dock: DockviewApi, host: HTMLElement, automatic: { cu
     const group = other?.group;
     // Never replace a reference panel or the main tab in a custom arrangement.
     if (!other || !group || group === panel.group || group.activePanel === other) return;
-    if (group.activePanel?.id !== (side === "workspace" ? "variables" : "workspace")) return;
+    const visible = group.activePanel?.id;
+    if (!visible || !listPanels().some((def) => def.companion === visible)) return;
     group.model.openPanel(other, { skipSetGroupActive: true });
   };
   const schedule = () => {

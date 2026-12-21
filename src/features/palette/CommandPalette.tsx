@@ -6,8 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Command } from "cmdk";
 import { IconSearch, IconX } from "@tabler/icons-react";
 import { useApp } from "../../store/app";
-import { localText } from "../plugins/bridge";
-import { openPlugin, usePanelPlugins } from "../plugins/PluginsPanel";
+import { pluginSearch } from "../plugins/search";
+import { usePanelPlugins } from "../plugins/catalog";
 import { useT } from "../../i18n";
 import { ui, useUi } from "../../store/ui";
 import { listActions, type Action } from "../../workspace/actions";
@@ -19,12 +19,6 @@ import { installGlobalShortcuts } from "./shortcuts";
 import "../ui/ui.css";
 import "./palette.css";
 
-const pluginTerms: Record<string, string[]> = {
-  "com.deltaxrobot.weld": ["weld", "hàn", "hồ quang"],
-  "com.deltaxrobot.paint": ["paint", "sơn", "điện thoại", "phone"],
-  "com.deltaxrobot.print": ["print", "in 3d", "gcode"],
-};
-
 const SAFETY_GROUP = "palette.group.safety";
 
 interface Entry {
@@ -33,6 +27,7 @@ interface Entry {
   group: string;
   keywords?: string[];
   aliases?: string[];
+  safety?: boolean;
 }
 
 export function CommandPalette() {
@@ -58,7 +53,8 @@ function PaletteOverlay() {
   // Snapshot the applicable actions when opening (`when()` reads the state of that moment).
   const entries = useMemo<Entry[]>(() => {
     if (!open) return [];
-    syncPanelActions();
+    const { commands, managerAliases } = pluginSearch(plugins, lang);
+    syncPanelActions({ plugins: managerAliases });
     let actions: Action[] = [];
     try {
       actions = listActions();
@@ -74,25 +70,11 @@ function PaletteOverlay() {
       action,
       title: t(action.titleKey),
       group: t(action.groupKey),
+      safety: action.groupKey === SAFETY_GROUP,
       keywords: action.keywords,
-      aliases: action.id === "panel.open.control" ? ["home", "homing", "về gốc"] : undefined,
+      aliases: action.aliases,
     }));
-    const manager = all.find((e) => e.action.id === "panel.open.plugins");
-    for (const [id, terms] of Object.entries(pluginTerms)) {
-      if (manager && !plugins.some((p) => p.manifest.id === id)) manager.aliases = [...(manager.aliases ?? []), ...terms];
-    }
-    for (const plugin of plugins) {
-      const { id, name } = plugin.manifest;
-      const groupKey = "panel.plugins.title";
-      const title = localText(name, lang);
-      all.push({
-        action: { id: `plugin.${id}`, run: () => openPlugin(plugin, lang) },
-        title,
-        group: t(groupKey),
-        keywords: [id],
-        aliases: pluginTerms[id],
-      });
-    }
+    for (const entry of commands) all.push({ ...entry, group: t("panel.plugins.title") });
     return all;
   }, [open, t, lang, plugins]);
 

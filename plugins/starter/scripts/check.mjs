@@ -156,6 +156,10 @@ export function checkManifest(m) {
   if (network.length > 20) errors.push("plugin.json: at most 20 network addresses");
   if (network.length > 0 && !asks("network")) errors.push('plugin.json: network addresses need the "network" permission');
   if (network.length === 0 && asks("network")) errors.push('plugin.json: "network" needs the addresses it reaches, in "network": ["https://…"]');
+  if (m.keywords !== undefined && (!Array.isArray(m.keywords) || m.keywords.length > 24 ||
+      m.keywords.some((k) => typeof k !== "string" || !k.trim() || [...k].length > 64 || /\p{Cc}/u.test(k)))) {
+    errors.push("plugin.json: keywords must contain at most 24 nonempty search terms of up to 64 printable characters");
+  }
   if (m.panel !== undefined) {
     if (typeof m.panel !== "object" || m.panel === null || !["center", "right", "bottom"].includes(m.panel.place)) {
       errors.push('plugin.json: panel must be { "place": "center" | "right" | "bottom" }');

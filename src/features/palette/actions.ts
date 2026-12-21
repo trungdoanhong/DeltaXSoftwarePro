@@ -186,11 +186,12 @@ function registerShellActions() {
 }
 
 /** One "open panel" action per registered panel (idempotent). */
-export function syncPanelActions() {
+export function syncPanelActions(extra: Record<string, string[]> = {}) {
   for (const def of listPanels()) {
     registerAction({
       id: `panel.open.${def.id}`,
       titleKey: panelTitleKey(def),
+      aliases: [...(def.aliases ?? []), ...(extra[def.id] ?? [])],
       groupKey: GROUP.panels,
       keywords: ["panel", "open", "show", "add", def.id, "bảng", "mở"],
       run: () => openPanel(def.id),

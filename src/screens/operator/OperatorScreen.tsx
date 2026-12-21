@@ -46,6 +46,7 @@ const PHASE_TONE: Record<Phase, string> = {
   fault: "bad",
   notConnected: "warn",
   needsHome: "warn",
+  homing: "warn",
   nothingToRun: "idle",
   notSetUp: "warn",
 };
@@ -215,6 +216,9 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
     case "notConnected":
       text = t("op.band.notConnected", { names: view.offline.map((d) => d.config.name).join(", ") });
       break;
+    case "homing":
+      text = t("op.homing");
+      break;
     case "needsHome":
       text = t("op.band.needsHome");
       break;
@@ -245,7 +249,7 @@ function ProductPicker({ view }: { view: OperatorView }) {
   const touchMode = useTouch((s) => s.active);
   const [busy, setBusy] = useState(false);
   if (!setup || setup.products.length === 0) return null;
-  const locked = view.phase === "running" || view.phase === "stopping" || busy;
+  const locked = view.phase === "homing" || view.phase === "running" || view.phase === "stopping" || busy;
   const choose = async (id: string) => {
     setBusy(true);
     try {
@@ -303,6 +307,9 @@ function MainAction({ view }: { view: OperatorView }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [homing, setHoming] = useState(false);
+  useEffect(() => {
+    if (view.phase !== "needsHome") setHoming(false);
+  }, [view.phase]);
 
   const call = async (action: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -330,6 +337,14 @@ function MainAction({ view }: { view: OperatorView }) {
           {t("op.stopPrograms")}
         </span>
         <span className="op-big-sub">{t("op.stopPrograms.sub")}</span>
+      </button>
+    );
+  }
+  if (view.phase === "homing") {
+    return (
+      <button type="button" className="op-big op-big-home" disabled>
+        <IconLoader2 size={22} className="ws-spin" aria-hidden />
+        {t("op.homing")}
       </button>
     );
   }

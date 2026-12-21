@@ -11,5 +11,6 @@
   "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
   "license": "Apache-2.0",
   "namespace": "Print",
+  "keywords": ["print", "in 3d", "gcode"],
   "permissions": ["project.read", "programs.write"]
 }

@@ -1,23 +1,11 @@
 // May this program run now, and if not, why? Pure logic, so the reason shown next to the
 // Run button and the check made when Run is pressed are the same code.
 // OWNER: ui-program.
+import { isActive } from "../../api/programState";
 import type { CellMode, Diagnostic, WorkerState } from "../../api/types";
 import type { SaveStatus } from "./docSession";
 import { tokenizeLine } from "./gscriptTokens";
-
-const ACTIVE: ReadonlySet<WorkerState> = new Set<WorkerState>([
-  "validating",
-  "running",
-  "waitingForDevice",
-  "waitingForTimer",
-  "waitingForCondition",
-  "stopping",
-]);
-
-/** Is the worker of a program doing something (so Stop applies, and the text is locked)? */
-export function isActive(state: WorkerState | undefined | null): boolean {
-  return state != null && ACTIVE.has(state);
-}
+export { isActive };
 
 export interface DeviceUse {
   /** Some line goes to "the" device: it has no device name in front of it. */

@@ -4,6 +4,7 @@
 // what the count variable rises by; a fault ends the run as a fault.
 // OWNER: ui-production.
 
+import { isActive } from "../programState";
 import type {
   CellState,
   Door,
@@ -27,7 +28,6 @@ import { db, emit, fail, now, subscribe, type ProductionApi } from "./state";
 const REPORT_ROWS = 500;
 /** Values of a measurement a report draws. */
 const RECENT_VALUES = 200;
-const ACTIVE = new Set(["validating", "running", "waitingForDevice", "waitingForTimer", "waitingForCondition", "stopping"]);
 
 interface Live {
   counting: boolean;
@@ -189,7 +189,7 @@ function settle() {
     const state = live.get(run.id);
     if (!state) continue;
     const workers = run.programs.map((p) => db.workers.get(p));
-    if (workers.some((w) => w && ACTIVE.has(w.state))) continue;
+    if (workers.some((w) => w && isActive(w.state))) continue;
     const value = countNow();
     if (value !== null) countChanged(value);
     const why = (w: WorkerInfo | undefined) =>
@@ -249,7 +249,7 @@ function cellChanged(cell: CellState) {
 // The journal follows the mock core's events, like the core's own watcher.
 subscribe((batch) => {
   for (const event of batch) {
-    if (event.kind === "worker" && !ACTIVE.has(event.worker.state)) settle();
+    if (event.kind === "worker" && !isActive(event.worker.state)) settle();
     else if (event.kind === "cell") cellChanged(event.cell);
     else if (event.kind === "vars" && live.size > 0) {
       const name = open().setup.countVar;

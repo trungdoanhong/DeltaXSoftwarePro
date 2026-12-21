@@ -20,6 +20,8 @@ export interface Searchable {
   keywords?: string[];
   /** Exact navigation terms take precedence over partial matches in unrelated titles. */
   aliases?: string[];
+  /** An exact stop request must stay ahead of any plugin name or alias. */
+  safety?: boolean;
 }
 
 function isSubsequence(needle: string, hay: string): boolean {
@@ -44,6 +46,7 @@ export function scoreItem(query: string, item: Searchable): number {
   const q = normalize(query);
   if (!q) return 1;
   const title = normalize(item.title);
+  if (item.safety && (title === q || item.keywords?.some((term) => normalize(term) === q))) return Infinity;
   const words = title.split(/[\s:·/,.()…-]+/).filter(Boolean);
   const aliases = (item.aliases ?? []).map(normalize);
   // A title prefix is worth at most ten points per token. Reserve the same

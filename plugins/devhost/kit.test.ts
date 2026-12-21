@@ -77,11 +77,13 @@ describe("the starter kit's check", () => {
       const m = JSON.parse(readFileSync(join(d, "plugin.json"), "utf8"));
       m.permissions = ["project.read"];
       m.id = "Bad Id";
+      m.keywords = ["ok", "bad\nterm"];
       m.namespace = "x";
       delete m.name.en;
       writeFileSync(join(d, "plugin.json"), JSON.stringify(m));
     });
     const found = errors(ungranted);
+    expect(found).toMatch(/keywords/);
     expect(found).toMatch(/"points\.write", which plugin\.json does not ask for/);
     expect(found).toMatch(/"programs\.write"/);
     expect(found).toMatch(/id "Bad Id"/);

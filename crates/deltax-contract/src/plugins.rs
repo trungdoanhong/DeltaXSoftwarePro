@@ -220,6 +220,9 @@ pub struct PluginManifest {
     pub homepage: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
+    /// Optional search terms in any supported language. Never grant capabilities.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
     /// How the names of the taught points it saves begin: `Art` for `ArtPaperA`.
     pub namespace: String,
     pub permissions: Vec<PluginPermission>,

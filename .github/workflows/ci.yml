@@ -61,6 +61,10 @@ jobs:
         if: runner.os == 'Linux'
         run: npm run check:handover
 
+      - name: Check architecture boundaries
+        if: runner.os == 'Linux'
+        run: npm run check:architecture
+
       - name: Typecheck
         run: npm run typecheck
 

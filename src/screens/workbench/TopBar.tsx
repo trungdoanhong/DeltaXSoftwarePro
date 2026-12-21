@@ -36,7 +36,7 @@ import {
 import { operatorSetupUi } from "../operator/OperatorSetupDialog";
 import { access } from "../../features/access/accessStore";
 import { localText } from "../../features/plugins/bridge";
-import { openPlugin, useInstalledPlugins, usePanelPlugins } from "../../features/plugins/PluginsPanel";
+import { openPlugin, useInstalledPlugins, usePanelPlugins } from "../../features/plugins/catalog";
 import { STOP_SHORTCUT, stopEverything, useStop } from "../../features/stop/stop";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { clockTime, modShortcut } from "../../features/ui/platform";

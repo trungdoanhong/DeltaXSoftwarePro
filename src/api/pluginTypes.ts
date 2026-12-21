@@ -83,6 +83,8 @@ export interface PluginHelper {
 export type PluginTexts = Record<string, string>;
 
 export interface PluginManifest {
+  /** Search terms from plugin.json, independent of the current language. */
+  keywords?: string[];
   /** Reverse domain name, lowercase: `com.deltaxrobot.art`. */
   id: string;
   version: string;

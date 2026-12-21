@@ -22,6 +22,10 @@ export interface PanelDef {
   defaultPosition: "center" | "right" | "bottom";
   /** Shown when the workbench first opens. */
   defaultOpen: boolean;
+  /** Optional presentation and discovery hints. Opening a panel never runs a command. */
+  expand?: boolean;
+  companion?: string;
+  aliases?: string[];
 }
 
 const panels = new Map<string, PanelDef>();

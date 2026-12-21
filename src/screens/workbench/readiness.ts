@@ -1,3 +1,4 @@
+import { referenceBlock } from "../../api/motionReadiness";
 import type { DeviceInfo } from "../../api/types";
 
 // The scheduler may be idle while manual motion still needs a new reference.
@@ -9,9 +10,10 @@ export function readinessHint(devices: DeviceInfo[], requireHome: boolean) {
     if (connection !== "connected") continue;
     const axis = state.robot ?? state.slider;
     if (!axis) continue;
-    if (state.robot?.stopped) return state.robot.stopIgnored ? "op.phase.needsHome" : "wb.cell.stopped";
-    if (axis.homed === "homing") homing = true;
-    else if (requireHome && axis.homed !== "homed") needsHome = true;
+    const block = referenceBlock(axis.homed, state.robot?.stopped ?? false, requireHome);
+    if (block === "stopped") return state.robot?.stopIgnored ? "op.phase.needsHome" : "wb.cell.stopped";
+    if (block === "homing") homing = true;
+    else if (block === "notHomed") needsHome = true;
   }
   if (homing) return "control.homing";
   return needsHome ? "op.phase.needsHome" : null;

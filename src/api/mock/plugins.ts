@@ -176,6 +176,11 @@ function parse(text: string): Package {
   if (typeof m.sdk !== "number" || m.sdk < 1) fail("invalidArgument", "sdk must be 1 or more");
   if (m.sdk > PLUGIN_SDK) fail("unsupported", "this plugin needs a newer Delta X Software Pro");
   if (typeof m.namespace !== "string" || !NAMESPACE.test(m.namespace)) fail("invalidArgument", "not a namespace");
+  const keywords = m.keywords;
+  if (keywords !== undefined && (!Array.isArray(keywords) || keywords.length > 24 ||
+      keywords.some((k) => typeof k !== "string" || !k.trim() || [...k].length > 64 || /\p{Cc}/u.test(k)))) {
+    fail("invalidArgument", "keywords: at most 24 nonempty search terms of up to 64 printable characters");
+  }
   const name = m.name as Record<string, string> | undefined;
   const description = m.description as Record<string, string> | undefined;
   if (!name?.en || !description?.en) fail("invalidArgument", "name and description need English");
@@ -212,6 +217,7 @@ function parse(text: string): Package {
     homepage: typeof m.homepage === "string" ? m.homepage : undefined,
     license: typeof m.license === "string" ? m.license : undefined,
     namespace: m.namespace,
+    ...(keywords?.length ? { keywords } : {}),
     permissions,
     ...(network.length ? { network } : {}),
     ...(m.panel ? { panel: m.panel as PluginManifest["panel"] } : {}),

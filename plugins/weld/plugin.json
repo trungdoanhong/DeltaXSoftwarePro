@@ -11,5 +11,6 @@
   "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
   "license": "Apache-2.0",
   "namespace": "Weld",
+  "keywords": ["weld", "hàn", "hồ quang"],
   "permissions": ["project.read", "devices.read", "programs.try", "view.draw", "phone", "files.pick"]
 }

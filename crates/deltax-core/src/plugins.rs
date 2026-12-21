@@ -86,6 +86,8 @@ pub(crate) struct RawManifest {
     homepage: Option<String>,
     #[serde(default)]
     license: Option<String>,
+    #[serde(default)]
+    keywords: Vec<String>,
     namespace: String,
     #[serde(default)]
     permissions: Vec<String>,
@@ -348,6 +350,17 @@ pub(crate) fn manifest(raw: RawManifest) -> Result<PluginManifest> {
             "a plugin with a helper program asks for \"helper\", and only such a plugin does",
         ));
     }
+    if raw.keywords.len() > 24
+        || raw.keywords.iter().any(|term| {
+            term.trim().is_empty()
+                || term.chars().count() > 64
+                || term.chars().any(char::is_control)
+        })
+    {
+        return Err(Error::invalid(
+            "keywords: at most 24 nonempty search terms of up to 64 printable characters",
+        ));
+    }
     Ok(PluginManifest {
         id: raw.id,
         version: raw.version,
@@ -357,6 +370,7 @@ pub(crate) fn manifest(raw: RawManifest) -> Result<PluginManifest> {
         author,
         homepage,
         license,
+        keywords: raw.keywords,
         namespace: raw.namespace,
         permissions,
         network,
@@ -1147,6 +1161,31 @@ mod tests {
         assert!(valid_namespace("Draw2"));
         for bad in ["art", "A", "Art_x", "Ärt", "ArtArtArtArtArtAr"] {
             assert!(!valid_namespace(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn search_terms_are_optional_bounded_and_survive_loading() {
+        let mut raw = manifest_json();
+        assert!(read_package(&file(raw.clone()))
+            .unwrap()
+            .manifest
+            .keywords
+            .is_empty());
+        raw["keywords"] = json!(["weld", "hàn"]);
+        assert_eq!(
+            read_package(&file(raw.clone())).unwrap().manifest.keywords,
+            ["weld", "hàn"]
+        );
+        for invalid in [
+            json!([" "]),
+            json!(["a\nb"]),
+            json!([1]),
+            json!(["a".repeat(65)]),
+            json!(vec!["a"; 25]),
+        ] {
+            raw["keywords"] = invalid;
+            assert!(read_package(&file(raw.clone())).is_err());
         }
     }
 

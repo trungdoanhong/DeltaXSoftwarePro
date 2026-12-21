@@ -11,9 +11,10 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
+    "check:architecture": "node scripts/check-architecture.mjs",
     "check:handover": "node scripts/check-handover.mjs",
     "test:elbot": "vitest run src/panels/control/homePrint.test.ts src/panels/control/homeReview.test.ts src/api/mock/vision/home/replay.test.ts plugins/devhost/boundaries.test.ts plugins/weld/src/preview.test.ts && cargo test --locked --offline -p deltax-core --test elbot --test plugin_weld --test vision_home_recovery -- --nocapture",
-    "handover": "npm run check:handover && npm run typecheck && npm run test:elbot",
+    "handover": "npm run check:handover && npm run check:architecture && npm run typecheck && npm run test:elbot",
     "plugins": "node plugins/build.mjs",
     "store": "node plugins/store.mjs",
     "tauri": "tauri"

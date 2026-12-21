@@ -2,6 +2,8 @@
 // phase of the cell, the one next step, and why Run is not offered yet. Pure, so it is tested
 // without a screen. OWNER: ui-operator.
 
+import { referenceBlock } from "../../api/motionReadiness";
+import { isActive, startList } from "../../api/programState";
 import type {
   CellState,
   DeviceId,
@@ -15,32 +17,21 @@ import type {
   VarValue,
   VisionJob,
   WorkerInfo,
-  WorkerState,
 } from "../../api/types";
-
-const ACTIVE: WorkerState[] = [
-  "validating",
-  "running",
-  "waitingForDevice",
-  "waitingForTimer",
-  "waitingForCondition",
-  "stopping",
-];
-
-export const isActive = (state: WorkerState | undefined) => ACTIVE.includes(state ?? "idle");
 
 /**
  * - `fault`: the cell stopped on a fault; the recovery steps show.
  * - `stopping`: Stop was pressed, programs are ending.
  * - `running`: the product's programs run.
  * - `notConnected`: a device the programs need is not connected.
- * - `needsHome`: a robot they use must be homed first (when the safety settings ask for it).
+ * - `homing`: wait for an in-progress Home to finish.
+ * - `needsHome`: a used robot needs a reference or has a latched STOP.
  * - `nothingToRun`: the engineer has not chosen programs yet.
  * - `notSetUp`: something the programs need is not set up yet (`problems` says what): Run
  *   would stop at once, so it is not offered.
  * - `ready`: Run starts the cell.
  */
-export type Phase = "fault" | "stopping" | "running" | "notConnected" | "needsHome" | "nothingToRun" | "notSetUp" | "ready";
+export type Phase = "fault" | "stopping" | "running" | "notConnected" | "homing" | "needsHome" | "nothingToRun" | "notSetUp" | "ready";
 
 /**
  * Something Run's programs need that is not set up, found before Run is pressed:
@@ -92,9 +83,7 @@ export function runList(
 ): { list: ProgramMeta[]; product: OperatorProduct | null; missing: string[] } {
   const product = setup?.products.find((p) => p.id === setup.product) ?? null;
   if (!product) {
-    const list = Object.values(programs)
-      .filter((p) => p.startOrder != null)
-      .sort((a, b) => (a.startOrder ?? 0) - (b.startOrder ?? 0));
+    const list = startList(Object.values(programs));
     return { list, product: null, missing: [] };
   }
   const list: ProgramMeta[] = [];
@@ -124,15 +113,16 @@ export function operatorView(input: ViewInput): OperatorView {
   const offline = [...used]
     .map((id) => byId.get(id))
     .filter((d): d is DeviceInfo => d !== undefined && d.connection !== "connected");
-  const unhomed = [...used]
-    .map((id) => byId.get(id))
-    .filter(
-      (d): d is DeviceInfo =>
-        d !== undefined &&
-        d.connection === "connected" &&
-        d.state.robot !== null &&
-        (d.state.robot.homed !== "homed" || d.state.robot.stopped),
-    );
+  const unhomed: DeviceInfo[] = [];
+  let homing = false;
+  for (const id of used) {
+    const device = byId.get(id);
+    const robot = device?.state.robot;
+    if (!robot || device?.connection !== "connected") continue;
+    const block = referenceBlock(robot.homed, robot.stopped, requireHome);
+    if (block === "homing") homing = true;
+    else if (block) unhomed.push(device);
+  }
 
   const states = list.map((p) => workers[p.id]);
   const activeWorkers = states.filter((w): w is WorkerInfo => w !== undefined && isActive(w.state));
@@ -152,7 +142,8 @@ export function operatorView(input: ViewInput): OperatorView {
   if (list.length === 0 || missing.length > 0) return { ...base, phase: "nothingToRun" };
   if (problems.length > 0) return { ...base, phase: "notSetUp" };
   if (offline.length > 0) return { ...base, phase: "notConnected" };
-  if (requireHome && unhomed.length > 0) return { ...base, phase: "needsHome" };
+  if (homing) return { ...base, phase: "homing" };
+  if (unhomed.length > 0) return { ...base, phase: "needsHome" };
   return { ...base, phase: "ready" };
 }
 

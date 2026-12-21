@@ -1,5 +1,6 @@
 // Why a control is disabled. The panel disables controls with a reason instead of letting
 // calls fail; the core still enforces the same rules. Pure. OWNER: ui-core.
+import { referenceBlock, type ReferenceBlock } from "../../api/motionReadiness";
 import type {
   Axis,
   AxisRange,
@@ -25,7 +26,7 @@ export type DeviceBlock =
 export type ControlBlock = DeviceBlock | "stopped";
 
 /** Extra reasons that block motion only. */
-export type MotionBlock = ControlBlock | "homing" | "notHomed";
+export type MotionBlock = DeviceBlock | ReferenceBlock;
 
 /** What stops manual control of this device right now, or null. */
 export function deviceBlock(device: DeviceInfo, cell: CellState): DeviceBlock | null {
@@ -51,10 +52,8 @@ export function readBlock<B extends ControlBlock>(block: B | null): B | null {
 
 /** What stops motion: the control block, then homing state when the safety setting asks for it. */
 export function motionBlock(block: ControlBlock | null, homed: HomeState, requireHome: boolean): MotionBlock | null {
-  if (block) return block;
-  if (homed === "homing") return "homing";
-  if (requireHome && homed !== "homed") return "notHomed";
-  return null;
+  if (block && block !== "stopped") return block;
+  return referenceBlock(homed, block === "stopped", requireHome);
 }
 
 /** Stop works whenever there is a link, in every cell mode. */

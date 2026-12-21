@@ -23,7 +23,14 @@ export interface Toast {
 /** Sections of the settings dialog. */
 export type SettingsSection = "general" | "safety" | "access" | "ai" | "line" | "about";
 
+export interface ControlRequest {
+  device: DeviceId;
+  project: string | undefined;
+  destination: "points" | "recovery";
+}
+
 export interface UiState {
+  controlRequest: ControlRequest | null;
   /** `operator`: the locked screen for the people who run the cell. */
   view: "start" | "workbench" | "operator";
   activeDevice: DeviceId | null;
@@ -42,6 +49,7 @@ export interface UiState {
 
 export const useUi = create<UiState>(() => ({
   view: "start",
+  controlRequest: null,
   activeDevice: null,
   activeProgram: null,
   settingsOpen: false,
@@ -71,15 +79,19 @@ function closeLater(id: number, kind: ToastKind) {
 }
 
 export const ui = {
-  showStart: () => useUi.setState({ view: "start" }),
+  requestControl: (request: ControlRequest) => useUi.setState({ controlRequest: request }),
+  finishControlRequest: (request: ControlRequest) => {
+    if (useUi.getState().controlRequest === request) useUi.setState({ controlRequest: null });
+  },
+  showStart: () => useUi.setState({ view: "start", controlRequest: null }),
   /** Open the workbench, optionally selecting a device. */
   showWorkbench: (device?: DeviceId) =>
     useUi.setState((s) => ({ view: "workbench", activeDevice: device ?? s.activeDevice })),
-  showOperator: () => useUi.setState({ view: "operator", paletteOpen: false, settingsOpen: false }),
+  showOperator: () => useUi.setState({ view: "operator", controlRequest: null, paletteOpen: false, settingsOpen: false }),
   /** The workbench with its Add device dialog open. */
   openAddDevice: () => useUi.setState({ view: "workbench", addDeviceOpen: true }),
   closeAddDevice: () => useUi.setState({ addDeviceOpen: false }),
-  setActiveDevice: (device: DeviceId | null) => useUi.setState({ activeDevice: device }),
+  setActiveDevice: (device: DeviceId | null) => useUi.setState({ activeDevice: device, controlRequest: null }),
   setActiveProgram: (program: ProgramId | null) => useUi.setState({ activeProgram: program }),
   setToolFrameJog: (device: DeviceId, on: boolean) =>
     useUi.setState((s) => ({ toolFrameJog: { ...s.toolFrameJog, [device]: on } })),

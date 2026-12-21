@@ -3,205 +3,28 @@
 // plugin, that plugin's page.
 // OWNER: ui-plugins.
 
-import { useEffect, useMemo, useState } from "react";
-import {
-  IconAlertTriangle,
-  IconBan,
-  IconCode,
-  IconExternalLink,
-  IconHandStop,
-  IconPackageImport,
-  IconPlugConnected,
-  IconRefresh,
-  IconRosetteDiscountCheck,
-  IconShieldLock,
-} from "@tabler/icons-react";
-import { create } from "zustand";
-import { api } from "../../api";
+import { useState } from "react";
+import { IconBan, IconCode, IconExternalLink, IconPackageImport, IconPlugConnected, IconRefresh } from "@tabler/icons-react";
 import { isRemoteDoor } from "../../api/remote";
-import { manifestLevel } from "../../api/pluginTypes";
-import {
-  PLUGIN_FILE_EXTENSION,
-  type PluginInfo,
-  type PluginManifest,
-  type PluginPermission,
-  type PluginPreview,
-  type PluginStoreView,
-  type StorePlugin,
-} from "../../api/types";
+import { PLUGIN_FILE_EXTENSION, type PluginInfo, type PluginPreview } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
+import { openPanel, type PanelProps } from "../../workspace/panels";
+import { useAccess } from "../access/accessStore";
+import { loadStore, openPlugin, refreshPlugins, usePluginCatalog, useStore } from "./catalog";
+import { Icon, Permissions } from "./PluginDetails";
+import { InstallDialog, RemoveDialog, type InstallFrom } from "./PluginDialogs";
+import { Store } from "./PluginStore";
+import { previews } from "./remotePreview";
+import { PluginFrame } from "./PluginFrame";
+import { api } from "../../api";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
-import { onCoreEvent } from "../../store/events";
 import { ui } from "../../store/ui";
-import { openPanel, type PanelProps } from "../../workspace/panels";
-import { Dialog } from "../ui/Dialog";
 import { localText } from "./bridge";
-import { previews } from "./remotePreview";
-import { useAccess } from "../access/accessStore";
-import { PluginFrame } from "./PluginFrame";
 import "./plugins.css";
 
-interface PluginsState {
-  list: PluginInfo[] | null;
-  failed: string | null;
-}
-
-const usePlugins = create<PluginsState>(() => ({ list: null, failed: null }));
-
-function message(e: unknown): string {
-  return typeof (e as Error)?.message === "string" ? (e as Error).message : String(e);
-}
-
-export async function refreshPlugins() {
-  return refresh();
-}
-
-async function refresh() {
-  try {
-    usePlugins.setState({ list: await api.pluginList(), failed: null });
-  } catch (e) {
-    usePlugins.setState({ failed: message(e) });
-  }
-}
-
-/** Keep the installed list current: the core says when it changed (the store may withdraw one). */
-function usePluginEvents() {
-  useEffect(() => onCoreEvent("plugins", () => void refresh()), []);
-}
-
-/** The installed plugins, kept current while a component shows them (read once at first). */
-export function useInstalledPlugins(): PluginInfo[] {
-  const list = usePlugins((s) => s.list);
-  usePluginEvents();
-  useEffect(() => {
-    if (!list && !isRemoteDoor) void refresh();
-  }, [list]);
-  return list ?? [];
-}
-
-/** Remote engineers only see bundled samples. Never query the remote installed list. */
-export function usePanelPlugins(load = false) {
-  const role = useAccess((s) => s.status?.role);
-  const installed = usePlugins((s) => s.list);
-  useEffect(() => {
-    if (load && !isRemoteDoor && !installed) void refresh();
-  }, [load, installed]);
-  return useMemo(() => {
-    if (isRemoteDoor) return role === "engineer" ? previews.map((p) => p.plugin) : [];
-    return installed?.filter((p) => p.enabled && !p.withdrawn) ?? [];
-  }, [installed, role]);
-}
-
-interface StoreState {
-  view: PluginStoreView | null;
-  reading: boolean;
-  failed: string | null;
-}
-
-const useStore = create<StoreState>(() => ({ view: null, reading: false, failed: null }));
-
-/** Read what the store offers; with `fresh`, the store's list is read again first. */
-async function loadStore(fresh: boolean) {
-  if (fresh) useStore.setState({ reading: true });
-  try {
-    useStore.setState({ view: await api.pluginStore(fresh), failed: null });
-  } catch (e) {
-    useStore.setState({ failed: message(e) });
-  } finally {
-    if (fresh) useStore.setState({ reading: false });
-  }
-}
-
-/** Where authors learn how to get a plugin into the store. */
-const AUTHOR_GUIDE = "https://github.com/trungdoanhong/DeltaXSoftwarePro/blob/main/plugins/README.md";
 /** The starter kit for making a plugin, with an AI assistant or by hand. */
 const STARTER_KIT = "https://github.com/trungdoanhong/DeltaXSoftwarePro/tree/main/plugins/starter";
-
-/** Open the page of a plugin in a tab of its own. */
-export function openPlugin(plugin: PluginInfo, lang: string) {
-  openPanel("plugins", { plugin: plugin.manifest.id, title: localText(plugin.manifest.name, lang) }, plugin.manifest.id, plugin.manifest.panel?.place);
-}
-
-function Icon({ icon, size = 40 }: { icon?: string; size?: number }) {
-  if (!icon) {
-    return (
-      <span className="plg-icon plg-icon-none" style={{ width: size, height: size }} aria-hidden>
-        <IconPlugConnected size={size * 0.55} stroke={1.6} />
-      </span>
-    );
-  }
-  // An <img> never runs what an SVG holds.
-  const src = icon.startsWith("data:") ? icon : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon)}`;
-  return <img className="plg-icon" src={src} width={size} height={size} alt="" />;
-}
-
-function permissionText(t: ReturnType<typeof useT>, permission: PluginPermission, namespace: string) {
-  return t(`plugins.perm.${permission}`, { ns: namespace });
-}
-
-function size(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function Permissions({ preview, manifest: given }: { preview?: PluginPreview; manifest?: PluginManifest }) {
-  const t = useT();
-  const manifest = preview?.manifest ?? given!;
-  const level = manifestLevel(manifest);
-  const asks = (p: PluginPermission) => manifest.permissions.includes(p);
-  const isNew = (p: PluginPermission) => !!preview?.installed && preview.newPermissions.includes(p);
-  return (
-    <div className="plg-perms">
-      <div className="label">{t("plugins.may")}</div>
-      {manifest.permissions.length === 0 ? (
-        <div className="small muted">{t("plugins.mayNothing")}</div>
-      ) : (
-        <ul>
-          {manifest.permissions.map((p) => (
-            <li key={p} className={p === "devices.control" || p === "helper" ? "plg-perm-strong" : undefined}>
-              {permissionText(t, p, manifest.namespace)}
-              {isNew(p) && <span className="chip plg-new">{t("plugins.perm.new")}</span>}
-              {p === "network" && (
-                <ul className="plg-addresses">
-                  {(manifest.network ?? []).map((address) => (
-                    <li key={address} className="mono">
-                      {address}
-                      {!!preview?.installed && preview.newNetwork?.includes(address) && <span className="chip plg-new">{t("plugins.perm.new")}</span>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {manifest.panel && <div className="small muted">{t("plugins.panelOffered")}</div>}
-      {asks("camera.read") && asks("network") && (
-        <div className="plg-warn small">
-          <IconAlertTriangle size={15} stroke={1.8} aria-hidden />
-          <span>{t("plugins.warn.picturesLeave")}</span>
-        </div>
-      )}
-      {asks("devices.control") && (
-        <div className="plg-warn small">
-          <IconHandStop size={15} stroke={1.8} aria-hidden />
-          <span>{t("plugins.warn.control")}</span>
-        </div>
-      )}
-      {asks("helper") && (
-        <div className="plg-bad small">
-          <IconCode size={15} stroke={1.8} aria-hidden />
-          <span>{t("plugins.warn.helper")}</span>
-        </div>
-      )}
-      <div className="small muted plg-always">
-        <IconShieldLock size={14} stroke={1.8} aria-hidden /> {t(level === "helper" ? "plugins.always.helper" : "plugins.always")}
-      </div>
-    </div>
-  );
-}
 
 /** Let a plugin with `devices.control` control the cell, or not. */
 function ControlSwitch({ plugin }: { plugin: PluginInfo }) {
@@ -213,7 +36,7 @@ function ControlSwitch({ plugin }: { plugin: PluginInfo }) {
     setBusy(true);
     try {
       const next = await api.pluginSetControl(plugin.manifest.id, !plugin.control);
-      await refresh();
+      await refreshPlugins();
       ui.toast(next.control ? "warning" : "info", t(next.control ? "plugins.control.turnedOn" : "plugins.control.turnedOff", { name }));
     } catch (e) {
       ui.toastError(e);
@@ -271,7 +94,7 @@ function DeveloperMode() {
     setBusy(true);
     try {
       await api.pluginSetDeveloperMode(!on);
-      await refresh();
+      await refreshPlugins();
     } catch (e) {
       ui.toastError(e);
     } finally {
@@ -289,137 +112,6 @@ function DeveloperMode() {
   );
 }
 
-/** Where a plugin to install comes from: a file, or the store. */
-type InstallFrom = { path: string } | { store: string };
-
-function InstallDialog({ from, preview, onClose }: { from: InstallFrom; preview: PluginPreview; onClose(): void }) {
-  const t = useT();
-  const lang = useApp((s) => s.settings?.language ?? "en");
-  const [busy, setBusy] = useState(false);
-  const m = preview.manifest;
-  const name = localText(m.name, lang);
-  const install = async () => {
-    setBusy(true);
-    try {
-      const info = "store" in from ? await api.pluginStoreInstall(from.store) : await api.pluginInstall(from.path);
-      await refresh();
-      ui.toast("success", t("plugins.installed", { name, version: info.manifest.version }));
-      onClose();
-      if (info.enabled) openPlugin(info, lang);
-    } catch (e) {
-      ui.toastError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog
-      open
-      strict
-      busy={busy}
-      title={t("plugins.preview.title")}
-      onClose={onClose}
-      width={520}
-      footer={
-        <>
-          <button className="btn" onClick={onClose} disabled={busy}>
-            {t("common.cancel")}
-          </button>
-          <button className="btn primary" onClick={() => void install()} disabled={busy || !!preview.needsDeveloperMode} data-autofocus>
-            {t("plugins.preview.install")}
-          </button>
-        </>
-      }
-    >
-      <div className="plg-preview">
-        <div className="row plg-head">
-          <Icon icon={preview.icon} size={48} />
-          <div className="col grow">
-            <strong className="plg-name">{name}</strong>
-            <span className="small muted">
-              {t("plugins.version", { version: m.version })} · {t("plugins.by", { author: m.author })}
-            </span>
-          </div>
-        </div>
-        <p className="plg-desc">{localText(m.description, lang)}</p>
-        {preview.installed && (
-          <p className="small muted">
-            {preview.installed === m.version ? t("plugins.preview.same") : t("plugins.preview.upgrade", { version: preview.installed })}
-          </p>
-        )}
-        <Permissions preview={preview} />
-        {preview.needsDeveloperMode && (
-          <div className="plg-bad small">
-            <IconCode size={15} stroke={1.8} aria-hidden />
-            <span>{t("plugins.preview.needsDeveloper")}</span>
-          </div>
-        )}
-        {preview.tier ? (
-          <div className="plg-ok small">
-            <IconRosetteDiscountCheck size={15} stroke={1.8} aria-hidden />
-            <span>{t(`plugins.preview.${preview.tier}`)}</span>
-          </div>
-        ) : (
-          <div className="plg-warn small">
-            <IconAlertTriangle size={15} stroke={1.8} aria-hidden />
-            <span>{t("plugins.preview.unreviewed")}</span>
-          </div>
-        )}
-        {/* For whoever checks a file by hand; folded away from everyone else. */}
-        <details className="small faint plg-hash">
-          <summary>{t("plugins.preview.details")}</summary>
-          <div className="mono">
-            {t("plugins.preview.size", { size: size(preview.size) })}
-            {preview.helperSize ? ` · ${t("plugins.preview.helperSize", { size: size(preview.helperSize) })}` : ""}
-          </div>
-          <div className="mono">{t("plugins.preview.hash", { hash: preview.sha256.slice(0, 16) })}</div>
-        </details>
-      </div>
-    </Dialog>
-  );
-}
-
-function RemoveDialog({ plugin, onClose }: { plugin: PluginInfo; onClose(): void }) {
-  const t = useT();
-  const lang = useApp((s) => s.settings?.language ?? "en");
-  const [busy, setBusy] = useState(false);
-  const name = localText(plugin.manifest.name, lang);
-  const remove = async () => {
-    setBusy(true);
-    try {
-      await api.pluginUninstall(plugin.manifest.id);
-      await refresh();
-      ui.toast("info", t("plugins.removed", { name }));
-      onClose();
-    } catch (e) {
-      ui.toastError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog
-      open
-      strict
-      busy={busy}
-      title={t("plugins.removeTitle", { name })}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn" onClick={onClose} disabled={busy} data-autofocus>
-            {t("common.cancel")}
-          </button>
-          <button className="btn danger" onClick={() => void remove()} disabled={busy}>
-            {t("plugins.remove")}
-          </button>
-        </>
-      }
-    >
-      <p>{t("plugins.removeBody")}</p>
-    </Dialog>
-  );
-}
-
 function PluginCard({ plugin, onRemove }: { plugin: PluginInfo; onRemove(): void }) {
   const t = useT();
   const lang = useApp((s) => s.settings?.language ?? "en");
@@ -429,7 +121,7 @@ function PluginCard({ plugin, onRemove }: { plugin: PluginInfo; onRemove(): void
   const toggle = async () => {
     try {
       const next = await api.pluginSetEnabled(m.id, !plugin.enabled);
-      await refresh();
+      await refreshPlugins();
       ui.toast("info", t(next.enabled ? "plugins.turnedOn" : "plugins.turnedOff", { name }));
     } catch (e) {
       ui.toastError(e);
@@ -483,103 +175,13 @@ function PluginCard({ plugin, onRemove }: { plugin: PluginInfo; onRemove(): void
   );
 }
 
-function StoreCard({ plugin, onInstall }: { plugin: StorePlugin; onInstall(): void }) {
-  const t = useT();
-  const lang = useApp((s) => s.settings?.language ?? "en");
-  const m = plugin.manifest;
-  const current = plugin.installed === m.version;
-  return (
-    <div className="card plg-card">
-      <div className="row plg-head">
-        <Icon icon={plugin.icon} />
-        <div className="col grow plg-title">
-          <strong className="plg-name">{localText(m.name, lang)}</strong>
-          <span className="small muted">
-            {t("plugins.version", { version: m.version })} · {t("plugins.by", { author: m.author })}
-          </span>
-        </div>
-        <span className={`chip plg-tier plg-tier-${plugin.tier}`}>
-          <IconRosetteDiscountCheck size={14} stroke={1.8} aria-hidden /> {t(`plugins.tier.${plugin.tier}`)}
-        </span>
-      </div>
-      <p className="plg-desc">{localText(m.description, lang)}</p>
-      <Permissions manifest={m} />
-      <div className="row plg-foot">
-        <span className="small muted">
-          {plugin.installed && !current ? t("plugins.store.otherInstalled", { version: plugin.installed }) : t("plugins.store.published", { date: plugin.published })}
-        </span>
-        <span className="grow" />
-        {current ? (
-          <button className="btn" disabled>
-            {t("plugins.store.isInstalled")}
-          </button>
-        ) : (
-          <button className="btn primary" onClick={onInstall}>
-            {plugin.update ? t("plugins.store.update", { version: m.version }) : t("plugins.store.install")}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Store({ onInstall }: { onInstall(id: string): void }) {
-  const t = useT();
-  const lang = useApp((s) => s.settings?.language ?? "en");
-  const { view, reading, failed } = useStore();
-  useEffect(() => {
-    void loadStore(true);
-    // Installed versions changed: show Install, Update or Installed again.
-    return onCoreEvent("plugins", () => void loadStore(false));
-  }, []);
-  const time = (ms: number) => new Date(ms).toLocaleString(lang === "vi" ? "vi-VN" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
-  if (!view) return <div className="plg-frame-note muted">{failed ?? t("plugins.store.loading")}</div>;
-  if (!view.configured) return <div className="plg-frame-note muted">{t("plugins.store.notSetUp")}</div>;
-  return (
-    <>
-      <div className="small muted plg-status" aria-live="polite">
-        {reading
-          ? t("plugins.store.loading")
-          : view.checkedAt
-            ? t("plugins.store.checked", { n: view.sequence, time: time(view.checkedAt) })
-            : t("plugins.store.never")}
-      </div>
-      {view.error && !reading && (
-        <div className="plg-warn small">
-          <IconAlertTriangle size={15} stroke={1.8} aria-hidden />
-          <span>
-            {t("plugins.store.error", { error: view.error })}
-            {view.checkedAt ? ` ${t("plugins.store.kept", { time: time(view.checkedAt) })}` : ""}
-          </span>
-        </div>
-      )}
-      {view.checkedAt && view.plugins.length === 0 && <div className="plg-empty muted">{t("plugins.store.empty")}</div>}
-      <div className="plg-list">
-        {view.plugins.map((p) => (
-          <StoreCard key={p.manifest.id} plugin={p} onInstall={() => onInstall(p.manifest.id)} />
-        ))}
-      </div>
-      <div>
-        <button className="btn ghost small" onClick={() => void api.openExternal(AUTHOR_GUIDE).catch(ui.toastError)}>
-          <IconExternalLink size={14} stroke={1.8} aria-hidden /> {t("plugins.store.guide")}
-        </button>
-      </div>
-    </>
-  );
-}
-
 function Manager() {
   const t = useT();
-  const { list, failed } = usePlugins();
+  const { list, failed } = usePluginCatalog();
   const reading = useStore((s) => s.reading);
   const [tab, setTab] = useState<"installed" | "store">("installed");
   const [installing, setInstalling] = useState<{ from: InstallFrom; preview: PluginPreview } | null>(null);
   const [removing, setRemoving] = useState<PluginInfo | null>(null);
-  usePluginEvents();
-
-  useEffect(() => {
-    void refresh();
-  }, []);
 
   const pick = async () => {
     try {
@@ -658,11 +260,7 @@ function Manager() {
 function PluginPage({ id }: { id: string }) {
   const t = useT();
   const lang = useApp((s) => s.settings?.language ?? "en");
-  const { list } = usePlugins();
-  usePluginEvents();
-  useEffect(() => {
-    if (!list) void refresh();
-  }, [list]);
+  const { list } = usePluginCatalog();
   if (!list) return <div className="plg-frame-note muted">{t("plugins.frame.loading")}</div>;
   const plugin = list.find((p) => p.manifest.id === id);
   const note = !plugin

@@ -81,8 +81,8 @@ a pinned Git dependency. Check both registry and Git caches for offline use.
 npm run handover
 ```
 
-This checks tracked Markdown links, typechecks the UI and runs focused frontend
-and Rust tests for Elbot. It uses the real engine and isolated simulators
+This checks tracked Markdown links and architecture boundaries, typechecks the UI
+and runs focused frontend and Rust tests for Elbot. It uses the real engine and isolated simulators
 with in-memory and loopback connections. No Tauri installation or plugin
 installation is needed. The loopback tests need permission to bind local TCP.
 Look for passing `elbot`, `plugin_weld` and `vision_home_recovery` suites.
@@ -105,6 +105,7 @@ from `dist/`. Build it before workspace checks in a fresh clone.
 
 ```sh
 npm run check:handover
+npm run check:architecture
 node scripts/bump-version.mjs --check
 npm run typecheck
 npm test

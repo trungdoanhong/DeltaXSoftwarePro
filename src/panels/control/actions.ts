@@ -67,7 +67,11 @@ registerAction({
   titleKey: "palette.device.home",
   groupKey: GROUP,
   keywords: ["home", "homing", "g28", "về gốc"],
-  when: () => manual() && (activeDevice()?.state.robot != null || activeDevice()?.state.slider != null),
+  when: () => {
+    const state = activeDevice()?.state;
+    const axis = state?.robot ?? state?.slider;
+    return manual() && !!axis && axis.homed !== "homing";
+  },
   run: () => run((d) => api.deviceAction(d.config.id, { type: d.state.slider ? "sliderHome" : "home" })),
 });
 registerAction({

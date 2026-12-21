@@ -1,13 +1,11 @@
 // One-shot navigation, never serialized into a project or replayed by a layout restore.
 import { useEffect } from "react";
-import { create } from "zustand";
+import { useApp } from "../../store/app";
+import { ui, useUi, type ControlRequest } from "../../store/ui";
 import { remoteSession, type DeviceInfo } from "../../api";
 import { openPanel } from "../../workspace/panels";
 
-type Destination = "points" | "recovery";
-interface Request { device: string; destination: Destination }
-
-const useRequest = create<{ pending: Request | null }>(() => ({ pending: null }));
+type Destination = ControlRequest["destination"];
 
 export function canReviewHome(device?: DeviceInfo) {
   return !remoteSession && device?.connection === "connected" && device.config.profile === "elbot" &&
@@ -15,20 +13,21 @@ export function canReviewHome(device?: DeviceInfo) {
 }
 
 export function revealControl(device: DeviceInfo, destination: Destination) {
-  const pending = { device: device.config.id, destination };
-  useRequest.setState({ pending });
+  ui.requestControl({ device: device.config.id, project: useApp.getState().project?.path, destination });
   openPanel("control");
-  // Discard a request if the selected device disappears while the dock is mounting.
-  window.setTimeout(() => {
-    if (useRequest.getState().pending === pending) useRequest.setState({ pending: null });
-  }, 2000);
+}
+
+// The panel acknowledges the render even if the target device disappeared.
+// A slow dock mount must not expire a valid request.
+export function useControlArrival() {
+  const request = useUi((s) => s.controlRequest);
+  useEffect(() => {
+    if (request) ui.finishControlRequest(request);
+  }, [request]);
 }
 
 export function useReveal(device: string, destination: Destination) {
-  const request = useRequest((s) => s.pending);
-  const reveal = request?.device === device && request.destination === destination;
-  useEffect(() => {
-    if (reveal && useRequest.getState().pending === request) useRequest.setState({ pending: null });
-  }, [request, reveal]);
-  return reveal;
+  const request = useUi((s) => s.controlRequest);
+  const project = useApp((s) => s.project?.path);
+  return request?.device === device && request.project === project && request.destination === destination;
 }

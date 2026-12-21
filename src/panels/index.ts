@@ -15,6 +15,8 @@ import { WorkspacePanel } from "./workspace/WorkspacePanel"; // ui-core
 
 registerPanel({
   id: "control",
+  companion: "workspace",
+  aliases: ["home", "homing", "về gốc"],
   titleKey: "panel.control.title",
   icon: IconAdjustmentsHorizontal,
   component: ControlPanel,
@@ -23,6 +25,7 @@ registerPanel({
 });
 registerPanel({
   id: "program",
+  companion: "variables",
   titleKey: "panel.program.title",
   icon: IconCode,
   component: ProgramPanel,
@@ -66,6 +69,7 @@ registerPanel({
 });
 registerPanel({
   id: "vision",
+  expand: true,
   titleKey: "panel.vision.title",
   icon: IconEye,
   component: VisionPanel,
@@ -85,6 +89,7 @@ registerPanel({
 });
 registerPanel({
   id: "plugins",
+  expand: true,
   titleKey: "panel.plugins.title",
   icon: IconPlugConnected,
   // Without parameters the list of plugins; opened for one plugin (`{ plugin, title }`, a

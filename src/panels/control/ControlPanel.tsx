@@ -16,12 +16,14 @@ import "./ControlPanel.css";
 import { SignalsControl, TextControl } from "../../features/line/SignalsControl";
 import { ConveyorControl, EncoderControl, GenericControl, SliderControl } from "./OtherControls";
 import { PortMissing } from "./PortMissing";
+import { useControlArrival } from "./navigation";
 import { RobotControl } from "./RobotControl";
 import { silentPort, unpluggedPort } from "./portSearch";
 import { canStop, deviceBlock, type DeviceBlock } from "./guard";
 import { useDeviceActions, type DeviceActions } from "./useDeviceActions";
 
 export function ControlPanel(_props: PanelProps) {
+  useControlArrival();
   const t = useT();
   const activeId = useUi((s) => s.activeDevice);
   const devices = useDevices();
@@ -86,7 +88,7 @@ function DeviceControl({ device, devices }: { device: DeviceInfo; devices: Devic
         )}
         <span className="ctl-chips">
           <ConnectionChip state={device.connection} />
-          {connected && device.state.robot?.stopped ? (
+          {connected && homed !== "homing" && device.state.robot?.stopped ? (
             <span className="chip warn">{t("op.phase.needsHome")}</span>
           ) : homed ? <HomeChip state={homed} /> : null}
           {connected && device.state.robot?.stopIgnored ? (

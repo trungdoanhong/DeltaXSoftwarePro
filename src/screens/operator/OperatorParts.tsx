@@ -2,6 +2,7 @@
 // change, a camera picture, messages from the programs, and the devices. OWNER: ui-operator.
 import { useEffect, useRef, useState } from "react";
 import { IconMinus, IconPlus } from "@tabler/icons-react";
+import { referenceBlock } from "../../api/motionReadiness";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { DeviceInfo, OperatorInput, OperatorValue, ProgramId, VisionFrame, VisionJob, WorkerOutput } from "../../api/types";
@@ -15,22 +16,25 @@ import { inputProblem, nudgeInput, showValue } from "./model";
 
 // ── devices ──
 
-function deviceNote(d: DeviceInfo): { key: string; tone: string } {
+function deviceNote(d: DeviceInfo, requireHome: boolean): { key: string; tone: string } {
   if (d.connection === "lost") return { key: "op.device.lost", tone: "bad" };
   if (d.connection === "connecting" || d.connection === "identifying") return { key: "op.device.connecting", tone: "warn" };
   if (d.connection !== "connected") return { key: "op.device.off", tone: "idle" };
   const robot = d.state.robot;
-  if (robot && (robot.homed !== "homed" || robot.stopped)) return { key: "op.device.notHomed", tone: "warn" };
+  const block = robot && referenceBlock(robot.homed, robot.stopped, requireHome);
+  if (block === "homing") return { key: "op.homing", tone: "warn" };
+  if (block) return { key: "op.device.notHomed", tone: "warn" };
   return { key: "op.device.ready", tone: "ok" };
 }
 
 export function DeviceChips({ devices }: { devices: DeviceInfo[] }) {
   const t = useT();
+  const requireHome = useApp((s) => s.settings?.safety.requireHome ?? true);
   if (devices.length === 0) return null;
   return (
     <ul className="op-devices">
       {devices.map((d) => {
-        const note = deviceNote(d);
+        const note = deviceNote(d, requireHome);
         return (
           <li key={d.config.id} className="op-chip" data-tone={note.tone}>
             <span className="op-dot" aria-hidden />

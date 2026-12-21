@@ -7,6 +7,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- The operator screen waits for Home to finish and requires a fresh Home
+  after a latched STOP even when initial homing is optional.
+- Plugins can declare bilingual search terms in `plugin.json`. Exact STOP
+  requests stay first in Commands. Navigation to taught points and Vision
+  Home Recovery now waits for the Control panel to mount.
 - Esc now requests STOP even in text fields and dialogs. Use the close button
   to dismiss a dialog without stopping. The workbench shows when a robot
   needs homing after STOP, and a deliberate stop in the mock no longer appears

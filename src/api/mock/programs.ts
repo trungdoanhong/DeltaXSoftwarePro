@@ -7,8 +7,6 @@
 // slice. Helpers live in ./programs/.
 import { hasCode } from "../errors";
 import type {
-  CommandOrigin,
-  CommandRecord,
   DeviceId,
   DeviceInfo,
   Diagnostic,
@@ -21,7 +19,9 @@ import type {
   WorkerInfo,
   WorkerState,
 } from "../types";
-import { roleJob, selectProductBy } from "./operator";
+import { devicesMock, executeLine } from "./devices";
+import { roleJob, selectProductBy } from "./operatorProducts";
+import { startList } from "./programs/startList";
 import { noteRunStarted } from "./production";
 import { validateGScript } from "./programs/checker";
 import { mockDryRun } from "./programs/dryRun";
@@ -30,7 +30,7 @@ import { referenceItems } from "./programs/reference";
 import { ToyRunner, type RunOutcome } from "./programs/runner";
 import { patchWorker, publishWorker, runs, stop, stopAllPrograms, type Run } from "./programs/workers";
 import { SEED_PROGRAMS, SEED_VARS } from "./programs/seed";
-import { db, delay, emit, fail, now, type DevicesApi, type ProgramsApi } from "./state";
+import { db, delay, emit, fail, now, type ProgramsApi } from "./state";
 import { mockDetect } from "./vision";
 
 /** Pause before each statement so the running line is visible in the editor. */
@@ -153,12 +153,6 @@ function findDevice(word: string): DeviceInfo | undefined {
   return all.filter((d) => d.config.kind === kind)[Number(match[2])];
 }
 
-type DevicesModule = {
-  devicesMock: DevicesApi;
-  /** The devices slice's script entry point, when it has one. */
-  executeLine?: (device: DeviceId, text: string, origin: CommandOrigin, timeoutMs?: number) => Promise<CommandRecord>;
-};
-
 /**
  * `useTool` / `useFrame` on the program's robot, as the core: the device setting changed through
  * the same update as the Control panel's.
@@ -178,12 +172,10 @@ async function useArm(device: DeviceId | null, what: "tool" | "frame", name: str
     if (name && !found) throw new ScriptError("GSR1002", `${info.config.name} has no work frame "${name}" (Control → Work frames)`);
     options.frameName = found?.name ?? null;
   }
-  const devices = (await import("./devices")) as unknown as DevicesModule;
-  await devices.devicesMock.updateDevice({ ...info.config, options });
+  await devicesMock.updateDevice({ ...info.config, options });
   return found?.name ?? null;
 }
 
-/** Run one line on a device through the devices slice; a fixed delay when it cannot yet. */
 /** The fields of a device a program may ask that the mock knows: `robot0.Simulated`, `robot0.Connected`. */
 function deviceField(name: string): VarValue | undefined {
   const [word, field, ...rest] = name.split(".");
@@ -195,12 +187,10 @@ function deviceField(name: string): VarValue | undefined {
   return undefined;
 }
 
+/** Run one line on a device through the devices slice; a fixed delay when it cannot yet. */
 async function sendLine(program: ProgramId, device: DeviceId, text: string, timeoutMs?: number): Promise<string> {
   try {
-    const devices = (await import("./devices")) as unknown as DevicesModule;
-    const record = devices.executeLine
-      ? await devices.executeLine(device, text, { type: "script", program }, timeoutMs)
-      : await devices.devicesMock.sendCommandWait(device, text, timeoutMs);
+    const record = await executeLine(device, text, { type: "script", program }, timeoutMs);
     const data = record.replies.filter((r) => r.trim().toLowerCase() !== "ok");
     return data.length ? data.join("\n") : (record.replies[0] ?? "Ok");
   } catch (e) {
@@ -301,14 +291,6 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
 }
 
 // ───────────────────────────── the slice ─────────────────────────────
-
-/** The programs Run project starts, in order. */
-function startList(): ProgramMeta[] {
-  return [...db.programs.values()]
-    .map((p) => p.meta)
-    .filter((m) => m.startOrder != null)
-    .sort((a, b) => (a.startOrder ?? 0) - (b.startOrder ?? 0));
-}
 
 export const programsMock: ProgramsApi = {
   async gscriptValidate(source) {

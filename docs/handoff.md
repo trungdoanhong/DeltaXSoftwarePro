@@ -5,6 +5,25 @@ for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
 Check the exact revision. The local main branch includes work after 1.0.0-beta.7
 without a version bump.
 
+## Architecture verification
+
+- Reproduced two incorrect operator states before the fix. A latched STOP still
+  requires Home with `requireHome=false`. During Home the operator waits for
+  a fresh snapshot. The workbench hint covers all connected devices while the
+  operator checks the robots selected by the product.
+- Playwright on the Vite mock with Elbot, English/light and Vietnamese/dark.
+  With initial Home optional, Escape in the tray template speed field stopped
+  the run. Run returned after Home. Checked point navigation, ChArUco, Weld
+  search before and after mock installation, and desktop splits after a
+  390 px viewport. No installed app, paired browser or physical device tested.
+- Local macOS checks passed. Frontend 1,127 passed, Rust workspace 1,290 passed
+  and 3 ignored. The Elbot lab subset passed 18 frontend and 21 Rust checks.
+  Vite still warns about large chunks and Cargo reports future incompatibility
+  in `block` 0.1.6. No new packages or release.
+- `npm run check:architecture` checked 12 crates and 298 frontend modules.
+  A temporary fixture with a forbidden sibling dependency, an import cycle and
+  a direct Tauri core import outside the API failed on all three as expected.
+
 ## Workbench UX verification
 
 - Escape requests STOP during key capture in the app, including the operator screen.

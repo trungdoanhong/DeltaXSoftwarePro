@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { controlBlock, motionBlock } from "../../panels/control/guard";
+import { readinessHint } from "../workbench/readiness";
 import type { CellState, DeviceInfo, OperatorSetup, ProgramMeta, WorkerInfo, WorkerState } from "../../api/types";
 import {
   detectNames,
@@ -19,7 +21,7 @@ function program(id: string, device: string | null, startOrder?: number): Progra
   return { id, name: id, file: `${id}.gscript`, defaultDevice: device, startOrder, revision: 1, updatedAt: 0 };
 }
 
-function robot(id: string, connected = true, homed: "homed" | "unknown" = "homed", stopped = false): DeviceInfo {
+function robot(id: string, connected = true, homed: "homed" | "unknown" | "homing" = "homed", stopped = false): DeviceInfo {
   return {
     config: { id, name: id.toUpperCase() },
     connection: connected ? "connected" : "disconnected",
@@ -84,6 +86,40 @@ describe("what Run starts", () => {
   });
 });
 
+describe("shared motion readiness", () => {
+  it.each([
+    ["unknown", false, false, null, null, "ready"],
+    ["unknown", false, true, "notHomed", "op.phase.needsHome", "needsHome"],
+    ["homed", true, false, "stopped", "wb.cell.stopped", "needsHome"],
+    ["unknown", true, true, "stopped", "wb.cell.stopped", "needsHome"],
+    ["homing", true, false, "homing", "control.homing", "homing"],
+    ["homing", false, true, "homing", "control.homing", "homing"],
+    ["homed", false, true, null, null, "ready"],
+  ] as const)("reports %s, stopped=%s, requireHome=%s consistently", (home, stopped, requireHome, block, hint, phase) => {
+    const devices = [robot("r1", true, home, stopped)];
+    expect(motionBlock(controlBlock(null, stopped), home, requireHome)).toBe(block);
+    expect(readinessHint(devices, requireHome)).toBe(hint);
+    expect(operatorView(input({ devices, requireHome })).phase).toBe(phase);
+    expect(motionBlock(controlBlock("fault", stopped), home, requireHome)).toBe("fault");
+  });
+
+  it("waits for a second robot before offering Home only for the stopped product robot", () => {
+    const options = {
+      setup: null, requireHome: false,
+      programs: { a: program("a", "r1", 1), b: program("b", "r2", 2) },
+      devices: [robot("r1", true, "homed", true), robot("r2", true, "homing"), robot("unused", true, "unknown", true)],
+    };
+    expect(operatorView(input(options)).phase).toBe("homing");
+    options.devices[1] = robot("r2", true, "unknown");
+    const view = operatorView(input(options));
+    expect(view.phase).toBe("needsHome");
+    expect(view.unhomed.map((d) => d.config.id)).toEqual(["r1"]);
+    options.devices[0] = robot("r1");
+    expect(operatorView(input(options)).phase).toBe("ready");
+    expect(readinessHint(options.devices, false)).toBe("wb.cell.stopped");
+  });
+});
+
 describe("the phase of the operator screen", () => {
   it("is ready when every device is connected and homed", () => {
     expect(operatorView(input()).phase).toBe("ready");
@@ -97,6 +133,25 @@ describe("the phase of the operator screen", () => {
     expect(operatorView(input({ devices, requireHome: false })).phase).toBe("ready");
     // A robot whose stop is latched must be homed again too.
     expect(operatorView(input({ devices: [robot("r1", true, "homed", true)] })).phase).toBe("needsHome");
+  });
+
+  it("requires recovery after STOP even if initial homing is optional", () => {
+    for (const homed of ["homed", "unknown"] as const) {
+      const devices = [robot("r1", true, homed, true)];
+      const view = operatorView(input({ devices, requireHome: false }));
+      expect(view.phase).toBe("needsHome");
+      expect(view.unhomed).toEqual(devices);
+    }
+  });
+
+  it("never offers Run or another Home while the selected robot is homing", () => {
+    const d = robot("r1");
+    d.state.robot!.homed = "homing";
+    for (const requireHome of [true, false]) {
+      const view = operatorView(input({ devices: [d], requireHome }));
+      expect(view.phase).toBe("homing");
+      expect(view.unhomed).toHaveLength(0);
+    }
   });
 
   it("names the devices that are not connected before anything else", () => {

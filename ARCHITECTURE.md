@@ -322,7 +322,16 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
   dictionary. No hard-coded user-facing strings.
 - Style: only tokens from `styles/tokens.css` and classes from `styles/base.css`; component
   CSS sits next to the component. Must look right in light and dark.
-- Panels register in `src/panels/index.ts`; palette actions with `registerAction`.
+- Panels declare layout companions, expansion and search aliases in `src/panels/index.ts`.
+  Palette actions use `registerAction`. Plugin metadata supplies optional search keywords.
+  Consumers read `src/features/plugins/catalog.ts` without importing the panel component.
+- `src/api/motionReadiness.ts` interprets Home and STOP for the controls, workbench
+  hint and operator product. The engine still checks commands. `src/api/programState.ts`
+  defines active worker states and the ordered start list shared with the mock.
+- `npm run check:architecture` checks normal workspace crate dependencies, static
+  runtime import cycles under `src`, direct Tauri core imports outside `src/api`
+  and imports of the plugin panel outside registration. Type-only edges and lazy
+  imports do not count toward cycles.
 
 ## Ownership
 
@@ -331,7 +340,7 @@ The [module map](docs/engineering/modules.md) groups them by expertise.
 
 | Owner | Paths |
 |---|---|
-| **lead** | `crates/deltax-contract/**`, `crates/deltax-core/**`, root `Cargo.toml`, `package.json`, `ARCHITECTURE.md`, `docs/**`, `fixtures/**`, `src/api/{types,commands,index,errors,armPose}.ts`, `src/api/mock/{state,index}.ts`, `src/store/**`, `src/i18n/{index,shared}.ts`, `src/styles/**`, `src/workspace/**`, `src/panels/index.ts` |
+| **lead** | `crates/deltax-contract/**`, `crates/deltax-core/**`, root `Cargo.toml`, `package.json`, `ARCHITECTURE.md`, `docs/**`, `fixtures/**`, `src/api/{types,commands,index,errors,armPose,motionReadiness,programState}.ts`, `src/api/mock/{state,index}.ts`, `src/store/**`, `src/i18n/{index,shared}.ts`, `src/styles/**`, `src/workspace/**`, `src/panels/index.ts` |
 | **core-link** | `crates/deltax-link/**` |
 | **core-protocol** | `crates/deltax-protocol/**`, `profiles/**` |
 | **core-device** | `crates/deltax-device/**` |
@@ -343,9 +352,9 @@ The [module map](docs/engineering/modules.md) groups them by expertise.
 | **remote** | `crates/deltax-remote/**` |
 | **shell** | `src-tauri/**` |
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
-| **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/i18n/program.ts` |
+| **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/api/mock/programs/**`, `src/i18n/program.ts` |
 | **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`, `cellmap`, `robot3d`, `access`, `templates`, `plugins`, `phone`, `dryview`, `touch`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
-| **ui-operator** | `src/screens/operator/**`, `src/api/mock/operator.ts`, `src/i18n/operator.ts` |
+| **ui-operator** | `src/screens/operator/**`, `src/api/mock/{operator,operatorProducts}.ts`, `src/i18n/operator.ts` |
 | **ui-production** | `src/panels/production/**`, `src/features/production/**`, `src/api/mock/production.ts`, `src/i18n/production.ts` |
 | **ui-line** | `src/features/line/**`, `src/api/mock/line.ts`, `src/api/mock/devices/ioSim.ts`, `src/i18n/line.ts` |
 | **ui-access** | `src/features/access/**` (pairing screen, Settings → Access, leaving the operator screen, the connection banner), `src/api/remote.ts`, `src/api/mock/access.ts`, `src/i18n/access.ts` |

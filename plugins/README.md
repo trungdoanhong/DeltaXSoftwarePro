@@ -42,6 +42,7 @@ The manifest:
 | `namespace` | A capital letter, then 1 to 15 letters or digits, like `Art`. The plugin's taught points begin with it. |
 | `permissions` | What it may do, from the list below. The app shows it before installing. |
 | `network` | With `network`: the addresses it may reach, as origins (`https://host`, `http://192.168.1.20:8000`, no path), at most 20. Shown at install; an update that adds one says so. |
+| `keywords` | Optional list of up to 24 search terms in any language, each 1–64 printable characters. For example, `["weld", "hàn"]` lets Commands find the plugin with or without Vietnamese accents. Search opens its panel and grants no permissions. |
 | `panel` | Optional `{ "place": "center" \| "right" \| "bottom" }`: it is listed under **+ Add panel** and opens there. |
 | `helper` | With `helper`: `{ "command", "args", "finder" }`, the program the app runs ([Helper programs](#helper-programs)). |
 

@@ -286,7 +286,8 @@ function buildDefault(dv: DockviewApi) {
         : { position: { referencePanel: plan.right[0] } }),
     });
   });
-  dv.getPanel("workspace")?.api.setActive();
+  const companion = anchor && getPanel(anchor)?.companion;
+  if (companion) dv.getPanel(companion)?.api.setActive();
   if (anchor) dv.getPanel(anchor)?.api.setActive();
 }
 

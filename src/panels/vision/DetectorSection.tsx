@@ -24,7 +24,7 @@ import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { localText } from "../../features/plugins/bridge";
-import { useInstalledPlugins } from "../../features/plugins/PluginsPanel";
+import { useInstalledPlugins } from "../../features/plugins/catalog";
 import { openPanel } from "../../workspace/panels";
 import { CommitNumber } from "./fields";
 import {
