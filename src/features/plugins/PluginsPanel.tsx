@@ -3,7 +3,7 @@
 // plugin, that plugin's page.
 // OWNER: ui-plugins.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   IconAlertTriangle,
   IconBan,
@@ -78,6 +78,19 @@ export function useInstalledPlugins(): PluginInfo[] {
     if (!list && !isRemoteDoor) void refresh();
   }, [list]);
   return list ?? [];
+}
+
+/** Remote engineers only see bundled samples. Never query the remote installed list. */
+export function usePanelPlugins(load = false) {
+  const role = useAccess((s) => s.status?.role);
+  const installed = usePlugins((s) => s.list);
+  useEffect(() => {
+    if (load && !isRemoteDoor && !installed) void refresh();
+  }, [load, installed]);
+  return useMemo(() => {
+    if (isRemoteDoor) return role === "engineer" ? previews.map((p) => p.plugin) : [];
+    return installed?.filter((p) => p.enabled && !p.withdrawn) ?? [];
+  }, [installed, role]);
 }
 
 interface StoreState {
@@ -446,7 +459,13 @@ function PluginCard({ plugin, onRemove }: { plugin: PluginInfo; onRemove(): void
         </div>
       )}
       <p className="plg-desc">{localText(m.description, lang)}</p>
-      <Permissions manifest={m} />
+      <button className="btn primary" disabled={!plugin.enabled || !!withdrawn} onClick={() => openPlugin(plugin, lang)}>
+        {t("plugins.open")}
+      </button>
+      <details className="plg-grants" open={m.permissions.some((p) => p === "devices.control" || p === "helper" || p === "network")}>
+        <summary>{t("plugins.grants", { count: m.permissions.length })}</summary>
+        <Permissions manifest={m} />
+      </details>
       {m.permissions.includes("devices.control") && <ControlSwitch plugin={plugin} />}
       {m.helper && <HelperState plugin={plugin} />}
       <div className="row plg-foot">
@@ -458,9 +477,6 @@ function PluginCard({ plugin, onRemove }: { plugin: PluginInfo; onRemove(): void
         <span className="grow" />
         <button className="btn" onClick={onRemove}>
           {t("plugins.remove")}
-        </button>
-        <button className="btn primary" disabled={!plugin.enabled} onClick={() => openPlugin(plugin, lang)}>
-          {t("plugins.open")}
         </button>
       </div>
     </div>

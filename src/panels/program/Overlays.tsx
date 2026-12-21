@@ -1,5 +1,4 @@
 // Small overlays of the Program and Variables panels: a confirm dialog and a popup menu.
-// They use the roles the shell looks for, so Esc closes them instead of stopping the cell.
 // OWNER: ui-program.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";

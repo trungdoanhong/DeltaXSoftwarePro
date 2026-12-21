@@ -16,7 +16,8 @@ import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
 import { formatCoord, formatPlain, inRange } from "../../components/format";
 import { updateSettings } from "../../components/settings";
-import { api, remoteSession } from "../../api";
+import { api } from "../../api";
+import { canReviewHome, useReveal } from "./navigation";
 import { VisionHome } from "./VisionHome";
 import { useT } from "../../i18n";
 import { ui, useUi } from "../../store/ui";
@@ -43,6 +44,7 @@ interface Props {
 export function RobotControl({ device, profile, robot, cell, settings, actions }: Props) {
   const t = useT();
   const id = device.config.id;
+  const showPoints = useReveal(id, "points");
   const block = deviceBlock(device, cell);
   // After a stop the robot takes nothing but Home, which resumes it, and questions it answers
   // without moving (its position).
@@ -206,8 +208,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
                 {t("control.ready")}
               </button>
             ) : null}
-            {!remoteSession && device.connection === "connected" && device.config.profile === "elbot" &&
-              device.config.link.type === "simulated" && device.config.link.model === "elbot" ? (
+            {canReviewHome(device) ? (
               <VisionHome device={device} profile={profile} />
             ) : null}
             {needsHome ? (
@@ -307,7 +308,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         ) : null}
       </div>
 
-      <Collapsible id={`${id}.points`} title={t("control.points.title")} defaultOpen>
+      <Collapsible id={`${id}.points`} title={t("control.points.title")} reveal={showPoints} defaultOpen>
         <PointsSection robot={robot} arm={jointLimits.length > 0} moveReason={moveReason} actions={actions} />
       </Collapsible>
       <Collapsible id={`${id}.goto`} title={t("control.goto.title")}>

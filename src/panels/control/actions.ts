@@ -5,6 +5,9 @@ import { api } from "../../api";
 import type { DeviceInfo } from "../../api/types";
 import { useApp } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
+import { t } from "../../i18n";
+import { openPanel } from "../../workspace/panels";
+import { canReviewHome, revealControl } from "./navigation";
 import { registerAction } from "../../workspace/actions";
 
 const GROUP = "palette.group.device";
@@ -26,6 +29,31 @@ function run(task: (device: DeviceInfo) => Promise<unknown>) {
   if (device) task(device).catch(ui.toastError);
 }
 
+registerAction({
+  id: "device.reviewHome",
+  titleKey: "vh.title",
+  groupKey: GROUP,
+  keywords: ["charuco", "chessboard", "khôi phục gốc", "bảng in", "elbot"],
+  run: () => {
+    const device = activeDevice();
+    if (device && canReviewHome(device)) revealControl(device, "recovery");
+    else ui.toast("info", t("palette.recovery.requires"));
+  },
+});
+registerAction({
+  id: "device.showPoints",
+  titleKey: "control.points.title",
+  groupKey: GROUP,
+  keywords: ["teach points", "dạy điểm", "lưu điểm"],
+  run: () => {
+    const device = activeDevice();
+    if (device?.state.robot && connected()) revealControl(device, "points");
+    else {
+      openPanel("control");
+      ui.toast("info", t("palette.points.requires"));
+    }
+  },
+});
 registerAction({
   id: "device.stop",
   titleKey: "palette.device.stop",
@@ -89,7 +117,7 @@ registerAction({
   id: "device.simulator",
   titleKey: "palette.device.simulator",
   groupKey: GROUP,
-  keywords: ["simulator", "demo", "try", "giả lập", "thử"],
+  keywords: ["simulator", "demo", "try", "mô phỏng", "giả lập", "thử"],
   run: () => {
     api
       .startDemo()

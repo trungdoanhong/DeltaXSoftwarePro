@@ -18,6 +18,8 @@ export interface Searchable {
   title: string;
   group?: string;
   keywords?: string[];
+  /** Exact navigation terms take precedence over partial matches in unrelated titles. */
+  aliases?: string[];
 }
 
 function isSubsequence(needle: string, hay: string): boolean {
@@ -43,7 +45,11 @@ export function scoreItem(query: string, item: Searchable): number {
   if (!q) return 1;
   const title = normalize(item.title);
   const words = title.split(/[\s:·/,.()…-]+/).filter(Boolean);
-  const keywords = (item.keywords ?? []).map(normalize);
+  const aliases = (item.aliases ?? []).map(normalize);
+  // A title prefix is worth at most ten points per token. Reserve the same
+  // bonus as an exact title for navigation aliases (e.g. "hàn" vs "vận hành").
+  if (aliases.includes(q)) return 20 + q.split(" ").length * 10;
+  const keywords = [...(item.keywords ?? []).map(normalize), ...aliases];
   const group = normalize(item.group ?? "");
   let total = 0;
   for (const token of q.split(" ")) {

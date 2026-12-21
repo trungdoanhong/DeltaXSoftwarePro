@@ -36,7 +36,7 @@ import {
 import { operatorSetupUi } from "../operator/OperatorSetupDialog";
 import { access } from "../../features/access/accessStore";
 import { localText } from "../../features/plugins/bridge";
-import { openPlugin, useInstalledPlugins } from "../../features/plugins/PluginsPanel";
+import { openPlugin, useInstalledPlugins, usePanelPlugins } from "../../features/plugins/PluginsPanel";
 import { STOP_SHORTCUT, stopEverything, useStop } from "../../features/stop/stop";
 import { Menu, type MenuEntry } from "../../features/ui/Menu";
 import { clockTime, modShortcut } from "../../features/ui/platform";
@@ -47,6 +47,7 @@ import { listPanels } from "../../workspace/panels";
 import { programName } from "./deviceText";
 import { openPanel, resetDockLayout, useDock } from "./dockHost";
 import { panelTitle } from "./panelTitle";
+import { readinessHint } from "./readiness";
 import { RunProjectButton } from "./RunProject";
 
 export function TopBar() {
@@ -203,10 +204,13 @@ function CellChip() {
   const cell = useApp((s) => s.cell);
   const programs = useApp((s) => s.programs);
   const names = cell.running.map((id) => (programs[id] ? programName(programs[id]) : id));
-  const label = t(`cell.${cell.mode}`);
+  const hint = useApp((s) => s.cell.mode === "ready"
+    ? readinessHint(Object.values(s.devices), s.settings?.safety.requireHome ?? true)
+    : null);
+  const label = hint ? t(hint) : t(`cell.${cell.mode}`);
   return (
     <span
-      className={`chip ${CELL_TONE[cell.mode]} wb-cell`}
+      className={`chip ${hint ? "warn" : CELL_TONE[cell.mode]} wb-cell`}
       role="status"
       title={names.length ? `${label}: ${names.join(", ")}` : t("wb.cell.hint", { state: label })}
     >
@@ -293,8 +297,7 @@ function AddPanelButton() {
   const openKinds = useDock((s) => s.openKinds);
   const openIds = useDock((s) => s.openIds);
   const lang = useApp((s) => s.settings?.language ?? "en");
-  // Plugins that offer a panel of the workbench.
-  const pluginPanels = useInstalledPlugins().filter((p) => p.enabled && p.manifest.panel);
+  const pluginPanels = usePanelPlugins();
   const items: MenuEntry[] = [
     ...listPanels().map<MenuEntry>((def) => {
       const Icon = def.icon;

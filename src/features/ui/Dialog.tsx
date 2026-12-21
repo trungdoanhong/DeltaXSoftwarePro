@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconX } from "@tabler/icons-react";
+import { useApp } from "../../store/app";
 import { useT } from "../../i18n";
 import "./ui.css";
 
@@ -11,8 +12,6 @@ export interface DialogProps {
   open: boolean;
   title: ReactNode;
   onClose(): void;
-  /** Optional topmost-dialog shortcut, e.g. preserve STOP while reviewing a robot. */
-  onEscape?(): void;
   children: ReactNode;
   footer?: ReactNode;
   /** CSS width in px (clamped to the viewport). Default 460. */
@@ -32,16 +31,19 @@ const stack: object[] = [];
 const FOCUSABLE =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-export function isDialogOpen(): boolean {
-  return stack.length > 0;
+function StopHint() {
+  const t = useT();
+  const active = useApp((s) => s.cell.running.length > 0 || Object.values(s.devices).some((d) => d.connection === "connected"));
+  if (!active) return null;
+  return <span className="ws-esc"><span className="kbd">Esc</span> {t("common.stopAll")}</span>;
 }
 
-export function Dialog({ open, title, onClose, onEscape, children, footer, width = 460, className, flush, busy, strict }: DialogProps) {
+export function Dialog({ open, title, onClose, children, footer, width = 460, className, flush, busy, strict }: DialogProps) {
   const t = useT();
   const titleId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
-  const escapeRef = useRef(onEscape ?? onClose);
-  escapeRef.current = onEscape ?? onClose;
+  const escapeRef = useRef(onClose);
+  escapeRef.current = onClose;
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
@@ -115,6 +117,7 @@ export function Dialog({ open, title, onClose, onEscape, children, footer, width
           <h2 className="ws-dialog-title" id={titleId}>
             {title}
           </h2>
+          <StopHint />
           <button
             type="button"
             className="ws-icon-btn"

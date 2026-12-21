@@ -159,6 +159,25 @@
   gap: var(--gap-xs);
 }
 
+@container ctl (max-width: 480px) {
+  .ctl-position {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--gap-xs);
+  }
+  .ctl-coords {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+    gap: var(--gap-xs) var(--gap-sm);
+  }
+  .ctl-coord {
+    justify-content: space-between;
+    gap: var(--gap-xs);
+  }
+  .ctl-coord-value { font-size: var(--font-size); }
+  .ctl-position-side { justify-content: flex-end; }
+}
+
 /* ── first view: move + tool ── */
 .ctl-main {
   display: grid;

@@ -29,21 +29,7 @@ import { AddDeviceDialog } from "./AddDeviceDialog";
 import { ChangeModelDialog, EditLinkDialog, RemoveDeviceDialog, RenameDeviceDialog } from "./DeviceDialogs";
 import { deviceTone, isQuarantined, KIND_ICON, linkText } from "./deviceText";
 import { setRailCollapsed, useLayout } from "./layoutStore";
-
-/** Below this window width the rail shows icons only, whatever was chosen by hand. */
-export const NARROW_QUERY = "(max-width: 860px)";
-
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia(NARROW_QUERY).matches);
-  useEffect(() => {
-    const query = window.matchMedia(NARROW_QUERY);
-    const onChange = () => setNarrow(query.matches);
-    onChange();
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-  return narrow;
-}
+import { useNarrow } from "./useNarrow";
 
 type DeviceDialog = { type: "rename" | "link" | "model" | "remove"; id: string } | null;
 

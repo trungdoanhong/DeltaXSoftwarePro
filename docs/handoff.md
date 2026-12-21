@@ -1,9 +1,27 @@
-# Engineering handoff · 2026-12-16
+# Engineering handoff · 2026-12-21
 
 Start at [Contributing](../CONTRIBUTING.md). Use the [roadmap status](roadmap.md#status)
 for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
-Check the exact revision. The local main branch includes work after 1.0.0-beta.6
+Check the exact revision. The local main branch includes work after 1.0.0-beta.7
 without a version bump.
+
+## Workbench UX verification
+
+- Escape requests STOP during key capture in the app, including the operator screen.
+  Use the close button to dismiss a dialog without sending STOP. The plugin frame
+  still relies on its SDK forwarding the key. A sent request does not confirm a
+  physical halt. Installed beta.7 copies do not include these local changes.
+- Playwright on the Vite mock with simulated Elbot, English/light and Vietnamese/dark.
+  Checked Control and 3D, Program and Variables, Vision, plugin search and Weld
+  replay at desktop sizes, then compact navigation at 390 and 768 px with touch
+  mode enabled. Returning to desktop restored the tested divider positions.
+  Escape worked in the command palette, a settings input, a taught-point input,
+  Vision Home Recovery and the Weld frame. In the tray template it stopped a run
+  from the operator speed field without a worker failure and showed the need to home.
+- Local macOS checks passed for the frontend, Rust workspace and Elbot lab.
+  The mock Weld replay showed the torch and seam without joint clearance data.
+  The Rust simulator tests exercise the core separately. No installed app, paired
+  remote browser, physical touchscreen or hardware was exercised in this pass.
 
 ## Engineering handover verification
 

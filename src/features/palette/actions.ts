@@ -12,6 +12,7 @@ import { ui, useUi, type SettingsSection } from "../../store/ui";
 import { registerAction } from "../../workspace/actions";
 import { listPanels } from "../../workspace/panels";
 import { access } from "../access/accessStore";
+import { robot3dUi } from "../robot3d/robot3dStore";
 import { pathsUi } from "../paths/pathsUi";
 import { openProjectFromDisk, projectUi, revealProjectFolder } from "../project/projectActions";
 import { patchSettings } from "../settings/settingsStore";
@@ -44,7 +45,7 @@ function registerShellActions() {
     id: "view.start",
     titleKey: "palette.goStart",
     groupKey: GROUP.view,
-    keywords: ["home", "start", "devices", "connect", "màn hình đầu", "bắt đầu"],
+    keywords: ["start", "devices", "connect", "màn hình đầu", "bắt đầu"],
     when: inWorkbench,
     run: () => ui.showStart(),
   });
@@ -128,6 +129,17 @@ function registerShellActions() {
     groupKey: GROUP.project,
     keywords: ["import", "legacy", "old", "settings.ini", "2.0", "nhập", "bản cũ"],
     run: () => ui.openImport(),
+  });
+
+  registerAction({
+    id: "view.robot3d",
+    titleKey: "robot3d.label",
+    groupKey: GROUP.panels,
+    keywords: ["3d", "model", "mô hình"],
+    run: () => {
+      robot3dUi.setShow(true);
+      openPanel("workspace");
+    },
   });
 
   const sections: { section: SettingsSection; keywords: string[]; shortcut?: string }[] = [

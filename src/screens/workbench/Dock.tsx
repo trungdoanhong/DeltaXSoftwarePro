@@ -17,6 +17,7 @@ import {
   type DockviewApi,
   type DockviewReadyEvent,
   type DockviewTheme,
+  type IDockviewHeaderActionsProps,
   type IDockviewPanelHeaderProps,
   type IDockviewPanelProps,
   type IWatermarkPanelProps,
@@ -30,6 +31,8 @@ import { openPanel, resetDockLayout, setDockHost, useDock, type OpenPanelOptions
 import { defaultPlan, makePanelId, panelKindOf } from "./layout";
 import { flushLayoutSave, markDockReset, markLayoutShown, noteDockChange, setLiveDock, useLayout } from "./layoutStore";
 import { panelTitle } from "./panelTitle";
+import { followTask } from "./taskLayout";
+import { useNarrow } from "./useNarrow";
 import "./dock.css";
 
 const THEME: DockviewTheme = {
@@ -111,6 +114,28 @@ function makePanelComponent(kind: string): FunctionComponent<IDockviewPanelProps
 const COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = {};
 function ensureComponent(kind: string) {
   if (!COMPONENTS[kind]) COMPONENTS[kind] = makePanelComponent(kind);
+}
+
+function PanelSwitcher({ containerApi, isGroupActive }: IDockviewHeaderActionsProps) {
+  const t = useT();
+  const narrow = useNarrow();
+  const ids = useDock((s) => s.openIds);
+  if (!narrow || !isGroupActive) return null;
+  return (
+    <select
+      className="select wb-switch"
+      aria-label={t("palette.group.panels")}
+      value=""
+      onChange={(e) => containerApi.getPanel(e.target.value)?.api.setActive()}
+    >
+      <option value="" disabled>{t("dock.switch")}</option>
+      {ids.map((id) => {
+        const def = getPanel(panelKindOf(id));
+        const title = containerApi.getPanel(id)?.api.getParameters()?.title;
+        return <option key={id} value={id}>{typeof title === "string" ? title : def ? panelTitle(def) : id}</option>;
+      })}
+    </select>
+  );
 }
 
 function PanelTab({ api, params, containerApi }: IDockviewPanelHeaderProps) {
@@ -261,6 +286,7 @@ function buildDefault(dv: DockviewApi) {
         : { position: { referencePanel: plan.right[0] } }),
     });
   });
+  dv.getPanel("workspace")?.api.setActive();
   if (anchor) dv.getPanel(anchor)?.api.setActive();
 }
 
@@ -370,6 +396,8 @@ export function Dock() {
   const loaded = useLayout((s) => s.loaded);
   const revision = useLayout((s) => s.revision);
   const restoring = useRef(false);
+  const automatic = useRef(false);
+  const host = useRef<HTMLDivElement>(null);
   /** True once a layout is on screen; before that there is nothing worth saving. */
   const showing = useRef(false);
   /** The dock's size at the last layout report: tells a re-layout from a rearrangement. */
@@ -384,7 +412,10 @@ export function Dock() {
     setLiveDock(() => {
       if (!showing.current) return undefined;
       try {
-        return dv.panels.length ? dv.toJSON() : null;
+        if (!dv.panels.length) return null;
+        const layout = dv.toJSON();
+        if (automatic.current && "maximizedNode" in layout.grid) delete layout.grid.maximizedNode;
+        return layout;
       } catch {
         return undefined;
       }
@@ -413,6 +444,7 @@ export function Dock() {
   /** Put a layout on screen (null = the default) and tell the store that nothing changed yet. */
   const show = useCallback((dock: DockviewApi, stored: SerializedDockview | null) => {
     restoring.current = true;
+    automatic.current = false;
     let source: SerializedDockview | null = null;
     try {
       source = showLayout(dock, stored);
@@ -432,6 +464,10 @@ export function Dock() {
     setShown(true);
   }, [dv, loaded, revision, show]);
 
+  useEffect(() => {
+    if (dv && shown && host.current) return followTask(dv, host.current, automatic);
+  }, [dv, shown, revision]);
+
   // Let menus, the palette and other modules open panels once a layout is on screen.
   useEffect(() => {
     if (!dv || !shown) return;
@@ -447,11 +483,12 @@ export function Dock() {
   }, [dv, shown, show]);
 
   return (
-    <div className="wb-dock">
+    <div ref={host} className="wb-dock">
       <DockviewReact
         theme={THEME}
         components={COMPONENTS}
         defaultTabComponent={PanelTab}
+        rightHeaderActionsComponent={PanelSwitcher}
         watermarkComponent={EmptyDock}
         onReady={onReady}
         disableFloatingGroups

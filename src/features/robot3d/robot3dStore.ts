@@ -6,7 +6,7 @@ const SHOW_KEY = "deltax.robot3d.show";
 
 function storedShow(): boolean {
   try {
-    return globalThis.localStorage?.getItem(SHOW_KEY) === "1";
+    return globalThis.localStorage?.getItem(SHOW_KEY) !== "0";
   } catch {
     return false;
   }

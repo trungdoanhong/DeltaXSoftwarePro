@@ -16,12 +16,6 @@ export interface PopoverProps {
   role?: string;
 }
 
-/** Number of popovers currently open (the global STOP shortcut stays out while one is). */
-let openPopovers = 0;
-export function isPopoverOpen(): boolean {
-  return openPopovers > 0;
-}
-
 export function Popover({ open, onClose, anchor, align = "start", children, className, label, role = "dialog" }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -49,7 +43,6 @@ export function Popover({ open, onClose, anchor, align = "start", children, clas
 
   useEffect(() => {
     if (!open) return;
-    openPopovers++;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (ref.current?.contains(target) || anchor?.contains(target)) return;
@@ -71,7 +64,6 @@ export function Popover({ open, onClose, anchor, align = "start", children, clas
     document.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
     return () => {
-      openPopovers--;
       document.removeEventListener("mousedown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onResize);

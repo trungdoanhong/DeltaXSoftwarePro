@@ -14,17 +14,6 @@ export function isModKey(e: KeyboardEvent): boolean {
   return isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
 }
 
-/** True when keystrokes belong to a text field, so single-key shortcuts must stay out. */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  if (tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (tag !== "INPUT") return false;
-  const type = (target as HTMLInputElement).type;
-  return !["button", "checkbox", "radio", "range", "submit", "reset", "file", "color"].includes(type);
-}
-
 /** Copy text to the clipboard; resolves false when no clipboard is available. */
 export async function copyText(text: string): Promise<boolean> {
   try {

@@ -247,3 +247,16 @@
 .dockview-theme-deltax .dv-groupview {
   background: var(--bg);
 }
+
+/* Single-group navigation keeps the console and side panels reachable by touch. */
+@media (max-width: 960px) {
+  .wb-tab-size { display: none; }
+  .wb-switch {
+    width: 96px;
+    height: 100%;
+    border-radius: 0;
+    border-block: 0;
+  }
+  .dockview-theme-deltax { --dv-tabs-and-actions-container-height: 44px; }
+  .wb-tab-close { width: 32px; height: 36px; }
+}

@@ -7,6 +7,16 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Esc now requests STOP even in text fields and dialogs. Use the close button
+  to dismiss a dialog without stopping. The workbench shows when a robot
+  needs homing after STOP, and a deliberate stop in the mock no longer appears
+  as a program failure.
+- Control and Program show their companion panels. Vision and plugins expand
+  for more room. Narrow windows offer a panel switcher. Secondary labels and
+  log metadata are easier to read in light and dark themes.
+- Search for 3D, taught points, ChArUco or an available plugin from Commands.
+  Installed plugins put Open before their permission details.
+
 ## [1.0.0-beta.7] - 2026-12-16
 
 Try Vision Home Recovery on a simulated Elbot. The remote Home calibration

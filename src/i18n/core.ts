@@ -511,6 +511,8 @@ export const core: Dicts = {
 
     // ── command palette ──
     "palette.group.device": "Device",
+    "palette.recovery.requires": "Choose a connected simulated Elbot in the desktop app to review its ChArUco boards.",
+    "palette.points.requires": "Select a connected robot to teach points.",
     "palette.device.stop": "Stop the selected device",
     "palette.device.home": "Home the selected device",
     "palette.device.readPosition": "Read the robot's position",
@@ -1028,6 +1030,8 @@ export const core: Dicts = {
 
     // ── command palette ──
     "palette.group.device": "Thiết bị",
+    "palette.recovery.requires": "Chọn Elbot giả lập đã kết nối trên ứng dụng máy tính để xem bảng ChArUco.",
+    "palette.points.requires": "Chọn một robot đã kết nối để dạy điểm.",
     "palette.device.stop": "Dừng thiết bị đang chọn",
     "palette.device.home": "Cho thiết bị đang chọn về gốc",
     "palette.device.readPosition": "Đọc vị trí robot",

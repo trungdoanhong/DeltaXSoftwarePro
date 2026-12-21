@@ -86,7 +86,9 @@ function DeviceControl({ device, devices }: { device: DeviceInfo; devices: Devic
         )}
         <span className="ctl-chips">
           <ConnectionChip state={device.connection} />
-          {homed ? <HomeChip state={homed} /> : null}
+          {connected && device.state.robot?.stopped ? (
+            <span className="chip warn">{t("op.phase.needsHome")}</span>
+          ) : homed ? <HomeChip state={homed} /> : null}
           {connected && device.state.robot?.stopIgnored ? (
             <span
               className="chip warn"

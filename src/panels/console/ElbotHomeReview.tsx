@@ -1,7 +1,6 @@
 // The browser reviews one Elbot connection before a single Home write or drive reset. OWNER: ui-core.
 import { useEffect, useRef, useState } from "react";
 import { toApiError, type DeviceId, type elbotCalibration } from "../../api";
-import { stopEverything } from "../../features/stop/stop";
 import { useT } from "../../i18n";
 import { driveResetConfirmed } from "./logView";
 import { ui } from "../../store/ui";
@@ -38,7 +37,6 @@ export function ElbotReview({ device, name, fault, faultLabel, calibration, clos
       if (event.key !== "Escape" || event.repeat) return;
       event.preventDefault();
       dismiss();
-      void stopEverything();
     };
     // A backgrounded console must not offer a stale confirmation on return.
     window.addEventListener("keydown", escape, true);

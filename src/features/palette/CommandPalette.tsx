@@ -4,7 +4,10 @@
 // OWNER: ui-workspace.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Command } from "cmdk";
-import { IconSearch } from "@tabler/icons-react";
+import { IconSearch, IconX } from "@tabler/icons-react";
+import { useApp } from "../../store/app";
+import { localText } from "../plugins/bridge";
+import { openPlugin, usePanelPlugins } from "../plugins/PluginsPanel";
 import { useT } from "../../i18n";
 import { ui, useUi } from "../../store/ui";
 import { listActions, type Action } from "../../workspace/actions";
@@ -16,13 +19,20 @@ import { installGlobalShortcuts } from "./shortcuts";
 import "../ui/ui.css";
 import "./palette.css";
 
+const pluginTerms: Record<string, string[]> = {
+  "com.deltaxrobot.weld": ["weld", "hàn", "hồ quang"],
+  "com.deltaxrobot.paint": ["paint", "sơn", "điện thoại", "phone"],
+  "com.deltaxrobot.print": ["print", "in 3d", "gcode"],
+};
+
 const SAFETY_GROUP = "palette.group.safety";
 
 interface Entry {
-  action: Action;
+  action: Pick<Action, "id" | "run" | "shortcut">;
   title: string;
   group: string;
   keywords?: string[];
+  aliases?: string[];
 }
 
 export function CommandPalette() {
@@ -37,7 +47,9 @@ export function CommandPalette() {
 
 function PaletteOverlay() {
   const t = useT();
+  const lang = useApp((s) => s.settings?.language ?? "en");
   const open = useUi((s) => s.paletteOpen);
+  const plugins = usePanelPlugins(open);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -58,13 +70,31 @@ function PaletteOverlay() {
       ...actions.filter((a) => a.groupKey === SAFETY_GROUP),
       ...actions.filter((a) => a.groupKey !== SAFETY_GROUP),
     ];
-    return safetyFirst.map((action) => ({
+    const all: Entry[] = safetyFirst.map((action) => ({
       action,
       title: t(action.titleKey),
       group: t(action.groupKey),
       keywords: action.keywords,
+      aliases: action.id === "panel.open.control" ? ["home", "homing", "về gốc"] : undefined,
     }));
-  }, [open, t]);
+    const manager = all.find((e) => e.action.id === "panel.open.plugins");
+    for (const [id, terms] of Object.entries(pluginTerms)) {
+      if (manager && !plugins.some((p) => p.manifest.id === id)) manager.aliases = [...(manager.aliases ?? []), ...terms];
+    }
+    for (const plugin of plugins) {
+      const { id, name } = plugin.manifest;
+      const groupKey = "panel.plugins.title";
+      const title = localText(name, lang);
+      all.push({
+        action: { id: `plugin.${id}`, run: () => openPlugin(plugin, lang) },
+        title,
+        group: t(groupKey),
+        keywords: [id],
+        aliases: pluginTerms[id],
+      });
+    }
+    return all;
+  }, [open, t, lang, plugins]);
 
   const ranked = useMemo(() => filterAndRank(entries, query), [entries, query]);
   const groups = useMemo(() => groupRanked(ranked), [ranked]);
@@ -87,7 +117,7 @@ function PaletteOverlay() {
 
   if (!open) return null;
 
-  const run = (action: Action) => {
+  const run = (action: Entry["action"]) => {
     ui.closePalette();
     // Let the palette close (and focus return) before the action opens its own UI.
     window.setTimeout(() => {
@@ -117,7 +147,10 @@ function PaletteOverlay() {
             e.stopPropagation();
             ui.closePalette();
           } else if (e.key === "Tab") {
-            e.preventDefault(); // the input is the only stop: keep the focus inside
+            e.preventDefault();
+            const close = e.currentTarget.querySelector("button");
+            if (document.activeElement === close) inputRef.current?.focus();
+            else close?.focus();
           }
         }}
       >
@@ -130,6 +163,17 @@ function PaletteOverlay() {
             onValueChange={setQuery}
             placeholder={t("palette.placeholder")}
           />
+          <button
+            type="button"
+            className="btn ghost sm"
+            aria-label={t("common.close")}
+            onClick={ui.closePalette}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+            }}
+          >
+            <IconX size={16} aria-hidden />
+          </button>
         </div>
         <Command.List className="pal-list">
           <Command.Empty className="pal-empty">{t("palette.empty")}</Command.Empty>
@@ -138,14 +182,7 @@ function PaletteOverlay() {
               {items.map(({ action, title }) => (
                 <Command.Item key={action.id} value={action.id} onSelect={() => run(action)} className="pal-item">
                   <span className="pal-title">{title}</span>
-                  {action.shortcut === "Esc" ? (
-                    // Here Esc closes the palette; everywhere else it is STOP.
-                    <span className="pal-esc">
-                      <span className="kbd">Esc</span> {t("palette.esc.outside")}
-                    </span>
-                  ) : (
-                    action.shortcut && <span className="kbd">{action.shortcut}</span>
-                  )}
+                  {action.shortcut && <span className="kbd">{action.shortcut}</span>}
                 </Command.Item>
               ))}
             </Command.Group>

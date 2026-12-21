@@ -563,6 +563,14 @@
   height: 56px;
 }
 
+:root[data-touch] .wb-stop {
+  height: var(--h-control);
+}
+:root[data-touch] .wb-top-btn {
+  justify-content: center;
+  min-width: var(--h-control-sm);
+}
+
 /* ── device dialogs ── */
 .wb-form {
   display: flex;
@@ -757,7 +765,7 @@
     max-width: 170px;
   }
 }
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   /* Keep STOP on screen when touch targets and status chips no longer fit one row. */
   .wb-top,
   :root[data-touch] .wb-top {
@@ -792,6 +800,10 @@
   .wb-top-space {
     flex-basis: 100%;
     height: 0;
+  }
+  .wb-cell {
+    max-width: 100%;
+    white-space: normal;
   }
   .wb-stop-kbd {
     display: none;

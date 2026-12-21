@@ -99,11 +99,6 @@
   white-space: nowrap;
   overflow: hidden;
 }
-.pal-esc {
-  flex: none;
-  font-size: var(--font-size-xs);
-  color: var(--text-3);
-}
 .pal-foot-right {
   margin-left: auto;
 }
@@ -112,4 +107,13 @@
   .pal-backdrop {
     animation: none;
   }
+}
+
+:root[data-touch] .pal-item {
+  height: var(--h-control);
+}
+@media (max-width: 480px) {
+  .pal-backdrop { padding: var(--gap-sm); }
+  .pal { max-height: calc(100dvh - 2 * var(--gap-sm)); }
+  .pal-foot > span:first-child { display: none; }
 }

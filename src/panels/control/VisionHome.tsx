@@ -4,9 +4,9 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { api, hasCode, isTauri, type DeviceInfo, type HomeObservation, type HomeView, type ProfileInfo } from "../../api";
 import { Spinner } from "../../components/Spinner";
 import { formatCoord } from "../../components/format";
-import { stopEverything } from "../../features/stop/stop";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
+import { useReveal } from "./navigation";
 import { HomeBoards } from "./HomeBoards";
 import { defaults, type HomeSettings } from "./homePrint";
 import { BOUND, review } from "./homeReview";
@@ -20,6 +20,10 @@ type Props = { device: DeviceInfo; profile: ProfileInfo };
 export function VisionHome(props: Props) {
   const [settings, setSettings] = useState(defaults);
   const [open, setOpen] = useState(false);
+  const reveal = useReveal(props.device.config.id, "recovery");
+  useEffect(() => {
+    if (reveal) setOpen(true);
+  }, [reveal]);
   const t = useT();
   return (
     <>
@@ -97,7 +101,7 @@ function Recovery({ device, profile, close, settings, change }: Props & {
     : allowed ? "unique" : "ambiguous";
 
   return (
-    <Dialog open width={960} onClose={close} onEscape={() => { close(); void stopEverything(); }} className="vh"
+    <Dialog open width={960} onClose={close} className="vh"
       title={<>{t("vh.title")} <span className="chip">{t("common.simulated")}</span></>}
       footer={<>
         <span className="ws-foot-note">{t("vh.readOnly")}</span>

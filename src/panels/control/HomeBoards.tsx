@@ -1,7 +1,6 @@
 import { IconDownload } from "@tabler/icons-react";
 import { useState } from "react";
 import { api, isTauri, type DeviceId, type HomeBoard, type HomePaper, type HomePrint } from "../../api";
-import { stopEverything } from "../../features/stop/stop";
 import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
@@ -38,7 +37,6 @@ export function HomeBoards({ device, settings, change, close }: Props) {
 
   return (
     <Dialog open width={740} className="vh vh-print" title={t("vh.print.title")} onClose={close}
-      onEscape={() => { close(); void stopEverything(); }}
       footer={<>
         <button type="button" className="btn" disabled={saving} onClick={() => change(defaults)}>{t("vh.print.reset")}</button>
         <button type="button" className="btn primary" onClick={close}>{t("common.close")}</button>

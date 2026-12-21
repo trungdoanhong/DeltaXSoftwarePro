@@ -229,7 +229,7 @@ export const templates: Dicts = {
     "templates.done.more": "Chương trình {name}, chạy song song.",
     "templates.done.next": "Việc cần làm bây giờ",
     "templates.done.sim.1": "Mở màn hình vận hành.",
-    "templates.done.sim.2": "Bấm Home và xác nhận.",
+    "templates.done.sim.2": "Bấm Về gốc và xác nhận.",
     "templates.done.sim.3": "Bấm Chạy. Dừng để kết thúc.",
     "templates.done.real.connect": "Kết nối robot của bạn: nút Kết nối robot bên dưới.",
     "templates.done.real.teach": "Dạy lại các điểm trên máy của bạn: bảng Điều khiển → Điểm đã dạy, nút ↻ của từng điểm.",

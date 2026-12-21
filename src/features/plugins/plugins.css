@@ -313,3 +313,14 @@
 .plg-plot .r3d-stage {
   height: 55vh;
 }
+
+.plg-grants > summary {
+  cursor: pointer;
+  color: var(--text-2);
+  padding-block: var(--gap-sm);
+  font-size: var(--font-size-sm);
+}
+
+.plg-grants[open] > summary {
+  color: var(--text);
+}

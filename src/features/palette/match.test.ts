@@ -78,3 +78,13 @@ describe("groupRanked", () => {
     expect(settings).toEqual(expect.arrayContaining(["settings", "safety"]));
   });
 });
+
+it("puts exact navigation terms before partial matches with or without accents", () => {
+  const weld = { title: "Delta X Weld", aliases: ["hàn"] };
+  const paint = { title: "Delta X Paint", aliases: ["điện thoại"] };
+  const control = { title: "Điều khiển", aliases: ["home", "về gốc"] };
+  const list = [{ title: "Mở màn hình vận hành" }, { title: "Home the selected device" }, weld, paint, control];
+  expect(filterAndRank(list, "han")[0]).toBe(weld);
+  expect(filterAndRank(list, "dien thoai")[0]).toBe(paint);
+  expect(filterAndRank(list, "home")[0]).toBe(control);
+});
