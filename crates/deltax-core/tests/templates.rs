@@ -1,9 +1,9 @@
 //! App templates end to end: what "New project" makes for each template, put into a new
 //! project the way the wizard does it (the same engine calls, in the same order) and run
-//! from the operator screen on the simulated Delta X 3 and the practice camera.
+//! from the operator screen on simulated robots with the practice camera.
 //!
 //! The files in `fixtures/templates/` are the wizard's own plans (taught points, program,
-//! operator screen) for a simulated Delta X 3 in English; the UI's tests keep them equal to
+//! operator screen) for Delta X 3 or Delta X S D600 in English; the UI's tests keep them equal to
 //! what it writes (`src/features/templates/plan.test.ts`).
 //!
 //! A sampler watches the simulated robot every millisecond: where the tool is when the
@@ -78,6 +78,7 @@ struct ToolEvent {
     x: f64,
     y: f64,
     z: f64,
+    w: f64,
     /// On the practice belt: how far the nearest part was, and which one.
     belt: Option<(u64, f64)>,
 }
@@ -103,6 +104,12 @@ impl Cell {
         let plan = saved["plan"].clone();
         let dir = tempfile::tempdir().expect("temp dir");
         let sims = Arc::new(KeepSims(Mutex::new(Vec::new())));
+        std::fs::create_dir(dir.path().join("data")).unwrap();
+        std::fs::write(
+            dir.path().join("data/settings.json"),
+            r#"{"safety":{"autoProbePorts":false}}"#,
+        )
+        .unwrap();
         let engine = Engine::with_links(
             dir.path().join("data"),
             dir.path().join("projects"),
@@ -115,10 +122,26 @@ impl Cell {
             .await
             .expect("project made");
 
-        let robot = engine
-            .start_demo(Some(text(&saved["model"], "model").to_string()), manual())
-            .await
-            .expect("robot connects");
+        let model = text(&saved["model"], "model").to_string();
+        let robot = if let Some(profile) = saved["profile"].as_str() {
+            let mut config = engine
+                .quick_connect(
+                    LinkConfig::Simulated { model },
+                    Some(profile.into()),
+                    manual(),
+                )
+                .await
+                .expect("connect simulator")
+                .config;
+            config.options.extra_axes = saved["options"]["extraAxes"].as_u64().map(|n| n as u8);
+            config.options.table_z = saved["options"]["tableZ"].as_f64();
+            engine.update_device(config, manual()).unwrap()
+        } else {
+            engine
+                .start_demo(Some(model), manual())
+                .await
+                .expect("robot connects")
+        };
         assert_eq!(
             robot.config.id,
             text(&saved["robot"], "robot"),
@@ -314,7 +337,10 @@ impl Cell {
                 let mut was_on = false;
                 while !done.load(Ordering::Relaxed) {
                     let snap = sim.snapshot();
-                    let on = snap["outputs"]["tool"].as_bool().unwrap_or(false);
+                    let on = snap["outputs"]["tool"]
+                        .as_bool()
+                        .or_else(|| snap["outputs"]["digital"][0].as_bool())
+                        .unwrap_or(false);
                     if on != was_on {
                         let at = |k: &str| snap["position"][k].as_f64().unwrap_or(f64::NAN);
                         let (x, y, z) = (at("x"), at("y"), at("z"));
@@ -327,7 +353,14 @@ impl Cell {
                                     .min_by(|a, b| a.1.total_cmp(&b.1))
                             })
                             .flatten();
-                        events.lock().unwrap().push(ToolEvent { on, x, y, z, belt });
+                        events.lock().unwrap().push(ToolEvent {
+                            on,
+                            x,
+                            y,
+                            z,
+                            w: at("w"),
+                            belt,
+                        });
                         was_on = on;
                     }
                     tokio::time::sleep(Duration::from_millis(1)).await;
@@ -474,6 +507,78 @@ async fn pick_and_place_runs_from_the_operator_screen_until_stop() {
     assert_eq!(run.name, "Pick and place");
     assert_eq!(run.end, Some(RunEnd::Stopped));
     assert!(run.count.is_some_and(|n| n >= 3.0), "{run:?}");
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn feeder_dry_run_keeps_the_fitted_wrist_and_does_not_touch_the_original_table() {
+    use deltax_core::dry_run::{DryRunRequest, DryRunVerdict};
+    let mut cell = Cell::make("feeder").await;
+    let report = cell
+        .engine
+        .dry_run(DryRunRequest {
+            source: Some(text(&cell.plan["program"]["source"], "source").to_string()),
+            device: Some(cell.robot.clone()),
+            homed: Some(true),
+            path: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        report.verdict,
+        DryRunVerdict::Completed,
+        "{:?} {:?}",
+        report.error,
+        report.notes
+    );
+    assert!(report.collisions.is_empty());
+    assert_eq!(cell.engine.practice_world().taken, 0);
+    cell.done.store(true, Ordering::Relaxed);
+    cell.sampler.take().unwrap().await.unwrap();
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn feeder_picks_three_fresh_poses_and_places_them_aligned() {
+    let mut cell = Cell::make("feeder").await;
+    cell.home_and_run().await;
+    cell.wait("all three components", 120, |c| {
+        c.worker()
+            .is_some_and(|w| !w.state.is_active() && w.finished_at.is_some())
+    })
+    .await;
+    assert_eq!(cell.worker().unwrap().state, WorkerState::Completed);
+    assert_eq!(cell.number("Made"), 3.0);
+    let pairs = cell.stop().await;
+    assert_eq!(pairs.len(), 3);
+    let mut expected = vec![(-56.0, 20.0, 25.0), (0.0, -10.0, -40.0), (54.0, 14.0, 80.0)];
+    for (i, (pick, place)) in pairs.iter().enumerate() {
+        println!("pick {pick:?}, place {place:?}");
+        let n = expected
+            .iter()
+            .position(|&(x, y, _)| (pick.x - x).hypot(pick.y - y) < 0.6)
+            .unwrap();
+        let (_, _, a) = expected.remove(n);
+        assert!((pick.w - a).abs() < 2.0 && (pick.z + 702.0).abs() < 0.1);
+        assert!((place.x - (-48.0 + 48.0 * i as f64)).abs() < 0.1 && (place.y + 116.0).abs() < 0.1);
+        assert!(place.w.abs() < 0.1 && (place.z + 702.0).abs() < 0.1);
+    }
+    let world = cell.engine.practice_world();
+    assert_eq!((world.taken, world.missed, world.put_down), (3, 0, 3));
+    let report = cell.journal().await.practice.unwrap();
+    assert_eq!((report.taken, report.missed, report.put_down), (3, 0, 3));
+    // A second feed mirrors the settled layout. No re-home or stale target list.
+    cell.engine.operator_run(manual()).await.unwrap();
+    cell.wait("second batch", 120, |c| {
+        c.worker()
+            .is_some_and(|w| !w.state.is_active() && w.finished_at.is_some())
+    })
+    .await;
+    assert_eq!(cell.worker().unwrap().state, WorkerState::Completed);
+    let world = cell.engine.practice_world();
+    assert_eq!((world.taken, world.missed, world.put_down), (6, 0, 6));
+    assert!((cell.number("PickA") + 25.0).abs() < 2.0);
     cell.engine.shutdown().await;
 }
 
@@ -678,14 +783,23 @@ async fn packing_puts_each_part_into_a_place_of_a_carton_the_sensor_saw() {
 /// cannot tell from a real one) does not move until the positions are checked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_real_robot_stops_at_the_first_line_until_the_positions_are_checked() {
-    let saved = saved("pickPlace");
+    check_first_line("pickPlace", "Check the positions on your robot first").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn feeder_rejects_tcp_even_when_positions_were_checked() {
+    check_first_line("feeder", "Simulator only").await;
+}
+
+async fn check_first_line(template: &str, expected: &str) {
+    let saved = saved(template);
     let source = text(&saved["plan"]["program"]["source"], "source");
     let dir = tempfile::tempdir().expect("temp dir");
     let engine = Engine::with_dirs(dir.path().join("data"), dir.path().join("projects"))
         .await
         .expect("engine starts");
     let sim = Simulator::spawn(
-        "delta-x-3",
+        text(&saved["model"], "model"),
         SimOptions {
             time_scale: 40.0,
             start_homed: false,
@@ -699,7 +813,7 @@ async fn a_real_robot_stops_at_the_first_line_until_the_positions_are_checked() 
                 host: addr.ip().to_string(),
                 port: addr.port(),
             },
-            None,
+            saved["profile"].as_str().map(str::to_owned),
             manual(),
         )
         .await
@@ -710,6 +824,11 @@ async fn a_real_robot_stops_at_the_first_line_until_the_positions_are_checked() 
         engine
             .set_var(text(&var["name"], "name"), value, true, manual())
             .expect("variable saved");
+    }
+    if template == "feeder" {
+        engine
+            .set_var("Checked", VarValue::Number(1.0), true, manual())
+            .expect("positions checked");
     }
     let program = engine
         .create_program("Pick and place", Some(source.to_string()), manual())
@@ -741,10 +860,7 @@ async fn a_real_robot_stops_at_the_first_line_until_the_positions_are_checked() 
     };
     assert_eq!(ended.state, WorkerState::Failed, "{ended:?}");
     let message = ended.error.expect("an error").message;
-    assert!(
-        message.contains("Check the positions on your robot first"),
-        "{message}"
-    );
+    assert!(message.contains(expected), "{message}");
     // Nothing was sent: the robot is not even homed.
     assert_eq!(sim.snapshot()["homed"], false);
     engine.shutdown().await;

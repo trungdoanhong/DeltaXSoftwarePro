@@ -1012,6 +1012,16 @@ async fn play(
             devices.push((config, false, false));
             continue;
         };
+        // A simulated device can have fitted axes in its model options.
+        // Preserve those only when the underlying model matches this profile.
+        let model = match &config.link {
+            LinkConfig::Simulated { model: spec }
+                if spec.split('?').next() == Some(model.as_str()) =>
+            {
+                spec.clone()
+            }
+            _ => model,
+        };
         let mut twin_config = config.clone();
         twin_config.link = LinkConfig::Simulated { model };
         twin_config.auto_connect = false;

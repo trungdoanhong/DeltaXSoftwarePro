@@ -152,7 +152,7 @@ export function OperatorScreen() {
         </button>
       </header>
       <Band view={view} now={now} failed={failed} />
-      <main className="op-body">
+      <main className={setup?.camera ? "op-body op-with-camera" : "op-body"}>
         <section className="op-col op-controls">
           <ProductPicker view={view} />
           <MainAction view={view} />
@@ -166,9 +166,14 @@ export function OperatorScreen() {
           {/* The count of the shift is already on the production card: not twice. */}
           <ValuesCard values={(setup?.values ?? []).filter((v) => v.var.toLowerCase() !== countVar?.toLowerCase())} />
           <InputsCard inputs={setup?.inputs ?? []} />
-          {setup?.camera && <CameraCard job={setup.camera} />}
-          <MessagesCard programs={view.list.map((p) => p.id)} />
+          {!setup?.camera && <MessagesCard programs={view.list.map((p) => p.id)} />}
         </section>
+        {setup?.camera && (
+          <section className="op-col op-preview">
+            <CameraCard job={setup.camera} />
+            <MessagesCard programs={view.list.map((p) => p.id)} />
+          </section>
+        )}
       </main>
       <ExitDialog open={exiting} hasPin={setup?.hasPin ?? false} onClose={() => setExiting(false)} />
     </div>

@@ -31,7 +31,8 @@ import { ToyRunner, type RunOutcome } from "./programs/runner";
 import { patchWorker, publishWorker, runs, stop, stopAllPrograms, type Run } from "./programs/workers";
 import { SEED_PROGRAMS, SEED_VARS } from "./programs/seed";
 import { db, delay, emit, fail, now, type ProgramsApi } from "./state";
-import { mockDetect } from "./vision";
+import { feed } from "./vision/feeder";
+import { checkFeederCamera, mockDetect } from "./vision";
 
 /** Pause before each statement so the running line is visible in the editor. */
 const STEP_DELAY_MS = 70;
@@ -248,6 +249,10 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
     {
       getVar: (name) => db.vars.get(name)?.value ?? deviceField(name),
       // A role of the products (operator setup) means the chosen product's job.
+      practiceFeed: () => {
+        checkFeederCamera(roleJob("Practice"));
+        feed(defaultDevice, writeVar);
+      },
       detect: async (job, list) => mockDetect(roleJob(job) ?? job, list),
       selectProduct: (key) => selectProductBy(key),
       useArm: (what, name) => useArm(defaultDevice, what, name),

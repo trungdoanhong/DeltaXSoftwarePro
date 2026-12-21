@@ -43,6 +43,7 @@ import { flangeAt, robotTurnStep, tipAt, toolStep } from "../armPose";
 import { lineAtFlange, lineOutOfFrame, stateAtTip, toolTip, withToolInUse } from "./devices/armTool";
 import { keepOutProblem, stateWithTip, tipAfter } from "./devices/keepOut";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
+import { currentBatch } from "./vision/feeder";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
 import { IoSim, cleanTable, welderTable } from "./devices/ioSim";
 import { RobotSim, createSim, unknownState, type Sim, type SimError, type SimStep } from "./devices/sim";
@@ -154,6 +155,7 @@ function publish(id: DeviceId, changes: Partial<DeviceInfo> = {}): DeviceInfo {
       : unknownState(profileOf(merged.config), merged.config.options.endEffector),
   };
   db.devices.set(id, next);
+  currentBatch()?.observe(next);
   emit({ kind: "device", device: next });
   return next;
 }
@@ -474,7 +476,7 @@ function raiseFault(fault: CellFault, faulty: DeviceId[]) {
 /** What a link is connected to, or why it cannot be opened. */
 function resolveLink(link: LinkConfig, wanted: string | null): ProfileInfo | SimError {
   if (link.type === "simulated") {
-    const profile = findProfile(link.model);
+    const profile = findProfile(link.model.replace(/^(delta-x-s-d(?:400|600|800))\?axes=[3-6]$/, "$1"));
     return profile?.simulated ? profile : { code: "notFound", message: `there is no simulator for "${link.model}"` };
   }
   if (link.type === "tcp") {

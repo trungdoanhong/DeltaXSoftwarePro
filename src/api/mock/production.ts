@@ -4,9 +4,11 @@
 // what the count variable rises by; a fault ends the run as a fault.
 // OWNER: ui-production.
 
+import { currentBatch } from "./vision/feeder";
 import { isActive } from "../programState";
 import type {
   CellState,
+  PracticeTally,
   Door,
   PluginCommand,
   MeasureStat,
@@ -30,6 +32,7 @@ const REPORT_ROWS = 500;
 const RECENT_VALUES = 200;
 
 interface Live {
+  before: PracticeTally;
   counting: boolean;
   last: number | null;
   count: number;
@@ -38,6 +41,7 @@ interface Live {
 }
 
 interface StoredRun {
+  practice?: PracticeTally;
   id: number;
   product: string | null;
   name: string;
@@ -116,6 +120,21 @@ function countNow(): number | null {
   return value?.type === "number" ? value.value : null;
 }
 
+function tally(): PracticeTally {
+  const { taken = 0, missed = 0, putDown = 0 } = currentBatch()?.world ?? {};
+  return { taken, missed, putDown };
+}
+
+function practiceSince(start: PracticeTally): PracticeTally | undefined {
+  if (!currentBatch()) return undefined;
+  const end = tally();
+  return {
+    taken: end.taken - start.taken,
+    missed: end.missed - start.missed,
+    putDown: end.putDown - start.putDown,
+  };
+}
+
 /** A Run of the cell starts (Run on the operator screen, Run project). */
 export function noteRunStarted(product: { id: string; name: string } | null, programs: ProgramId[], door: Door) {
   const j = open();
@@ -133,7 +152,7 @@ export function noteRunStarted(product: { id: string; name: string } | null, pro
     message: null,
     points: [],
   });
-  live.set(id, { counting: j.setup.countVar !== null, last: countNow(), count: 0, stop: null, faulted: null });
+  live.set(id, { before: tally(), counting: j.setup.countVar !== null, last: countNow(), count: 0, stop: null, faulted: null });
   save();
 }
 
@@ -213,7 +232,7 @@ function settle() {
     live.delete(run.id);
     const at = Math.max(now(), run.startedAt);
     if (state.counting) run.points.push([at, state.count]);
-    Object.assign(run, { endedAt: at, end, endedBy, message });
+    Object.assign(run, { endedAt: at, end, endedBy, message, practice: practiceSince(state.before) });
     save();
   }
 }
@@ -303,6 +322,7 @@ export function buildReport(j: Journal, at: number, from: number, to: number): P
     const logged = j.parts.filter((p) => p.run === run.id);
     runs.push({
       ...row,
+      practice: live.has(run.id) ? practiceSince(live.get(run.id)!.before) : run.practice,
       count: counted(run) ? countBefore(run, Infinity, at) : null,
       countInRange: inRange,
       parts: logged.length,

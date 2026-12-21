@@ -11,6 +11,9 @@ import {
   buildPlan,
   CELL_TEMPLATES,
   DEFAULT_ANSWERS,
+  FEEDER_MODEL,
+  FEEDER_PROFILE,
+  FEEDER_TABLE_Z,
   MAX_KINDS,
   practiceOf,
   unnamedKinds,
@@ -58,9 +61,20 @@ const visionFor = (template: CellTemplateId) => {
   return practice ? PRACTICE[practice] : null;
 };
 
-/** What `fixtures/templates/<template>.json` holds: the English plan for a simulated Delta X 3. */
+const d600 = { ...mockProfiles.find((p) => p.id === FEEDER_PROFILE)!, id: "robot0" };
+const robotFor = (template: CellTemplateId) => template === "feeder" ? d600 : deltaX3;
+
+/** The English plan for each template, as saved in `fixtures/templates/`. */
 function saved(template: CellTemplateId) {
   const vision = visionFor(template);
+  if (template === "feeder") {
+    const robot = robotFor(template);
+    return {
+      template, model: FEEDER_MODEL, profile: FEEDER_PROFILE, robot: robot.id,
+      options: { extraAxes: 1, tableZ: FEEDER_TABLE_Z }, practice: "table", kinds: vision!.kinds,
+      plan: buildPlan(template, translator("en"), robot, DEFAULT_ANSWERS, vision),
+    };
+  }
   return {
     template,
     model: "delta-x-3",
@@ -96,7 +110,7 @@ describe("app templates", () => {
   });
 
   it("keep double quotes out of the texts placed inside programs", () => {
-    const inPrograms = /^templates\.(program\.|(pickPlace|sort|belt|tray|pack)\.(c\d|look|again|choose|place|from|to|wait|follow|release|put|full|part)$|pack\.line\.)|^templates\.kind$/;
+    const inPrograms = /^templates\.(program\.|(pickPlace|sort|belt|tray|pack)\.(c\d|look|again|choose|place|from|to|wait|follow|release|put|full|part)$|pack\.line\.)|^templates\.(kind|feeder\..+)$/;
     for (const lang of languages) {
       for (const [key, text] of Object.entries(templates[lang])) {
         if (inPrograms.test(key)) expect(text, `${lang} ${key}`).not.toMatch(/"/);
@@ -107,7 +121,7 @@ describe("app templates", () => {
   it("write programs the checker accepts, in both languages", () => {
     for (const lang of languages) {
       for (const template of CELL_TEMPLATES) {
-        const plan = buildPlan(template, translator(lang), deltaX3, DEFAULT_ANSWERS, visionFor(template));
+        const plan = buildPlan(template, translator(lang), robotFor(template), DEFAULT_ANSWERS, visionFor(template));
         for (const program of [plan.program, ...plan.more]) {
           // The browser preview has no tracking (claimObject, waitSensor…): it warns that
           // those lines run in the desktop app, where the core's tests run them.
@@ -121,8 +135,16 @@ describe("app templates", () => {
 
   it("stop a real robot at the first line and let a simulated one run", () => {
     for (const template of CELL_TEMPLATES) {
-      const plan = buildPlan(template, translator("en"), deltaX3, DEFAULT_ANSWERS, visionFor(template));
+      const plan = buildPlan(template, translator("en"), robotFor(template), DEFAULT_ANSWERS, visionFor(template));
       const code = plan.program.source.split("\n").filter((text) => text.trim() && !text.trim().startsWith(";"));
+      if (template === "feeder") {
+        expect(code[0]).toContain("assert(#robot0.Simulated == 1,");
+        expect(code[1]).toBe("practiceFeed()");
+        expect(plan.program.source).not.toMatch(/#Checked|M6[012]|G28/);
+        expect(plan.program.source).toContain("M03 D0 W1");
+        expect(plan.program.source).toContain("M05 D0");
+        continue;
+      }
       expect(code[0]).toMatch(/^assert\(#Checked == 1 OR #robot0\.Simulated == 1, "/);
       // A project variable the Control panel ticks, not a line the program would reset.
       expect(plan.vars.find((v) => v.name === "Checked")).toEqual({ name: "Checked", value: { type: "number", value: 0 }, persistent: true });
@@ -133,6 +155,7 @@ describe("app templates", () => {
     for (const profile of mockProfiles.filter((p) => p.kind === "robot" && p.workspace)) {
       const robot: PlanRobot = { id: "robot0", workspace: profile.workspace, tools: profile.tools };
       for (const template of CELL_TEMPLATES) {
+        if (template === "feeder" && profile.id !== FEEDER_PROFILE) continue;
         const vision = template === "sort" ? { ...PRACTICE.table, kinds: unnamedKinds(translator("en"), MAX_KINDS) } : visionFor(template);
         expect(answersProblem(template, DEFAULT_ANSWERS, profile.workspace), `${profile.id} ${template}`).toBeNull();
         const plan = buildPlan(template, translator("en"), robot, DEFAULT_ANSWERS, vision);
@@ -167,7 +190,7 @@ describe("app templates", () => {
 
   it("make the operator screen: one product, the count, the speed", () => {
     for (const template of CELL_TEMPLATES) {
-      const plan = buildPlan(template, translator("en"), deltaX3, DEFAULT_ANSWERS, visionFor(template));
+      const plan = buildPlan(template, translator("en"), robotFor(template), DEFAULT_ANSWERS, visionFor(template));
       expect(plan.countVar).toBe("Made");
       expect(plan.operator.values[0].var).toBe("Made");
       expect(plan.operator.inputs.map((i) => i.var)).toEqual(["Speed"]);

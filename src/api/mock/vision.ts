@@ -33,7 +33,6 @@ import type {
   VisionJob,
   VisionPart,
   VisionRegion,
-  PracticeWorld,
 } from "../types";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -64,6 +63,8 @@ import {
   toPixel,
   type SceneItem,
 } from "./vision/scene";
+
+import { clearBatch, currentBatch, practiceWorld } from "./vision/feeder";
 
 export const SIM_CAMERA = "sim";
 export const SIM_BELT_CAMERA = "sim:belt";
@@ -448,6 +449,7 @@ const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /** What the job's camera sees at `at` (mock clock, ms). */
 function itemsOf(job: VisionJob, at: number): readonly SceneItem[] {
+  if (job.camera === SIM_CAMERA) return currentBatch()?.parts ?? SCENE_ITEMS;
   return job.camera === SIM_BELT_CAMERA ? beltItems(beltTime(at)) : job.camera === SIM_CODES_CAMERA || job.camera === SIM_TEXT_CAMERA ? [] : SCENE_ITEMS;
 }
 
@@ -856,8 +858,11 @@ function codesFound(
   return found;
 }
 
-function emptyPracticeWorld(): PracticeWorld {
-  return { taken: 0, missed: 0, putDown: 0, events: [], holding: [], robots: [] };
+export function checkFeederCamera(redirect: string | null) {
+  const job = jobOf("Practice");
+  if ((redirect && jobOf(redirect) !== job) || job.camera !== SIM_CAMERA || job.belt || job.detector || job.moreCameras?.length || practiceBoard) {
+    fail("invalidArgument", "Use the built-in Practice table without a board or external detector.");
+  }
 }
 
 /** Where the tool of a connected (simulated) robot is: the practice camera shows it. */
@@ -1756,6 +1761,8 @@ export const visionMock: VisionApi = {
           ? renderTexts(tool(), options?.maxWidth)
           : camera === SIM_BIN_CAMERA
           ? renderItems(binPicture(), null, options?.maxWidth)
+          : camera === SIM_CAMERA && currentBatch()
+          ? renderItems(itemsOf(job, at), tool(), options?.maxWidth)
           : renderScene(tool(), options?.maxWidth);
     const looking = options?.detect !== false && !board;
     // The panel still shows the picture when the detector cannot answer.
@@ -1793,15 +1800,10 @@ export const visionMock: VisionApi = {
     await delay(5);
     return cellLayout(robot ?? null);
   },
-  // The mock does not play the robots' tools on the practice parts: nothing is taken or
-  // missed here (the core's practice world does it, read from its simulators).
-  practiceWorld: async () => {
-    await delay(5);
-    return emptyPracticeWorld();
-  },
+  practiceWorld: async () => practiceWorld(),
   practiceWorldReset: async () => {
-    await delay(5);
-    return emptyPracticeWorld();
+    clearBatch();
+    return practiceWorld();
   },
   visionTeach: async (name, sample) => {
     await delay(30);

@@ -1946,7 +1946,7 @@ that circuit first, and give the app a spare contact of it so that the app knows
 ### Starting from a template
 
 **New project** asks for a name and what the cell will do. *Empty project* starts with
-nothing. The four templates set up a whole cell:
+nothing. These templates set up a whole cell.
 
 | Template | What the cell does | It asks |
 |---|---|---|
@@ -1954,8 +1954,15 @@ nothing. The four templates set up a whole cell:
 | **Sort with a camera** | A camera sees the parts on a table. Each kind of part goes to its own bin (`Bin1`, `Bin2`…). When the table is empty it looks again. | The robot model; without the simulator, how many kinds of parts (2 to 6). |
 | **Pick from a belt** | A camera sees parts on a running conveyor. The robot follows each one, takes it off and puts it at `Place`. | The robot model. |
 | **Fill a tray** | Takes parts at `Pick` and puts one into every place of a tray, then stops and says that the tray is full. | The robot model, the rows, the columns and the distance between places. |
+| **Pack into cartons** | Picks parts from one conveyor and fills cartons on a second conveyor. | The robot model. |
+| **[Vibratory feeder · D600](d600-feeder/README.md)** | A camera finds three scattered bars. Axis W aligns them in a tray. The program ends after three releases. | Always a simulated four-axis Delta X S D600. |
 
-Every template then asks **Try it on the simulator first** (on by default):
+For the feeder, choose **Create the cell → Open the operator screen → Home → Run**.
+Check the previous run for three pickups, zero misses and three releases. See the
+[illustrated feeder exercise](d600-feeder/README.md) for wrist angles, tray positions and
+a second batch. This template has no hardware mode.
+
+The other templates ask **Try it on the simulator first** (on by default).
 
 - **On**: a simulated robot of that model is added and connected. The camera templates use
   the practice camera with its ready-made Vision job (*Practice* or *Belt practice*), already
@@ -1970,7 +1977,7 @@ What a template makes is what you could have made by hand, and you can change al
   inside the reach of the model you chose, plus the variable `Speed`. In the camera
   templates the camera says where a part is and the point `Part` says how low the tool goes
   to take it: teach it with the tool touching the top of a part (only its Z is used).
-- **One program** that reads those points. It is ordinary GScript: open it to see every
+- **A program** that reads those points (plus a line program for packing). Open it to see every
   move. A tray is the list `Tray`, made from the three corner points `TrayFirst`,
   `TrayRowEnd` and `TrayLastRow`.
 - **The operator screen**: one product that starts the program, the number of parts made,
@@ -1982,16 +1989,10 @@ What a template makes is what you could have made by hand, and you can change al
 ride past. A part that is already past the pick window when the robot is ready (the first
 one after Home, usually) is counted as missed, not picked.
 
-**On a real robot.** The points of a template were never checked on your machine, so its
-program refuses to move a real robot: its first lines are
-
-```gcode
-#Checked = 0
-assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the positions on your robot first, then set #Checked = 1")
-```
-
-`#robot0.Simulated` is 1 for a simulated device and 0 for a real one, so the program runs as
-it is on the simulator and stops at this line on a real robot. Before you change it:
+**Checking positions on a physical cell.** This applies only to templates that offer
+hardware mode. They create a persistent variable `Checked` set to zero and guard their
+motion program with `#Checked == 1 OR #robot0.Simulated == 1`. The feeder instead
+requires simulation regardless of `Checked`.
 
 1. Teach every point again on your machine (Taught points, the ↻ button of each). For a
    tray, teach the three corners, then make the list again with **Tray / pallet…** under
@@ -1999,8 +2000,9 @@ it is on the simulator and stops at this line on a real robot. Before you change
 2. For a camera template, set up the Vision job: camera, calibration, parts (see
    [Vision](#9-vision-picking-what-a-camera-sees)). In *Sort with a camera*, the kinds are
    told apart by `#VisionItems.P.Type`: the number of each taught part.
-3. Set `#Checked = 1` in the program and run it at a low speed, with nothing under the tool
-   that can break.
+3. Only after checking the positions on the machine, confirm **These positions were
+   checked on the real robot** under **Control → Taught points**. This updates the
+   project variable. Leave the program guard intact.
 
 ---
 

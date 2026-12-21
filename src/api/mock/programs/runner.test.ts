@@ -88,6 +88,17 @@ describe("expressions", () => {
 });
 
 describe("toy runner", () => {
+  it("loads a virtual batch only through the practice host, without a device command", async () => {
+    const h = harness();
+    let batches = 0;
+    h.host.practiceFeed = () => { batches++; };
+    expect((await run("practiceFeed()", h)).result.outcome).toBe("completed");
+    expect((await run("practiceFeed(1)", h)).result.outcome).toBe("failed");
+    expect((await run("practiceFeed()")).result.outcome).toBe("failed");
+    expect(batches).toBe(1);
+    expect(h.sent).toEqual([]);
+  });
+
   it("gathers a path's moves and sends them at PATH END", async () => {
     const source = [
       "G01 X0 Y600 Z400 F100",

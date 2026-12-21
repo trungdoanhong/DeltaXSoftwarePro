@@ -1080,6 +1080,18 @@ Kept so that programs of Delta X Software 2 run: it does nothing. Here the camer
 pauseCamera
 ```
 
+### practiceFeed
+
+`practiceFeed()`
+
+Refill the virtual feeder with three scattered bars and clear the output tray. Requires the simulated four-axis D600 and the Practice table. No hardware output.
+
+```gscript
+practiceFeed()
+delay(500)
+detect("Practice", "Parts")
+```
+
 ### readDetection
 
 `readDetection("list", index, "item")`

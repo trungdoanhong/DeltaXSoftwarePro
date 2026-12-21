@@ -5,6 +5,19 @@ for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
 Check the exact revision. The local main branch includes work after 1.0.0-beta.7
 without a version bump.
 
+## D600 feeder exercise
+
+- [Tutorial](d600-feeder/README.md) and New project → Vibratory feeder · D600.
+  The simulated link uses `delta-x-s-d600?axes=4`, one extra axis and table Z −705 mm.
+  `practiceFeed()` only refills the built-in Practice table in this isolated cell.
+  It alternates two settled layouts. The browser uses known geometry and the
+  core detects bars in synthetic images. Neither models the vibration motor.
+- The generated plan in `fixtures/templates/feeder.json` runs in the core template
+  tests. Two batches put down six bars with no misses. Dry run leaves the table
+  alone. A loopback TCP link fails the guard even with `Checked` set.
+  Browser checks used the operator screen and workbench. No physical hardware,
+  desktop webview, deployment or real camera calibration was tested.
+
 ## Architecture verification
 
 - Reproduced two incorrect operator states before the fix. A latched STOP still

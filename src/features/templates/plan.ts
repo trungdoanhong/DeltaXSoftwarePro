@@ -9,16 +9,20 @@ import { outOfReach, trayPoints, trayValue, type TraySpec } from "../paths/tray"
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-export type TemplateId = "empty" | "pickPlace" | "sort" | "belt" | "tray" | "pack";
+export type TemplateId = "empty" | "pickPlace" | "sort" | "belt" | "tray" | "pack" | "feeder";
 
 /** The templates that make a cell, in the order they are offered. */
-export const CELL_TEMPLATES = ["pickPlace", "sort", "belt", "tray", "pack"] as const;
+export const CELL_TEMPLATES = ["pickPlace", "sort", "belt", "tray", "pack", "feeder"] as const;
 export type CellTemplateId = (typeof CELL_TEMPLATES)[number];
 
 /** Which practice job of Vision a template uses on the simulator. */
 export function practiceOf(template: TemplateId): "table" | "belt" | null {
-  return template === "sort" ? "table" : template === "belt" || template === "pack" ? "belt" : null;
+  return template === "sort" || template === "feeder" ? "table" : template === "belt" || template === "pack" ? "belt" : null;
 }
+
+export const FEEDER_PROFILE = "delta-x-s-d600";
+export const FEEDER_MODEL = `${FEEDER_PROFILE}?axes=4`;
+export const FEEDER_TABLE_Z = -705;
 
 /** The answers to the few questions a template asks. */
 export interface TemplateAnswers {
@@ -280,6 +284,69 @@ function sortPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Cell
   };
 }
 
+/** One settled batch. Every new pick needs a fresh image and a confirmed release.
+ * The simulator measures W and the camera angle in the same positive direction. */
+function feederPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<CellPlan, "vars" | "program"> {
+  const vacuum = vacuumLines(robot.tools);
+  const kind = vision.kinds.find((part) => part.name === "Blue bar");
+  if (!kind) throw new Error(t("templates.feeder.missing"));
+  const source = [
+    `; ${t("templates.feeder.c1")}`,
+    `assert(#${robot.id}.Simulated == 1, "${t("templates.feeder.only")}")`,
+    "practiceFeed()",
+    "#Made = 0",
+    "#Lift = 30",
+    "#Pitch = 48",
+    "G90",
+    `delay(500)          ; ${t("templates.feeder.settle")}`,
+    "#StartTaken = #Practice.Taken",
+    "#StartPlaced = #Practice.PutDown",
+    "WHILE #Made < 3",
+    "    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0 F[#Speed]",
+    `    detect("${vision.job}", "${vision.list}")`,
+    "    #Found = 0",
+    `    FOR #I = 0 TO (#VisionLists.${vision.list}.Count - 1)`,
+    `        readDetection("${vision.list}", #I, "P")`,
+    `        IF #Found == 0 AND #VisionItems.P.Type == ${kind.type} AND #VisionItems.P.AngleKnown == 1`,
+    "            #PickX = #VisionItems.P.X",
+    "            #PickY = #VisionItems.P.Y",
+    "            #PickA = #VisionItems.P.A",
+    "            #Found = 1",
+    "        ENDIF",
+    "    ENDFOR",
+    `    assert(#Found == 1, "${t("templates.feeder.none")}")`,
+    `    assert(#abs(#PickX) <= 85 AND #abs(#PickY) <= 50, "${t("templates.feeder.outside")}")`,
+    `    ; ${t("templates.feeder.pick")}`,
+    "    G01 X[#PickX] Y[#PickY] Z[#Part.Z + #Lift] W[#PickA]",
+    "    G01 Z[#Part.Z]",
+    `    ${vacuum.on}`,
+    "    delay(300)",
+    `    assert(#Practice.Taken == #StartTaken + #Made + 1, "${t("templates.feeder.miss")}")`,
+    "    G01 Z[#Part.Z + #Lift]",
+    `    ; ${t("templates.feeder.align")}`,
+    "    G01 X[#Slot.X + #Made * #Pitch] Y[#Slot.Y] Z[#Slot.Z + #Lift] W0",
+    "    G01 Z[#Slot.Z]",
+    `    ${vacuum.off}`,
+    "    delay(300)",
+    `    assert(#Practice.PutDown == #StartPlaced + #Made + 1, "${t("templates.feeder.release")}")`,
+    "    G01 Z[#Slot.Z + #Lift]",
+    "    #Made = #Made + 1",
+    "ENDWHILE",
+    "G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0",
+    `logMessage("${t("templates.feeder.full")}")`,
+    "",
+  ].join("\n");
+  const top = FEEDER_TABLE_Z + 3;
+  return {
+    vars: [
+      { name: "Wait", value: point(0, -160, top + 30), persistent: true },
+      { name: "Part", value: point(0, 0, top), persistent: true },
+      { name: "Slot", value: point(-48, -116, top), persistent: true },
+    ],
+    program: { name: t("templates.feeder.program"), source },
+  };
+}
+
 /** The pick window used until a belt job says where its parts are picked. */
 const DEFAULT_WINDOW: BeltWindow = { axis: "X", from: -60, to: 40 };
 
@@ -513,6 +580,7 @@ export function buildPlan(
     return vision;
   };
   const made: Pick<CellPlan, "vars" | "program"> & Partial<Pick<CellPlan, "more">> =
+    template === "feeder" ? feederPlan(t, robot, needVision()) :
     template === "pickPlace"
       ? pickPlacePlan(t, robot)
       : template === "sort"
@@ -523,6 +591,11 @@ export function buildPlan(
             ? packPlan(t, robot, needVision())
             : trayPlan(t, robot, answers);
   const values: OperatorValue[] = [{ var: "Made", label: t("templates.operator.made"), unit: t("templates.operator.pieces") }];
+  if (template === "feeder") values.push(
+    { var: "PickX", label: "X", unit: "mm" },
+    { var: "PickY", label: "Y", unit: "mm" },
+    { var: "PickA", label: t("templates.feeder.angle"), unit: "°" },
+  );
   if (template === "belt") values.push({ var: "Missed", label: t("templates.operator.missed"), unit: t("templates.operator.pieces") });
   if (template === "pack") {
     values.push({ var: "Full", label: t("templates.operator.full"), unit: t("templates.operator.cartons") });
@@ -533,7 +606,11 @@ export function buildPlan(
     template,
     // `#Checked` is a project variable, not a line of the program: the Control panel ticks it
     // (Taught points) once the positions were checked on the real robot.
-    vars: [{ name: "Speed", value: number(speed.start), persistent: true }, { name: "Checked", value: number(0), persistent: true }, ...made.vars],
+    vars: [
+      { name: "Speed", value: number(speed.start), persistent: true },
+      ...(template === "feeder" ? [] : [{ name: "Checked", value: number(0), persistent: true }]),
+      ...made.vars,
+    ],
     program: made.program,
     more: made.more ?? [],
     cartons: template === "pack" ? CARTONS : null,

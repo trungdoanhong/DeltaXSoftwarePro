@@ -244,6 +244,28 @@ impl VisionService {
         self.practice_grounds(tokio::time::Instant::now()) != crate::world::Grounds::default()
     }
 
+    /// Feed only the built-in practice table. Never replace a custom scene.
+    pub fn practice_feed(&self) -> Result<()> {
+        let job = self.job(PRACTICE_JOB)?;
+        if job.camera.as_deref() != Some(SIM_CAMERA)
+            || job.belt.is_some()
+            || !job.more_cameras.is_empty()
+            || job.detector.is_some()
+            || self.table_parts.lock().is_some()
+            || self.practice_board_shown()
+        {
+            return Err(Error::invalid(
+                "Use the built-in Practice table without a board or external detector.",
+            ));
+        }
+        if !self.world.lock().feed(&self.scene.items) {
+            return Err(Error::invalid(
+                "Release the simulated part before refilling the table.",
+            ));
+        }
+        Ok(())
+    }
+
     /// Lay the practice parts out again and count from zero.
     pub fn reset_practice_world(&self) {
         self.world.lock().reset();

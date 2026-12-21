@@ -3,7 +3,7 @@
 // screen — so a newcomer runs something before writing a line.
 // OWNER: ui-templates.
 import "./templates.css";
-import { IconAlertTriangle, IconArrowAutofitWidth, IconArrowsRightLeft, IconCamera, IconCheck, IconFile, IconGridDots, IconPackage } from "@tabler/icons-react";
+import { IconAlertTriangle, IconArrowAutofitWidth, IconArrowsRightLeft, IconCamera, IconCheck, IconFile, IconGridDots, IconPackage, IconRotateClockwise } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../api";
 import { isApiError } from "../../api/errors";
@@ -18,12 +18,13 @@ import { projectNameProblem } from "../project/names";
 import { Dialog } from "../ui/Dialog";
 import { Switch } from "../ui/controls";
 import { fillProject, type CellMade } from "./apply";
-import { answersProblem, CARTONS, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
+import { FEEDER_PROFILE, answersProblem, CARTONS, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
 import { ModelSelect } from "../ui/ModelSelect";
 
 type Step = "what" | "ask" | "working" | "done";
 
 const ICONS: Record<TemplateId, ReactNode> = {
+  feeder: <IconRotateClockwise size={20} aria-hidden />,
   empty: <IconFile size={20} aria-hidden />,
   pickPlace: <IconArrowsRightLeft size={20} aria-hidden />,
   sort: <IconCamera size={20} aria-hidden />,
@@ -50,8 +51,9 @@ export function NewProjectWizard({ onClose }: { onClose(): void }) {
   const [made, setMade] = useState<CellMade | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  const profile = robots.find((p) => p.id === model) ?? null;
-  const simulate = wantSim && profile?.simulated === true;
+  const feeder = template === "feeder";
+  const profile = robots.find((p) => p.id === (feeder ? FEEDER_PROFILE : model)) ?? null;
+  const simulate = (feeder || wantSim) && profile?.simulated === true;
   const nameProblem = projectNameProblem(name);
   const problem = answersProblem(template, answers, profile?.workspace ?? null);
   const practice = practiceOf(template);
@@ -224,21 +226,29 @@ export function NewProjectWizard({ onClose }: { onClose(): void }) {
             </span>
           </div>
 
-          <div className="field">
-            <label htmlFor="tp-robot">{t("templates.robot")}</label>
-            <ModelSelect id="tp-robot" profiles={robots} value={model} onChange={setModel} />
-            <div className="tp-note">{t("templates.robot.hint")}</div>
-          </div>
-
-          <div className="tp-switch">
-            <Switch label={t("templates.sim")} checked={simulate} disabled={!profile?.simulated} onChange={setWantSim} />
-            <div>
-              <div className="tp-switch-label">{t("templates.sim")}</div>
-              <div className="tp-note">{t(!profile?.simulated ? "templates.sim.none" : simulate ? "templates.sim.on" : "templates.sim.off")}</div>
+          {feeder ? (
+            <div className="field">
+              <strong>{t("templates.feeder.only")}</strong>
+              <div className="tp-note">{t("templates.feeder.explain")}</div>
             </div>
-          </div>
+          ) : (
+            <>
+              <div className="field">
+                <label htmlFor="tp-robot">{t("templates.robot")}</label>
+                <ModelSelect id="tp-robot" profiles={robots} value={model} onChange={setModel} />
+                <div className="tp-note">{t("templates.robot.hint")}</div>
+              </div>
 
-          {practice && (
+              <div className="tp-switch">
+                <Switch label={t("templates.sim")} checked={simulate} disabled={!profile?.simulated} onChange={setWantSim} />
+                <div>
+                  <div className="tp-switch-label">{t("templates.sim")}</div>
+                  <div className="tp-note">{t(!profile?.simulated ? "templates.sim.none" : simulate ? "templates.sim.on" : "templates.sim.off")}</div>
+                </div>
+              </div>
+            </>
+          )}
+          {practice && !feeder && (
             <div className="field">
               <span className="label">{t("templates.camera")}</span>
               <div className="tp-note">
@@ -332,7 +342,7 @@ function Summary({ made, model, template }: { made: CellMade; model: string; tem
     t("templates.done.operator", { product: `“${made.plan.operator.product}”` }),
   ].filter((item): item is string => Boolean(item));
   const nextItems = sim
-    ? [t("templates.done.sim.1"), t("templates.done.sim.2"), t("templates.done.sim.3")]
+    ? [t("templates.done.sim.1"), t("templates.done.sim.2"), t(template === "feeder" ? "templates.feeder.run" : "templates.done.sim.3")]
     : [
         t("templates.done.real.connect"),
         t("templates.done.real.teach"),

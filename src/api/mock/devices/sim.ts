@@ -523,6 +523,7 @@ export class RobotSim implements Sim {
       if (d === this.digitalOut.length) this.setTool(true, this.tool.value);
       else if (d >= 0 && d < this.digitalOut.length) this.digitalOut[d] = 1;
       else return reject("Error:No such output");
+      if (this.profile.family === "delta-xs" && d === 0) this.setTool(true, null);
       this.outputsKnown = true;
       return ok();
     }
@@ -545,6 +546,7 @@ export class RobotSim implements Sim {
     if (d !== undefined && d < this.digitalOut.length) {
       if (d < 0) return reject("Error:No such output");
       this.digitalOut[d] = 0;
+      if (this.profile.family === "delta-xs" && d === 0) this.setTool(false, null);
       this.outputsKnown = true;
     } else if (p !== undefined) {
       if (p < 0 || p >= this.pwmOut.length) return reject("Error:Bad PWM output");

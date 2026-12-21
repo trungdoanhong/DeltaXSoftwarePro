@@ -154,6 +154,20 @@
   gap: var(--gap-md);
   min-width: 0;
 }
+/* Keep a complete camera frame visible beside the run counters on a desktop. */
+.op-preview {
+  grid-column: -2 / -1;
+}
+@media (min-width: 1160px) {
+  .op-body.op-with-camera {
+    grid-template-columns: minmax(260px, 0.8fr) minmax(390px, 1fr) minmax(0, 1.25fr);
+  }
+}
+@media (min-width: 820px) and (max-width: 1159px) {
+  .op-with-camera .op-controls {
+    grid-row: span 2;
+  }
+}
 @media (max-width: 819px) {
   .op-body {
     grid-template-columns: minmax(0, 1fr);

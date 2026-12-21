@@ -7,6 +7,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Practise camera-guided picking from a vibratory feeder with a simulated
+  four-axis Delta X S D600. Each batch ends after three aligned placements.
+  Dry runs keep the fitted axes of the simulated robot.
+- The 3D view now reads alpha from short and full CSS hex colours in packaged builds.
+
 - The operator screen waits for Home to finish and requires a fresh Home
   after a latched STOP even when initial homing is optional.
 - Plugins can declare bilingual search terms in `plugin.json`. Exact STOP

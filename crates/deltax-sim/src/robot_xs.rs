@@ -128,6 +128,8 @@ impl Volume {
 pub(crate) struct Quirks {
     /// `Position` as `X.. Y.. Z..` (true) or `x,y,z` like `G93` (false).
     pub position_lettered: bool,
+    /// Fitted axes at power-on, without issuing persistent configuration commands.
+    axes: usize,
 }
 
 impl Quirks {
@@ -136,11 +138,14 @@ impl Quirks {
         // Termite screenshot suggests; the useful-commands page shows the lettered form.
         Quirks {
             position_lettered: false,
+            axes: 3,
         }
     }
 
     pub fn set(&mut self, key: &str, value: &str) -> Result<()> {
         match (key, value) {
+            ("axes", "3" | "4" | "5" | "6") => self.axes = usize::from(value.as_bytes()[0] - b'0'),
+            ("axes", _) => return Err(Error::invalid("simulator axes must be 3 to 6")),
             ("position", "lettered") => self.position_lettered = true,
             ("position", "comma") => self.position_lettered = false,
             ("position", _) => {
@@ -419,7 +424,10 @@ pub(crate) struct RobotXs {
 impl RobotXs {
     pub fn new(size: Size, quirks: Quirks, start_homed: bool) -> RobotXs {
         let volume = size.volume();
-        let s = Settings::factory();
+        let mut s = Settings::factory();
+        for axis in s.axes.iter_mut().take(quirks.axes - 3) {
+            axis.enabled = true;
+        }
         let mut robot = RobotXs {
             size,
             volume,

@@ -345,7 +345,8 @@ impl VisionExtension {
 }
 
 /// Names programs call, lower-case.
-const VISION_NAMES: [&str; 5] = [
+const VISION_NAMES: [&str; 6] = [
+    "practicefeed",
     "detect",
     "readdetection",
     "waitforpart",
@@ -369,6 +370,15 @@ pub(crate) fn names() -> Vec<String> {
 
 pub(crate) fn reference() -> Vec<ReferenceItem> {
     vec![
+        ReferenceItem {
+            summary_vi: None,
+            name: "practiceFeed".into(),
+            category: ReferenceCategory::Primitive,
+            signature: "practiceFeed()".into(),
+            summary: "Refill the virtual feeder with three scattered bars and clear the output tray. Requires the simulated four-axis D600 and the Practice table. No hardware output.".into(),
+            example: Some("practiceFeed()\ndelay(500)\ndetect(\"Practice\", \"Parts\")".into()),
+            profile: None,
+        },
         ReferenceItem {
             summary_vi: None,
             name: "detect".into(),
@@ -1183,6 +1193,22 @@ impl VisionExtension {
         args: &[VarValue],
     ) -> Result<VarValue> {
         match name.to_ascii_lowercase().as_str() {
+            "practicefeed" => {
+                let devices = self.devices.devices();
+                let supported = matches!(devices.as_slice(), [d] if Some(d.config.id.as_str()) == robot
+                    && d.config.profile == "delta-x-s-d600"
+                    && matches!(&d.config.link, LinkConfig::Simulated {model} if model == "delta-x-s-d600?axes=4")
+                    && d.connection == ConnectionState::Connected
+                    && d.config.options.extra_axes == Some(1)
+                    && d.config.options.table_z.is_some()
+                    && self.devices.simulated_snapshot(&d.config.id)
+                        .is_some_and(|s| s["outputs"]["digital"][0].as_bool() == Some(false)));
+                if !args.is_empty() || !supported || self.job_named("Practice")? != "Practice" {
+                    return Err(Error::invalid("practiceFeed() requires the four-axis D600 simulator and its Practice job."));
+                }
+                self.vision.practice_feed()?;
+                Ok(VarValue::Number(3.0))
+            }
             "detect" => self.detect(program, args).await,
             "readdetection" => self.read_detection(args),
             "waitforpart" => self.wait_for_part(args).await,

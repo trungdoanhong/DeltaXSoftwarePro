@@ -5,7 +5,7 @@
 import { api } from "../../api";
 import type { BeltSensor, DeviceInfo, ProfileInfo, VisionJob } from "../../api/types";
 import { beltMoves, beltWindow, emptyJob } from "../../panels/vision/model";
-import { buildPlan, practiceOf, unnamedKinds, type CartonsPlan, type CellPlan, type CellTemplateId, type PlanVision, type TemplateAnswers } from "./plan";
+import { FEEDER_MODEL, FEEDER_PROFILE, FEEDER_TABLE_Z, buildPlan, practiceOf, unnamedKinds, type CartonsPlan, type CellPlan, type CellTemplateId, type PlanVision, type TemplateAnswers } from "./plan";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -77,7 +77,16 @@ async function makeCartons(cartons: CartonsPlan, simulate: boolean): Promise<voi
 /** Fill the open (new, empty) project from a template. Rejects with the API's error. */
 export async function fillProject(choice: CellChoice, t: Translate): Promise<CellMade> {
   const { template, profile, simulate, answers } = choice;
-  const robot = simulate ? await api.startDemo(profile.id) : null;
+  let robot: DeviceInfo | null = null;
+  if (template === "feeder") {
+    if (!simulate || profile.id !== FEEDER_PROFILE) throw new Error(t("templates.feeder.only"));
+    const sim = await api.quickConnect({ type: "simulated", model: FEEDER_MODEL }, FEEDER_PROFILE);
+    robot = await api.updateDevice({
+      ...sim.config, options: { ...sim.config.options, extraAxes: 1, tableZ: FEEDER_TABLE_Z },
+    });
+  } else if (simulate) {
+    robot = await api.startDemo(profile.id);
+  }
 
   let vision: PlanVision | null = null;
   const practice = practiceOf(template);

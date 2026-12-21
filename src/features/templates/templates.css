@@ -11,7 +11,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--gap-sm);
 }
-/* The empty project spans the row: the four cells stand two by two under it. */
+/* The empty project spans the row: the cells stand two by two under it. */
 .tp-cards .tp-card:first-child {
   grid-column: 1 / -1;
 }

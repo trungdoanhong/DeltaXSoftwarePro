@@ -130,6 +130,9 @@ struct Placed {
 #[derive(Default)]
 pub struct World {
     table_taken: HashSet<usize>,
+    /// Settled pose of each component in a virtual feeder batch.
+    feeder: Option<Vec<SceneItem>>,
+    mirrored: bool,
     belt_taken: HashSet<u64>,
     /// What each robot holds, its turn in the hall.
     held: HashMap<String, SceneItem>,
@@ -153,6 +156,36 @@ impl World {
             recipe,
             ..Self::default()
         };
+    }
+
+    /// Replace the practice table and empty the output tray. Alternate two
+    /// settled layouts so a stale picture cannot work on the next batch.
+    /// Keep cumulative pick counts for the production journal.
+    pub fn feed(&mut self, parts: &[SceneItem]) -> bool {
+        if !self.held.is_empty() {
+            return false;
+        }
+        let sign = if self.mirrored { -1.0 } else { 1.0 };
+        let poses = [(-56.0, 20.0, 25.0), (0.0, -10.0, -40.0), (54.0, 14.0, 80.0)];
+        let batch: Vec<_> = parts
+            .iter()
+            .filter(|p| p.kind == "Blue bar")
+            .zip(poses)
+            .map(|(item, (x, y, angle))| SceneItem {
+                x: sign * x,
+                y,
+                angle: sign * angle,
+                ..*item
+            })
+            .collect();
+        if batch.len() != poses.len() {
+            return false;
+        }
+        self.mirrored = !self.mirrored;
+        self.feeder = Some(batch);
+        self.table_taken.clear();
+        self.placed.clear();
+        true
     }
 
     /// The belt carries other parts from now on: laid out anew.
@@ -344,7 +377,9 @@ impl World {
                 .map(|p| p.item)
                 .collect()
         } else {
-            table
+            self.feeder
+                .as_deref()
+                .unwrap_or(table)
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| !self.table_taken.contains(i))
@@ -377,7 +412,7 @@ impl World {
         };
         let mut parts = Vec::new();
         if let Some(place) = grounds.table {
-            for (i, item) in table.iter().enumerate() {
+            for (i, item) in self.feeder.as_deref().unwrap_or(table).iter().enumerate() {
                 if !self.table_taken.contains(&i) {
                     parts.push((Source::Table(i), to_hall(&place, item)));
                 }

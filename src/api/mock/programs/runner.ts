@@ -45,7 +45,8 @@ export interface RunnerHost {
   send(device: string | null, text: string, timeoutMs?: number): Promise<string>;
   /** True when something outside ended the run (the cell faulted). */
   aborted?(): boolean;
-  /** Take a picture with a vision job; reject with `{ code, message }` like the API does. */
+  /** Refill the virtual D600 table. */
+  practiceFeed?(): void;
   /** A picture of a vision job; on a belt also when it was taken (s) and the belt velocity. */
   detect?(job: string, list?: string | null): Promise<Detection & { time?: number; belt?: [number, number] | null }>;
   /** Choose the product by its name, code or number; reject like the API does. */
@@ -786,6 +787,10 @@ export class ToyRunner {
         if (target) this.setVar(target, replyToValue(reply), frame);
         return;
       }
+      case "practicefeed":
+        if (!this.host.practiceFeed || args.length) throw new ScriptError("GSR1402", "practiceFeed() is unavailable here.");
+        this.host.practiceFeed();
+        return;
       case "detect": {
         const job = formatValue(await this.eval(args[0] ?? "", frame));
         const asked = args[1] ? formatValue(await this.eval(args[1], frame)) : null;

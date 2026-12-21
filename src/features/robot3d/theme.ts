@@ -10,6 +10,12 @@ export function themeColour(el: Element, name: string, fallback: string): { colo
     const [r, g, b] = [rgba[1], rgba[2], rgba[3]].map((v) => Number(v) / 255);
     return { colour: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace), alpha: rgba[4] != null ? Number(rgba[4]) : 1 };
   }
+  // CSS minification can turn rgba(0,0,0,.2) into #0003.
+  // Three accepts RGB hex strings only, so split off the alpha channel.
+  if (/^#(?:[a-f\d]{4}|[a-f\d]{8})$/i.test(text)) {
+    const hex = text.length === 5 ? text.slice(1).replace(/./g, "$&$&") : text.slice(1);
+    return { colour: new THREE.Color("#" + hex.slice(0, 6)), alpha: parseInt(hex.slice(6), 16) / 255 };
+  }
   try {
     return { colour: new THREE.Color(text), alpha: 1 };
   } catch {
