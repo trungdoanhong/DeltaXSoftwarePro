@@ -28,6 +28,7 @@ import { mockDryRun } from "./programs/dryRun";
 import { ScriptError } from "./programs/expr";
 import { referenceItems } from "./programs/reference";
 import { ToyRunner, type RunOutcome } from "./programs/runner";
+import { patchWorker, publishWorker, runs, stop, stopAllPrograms, type Run } from "./programs/workers";
 import { SEED_PROGRAMS, SEED_VARS } from "./programs/seed";
 import { db, delay, emit, fail, now, type DevicesApi, type ProgramsApi } from "./state";
 import { mockDetect } from "./vision";
@@ -126,30 +127,6 @@ function writeVar(name: string, value: VarValue, persistent?: boolean) {
 }
 
 // ───────────────────────────── workers ─────────────────────────────
-
-interface Run {
-  runner: ToyRunner;
-  done: Promise<void>;
-  /** Why Stop was asked: the operator, or a cell fault raised elsewhere. */
-  stopReason: "operator" | "fault" | null;
-}
-
-const runs = new Map<ProgramId, Run>();
-
-function publishWorker(worker: WorkerInfo): WorkerInfo {
-  db.workers.set(worker.program, worker);
-  emit({ kind: "worker", worker });
-  return worker;
-}
-
-function patchWorker(id: ProgramId, patch: Partial<WorkerInfo>): WorkerInfo {
-  const current = db.workers.get(id) ?? idleWorker(id);
-  return publishWorker({ ...current, ...patch });
-}
-
-function idleWorker(id: ProgramId): WorkerInfo {
-  return { program: id, state: "idle", line: null, revision: null, startedAt: null, finishedAt: null, error: null };
-}
 
 function output(program: ProgramId, level: OutputLevel, line: number | null, text: string) {
   emit({ kind: "workerOutput", output: { program, ts: now(), level, line, text } });
@@ -321,16 +298,6 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
   output(id, "info", null, fromLine ? `Started at line ${fromLine}` : "Started");
   run.done = runner.run().then((result) => finish(id, run, result, startedAt));
   return worker;
-}
-
-async function stop(id: ProgramId, reason: "operator" | "fault"): Promise<WorkerInfo> {
-  const run = runs.get(id);
-  if (!run) return db.workers.get(id) ?? idleWorker(id);
-  run.stopReason ??= reason;
-  patchWorker(id, { state: "stopping" });
-  run.runner.stop();
-  await run.done;
-  return db.workers.get(id) ?? idleWorker(id);
 }
 
 // ───────────────────────────── the slice ─────────────────────────────
@@ -506,10 +473,7 @@ export const programsMock: ProgramsApi = {
     return started;
   },
 
-  async stopAllPrograms() {
-    const reason = db.cell.mode === "faulted" ? "fault" : "operator";
-    await Promise.all([...runs.keys()].map((id) => stop(id, reason)));
-  },
+  stopAllPrograms,
 
   listVars: async (prefix) =>
     [...db.vars.values()]

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ApiError, CoreEvent, WorkerInfo } from "../types";
+import { devicesMock } from "./devices";
 import { programsMock as api } from "./programs";
 import { db, subscribe } from "./state";
 
@@ -219,4 +220,21 @@ describe("mock programs slice", () => {
     expect(names("deviceCommand")).toEqual(expect.arrayContaining(["G01", "G28", "M03"]));
     expect(items.every((i) => i.signature && i.summary)).toBe(true);
   });
+});
+
+it("keeps an intentional STOP during an Elbot command out of the worker's errors", async () => {
+  const arm = await devicesMock.startDemo("elbot");
+  const id = arm.config.id;
+  try {
+    const program = await api.createProgram("t-stop-elbot", "G28\ndelay(2000)\n");
+    await api.runProgram(program.id);
+    await expect.poll(() => !!db.devices.get(id)?.queue.inFlight).toBe(true);
+    await devicesMock.stopAll();
+    expect(await finished(program.id)).toMatchObject({ state: "idle", error: null });
+    expect(db.cell.mode).toBe("ready");
+    expect(db.devices.get(id)?.state.robot?.stopped).toBe(true);
+  } finally {
+    await devicesMock.disconnectDevice(id);
+    await devicesMock.removeDevice(id);
+  }
 });

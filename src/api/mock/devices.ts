@@ -37,6 +37,7 @@ import type {
   ProfileInfo,
   SignalTable,
 } from "../types";
+import { stopAllPrograms } from "./programs/workers";
 import { toApiError } from "../errors";
 import { flangeAt, robotTurnStep, tipAt, toolStep } from "../armPose";
 import { lineAtFlange, lineOutOfFrame, stateAtTip, toolTip, withToolInUse } from "./devices/armTool";
@@ -435,22 +436,6 @@ export function executeLine(
 
 // ───────────────────────────── cell ─────────────────────────────
 
-let stoppingPrograms = false;
-
-/** Programs live in another slice; reach it lazily to avoid an import cycle. */
-async function stopPrograms() {
-  if (stoppingPrograms) return;
-  stoppingPrograms = true;
-  try {
-    const { mockApi } = await import("./index");
-    await mockApi.stopAllPrograms();
-  } catch {
-    // The programs slice may not be there yet (or in a unit test).
-  } finally {
-    stoppingPrograms = false;
-  }
-}
-
 function quarantine(device: DeviceId, reason: string) {
   const info = db.devices.get(device);
   if (!info) return;
@@ -481,7 +466,7 @@ function raiseFault(fault: CellFault, faulty: DeviceId[]) {
   for (const id of db.devices.keys()) {
     if (!faulty.includes(id)) halt(id, "cancelled by the fault", true, SYSTEM);
   }
-  void stopPrograms();
+  void stopAllPrograms();
 }
 
 // ───────────────────────────── links & sessions ─────────────────────────────
@@ -1138,8 +1123,11 @@ export const devicesMock: DevicesApi = {
 
   async stopAll() {
     noteStop(null, "app", true);
+    // Signal the runners before halt rejects their in-flight commands. Otherwise
+    // an intentional STOP races the rejection and appears as a program failure.
+    const stopping = stopAllPrograms();
     for (const id of db.devices.keys()) halt(id, "cancelled by Stop", true);
-    await stopPrograms();
+    await stopping;
   },
 
   async logQuery(query) {
