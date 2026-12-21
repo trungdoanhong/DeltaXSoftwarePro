@@ -71,7 +71,7 @@
   flex-direction: column;
   gap: var(--gap-md);
 }
-.tp-form .select {
+.tp-form .select:not(.model-select-size) {
   width: 100%;
 }
 .tp-row {
@@ -162,4 +162,12 @@
   grid-template-columns:repeat(2,minmax(0,1fr));
   gap:var(--gap-sm) var(--gap-md);
   margin:var(--gap-md) 0;
+}
+
+.pack-fields { display: grid; gap: var(--gap-sm); grid-template-columns: repeat(4, minmax(0,1fr)); }
+.pack-fields label { display:grid; gap: 3px; font-size: var(--font-size-sm); }
+.pack-fields .input { width:100%; min-width:0; }
+.tp-form .pack-fields { grid-template-columns: repeat(3, minmax(0,1fr)); }
+@media (max-width:720px) {
+  .pack-fields, .tp-form .pack-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }

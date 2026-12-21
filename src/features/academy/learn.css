@@ -65,3 +65,20 @@
 @media (max-width: 640px) {
   .guide .guide-tools { justify-content: space-between; }
 }
+
+.learn-catalog { padding: var(--gap-sm) var(--gap-md); border-bottom: 1px solid var(--border); }
+.learn-catalog + .learn-shell { height: min(705px, 74vh); }
+.pack-course main { padding: var(--gap-lg); }
+.pack-course main > * { margin-bottom: var(--gap-md); }
+.pack-course main > strong { display: block; }
+.pack-course .learn-demo { gap: var(--gap-sm); }
+.pack-screen { position: relative; display: grid; grid-template-columns: 1.9fr 1fr; height: clamp(234px, 32vh, 344px); background: #152531; border-radius: var(--radius); overflow: hidden; }
+.pack-screen > svg { width: 100%; height: 100%; min-height: 0; padding: 6px; }
+.pack-screen .pack-focus { position: absolute; top: 6px; left: 6px; }
+.pack-course .learn-bar label > .input { width:88px; }
+@media (max-width:720px) {
+  .learn-catalog + .learn-shell { height:auto; }
+  .pack-screen { height: 360px; grid-template-columns: 1fr; grid-template-rows: 190px 170px; }
+}
+.pack-sample { cursor: pointer; }
+.pack-sample:is(:hover,:focus) rect:last-of-type { stroke: white; stroke-width: 2; }

@@ -527,6 +527,8 @@ pub enum PartShape {
     Any,
     /// Only round blobs count.
     Circle,
+    /// An elongated colour blob with one white print near its positive end.
+    Marked,
 }
 
 /// One thing to find.

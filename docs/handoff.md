@@ -1,9 +1,30 @@
-# Engineering handoff · 2026-12-21
+# Engineering handoff · 2026-12-22
 
 Start at [Contributing](../CONTRIBUTING.md). Use the [roadmap status](roadmap.md#status)
 for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
 Check the exact revision. The local main branch includes work after 1.0.0-beta.7
 without a version bump.
+
+## Vision Conveyor Packing
+
+- [20 lessons and a practical exam](d600-feeder/academy.md#vision-conveyor-packing)
+  use a local two-carton timeline. Grading is independent of the desktop
+  run. Score and last lesson use a separate course key on this computer.
+- The wizard creates a D600 four-axis simulator with the practice belt,
+  simulated Modbus input, carton job and two readable programs. Use
+  UPDATE_FIXTURES=1 with the template plan test to regenerate pouches.json.
+  The browser mock previews these jobs. GScript tracking runs in the core.
+- Vision accepts one white end patch on an elongated colour blob. Tracked
+  Directed requires a measured angle with period 360°. The wrist turns
+  outside SYNC at clearance. The input belt uses the job speed on the
+  marked preset unless an encoder supplies travel.
+- The core integration test reads the wrist at both vacuum edges and
+  checks placement against moving pocket centres and the original print
+  direction. The practice pieces are rigid. No arbitrary logo recognition,
+  physical conveyor commissioning, packaged installation or release.
+- Completed the 20 lessons in the Vietnamese browser mock. Also checked
+  the small English layout and the New project path with an undersized
+  carton. The browser preview cannot execute the tracking primitives.
 
 ## Delta X Academy and shared workspaces
 

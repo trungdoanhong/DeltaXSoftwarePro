@@ -7,6 +7,7 @@ import { readRig, pose, platformAt, type DeltaRig } from "../robot3d/rig";
 import { loadModel, fitTool, showFitted, disposeTree } from "../robot3d/robotModel";
 import { modelUrl } from "../robot3d/models";
 import { FEEDER_PROFILE, FEEDER_TABLE_Z as z } from "../templates/plan";
+import { buildPackingLine, type PackingScene } from "../robot3d/packingLine";
 import { buildFeeder } from "../robot3d/feeder";
 import { batch, type Lab, type View } from "./lab";
 import "../robot3d/robot3d.css";
@@ -25,7 +26,9 @@ export function visibleParts(s: Lab) {
   });
 }
 
-function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], fallback: () => void) {
+type StationState = Lab & { packing?: PackingScene };
+
+function mount(el: HTMLElement, initial: StationState, offset: number, names: string[], fallback: () => void) {
   let state = initial;
   let closed = false;
   let robot: THREE.Object3D | undefined;
@@ -75,8 +78,9 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
   const rays = [-1, 1].flatMap(x => [-1, 1].flatMap(y => [lens, new THREE.Vector3(x * 85, y * 50, z + 1)]));
   base.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rays),
     new THREE.LineBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: .55 })));
-  const feeder = buildFeeder();
-  base.add(feeder.group);
+  let line = initial.packing && buildPackingLine(initial.packing);
+  const feeder = line ? null : buildFeeder();
+  base.add(line?.group ?? feeder!.group);
   fitTool(tool, "vacuum", 48, offset, 0);
   const wrist = box(tool, [31, 4, 4], [12, 0, 10], 0xee9919);
   const grasp = new THREE.Mesh(new THREE.RingGeometry(17, 19, 48),
@@ -99,6 +103,10 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
     controls.target.set(0, wide ? 0 : close ? -130 : -45, wide ? -305 : z + (close ? 5 : 37));
     if (detail) controls.target.set(0, -10, z + 72);
     const direction = detail ? [165, -258, 68] : wide ? [820, -1640, 630] : close ? [20, -256, 462] : [145, -375, 442];
+    if (line && !wide) {
+      controls.target.set(0, -68, z + 56);
+      direction.splice(0, 3, 54, -385, 452);
+    }
     camera.position.fromArray(direction).multiplyScalar(1 / Math.min(1, camera.aspect)).add(controls.target);
     controls.update();
     wake();
@@ -112,7 +120,8 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
     const { tip } = state;
     tags.forEach(tag => { tag.visible = view === "cell"; });
     const shake = state.queue[0]?.phase === "shake" ? Math.sin(state.elapsed / 18) * 1.8 : 0;
-    feeder.update(state, [...visibleParts(state), ...state.placed, ...(state.held ? [tip] : [])], shake);
+    if (state.packing) line?.update(state.packing);
+    feeder?.update(state, [...visibleParts(state), ...state.placed, ...(state.held ? [tip] : [])], shake);
     const target = state.parts[0];
     grasp.visible = state.capture && !!target && !state.held && state.fresh;
     if (target) grasp.position.set(target.x, target.y, z + 5);
@@ -134,23 +143,39 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
     labels.render(scene, camera);
   }
   return {
-    sync(next: Lab) { state = next; wake(); },
+    sync(next: StationState) {
+      // Rebuild only the equipment. Changing lesson, speed or carton size
+      // must not create another renderer or reset the user's orbit.
+      if (line && next.packing && next.packing.run !== state.packing?.run) {
+        base.remove(line.group);
+        disposeTree(line.group);
+        line = buildPackingLine(next.packing);
+        base.add(line.group);
+      }
+      state = next;
+      wake();
+    },
     dispose() {
       closed = true;
       if (robot) scene.remove(robot); // Geometry belongs to the model cache.
       disposeTree(base);
       disposeTree(tool);
       surface.dispose();
+      renderer.forceContextLoss();
     },
   };
 }
 
-export function Station({ lab, offset }: { lab: Lab; offset: number }) {
+export function Station({ lab, offset }: { lab: StationState; offset: number }) {
   const el = useRef<HTMLDivElement>(null);
   const scene = useRef<ReturnType<typeof mount>>(null);
   const [failed, setFailed] = useState(false);
   const t = useT();
   const names = ["robot", "camera", "table", "tray"].map(k => t("ac." + k));
+  if (lab.packing) {
+    names[2] = t("pack.infeed");
+    names[3] = t("pack.outfeed");
+  }
   const key = names.join("/");
   useEffect(() => {
     scene.current = mount(el.current!, lab, offset, names, () => setFailed(true));

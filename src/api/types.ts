@@ -1608,7 +1608,7 @@ export type Finder =
 /** The printed codes a job can read. `ean13` also reads UPC-A codes when `upcA` is not asked for. */
 export type CodeKind = "qr" | "dataMatrix" | "code128" | "ean13" | "upcA" | "code39";
 
-export type PartShape = "any" | "circle";
+export type PartShape = "any" | "circle" | "marked";
 
 export interface VisionPart {
   /** Number programs see as `Type`. */

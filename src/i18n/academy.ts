@@ -4,7 +4,7 @@ export const academy: Dicts = {
   en: {
     "ac.title": "Delta X Academy",
     "ac.subtitle": "D600 · Camera-guided pick and place",
-    "ac.invite": "Learn on a four-axis D600 with a camera, feeder and tray. 15 interactive lessons.",
+    "ac.invite": "Four-axis D600 · 15 vibratory feeder lessons and 20 conveyor packing lessons.",
     "ac.open": "Start learning",
     "ac.exit": "Start screen",
     "ac.course": "Lessons",
@@ -284,7 +284,7 @@ export const academy: Dicts = {
   vi: {
     "ac.title": "Delta X Academy",
     "ac.subtitle": "D600 · Gắp đặt bằng camera",
-    "ac.invite": "Học trên D600 bốn trục với camera, bàn rung và khay. 15 bài tương tác.",
+    "ac.invite": "D600 bốn trục · 15 bài về bàn rung và 20 bài đóng gói trên hai băng tải.",
     "ac.open": "Vào học",
     "ac.exit": "Màn hình bắt đầu",
     "ac.course": "Bài học",

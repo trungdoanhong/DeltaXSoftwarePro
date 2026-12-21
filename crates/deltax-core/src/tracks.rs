@@ -54,6 +54,7 @@ pub(crate) struct Sighted {
     pub length: f64,
     /// Direction of the long side, degrees; `None` for a round part.
     pub angle: Option<f64>,
+    pub directed: bool,
     /// 0–1.
     pub confidence: f64,
 }
@@ -206,6 +207,7 @@ pub(crate) struct Track {
     pub length: f64,
     pub angle: f64,
     pub angle_known: bool,
+    pub directed: bool,
     pub hits: u32,
     pub misses: u32,
     pub confirmed: bool,
@@ -450,6 +452,7 @@ impl Table {
             track.travel = travel;
             (track.width, track.length) = (sighting.width, sighting.length);
             track.confidence = sighting.confidence;
+            track.directed = sighting.directed && sighting.angle.is_some();
             if let Some(angle) = sighting.angle {
                 (track.angle, track.angle_known) = (angle, true);
             }
@@ -545,6 +548,7 @@ impl Table {
             length: seen.length,
             angle: seen.angle.unwrap_or(0.0),
             angle_known: seen.angle.is_some(),
+            directed: seen.directed && seen.angle.is_some(),
             hits,
             misses: 0,
             confirmed: hits >= CONFIRM_AFTER,
@@ -793,6 +797,7 @@ mod tests {
             width: 20.0,
             length: 20.0,
             angle: None,
+            directed: false,
             confidence: 0.9,
         }
     }

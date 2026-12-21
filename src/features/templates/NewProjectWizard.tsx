@@ -23,6 +23,8 @@ import { defaultTray, type FeederTray } from "./feeder";
 import { resumeGuide } from "../academy/progress";
 import { projectKey } from "../../workspace/tasks";
 import { TrayFields } from "./FeederTray";
+import { PackingFields } from "./PackingFields";
+import { standardPack } from "./packing";
 import { ModelSelect } from "../ui/ModelSelect";
 
 type Step = "what" | "ask" | "working" | "done";
@@ -39,7 +41,8 @@ const ICONS: Record<TemplateId, ReactNode> = {
 
 const TEMPLATES: TemplateId[] = ["empty", ...CELL_TEMPLATES];
 
-export function NewProjectWizard({ onClose, initial = "empty", guided = false, tray, launch }: {
+export function NewProjectWizard({ onClose, initial = "empty", guided = false, tray, launch, packing }: {
+  packing?: TemplateAnswers["packing"];
   launch?: { id: number; mode: "guided" | "solo" | "exam" };
   onClose(): void; initial?: TemplateId; guided?: boolean; tray?: FeederTray;
 }) {
@@ -50,20 +53,23 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
 
   const [step, setStep] = useState<Step>("what");
   const exam = guided && launch?.mode === "exam";
-  const [name, setName] = useState(exam ? "D600 Exam" : guided ? "D600 Academy" : "");
+  const [name, setName] = useState(packing ? "D600 Packing" : exam ? "D600 Exam" : guided ? "D600 Academy" : "");
   const [template, setTemplate] = useState<TemplateId>(initial);
   const [model, setModel] = useState(() => (robots.find((p) => p.simulated) ?? robots[0])?.id ?? "");
   const [wantSim, setWantSim] = useState(true);
-  const [answers, setAnswers] = useState<TemplateAnswers>({ ...DEFAULT_ANSWERS, feeder: tray ?? defaultTray });
+  const [answers, setAnswers] = useState<TemplateAnswers>({ ...DEFAULT_ANSWERS, packing, feeder: tray ?? defaultTray });
   const [nameError, setNameError] = useState<string | null>(null);
   const [made, setMade] = useState<CellMade | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   const feeder = template === "feeder";
-  const profile = robots.find((p) => p.id === (feeder ? FEEDER_PROFILE : model)) ?? null;
-  const simulate = (feeder || wantSim) && profile?.simulated === true;
+  const profile = robots.find((p) => p.id === (feeder || packing ? FEEDER_PROFILE : model)) ?? null;
+  const simulate = (feeder || !!packing || wantSim) && profile?.simulated === true;
+  const canPack = template === "pack" && profile?.id === FEEDER_PROFILE && simulate;
+  // A previous selection must not follow a change of model, template or link.
+  const configured = canPack ? answers : { ...answers, packing: undefined };
   const nameProblem = projectNameProblem(name);
-  const problem = answersProblem(template, answers, profile?.workspace ?? null);
+  const problem = answersProblem(template, configured, profile?.workspace ?? null);
   const practice = practiceOf(template);
 
   useEffect(() => setNameError(null), [name]);
@@ -75,9 +81,10 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
   };
 
   const create = async () => {
-    if (nameProblem || problem || (guided && (!feeder || !simulate || !profile))) return;
+    if (nameProblem || problem) return;
+    if (guided && (!profile || !simulate || !(feeder || configured.packing))) return;
     const current = useApp.getState();
-    if (guided && (current.cell.running.length || current.cell.mode === "autoRunning" ||
+    if ((guided || configured.packing) && (current.cell.running.length || current.cell.mode === "autoRunning" ||
       Object.values(current.devices).some(d => d.config.link.type !== "simulated" && d.connection !== "disconnected"))) {
       setNameError(t("ac.blocked"));
       return;
@@ -100,7 +107,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
       return;
     }
     try {
-      const result = await fillProject({ template: cell, profile, simulate, answers, exam }, t);
+      const result = await fillProject({ template: cell, profile, simulate, answers: configured, exam }, t);
       setMade(result);
       if (guided && result.robot) {
         const setup = await api.operatorSetup();
@@ -135,7 +142,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
           {t("common.cancel")}
         </button>
         <button type="button" className="btn primary" onClick={next} disabled={nameProblem !== null}>
-          {t(exam ? "learn.newExam" : guided ? "guide.create" : template === "empty" ? "project.new.create" : "templates.next")}
+          {t(packing ? "pack.launch" : exam ? "learn.newExam" : guided ? "guide.create" : template === "empty" ? "project.new.create" : "templates.next")}
         </button>
       </>
     ) : step === "ask" ? (
@@ -214,7 +221,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
             {name !== "" && nameProblem && <div className="ws-field-error">{t(nameProblem)}</div>}
             {nameError && <div className="ws-field-error">{nameError}</div>}
           </div>
-          {guided ? <p className="tp-note">{t(exam ? "learn.examIntro" : "guide.intro")}</p> : <>
+          {guided ? <p className="tp-note">{t(packing ? "pack.intro" : exam ? "learn.examIntro" : "guide.intro")}</p> : <>
           <div className="tp-what" id="tp-what-label">
             {t("templates.what")}
           </div>
@@ -275,7 +282,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
               </div>
             </>
           )}
-          {practice && !feeder && (
+          {practice && !feeder && !configured.packing && (
             <div className="field">
               <span className="label">{t("templates.camera")}</span>
               <div className="tp-note">
@@ -318,6 +325,18 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
 
           {template === "pack" && (
             <div className="field">
+              {canPack && <>
+                <div className="tp-switch">
+                  <Switch label={t("pack.title")} checked={!!answers.packing}
+                    onChange={on => set({ packing: on ? standardPack : undefined })}/>
+                  <div><div className="tp-switch-label">{t("pack.title")} · {t("pack.marked")}</div>
+                    <span className="tp-note">{t("templates.feeder.only")}</span></div>
+                </div>
+                {answers.packing && <>
+                  <PackingFields value={answers.packing} change={packing => set({ packing })}/>
+                  <span className="tp-note">{t("pack.unit")}</span>
+                </>}
+              </>}
               <span className="label">{t("templates.pack.cartons")}</span>
               <div className="tp-note">{t("templates.pack.ask")}</div>
               <div className="tp-note">
@@ -326,6 +345,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
             </div>
           )}
 
+          {configured.packing && nameError && <div className="ws-field-error" role="alert">{nameError}</div>}
           {problem && (
             <div className="ws-field-error" role="alert">
               {t(problem)}

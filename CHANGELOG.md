@@ -7,6 +7,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Vision Conveyor Packing adds 20 Academy lessons, a two-belt D600
+  simulation and a practical exam. Configure the carton and belt speeds,
+  inspect the print direction and create a separate simulator project.
+- Vision can identify the marked end of a rectangular colour blob.
+  Tracked objects now expose Directed for full-turn measurements.
+
 - Delta X Academy 2.0 adds a five-chapter learning path, 3D playback,
   guided and independent practice, saved scores and seven recovery drills.
   Build a cycle in a separate D600 exam project and verify the positions

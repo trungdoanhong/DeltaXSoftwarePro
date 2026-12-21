@@ -101,7 +101,16 @@ export function beltItems(t: number): SceneItem[] {
 }
 
 /** What the belt camera draws: its edges and the parts. */
-export const beltPicture = (t: number): SceneItem[] => [...BELT_EDGES, ...beltItems(t)];
+export const beltPicture = (items: SceneItem[]): SceneItem[] => [...BELT_EDGES, ...items];
+
+export function pouchItems(run: number, length: number, spacing: number): SceneItem[] {
+  const items: SceneItem[] = [];
+  for (let i = Math.max(0, Math.ceil((run - BELT_END_X + BELT_START_X) / spacing)); i <= Math.floor(run / spacing); i++) {
+    items.push(bar("Marked pouch", length, length / 2, BELT_START_X + run - i * spacing,
+      Math.sin(i * 17) * 29, (i * 137 + 210) % 360 - 180, BLUE));
+  }
+  return items;
+}
 
 const rad = (degrees: number) => (degrees * Math.PI) / 180;
 
@@ -145,6 +154,10 @@ function drawTable(items: readonly SceneItem[]): HTMLCanvasElement | null {
       g.fill();
     } else {
       g.fillRect(-size.length / 2, -size.width / 2, size.length, size.width);
+      if (item.name === "Marked pouch") {
+        g.fillStyle = "#f6f6f6";
+        g.fillRect(size.length * .22, -size.width * .26, size.length * .16, size.width * .52);
+      }
     }
     if (item.scratched) {
       g.strokeStyle = "rgba(10, 16, 40, 0.75)";

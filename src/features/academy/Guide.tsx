@@ -1,5 +1,6 @@
 import { IconSchool, IconFocus2, IconCircleCheck } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { isTauri } from "../../api";
 import { useT } from "../../i18n";
 import { newProgramWith, setProgramDevice } from "../../panels/program/programActions";
 import { useApp, useDevices } from "../../store/app";
@@ -15,7 +16,7 @@ import { TaskGuide } from "../ui/TaskGuide";
 import { LessonFigure } from "./LessonFigure";
 import { advice, lessonScene } from "./coaching";
 import { TaskSteps } from "../ui/TaskSteps";
-import { evaluateLesson, feedSource, fixedSource, lessons, batchState, topics, taught } from "./course";
+import { numeric, evaluateLesson, feedSource, fixedSource, lessons, batchState, topics, taught } from "./course";
 import { byId, isBatch, shuffle } from "./curriculum";
 import { Assembly, ModelLab, Recovery, ScaleLab } from "./Exercises";
 import { useInspection } from "./useInspection";
@@ -35,13 +36,16 @@ export function useGuideSession() {
   const local = useAccess(s => s.status?.door !== "remote");
   const project = useApp(s => s.project);
   const feeder = useApp(s => feederProject(s.vars));
-  const robot = feederRobot(useDevices());
+  const devices = useDevices();
+  const packing = useApp(s => numeric(s.vars.PackingCapacity) > 0) && devices.length === 2 &&
+    devices.every(d => d.config.link.type === "simulated") && devices.some(d => d.config.profile === "modbus-io");
+  const robot = feederRobot(packing ? devices.filter(d => d.config.profile !== "modbus-io") : devices);
   const session = project && projectKey(project);
   const step = useTask(s => s.observer?.key === session ? s.observer.step : undefined);
-  return local && session && robot && feeder ? { session, device: robot.config.id, step } : null;
+  return local && session && robot && (feeder || packing) ? { session, device: robot.config.id, step, packing } : null;
 }
 
-export function Guide({ session, step, device, ...props }: Props & { session: string; step?: number; device: string }) {
+export function Guide({ session, step, device, packing, ...props }: Props & { packing?: boolean; session: string; step?: number; device: string }) {
   const t = useT();
   const [pointers, setPointers] = useState(true);
   const exam = useApp(s => !!s.vars.AcademyExam);
@@ -50,6 +54,7 @@ export function Guide({ session, step, device, ...props }: Props & { session: st
   if (!step) return <button className="btn guide-open" onClick={() => resumeGuide(session)}>
     <IconSchool size={16}/>{t("ac.title")}
   </button>;
+  if (packing) return <PackingGuide/>;
   if (exam) return <Exam key={session + revision} session={session} device={device} restart={() => setRevision(n => n + 1)}/>;
   return <>
     {home === "exam" ? <NewProjectWizard initial="feeder" guided launch={{ id: 1, mode: "exam" }} onClose={() => setHome(undefined)}/> :
@@ -297,4 +302,26 @@ function Lesson({ session, id, device, active, setup, pointers, toggle, restart,
     {!solo && practice && <details><summary>{t("learn.concept")}</summary>{t("learn.concept." + id)}</details>}
     {!solo && practice && <details><summary>{t("ac.why")}</summary>{text("why")}</details>}
   </TaskGuide>;
+}
+
+function PackingGuide() {
+  const t = useT();
+  const app = useApp();
+  const value = (key: string) => numeric(app.vars[key]) || 0;
+  const taken = Math.max(0, value("Practice.Taken") - value("Taken0"));
+  const released = Math.max(0, value("Practice.PutDown") - value("Released0"));
+  return <aside className="guide" aria-label={t("pack.title")}>
+    <header><div className="guide-head"><IconSchool size={16}/><strong>{t("pack.title")}</strong>
+      <button className="ws-icon-btn" aria-label={t("guide.close")} onClick={() => useTask.setState({ observer: null })}>×</button>
+    </div><span>{t("ac.status")}</span></header>
+    <div className="guide-body scroll">
+      <p>{t(isTauri ? "pack.help" : "pack.simOnly")}</p>
+      <span>{t("pack.capacity")} · {value("PackingCapacity")}</span>
+      <div className="guide-actions">{["vision","variables","control","program","workspace","production"].map(k =>
+        <button key={k} className="btn sm" onClick={() => openPanel(k)}>{t(getPanel(k)!.titleKey)}</button>)}</div>
+      <strong>{t("pack.live", { n: value("Made"), p: taken, r: released })}</strong>
+      <strong>{t("pack.boxes", { n: value("Full"), s: value("Short") })}</strong>
+      <span>W · {value("PickA").toFixed(1)}° → 0°</span>
+    </div>
+  </aside>;
 }

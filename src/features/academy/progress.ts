@@ -14,12 +14,12 @@ export interface Progress {
 }
 const natural = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0;
 
-export function decode(raw: string | null): Progress {
-  const data = readProgress(raw);
+export function decode(raw: string | null, ids: readonly number[] = lessons): Progress {
+  const data = readProgress(raw, ids);
   const results: Progress["results"] = {};
   try {
     const saved = JSON.parse(raw || "{}");
-    for (const id of lessons) {
+    for (const id of ids) {
       const record = saved?.results?.[id];
       if (record) results[id] = {
         mistakes: natural(record.mistakes), attempts: natural(record.attempts),
@@ -39,9 +39,9 @@ export function grade(state: Progress, id: number, mode: Mode, errors: number): 
 }
 
 const memory = new Map<string, Progress>();
-export function restore(key: string) {
+export function restore(key: string, ids: readonly number[] = lessons) {
   if (memory.has(key)) return memory.get(key)!;
-  try { return decode(localStorage.getItem(storage(key))); }
+  try { return decode(localStorage.getItem(storage(key)), ids); }
   catch { return decode(null); }
 }
 export function save(key: string, progress: Progress) {

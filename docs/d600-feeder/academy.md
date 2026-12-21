@@ -1,7 +1,8 @@
 # Delta X Academy 2.0 • D600
 
-Choose **Start learning** in a local window. Pick a lesson in one of five
-chapters. For a first visit, start at lesson 1.
+Choose **Start learning** in a local window. Select **Vibratory feeder**
+for the 15 lessons below or [Conveyor packing](#vision-conveyor-packing)
+for 20 lessons with two moving belts. Pick a lesson in one of five chapters. For a first visit, start at lesson 1.
 
 - **Watch demo** plays a local 3D example with a synchronized camera view.
   Pause, scrub the timeline or set playback speed from 0.25× to 2×.
@@ -110,6 +111,81 @@ In the exam, **Retry** resets the simulated table, tray contents and world
 counters. It keeps your project, tray dimensions and previous pass on this
 computer. Turn off the simulated vacuum first. Repeat the checks for a fresh result. An identical start program can be reused.
 The exam has its own result, separate from the 15 lesson marks.
+
+## Vision Conveyor Packing
+
+Choose **Start learning → Conveyor packing**. The D600 scene starts with
+a local example. Select **Whole cell** to see the arm, **Both belts** to
+zoom in. Orbit the view, change the speed or pause to inspect the camera.
+The two numbered grids on the right represent two separate cartons.
+
+![Four aligned pouches, two full cartons and the final exam settings](packing-exam.png)
+
+### Work through the five chapters
+
+1. **Set up the cell, 1–4.** Follow a pouch from the upper belt to the
+   lower belt. Watch X, Y, Z and W during transfer. Choose **Guided**.
+   Change each belt speed independently. The orange light barrier registers
+   a carton edge. The encoder questions use sample pulse counts. The
+   virtual station itself uses constant speeds.
+2. **Machine vision, 5–8.** Set a 40 × 20 mm pouch. Select a pouch on
+   the camera image and inspect its centre. One white patch near one
+   end identifies the printed end. In lesson 8 enable **White print · 360°**
+   with the print hidden and select the unmarked pouch. Expect rejection.
+   Without a unique mark a rectangle only defines an axis modulo 180°.
+3. **Tracking, 9–12.** Pause and choose a clear pouch with its centre
+   inside the dashed window. Compare its X at capture with where the
+   cup will meet it. Enable **Follow belts** and **Align W**. The generated
+   program turns at clearance, follows the pouch, lifts it, then rotates
+   to zero before following the carton.
+4. **Cartons, 13–16.** At detection the front crosses X = −50 mm.
+   The two default centres are 28 and 84 mm behind that edge. For six
+   pockets try 144 × 72 mm, two rows and three columns. Each pocket
+   needs at least 8 mm beyond the pouch size in both dimensions.
+5. **Production, 17–20.** Start the simulation and watch it finish.
+   A red cross indicates an incorrect orientation. In lesson 18 observe
+   the failed run all the way through, select **Normal** and repeat.
+   Compare supply with demand in lesson 19. Use **Independent** to practise
+   without the explanation. Enter the requested result and choose **Test**.
+
+![A missing white mark is rejected during practice](packing-mark.png)
+
+### Practical exam and desktop project
+
+Use 40 × 20 mm pouches, a 112 × 72 mm carton with one row and two columns,
+30 mm/s infeed and 28 mm/s outfeed. Enable all three functions. A complete
+local run needs four correct placements, two full cartons and no misses.
+Scrubbing is for review. **Run again** starts a fresh attempt. Course
+marks are saved locally, separately from the feeder course.
+
+Choose **Create simulator project** after the exam or from a normal
+lesson setup. Alternatively choose **New project → Pack into cartons**,
+select the simulated **Delta X S D600** and enable **Vision Conveyor
+Packing**. Set the same dimensions and speeds. This creates a separate project with two editable GScript
+programs. It does not run them. The browser mock previews the station.
+Use the desktop simulator to exercise tracking.
+
+![Belt practice detecting white-ended pouches in the simulated project](packing-vision.png)
+
+- In **Vision → Belt practice**, check the camera, calibration and pouch
+  model. The preset is for a blue rectangle with a white patch centred
+  30% of the long side from its centre. A cut outline, missing or double
+  patch must not be used as a direction. An arbitrary printed logo would
+  require its own recognition method.
+- In **Vision → Cartons → Output**, inspect the virtual Box input. In
+  **Variables**, check the points in **Box**. They move together from
+  the sensor timestamp. The simulator creates a carton every 250 mm.
+- In **Program**, read **Line** for image capture and sensor handling,
+  then **Pack into cartons** for assignment, rotation, tracking and
+  pickup checks. Both programs must be on the start list.
+- With the simulated D600 and virtual I/O only, Home in **Control** and
+  choose **Run project**. Compare Made, pickups, releases, full and short
+  cartons. Choose **Stop** after two full cartons. Check the run journal.
+  The desktop programs run continuously until stopped or interrupted.
+  The teaching timeline is bounded to two cartons and uses simplified timing.
+
+The training model uses rigid pouches with visible top faces. It does
+not simulate flexible film, suction leakage or a physical installation.
 
 ## Offline classroom
 

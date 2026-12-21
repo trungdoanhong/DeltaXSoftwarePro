@@ -1,3 +1,4 @@
+import { standardPack, pouchCamera } from "./packing";
 import { describe, expect, it } from "vitest";
 import { mockProfiles } from "../../api/mock/devices/profiles";
 import { validateGScript } from "../../api/mock/programs/checker";
@@ -210,13 +211,21 @@ describe("app templates", () => {
     //   UPDATE_FIXTURES=1 npx vitest run src/features/templates/plan.test.ts
     const text = (template: CellTemplateId) => `${JSON.stringify(saved(template), null, 2)}\n`;
     const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+    const pouches = JSON.stringify({
+      model: FEEDER_MODEL, profile: FEEDER_PROFILE, robot: d600.id,
+      options: { extraAxes: 1, tableZ: FEEDER_TABLE_Z }, practice: "belt", kinds: [],
+      camera: pouchCamera("sim:belt", standardPack), ...standardPack,
+      plan: buildPlan("pack", translator("en"), d600, { ...DEFAULT_ANSWERS, packing: standardPack }, PRACTICE.belt),
+    }, null, 2) + "\n";
     if (env.UPDATE_FIXTURES) {
       // @ts-expect-error -- no Node type definitions in this project; this runs under vitest only
       const { writeFileSync } = await import("node:fs");
       const dir = new URL("../../../fixtures/templates/", import.meta.url);
+      writeFileSync(new URL("pouches.json", dir), pouches);
       for (const template of CELL_TEMPLATES) writeFileSync(new URL(`${template}.json`, dir), text(template));
       return;
     }
+    expect(fixtures["../../../fixtures/templates/pouches.json"]).toBe(pouches);
     for (const template of CELL_TEMPLATES) {
       expect(fixtures[`../../../fixtures/templates/${template}.json`], template).toBe(text(template));
     }

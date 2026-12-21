@@ -472,6 +472,7 @@ function Tuning({ part, onChange }: { part: VisionPart; onChange: (patch: Partia
             options={[
               { value: "any", label: t("vision.parts.shape.any") },
               { value: "circle", label: t("vision.parts.shape.circle") },
+              { value: "marked", label: t("vision.parts.shape.marked") },
             ]}
             onChange={(shape) => onChange({ shape })}
           />

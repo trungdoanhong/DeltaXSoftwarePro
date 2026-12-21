@@ -47,7 +47,7 @@ import {
   renderBoard,
   BELT_VELOCITY,
   beltItems,
-  beltPicture,
+  beltPicture, pouchItems,
   CODE_LABELS,
   renderCodes,
   renderTexts,
@@ -107,7 +107,14 @@ const beltTime = (at: number) => (at - beltStart) / 1000;
 const beltRun = (job: VisionJob, at: number): number | null =>
   job.belt ? beltTime(at) * Math.hypot(...job.belt.velocity) : null;
 /** The parts on the practice belt at `at` (mock clock, ms): tests compare with it. */
-export const beltPartsAt = (at: number): SceneItem[] => beltItems(beltTime(at));
+export function beltPartsAt(at: number): SceneItem[] {
+  const s = store();
+  const layout = s.cameraSettings.find(c => c.camera === SIM_BELT_CAMERA)?.simParts;
+  const id = layout?.parts[0]?.part;
+  if (!layout || !id?.startsWith("pouch:")) return beltItems(beltTime(at));
+  const speed = s.jobs.find(j => j.name === BELT_PRACTICE_JOB)?.belt?.velocity[0] ?? 30;
+  return pouchItems(beltTime(at) * speed, Number(id.slice(6)), layout.spacingMm);
+}
 
 /** A detection as the mock program runner gets it: on a belt, when and how fast. */
 export type MockDetection = Detection & { time: number; belt: [number, number] | null };
@@ -215,6 +222,11 @@ function checkPracticeLayout(camera: string, layout: PracticeLayout, parts: Prac
   if (!layout.parts.length) fail("invalidArgument", "Choose at least one practice part.");
   let longest = 0;
   for (const share of layout.parts) {
+    if (camera === SIM_BELT_CAMERA && /^pouch:(32|40|48)$/.test(share.part) && share.share === 1) {
+      const l = Number(share.part.slice(6));
+      longest = Math.max(longest, Math.hypot(l, l / 2));
+      continue;
+    }
     const part = parts.find((p) => p.id === share.part);
     if (!part) fail("invalidArgument", `There is no practice part "${share.part}".`);
     if (!(share.share >= 1 && share.share <= 20)) fail("invalidArgument", "Each part comes 1 to 20 times in a round.");
@@ -327,7 +339,8 @@ function candidate(part: VisionPart, item: SceneItem, scale: number): FoundPart 
   if (part.finder.kind === "shape" && turns !== turnsOf(item)) return null;
   const [u, v] = toPixel(item.x, item.y);
   // By its shape a part's direction is known to a whole turn, or to the turn after which it looks the same.
-  const period = part.finder.kind === "shape" && turns ? 360 / turns : null;
+  if (part.shape === "marked" && item.name !== "Marked pouch") return null;
+  const period = part.shape === "marked" ? 360 : part.finder.kind === "shape" && turns ? 360 / turns : null;
   const pick = part.finder.kind === "shape" && part.model ? pickAt(part.model, [u, v], angleOnScreen(item.angle), scale) : null;
   return {
     part: part.id,
@@ -450,7 +463,7 @@ const round3 = (v: number) => Math.round(v * 1000) / 1000;
 /** What the job's camera sees at `at` (mock clock, ms). */
 function itemsOf(job: VisionJob, at: number): readonly SceneItem[] {
   if (job.camera === SIM_CAMERA) return currentBatch()?.parts ?? SCENE_ITEMS;
-  return job.camera === SIM_BELT_CAMERA ? beltItems(beltTime(at)) : job.camera === SIM_CODES_CAMERA || job.camera === SIM_TEXT_CAMERA ? [] : SCENE_ITEMS;
+  return job.camera === SIM_BELT_CAMERA ? beltPartsAt(at) : job.camera === SIM_CODES_CAMERA || job.camera === SIM_TEXT_CAMERA ? [] : SCENE_ITEMS;
 }
 
 /** True when part of `item` is outside the picture: it rides in or out of view. */
@@ -902,7 +915,7 @@ function trackedLists(robot: string | null, at: number): TrackedList[] {
     const turned = (v: [number, number]): [number, number] => (move ? turnPlane(move, v) : v);
     const objects: TrackedObject[] = [];
     if (job.camera === SIM_BELT_CAMERA) {
-      beltItems(beltTime(at)).forEach((item, n) => {
+      beltPartsAt(at).forEach((item, n) => {
         const [x, y] = to(item.x, item.y);
         const [width, length] = item.shape.kind === "disc" ? [item.shape.diameter, item.shape.diameter] : [item.shape.width, item.shape.length];
         const kind = job.parts.findIndex((p) => p.name === item.name);
@@ -1754,7 +1767,7 @@ export const visionMock: VisionApi = {
         : board
           ? renderBoard(tool(), options?.maxWidth)
           : camera === SIM_BELT_CAMERA
-          ? renderItems(beltPicture(beltTime(at)), tool(), options?.maxWidth)
+          ? renderItems(beltPicture(beltPartsAt(at)), tool(), options?.maxWidth)
           : camera === SIM_CODES_CAMERA
           ? renderCodes(tool(), options?.maxWidth)
           : camera === SIM_TEXT_CAMERA

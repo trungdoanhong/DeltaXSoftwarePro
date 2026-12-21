@@ -2,6 +2,7 @@
 // none, the Vision job, the taught points, the program, the operator screen. Every step is
 // a call the user could have made by hand in the app.
 // OWNER: ui-templates.
+import { pouchCamera, pouchJob, packingProblem } from "./packing";
 import { api } from "../../api";
 import type { BeltSensor, DeviceInfo, ProfileInfo, VisionJob } from "../../api/types";
 import { beltMoves, beltWindow, emptyJob } from "../../panels/vision/model";
@@ -79,7 +80,9 @@ async function makeCartons(cartons: CartonsPlan, simulate: boolean): Promise<voi
 export async function fillProject(choice: CellChoice, t: Translate): Promise<CellMade> {
   const { template, profile, simulate, answers } = choice;
   let robot: DeviceInfo | null = null;
-  if (template === "feeder") {
+  const packing = template === "pack" ? answers.packing : undefined;
+  if (packing && packingProblem(packing)) throw new Error(t("templates.pack.fit"));
+  if (template === "feeder" || packing) {
     if (!simulate || profile.id !== FEEDER_PROFILE) throw new Error(t("templates.feeder.only"));
     const sim = await api.quickConnect({ type: "simulated", model: FEEDER_MODEL }, FEEDER_PROFILE);
     robot = await api.updateDevice({
@@ -93,7 +96,12 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
   const practice = practiceOf(template);
   if (practice) {
     if (simulate) {
-      vision = visionOf(await api.visionPractice(practice === "belt"));
+      let job = await api.visionPractice(practice === "belt");
+      if (packing && job.camera) {
+        await api.visionSetCameraSettings(pouchCamera(job.camera, packing));
+        job = await api.visionSaveJob(pouchJob(job, packing));
+      }
+      vision = visionOf(job);
     } else {
       const job = await api.visionSaveJob(emptyJob(LATER_JOB[practice]));
       vision = visionOf(job, practice === "table" ? unnamedKinds(t, answers.kinds) : []);

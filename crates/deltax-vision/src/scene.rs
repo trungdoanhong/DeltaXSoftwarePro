@@ -625,6 +625,7 @@ pub struct Scene {
 }
 
 pub(crate) const RED: [u8; 3] = [208, 52, 44];
+pub(crate) const POUCH: &str = "Marked pouch";
 pub(crate) const BLUE: [u8; 3] = [44, 96, 206];
 pub(crate) const GREEN: [u8; 3] = [52, 168, 84];
 pub(crate) const WHITE: [u8; 3] = [232, 232, 226];
@@ -1359,8 +1360,15 @@ impl Scene {
                 continue;
             }
             self.paint(frame, item.x, item.y, item.shape.reach(), |dx, dy| {
-                item.shape
-                    .look(dx * c + dy * s, -dx * s + dy * c, item.color)
+                let (u, v) = (dx * c + dy * s, -dx * s + dy * c);
+                if item.kind == POUCH {
+                    if let Shape::Bar(length, width) = item.shape {
+                        if (u - length * 0.30).abs() < length * 0.08 && v.abs() < width * 0.26 {
+                            return Some([246, 246, 246]);
+                        }
+                    }
+                }
+                item.shape.look(u, v, item.color)
             });
         }
     }

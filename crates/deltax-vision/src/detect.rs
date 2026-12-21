@@ -630,7 +630,7 @@ pub fn find_part(
     let min_area = ((in_px.0 * in_px.1 * 0.05) as usize).max(12);
     let mut mask = mask(frame, &part.finder, window);
     let (w, h) = (window.width(), window.height());
-    if fill {
+    if fill || part.shape == PartShape::Marked {
         crate::light::fill_holes(&mut mask, w, h);
     }
     let mut out = Vec::new();
@@ -674,6 +674,20 @@ pub fn find_part(
             continue;
         };
         let round = round && unclear.is_none();
+        let marked = part.shape == PartShape::Marked;
+        let direction = if marked {
+            if unclear.is_some() || fill < 0.89 || blob.length < 1.35 * blob.width {
+                continue;
+            }
+            let Some(angle) = marked_direction(frame, &blob, window) else {
+                continue;
+            };
+            Some(angle)
+        } else if round {
+            None
+        } else {
+            Some(blob.angle)
+        };
         out.push(FoundPart {
             part: part.id,
             name: part.name.clone(),
@@ -683,13 +697,43 @@ pub fn find_part(
             length: blob.length,
             // Only a round part has no direction. A square keeps the direction of one of
             // its sides: enough to draw it and to turn a gripper square to it.
-            angle: if round { None } else { Some(blob.angle) },
+            angle: direction,
+            angle_period: marked.then_some(360.),
             score: (1.0 - size_error).clamp(0.0, 1.0),
             unclear,
             ..FoundPart::default()
         });
     }
     out
+}
+
+// Vote over both end patches of the measured rectangle. An ambiguous or
+// missing print has no direction and must not become a track.
+fn marked_direction(frame: &Frame, blob: &Blob, window: Window) -> Option<f64> {
+    let (s, c) = blob.angle.to_radians().sin_cos();
+    let mut votes = [0; 2];
+    for (i, sign) in [-1., 1.].iter().enumerate() {
+        for j in -3..=3 {
+            for k in -2..=2 {
+                let x = sign * blob.length * (0.30 + 0.02 * f64::from(j));
+                let y = blob.width * 0.09 * f64::from(k);
+                let u = (blob.cx + window.x0 as f64 + c * x + s * y).round();
+                let v = (blob.cy + window.y0 as f64 - s * x + c * y).round();
+                if u < 0. || v < 0. || u >= frame.width as f64 || v >= frame.height as f64 {
+                    return None;
+                }
+                let rgb = frame.pixel(u as u32, v as u32);
+                if rgb.into_iter().all(|n| n >= 200) {
+                    votes[i] += 1;
+                }
+            }
+        }
+    }
+    match votes {
+        [0..=4, 24..=35] => Some(blob.angle),
+        [24..=35, 0..=4] => Some(shape::fold(blob.angle + 180., 360.)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -789,6 +833,40 @@ mod tests {
         assert!(found
             .iter()
             .all(|f| (f.width - 30.0).abs() < 1.6 && f.score > 0.9));
+    }
+
+    #[test]
+    fn a_single_white_patch_resolves_the_half_turn() {
+        let dark = Finder::Brightness {
+            brighter: false,
+            threshold: 0.4,
+        };
+        let job = job(vec![part(1, dark, PartShape::Marked, 40., 80.)]);
+        for angle in [0_f64, 45., -45., 89., -170., 179., 180.] {
+            let mut frame = Frame::filled(320, 240, [230; 3]);
+            bar(&mut frame, 160., 120., 80., 40., angle, [20; 3]);
+            assert!(find(&frame, &job, None).is_empty());
+            let (s, c) = angle.to_radians().sin_cos();
+            for side in [1., -1.] {
+                bar(
+                    &mut frame,
+                    160. + side * c * 24.,
+                    120. - side * s * 24.,
+                    14.,
+                    22.,
+                    angle,
+                    [242; 3],
+                );
+                let found = find(&frame, &job, None);
+                if side < 0. {
+                    assert!(found.is_empty());
+                    continue;
+                }
+                assert_eq!(found.len(), 1, "{angle}");
+                assert_eq!(found[0].angle_period, Some(360.));
+                assert!(shape::fold(found[0].angle.unwrap() - angle, 360.).abs() < 2.);
+            }
+        }
     }
 
     #[test]

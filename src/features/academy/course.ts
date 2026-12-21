@@ -8,11 +8,11 @@ import { byId, evaluate, lessons, type Criterion } from "./curriculum";
 import { inspectionKey } from "./inspection";
 export { course, lessons } from "./curriculum";
 
-export function readProgress(raw: string | null) {
+export function readProgress(raw: string | null, ids: readonly number[] = lessons) {
   try {
     const data = JSON.parse(raw || "{}");
-    return { step: lessons.includes(data.step ?? data.current) ? Number(data.step ?? data.current) : 1,
-      done: lessons.filter(i => Array.isArray(data.done) && data.done.includes(i)) };
+    return { step: ids.includes(data.step ?? data.current) ? Number(data.step ?? data.current) : 1,
+      done: ids.filter(i => Array.isArray(data.done) && data.done.includes(i)) };
   } catch { return { step: 1, done: [] as number[] }; }
 }
 

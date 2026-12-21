@@ -6,7 +6,10 @@ import { Dialog } from "../ui/Dialog";
 import { byId, chapters, course } from "./curriculum";
 import { restore, type Mode } from "./progress";
 import "./learn.css";
+import type { Packing } from "../templates/packing";
+import { NewProjectWizard } from "../templates/NewProjectWizard";
 
+const PackingCourse = lazy(() => import("./PackingCourse"));
 const Demo = lazy(() => import("./Demo"));
 interface Props {
   session?: string;
@@ -21,6 +24,8 @@ export default function AcademyHome({ session, initial, watch, start, exam, clos
   const t = useT();
   const progress = session ? restore(session) : undefined;
   const [id, select] = useState(initial ?? progress?.step ?? 1);
+  const [catalog, choose] = useState<"feeder" | "course">("feeder");
+  const [packing, build] = useState<Packing>();
   const [playing, setPlaying] = useState(!!watch);
   const item = byId(id);
   const result = progress?.results[id];
@@ -28,7 +33,13 @@ export default function AcademyHome({ session, initial, watch, start, exam, clos
   const total = course.reduce((sum, row) => sum + row.minutes, 0);
   const finished = progress?.done.length ?? 0;
   const review = course.filter(row => (progress?.results[row.id]?.mistakes ?? 0) > 0);
+  if (packing) return <NewProjectWizard initial="pack" guided packing={packing} onClose={close}/>;
   return <Dialog open title={t("ac.title") + " 2.0"} width={1060} onClose={close} className="learn-home" flush>
+    <div className="learn-bar learn-catalog">
+      {(["feeder","course"] as const).map(key => <button key={key} className={catalog === key ? "btn primary sm" : "btn sm"}
+        aria-pressed={catalog === key} onClick={() => choose(key)}>{t("pack." + key)}</button>)}
+    </div>
+    {catalog === "course" ? <Suspense fallback={<Spinner/>}><PackingCourse create={build}/></Suspense> :
     <div className="learn-shell">
       <nav className="scroll" aria-label={t("ac.course")}>
         <div className="learn-bar"><IconSchool size={18}/><strong>{t("learn.route")}</strong></div>
@@ -76,6 +87,6 @@ export default function AcademyHome({ session, initial, watch, start, exam, clos
           <button className="btn" onClick={exam}>{t("learn.newExam")}<IconChevronRight size={15}/></button>
         </div>
       </main>
-    </div>
+    </div>}
   </Dialog>;
 }

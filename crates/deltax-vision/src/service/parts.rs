@@ -53,6 +53,17 @@ fn in_turn(layout: &PracticeLayout) -> Vec<&str> {
     out
 }
 
+// A colon cannot occur in an imported part id. Keep the same camera layout
+// and spacing validation as uploaded models, including when reopening a project.
+fn pouch(id: &str) -> Option<(f64, f64)> {
+    match id {
+        "pouch:32" => Some((32., 16.)),
+        "pouch:40" => Some((40., 20.)),
+        "pouch:48" => Some((48., 24.)),
+        _ => None,
+    }
+}
+
 impl VisionService {
     fn objects_dir(&self) -> Result<PathBuf> {
         let inner = self.inner.lock();
@@ -228,6 +239,17 @@ impl VisionService {
 
     /// A practice part as a scene item at the origin: `None` when it is not read.
     fn part_item(&self, id: &str) -> Option<SceneItem> {
+        if let Some((length, width)) = pouch(id) {
+            return Some(SceneItem {
+                kind: crate::scene::POUCH,
+                shape: Shape::Bar(length, width),
+                x: 0.,
+                y: 0.,
+                angle: 0.,
+                color: crate::scene::BLUE,
+                touching: false,
+            });
+        }
         let number = *self.part_models.lock().get(id)?;
         let model = model::get(number)?;
         let name = self
@@ -266,6 +288,15 @@ impl VisionService {
         let known = self.inner.lock().stored.practice_parts.clone();
         let mut longest: f64 = 0.0;
         for share in &layout.parts {
+            if let Some((length, width)) = pouch(&share.part) {
+                if camera != SIM_BELT_CAMERA || !PracticeLayout::SHARE.contains(&share.share) {
+                    return Err(Error::invalid(
+                        "Choose 1 to 20 pouches on the practice belt.",
+                    ));
+                }
+                longest = longest.max(length.hypot(width));
+                continue;
+            }
             let part = known.iter().find(|p| p.id == share.part).ok_or_else(|| {
                 Error::invalid(format!("There is no practice part \"{}\".", share.part))
             })?;

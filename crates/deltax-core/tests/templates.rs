@@ -81,6 +81,8 @@ struct ToolEvent {
     w: f64,
     /// On the practice belt: how far the nearest part was, and which one.
     belt: Option<(u64, f64)>,
+    direction: Option<f64>,
+    seconds: f64,
 }
 
 /// A cell made from a template, with a simulated robot.
@@ -110,6 +112,7 @@ impl Cell {
             r#"{"safety":{"autoProbePorts":false}}"#,
         )
         .unwrap();
+        let epoch = Instant::now();
         let engine = Engine::with_links(
             dir.path().join("data"),
             dir.path().join("projects"),
@@ -153,6 +156,28 @@ impl Cell {
             let job = engine
                 .vision_practice(practice == "belt", manual())
                 .expect("practice job");
+            let job = if saved["camera"].is_object() {
+                engine
+                    .vision_set_camera_settings(
+                        serde_json::from_value(saved["camera"].clone()).unwrap(),
+                        manual(),
+                    )
+                    .unwrap();
+                let mut job = job;
+                job.belt.as_mut().unwrap().velocity = [saved["infeed"].as_f64().unwrap(), 0.];
+                job.parts.retain(|p| p.name == "Blue bar");
+                let pouch = &mut job.parts[0];
+                pouch.shape = PartShape::Marked;
+                pouch.name = "Marked pouch".into();
+                pouch.tolerance = 0.12;
+                let l = saved["bag"].as_f64().unwrap();
+                pouch.length = l * 4.;
+                pouch.width = l * 2.;
+                pouch.size_mm = Some([l / 2., l]);
+                engine.vision_save_job(job, manual()).unwrap()
+            } else {
+                job
+            };
             // The wizard reads the job's name, list and kinds from the job itself: the saved
             // plan must be written for the job the core really makes.
             let source = text(&plan["program"]["source"], "source");
@@ -349,7 +374,9 @@ impl Cell {
                                 engine
                                     .practice_belt_parts(Instant::now())
                                     .iter()
-                                    .map(|p| (p.index, (p.item.x - x).hypot(p.item.y - y)))
+                                    .map(|p| {
+                                        (p.index, (p.item.x - x).hypot(p.item.y - y), p.item.angle)
+                                    })
                                     .min_by(|a, b| a.1.total_cmp(&b.1))
                             })
                             .flatten();
@@ -359,7 +386,9 @@ impl Cell {
                             y,
                             z,
                             w: at("w"),
-                            belt,
+                            belt: belt.map(|b| (b.0, b.1)),
+                            direction: belt.map(|b| b.2),
+                            seconds: epoch.elapsed().as_secs_f64(),
                         });
                         was_on = on;
                     }
@@ -964,4 +993,41 @@ async fn check_first_line(template: &str, expected: &str) {
     // Nothing was sent: the robot is not even homed.
     assert_eq!(sim.snapshot()["homed"], false);
     engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn directed_pouches_follow_both_belts_and_keep_the_print_forward() {
+    let pacer = common::pace_plc();
+    let mut cell = Cell::make("pouches").await;
+    cell.home_and_run().await;
+    cell.wait("two filled cartons", 95, |c| c.number("Full") >= 2.)
+        .await;
+    let pairs = cell.stop().await;
+    pacer.abort();
+    assert!(pairs.len() >= 4);
+    assert_eq!(cell.number("Practice.Missed"), 0.);
+    assert_eq!(cell.number("Short"), 0.);
+    let mut seen = std::collections::HashSet::new();
+    let mut pockets = std::collections::HashSet::new();
+    for (pick, place) in pairs {
+        let (id, d) = pick.belt.unwrap();
+        assert!(seen.insert(id) && d < 1.5);
+        let angle = pick.direction.unwrap() + place.w - pick.w;
+        assert!(
+            angle.to_radians().cos() > 3_f64.to_radians().cos(),
+            "print at {angle}"
+        );
+        let travel = place.seconds * 28.;
+        let dx = travel - 50. - place.x;
+        let column = if (dx.rem_euclid(250.) - 28.).abs() < 2. {
+            0
+        } else {
+            1
+        };
+        let edge = dx - 28. - 56. * f64::from(column);
+        let carton = (edge / 250.).round();
+        assert!((edge - carton * 250.).abs() < 2., "off-centre {edge}");
+        assert!(pockets.insert((carton as i64, column)));
+        assert!((place.y + 150.).abs() < 1. && (place.z + 702.).abs() < 1.);
+    }
 }
