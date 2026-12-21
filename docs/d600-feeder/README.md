@@ -1,5 +1,7 @@
 # Delta X S D600 • Camera-guided picking from a vibratory feeder
 
+For guided lessons, start with [Delta X Academy](academy.md).
+
 Practise one batch with a four-axis Delta X S. A fixed camera looks down at
 scattered components on a stationary table. The robot takes one at a time,
 turns each with its W axis and releases it in a separate tray slot.

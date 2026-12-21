@@ -4,6 +4,7 @@
 // Nothing here selects or connects by itself: a newly plugged device just appears.
 // OWNER: ui-core.
 import {
+  IconSchool,
   IconArrowRight,
   IconDeviceDesktop,
   IconFileImport,
@@ -18,7 +19,7 @@ import {
   IconRefresh,
   IconSettings,
 } from "@tabler/icons-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, toApiError } from "../../api";
 import { isDeclined } from "../../api/connectGate";
 import type { ApiError, DetectedDevice, DeviceInfo, OperatorSetup, RecentProject } from "../../api/types";
@@ -78,12 +79,23 @@ function useTasks() {
   return { busy, errors, connect, clear };
 }
 
+const Academy = lazy(() => import("../../features/academy/Academy"));
+
 export function StartScreen() {
+  // Offline lesson links select a fresh scene. They never create or open a user project.
+  const [initial, setInitial] = useState(() => {
+    if (location.protocol !== "file:") return undefined;
+    const n = Number(new URLSearchParams(location.search).get("academy"));
+    return Number.isInteger(n) && n >= 1 && n <= 15 ? n : undefined;
+  });
+  const [learning, setLearning] = useState(initial !== undefined);
+  const running = useApp(s => s.cell.running.length > 0 || s.cell.mode === "autoRunning");
   const t = useT();
   const devices = useDevices();
   const profiles = useApp((s) => s.profiles);
   const project = useApp((s) => s.project);
   const appInfo = useApp((s) => s.appInfo);
+  const allowed = !running && devices.every(d => d.config.link.type === "simulated" || d.connection === "disconnected");
   const tasks = useTasks();
 
   const [scan, setScan] = useState<DetectedDevice[] | null>(null);
@@ -109,6 +121,7 @@ export function StartScreen() {
   }, []);
 
   useEffect(() => {
+    if (learning) return;
     void rescan();
     const offPorts = onCoreEvent("ports", () => void rescan());
     const offRemoved = onCoreEvent("deviceRemoved", () => void rescan());
@@ -117,10 +130,15 @@ export function StartScreen() {
       offPorts();
       offRemoved();
     };
-  }, [rescan]);
+  }, [rescan, learning]);
 
   const cards = useMemo(() => buildCards(scan ?? [], devices, profiles), [scan, devices, profiles]);
   const firstLook = scan === null;
+
+  useEffect(() => { if (!allowed) setLearning(false); }, [allowed]);
+  if (learning && allowed) return (
+    <Suspense fallback={<Spinner />}><Academy initial={initial} onExit={() => { setInitial(undefined); setLearning(false); }} /></Suspense>
+  );
 
   return (
     <div className="start">
@@ -159,6 +177,16 @@ export function StartScreen() {
       <div className="start-scroll scroll">
         <div className="start-body">
           <ProjectSection />
+          <section className="start-academy card">
+            <IconSchool size={24} aria-hidden />
+            <div className="grow">
+              <h2>{t("ac.title")}</h2>
+              <p className="muted">{t(allowed ? "ac.invite" : "ac.blocked")}</p>
+            </div>
+            <button type="button" className="btn" disabled={!allowed} onClick={() => setLearning(true)}>
+              {t("ac.open")} <IconArrowRight size={15} aria-hidden />
+            </button>
+          </section>
 
           <main className="start-main">
             <ImportOffer inline />

@@ -5,6 +5,21 @@ for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
 Check the exact revision. The local main branch includes work after 1.0.0-beta.7
 without a version bump.
 
+## Delta X Academy
+
+- [15 D600 samples](d600-feeder/academy.md) in the local start screen.
+  `src/features/academy/lab.ts` models each exercise separately. The regular
+  wizard still creates the standard three-slot feeder project. There is no
+  hardware mode in the course. The grip sensor and shake are illustrations.
+- Verified the Vietnamese mock UI through all 15 questions, persisted progress
+  and the English dark UI at 390 px. STOP during a tray run froze the exercise.
+  The single-file classroom passed 15/15 and opened the project wizard.
+  A new project no longer inherits the demo points. D600 Home reports Z −608
+  and W 0. The standard operator run finished with 3 taken, 0 missed, 3 placed.
+  1,143 frontend tests passed. Three Rust feeder tests cover the standard
+  project, dry run and TCP refusal.
+  No physical equipment, packaged desktop webview or release was tested.
+
 ## D600 feeder exercise
 
 - [Tutorial](d600-feeder/README.md) and New project → Vibratory feeder · D600.

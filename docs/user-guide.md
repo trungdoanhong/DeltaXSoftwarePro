@@ -28,6 +28,10 @@ programs, picking parts a camera sees, and what to do when something stops.
 The app always opens on the start screen, so you see which project you are in. A project
 whose operator screen is set to open at start opens on the operator screen instead.
 
+**New to robotics?** Choose **Start learning** for [Delta X Academy](d600-feeder/academy.md).
+The 15 D600 exercises start with the axes and finish with a camera-guided
+feeder cell. No hardware is needed.
+
 **No robot at hand?** Under *Try the simulator*, pick a model and press **Start**. A
 simulated device behaves like the real one and nothing real moves. It is the best place to
 learn the app and to try programs. To see a whole cell work, press **New project** and

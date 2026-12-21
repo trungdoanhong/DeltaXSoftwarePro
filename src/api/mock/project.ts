@@ -10,6 +10,7 @@ import { fileName, LEGACY_DEFAULT_PATH, legacyImportItems, legacyScan } from "./
 import { makeToken, MOCK_TOOLS, nextFakeActivity, statusFrom, type McpStored } from "./project/mcp";
 import { LIMITS, sanitizeSettings, settingsProblem } from "./project/settings";
 import { KEYS, readJson, writeJson } from "./project/storage";
+import { closeMockSessions } from "./devices";
 import { mockPluginFiles } from "./plugins";
 import { db, defaultSettings, delay, emit, fail, now, type ProjectApi } from "./state";
 
@@ -69,7 +70,24 @@ function cleanName(name: string): string {
   return trimmed;
 }
 
+// Keep the default demo points and programs out of newly created projects.
+type Contents = Pick<typeof db, "devices" | "vars" | "programs" | "workers" | "cell">;
+const contents = new Map<string, Contents>();
+
 function switchTo(project: ProjectInfo): ProjectInfo {
+  if (db.project.path !== project.path) {
+    if (db.cell.running.length || db.cell.mode === "autoRunning") {
+      fail("cellAuto", "stop the running project first");
+    }
+    closeMockSessions();
+    const { devices, vars, programs, workers, cell } = db;
+    contents.set(db.project.path, { devices, vars, programs, workers, cell });
+    const next: Contents = contents.get(project.path) ?? {
+      devices: new Map(), vars: new Map(), programs: new Map(), workers: new Map(),
+      cell: { mode: "ready", fault: null, quarantined: [], running: [] },
+    };
+    Object.assign(db, next);
+  }
   projects.set(project.path, project);
   db.project = project;
   db.layout = readJson(KEYS.layout(project.path));

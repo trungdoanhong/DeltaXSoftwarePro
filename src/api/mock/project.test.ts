@@ -178,6 +178,15 @@ describe("projects", () => {
     expect(await rejection(projectMock.openProject(missing.path))).toMatchObject({ code: "notFound" });
   });
 
+  it("isolates taught points between new projects and restores them on reopen", async () => {
+    const first = await projectMock.newProject("Training A");
+    db.vars.set("Pick", { name: "Pick", persistent: true, value: { type: "number", value: 12 }, updatedAt: 0 });
+    await projectMock.newProject("Training B");
+    expect(db.vars.size).toBe(0);
+    await projectMock.openProject(first.path);
+    expect(db.vars.get("Pick")?.value).toEqual({ type: "number", value: 12 });
+  });
+
   it("keeps one layout per project", async () => {
     const a = await projectMock.newProject("Layout A");
     expect(await projectMock.getLayout()).toBeNull();

@@ -396,3 +396,14 @@
     margin-left: auto;
   }
 }
+
+.start-academy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-md);
+  padding: var(--gap-md) var(--gap-lg);
+}
+.start-academy > svg { color: var(--accent); }
+.start-academy .grow { flex: 1 1 230px; }
+.start-academy p { margin-top: var(--gap-xs); }

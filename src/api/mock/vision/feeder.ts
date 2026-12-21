@@ -1,5 +1,6 @@
 // The browser preview of the D600 feeder. Follow D0 transitions from the
 // simulator so a failed move or a bad pick cannot advance the camera scene.
+import { feederPoses as poses } from "../../practiceScene";
 import type { DeviceInfo, PracticeWorld, VarValue } from "../../types";
 import { db, fail, now } from "../state";
 import { SCENE_ITEMS, type SceneItem } from "./scene";
@@ -26,7 +27,6 @@ class Batch {
 
   refill() {
     if (this.on || this.held) fail("invalidArgument", "Release the simulated tool before refilling.");
-    const poses = [[-56, 20, 25], [0, -10, -40], [54, 14, 80]];
     this.parts = SCENE_ITEMS.filter((p) => p.name === "Blue bar").slice(0, poses.length).map((item, i) => {
       const [x, y, angle] = poses[i];
       return { ...item, x: this.sign * x, y, angle: this.sign * angle };

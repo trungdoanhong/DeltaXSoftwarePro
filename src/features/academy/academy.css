@@ -1,0 +1,89 @@
+.ac { height:100%; display:flex; flex-direction:column; background:var(--bg); line-height:1.5 }
+.ac header,.ac .ac-mobile,.ac-heading,.ac-nav,.ac-buttons,.ac-jog,.ac-stats,.ac-views,.ac-results {
+  display:flex; align-items:center; gap:var(--gap-sm);
+}
+.ac header { min-height:48px; border-bottom:1px solid var(--border); padding:0 var(--gap-md) }
+.ac header strong { font-size:var(--font-size-lg) }
+.ac header > svg,.ac-kicker { color:var(--accent) }
+.ac-badge,.ac-tag { font-size:var(--font-size-xs); font-weight:600; background:var(--accent-bg); color:var(--accent); padding:3px 8px; border-radius:var(--radius) }
+.ac-tag { background:var(--bg); color:var(--text); border:1px solid var(--border-strong); box-shadow:var(--shadow); white-space:nowrap }
+.ac-tag::before { content:""; display:inline-block; width:6px; height:6px; margin-right:5px; border-radius:50%; background:var(--accent) }
+.ac-body { min-height:0; flex:1; display:grid; grid-template-columns:244px minmax(0,1fr) }
+.ac nav { background:var(--bg-sunken); padding:var(--gap-lg) var(--gap-sm); border-right:1px solid var(--border) }
+.ac nav h3,.ac nav p { padding:0 var(--gap-sm); margin:var(--gap-sm) 0 }
+.ac nav progress { display:block; width:calc(100% - 16px); margin:10px 8px 18px; height:6px; accent-color:var(--accent) }
+.ac nav button,.ac-views button {
+  background:transparent; border:0; border-radius:var(--radius); padding:9px 8px; color:var(--text-2); cursor:pointer;
+}
+.ac nav button { display:flex; align-items:center; width:100%; gap:9px; text-align:left; line-height:1.3 }
+.ac nav button span { font:var(--font-size-xs) var(--font-mono); display:flex; width:18px; flex-shrink:0; justify-content:center }
+.ac nav svg,.ac-ok,.ac-tools [role=status] { color:var(--success) }
+.ac button:disabled { cursor:default }
+.ac nav button:hover,.ac-views button:hover { background:var(--bg-hover) }
+.ac nav button[aria-current],.ac button[aria-pressed=true] { background:var(--accent-bg); color:var(--accent); font-weight:600 }
+.ac main { padding:var(--gap-xl) clamp(14px, 2.4vw, 46px); min-width:0 }
+.ac main > * { max-width:1240px; margin-inline:auto }
+.ac .ac-mobile { display:none }
+.ac-heading { justify-content:space-between; flex-wrap:wrap }
+.ac h1 { font-size:clamp(21px,2vw,30px); line-height:1.24; margin:4px 0; letter-spacing:-.025em }
+.ac h3 { font-size:var(--font-size-lg); margin:0 }
+.ac-kicker { font-weight:600; font-size:var(--font-size-sm) }
+.ac-goal { font-size:var(--font-size-lg); color:var(--text-2); margin:6px 0 20px }
+.ac-grid { display:grid; grid-template-columns:minmax(0, 1.65fr) minmax(285px, 1fr); gap:var(--gap-xl) }
+.ac-grid > * { min-width:0 }
+.ac-sim { border:1px solid var(--border-strong); border-radius:var(--radius-lg); overflow:hidden }
+.ac-views { padding:6px; border-bottom:1px solid var(--border); gap:2px }
+.ac-views button { flex:1; padding:6px 2px; font-size:var(--font-size-sm) }
+.ac-screen { position:relative; height:clamp(305px,43vh,540px); background:radial-gradient(ellipse at 45% 44%,var(--bg),var(--bg-sunken)) }
+.ac-stage,.ac-screen > div,.ac-camera { width:100%; height:100%; overflow:hidden; position:relative }
+.ac-hide { visibility:hidden; position:absolute !important; inset:0 }
+.ac-camera { background:#202d40; fill:white; font:26px var(--font-mono) }
+.ac-camera g[role=button] { cursor:pointer }
+.ac-camera g[role=button]:hover { filter:brightness(1.3) }
+.ac-coords { position:absolute; bottom:7px; left:8px; font:var(--font-size-xs) var(--font-mono); display:flex; gap:10px; background:var(--bg); border:1px solid var(--border); padding:6px 8px; border-radius:var(--radius); pointer-events:none }
+.ac-stats { justify-content:space-between; padding:10px 14px; color:var(--text-2); flex-wrap:wrap; border-top:1px solid var(--border) }
+.ac-stats b { color:var(--text); margin-left:3px }
+.ac-tools { padding-top:var(--gap-md) }
+.ac fieldset { border:0; padding:0; margin:0; min-width:0 }
+.ac .ac-practice { margin:8px 0 }
+.ac-buttons,.ac-jog,.ac-results,.ac-nav { flex-wrap:wrap }
+.ac-buttons,.ac-nav { row-gap:8px }
+.ac pre { background:var(--bg-sunken); font:var(--font-size-sm)/1.6 var(--font-mono); padding:12px; border-radius:var(--radius); overflow:auto; max-height:310px; margin-top:6px }
+.ac-stack,.ac-sliders,.ac-range { display:grid; width:100%; gap:var(--gap-sm) }
+.ac-stack label { display:flex; gap:var(--gap-sm); align-items:baseline }
+.ac-range { grid-template-columns:118px minmax(60px,1fr) 30px; align-items:center }
+.ac input[type=range] { width:100%; accent-color:var(--accent); min-width:0; padding:0 }
+.ac input[type=number] { width:75px }
+.ac input[type=checkbox] { accent-color:var(--accent) }
+.ac-results code { background:var(--bg-sunken); padding:3px 6px; border-radius:var(--radius); font-size:var(--font-size-xs) }
+.ac-notes { font-size:14px }
+.ac-notes ol { padding:0; margin:12px 0 18px }
+.ac-notes li { list-style:none; display:flex; gap:10px; margin:10px 0 }
+.ac-notes li span { flex:none; display:grid; place-items:center; width:22px; height:22px; color:var(--accent); background:var(--accent-bg); border-radius:50%; font-weight:600; font-size:var(--font-size-xs) }
+.ac-notes li.is-done span { background:var(--success-bg); color:var(--success) }
+.ac-tag,.ac-fallback { pointer-events:none }
+.ac-question { border-radius:var(--radius-lg); background:var(--bg-sunken); padding:14px; margin-bottom:18px }
+.ac-question .ac-buttons { margin-top:10px }
+.ac-notes p { margin:5px 0 0 }
+.ac-notes > p { color:var(--text-2); margin-bottom:14px }
+.ac .ac-alert { color:var(--danger) }
+.ac details { border-top:1px solid var(--border); padding:10px 0 }
+.ac summary { cursor:pointer; font-weight:600 }
+.ac-nav { margin-top:18px; padding:16px 0; border-top:1px solid var(--border) }
+@media (max-width:1060px) {
+  .ac-body { grid-template-columns:100% }
+  .ac nav { display:none }
+  .ac .ac-mobile { display:flex; justify-content:space-between; margin-bottom:18px }
+  .ac-mobile select { min-width:0; max-width:85% }
+}
+@media (max-width:780px) {
+  .ac-grid { grid-template-columns:100%; gap:var(--gap-md) }
+  .ac-count,.ac header > svg,.ac kbd { display:none }
+  .ac header { padding:4px; gap:4px }
+  .ac header strong { font-size:var(--font-size) }
+  .ac main { padding:var(--gap-md) }
+  .ac-badge,.ac-stats { padding:4px; font-size:var(--font-size-xs) }
+  .ac-screen { height:clamp(240px,74vw,380px) }
+  .ac-views button { line-height:1.25 }
+  .ac-heading h1 { font-size:var(--font-size-xl) }
+}

@@ -23,6 +23,7 @@
 
 import { useApp } from "../store/app";
 import type { Language } from "../api/types";
+import { academy } from "./academy";
 import { access } from "./access";
 import { cellmap } from "./cellmap";
 import { core } from "./core";
@@ -45,8 +46,8 @@ export type Dict = Record<string, string>;
 export type Dicts = Record<Language, Dict>;
 
 const dicts: Dicts = {
-  en: { ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en, ...operator.en, ...production.en, ...line.en, ...paths.en, ...cellmap.en, ...robot3d.en, ...dryview.en, ...access.en, ...templates.en, ...plugins.en, ...touch.en, ...phone.en },
-  vi: { ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi, ...operator.vi, ...production.vi, ...line.vi, ...paths.vi, ...cellmap.vi, ...robot3d.vi, ...dryview.vi, ...access.vi, ...templates.vi, ...plugins.vi, ...touch.vi, ...phone.vi },
+  en: { ...academy.en, ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en, ...operator.en, ...production.en, ...line.en, ...paths.en, ...cellmap.en, ...robot3d.en, ...dryview.en, ...access.en, ...templates.en, ...plugins.en, ...touch.en, ...phone.en },
+  vi: { ...academy.vi, ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi, ...operator.vi, ...production.vi, ...line.vi, ...paths.vi, ...cellmap.vi, ...robot3d.vi, ...dryview.vi, ...access.vi, ...templates.vi, ...plugins.vi, ...touch.vi, ...phone.vi },
 };
 
 let current: Language = "en";

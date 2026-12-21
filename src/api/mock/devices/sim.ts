@@ -212,6 +212,7 @@ export class RobotSim implements Sim {
   constructor(
     private readonly profile: ProfileInfo,
     private readonly now: () => number = Date.now,
+    extraAxes?: number | null,
   ) {
     this.x2 = profile.family === "delta-x2";
     const ws = profile.workspace;
@@ -225,6 +226,13 @@ export class RobotSim implements Sim {
       u: profile.axes.includes("u") ? mid(ws?.u) : null,
       v: profile.axes.includes("v") ? mid(ws?.v) : null,
     };
+    // RobotXs homes 10 mm above the working volume with fitted auxiliary axes at zero.
+    if (profile.family === "delta-xs" && extraAxes != null) {
+      this.home.z += 10;
+      this.home.w = extraAxes >= 1 ? 0 : null;
+      this.home.u = extraAxes >= 2 ? 0 : null;
+      this.home.v = extraAxes >= 3 ? 0 : null;
+    }
     // The Elbot's home: every joint at 0° (docs/reference/devices/robot-elbot.md).
     if (profile.family === "elbot") this.home = { x: 0, y: 855, z: 875, w: -90, u: 0, v: 0 };
     this.pos = { ...this.home };
@@ -286,7 +294,7 @@ export class RobotSim implements Sim {
     if (!ws) return true;
     const eps = 1e-6;
     if (Math.hypot(target.x, target.y) > ws.radius + eps) return false;
-    if (target.z < ws.zMin - eps || target.z > ws.zMax + eps) return false;
+    if (target.z < ws.zMin - eps || target.z > Math.max(ws.zMax, this.home.z) + eps) return false;
     for (const axis of ["w", "u", "v"] as const) {
       const range = ws[axis];
       const value = target[axis];
@@ -337,6 +345,9 @@ export class RobotSim implements Sim {
 
   private positionReply(): string {
     const p = this.pos;
+    if (this.profile.family === "delta-xs") {
+      return [p.x, p.y, p.z, p.w, p.u, p.v].filter(v => v != null).map(v => v.toFixed(2)).join(",");
+    }
     if (!this.x2) return `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}`;
     return `X${fmt(p.x)} Y${fmt(p.y)} Z${fmt(p.z)}` + (p.w != null ? ` W${fmt(p.w)}` : "");
   }
@@ -1435,7 +1446,7 @@ export function createSim(profile: ProfileInfo, now: () => number = Date.now, op
     case "io":
       return new IoSim(options?.signals ?? { pollMs: 100, lowWordFirst: false, signals: [] }, now, profile.id === "welder-sim");
     case "robot":
-      return new RobotSim(profile, now);
+      return new RobotSim(profile, now, options?.extraAxes);
     case "conveyor":
       return new ConveyorBoardSim("conveyor", now);
     case "encoder":

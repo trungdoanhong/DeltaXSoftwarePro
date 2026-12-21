@@ -473,10 +473,12 @@ function raiseFault(fault: CellFault, faulty: DeviceId[]) {
 
 // ───────────────────────────── links & sessions ─────────────────────────────
 
+const xsModel = /^(delta-x-s-d(?:400|600|800))\?axes=([3-6])$/;
+
 /** What a link is connected to, or why it cannot be opened. */
 function resolveLink(link: LinkConfig, wanted: string | null): ProfileInfo | SimError {
   if (link.type === "simulated") {
-    const profile = findProfile(link.model.replace(/^(delta-x-s-d(?:400|600|800))\?axes=[3-6]$/, "$1"));
+    const profile = findProfile(link.model.replace(xsModel, "$1"));
     return profile?.simulated ? profile : { code: "notFound", message: `there is no simulator for "${link.model}"` };
   }
   if (link.type === "tcp") {
@@ -591,6 +593,12 @@ function disconnect(id: DeviceId, lastError: ApiError | null = null): DeviceInfo
   return publish(id, { connection: "disconnected", lastError });
 }
 
+/** End timers and drop every simulator session before reusing project-local ids. */
+export function closeMockSessions() {
+  for (const id of db.devices.keys()) disconnect(id);
+  runtimes.clear();
+}
+
 function nextId(kind: DeviceKind): DeviceId {
   const prefix = kind === "generic" ? "device" : kind;
   for (let n = 0; ; n += 1) {
@@ -617,6 +625,7 @@ function add(device: NewDevice): DeviceInfo {
   if (!profile) return fail("invalidArgument", `there is no profile "${device.profile}"`);
   checkSimulator(profile.id, device.link);
   const id = nextId(profile.kind);
+  const fitted = device.link.type === "simulated" && device.link.model.match(xsModel);
   const config: DeviceConfig = {
     id,
     name: device.name?.trim() || uniqueName(profile.name),
@@ -628,6 +637,7 @@ function add(device: NewDevice): DeviceInfo {
       workspace: null,
       safeZ: null,
       endEffector: profile.endEffectors[0] ?? "none",
+      ...(fitted ? { extraAxes: Number(fitted[2]) - 3 } : {}),
       ...(profile.id === "welder-sim" ? { signals: welderTable() } : {}),
     },
   };

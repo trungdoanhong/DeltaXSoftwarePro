@@ -35,7 +35,7 @@ const ICONS: Record<TemplateId, ReactNode> = {
 
 const TEMPLATES: TemplateId[] = ["empty", ...CELL_TEMPLATES];
 
-export function NewProjectWizard({ onClose }: { onClose(): void }) {
+export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): void; initial?: TemplateId }) {
   const t = useT();
   const projectsDir = useApp((s) => s.appInfo?.projectsDir ?? "");
   const profiles = useApp((s) => s.profiles);
@@ -43,7 +43,7 @@ export function NewProjectWizard({ onClose }: { onClose(): void }) {
 
   const [step, setStep] = useState<Step>("what");
   const [name, setName] = useState("");
-  const [template, setTemplate] = useState<TemplateId>("empty");
+  const [template, setTemplate] = useState<TemplateId>(initial);
   const [model, setModel] = useState(() => (robots.find((p) => p.simulated) ?? robots[0])?.id ?? "");
   const [wantSim, setWantSim] = useState(true);
   const [answers, setAnswers] = useState<TemplateAnswers>(DEFAULT_ANSWERS);

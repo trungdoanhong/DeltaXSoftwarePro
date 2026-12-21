@@ -193,6 +193,12 @@ describe("manual control", () => {
     expect((await rejection(api.sendCommandWait(id, "G01 X10"))).code).toBe("deviceRejected");
   });
 
+  it("homes the fitted D600 with four reported axes like the core simulator", async () => {
+    const robot = await settle(api.quickConnect({ type: "simulated", model: "delta-x-s-d600?axes=4" }, "delta-x-s-d600"));
+    const result = await settle(api.deviceAction(robot.config.id, { type: "home" }));
+    expect(result.device.state.robot?.position).toEqual({ x: 0, y: 0, z: -608, w: 0, u: null, v: null });
+  });
+
   it("homes and jogs", async () => {
     const robot = await homedRobot();
     const id = robot.config.id;
