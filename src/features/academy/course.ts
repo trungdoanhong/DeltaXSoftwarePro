@@ -4,25 +4,9 @@ import type { DeviceInfo, VarEntry } from "../../api/types";
 import { runKey, type TaskFact } from "../../workspace/tasks";
 import { readFeederTray } from "../templates/feeder";
 
-// The first panel is the landing tab. Other entries are shortcuts for this task.
-export const course = [
-  { panels: ["workspace"] },
-  { panels: ["control"] },
-  { panels: ["control"] },
-  { panels: ["control"] },
-  { panels: ["control"] },
-  { panels: ["program", "control"] },
-  { panels: ["vision"] },
-  { panels: ["vision"] },
-  { panels: ["vision"] },
-  { panels: ["workspace", "control"] },
-  { panels: ["program", "vision", "workspace", "control"] },
-  { panels: ["variables", "workspace", "control"] },
-  { panels: ["production"] },
-  { panels: ["production", "control"] },
-  { panels: ["workspace"] },
-] as const;
-export const lessons = course.map((_, i) => i + 1);
+import { byId, evaluate, lessons, type Criterion } from "./curriculum";
+import { inspectionKey } from "./inspection";
+export { course, lessons } from "./curriculum";
 
 export function readProgress(raw: string | null) {
   try {
@@ -59,7 +43,6 @@ export function feedSource(robot: string, guard: string) {
 }
 
 export const topics = ["station", "calibration", "gripCheck", "protection", "trial"];
-export const faults = ["miss", "empty", "full"];
 export const numeric = (entry?: VarEntry) => entry?.value.type === "number" ? entry.value.value : NaN;
 
 // Count only a run observed during this attempt. Made is retained by the project
@@ -78,12 +61,27 @@ export function batchState(app: AppState, facts: Partial<Record<TaskFact, string
   const total = tray ? tray.rows * tray.columns : 0;
   const placed = Math.max(0, Math.min(made || 0, picked, released, total));
   const finished = current && worker.state === "completed";
-  const success = finished && total > 0 && made === total && picked === total && released === total;
-  return { main, current, picked, released, placed, total, finished, success, tray };
+  const countsOK = finished && total > 0 && made === total && picked === total && released === total;
+  const key = finished && tray ? inspectionKey(runKey(worker), tray) : undefined;
+  const success = countsOK && !!key && facts.inspected === key;
+  return { main, current, picked, released, placed, total, finished, success, tray, countsOK, key };
+}
+
+export function assessExam(batch: ReturnType<typeof batchState>, facts: Partial<Record<TaskFact, string>>) {
+  const { main, tray } = batch;
+  const grid = tray?.rows === 2 && tray.columns === 3 && tray.pitch === 48 && tray.offset === 0;
+  const vision = !!facts.region && !!facts.output && facts.detected === "3";
+  const assembled = !!main && main === facts.created;
+  const dry = assembled && facts.dry === main;
+  const ready = grid && vision && dry;
+  const qualified = batch.current && facts.running === facts.qualified;
+  const pass = ready && qualified && batch.success;
+  const done = [vision, grid, assembled, dry, pass];
+  return { ready, qualified, pass, done, score: done.filter(Boolean).length * 20 };
 }
 
 export function evaluateLesson(step: number, app: AppState, device: DeviceInfo,
-  facts: Partial<Record<TaskFact, string>>, checks: string[], active?: string, batch = batchState(app, facts, step === 14)) {
+  facts: Partial<Record<TaskFact, string>>, checks: string[], active?: string, batch = batchState(app, facts, byId(step).skill === "operator")) {
   const { vars, workers } = app;
   const robot = device.state.robot;
   const home = robot?.homed === "homed" && !robot.stopped && robot.positionTrusted;
@@ -93,22 +91,28 @@ export function evaluateLesson(step: number, app: AppState, device: DeviceInfo,
   const prepared = !!facts.created && workers[facts.created]?.state === "completed" && facts.running === runKey(workers[facts.created]);
   const detected = Number(facts.detected) > 0;
   const all = (names: string[]) => names.every(name => checks.includes(name));
-  switch (step) {
-    case 1: return [active === "workspace" || !!facts.workspace, checks.includes("view"), !!tray && checks.includes("tray")];
-    case 2: return [home, !!facts.turned, home && !!facts.turned && facts.jog === "w-" && p?.w === 0];
-    case 3: return [home && p?.x === 20, home && p?.y === -10, home && p?.z === -672 && p?.w === 30];
-    case 4: return [home && !!p && p.z >= -672, !!facts.tool, home && !!facts.tool && !robot.endEffector?.on];
-    case 5: return saved;
-    case 6: return [saved.every(Boolean), !!facts.created && !!app.programs[facts.created], !!facts.created && facts.dry === facts.created];
-    case 7: return [!!facts.image, !!facts.region, !!facts.output && detected];
-    case 8: return [!!facts.calibration, Math.abs(Number(facts.calibration) - 0.25) < 0.005, checks.includes("scale")];
-    case 9: return [!!facts.parts, facts.sample === "yes", !!facts.output && detected];
-    case 10: return [home && !robot.endEffector?.on, current, success];
-    case 11: return [!!facts.created && !!app.programs[facts.created], !!prepared, !!prepared && facts.output === "yes" && facts.detected === "3"];
-    case 12: return [tray?.rows === 2 && tray.columns === 3 && tray.pitch === 48, current && placed >= 4, success && placed === 6];
-    case 13: return faults.map(k => checks.includes(k));
-    case 14: return [!!facts.setup, current, success && checks.includes("journal")];
-    case 15: return [all(topics.slice(0, 2)), all(topics.slice(2, 4)), all(topics)];
-    default: return [false, false, false];
-  }
+  const created = !!facts.created && !!app.programs[facts.created];
+  const output = !!facts.output && detected;
+  const evidence: Record<Criterion, boolean> = {
+    workspace: active === "workspace" || !!facts.workspace,
+    table: !!facts.table, pockets: !!tray && checks.includes("pockets"),
+    home: !!home, turned: !!facts.turned, returned: !!home && !!facts.turned && facts.jog === "w-" && p?.w === 0,
+    x: !!home && p?.x === 20, y: !!home && p?.y === -10, zw: !!home && p?.z === -672 && p?.w === 30,
+    clearance: !!home && !!p && p.z >= -672, tool: !!facts.tool, released: !!home && !!facts.tool && !robot?.endEffector?.on,
+    safe: saved[0], pick: saved[1], place: saved[2], points: saved.every(Boolean),
+    fixedProgram: created && !!facts.assembled, dry: created && facts.dry === facts.created,
+    image: !!facts.image, region: !!facts.region, output,
+    calibration: !!facts.calibration && Math.abs(Number(facts.calibration) - 0.25) < 0.005,
+    baseline: checks.includes("baseline"), verify: checks.includes("verify"),
+    parts: !!facts.parts, sample: facts.sample === "yes", classified: output && checks.includes("classified"),
+    idle: !!home && !robot?.endEffector?.on, current, success,
+    feedProgram: created && !!facts.assembled, prepared: !!prepared,
+    settled: !!prepared && facts.output === "yes" && facts.detected === "3",
+    matrix: tray?.rows === 2 && tray.columns === 3 && tray.pitch === 48 && tray.offset === 0,
+    secondRow: current && placed >= 4, six: success && placed === 6,
+    gripFaults: all(["miss", "stopped"]), visionFaults: all(["wrong", "overlap", "drift"]), supplyFaults: all(["empty", "full"]),
+    setup: !!facts.setup, journal: success && checks.includes("journal"),
+    installation: all(topics.slice(0, 2)), protection: all(topics.slice(2, 4)), trial: all(topics) && checks.includes("limits"),
+  };
+  return evaluate(byId(step).checks, evidence);
 }

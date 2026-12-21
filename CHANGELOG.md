@@ -7,6 +7,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Delta X Academy 2.0 adds a five-chapter learning path, 3D playback,
+  guided and independent practice, saved scores and seven recovery drills.
+  Build a cycle in a separate D600 exam project and verify the positions
+  and angles of six simulated parts.
 - Delta X Academy guides 15 D600 lessons in the workbench. The simulated
   project keeps your taught points, programs and tray after the guide closes.
   The guide now points to individual controls, frames the tool and tray in

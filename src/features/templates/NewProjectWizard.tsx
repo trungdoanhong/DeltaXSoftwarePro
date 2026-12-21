@@ -39,7 +39,8 @@ const ICONS: Record<TemplateId, ReactNode> = {
 
 const TEMPLATES: TemplateId[] = ["empty", ...CELL_TEMPLATES];
 
-export function NewProjectWizard({ onClose, initial = "empty", guided = false, tray }: {
+export function NewProjectWizard({ onClose, initial = "empty", guided = false, tray, launch }: {
+  launch?: { id: number; mode: "guided" | "solo" | "exam" };
   onClose(): void; initial?: TemplateId; guided?: boolean; tray?: FeederTray;
 }) {
   const t = useT();
@@ -48,7 +49,8 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
   const robots = useMemo(() => profiles.filter((p) => p.kind === "robot"), [profiles]);
 
   const [step, setStep] = useState<Step>("what");
-  const [name, setName] = useState(guided ? "D600 Academy" : "");
+  const exam = guided && launch?.mode === "exam";
+  const [name, setName] = useState(exam ? "D600 Exam" : guided ? "D600 Academy" : "");
   const [template, setTemplate] = useState<TemplateId>(initial);
   const [model, setModel] = useState(() => (robots.find((p) => p.simulated) ?? robots[0])?.id ?? "");
   const [wantSim, setWantSim] = useState(true);
@@ -98,14 +100,14 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
       return;
     }
     try {
-      const result = await fillProject({ template: cell, profile, simulate, answers }, t);
+      const result = await fillProject({ template: cell, profile, simulate, answers, exam }, t);
       setMade(result);
       if (guided && result.robot) {
         const setup = await api.operatorSetup();
         if ((await api.projectInfo()).path !== created.path) return onClose();
         useApp.setState({ operator: setup });
         onClose();
-        resumeGuide(projectKey(created));
+        resumeGuide(projectKey(created), launch?.id, launch?.mode === "solo" ? "solo" : "guided");
         ui.showWorkbench(result.robot.config.id);
         return;
       }
@@ -133,7 +135,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
           {t("common.cancel")}
         </button>
         <button type="button" className="btn primary" onClick={next} disabled={nameProblem !== null}>
-          {t(guided ? "guide.create" : template === "empty" ? "project.new.create" : "templates.next")}
+          {t(exam ? "learn.newExam" : guided ? "guide.create" : template === "empty" ? "project.new.create" : "templates.next")}
         </button>
       </>
     ) : step === "ask" ? (
@@ -212,7 +214,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
             {name !== "" && nameProblem && <div className="ws-field-error">{t(nameProblem)}</div>}
             {nameError && <div className="ws-field-error">{nameError}</div>}
           </div>
-          {guided ? <p className="tp-note">{t("guide.intro")}</p> : <>
+          {guided ? <p className="tp-note">{t(exam ? "learn.examIntro" : "guide.intro")}</p> : <>
           <div className="tp-what" id="tp-what-label">
             {t("templates.what")}
           </div>

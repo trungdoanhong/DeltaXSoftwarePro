@@ -17,6 +17,14 @@ function robot(options: Partial<DeviceInfo["config"]["options"]> = {}): DeviceIn
 }
 
 describe("the mock dry run", () => {
+  it("reports only the last assignment to each variable in a feeder loop", () => {
+    const source = "#Found = 0\n#InBatch = 0\n#Found = 1\n#InBatch = 0";
+    const report = mockDryRun({ source }, source, robot());
+    expect(report.variables.map(v => [v.name, v.after])).toEqual([
+      ["Found", { type: "number", value: 1 }], ["InBatch", { type: "number", value: 0 }],
+    ]);
+  });
+
   it("walks the moves and counts the tool", () => {
     const report = mockDryRun({ source: "" }, "G01 X100 F100\nM03\nM05\nM03\n", robot());
     expect(report.verdict).toBe("completed");

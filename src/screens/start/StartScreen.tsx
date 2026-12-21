@@ -84,6 +84,7 @@ function useTasks() {
   return { busy, errors, connect, clear };
 }
 
+const AcademyHome = lazy(() => import("../../features/academy/AcademyHome"));
 const Academy = lazy(() => import("../../features/academy/Academy"));
 
 export function StartScreen() {
@@ -93,6 +94,7 @@ export function StartScreen() {
     const n = Number(new URLSearchParams(location.search).get("academy"));
     return Number.isInteger(n) && n >= 1 && n <= 15 ? n : undefined;
   });
+  const [launch, setLaunch] = useState<{ id: number; mode: "guided" | "solo" | "exam" }>();
   const [learning, setLearning] = useState(initial !== undefined);
   const running = useApp(s => s.cell.running.length > 0 || s.cell.mode === "autoRunning");
   const t = useT();
@@ -102,6 +104,7 @@ export function StartScreen() {
   const appInfo = useApp((s) => s.appInfo);
   const offline = location.protocol === "file:";
   const feeder = useApp(s => feederProject(s.vars));
+  const exam = useApp(s => !!s.vars.AcademyExam);
   const resume = !offline && feederRobot(devices) && feeder;
   const local = useAccess(s => s.status?.door !== "remote");
   const allowed = local && !running && devices.every(d => d.config.link.type === "simulated" || d.connection === "disconnected");
@@ -144,7 +147,7 @@ export function StartScreen() {
   const cards = useMemo(() => buildCards(scan ?? [], devices, profiles), [scan, devices, profiles]);
   const firstLook = scan === null;
 
-  useEffect(() => { if (!allowed) setLearning(false); }, [allowed]);
+  useEffect(() => { if (!allowed) { setLearning(false); setLaunch(undefined); } }, [allowed]);
   if (offline && learning && allowed) return (
     <Suspense fallback={<Spinner />}><Academy initial={initial} onExit={() => { setInitial(undefined); setLearning(false); }} /></Suspense>
   );
@@ -186,7 +189,18 @@ export function StartScreen() {
       <div className="start-scroll scroll">
         <div className="start-body">
           <ProjectSection />
-          {learning && allowed && <NewProjectWizard guided initial="feeder" onClose={() => setLearning(false)} />}
+          {learning && allowed && !launch && <Suspense fallback={<Spinner/>}>
+            <AcademyHome session={resume && !exam && project ? projectKey(project) : undefined}
+              close={() => setLearning(false)} exam={() => setLaunch({ id: 1, mode: "exam" })}
+              start={(id, mode) => {
+                if (resume && !exam && project) {
+                  resumeGuide(projectKey(project), id, mode);
+                  ui.showWorkbench(devices[0].config.id);
+                } else setLaunch({ id, mode });
+              }}/>
+          </Suspense>}
+          {launch && allowed && <NewProjectWizard guided initial="feeder" launch={launch}
+            onClose={() => { setLaunch(undefined); setLearning(false); }}/>}
           {local && <section className="start-academy card">
             <IconSchool size={24} aria-hidden />
             <div className="grow">

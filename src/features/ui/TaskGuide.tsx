@@ -11,14 +11,15 @@ interface Props {
   passed: boolean;
   locked: boolean;
   pointers: boolean;
-  toggle(): void;
+  toggle?(): void;
   close(): void;
   go(step: number): void;
   retry(): void;
+  tools?: ReactNode;
   children: ReactNode;
 }
 
-export function TaskGuide({ title, status, lessons, current, completed, passed, locked, pointers, toggle, close, go, retry, children }: Props) {
+export function TaskGuide({ title, status, lessons, current, completed, passed, locked, pointers, toggle, close, go, retry, tools, children }: Props) {
   const t = useT();
   const index = lessons.findIndex(item => item.id === current);
   const next = passed && index === lessons.length - 1
@@ -28,9 +29,9 @@ export function TaskGuide({ title, status, lessons, current, completed, passed, 
     <header>
       <div className="guide-head">
         <IconSchool size={18}/><strong>{title}</strong>
-        <button className="ws-icon-btn" title={visibility} aria-label={visibility} onClick={toggle}>
+        {toggle && <button className="ws-icon-btn" title={visibility} aria-label={visibility} onClick={toggle}>
           {pointers ? <IconEye size={16}/> : <IconEyeOff size={16}/>}
-        </button>
+        </button>}
         <button className="ws-icon-btn" title={t("guide.close")} aria-label={t("guide.close")} onClick={close}><IconX size={16}/></button>
       </div>
       <div className="guide-line"><span className="chip accent">{status}</span>
@@ -42,6 +43,7 @@ export function TaskGuide({ title, status, lessons, current, completed, passed, 
           {completed.includes(id) ? "✓ " : ""}{String(i + 1).padStart(2, "0")} · {name}
         </option>)}
       </select>
+      {tools}
     </header>
     <div className="guide-body scroll">{children}</div>
     <footer>

@@ -7,11 +7,17 @@ without a version bump.
 
 ## Delta X Academy and shared workspaces
 
-- [15 D600 lessons](d600-feeder/academy.md) now use the native workbench.
-  The guide reads panel results scoped to a project and attempt. Closing
-  it preserves work. Only the standalone file uses the local classroom
-  reducer. The course has no physical mode. Lesson 8 checks a saved scale,
-  lesson 13 asks for recovery decisions and lesson 15 records reading.
+- [Academy 2.0](d600-feeder/academy.md) groups 15 D600 lessons into five
+  chapters. curriculum.ts owns the skill, panels, scene and evidence list.
+  Guided and independent attempts share the workbench. Old marks load
+  alongside local scores. Independent passes are tracked separately.
+  Isolated 3D replays share the classroom reducer. Scale, tolerance and
+  seven recovery exercises use local examples. No physical mode.
+- Exam projects start with a simulated D600, Practice camera and variables.
+  The learner composes the template's six GScript sections. A run must
+  start after detection, tray setup, assembly and dry run. Final inspection
+  reads the simulated world per run and tray. Only a previous pass persists
+  across attempts. Retry resets the simulated world explicitly.
 - The workbench uses TaskGuide, TaskSteps and TaskCue. The latter follows
   existing controls and never invokes one. Course checks and hints live in
   course.ts and coaching.ts. Practise again starts a new observation attempt
@@ -37,7 +43,10 @@ without a version bump.
   wrong answers, retry, model discard, operator handoff and a 2 × 3 batch
   with six pickups and six releases in the browser mock. Five Rust D600 template tests
   cover both sample programs, baseline picks, reopening and running a 2 × 3
-  tray, dry run isolation and TCP refusal. No physical tests, packaged
+  tray, dry run isolation and TCP refusal. The reopened tray test checks
+  each bar position and angle. In the browser mock checked the 3D replay,
+  calibration and classification mistakes, an independent pass, all seven
+  incidents and a six-part practical exam (100/100). No physical tests, packaged
   desktop installation or release.
 
 ## D600 feeder exercise

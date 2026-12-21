@@ -132,7 +132,7 @@ export function mockDryRun(request: DryRunRequest, source: string, robot: {
     if (prev.tMs === p.tMs && samePlace(prev, p) && path.length > 1) path[path.length - 1] = p;
     else path.push(p);
   };
-  const variables: DryRunReport["variables"] = [];
+  const variables = new Map<string, DryRunReport["variables"][number]>();
   const values = new Map<string, number>();
   const limit = (request.maxSeconds ?? 300) * 1000;
 
@@ -147,7 +147,7 @@ export function mockDryRun(request: DryRunRequest, source: string, robot: {
     const assign = /^#([A-Za-z_][\w.]*)\s*=\s*(-?[\d.]+)\s*$/.exec(text);
     if (assign) {
       values.set(assign[1], Number(assign[2]));
-      variables.push({ name: assign[1], after: { type: "number", value: Number(assign[2]) } });
+      variables.set(assign[1], { name: assign[1], after: { type: "number", value: Number(assign[2]) } });
       t += 10;
       continue;
     }
@@ -284,7 +284,7 @@ export function mockDryRun(request: DryRunRequest, source: string, robot: {
       : [],
     collisions: [...found.values()].sort((a, b) => (a.at.tMs ?? 0) - (b.at.tMs ?? 0)),
     output: [],
-    variables,
+    variables: [...variables.values()],
     diagnostics,
     notes,
   };

@@ -7,7 +7,7 @@ import { useApp } from "../store/app";
 export const projectKey = (p: ProjectInfo) => JSON.stringify([p.path, p.createdAt]);
 export const runKey = (worker: { program: string; startedAt: number | null }) =>
   JSON.stringify([worker.program, worker.startedAt]);
-export type TaskFact = "jog" | "retry" | "visionStep" | "barsVisible" | "proposal" | "drawing" | "workspace" | "image" | "region" | "calibration" | "parts" | "sample" | "output" |
+export type TaskFact = "qualified" | "table" | "assembled" | "inspected" | "rejected" | "solo" | "jog" | "retry" | "visionStep" | "barsVisible" | "proposal" | "drawing" | "workspace" | "image" | "region" | "calibration" | "parts" | "sample" | "output" |
   "detected" | "dry" | "setup" | "operator" | "turned" | "tool" | "created" | "running";
 export type TaskScene = "cell" | "tool" | "transfer" | "tray";
 interface Observer {
@@ -27,8 +27,8 @@ useApp.subscribe((state, previous) => {
   }
 });
 
-export function observeTask(key: string, step: number) {
-  useTask.setState({ observer: { key, step, attempt: Symbol(), facts: {} } });
+export function observeTask(key: string, step: number, facts: Observer["facts"] = {}) {
+  useTask.setState({ observer: { key, step, attempt: Symbol(), facts } });
 }
 
 export function setTaskScene(scene?: TaskScene) {
@@ -48,7 +48,7 @@ export function taskReporter() {
     if (current.facts[fact] === value) return;
     const facts = { ...current.facts, [fact]: value };
     // Earlier camera results cannot verify a new sample, ROI or program run.
-    if (cameraInputs.includes(fact)) delete facts.detected;
+    if (cameraInputs.includes(fact) && !(fact === "running" && facts.qualified === value)) delete facts.detected;
     useTask.setState({ observer: { ...current, facts } });
   };
 }

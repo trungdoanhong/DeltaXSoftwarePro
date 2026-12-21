@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { createSurface } from "./sceneSurface";
 import { formatPlain } from "../../components/format";
+import { taskReporter } from "../../workspace/tasks";
 import { TcpTrail } from "./tcpTrail";
 import { buildFeeder } from "./feeder";
 import { FEEDER_TABLE_Z } from "../templates/feeder";
@@ -975,7 +976,7 @@ export default function Robot3DView(props: Robot3DProps) {
       <div className="r3d-stage" ref={host} data-status={status}>
         {status === "loading" ? <p className="r3d-wait">{t("robot3d.loading")}</p> : null}
         {status === "ready" && tray && !weld ? (
-          <button type="button" className="btn sm r3d-weld" data-task="table" onClick={() => focusFeeder()}>{t("ac.table")}</button>
+          <button type="button" className="btn sm r3d-weld" data-task="table" onClick={() => { focusFeeder(); taskReporter()("table"); }}>{t("ac.table")}</button>
         ) : null}
         {status === "ready" && weld ? (
           <button type="button" className="btn sm r3d-weld" onClick={focusWeld}>{t("robot3d.weld.focus")}</button>

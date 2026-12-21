@@ -1,5 +1,5 @@
 import { IconSchool, IconFocus2, IconCircleCheck } from "@tabler/icons-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { newProgramWith, setProgramDevice } from "../../panels/program/programActions";
 import { useApp, useDevices } from "../../store/app";
@@ -15,10 +15,19 @@ import { TaskGuide } from "../ui/TaskGuide";
 import { LessonFigure } from "./LessonFigure";
 import { advice, lessonScene } from "./coaching";
 import { TaskSteps } from "../ui/TaskSteps";
-import { evaluateLesson, faults, feedSource, fixedSource, lessons, batchState, course, topics, taught } from "./course";
-import { restore, resumeGuide, storage } from "./progress";
+import { evaluateLesson, feedSource, fixedSource, lessons, batchState, topics, taught } from "./course";
+import { byId, isBatch, shuffle } from "./curriculum";
+import { Assembly, ModelLab, Recovery, ScaleLab } from "./Exercises";
+import { useInspection } from "./useInspection";
+import { Exam } from "./Exam";
+import { NewProjectWizard } from "../templates/NewProjectWizard";
+import { Spinner } from "../../components/Spinner";
+import "./learn.css";
+import { grade, restore, resumeGuide, save, type Mode } from "./progress";
 import { isActive } from "../../api/programState";
 import "./guide.css";
+
+const AcademyHome = lazy(() => import("./AcademyHome"));
 
 interface Props { active?: string; setup(): void }
 
@@ -35,24 +44,40 @@ export function useGuideSession() {
 export function Guide({ session, step, device, ...props }: Props & { session: string; step?: number; device: string }) {
   const t = useT();
   const [pointers, setPointers] = useState(true);
+  const exam = useApp(s => !!s.vars.AcademyExam);
+  const [home, setHome] = useState<"map" | "watch" | "exam">();
   const [revision, setRevision] = useState(0);
   if (!step) return <button className="btn guide-open" onClick={() => resumeGuide(session)}>
     <IconSchool size={16}/>{t("ac.title")}
   </button>;
-  return <Lesson key={session + "/" + step + "/" + revision}
-    pointers={pointers} toggle={() => setPointers(v => !v)} restart={() => setRevision(v => v + 1)} session={session} id={step} device={device} {...props}/>;
+  if (exam) return <Exam key={session + revision} session={session} device={device} restart={() => setRevision(n => n + 1)}/>;
+  return <>
+    {home === "exam" ? <NewProjectWizard initial="feeder" guided launch={{ id: 1, mode: "exam" }} onClose={() => setHome(undefined)}/> :
+      home && <Suspense fallback={<Spinner/>}><AcademyHome session={session} initial={step} watch={home === "watch"}
+        close={() => setHome(undefined)} exam={() => setHome("exam")} start={(id, mode) => {
+          if (useApp.getState().cell.running.length) return;
+          if (id !== step || mode !== restore(session).mode) {
+            resumeGuide(session, id, mode);
+            setRevision(n => n + 1);
+          }
+          setHome(undefined);
+        }}/></Suspense>}
+    <Lesson show={setHome} key={session + "/" + step + "/" + revision}
+    pointers={pointers} toggle={() => setPointers(v => !v)} restart={() => setRevision(v => v + 1)} session={session} id={step} device={device} {...props}/>
+  </>;
 }
 
 interface LessonProps extends Props {
   session: string;
   id: number;
   device: string;
+  show(view: "map" | "watch" | "exam"): void;
   pointers: boolean;
   toggle(): void;
   restart(): void;
 }
 
-function Lesson({ session, id, device, active, setup, pointers, toggle, restart }: LessonProps) {
+function Lesson({ session, id, device, active, setup, pointers, toggle, restart, show }: LessonProps) {
   const t = useT();
   const app = useApp();
   const facts = useTask(s => s.observer?.facts) ?? {};
@@ -62,21 +87,30 @@ function Lesson({ session, id, device, active, setup, pointers, toggle, restart 
   const state = robot.state.robot;
   const connected = robot.connection === "connected";
   const busy = app.cell.running.length > 0 || app.cell.mode === "autoRunning";
-  const lesson = course[id - 1];
-  const [completed, setCompleted] = useState(() => restore(session).done);
+  const lesson = byId(id);
+  const { skill } = lesson;
+  const [progress, setProgress] = useState(() => restore(session));
+  const completed = progress.done;
+  const solo = !!facts.solo;
+  const mode = solo ? "solo" : "guided";
+  const [errors, setErrors] = useState(0);
+  const [answers] = useState(() => shuffle(["yes", "no"]));
+  const [count, setCount] = useState("");
+  const mistake = () => setErrors(n => n + 1);
   const [checks, setChecks] = useState<string[]>([]);
   const [wrong, setWrong] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [scale, setScale] = useState("");
   const passed = completed.includes(id) && !facts.retry;
   const quiz = useRef<HTMLDivElement>(null);
-  const batch = batchState(app, facts, id === 14);
-  const program = id === 6 || id === 11 ? facts.created : batch.main;
+  const batch = batchState(app, facts, skill === "operator");
+  const sample = skill === "fixed" || skill === "feed";
+  const program = sample ? facts.created : batch.main;
   const worker = program && app.workers[program];
+  const proof = useInspection(batch, isBatch(skill));
   const tasks = evaluateLesson(id, app, robot, facts, checks, active, batch);
   const ready = tasks.every(Boolean);
   const next = tasks.indexOf(false);
-  const scene = lessonScene(id, batch.success && [10, 12, 14].includes(id));
+  const scene = lessonScene(id, batch.success && isBatch(skill));
   useEffect(() => {
     setTaskScene(scene);
     return () => setTaskScene();
@@ -88,29 +122,25 @@ function Lesson({ session, id, device, active, setup, pointers, toggle, restart 
   const l = (field: string) => t(`ac.${id}.${field}`);
   const mark = (key: string) => setChecks(old => old.includes(key) ? old : [...old, key]);
   const toggleCheck = (key: string) => setChecks(old => old.includes(key) ? old.filter(k => k !== key) : [...old, key]);
-  const go = (step: number) => {
+  const go = (step: number, nextMode: Mode = mode) => {
     if (busy || creating) return;
-    observeTask(session, step);
+    resumeGuide(session, step, nextMode);
+    if (step === id) restart();
   };
-
-  useEffect(() => {
-    try { localStorage.setItem(storage(session), JSON.stringify({ step: id, done: completed })); }
-    catch { /* The guide is usable without persistent browser storage. */ }
-  }, [session, id, completed]);
 
   const previous = useRef(state);
   useEffect(() => {
     const last = previous.current;
     previous.current = state;
     const report = taskReporter();
-    if (id === 2 && facts.jog === "w+" && state?.homed === "homed" && state.positionTrusted && (state.position?.w ?? 0) > 0) report("turned");
-    if (id === 4 && state?.homed === "homed" && state.positionTrusted && (state.position?.z ?? -Infinity) >= -672 && state.endEffector?.on && !last?.endEffector?.on) report("tool");
+    if (skill === "wrist" && facts.jog === "w+" && state?.homed === "homed" && state.positionTrusted && (state.position?.w ?? 0) > 0) report("turned");
+    if (skill === "vacuum" && state?.homed === "homed" && state.positionTrusted && (state.position?.z ?? -Infinity) >= -672 && state.endEffector?.on && !last?.endEffector?.on) report("tool");
     if (!worker || !program) return;
     if (isActive(worker.state)) report("running", runKey(worker));
   }, [id, state, worker, program, facts.jog]);
 
   useEffect(() => {
-    if (id === 1 && active === "workspace") taskReporter()("workspace");
+    if (skill === "tour" && active === "workspace") taskReporter()("workspace");
   }, [id, active]);
 
   const open = (kind: string) => {
@@ -123,7 +153,7 @@ function Lesson({ session, id, device, active, setup, pointers, toggle, restart 
   };
   // The dock queues requests until it has restored the project's layout.
   useEffect(() => {
-    if ([2, 3, 4, 5, 10, 12].includes(id)) {
+    if (["tool", "transfer"].includes(lesson.scene)) {
       robot3dUi.setShow(true);
       cellUi.setShow(true);
     }
@@ -135,7 +165,7 @@ function Lesson({ session, id, device, active, setup, pointers, toggle, restart 
     const report = taskReporter();
     setCreating(true);
     try {
-      const source = id === 6 ? fixedSource : feedSource;
+      const source = skill === "fixed" ? fixedSource : feedSource;
       const meta = await newProgramWith(l("title"), () => source(device, t("templates.feeder.only")));
       if (meta && useApp.getState().project?.path === app.project?.path) {
         await setProgramDevice(meta.id, device);
@@ -147,24 +177,23 @@ function Lesson({ session, id, device, active, setup, pointers, toggle, restart 
 
   const retry = () => {
     if (busy || creating) return;
-    observeTask(session, id);
+    observeTask(session, id, solo ? { solo: "yes" } : {});
     const report = taskReporter();
     report("retry");
-    if (facts.created && app.programs[facts.created]) report("created", facts.created);
+    if (sample && facts.created && app.programs[facts.created]) report("created", facts.created);
     restart();
   };
   const locked = busy || creating;
   const hint = advice(id, tasks, app, robot, facts, batch);
   const blocked = !connected || !!state?.stopped;
   const practice = !passed && !ready;
-  const panel = hint.panel;
+  const panel = solo && !blocked ? undefined : hint.panel;
   const needsPanel = panel && (active !== panel || (panel === "program" && selected !== program));
   const target = !locked && (practice || blocked) && !needsPanel ? hint.target : undefined;
   const fallback = target === "move" ? "goto" : target === "point" ? "points" : undefined;
   const missing = taught.filter((_, i) => !tasks[i]).map(row => row[0]).join(", ");
-  const sample = id === 6 || id === 11;
   const failed = worker && (worker.state === "failed" || worker.state === "faulted") &&
-    (id === 14 ? facts.operator : facts.running) === runKey(worker);
+    (skill === "operator" ? facts.operator : facts.running) === runKey(worker);
   const links: readonly string[] = lesson.panels;
   const check = (name: string, label: string) => <label key={name}>
     <input type="checkbox" checked={checks.includes(name)} onChange={() => toggleCheck(name)}/> {label}
@@ -172,90 +201,100 @@ function Lesson({ session, id, device, active, setup, pointers, toggle, restart 
   const steps = <TaskSteps labels={[1, 2, 3].map(n => text(String(n)))} done={tasks}/>;
   const answer = (correct: boolean) => {
     setWrong(!correct);
-    if (!correct) return;
+    if (!correct) { mistake(); return; }
     taskReporter()("retry", "");
-    setCompleted(old => old.includes(id) ? old : [...old, id]);
+    const result = grade(progress, id, mode, errors);
+    save(session, result);
+    setProgress(result);
   };
 
-  return <TaskGuide title={t("ac.title")} status={t("ac.status")} current={id} completed={completed}
+  const exercise = { mark, mistake, solo };
+  const tools = <div className="learn-bar guide-tools">
+    <button className="btn ghost sm" disabled={locked} onClick={() => show("map")}>{t("learn.route")}</button>
+    {!solo && <button className="btn ghost sm" disabled={locked} onClick={() => show("watch")}>{t("learn.watch")}</button>}
+    <button className="btn sm" disabled={locked} onClick={() => go(id, solo ? "guided" : "solo")}>{t(solo ? "learn.guided" : "learn.solo")}</button>
+  </div>;
+  return <TaskGuide tools={tools} title={t("ac.title")} status={t(solo ? "learn.solo" : "ac.status")} current={id} completed={completed}
     lessons={lessons.map(n => ({ id: n, name: t(`ac.${n}.title`) }))}
-    passed={passed} locked={locked} go={go} retry={retry} pointers={pointers} toggle={toggle}
+    passed={passed} locked={locked} go={go} retry={retry} pointers={pointers && !solo} toggle={solo ? undefined : toggle}
     close={() => useTask.setState({ observer: null })}>
-    {pointers && target && <TaskCue target={target} label={t("guide.cue." + target, { name: hint.point ?? "" })}
+    {!solo && pointers && target && <TaskCue target={target} label={t("guide.cue." + target, { name: hint.point ?? "" })}
       fallback={fallback ? { target: fallback, label: t("guide.cue." + fallback) } : undefined} reveal={reveal}/>}
-    <strong className="guide-goal">{text("goal")}</strong>
-    {practice && <div className="guide-current"><strong>{next + 1}/3</strong> {text(String(next + 1))}</div>}
-    {(!passed || batch.current || ![10, 12, 14].includes(id)) &&
-      <LessonFigure id={id} robot={state} batch={batch} next={next} busy={busy}/>}
+    {proof.failed && <button className="btn sm" onClick={proof.retry}>{t("learn.retryInspection")}</button>}
+    {proof.cells && !batch.success && <span className="guide-alert">{t("learn.checkSlots", {
+      cells: proof.cells.flatMap((c, i) => c === "ok" ? [] : [i + 1]).join(", "),
+    })}</span>}
+    <strong className="guide-goal">{solo ? t("learn.objective." + id) : text("goal")}</strong>
+    {practice && !solo && <div className="guide-current"><strong>{next + 1}/3</strong> {text(String(next + 1))}</div>}
+    {(!passed || batch.current || !isBatch(skill)) &&
+      <LessonFigure cells={proof.cells} id={id} robot={state} batch={batch} next={next} busy={busy}/>}
     {blocked && <p className="guide-alert" role="status">{t(connected ? "guide.stopHelp" : "guide.connect")}</p>}
     {failed && <p className="guide-alert" role="alert">{t("guide.error")} {worker.error?.message}</p>}
-    {practice && !blocked && !locked && hint.help &&
+    {(!solo || sample) && practice && !blocked && !locked && hint.help &&
       <p role="status" className="guide-alert">{t("guide." + hint.help, { names: missing })}</p>}
     {(practice || blocked) && !busy && <div className="guide-actions">
       {needsPanel && <button className="btn primary sm" disabled={creating} onClick={() => open(panel)}>
         {t("guide.go", { panel: t(getPanel(panel)!.titleKey) })}
       </button>}
-      {hint.jump && <button className="btn sm" disabled={locked} onClick={() => go(hint.jump!)}>
+      {!solo && hint.jump && <button className="btn sm" disabled={locked} onClick={() => go(hint.jump!)}>
         {t(hint.jump === 5 ? "guide.teach" : "guide.refill")}
       </button>}
-      {sample && (!facts.created || !app.programs[facts.created]) && !hint.help &&
+      {sample && facts.assembled && (!facts.created || !app.programs[facts.created]) && !hint.help &&
         <button className="btn primary sm" disabled={locked || blocked} onClick={() => void create()}>{t("guide.createProgram")}</button>}
-      {target && <button className="btn sm" onClick={() => {
+      {!solo && target && <button className="btn sm" onClick={() => {
         if (!pointers) toggle();
         setReveal(value => value + 1);
       }}><IconFocus2 size={15}/>{t("guide.show")}</button>}
-      {links.filter(kind => kind !== panel && kind !== active).map(kind =>
+      {links.filter(kind => kind !== panel && (kind !== active || (sample && kind === "program" && selected !== program))).map(kind =>
         <button key={kind} className="btn ghost sm" onClick={() => open(kind)}>{t(getPanel(kind)!.titleKey)}</button>)}
     </div>}
-    {[7, 9, 11].includes(id) && facts.detected && !passed && <span role="status">{t("guide.detected", { n: facts.detected })}</span>}
+    {["region", "model", "feed"].includes(skill) && facts.detected && !passed && <span role="status">{t("guide.detected", { n: facts.detected })}</span>}
     {practice ? <>
       <div className="guide-line"><strong>{t("guide.practice", { n: tasks.filter(Boolean).length })}</strong>
         {busy && <span className="chip accent">{t("guide.live")}</span>}
       </div>
-      {steps}
-      {id === 1 && <>
-        {check("view", t("guide.view"))}
-        {check("tray", t("guide.pockets", { n: batch.total }))}
-      </>}
-      {id === 8 && <>
-        <label>{t("guide.scale")}
-          <input className="input" inputMode="decimal" value={scale} onChange={e => {
-            setScale(e.target.value);
-            if (Number(e.target.value.replace(",", ".")) === 100) mark("scale");
-            else setChecks([]);
-          }}/>
-        </label>
-        {scale && !tasks[2] && <span className="guide-alert">{t("guide.scaleHelp")}</span>}
-      </>}
-      {id === 13 && <div className="guide-quiz">
-        <strong>{t("guide.scenario")} · {t("ac." + faults[next])}</strong>
-        {["empty", "full", "miss"].map(f => <button className="btn" key={f} onClick={() => {
-          setWrong(f !== faults[next]);
-          if (f === faults[next]) mark(f);
-        }}>{t("ac.recover." + f)}</button>)}
-      </div>}
-      {id === 14 && <>
+      {!solo && steps}
+      {skill === "tour" && <label>{t("learn.pockets")}
+        <input className="input" inputMode="numeric" value={count} onChange={e => {
+          setCount(e.target.value);
+          setChecks(Number(e.target.value) === batch.total ? ["pockets"] : []);
+        }}/>
+      </label>}
+      {sample && !facts.assembled && (skill === "feed" || tasks[0]) &&
+        <Assembly kind={skill} {...exercise} complete={() => taskReporter()("assembled")}/>}
+      {skill === "scale" && !tasks[2] && <ScaleLab {...exercise}/>}
+      {skill === "model" && !checks.includes("classified") && <ModelLab {...exercise}/>}
+      {skill === "recovery" && <Recovery {...exercise} checks={checks}/>}
+      {skill === "operator" && <>
         <div className="guide-actions"><button className={tasks[0] ? "btn" : "btn primary"} disabled={busy} onClick={setup}>{t("op.menu.setup")}</button>
           <button className={tasks[0] && !tasks[1] ? "btn primary" : "btn"} disabled={busy} onClick={() => void access.enterOperator()}>{t("op.menu.open")}</button></div>
         {tasks[1] && check("journal", t("guide.journal"))}
       </>}
-      {id === 15 && topics.map(topic => check(topic, t("ac." + topic)))}
+      {skill === "review" && <>
+        {topics.map(topic => check(topic, t("ac." + topic)))}
+        <strong>{t("learn.limit")}</strong>
+        <button className="btn sm" onClick={() => { mistake(); setWrong(true); }}>{t("learn.transfer")}</button>
+        <button className="btn sm" onClick={() => { mark("limits"); setWrong(false); }}>{t("learn.check")}</button>
+      </>}
     </> : <>
       <details><summary>{passed ? t("guide.passed") : t("guide.review")}</summary>{passed ? t("guide.readyAgain") : steps}</details>
       <div className="guide-quiz" ref={quiz}>
         {passed ? <>
           <strong className="guide-ok"><IconCircleCheck size={18}/>{t(completed.length === lessons.length ? "ac.finish" : "ac.complete")}</strong>
           <span>{text("why")}</span>
+          {progress.results[id] && <span>{t("learn.best", { n: progress.results[id].best })}</span>}
+          {skill === "review" && <button className="btn primary" disabled={locked} onClick={() => show("exam")}>{t("learn.newExam")}</button>}
         </> : <>
           <span className="guide-ok"><IconCircleCheck size={16}/>{t("guide.pending")}</span>
           <strong>{text("quiz")}</strong>
-          {(id % 2 ? ["yes", "no"] : ["no", "yes"]).map(value =>
+          {answers.map(value =>
             <button key={value} className="btn" disabled={locked || blocked} onClick={() => answer(value === "yes")}>{text(value)}</button>)}
         </>}
       </div>
     </>}
-    {wrong && <p className="guide-alert" role="status">{t("guide.tryAgain")} · {text(id === 13 && practice ? "hint" : "why")}</p>}
-    {!passed && <details><summary>{t("guide.solution")}</summary>{text("hint")}</details>}
-    {practice && <details><summary>{t("ac.why")}</summary>{text("why")}</details>}
+    {wrong && <p className="guide-alert" role="status">{t("guide.tryAgain")}{!solo && " · " + text("why")}</p>}
+    {!solo && !passed && <details><summary>{t("guide.solution")}</summary>{text("hint")}</details>}
+    {!solo && practice && <details><summary>{t("learn.concept")}</summary>{t("learn.concept." + id)}</details>}
+    {!solo && practice && <details><summary>{t("ac.why")}</summary>{text("why")}</details>}
   </TaskGuide>;
 }

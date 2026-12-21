@@ -16,6 +16,7 @@ export interface CellChoice {
   /** Add and connect a simulated robot of that model. */
   simulate: boolean;
   answers: TemplateAnswers;
+  exam?: boolean;
 }
 
 /** What was put into the project, for the summary. */
@@ -108,6 +109,11 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
   );
   for (const item of plan.vars) await api.setVar(item.name, item.value, item.persistent);
 
+  if (choice.exam && template === "feeder" && robot && vision) {
+    // Supply only the training rig and variables. No solution or start list.
+    await api.setVar("AcademyExam", { type: "number", value: 1 }, true);
+    return { plan, robot, vision: { job: vision.job, practice: true }, points: [] };
+  }
   if (plan.cartons) await makeCartons(plan.cartons, simulate);
 
   const program = await api.createProgram(plan.program.name, plan.program.source);

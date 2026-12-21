@@ -78,7 +78,10 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
   const feeder = buildFeeder();
   base.add(feeder.group);
   fitTool(tool, "vacuum", 48, offset, 0);
-  box(tool, [27, 4, 4], [0, 0, 10], 0xee9919);
+  const wrist = box(tool, [31, 4, 4], [12, 0, 10], 0xee9919);
+  const grasp = new THREE.Mesh(new THREE.RingGeometry(17, 19, 48),
+    new THREE.MeshBasicMaterial({ color: 0x10d4a8, side: THREE.DoubleSide }));
+  base.add(grasp);
   loadModel(modelUrl(FEEDER_PROFILE)!).then(gltf => {
     if (closed) return;
     rig = readRig(gltf.scene.userData);
@@ -92,8 +95,10 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
   function reset() {
     const wide = state.view === "cell";
     const close = state.view === "tray";
+    const detail = state.view === "tool";
     controls.target.set(0, wide ? 0 : close ? -130 : -45, wide ? -305 : z + (close ? 5 : 37));
-    const direction = wide ? [820, -1640, 630] : close ? [20, -256, 462] : [145, -375, 442];
+    if (detail) controls.target.set(0, -10, z + 72);
+    const direction = detail ? [165, -258, 68] : wide ? [820, -1640, 630] : close ? [20, -256, 462] : [145, -375, 442];
     camera.position.fromArray(direction).multiplyScalar(1 / Math.min(1, camera.aspect)).add(controls.target);
     controls.update();
     wake();
@@ -108,6 +113,10 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
     tags.forEach(tag => { tag.visible = view === "cell"; });
     const shake = state.queue[0]?.phase === "shake" ? Math.sin(state.elapsed / 18) * 1.8 : 0;
     feeder.update(state, [...visibleParts(state), ...state.placed, ...(state.held ? [tip] : [])], shake);
+    const target = state.parts[0];
+    grasp.visible = state.capture && !!target && !state.held && state.fresh;
+    if (target) grasp.position.set(target.x, target.y, z + 5);
+    wrist.material.color.set(state.held || state.marks.includes("vacuum") ? 0x10d4a8 : 0xee9919);
     tool.position.set(tip.x, tip.y, tip.z);
     tool.rotation.z = THREE.MathUtils.degToRad(tip.w);
     if (rig && robot) {

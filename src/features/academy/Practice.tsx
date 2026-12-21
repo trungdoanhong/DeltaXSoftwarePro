@@ -15,10 +15,10 @@ const blocks = {
   clear: "G01 Z-672",
 };
 
-export function Camera({ s, send }: Props) {
+export function Camera({ s, send, passive = false }: Props & { passive?: boolean }) {
   const t = useT();
   const select = (value: string) => send({ type: "select", value });
-  const target = (value: string) => ({
+  const target = (value: string) => passive ? {} : ({
     role: "button", tabIndex: 0, onClick: () => select(value),
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(value); }
@@ -45,6 +45,13 @@ export function Camera({ s, send }: Props) {
         {...(s.id === 9 ? target("sample") : {})} aria-label={t("ac.bar", { n: i + 1 })}>
         <rect x="-64" y="-24" width="128" height="48" rx="4" fill="#2c79ec" stroke={has(s, "sample") || s.capture ? "#9af7dc" : "#86acff"} strokeWidth="3" />
         <circle r="6" fill={Math.abs(p.x) <= s.roi ? "white" : "#ef6666"} />
+      </g>;
+    })}
+    {s.capture && s.fresh && s.id !== 8 && inFrame(s).map((p, i) => {
+      const [x, y] = toPixel(p.x, p.y);
+      return <g key={i} transform={`translate(${x} ${y})`} pointerEvents="none">
+        <path d="M-23 0H23 M0 -23V23" stroke="#fff" strokeWidth="3"/>
+        <text y={i === 1 ? 100 : -90} textAnchor="middle">{p.w}°</text>
       </g>;
     })}
     {s.id === 9 && <g opacity={has(s, "reject") ? .22 : 1}>

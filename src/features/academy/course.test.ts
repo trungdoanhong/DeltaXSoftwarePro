@@ -6,8 +6,9 @@ import { useApp, type AppState } from "../../store/app";
 import { observeTask, projectKey, runKey, taskReporter, useTask } from "../../workspace/tasks";
 import { trayValue } from "../paths/tray";
 import { defaultTray, feederRobot, feederSlots, FEEDER_MODEL, FEEDER_PROFILE, FEEDER_TABLE_Z, readFeederTray, validFeederTray } from "../templates/feeder";
+import { inspectionKey } from "./inspection";
 import { advice, lessonScene } from "./coaching";
-import { batchState, evaluateLesson, feedSource, fixedSource, course, lessons, readProgress, taught } from "./course";
+import { assessExam, batchState, evaluateLesson, feedSource, fixedSource, course, lessons, readProgress, taught } from "./course";
 
 it("provides 15 bilingual guides and restores only known lessons", () => {
   expect(Object.keys(guide.vi)).toEqual(Object.keys(guide.en));
@@ -81,10 +82,23 @@ it("requires a fresh completion, matching pick and release deltas and the operat
       StartTaken: number(7), StartPlaced: number(6), "Practice.Taken": number(13), "Practice.PutDown": number(12) } } as unknown as AppState;
   const robot = { state: { robot: { homed: "homed", positionTrusted: true } } } as DeviceInfo;
   const running = runKey(run);
-  expect(evaluateLesson(12, app, robot, { running }, [])).toEqual([true, true, true]);
+  const inspected = inspectionKey(running, { ...defaultTray, rows: 2 });
+  expect(evaluateLesson(12, app, robot, { running }, [])).toEqual([true, true, false]);
+  expect(evaluateLesson(12, app, robot, { running, inspected }, [])).toEqual([true, true, true]);
   expect(evaluateLesson(14, app, robot, { running }, ["journal"])[2]).toBe(false);
-  expect(evaluateLesson(14, app, robot, { setup: "yes", operator: running }, ["journal"])).toEqual([true, true, true]);
-  expect(lessonScene(12, batchState(app, { running }, false).success)).toBe("tray");
+  expect(evaluateLesson(14, app, robot, { setup: "yes", operator: running, inspected }, ["journal"])).toEqual([true, true, true]);
+  const exam = { created: "main", dry: "main", region: "yes", output: "yes", detected: "3", running, inspected, qualified: running };
+  const result = (changes = {}) => {
+    const facts = { ...exam, ...changes };
+    return assessExam(batchState(app, facts, false), facts);
+  };
+  expect(result()).toMatchObject({ pass: true, score: 100 });
+  expect(result({ qualified: "earlier" })).toMatchObject({ pass: false, score: 80 });
+  expect(result({ inspected: "earlier" }).score).toBe(80);
+  expect(result({ detected: "2" }).score).toBe(60);
+  expect(result({ dry: "another" }).ready).toBe(false);
+  expect(result({ created: "another" }).score).toBe(40);
+  expect(lessonScene(12, batchState(app, { running, inspected }, false).success)).toBe("tray");
   run.startedAt++;
   expect(batchState(app, { running }, false)).toMatchObject({ current: false, placed: 0, picked: 0, released: 0 });
   expect(lessonScene(12, false)).toBe("transfer");
@@ -143,6 +157,9 @@ it("routes interrupted practice to prerequisites, preserving the existing part m
   const sample = { ...proposal, proposal: "no", sample: "yes", visionStep: "output", output: "yes" };
   expect(cue(9, { ...sample, detected: "0" })).toMatchObject({ help: "empty", jump: 11 });
   expect(cue(9, { ...sample, detected: "3" })).toEqual({});
+  const captured = { ...sample, detected: "3" };
+  expect(evaluateLesson(9, app, device, captured, [])[2]).toBe(false);
+  expect(evaluateLesson(9, app, device, captured, ["classified"])[2]).toBe(true);
   expect(cue(12).target).toBe("tray");
   expect(cue(14).target).toBe("startList");
   for (const n of [1, 2, 6, 7, 8, 9, 10, 12, 14]) {

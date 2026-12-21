@@ -287,63 +287,82 @@ function sortPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Cell
 
 /** One tray, refilled in groups of three. Every new pick needs a fresh image and a confirmed release.
  * The simulator measures W and the camera angle in the same positive direction. */
-function feederPlan(t: Translate, robot: PlanRobot, vision: PlanVision, tray = defaultTray): Pick<CellPlan, "vars" | "program"> {
+export const cycleOrder = ["prepare", "supply", "locate", "grasp", "deposit", "count"] as const;
+
+export function feederSections(t: Translate, robot: PlanRobot, vision: PlanVision) {
   const vacuum = vacuumLines(robot.tools);
-  if (!validFeederTray(tray)) throw new Error(t("templates.problem.trayReach"));
   const kind = vision.kinds.find((part) => part.name === "Blue bar");
   if (!kind) throw new Error(t("templates.feeder.missing"));
-  const source = [
-    `; ${t("templates.feeder.c1")}`,
-    `assert(#${robot.id}.Simulated == 1, "${t("templates.feeder.only")}")`,
-    "practiceFeed()",
-    "#Made = 0",
-    "#Lift = 30",
-    "#InBatch = 0",
-    "G90",
-    `delay(500)          ; ${t("templates.feeder.settle")}`,
-    "#StartTaken = #Practice.Taken",
-    "#StartPlaced = #Practice.PutDown",
-    "FOR EACH #Pocket IN #Tray",
-    "    IF #InBatch == 3",
-    '        practiceFeed("keep")',
-    "        delay(500)",
-    "        #InBatch = 0",
-    "    ENDIF",
-    "    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0 F[#Speed]",
-    `    detect("${vision.job}", "${vision.list}")`,
-    "    #Found = 0",
-    `    FOR #I = 0 TO (#VisionLists.${vision.list}.Count - 1)`,
-    `        readDetection("${vision.list}", #I, "P")`,
-    `        IF #Found == 0 AND #VisionItems.P.Type == ${kind.type} AND #VisionItems.P.AngleKnown == 1`,
-    "            #PickX = #VisionItems.P.X",
-    "            #PickY = #VisionItems.P.Y",
-    "            #PickA = #VisionItems.P.A",
-    "            #Found = 1",
-    "        ENDIF",
-    "    ENDFOR",
-    `    assert(#Found == 1, "${t("templates.feeder.none")}")`,
-    `    assert(#abs(#PickX) <= 85 AND #abs(#PickY) <= 50, "${t("templates.feeder.outside")}")`,
-    `    ; ${t("templates.feeder.pick")}`,
-    "    G01 X[#PickX] Y[#PickY] Z[#Part.Z + #Lift] W[#PickA]",
-    "    G01 Z[#Part.Z]",
-    `    ${vacuum.on}`,
-    "    delay(300)",
-    `    assert(#Practice.Taken == #StartTaken + #Made + 1, "${t("templates.feeder.miss")}")`,
-    "    G01 Z[#Part.Z + #Lift]",
-    `    ; ${t("templates.feeder.align")}`,
-    "    G01 X[#Pocket_current_X] Y[#Pocket_current_Y] Z[#Pocket_current_Z + #Lift] W0",
-    "    G01 Z[#Pocket_current_Z]",
-    `    ${vacuum.off}`,
-    "    delay(300)",
-    `    assert(#Practice.PutDown == #StartPlaced + #Made + 1, "${t("templates.feeder.release")}")`,
-    "    G01 Z[#Pocket_current_Z + #Lift]",
-    "    #Made = #Made + 1",
-    "    #InBatch = #InBatch + 1",
-    "ENDFOR",
-    "G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0",
-    `logMessage("${t("templates.feeder.full")}")`,
-    "",
-  ].join("\n");
+  return {
+    prepare: [
+      `; ${t("templates.feeder.c1")}`,
+      `assert(#${robot.id}.Simulated == 1, "${t("templates.feeder.only")}")`,
+      "practiceFeed()",
+      "#Made = 0",
+      "#Lift = 30",
+      "#InBatch = 0",
+      "G90",
+      `delay(500)          ; ${t("templates.feeder.settle")}`,
+      "#StartTaken = #Practice.Taken",
+      "#StartPlaced = #Practice.PutDown",
+    ],
+    supply: [
+      "FOR EACH #Pocket IN #Tray",
+      "    IF #InBatch == 3",
+      '        practiceFeed("keep")',
+      "        delay(500)",
+      "        #InBatch = 0",
+      "    ENDIF",
+    ],
+    locate: [
+      "    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0 F[#Speed]",
+      `    detect("${vision.job}", "${vision.list}")`,
+      "    #Found = 0",
+      `    FOR #I = 0 TO (#VisionLists.${vision.list}.Count - 1)`,
+      `        readDetection("${vision.list}", #I, "P")`,
+      `        IF #Found == 0 AND #VisionItems.P.Type == ${kind.type} AND #VisionItems.P.AngleKnown == 1`,
+      "            #PickX = #VisionItems.P.X",
+      "            #PickY = #VisionItems.P.Y",
+      "            #PickA = #VisionItems.P.A",
+      "            #Found = 1",
+      "        ENDIF",
+      "    ENDFOR",
+      `    assert(#Found == 1, "${t("templates.feeder.none")}")`,
+      `    assert(#abs(#PickX) <= 85 AND #abs(#PickY) <= 50, "${t("templates.feeder.outside")}")`,
+    ],
+    grasp: [
+      `    ; ${t("templates.feeder.pick")}`,
+      "    G01 X[#PickX] Y[#PickY] Z[#Part.Z + #Lift] W[#PickA]",
+      "    G01 Z[#Part.Z]",
+      `    ${vacuum.on}`,
+      "    delay(300)",
+      `    assert(#Practice.Taken == #StartTaken + #Made + 1, "${t("templates.feeder.miss")}")`,
+      "    G01 Z[#Part.Z + #Lift]",
+    ],
+    deposit: [
+      `    ; ${t("templates.feeder.align")}`,
+      "    G01 X[#Pocket_current_X] Y[#Pocket_current_Y] Z[#Pocket_current_Z + #Lift] W0",
+      "    G01 Z[#Pocket_current_Z]",
+      `    ${vacuum.off}`,
+      "    delay(300)",
+      `    assert(#Practice.PutDown == #StartPlaced + #Made + 1, "${t("templates.feeder.release")}")`,
+    ],
+    count: [
+      "    G01 Z[#Pocket_current_Z + #Lift]",
+      "    #Made = #Made + 1",
+      "    #InBatch = #InBatch + 1",
+      "ENDFOR",
+      "G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0",
+      `logMessage("${t("templates.feeder.full")}")`,
+      "",
+    ],
+  };
+}
+
+function feederPlan(t: Translate, robot: PlanRobot, vision: PlanVision, tray = defaultTray): Pick<CellPlan, "vars" | "program"> {
+  if (!validFeederTray(tray)) throw new Error(t("templates.problem.trayReach"));
+  const sections = feederSections(t, robot, vision);
+  const source = cycleOrder.flatMap(key => sections[key]).join("\n");
   const top = FEEDER_TABLE_Z + 3;
   return {
     vars: [

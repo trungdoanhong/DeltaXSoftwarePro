@@ -611,6 +611,18 @@ async fn feeder_reopens_a_two_row_tray_and_refills_without_losing_the_first_row(
     let world = engine.practice_world();
     assert_eq!((world.taken, world.missed, world.put_down), (6, 0, 6));
     assert_eq!(world.feeder.len(), 6);
+    // Verify the actual final bars, independently of gripper counts and event order.
+    for row in 0..2 {
+        for column in 0..3 {
+            let x = f64::from(column - 1) * 48.0;
+            let y = -116.0 - f64::from(row) * 36.0;
+            let aligned = world.feeder.iter().any(|[px, py, angle]| {
+                (px - x).hypot(py - y) <= 1.0
+                    && angle.to_radians().sin().abs() <= 2_f64.to_radians().sin()
+            });
+            assert!(aligned, "missing bar at ({x}, {y}): {:?}", world.feeder);
+        }
+    }
     let placed: Vec<_> = world
         .events
         .iter()
