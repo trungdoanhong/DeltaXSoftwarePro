@@ -80,6 +80,18 @@
   text-shadow: 0 0 2px var(--bg), 0 0 3px var(--bg), 0 0 4px var(--bg);
   white-space: nowrap;
 }
+.r3d-cell-label.r3d-guide {
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-shadow: none;
+  border-radius: var(--radius);
+  padding: 2px 5px;
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: var(--accent);
+  pointer-events: none;
+}
 .r3d-cell-label.is-camera {
   color: var(--text-2);
   font-weight: 500;

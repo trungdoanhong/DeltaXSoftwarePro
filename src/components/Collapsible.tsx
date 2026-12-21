@@ -15,10 +15,11 @@ interface Props {
   hint?: string;
   defaultOpen?: boolean;
   reveal?: boolean;
+  task?: string;
   children: ReactNode;
 }
 
-export function Collapsible({ id, title, hint, defaultOpen = false, reveal, children }: Props) {
+export function Collapsible({ id, title, hint, defaultOpen = false, reveal, task, children }: Props) {
   const [open, setOpen] = useState(() => remembered.get(id) ?? defaultOpen);
   const bodyId = useId();
   const head = useRef<HTMLButtonElement>(null);
@@ -35,7 +36,7 @@ export function Collapsible({ id, title, hint, defaultOpen = false, reveal, chil
   };
   return (
     <section className="ui-collapsible">
-      <button ref={head} type="button" className="ui-collapsible-head" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+      <button data-task={task} ref={head} type="button" className="ui-collapsible-head" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
         <IconChevronRight className="ui-chevron" size={14} aria-hidden />
         <span>{title}</span>
         {hint && !open ? <span className="ui-collapsible-hint">{hint}</span> : null}

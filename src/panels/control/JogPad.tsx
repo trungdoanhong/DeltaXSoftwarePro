@@ -42,6 +42,7 @@ function JogButton({ axis, direction, joint, jog, reason, className, children }:
     <button
       type="button"
       className={`ctl-jog-btn${className ? ` ${className}` : ""}`}
+      data-task={joint == null ? name : undefined}
       data-active={active}
       data-holding={active && jog.pressed?.holding}
       disabled={reason != null}

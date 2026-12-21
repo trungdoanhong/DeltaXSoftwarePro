@@ -3,6 +3,7 @@
 // object it reports becomes a part. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
+import { taskReporter } from "../../workspace/tasks";
 import type { CodeKind, ExternalState, Finder, FoundPart, ShapeModel, TeachBox, TeachBy, TeachProposal, TextReads, VisionFrame, VisionJob, VisionPart } from "../../api/types";
 import { Collapsible } from "../../components/Collapsible";
 import { Segmented } from "../../components/Segmented";
@@ -151,6 +152,7 @@ export function PartsStep(props: Props) {
             setAgainId(null);
           }}
           onDiscard={() => {
+            if (job.camera === "sim" && job.name === "Practice") taskReporter()("sample");
             setProposal(null);
             setAgainId(null);
           }}
@@ -397,7 +399,7 @@ function ProposalCard(props: {
         <button type="submit" className="btn primary sm" disabled={!name.trim()}>
           {again ? t(text ? "vision.text.save" : "vision.parts.again.save") : t("vision.parts.add")}
         </button>
-        <button type="button" className="btn ghost sm" onClick={onDiscard}>
+        <button type="button" className="btn ghost sm" data-task="discard" onClick={onDiscard}>
           {t("vision.parts.discard")}
         </button>
       </div>

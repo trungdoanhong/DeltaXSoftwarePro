@@ -43,6 +43,7 @@ import { CellNote } from "../../features/cellmap/CellLayer";
 import { cellUi, useCellStore } from "../../features/cellmap/cellStore";
 import { useCellMap } from "../../features/cellmap/useCellMap";
 import { feederProject, feederRobot, readFeederTray } from "../../features/templates/feeder";
+import { useTask } from "../../workspace/tasks";
 import { useTracked } from "../../features/cellmap/useTracked";
 import { useWorkspaceReplay } from "../../features/dryview/useWorkspaceReplay";
 import { DryRunTimeline } from "../../features/dryview/Timeline";
@@ -145,6 +146,8 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   // PLC or I/O module of the project.
   const tracked = useTracked(id, show3d && showCell);
   const allDevices = useApp((s) => s.devices);
+  const guidedView = useTask(s => s.observer?.scene);
+  const feeder = showCell && connected && !playback && feederProject(vars) && feederRobot(Object.values(allDevices)) ? tray : null;
   const conveyorNames = useMemo(() => {
     const names: Record<string, string> = {};
     for (const [job, device] of Object.entries(cellView?.conveyors ?? {})) names[job] = allDevices[device]?.config.name ?? device;
@@ -740,7 +743,8 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
       {show3d ? (
         <Suspense fallback={<p className="wsv-note">{t("robot3d.loading")}</p>}>
           <Robot3DView
-            feeder={showCell && connected && !playback && feederProject(vars) && feederRobot(Object.values(allDevices)) ? tray : null}
+            feeder={feeder}
+            guidedView={feeder ? guidedView : undefined}
             profile={device.config.profile}
             profileName={profile?.name ?? device.config.profile}
             geometry={profile?.geometry ?? null}

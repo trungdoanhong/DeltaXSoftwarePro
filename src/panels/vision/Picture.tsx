@@ -90,7 +90,7 @@ export function Picture(props: Props) {
   const cross = ([u, v]: [number, number]) => `M${u - 6 * zoom} ${v}h${12 * zoom}M${u} ${v - 6 * zoom}v${12 * zoom}`;
 
   return (
-    <div className="vis-pic" style={{ width: size.width, height: size.height }} data-mode={mode}>
+    <div className="vis-pic" data-task="picture" style={{ width: size.width, height: size.height }} data-mode={mode}>
       {frame.jpeg ? <img src={`data:image/jpeg;base64,${frame.jpeg}`} alt="" draggable={false} /> : null}
       <svg
         ref={svg}

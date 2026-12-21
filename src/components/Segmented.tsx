@@ -5,6 +5,7 @@ export interface SegmentedOption<T> {
   value: T;
   label: string;
   title?: string;
+  task?: string;
 }
 
 interface Props<T> {
@@ -23,6 +24,7 @@ export function Segmented<T extends string | number>({ options, value, onChange,
     <div className="ui-segmented" role="group" aria-label={label} title={title}>
       {options.map((option) => (
         <button
+          data-task={option.task}
           key={option.value}
           type="button"
           aria-pressed={option.value === value}

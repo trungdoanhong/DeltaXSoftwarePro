@@ -3,16 +3,28 @@
 Choose **Start learning → Create and learn** in a local window. Pick a new
 project name. Keep physical devices disconnected. The guide opens next to
 the regular workbench in a simulated D600 project. You operate the panels
-yourself. A highlighted control suggests the next action.
+yourself. A highlighted control suggests the next action. Choose **Show me**
+to find it again, or use the eye button to hide pointers. **Open** switches
+panels. It never starts a program or moves the simulator.
+
+The first view labels the camera, cup and tray. Before Home, the robot is
+drawn at rest. Choose **Table** for a closer look. Orbit and zoom freely
+after a lesson frames the scene. In the batch exercises an orange line
+traces the reported tool positions. The wrist diagram shows W in degrees.
+On a small screen, the current instruction appears below the workspace.
 
 Use the lesson selector to revisit a topic. Each lesson has three checks
-and a question. Use **Why it works** for context. Checkboxes record your own
-observations. Other checks read the current project, robot or run results.
+and a question. When the three checks pass, answer the question to earn
+a lesson mark. A wrong answer gives a hint. **Skip lesson** moves ahead
+without awarding a mark. **Practise again** clears the attempt, keeps earned
+marks and rechecks saved data. Use **Hint** and **Why it works** for context.
+Checkboxes record your own observations. Other checks read the current project, robot or run results.
 Closing the guide leaves the project open and does not stop a run. Use
 **Delta X Academy** to reopen the guide or **Resume here** on the start
 screen. Points, programs, the tray and operator settings belong to the
 project. Lesson number and completion marks stay on this computer when
-local storage is available. Repeating a lesson can add another sample program.
+local storage is available. Retrying within a lesson reuses its sample.
+Returning later and choosing **Create sample in Program** creates a new one.
 
 **STOP** and **Esc** request an application-wide stop. After stopping,
 return to Control and Home the simulator before another run. Never rely
@@ -38,7 +50,17 @@ on a software stop as an emergency stop.
 | 14 · Operator | Save Operator setup with Made. Open Operator and run. Return to Production. | Compare the latest run with the tray size. |
 | 15 · Review | Read and acknowledge five commissioning topics. | Course completion grants no permission to move hardware. |
 
-![Lesson 12 in the Vietnamese simulator with six occupied pockets and Made at 6/6](academy-tray.png)
+### How to read a batch
+
+**Waiting for a new run** means a prior value of Made does not count.
+During a run each check in the grid represents one placement in the
+program's row order. It uses Made and the change in both counters since
+the run started. This diagram shows counts. The camera does
+not inspect the tray pockets. A final **Batch complete** requires a completed
+program and matching counts. In lesson 12 look for **6/6 placed**,
+**Picked 6** and **Released 6**. Then answer the question.
+
+![Lesson 12 showing six simulated placements and the end-of-lesson question](academy-tray.png)
 
 For a fresh batch after an empty camera result, use lesson 11. To return
 to the default tray, set one row, three columns, 48 mm pitch and zero X offset.

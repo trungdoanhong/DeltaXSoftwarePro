@@ -12,6 +12,13 @@ without a version bump.
   it preserves work. Only the standalone file uses the local classroom
   reducer. The course has no physical mode. Lesson 8 checks a saved scale,
   lesson 13 asks for recovery decisions and lesson 15 records reading.
+- The workbench uses TaskGuide, TaskSteps and TaskCue. The latter follows
+  existing controls and never invokes one. Course checks and hints live in
+  course.ts and coaching.ts. Practise again starts a new observation attempt
+  and retains earned marks, saved points and any sample created in that
+  lesson. A retained project count cannot pass a new run check. The guided
+  camera changes framing on entry and on batch completion. Its temporary
+  tool trace does not change the manual trail setting.
 - The new D600 template stores Tray as an ordinary list of points. The
   Variables editor, program and 3D scene use that same list. Standard
   grids can have one or two rows of up to four pockets. Old Slot-based
@@ -26,7 +33,9 @@ without a version bump.
 - Checked the workbench lessons across multiple browser mock sessions
   including English/light, Vietnamese/dark, a narrow layout, Escape in the
   tray editor, taught points, Vision, dry run and an operator run with
-  three pickups, no misses and three releases. Five Rust D600 template tests
+  three pickups, no misses and three releases. Rechecked the wrist pointers,
+  wrong answers, retry, model discard, operator handoff and a 2 × 3 batch
+  with six pickups and six releases in the browser mock. Five Rust D600 template tests
   cover both sample programs, baseline picks, reopening and running a 2 × 3
   tray, dry run isolation and TCP refusal. No physical tests, packaged
   desktop installation or release.

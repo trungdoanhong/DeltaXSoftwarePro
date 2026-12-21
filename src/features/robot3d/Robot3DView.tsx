@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { createSurface } from "./sceneSurface";
 import { formatPlain } from "../../components/format";
+import { TcpTrail } from "./tcpTrail";
 import { buildFeeder } from "./feeder";
 import { FEEDER_TABLE_Z } from "../templates/feeder";
 import { buildWeld } from "./weld";
@@ -87,12 +88,17 @@ export default function Robot3DView(props: Robot3DProps) {
   const [overlaps, setOverlaps] = useState<Overlap[]>([]);
   const weldRef = useRef<ReturnType<typeof buildWeld> | null>(null);
   const weld = props.load?.scene.weld;
-  const focusFeeder = () => {
+  const guidedView = props.guidedView;
+  const focusFeeder = (view?: typeof guidedView) => {
     const s = stage.current;
     if (!s || !tray) return;
     const { camera, controls } = s;
-    controls.target.set(tray.offset / 2, -50, FEEDER_TABLE_Z + s.world.position.z + 5);
-    camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(-462, -165, 225), 1 / Math.min(1, camera.aspect));
+    const tool = view === "tool";
+    const close = view === "tray";
+    const delta = tool ? new THREE.Vector3(-205, -255, 83) : close ? new THREE.Vector3(-350, -110, 205) : new THREE.Vector3(-462, -165, 225);
+    controls.target.set(tool ? 0 : tray.offset / 2, tool ? -10 : close ? -75 : -50,
+      FEEDER_TABLE_Z + s.world.position.z + (tool ? 63 : 5));
+    camera.position.copy(controls.target).addScaledVector(delta, 1 / Math.min(1, camera.aspect));
     camera.near = 1;
     camera.far = 20000;
     camera.updateProjectionMatrix();
@@ -444,7 +450,8 @@ export default function Robot3DView(props: Robot3DProps) {
         }
         // The point the robot reports, the tool's tip, lies the drop below the platform's joints.
         tool.position.set(s.shown[0], s.shown[1], s.shown[2] - s.drop);
-        tool.visible = p != null;
+        // The feeder lesson shows the fitted cup on the resting model before Home.
+        tool.visible = p != null || !!latest.current.props.guidedView;
       }
       drawLoad();
       if (poseNeighbours(s, zOffset, dt)) busy = true;
@@ -731,6 +738,45 @@ export default function Robot3DView(props: Robot3DProps) {
   const tracked = props.tracked ?? null;
   const feederModel = useRef<ReturnType<typeof buildFeeder> | null>(null);
   const tray = props.feeder;
+  const cameraLabel = t("ac.camera");
+  const cupLabel = t("guide.cup");
+  const trayLabel = t("ac.tray");
+  const tableLabel = t("ac.table");
+  // Change the camera on entering a task, then leave orbit and zoom to the user.
+  useEffect(() => {
+    const s = stage.current;
+    if (!guidedView || !s || !tray || status !== "ready") return;
+    if (guidedView === "cell") s.frame();
+    else focusFeeder(guidedView);
+  }, [status, guidedView, tray?.rows, tray?.columns, tray?.offset]);
+  useEffect(() => {
+    const s = stage.current;
+    if (!guidedView || !s || !tray || status !== "ready") return;
+    const tags: THREE.Object3D[] = [];
+    const label = (parent: THREE.Object3D, text: string, x: number, y: number, z: number) => {
+      const tag = cellLabel(text, "r3d-guide");
+      if (!tag) return;
+      tag.position.set(x, y, z);
+      parent.add(tag);
+      tags.push(tag);
+    };
+    label(s.tool, cupLabel, 0, 0, 25);
+    if (guidedView !== "tool") {
+      label(s.world, tableLabel, 0, 86, FEEDER_TABLE_Z + 6);
+      label(s.world, trayLabel, tray.offset, -147 - 36 * (tray.rows - 1), FEEDER_TABLE_Z + 6);
+    }
+    for (const body of s.equipment.children) {
+      if (!body.name.startsWith("cameraBody:") || !body.children.length) continue;
+      const { x, y, z } = body.children[0].position;
+      label(body, cameraLabel, x, y, z + 40);
+    }
+    s.wake();
+    return () => {
+      tags.forEach(tag => tag.removeFromParent());
+      s.wake();
+    };
+  }, [guidedView, tray, status, cell, ws, points, revision, geometry, theme, effector, toolLength,
+    toolOffsetKey, axesKey, cameraLabel, cupLabel, trayLabel, tableLabel]);
   useEffect(() => {
     const s = stage.current;
     if (!tray || !s || status !== "ready") return;
@@ -799,14 +845,23 @@ export default function Robot3DView(props: Robot3DProps) {
   }, [path, theme, status]);
   // ── the trail the tool's tip left while the robot moved ──
   const trailVersion = props.trail?.version ?? -1;
+  // A short-lived lesson trail never changes the workspace trail switch or its history.
+  const localTrail = useRef<TcpTrail | null>(null);
+  const trace = guidedView === "transfer" && !props.trail;
   useEffect(() => {
     const s = stage.current;
     if (!s) return;
+    if (!trace) localTrail.current = null;
+    else {
+      const trail = localTrail.current ??= new TcpTrail();
+      if (pos) trail.add(pos, null);
+      else trail.break();
+    }
     disposeCell(s.trail);
-    const points = latest.current.props.trail?.points;
+    const points = latest.current.props.trail?.points ?? localTrail.current?.points;
     if (points && points.length > 1) s.trail.add(buildTrail(points));
     s.wake();
-  }, [trailVersion, status]);
+  }, [trailVersion, status, trace, trace && pos?.x, trace && pos?.y, trace && pos?.z]);
   const hits = playback?.hits ?? null;
   useEffect(() => {
     const s = stage.current;
@@ -920,7 +975,7 @@ export default function Robot3DView(props: Robot3DProps) {
       <div className="r3d-stage" ref={host} data-status={status}>
         {status === "loading" ? <p className="r3d-wait">{t("robot3d.loading")}</p> : null}
         {status === "ready" && tray && !weld ? (
-          <button type="button" className="btn sm r3d-weld" onClick={focusFeeder}>{t("ac.table")}</button>
+          <button type="button" className="btn sm r3d-weld" data-task="table" onClick={() => focusFeeder()}>{t("ac.table")}</button>
         ) : null}
         {status === "ready" && weld ? (
           <button type="button" className="btn sm r3d-weld" onClick={focusWeld}>{t("robot3d.weld.focus")}</button>

@@ -253,7 +253,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
               <div className="ctl-field-row">
                 <Segmented
                   label={t("control.jog.step")}
-                  options={steps.map((value) => ({ value, label: stepLabel(value) }))}
+                  options={steps.map((value) => ({ value, label: stepLabel(value), task: "step-" + value }))}
                   value={step}
                   onChange={(value) => updateSettings((s) => ({ ...s, jog: { ...s.jog, step: value } }))}
                 />
@@ -308,10 +308,10 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         ) : null}
       </div>
 
-      <Collapsible id={`${id}.points`} title={t("control.points.title")} reveal={showPoints} defaultOpen>
+      <Collapsible task="points" id={`${id}.points`} title={t("control.points.title")} reveal={showPoints} defaultOpen>
         <PointsSection robot={robot} arm={jointLimits.length > 0} moveReason={moveReason} actions={actions} />
       </Collapsible>
-      <Collapsible id={`${id}.goto`} title={t("control.goto.title")}>
+      <Collapsible task="goto" id={`${id}.goto`} title={t("control.goto.title")}>
         <GoToSection profile={shown} robot={robot} reason={moveReason} actions={actions} />
       </Collapsible>
       {profile.motion ? (
@@ -431,6 +431,7 @@ function ToolBlock({ profile, robot, reason, actions }: ToolProps) {
         <button
           type="button"
           className="btn"
+          data-task="toolOn"
           data-on={tool.on}
           disabled={reason != null || !levelOk || actions.isPending("toolOn")}
           title={reason ?? undefined}
@@ -441,6 +442,7 @@ function ToolBlock({ profile, robot, reason, actions }: ToolProps) {
         <button
           type="button"
           className="btn"
+          data-task="toolOff"
           disabled={reason != null || actions.isPending("toolOff")}
           title={reason ?? undefined}
           onClick={() => set(false)}

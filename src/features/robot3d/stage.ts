@@ -260,8 +260,8 @@ export function dropNeighbour(scene: THREE.Scene, n: Neighbour) {
 
 const projected = new THREE.Vector3();
 
-/** Names that give way to one another: robots' first, then taught points, then the cell's. */
-const CROWD = ["r3d-robot-label", "r3d-point", "r3d-cell-label"];
+/** Prefer guided labels, then robots, taught points and the rest of the cell. */
+const CROWD = ["r3d-guide", "r3d-robot-label", "r3d-point", "r3d-cell-label"];
 
 /** Hide the names that would print over another name, as the view is now. */
 export function declutter(scene: THREE.Object3D, camera: THREE.Camera, width: number, height: number) {

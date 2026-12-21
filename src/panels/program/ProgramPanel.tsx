@@ -309,8 +309,8 @@ function ProgramView({ meta, editor }: ViewProps) {
     const program = meta.id;
     setBottom({ tab: "dryRun", open: true });
     setDry({ program, report: dryRuns.get(program) ?? null, running: true });
+    const record = taskReporter();
     try {
-      const record = taskReporter();
       const report = await api.dryRun({
         source: session.getSnapshot().source,
         device: target ?? null,
@@ -318,10 +318,11 @@ function ProgramView({ meta, editor }: ViewProps) {
         path: true,
         pathPoints: 2000,
       });
-      if (report.verdict === "completed" && !report.collisions?.length) record("dry", program);
+      record("dry", report.verdict === "completed" && !report.collisions?.length ? program : "failed");
       dryRuns.set(program, report);
       setDry((now) => (now.program === program ? { program, report, running: false } : now));
     } catch (e) {
+      record("dry", "failed");
       ui.toastError(e);
       setDry((now) => (now.program === program ? { ...now, running: false } : now));
     }

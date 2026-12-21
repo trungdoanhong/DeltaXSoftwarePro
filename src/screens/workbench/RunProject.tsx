@@ -130,7 +130,7 @@ export function RunProjectButton() {
       )}
       <button
         type="button"
-        className="wb-top-btn wb-run-more"
+        className="wb-top-btn wb-run-more" data-task="startList"
         onClick={() => setChoosing("edit")}
         aria-label={t("wb.run.choose")}
         title={t("wb.run.choose")}

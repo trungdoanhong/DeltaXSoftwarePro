@@ -6,6 +6,7 @@ import type { CellBelt, CellCamera } from "../cellmap/model";
 import type { DryScene } from "../dryview/load";
 
 export interface Robot3DProps {
+  guidedView?: import("../../workspace/tasks").TaskScene;
   feeder?: import("../templates/feeder").FeederTray | null;
   profile: string;
   /** The profile's name, for the "no model" note. */

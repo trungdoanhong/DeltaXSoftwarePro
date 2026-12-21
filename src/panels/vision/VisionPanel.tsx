@@ -107,16 +107,24 @@ export function VisionPanel(_props: PanelProps) {
   const frame = picture.frame;
   const attempt = useTask(s => s.observer?.attempt);
   useEffect(() => {
-    if (!attempt || job?.camera !== "sim" || job.name !== "Practice" || !frame || frame.job !== job.id) return;
+    if (!attempt) return;
     const report = taskReporter();
+    if (job?.camera !== "sim" || job.name !== "Practice") return report("visionStep", "other");
+    report("drawing", drawing ? "yes" : "no");
+    report("proposal", proposal ? "yes" : "no");
+    if (!frame || frame.job !== job.id) return;
+    report("visionStep", step);
+    if (step === "image" || step === "parts") {
+      report("barsVisible", frame.found.some(part => part.name === "Blue bar" && !part.unclear) ? "yes" : "no");
+    }
     if (step === "image") {
       report("image");
-      if (job.region) report("region");
+      report("region", job.region ? JSON.stringify(job.region) : "");
     }
     if (step === "calibration" && setup?.calibration.fit) report("calibration", String(setup.calibration.fit.mmPerPx));
     if (step === "parts" && job.parts.some(part => part.name === "Blue bar")) report("parts");
     if (step === "output") report("output");
-  }, [frame, job, step, setup, attempt]);
+  }, [frame, job, step, setup, attempt, drawing, proposal]);
   const [external, setExternal] = useDetectors(Boolean(job?.detector));
 
   useEffect(() => {
@@ -291,7 +299,7 @@ export function VisionPanel(_props: PanelProps) {
     try {
       const report = taskReporter();
       setProposal(await api.visionTeach(job.id, box));
-      if (job.camera === "sim" && job.name === "Practice") report("sample");
+      if (job.camera === "sim" && job.name === "Practice") report("sample", "pending");
       setSample(box);
       return true;
     } catch (e) {
@@ -411,7 +419,7 @@ export function VisionPanel(_props: PanelProps) {
     <div className="vis" ref={root} data-wide={wide} tabIndex={-1}>
       <header className="vis-bar">
         {jobs.length > 1 ? (
-          <select className="select" aria-label={t("vision.job")} value={job.id} onChange={(e) => setSelected(e.target.value)}>
+          <select data-task="visionJob" className="select" aria-label={t("vision.job")} value={job.id} onChange={(e) => setSelected(e.target.value)}>
             {jobs.map((j) => (
               <option key={j.id} value={j.id}>
                 {j.name}

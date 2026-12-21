@@ -9,7 +9,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 - Delta X Academy guides 15 D600 lessons in the workbench. The simulated
   project keeps your taught points, programs and tray after the guide closes.
-  Choose Table in Workspace for a closer view of the feeder and placements.
+  The guide now points to individual controls, frames the tool and tray in
+  3D, compares pickups and releases with the tray and suggests how to recover.
+  Each lesson has a practical question. Retry keeps earned marks.
 - Weld, Paint and Print share a responsive inspector and preview layout.
 
 - New browser practice projects start without unrelated demo programs or points.

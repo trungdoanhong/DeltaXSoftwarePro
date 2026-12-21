@@ -6,13 +6,14 @@ import { useApp, type AppState } from "../../store/app";
 import { observeTask, projectKey, runKey, taskReporter, useTask } from "../../workspace/tasks";
 import { trayValue } from "../paths/tray";
 import { defaultTray, feederRobot, feederSlots, FEEDER_MODEL, FEEDER_PROFILE, FEEDER_TABLE_Z, readFeederTray, validFeederTray } from "../templates/feeder";
-import { evaluateLesson, feedSource, fixedSource, course, lessons, readProgress, taught } from "./course";
+import { advice, lessonScene } from "./coaching";
+import { batchState, evaluateLesson, feedSource, fixedSource, course, lessons, readProgress, taught } from "./course";
 
 it("provides 15 bilingual guides and restores only known lessons", () => {
   expect(Object.keys(guide.vi)).toEqual(Object.keys(guide.en));
   expect(lessons).toHaveLength(15);
   expect(course.every(row => row.panels.length && row.panels[0])).toBe(true);
-  for (const n of lessons) for (const key of [1, 2, 3, "why"]) {
+  for (const n of lessons) for (const key of [1, 2, 3, "why", "goal", "hint", "quiz", "yes", "no"]) {
     for (const dict of [guide.en, guide.vi]) expect(dict["guide." + n + "." + key]?.trim()).toBeTruthy();
   }
   expect(readProgress("{")).toEqual({ step: 1, done: [] });
@@ -31,6 +32,13 @@ it("ignores late reports across attempts and projects with reused names", () => 
     const report = taskReporter();
     report("parts");
     expect(useTask.getState().observer?.facts).toEqual({ parts: "yes" });
+    report("sample", "pending");
+    report("detected", "3");
+    expect(useTask.getState().observer?.facts.detected).toBeUndefined();
+    taskReporter()("detected", "3");
+    expect(useTask.getState().observer?.facts.detected).toBe("3");
+    taskReporter()("sample");
+    expect(useTask.getState().observer?.facts.detected).toBeUndefined();
     useApp.setState({ project: { ...project, createdAt: 2 } });
     useApp.setState({ project });
     observeTask(projectKey(project), 9);
@@ -76,9 +84,13 @@ it("requires a fresh completion, matching pick and release deltas and the operat
   expect(evaluateLesson(12, app, robot, { running }, [])).toEqual([true, true, true]);
   expect(evaluateLesson(14, app, robot, { running }, ["journal"])[2]).toBe(false);
   expect(evaluateLesson(14, app, robot, { setup: "yes", operator: running }, ["journal"])).toEqual([true, true, true]);
+  expect(lessonScene(12, batchState(app, { running }, false).success)).toBe("tray");
   run.startedAt++;
+  expect(batchState(app, { running }, false)).toMatchObject({ current: false, placed: 0, picked: 0, released: 0 });
+  expect(lessonScene(12, false)).toBe("transfer");
   expect(evaluateLesson(10, app, robot, { running }, [])[2]).toBe(false);
   app.vars["Practice.PutDown"] = number(11);
+  expect(batchState(app, { running: runKey(run) }, false)).toMatchObject({ placed: 5, success: false });
   expect(evaluateLesson(12, app, robot, { running: runKey(run) }, [])[2]).toBe(false);
 });
 
@@ -92,4 +104,49 @@ it("uses the exact lesson programs exercised by the Rust simulator", async () =>
   const path = new URL("../../../fixtures/templates/academy.json", import.meta.url);
   if (env?.UPDATE_FIXTURES) writeFileSync(path, JSON.stringify(fixture, null, 2) + "\n");
   expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(fixture);
+});
+
+it("points at the next jog and requires the return press as well as zero wrist angle", () => {
+  const position = { x: 0, y: 0, z: -608, w: 0 };
+  const robot = { homed: "homed", positionTrusted: true, stopped: false, position };
+  const device = { connection: "connected", state: { robot } } as DeviceInfo;
+  const app = { settings: { jog: { step: 5 } }, vars: {}, programs: {}, workers: {} } as AppState;
+  const cue = (n: number, facts = {}) => advice(n, evaluateLesson(n, app, device, facts, []), app, device, facts);
+  expect(cue(2).target).toBe("W+");
+  position.w = 5;
+  expect(cue(2, { turned: "yes", jog: "w+" }).target).toBe("W−");
+  position.w = 0;
+  expect(cue(2, { turned: "yes", jog: "w+" }).target).toBe("W+");
+  expect(cue(2, { turned: "yes", jog: "w-" })).toEqual({});
+  expect(cue(3).target).toBe("step-10");
+  app.settings!.jog.step = 10;
+  expect(cue(3).target).toBe("X+");
+  position.x = 20;
+  expect(cue(3).target).toBe("Y−");
+  position.y = -10;
+  expect(cue(3).target).toBe("move");
+  position.x = 30;
+  expect(cue(3).help).toBe("resetPose");
+  robot.stopped = true;
+  expect(cue(3)).toMatchObject({ target: "home", help: "stopHelp" });
+});
+
+it("routes interrupted practice to prerequisites, preserving the existing part model", () => {
+  const app = { vars: {}, programs: {}, workers: {} } as AppState;
+  const device = { connection: "connected", state: { robot: {} } } as DeviceInfo;
+  const cue = (n: number, facts = {}) => advice(n, evaluateLesson(n, app, device, facts, []), app, device, facts);
+  expect(cue(6)).toEqual({ help: "points", jump: 5 });
+  expect(cue(7, { image: "yes", visionStep: "image", drawing: "yes" }).target).toBe("picture");
+  expect(cue(9, { parts: "yes", visionStep: "parts", barsVisible: "no" })).toMatchObject({ help: "empty", jump: 11 });
+  const proposal = { parts: "yes", sample: "pending", proposal: "yes", visionStep: "parts" };
+  expect(cue(9, proposal).target).toBe("discard");
+  const sample = { ...proposal, proposal: "no", sample: "yes", visionStep: "output", output: "yes" };
+  expect(cue(9, { ...sample, detected: "0" })).toMatchObject({ help: "empty", jump: 11 });
+  expect(cue(9, { ...sample, detected: "3" })).toEqual({});
+  expect(cue(12).target).toBe("tray");
+  expect(cue(14).target).toBe("startList");
+  for (const n of [1, 2, 6, 7, 8, 9, 10, 12, 14]) {
+    const { target } = cue(n);
+    if (target) expect(guide.vi["guide.cue." + target]).toBeTruthy();
+  }
 });

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import type { DeviceId } from "../../api/types";
 import { toApiError } from "../../api/errors";
+import { taskReporter } from "../../workspace/tasks";
 import { ui } from "../../store/ui";
 import { JogPress, isQuietJogError, jointStepLine, type JogTarget } from "./jog";
 
@@ -69,11 +70,15 @@ export function useJog(
               return record;
             });
           }
+          const record = taskReporter();
           return api.deviceAction(dev, {
             type: latest.current.toolFrame ? "toolJog" : "jog",
             axis: t.axis,
             distance: t.direction * by,
             feed: latest.current.feed,
+          }).then(result => {
+            record("jog", t.axis + (t.direction > 0 ? "+" : "-"));
+            return result;
           });
         },
         // A joint turns at the core's gentle default speed (degrees/s, not the mm/s here).

@@ -106,6 +106,7 @@ export function GoToSection({ profile, robot, reason, actions }: SectionProps & 
           className="btn primary sm"
           disabled={problem != null || actions.isPending("moveTo")}
           title={problem ?? undefined}
+          data-task="move"
           onClick={go}
         >
           {t("control.goto.go")}
