@@ -663,6 +663,7 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     let imported = shell.ok("import_program", json!({ "path": file }));
     shell.ok("list_workers", json!({}));
     let _ = shell.call("run_program", json!({ "id": program_id, "options": {} }));
+    let _ = shell.call("finish_program", json!({ "id": program_id }));
     let _ = shell.call("stop_program", json!({ "id": program_id }));
     shell.ok("stop_all_programs", json!({}));
 
