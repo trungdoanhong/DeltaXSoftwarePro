@@ -374,8 +374,8 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             summary_vi: None,
             name: "practiceFeed".into(),
             category: ReferenceCategory::Primitive,
-            signature: "practiceFeed()".into(),
-            summary: "Refill the virtual feeder with three scattered bars and clear the output tray. Requires the simulated four-axis D600 and the Practice table. No hardware output.".into(),
+            signature: "practiceFeed([\"keep\"])".into(),
+            summary: "Refill the virtual feeder with three scattered bars and clear the output tray. Pass keep as a string to retain placed parts. Requires the simulated four-axis D600 and the Practice table. No hardware output.".into(),
             example: Some("practiceFeed()\ndelay(500)\ndetect(\"Practice\", \"Parts\")".into()),
             profile: None,
         },
@@ -1203,10 +1203,14 @@ impl VisionExtension {
                     && d.config.options.table_z.is_some()
                     && self.devices.simulated_snapshot(&d.config.id)
                         .is_some_and(|s| s["outputs"]["digital"][0].as_bool() == Some(false)));
-                if !args.is_empty() || !supported || self.job_named("Practice")? != "Practice" {
+                let keep_tray = matches!(args, [VarValue::Text(mode)] if mode == "keep");
+                if (!args.is_empty() && !keep_tray)
+                    || !supported
+                    || self.job_named("Practice")? != "Practice"
+                {
                     return Err(Error::invalid("practiceFeed() requires the four-axis D600 simulator and its Practice job."));
                 }
-                self.vision.practice_feed()?;
+                self.vision.practice_feed(keep_tray)?;
                 Ok(VarValue::Number(3.0))
             }
             "detect" => self.detect(program, args).await,

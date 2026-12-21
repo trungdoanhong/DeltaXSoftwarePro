@@ -36,6 +36,11 @@ import { ui } from "../../store/ui";
 import { DeviceCard } from "./DeviceCard";
 import { buildCards, defaultSimulatorChoice } from "./cards";
 import "./StartScreen.css";
+import { resumeGuide } from "../../features/academy/progress";
+import { projectKey } from "../../workspace/tasks";
+import { NewProjectWizard } from "../../features/templates/NewProjectWizard";
+import { feederProject, feederRobot } from "../../features/templates/feeder";
+import { useAccess } from "../../features/access/accessStore";
 import { ModelSelect } from "../../features/ui/ModelSelect";
 
 /** Runs connect-like tasks, remembering per key whether one is running and how it failed. */
@@ -95,7 +100,11 @@ export function StartScreen() {
   const profiles = useApp((s) => s.profiles);
   const project = useApp((s) => s.project);
   const appInfo = useApp((s) => s.appInfo);
-  const allowed = !running && devices.every(d => d.config.link.type === "simulated" || d.connection === "disconnected");
+  const offline = location.protocol === "file:";
+  const feeder = useApp(s => feederProject(s.vars));
+  const resume = !offline && feederRobot(devices) && feeder;
+  const local = useAccess(s => s.status?.door !== "remote");
+  const allowed = local && !running && devices.every(d => d.config.link.type === "simulated" || d.connection === "disconnected");
   const tasks = useTasks();
 
   const [scan, setScan] = useState<DetectedDevice[] | null>(null);
@@ -136,7 +145,7 @@ export function StartScreen() {
   const firstLook = scan === null;
 
   useEffect(() => { if (!allowed) setLearning(false); }, [allowed]);
-  if (learning && allowed) return (
+  if (offline && learning && allowed) return (
     <Suspense fallback={<Spinner />}><Academy initial={initial} onExit={() => { setInitial(undefined); setLearning(false); }} /></Suspense>
   );
 
@@ -177,16 +186,19 @@ export function StartScreen() {
       <div className="start-scroll scroll">
         <div className="start-body">
           <ProjectSection />
-          <section className="start-academy card">
+          {learning && allowed && <NewProjectWizard guided initial="feeder" onClose={() => setLearning(false)} />}
+          {local && <section className="start-academy card">
             <IconSchool size={24} aria-hidden />
             <div className="grow">
               <h2>{t("ac.title")}</h2>
               <p className="muted">{t(allowed ? "ac.invite" : "ac.blocked")}</p>
             </div>
+            {resume && <button className="btn primary" disabled={!allowed}
+              onClick={() => { if (project) resumeGuide(projectKey(project)); ui.showWorkbench(devices[0].config.id); }}>{t("guide.resume")}</button>}
             <button type="button" className="btn" disabled={!allowed} onClick={() => setLearning(true)}>
               {t("ac.open")} <IconArrowRight size={15} aria-hidden />
             </button>
-          </section>
+          </section>}
 
           <main className="start-main">
             <ImportOffer inline />

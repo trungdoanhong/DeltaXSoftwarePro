@@ -14,7 +14,7 @@ import { FACE, faceProblem, passCount, passes, runUp, sprayProgram, type Face } 
 import { glueWords, handWords, sprayWords, text, type Key, type Lang } from "./text";
 import { drawBeads, drawFace, drawHand, type Colors } from "./view";
 
-usePluginStyles();
+usePluginStyles("form");
 const app = connect();
 
 type Page = "glue" | "paint" | "hand";
@@ -493,7 +493,7 @@ function render() {
   })),kept.page);
   const body = !bot ? "" : !isArm(bot) ? `<section><p class="warn">${t("robot.notArm")}</p></section>` : kept.page === "glue" ? gluePage(bot) : kept.page === "paint" ? paintPage(bot) : handPage(bot);
   document.body.innerHTML = `
-  <main>
+  <main class="dx-workspace">
     <aside>
       ${pages}
       <section>

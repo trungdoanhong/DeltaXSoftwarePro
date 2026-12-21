@@ -1800,6 +1800,9 @@ pub struct DetectorClass {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PracticeWorld {
+    /// Stationary feeder bars, including those in the tray, as X, Y and W in robot coordinates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feeder: Vec<[f64; 3]>,
     /// Parts a tool switched on over and took.
     pub taken: u64,
     /// Times a tool switched on and took nothing (beside every part, or too high above one).

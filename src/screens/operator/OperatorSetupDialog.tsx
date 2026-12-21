@@ -1,3 +1,4 @@
+import { taskReporter } from "../../workspace/tasks";
 // The engineer's side of the operator screen: what it shows, which products it offers, which
 // values the operator may change (within limits), the camera and start-up.
 // Saved with the project by the core, which checks everything again. OWNER: ui-operator.
@@ -161,8 +162,10 @@ export function OperatorSetupDialog() {
     setBusy(true);
     setError(null);
     try {
+      const record = taskReporter();
       const saved = await api.setOperatorSetup(built.setup);
       useApp.setState({ operator: saved });
+      if (saved.values.some(v => v.var === "Made") && saved.products.some(p => p.name.trim())) record("setup");
       ui.toast("success", t("op.setup.saved"));
       operatorSetupUi.close();
       if (andOpen) void access.enterOperator();

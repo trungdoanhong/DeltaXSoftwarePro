@@ -1,0 +1,30 @@
+{
+  "fixed": "assert(#robot0.Simulated == 1, \"Delta X S D600 · 4 axes · Simulator only\")\npracticeFeed()\ndelay(500)\nG90\nG01 X[#Safe.X] Y[#Safe.Y] Z[#Safe.Z] W0 F[#Speed]\nG01 X[#Pick.X] Y[#Pick.Y]\nG01 Z[#Pick.Z]\nM03 D0 W1\ndelay(300)\nG01 Z[#Safe.Z]\nG01 X[#Place.X] Y[#Place.Y]\nG01 Z[#Place.Z]\nM05 D0\ndelay(300)\nG01 Z[#Safe.Z]\n",
+  "feed": "assert(#robot0.Simulated == 1, \"Delta X S D600 · 4 axes · Simulator only\")\npracticeFeed()\ndelay(500)\ndetect(\"Practice\", \"Parts\")\n",
+  "points": {
+    "Safe": {
+      "type": "point3",
+      "value": {
+        "x": 0,
+        "y": -10,
+        "z": -672
+      }
+    },
+    "Pick": {
+      "type": "point3",
+      "value": {
+        "x": 0,
+        "y": -10,
+        "z": -702
+      }
+    },
+    "Place": {
+      "type": "point3",
+      "value": {
+        "x": -48,
+        "y": -116,
+        "z": -702
+      }
+    }
+  }
+}

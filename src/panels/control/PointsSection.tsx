@@ -78,7 +78,7 @@ export function PointsSection({ robot, arm = false, moveReason, actions }: Props
     <div className="ctl-section ctl-points">
       <div className="ctl-line">
         <input
-          className="input ctl-points-name"
+          className="input ctl-points-name" data-task="point"
           value={draft}
           placeholder={suggested}
           aria-label={t("control.points.name")}

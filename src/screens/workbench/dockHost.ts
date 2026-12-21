@@ -25,6 +25,7 @@ export interface DockHost {
 
 interface DockState {
   /** Panel kinds currently open, for check marks in menus. */
+  active?: string;
   openKinds: string[];
   /** Panel ids currently open ("plugins#labeler"), for the plugins' own panels. */
   openIds: string[];
@@ -39,7 +40,7 @@ let queued: ((h: DockHost) => void)[] = [];
 export function setDockHost(next: DockHost | null) {
   host = next;
   if (!next) {
-    useDock.setState({ openKinds: [], openIds: [] });
+    useDock.setState({ active: undefined, openKinds: [], openIds: [] });
     return;
   }
   const run = queued;

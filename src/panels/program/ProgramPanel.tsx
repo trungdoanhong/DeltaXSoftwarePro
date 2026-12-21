@@ -1,3 +1,4 @@
+import { taskReporter } from "../../workspace/tasks";
 // Program panel: the GScript editor with run / stop, problems and output.
 // OWNER: ui-program.
 import {
@@ -309,6 +310,7 @@ function ProgramView({ meta, editor }: ViewProps) {
     setBottom({ tab: "dryRun", open: true });
     setDry({ program, report: dryRuns.get(program) ?? null, running: true });
     try {
+      const record = taskReporter();
       const report = await api.dryRun({
         source: session.getSnapshot().source,
         device: target ?? null,
@@ -316,6 +318,7 @@ function ProgramView({ meta, editor }: ViewProps) {
         path: true,
         pathPoints: 2000,
       });
+      if (report.verdict === "completed" && !report.collisions?.length) record("dry", program);
       dryRuns.set(program, report);
       setDry((now) => (now.program === program ? { program, report, running: false } : now));
     } catch (e) {
@@ -405,7 +408,7 @@ function ProgramView({ meta, editor }: ViewProps) {
       <div className="pg-toolbar">
         <button
           type="button"
-          className="btn primary pg-run"
+          className="btn primary pg-run" data-task="programRun"
           disabled={block !== null}
           title={block ? blockText(block) : t("program.run.hint")}
           onClick={() => void run()}
@@ -415,7 +418,7 @@ function ProgramView({ meta, editor }: ViewProps) {
         </button>
         <button
           type="button"
-          className="btn pg-dry-run"
+          className="btn pg-dry-run" data-task="dry"
           disabled={running || dryHere.running || blank || snapshot.status === "loading" || snapshot.status === "failed"}
           title={t("program.dry.hint")}
           onClick={() => void dryRun()}

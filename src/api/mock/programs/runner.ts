@@ -46,7 +46,7 @@ export interface RunnerHost {
   /** True when something outside ended the run (the cell faulted). */
   aborted?(): boolean;
   /** Refill the virtual D600 table. */
-  practiceFeed?(): void;
+  practiceFeed?(keepTray: boolean): void;
   /** A picture of a vision job; on a belt also when it was taken (s) and the belt velocity. */
   detect?(job: string, list?: string | null): Promise<Detection & { time?: number; belt?: [number, number] | null }>;
   /** Choose the product by its name, code or number; reject like the API does. */
@@ -788,8 +788,8 @@ export class ToyRunner {
         return;
       }
       case "practicefeed":
-        if (!this.host.practiceFeed || args.length) throw new ScriptError("GSR1402", "practiceFeed() is unavailable here.");
-        this.host.practiceFeed();
+        if (!this.host.practiceFeed || args.length > 1 || (args.length && formatValue(await this.eval(args[0], frame)) !== "keep")) throw new ScriptError("GSR1402", "practiceFeed() is unavailable here.");
+        this.host.practiceFeed(args.length === 1);
         return;
       case "detect": {
         const job = formatValue(await this.eval(args[0] ?? "", frame));

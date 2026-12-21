@@ -1,3 +1,4 @@
+import { runKey, taskReporter } from "../../workspace/tasks";
 // The operator screen: one locked page for the people who run a cell. It shows what the cell
 // is doing, offers one next step at a time (Run, Home, the fault steps) and keeps STOP in the
 // same place always. What else it shows is the engineer's choice (OperatorSetupDialog).
@@ -381,7 +382,12 @@ function MainAction({ view }: { view: OperatorView }) {
       className="op-big op-big-run"
       disabled={!can || busy}
       // No "Started" note: the band says Running, or why the Run ended at once.
-      onClick={() => void call(() => api.operatorRun())}
+      onClick={() => void call(async () => {
+        const record = taskReporter();
+        const workers = await api.operatorRun();
+        for (const worker of workers) record("operator", runKey(worker));
+        return workers;
+      })}
     >
       {busy ? <IconLoader2 size={22} className="ws-spin" aria-hidden /> : <IconPlayerPlayFilled size={22} aria-hidden />}
       {t("op.run")}

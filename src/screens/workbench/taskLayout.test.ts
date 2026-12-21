@@ -9,6 +9,12 @@ const base = {
 };
 registerPanel({ ...base, id: "control", companion: "workspace" });
 registerPanel({ ...base, id: "program", companion: "variables" });
+registerPanel({ ...base, id: "workspace", expandGuided: true });
+it("expands the scene only while guiding and keeps Control paired", () => {
+  expect(taskLayout("workspace", false, true).expand).toBe(true);
+  expect(taskLayout("workspace", false).expand).toBe(false);
+  expect(taskLayout("control", false, true).side).toBe("workspace");
+});
 registerPanel({ ...base, id: "vision", expand: true });
 registerPanel({ ...base, id: "plugins", expand: true });
 

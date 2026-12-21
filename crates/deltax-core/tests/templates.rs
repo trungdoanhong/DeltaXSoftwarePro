@@ -511,6 +511,42 @@ async fn pick_and_place_runs_from_the_operator_screen_until_stop() {
 }
 
 #[tokio::test]
+async fn feeder_lesson_samples_use_the_taught_points_and_the_simulated_camera() {
+    use deltax_core::dry_run::{DryRunRequest, DryRunVerdict};
+    let mut cell = Cell::make("feeder").await;
+    let samples = saved("academy");
+    for (name, point) in samples["points"].as_object().unwrap() {
+        let value: VarValue = serde_json::from_value(point.clone()).unwrap();
+        cell.engine.set_var(name, value, true, manual()).unwrap();
+    }
+    for name in ["fixed", "feed"] {
+        let report = cell
+            .engine
+            .dry_run(DryRunRequest {
+                source: Some(text(&samples[name], name).to_string()),
+                device: Some(cell.robot.clone()),
+                homed: Some(true),
+                path: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            report.verdict,
+            DryRunVerdict::Completed,
+            "{name}: {:?} {:?}",
+            report.error,
+            report.notes
+        );
+        assert!(report.collisions.is_empty());
+    }
+    assert_eq!(cell.engine.practice_world().taken, 0);
+    cell.done.store(true, Ordering::Relaxed);
+    cell.sampler.take().unwrap().await.unwrap();
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test]
 async fn feeder_dry_run_keeps_the_fitted_wrist_and_does_not_touch_the_original_table() {
     use deltax_core::dry_run::{DryRunRequest, DryRunVerdict};
     let mut cell = Cell::make("feeder").await;
@@ -537,6 +573,58 @@ async fn feeder_dry_run_keeps_the_fitted_wrist_and_does_not_touch_the_original_t
     cell.done.store(true, Ordering::Relaxed);
     cell.sampler.take().unwrap().await.unwrap();
     cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn feeder_reopens_a_two_row_tray_and_refills_without_losing_the_first_row() {
+    let mut cell = Cell::make("feeder").await;
+    let engine = cell.engine.clone();
+    let VarValue::List(mut tray) = engine.get_var("Tray").unwrap().value else {
+        panic!()
+    };
+    let second: Vec<_> = tray
+        .iter()
+        .map(|v| {
+            let VarValue::Point3(point) = v else { panic!() };
+            VarValue::Point3(Point3 {
+                y: point.y - 36.0,
+                ..*point
+            })
+        })
+        .collect();
+    tray.extend(second);
+    engine
+        .set_var("Tray", VarValue::List(tray.clone()), true, manual())
+        .unwrap();
+    let path = engine.project_info().path;
+    engine.new_project("Another", None, manual()).await.unwrap();
+    engine.open_project(&path, manual()).await.unwrap();
+    assert_eq!(engine.get_var("Tray").unwrap().value, VarValue::List(tray));
+    engine.connect_device(&cell.robot, manual()).await.unwrap();
+    cell.home_and_run().await;
+    cell.wait("second row", 180, |c| {
+        c.worker()
+            .is_some_and(|w| w.state == WorkerState::Completed)
+    })
+    .await;
+    assert_eq!(cell.number("Made"), 6.0);
+    let world = engine.practice_world();
+    assert_eq!((world.taken, world.missed, world.put_down), (6, 0, 6));
+    assert_eq!(world.feeder.len(), 6);
+    let placed: Vec<_> = world
+        .events
+        .iter()
+        .filter(|e| e.kind == PracticeEventKind::PutDown)
+        .collect();
+    assert_eq!(placed.len(), 6);
+    for (i, event) in placed.iter().enumerate() {
+        assert!((event.x - (i % 3) as f64 * 48.0 + 48.0).abs() < 0.1);
+        assert!((event.y + 116.0 + (i / 3) as f64 * 36.0).abs() < 0.1);
+    }
+    let report = cell.journal().await.practice.unwrap();
+    assert_eq!((report.taken, report.missed, report.put_down), (6, 0, 6));
+    cell.stop().await;
+    engine.shutdown().await;
 }
 
 #[tokio::test(start_paused = true)]

@@ -4,21 +4,23 @@ import { IconArrowLeft, IconArrowRight, IconCheck, IconRefresh, IconSchool } fro
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { stopEverything, useStop } from "../stop/stop";
+import { validFeederTray } from "../templates/feeder";
 import { NewProjectWizard } from "../templates/NewProjectWizard";
 import { buildPlan, DEFAULT_ANSWERS, FEEDER_PROFILE } from "../templates/plan";
 import { axes, objectives, sample, update, type View } from "./lab";
+import { TaskSteps } from "../ui/TaskSteps";
+import { lessons, readProgress } from "./course";
 import { Camera, Practice } from "./Practice";
 import { Station } from "./Station";
 import "./academy.css";
 
-const lessons = Array.from({ length: 15 }, (_, i) => i + 1);
+
 const key = "dxsp.academy.d600.v1";
 const num = (id: number) => String(id).padStart(2, "0");
-function readProgress() {
+function readOfflineProgress() {
   try {
-    const data = JSON.parse(localStorage.getItem(key) || "{}");
-    return { current: lessons.includes(data.current) ? Number(data.current) : 1,
-      done: lessons.filter(id => Array.isArray(data.done) && data.done.includes(id)) };
+    const { step, done } = readProgress(localStorage.getItem(key));
+    return { current: step, done };
   } catch { return { current: 1, done: [] as number[] }; }
 }
 
@@ -27,7 +29,7 @@ export default function Academy({ onExit, initial }: { onExit: () => void; initi
   const a = (name: string) => t("ac." + name);
   const profile = useApp(app => app.profiles.find(p => p.id === FEEDER_PROFILE));
   const [progress, setProgress] = useState(() => {
-    const saved = readProgress();
+    const saved = readOfflineProgress();
     return initial && lessons.includes(initial) ? { ...saved, current: initial } : saved;
   });
   const [lab, send] = useReducer(update, progress.current, sample);
@@ -63,7 +65,7 @@ export default function Academy({ onExit, initial }: { onExit: () => void; initi
     }, 40);
     return () => clearInterval(timer);
   }, [busy]);
-  const code = profile && id >= 10 && id < 15 ? buildPlan("feeder", t, { ...profile, id: "robot0" }, DEFAULT_ANSWERS,
+  const code = profile && id >= 10 && id < 15 ? buildPlan("feeder", t, { ...profile, id: "robot0" }, { ...DEFAULT_ANSWERS, feeder: validFeederTray(lab) ? lab : undefined },
     { job: "Practice", jobId: null, list: "Parts", kinds: [{ type: 2, name: "Blue bar" }], window: null }).program.source : "";
   return <div className="ac">
     <header>
@@ -123,9 +125,7 @@ export default function Academy({ onExit, initial }: { onExit: () => void; initi
           </div>
           <div className="ac-notes">
             <h3>{a("tasks")}</h3>
-            <ol>{tasks.map((ok, i) => <li key={i} className={ok ? "is-done" : ""}>
-              <span>{ok ? <IconCheck size={15} /> : i + 1}</span>{l("s" + (i + 1))}
-            </li>)}</ol>
+            <TaskSteps labels={[1, 2, 3].map(i => l("s" + i))} done={tasks}/>
             <div className="ac-question">
               <strong>{a("quiz")}</strong>
               {!canAnswer ? <p className="muted">{a("help")}</p> : <>
@@ -153,6 +153,6 @@ export default function Academy({ onExit, initial }: { onExit: () => void; initi
         {id >= 10 && <p className="muted small">{a("projectHint")}</p>}
       </main>
     </div>
-    {wizard && <NewProjectWizard initial="feeder" onClose={() => setWizard(false)}/>}
+    {wizard && <NewProjectWizard initial="feeder" tray={{ rows: lab.rows, columns: lab.columns, offset: lab.offset, pitch: lab.pitch }} onClose={() => setWizard(false)}/>}
   </div>;
 }

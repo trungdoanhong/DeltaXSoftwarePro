@@ -20,6 +20,7 @@ import { api } from "../../api";
 import type { VarEntry, VarValue } from "../../api/types";
 import { formatTime } from "../../components/format";
 import { useT } from "../../i18n";
+import { EditFeederTray } from "../../features/templates/FeederTray";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
@@ -424,6 +425,7 @@ function Inspector({ entry, onClose }: { entry: VarEntry; onClose: () => void })
 // ── the panel ──
 
 export function VariablesPanel(_props: PanelProps) {
+  const trayKey = useApp(s => s.project?.path + ":" + s.vars.Tray?.updatedAt);
   const t = useT();
   const vars = useLiveVars();
   const [filter, setFilter] = useState("");
@@ -505,6 +507,7 @@ export function VariablesPanel(_props: PanelProps) {
   return (
     <div className="vr-root">
       <div className="vr-toolbar">
+        <EditFeederTray key={trayKey}/>
         <label className="vr-filter">
           <IconSearch size={14} aria-hidden />
           <input

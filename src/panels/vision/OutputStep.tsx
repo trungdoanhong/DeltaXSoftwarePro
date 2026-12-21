@@ -8,6 +8,7 @@ import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord } from "../../components/format";
 import { useT } from "../../i18n";
 import { knownSignals } from "../../features/line/signals";
+import { taskReporter } from "../../workspace/tasks";
 import { useApp, useDevices } from "../../store/app";
 import { hasChecks } from "./checks";
 import { CommitNumber, CommitText } from "./fields";
@@ -51,7 +52,14 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
   const test = async () => {
     setBusy(true);
     try {
-      setResult(await api.visionDetect(job.id));
+      const report = taskReporter();
+      const found = await api.visionDetect(job.id);
+      setResult(found);
+      if (job.camera === "sim" && job.name === "Practice") {
+        const bars = found.parts.filter(p => p.name === "Blue bar" && !p.unclear && p.angleRobot != null &&
+          p.x != null && p.y != null && Math.abs(p.x) <= 85 && Math.abs(p.y) <= 50);
+        report("detected", String(bars.length));
+      }
       setError(null);
     } catch (e) {
       setResult(null);
@@ -272,7 +280,7 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
       </div>
 
       <div className="row">
-        <button type="button" className="btn sm" disabled={busy} onClick={() => void test()}>
+        <button type="button" className="btn sm" data-task="detect" disabled={busy} onClick={() => void test()}>
           {t("vision.output.test")}
         </button>
       </div>

@@ -188,7 +188,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
           <div className="ctl-move-top">
             <button
               type="button"
-              className={`btn ${needsHome ? "primary" : ""} ctl-home`}
+              data-task="home" className={`btn ${needsHome ? "primary" : ""} ctl-home`}
               disabled={homeReason != null || homing}
               title={homeReason ?? t("control.homeHint")}
               onClick={() => void actions.run("home", { type: "home" })}
@@ -245,7 +245,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
             </p>
           ) : null}
 
-          <div className="ctl-jog-settings">
+          <div className="ctl-jog-settings" data-task="jog">
             <div className="ctl-field">
               <span className="label">
                 {t("control.jog.step")}
@@ -427,7 +427,7 @@ function ToolBlock({ profile, robot, reason, actions }: ToolProps) {
           />
         </div>
       ) : null}
-      <div className="ctl-tool-buttons">
+      <div className="ctl-tool-buttons" data-task="tool">
         <button
           type="button"
           className="btn"

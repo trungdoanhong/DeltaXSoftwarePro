@@ -42,6 +42,7 @@ import { formatCoord, formatPlain } from "../../components/format";
 import { CellNote } from "../../features/cellmap/CellLayer";
 import { cellUi, useCellStore } from "../../features/cellmap/cellStore";
 import { useCellMap } from "../../features/cellmap/useCellMap";
+import { feederProject, feederRobot, readFeederTray } from "../../features/templates/feeder";
 import { useTracked } from "../../features/cellmap/useTracked";
 import { useWorkspaceReplay } from "../../features/dryview/useWorkspaceReplay";
 import { DryRunTimeline } from "../../features/dryview/Timeline";
@@ -109,6 +110,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const id = device.config.id;
   const profile = useProfile(device.config.profile);
   const vars = useApp((s) => s.vars);
+  const tray = useMemo(() => readFeederTray(vars.Tray?.value), [vars.Tray]);
   const cell = useApp((s) => s.cell);
   const settings = useApp((s) => s.settings);
   const points = useMemo(() => taughtPoints(vars), [vars]);
@@ -738,6 +740,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
       {show3d ? (
         <Suspense fallback={<p className="wsv-note">{t("robot3d.loading")}</p>}>
           <Robot3DView
+            feeder={showCell && connected && !playback && feederProject(vars) && feederRobot(Object.values(allDevices)) ? tray : null}
             profile={device.config.profile}
             profileName={profile?.name ?? device.config.profile}
             geometry={profile?.geometry ?? null}

@@ -18,11 +18,7 @@ html,body {height:100%;margin:0}
 :root.dx-ui {line-height:1.45}
 p {margin:0}
 [hidden],p:empty {display:none!important}
-main {display:grid;grid-template-columns:clamp(320px,40%,400px) minmax(0,1fr);height:100%}
-aside {overflow:auto;min-height:0;min-width:0;border-right:1px solid var(--border);background:var(--panel);padding:4px 14px 0;display:flex;flex-direction:column}
-section {padding:10px 0 12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
-section:last-child {border-bottom:0}
-h2 {font-size:var(--dx-caption);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:6px 0 0}
+aside {display:flex;flex-direction:column}
 .actions,.bar,.toolStrip {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .bar {justify-content:space-between}
 small,.sub {color:var(--dx-text-3,#8b8a84);font-size:var(--dx-caption)}
@@ -106,8 +102,6 @@ button,summary {cursor:pointer}
 button {display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 12px}
 button:hover:enabled {background:var(--hover)}
 button:disabled {opacity:.45;cursor:default}
-button.primary,button.primary:hover:enabled {background:var(--blue);color:var(--dx-accent-fg,#fff);border-color:var(--blue)}
-button.primary:hover:enabled {filter:brightness(1.08)}
 button[aria-pressed=true] {border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
 .actions select {width:auto}
 .reorder {display:flex;gap:4px;margin-left:auto}
@@ -150,8 +144,6 @@ polyline {fill:none;stroke-linejoin:round}
   #timeline button,#speed {padding-inline:4px}
 }
 @media(max-width:760px) {
-  main {grid-template-columns:minmax(0,1fr);height:auto}
-  aside {border-right:0;border-bottom:1px solid var(--border);max-height:max(395px,58vh)}
   .plot {height:max(370px,46vh);padding:10px 8px}
 }
 @container (max-width:360px) {

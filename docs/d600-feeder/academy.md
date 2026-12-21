@@ -1,62 +1,57 @@
 # Delta X Academy • D600
 
-Open **Start learning** on the start screen. Use a local window with no physical
-device connected and no active run. Opening a lesson loads an independent
-practice scene. It does not open, change or run a saved project.
+Choose **Start learning → Create and learn** in a local window. Pick a new
+project name. Keep physical devices disconnected. The guide opens next to
+the regular workbench in a simulated D600 project. You operate the panels
+yourself. A highlighted control suggests the next action.
 
-Choose the lesson number in the sidebar, or in the list above the exercise on a
-small screen. Use the controls under the model. Three check marks unlock a
-question. Select an answer to finish the lesson. Review the explanation, try
-the extra exercise, or reset the sample. The last lesson number and completion
-marks are local to this app or browser if storage is available. Reopening a
-lesson restores its starting conditions, including an empty counter.
+Use the lesson selector to revisit a topic. Each lesson has three checks
+and a question. Use **Why it works** for context. Checkboxes record your own
+observations. Other checks read the current project, robot or run results.
+Closing the guide leaves the project open and does not stop a run. Use
+**Delta X Academy** to reopen the guide or **Resume here** on the start
+screen. Points, programs, the tray and operator settings belong to the
+project. Lesson number and completion marks stay on this computer when
+local storage is available. Repeating a lesson can add another sample program.
 
-**STOP** and **Esc** still request the application-wide stop. They also freeze
-practice, including a held part. Reset the lesson to start a new example.
-Never use a software stop as an emergency stop.
+**STOP** and **Esc** request an application-wide stop. After stopping,
+return to Control and Home the simulator before another run. Never rely
+on a software stop as an emergency stop.
 
-## Practice samples
+## Workbench lessons
 
-Every row opens with its own sample state. Work through the rows in order
-or revisit one independently. The camera view is a simulated top-down image.
-In the 3D views, drag to orbit, scroll to zoom or double-click to reset.
+| Lesson | Action | Check |
+| --- | --- | --- |
+| 1 · Cell | Orbit in Workspace. Select Table for a close view. | Locate the camera, cup and three empty pockets. |
+| 2 · Wrist | In Control, Home and jog W one step each way. | W returns to 0°. |
+| 3 · Position | From Home, jog X and Y. Use Go to a position for Z and W. | X 20, Y −10, Z −672, W 30°. |
+| 4 · Tool | Home. Switch the simulated vacuum on and off. | The output changes. There is no part in the cup. |
+| 5 · Points | Save Safe (0, −10, −672), Pick (0, −10, −702) and Place (−48, −116, −702). Lift to −672 before travelling sideways. | Each named point is saved in Variables. |
+| 6 · Fixed pick | Create the sample and use Dry run in Program. | The report finishes without a collision. The sample is outside the project start list. |
+| 7 · Image | In Vision → Practice draw a region around the table. Take a picture in Output. | Blue bars remain in the result. |
+| 8 · Scale | Inspect the existing Practice calibration. Convert 400 px at 0.25 mm/px. | Enter 100 mm. |
+| 9 · Part | In Parts draw a box around one bar, inspect the proposal and cancel it. Test Output. | Check X, Y and angle A. |
+| 10 · Batch | Home if needed. With the cup off, choose Run project. | Made matches the tray size. Taken and PutDown both increase by that amount. |
+| 11 · Refill | Create the sample and press Run in Program. Test Vision → Output again. | Three eligible bars appear. Refilling clears the virtual tray. |
+| 12 · Tray | In Variables select Tray. Save 2 rows, 3 columns, 48 mm pitch. Run project. | Made reaches 6. The second refill preserves the first row. |
+| 13 · Recovery | Match a response to a miss, an empty table and a full tray. | These are decisions only. Production counts stay unchanged. |
+| 14 · Operator | Save Operator setup with Made. Open Operator and run. Return to Production. | Compare the latest run with the tray size. |
+| 15 · Review | Read and acknowledge five commissioning topics. | Course completion grants no permission to move hardware. |
 
-| Lesson | Try this | Check |
-|---|---|---|
-| 01 · Tour | Visit Table, Camera and Tray. Find the cup, camera post and feeder. | Three bars are on the table and three pockets are empty. |
-| 02 · Reference | Home the virtual D600, turn W one step each way. | Z is −608 mm in this exercise. Only W changes with rotation. |
-| 03 · Jog | Step X twice forward, Y once back and W twice forward. | X 20, Y −10, Z −672 mm and W 30°. |
-| 04 · Tool | Turn on suction, lift 30 mm, lower and release. | The grip signal follows the held bar. |
-| 05 · Teach | Move to and save Pick, Place and Safe in order. | Contact is −702 mm. Safe is −672 mm. |
-| 06 · Fixed cycle | Assemble the six motion blocks, read the excerpt and run. | Exactly one bar is released. The cup is empty. |
-| 07 · Image | Increase the half-width of the region from 35 to 85 mm, capture and detect. | All three centres are eligible. |
-| 08 · Mapping | Select A then B. Try 90 mm, then 100 mm and check C. | Only the second scale gives 0.25 mm/px and C within 0.5 mm. |
-| 09 · Shape | Select one isolated rectangle. Detect and reject ambiguous objects. | Three bars remain. A is the angle. W in a detection is width. |
-| 10 · Vision pick | Capture, take one, then run the rest. Inspect the standard program. | The first pick uses −40° and releases at 0°. Counts are 3 placed and 0 missed. |
-| 11 · Feeder | Shake, wait until stable and detect again. | After settling, X and the long-axis angle have changed sign. |
-| 12 · Pattern | Try an X offset. Set two rows, three columns and pitch 48 mm. Run. | A second batch fills row two. All six pockets are occupied. |
-| 13 · Recovery | Inject a miss, empty table and full tray separately. Choose the matching recovery. | Wrong recovery leaves the fault active. A miss never increases output. |
-| 14 · Operation | Name a product, enable Made, preview and run. | The preview ends with three releases. Try the real project wizard below. |
-| 15 · Review | Read all five topics and identify missing evidence. | A course mark records reading only. It cannot enable hardware. |
+![Lesson 12 in the Vietnamese simulator with six occupied pockets and Made at 6/6](academy-tray.png)
 
-## Move from the lab to the standard project
-
-From lesson 10 onwards, choose **Open D600 template**. Give a new project a
-unique name, confirm **Vibratory feeder · D600**, and follow the
-[illustrated operator exercise](README.md). Use the default simulated device.
-The project starts with the standard three-slot GScript, regardless of lab
-settings. The operator preview, jog poses, two-row refill and injected faults
-are local exercises. They are not written to the project or sent to a device.
-
-The lab uses known synthetic geometry and a simulated grip signal. The desktop
-simulator processes rendered images. The feeder animation illustrates two
-settled layouts, without a dynamics model. The timing, tool output, clearance
-and validation tolerances are teaching values only. Physical commissioning
-requires a separate site-specific assessment. See the
-[OSHA industrial robot systems technical manual](https://www.osha.gov/otm/section-4-safety-hazards/chapter-4)
-for background on safeguards and integration.
+For a fresh batch after an empty camera result, use lesson 11. To return
+to the default tray, set one row, three columns, 48 mm pitch and zero X offset.
+See the [illustrated operator exercise](README.md) for the default cycle.
 
 ## Offline classroom
+
+The single-file classroom retains independent practice scenes, a local
+grip signal and illustrative shaking. Its marks are separate. The D600
+wizard can take the tray dimensions from a lesson. Camera images, faults
+and simulated poses in the classroom are temporary. The desktop simulator
+processes synthetic images. Neither environment models feeder dynamics or
+validates a physical cell.
 
 With the repository dependencies already installed, run
 `node scripts/build-academy.mjs`. Open `bundles/tutorials/Delta-X-Academy/Academy.html`

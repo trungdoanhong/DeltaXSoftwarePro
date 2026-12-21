@@ -24,6 +24,7 @@ export interface PanelDef {
   defaultOpen: boolean;
   /** Optional presentation and discovery hints. Opening a panel never runs a command. */
   expand?: boolean;
+  expandGuided?: boolean;
   companion?: string;
   aliases?: string[];
 }

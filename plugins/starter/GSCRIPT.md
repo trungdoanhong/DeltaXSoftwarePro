@@ -1082,9 +1082,9 @@ pauseCamera
 
 ### practiceFeed
 
-`practiceFeed()`
+`practiceFeed(["keep"])`
 
-Refill the virtual feeder with three scattered bars and clear the output tray. Requires the simulated four-axis D600 and the Practice table. No hardware output.
+Refill the virtual feeder with three scattered bars and clear the output tray. Pass keep as a string to retain placed parts. Requires the simulated four-axis D600 and the Practice table. No hardware output.
 
 ```gscript
 practiceFeed()

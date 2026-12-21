@@ -29,8 +29,10 @@ The app always opens on the start screen, so you see which project you are in. A
 whose operator screen is set to open at start opens on the operator screen instead.
 
 **New to robotics?** Choose **Start learning** for [Delta X Academy](d600-feeder/academy.md).
-The 15 D600 exercises start with the axes and finish with a camera-guided
-feeder cell. No hardware is needed.
+**Create and learn** opens 15 lessons beside the workbench. Practice on the
+D600 simulator with the regular Control, Program, Vision, Variables and
+Production panels. Close the guide to keep working on the same project.
+Use **Variables → Tray** to change its dimensions before the next run.
 
 **No robot at hand?** Under *Try the simulator*, pick a model and press **Start**. A
 simulated device behaves like the real one and nothing real moves. It is the best place to
@@ -1959,10 +1961,10 @@ nothing. These templates set up a whole cell.
 | **Pick from a belt** | A camera sees parts on a running conveyor. The robot follows each one, takes it off and puts it at `Place`. | The robot model. |
 | **Fill a tray** | Takes parts at `Pick` and puts one into every place of a tray, then stops and says that the tray is full. | The robot model, the rows, the columns and the distance between places. |
 | **Pack into cartons** | Picks parts from one conveyor and fills cartons on a second conveyor. | The robot model. |
-| **[Vibratory feeder · D600](d600-feeder/README.md)** | A camera finds three scattered bars. Axis W aligns them in a tray. The program ends after three releases. | Always a simulated four-axis Delta X S D600. |
+| **[Vibratory feeder · D600](d600-feeder/README.md)** | A camera finds three scattered bars. Axis W aligns them in a tray. The program ends when the saved Tray list is complete. | Always a simulated four-axis Delta X S D600. |
 
 For the feeder, choose **Create the cell → Open the operator screen → Home → Run**.
-Check the previous run for three pickups, zero misses and three releases. See the
+With the default tray, check the previous run for three pickups, zero misses and three releases. See the
 [illustrated feeder exercise](d600-feeder/README.md) for wrist angles, tray positions and
 a second batch. This template has no hardware mode.
 

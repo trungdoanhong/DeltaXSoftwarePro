@@ -244,8 +244,28 @@ impl VisionService {
         self.practice_grounds(tokio::time::Instant::now()) != crate::world::Grounds::default()
     }
 
+    /// Authoritative feeder positions for the workspace, independent of detections.
+    pub fn feeder_bars(&self, robot: deltax_contract::SimPlace) -> Vec<[f64; 3]> {
+        let grounds = self.practice_grounds(tokio::time::Instant::now());
+        let Some(table) = grounds.table else {
+            return Vec::new();
+        };
+        let world = self.world.lock();
+        if !world.feeding() {
+            return Vec::new();
+        }
+        world
+            .items_on(false, &[], &grounds)
+            .iter()
+            .map(|part| {
+                let [x, y] = robot.from_hall(table.to_hall([part.x, part.y]));
+                [x, y, part.angle + table.turn - robot.turn]
+            })
+            .collect()
+    }
+
     /// Feed only the built-in practice table. Never replace a custom scene.
-    pub fn practice_feed(&self) -> Result<()> {
+    pub fn practice_feed(&self, keep_tray: bool) -> Result<()> {
         let job = self.job(PRACTICE_JOB)?;
         if job.camera.as_deref() != Some(SIM_CAMERA)
             || job.belt.is_some()
@@ -258,7 +278,7 @@ impl VisionService {
                 "Use the built-in Practice table without a board or external detector.",
             ));
         }
-        if !self.world.lock().feed(&self.scene.items) {
+        if !self.world.lock().feed(&self.scene.items, keep_tray) {
             return Err(Error::invalid(
                 "Release the simulated part before refilling the table.",
             ));

@@ -7,7 +7,8 @@ import { readRig, pose, platformAt, type DeltaRig } from "../robot3d/rig";
 import { loadModel, fitTool, showFitted, disposeTree } from "../robot3d/robotModel";
 import { modelUrl } from "../robot3d/models";
 import { FEEDER_PROFILE, FEEDER_TABLE_Z as z } from "../templates/plan";
-import { batch, slots, type Lab, type Pose, type View } from "./lab";
+import { buildFeeder } from "../robot3d/feeder";
+import { batch, type Lab, type View } from "./lab";
 import "../robot3d/robot3d.css";
 
 export function visibleParts(s: Lab) {
@@ -62,13 +63,6 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
   }
   box(base, [516, 35, 22], [0, 0, 52], steel);
   for (const y of [-66, 66]) box(base, [174, 20, 18], [0, y, 32], steel);
-  // Feeder on four elastomer mounts. The virtual sensor stays fixed to its own post.
-  for (const x of [-78, 78]) for (const y of [-53, 53]) box(base, [20, 20, 27], [x, y, z - 27], 0x334458);
-  const bed = new THREE.Group();
-  base.add(bed);
-  box(bed, [196, 144, 14], [0, 0, z - 7], 0x334457);
-  for (const x of [-99, 99]) box(bed, [4, 150, 20], [x, 0, z - 4], steel);
-  for (const y of [-73, 73]) box(bed, [196, 4, 20], [0, y, z - 4], steel);
   box(base, [12, 12, 244], [145, 115, z + 82], steel);
   box(base, [72, 12, 10], [112, 115, z + 201], steel);
   const sensor = new THREE.Group();
@@ -81,9 +75,8 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
   const rays = [-1, 1].flatMap(x => [-1, 1].flatMap(y => [lens, new THREE.Vector3(x * 85, y * 50, z + 1)]));
   base.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rays),
     new THREE.LineBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: .55 })));
-  const tray = box(base, [1, 1, 38], [0, 0, z - 21], 0x52637a);
-  const holes = Array.from({ length: 8 }, () => box(base, [38, 19, 2], [0, 0, z - 1], 0x1e3349));
-  const pieces = Array.from({ length: 12 }, () => box(base, [32, 12, 3], [0, 0, 0], 0x1376ff));
+  const feeder = buildFeeder();
+  base.add(feeder.group);
   fitTool(tool, "vacuum", 48, offset, 0);
   box(tool, [27, 4, 4], [0, 0, 10], 0xee9919);
   loadModel(modelUrl(FEEDER_PROFILE)!).then(gltf => {
@@ -111,24 +104,10 @@ function mount(el: HTMLElement, initial: Lab, offset: number, names: string[], f
       view = state.view;
       reset();
     }
-    const { tip, rows, columns, pitch } = state;
+    const { tip } = state;
     tags.forEach(tag => { tag.visible = view === "cell"; });
-    tray.scale.set((columns - 1) * pitch + 55, (rows - 1) * 36 + 35, 1);
-    tray.position.set(state.offset, -116 - (rows - 1) * 18, z - 21);
-    const points = slots(state);
-    holes.forEach((h, i) => {
-      h.visible = !!points[i];
-      if (points[i]) h.position.set(points[i].x, points[i].y, z - 1);
-    });
-    bed.position.x = state.queue[0]?.phase === "shake" ? Math.sin(state.elapsed / 18) * 1.8 : 0;
-    const parts: Pose[] = [...visibleParts(state), ...state.placed, ...(state.held ? [tip] : [])];
-    pieces.forEach((p, i) => {
-      const part = parts[i];
-      p.visible = !!part;
-      if (!part) return;
-      p.position.set(part.x, part.y, part.z - 1.5);
-      p.rotation.z = THREE.MathUtils.degToRad(part.w);
-    });
+    const shake = state.queue[0]?.phase === "shake" ? Math.sin(state.elapsed / 18) * 1.8 : 0;
+    feeder.update(state, [...visibleParts(state), ...state.placed, ...(state.held ? [tip] : [])], shake);
     tool.position.set(tip.x, tip.y, tip.z);
     tool.rotation.z = THREE.MathUtils.degToRad(tip.w);
     if (rig && robot) {

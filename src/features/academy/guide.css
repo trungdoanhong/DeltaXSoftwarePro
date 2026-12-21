@@ -1,0 +1,46 @@
+.guide {
+  flex:0 0 clamp(265px,23vw,340px); min-width:0; min-height:0;
+  display:flex; flex-direction:column; gap:var(--gap-md); padding:var(--gap-md);
+  background:var(--bg-sunken); border-left:1px solid var(--border); line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.guide > * {flex-shrink:0}
+.guide-head,.guide-line,.guide-actions {display:flex;align-items:center;gap:var(--gap-sm);flex-wrap:wrap}
+.guide-head strong {flex:1;font-size:var(--font-size-lg)}
+.guide-head svg,.guide summary {color:var(--accent)}
+.guide-open {align-self:flex-start;margin:var(--gap-sm);writing-mode:vertical-rl}
+.guide-line {justify-content:space-between;color:var(--text-2);font-size:var(--font-size-sm)}
+.guide select {width:100%;font-weight:600;min-width:0;text-overflow:ellipsis}
+.guide-actions [aria-pressed=true] {color:var(--accent);border-color:var(--accent);background:var(--accent-bg)}
+.guide code {font-size:var(--font-size-sm);font-variant-numeric:tabular-nums}
+.guide details {color:var(--text-2)}
+.guide summary {cursor:pointer}
+.guide label {display:flex;gap:var(--gap-sm);align-items:baseline}
+.guide label input[type=checkbox] {flex:none;accent-color:var(--accent)}
+.guide label .input {width:90px}
+.guide-quiz {display:grid;gap:var(--gap-sm);padding:var(--gap-md);background:var(--bg);border-radius:var(--radius-lg)}
+.guide-quiz .btn {white-space:normal;height:auto;min-height:var(--h-control)}
+.guide-ok {color:var(--success)}
+.guide-alert {color:var(--warning)}
+@media(max-width:1100px) {
+  .wb-body:has(.guide) {flex-wrap:wrap}
+  .wb-body:has(.guide) > :is(.wb-dock,.wb-rail) {height:68%}
+  .guide {flex:1 0 100%;height:32%;order:1;border-left:0;border-top:1px solid var(--border);gap:var(--gap-sm)}
+  .guide-head {position:sticky;top:calc(-1 * var(--gap-md));background:var(--bg-sunken);z-index:1}
+}
+.wb:has(.guide[data-target="home"]) [data-task="home"],
+.wb:has(.guide[data-target="jog"]) [data-task="jog"],
+.wb:has(.guide[data-target="tool"]) [data-task="tool"],
+.wb:has(.guide[data-target="point"]) [data-task="point"],
+.wb:has(.guide[data-target="dry"]) [data-task="dry"],
+.wb:has(.guide[data-target="region"]) [data-task="region"],
+.wb:has(.guide[data-target="image"]) [data-task="image"],
+.wb:has(.guide[data-target="calibration"]) [data-task="calibration"],
+.wb:has(.guide[data-target="parts"]) [data-task="parts"],
+.wb:has(.guide[data-target="output"]) [data-task="output"],
+.wb:has(.guide[data-target="detect"]) [data-task="detect"],
+.wb:has(.guide[data-target="programRun"]) [data-task="programRun"],
+.wb:has(.guide[data-target="tray"]) [data-task="tray"],
+.wb:has(.guide[data-target="run"]) [data-task="run"] {
+  outline:2px solid var(--accent);outline-offset:2px;
+}

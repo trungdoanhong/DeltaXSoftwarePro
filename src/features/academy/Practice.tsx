@@ -1,3 +1,4 @@
+import { trayFields, trayRanges } from "../templates/feeder";
 import type { Dispatch } from "react";
 import { useT } from "../../i18n";
 import { toPixel, SCENE } from "../../api/practiceScene";
@@ -104,8 +105,10 @@ export function Practice({ s, send }: Props) {
       case 10: return <>{button("capture", "capture", false)}{!has(s, "placed") && button("pick", "pick", false)}{button("run")}{detected}</>;
       case 11: return <>{button("feed", "shake")}{button("detect", "detect", false)}{detected}</>;
       case 12: return <>
-        <fieldset className="ac-sliders" disabled={!!s.placed.length}>{range("rows",1,2,1)}{range("columns",1,4,1)}
-          {range("pitch",40,64,2)}{range("offset",-80,80,5)}</fieldset>
+        <fieldset className="ac-sliders" disabled={!!s.placed.length}>
+          {trayFields.map(key => <div key={key}>{range(key, trayRanges[key][0], trayRanges[key][1],
+            key === "offset" ? 5 : key === "pitch" ? 2 : 1)}</div>)}
+        </fieldset>
         <code>1 → ({points[0].x}, {points[0].y}) · {s.placed.length}/{points.length}</code>
         {validTray(s) ? button("run") : a("limit")}
       </>;

@@ -9,12 +9,12 @@ import type { Dicts } from "./index";
 export const templates: Dicts = {
   en: {
     "templates.feeder.title": "Vibratory feeder · D600",
-    "templates.feeder.hint": "Pick three scattered parts by camera and align them with axis W. Simulation only.",
+    "templates.feeder.hint": "Pick scattered parts by camera and align them with axis W. Simulation only.",
     "templates.feeder.only": "Delta X S D600 · 4 axes · Simulator only",
     "templates.feeder.explain": "Each run clears the tray and simulates the settled result of one shake. The Practice camera measures X, Y and angle before each pick. No physical output.",
     "templates.feeder.product": "Feeder to tray",
     "templates.feeder.program": "D600 feeder",
-    "templates.feeder.c1": "Simulation only. One batch of three blue bars.",
+    "templates.feeder.c1": "Simulation only. Three blue bars per batch.",
     "templates.feeder.settle": "Wait for the virtual feeder to settle.",
     "templates.feeder.pick": "Match W to the measured long axis before lowering.",
     "templates.feeder.align": "Turn the part to zero above the tray.",
@@ -23,8 +23,8 @@ export const templates: Dicts = {
     "templates.feeder.outside": "Pick outside the feeder. Check calibration.",
     "templates.feeder.miss": "No part picked. Check XY and table height.",
     "templates.feeder.release": "Release not confirmed. Check the tool.",
-    "templates.feeder.run": "Press Run. Expect three placements, zero misses and an automatic finish.",
-    "templates.feeder.full": "Three parts placed. Run again for a new batch.",
+    "templates.feeder.run": "Press Run. Expect a full tray, zero misses and an automatic finish.",
+    "templates.feeder.full": "Tray full. Run again for a new batch.",
     "templates.feeder.angle": "Pick angle",
     // ── step 1: what the cell does ──
     "templates.what": "What will the cell do?",
@@ -183,7 +183,7 @@ export const templates: Dicts = {
   },
   vi: {
     "templates.feeder.title": "Bàn rung · D600",
-    "templates.feeder.hint": "Camera tìm ba linh kiện nằm rải. Trục W xoay thẳng trước khi đặt. Chỉ mô phỏng.",
+    "templates.feeder.hint": "Camera tìm linh kiện nằm rải. Trục W xoay thẳng trước khi đặt. Chỉ mô phỏng.",
     "templates.feeder.only": "Delta X S D600 · 4 trục · Chỉ dùng giả lập",
     "templates.feeder.explain": "Mỗi lần chạy, khay được dọn trống và ba thanh xanh nằm rải như sau một nhịp rung. Camera Practice đo X, Y và góc trước từng lần gắp. Không kích đầu ra thật.",
     "templates.feeder.product": "Gắp từ bàn rung vào khay",
@@ -197,8 +197,8 @@ export const templates: Dicts = {
     "templates.feeder.outside": "Điểm gắp ngoài bàn rung. Kiểm tra hiệu chuẩn.",
     "templates.feeder.miss": "Hút trượt. Kiểm tra XY và độ cao bàn.",
     "templates.feeder.release": "Chưa xác nhận nhả linh kiện. Kiểm tra đầu hút.",
-    "templates.feeder.run": "Bấm Chạy. Kiểm tra đã đặt 3, trượt 0 và chương trình tự kết thúc.",
-    "templates.feeder.full": "Đã đặt đủ 3 linh kiện. Nhấn Chạy để thử mẻ mới.",
+    "templates.feeder.run": "Bấm Chạy. Kiểm tra khay đầy, trượt 0 và chương trình tự kết thúc.",
+    "templates.feeder.full": "Khay đã đầy. Nhấn Chạy để thử mẻ mới.",
     "templates.feeder.angle": "Góc gắp",
     // ── step 1: what the cell does ──
     "templates.what": "Cell sẽ làm việc gì?",

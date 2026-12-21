@@ -1,6 +1,6 @@
 {
   "id": "com.deltaxrobot.print",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "sdk": 1,
   "name": { "en": "Delta X Print", "vi": "Delta X Print" },
   "description": {

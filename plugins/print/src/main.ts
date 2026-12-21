@@ -17,7 +17,7 @@ import { programTexts, text, type Key, type Lang } from "./text";
 import { ACTIONS, toolLines, type Action, type ToolKind } from "./tool";
 import { ROUND, TEXTURE, type Modifier } from "./toolpath";
 
-usePluginStyles();
+usePluginStyles("form");
 const app = connect();
 
 type Tab = "form" | "path" | "material" | "tool" | "machine" | "process" | "program";
@@ -430,7 +430,7 @@ function render() {
   const body = { form: formTab, path: pathTab, material: materialTab, tool: toolTab, machine: machineTab, process: processTab, program: programTab }[tab]();
   const layers = res.toolpath?.layers.length ?? 0;
   document.body.innerHTML = `
-  <main>
+  <main class="dx-workspace">
     <aside>
       <section>
         ${bot ? `<label class="field">${t("robot.label")}<select data-set="robot">${robots}</select></label>

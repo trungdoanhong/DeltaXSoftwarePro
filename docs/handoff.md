@@ -5,27 +5,39 @@ for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
 Check the exact revision. The local main branch includes work after 1.0.0-beta.7
 without a version bump.
 
-## Delta X Academy
+## Delta X Academy and shared workspaces
 
-- [15 D600 samples](d600-feeder/academy.md) in the local start screen.
-  `src/features/academy/lab.ts` models each exercise separately. The regular
-  wizard still creates the standard three-slot feeder project. There is no
-  hardware mode in the course. The grip sensor and shake are illustrations.
-- Verified the Vietnamese mock UI through all 15 questions, persisted progress
-  and the English dark UI at 390 px. STOP during a tray run froze the exercise.
-  The single-file classroom passed 15/15 and opened the project wizard.
-  A new project no longer inherits the demo points. D600 Home reports Z −608
-  and W 0. The standard operator run finished with 3 taken, 0 missed, 3 placed.
-  1,143 frontend tests passed. Three Rust feeder tests cover the standard
-  project, dry run and TCP refusal.
-  No physical equipment, packaged desktop webview or release was tested.
+- [15 D600 lessons](d600-feeder/academy.md) now use the native workbench.
+  The guide reads panel results scoped to a project and attempt. Closing
+  it preserves work. Only the standalone file uses the local classroom
+  reducer. The course has no physical mode. Lesson 8 checks a saved scale,
+  lesson 13 asks for recovery decisions and lesson 15 records reading.
+- The new D600 template stores Tray as an ordinary list of points. The
+  Variables editor, program and 3D scene use that same list. Standard
+  grids can have one or two rows of up to four pockets. Old Slot-based
+  projects are left untouched. Create a new project for this guide.
+  Use UPDATE_FIXTURES=1 with the template and academy course Vitest files
+  to refresh the GScript examples run in the Rust template suite.
+- The shared SDK provides the inspector layout for Weld 0.4.5, Paint 0.1.2
+  and Print 0.1.2. Built and viewed all three in the kit host. Weld replay
+  needs the app's preview service. The browser mock showed the torch and
+  arc only. The core test checked the joint track with and without a virtual
+  source. No plugin permissions changed.
+- Checked the workbench lessons across multiple browser mock sessions
+  including English/light, Vietnamese/dark, a narrow layout, Escape in the
+  tray editor, taught points, Vision, dry run and an operator run with
+  three pickups, no misses and three releases. Five Rust D600 template tests
+  cover both sample programs, baseline picks, reopening and running a 2 × 3
+  tray, dry run isolation and TCP refusal. No physical tests, packaged
+  desktop installation or release.
 
 ## D600 feeder exercise
 
 - [Tutorial](d600-feeder/README.md) and New project → Vibratory feeder · D600.
   The simulated link uses `delta-x-s-d600?axes=4`, one extra axis and table Z −705 mm.
   `practiceFeed()` only refills the built-in Practice table in this isolated cell.
-  It alternates two settled layouts. The browser uses known geometry and the
+  It alternates two settled layouts. The optional `"keep"` argument retains
+  placed bars during a refill. The browser uses known geometry and the
   core detects bars in synthetic images. Neither models the vibration motor.
 - The generated plan in `fixtures/templates/feeder.json` runs in the core template
   tests. Two batches put down six bars with no misses. Dry run leaves the table

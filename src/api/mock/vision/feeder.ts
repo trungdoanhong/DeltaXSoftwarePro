@@ -11,6 +11,7 @@ const emptyWorld = (): PracticeWorld => ({ taken: 0, missed: 0, putDown: 0, even
 class Batch {
   readonly world = emptyWorld();
   parts: SceneItem[] = [];
+  private placed = new Set<SceneItem>();
   sign = 1;
   held: { item: SceneItem; w: number } | null = null;
   on = false;
@@ -25,12 +26,14 @@ class Batch {
     }
   }
 
-  refill() {
+  refill(keepTray: boolean) {
     if (this.on || this.held) fail("invalidArgument", "Release the simulated tool before refilling.");
+    if (!keepTray) this.placed.clear();
     this.parts = SCENE_ITEMS.filter((p) => p.name === "Blue bar").slice(0, poses.length).map((item, i) => {
       const [x, y, angle] = poses[i];
       return { ...item, x: this.sign * x, y, angle: this.sign * angle };
     });
+    this.parts.push(...this.placed);
     this.sign *= -1;
     this.counts();
   }
@@ -58,6 +61,7 @@ class Batch {
         this.world.events.push({ ...event, kind: "missed" });
       } else {
         const [item] = this.parts.splice(i, 1);
+        this.placed.delete(item);
         this.held = { item, w };
         this.world.taken++;
         this.world.holding = [{ robot: this.robot, part: item.name, color: item.color }];
@@ -65,7 +69,9 @@ class Batch {
       }
     } else if (this.held) {
       const { item, w: previous } = this.held;
-      this.parts.push({ ...item, x, y, angle: item.angle + w - previous });
+      const placed = { ...item, x, y, angle: item.angle + w - previous };
+      this.parts.push(placed);
+      this.placed.add(placed);
       this.world.putDown++;
       this.world.holding = [];
       this.world.events.push({ ...event, kind: "putDown", part: item.name });
@@ -78,12 +84,16 @@ class Batch {
 
 const batches = new WeakMap<typeof db.project, Batch>();
 export const currentBatch = () => batches.get(db.project);
-export const practiceWorld = () => structuredClone(currentBatch()?.world ?? emptyWorld());
+export function practiceWorld(): PracticeWorld {
+  const batch = currentBatch();
+  if (!batch) return emptyWorld();
+  return { ...structuredClone(batch.world), feeder: batch.parts.map(p => [p.x, p.y, p.angle]) };
+}
 export function clearBatch() {
   batches.delete(db.project);
 }
 
-export function feed(robot: string | null, write: Writer) {
+export function feed(robot: string | null, write: Writer, keepTray = false) {
   const device = robot && db.devices.get(robot);
   if (!device || db.devices.size !== 1 || device.connection !== "connected" ||
       device.config.options.tableZ == null || device.config.profile !== "delta-x-s-d600" || device.config.options.extraAxes !== 1 ||
@@ -92,6 +102,6 @@ export function feed(robot: string | null, write: Writer) {
     fail("invalidArgument", "Use the four-axis D600 simulator with its tool off.");
   }
   const batch = currentBatch() ?? new Batch(device.config.id, write);
-  batch.refill();
+  batch.refill(keepTray);
   batches.set(db.project, batch);
 }

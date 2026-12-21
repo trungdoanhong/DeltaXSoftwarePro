@@ -7,6 +7,9 @@ import type { OperatorInput, OperatorValue, Point3, ToolInfo, VarValue, Workspac
 import { pickPositions, vacuumLines, type BeltWindow } from "../../panels/program/examples";
 import { outOfReach, trayPoints, trayValue, type TraySpec } from "../paths/tray";
 
+import { FEEDER_TABLE_Z, defaultTray, feederSlots, validFeederTray, type FeederTray } from "./feeder";
+export { FEEDER_TABLE_Z, FEEDER_PROFILE, FEEDER_MODEL } from "./feeder";
+
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 export type TemplateId = "empty" | "pickPlace" | "sort" | "belt" | "tray" | "pack" | "feeder";
@@ -20,12 +23,9 @@ export function practiceOf(template: TemplateId): "table" | "belt" | null {
   return template === "sort" || template === "feeder" ? "table" : template === "belt" || template === "pack" ? "belt" : null;
 }
 
-export const FEEDER_PROFILE = "delta-x-s-d600";
-export const FEEDER_MODEL = `${FEEDER_PROFILE}?axes=4`;
-export const FEEDER_TABLE_Z = -705;
-
 /** The answers to the few questions a template asks. */
 export interface TemplateAnswers {
+  feeder?: FeederTray;
   /** Tray: rows, columns and the distance between two places, mm. */
   rows: number;
   columns: number;
@@ -162,6 +162,7 @@ export function traySpec(answers: TemplateAnswers, workspace: Workspace | null):
 
 /** Why the answers cannot be used, as an i18n key; null when they are fine. */
 export function answersProblem(template: TemplateId, answers: TemplateAnswers, workspace: Workspace | null): string | null {
+  if (template === "feeder" && !validFeederTray(answers.feeder ?? defaultTray)) return "guide.range";
   if (template === "tray") {
     const whole = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_TRAY_SIDE;
     if (!whole(answers.rows) || !whole(answers.columns)) return "templates.problem.traySize";
@@ -284,10 +285,11 @@ function sortPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Cell
   };
 }
 
-/** One settled batch. Every new pick needs a fresh image and a confirmed release.
+/** One tray, refilled in groups of three. Every new pick needs a fresh image and a confirmed release.
  * The simulator measures W and the camera angle in the same positive direction. */
-function feederPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<CellPlan, "vars" | "program"> {
+function feederPlan(t: Translate, robot: PlanRobot, vision: PlanVision, tray = defaultTray): Pick<CellPlan, "vars" | "program"> {
   const vacuum = vacuumLines(robot.tools);
+  if (!validFeederTray(tray)) throw new Error(t("templates.problem.trayReach"));
   const kind = vision.kinds.find((part) => part.name === "Blue bar");
   if (!kind) throw new Error(t("templates.feeder.missing"));
   const source = [
@@ -296,12 +298,17 @@ function feederPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Ce
     "practiceFeed()",
     "#Made = 0",
     "#Lift = 30",
-    "#Pitch = 48",
+    "#InBatch = 0",
     "G90",
     `delay(500)          ; ${t("templates.feeder.settle")}`,
     "#StartTaken = #Practice.Taken",
     "#StartPlaced = #Practice.PutDown",
-    "WHILE #Made < 3",
+    "FOR EACH #Pocket IN #Tray",
+    "    IF #InBatch == 3",
+    '        practiceFeed("keep")',
+    "        delay(500)",
+    "        #InBatch = 0",
+    "    ENDIF",
     "    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0 F[#Speed]",
     `    detect("${vision.job}", "${vision.list}")`,
     "    #Found = 0",
@@ -324,14 +331,15 @@ function feederPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Ce
     `    assert(#Practice.Taken == #StartTaken + #Made + 1, "${t("templates.feeder.miss")}")`,
     "    G01 Z[#Part.Z + #Lift]",
     `    ; ${t("templates.feeder.align")}`,
-    "    G01 X[#Slot.X + #Made * #Pitch] Y[#Slot.Y] Z[#Slot.Z + #Lift] W0",
-    "    G01 Z[#Slot.Z]",
+    "    G01 X[#Pocket_current_X] Y[#Pocket_current_Y] Z[#Pocket_current_Z + #Lift] W0",
+    "    G01 Z[#Pocket_current_Z]",
     `    ${vacuum.off}`,
     "    delay(300)",
     `    assert(#Practice.PutDown == #StartPlaced + #Made + 1, "${t("templates.feeder.release")}")`,
-    "    G01 Z[#Slot.Z + #Lift]",
+    "    G01 Z[#Pocket_current_Z + #Lift]",
     "    #Made = #Made + 1",
-    "ENDWHILE",
+    "    #InBatch = #InBatch + 1",
+    "ENDFOR",
     "G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0",
     `logMessage("${t("templates.feeder.full")}")`,
     "",
@@ -341,7 +349,7 @@ function feederPlan(t: Translate, robot: PlanRobot, vision: PlanVision): Pick<Ce
     vars: [
       { name: "Wait", value: point(0, -160, top + 30), persistent: true },
       { name: "Part", value: point(0, 0, top), persistent: true },
-      { name: "Slot", value: point(-48, -116, top), persistent: true },
+      { name: "Tray", value: trayValue(feederSlots(tray)), persistent: true },
     ],
     program: { name: t("templates.feeder.program"), source },
   };
@@ -580,7 +588,7 @@ export function buildPlan(
     return vision;
   };
   const made: Pick<CellPlan, "vars" | "program"> & Partial<Pick<CellPlan, "more">> =
-    template === "feeder" ? feederPlan(t, robot, needVision()) :
+    template === "feeder" ? feederPlan(t, robot, needVision(), answers.feeder) :
     template === "pickPlace"
       ? pickPlacePlan(t, robot)
       : template === "sort"

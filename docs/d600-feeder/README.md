@@ -19,7 +19,8 @@ Practice calibration. Small differences in the readings are normal.
    at the bottom right, then **Next** (*Tiếp*). Skip device discovery.
 2. Confirm **Delta X S D600 · 4 axes · Simulator only**. Select **Create the
    cell** (*Tạo cell*). Look for one simulated robot, the **Practice** job,
-   three taught points and the **D600 feeder** program.
+   the Wait and Part points, a Tray list and the **D600 feeder** program.
+   Keep the default one row of three pockets for the example below.
 3. Choose **Open the operator screen** (*Mở màn hình vận hành*).
    Select **Home** (*Về gốc*) and confirm for this simulator. Wait for
    **Ready** (*Sẵn sàng*). Leave the speed at 100 mm/s.
@@ -81,7 +82,12 @@ In **D600 feeder**, follow these lines without editing them.
   pickup and `#Practice.PutDown` after release.
 - The virtual table is at Z −705 mm. The pick and release are at −702,
   travel at −672. The robot finishes at `Wait` (0, −160, −672) with W 0°.
-  The first slot is `Slot`, then X increases by `Pitch` (48 mm) per part.
+  The loop reads each point in `Tray` in row order. The default X spacing is 48 mm.
+- In **Variables → Tray** change the grid while idle. Two rows of three
+  need two batches. After the first three picks, `practiceFeed("keep")`
+  retains the filled pockets and prepares three new bars. The program reads
+  the saved list each run. Custom point lists outside the supported grid
+  remain editable as ordinary variables.
 
 ## If a check fails
 

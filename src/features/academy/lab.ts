@@ -1,7 +1,6 @@
 // The Academy is a local, deterministic teaching scene. No device handles, API or project writes.
 import { feederPoses, toPixel, toRobot } from "../../api/practiceScene";
-import { trayPoints } from "../paths/tray";
-import { FEEDER_TABLE_Z } from "../templates/plan";
+import { defaultTray, FEEDER_TABLE_Z, feederSlots, trayRanges, validFeederTray } from "../templates/feeder";
 
 export const contact = FEEDER_TABLE_Z + 3;
 export const travel = contact + 30;
@@ -33,7 +32,7 @@ export function sample(id: number) {
     id, tip, view: (id <= 2 ? "cell" : id >= 7 && id <= 9 ? "camera" : "table") as View,
     parts: fixed ? [{ ...tip, x: 0, z: contact, y: 0 }] : batch(false),
     placed: [] as Pose[], held: false, homed: id !== 2, stopped: false,
-    rows: 1, columns: 3, pitch: 48, offset: 0, mirror: false,
+    ...defaultTray, mirror: false,
     roi: id === 7 ? 35 : 85, spacing: 0, measured: false, capture: false,
     points: [] as Pose[], blocks: [] as string[], marks: [] as string[],
     miss: 0, fault: "" as Fault | "", message: "", mode: "idle" as "idle" | "pick" | "run" | "feed",
@@ -54,16 +53,10 @@ export type Action =
       "verify" | "run" | "pick" | "feed" | "counter" | "preview" | "detect" };
 
 export function slots(s: Lab): Pose[] {
-  const { columns, rows, pitch, offset } = s;
-  const x = offset - (columns - 1) * pitch / 2;
-  const first = { x, y: -116, z: contact };
-  return trayPoints({ rows, columns, first, order: "rows",
-    rowEnd: { ...first, x: x + (columns - 1) * pitch },
-    lastRow: { ...first, y: first.y - 36 * (rows - 1) },
-  }).map(p => ({ ...p, w: 0 }));
+  return feederSlots(s).map(p => ({ ...p, w: 0 }));
 }
 
-export const validTray = (s: Lab) => slots(s).every(p => Math.hypot(p.x, p.y) <= 220);
+export const validTray = validFeederTray;
 export const inFrame = (s: Lab) => s.parts.filter(p => Math.abs(p.x) <= s.roi && Math.abs(p.y) <= 50);
 export const has = (s: Lab, name: string) => s.marks.includes(name);
 const mark = (s: Lab, name: string) => has(s, name) ? s : { ...s, marks: [...s.marks, name] };
@@ -205,7 +198,7 @@ export function update(state: Lab, action: Action): Lab {
       return { ...s, blocks: [...s.blocks, action.value] };
     case "undo": return { ...s, blocks: s.blocks.slice(0, -1) };
     case "set": {
-      const bounds = { rows: [1, 2], columns: [1, 4], pitch: [40, 64], offset: [-80, 80], roi: [25, 85], spacing: [0, 200] };
+      const bounds = { ...trayRanges, roi: [25, 85], spacing: [0, 200] };
       const [lo, hi] = bounds[action.key];
       if (!Number.isInteger(action.value) || action.value < lo || action.value > hi || s.placed.length) return s;
       const n = { ...s, [action.key]: action.value };

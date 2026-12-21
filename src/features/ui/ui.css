@@ -370,3 +370,13 @@
   flex: 0 0 auto;
   width: auto;
 }
+
+.ui-task-steps {display:grid;gap:var(--gap-sm);margin:0;padding:0;list-style:none}
+.ui-task-steps li {display:flex;gap:var(--gap-sm);align-items:flex-start;color:var(--text-2)}
+.ui-task-steps li > span {
+  flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;
+  background:var(--bg-hover);font-size:var(--font-size-sm);font-weight:600
+}
+.ui-task-steps li[aria-current] {color:var(--text);font-weight:500}
+.ui-task-steps li[aria-current] > span {color:var(--accent-fg);background:var(--accent)}
+.ui-task-steps li[data-done=true] > span {color:var(--success);background:var(--success-bg)}

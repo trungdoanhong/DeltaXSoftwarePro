@@ -62,21 +62,42 @@
         "persistent": true
       },
       {
-        "name": "Slot",
+        "name": "Tray",
         "value": {
-          "type": "point3",
-          "value": {
-            "x": -48,
-            "y": -116,
-            "z": -702
-          }
+          "type": "list",
+          "value": [
+            {
+              "type": "point3",
+              "value": {
+                "x": -48,
+                "y": -116,
+                "z": -702
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 0,
+                "y": -116,
+                "z": -702
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": 48,
+                "y": -116,
+                "z": -702
+              }
+            }
+          ]
         },
         "persistent": true
       }
     ],
     "program": {
       "name": "D600 feeder",
-      "source": "; Simulation only. One batch of three blue bars.\nassert(#robot0.Simulated == 1, \"Delta X S D600 · 4 axes · Simulator only\")\npracticeFeed()\n#Made = 0\n#Lift = 30\n#Pitch = 48\nG90\ndelay(500)          ; Wait for the virtual feeder to settle.\n#StartTaken = #Practice.Taken\n#StartPlaced = #Practice.PutDown\nWHILE #Made < 3\n    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0 F[#Speed]\n    detect(\"Practice\", \"Parts\")\n    #Found = 0\n    FOR #I = 0 TO (#VisionLists.Parts.Count - 1)\n        readDetection(\"Parts\", #I, \"P\")\n        IF #Found == 0 AND #VisionItems.P.Type == 2 AND #VisionItems.P.AngleKnown == 1\n            #PickX = #VisionItems.P.X\n            #PickY = #VisionItems.P.Y\n            #PickA = #VisionItems.P.A\n            #Found = 1\n        ENDIF\n    ENDFOR\n    assert(#Found == 1, \"No bar with a known angle. Check Practice.\")\n    assert(#abs(#PickX) <= 85 AND #abs(#PickY) <= 50, \"Pick outside the feeder. Check calibration.\")\n    ; Match W to the measured long axis before lowering.\n    G01 X[#PickX] Y[#PickY] Z[#Part.Z + #Lift] W[#PickA]\n    G01 Z[#Part.Z]\n    M03 D0 W1\n    delay(300)\n    assert(#Practice.Taken == #StartTaken + #Made + 1, \"No part picked. Check XY and table height.\")\n    G01 Z[#Part.Z + #Lift]\n    ; Turn the part to zero above the tray.\n    G01 X[#Slot.X + #Made * #Pitch] Y[#Slot.Y] Z[#Slot.Z + #Lift] W0\n    G01 Z[#Slot.Z]\n    M05 D0\n    delay(300)\n    assert(#Practice.PutDown == #StartPlaced + #Made + 1, \"Release not confirmed. Check the tool.\")\n    G01 Z[#Slot.Z + #Lift]\n    #Made = #Made + 1\nENDWHILE\nG01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0\nlogMessage(\"Three parts placed. Run again for a new batch.\")\n"
+      "source": "; Simulation only. Three blue bars per batch.\nassert(#robot0.Simulated == 1, \"Delta X S D600 · 4 axes · Simulator only\")\npracticeFeed()\n#Made = 0\n#Lift = 30\n#InBatch = 0\nG90\ndelay(500)          ; Wait for the virtual feeder to settle.\n#StartTaken = #Practice.Taken\n#StartPlaced = #Practice.PutDown\nFOR EACH #Pocket IN #Tray\n    IF #InBatch == 3\n        practiceFeed(\"keep\")\n        delay(500)\n        #InBatch = 0\n    ENDIF\n    G01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0 F[#Speed]\n    detect(\"Practice\", \"Parts\")\n    #Found = 0\n    FOR #I = 0 TO (#VisionLists.Parts.Count - 1)\n        readDetection(\"Parts\", #I, \"P\")\n        IF #Found == 0 AND #VisionItems.P.Type == 2 AND #VisionItems.P.AngleKnown == 1\n            #PickX = #VisionItems.P.X\n            #PickY = #VisionItems.P.Y\n            #PickA = #VisionItems.P.A\n            #Found = 1\n        ENDIF\n    ENDFOR\n    assert(#Found == 1, \"No bar with a known angle. Check Practice.\")\n    assert(#abs(#PickX) <= 85 AND #abs(#PickY) <= 50, \"Pick outside the feeder. Check calibration.\")\n    ; Match W to the measured long axis before lowering.\n    G01 X[#PickX] Y[#PickY] Z[#Part.Z + #Lift] W[#PickA]\n    G01 Z[#Part.Z]\n    M03 D0 W1\n    delay(300)\n    assert(#Practice.Taken == #StartTaken + #Made + 1, \"No part picked. Check XY and table height.\")\n    G01 Z[#Part.Z + #Lift]\n    ; Turn the part to zero above the tray.\n    G01 X[#Pocket_current_X] Y[#Pocket_current_Y] Z[#Pocket_current_Z + #Lift] W0\n    G01 Z[#Pocket_current_Z]\n    M05 D0\n    delay(300)\n    assert(#Practice.PutDown == #StartPlaced + #Made + 1, \"Release not confirmed. Check the tool.\")\n    G01 Z[#Pocket_current_Z + #Lift]\n    #Made = #Made + 1\n    #InBatch = #InBatch + 1\nENDFOR\nG01 X[#Wait.X] Y[#Wait.Y] Z[#Wait.Z] W0\nlogMessage(\"Tray full. Run again for a new batch.\")\n"
     },
     "more": [],
     "cartons": null,

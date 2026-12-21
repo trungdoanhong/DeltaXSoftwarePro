@@ -43,6 +43,7 @@ registerPanel({
 });
 registerPanel({
   id: "variables",
+  expandGuided: true,
   titleKey: "panel.variables.title",
   icon: IconVariable,
   component: VariablesPanel,
@@ -61,6 +62,7 @@ registerPanel({
 });
 registerPanel({
   id: "workspace",
+  expandGuided: true,
   titleKey: "panel.workspace.title",
   icon: IconRadar2,
   component: WorkspacePanel,

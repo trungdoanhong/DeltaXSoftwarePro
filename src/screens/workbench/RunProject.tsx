@@ -114,7 +114,7 @@ export function RunProjectButton() {
       ) : (
         <button
           type="button"
-          className="wb-top-btn wb-run-main"
+          className="wb-top-btn wb-run-main" data-task="run"
           onClick={() => void run()}
           disabled={busy}
           title={title}

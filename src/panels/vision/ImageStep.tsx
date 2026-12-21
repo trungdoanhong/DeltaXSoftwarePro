@@ -384,7 +384,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
             : t("vision.image.region.whole")}
         </span>
         <div className="row">
-          <button type="button" className="btn sm" aria-pressed={drawing} disabled={!frame} onClick={() => setDrawing(!drawing)}>
+          <button type="button" className="btn sm" data-task="region" aria-pressed={drawing} disabled={!frame} onClick={() => setDrawing(!drawing)}>
             {drawing ? t("vision.image.region.drawing") : t("vision.image.region.draw")}
           </button>
           {region ? (

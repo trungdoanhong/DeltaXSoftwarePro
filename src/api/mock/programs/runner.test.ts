@@ -90,12 +90,14 @@ describe("expressions", () => {
 describe("toy runner", () => {
   it("loads a virtual batch only through the practice host, without a device command", async () => {
     const h = harness();
-    let batches = 0;
-    h.host.practiceFeed = () => { batches++; };
+    const batches: boolean[] = [];
+    h.host.practiceFeed = keep => { batches.push(keep); };
     expect((await run("practiceFeed()", h)).result.outcome).toBe("completed");
     expect((await run("practiceFeed(1)", h)).result.outcome).toBe("failed");
     expect((await run("practiceFeed()")).result.outcome).toBe("failed");
-    expect(batches).toBe(1);
+    expect((await run('practiceFeed("keep")', h)).result.outcome).toBe("completed");
+    expect((await run('practiceFeed("other")', h)).result.outcome).toBe("failed");
+    expect(batches).toEqual([false, true]);
     expect(h.sent).toEqual([]);
   });
 

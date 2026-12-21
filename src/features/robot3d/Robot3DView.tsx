@@ -13,6 +13,8 @@ import * as THREE from "three";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { createSurface } from "./sceneSurface";
 import { formatPlain } from "../../components/format";
+import { buildFeeder } from "./feeder";
+import { FEEDER_TABLE_Z } from "../templates/feeder";
 import { buildWeld } from "./weld";
 import { Glide } from "./glide";
 import { useT } from "../../i18n";
@@ -85,6 +87,18 @@ export default function Robot3DView(props: Robot3DProps) {
   const [overlaps, setOverlaps] = useState<Overlap[]>([]);
   const weldRef = useRef<ReturnType<typeof buildWeld> | null>(null);
   const weld = props.load?.scene.weld;
+  const focusFeeder = () => {
+    const s = stage.current;
+    if (!s || !tray) return;
+    const { camera, controls } = s;
+    controls.target.set(tray.offset / 2, -50, FEEDER_TABLE_Z + s.world.position.z + 5);
+    camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(-462, -165, 225), 1 / Math.min(1, camera.aspect));
+    camera.near = 1;
+    camera.far = 20000;
+    camera.updateProjectionMatrix();
+    controls.update();
+    s.wake();
+  };
   const focusWeld = () => {
     const s = stage.current;
     const model = weldRef.current;
@@ -715,6 +729,27 @@ export default function Robot3DView(props: Robot3DProps) {
 
   // ── what rides the belts: each answer of the tracking ──
   const tracked = props.tracked ?? null;
+  const feederModel = useRef<ReturnType<typeof buildFeeder> | null>(null);
+  const tray = props.feeder;
+  useEffect(() => {
+    const s = stage.current;
+    if (!tray || !s || status !== "ready") return;
+    const model = buildFeeder();
+    feederModel.current = model;
+    s.world.add(model.group);
+    return () => {
+      s.world.remove(model.group);
+      disposeTree(model.group);
+      feederModel.current = null;
+      s.wake();
+    };
+  }, [status, tray]);
+  useEffect(() => {
+    if (!tray || !feederModel.current) return;
+    const bars = tracked?.world?.feeder ?? [];
+    feederModel.current.update(tray, bars.map(([x, y, w]) => ({ x, y, w, z: FEEDER_TABLE_Z + 3 })));
+    stage.current?.wake();
+  }, [tray, tracked, status]);
   const models = usePracticeModels(tracked !== null);
   useEffect(() => {
     const s = stage.current;
@@ -884,6 +919,9 @@ export default function Robot3DView(props: Robot3DProps) {
     <figure className="r3d">
       <div className="r3d-stage" ref={host} data-status={status}>
         {status === "loading" ? <p className="r3d-wait">{t("robot3d.loading")}</p> : null}
+        {status === "ready" && tray && !weld ? (
+          <button type="button" className="btn sm r3d-weld" onClick={focusFeeder}>{t("ac.table")}</button>
+        ) : null}
         {status === "ready" && weld ? (
           <button type="button" className="btn sm r3d-weld" onClick={focusWeld}>{t("robot3d.weld.focus")}</button>
         ) : null}

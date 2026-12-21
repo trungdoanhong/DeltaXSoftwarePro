@@ -58,9 +58,6 @@
 .ac-results code { background:var(--bg-sunken); padding:3px 6px; border-radius:var(--radius); font-size:var(--font-size-xs) }
 .ac-notes { font-size:14px }
 .ac-notes ol { padding:0; margin:12px 0 18px }
-.ac-notes li { list-style:none; display:flex; gap:10px; margin:10px 0 }
-.ac-notes li span { flex:none; display:grid; place-items:center; width:22px; height:22px; color:var(--accent); background:var(--accent-bg); border-radius:50%; font-weight:600; font-size:var(--font-size-xs) }
-.ac-notes li.is-done span { background:var(--success-bg); color:var(--success) }
 .ac-tag,.ac-fallback { pointer-events:none }
 .ac-question { border-radius:var(--radius-lg); background:var(--bg-sunken); padding:14px; margin-bottom:18px }
 .ac-question .ac-buttons { margin-top:10px }

@@ -391,7 +391,7 @@ function syncOpenKinds(dv: DockviewApi) {
 
 listPanels().forEach((def) => ensureComponent(def.id));
 
-export function Dock() {
+export function Dock({ guided }: { guided: boolean }) {
   const [dv, setDv] = useState<DockviewApi | null>(null);
   const [shown, setShown] = useState(false);
   const loaded = useLayout((s) => s.loaded);
@@ -431,7 +431,10 @@ export function Dock() {
       }),
       dv.onDidAddPanel(() => syncOpenKinds(dv)),
       dv.onDidRemovePanel(() => syncOpenKinds(dv)),
-      dv.onDidActivePanelChange(() => requestAnimationFrame(revealActiveTabs)),
+      dv.onDidActivePanelChange(() => {
+        useDock.setState({ active: dv.activePanel?.id });
+        requestAnimationFrame(revealActiveTabs);
+      }),
       dv.onDidLayoutChange(() => requestAnimationFrame(revealActiveTabs)),
     ];
     return () => {
@@ -466,8 +469,8 @@ export function Dock() {
   }, [dv, loaded, revision, show]);
 
   useEffect(() => {
-    if (dv && shown && host.current) return followTask(dv, host.current, automatic);
-  }, [dv, shown, revision]);
+    if (dv && shown && host.current) return followTask(dv, host.current, automatic, guided);
+  }, [dv, shown, revision, guided]);
 
   // Let menus, the palette and other modules open panels once a layout is on screen.
   useEffect(() => {

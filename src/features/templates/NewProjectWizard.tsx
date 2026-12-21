@@ -19,6 +19,10 @@ import { Dialog } from "../ui/Dialog";
 import { Switch } from "../ui/controls";
 import { fillProject, type CellMade } from "./apply";
 import { FEEDER_PROFILE, answersProblem, CARTONS, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
+import { defaultTray, type FeederTray } from "./feeder";
+import { resumeGuide } from "../academy/progress";
+import { projectKey } from "../../workspace/tasks";
+import { TrayFields } from "./FeederTray";
 import { ModelSelect } from "../ui/ModelSelect";
 
 type Step = "what" | "ask" | "working" | "done";
@@ -35,18 +39,20 @@ const ICONS: Record<TemplateId, ReactNode> = {
 
 const TEMPLATES: TemplateId[] = ["empty", ...CELL_TEMPLATES];
 
-export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): void; initial?: TemplateId }) {
+export function NewProjectWizard({ onClose, initial = "empty", guided = false, tray }: {
+  onClose(): void; initial?: TemplateId; guided?: boolean; tray?: FeederTray;
+}) {
   const t = useT();
   const projectsDir = useApp((s) => s.appInfo?.projectsDir ?? "");
   const profiles = useApp((s) => s.profiles);
   const robots = useMemo(() => profiles.filter((p) => p.kind === "robot"), [profiles]);
 
   const [step, setStep] = useState<Step>("what");
-  const [name, setName] = useState("");
+  const [name, setName] = useState(guided ? "D600 Academy" : "");
   const [template, setTemplate] = useState<TemplateId>(initial);
   const [model, setModel] = useState(() => (robots.find((p) => p.simulated) ?? robots[0])?.id ?? "");
   const [wantSim, setWantSim] = useState(true);
-  const [answers, setAnswers] = useState<TemplateAnswers>(DEFAULT_ANSWERS);
+  const [answers, setAnswers] = useState<TemplateAnswers>({ ...DEFAULT_ANSWERS, feeder: tray ?? defaultTray });
   const [nameError, setNameError] = useState<string | null>(null);
   const [made, setMade] = useState<CellMade | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -67,7 +73,13 @@ export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): vo
   };
 
   const create = async () => {
-    if (nameProblem || problem) return;
+    if (nameProblem || problem || (guided && (!feeder || !simulate || !profile))) return;
+    const current = useApp.getState();
+    if (guided && (current.cell.running.length || current.cell.mode === "autoRunning" ||
+      Object.values(current.devices).some(d => d.config.link.type !== "simulated" && d.connection !== "disconnected"))) {
+      setNameError(t("ac.blocked"));
+      return;
+    }
     flushLayoutSave(); // the open project's layout goes out before the switch
     const cell = template === "empty" ? null : template;
     setStep("working");
@@ -86,7 +98,17 @@ export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): vo
       return;
     }
     try {
-      setMade(await fillProject({ template: cell, profile, simulate, answers }, t));
+      const result = await fillProject({ template: cell, profile, simulate, answers }, t);
+      setMade(result);
+      if (guided && result.robot) {
+        const setup = await api.operatorSetup();
+        if ((await api.projectInfo()).path !== created.path) return onClose();
+        useApp.setState({ operator: setup });
+        onClose();
+        resumeGuide(projectKey(created));
+        ui.showWorkbench(result.robot.config.id);
+        return;
+      }
     } catch (e) {
       setFailure(isApiError(e) ? e.message : String(e));
     }
@@ -97,7 +119,7 @@ export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): vo
 
   const next = () => {
     if (nameProblem) return;
-    if (template === "empty") void create();
+    if (guided || template === "empty") void create();
     else setStep("ask");
   };
 
@@ -111,7 +133,7 @@ export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): vo
           {t("common.cancel")}
         </button>
         <button type="button" className="btn primary" onClick={next} disabled={nameProblem !== null}>
-          {t(template === "empty" ? "project.new.create" : "templates.next")}
+          {t(guided ? "guide.create" : template === "empty" ? "project.new.create" : "templates.next")}
         </button>
       </>
     ) : step === "ask" ? (
@@ -154,7 +176,7 @@ export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): vo
     <Dialog
       open
       title={
-        step === "done" && !failure
+        guided && step === "what" ? t("ac.title") : step === "done" && !failure
           ? t("templates.done.title")
           : template !== "empty" && (step === "what" || step === "ask")
             ? `${t("project.new.title")} · ${t("templates.step", { n: step === "what" ? 1 : 2 })}`
@@ -190,6 +212,7 @@ export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): vo
             {name !== "" && nameProblem && <div className="ws-field-error">{t(nameProblem)}</div>}
             {nameError && <div className="ws-field-error">{nameError}</div>}
           </div>
+          {guided ? <p className="tp-note">{t("guide.intro")}</p> : <>
           <div className="tp-what" id="tp-what-label">
             {t("templates.what")}
           </div>
@@ -212,6 +235,7 @@ export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): vo
               </button>
             ))}
           </div>
+          </>}
           <div className="ws-hint selectable">{t("project.new.hint", { dir: projectsDir })}</div>
         </>
       )}
@@ -230,6 +254,7 @@ export function NewProjectWizard({ onClose, initial = "empty" }: { onClose(): vo
             <div className="field">
               <strong>{t("templates.feeder.only")}</strong>
               <div className="tp-note">{t("templates.feeder.explain")}</div>
+              <TrayFields value={answers.feeder ?? defaultTray} change={feeder => set({ feeder })} />
             </div>
           ) : (
             <>

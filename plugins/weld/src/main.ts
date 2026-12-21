@@ -26,7 +26,7 @@ let beforeReplay:Step|null=null;
 let reportHit:{hit:Finding;seam:number}|null=null;
 let draft:Point[]|null=null;
 let mode:Mode="line";
-usePluginStyles();
+usePluginStyles("workspace");
 const app = connect();
 const el = (id: string) => document.getElementById(id)!;
 const csvNumber = (n: number) => String(Number(n.toFixed(2)));
@@ -270,7 +270,7 @@ function render() {
     <details id="source"><summary>${t.program}</summary><button id="draw">${t.draw}</button><pre id="code"></pre></details>
     <details id="history"><summary>${t.history}</summary><button id="export">${t.export}</button><pre id="historyList"></pre></details>`;
   document.body.innerHTML = `
-    <main>
+    <main class="dx-workspace">
       <aside id="inspector">
         <div id="settings">
           <section>

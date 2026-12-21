@@ -40,6 +40,7 @@ import { Picture, type Marker } from "./Picture";
 import { PracticeStart, type PracticeKind } from "./PracticeStart";
 import { RunStep } from "./RunStep";
 import { isTypingTarget } from "../control/jog";
+import { taskReporter, useTask } from "../../workspace/tasks";
 import { useDetectors, usePicture, useVision } from "./useVision";
 import "./VisionPanel.css";
 
@@ -104,6 +105,18 @@ export function VisionPanel(_props: PanelProps) {
   // A proposal talks about the picture it was taught on: hold that picture.
   const picture = usePicture(job, live && !proposal, vision.revision, root);
   const frame = picture.frame;
+  const attempt = useTask(s => s.observer?.attempt);
+  useEffect(() => {
+    if (!attempt || job?.camera !== "sim" || job.name !== "Practice" || !frame || frame.job !== job.id) return;
+    const report = taskReporter();
+    if (step === "image") {
+      report("image");
+      if (job.region) report("region");
+    }
+    if (step === "calibration" && setup?.calibration.fit) report("calibration", String(setup.calibration.fit.mmPerPx));
+    if (step === "parts" && job.parts.some(part => part.name === "Blue bar")) report("parts");
+    if (step === "output") report("output");
+  }, [frame, job, step, setup, attempt]);
   const [external, setExternal] = useDetectors(Boolean(job?.detector));
 
   useEffect(() => {
@@ -276,7 +289,9 @@ export function VisionPanel(_props: PanelProps) {
   const teach = async (box: TeachBox): Promise<boolean> => {
     setTeaching(true);
     try {
+      const report = taskReporter();
       setProposal(await api.visionTeach(job.id, box));
+      if (job.camera === "sim" && job.name === "Practice") report("sample");
       setSample(box);
       return true;
     } catch (e) {
@@ -449,6 +464,7 @@ export function VisionPanel(_props: PanelProps) {
             type="button"
             role="tab"
             aria-selected={step === id}
+            data-task={id}
             data-state={states[id]}
             title={t(`vision.state.${states[id]}`)}
             onClick={() => goTo(id)}

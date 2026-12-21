@@ -7,14 +7,16 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
-- Delta X Academy adds 15 interactive D600 lessons with a 3D practice station,
-  guided exercises, fault recovery, quizzes and locally saved completion marks.
-  Open it from the start screen without connecting hardware.
+- Delta X Academy guides 15 D600 lessons in the workbench. The simulated
+  project keeps your taught points, programs and tray after the guide closes.
+  Choose Table in Workspace for a closer view of the feeder and placements.
+- Weld, Paint and Print share a responsive inspector and preview layout.
 
 - New browser practice projects start without unrelated demo programs or points.
   The four-axis D600 preview reports the fitted wrist and simulated home height.
 - Practise camera-guided picking from a vibratory feeder with a simulated
-  four-axis Delta X S D600. Each batch ends after three aligned placements.
+  four-axis Delta X S D600. Choose up to eight tray pockets.
+  The simulator refills after each group of three if more pockets remain.
   Dry runs keep the fitted axes of the simulated robot.
 - The 3D view now reads alpha from short and full CSS hex colours in packaged builds.
 

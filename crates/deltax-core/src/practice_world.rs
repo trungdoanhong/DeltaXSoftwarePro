@@ -180,7 +180,10 @@ impl Engine {
         let busy = !present.is_empty();
         self.vision.set_practice_tools(busy.then_some(seen));
         let now = self.vision.practice_counts();
-        if *counts != Some(now) && (busy || counts.is_some()) {
+        // Switching projects clears transient variables even if the new world
+        // has exactly the same counts. Publish a baseline before the first grip.
+        let missing = busy && self.project.get("Practice.Taken").is_none();
+        if missing || (*counts != Some(now) && (busy || counts.is_some())) {
             *counts = Some(now);
             for (name, value) in [
                 ("Practice.Taken", now.taken as f64),
@@ -232,7 +235,12 @@ impl Engine {
                 .get(robot)
                 .map_or([x, y], |place| place.from_hall([x, y]))
         };
+        let feeder = match robots.as_slice() {
+            [id] => self.vision.feeder_bars(places[id]),
+            _ => Vec::new(),
+        };
         PracticeWorld {
+            feeder,
             taken: counts.taken,
             missed: counts.missed,
             put_down: counts.put_down,

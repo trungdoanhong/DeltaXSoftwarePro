@@ -1409,6 +1409,7 @@ export interface PracticeLayout {
 
 /** What the simulated robots did to the practice parts since they were laid out. */
 export interface PracticeWorld {
+  feeder?: [number, number, number][];
   taken: number;
   /** A tool switched on and took nothing (beside every part, or too high above one). */
   missed: number;

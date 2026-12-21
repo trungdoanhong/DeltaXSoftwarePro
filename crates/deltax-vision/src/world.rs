@@ -158,10 +158,10 @@ impl World {
         };
     }
 
-    /// Replace the practice table and empty the output tray. Alternate two
+    /// Replace the practice table, optionally retaining placed parts. Alternate two
     /// settled layouts so a stale picture cannot work on the next batch.
     /// Keep cumulative pick counts for the production journal.
-    pub fn feed(&mut self, parts: &[SceneItem]) -> bool {
+    pub fn feed(&mut self, parts: &[SceneItem], keep_tray: bool) -> bool {
         if !self.held.is_empty() {
             return false;
         }
@@ -184,8 +184,14 @@ impl World {
         self.mirrored = !self.mirrored;
         self.feeder = Some(batch);
         self.table_taken.clear();
-        self.placed.clear();
+        if !keep_tray {
+            self.placed.clear();
+        }
         true
+    }
+
+    pub(crate) fn feeding(&self) -> bool {
+        self.feeder.is_some()
     }
 
     /// The belt carries other parts from now on: laid out anew.

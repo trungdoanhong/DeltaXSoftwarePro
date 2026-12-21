@@ -249,9 +249,9 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
     {
       getVar: (name) => db.vars.get(name)?.value ?? deviceField(name),
       // A role of the products (operator setup) means the chosen product's job.
-      practiceFeed: () => {
+      practiceFeed: (keepTray) => {
         checkFeederCamera(roleJob("Practice"));
-        feed(defaultDevice, writeVar);
+        feed(defaultDevice, writeVar, keepTray);
       },
       detect: async (job, list) => mockDetect(roleJob(job) ?? job, list),
       selectProduct: (key) => selectProductBy(key),

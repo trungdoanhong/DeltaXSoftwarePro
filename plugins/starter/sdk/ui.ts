@@ -1,5 +1,78 @@
 // Optional presentation helpers for self-contained plugin pages. All sizes have
 // desktop defaults so the same file works on hosts predating the sizing tokens.
+const workspaceStyles = `
+.dx-workspace {
+  display:grid;grid-template-columns:clamp(320px,40%,400px) minmax(0,1fr);
+  height:100%;line-height:1.45;min-width:0;
+}
+.dx-workspace > aside {
+  min-width:0;min-height:0;overflow:auto;padding:4px var(--dx-gap-md,12px) 0;
+  background:var(--dx-bg-sunken,#f5f5f4);border-right:1px solid var(--dx-border,#0002);
+  overflow-wrap:anywhere;
+}
+.dx-workspace > aside > :last-child {margin-bottom:var(--dx-gap-md,12px)}
+.dx-workspace section {
+  display:flex;flex-direction:column;gap:var(--dx-gap-sm,8px);
+  padding:10px 0 12px;border-bottom:1px solid var(--dx-border,#0002)
+}
+.dx-workspace section:last-child {border-bottom:0}
+.dx-workspace h2 {
+  font-size:var(--dx-caption);text-transform:uppercase;letter-spacing:.06em;
+  color:var(--dx-text-2,#5f5e5a);margin:6px 0 0;
+}
+.dx-workspace :focus-visible {outline:2px solid var(--dx-accent,#2563eb);outline-offset:1px}
+.dx-workspace :is(button,select) {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.dx-workspace button.primary,.dx-workspace button.primary:hover:enabled {
+  background:var(--dx-accent,#2563eb);color:var(--dx-accent-fg,#fff);border-color:var(--dx-accent,#2563eb)
+}
+.dx-workspace button.primary:hover:enabled {filter:brightness(1.08)}
+@media(max-width:760px) {
+  .dx-workspace {grid-template-columns:minmax(0,1fr);height:auto}
+  .dx-workspace > aside {border-right:0;border-bottom:1px solid var(--dx-border,#0002);max-height:max(395px,58vh)}
+  .dx-workspace .preview {height:max(370px,46vh);padding:10px 8px}
+}
+`;
+
+const formStyles = `
+.row .dx-field { flex: 1; }
+.row { display: flex; gap: 8px; }
+.field { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; font-size: var(--dx-small); color: var(--text2); }
+small, .hint { font-size: var(--dx-caption); color: var(--text3); margin: 0; }
+input, select { min-width:0; max-width:100%; width: 100%; height: var(--dx-control); padding: 0 8px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--elev); color: var(--text); font: inherit; }
+input[type="file"] { height: auto; padding: 5px; }
+textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--elev); color: var(--text); font: var(--dx-caption)/1.4 var(--dx-mono); resize: vertical; }
+input[type="checkbox"] { width: auto; height: auto; margin: 0 6px 0 0; }
+.btn { min-height: var(--dx-control); padding: 4px 12px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--elev); color: var(--text); font: inherit; cursor: pointer; }
+.btn:hover:not(:disabled), .icon:hover:not(:disabled) { background: var(--hover); }
+.btn:disabled, .icon:disabled { opacity: .45; cursor: default; }
+.btn.on, .icon.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.btn.set::after { content: " ✓"; color: var(--success); }
+.icon { width: var(--dx-control); height: var(--dx-control); flex: none; padding: 0; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--elev); color: var(--text2); font: inherit; cursor: pointer; }
+.ok { color: var(--success); margin: 0; }
+.warn { color: var(--warning); margin: 0; }
+.error { color: var(--danger); margin: 0; }
+.tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.step-row { border: 1px solid var(--line); border-radius: var(--radius); background: var(--elev); padding: 5px 7px; display: flex; flex-direction: column; gap: 5px; }
+.step-row.block { background: none; border-style: dashed; }
+.step-head { display: flex; align-items: center; gap: 6px; }
+.step-head b { color: var(--accent); min-width: 18px; }
+.grow { flex: 1; }
+.step-fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+.mini { display: flex; flex-direction: column; font-size: var(--dx-caption); color: var(--text3); width: 62px; }
+.mini input { height: var(--dx-control); padding: 0 5px; }
+.step-fields .wide { flex: 1 1 100%; height: var(--dx-control); }
+.step-fields select { flex: 1 1 45%; height: var(--dx-control); }
+.tick { display: flex; align-items: center; font-size: var(--dx-small); color: var(--text2); }
+.slider { display: flex; align-items: end; gap: 12px; }
+.slider .field { max-width: 360px; }
+input[type="range"] { height: auto; padding: 0; border: 0; background: none; }
+.stats { margin: 0; padding-left: 18px; color: var(--text2); }
+.step-fields .mini.grow { flex: 1; width: auto; }
+.step-fields small { flex: 1 1 100%; }
+.step-fields textarea.wide { height: auto; }
+.step-head select { width: auto; height: var(--dx-control); }
+`;
+
 const styles = `
 :root.dx-ui {
   --dx-body:var(--dx-font-size,13px);
@@ -98,11 +171,11 @@ const styles = `
 `;
 
 /** Call once to opt into app typography, right-aligned numbers and unit fields. */
-export function usePluginStyles() {
+export function usePluginStyles(layout?: "workspace" | "form") {
   const root = document.documentElement;
   if (root.classList.contains("dx-ui")) return;
   const style = document.createElement("style");
-  style.textContent = styles;
+  style.textContent = (layout === "form" ? formStyles : "") + (layout ? workspaceStyles : "") + styles;
   document.head.append(style);
   root.classList.add("dx-ui");
 }
