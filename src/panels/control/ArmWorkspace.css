@@ -17,10 +17,24 @@
   padding: var(--gap-xs) var(--gap-md);
   border-bottom: 1px solid var(--border);
 }
-.arm-status .ctl-position { flex: 1 1 490px; padding: var(--gap-xs) 0; }
-.arm-status .ctl-coord-value { font-size: var(--font-size-lg); min-width: 0; }
+.arm-status .ctl-position {
+  flex: 1 1 490px;
+  padding: var(--gap-xs) 0;
+  container: arm-position / inline-size;
+}
 .arm-status .ctl-coord { gap: var(--gap-xs); }
-.arm-status .ctl-coords { gap: var(--gap-xs) var(--gap-md); }
+/* Keep XYZ and WUV together when the action buttons share the row. */
+.arm-status .ctl-coords {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap-xs);
+}
+@container arm-position (min-width: 57em) {
+  .arm-status .ctl-coords { grid-template-columns: repeat(3, 1.25fr) repeat(3, 1fr); }
+}
+@container arm-position (max-width: 40em) {
+  .arm-status .ctl-coords { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+}
 .arm-tabs { background: var(--bg-sunken); gap: var(--gap-xs); }
 .arm-tabs .btn[aria-pressed="true"], .arm-pins .btn[aria-pressed="true"] {
   color: var(--accent);
@@ -119,7 +133,6 @@
 .arm-choice select { max-width: 48%; }
 @container ctl (max-width: 780px) {
   .arm-control { flex: none; min-height: auto; }
-  .arm-status .ctl-coords { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
   .arm-layout { display: block; }
   .arm-scene .r3d { flex: none; height: clamp(265px, 43vh, 385px); }
   .arm-side { border: 0; border-top: 1px solid var(--border); }

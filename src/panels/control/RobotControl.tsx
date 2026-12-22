@@ -30,6 +30,7 @@ import { IoSection } from "./IoSection";
 import { GoToSection, MotionSection, MotorsSection } from "./RobotSections";
 import { controlBlock, deviceBlock, motionBlock, readBlock, stepLabel, toolRange } from "./guard";
 import { jointsLine } from "./jog";
+import { MotionStatus } from "./MotionStatus";
 import type { DeviceActions } from "./useDeviceActions";
 import { useJog, useJogKeys } from "./useJog";
 
@@ -99,20 +100,8 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         })}
       </div>
       <div className="ctl-position-side">
-        {robot.moving ? (
-          <span className="chip accent">
-            <Spinner size={11} />
-            {t("control.moving")}
-          </span>
-        ) : robot.position == null ? (
-          <span className="chip" title={t("control.positionUnknownHint")}>
-            {t("control.positionUnknown")}
-          </span>
-        ) : !robot.positionTrusted ? (
-          <span className="chip warn" title={t("control.positionUnverifiedHint")}>
-            {t("control.positionUnverified")}
-          </span>
-        ) : null}
+        <MotionStatus moving={robot.moving}
+          position={robot.position == null ? "unknown" : robot.positionTrusted ? "trusted" : "unverified"} />
         <button
           type="button"
           className="btn ghost icon sm"
@@ -135,7 +124,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         title={homeReason ?? t("control.homeHint")}
         onClick={() => void actions.run("home", { type: "home" })}
       >
-        {homing ? <Spinner /> : <IconHome size={16} aria-hidden />}
+        {homing ? <Spinner size={16} /> : <IconHome size={16} aria-hidden />}
         {t("common.home")}
       </button>
       {ready ? (
@@ -146,7 +135,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
           title={moveReason ?? t("control.ready.hint", { line: ready })}
           onClick={goReady}
         >
-          {actions.isPending("ready") ? <Spinner /> : <IconArrowBarToDown size={16} aria-hidden />}
+          {actions.isPending("ready") ? <Spinner size={16} /> : <IconArrowBarToDown size={16} aria-hidden />}
           {t("control.ready")}
         </button>
       ) : null}

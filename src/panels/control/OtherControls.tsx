@@ -27,6 +27,7 @@ import { formatCoord, formatPlain, formatTime, inRange } from "../../components/
 import { useT } from "../../i18n";
 import { openPanel } from "../../workspace/panels";
 import { deviceBlock, motionBlock, readBlock } from "./guard";
+import { MotionStatus } from "./MotionStatus";
 import type { DeviceActions } from "./useDeviceActions";
 
 interface CommonProps {
@@ -374,12 +375,7 @@ export function SliderControl({
           unit="mm"
         />
         <Readout label={t("control.slider.speed")} value={slider.speed != null ? formatPlain(slider.speed) : "—"} unit="mm/s" />
-        {slider.moving ? (
-          <span className="chip accent">
-            <Spinner size={11} />
-            {t("control.moving")}
-          </span>
-        ) : null}
+        <MotionStatus moving={slider.moving} />
       </section>
 
       <section className="ctl-block">
@@ -391,7 +387,7 @@ export function SliderControl({
             title={reason ?? t("control.slider.homeHint")}
             onClick={() => void actions.run("home", { type: "sliderHome" })}
           >
-            {homing ? <Spinner /> : <IconHome size={16} aria-hidden />}
+            {homing ? <Spinner size={16} /> : <IconHome size={16} aria-hidden />}
             {t("common.home")}
           </button>
           {moveBlocked === "notHomed" ? <span className="ctl-note">{t("control.slider.homeFirst")}</span> : null}

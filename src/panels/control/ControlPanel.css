@@ -152,6 +152,13 @@
 .ctl-coord[data-known="false"] .ctl-coord-value {
   color: var(--text-3);
 }
+.ctl-motion-status {
+  display: inline-grid;
+  justify-items: end;
+}
+.ctl-motion-status > .chip { grid-area: 1 / 1; }
+.ctl-motion-status > [aria-hidden="true"] { visibility: hidden; }
+.ctl-motion-status > [aria-hidden="true"] .ui-spin { animation: none; }
 .ctl-position-side {
   flex: none;
   display: flex;
