@@ -1,0 +1,123 @@
+/* Dock width, rather than screen width, determines when the inspector stacks. */
+.ctl-scroll:has(> .arm-control) { display: flex; flex-direction: column; }
+.arm-control {
+  flex: 1 0 480px;
+  min-height: 480px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.arm-status, .arm-tabs, .arm-bar, .arm-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.arm-status, .arm-tabs {
+  padding: var(--gap-xs) var(--gap-md);
+  border-bottom: 1px solid var(--border);
+}
+.arm-status .ctl-position { flex: 1 1 490px; padding: var(--gap-xs) 0; }
+.arm-status .ctl-coord-value { font-size: var(--font-size-lg); min-width: 0; }
+.arm-status .ctl-coord { gap: var(--gap-xs); }
+.arm-status .ctl-coords { gap: var(--gap-xs) var(--gap-md); }
+.arm-tabs { background: var(--bg-sunken); gap: var(--gap-xs); }
+.arm-tabs .btn[aria-pressed="true"], .arm-pins .btn[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+.arm-tabs [data-alert="true"] svg { color: var(--warning); }
+.arm-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(385px, 36%, 510px);
+  grid-template-rows: minmax(0, 1fr);
+}
+.arm-scene, .arm-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  padding: var(--gap-md);
+  min-width: 0;
+  min-height: 0;
+}
+.arm-side { border-left: 1px solid var(--border); }
+.arm-side > * { flex: none; }
+.arm-side .ctl-jog { justify-content: space-around; gap: var(--gap-sm); }
+.arm-side .ctl-jog-joints { grid-template-columns: minmax(0, 1fr); }
+.arm-scene .r3d { flex: 1; min-height: 0; }
+.arm-scene .r3d-stage { flex: 1; min-height: 140px; }
+.arm-legend b:first-child { color: var(--danger); }
+.arm-legend b:nth-child(2) { color: var(--success); }
+.arm-legend b:last-child { color: var(--accent); }
+.arm-bar, .arm-choice { justify-content: space-between; }
+.arm-bar { color: var(--text-2); font-size: var(--font-size-sm); }
+.arm-bar strong { color: var(--text); font-size: var(--font-size); }
+.arm-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-sm);
+  padding-block: var(--gap-xs) var(--gap-md);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.arm-options pre {
+  padding: var(--gap-sm);
+  margin: 0;
+  background: var(--bg-sunken);
+  max-height: 130px;
+  white-space: pre-wrap;
+  overflow: auto;
+  font: var(--font-size-sm) var(--font-mono);
+}
+.arm-range {
+  margin-inline: var(--gap-xs);
+  flex: 1;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  display: flex;
+  gap: var(--gap-xs);
+  align-items: center;
+}
+.arm-range meter { flex: 1; min-width: 20px; width: 0; }
+.arm-range[data-warn="true"] { color: var(--warning); background: var(--warning-bg); }
+.arm-servo {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 32px 1fr 1fr auto;
+  gap: var(--gap-xs);
+}
+.arm-servo .ctl-note { grid-column: 1 / -1; }
+.arm-side .ctl-point { flex-wrap: wrap; }
+.arm-side .ctl-point-actions { flex-wrap: wrap; flex-basis: 100%; }
+.arm-side .ctl-point-xyz { white-space: normal; }
+.arm-side .ctl-point-label { display: none; }
+.arm-pose, .arm-pins {
+  display: grid;
+  gap: var(--gap-xs);
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+}
+.arm-pins { grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); }
+.arm-pins .btn { padding-inline: var(--gap-xs); font-family: var(--font-mono); }
+.arm-pins .btn::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+}
+.arm-pins [data-known="true"]::before { background: var(--text-3); }
+.arm-pins [data-on="true"]::before { background: var(--success); }
+.arm-alias { display: block; max-width: 120px; white-space: normal; overflow-wrap: anywhere; font-family: var(--font-ui); }
+.arm-choice select { max-width: 48%; }
+@container ctl (max-width: 780px) {
+  .arm-control { flex: none; min-height: auto; }
+  .arm-status .ctl-coords { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+  .arm-layout { display: block; }
+  .arm-scene .r3d { flex: none; height: clamp(265px, 43vh, 385px); }
+  .arm-side { border: 0; border-top: 1px solid var(--border); }
+  .arm-tabs { position: sticky; top: 0; z-index: 2; }
+  .arm-tabs .btn { padding-inline: var(--gap-sm); }
+  .arm-side .arm-range { flex-wrap: wrap; justify-content: center; }
+}

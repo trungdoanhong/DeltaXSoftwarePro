@@ -12,6 +12,7 @@ import { useRef, type ReactNode } from "react";
 import type { Axis, AxisRange } from "../../api/types";
 import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
+import { nearLimit } from "./armControl";
 import { sameTarget, type JogDirection, type JogTarget } from "./jog";
 import { jogPointerHandlers, type JogPointer } from "./jogPointer";
 import type { JogControls } from "./useJog";
@@ -46,7 +47,7 @@ function JogButton({ axis, direction, joint, jog, reason, className, children }:
       data-active={active}
       data-holding={active && jog.pressed?.holding}
       disabled={reason != null}
-      title={reason ?? t("control.jog.buttonHint", { axis: name })}
+      title={reason ?? (jog.stepOnly ? t("arm.stepOnly") : t("control.jog.buttonHint", { axis: name }))}
       aria-label={t("control.jog.button", { axis: name })}
       {...jogPointerHandlers(jog, target, pointer)}
       onBlur={jog.focusGone}
@@ -159,6 +160,11 @@ export function JointPad({ limits, angles, jog, reason }: JointProps) {
           >
             <span className="ctl-jog-axis">J{joint}</span>
             <span className="ctl-jog-angle selectable">{value != null ? `${value.toFixed(2)}°` : "—"}</span>
+            <span className="arm-range" data-warn={nearLimit(limit, value)}>
+              <span>{limit.min}°</span>
+              {value != null && <meter aria-label={"J" + joint} min={limit.min} max={limit.max} value={value} />}
+              <span>{limit.max}°</span>
+            </span>
             <JogButton axis="x" joint={joint} direction={-1} className="flat" {...common}>
               <IconMinus size={16} aria-hidden />
             </JogButton>

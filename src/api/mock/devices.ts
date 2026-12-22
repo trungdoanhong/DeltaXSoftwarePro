@@ -39,7 +39,7 @@ import type {
 } from "../types";
 import { stopAllPrograms } from "./programs/workers";
 import { toApiError } from "../errors";
-import { flangeAt, robotTurnStep, tipAt, toolStep } from "../armPose";
+import { flangeAt, robotTurnStep, tipAt, toolStep, workStep } from "../armPose";
 import { lineAtFlange, lineOutOfFrame, stateAtTip, toolTip, withToolInUse } from "./devices/armTool";
 import { keepOutProblem, stateWithTip, tipAfter } from "./devices/keepOut";
 import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
@@ -971,13 +971,18 @@ export const devicesMock: DevicesApi = {
     const sim = guardManual(device, request);
     let action = request;
     // A step in an arm's tool frame is a move of the tip to the pose it ends at, like the core's.
-    if (action.type === "toolJog") {
+    if (action.type === "toolJog" || action.type === "frameJog") {
       const options = db.devices.get(device)?.config.options;
       const at = sim instanceof RobotSim ? sim.state().robot?.position : null;
       if (!(sim instanceof RobotSim) || !isArmConfig(need(device).config)) {
         return fail("unsupported", `${device} has no tool frame to jog in`);
       }
-      const to = at ? toolStep(tipAt(at, toolTip(options)), action.axis, action.distance) : null;
+      const tip = at && tipAt(at, toolTip(options));
+      const frameName = action.type === "frameJog" ? action.frame : null;
+      const frame = options?.frames?.find(f => f.name === frameName);
+      const to = !tip ? null : action.type === "frameJog"
+        ? frame && workStep(tip, frame, action.axis, action.distance)
+        : toolStep(tip, action.axis, action.distance);
       if (!to) return fail("invalidArgument", "the app needs to know how the tool is turned to jog it");
       action = {
         type: "moveTo",

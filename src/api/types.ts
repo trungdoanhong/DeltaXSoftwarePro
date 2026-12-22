@@ -372,6 +372,7 @@ export interface RobotGeometry {
 // ───────────── devices ─────────────
 
 export interface DeviceOptions {
+  ioNames?: Record<string, string>;
   workspace: Workspace | null;
   safeZ: number | null;
   endEffector: EndEffectorKind;
@@ -409,8 +410,8 @@ export interface DeviceOptions {
   frames?: WorkFrame[];
   /**
    * The frame of `frames` that program and console moves are written in (`useFrame`). Absent:
-   * the robot's own coordinates. Positions read and typed moves (Go to, a jog) stay in the
-   * robot's own coordinates.
+   * the robot's own coordinates. Readouts and Go to use robot coordinates. Jogging
+   * chooses its frame separately.
    */
   frameName?: string | null;
   /**
@@ -546,6 +547,7 @@ export interface RobotState {
 
 /** The drives of a robot that reports them (Elbot). */
 export interface DriveState {
+  statusWords?: (number | null)[];
   /** A drive faulted: every drive stopped; the operator clears it (`M208`), then homes. */
   fault: string | null;
   /** The robot's emergency-stop button is pressed. */
@@ -661,6 +663,8 @@ export interface LogPage {
 export type DeviceAction =
   | { type: "home" }
   | { type: "jog"; axis: Axis; distance: number; feed: number | null }
+  /** A step at the TCP along or about the axes of a named work frame. */
+  | { type: "frameJog"; frame: string; axis: Axis; distance: number; feed: number | null }
   /** A six-joint arm: a step in its tool's frame, from the tip (mm along X Y Z, degrees about W U V). */
   | { type: "toolJog"; axis: Axis; distance: number; feed: number | null }
   | { type: "moveTo"; target: PositionTarget; relative: boolean; motion: MotionParams | null }

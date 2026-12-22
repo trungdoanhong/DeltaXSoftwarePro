@@ -236,7 +236,10 @@ export class RobotSim implements Sim {
       this.home.v = extraAxes >= 3 ? 0 : null;
     }
     // The Elbot's home: every joint at 0° (docs/reference/devices/robot-elbot.md).
-    if (profile.family === "elbot") this.home = { x: 0, y: 855, z: 875, w: -90, u: 0, v: 0 };
+    if (profile.family === "elbot") {
+      this.knownMotors = true;
+      this.home = { x: 0, y: 855, z: 875, w: -90, u: 0, v: 0 };
+    }
     this.pos = { ...this.home };
     const d = profile.motion?.default ?? {};
     this.motion = {
@@ -459,7 +462,7 @@ export class RobotSim implements Sim {
     const turn = Math.max(...to.map((a, k) => Math.abs(a - from[k])));
     this.moving = true;
     return {
-      delayMs: Math.max(50, Math.min(4000, (turn / 30) * 1000)),
+      delayMs: Math.max(50, Math.min(4000, (turn / (word(parsed, "F") ?? 30)) * 1000)),
       motion: true,
       finish: () => {
         this.moving = false;
@@ -532,6 +535,10 @@ export class RobotSim implements Sim {
 
   private setTool(on: boolean, value: number | null) {
     this.tool = { ...this.tool, on, value };
+  }
+
+  private driveWords() {
+    return Array<number>(6).fill(this.knownMotors === false ? 0x1640 : 0x1637);
   }
 
   private elbotOutput(parsed: ParsedLine): SimStep {
@@ -758,6 +765,9 @@ export class RobotSim implements Sim {
         return this.profile.family === "elbot" ? this.elbotOutput(parsed) : this.outputOff(parsed);
       case "M7":
         return this.readInputs(parsed);
+      case "M463":
+        if (this.profile.family !== "elbot") return reject("Unknown:Gcode!");
+        return say([`MotorState:axes=6 status_words=[${this.driveWords().map(v => "0x" + v.toString(16)).join(",")}] valid=[1,1,1,1,1,1] fault=0`]);
       case "M84":
         this.knownMotors = false;
         this.loseReference();
@@ -998,6 +1008,9 @@ export class RobotSim implements Sim {
         positionTrusted: this.trusted && this.homed,
         moving: this.moving,
         motorsEnabled: this.knownMotors,
+        drives: this.profile.family === "elbot"
+          ? { statusWords: this.driveWords(), fault: null, estopPressed: false, motionStop: false }
+          : null,
         absolute: this.absolute,
         motion: { ...this.knownMotion },
         endEffector: { ...this.tool },

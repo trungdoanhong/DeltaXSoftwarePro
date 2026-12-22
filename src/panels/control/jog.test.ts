@@ -41,6 +41,20 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("JogPress", () => {
+  it("a user-frame press never starts a firmware hold, even on a long press", async () => {
+    const { backend, calls } = fakeBackend();
+    const jog = new JogPress(backend);
+    jog.press(X_PLUS, true);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(calls).toEqual([]);
+    jog.release();
+    expect(calls).toEqual(["step x1"]);
+    jog.press(Z_MINUS, true);
+    jog.cancel();
+    jog.release();
+    expect(calls).toEqual(["step x1"]);
+  });
+
   it("turns a short press into one step", async () => {
     const { backend, calls, changes } = fakeBackend();
     const jog = new JogPress(backend);
@@ -271,6 +285,7 @@ describe("keyboard helpers", () => {
 describe("an arm's joints", () => {
   it("turn by a step from where they are, with G07's letters", () => {
     expect(jointStepLine(1, 0, 5)).toBe("G07 X5");
+    expect(jointStepLine(1, 0, 5, 10)).toBe("G07 X5 F10");
     expect(jointStepLine(5, -60.25, -0.1)).toBe("G07 U-60.35");
     expect(jointStepLine(6, 0.0004, -0.0004)).toBe("G07 R0");
   });

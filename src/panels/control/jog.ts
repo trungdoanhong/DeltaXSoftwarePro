@@ -37,9 +37,9 @@ export function jointsLine(angles: readonly number[]): string {
 }
 
 /** The line that turns one joint by a step from where it is: G07 keeps the others. */
-export function jointStepLine(joint: number, from: number, by: number): string {
+export function jointStepLine(joint: number, from: number, by: number, speed?: number): string {
   const to = Math.round((from + by) * 1000) / 1000;
-  return `G07 ${JOINT_LETTERS[joint - 1]}${Object.is(to, -0) ? 0 : to}`;
+  return `G07 ${JOINT_LETTERS[joint - 1]}${Object.is(to, -0) ? 0 : to}${speed == null ? "" : " F" + speed}`;
 }
 
 export type JogErrorSource = "step" | "start" | "pulse";
@@ -74,12 +74,12 @@ export class JogPress {
   }
 
   /** Pointer or key went down on a jog control. */
-  press(target: JogTarget) {
+  press(target: JogTarget, stepOnly = false) {
     if (this.phase !== "idle") this.cancel();
     this.phase = "pressed";
     this.target = target;
     const token = ++this.token;
-    this.holdTimer = setTimeout(() => void this.beginHold(token), HOLD_DELAY_MS);
+    if (!stepOnly) this.holdTimer = setTimeout(() => void this.beginHold(token), HOLD_DELAY_MS);
     this.backend.onChange?.(target, false);
   }
 

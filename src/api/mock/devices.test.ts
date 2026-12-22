@@ -386,6 +386,30 @@ describe("manual control", () => {
     expect((await rejection(api.deviceAction(slider.config.id, { type: "home" }))).code).toBe("unsupported");
   });
 
+  it("keeps pin labels separate and resolves jog steps against a taught work frame", async () => {
+    const { config } = await settle(api.startDemo("elbot"));
+    const { id } = config;
+    await settle(api.deviceAction(id, { type: "home" }), 20000);
+    await settle(api.updateDevice({ ...config, options: {
+      ...config.options, ioNames: { D0: "Vacuum", "D0 T1": "Grip" },
+      frames: [{ name: "Plate", origin: [10, 0, 0], xPoint: [10, 100, 0], planePoint: [-90, 0, 0] }],
+    } }));
+    const info = () => db.devices.get(id)!;
+    expect(info().config.options.ioNames).toEqual({ D0: "Vacuum", "D0 T1": "Grip" });
+    expect(info().state.robot?.drives?.statusWords).toEqual(Array(6).fill(0x1637));
+    await settle(api.deviceAction(id, {
+      type: "moveTo", target: { x: 0, y: 700, z: 400, w: 180, u: 0, v: 0 }, relative: false, motion: null,
+    }), 30000);
+    const jog = (frame: string, axis: "x" | "w") =>
+      api.deviceAction(id, { type: "frameJog", frame, axis, distance: 5, feed: 30 });
+    await settle(jog("Plate", "x"));
+    expect(info().state.robot?.position).toMatchObject({ x: 0, y: 705, z: 400 });
+    await settle(jog("Plate", "w"));
+    expect(info().state.robot?.position).toMatchObject({ x: 0, y: 705, z: 400, u: 5 });
+    expect(await rejection(jog("Unknown", "x"))).toMatchObject({ code: "invalidArgument" });
+    expect(info().state.robot?.position?.y).toBe(705);
+  });
+
   it("turns an arm about the robot's axes through the tool's tip, clicked or held", async () => {
     const arm = await settle(api.startDemo("elbot"));
     const id = arm.config.id;

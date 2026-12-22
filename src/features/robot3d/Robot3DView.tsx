@@ -130,7 +130,7 @@ export default function Robot3DView(props: Robot3DProps) {
     const el = host.current;
     const url = modelUrl(profile);
     if (!el || !url) return;
-    const surface = createSurface(el, t("robot3d.label"), tick, () => frame(), props.still);
+    const surface = createSurface(el, t("robot3d.label"), tick, () => frame(), props.still || props.controlView);
     if (!surface) {
       setStatus("noWebgl");
       return;
@@ -244,10 +244,10 @@ export default function Robot3DView(props: Robot3DProps) {
       for (const n of s.neighbours.values()) if (n.robot) box.expandByObject(n.robot);
       helpers.updateMatrixWorld(true);
       // The robot and its reach; the floor around them may run out of the picture.
-      for (const child of helpers.children) if (!child.userData.floor) box.expandByObject(child);
+      for (const child of helpers.children) if (!child.userData.floor && !props.controlView) box.expandByObject(child);
       if (box.isEmpty()) box.set(new THREE.Vector3(-300, -300, -500), new THREE.Vector3(300, 300, 100));
       const centre = box.getCenter(new THREE.Vector3());
-      const direction = (props.still ? new THREE.Vector3(1, -0.48, 0.32) : new THREE.Vector3(0.5, -1, 0.42)).normalize();
+      const direction = (props.still || props.controlView ? new THREE.Vector3(1, -0.48, 0.32) : new THREE.Vector3(0.5, -1, 0.42)).normalize();
       const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(
         (i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z),
       );
@@ -302,7 +302,7 @@ export default function Robot3DView(props: Robot3DProps) {
       // The timeline already interpolates the joints. A second glide would leave
       // the flange behind the torch when playing or dragging the time slider.
       const weld = weldRef.current;
-      const immediate = weld || latest.current.props.still;
+      const immediate = weld || latest.current.props.still || !!latest.current.props.playback;
       const moving = !immediate && s.armGlide.step(target, clock, latest.current.props.moving === false);
       s.joints = immediate ? target : s.armGlide.shown!;
       const posed = poseArm(arm, s.joints);
@@ -355,7 +355,25 @@ export default function Robot3DView(props: Robot3DProps) {
           axesAtTip.scale.set(1, -1, -1);
         } else {
           axesAtTip.quaternion.setFromRotationMatrix(tool.matrix).invert();
+          const basis = latest.current.props.jogBasis;
+          if (basis) {
+            const m = new THREE.Matrix4().set(...basis[0], 0, ...basis[1], 0, ...basis[2], 0, 0, 0, 0, 1);
+            axesAtTip.quaternion.multiply(new THREE.Quaternion().setFromRotationMatrix(m));
+          }
           axesAtTip.scale.set(1, 1, 1);
+        }
+        // The arrow is local to the same basis as the coloured triad.
+        const arrow = axesAtTip.children.find(c => c.userData.axisLength);
+        if (arrow) {
+          const jog = latest.current.props.jogDirection;
+          arrow.visible = !!jog;
+          if (jog) {
+            const i = "xyzwuv".indexOf(jog.axis) % 3;
+            const direction = new THREE.Vector3().setComponent(i, 1);
+            axesAtTip.scale.setComponent(i, axesAtTip.scale.getComponent(i) * jog.direction);
+            arrow.position.copy(direction).multiplyScalar(arrow.userData.axisLength);
+            arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+          }
         }
         axesAtTip.updateMatrix();
       }
@@ -545,12 +563,12 @@ export default function Robot3DView(props: Robot3DProps) {
     };
     // The labels' text follows the language through the effect below; the scene is per model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile, props.still]);
+  }, [profile, props.still, props.controlView]);
 
   // ── the axes at the tool's tip follow the jog's frame ──
   useEffect(() => {
     stage.current?.wake();
-  }, [props.tcpAxes]);
+  }, [props.tcpAxes, props.jogBasis, props.jogDirection]);
 
   // ── the fitted axes: show the parts of those only ──
   const axesKey = axes.join("");
@@ -667,7 +685,9 @@ export default function Robot3DView(props: Robot3DProps) {
     // TCP, with its axes), else the flange.
     const tipSet = s.arm && armToolSet(toolLength, props.toolOffset);
     if (s.arm) dot.position.z = tipSet ? 0 : length;
-    if (tipSet) addTcp(s.tool, length, props.toolOffset ?? null);
+    if (tipSet || (s.arm && props.controlView)) {
+      addTcp(s.tool, length, props.toolOffset ?? null, props.controlView, tipSet ? 0 : length);
+    }
     s.standKey = "";
     s.wake();
   }, [ws, points, geometry, theme, status, revision, effector, toolLength, toolOffsetKey, axesKey]);

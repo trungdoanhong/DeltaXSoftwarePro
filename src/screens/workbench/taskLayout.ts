@@ -3,15 +3,15 @@ import { getPanel, listPanels } from "../../workspace/panels";
 import { panelKindOf } from "./layout";
 import { NARROW_QUERY } from "./useNarrow";
 
-export function taskLayout(id: string, narrow: boolean, guided = false) {
+export function taskLayout(id: string, narrow: boolean, guided = false, arm = false) {
   const def = getPanel(panelKindOf(id));
-  if (narrow || def?.expand || (guided && def?.expandGuided)) return { expand: true };
+  if (narrow || (arm && def?.expandForArm) || def?.expand || (guided && def?.expandGuided)) return { expand: true };
   return { expand: false, side: def?.companion };
 }
 
 // Keep the same panel instances and split sizes through task and viewport changes.
 // Only undo a maximize that we initiated. A manual restore wins until the next tab.
-export function followTask(dock: DockviewApi, host: HTMLElement, automatic: { current: boolean }, guided = false) {
+export function followTask(dock: DockviewApi, host: HTMLElement, automatic: { current: boolean }, guided = false, arm = false) {
   const narrow = window.matchMedia(NARROW_QUERY);
   let frame = 0;
   // Below the combined minimum widths the grid loses the original split ratios.
@@ -30,7 +30,7 @@ export function followTask(dock: DockviewApi, host: HTMLElement, automatic: { cu
   const update = () => {
     const panel = dock.activePanel;
     if (!panel) return;
-    const { expand, side } = taskLayout(panel.id, narrow.matches, guided);
+    const { expand, side } = taskLayout(panel.id, narrow.matches, guided, arm);
     if (dock.hasMaximizedGroup() && (!panel.api.isMaximized() || (automatic.current && !expand))) {
       dock.exitMaximizedGroup();
     }

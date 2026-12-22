@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import type { RobotState } from "../../api/types";
+import { armWarning, driveStatus, nearLimit, teachingSource } from "./armControl";
+
+describe("arm controls", () => {
+  const point = { x: 1, y: 2, z: 3, w: 180, u: 0, v: -10 };
+  const points = [{ name: "P1", point }, { name: "P2", point: { ...point, x: 5 } }];
+
+  it("keeps all six base coordinates in travel order including a return", () => {
+    const first = "G01 X1 Y2 Z3 W180 U0 V-10 F50";
+    const second = "G01 X5 Y2 Z3 W180 U0 V-10 F50";
+    expect(teachingSource(points, ["P2", "P1", "P2"], 50))
+      .toBe(["G90", "useFrame()", second, first, second, ""].join("\n"));
+  });
+
+  it("refuses incomplete paths instead of skipping a move", () => {
+    expect(teachingSource(points, ["P1", "deleted", "P2"], 50)).toBeNull();
+    expect(teachingSource([{ name: "A", point: { x: 0, y: 0, z: 0 } }], ["A"], 50)).toBeNull();
+    for (const feed of [NaN, 0, -5, 301]) expect(teachingSource(points, ["P1"], feed)).toBeNull();
+    expect(teachingSource([{ name: "B", point: { ...point, v: NaN } }], ["B"], 50)).toBeNull();
+  });
+
+  it("distinguishes a missing sample, a disabled drive and a fault", () => {
+    expect([null, 0x1640, 0x1637, 0x163f].map(driveStatus)).toEqual(["unknown", "inactive", "enabled", "fault"]);
+    const limit = { min: -85, max: 135 };
+    expect([undefined, -74, -73, 0, 123, 124].map(q => nearLimit(limit, q)))
+      .toEqual([false, true, false, false, false, true]);
+  });
+
+  it("does not infer a trustworthy reference from Home alone", () => {
+    const robot = { homed: "homed", positionTrusted: false } as RobotState;
+    expect(armWarning(robot)).toBe("unverified");
+    expect(armWarning({ ...robot, positionTrusted: true })).toBeNull();
+    expect(armWarning({ ...robot, stopped: true, drives: { fault: "drive", estopPressed: true, motionStop: true } }))
+      .toBe("estop");
+  });
+});

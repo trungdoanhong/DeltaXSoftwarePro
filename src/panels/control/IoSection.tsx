@@ -1,6 +1,7 @@
 // One panel for the controller and its independently addressed tool flange.
 import { useState } from "react";
-import type { IoPoint, RobotState } from "../../api/types";
+import { Address, IoNames, PinMap, pinAddress } from "./IoNames";
+import type { DeviceInfo, IoPoint, RobotState } from "../../api/types";
 import { NumberField } from "../../components/NumberField";
 import { Segmented } from "../../components/Segmented";
 import { formatPlain, inRange } from "../../components/format";
@@ -16,13 +17,13 @@ function DigitalOutputs({ points, flange, reason, actions }: WriteProps & { poin
   const t = useT();
   return (
     <div className="ctl-io-list">
-      {points.map(({ index, value }) => {
-        const name = `D${index}`;
-        const address = flange ? `${name} T1` : name;
+      {points.map(point => {
+        const { index, value } = point;
+        const address = pinAddress(point, false, flange);
         const key = `out-${address}`;
         return (
           <div key={key} className="ctl-io-row">
-            <span className="ctl-io-name" title={t("control.io.kind.digitalOut", { n: index })}>{address}</span>
+            <Address name={address} title={t("control.io.kind.digitalOut", { n: index })} />
             <Segmented
               label={t("control.io.output", { name: address })}
               options={[{ value: "on", label: t("common.on") }, { value: "off", label: t("common.off") }]}
@@ -44,12 +45,13 @@ function Inputs({ points, flange }: { points: IoPoint[]; flange?: boolean }) {
   const t = useT();
   return (
     <div className="ctl-io-inputs">
-      {points.map(({ analog, index, value }) => {
-        const name = `${flange ? "TI" : analog ? "A" : "I"}${index}`;
+      {points.map(point => {
+        const { analog, index, value } = point;
+        const name = pinAddress(point, true, flange);
         return (
           <span key={name} className="ctl-io-input" data-on={!analog && !!value} data-known={value != null}
             title={t(analog ? "control.io.kind.analogIn" : "control.io.kind.digitalIn", { n: index })}>
-            <span className="ctl-io-name">{name}</span>
+            <Address name={name} />
             <span className="mono">{value == null ? "—" : formatPlain(value)}</span>
           </span>
         );
@@ -61,7 +63,7 @@ function Inputs({ points, flange }: { points: IoPoint[]; flange?: boolean }) {
 function Level({ point, bits, reason, actions, elbot }: WriteProps & { point: IoPoint; bits: number; elbot: boolean }) {
   const t = useT();
   const [draft, setDraft] = useState<number | null>(null);
-  const name = `P${point.index}`;
+  const name = pinAddress(point, false);
   const key = `out-${name}`;
   const max = 2 ** bits - 1;
   const blocked = reason != null || actions.isPending(key);
@@ -78,9 +80,9 @@ function Level({ point, bits, reason, actions, elbot }: WriteProps & { point: Io
   return (
     <div className="ctl-io-level">
       <div className="ctl-io-row">
-        <span className="ctl-io-name" title={elbot ? range : t("control.io.kind.pwm", { n: point.index })}>
-          {name}{!elbot && <span className="ctl-io-kind">PWM</span>}
-        </span>
+        <Address name={name} title={elbot ? range : t("control.io.kind.pwm", { n: point.index })}>
+          {!elbot && <span className="ctl-io-kind">PWM</span>}
+        </Address>
         <NumberField
           label={t("control.io.pwm", { name })}
           value={draft}
@@ -109,66 +111,70 @@ function Level({ point, bits, reason, actions, elbot }: WriteProps & { point: Io
 }
 
 interface Props extends WriteProps {
+  device?: DeviceInfo;
   robot: RobotState;
   elbot: boolean;
   readReason: string | null;
 }
 
-export function IoSection({ robot, elbot, readReason, ...write }: Props) {
+export function IoSection({ device, robot, elbot, readReason, ...write }: Props) {
   const t = useT();
   const [bits, setBits] = useState(8);
   const digital = robot.outputs.filter((p) => !p.analog);
   const levels = robot.outputs.filter((p) => p.analog);
   return (
-    <div className="ctl-section ctl-io">
-      {digital.length > 0 && (
-        <div className="ctl-io-group">
-          <h4>{t(elbot ? "control.io.controller" : "control.io.outputs")}</h4>
-          <DigitalOutputs points={digital} {...write} />
-        </div>
-      )}
-      {levels.length > 0 && (
-        <div className="ctl-io-group">
-          {elbot && <>
-            <div className="ctl-io-head">
-              <h4>{t("control.io.levels")} · PWM</h4>
-              <Segmented label={t("control.io.bits")} value={bits} onChange={setBits}
-                options={[{ value: 8, label: "8 bit" }, { value: 16, label: "16 bit" }]} />
+    <IoNames.Provider value={device?.config.options.ioNames ?? {}}>
+      <div className="ctl-section ctl-io">
+        {device && elbot && <PinMap device={device} robot={robot} />}
+        {digital.length > 0 && (
+          <div className="ctl-io-group">
+            <h4>{t(elbot ? "control.io.controller" : "control.io.outputs")}</h4>
+            <DigitalOutputs points={digital} {...write} />
+          </div>
+        )}
+        {levels.length > 0 && (
+          <div className="ctl-io-group">
+            {elbot && <>
+              <div className="ctl-io-head">
+                <h4>{t("control.io.levels")} · PWM</h4>
+                <Segmented label={t("control.io.bits")} value={bits} onChange={setBits}
+                  options={[{ value: 8, label: "8 bit" }, { value: 16, label: "16 bit" }]} />
+              </div>
+              <div className="ctl-field-note">{t("control.io.dac", { max: 2 ** bits - 1 })}</div>
+            </>}
+            <div className="ctl-io-list" data-wide={elbot}>
+              {levels.map((point) => (
+                <Level key={`${bits}-${point.index}`} point={point} bits={bits} elbot={elbot} {...write} />
+              ))}
             </div>
-            <div className="ctl-field-note">{t("control.io.dac", { max: 2 ** bits - 1 })}</div>
-          </>}
-          <div className="ctl-io-list" data-wide={elbot}>
-            {levels.map((point) => (
-              <Level key={`${bits}-${point.index}`} point={point} bits={bits} elbot={elbot} {...write} />
-            ))}
           </div>
-        </div>
-      )}
-      {robot.inputs.length > 0 && (
-        <div className="ctl-io-group">
-          <div className="ctl-io-head">
-            <h4>{t("control.io.inputs")}</h4>
-            <button type="button" className="btn sm"
-              disabled={readReason != null || write.actions.isPending("readInputs")}
-              title={readReason ?? undefined}
-              onClick={() => void write.actions.run("readInputs", { type: "readInputs" })}>
-              {t(elbot ? "control.io.readAll" : "control.io.read")}
-            </button>
+        )}
+        {robot.inputs.length > 0 && (
+          <div className="ctl-io-group">
+            <div className="ctl-io-head">
+              <h4>{t("control.io.inputs")}</h4>
+              <button type="button" className="btn sm"
+                disabled={readReason != null || write.actions.isPending("readInputs")}
+                title={readReason ?? undefined}
+                onClick={() => void write.actions.run("readInputs", { type: "readInputs" })}>
+                {t(elbot ? "control.io.readAll" : "control.io.read")}
+              </button>
+            </div>
+            <Inputs points={robot.inputs.filter((p) => !p.analog)} />
+            {robot.inputs.some((p) => p.analog) && <Inputs points={robot.inputs.filter((p) => p.analog)} />}
+            {robot.inputs.every((p) => p.value == null) && <div className="ctl-field-note">{t("control.io.notRead")}</div>}
+            {elbot && <div className="ctl-field-note">{t("control.io.monitor")}</div>}
           </div>
-          <Inputs points={robot.inputs.filter((p) => !p.analog)} />
-          {robot.inputs.some((p) => p.analog) && <Inputs points={robot.inputs.filter((p) => p.analog)} />}
-          {robot.inputs.every((p) => p.value == null) && <div className="ctl-field-note">{t("control.io.notRead")}</div>}
-          {elbot && <div className="ctl-field-note">{t("control.io.monitor")}</div>}
-        </div>
-      )}
-      {!!robot.flangeOutputs?.length && (
-        <div className="ctl-io-group">
-          <h4>{t("control.io.flange")}</h4>
-          <DigitalOutputs points={robot.flangeOutputs} flange {...write} />
-          <Inputs points={robot.flangeInputs ?? []} flange />
-        </div>
-      )}
-      {elbot && <div className="ctl-field-note">{t("control.io.commanded")}</div>}
-    </div>
+        )}
+        {!!robot.flangeOutputs?.length && (
+          <div className="ctl-io-group">
+            <h4>{t("control.io.flange")}</h4>
+            <DigitalOutputs points={robot.flangeOutputs} flange {...write} />
+            <Inputs points={robot.flangeInputs ?? []} flange />
+          </div>
+        )}
+        {elbot && !device && <div className="ctl-field-note">{t("control.io.commanded")}</div>}
+      </div>
+    </IoNames.Provider>
   );
 }

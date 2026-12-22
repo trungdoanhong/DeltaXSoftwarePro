@@ -202,11 +202,22 @@ fn motors_off_is_seen_in_the_drive_state() {
         .replace("0x1637", "0x1640");
     rig.send("M463", &[&report]);
     assert_eq!(rig.robot().motors_enabled, Some(false));
+    assert_eq!(
+        rig.robot().drives.as_ref().unwrap().status_words,
+        [Some(0x1640); 6]
+    );
+    let partial = HEALTHY_DRIVES.replace("valid=[1,1,1,1,1,1]", "valid=[1,0,1,1,1,1]");
+    rig.send("M463", &[&partial]);
+    let words = rig.robot().drives.as_ref().unwrap().status_words;
+    assert_eq!(words[0], Some(0x1637));
+    assert_eq!(words[1], None);
+    assert_eq!(rig.robot().motors_enabled, Some(false));
     // A busy robot's samples say nothing.
     let busy = HEALTHY_DRIVES
         .replace("busy=0", "busy=1")
         .replace("valid=[1,1,1,1,1,1]", "valid=[0,0,0,0,0,0]");
     rig.send("M463", &[&busy]);
+    assert_eq!(rig.robot().drives.as_ref().unwrap().status_words, [None; 6]);
     assert_eq!(rig.robot().motors_enabled, Some(false));
 }
 
@@ -674,6 +685,40 @@ fn frame(name: &str, origin: [f64; 3], x_point: [f64; 3], plane_point: [f64; 3])
         x_point,
         plane_point,
     }
+}
+
+#[test]
+fn frame_jog_turns_at_the_tip_without_changing_the_program_frame() {
+    let mut rig = Rig::homed_robot(
+        "elbot",
+        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
+    );
+    let action = |axis| DeviceAction::FrameJog {
+        axis,
+        distance: 5.0,
+        feed: None,
+        frame: "Jig".into(),
+    };
+    assert!(rig.encode(&action(X)).is_err());
+    rig.options.frames = vec![frame(
+        "Jig",
+        [10.0, 0.0, 0.0],
+        [10.0, 100.0, 0.0],
+        [-90.0, 0.0, 0.0],
+    )];
+    rig.options.frame_name = Some("Jig".into());
+    rig.run("G91");
+    let lines = rig.run_action(&action(X));
+    assert_eq!(lines.first().unwrap(), "G90");
+    assert!(lines.iter().any(|line| line == "G91"));
+    assert!(!rig.robot().absolute);
+    assert_eq!(rig.robot().position.unwrap().y, 745.0);
+    rig.run_action(&action(W));
+    let p = rig.robot().position.unwrap();
+    assert_eq!((p.x, p.y, p.z, p.u), (0.0, 745.0, 760.0, Some(5.0)));
+    assert_eq!(rig.options.frame_name.as_deref(), Some("Jig"));
+    rig.hear("Delta:EStop Pressing!");
+    assert_eq!(rig.refusal(&action(X)), ErrorCode::Stopped);
 }
 
 #[test]

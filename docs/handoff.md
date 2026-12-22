@@ -5,9 +5,32 @@ for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
 Check the exact revision. The local main branch includes work after 1.0.0-beta.7
 without a version bump.
 
+## Elbot Control Workspace
+
+- Six-joint profiles expand Control through the dock's panel registration.
+  The arm view uses the same jog leases, position, cell editor, project points,
+  I/O actions, 3D renderer and dry-run timeline as the other panels.
+- Home the simulated Elbot and select Ready pose. Try Jog in Cartesian
+  and Joint modes. Tool & frames sets the TCP and three-point work frames.
+  Work-frame jog is one step on release. It preserves the program frame
+  and restores relative mode when a step started in G91.
+- Teach stores six-axis points in project variables. Add points in travel
+  order, preview, then create a program from the displayed base coordinates.
+  The program is a snapshot. It does not run automatically. A changed pose,
+  path, feed or tool invalidates the preview. A reported collision blocks
+  program creation here. Dry runs cannot certify a physical cell.
+- Pin labels live in device options. Diagnostics reads M463 on request.
+  Missing or busy samples show as unknown. Home status cannot verify
+  mechanical alignment after power loss. No automatic reset or home write.
+- Checked on simulated Elbot over loopback, including a rotated frame,
+  servo samples and a dry run with joint samples that left the connected
+  robot stationary. Browser mock checks covered EN/light, VI/dark, 640 px,
+  Escape and D600 Control. Browser dry runs only approximate XYZ.
+  Native desktop UI and physical hardware remain unverified.
+
 ## Elbot X S I/O
 
-- Control → Inputs and outputs reads I0–I9, A0–A3 and flange TI0–TI1.
+- Control → I/O reads I0–I9, A0–A3 and flange TI0–TI1.
   The two T1 outputs are separate from D0–D7. Only controller D0 is
   mapped to vacuum by default. Output indicators reflect acknowledged
   commands. No physical feedback is inferred.

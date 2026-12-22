@@ -103,29 +103,35 @@ export function forTool<P extends ArmPose>(p: P, from: ToolTip | null, to: ToolT
  * by `step` mm, or about them (W U V) by `step` degrees with the tip kept. Null without the turn.
  */
 export function toolStep<P extends ArmPose>(p: P, axis: Axis, step: number): P | null {
+  return frameStep(p, axis, step);
+}
+
+export function workStep<P extends ArmPose>(p: P, frame: WorkFrame, axis: Axis, step: number): P | null {
+  const basis = frameAxes(frame);
+  return basis && frameStep(p, axis, step, basis);
+}
+
+/** A turn about the robot's axes through the current tool tip. */
+export function robotTurnStep<P extends ArmPose>(p: P, axis: Axis, step: number): P | null {
+  if (axis !== "w" && axis !== "u" && axis !== "v") return null;
+  return frameStep(p, axis, step, turnMatrix([0, 0, 0]));
+}
+
+// Match the core's frame_step. Rotate at the TCP in base coordinates so a
+// singular Euler representation of the work frame cannot affect the step.
+function frameStep<P extends ArmPose>(p: P, axis: Axis, step: number, basis?: M3): P | null {
   const turn = turnOfPose(p);
   if (!turn) return null;
   const r = turnMatrix(turn);
+  const axes = basis ?? r;
   const index = axis === "x" || axis === "w" ? 0 : axis === "y" || axis === "u" ? 1 : 2;
   if (axis === "x" || axis === "y" || axis === "z") {
-    return { ...p, x: round3(p.x + r[0][index] * step), y: round3(p.y + r[1][index] * step), z: round3(p.z + r[2][index] * step) };
+    return { ...p, x: round3(p.x + axes[0][index] * step), y: round3(p.y + axes[1][index] * step), z: round3(p.z + axes[2][index] * step) };
   }
   const about: Vec3 = [0, 0, 0];
   about[index] = step;
-  const [w, u, v] = turnOf(times(r, turnMatrix(about)));
-  return { ...p, w: round3(w), u: round3(u), v: round3(v) };
-}
-
-/**
- * The pose a turn in the robot's frame ends at, from the tip at `p`: about the robot's own
- * X Y Z (W U V) by `step` degrees, the tip kept. Null without the turn, or for X Y Z.
- */
-export function robotTurnStep<P extends ArmPose>(p: P, axis: Axis, step: number): P | null {
-  const turn = turnOfPose(p);
-  if (!turn || (axis !== "w" && axis !== "u" && axis !== "v")) return null;
-  const about: Vec3 = [0, 0, 0];
-  about[axis === "w" ? 0 : axis === "u" ? 1 : 2] = step;
-  const [w, u, v] = turnOf(times(turnMatrix(about), turnMatrix(turn)));
+  const delta = times(times(axes, turnMatrix(about)), transposed(axes));
+  const [w, u, v] = turnOf(times(delta, r));
   return { ...p, w: round3(w), u: round3(u), v: round3(v) };
 }
 

@@ -7,6 +7,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Elbot Control now shows the arm in 3D alongside joint and Cartesian jog,
+  taught points, I/O, tool setup and diagnostics. Jog one step in a taught
+  work frame, preview a path and copy its coordinates into a new program.
+  Label pins in the project and inspect the last drive readings by joint.
+- Fixed absolute TCP steps when a previous command left Elbot in relative mode.
+
 - Elbot on the X S controller now has separate controller and flange I/O
   in Control. Read all inputs, switch digital outputs and set analog levels
   on P0 and P1 using 8-bit or 16-bit commands. Tested in simulation.

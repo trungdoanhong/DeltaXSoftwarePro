@@ -412,6 +412,13 @@ fn fold_drive_report(robot: &mut RobotState, text: &str) {
     }
     let flag = |key: &str| flags.get(key).copied();
     let drives = robot.drives.get_or_insert_with(DriveState::default);
+    drives.status_words = std::array::from_fn(|i| {
+        if flag("busy") == Some(true) || valid.get(i) != Some(&true) {
+            None
+        } else {
+            words.get(i).copied().flatten()
+        }
+    });
     if let Some(pressed) = flag("estop_pressed") {
         drives.estop_pressed = pressed;
     }
@@ -433,7 +440,7 @@ fn fold_drive_report(robot: &mut RobotState, text: &str) {
         Some(false) => robot.stopped = false,
         None => {}
     }
-    let read = words.len() == valid.len() && !words.is_empty() && valid.iter().all(|v| *v);
+    let read = words.len() == 6 && valid.len() == 6 && valid.iter().all(|v| *v);
     if flag("maintenance_disabled") == Some(true) {
         robot.motors_enabled = Some(false);
     } else if read && flag("busy") != Some(true) {
@@ -1083,7 +1090,9 @@ impl Robot {
             Some(Nx::DriveFault) => {
                 // Every drive quick-stopped: where the arm is, is unknown until it is homed.
                 halt(robot);
-                robot.drives.get_or_insert_with(DriveState::default).fault = Some(text.to_string());
+                let drives = robot.drives.get_or_insert_with(DriveState::default);
+                drives.status_words = [None; 6];
+                drives.fault = Some(text.to_string());
             }
             Some(Nx::JogStarted) => robot.jog_ended = None,
             Some(Nx::JogEnded) => {
@@ -1173,10 +1182,13 @@ impl Robot {
                     value: None,
                 };
             }
-            Some(Fx::MotorsOn) if ok => robot.motors_enabled = Some(true),
-            Some(Fx::MotorsOff) if ok => {
-                robot.motors_enabled = Some(false);
-                if self.def.motors_off_unhomes {
+            Some(effect @ (Fx::MotorsOn | Fx::MotorsOff)) if ok => {
+                let on = effect == Fx::MotorsOn;
+                if let Some(drives) = robot.drives.as_mut() {
+                    drives.status_words = [None; 6];
+                }
+                robot.motors_enabled = Some(on);
+                if !on && self.def.motors_off_unhomes {
                     robot.homed = HomeState::Unknown;
                     robot.position_trusted = false;
                 }
@@ -1192,6 +1204,7 @@ impl Robot {
             Some(Fx::FaultReset) if ok => {
                 if let Some(drives) = robot.drives.as_mut() {
                     drives.fault = None;
+                    drives.status_words = [None; 6];
                 }
             }
             // Where a jog left the robot is read right after it (`Position`).
@@ -1199,6 +1212,32 @@ impl Robot {
             Some(Fx::JogStop) => robot.moving = false,
             _ => {}
         }
+    }
+
+    /// A frame step is already resolved to a full absolute TCP pose. Never
+    /// interpret it as a delta left over from a program or the console.
+    fn pose_step_lines(
+        &self,
+        robot: &RobotState,
+        options: &DeviceOptions,
+        pose: [f64; 6],
+        motion: &MotionParams,
+    ) -> Result<Vec<String>> {
+        let coords = AXES
+            .iter()
+            .zip(pose)
+            .map(|(letter, value)| format!("{letter}{}", fmt(value)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut here = tool::rebased(robot, tool::tool_of(options));
+        here.absolute = true;
+        let mut lines = self.dialect.move_lines(self, &coords, motion, &here)?;
+        if !robot.absolute {
+            lines.insert(0, "G90".to_string());
+            lines.push("G91".to_string());
+        }
+        lines.extend(self.restore_lines(motion, robot)?);
+        Ok(lines)
     }
 
     /// `G91` … `G90` around lines that must run in relative mode. They are left out only
@@ -1539,21 +1578,9 @@ impl Robot {
                 // robot's own axes, like its held jog: the step is written as the absolute pose
                 // it ends at. A relative turn would swing the tip, and adding the step to the
                 // angle would turn about other axes.
-                if self.arm.is_some()
-                    && matches!(axis, Axis::W | Axis::U | Axis::V)
-                    && robot.absolute
-                {
+                if self.arm.is_some() && matches!(axis, Axis::W | Axis::U | Axis::V) {
                     let pose = self.robot_turn_step(robot, options, *axis, step)?;
-                    let here = tool::rebased(robot, tool::tool_of(options));
-                    let coords = AXES
-                        .iter()
-                        .zip(pose)
-                        .map(|(letter, value)| format!("{letter}{}", fmt(value)))
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    let mut lines = self.dialect.move_lines(self, &coords, &motion, &here)?;
-                    lines.extend(self.restore_lines(&motion, robot)?);
-                    return Ok(lines);
+                    return self.pose_step_lines(robot, options, pose, &motion);
                 }
                 let coords = format!("{}{}", AXES[axis_index(*axis)], fmt(step));
                 let lines = self.dialect.move_lines(self, &coords, &motion, robot)?;
@@ -1565,6 +1592,12 @@ impl Robot {
                 axis,
                 distance,
                 feed,
+            }
+            | DeviceAction::FrameJog {
+                axis,
+                distance,
+                feed,
+                ..
             } => {
                 let step = self.jog_step(*axis, *distance)?;
                 let motion = MotionParams {
@@ -1573,17 +1606,17 @@ impl Robot {
                 };
                 self.check_motion(&motion)?;
                 let motion = self.move_motion(motion, robot, safety);
-                let pose = self.tool_step(robot, options, *axis, step)?;
-                let coords = AXES
-                    .iter()
-                    .zip(pose)
-                    .map(|(letter, value)| format!("{letter}{}", fmt(value)))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let here = tool::rebased(robot, tool::tool_of(options));
-                let mut lines = self.dialect.move_lines(self, &coords, &motion, &here)?;
-                lines.extend(self.restore_lines(&motion, robot)?);
-                Ok(lines)
+                let pose = match action {
+                    DeviceAction::FrameJog { frame, .. } => {
+                        let basis = options
+                            .frame_named(frame)
+                            .and_then(|f| f.axes())
+                            .ok_or_else(|| Error::invalid("missing or invalid work frame"))?;
+                        self.frame_step(robot, options, *axis, step, Some(basis))?
+                    }
+                    _ => self.frame_step(robot, options, *axis, step, None)?,
+                };
+                self.pose_step_lines(robot, options, pose, &motion)
             }
             DeviceAction::MoveTo {
                 target,
@@ -1971,9 +2004,18 @@ impl Protocol for Robot {
             action,
             DeviceAction::Jog { .. }
                 | DeviceAction::ToolJog { .. }
+                | DeviceAction::FrameJog { .. }
                 | DeviceAction::MoveTo { .. }
                 | DeviceAction::SetMotion { .. }
         );
+        if robot.stopped
+            && matches!(
+                action,
+                DeviceAction::FrameJog { .. } | DeviceAction::ToolJog { .. }
+            )
+        {
+            return Err(Error::new(ErrorCode::Stopped, "the arm is stopped"));
+        }
         if moves && robot.tracking.is_some() {
             return Err(Error::invalid(format!(
                 "{} is following a conveyor: send SYNC OFF (or press Home) before moving it by hand",

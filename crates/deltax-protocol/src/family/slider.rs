@@ -122,6 +122,7 @@ impl Slider {
             DeviceAction::Home
             | DeviceAction::Jog { .. }
             | DeviceAction::ToolJog { .. }
+            | DeviceAction::FrameJog { .. }
             | DeviceAction::MoveTo { .. }
             | DeviceAction::SetMotion { .. }
             | DeviceAction::SetEndEffector { .. }

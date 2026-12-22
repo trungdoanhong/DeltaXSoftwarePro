@@ -1,7 +1,7 @@
 // Taught points: save where the robot is under a name, go back there, and add a move to it to
 // the open program in one click. Points are project variables (point3), so a program reads
 // them as #P1.X and re-teaching a point moves every line that uses it. OWNER: ui-core.
-import { IconArrowRight, IconMapPinPlus, IconRefresh, IconTextPlus, IconTrash } from "@tabler/icons-react";
+import { IconEdit, IconPlus, IconArrowRight, IconMapPinPlus, IconRefresh, IconTextPlus, IconTrash } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { api } from "../../api";
 import type { Point3, RobotState } from "../../api/types";
@@ -19,18 +19,21 @@ interface Props {
   /** Why the robot cannot move now (tooltip on Go), or null. */
   /** A six-joint arm: a point keeps the tool's turn too. */
   arm?: boolean;
+  onAppend?: (name: string) => void;
+  onEdit?: (name: string) => void;
+  captureBlocked?: string | null;
   moveReason: string | null;
   actions: DeviceActions;
 }
 
-export function PointsSection({ robot, arm = false, moveReason, actions }: Props) {
+export function PointsSection({ robot, arm = false, moveReason, actions, onAppend, onEdit, captureBlocked }: Props) {
   const t = useT();
   const vars = useApp((s) => s.vars);
   const points = useMemo(() => taughtPoints(vars), [vars]);
   const [draft, setDraft] = useState("");
   const [armed, setArmed] = useState<string | null>(null);
 
-  const here = pointFromPosition(robot.position, arm);
+  const here = captureBlocked ? null : pointFromPosition(robot.position, arm);
   const suggested = nextPointName(vars);
   const name = cleanName(draft) || suggested;
   const existing = Object.values(vars).find((v) => v.name.toLowerCase() === name.toLowerCase());
@@ -39,7 +42,7 @@ export function PointsSection({ robot, arm = false, moveReason, actions }: Props
     : existing && existing.value.type !== "point3"
       ? t("control.points.nameTaken", { name: existing.name })
       : null;
-  const saveReason = here == null ? t("control.positionUnknown") : problem;
+  const saveReason = captureBlocked ?? (here == null ? t("control.positionUnknown") : problem);
 
   const save = async (target: string) => {
     if (!here) return;
@@ -114,6 +117,14 @@ export function PointsSection({ robot, arm = false, moveReason, actions }: Props
                 {hasTurn(point) ? ` W${formatCoord(point.w ?? 0)} U${formatCoord(point.u ?? 0)} V${formatCoord(point.v ?? 0)}` : null}
               </span>
               <span className="ctl-point-actions">
+                {onAppend && <button type="button" className="btn sm" disabled={!hasTurn(point)}
+                  title={t(hasTurn(point) ? "arm.append" : "arm.missing", { name: pointName })}
+                  aria-label={t("arm.append", { name: pointName })} onClick={() => onAppend(pointName)}>
+                  <IconPlus size={15} aria-hidden />{t("arm.path")}
+                </button>}
+                {onEdit && hasTurn(point) && <button type="button" className="btn ghost sm icon"
+                  title={t("arm.edit", { name: pointName })} aria-label={t("arm.edit", { name: pointName })}
+                  onClick={() => onEdit(pointName)}><IconEdit size={15} aria-hidden /></button>}
                 <button
                   type="button"
                   className="btn ghost sm ctl-point-btn"

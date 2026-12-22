@@ -173,19 +173,6 @@ impl Robot {
         )))
     }
 
-    /// The pose (X Y Z W U V of the tip) a step in the tool's own frame ends at: along the
-    /// tool's X Y Z (mm) or about them (W U V, degrees), from the tool's tip. `robot` is at the
-    /// tip of whatever tool it last had.
-    pub(super) fn tool_step(
-        &self,
-        robot: &RobotState,
-        options: &DeviceOptions,
-        axis: Axis,
-        step: f64,
-    ) -> Result<[f64; 6]> {
-        self.frame_step(robot, options, axis, step, true)
-    }
-
     /// The pose a turn step in the robot's frame ends at: about the robot's own X Y Z (W U V,
     /// degrees), through the tool's tip, which stays where it is. Adding the step to the
     /// angle would not do: the angles are applied V, then U, then W, so a W turn written that
@@ -198,16 +185,16 @@ impl Robot {
         axis: Axis,
         step: f64,
     ) -> Result<[f64; 6]> {
-        self.frame_step(robot, options, axis, step, false)
+        self.frame_step(robot, options, axis, step, Some(rotation([0.0; 3])))
     }
 
-    fn frame_step(
+    pub(super) fn frame_step(
         &self,
         robot: &RobotState,
         options: &DeviceOptions,
         axis: Axis,
         step: f64,
-        in_tool: bool,
+        basis: Option<crate::arm::Rotation>,
     ) -> Result<[f64; 6]> {
         if self.arm.is_none() {
             return Err(Error::unsupported(format!(
@@ -227,34 +214,23 @@ impl Robot {
             ));
         };
         let r = rotation([w, u, v]);
-        if !in_tool {
-            let mut about = [0.0; 3];
-            match axis {
-                Axis::W => about[0] = step,
-                Axis::U => about[1] = step,
-                Axis::V => about[2] = step,
-                _ => {
-                    return Err(Error::invalid(
-                        "a step along the robot's X Y Z is a relative move, not a turn",
-                    ))
-                }
-            }
-            let next = times(&rotation(about), &r);
-            let [nw, nu, nv] = turn_of(&next);
-            return Ok([p.x, p.y, p.z, round3(nw), round3(nu), round3(nv)]);
-        }
+        // With no explicit basis the axes rotate with the tool.
+        let basis = basis.unwrap_or(r);
         let index = match axis {
             Axis::X | Axis::W => 0,
             Axis::Y | Axis::U => 1,
             Axis::Z | Axis::V => 2,
         };
         if matches!(axis, Axis::X | Axis::Y | Axis::Z) {
-            let d = [r[0][index] * step, r[1][index] * step, r[2][index] * step];
+            let d = basis.map(|row| row[index] * step);
             return Ok([p.x + d[0], p.y + d[1], p.z + d[2], w, u, v]);
         }
         let mut about = [0.0; 3];
         about[index] = step;
-        let next = times(&r, &rotation(about));
+        // Rotate about the selected axes through the TCP, keeping the TCP fixed.
+        let back = [0, 1, 2].map(|i| basis.map(|row| row[i]));
+        let delta = times(&times(&basis, &rotation(about)), &back);
+        let next = times(&delta, &r);
         let [nw, nu, nv] = turn_of(&next);
         Ok([p.x, p.y, p.z, round3(nw), round3(nu), round3(nv)])
     }

@@ -9,7 +9,7 @@ import { Spinner } from "../../components/Spinner";
 import { ConnectionChip, HomeChip } from "../../components/StateChip";
 import { errorText, missingPort } from "../../components/format";
 import { useT } from "../../i18n";
-import { useApp, useDevice, useDevices, useProfile } from "../../store/app";
+import { selectedDevice, useApp, useDevices, useProfile } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
 import "./ControlPanel.css";
@@ -27,9 +27,7 @@ export function ControlPanel(_props: PanelProps) {
   const t = useT();
   const activeId = useUi((s) => s.activeDevice);
   const devices = useDevices();
-  const active = useDevice(activeId);
-  // Follow the selection; with nothing selected show the first device rather than nothing.
-  const device = active ?? devices[0];
+  const device = useApp(s => selectedDevice(s, activeId));
 
   if (!device) {
     return (

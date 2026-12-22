@@ -653,6 +653,9 @@ pub struct RobotGeometry {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DeviceOptions {
+    /// Display names by physical address. Never used to address a device.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub io_names: BTreeMap<String, String>,
     /// Tighter workspace than the profile's (never wider).
     pub workspace: Option<Workspace>,
     /// Z the robot retracts to before long travels started by the app.
@@ -889,6 +892,16 @@ impl DeviceOptions {
     }
 
     pub fn check_cell(&self) -> crate::Result<()> {
+        if self.io_names.len() > 128
+            || self.io_names.iter().any(|(key, value)| {
+                key.is_empty()
+                    || key.len() > 16
+                    || value.chars().count() > 40
+                    || value.chars().any(char::is_control)
+            })
+        {
+            return Err(Error::invalid("invalid I/O labels"));
+        }
         if self.sim_place.is_some_and(|p| !p.is_valid()) {
             return Err(Error::invalid(
                 "Where a simulator stands must be numbers within 100 m.",
@@ -1217,6 +1230,9 @@ pub struct RobotState {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DriveState {
+    /// Last M463 sample per axis. A missing or busy sample is unknown.
+    #[serde(default)]
+    pub status_words: [Option<u16>; 6],
     /// A drive faulted: the robot's own report of it. Every drive stopped and the robot takes
     /// no move until the fault is cleared (on Elbot `M208`, from the operator's console).
     pub fault: Option<String>,
@@ -1532,6 +1548,13 @@ pub enum DeviceAction {
     /// A six-joint arm: a step in its tool's frame, from the tool's tip: along the tool's X Y
     /// Z (mm) or about them (W U V, degrees), signed.
     ToolJog {
+        axis: Axis,
+        distance: f64,
+        feed: Option<f64>,
+    },
+    /// A single step at the tip along or about a taught frame's axes.
+    FrameJog {
+        frame: String,
         axis: Axis,
         distance: f64,
         feed: Option<f64>,

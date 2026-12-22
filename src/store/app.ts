@@ -134,6 +134,11 @@ export function useDevices(): DeviceInfo[] {
   return order.map((id) => devices[id]).filter(Boolean);
 }
 
+/** Control and its dock layout must follow the same selection, including on removal. */
+export function selectedDevice(s: AppState, active: DeviceId | null | undefined) {
+  return (active ? s.devices[active] : undefined) ?? s.devices[s.deviceOrder[0]];
+}
+
 export function useDevice(id: DeviceId | null | undefined): DeviceInfo | undefined {
   return useApp((s) => (id ? s.devices[id] : undefined));
 }

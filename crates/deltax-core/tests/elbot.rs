@@ -774,6 +774,77 @@ fn near(a: [f64; 3], b: [f64; 3]) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn workbench_jogs_a_named_frame_and_previews_without_moving_the_connected_arm() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 20.0).await;
+    assert!(robot(&engine, &id)
+        .drives
+        .unwrap()
+        .status_words
+        .iter()
+        .all(Option::is_some));
+    let mut config = engine.get_device(&id).unwrap().config;
+    config
+        .options
+        .io_names
+        .insert("D0 T1".into(), "Grip".into());
+    config.options.frames = vec![WorkFrame {
+        name: "Plate".into(),
+        origin: [0.0; 3],
+        x_point: [0.0, 100.0, 0.0],
+        plane_point: [-100.0, 0.0, 0.0],
+    }];
+    engine.update_device(config, manual()).unwrap();
+    assert_eq!(
+        engine.get_device(&id).unwrap().config.options.io_names["D0 T1"],
+        "Grip"
+    );
+    let act = |a| engine.device_action(&id, a, manual());
+    act(DeviceAction::Home).await.unwrap();
+    engine
+        .send_command_wait(&id, "G07 X0 Y0 Z0 W0 U-90 R0", manual(), None)
+        .await
+        .unwrap();
+    eventually("work pose", 5, || {
+        let p = robot(&engine, &id).position?;
+        ((p.z - 760.0).abs() < 0.01).then_some(())
+    })
+    .await;
+    act(DeviceAction::FrameJog {
+        frame: "Plate".into(),
+        axis: Axis::X,
+        distance: 5.0,
+        feed: Some(30.0),
+    })
+    .await
+    .unwrap();
+    let at = flange(&sim);
+    assert!(near(at, [0.0, 745.0, 760.0]), "{at:?}");
+    let report = engine
+        .dry_run(DryRunRequest {
+            source: Some(
+                "G90
+useFrame()
+G01 X15 Y700 Z600 W180 U0 V0 F50
+G01 X30 Y700 Z600 W180 U0 V5 F50
+"
+                .into(),
+            ),
+            device: Some(id.clone()),
+            path: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    let path = &report.devices[0].robot.as_ref().unwrap().path;
+    assert!(path.len() > 1);
+    assert!(path.iter().any(|p| p.joints.is_some()));
+    assert_eq!(flange(&sim), at);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_program_picks_its_tool_and_writes_its_moves_on_a_jig() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open_engine(&dir).await;

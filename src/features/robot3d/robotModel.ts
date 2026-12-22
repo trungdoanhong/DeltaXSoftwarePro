@@ -76,7 +76,8 @@ export function fitTool(tool: THREE.Object3D, effector: string | null | undefine
  * X Y Z axes at the tip (red, green, blue; Z points out of the flange). Taken out by
  * [`fitTool`] with the tool.
  */
-export function addTcp(tool: THREE.Object3D, length: number, offset: readonly number[] | null) {
+export function addTcp(tool: THREE.Object3D, length: number, offset: readonly number[] | null, control = false, z = 0) {
+  const size = control ? 145 : 40;
   const [ox, oy] = [offset?.[0] ?? 0, offset?.[1] ?? 0];
   const reach = Math.hypot(ox, oy);
   if (reach > 1) {
@@ -91,13 +92,22 @@ export function addTcp(tool: THREE.Object3D, length: number, offset: readonly nu
     bar.rotation.z = Math.atan2(oy, -ox);
     tool.add(bar);
   }
-  const axes = new THREE.AxesHelper(40);
+  const axes = new THREE.AxesHelper(size);
+  axes.position.z = z;
   axes.userData = { cell: "stub", tcpAxes: true };
   axes.scale.set(1, -1, -1);
   const material = axes.material as THREE.LineBasicMaterial;
   material.depthTest = false;
   material.transparent = true;
   axes.renderOrder = 11;
+  if (control) {
+    const marker = new THREE.Mesh(new THREE.ConeGeometry(13, 34, 16),
+      new THREE.MeshBasicMaterial({ color: 0xff922b, depthTest: false, transparent: true }));
+    marker.userData.axisLength = size;
+    marker.visible = false;
+    marker.renderOrder = 12;
+    axes.add(marker);
+  }
   tool.add(axes);
 }
 

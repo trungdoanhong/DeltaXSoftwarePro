@@ -31,6 +31,8 @@ import { openPanel, resetDockLayout, setDockHost, useDock, type OpenPanelOptions
 import { defaultPlan, makePanelId, panelKindOf } from "./layout";
 import { flushLayoutSave, markDockReset, markLayoutShown, noteDockChange, setLiveDock, useLayout } from "./layoutStore";
 import { panelTitle } from "./panelTitle";
+import { selectedDevice, useApp, useProfile } from "../../store/app";
+import { useUi } from "../../store/ui";
 import { followTask } from "./taskLayout";
 import { useNarrow } from "./useNarrow";
 import "./dock.css";
@@ -392,6 +394,9 @@ function syncOpenKinds(dv: DockviewApi) {
 listPanels().forEach((def) => ensureComponent(def.id));
 
 export function Dock({ guided }: { guided: boolean }) {
+  const active = useUi((s) => s.activeDevice);
+  const model = useApp(s => selectedDevice(s, active)?.config.profile);
+  const arm = useProfile(model)?.joints?.length === 6;
   const [dv, setDv] = useState<DockviewApi | null>(null);
   const [shown, setShown] = useState(false);
   const loaded = useLayout((s) => s.loaded);
@@ -469,8 +474,8 @@ export function Dock({ guided }: { guided: boolean }) {
   }, [dv, loaded, revision, show]);
 
   useEffect(() => {
-    if (dv && shown && host.current) return followTask(dv, host.current, automatic, guided);
-  }, [dv, shown, revision, guided]);
+    if (dv && shown && host.current) return followTask(dv, host.current, automatic, guided, arm);
+  }, [dv, shown, revision, guided, arm]);
 
   // Let menus, the palette and other modules open panels once a layout is on screen.
   useEffect(() => {

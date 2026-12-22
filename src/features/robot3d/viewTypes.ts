@@ -60,6 +60,10 @@ export interface Robot3DProps {
   toolOffset?: readonly number[] | null;
   /** The axes drawn at the tool's tip: the tool's own (`tool`) or the robot's (`robot`), as
    *  the jog buttons go. */
+  /** Focus the camera on the arm and show the jog axes even at the bare flange. */
+  controlView?: boolean;
+  jogDirection?: { axis: Axis; direction: -1 | 1 } | null;
+  jogBasis?: import("../../api/armPose").M3 | null;
   tcpAxes?: "robot" | "tool";
   /** This robot's id and name: a program claims parts for it by one of them. */
   names?: readonly string[];
