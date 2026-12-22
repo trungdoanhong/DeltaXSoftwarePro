@@ -36,7 +36,7 @@
   .arm-status .ctl-coords { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
 }
 .arm-tabs { background: var(--bg-sunken); gap: var(--gap-xs); }
-.arm-tabs .btn[aria-pressed="true"], .arm-pins .btn[aria-pressed="true"] {
+.arm-tabs .btn[aria-pressed="true"] {
   color: var(--accent);
   background: var(--accent-bg);
 }
@@ -127,23 +127,11 @@
 .arm-side .ctl-point-actions { flex-wrap: wrap; flex-basis: 100%; }
 .arm-side .ctl-point-xyz { white-space: normal; }
 .arm-side .ctl-point-label { display: none; }
-.arm-pose, .arm-pins {
+.arm-pose {
   display: grid;
   gap: var(--gap-xs);
   grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
 }
-.arm-pins { grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); }
-.arm-pins .btn { padding-inline: var(--gap-xs); font-family: var(--font-mono); }
-.arm-pins .btn::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-}
-.arm-pins [data-known="true"]::before { background: var(--text-3); }
-.arm-pins [data-on="true"]::before { background: var(--success); }
-.arm-alias { display: block; max-width: 120px; white-space: normal; overflow-wrap: anywhere; font-family: var(--font-ui); }
 .arm-choice select { max-width: 48%; }
 @container ctl (max-width: 780px) {
   .arm-control { flex: none; min-height: auto; }

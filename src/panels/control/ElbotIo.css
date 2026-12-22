@@ -1,0 +1,97 @@
+/* Fit the pin grid to the inspector, including a dock stacked below the 3D view. */
+.ctl-io[data-elbot="true"] {
+  container: elbot-io / inline-size;
+  gap: var(--gap-md);
+}
+.ctl-io[data-elbot="true"] .ctl-io-group + .ctl-io-group {
+  border-top: 1px solid var(--border);
+  padding-top: var(--gap-md);
+}
+.ctl-io[data-elbot="true"] h4 {
+  font-size: var(--font-size);
+  color: var(--text);
+}
+.ctl-io[data-elbot="true"] .ctl-io-digital {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-xs) var(--gap-sm);
+}
+.ctl-io[data-elbot="true"] .ctl-io-row {
+  flex-wrap: nowrap;
+  gap: var(--gap-sm);
+}
+.ctl-io[data-elbot="true"] .ctl-io-name {
+  flex: 1;
+  font-weight: 600;
+  color: var(--text);
+}
+.arm-alias {
+  display: block;
+  font: 400 var(--font-size-sm)/1.3 var(--font-ui);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.ctl-io[data-elbot="true"] .ctl-io-digital .ctl-io-row {
+  padding-inline-start: var(--gap-sm);
+  background: var(--bg-sunken);
+  border-radius: var(--radius);
+}
+.ctl-io[data-elbot="true"] .ctl-io-digital .ui-segmented {
+  flex-shrink: 0;
+  border-color: transparent;
+}
+.ctl-io[data-elbot="true"] .ctl-io-digital .ctl-io-row::before {
+  content: "";
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}
+.ctl-io-digital [data-known="true"]::before { background: var(--text-3); }
+.ctl-io-digital [data-on="true"]::before { background: var(--success); }
+.ctl-io[data-elbot="true"] .ctl-io-digital [data-on="true"] [aria-pressed="true"] {
+  color: var(--success);
+  background: var(--success-bg);
+  box-shadow: 0 0 0 1px var(--success);
+}
+.ctl-io[data-elbot="true"] .ctl-io-inputs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--gap-xs);
+}
+.ctl-io[data-elbot="true"] .ctl-io-inputs[data-analog="true"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ctl-io[data-elbot="true"] .ctl-io-inputs[data-paired="true"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ctl-io[data-elbot="true"] .ctl-io-input {
+  min-height: var(--h-control);
+  flex-wrap: wrap;
+  padding-inline: var(--gap-sm);
+  gap: var(--gap-xs);
+}
+.ctl-io[data-elbot="true"] .ctl-io-input[data-on="true"] {
+  border-color: var(--border);
+}
+.ctl-io[data-elbot="true"] .ctl-io-input[data-known="false"] { border-style: dashed; }
+.ctl-io[data-elbot="true"] .ctl-io-input[data-on="true"] .mono { color: var(--success); font-weight: 600; }
+.arm-pin-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: var(--gap-sm) var(--gap-lg);
+}
+.arm-pin-fields label {
+  display: grid;
+  grid-template-columns: 6ch minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap-xs);
+}
+@container elbot-io (max-width: 345px) {
+  .ctl-io[data-elbot="true"] .ctl-io-inputs[data-analog="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container elbot-io (max-width: 330px) {
+  .ctl-io[data-elbot="true"] .ctl-io-digital { grid-template-columns: minmax(0, 1fr); }
+  .ctl-io[data-elbot="true"] .ctl-io-row { flex-wrap: wrap; }
+  .ctl-io[data-elbot="true"] .ctl-io-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

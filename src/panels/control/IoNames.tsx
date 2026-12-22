@@ -1,15 +1,13 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { IconPencil } from "@tabler/icons-react";
 import { api } from "../../api";
-import type { DeviceInfo, IoPoint, RobotState } from "../../api/types";
+import type { DeviceInfo, IoPoint } from "../../api/types";
+import { Dialog } from "../../features/ui/Dialog";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
+import { pinAddress, updateLabels, type IoBank } from "./ioBank";
 
 export const IoNames = createContext<Record<string, string>>({});
-
-export function pinAddress(point: IoPoint, input: boolean, flange = false) {
-  if (input) return (flange ? "TI" : point.analog ? "A" : "I") + point.index;
-  return (point.analog ? "P" : "D") + point.index + (flange ? " T1" : "");
-}
 
 export function Address({ name, title, children }: { name: string; title?: string; children?: ReactNode }) {
   const label = useContext(IoNames)[name];
@@ -18,46 +16,51 @@ export function Address({ name, title, children }: { name: string; title?: strin
   </span>;
 }
 
-// The map and the controls share firmware addresses. A label is project metadata
-// only. The flange's D0 T1 can never change the controller's D0 label.
-export function PinMap({ device, robot }: { device: DeviceInfo; robot: RobotState }) {
+export function PinNames({ device, bank, disabled }: { device: DeviceInfo; bank: IoBank; disabled: boolean }) {
   const t = useT();
   const names = useContext(IoNames);
-  const [selected, setSelected] = useState("");
-  const [draft, setDraft] = useState("");
+  const [edits, setEdits] = useState<Record<string, string> | null>(null);
   const [pending, setPending] = useState(false);
   const save = async () => {
-    const ioNames = { ...names };
-    if (draft.trim()) ioNames[selected] = draft.trim();
-    else delete ioNames[selected];
+    if (!edits || pending) return;
+    const ioNames = updateLabels(names, edits);
     setPending(true);
     try {
       await api.updateDevice({ ...device.config, options: { ...device.config.options, ioNames } });
-      setSelected("");
+      setEdits(null);
     } catch (e) {
       ui.toastError(e);
     } finally {
       setPending(false);
     }
   };
-  const pins = (points: IoPoint[], input: boolean, flange = false) => points.map(p => {
-    const name = pinAddress(p, input, flange);
-    const value = p.word16 ?? p.value;
-    return <button type="button" className="btn sm" key={name} aria-pressed={selected === name}
-      title={[name, names[name], value ?? "—"].filter(v => v != null).join(" · ")}
-      data-known={value != null} data-on={!!value} disabled={pending}
-      onClick={() => { setSelected(name); setDraft(names[name] ?? ""); }}>{name}</button>;
+  const fields = (points: IoPoint[], input: boolean) => points.map(p => {
+    const name = pinAddress(p, input, bank.flange);
+    return <label key={name}>
+      <span className="mono">{name}</span>
+      <input className="input" maxLength={40} placeholder={t("arm.label")} disabled={pending}
+        value={edits?.[name] ?? names[name] ?? ""}
+        onChange={e => setEdits({ ...edits, [name]: e.target.value })} />
+    </label>;
   });
-  return <div className="arm-options">
-    <strong>{t("arm.pins")}</strong>
-    <div className="arm-pins">{pins(robot.outputs, false)}{pins(robot.inputs, true)}</div>
-    <div className="arm-pins">{pins(robot.flangeOutputs ?? [], false, true)}{pins(robot.flangeInputs ?? [], true, true)}</div>
-    {selected && <div className="ctl-line">
-      <label className="label" htmlFor="arm-pin">{selected}</label>
-      <input className="input" id="arm-pin" maxLength={40} placeholder={t("arm.label")} value={draft}
-        onChange={e => setDraft(e.target.value)} />
-      <button className="btn sm" disabled={pending} onClick={() => void save()}>{t("common.save")}</button>
-    </div>}
-    <span className="ctl-field-note">{t("control.io.commanded")}</span>
-  </div>;
+  return <>
+    <button type="button" className="btn ghost sm" disabled={disabled} onClick={() => setEdits({})}>
+      <IconPencil size={15} aria-hidden />{t("arm.pins")}
+    </button>
+    {edits && <Dialog open width={620} busy={pending} onClose={() => setEdits(null)}
+      title={t("arm.pins") + " · " + t(bank.flange ? "control.io.flange" : "control.io.controller")}
+      footer={<>
+        <button className="btn" type="button" disabled={pending} onClick={() => setEdits(null)}>{t("common.cancel")}</button>
+        <button className="btn primary" type="button" disabled={pending || !Object.keys(edits).length}
+          onClick={() => void save()}>{t("common.save")}</button>
+      </>}>
+      <div className="ctl-section">
+        <div className="ctl-field-note">{t("control.io.naming")}</div>
+        <strong>{t("control.io.outputs")}</strong>
+        <div className="arm-pin-fields">{fields(bank.digital, false)}{fields(bank.levels, false)}</div>
+        <strong>{t("control.io.inputs")}</strong>
+        <div className="arm-pin-fields">{fields(bank.inputs, true)}{fields(bank.analog, true)}</div>
+      </div>
+    </Dialog>}
+  </>;
 }
