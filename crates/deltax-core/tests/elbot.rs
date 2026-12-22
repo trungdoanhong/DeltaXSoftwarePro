@@ -128,11 +128,11 @@ async fn elbot_controller_and_flange_io_stay_independent() {
     sim.set_input("T0", 1.0).unwrap();
     act(DeviceAction::ReadInputs).await.unwrap();
     let state = robot(&engine, &id);
-    for i in 0..10 {
-        assert_eq!(state.inputs[i].value, Some((i % 2) as f64));
+    for (i, input) in state.inputs[..10].iter().enumerate() {
+        assert_eq!(input.value, Some((i % 2) as f64));
     }
-    for i in 0..4 {
-        assert_eq!(state.inputs[10 + i].value, Some((900 + i) as f64));
+    for (i, input) in state.inputs[10..14].iter().enumerate() {
+        assert_eq!(input.value, Some((900 + i) as f64));
     }
     assert_eq!(state.flange_inputs[0].value, Some(1.0));
     assert_eq!(state.flange_inputs[1].value, Some(0.0));
