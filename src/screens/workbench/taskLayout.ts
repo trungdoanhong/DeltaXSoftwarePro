@@ -3,9 +3,22 @@ import { getPanel, listPanels } from "../../workspace/panels";
 import { panelKindOf } from "./layout";
 import { NARROW_QUERY } from "./useNarrow";
 
-export function taskLayout(id: string, narrow: boolean, guided = false, arm = false) {
+export function armPair() {
+  const main = listPanels().find(def => def.armSplitPanel);
+  return main?.armSplitPanel ? { main: main.id, companion: main.armSplitPanel } : undefined;
+}
+
+export function canSplit(dock: DockviewApi, pair: ReturnType<typeof armPair>) {
+  if (!pair) return false;
+  const main = dock.getPanel(pair.main);
+  const other = dock.getPanel(pair.companion);
+  return !!main && !!other && main.group !== other.group && other.group.activePanel === other;
+}
+
+export function taskLayout(id: string, narrow: boolean, guided = false, arm = false, split = false) {
   const def = getPanel(panelKindOf(id));
-  if (narrow || (arm && def?.expandForArm) || def?.expand || (guided && def?.expandGuided)) return { expand: true };
+  if (narrow || def?.expand || (guided && def?.expandGuided)) return { expand: true };
+  if (arm && def?.armSplitPanel) return { expand: !split };
   return { expand: false, side: def?.companion };
 }
 
@@ -14,6 +27,10 @@ export function taskLayout(id: string, narrow: boolean, guided = false, arm = fa
 export function followTask(dock: DockviewApi, host: HTMLElement, automatic: { current: boolean }, guided = false, arm = false) {
   const narrow = window.matchMedia(NARROW_QUERY);
   let frame = 0;
+  // A panel in the default layout can be open behind a maximized group. Only
+  // pair it after the operator brings it forward or restores the split.
+  const pair = arm ? armPair() : undefined;
+  let paired = false;
   // Below the combined minimum widths the grid loses the original split ratios.
   // Remember actual desktop sizes, including any manual divider adjustments.
   let compact = narrow.matches;
@@ -30,7 +47,8 @@ export function followTask(dock: DockviewApi, host: HTMLElement, automatic: { cu
   const update = () => {
     const panel = dock.activePanel;
     if (!panel) return;
-    const { expand, side } = taskLayout(panel.id, narrow.matches, guided, arm);
+    if (panel.id === pair?.companion) paired = canSplit(dock, pair);
+    const { expand, side } = taskLayout(panel.id, narrow.matches, guided, arm, paired && canSplit(dock, pair));
     if (dock.hasMaximizedGroup() && (!panel.api.isMaximized() || (automatic.current && !expand))) {
       dock.exitMaximizedGroup();
     }
@@ -66,6 +84,9 @@ export function followTask(dock: DockviewApi, host: HTMLElement, automatic: { cu
   };
   const active = dock.onDidActivePanelChange(schedule);
   const resized = dock.onDidMaximizedGroupChange(({ isMaximized }) => {
+    if (!narrow.matches && pair && dock.activePanel?.id === pair.main) {
+      paired = !isMaximized && canSplit(dock, pair);
+    }
     if (!isMaximized) {
       automatic.current = false;
       if (narrow.matches) schedule();

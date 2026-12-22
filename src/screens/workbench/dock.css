@@ -248,6 +248,15 @@
   background: var(--bg);
 }
 
+.wb-panel-shortcut {
+  align-self: center;
+  margin-inline: var(--gap-xs);
+}
+.wb-panel-shortcut[aria-pressed="true"] {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
 /* Single-group navigation keeps the console and side panels reachable by touch. */
 @media (max-width: 960px) {
   .wb-tab-size { display: none; }

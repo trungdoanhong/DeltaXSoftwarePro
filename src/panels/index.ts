@@ -15,7 +15,7 @@ import { WorkspacePanel } from "./workspace/WorkspacePanel"; // ui-core
 
 registerPanel({
   id: "control",
-  expandForArm: true,
+  armSplitPanel: "console",
   companion: "workspace",
   aliases: ["home", "homing", "về gốc"],
   titleKey: "panel.control.title",

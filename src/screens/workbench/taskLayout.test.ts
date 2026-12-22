@@ -7,7 +7,7 @@ const base = {
   titleKey: "test", icon: () => null, component: () => null,
   defaultPosition: "center" as const, defaultOpen: true,
 };
-registerPanel({ ...base, id: "control", expandForArm: true, companion: "workspace" });
+registerPanel({ ...base, id: "control", armSplitPanel: "console", companion: "workspace" });
 registerPanel({ ...base, id: "program", companion: "variables" });
 registerPanel({ ...base, id: "workspace", expandGuided: true });
 it("expands the scene only while guiding and keeps Control paired", () => {
@@ -76,6 +76,61 @@ it("restores a custom desktop ratio once after compact mode and respects a manua
     expect(setSize).toHaveBeenCalledTimes(1);
     dispose();
     expect(query.removeEventListener).toHaveBeenCalledWith("change", change);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps Console beside six-axis Control across repeated focus changes and manual restores", () => {
+  const query = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal("window", { matchMedia: () => query });
+  vi.stubGlobal("requestAnimationFrame", (fn: () => void) => { fn(); return 1; });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  let active = () => {};
+  let resized = (_event: { isMaximized: boolean }) => {};
+  let maximized: string | undefined;
+  const maximize = (id?: string) => {
+    maximized = id;
+    resized({ isMaximized: !!id });
+  };
+  const panel = (id: string) => ({
+    id, group: { activePanel: undefined as unknown },
+    api: { isMaximized: () => maximized === id, maximize: () => maximize(id) },
+  });
+  const control = panel("control");
+  const log = panel("console");
+  control.group.activePanel = control;
+  log.group.activePanel = log;
+  const panels = [control, log];
+  const sub = { dispose: vi.fn() };
+  const dock = {
+    activePanel: control,
+    getPanel: (id: string) => panels.find(p => p.id === id),
+    hasMaximizedGroup: () => !!maximized,
+    exitMaximizedGroup: () => maximize(),
+    onDidActivePanelChange: (fn: typeof active) => { active = fn; return sub; },
+    onDidMaximizedGroupChange: (fn: typeof resized) => { resized = fn; return sub; },
+    onDidLayoutChange: () => sub,
+  };
+  const select = (next: typeof control) => { dock.activePanel = next; active(); };
+  try {
+    const dispose = followTask(dock as unknown as DockviewApi, {} as HTMLElement, { current: false }, false, true);
+    expect(maximized).toBe("control");
+    for (const next of [log, control, log, control]) {
+      select(next);
+      expect(maximized).toBeUndefined();
+    }
+    control.api.maximize();
+    select(control);
+    expect(maximized).toBe("control");
+    dock.exitMaximizedGroup();
+    select(control);
+    expect(maximized).toBeUndefined();
+    // A closed console no longer prevents the arm from taking the available space.
+    panels.pop();
+    select(control);
+    expect(maximized).toBe("control");
+    dispose();
   } finally {
     vi.unstubAllGlobals();
   }

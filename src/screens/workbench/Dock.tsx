@@ -4,7 +4,9 @@
 // OWNER: ui-workspace.
 import {
   Component,
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -33,7 +35,7 @@ import { flushLayoutSave, markDockReset, markLayoutShown, noteDockChange, setLiv
 import { panelTitle } from "./panelTitle";
 import { selectedDevice, useApp, useProfile } from "../../store/app";
 import { useUi } from "../../store/ui";
-import { followTask } from "./taskLayout";
+import { armPair, canSplit, followTask } from "./taskLayout";
 import { useNarrow } from "./useNarrow";
 import "./dock.css";
 
@@ -118,13 +120,68 @@ function ensureComponent(kind: string) {
   if (!COMPONENTS[kind]) COMPONENTS[kind] = makePanelComponent(kind);
 }
 
-function PanelSwitcher({ containerApi, isGroupActive }: IDockviewHeaderActionsProps) {
+// Header actions share the same automatic maximize flag as the layout saver.
+// A temporary focus change must not become the project's saved layout.
+const ArmFocus = createContext<{ current: boolean } | null>(null);
+
+function PanelShortcut({ containerApi: dock, activePanel, narrow }: IDockviewHeaderActionsProps & { narrow: boolean }) {
+  const t = useT();
+  const automatic = useContext(ArmFocus);
+  const pair = automatic ? armPair() : undefined;
+  const main = pair?.main;
+  const companion = pair?.companion;
+  const id = activePanel?.id;
+  const [action, setAction] = useState<"show" | "hide" | "back">();
+  useEffect(() => {
+    if (!main || !companion || (id !== main && id !== companion)) return;
+    const update = () => {
+      const stacked = dock.getPanel(main)?.group === dock.getPanel(companion)?.group;
+      if (id === main) {
+        const split = !narrow && !dock.hasMaximizedGroup() && canSplit(dock, { main, companion });
+        setAction(split ? "hide" : "show");
+      } else {
+        // A narrow window or a custom tab stack shows one panel at a time.
+        setAction(narrow || stacked || dock.getPanel(companion)?.api.isMaximized() ? "back" : undefined);
+      }
+    };
+    update();
+    const layout = dock.onDidLayoutChange(update);
+    const size = dock.onDidMaximizedGroupChange(update);
+    return () => { layout.dispose(); size.dispose(); };
+  }, [dock, id, main, companion, narrow]);
+  if (!pair || !automatic || !activePanel || !action) return null;
+  if (id !== (action === "back" ? pair.companion : pair.main)) return null;
+  const target = getPanel(action === "back" ? pair.main : pair.companion);
+  if (!target) return null;
+  const hide = action === "hide";
+  const Icon = target.icon;
+  const name = panelTitle(target);
+  const title = t(hide ? "dock.hidePanel" : "dock.showPanel", { name });
+  return (
+    <button type="button" className="btn ghost sm wb-panel-shortcut" title={title}
+      aria-label={title} aria-pressed={hide} onPointerDown={e => e.stopPropagation()}
+      onMouseDown={e => e.stopPropagation()} onClick={e => {
+        e.stopPropagation();
+        if (!hide) { openPanel(target.id); return; }
+        // Keep the command draft, log selection and splitter sizes alive.
+        activePanel.api.setActive();
+        activePanel.api.maximize();
+        automatic.current = true;
+      }}>
+      <Icon size={15} stroke={1.8} />{name}
+    </button>
+  );
+}
+
+function PanelSwitcher(props: IDockviewHeaderActionsProps) {
+  const { containerApi, isGroupActive } = props;
   const t = useT();
   const narrow = useNarrow();
   const ids = useDock((s) => s.openIds);
-  if (!narrow || !isGroupActive) return null;
-  return (
-    <select
+  if (narrow && !isGroupActive) return null;
+  return <>
+    <PanelShortcut {...props} narrow={narrow} />
+    {narrow && <select
       className="select wb-switch"
       aria-label={t("palette.group.panels")}
       value=""
@@ -136,8 +193,8 @@ function PanelSwitcher({ containerApi, isGroupActive }: IDockviewHeaderActionsPr
         const title = containerApi.getPanel(id)?.api.getParameters()?.title;
         return <option key={id} value={id}>{typeof title === "string" ? title : def ? panelTitle(def) : id}</option>;
       })}
-    </select>
-  );
+    </select>}
+  </>;
 }
 
 function PanelTab({ api, params, containerApi }: IDockviewPanelHeaderProps) {
@@ -492,20 +549,22 @@ export function Dock({ guided }: { guided: boolean }) {
   }, [dv, shown, show]);
 
   return (
-    <div ref={host} className="wb-dock">
-      <DockviewReact
-        theme={THEME}
-        components={COMPONENTS}
-        defaultTabComponent={PanelTab}
-        rightHeaderActionsComponent={PanelSwitcher}
-        watermarkComponent={EmptyDock}
-        onReady={onReady}
-        disableFloatingGroups
-        // Tabs that do not fit scroll sideways: a drop-down list hid the tab that was open.
-        disableTabsOverflowList
-        singleTabMode="default"
-        scrollbars="native"
-      />
-    </div>
+    <ArmFocus.Provider value={arm ? automatic : null}>
+      <div ref={host} className="wb-dock">
+        <DockviewReact
+          theme={THEME}
+          components={COMPONENTS}
+          defaultTabComponent={PanelTab}
+          rightHeaderActionsComponent={PanelSwitcher}
+          watermarkComponent={EmptyDock}
+          onReady={onReady}
+          disableFloatingGroups
+          // Tabs that do not fit scroll sideways: a drop-down list hid the tab that was open.
+          disableTabsOverflowList
+          singleTabMode="default"
+          scrollbars="native"
+        />
+      </div>
+    </ArmFocus.Provider>
   );
 }
