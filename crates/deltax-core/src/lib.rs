@@ -825,7 +825,8 @@ impl Engine {
         if !matches!(origin, CommandOrigin::Manual | CommandOrigin::Api) {
             return Err(Error::new(ErrorCode::PermissionDenied, "Engineer required"));
         }
-        self.devices.review_elbot(device, None, origin)
+        self.devices
+            .review_elbot(device, ElbotOperation::SaveHome, None, origin)
     }
 
     pub fn review_elbot_drive_reset(
@@ -840,7 +841,40 @@ impl Engine {
                 "Remote engineer required",
             ));
         }
-        self.devices.review_elbot(device, Some(fault), origin)
+        self.devices
+            .review_elbot(device, ElbotOperation::ResetDrive, Some(fault), origin)
+    }
+
+    pub fn review_elbot_output_mode(
+        &self,
+        device: &str,
+        mode: ElbotOutputMode,
+        origin: CommandOrigin,
+    ) -> Result<ElbotReview> {
+        if origin != CommandOrigin::Api {
+            return Err(Error::new(
+                ErrorCode::PermissionDenied,
+                "Remote engineer required",
+            ));
+        }
+        self.devices
+            .review_elbot(device, ElbotOperation::SetOutputMode(mode), None, origin)
+    }
+
+    pub async fn set_elbot_output_mode(
+        &self,
+        review: ElbotReview,
+        mode: ElbotOutputMode,
+        origin: CommandOrigin,
+    ) -> Result<CommandRecord> {
+        if origin != CommandOrigin::Api || review.operation() != ElbotOperation::SetOutputMode(mode)
+        {
+            return Err(Error::new(
+                ErrorCode::ConfirmRequired,
+                "Confirm the output mode change",
+            ));
+        }
+        self.devices.confirm_elbot(review, origin).await
     }
 
     pub async fn save_elbot_home(
@@ -851,7 +885,7 @@ impl Engine {
         if !matches!(origin, CommandOrigin::Manual | CommandOrigin::Api) {
             return Err(Error::new(ErrorCode::PermissionDenied, "Engineer required"));
         }
-        if review.is_drive_reset() {
+        if review.operation() != ElbotOperation::SaveHome {
             return Err(Error::new(
                 ErrorCode::ConfirmRequired,
                 "Confirm saving Home",
@@ -865,7 +899,7 @@ impl Engine {
         review: ElbotReview,
         origin: CommandOrigin,
     ) -> Result<CommandRecord> {
-        if origin != CommandOrigin::Api || !review.is_drive_reset() {
+        if origin != CommandOrigin::Api || review.operation() != ElbotOperation::ResetDrive {
             return Err(Error::new(
                 ErrorCode::ConfirmRequired,
                 "Confirm the drive reset",

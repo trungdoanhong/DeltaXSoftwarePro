@@ -1143,6 +1143,14 @@ pub struct EndEffectorState {
     pub value: Option<f64>,
 }
 
+/// Shared controller bank mode reported by Elbot M12. The flange is independent.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ElbotOutputMode {
+    Pnp,
+    Npn,
+}
+
 /// One input or output point. `value` is `None` until read; digital points use 0/1.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -1185,6 +1193,8 @@ pub struct RobotState {
     pub end_effector: EndEffectorState,
     pub inputs: Vec<IoPoint>,
     pub outputs: Vec<IoPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_mode: Option<ElbotOutputMode>,
     /// T1 addresses a separate bank. Controller consumers must never see it as D0 or I0.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flange_inputs: Vec<IoPoint>,

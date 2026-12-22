@@ -855,3 +855,92 @@ async fn only_the_reviewed_drive_fault_can_be_reset_once_without_resuming() {
     cell.door.shutdown().await;
     cell.engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn elbot_output_mode_is_read_back_and_bound_to_one_confirmed_bank_change() {
+    let cell = cell().await;
+    let id = cell
+        .engine
+        .start_demo(Some("elbot".into()), manual())
+        .await
+        .unwrap()
+        .config
+        .id;
+    let robot = || cell.engine.get_device(&id).unwrap().state.robot.unwrap();
+    cell.engine
+        .access_set_password(None, Some("test engineer"), manual())
+        .unwrap();
+    let mut browser = Browser::new(&cell);
+    browser.pair(&cell, "Engineer").await;
+    let review = "review_elbot_output_mode";
+    let save = "set_elbot_output_mode";
+    let query = "send_command_wait";
+    let line = |text: &str| json!({"device":id,"text":text});
+    let request = |mode: &str| json!({"device":id,"mode":mode});
+    let confirm = |nonce: Value| json!({"device":id,"mode":"npn","nonce":nonce,"confirmed":true});
+    for name in [review, save] {
+        assert_eq!(browser.refused(name, request("npn")).await.0, 403);
+    }
+    browser
+        .ok("access_unlock", json!({"password":"test engineer"}))
+        .await;
+    assert_eq!(
+        browser.refused(query, line("M11 P2")).await.1,
+        "confirmRequired"
+    );
+    assert_eq!(
+        browser.refused(review, request("npn")).await.1,
+        "confirmRequired"
+    );
+    let status = browser.ok(query, line("M12")).await;
+    assert_eq!(status["state"], "done");
+    assert_eq!(status["replies"][0], "DO MODE:1,1,1,1,1,1,1,1");
+    assert_eq!(robot().output_mode, Some(ElbotOutputMode::Pnp));
+    browser.refused(review, request("pnp")).await;
+    browser.refused(review, request("other")).await;
+    let args = confirm(browser.ok(review, request("npn")).await);
+    browser.ok(query, line("M03 D1 W1")).await;
+    browser.refused(save, args).await;
+    browser.ok(query, line("M03 P0 W55")).await;
+    browser.ok(query, line("M03 D1 W1 T1")).await;
+    for (key, value) in [
+        ("mode", json!("pnp")),
+        ("confirmed", json!(false)),
+        ("text", json!("M209")),
+    ] {
+        let mut args = confirm(browser.ok(review, request("npn")).await);
+        args[key] = value;
+        browser.refused(save, args).await;
+    }
+    let mut wrong = confirm(browser.ok(review, request("npn")).await);
+    wrong.as_object_mut().unwrap().remove("mode");
+    browser.refused("save_elbot_home", wrong).await;
+    assert_eq!(robot().outputs[1].value, Some(1.0));
+    let args = confirm(browser.ok(review, request("npn")).await);
+    let record = browser.ok(save, args.clone()).await;
+    assert_eq!(record["text"], "M11 P2");
+    assert_eq!(record["replies"][0], "DO MODE ALL:2 SAFE_OFF:1");
+    assert_eq!(record["state"], "done");
+    assert_eq!(record["replies"][1], "Ok");
+    assert_eq!(robot().output_mode, None);
+    assert!(robot().outputs.iter().all(|p| p.value == Some(0.0)));
+    assert_eq!(robot().flange_outputs[1].value, Some(1.0));
+    browser.refused(save, args).await;
+    let status = browser.ok(query, line("M12")).await;
+    assert_eq!(status["replies"][0], "DO MODE:2,2,2,2,2,2,2,2");
+    assert_eq!(status["state"], "done");
+    assert_eq!(status["replies"][1], "Ok");
+    assert_eq!(robot().output_mode, Some(ElbotOutputMode::Npn));
+    let nonce = browser.ok(review, request("pnp")).await;
+    let record = browser
+        .ok(
+            save,
+            json!({"device":id,"mode":"pnp","nonce":nonce,"confirmed":true}),
+        )
+        .await;
+    assert_eq!(record["text"], "M11 P1");
+    browser.ok(query, line("M12")).await;
+    assert_eq!(robot().output_mode, Some(ElbotOutputMode::Pnp));
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}

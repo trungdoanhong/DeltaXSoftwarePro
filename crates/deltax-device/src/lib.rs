@@ -413,6 +413,7 @@ impl DeviceManager {
     pub fn review_elbot(
         &self,
         device: &str,
+        operation: deltax_contract::ElbotOperation,
         expected_fault: Option<&str>,
         origin: CommandOrigin,
     ) -> Result<ElbotReview> {
@@ -424,7 +425,7 @@ impl DeviceManager {
         let cell = self.shared.cell.lock();
         cell.admit(&origin, CommandClass::Change)?;
         let core = dev.core.lock();
-        core.review_elbot(expected_fault, &origin)
+        core.review_elbot(operation, expected_fault, &origin)
     }
 
     /// Consume the review once. Never queue behind another operation or retry this write.

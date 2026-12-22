@@ -438,11 +438,23 @@ completion = "ack"
 [[commands]]
 name = "M11"
 signature = "M11 P<1|2>"
-summary = "Outputs PNP (1) or NPN (2). Saved at once."
+summary = "Set all D0–D7 to PNP (1) or NPN (2). Changing mode switches off D0–D7 and zeros P0–P1. Saved at once."
 example = "M11 P1"
 class = "change"
 operator_only = true
 completion = "ack"
+reply = '^DO MODE ALL:'
+effect = "set_output_mode"
+
+[[commands]]
+name = "M12"
+signature = "M12"
+summary = "Read D0–D7 output modes. DO MODE lists eight values, 1 for PNP or 2 for NPN."
+example = "M12"
+class = "query"
+completion = "ack"
+reply = '^DO MODE:'
+effect = "output_mode"
 
 # ───────────────────────────── Stored settings ─────────────────────────────
 

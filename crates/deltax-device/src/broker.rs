@@ -281,6 +281,7 @@ struct HomePose {
 
 /// Bound to one quiet connection. Never serialized or reconstructed from client data.
 pub struct ElbotReview {
+    operation: deltax_contract::ElbotOperation,
     origin: CommandOrigin,
     pose: Option<HomePose>,
     pub(crate) device: DeviceId,
@@ -292,14 +293,15 @@ pub struct ElbotReview {
 }
 
 impl ElbotReview {
-    pub fn is_drive_reset(&self) -> bool {
-        self.fault.is_some()
+    pub fn operation(&self) -> deltax_contract::ElbotOperation {
+        self.operation
     }
 }
 
 impl Core {
     pub(crate) fn review_elbot(
         &self,
+        operation: deltax_contract::ElbotOperation,
         expected_fault: Option<&str>,
         origin: &CommandOrigin,
     ) -> Result<ElbotReview> {
@@ -320,6 +322,21 @@ impl Core {
             .drives
             .as_ref()
             .ok_or_else(|| Error::invalid("No Elbot drive status"))?;
+        use deltax_contract::ElbotOperation;
+        if (operation == ElbotOperation::ResetDrive) != expected_fault.is_some() {
+            return Err(Error::invalid("Wrong Elbot review"));
+        }
+        if let ElbotOperation::SetOutputMode(target) = operation {
+            if robot.output_mode.is_none()
+                || robot.output_mode == Some(target)
+                || robot.path_output_fault
+            {
+                return Err(Error::new(
+                    ErrorCode::ConfirmRequired,
+                    "Read and review the current output mode",
+                ));
+            }
+        }
         if drives.estop_pressed
             || drives.motion_stop
             || (expected_fault.is_none()
@@ -353,9 +370,10 @@ impl Core {
             return Err(Error::new(ErrorCode::Busy, "Elbot must be idle"));
         }
         Ok(ElbotReview {
+            operation,
             origin: origin.clone(),
             // A read can reveal a changed pose without an intervening motion command.
-            pose: expected_fault.is_none().then_some(HomePose {
+            pose: (operation == ElbotOperation::SaveHome).then_some(HomePose {
                 position: robot.position,
                 joints: robot.joints,
                 trusted: robot.position_trusted,
@@ -488,7 +506,7 @@ impl Shared {
                 }
             };
 
-            // Do not queue behind a Home write or a drive reset.
+            // Do not queue behind a Home write, drive reset or output mode change.
             if core.config.profile == "elbot"
                 && core
                     .queue
@@ -497,6 +515,8 @@ impl Shared {
                     .any(|p| {
                         p.out.line.eq_ignore_ascii_case("M209")
                             || p.out.line.eq_ignore_ascii_case("M208")
+                            || p.out.line.eq_ignore_ascii_case("M11 P1")
+                            || p.out.line.eq_ignore_ascii_case("M11 P2")
                     })
             {
                 return Err(Error::new(ErrorCode::Busy, "Elbot operation in progress"));
@@ -531,7 +551,8 @@ impl Shared {
                     }
                 }
                 Work::ConfirmedElbot(review) => {
-                    let current = core.review_elbot(review.fault.as_deref(), origin)?;
+                    let current =
+                        core.review_elbot(review.operation, review.fault.as_deref(), origin)?;
                     if review.origin != current.origin
                         || review.pose != current.pose
                         || review.device != current.device
@@ -542,13 +563,8 @@ impl Shared {
                     {
                         return Err(Error::new(ErrorCode::ConfirmRequired, "Review Elbot again"));
                     }
-                    let operation = if review.is_drive_reset() {
-                        deltax_contract::ElbotOperation::ResetDrive
-                    } else {
-                        deltax_contract::ElbotOperation::SaveHome
-                    };
                     protocol
-                        .encode_confirmed_elbot(operation, &ctx)
+                        .encode_confirmed_elbot(review.operation, &ctx)
                         .map(|out| vec![out])
                 }
                 Work::Action(action) => protocol.encode(action, &ctx),

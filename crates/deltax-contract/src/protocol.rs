@@ -20,6 +20,7 @@ use std::sync::Arc;
 pub enum ElbotOperation {
     SaveHome,
     ResetDrive,
+    SetOutputMode(crate::ElbotOutputMode),
 }
 
 /// What ends a command on the wire.

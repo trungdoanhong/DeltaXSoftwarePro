@@ -1,5 +1,5 @@
 // Review one Elbot connection before a single Home write or drive reset. OWNER: ui-core.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, elbotCalibration, toApiError, type DeviceId } from "../../api";
 import { useT } from "../../i18n";
 import { driveResetConfirmed, homeConfirmed } from "./confirmation";
@@ -22,63 +22,14 @@ export function ElbotReview({ device, name, fault, faultLabel, close, saving, on
   const label = t(reset ? "console.drive.confirm" : "console.elbot.save");
   const expired = t(reset ? "console.drive.expired" : "console.elbot.expired");
   const uncertain = t(reset ? "console.drive.uncertain" : "console.elbot.uncertain");
-  const nonce = useRef<string | null>(null);
-  const [ready, setReady] = useState(false);
-  const [checked, setChecked] = useState(false);
-  const cancel = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    let active = true;
-    setReady(false);
-    setChecked(false);
-    const dismiss = () => {
-      active = false;
-      nonce.current = null;
-      close();
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.repeat) return;
-      dismiss();
-    };
-    // A backgrounded review must not offer a stale confirmation on return.
-    window.addEventListener("keydown", escape, true);
-    window.addEventListener("blur", dismiss);
-    document.addEventListener("visibilitychange", dismiss);
-    cancel.current?.focus();
-    const timer = window.setTimeout(() => {
-      dismiss();
-      ui.toast("warning", expired);
-    }, 30_000);
-    // Do not start a second review when Strict Mode replays the effect.
-    queueMicrotask(async () => {
-      if (!active) return;
-      try {
-        const token = reset ? await elbotCalibration?.reviewDrive(device, fault) : await api.reviewElbotHome(device);
-        if (!active) return;
-        if (!token) return dismiss();
-        nonce.current = token;
-        setReady(true);
-      } catch (error) {
-        if (!active) return;
-        dismiss();
-        ui.toastError(error);
-      }
-    });
-    return () => {
-      active = false;
-      nonce.current = null;
-      clearTimeout(timer);
-      window.removeEventListener("keydown", escape, true);
-      window.removeEventListener("blur", dismiss);
-      document.removeEventListener("visibilitychange", dismiss);
-    };
-  }, [device, close, expired, fault, reset]);
+  const begin = useCallback(async () =>
+    reset ? elbotCalibration?.reviewDrive(device, fault) : api.reviewElbotHome(device),
+  [device, fault, reset]);
+  const { ready, checked, setChecked, cancel, consume } = useElbotConfirmation(begin, close, expired);
 
   const save = async () => {
-    const token = nonce.current;
-    if (!checked || !token) return;
-    nonce.current = null;
-    close();
+    const token = consume();
+    if (!token) return;
     saving(reset ? "drive" : "home");
     try {
       const record = reset ? await elbotCalibration?.resetDrive(device, token) : await api.saveElbotHome(device, token);
@@ -116,4 +67,68 @@ export function ElbotReview({ device, name, fault, faultLabel, close, saving, on
       </div>
     </section>
   );
+}
+
+/** One review per visible, focused panel. Consume before the first await. */
+export function useElbotConfirmation(begin: () => Promise<string | undefined>, close: () => void, expired: string) {
+  const nonce = useRef<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    setReady(false);
+    setChecked(false);
+    const dismiss = () => {
+      active = false;
+      nonce.current = null;
+      close();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.repeat) return;
+      dismiss();
+    };
+    // A backgrounded review must not offer a stale confirmation on return.
+    window.addEventListener("keydown", escape, true);
+    window.addEventListener("blur", dismiss);
+    document.addEventListener("visibilitychange", dismiss);
+    cancel.current?.focus();
+    const timer = window.setTimeout(() => {
+      dismiss();
+      ui.toast("warning", expired);
+    }, 30_000);
+    // Do not start a second review when Strict Mode replays the effect.
+    queueMicrotask(async () => {
+      if (!active) return;
+      try {
+        const token = await begin();
+        if (!active) return;
+        if (!token) return dismiss();
+        nonce.current = token;
+        setReady(true);
+      } catch (error) {
+        if (!active) return;
+        dismiss();
+        ui.toastError(error);
+      }
+    });
+    return () => {
+      active = false;
+      nonce.current = null;
+      clearTimeout(timer);
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("blur", dismiss);
+      document.removeEventListener("visibilitychange", dismiss);
+    };
+  }, [begin, close, expired]);
+
+  const consume = () => {
+    if (!checked || !nonce.current) return null;
+    const token = nonce.current;
+    nonce.current = null;
+    close();
+    return token;
+  };
+  return { ready, checked, setChecked, cancel, consume };
 }

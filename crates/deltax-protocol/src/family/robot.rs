@@ -63,6 +63,8 @@ pub(crate) enum Fx {
     Restart,
     /// The answer is the state of the drives (Elbot `M463`).
     Drives,
+    OutputMode,
+    SetOutputMode,
     /// The answer gives the six joint angles of an arm (Elbot `Angle`).
     Angles,
     /// Clears a drive fault when it succeeds (Elbot `M208`).
@@ -104,6 +106,8 @@ impl Effect for Fx {
             "state" => Fx::State,
             "restart" => Fx::Restart,
             "drives" => Fx::Drives,
+            "output_mode" => Fx::OutputMode,
+            "set_output_mode" => Fx::SetOutputMode,
             "angles" => Fx::Angles,
             "fault_reset" => Fx::FaultReset,
             "jog" => Fx::Jog,
@@ -675,6 +679,7 @@ impl Robot {
             inputs: points(info.digital_inputs, false)
                 .chain(points(info.analog_inputs, true))
                 .collect(),
+            output_mode: None,
             outputs: points(info.digital_outputs, false)
                 .chain(points(info.pwm_outputs, true))
                 .collect(),
@@ -1070,6 +1075,26 @@ impl Robot {
                 latch(robot);
             }
         }
+        if is_data && effect == Some(Fx::OutputMode) {
+            robot.output_mode = match text {
+                "DO MODE:1,1,1,1,1,1,1,1" => Some(deltax_contract::ElbotOutputMode::Pnp),
+                "DO MODE:2,2,2,2,2,2,2,2" => Some(deltax_contract::ElbotOutputMode::Npn),
+                _ => None,
+            };
+        }
+        if is_data
+            && effect == Some(Fx::SetOutputMode)
+            && matches!(
+                text,
+                "DO MODE ALL:1 SAFE_OFF:1" | "DO MODE ALL:2 SAFE_OFF:1"
+            )
+        {
+            for point in &mut robot.outputs {
+                point.value = Some(0.0);
+                point.word16 = None;
+            }
+            Self::tool_off(robot);
+        }
         if is_data && effect == Some(Fx::Drives) {
             fold_drive_report(robot, text);
         }
@@ -1122,6 +1147,9 @@ impl Robot {
         let Some((command, Some(entry))) = self.base.in_flight(Some(line)) else {
             return;
         };
+        if !ok && entry.effect == Some(Fx::OutputMode) {
+            robot.output_mode = None;
+        }
         if ok {
             apply_params(entry, &command, &mut robot.motion);
         }
@@ -2055,6 +2083,8 @@ impl Protocol for Robot {
         let line = match operation {
             ElbotOperation::SaveHome => "M209",
             ElbotOperation::ResetDrive => "M208",
+            ElbotOperation::SetOutputMode(deltax_contract::ElbotOutputMode::Pnp) => "M11 P1",
+            ElbotOperation::SetOutputMode(deltax_contract::ElbotOutputMode::Npn) => "M11 P2",
         };
         let out = self.prepare(line, ctx.state.robot.as_ref(), ctx.safety, ctx.options)?;
         if out.class != CommandClass::Change || out.line != line {
@@ -2675,6 +2705,15 @@ impl Robot {
             return;
         };
         match entry.effect {
+            Some(Fx::OutputMode | Fx::Unhome) => robot.output_mode = None,
+            Some(Fx::SetOutputMode) => {
+                // A lost acknowledgement cannot leave an old mode or output value on screen.
+                robot.output_mode = None;
+                for point in &mut robot.outputs {
+                    point.value = None;
+                    point.word16 = None;
+                }
+            }
             Some(Fx::Home) => {
                 robot.queued_end = None;
                 robot.tracking = None;

@@ -197,7 +197,13 @@ The Control panel shows the last acknowledged setting for each output.
 | `M05 U<0-7> [T<0/1>]` | `Ok` | Reset the digital output and any analog output at the same index. T1 accepts only U0 or U1 and resets just the flange output. |
 | `M07 I<n>… A<n>… [T<0/1>]` | one line per input, `I<n> V<0/1>`, `A<n> V<value>` or `TI<n> V<0/1>`, without `Ok` | Digital first, then analog, in ascending order. T1 accepts I0 and I1 only. |
 | `M08 I<n> [B<0/1>] [T<0/1>]` | `Ok` | Enable or disable digital change reports. T1 reports TI0 or TI1. |
-| `M11 P<1/2>` | `Ok` | Outputs PNP (1) or NPN (2), saved. |
+| `M11 P<1/2>` | `DO MODE ALL:<1/2> SAFE_OFF:<0/1>`, then `Ok` | Saves one mode for D0–D7. A mode change turns all eight off and zeros P0 and P1 (`SAFE_OFF:1`). Repeating the current mode preserves the outputs. T1 is unaffected. |
+| `M12` | `DO MODE:` followed by eight comma-separated values, then `Ok` | Reads D0–D7 in order. Each value is 1 for PNP or 2 for NPN. This reports the configuration, not a voltage measurement. |
+
+On IOMbV3.1, D0–D7 correspond to OUT1–OUT8. When on, PNP sources +24 V and NPN sinks to
+0 V. Check the wiring and secure any load before changing mode. A gripper may release.
+In Remote, an Engineer can review and confirm the change in Control → I/O → Controller · T0.
+The panel reads the mode before and after the change.
 
 ### Jog [FW]
 

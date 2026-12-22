@@ -537,6 +537,8 @@ export interface RobotState {
   outputs: IoPoint[];
   flangeInputs?: IoPoint[];
   flangeOutputs?: IoPoint[];
+  /** Elbot controller bank D0–D7, read from M12. */
+  outputMode?: "pnp" | "npn" | null;
   /** Following a conveyor (`SYNC`): the belt velocity in robot coordinates, mm/s. */
   tracking?: Tracking | null;
   /** What the robot's drives report, on a robot whose firmware says (Elbot). */

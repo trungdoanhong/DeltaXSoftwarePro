@@ -1,5 +1,7 @@
 // One panel for the controller and its independently addressed tool flange.
 import { useState } from "react";
+import { elbotCalibration } from "../../api";
+import { OutputMode } from "./OutputMode";
 import { Address, IoNames, PinMap, pinAddress } from "./IoNames";
 import type { DeviceInfo, IoPoint, RobotState } from "../../api/types";
 import { NumberField } from "../../components/NumberField";
@@ -120,6 +122,9 @@ interface Props extends WriteProps {
 export function IoSection({ device, robot, elbot, readReason, ...write }: Props) {
   const t = useT();
   const [bits, setBits] = useState(8);
+  const [modeBusy, setModeBusy] = useState(false);
+  const modePanel = device && elbot && device.connection === "connected" ? elbotCalibration : null;
+  const outputs = modePanel && modeBusy ? { ...write, reason: t("control.io.mode.busy") } : write;
   const digital = robot.outputs.filter((p) => !p.analog);
   const levels = robot.outputs.filter((p) => p.analog);
   return (
@@ -129,7 +134,11 @@ export function IoSection({ device, robot, elbot, readReason, ...write }: Props)
         {digital.length > 0 && (
           <div className="ctl-io-group">
             <h4>{t(elbot ? "control.io.controller" : "control.io.outputs")}</h4>
-            <DigitalOutputs points={digital} {...write} />
+            {modePanel && device && (
+              <OutputMode key={device.config.id} device={device} robot={robot} remote={modePanel}
+                reason={write.reason} setBusy={setModeBusy} />
+            )}
+            <DigitalOutputs points={digital} {...outputs} />
           </div>
         )}
         {levels.length > 0 && (
@@ -144,7 +153,7 @@ export function IoSection({ device, robot, elbot, readReason, ...write }: Props)
             </>}
             <div className="ctl-io-list" data-wide={elbot}>
               {levels.map((point) => (
-                <Level key={`${bits}-${point.index}`} point={point} bits={bits} elbot={elbot} {...write} />
+                <Level key={`${bits}-${point.index}`} point={point} bits={bits} elbot={elbot} {...outputs} />
               ))}
             </div>
           </div>

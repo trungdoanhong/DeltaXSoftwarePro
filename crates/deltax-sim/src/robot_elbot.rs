@@ -220,6 +220,7 @@ pub(crate) struct Elbot {
     motion_stop: bool,
     /// The node of a faulted drive.
     fault: Option<u8>,
+    output_mode: u8,
     outputs: [bool; 8],
     tool_outputs: [bool; 2],
     dac: [u16; 2],
@@ -287,6 +288,7 @@ impl Elbot {
             estop_pressed: false,
             motion_stop: false,
             fault: None,
+            output_mode: 1,
             outputs: [false; 8],
             tool_outputs: [false; 2],
             dac: [0; 2],
@@ -684,9 +686,35 @@ impl Elbot {
     fn m_code(&mut self, t: Micros, cmd: &Queued, g: &GLine, out: &mut Outbox) {
         match g.code {
             3..=5 | 7 | 8 => self.io_command(t, cmd, g, out),
-            11 | 86 | 87 | 41 | 43 | 50..=56 | 430..=437 | 460 | 461 | 600..=602 => {
-                self.ack(cmd, out)
+            11 => {
+                let mode = match g.get('P') {
+                    Some(1.0) => 1,
+                    Some(2.0) => 2,
+                    _ => return self.error(cmd, out, "Mode must be 1(PNP) or 2(NPN)"),
+                };
+                let changed = self.output_mode != mode;
+                if changed {
+                    self.outputs.fill(false);
+                    self.dac.fill(0);
+                    self.output_mode = mode;
+                }
+                out.reply(
+                    cmd.link,
+                    cmd.seq,
+                    format!("DO MODE ALL:{mode} SAFE_OFF:{}", u8::from(changed)),
+                );
+                self.ack(cmd, out);
             }
+            12 => {
+                let m = self.output_mode;
+                out.reply(
+                    cmd.link,
+                    cmd.seq,
+                    format!("DO MODE:{m},{m},{m},{m},{m},{m},{m},{m}"),
+                );
+                self.ack(cmd, out);
+            }
+            86 | 87 | 41 | 43 | 50..=56 | 430..=437 | 460 | 461 | 600..=602 => self.ack(cmd, out),
             84 => {
                 if self.latched || self.fault.is_some() {
                     return self.error(cmd, out, "DriveDisable:FAIL");

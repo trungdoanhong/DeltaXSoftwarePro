@@ -71,6 +71,10 @@ const invoke: Invoke = (name, args) => request("/api/call", { name, args: args ?
 
 /** A review belongs to the paired browser. It cannot authorize arbitrary console text. */
 export const elbotCalibration = isRemoteDoor ? {
+  reviewOutputMode: (device: DeviceId, mode: "pnp" | "npn") =>
+    invoke<string>("review_elbot_output_mode", { device, mode }),
+  setOutputMode: (device: DeviceId, mode: "pnp" | "npn", nonce: string) =>
+    invoke<CommandRecord>("set_elbot_output_mode", { device, mode, nonce, confirmed: true }),
   reviewDrive: (device: DeviceId, fault: string) =>
     invoke<string>("review_elbot_drive_reset", { device, fault }),
   resetDrive: (device: DeviceId, nonce: string) =>

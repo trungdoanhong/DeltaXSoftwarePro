@@ -596,16 +596,8 @@ async fn answer(
     match name {
         "wait_until_ready" => Ok(Value::Null),
         "access_status" => reply(Ok(door.access(device))),
-        "review_elbot_home" | "review_elbot_drive_reset" => {
-            let fault: Option<String> = if name == "review_elbot_drive_reset" {
-                Some(arg(&mut args, "fault")?)
-            } else {
-                None
-            };
+        "review_elbot_home" | "review_elbot_drive_reset" | "review_elbot_output_mode" => {
             let target: String = arg(&mut args, "device")?;
-            if !args.is_empty() {
-                return Err(Error::invalid("Unexpected review arguments"));
-            }
             let nonce = crate::store::random_hex(24)?;
             let mut engineers = door.engineers.lock();
             let session = engineers
@@ -614,12 +606,22 @@ async fn answer(
                 .ok_or_else(needs_engineer)?;
             session.elbot = None;
             let origin = deltax_core::CommandOrigin::Api;
-            let review = match fault {
-                Some(fault) => door
-                    .engine
-                    .review_elbot_drive_reset(&target, &fault, origin)?,
-                None => door.engine.review_elbot_home(&target, origin)?,
+            let review = match name {
+                "review_elbot_drive_reset" => {
+                    let fault: String = arg(&mut args, "fault")?;
+                    door.engine
+                        .review_elbot_drive_reset(&target, &fault, origin)?
+                }
+                "review_elbot_output_mode" => {
+                    let mode = arg(&mut args, "mode")?;
+                    door.engine
+                        .review_elbot_output_mode(&target, mode, origin)?
+                }
+                _ => door.engine.review_elbot_home(&target, origin)?,
             };
+            if !args.is_empty() {
+                return Err(Error::invalid("Unexpected review arguments"));
+            }
             session.elbot = Some(ElbotConfirmation {
                 nonce: nonce.clone(),
                 device: target,
@@ -627,7 +629,8 @@ async fn answer(
             });
             Ok(Value::String(nonce))
         }
-        "save_elbot_home" | "reset_elbot_drive" => {
+        "save_elbot_home" | "reset_elbot_drive" | "set_elbot_output_mode" => {
+            use deltax_core::ElbotOperation;
             // Consume before awaiting the broker, including on refusal. No raw command
             // text, alternate device or client-supplied origin can enter this operation.
             let pending = {
@@ -641,13 +644,18 @@ async fn answer(
             let target: String = arg(&mut args, "device")?;
             let nonce: String = arg(&mut args, "nonce")?;
             let confirmed: bool = arg(&mut args, "confirmed")?;
+            let operation = match name {
+                "set_elbot_output_mode" => ElbotOperation::SetOutputMode(arg(&mut args, "mode")?),
+                "reset_elbot_drive" => ElbotOperation::ResetDrive,
+                _ => ElbotOperation::SaveHome,
+            };
             let pending = pending
                 .filter(|p| {
                     confirmed
                         && args.is_empty()
                         && p.nonce == nonce
                         && p.device == target
-                        && p.review.is_drive_reset() == (name == "reset_elbot_drive")
+                        && p.review.operation() == operation
                 })
                 .ok_or_else(|| {
                     Error::new(
@@ -656,10 +664,18 @@ async fn answer(
                     )
                 })?;
             let origin = deltax_core::CommandOrigin::Api;
-            if name == "reset_elbot_drive" {
-                reply(door.engine.reset_elbot_drive(pending.review, origin).await)
-            } else {
-                reply(door.engine.save_elbot_home(pending.review, origin).await)
+            match operation {
+                ElbotOperation::SetOutputMode(mode) => reply(
+                    door.engine
+                        .set_elbot_output_mode(pending.review, mode, origin)
+                        .await,
+                ),
+                ElbotOperation::ResetDrive => {
+                    reply(door.engine.reset_elbot_drive(pending.review, origin).await)
+                }
+                ElbotOperation::SaveHome => {
+                    reply(door.engine.save_elbot_home(pending.review, origin).await)
+                }
             }
         }
         "access_unlock" => {

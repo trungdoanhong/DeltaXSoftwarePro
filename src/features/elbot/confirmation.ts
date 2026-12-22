@@ -11,3 +11,13 @@ export function homeConfirmed(device: DeviceId, record: Pick<CommandRecord, "dev
   return record.device === device && record.state === "done" && !record.error && record.text === "M209" &&
     record.replies.some(line => line.trim().toUpperCase() === "OK");
 }
+
+/** Reject a partial, mixed or ambiguous bank instead of guessing PNP. */
+export function reportedOutputMode(device: DeviceId, record: Pick<CommandRecord, "device" | "state" | "text" | "replies" | "error">) {
+  if (record.device !== device || record.state !== "done" || record.error || record.text !== "M12") return null;
+  const modes = record.replies.map(line => line.trim()).filter(line => line.startsWith("DO MODE:"));
+  if (modes.length !== 1) return null;
+  if (modes[0] === "DO MODE:1,1,1,1,1,1,1,1") return "pnp";
+  if (modes[0] === "DO MODE:2,2,2,2,2,2,2,2") return "npn";
+  return null;
+}
