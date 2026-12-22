@@ -306,6 +306,8 @@ impl Conveyor {
             | DeviceAction::SetEndEffector { .. }
             | DeviceAction::SelectEndEffector { .. }
             | DeviceAction::SetOutput { .. }
+            | DeviceAction::SetOutput16 { .. }
+            | DeviceAction::SetFlangeOutput { .. }
             | DeviceAction::ReadInputs
             | DeviceAction::SetMotors { .. }
             | DeviceAction::QueryPosition

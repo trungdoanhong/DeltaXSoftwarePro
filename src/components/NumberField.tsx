@@ -11,6 +11,7 @@ interface Props {
   /** Called on Enter with a valid value in the field. */
   onEnter?: () => void;
   onBlur?: () => void;
+  integer?: boolean;
   min?: number;
   max?: number;
   unit?: string;
@@ -37,7 +38,7 @@ export function NumberField(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
-  const invalid = text.trim() !== "" && (parsed == null || !inRange(parsed, min, max));
+  const invalid = text.trim() !== "" && (parsed == null || (props.integer && !Number.isInteger(parsed)) || !inRange(parsed, min, max));
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && onEnter && parsed != null && !invalid) {

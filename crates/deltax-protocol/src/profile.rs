@@ -452,6 +452,12 @@ pub(crate) struct IoDef {
     pub digital_on: Option<String>,
     pub digital_off: Option<String>,
     pub pwm_set: Option<String>,
+    pub pwm_set16: Option<String>,
+    pub pwm_off: Option<String>,
+    #[serde(default)]
+    pub flange_inputs: u8,
+    #[serde(default)]
+    pub flange_outputs: u8,
     pub pwm_max: Option<f64>,
     /// Command that reads inputs; the pins are appended as ` I0 I1 …` / ` A0 A1 …`.
     pub read_inputs: Option<String>,

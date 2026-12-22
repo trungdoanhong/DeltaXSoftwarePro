@@ -5,7 +5,7 @@ Conventions used in this file:
 - Elbot has no page on docs.deltaxrobot.com yet. What is written here was read from the
   behaviour of the Elbot firmware and from the documents of the Elbot's own control software
   (AlphaX), both reference only.
-- Source tags: **[FW]** the firmware's behaviour (default branch `Elbot`, read 2026-12-11),
+- Source tags: **[FW]** the firmware's behaviour (default branch `Elbot`, read 2026-12-11, X S I/O rechecked 2026-12-22),
   **[AX]** the AlphaX control software's documents (read 2026-12-11), **[assumed]** a choice
   made here because neither says.
 - **"not stated"** means the sources read do not say; it does not mean "no".
@@ -23,7 +23,7 @@ Nothing here was tried on a real Elbot. Every line should be checked against a r
 | Axes | six revolute joints J1–J6, servo drives on a CAN bus | [FW] |
 | Joint limits (degrees) | J1 −170…170, J2 −85…135, J3 −80…90, J4 −160…160, J5 −125…125, J6 −360…360 | [FW] defaults |
 | Home angles | all joints 0° | [FW] defaults |
-| Inputs and outputs | 10 digital inputs `I0`–`I9`, 4 analog inputs `A0`–`A3`, 8 digital outputs `D0`–`D7` (OUT1–OUT8, PNP or NPN for all eight); on the tool: 2 digital inputs, 2 digital outputs | [FW] |
+| Inputs and outputs | 10 digital inputs `I0`–`I9`, 4 analog inputs `A0`–`A3`, 8 digital outputs `D0`–`D7` (OUT1–OUT8, PNP or NPN for all eight), 2 analog outputs `P0`–`P1`. The flange has its own 2 digital inputs and 2 digital outputs | [FW] |
 
 ### Geometry [FW]
 
@@ -157,12 +157,28 @@ After power-on the robot is stopped when it could not read its pose from the dri
 
 ### Inputs and outputs [FW]
 
+On the X S controller, T0 is the default. I0–I7 correspond to IN1–IN8.
+I8 and I9 are the default emergency-stop pair. A0 and A1 read AI1 and AI2.
+A2 and A3 report raw current and temperature readings. T1 selects the tool
+flange. For example, `M07 I0 I1 T1` reads TI0 and TI1. D0 on the flange
+is independent of the controller's D0.
+
+P0 and P1 use the PWM command syntax to set analog levels through a
+12-bit DAC. There is no pulse frequency setting. An 8-bit value selects
+the DAC code W × 16 (0–4080). A 16-bit value selects the integer part of
+W × 4095 / 65535 (0–4095). An acknowledgement confirms the command only.
+The Control panel shows the last acknowledged setting for each output.
+
 | Command | Reply | Meaning |
 |---|---|---|
 | `M03 D<0-7>… [W<0-255>] [T<0/1>]` | `Ok` | Output on (`W1`, the default) or off (`W0`). `T1` addresses the tool's outputs (D0–D1, W 0 or 1). |
-| `M05 D<0-7>… [T<0/1>]` | `Ok` | Output off. |
-| `M07 I<n>… A<n>… [T<0/1>]` | one line per input, `I<n> V<0/1>` or `A<n> V<value>`; no `Ok` | Read inputs. |
-| `M08 I<n> [B<0/1>] [C<us>]` | `Ok` | Report inputs by themselves. |
+| `M03 P<0-1>… W<0-255>` | `Ok` | Set an analog level using an 8-bit integer. W defaults to 1 if omitted. |
+| `M04 P<0-1>… W<0-65535>` | `Ok` | Set an analog level using a 16-bit integer. W is required. |
+| `M05 D<0-7>… [T<0/1>]` | `Ok` | Digital output off. T1 accepts D0 or D1 only. |
+| `M05 P<0-1>…` | `Ok` | Reset only the selected analog levels to zero. |
+| `M05 U<0-7> [T<0/1>]` | `Ok` | Reset the digital output and any analog output at the same index. T1 accepts only U0 or U1 and resets just the flange output. |
+| `M07 I<n>… A<n>… [T<0/1>]` | one line per input, `I<n> V<0/1>`, `A<n> V<value>` or `TI<n> V<0/1>`, without `Ok` | Digital first, then analog, in ascending order. T1 accepts I0 and I1 only. |
+| `M08 I<n> [B<0/1>] [T<0/1>]` | `Ok` | Enable or disable digital change reports. T1 reports TI0 or TI1. |
 | `M11 P<1/2>` | `Ok` | Outputs PNP (1) or NPN (2), saved. |
 
 ### Jog [FW]

@@ -238,6 +238,51 @@ fn tool_flange_outputs_are_not_the_arms() {
     assert!(rig.robot().end_effector.on);
 }
 
+#[test]
+fn io_reports_do_not_complete_a_read_from_the_other_bank() {
+    let mut rig = homed();
+    let (classes, end) = rig.send("M07 I1 I0 T1", &["I1 V0", "TI0 V0", "TI1 V1"]);
+    assert_eq!(end, End::Ok);
+    assert_eq!(classes[0], LineClass::Unsolicited);
+    assert_eq!(classes[1], LineClass::Data { done: false });
+    assert_eq!(rig.robot().inputs[1].value, Some(0.0));
+    assert_eq!(rig.robot().flange_inputs[1].value, Some(1.0));
+    let (_, end) = rig.send("M07 I0", &["TI0 V1"]);
+    assert_eq!(end, End::Pending);
+    assert_eq!(rig.robot().inputs[0].value, None);
+}
+
+#[test]
+fn output_ranges_and_rejections_are_checked_before_changing_state() {
+    let mut rig = homed();
+    for line in [
+        "M03 P2 W5",
+        "M03 P0 W1.5",
+        "M04 P1",
+        "M04 P1 W65536",
+        "M03 D2 W1 T1",
+        "M05 P0 T1",
+        "M07 A0 T1",
+        "M07 I10",
+        "M03 D1 T0 T1",
+    ] {
+        assert!(rig.raw(line).is_err(), "{line}");
+    }
+    rig.run("M04 P0 W65535");
+    assert_eq!(rig.robot().outputs[8].word16, Some(65535));
+    rig.send(
+        "M03 P0 W9",
+        &["Unknown:Arc-managed output requires ARC:RUN"],
+    );
+    assert_eq!(rig.robot().outputs[8].word16, Some(65535));
+    assert_eq!(
+        rig.run_action(&DeviceAction::SetOutput16 { index: 0, value: 0 }),
+        ["M05 P0"]
+    );
+    assert_eq!(rig.robot().outputs[8].word16, None);
+    assert_eq!(rig.robot().outputs[8].value, Some(0.0));
+}
+
 fn texts(out: Vec<deltax_contract::Outgoing>) -> Vec<String> {
     out.into_iter().map(|o| o.line).collect()
 }

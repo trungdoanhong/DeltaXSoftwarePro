@@ -5,6 +5,20 @@ for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
 Check the exact revision. The local main branch includes work after 1.0.0-beta.7
 without a version bump.
 
+## Elbot X S I/O
+
+- Control → Inputs and outputs reads I0–I9, A0–A3 and flange TI0–TI1.
+  The two T1 outputs are separate from D0–D7. Only controller D0 is
+  mapped to vacuum by default. Output indicators reflect acknowledged
+  commands. No physical feedback is inferred.
+- [P0 and P1](reference/devices/robot-elbot.md#inputs-and-outputs-fw) set
+  12-bit analog levels. The control accepts 8-bit or 16-bit integer commands.
+  Zero uses M05 P to avoid affecting the digital output at the same index.
+- Checked both ranges, bank isolation and STOP with a simulated Elbot over
+  loopback in the core Elbot suite. Checked English/light and Vietnamese/dark
+  including 640 px in the browser mock. The installed firmware, wiring and
+  electrical levels still need verification by the owner.
+
 ## Vision Conveyor Packing
 
 - [20 lessons and a practical exam](d600-feeder/academy.md#vision-conveyor-packing)

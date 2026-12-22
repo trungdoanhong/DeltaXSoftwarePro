@@ -216,7 +216,7 @@ const EXPECTED: [Expected; 11] = [
         family: "elbot",
         axes: &[Axis::X, Axis::Y, Axis::Z, Axis::W, Axis::U, Axis::V],
         tools: &[EndEffectorKind::Vacuum],
-        io: [10, 8, 4, 0],
+        io: [10, 8, 4, 2],
         modes: &[],
         tcp_port: None,
         simulated: true,

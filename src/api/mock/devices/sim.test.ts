@@ -210,6 +210,33 @@ describe("RobotSim (Delta X 3)", () => {
     expect(() => sim.lines({ type: "conveyorRun", speed: 10 }, ctx)).toThrow();
   });
 
+  it("separates Elbot controller pins from the flange and preserves M04 levels", () => {
+    const sim = new RobotSim(findProfile("elbot")!);
+    const ctx = { jogFeed: 100, cautious: true };
+    expect(sim.handshake()).toEqual(["IsElbot", "Infor"]);
+    expect(run(sim, "Infor").replies).toContain("Model: ELBOT-V1");
+    const [line] = sim.lines({ type: "setFlangeOutput", index: 0, on: true }, ctx);
+    expect(line).toBe("M03 D0 W1 T1");
+    run(sim, line);
+    expect(sim.state().robot!.flangeOutputs![0].value).toBe(1);
+    expect(sim.state().robot!.outputs[0].value).toBeNull();
+    expect(sim.state().robot!.endEffector.on).toBe(false);
+    expect(run(sim, "M03 D2 W1 T1").rejected).toBe(true);
+    const [wide] = sim.lines({ type: "setOutput16", index: 1, value: 65535 }, ctx);
+    expect(wide).toBe("M04 P1 W65535");
+    run(sim, wide);
+    expect(sim.state().robot!.outputs[9]).toMatchObject({ value: 255, word16: 65535 });
+    expect(run(sim, "M03 P1 W256").rejected).toBe(true);
+    run(sim, "M03 P1 W0");
+    expect(sim.state().robot!.outputs[9].word16).toBeUndefined();
+    expect(sim.state().robot!.outputs[9].value).toBe(0);
+    const reads = sim.lines({ type: "readInputs" }, ctx);
+    expect(reads[2]).toBe("M07 I0 I1 T1");
+    expect(run(sim, reads[2]).replies[1]).toMatch(/^TI1 V[01]$/);
+    expect(sim.state().robot!.inputs[1].value).toBeNull();
+    expect(sim.state().robot!.flangeInputs![1].value).not.toBeNull();
+  });
+
   it("jogs in small steps until the edge of the workspace", () => {
     const sim = new RobotSim(x3);
     run(sim, "G28");

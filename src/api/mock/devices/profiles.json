@@ -659,7 +659,7 @@
       }
     ],
     "conveyorModes": [],
-    "description": "Elbot six-axis arm: the tool moves to X Y Z and turns to W U V (degrees about X, Y and Z); ten inputs, eight outputs (vacuum on output 0 by default).",
+    "description": "Elbot six-axis arm: the tool moves to X Y Z and turns to W U V (degrees about X, Y and Z); controller I/O including two analog outputs and separate digital I/O on the tool flange.",
     "digitalInputs": 10,
     "digitalOutputs": 8,
     "docsUrl": null,
@@ -721,7 +721,7 @@
       "minStep": 0.2
     },
     "name": "Elbot",
-    "pwmOutputs": 0,
+    "pwmOutputs": 2,
     "readyPose": [
       0.0,
       0.0,

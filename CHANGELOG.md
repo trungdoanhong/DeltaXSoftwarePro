@@ -7,6 +7,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Elbot on the X S controller now has separate controller and flange I/O
+  in Control. Read all inputs, switch digital outputs and set analog levels
+  on P0 and P1 using 8-bit or 16-bit commands. Tested in simulation.
+
 - Vision Conveyor Packing adds 20 Academy lessons, a two-belt D600
   simulation and a practical exam. Configure the carton and belt speeds,
   inspect the print direction and create a separate simulator project.

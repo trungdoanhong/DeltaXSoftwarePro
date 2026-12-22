@@ -526,6 +526,7 @@
 }
 .ctl-io-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--gap-sm);
@@ -535,8 +536,16 @@
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: var(--gap-sm) var(--gap-lg);
 }
+.ctl-io-list[data-wide="true"] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 239px), 1fr));
+}
+.ctl-io-level {
+  display: grid;
+  gap: var(--gap-xs);
+}
 .ctl-io-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--gap-sm);
 }

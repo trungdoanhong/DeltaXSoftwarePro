@@ -67,6 +67,116 @@ fn robot(engine: &Engine, id: &str) -> RobotState {
         .expect("robot state")
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn elbot_controller_and_flange_io_stay_independent() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 1.0).await;
+    let act = |action| engine.device_action(&id, action, manual());
+    for i in 0..10 {
+        sim.set_input(&format!("I{i}"), f64::from(i % 2)).unwrap();
+    }
+    for i in 0..4 {
+        sim.set_input(&format!("A{i}"), f64::from(900 + i)).unwrap();
+    }
+    sim.set_input("T0", 1.0).unwrap();
+    act(DeviceAction::ReadInputs).await.unwrap();
+    let state = robot(&engine, &id);
+    for i in 0..10 {
+        assert_eq!(state.inputs[i].value, Some((i % 2) as f64));
+    }
+    for i in 0..4 {
+        assert_eq!(state.inputs[10 + i].value, Some((900 + i) as f64));
+    }
+    assert_eq!(state.flange_inputs[0].value, Some(1.0));
+    assert_eq!(state.flange_inputs[1].value, Some(0.0));
+    for index in 0..2 {
+        act(DeviceAction::SetFlangeOutput { index, on: true })
+            .await
+            .unwrap();
+        assert_eq!(
+            robot(&engine, &id).flange_outputs[index as usize].value,
+            Some(1.0)
+        );
+        assert_eq!(sim.snapshot()["outputs"]["flange"][index as usize], true);
+        assert_eq!(sim.snapshot()["outputs"]["digital"][index as usize], false);
+        act(DeviceAction::SetFlangeOutput { index, on: false })
+            .await
+            .unwrap();
+    }
+    assert!(!robot(&engine, &id).end_effector.on);
+    for index in 0..8 {
+        for value in [1.0, 0.0] {
+            act(DeviceAction::SetOutput {
+                index,
+                analog: false,
+                value,
+            })
+            .await
+            .unwrap();
+            assert_eq!(
+                sim.snapshot()["outputs"]["digital"][index as usize],
+                value == 1.0
+            );
+            assert_eq!(
+                robot(&engine, &id).outputs[index as usize].value,
+                Some(value)
+            );
+        }
+    }
+    for index in 0..2 {
+        act(DeviceAction::SetOutput {
+            index,
+            analog: true,
+            value: 255.0,
+        })
+        .await
+        .unwrap();
+        assert_eq!(sim.snapshot()["outputs"]["dac"][index as usize], 4080);
+        act(DeviceAction::SetOutput16 {
+            index,
+            value: 65535,
+        })
+        .await
+        .unwrap();
+        assert_eq!(sim.snapshot()["outputs"]["dac"][index as usize], 4095);
+        assert_eq!(
+            robot(&engine, &id).outputs[8 + index as usize].word16,
+            Some(65535)
+        );
+        act(DeviceAction::SetOutput {
+            index,
+            analog: true,
+            value: 0.0,
+        })
+        .await
+        .unwrap();
+        assert_eq!(sim.snapshot()["outputs"]["dac"][index as usize], 0);
+    }
+    assert!(act(DeviceAction::SetFlangeOutput { index: 2, on: true })
+        .await
+        .is_err());
+    assert!(act(DeviceAction::SetOutput16 { index: 2, value: 7 })
+        .await
+        .is_err());
+    engine.stop_device(&id, manual()).await.unwrap();
+    eventually("stop latch", 5, || {
+        robot(&engine, &id).stopped.then_some(())
+    })
+    .await;
+    for action in [
+        DeviceAction::SetOutput16 {
+            index: 0,
+            value: 100,
+        },
+        DeviceAction::SetFlangeOutput { index: 0, on: true },
+    ] {
+        assert!(act(action).await.is_err());
+    }
+    assert_eq!(sim.snapshot()["outputs"]["dac"][0], 0);
+    assert_eq!(sim.snapshot()["outputs"]["flange"][0], false);
+}
+
 fn move_to(x: f64, y: f64, z: f64, v: f64) -> DeviceAction {
     DeviceAction::MoveTo {
         target: PositionTarget {

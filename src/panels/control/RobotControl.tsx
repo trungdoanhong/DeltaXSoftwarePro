@@ -26,7 +26,8 @@ import { axisCounts, fittedAxes } from "./axes";
 import { JointPad, JogPad } from "./JogPad";
 import { CellSection } from "./CellSection";
 import { PointsSection } from "./PointsSection";
-import { GoToSection, IoSection, MotionSection, MotorsSection } from "./RobotSections";
+import { IoSection } from "./IoSection";
+import { GoToSection, MotionSection, MotorsSection } from "./RobotSections";
 import { controlBlock, deviceBlock, motionBlock, readBlock, stepLabel, toolRange } from "./guard";
 import { isTypingTarget, jogKey, jointsLine } from "./jog";
 import type { DeviceActions } from "./useDeviceActions";
@@ -324,8 +325,8 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         </Collapsible>
       ) : null}
       {robot.inputs.length + robot.outputs.length > 0 ? (
-        <Collapsible id={`${id}.io`} title={t("control.io.title")}>
-          <IoSection robot={robot} reason={blockReason} readReason={readReason} actions={actions} />
+        <Collapsible id={`${id}.io`} title={t("control.io.title")} hint={profile.family === "elbot" ? "D · P · I · A · T1" : undefined}>
+          <IoSection key={id} elbot={profile.family === "elbot"} robot={robot} reason={blockReason} readReason={readReason} actions={actions} />
         </Collapsible>
       ) : null}
       <Collapsible

@@ -905,6 +905,7 @@ mod tests {
         info.state = DeviceState {
             robot: Some(RobotState {
                 inputs: vec![IoPoint {
+                    word16: None,
                     index: 2,
                     analog: false,
                     value: input,

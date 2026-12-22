@@ -198,6 +198,21 @@ async fn outputs_and_inputs() {
     simulator.set_input("A2", 1000.0).expect("input");
     assert_eq!(host.ask_lines("M07 I7 A2", 2).await, ["I7 V1", "A2 V1000"]);
     assert!(simulator.set_input("I10", 1.0).is_err());
+    simulator.set_input("T1", 1.0).unwrap();
+    assert_eq!(
+        host.ask_lines("M07 I1 I0 T1", 2).await,
+        ["TI0 V0", "TI1 V1"]
+    );
+    host.exchange("M03 D2 W1 T1", "Unknown:Gcode!").await;
+    host.exchange("M03 P1 W256", "Unknown:Invalid output level")
+        .await;
+    host.exchange("M04 P1 W32768", "Ok").await;
+    assert_eq!(simulator.snapshot()["outputs"]["dac"][1], 2047);
+    host.exchange("M05 P1", "Ok").await;
+    assert_eq!(simulator.snapshot()["outputs"]["dac"][1], 0);
+    host.exchange("M08 I1 B1 T1", "Ok").await;
+    simulator.set_input("T1", 0.0).unwrap();
+    host.expect("TI1 V0").await;
 }
 
 #[tokio::test(start_paused = true)]

@@ -17,6 +17,7 @@ use crate::device::{secs_to_micros, Device, LinkId, Micros, Outbox, MS};
 use crate::ebuf::{self, ExecBuffer, Handled};
 
 mod arc;
+mod io;
 use crate::motion::Profile;
 use crate::parse::{fixed, int_in, parse_gline, GLine};
 use deltax_contract::{Error, Result};
@@ -221,6 +222,8 @@ pub(crate) struct Elbot {
     fault: Option<u8>,
     outputs: [bool; 8],
     tool_outputs: [bool; 2],
+    dac: [u16; 2],
+    tool_reports: [Option<LinkId>; 2],
     digital_in: [bool; 10],
     analog_in: [u16; 4],
     tool_in: [bool; 2],
@@ -286,6 +289,8 @@ impl Elbot {
             fault: None,
             outputs: [false; 8],
             tool_outputs: [false; 2],
+            dac: [0; 2],
+            tool_reports: [None; 2],
             digital_in: [false; 10],
             analog_in: [0; 4],
             tool_in: [false; 2],
@@ -678,66 +683,7 @@ impl Elbot {
 
     fn m_code(&mut self, t: Micros, cmd: &Queued, g: &GLine, out: &mut Outbox) {
         match g.code {
-            3 | 5 => {
-                let on = g.code == 3 && g.get('W').unwrap_or(1.0) != 0.0;
-                let tool = g.get('T').unwrap_or(0.0) != 0.0;
-                let pins = g.all('D');
-                let max = if tool { 2.0 } else { 7.0 };
-                if pins.is_empty() || !pins.iter().all(|d| int_in(*d, 0.0, max)) {
-                    return self.error(cmd, out, "Unknown:Gcode!");
-                }
-                for d in pins {
-                    if !on {
-                        self.arc_output_off(t, tool, d as usize, out);
-                    }
-                    let slot = if tool {
-                        &mut self.tool_outputs[d as usize]
-                    } else {
-                        &mut self.outputs[d as usize]
-                    };
-                    if on && !*slot {
-                        self.counters.outputs_switched_on += 1;
-                    }
-                    *slot = on;
-                }
-                self.ack(cmd, out);
-            }
-            7 => {
-                let tool = g.get('T').unwrap_or(0.0) != 0.0;
-                let mut lines = Vec::new();
-                for w in &g.words {
-                    let n = w.value;
-                    match w.letter {
-                        'I' if tool && int_in(n, 0.0, 1.0) => {
-                            lines.push(format!("I{n} V{}", u8::from(self.tool_in[n as usize])))
-                        }
-                        'I' if !tool && int_in(n, 0.0, 9.0) => {
-                            lines.push(format!("I{n} V{}", u8::from(self.digital_in[n as usize])))
-                        }
-                        'A' if !tool && int_in(n, 0.0, 3.0) => {
-                            lines.push(format!("A{n} V{}", self.analog_in[n as usize]))
-                        }
-                        'T' => {}
-                        _ => return self.error(cmd, out, "Unknown:Gcode!"),
-                    }
-                }
-                if lines.is_empty() {
-                    return self.error(cmd, out, "Unknown:Gcode!");
-                }
-                // Page §4: one line per input, no Ok.
-                for line in lines {
-                    out.reply(cmd.link, cmd.seq, line);
-                }
-            }
-            8 => {
-                for n in g.all('I') {
-                    if int_in(n, 0.0, 9.0) {
-                        let on = g.get('B').unwrap_or(1.0) != 0.0;
-                        self.digital_reports[n as usize] = on.then_some(cmd.link);
-                    }
-                }
-                self.ack(cmd, out);
-            }
+            3..=5 | 7 | 8 => self.io_command(t, cmd, g, out),
             11 | 86 | 87 | 41 | 43 | 50..=56 | 430..=437 | 460 | 461 | 600..=602 => {
                 self.ack(cmd, out)
             }
@@ -1440,6 +1386,7 @@ impl Device for Elbot {
                 "digital": self.outputs,
                 "tool": self.outputs[0],
                 "flange": self.tool_outputs,
+                "dac": self.dac,
             },
             "inputs": { "digital": self.digital_in, "analog": self.analog_in, "flange": self.tool_in },
             "queueLength": self.queue.len() + usize::from(self.active.is_some()),
@@ -1506,7 +1453,13 @@ impl Device for Elbot {
                 }
                 Some('T') => {
                     let i = index(2).ok_or_else(bad)?;
-                    self.tool_in[i] = value != 0.0;
+                    let level = value != 0.0;
+                    if self.tool_in[i] != level {
+                        self.tool_in[i] = level;
+                        if let Some(link) = self.tool_reports[i] {
+                            out.report(link, format!("TI{i} V{}", u8::from(level)));
+                        }
+                    }
                     Ok(())
                 }
                 _ => Err(bad()),

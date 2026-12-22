@@ -1134,6 +1134,9 @@ pub struct EndEffectorState {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct IoPoint {
+    /// Exact M04 command value. The shared level in value remains on the 0..255 scale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word16: Option<u16>,
     pub index: u8,
     pub analog: bool,
     pub value: Option<f64>,
@@ -1169,6 +1172,11 @@ pub struct RobotState {
     pub end_effector: EndEffectorState,
     pub inputs: Vec<IoPoint>,
     pub outputs: Vec<IoPoint>,
+    /// T1 addresses a separate bank. Controller consumers must never see it as D0 or I0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flange_inputs: Vec<IoPoint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flange_outputs: Vec<IoPoint>,
     /// The robot follows a conveyor (`SYNC`): the coordinates of the moves are on the moving
     /// object, and the app turns them into robot coordinates. `None` when it does not.
     #[serde(default)]
@@ -1549,6 +1557,14 @@ pub enum DeviceAction {
         index: u8,
         analog: bool,
         value: f64,
+    },
+    SetFlangeOutput {
+        index: u8,
+        on: bool,
+    },
+    SetOutput16 {
+        index: u8,
+        value: u16,
     },
     /// Read every input the profile declares.
     ReadInputs,

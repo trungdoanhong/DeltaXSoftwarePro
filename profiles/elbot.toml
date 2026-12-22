@@ -11,18 +11,18 @@ id = "elbot"
 name = "Elbot"
 kind = "robot"
 family = "elbot"
-description = "Elbot six-axis arm: the tool moves to X Y Z and turns to W U V (degrees about X, Y and Z); ten inputs, eight outputs (vacuum on output 0 by default)."
+description = "Elbot six-axis arm: the tool moves to X Y Z and turns to W U V (degrees about X, Y and Z); controller I/O including two analog outputs and separate digital I/O on the tool flange."
 baud = 115200
 simulated = true
 axes = ["x", "y", "z", "w", "u", "v"]
 # [assumed] the vacuum is wired to digital output D0 (see robot.tool_output); the two
-# outputs on the tool flange are reached with T1 (M03 D0 W1 T1) from the console.
+# outputs on the tool flange are reached with T1 (M03 D0 W1 T1) on the Control panel.
 end_effectors = ["vacuum"]
-# [fw] I0-I9, A0-A3, D0-D7. The two analog outputs are not used by the app.
+# [fw] I0-I9, A0-A3, D0-D7. P0 and P1 drive analog levels through a DAC.
 digital_inputs = 10
 digital_outputs = 8
 analog_inputs = 4
-pwm_outputs = 0
+pwm_outputs = 2
 
 [wire]
 ack = "Ok"
@@ -132,6 +132,12 @@ off = "M05 D0"
 [robot.io]
 digital_on = "M03 D{index} W1"
 digital_off = "M05 D{index}"
+pwm_set = "M03 P{index} W{value}"
+pwm_set16 = "M04 P{index} W{value}"
+# A P-only reset avoids touching the ARC watch of the corresponding digital pin.
+pwm_off = "M05 P{index}"
+flange_inputs = 2
+flange_outputs = 2
 read_inputs = "M07"
 
 # [fw] the arm's Denavit-Hartenberg table and joint limits, as compiled into the firmware
@@ -387,17 +393,26 @@ while_stopped = true
 
 [[commands]]
 name = "M03"
-signature = "M03 D<0-7>... [W<0|1>] [T<0|1>]"
-summary = "Switch digital outputs on (W1, the default) or off (W0). T1 addresses the two outputs on the tool flange (D0, D1). Output 0 drives the vacuum by default."
+signature = "M03 D<0-7>... [W<0|1>] | M03 P<0-1>... W<0-255> | M03 D<0-1>... [W<0|1>] T1"
+summary = "Switch digital outputs on (W1, the default) or off (W0). T1 addresses the two outputs on the tool flange (D0, D1). Controller D0 drives the vacuum by default. P0 and P1 set analog levels with an 8-bit value."
 example = "M03 D0 W1"
 class = "change"
 completion = "ack"
 effect = "io_on"
 
 [[commands]]
+name = "M04"
+signature = "M04 P<0-1>... W<0-65535>"
+summary = "Set controller analog outputs with a 16-bit integer. The converter has 12-bit resolution."
+example = "M04 P1 W32768"
+class = "change"
+completion = "ack"
+effect = "io_on16"
+
+[[commands]]
 name = "M05"
-signature = "M05 D<0-7>... [T<0|1>]"
-summary = "Switch digital outputs off. T1 addresses the outputs on the tool flange."
+signature = "M05 D<0-7>... | M05 P<0-1>... | M05 D<0-1>... T1"
+summary = "Switch digital outputs off or set P0 or P1 to zero. T1 addresses the outputs on the tool flange."
 example = "M05 D0"
 class = "change"
 completion = "ack"
@@ -405,8 +420,8 @@ effect = "io_off"
 
 [[commands]]
 name = "M07"
-signature = "M07 I<0-9>... | M07 A<0-3>... [T<0|1>]"
-summary = "Read inputs: one reply line per input, I<n> V<0|1> for digital and A<n> V<value> for analog. T1 reads the tool flange's inputs."
+signature = "M07 I<0-9>... | M07 A<0-3>... | M07 I<0-1>... T1"
+summary = "Read inputs: one reply line per input, I<n> V<0|1> for digital and A<n> V<value> for analog. T1 reads the tool flange and returns TI0 or TI1 followed by V0 or V1."
 example = "M07 I0 I3 A1"
 class = "query"
 completion = "reply"
@@ -811,7 +826,7 @@ effect = "jog_ended"
 pattern = '^Jog:'
 
 [[unsolicited]]
-pattern = '^[IA]\d+ V-?\d+(\.\d+)?$'
+pattern = '^(?:TI|[IA])\d+ V-?\d+(\.\d+)?$'
 effect = "input"
 
 [[unsolicited]]

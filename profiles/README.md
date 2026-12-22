@@ -225,7 +225,9 @@ order, so the control panel and example programs use the right lines for the mod
 | Key | Meaning |
 |---|---|
 | `digital_on`, `digital_off` | Lines for one digital output; `{index}` is replaced. |
-| `pwm_set` | Line for one PWM output; `{index}` and `{value}` are replaced. |
+| `pwm_set` | Line for one PWM output. Replaces `{index}` and `{value}`. |
+| `pwm_set16`, `pwm_off` | Optional 16-bit command and dedicated zero command. The latter takes just `{index}`. |
+| `flange_inputs`, `flange_outputs` | Separate digital pin counts for T1. Both default to zero. |
 | `pwm_max` | Largest PWM value. |
 | `read_inputs` | The command that reads inputs. The pins are appended: `M07 I0 I1 I2 I3`. |
 
@@ -470,7 +472,7 @@ Elbot (no page on the site: [fw] is the device page read from its firmware)
 
 | Value | Source |
 |---|---|
-| Vacuum on digital output D0 | [assumed] change `tool_output` and the tool lines to your wiring. The two outputs on the tool flange (`T1`) are not tracked. |
+| Vacuum on digital output D0 | [assumed] change `tool_output` and the tool lines to your wiring. The two outputs on the tool flange (`T1`) are tracked separately. |
 | Workspace: a cylinder of 1100 mm from Z0 to Z1400, W and V ±180°, U ±90° | [assumed] the arm reaches about 1.3 m; Z0 is taken to be its mounting face. The firmware refuses what the arm cannot reach. |
 | Motion limits F1000, A10 000 | [assumed] well below what the firmware accepts (F4000, A60 000). |
 | Shortest move 0.2 mm | [fw]. |

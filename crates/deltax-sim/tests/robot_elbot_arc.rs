@@ -208,6 +208,12 @@ async fn the_tool_output_forced_off_while_igniting_is_a_fault() {
         "ARC:ARMED J5",
     )
     .await;
+    host.exchange(
+        "M03 D1 W1 T1",
+        "Unknown:Arc-managed output requires ARC:RUN",
+    )
+    .await;
+    assert!(!output(&simulator, "/outputs/flange/1"));
     host.exchange("ARC:RUN J5 P0 H50", "ARC:IGNITING J5").await;
     assert!(output(&simulator, "/outputs/flange/1"));
     host.exchange("ARC:STATE", "ARC:STATE SIGNITING J5 OT1 ARCOK0 OUT1 RNONE")

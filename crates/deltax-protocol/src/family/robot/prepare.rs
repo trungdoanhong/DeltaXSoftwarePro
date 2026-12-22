@@ -56,6 +56,70 @@ impl Robot {
         Ok(())
     }
 
+    /// The controller can silently ignore out-of-bank pins. Never accept an
+    /// acknowledgement for a pin that was not addressed, or wait for an absent input.
+    fn check_elbot_io(&self, command: &Parsed, fx: Fx) -> Result<()> {
+        let info = &self.base.info;
+        let io = self
+            .def
+            .io
+            .as_ref()
+            .ok_or_else(|| Error::unsupported("no I/O"))?;
+        let tool = tool_scope(command);
+        let read = fx == Fx::Inputs;
+        let digital = match (tool, read) {
+            (true, true) => io.flange_inputs,
+            (true, false) => io.flange_outputs,
+            (false, true) => info.digital_inputs,
+            (false, false) => info.digital_outputs,
+        };
+        let mut selected = false;
+        let mut scope = false;
+        let mut level = false;
+        for word in &command.words {
+            let invalid = || Error::invalid(format!("invalid Elbot I/O word: {}", word.text));
+            let n = word.value.ok_or_else(invalid)?;
+            let max = match word.letter {
+                Some('T') if !scope => {
+                    scope = true;
+                    1
+                }
+                Some('W') if !level && matches!(fx, Fx::IoOn | Fx::IoOn16) => {
+                    level = true;
+                    if tool {
+                        1
+                    } else if fx == Fx::IoOn16 {
+                        65535
+                    } else {
+                        255
+                    }
+                }
+                Some(letter) => {
+                    let count = match letter {
+                        'I' if read => digital,
+                        'A' if read && !tool => info.analog_inputs,
+                        'D' if !read && !command.has('U') => digital,
+                        'P' if !read && !tool && !command.has('U') => info.pwm_outputs,
+                        'U' if fx == Fx::IoOff && !selected => digital,
+                        _ => return Err(invalid()),
+                    };
+                    selected = true;
+                    u32::from(count.checked_sub(1).ok_or_else(invalid)?)
+                }
+                None => return Err(invalid()),
+            };
+            if n.fract() != 0.0 || !(0.0..=f64::from(max)).contains(&n) {
+                return Err(invalid());
+            }
+        }
+        if !selected || (fx == Fx::IoOn16 && !level) {
+            return Err(Error::invalid(
+                "select an Elbot I/O pin and provide W for M04",
+            ));
+        }
+        Ok(())
+    }
+
     /// Estimated duration of a linear move in seconds; `None` when it cannot be known.
     fn move_seconds(
         &self,
@@ -237,6 +301,10 @@ impl Robot {
             return Ok(self.base.outgoing(&plan, safety, None, None));
         };
         match entry.effect {
+            Some(fx @ (Fx::IoOn | Fx::IoOn16 | Fx::IoOff | Fx::Inputs)) if self.arm.is_some() => {
+                self.check_elbot_io(&plan.parsed, fx)?;
+                Ok(self.base.outgoing(&plan, safety, None, None))
+            }
             Some(Fx::Move) => {
                 Self::check_words(&plan.parsed)?;
                 if !has_axis_word(&plan.parsed) {

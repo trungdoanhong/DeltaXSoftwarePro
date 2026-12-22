@@ -193,8 +193,11 @@ export class RobotSim implements Sim {
   private tracking: [number, number, number] | null = null;
   private motion: Record<MotionKey, number>;
   private tool: { kind: EndEffectorKind; on: boolean; value: number | null };
-  private digitalOut: number[];
-  private pwmOut: number[];
+  private digitalOut: (number | null)[];
+  private pwmOut: (number | null)[];
+  private pwmWords: (number | undefined)[] = [];
+  private flangeInputs: (number | null)[];
+  private flangeOutputs: (number | null)[];
 
   // what the app knows
   private known: Position | null = null;
@@ -207,7 +210,6 @@ export class RobotSim implements Sim {
   private knownMotion: MotionParams = {};
   private inputs: (number | null)[];
   private analogInputs: (number | null)[];
-  private outputsKnown = false;
 
   constructor(
     private readonly profile: ProfileInfo,
@@ -245,14 +247,17 @@ export class RobotSim implements Sim {
       endSpeed: d.endSpeed ?? 0,
     };
     this.tool = { kind: profile.endEffectors[0] ?? "none", on: false, value: null };
-    this.digitalOut = new Array(profile.digitalOutputs).fill(0);
-    this.pwmOut = new Array(profile.pwmOutputs).fill(0);
+    this.digitalOut = new Array(profile.digitalOutputs).fill(null);
+    this.pwmOut = new Array(profile.pwmOutputs).fill(null);
+    this.flangeInputs = new Array(profile.family === "elbot" ? 2 : 0).fill(null);
+    this.flangeOutputs = new Array(this.flangeInputs.length).fill(null);
     this.inputs = new Array(profile.digitalInputs).fill(null);
     this.analogInputs = new Array(profile.analogInputs).fill(null);
   }
 
   handshake(): string[] {
     // Connecting only asks questions: a stopped robot would queue anything else.
+    if (this.profile.family === "elbot") return ["IsElbot", "Infor"];
     return ["IsDelta", "Infor", "DeltaState"];
   }
 
@@ -276,6 +281,9 @@ export class RobotSim implements Sim {
   }
 
   identity(): DeviceIdentity {
+    if (this.profile.family === "elbot") {
+      return { handshake: "YesElbot", model: "ELBOT-V1", firmware: "1.00", extra: { mainBoard: "V2.0" } };
+    }
     return {
       handshake: "YesDelta",
       model: this.x2 ? "DELTA_X_2" : "DELTA_X_3",
@@ -526,6 +534,42 @@ export class RobotSim implements Sim {
     this.tool = { ...this.tool, on, value };
   }
 
+  private elbotOutput(parsed: ParsedLine): SimStep {
+    const scope = word(parsed, "T") ?? 0;
+    const pins = scope === 1 ? this.flangeOutputs : this.digitalOut;
+    const wide = parsed.code === "M4";
+    const level = parsed.code === "M5" ? 0 : word(parsed, "W") ?? (wide ? NaN : 1);
+    const max = scope === 1 ? 1 : wide ? 65535 : 255;
+    const reset = word(parsed, "U");
+    if (parsed.code === "M5" && reset != null && [0, 1].includes(scope) &&
+        Number.isInteger(reset) && reset >= 0 && reset < pins.length) {
+      pins[reset] = 0;
+      if (scope === 0 && reset === 0) this.setTool(false, null);
+      if (scope === 0 && reset < this.pwmOut.length) {
+        this.pwmOut[reset] = 0;
+        this.pwmWords[reset] = undefined;
+      }
+      return ok();
+    }
+    const selected = parsed.words.filter((w) => w.letter === "D" || w.letter === "P");
+    if (![0, 1].includes(scope) || !Number.isInteger(level) || level < 0 || level > max ||
+        !selected.length || selected.some(({ letter, value }) =>
+          !Number.isInteger(value) || value < 0 ||
+          (letter === "D" ? value >= pins.length : scope === 1 || value >= this.pwmOut.length))) {
+      return reject("Unknown:Invalid output");
+    }
+    for (const { letter, value: index } of selected) {
+      if (letter === "D") {
+        pins[index] = level ? 1 : 0;
+        if (scope === 0 && index === 0) this.setTool(level !== 0, null);
+      } else {
+        this.pwmOut[index] = wide ? round3(level / 257) : level;
+        this.pwmWords[index] = wide ? level : undefined;
+      }
+    }
+    return ok();
+  }
+
   private outputOn(parsed: ParsedLine): SimStep {
     const d = word(parsed, "D");
     const p = word(parsed, "P");
@@ -535,14 +579,12 @@ export class RobotSim implements Sim {
       else if (d >= 0 && d < this.digitalOut.length) this.digitalOut[d] = 1;
       else return reject("Error:No such output");
       if (this.profile.family === "delta-xs" && d === 0) this.setTool(true, null);
-      this.outputsKnown = true;
       return ok();
     }
     if (p !== undefined) {
       const w = word(parsed, "W");
       if (p < 0 || p >= this.pwmOut.length || w === undefined) return reject("Error:Bad PWM output");
       this.pwmOut[p] = clamp(Math.round(w), 0, parsed.code === "M4" ? 65535 : 255);
-      this.outputsKnown = true;
       return ok();
     }
     const s = word(parsed, "S");
@@ -558,11 +600,9 @@ export class RobotSim implements Sim {
       if (d < 0) return reject("Error:No such output");
       this.digitalOut[d] = 0;
       if (this.profile.family === "delta-xs" && d === 0) this.setTool(false, null);
-      this.outputsKnown = true;
     } else if (p !== undefined) {
       if (p < 0 || p >= this.pwmOut.length) return reject("Error:Bad PWM output");
       this.pwmOut[p] = 0;
-      this.outputsKnown = true;
     } else {
       this.setTool(false, toolValueMax(this.tool.kind) === null ? null : 0);
     }
@@ -580,6 +620,15 @@ export class RobotSim implements Sim {
 
   private readInputs(parsed: ParsedLine): SimStep {
     const replies: string[] = [];
+    if (this.flangeInputs.length && word(parsed, "T") === 1) {
+      this.flangeInputs.forEach((_, i) => {
+        if (!parsed.words.some((w) => w.letter === "I" && w.value === i)) return;
+        const value = this.digitalIn(i + this.inputs.length);
+        this.flangeInputs[i] = value;
+        replies.push(`TI${i} V${value}`);
+      });
+      return replies.length ? say(replies) : reject("Unknown:No such flange input");
+    }
     for (const w of parsed.words) {
       if (w.letter === "I" && w.value >= 0 && w.value < this.inputs.length) {
         const value = this.digitalIn(w.value);
@@ -640,14 +689,18 @@ export class RobotSim implements Sim {
     if (sync) return this.sync(sync[1].trim());
     switch (parsed.text) {
       case "IsDelta":
-        return say(["YesDelta"]);
-      case "Infor":
+        return this.profile.family === "elbot" ? reject("Unknown:Model") : say(["YesDelta"]);
+      case "IsElbot":
+        return this.profile.family === "elbot" ? say(["YesElbot"]) : reject("Unknown:Model");
+      case "Infor": {
+        const identity = this.identity();
         return say([
           "@Delta X Robotics",
-          `Main_board_version: ${this.x2 ? "V2.0" : "V1.02"}`,
-          `Firmware_version: ${this.x2 ? "0.9.5" : "1.08"}`,
-          `Model: ${this.x2 ? "DELTA_X_2" : "DELTA_X_3"}`,
+          `Main_board_version: ${identity.extra.mainBoard}`,
+          `Firmware_version: ${identity.firmware}`,
+          `Model: ${identity.model}`,
         ]);
+      }
       case "IMEI":
         return say([this.imei()]);
       case "Position":
@@ -700,9 +753,9 @@ export class RobotSim implements Sim {
         return this.queryPosition();
       case "M3":
       case "M4":
-        return this.outputOn(parsed);
+        return this.profile.family === "elbot" ? this.elbotOutput(parsed) : this.outputOn(parsed);
       case "M5":
-        return this.outputOff(parsed);
+        return this.profile.family === "elbot" ? this.elbotOutput(parsed) : this.outputOff(parsed);
       case "M7":
         return this.readInputs(parsed);
       case "M84":
@@ -809,6 +862,7 @@ export class RobotSim implements Sim {
         return [`M210 ${parts.join(" ")}`];
       }
       case "setEndEffector":
+        if (this.profile.family === "elbot") return [action.on ? "M03 D0 W1" : "M05 D0"];
         if (!action.on) return ["M05"];
         return [action.value != null ? `M03 S${fmt(action.value)}` : "M03"];
       case "selectEndEffector": {
@@ -818,9 +872,23 @@ export class RobotSim implements Sim {
         }
         return [`M360 E${code}`];
       }
+      case "setFlangeOutput":
+        if (!Number.isInteger(action.index) || action.index < 0 || action.index >= this.flangeOutputs.length) throw invalid("invalid flange output");
+        return [action.on ? `M03 D${action.index} W1 T1` : `M05 D${action.index} T1`];
+      case "setOutput16":
+        if (this.profile.family !== "elbot") throw unsupported("no 16-bit output command");
+        if (!Number.isInteger(action.index) || action.index < 0 || action.index >= this.pwmOut.length ||
+            !Number.isInteger(action.value) || action.value < 0 || action.value > 65535) throw invalid("invalid analog output");
+        return [action.value === 0 ? `M05 P${action.index}` : `M04 P${action.index} W${action.value}`];
       case "setOutput": {
         const count = action.analog ? this.pwmOut.length : this.digitalOut.length;
         if (action.index < 0 || action.index >= count) throw unsupported(`no such output: ${action.index}`);
+        if (this.profile.family === "elbot") {
+          if (!Number.isInteger(action.index) || !Number.isInteger(action.value) ||
+              action.value < 0 || action.value > (action.analog ? 255 : 1)) throw invalid("invalid output");
+          if (action.analog) return [action.value === 0 ? `M05 P${action.index}` : `M03 P${action.index} W${action.value}`];
+          return [action.value ? `M03 D${action.index} W1` : `M05 D${action.index}`];
+        }
         if (action.analog) {
           return [action.value > 0 ? `M03 P${action.index} W${fmt(action.value)}` : `M05 P${action.index}`];
         }
@@ -830,6 +898,7 @@ export class RobotSim implements Sim {
         const lines: string[] = [];
         if (this.inputs.length) lines.push(`M07 ${this.inputs.map((_, i) => `I${i}`).join(" ")}`);
         if (this.analogInputs.length) lines.push(`M07 ${this.analogInputs.map((_, i) => `A${i}`).join(" ")}`);
+        if (this.flangeInputs.length) lines.push("M07 I0 I1 T1");
         if (!lines.length) throw unsupported("this robot has no inputs");
         return lines;
       }
@@ -916,8 +985,8 @@ export class RobotSim implements Sim {
       ...this.analogInputs.map((value, index) => ({ index, analog: true, value })),
     ];
     const outputs: IoPoint[] = [
-      ...this.digitalOut.map((value, index) => ({ index, analog: false, value: this.outputsKnown ? value : null })),
-      ...this.pwmOut.map((value, index) => ({ index, analog: true, value: this.outputsKnown ? value : null })),
+      ...this.digitalOut.map((value, index) => ({ index, analog: false, value })),
+      ...this.pwmOut.map((value, index) => ({ index, analog: true, value, word16: this.pwmWords[index] })),
     ];
     return {
       ...emptyState(),
@@ -934,6 +1003,8 @@ export class RobotSim implements Sim {
         endEffector: { ...this.tool },
         inputs,
         outputs,
+        flangeInputs: this.flangeInputs.map((value, index) => ({ index, analog: false, value })),
+        flangeOutputs: this.flangeOutputs.map((value, index) => ({ index, analog: false, value })),
         tracking: this.tracking ? { velocity: [...this.tracking] } : null,
         // The mock works out an arm's joints only from moves by joint angles and from home.
         joints: this.joints(),

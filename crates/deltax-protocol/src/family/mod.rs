@@ -109,7 +109,9 @@ pub(crate) fn action_name(action: &DeviceAction) -> &'static str {
         DeviceAction::SetMotion { .. } => "set motion",
         DeviceAction::SetEndEffector { .. } => "end effector",
         DeviceAction::SelectEndEffector { .. } => "select end effector",
-        DeviceAction::SetOutput { .. } => "set output",
+        DeviceAction::SetOutput { .. }
+        | DeviceAction::SetOutput16 { .. }
+        | DeviceAction::SetFlangeOutput { .. } => "set output",
         DeviceAction::ReadInputs => "read inputs",
         DeviceAction::SetMotors { .. } => "motors",
         DeviceAction::QueryPosition => "query position",

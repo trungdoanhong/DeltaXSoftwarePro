@@ -326,15 +326,18 @@ fn param_on_line(entry: &CommandEntry<Fx>, command: &Parsed, field: MotionField)
 }
 
 /// How an input report relates to the inputs an `M07` line asked for.
-fn inputs_reply(command: &Parsed, line: &str) -> ReplyMatch {
+fn inputs_reply(command: &Parsed, line: &str, elbot: bool) -> ReplyMatch {
     let Some(report) = parse_io(line) else {
         return ReplyMatch::No;
     };
+    if report.flange != (elbot && tool_scope(command)) {
+        return ReplyMatch::No;
+    }
     let pin = (
         if report.analog { 'A' } else { 'I' },
         f64::from(report.index),
     );
-    let requested: Vec<(char, f64)> = command
+    let mut requested: Vec<(char, f64)> = command
         .words
         .iter()
         .filter_map(|word| match (word.letter, word.value) {
@@ -342,6 +345,10 @@ fn inputs_reply(command: &Parsed, line: &str) -> ReplyMatch {
             _ => None,
         })
         .collect();
+    // Elbot scans selected inputs in hardware order, irrespective of word order.
+    if elbot {
+        requested.sort_by_key(|(letter, n)| (*letter == 'A', *n as u8));
+    }
     if requested.is_empty() || requested.last() == Some(&pin) {
         ReplyMatch::Last
     } else if requested.contains(&pin) {
@@ -357,11 +364,11 @@ fn set_point(points: &mut [IoPoint], index: u8, analog: bool, value: f64) {
         .find(|p| p.index == index && p.analog == analog)
     {
         point.value = Some(value);
+        point.word16 = None;
     }
 }
 
-/// `T1` on an output line addresses the outputs on the tool flange (Elbot), which have no
-/// points of their own in the state.
+/// T1 selects the independent digital bank on the Elbot flange.
 fn tool_scope(command: &Parsed) -> bool {
     command.value('T').is_some_and(|t| t != 0.0)
 }
@@ -585,10 +592,13 @@ impl Robot {
             }
         }
         if let Some(io) = &self.def.io {
-            for line in [&io.digital_on, &io.digital_off].into_iter().flatten() {
+            for line in [&io.digital_on, &io.digital_off, &io.pwm_off]
+                .into_iter()
+                .flatten()
+            {
                 effect_of(&line.replace("{index}", "0"))?;
             }
-            if let Some(line) = &io.pwm_set {
+            for line in [&io.pwm_set, &io.pwm_set16].into_iter().flatten() {
                 effect_of(&line.replace("{index}", "0").replace("{value}", "0"))?;
             }
             if let Some(line) = &io.read_inputs {
@@ -640,6 +650,7 @@ impl Robot {
             (0..count).map(move |index| IoPoint {
                 index,
                 analog,
+                word16: None,
                 value: None,
             })
         };
@@ -660,6 +671,13 @@ impl Robot {
             outputs: points(info.digital_outputs, false)
                 .chain(points(info.pwm_outputs, true))
                 .collect(),
+            flange_inputs: points(self.def.io.as_ref().map_or(0, |io| io.flange_inputs), false)
+                .collect(),
+            flange_outputs: points(
+                self.def.io.as_ref().map_or(0, |io| io.flange_outputs),
+                false,
+            )
+            .collect(),
             tracking: None,
             drives: self.dialect.reports_drives().then(DriveState::default),
             joints: None,
@@ -985,7 +1003,9 @@ impl Robot {
             } else {
                 ReplyMatch::No
             }),
-            (Some((command, _)), Some(Fx::Inputs)) => Some(inputs_reply(command, text)),
+            (Some((command, _)), Some(Fx::Inputs)) => {
+                Some(inputs_reply(command, text, self.arm.is_some()))
+            }
             _ => None,
         };
         let class = self.base.classify(&flight, reply, note, text);
@@ -1028,7 +1048,12 @@ impl Robot {
         let input_note = note.is_some_and(|n| n.effect == Some(Nx::Input));
         if input_note || (is_data && effect == Some(Fx::Inputs)) {
             if let Some(report) = parse_io(text) {
-                set_point(&mut robot.inputs, report.index, report.analog, report.value);
+                let points = if report.flange {
+                    &mut robot.flange_inputs
+                } else {
+                    &mut robot.inputs
+                };
+                set_point(points, report.index, report.analog, report.value);
             }
         }
         if is_data && effect == Some(Fx::State) {
@@ -1291,11 +1316,19 @@ impl Robot {
         let missing = || Error::unsupported(format!("{} cannot set a {what}", info.name));
         if analog {
             let max = io.pwm_max.unwrap_or(255.0);
+            if self.arm.is_some() && value.fract() != 0.0 {
+                return Err(Error::invalid("Elbot output levels must be integers"));
+            }
             if value < 0.0 || value > max {
                 return Err(Error::invalid(format!(
                     "a PWM value must be between 0 and {}",
                     fmt(max)
                 )));
+            }
+            if value == 0.0 {
+                if let Some(off) = &io.pwm_off {
+                    return Ok(off.replace("{index}", &index.to_string()));
+                }
             }
             let template = io.pwm_set.as_ref().ok_or_else(missing)?;
             Ok(template
@@ -1335,6 +1368,11 @@ impl Robot {
         }
         if info.analog_inputs > 0 {
             lines.push(format!("{read} {}", pins(info.analog_inputs, 'A')));
+        }
+        if let Some(io) = &self.def.io {
+            if io.flange_inputs > 0 {
+                lines.push(format!("{read} {} T1", pins(io.flange_inputs, 'I')));
+            }
         }
         if lines.is_empty() {
             return Err(none());
@@ -1646,6 +1684,34 @@ impl Robot {
                 analog,
                 value,
             } => Ok(vec![self.output_line(*index, *analog, *value)?]),
+            DeviceAction::SetFlangeOutput { index, on } => {
+                let count = self.def.io.as_ref().map_or(0, |io| io.flange_outputs);
+                if count == 0 {
+                    return Err(Error::unsupported("no flange outputs"));
+                }
+                if *index >= count {
+                    return Err(Error::invalid("no such flange output"));
+                }
+                let line = self.output_line(*index, false, f64::from(u8::from(*on)))?;
+                Ok(vec![format!("{line} T1")])
+            }
+            DeviceAction::SetOutput16 { index, value } => {
+                let template = self
+                    .def
+                    .io
+                    .as_ref()
+                    .and_then(|io| io.pwm_set16.as_ref())
+                    .ok_or_else(|| Error::unsupported("no 16-bit output command"))?;
+                if *value == 0 {
+                    return Ok(vec![self.output_line(*index, true, 0.0)?]);
+                }
+                if *index >= info.pwm_outputs {
+                    return Err(Error::invalid("no such analog output"));
+                }
+                Ok(vec![template
+                    .replace("{index}", &index.to_string())
+                    .replace("{value}", &value.to_string())])
+            }
             DeviceAction::ReadInputs => self.read_input_lines(),
             DeviceAction::SetMotors { enabled } => {
                 let line = if *enabled {
@@ -1715,15 +1781,29 @@ impl Robot {
         robot.end_effector.value = None;
     }
 
+    fn commit_flange(robot: &mut RobotState, command: &Parsed, on: bool) {
+        for word in &command.words {
+            if let (Some('D' | 'U'), Some(index)) = (word.letter, word.value.and_then(pin)) {
+                set_point(
+                    &mut robot.flange_outputs,
+                    index,
+                    false,
+                    f64::from(u8::from(on)),
+                );
+            }
+        }
+    }
+
     /// `M03`/`M04`: outputs, PWM and the selected tool. A digital output follows `W` when
     /// the line has one (`M03 D1 W0` switches it off, as on Delta X S); without `W` it is
     /// switched on.
     fn commit_io_on(&self, robot: &mut RobotState, command: &Parsed, pwm_scale: f64) {
+        let digital_on = command.value('W') != Some(0.0);
         if tool_scope(command) {
+            Self::commit_flange(robot, command, digital_on);
             return;
         }
         let mut any = false;
-        let digital_on = command.value('W') != Some(0.0);
         for word in &command.words {
             match (word.letter, word.value) {
                 (Some('D'), Some(value)) => {
@@ -1749,8 +1829,19 @@ impl Robot {
                 }
                 (Some('P'), Some(value)) => {
                     any = true;
-                    if let (Some(index), Some(level)) = (pin(value), command.value('W')) {
-                        set_point(&mut robot.outputs, index, true, round3(level * pwm_scale));
+                    let level = command
+                        .value('W')
+                        .or_else(|| self.arm.is_some().then_some(1.0));
+                    if let (Some(index), Some(level)) = (pin(value), level) {
+                        if let Some(point) = robot
+                            .outputs
+                            .iter_mut()
+                            .find(|p| p.analog && p.index == index)
+                        {
+                            point.value = Some(round3(level * pwm_scale));
+                            point.word16 =
+                                (pwm_scale != 1.0 && self.arm.is_some()).then_some(level as u16);
+                        }
                     }
                 }
                 (Some('S'), Some(value)) => {
@@ -1768,7 +1859,18 @@ impl Robot {
     /// `M05`: bare = the selected tool, `D<n>` = one output, `P<n>` = one PWM output.
     fn commit_io_off(&self, robot: &mut RobotState, command: &Parsed) {
         if tool_scope(command) {
+            Self::commit_flange(robot, command, false);
             return;
+        }
+        if self.arm.is_some() {
+            if let Some(index) = command.value('U').and_then(pin) {
+                set_point(&mut robot.outputs, index, false, 0.0);
+                set_point(&mut robot.outputs, index, true, 0.0);
+                if Some(index) == self.def.tool_output {
+                    Self::tool_off(robot);
+                }
+                return;
+            }
         }
         let mut any = false;
         for word in &command.words {

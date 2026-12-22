@@ -302,9 +302,10 @@ pub(crate) fn parse_position(line: &str) -> Option<Position> {
     })
 }
 
-/// An input report: `I<n> V<value>` (digital) or `A<n> V<value>` (analog).
+/// An input report from the controller (I or A) or the tool flange (TI).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct IoReport {
+    pub flange: bool,
     pub analog: bool,
     pub index: u8,
     pub value: f64,
@@ -317,14 +318,17 @@ pub(crate) fn parse_io(line: &str) -> Option<IoReport> {
     if tokens.next().is_some() {
         return None;
     }
-    let analog = match pin.chars().next()? {
-        'I' => false,
-        'A' => true,
-        _ => return None,
+    let (flange, analog, digits) = if let Some(index) = pin.strip_prefix("TI") {
+        (true, false, index)
+    } else if let Some(index) = pin.strip_prefix('I') {
+        (false, false, index)
+    } else {
+        (false, true, pin.strip_prefix('A')?)
     };
-    let index = pin[1..].parse::<u8>().ok()?;
+    let index = digits.parse::<u8>().ok()?;
     let value = finite(value.strip_prefix('V')?)?;
     Some(IoReport {
+        flange,
         analog,
         index,
         value,
@@ -455,6 +459,7 @@ mod tests {
         assert_eq!(
             parse_io("I0 V1"),
             Some(IoReport {
+                flange: false,
                 analog: false,
                 index: 0,
                 value: 1.0
@@ -463,12 +468,22 @@ mod tests {
         assert_eq!(
             parse_io("A1 V512"),
             Some(IoReport {
+                flange: false,
                 analog: true,
                 index: 1,
                 value: 512.0
             })
         );
-        for bad in ["I0", "I0 F1 V50.00", "O1 V1", "Ok", "P0:5.32", "I V1"] {
+        assert!(parse_io("TI0 V1").unwrap().flange);
+        for bad in [
+            "TA0 V1",
+            "I0",
+            "I0 F1 V50.00",
+            "O1 V1",
+            "Ok",
+            "P0:5.32",
+            "I V1",
+        ] {
             assert!(parse_io(bad).is_none(), "{bad}");
         }
     }

@@ -583,7 +583,11 @@ impl Elbot {
         }
     }
 
-    /// `M05` switched an output off: the managed one while burning is a fault.
+    pub(super) fn arc_manages(&self, tool: bool, index: usize) -> bool {
+        self.arc.valid && self.arc.config.output_tool == tool && self.arc.config.output == index
+    }
+
+    /// Switching the managed output off while burning is a fault.
     pub(super) fn arc_output_off(
         &mut self,
         now: Micros,
@@ -591,8 +595,7 @@ impl Elbot {
         index: usize,
         out: &mut Outbox,
     ) {
-        let c = &self.arc.config;
-        if !self.arc.valid || c.output_tool != tool || c.output != index {
+        if !self.arc_manages(tool, index) {
             return;
         }
         if self.arc.state.burning() {

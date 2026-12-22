@@ -510,6 +510,7 @@ export interface EndEffectorState {
 }
 
 export interface IoPoint {
+  word16?: number;
   index: number;
   analog: boolean;
   value: number | null;
@@ -533,6 +534,8 @@ export interface RobotState {
   endEffector: EndEffectorState;
   inputs: IoPoint[];
   outputs: IoPoint[];
+  flangeInputs?: IoPoint[];
+  flangeOutputs?: IoPoint[];
   /** Following a conveyor (`SYNC`): the belt velocity in robot coordinates, mm/s. */
   tracking?: Tracking | null;
   /** What the robot's drives report, on a robot whose firmware says (Elbot). */
@@ -665,6 +668,8 @@ export type DeviceAction =
   | { type: "setEndEffector"; on: boolean; value: number | null }
   | { type: "selectEndEffector"; kind: EndEffectorKind }
   | { type: "setOutput"; index: number; analog: boolean; value: number }
+  | { type: "setOutput16"; index: number; value: number }
+  | { type: "setFlangeOutput"; index: number; on: boolean }
   | { type: "readInputs" }
   /** Write a signal of a PLC or an I/O module by its name. */
   | { type: "writeSignal"; name: string; value: number }
