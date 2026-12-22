@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, CoreEvent, DeviceInfo, LinkConfig } from "../types";
 import { devicesMock as api, executeLine, mockDevTools } from "./devices";
 import { accessMock } from "./access";
+import { elbotDiagnostics } from "../elbotDiagnostics";
 import { homeBlock, homePose } from "../elbotHome";
 import { db, defaultSettings, subscribe } from "./state";
 
@@ -620,4 +621,24 @@ describe("log", () => {
     expect((await rejection(api.sendCommand(robot.config.id, `G01 ${"X1 ".repeat(40)}`))).code).toBe("invalidArgument");
     expect((await rejection(api.sendCommand("nobody", "G28"))).code).toBe("notFound");
   });
+});
+
+it("reads Elbot diagnostics on a stopped, faulted cell without admitting writes or crossing quarantine", async () => {
+  const { config: { id } } = await settle(api.startDemo("elbot"));
+  await settle(api.sendCommandWait(id, "M216 F6"));
+  await settle(api.stopDevice(id));
+  db.cell = { ...db.cell, mode: "faulted" };
+  for (const line of elbotDiagnostics) {
+    const record = await settle(api.sendCommandWait(id, line));
+    expect(record.replies.length, line).toBeGreaterThan(0);
+    if (line === "M216") expect(record.replies[0]).toMatch(/^HomeMotion:F6 /);
+    expect(record.error, line).toBeNull();
+  }
+  for (const line of ["M216 F8", "M216 G28", "M208", "M209", "M500", "M03 D0", "G28"]) {
+    expect((await rejection(api.sendCommand(id, line))).code, line).toBe("cellFaulted");
+  }
+  expect(db.devices.get(id)?.state.robot?.stopped).toBe(true);
+  expect(db.cell.mode).toBe("faulted");
+  mockDevTools.fault(id);
+  expect((await rejection(api.sendCommand(id, "M463"))).code).toBe("quarantined");
 });

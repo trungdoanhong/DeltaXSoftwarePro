@@ -3,10 +3,8 @@
 use super::*;
 
 impl Robot {
-    /// While the software stop is latched the firmware queues or refuses every G and M
-    /// code, so only what it still answers goes out: text queries and the `Emergency:`
-    /// commands of the profile. Everything else is refused here, before it can time out or
-    /// wait in the robot's queue for the next resume.
+    /// A stopped controller may queue G/M codes until resume. Allow only
+    /// known text requests and commands explicitly supported during Stop.
     pub(super) fn gate_stop(&self, plan: &Plan<'_, Fx>, robot: &RobotState) -> Result<()> {
         if !robot.stopped {
             return Ok(());
@@ -19,16 +17,17 @@ impl Robot {
         if !plan.parsed.is_code() && (asks || emergency || clears) {
             return Ok(());
         }
-        // A code the firmware answers at once even while stopped (Elbot `M463`).
         if listed.is_some_and(|entry| entry.while_stopped) {
             return Ok(());
         }
+        let hint = if self.arm.is_some() {
+            "check the stop signals in Console diagnostics before making changes"
+        } else {
+            "press Home to continue (Home resumes the firmware first)"
+        };
         Err(Error::new(
             ErrorCode::Stopped,
-            format!(
-                "{} is stopped: press Home to continue (Home resumes the firmware first)",
-                self.base.info.name
-            ),
+            format!("{} is stopped: {hint}", self.base.info.name),
         ))
     }
 

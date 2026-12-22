@@ -20,6 +20,7 @@ import type {
   Position,
   ProfileInfo,
 } from "../../types";
+import { isElbotDiagnostic } from "../../elbotDiagnostics";
 import { elbotPose } from "./elbotArm";
 import { IoSim } from "./ioSim";
 import { END_EFFECTOR_CODES, SLIDER_TRAVEL_MM, endEffectorFromCode } from "./profiles";
@@ -203,6 +204,8 @@ export class RobotSim implements Sim {
   private known: Position | null = null;
   /** An arm's joint angles after a move by joint angles or a joint jog; null after any other move. */
   private armJoints: number[] | null = null;
+  private homeSpeed = { F: 8, A: 100, J: 5000, S: 0, E: 0 };
+  private origins = Array<number>(6).fill(0);
   private trusted = false;
   private homing = false;
   private moving = false;
@@ -333,10 +336,12 @@ export class RobotSim implements Sim {
 
   precheck(line: string, requireHome: boolean, resumed = false): SimError | null {
     const parsed = parseLine(line);
+    if (this.profile.family === "elbot" && isElbotDiagnostic(parsed.text)) return null;
     // A stopped robot answers questions and `Emergency:…` only; everything else would wait in
     // its queue and run when it is resumed.
     if (this.stopped && !resumed && parsed.code !== "") {
-      return { code: "stopped", message: `"${parsed.text}" was not sent: the robot is stopped; home it to continue` };
+      const hint = this.profile.family === "elbot" ? "check the stop signals in Console diagnostics" : "home it to continue";
+      return { code: "stopped", message: `"${parsed.text}" was not sent: the robot is stopped, ${hint}` };
     }
     if (parsed.code !== "G0" && parsed.code !== "G1") return null;
     const move = this.target(parsed);
@@ -356,7 +361,7 @@ export class RobotSim implements Sim {
 
   private positionReply(): string {
     const p = this.pos;
-    if (this.profile.family === "delta-xs") {
+    if (this.profile.family === "delta-xs" || this.profile.family === "elbot") {
       return [p.x, p.y, p.z, p.w, p.u, p.v].filter(v => v != null).map(v => v.toFixed(2)).join(",");
     }
     if (!this.x2) return `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}`;
@@ -364,6 +369,7 @@ export class RobotSim implements Sim {
   }
 
   private queryPosition(): SimStep {
+    if (!this.homed && this.profile.family === "elbot") return say([this.positionReply()]);
     if (!this.homed) return reject(NOT_HOMED_REPLY);
     return {
       delayMs: 25,
@@ -694,6 +700,27 @@ export class RobotSim implements Sim {
     const parsed = parseLine(line);
     const sync = /^SYNC(?:\s+|(?=\())(.*)$/i.exec(parsed.text);
     if (sync) return this.sync(sync[1].trim());
+    if (this.profile.family === "elbot" && isElbotDiagnostic(parsed.text)) {
+      const counts = (prefix: string, q = Array<number>(6).fill(0)) =>
+        this.origins.map((v, i) => prefix + (i + 1) + ":" + (v + Math.round(q[i] * 1000))).join(",");
+      switch (parsed.text) {
+        case "M211": return say([counts("T")]);
+        case "M212":
+        case "M213": {
+          const q = this.armJoints ?? (this.atHome(this.pos) ? Array<number>(6).fill(0) : null);
+          return q ? say([counts("T", q)]) : reject(NOT_HOMED_REPLY);
+        }
+        case "M214": return say([counts("C")]);
+        case "M216": {
+          const { F, A, J, S, E } = this.homeSpeed;
+          return say([`HomeMotion:F${F} A${A} J${J} S${S} E${E}`]);
+        }
+        case "M431": return say(["Map:OFF"]);
+        case "M433": return say(["KinematicFrames:BEGIN", "KinematicContract:1", "JointLimits:-170,-85,-80,-160,-125,-360,170,135,90,160,125,360", "KinematicFrames:END"]);
+        case "M437": return say(["JointDynamics:E0 V180,180,180,180,180,180 A100,100,100,100,100,100"]);
+        case "M462": return say(["DriveMode=CSP cycle_ms=2.0", "PlannerTiming:simulated"]);
+      }
+    }
     switch (parsed.text) {
       case "IsDelta":
         return this.profile.family === "elbot" ? reject("Unknown:Model") : say(["YesDelta"]);
@@ -769,9 +796,10 @@ export class RobotSim implements Sim {
         return this.readInputs(parsed);
       case "M463":
         if (this.profile.family !== "elbot") return reject("Unknown:Gcode!");
-        return say([`MotorState:axes=6 status_words=[${this.driveWords().map(v => "0x" + v.toString(16)).join(",")}] valid=[1,1,1,1,1,1] fault=0`]);
+        return say([`MotorState:axes=6 status_words=[${this.driveWords().map(v => "0x" + v.toString(16)).join(",")}] valid=[1,1,1,1,1,1] fault=0 estop_latched=${Number(this.stopped)} robot_stop=${Number(this.stopped)}`]);
       case "M209":
         if (this.profile.family !== "elbot") return reject("Unknown:Gcode!");
+        if (this.armJoints) this.origins = this.armJoints.map((q, i) => this.origins[i] + Math.round(q * 1000));
         this.loseReference();
         this.armJoints = null;
         this.known = null;
@@ -797,6 +825,18 @@ export class RobotSim implements Sim {
           this.knownMotion = { ...this.knownMotion, endSpeed: s };
         }
         return this.setMotionWord("startSpeed", s);
+      }
+      case "M216": {
+        if (this.profile.family !== "elbot" || !parsed.words.length) break;
+        const next = { ...this.homeSpeed };
+        for (const { letter, value } of parsed.words) {
+          if (!Object.hasOwn(next, letter) || !Number.isFinite(value)) return reject("Unknown:Gcode!");
+          next[letter as keyof typeof next] = value;
+        }
+        const { F, A, J, S, E } = next;
+        if (F <= 0 || A <= 0 || J <= 0 || S < 0 || E < 0 || S > F || E > F) return reject("Unknown:Gcode!");
+        this.homeSpeed = next;
+        return ok();
       }
       case "M210":
         if (this.x2) break;

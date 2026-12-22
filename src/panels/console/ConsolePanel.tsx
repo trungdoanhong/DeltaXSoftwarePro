@@ -24,7 +24,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { api, elbotCalibration } from "../../api";
+import { api, elbotCalibration, toApiError } from "../../api";
 import { homeBlock, homePose } from "../../api/elbotHome";
 import { useAccess } from "../../features/access/accessStore";
 import { ElbotReview } from "../../features/elbot/ElbotReview";
@@ -38,6 +38,7 @@ import { useApp, useDevices, useProfile } from "../../store/app";
 import { logBuffer, useRing } from "../../store/buffers";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
+import { ElbotDiagnostics } from "./ElbotDiagnostics";
 import "./ConsolePanel.css";
 import {
   CommandHistory,
@@ -191,6 +192,7 @@ export function ConsolePanel(_props: PanelProps) {
 
   // ── command line ──
   const [command, setCommand] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const canSend = target?.connection === "connected";
   const targetProfile = useProfile(target?.config.profile);
@@ -217,19 +219,33 @@ export function ConsolePanel(_props: PanelProps) {
     if (!reviewing) setReview(null);
   }, [reviewing]);
 
-  const dispatch = (text: string) => {
-    if (!target) return;
-    commands.add(text);
-    saveHistory();
-    setCommand("");
-    setFollowing(true);
-    api.sendCommand(target.config.id, text).catch(ui.toastError);
+  // A refusal before admission leaves the draft for manual correction. Never
+  // retry a command or clear text the operator typed while awaiting admission.
+  const dispatch = async (text: string) => {
+    if (!target || submitting) return;
+    setSubmitting(true);
+    try {
+      await api.sendCommand(target.config.id, text);
+      commands.add(text);
+      saveHistory();
+      setCommand(current => current.trim() === text ? "" : current);
+      setFollowing(true);
+    } catch (error) {
+      const { code } = toApiError(error);
+      if (target.config.profile === "elbot" && (code === "stopped" || code === "cellFaulted")) {
+        ui.toast("warning", t(code === "stopped" ? "console.inspect.stop" : "console.inspect.cell"));
+      } else {
+        ui.toastError(error);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const send = () => {
     const text = command.trim();
     if (!text || !target || !canSend) return;
-    if (saving || reviewing) return;
+    if (saving || reviewing || submitting) return;
     const confirm = confirmFor(targetProfile, text);
     const home = target.config.profile === "elbot" &&
       (text.toUpperCase() === "M209" || confirm?.reason === "homeReference");
@@ -254,7 +270,7 @@ export function ConsolePanel(_props: PanelProps) {
       return;
     }
     if (confirm) setAsking({ text, confirm });
-    else dispatch(text);
+    else void dispatch(text);
   };
 
   const onCommandKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -447,6 +463,8 @@ export function ConsolePanel(_props: PanelProps) {
       ) : null}
       {saving ? <div className="con-home" role="status">{t(saving === "drive" ? "console.drive.wait" : "console.elbot.wait")}</div> : null}
       <div className="con-cmd" data-disabled={!canSend}>
+        {target?.config.profile === "elbot" && !elbotCalibration && !reviewing && !saving &&
+          <ElbotDiagnostics key={target.config.id} target={target} />}
         <span className="con-prompt" title={target?.config.name}>
           {target ? target.config.name : t("console.scope.none")}
           <span aria-hidden> ›</span>
@@ -472,7 +490,7 @@ export function ConsolePanel(_props: PanelProps) {
         <button
           type="button"
           className="btn sm primary"
-          disabled={!canSend || reviewing || !!saving || !command.trim()}
+          disabled={!canSend || submitting || reviewing || !!saving || !command.trim()}
           title={t("console.sendHint")}
           onClick={send}
         >
@@ -494,7 +512,7 @@ export function ConsolePanel(_props: PanelProps) {
           onConfirm={() => {
             const text = asking.text;
             setAsking(null);
-            dispatch(text);
+            void dispatch(text);
             inputRef.current?.focus();
           }}
         />

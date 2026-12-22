@@ -83,7 +83,13 @@ fn a_latch_found_at_connect_is_resumed_by_home() {
     let (_, end) = rig.exchange(&lines[0], &[&latched]);
     assert_eq!(end, End::Ok);
     assert!(rig.robot().stopped);
-    // While stopped, only questions and the drives' state go out.
+    // A bare read can complete on data alone. No arguments may turn it into a write.
+    assert_eq!(rig.send("M214", &["CommandOrigin:UNCALIBRATED"]).1, End::Ok);
+    for line in [
+        "M216 F8", "M216F8", "M216 G28", "M430 S1", "M431 S1", "M462 S1",
+    ] {
+        assert!(rig.raw(line).is_err(), "{line}");
+    }
     assert!(rig.raw("M463").is_ok());
     assert!(rig.raw("Position").is_ok());
     assert_eq!(rig.raw("M03 D1 W1").unwrap_err().code, ErrorCode::Stopped);

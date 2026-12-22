@@ -7,6 +7,12 @@ without a version bump.
 
 ## Elbot Control Workspace
 
+- Desktop Console → Diagnostics sends a single read on demand. The Elbot
+  profile separates bare reads (especially M216) from writes. The core
+  Elbot fault test covers reads during drive fault, refusal of writes,
+  manual recovery and settings readback. Verify replies and timing on the
+  owner's X S firmware before relying on them. Hardware remains untested.
+
 - Six-joint profiles expand Control through the dock's panel registration.
   The arm view uses the same jog leases, position, cell editor, project points,
   I/O actions, 3D renderer and dry-run timeline as the other panels.

@@ -39,6 +39,7 @@ import type {
 } from "../types";
 import { stopAllPrograms } from "./programs/workers";
 import { engineerSession } from "./access";
+import { isElbotDiagnostic } from "../elbotDiagnostics";
 import { homeBlock, homePose } from "../elbotHome";
 import { toApiError } from "../errors";
 import { flangeAt, robotTurnStep, tipAt, toolStep, workStep } from "../armPose";
@@ -237,7 +238,8 @@ function submit(device: DeviceId, text: string, origin: CommandOrigin, timeoutMs
     fail("quarantined", `${device} is held after a failed command: ${info.queue.quarantineReason ?? "reconnect it"}`);
   }
   if (!system) {
-    if (db.cell.mode === "faulted") fail("cellFaulted", "the cell has a fault; reset it first");
+    const diagnostic = origin.type === "manual" && info.config.profile === "elbot" && isElbotDiagnostic(line);
+    if (db.cell.mode === "faulted" && !diagnostic) fail("cellFaulted", "the cell has a fault; reset it first");
     if (db.cell.mode === "recovering") fail("busy", "a device is being reconnected");
     const problem = rt.sim.precheck(line, db.settings.safety.requireHome);
     if (problem) {

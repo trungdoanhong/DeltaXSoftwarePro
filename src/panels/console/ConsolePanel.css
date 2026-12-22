@@ -235,3 +235,29 @@
 .con-cmd .btn {
   flex: none;
 }
+
+.con-inspect[data-alert="true"] {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+.con-diagnostics {
+  display: grid;
+  gap: var(--gap-md);
+  overflow-wrap: anywhere;
+}
+.con-diagnostics [role="status"]:not(pre) { color: var(--warning); }
+.con-diagnostic-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+}
+.con-diagnostic-line select { flex: 1 1 240px; }
+.con-diagnostics pre {
+  margin: 0;
+  max-height: 35vh;
+  overflow: auto;
+  padding: var(--gap-sm);
+  white-space: pre-wrap;
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+}

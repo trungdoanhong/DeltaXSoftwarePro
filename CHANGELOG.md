@@ -7,6 +7,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Inspect Elbot X S drive status and settings in Console → Diagnostics
+  while stopped or faulted. A rejected command stays in the input for
+  review. Diagnostics never resends it.
 - Set the current Elbot pose as Home (M209) in Control → Diagnostics.
   Check the six joint angles and confirm once. Saving the reference does
   not move the arm. Check taught points before running a program.

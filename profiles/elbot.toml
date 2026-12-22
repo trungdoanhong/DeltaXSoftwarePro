@@ -291,10 +291,74 @@ class = "change"
 completion = "ack"
 params = { F = "feed", A = "accel", J = "jerk", S = "start", E = "end" }
 
+# X S firmware answers these reads in Stop. In particular M216 with any
+# arguments must fall through to the separate settings entry below.
+[[commands]]
+name = "M211"
+rest = '^$'
+signature = "M211"
+summary = "Read the six saved Home offsets in encoder counts."
+example = "M211"
+class = "query"
+operator_only = true
+completion = "reply"
+reply = '^T1:-?[0-9]+,T2:-?[0-9]+,T3:-?[0-9]+,T4:-?[0-9]+,T5:-?[0-9]+,T6:-?[0-9]+$'
+timeout = 2000
+while_stopped = true
+
+[[commands]]
+name = "M212"
+rest = '^$'
+signature = "M212"
+summary = "Read the six actual motor positions in encoder counts."
+example = "M212"
+class = "query"
+operator_only = true
+completion = "reply"
+reply = '^T1:-?[0-9]+,T2:-?[0-9]+,T3:-?[0-9]+,T4:-?[0-9]+,T5:-?[0-9]+,T6:-?[0-9]+$'
+timeout = 2000
+while_stopped = true
+
+[[commands]]
+name = "M213"
+rest = '^$'
+signature = "M213"
+summary = "Read the six drive targets in encoder counts."
+example = "M213"
+class = "query"
+operator_only = true
+completion = "reply"
+reply = '^T1:-?[0-9]+,T2:-?[0-9]+,T3:-?[0-9]+,T4:-?[0-9]+,T5:-?[0-9]+,T6:-?[0-9]+$'
+timeout = 2000
+while_stopped = true
+
+[[commands]]
+name = "M214"
+rest = '^$'
+signature = "M214"
+summary = "Read the six command origins or the uncalibrated status."
+example = "M214"
+class = "query"
+operator_only = true
+completion = "reply"
+reply = '^(CommandOrigin:UNCALIBRATED|C1:-?[0-9]+,C2:-?[0-9]+,C3:-?[0-9]+,C4:-?[0-9]+,C5:-?[0-9]+,C6:-?[0-9]+)$'
+timeout = 2000
+while_stopped = true
+
+[[commands]]
+name = "M216"
+rest = '^$'
+class = "query"
+operator_only = true
+completion = "reply"
+reply = '^HomeMotion:F'
+timeout = 2000
+while_stopped = true
+
 [[commands]]
 name = "M216"
 signature = "M216 [F<deg/s>] [A<deg/s2>] [J<deg/s3>] [S<deg/s>] [E<deg/s>]"
-summary = "Set the speed profile of G28, in joint degrees; bare M216 reports it as HomeMotion:F.. A.. J.. S.. E.."
+summary = "Read the G28 speed profile with bare M216 (HomeMotion:F.. A.. J.. S.. E..). Supply parameters to change it."
 example = "M216 F8"
 class = "change"
 operator_only = true
@@ -368,14 +432,57 @@ effect = "unhome"
 confirm = "homeReference"
 
 [[commands]]
+name = "M431"
+rest = '^$'
+signature = "M431"
+summary = "Read whether coordinate mapping is active."
+example = "M431"
+class = "query"
+operator_only = true
+completion = "reply"
+reply = '^Map:(ON|OFF|UNAVAILABLE)$'
+timeout = 2000
+while_stopped = true
+
+[[commands]]
+name = "M433"
+rest = '^$'
+signature = "M433"
+summary = "Read kinematic frames, joint directions and limits."
+example = "M433"
+class = "query"
+operator_only = true
+completion = "reply"
+reply = '^(KinematicFrames:BEGIN|KinematicContract:|T_PRE:|T_POST:|[0-3]:|DH_|JointDirection:|JointLimits:|JointPositionResolutionDeg:)'
+reply_end = '^KinematicFrames:END$'
+timeout = 2000
+while_stopped = true
+
+[[commands]]
+name = "M437"
+rest = '^$'
+signature = "M437"
+summary = "Read the joint velocity and acceleration limits."
+example = "M437"
+class = "query"
+operator_only = true
+completion = "reply"
+reply = '^JointDynamics:E[01] '
+timeout = 2000
+while_stopped = true
+
+[[commands]]
 name = "M462"
+rest = '^$'
 signature = "M462"
 summary = "Report drive and timing diagnostics on two lines."
 example = "M462"
 class = "query"
 completion = "reply"
 reply = '^DriveMode='
+reply_end = '^(PlannerTiming:|Timing:)'
 timeout = 2000
+while_stopped = true
 
 [[commands]]
 name = "M463"
@@ -492,7 +599,7 @@ confirm = "factoryReset"
 [[commands]]
 name = "M430"
 aliases = ["M431", "M432", "M433", "M434", "M435", "M436", "M437", "M460", "M461", "M41", "M43", "M50", "M51", "M52", "M53", "M54", "M55", "M56", "M600", "M601", "M602"]
-signature = "M430-M437 | M460 | M461 | M41 | M43 | M50-M56 | M600-M602 …"
+signature = "M430 | M432 | M434-M436 | M460 | M461 | M41 | M43 | M50-M56 | M600-M602 …"
 summary = "Coordinate mapping, joint limits, drive mode, bus cycle, RS485 and Ethernet ports, emergency-stop inputs: they change what the robot stores or how it is reached."
 example = "M461"
 class = "change"

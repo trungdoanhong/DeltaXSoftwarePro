@@ -317,6 +317,62 @@ async fn connect_home_move_stop_and_a_drive_fault() {
         matches!(refused.code, ErrorCode::DriveFault | ErrorCode::CellFaulted),
         "{refused:?}"
     );
+    // Fault diagnostics complete on data (no trailing Ok). Reads must not
+    // clear the stop, release the cell or permit an adjacent settings write.
+    let before = sim.snapshot();
+    for (line, last) in [
+        ("M463", "MotorState:"),
+        ("M211", "T1:"),
+        ("M212", "T1:"),
+        ("M213", "T1:"),
+        ("M214", "C1:"),
+        ("M216", "HomeMotion:"),
+        ("M431", "Map:"),
+        ("M433", "KinematicFrames:END"),
+        ("M437", "JointDynamics:"),
+        ("M462", "PlannerTiming:"),
+    ] {
+        let record = engine
+            .send_command_wait(&id, line, manual(), None)
+            .await
+            .unwrap();
+        assert!(record.error.is_none(), "{line}: {record:?}");
+        assert!(
+            record.replies.last().is_some_and(|s| s.starts_with(last)),
+            "{line}: {record:?}"
+        );
+    }
+    for line in ["Position", "Angle"] {
+        let record = engine
+            .send_command_wait(&id, line, manual(), None)
+            .await
+            .unwrap();
+        assert!(record.error.is_none(), "{line}: {record:?}");
+        assert_eq!(record.replies[0].split(',').count(), 6);
+    }
+    for line in [
+        "G28",
+        "M03 D1",
+        "M85",
+        "M208",
+        "M209",
+        "M216 F8",
+        "M430 S1",
+        "M500",
+        "Emergency:Resume",
+    ] {
+        let err = engine.send_command(&id, line, manual()).unwrap_err();
+        assert!(
+            matches!(
+                err.code,
+                ErrorCode::Stopped | ErrorCode::CellFaulted | ErrorCode::ConfirmRequired
+            ),
+            "{line}: {err:?}"
+        );
+    }
+    assert_eq!(engine.cell_state().mode, CellMode::Faulted);
+    assert_eq!(before["position"], sim.snapshot()["position"]);
+    assert!(robot(&engine, &id).stopped);
     // The operator checks the arm and resets the cell; Home still waits for the drives.
     engine
         .cell_reset_fault(true, manual())
@@ -347,6 +403,20 @@ async fn connect_home_move_stop_and_a_drive_fault() {
         .await
         .expect("Home after the fault");
     assert_eq!(robot(&engine, &id).homed, HomeState::Homed);
+
+    // An explicit settings write after recovery must still wait for an ack.
+    let position = sim.snapshot()["position"].clone();
+    let write = engine
+        .send_command_wait(&id, "M216 F6", manual(), None)
+        .await
+        .unwrap();
+    assert!(write.error.is_none(), "{write:?}");
+    let read = engine
+        .send_command_wait(&id, "M216", manual(), None)
+        .await
+        .unwrap();
+    assert!(read.replies[0].starts_with("HomeMotion:F6 "), "{read:?}");
+    assert_eq!(position, sim.snapshot()["position"]);
 
     // Motors off is the operator's: a program is refused it.
     let refused = engine

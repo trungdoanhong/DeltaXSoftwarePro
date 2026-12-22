@@ -152,8 +152,29 @@ After power-on the robot is stopped when it could not read its pose from the dri
 | `M86` / `M87` | `Ok`, or `BrakeRelease:FAIL` / `BrakeLock:FAIL` | Release / lock the brakes. |
 | `M208` | `DriveFault:None`, `DriveFault:ResetOK` or `DriveFault:ResetFail` | Clear a drive fault (takes up to about 8 s). |
 | `M209` | `OK` | Save the pose the arm is in now as its Home reference (all joints 0°). Nothing moves. Changes what every taught point means. |
-| `M462` | two status lines | Drive and timing diagnostics. |
+| `M211` | `T1:..,T2:..,…,T6:..` | Saved Home offsets in encoder counts. |
+| `M212` / `M213` | `T1:..,T2:..,…,T6:..` | Actual motor positions / drive targets in counts. A failed read identifies the affected axis. |
+| `M214` | `C1:..,C2:..,…,C6:..` or `CommandOrigin:UNCALIBRATED` | Command origins in counts or an indication that they have not been calibrated. |
+| `M431` | `Map:ON`, `Map:OFF` or `Map:UNAVAILABLE` | Coordinate mapping status. |
+| `M433` | `KinematicFrames:BEGIN` through `KinematicFrames:END` | Kinematic frames, joint directions and limits. |
+| `M437` | `JointDynamics:E.. V.. A..` | Joint limit enforcement, speed and acceleration limits. |
+| `M462` | `DriveMode=…` then `PlannerTiming:…` or `Timing:…` | Drive and timing diagnostics. |
 | `M463` | `MotorState:axes=6 status_words=[…] valid=[…] fault=<0/1> maintenance_disabled=<0/1> config_pending=<0/1> estop_latched=<0/1> estop_pressed=<0/1> motion_stop=<0/1> robot_stop=<0/1> busy=<0/1>`, possibly after `MotorDiag:` lines | The drives' state. Answered at once, also while stopped, and changes nothing. A drive is on when its status word, masked with `0x6F`, is `0x27`. `maintenance_disabled=1` after `M84`. |
+
+### Read diagnostics during a fault on Elbot X S
+
+In the desktop **Console**, select the Elbot, open **Diagnostics**, choose a
+command and press **Read**. Start with `M463` for drive and stop signals.
+You can also read `Angle`, `Position`, `M211`–`M214`, `M216`, `M431`, `M433`,
+`M437` and `M462` while stopped. These reads leave the stop and the Console
+draft in place. No command is retried. If the link is quarantined after a
+timeout, check the connection and use **Reconnect** in the fault banner.
+
+Bare `M216` returns the Home speed profile. Adding a parameter makes it a
+settings change. Resolve the cause of the fault and check the work area
+before clearing a fault. A cell reset does not clear a drive fault.
+Only after recovery, review and send any intended change explicitly.
+Read back the setting with the bare command.
 
 ### Set Home in Delta X Software Pro
 
@@ -267,7 +288,7 @@ switched at a point in the middle of a path: G-code (`M03`) waits until the bank
 ### Settings [FW]
 
 `M500` saves the settings, `M501` loads them, `M502` restores the defaults. `M11`, `M209`,
-`M216`, `M430`–`M437` (coordinate mapping, joint speed and acceleration limits),
+`M216` with parameters, `M430`, `M432`, `M434`–`M436` (mapping, frames and joint limits),
 `M460`/`M461` (drive mode, bus cycle), `M41`/`M43` (RS485 ports), `M50`–`M56` (Ethernet),
 `M600`–`M602` (emergency-stop inputs), `Feedback:`, `Address:`, `IMEI:` and `ROBOTMODEL:`
 change what the robot stores or how it is reached.

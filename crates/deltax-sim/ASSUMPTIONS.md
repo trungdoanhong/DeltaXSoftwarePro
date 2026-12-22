@@ -113,7 +113,7 @@ behaviour; there is no site page).
 | E-4 | The queue holds 50 lines; a line that does not fit gets `Unknown:Queue full!`. | The depth is not stated. |
 | E-5 | `Motion:Stop` stops at once (`Motion:Stopping`, `Motion:Stopped`); `Motion:Resume` does not continue the interrupted move. | Not stated. |
 | E-6 | `M208` takes 1 s to answer `DriveFault:ResetOK`; the emergency latch stays as it was. A fault (`set_input("fault", node)`) sends `DriveFault:CODE=0x2310 NODE=<n> SW=0x1608` on the serial port. | The fault code and timing are not stated. |
-| E-7 | `G93` answers the position line with nothing after it; `M216` without words answers `HomeMotion:…` and then `Ok`; `M209` answers `OK`. Unknown text and malformed lines get `Unknown:Gcode!`. | Partly stated. |
+| E-7 | `G93` answers the position line with nothing after it; `M216` without words answers only `HomeMotion:…`; `M209` answers `OK`. Unknown text and malformed lines get `Unknown:Gcode!`. | Partly stated. |
 | E-8 | `M463` status words: `0x1637` (operation enabled), `0x1640` (switched off), `0x1608` (fault). | Example words are not given. |
 | E-9 | The firmware jog moves the arm every 10 ms and settles at once: `Jog:STOP` answers `Jog:Stopping` and `Jog:Stopped USER` together. A tool jog that has no solution stops with `IK`, one whose joints would jump with `IK_JUMP`, a joint jog past its limit with `LIMIT`. The firmware's wrist assist is not simulated: from the straight wrist of the home pose a tool jog stops with `IK`. G and M codes sent during a jog wait until it has stopped. | The page names the replies and reasons, not the timing. |
 | E-10 | `Emergency:Reset` restarts after 100 ms, boots for 1.5 s (lines lost meanwhile) and says `Init Success!`; the arm keeps its angles. | Not stated. |
@@ -125,6 +125,7 @@ behaviour; there is no site page).
 | E-16 | The simulated USB port always asserts DTR (`R1` never faults `USB_DISCONNECTED`) and the 24 V supply is always ready (no `POWER_LOSS`). | The simulator has neither signal. |
 | E-17 | The drives settle at once, so at the end of a path the lines are `EBUF:PATHDONE`, `ARC:ENDING`, `EBUF:FINISHED` at the same instant and `ARC:DONE` `E` ms later. On the arm `EBUF:FINISHED` waits for the encoders to settle, so with a short `E` it can come after `ARC:DONE`. | Settling is not simulated. |
 | E-18 | Lines queued while the output ignites run as on the arm (the robot is not yet moving); if one is moving or jogging when the start delay ends, the start fails with `ARC:FAULT … REBUF_START_REJECTED` and no other line. Only `M05` on the managed output counts as forcing it off. | The firmware would start the bank over the move; not observed. |
+| E-19 | The six simulated axes use 1,000 counts per degree, identical actual and target counts at rest, and identical saved and command origins. Mapping is off. `M433` returns a short block with fixed limits. `M437` and `M462` report illustrative limits and timing. | Synthetic values for diagnostic tests only. |
 
 ## X Conveyor / X Encoder board 2.1.1 (`x-conveyor`, `x-encoder`)
 

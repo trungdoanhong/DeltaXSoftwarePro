@@ -93,6 +93,7 @@ const HOME_DEFAULT: Motion = Motion {
 struct Settings {
     motion: Motion,
     home: Motion,
+    origins: [i64; 6],
     ack: String,
 }
 
@@ -101,6 +102,7 @@ impl Settings {
         Settings {
             motion: MOVE_DEFAULT,
             home: HOME_DEFAULT,
+            origins: [0; 6],
             ack: "Ok".to_string(),
         }
     }
@@ -683,6 +685,12 @@ impl Elbot {
         }
     }
 
+    // ASSUMPTION: 1000 simulated encoder counts per degree and no following
+    // error at rest. A new Home changes both origins, never the physical counts.
+    fn counts(&self) -> [i64; 6] {
+        std::array::from_fn(|i| self.s.origins[i] + (self.q[i] * 1000.0).round() as i64)
+    }
+
     fn m_code(&mut self, t: Micros, cmd: &Queued, g: &GLine, out: &mut Outbox) {
         match g.code {
             3..=5 | 7 | 8 => self.io_command(t, cmd, g, out),
@@ -714,7 +722,9 @@ impl Elbot {
                 );
                 self.ack(cmd, out);
             }
-            86 | 87 | 41 | 43 | 50..=56 | 430..=437 | 460 | 461 | 600..=602 => self.ack(cmd, out),
+            86 | 87 | 41 | 43 | 50..=56 | 430 | 432 | 434..=436 | 460 | 461 | 600..=602 => {
+                self.ack(cmd, out)
+            }
             84 => {
                 if self.latched || self.fault.is_some() {
                     return self.error(cmd, out, "DriveDisable:FAIL");
@@ -743,6 +753,8 @@ impl Elbot {
                     return self.error(cmd, out, text);
                 }
                 // The pose the arm is in becomes its home angles.
+                self.s.origins = self.counts();
+                self.saved.origins = self.s.origins;
                 self.q = [0.0; 6];
                 out.reply(cmd.link, cmd.seq, "OK");
             }
@@ -757,12 +769,26 @@ impl Elbot {
                     "Unknown:Motion parameters require finite F/A/J > 0 and 0 <= Vs/Ve <= F",
                 ),
             },
+            211..=214 => {
+                let counts = if matches!(g.code, 212 | 213) {
+                    self.counts()
+                } else {
+                    self.s.origins
+                };
+                let prefix = if g.code == 214 { 'C' } else { 'T' };
+                let line = counts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, value)| format!("{prefix}{}:{value}", i + 1))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                out.reply(cmd.link, cmd.seq, line);
+            }
             216 => {
                 if g.words.is_empty() {
                     let h = self.s.home;
                     let text = format!("HomeMotion:F{} A{} J{} S{} E{}", h.f, h.a, h.j, h.s, h.e);
-                    out.reply(cmd.link, cmd.seq, text);
-                    return self.ack(cmd, out);
+                    return out.reply(cmd.link, cmd.seq, text);
                 }
                 match self.line_motion(g, self.s.home) {
                     Ok(m) => {
@@ -772,9 +798,26 @@ impl Elbot {
                     Err(()) => self.error(cmd, out, "Unknown:Gcode!"),
                 }
             }
+            431 => out.reply(cmd.link, cmd.seq, "Map:OFF"),
+            433 => {
+                // Only the fixed six-axis limits are modeled by this simulator.
+                for line in [
+                    "KinematicFrames:BEGIN",
+                    "KinematicContract:1",
+                    "JointLimits:-170,-85,-80,-160,-125,-360,170,135,90,160,125,360",
+                    "KinematicFrames:END",
+                ] {
+                    out.reply(cmd.link, cmd.seq, line);
+                }
+            }
+            437 => out.reply(
+                cmd.link,
+                cmd.seq,
+                "JointDynamics:E0 V180,180,180,180,180,180 A100,100,100,100,100,100",
+            ),
             462 => {
                 out.reply(cmd.link, cmd.seq, "DriveMode=CSP cycle_ms=2.0");
-                out.reply(cmd.link, cmd.seq, "Timing: simulated");
+                out.reply(cmd.link, cmd.seq, "PlannerTiming:simulated");
             }
             500 => {
                 self.saved = self.s.clone();
