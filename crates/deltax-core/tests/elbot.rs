@@ -68,6 +68,52 @@ fn robot(engine: &Engine, id: &str) -> RobotState {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn home_review_follows_the_reported_pose_and_cannot_cross_interfaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 40.0).await;
+    let review = || engine.review_elbot_home(&id, manual()).unwrap();
+    let wrong_origin = engine
+        .save_elbot_home(review(), CommandOrigin::Api)
+        .await
+        .unwrap_err();
+    assert_eq!(wrong_origin.code, ErrorCode::ConfirmRequired);
+
+    // A separate simulator client changes the pose. Only a read crosses the app's broker.
+    let stale = review();
+    let other = sim.connect();
+    other.tx.send_line("G07 X5").await.unwrap();
+    eventually("the simulated arm turns", 3, || {
+        let sample = sim.snapshot();
+        (sample["moving"] == false && sample["joints"][0] == 5.0).then_some(())
+    })
+    .await;
+    engine
+        .send_command_wait(&id, "Angle", manual(), None)
+        .await
+        .unwrap();
+    assert_eq!(robot(&engine, &id).joints.unwrap()[0], 5.0);
+    let error = engine.save_elbot_home(stale, manual()).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::ConfirmRequired);
+    assert_eq!(sim.snapshot()["joints"][0], 5.0);
+
+    let saved = engine.save_elbot_home(review(), manual()).await.unwrap();
+    assert_eq!(saved.replies, ["OK"]);
+    assert_eq!(
+        sim.snapshot()["joints"],
+        serde_json::json!([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    );
+    assert_eq!(sim.snapshot()["moving"], false);
+    let after = robot(&engine, &id);
+    assert!(!after.position_trusted);
+    assert_eq!(after.joints, None);
+    assert_eq!(after.position, None);
+    other.tx.close().await;
+    engine.shutdown().await;
+    sim.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn elbot_controller_and_flange_io_stay_independent() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open_engine(&dir).await;

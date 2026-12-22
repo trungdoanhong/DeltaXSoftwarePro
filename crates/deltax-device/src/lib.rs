@@ -410,20 +410,29 @@ impl DeviceManager {
     }
 
     /// Review is read-only. An active jog or other action must not make this wait.
-    pub fn review_elbot(&self, device: &str, expected_fault: Option<&str>) -> Result<ElbotReview> {
+    pub fn review_elbot(
+        &self,
+        device: &str,
+        expected_fault: Option<&str>,
+        origin: CommandOrigin,
+    ) -> Result<ElbotReview> {
         let dev = self.shared.find(device)?;
         let _turn = dev
             .actions
             .try_lock()
             .map_err(|_| Error::new(ErrorCode::Busy, "Elbot is busy"))?;
         let cell = self.shared.cell.lock();
-        cell.admit(&CommandOrigin::Api, CommandClass::Change)?;
+        cell.admit(&origin, CommandClass::Change)?;
         let core = dev.core.lock();
-        core.review_elbot(expected_fault)
+        core.review_elbot(expected_fault, &origin)
     }
 
     /// Consume the review once. Never queue behind another operation or retry this write.
-    pub async fn confirm_elbot(&self, review: ElbotReview) -> Result<CommandRecord> {
+    pub async fn confirm_elbot(
+        &self,
+        review: ElbotReview,
+        origin: CommandOrigin,
+    ) -> Result<CommandRecord> {
         let dev = self.shared.find(&review.device)?;
         let _turn = dev
             .actions
@@ -432,7 +441,7 @@ impl DeviceManager {
         let (target, mut tickets) = self.shared.enqueue(
             &review.device,
             Work::ConfirmedElbot(&review),
-            &CommandOrigin::Api,
+            &origin,
             true,
             None,
         )?;

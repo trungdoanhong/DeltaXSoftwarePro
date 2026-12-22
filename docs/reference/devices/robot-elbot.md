@@ -155,6 +155,24 @@ After power-on the robot is stopped when it could not read its pose from the dri
 | `M462` | two status lines | Drive and timing diagnostics. |
 | `M463` | `MotorState:axes=6 status_words=[…] valid=[…] fault=<0/1> maintenance_disabled=<0/1> config_pending=<0/1> estop_latched=<0/1> estop_pressed=<0/1> motion_stop=<0/1> robot_stop=<0/1> busy=<0/1>`, possibly after `MotorDiag:` lines | The drives' state. Answered at once, also while stopped, and changes nothing. A drive is on when its status word, masked with `0x6F`, is `0x27`. `maintenance_disabled=1` after `M84`. |
 
+### Set Home in Delta X Software Pro
+
+In **Control → Diagnostics → Set Home (M209)**, check the selected Elbot and
+whether it is simulated. **Read angles** asks for the six joint angles.
+The display shows the last readings. After power loss, verify the actual
+mechanical reference marks independently. Neither the reported angles nor
+the 3D view establishes physical alignment.
+
+**Save current pose as Home…** opens a review. Confirm only if all six
+joints are stationary at the intended reference. **Save Elbot Home** sends
+one `M209`. Cancel to leave the reference unchanged. The review expires after
+30 seconds. A stop or a change in the reported pose invalidates the review.
+
+An `OK` acknowledges the new reference. This does not run `G28`, so the app
+can still show **Needs Home**. Verify the new reference and every taught
+point before running a program. If there is no acknowledgement, check the
+Console and the robot state before considering another write.
+
 ### Inputs and outputs [FW]
 
 On the X S controller, T0 is the default. I0–I7 correspond to IN1–IN8.

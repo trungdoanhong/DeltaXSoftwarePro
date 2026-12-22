@@ -7,6 +7,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Set the current Elbot pose as Home (M209) in Control → Diagnostics.
+  Check the six joint angles and confirm once. Saving the reference does
+  not move the arm. Check taught points before running a program.
+- Fixed an older Cartesian sample overwriting a newer Elbot angle reading.
 - Elbot Control now shows the arm in 3D alongside joint and Cartesian jog,
   taught points, I/O, tool setup and diagnostics. Jog one step in a taught
   work frame, preview a path and copy its coordinates into a new program.

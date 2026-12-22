@@ -715,7 +715,9 @@ export class RobotSim implements Sim {
         return this.queryPosition();
       case "Angle": {
         if (this.isArm()) {
-          const q = this.joints();
+          // Reading the joint sensors does not establish a trusted Cartesian reference.
+          const q = this.armJoints ?? (this.atHome(this.pos) ? [0, 0, 0, 0, 0, 0] : null);
+          this.armJoints = q;
           return q ? say([q.map((a) => `${a < 0 ? "-" : "+"}${Math.abs(a).toFixed(3)}`).join(",")]) : reject(NOT_HOMED_REPLY);
         }
         return this.homed ? say([this.x2 ? "X2.46 Y2.46 Z2.46" : "2.46,2.46,2.46"]) : reject(NOT_HOMED_REPLY);
@@ -768,6 +770,13 @@ export class RobotSim implements Sim {
       case "M463":
         if (this.profile.family !== "elbot") return reject("Unknown:Gcode!");
         return say([`MotorState:axes=6 status_words=[${this.driveWords().map(v => "0x" + v.toString(16)).join(",")}] valid=[1,1,1,1,1,1] fault=0`]);
+      case "M209":
+        if (this.profile.family !== "elbot") return reject("Unknown:Gcode!");
+        this.loseReference();
+        this.armJoints = null;
+        this.known = null;
+        this.pos = { ...this.home };
+        return say(["OK"]);
       case "M84":
         this.knownMotors = false;
         this.loseReference();
@@ -1020,7 +1029,7 @@ export class RobotSim implements Sim {
         flangeOutputs: this.flangeOutputs.map((value, index) => ({ index, analog: false, value })),
         tracking: this.tracking ? { velocity: [...this.tracking] } : null,
         // The mock works out an arm's joints only from moves by joint angles and from home.
-        joints: this.joints(),
+        joints: this.armJoints ?? this.joints(),
       },
     };
   }

@@ -3,7 +3,6 @@ import type { CommandOrigin, LogDir, LogLine } from "../../api/types";
 import {
   CommandHistory,
   NO_SELECTION,
-  driveResetConfirmed,
   filterLog,
   formatLine,
   formatLines,
@@ -151,20 +150,5 @@ describe("CommandHistory", () => {
     expect(history.previous("")).toBe("G28");
     history.resetCursor();
     expect(history.previous("typed")).toBe("Position");
-  });
-});
-
-describe("driveResetConfirmed", () => {
-  const record = { device: "arm", text: "M208", state: "done" as const, replies: ["DriveFault:ResetOK"] };
-
-  it("requires a positive reply from the selected drive reset", () => {
-    expect(driveResetConfirmed("arm", record)).toBe(true);
-    expect(driveResetConfirmed("arm", { ...record, replies: ["DriveFault:None"] })).toBe(true);
-    expect(driveResetConfirmed("other", record)).toBe(false);
-    expect(driveResetConfirmed("arm", { ...record, text: "M209" })).toBe(false);
-    expect(driveResetConfirmed("arm", { ...record, state: "failed" })).toBe(false);
-    for (const replies of [[], ["OK"], ["DriveFault:ResetFail"], ["DriveFault:ResetOK", "DriveFault:ResetFail"]]) {
-      expect(driveResetConfirmed("arm", { ...record, replies })).toBe(false);
-    }
   });
 });

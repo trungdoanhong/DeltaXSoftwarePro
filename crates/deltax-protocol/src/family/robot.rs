@@ -1194,6 +1194,11 @@ impl Robot {
                 }
             }
             Some(Fx::Unhome) if ok => {
+                // A new arm reference invalidates both sets of coordinates.
+                if self.arm.is_some() {
+                    robot.position = None;
+                    robot.joints = None;
+                }
                 robot.homed = HomeState::Unknown;
                 robot.position_trusted = false;
             }
@@ -2036,19 +2041,20 @@ impl Protocol for Robot {
         operation: deltax_contract::ElbotOperation,
         ctx: &EncodeCtx<'_>,
     ) -> Result<Outgoing> {
-        if self.info().id != "elbot"
-            || self.info().family != "elbot"
-            || !matches!(ctx.origin, deltax_contract::CommandOrigin::Api)
-        {
+        use deltax_contract::{CommandOrigin, ElbotOperation};
+        let allowed = matches!(ctx.origin, CommandOrigin::Api)
+            || (operation == ElbotOperation::SaveHome
+                && matches!(ctx.origin, CommandOrigin::Manual));
+        if self.info().id != "elbot" || self.info().family != "elbot" || !allowed {
             return Err(Error::unsupported(
-                "Only a confirmed remote Elbot operation is supported",
+                "Only a confirmed Elbot operation is supported",
             ));
         }
         // Fixed operation, with the same preparation and stop checks as the local console.
         // The operator-only gate on raw lines remains in force for every remote caller.
         let line = match operation {
-            deltax_contract::ElbotOperation::SaveHome => "M209",
-            deltax_contract::ElbotOperation::ResetDrive => "M208",
+            ElbotOperation::SaveHome => "M209",
+            ElbotOperation::ResetDrive => "M208",
         };
         let out = self.prepare(line, ctx.state.robot.as_ref(), ctx.safety, ctx.options)?;
         if out.class != CommandClass::Change || out.line != line {
@@ -2490,8 +2496,9 @@ impl Protocol for Robot {
 
     fn on_line(&self, state: &mut DeviceState, in_flight: Option<&str>, line: &str) -> LineClass {
         let class = self.at_flange(state, |state| {
+            let previous = state.robot.as_ref().and_then(|r| r.position);
             let class = self.read_line(state, in_flight, line);
-            self.track_joints(state);
+            self.track_joints(state, previous);
             class
         });
         // Nothing in flight moves the robot: no queued move is waiting to end. (Lines still
@@ -2506,8 +2513,9 @@ impl Protocol for Robot {
 
     fn on_complete(&self, state: &mut DeviceState, line: &str, ok: bool) {
         self.at_flange(state, |state| {
+            let previous = state.robot.as_ref().and_then(|r| r.position);
             self.complete(state, line, ok);
-            self.track_joints(state);
+            self.track_joints(state, previous);
         });
         // The last move queued has ended (or one before it failed): the robot is where it
         // is, nothing is waiting to move it further.

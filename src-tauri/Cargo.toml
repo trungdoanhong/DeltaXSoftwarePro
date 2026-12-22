@@ -36,6 +36,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 # Only to find the log folder before Tauri starts (same rule as Tauri's `app_log_dir`).
 dirs.workspace = true
+getrandom.workspace = true
 
 # Tell the system the app is busy while it drives devices (`awake`).
 [target.'cfg(target_os = "macos")'.dependencies]

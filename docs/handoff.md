@@ -22,6 +22,16 @@ without a version bump.
 - Pin labels live in device options. Diagnostics reads M463 on request.
   Missing or busy samples show as unknown. Home status cannot verify
   mechanical alignment after power loss. No automatic reset or home write.
+- Control → Diagnostics → Set Home (M209) shares the Console confirmation.
+  An engineer reviews the target and confirms once within 30 seconds.
+  The broker rechecks the connection, origin, last reported pose, intervening
+  commands and stop state. It cannot detect a physical change the controller
+  has not reported. Read angles is a separate query. The 3D view is illustrative
+  while the reference is unknown. No homing, drive enable or retry is implicit.
+- Verified M209 with the Tauri IPC test shell and a simulated Elbot. The
+  loopback test changes J1 from a second simulator client, reads Angle, rejects
+  the stale review and checks that a new confirmation sets all six zeros.
+  The browser mock covered consent, cancellation, Escape and untrusted readings.
 - Checked on simulated Elbot over loopback, including a rotated frame,
   servo samples and a dry run with joint samples that left the connected
   robot stationary. Browser mock checks covered EN/light, VI/dark, 640 px,

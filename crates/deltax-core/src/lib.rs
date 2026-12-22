@@ -820,15 +820,12 @@ impl Engine {
 
     // ───────────────────────────── commands ─────────────────────────────
 
-    /// Remote engineers review one Elbot connection before confirming a Home write.
+    /// Both engineer interfaces review one quiet connection before a Home write.
     pub fn review_elbot_home(&self, device: &str, origin: CommandOrigin) -> Result<ElbotReview> {
-        if origin != CommandOrigin::Api {
-            return Err(Error::new(
-                ErrorCode::PermissionDenied,
-                "Remote engineer required",
-            ));
+        if !matches!(origin, CommandOrigin::Manual | CommandOrigin::Api) {
+            return Err(Error::new(ErrorCode::PermissionDenied, "Engineer required"));
         }
-        self.devices.review_elbot(device, None)
+        self.devices.review_elbot(device, None, origin)
     }
 
     pub fn review_elbot_drive_reset(
@@ -843,7 +840,7 @@ impl Engine {
                 "Remote engineer required",
             ));
         }
-        self.devices.review_elbot(device, Some(fault))
+        self.devices.review_elbot(device, Some(fault), origin)
     }
 
     pub async fn save_elbot_home(
@@ -851,11 +848,8 @@ impl Engine {
         review: ElbotReview,
         origin: CommandOrigin,
     ) -> Result<CommandRecord> {
-        if origin != CommandOrigin::Api {
-            return Err(Error::new(
-                ErrorCode::PermissionDenied,
-                "Remote engineer required",
-            ));
+        if !matches!(origin, CommandOrigin::Manual | CommandOrigin::Api) {
+            return Err(Error::new(ErrorCode::PermissionDenied, "Engineer required"));
         }
         if review.is_drive_reset() {
             return Err(Error::new(
@@ -863,7 +857,7 @@ impl Engine {
                 "Confirm saving Home",
             ));
         }
-        self.devices.confirm_elbot(review).await
+        self.devices.confirm_elbot(review, origin).await
     }
 
     pub async fn reset_elbot_drive(
@@ -877,7 +871,7 @@ impl Engine {
                 "Confirm the drive reset",
             ));
         }
-        self.devices.confirm_elbot(review).await
+        self.devices.confirm_elbot(review, origin).await
     }
 
     /// Queue one raw line; returns at once with the command id.

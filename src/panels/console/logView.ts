@@ -1,6 +1,6 @@
 // Pure helpers of the console: which lines are shown, how a line is written out for the
 // clipboard, row selection and the command history. OWNER: ui-core.
-import type { CommandRecord, DeviceId, LogDir, LogLine } from "../../api/types";
+import type { DeviceId, LogDir, LogLine } from "../../api/types";
 import { formatTime } from "../../components/format";
 
 export interface LogFilter {
@@ -148,11 +148,4 @@ export class CommandHistory {
   resetCursor() {
     this.cursor = this.items.length;
   }
-}
-
-/** A completed request alone is not evidence that the drive cleared its fault. */
-export function driveResetConfirmed(device: DeviceId, record: Pick<CommandRecord, "device" | "state" | "text" | "replies">): boolean {
-  return record.device === device && record.state === "done" && record.text === "M208" &&
-    record.replies.some((line) => /^DriveFault:(ResetOK|None)$/.test(line.trim())) &&
-    !record.replies.some((line) => line.trim() === "DriveFault:ResetFail");
 }

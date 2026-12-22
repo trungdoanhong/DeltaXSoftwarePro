@@ -71,9 +71,6 @@ const invoke: Invoke = (name, args) => request("/api/call", { name, args: args ?
 
 /** A review belongs to the paired browser. It cannot authorize arbitrary console text. */
 export const elbotCalibration = isRemoteDoor ? {
-  review: (device: DeviceId) => invoke<string>("review_elbot_home", { device }),
-  save: (device: DeviceId, nonce: string) =>
-    invoke<CommandRecord>("save_elbot_home", { device, nonce, confirmed: true }),
   reviewDrive: (device: DeviceId, fault: string) =>
     invoke<string>("review_elbot_drive_reset", { device, fault }),
   resetDrive: (device: DeviceId, nonce: string) =>

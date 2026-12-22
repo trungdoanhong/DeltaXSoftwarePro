@@ -32,6 +32,11 @@ export const mockIsRemote =
 
 let password: string | null = null;
 let role: Role = mockIsRemote ? "operator" : "engineer";
+let lockCount = 0;
+export function engineerSession() {
+  if (role !== "engineer") fail("permissionDenied", "Engineer required");
+  return lockCount;
+}
 let paired = !mockIsRemote;
 let wrong = 0;
 let lockedUntil = 0;
@@ -113,6 +118,7 @@ export const accessMock: Slice = {
     return access();
   },
   accessLock: async () => {
+    lockCount++;
     role = "operator";
     return access();
   },
@@ -182,6 +188,7 @@ export const mockRemoteSession: RemoteSession = {
   },
   forget: async () => {
     paired = false;
+    lockCount++;
     role = "operator";
     devices = devices.filter((d) => d.id !== "mock-this");
   },

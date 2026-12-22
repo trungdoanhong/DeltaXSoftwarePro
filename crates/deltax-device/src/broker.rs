@@ -272,8 +272,17 @@ impl StopWait {
     }
 }
 
+#[derive(PartialEq)]
+struct HomePose {
+    position: Option<deltax_contract::Position>,
+    joints: Option<[f64; 6]>,
+    trusted: bool,
+}
+
 /// Bound to one quiet connection. Never serialized or reconstructed from client data.
 pub struct ElbotReview {
+    origin: CommandOrigin,
+    pose: Option<HomePose>,
     pub(crate) device: DeviceId,
     fault: Option<String>,
     epoch: u64,
@@ -289,7 +298,11 @@ impl ElbotReview {
 }
 
 impl Core {
-    pub(crate) fn review_elbot(&self, expected_fault: Option<&str>) -> Result<ElbotReview> {
+    pub(crate) fn review_elbot(
+        &self,
+        expected_fault: Option<&str>,
+        origin: &CommandOrigin,
+    ) -> Result<ElbotReview> {
         let live = self
             .live
             .as_ref()
@@ -309,7 +322,14 @@ impl Core {
             .ok_or_else(|| Error::invalid("No Elbot drive status"))?;
         if drives.estop_pressed
             || drives.motion_stop
-            || (expected_fault.is_none() && (robot.stopped || drives.fault.is_some()))
+            || (expected_fault.is_none()
+                && (robot.stopped
+                    || drives.fault.is_some()
+                    || drives
+                        .status_words
+                        .iter()
+                        .flatten()
+                        .any(|word| word & 8 != 0)))
         {
             return Err(Error::new(
                 ErrorCode::Stopped,
@@ -333,6 +353,13 @@ impl Core {
             return Err(Error::new(ErrorCode::Busy, "Elbot must be idle"));
         }
         Ok(ElbotReview {
+            origin: origin.clone(),
+            // A read can reveal a changed pose without an intervening motion command.
+            pose: expected_fault.is_none().then_some(HomePose {
+                position: robot.position,
+                joints: robot.joints,
+                trusted: robot.position_trusted,
+            }),
             fault: drives.fault.clone(),
             device: self.config.id.clone(),
             epoch: live.epoch,
@@ -504,8 +531,10 @@ impl Shared {
                     }
                 }
                 Work::ConfirmedElbot(review) => {
-                    let current = core.review_elbot(review.fault.as_deref())?;
-                    if review.device != current.device
+                    let current = core.review_elbot(review.fault.as_deref(), origin)?;
+                    if review.origin != current.origin
+                        || review.pose != current.pose
+                        || review.device != current.device
                         || review.epoch != current.epoch
                         || review.stops != current.stops
                         || review.changes != current.changes

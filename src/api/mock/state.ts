@@ -26,6 +26,7 @@ export type DeviceKeys =
   | "listPorts" | "listProfiles" | "probe" | "scanDevices"
   | "listDevices" | "addDevice" | "updateDevice" | "removeDevice"
   | "connectDevice" | "disconnectDevice" | "quickConnect" | "startDemo" | "connectProjectDevices"
+  | "reviewElbotHome" | "saveElbotHome"
   | "sendCommand" | "sendCommandWait" | "commandStatus" | "deviceAction"
   | "jogStart" | "jogPulse" | "jogStop" | "followStart" | "followTarget" | "followStop"
   | "stopDevice" | "stopAll"

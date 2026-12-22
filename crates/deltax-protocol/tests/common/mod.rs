@@ -39,6 +39,9 @@ pub enum End {
     Pending,
 }
 
+/// The Elbot ready pose, with joint 5 at -90 degrees.
+pub const ELBOT_READY: &str = "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000";
+
 /// What a healthy Elbot answers to `M463`: six drives on, nothing latched.
 pub const HEALTHY_DRIVES: &str = "MotorState:axes=6 status_words=[0x1637,0x1637,0x1637,0x1637,0x1637,0x1637] valid=[1,1,1,1,1,1] fault=0 maintenance_disabled=0 config_pending=0 estop_latched=0 estop_pressed=0 motion_stop=0 robot_stop=0 busy=0";
 
@@ -309,6 +312,10 @@ impl Rig {
                 "Delta:Resume"
             }
             "M463" => HEALTHY_DRIVES,
+            // Ready pose has the wrist bent down, unlike the straight Home pose.
+            "Angle" if profile == "elbot" && position == ELBOT_READY => {
+                "+000.000,+000.000,+000.000,+000.000,-090.000,+000.000"
+            }
             "Angle" => "+000.000,+000.000,+000.000,+000.000,+000.000,+000.000",
             _ => "Ok",
         }

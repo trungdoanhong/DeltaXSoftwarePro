@@ -474,10 +474,7 @@ fn a_joint_is_jogged_and_a_joint_move_is_read_back() {
 #[test]
 fn the_tool_turns_on_past_half_a_turn() {
     // Tool straight down: W is at 180, the edge of its range.
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     // W+ goes on to −175 instead of being refused at 185; V the same the other way.
     rig.act(&jog(W, 5.0), &[&["Ok"]]);
     assert_eq!(rig.robot().position.and_then(|p| p.w), Some(-175.0));
@@ -546,10 +543,7 @@ fn a_click_in_the_robots_frame_turns_about_the_robots_axes_through_the_tip() {
 
 #[test]
 fn a_tool_is_moved_read_and_jogged_at_its_tip() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     rig.options.tool_length = Some(100.0);
     // The next line written takes the tool: the position is of its tip, 100 mm below.
     rig.run("G04 P1");
@@ -623,10 +617,7 @@ fn a_tool_is_moved_read_and_jogged_at_its_tip() {
 
 #[test]
 fn a_jog_in_the_tools_frame_goes_along_and_about_the_tool() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     rig.options.tool_length = Some(100.0);
     rig.run("G04 P1");
     let tool_jog = |axis, distance| DeviceAction::ToolJog {
@@ -689,10 +680,7 @@ fn frame(name: &str, origin: [f64; 3], x_point: [f64; 3], plane_point: [f64; 3])
 
 #[test]
 fn frame_jog_turns_at_the_tip_without_changing_the_program_frame() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     let action = |axis| DeviceAction::FrameJog {
         axis,
         distance: 5.0,
@@ -723,10 +711,7 @@ fn frame_jog_turns_at_the_tip_without_changing_the_program_frame() {
 
 #[test]
 fn a_program_writes_its_moves_in_a_work_frame() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     // A jig turned a quarter about Z: its X runs along the robot's Y.
     rig.options.frames = vec![frame(
         "Jig",
@@ -828,10 +813,7 @@ fn keep_out(name: &str, x: [f64; 2], y: [f64; 2], top_z: f64) -> KeepOut {
 
 #[test]
 fn a_move_into_the_table_or_a_keep_out_box_is_refused_before_it_is_sent() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     rig.options.table_z = Some(300.0);
     rig.options.keep_out = vec![keep_out("Feeder", [-50.0, 50.0], [600.0, 700.0], 400.0)];
     let refused = |rig: &mut Rig, line: &str| {
@@ -888,10 +870,7 @@ fn a_move_into_the_table_or_a_keep_out_box_is_refused_before_it_is_sent() {
 fn the_speed_cap_holds_at_a_turning_tools_tip() {
     use deltax_protocol::arm::rotation;
     // From the Ready pose: at Home the wrist is straight and cannot turn about Z on the way.
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     rig.options.tool_offset = Some([50.0, 0.0]);
     rig.run("G04 P1");
     rig.safety.limit_speed = true;
@@ -945,10 +924,7 @@ fn a_delta_keeps_out_of_its_table_and_boxes_too() {
 
 #[test]
 fn a_line_queued_behind_a_move_is_checked_from_where_that_move_ends() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     rig.options.keep_out = vec![keep_out("Feeder", [-50.0, 50.0], [600.0, 700.0], 400.0)];
     // Over the feeder; not run yet.
     let first = rig.admit("G01 Y650 Z450").unwrap();
@@ -1094,10 +1070,7 @@ fn begin_count(lines: &[String]) -> usize {
 
 #[test]
 fn a_turning_tools_tip_is_played_from_the_joint_buffer() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     rig.options.tool_length = Some(150.0);
     rig.options.tool_offset = Some([40.0, 0.0]);
     rig.run("G04 P1");
@@ -1174,10 +1147,7 @@ fn a_turning_tools_tip_is_played_from_the_joint_buffer() {
 
 #[test]
 fn a_move_played_from_the_buffer_is_checked_like_any_other() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     rig.options.tool_offset = Some([50.0, 0.0]);
     rig.run("G04 P1");
     // Its own path into a box, the table under it, a pose the arm cannot reach.
@@ -1211,10 +1181,7 @@ fn a_move_played_from_the_buffer_is_checked_like_any_other() {
 
 #[test]
 fn an_output_on_a_path_is_switched_by_the_firmwares_watch() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     rig.options.tool_length = Some(100.0);
     rig.run("G04 P1");
     // A straight pass with the gun on: the tool does not turn, the path is still the app's.
@@ -1334,10 +1301,7 @@ fn off_side(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 
 #[test]
 fn a_path_through_several_points_is_one_move_with_its_output_on() {
-    let mut rig = Rig::homed_robot(
-        "elbot",
-        "+000.000,+740.000,+760.000,+180.000,+000.000,+000.000",
-    );
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     rig.options.tool_length = Some(100.0);
     // A jig turned a quarter about Z: its X runs along the robot's Y, its Y along −X.
     let origin = [0.0, 600.0, 500.0];

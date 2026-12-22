@@ -25,8 +25,9 @@ import {
   type MouseEvent,
 } from "react";
 import { api, elbotCalibration } from "../../api";
+import { homeBlock, homePose } from "../../api/elbotHome";
 import { useAccess } from "../../features/access/accessStore";
-import { ElbotReview } from "./ElbotHomeReview";
+import { ElbotReview } from "../../features/elbot/ElbotReview";
 import type { CommandOrigin, ConfirmCommand, DeviceId, LogLine } from "../../api/types";
 import { formatTime } from "../../components/format";
 import { updateSettings } from "../../components/settings";
@@ -198,16 +199,20 @@ export function ConsolePanel(_props: PanelProps) {
 
   const engineer = useAccess((s) => s.status?.role === "engineer" && !s.offline);
   const cellMode = useApp((s) => s.cell.mode);
-  const remoteElbot = elbotCalibration && engineer && canSend && target.config.profile === "elbot";
+  const engineerElbot = engineer && canSend && target.config.profile === "elbot";
+  const remoteElbot = elbotCalibration && engineerElbot;
   const drives = target?.state.robot?.drives;
   const fault = drives?.fault ?? null;
   const faultLabel = fault === "a drive reports a fault" ? t("console.drive.unknown") : fault;
   const canReset = cellMode === "ready" && !drives?.estopPressed && !drives?.motionStop;
-  const [review, setReview] = useState<{ device: DeviceId; fault: string | null } | null>(null);
+  const pose = engineerElbot && target.state.robot ? homePose(target, target.state.robot) : null;
+  const [review, setReview] = useState<{ device: DeviceId; fault: string | null; pose?: string } | null>(null);
   const closeReview = useCallback(() => setReview(null), []);
   const [saving, setSaving] = useState<"home" | "drive" | null>(null);
-  const reviewing = !!remoteElbot && review !== null && review.device === target.config.id &&
-    review.fault === fault && (fault === null || canReset);
+  const reviewing = engineerElbot && review !== null && review.device === target.config.id &&
+    review.fault === fault && (fault === null
+      ? review.pose === pose && !!target.state.robot && !homeBlock(target, target.state.robot)
+      : !!remoteElbot && canReset);
   useEffect(() => {
     if (!reviewing) setReview(null);
   }, [reviewing]);
@@ -225,17 +230,29 @@ export function ConsolePanel(_props: PanelProps) {
     const text = command.trim();
     if (!text || !target || !canSend) return;
     if (saving || reviewing) return;
-    if (remoteElbot && (text.toUpperCase() === "M209" || text.toUpperCase() === "M208")) {
-      const reset = text.toUpperCase() === "M208";
+    const confirm = confirmFor(targetProfile, text);
+    const home = target.config.profile === "elbot" &&
+      (text.toUpperCase() === "M209" || confirm?.reason === "homeReference");
+    const reset = !!remoteElbot && text.toUpperCase() === "M208";
+    if (home || reset) {
+      if (home && !engineer) return ui.toast("warning", t("arm.homeEngineer"));
+      if (home && text.toUpperCase() !== "M209") return ui.toast("warning", t("error.invalidArgument"));
       if (reset && fault === null) return ui.toast("warning", t("console.drive.none"));
       if (!reset && fault !== null) return ui.toast("warning", t("error.driveFault"));
       if (reset && !canReset) return ui.toast("warning", t("console.drive.blocked"));
-      setReview({ device: target.config.id, fault: reset ? fault : null });
+      if (home) {
+        const robot = target.state.robot;
+        const block = robot ? homeBlock(target, robot) : "unavailable";
+        if (!pose || block === "unavailable") return ui.toast("warning", t("arm.homeUnavailable"));
+        if (block) return ui.toast("warning", t(block === "busy" ? "error.busy" : "arm.homeStopped"));
+        setReview({ device: target.config.id, fault: null, pose });
+      } else {
+        setReview({ device: target.config.id, fault });
+      }
       setCommand("");
       setFollowing(true);
       return;
     }
-    const confirm = confirmFor(targetProfile, text);
     if (confirm) setAsking({ text, confirm });
     else dispatch(text);
   };
@@ -417,14 +434,13 @@ export function ConsolePanel(_props: PanelProps) {
           </div>
         </div>
       ) : null}
-      {reviewing && elbotCalibration ? (
+      {reviewing ? (
         <ElbotReview
           key={review.device}
           device={review.device}
           fault={review.fault}
           faultLabel={faultLabel}
           name={target.config.name}
-          calibration={elbotCalibration}
           close={closeReview}
           saving={setSaving}
         />

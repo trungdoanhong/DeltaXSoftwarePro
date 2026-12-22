@@ -228,6 +228,28 @@ pub async fn mcp_tools() -> Cmd<Vec<ToolSummary>> {
 #[derive(Default)]
 pub struct LocalRole {
     operator: AtomicBool,
+    home: std::sync::Mutex<Option<PendingHome>>,
+}
+
+struct PendingHome {
+    nonce: String,
+    device: DeviceId,
+    review: deltax_core::ElbotReview,
+}
+
+impl LocalRole {
+    fn pending_home(&self) -> Cmd<std::sync::MutexGuard<'_, Option<PendingHome>>> {
+        self.home
+            .lock()
+            .map_err(|_| Error::internal("Home review unavailable"))
+    }
+
+    fn require_engineer(&self) -> Cmd<()> {
+        if self.operator.load(Ordering::SeqCst) {
+            return Err(Error::new(ErrorCode::PermissionDenied, "Engineer required"));
+        }
+        Ok(())
+    }
 }
 
 fn local_access(engine: &Engine, role: &LocalRole) -> AccessStatus {
@@ -272,6 +294,7 @@ pub async fn access_unlock(
 #[tauri::command]
 pub async fn access_lock(engine: Eng<'_>, role: State<'_, LocalRole>) -> Cmd<AccessStatus> {
     role.operator.store(true, Ordering::SeqCst);
+    role.pending_home()?.take();
     Ok(local_access(&engine, &role))
 }
 
@@ -405,6 +428,44 @@ pub async fn start_demo(engine: Eng<'_>, model: Option<String>) -> Cmd<DeviceInf
 }
 
 // ───────────────────────────── commands ─────────────────────────────
+
+#[tauri::command]
+pub async fn review_elbot_home(
+    engine: Eng<'_>,
+    role: State<'_, LocalRole>,
+    device: DeviceId,
+) -> Cmd<String> {
+    let mut pending = role.pending_home()?;
+    pending.take();
+    role.require_engineer()?;
+    let review = engine.review_elbot_home(&device, MANUAL)?;
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| Error::internal("Cannot create Home confirmation"))?;
+    let nonce = format!("{:032x}", u128::from_le_bytes(bytes));
+    *pending = Some(PendingHome {
+        nonce: nonce.clone(),
+        device,
+        review,
+    });
+    Ok(nonce)
+}
+
+#[tauri::command]
+pub async fn save_elbot_home(
+    engine: Eng<'_>,
+    role: State<'_, LocalRole>,
+    device: DeviceId,
+    nonce: String,
+    confirmed: bool,
+) -> Cmd<CommandRecord> {
+    // Even a mismatched or declined confirmation consumes the local review.
+    let pending = role.pending_home()?.take();
+    role.require_engineer()?;
+    let pending = pending
+        .filter(|p| confirmed && p.device == device && p.nonce == nonce)
+        .ok_or_else(|| Error::new(ErrorCode::ConfirmRequired, "Review the Elbot pose again"))?;
+    engine.save_elbot_home(pending.review, MANUAL).await
+}
 
 #[tauri::command]
 pub async fn send_command(engine: Eng<'_>, device: DeviceId, text: String) -> Cmd<CommandId> {
@@ -1333,6 +1394,8 @@ registered![
     disconnect_device,
     quick_connect,
     start_demo,
+    review_elbot_home,
+    save_elbot_home,
     send_command,
     send_command_wait,
     command_status,

@@ -1,21 +1,22 @@
-// The browser reviews one Elbot connection before a single Home write or drive reset. OWNER: ui-core.
+// Review one Elbot connection before a single Home write or drive reset. OWNER: ui-core.
 import { useEffect, useRef, useState } from "react";
-import { toApiError, type DeviceId, type elbotCalibration } from "../../api";
+import { api, elbotCalibration, toApiError, type DeviceId } from "../../api";
 import { useT } from "../../i18n";
-import { driveResetConfirmed } from "./logView";
+import { driveResetConfirmed, homeConfirmed } from "./confirmation";
 import { ui } from "../../store/ui";
+import "./ElbotReview.css";
 
 interface Props {
   device: DeviceId;
   name: string;
   fault: string | null;
   faultLabel: string | null;
-  calibration: NonNullable<typeof elbotCalibration>;
   close: () => void;
+  onSaved?: () => void;
   saving: (busy: "home" | "drive" | null) => void;
 }
 
-export function ElbotReview({ device, name, fault, faultLabel, calibration, close, saving }: Props) {
+export function ElbotReview({ device, name, fault, faultLabel, close, saving, onSaved }: Props) {
   const t = useT();
   const reset = fault !== null;
   const label = t(reset ? "console.drive.confirm" : "console.elbot.save");
@@ -28,6 +29,8 @@ export function ElbotReview({ device, name, fault, faultLabel, calibration, clos
 
   useEffect(() => {
     let active = true;
+    setReady(false);
+    setChecked(false);
     const dismiss = () => {
       active = false;
       nonce.current = null;
@@ -35,10 +38,9 @@ export function ElbotReview({ device, name, fault, faultLabel, calibration, clos
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat) return;
-      event.preventDefault();
       dismiss();
     };
-    // A backgrounded console must not offer a stale confirmation on return.
+    // A backgrounded review must not offer a stale confirmation on return.
     window.addEventListener("keydown", escape, true);
     window.addEventListener("blur", dismiss);
     document.addEventListener("visibilitychange", dismiss);
@@ -51,8 +53,9 @@ export function ElbotReview({ device, name, fault, faultLabel, calibration, clos
     queueMicrotask(async () => {
       if (!active) return;
       try {
-        const token = reset ? await calibration.reviewDrive(device, fault) : await calibration.review(device);
+        const token = reset ? await elbotCalibration?.reviewDrive(device, fault) : await api.reviewElbotHome(device);
         if (!active) return;
+        if (!token) return dismiss();
         nonce.current = token;
         setReady(true);
       } catch (error) {
@@ -69,7 +72,7 @@ export function ElbotReview({ device, name, fault, faultLabel, calibration, clos
       window.removeEventListener("blur", dismiss);
       document.removeEventListener("visibilitychange", dismiss);
     };
-  }, [calibration, device, close, expired, fault, reset]);
+  }, [device, close, expired, fault, reset]);
 
   const save = async () => {
     const token = nonce.current;
@@ -78,13 +81,15 @@ export function ElbotReview({ device, name, fault, faultLabel, calibration, clos
     close();
     saving(reset ? "drive" : "home");
     try {
-      const record = reset ? await calibration.resetDrive(device, token) : await calibration.save(device, token);
+      const record = reset ? await elbotCalibration?.resetDrive(device, token) : await api.saveElbotHome(device, token);
+      if (!record) return ui.toast("warning", uncertain);
       const acknowledged = reset
         ? driveResetConfirmed(device, record)
-        : record.device === device && record.state === "done" && record.text === "M209" &&
-          record.replies.some((line) => line.trim().toUpperCase() === "OK");
-      if (acknowledged) ui.toast("success", t(reset ? "console.drive.done" : "console.elbot.saved"));
-      else ui.toast("warning", uncertain);
+        : homeConfirmed(device, record);
+      if (acknowledged) {
+        if (!reset) onSaved?.();
+        ui.toast("success", t(reset ? "console.drive.done" : "console.elbot.saved"));
+      } else ui.toast("warning", uncertain);
     } catch (error) {
       const problem = toApiError(error);
       if (problem.code === "confirmRequired") ui.toast("warning", expired);

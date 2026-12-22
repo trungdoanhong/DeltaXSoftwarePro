@@ -91,11 +91,15 @@ impl Robot {
         Ok(())
     }
 
-    /// The joint angles of where the tool is, on a six-joint arm.
-    pub(super) fn track_joints(&self, state: &mut DeviceState) {
+    /// Derive angles only for a new pose. In particular, keep an explicit Angle
+    /// report even if the last Cartesian sample is older than the report.
+    pub(super) fn track_joints(&self, state: &mut DeviceState, previous: Option<Position>) {
         let (Some(arm), Some(robot)) = (&self.arm, state.robot.as_mut()) else {
             return;
         };
+        if robot.position == previous {
+            return;
+        }
         robot.joints = robot.position.and_then(|p| {
             let (Some(w), Some(u), Some(v)) = (p.w, p.u, p.v) else {
                 return None;

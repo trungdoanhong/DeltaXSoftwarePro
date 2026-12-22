@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, CoreEvent, DeviceInfo, LinkConfig } from "../types";
 import { devicesMock as api, executeLine, mockDevTools } from "./devices";
+import { accessMock } from "./access";
+import { homeBlock, homePose } from "../elbotHome";
 import { db, defaultSettings, subscribe } from "./state";
 
 const X3_PORT: LinkConfig = { type: "serial", port: "/dev/cu.usbserial-1420", baud: 115200 };
@@ -408,6 +410,70 @@ describe("manual control", () => {
     expect(info().state.robot?.position).toMatchObject({ x: 0, y: 705, z: 400, u: 5 });
     expect(await rejection(jog("Unknown", "x"))).toMatchObject({ code: "invalidArgument" });
     expect(info().state.robot?.position?.y).toBe(705);
+  });
+
+  it("allows an unknown reference but blocks unsafe Home reviews", async () => {
+    const arm = await settle(api.startDemo("elbot"));
+    const robot = arm.state.robot!;
+    expect(robot.homed).toBe("unknown");
+    expect(homeBlock(arm, robot)).toBeNull();
+    expect(homeBlock({ ...arm, connection: "disconnected" }, robot)).toBe("unavailable");
+    expect(homeBlock(arm, { ...robot, drives: null })).toBe("unavailable");
+    for (const drives of [
+      { ...robot.drives!, estopPressed: true }, { ...robot.drives!, motionStop: true },
+      { ...robot.drives!, fault: "axis 3" }, { ...robot.drives!, statusWords: [0x27, 0x08] },
+    ]) expect(homeBlock(arm, { ...robot, drives })).toBe("stopped");
+    expect(homeBlock(arm, { ...robot, moving: true })).toBe("busy");
+    expect(homeBlock(arm, { ...robot, tracking: { velocity: [1, 0, 0] } })).toBe("busy");
+    expect(homeBlock(arm, { ...robot, homed: "homing" })).toBe("busy");
+    expect(homeBlock({ ...arm, queue: { ...arm.queue, pending: 1 } }, robot)).toBe("busy");
+    expect(homeBlock({ ...arm, queue: { ...arm.queue, quarantined: true } }, robot)).toBe("busy");
+    const pose = homePose(arm, robot);
+    expect(homePose(arm, { ...robot, joints: [5, 0, 0, 0, 0, 0] })).not.toBe(pose);
+    expect(homePose(arm, { ...robot, positionTrusted: true })).not.toBe(pose);
+  });
+
+  it("rejects a different profile and discards Home consent on role or connection changes", async () => {
+    const delta = await settle(api.startDemo());
+    await expect(api.reviewElbotHome(delta.config.id)).rejects.toMatchObject({ code: "unsupported" });
+    const id = (await settle(api.startDemo("elbot"))).config.id;
+    const token = await api.reviewElbotHome(id);
+    await accessMock.accessLock();
+    try {
+      await expect(api.reviewElbotHome(id)).rejects.toMatchObject({ code: "permissionDenied" });
+    } finally {
+      await settle(accessMock.accessUnlock(""));
+    }
+    await expect(api.saveElbotHome(id, token)).rejects.toMatchObject({ code: "confirmRequired" });
+    const previous = await api.reviewElbotHome(id);
+    await settle(api.disconnectDevice(id));
+    await settle(api.connectDevice(id));
+    await expect(api.saveElbotHome(id, previous)).rejects.toMatchObject({ code: "confirmRequired" });
+  });
+
+  it("consumes one Elbot Home review and distrusts coordinates after M209", async () => {
+    const id = (await settle(api.startDemo("elbot"))).config.id;
+    const review = () => api.reviewElbotHome(id);
+    const save = (nonce: string) => api.saveElbotHome(id, nonce);
+    await settle(api.sendCommandWait(id, "Angle"));
+    expect(db.devices.get(id)?.state.robot).toMatchObject({
+      homed: "unknown", positionTrusted: false, joints: [0, 0, 0, 0, 0, 0],
+    });
+    const stale = await review();
+    await settle(api.deviceAction(id, { type: "home" }));
+    await expect(save(stale)).rejects.toMatchObject({ code: "confirmRequired" });
+    const expired = await review();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(save(expired)).rejects.toMatchObject({ code: "confirmRequired" });
+    const token = await review();
+    await expect(save("wrong")).rejects.toMatchObject({ code: "confirmRequired" });
+    await expect(save(token)).rejects.toMatchObject({ code: "confirmRequired" });
+    const valid = await review();
+    expect(await settle(save(valid))).toMatchObject({ text: "M209", state: "done", replies: ["OK"] });
+    await expect(save(valid)).rejects.toMatchObject({ code: "confirmRequired" });
+    expect(db.devices.get(id)?.state.robot).toMatchObject({ homed: "unknown", positionTrusted: false, joints: null });
+    await settle(api.stopDevice(id));
+    await expect(review()).rejects.toMatchObject({ code: "stopped" });
   });
 
   it("turns an arm about the robot's axes through the tool's tip, clicked or held", async () => {

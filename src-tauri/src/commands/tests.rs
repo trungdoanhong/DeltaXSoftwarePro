@@ -324,6 +324,67 @@ fn mcp_tools_work() -> bool {
 }
 
 #[test]
+fn elbot_home_is_a_single_engineer_write_for_the_reviewed_pose() {
+    let shell = Shell::new();
+    let id = id_of(&shell.ok("start_demo", json!({ "model": "elbot" })));
+    let review = || shell.ok("review_elbot_home", json!({"device": id}));
+    let confirm = |token: Value| json!({"device": id, "nonce": token, "confirmed": true});
+    let save = "save_elbot_home";
+    for (field, value) in [
+        ("confirmed", json!(false)),
+        ("device", json!("another")),
+        ("nonce", json!("wrong")),
+    ] {
+        let args = confirm(review());
+        let mut wrong = args.clone();
+        wrong[field] = value;
+        assert_eq!(shell.rejected(save, wrong), "confirmRequired");
+        assert_eq!(shell.rejected(save, args), "confirmRequired");
+    }
+    let args = confirm(review());
+    shell.ok("access_lock", json!({}));
+    assert_eq!(
+        shell.rejected("review_elbot_home", json!({"device":id})),
+        "permissionDenied"
+    );
+    shell.ok("access_unlock", json!({"password":""}));
+    assert_eq!(shell.rejected(save, args), "confirmRequired");
+
+    let command = |text: &str| {
+        shell.ok(
+            "send_command_wait",
+            json!({"device": id, "text":text, "timeoutMs":30000}),
+        )
+    };
+    let args = confirm(review());
+    assert_eq!(command("G28")["state"], "done");
+    assert_eq!(shell.rejected(save, args), "confirmRequired");
+    let args = confirm(review());
+    assert_eq!(command("G07 X5")["state"], "done");
+    // Wait behind the joint move's automatic pose and angle queries.
+    assert_eq!(command("G93")["state"], "done");
+    let moved = shell.ok("list_devices", json!({}));
+    assert_eq!(moved[0]["state"]["robot"]["joints"][0], 5.0);
+    assert_eq!(shell.rejected(save, args), "confirmRequired");
+    let args = confirm(review());
+    let result = shell.ok(save, args.clone());
+    assert_eq!(result["origin"]["type"], "manual");
+    assert_eq!(result["state"], "done");
+    assert_eq!(result["text"], "M209");
+    assert_eq!(result["replies"], json!(["OK"]));
+    assert_eq!(shell.rejected(save, args), "confirmRequired");
+    let devices = shell.ok("list_devices", json!({}));
+    let robot = &devices[0]["state"]["robot"];
+    assert_eq!(robot["homed"], "unknown");
+    assert_eq!(robot["positionTrusted"], false);
+    shell.ok("stop_device", json!({"device":id}));
+    assert_eq!(
+        shell.rejected("review_elbot_home", json!({"device":id})),
+        "stopped"
+    );
+}
+
+#[test]
 fn the_elbot_board_picker_exports_both_formats_locally() {
     let shell = Shell::new();
     let id = id_of(&shell.ok("start_demo", json!({ "model": "elbot" })));
@@ -508,6 +569,17 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // Installing restarts the app: never while a device is connected.
     assert_eq!(shell.rejected("install_update", json!({})), "busy");
     let robot_id = id_of(&robot);
+    assert_eq!(
+        shell.rejected("review_elbot_home", json!({"device":robot_id})),
+        "unsupported"
+    );
+    assert_eq!(
+        shell.rejected(
+            "save_elbot_home",
+            json!({"device":robot_id,"nonce":"none","confirmed":true})
+        ),
+        "confirmRequired"
+    );
     assert_eq!(
         shell.rejected(
             "vision_home",

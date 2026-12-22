@@ -89,6 +89,12 @@
   gap: var(--gap-xs);
 }
 .arm-servo .ctl-note { grid-column: 1 / -1; }
+.arm-home-angles {
+  display: grid;
+  gap: var(--gap-xs);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.arm-servo [data-unverified="true"], .arm-home-angles[data-unverified="true"] { color: var(--warning); }
 .arm-side .ctl-point { flex-wrap: wrap; }
 .arm-side .ctl-point-actions { flex-wrap: wrap; flex-basis: 100%; }
 .arm-side .ctl-point-xyz { white-space: normal; }

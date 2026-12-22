@@ -165,6 +165,9 @@ export interface Api {
   disconnectDevice(id: DeviceId): Promise<DeviceInfo>;
   /** Two-click path: probe (unless `profile` is given), add and connect. */
   quickConnect(link: LinkConfig, profile?: string): Promise<DeviceInfo>;
+  /** Review and confirm one fixed Home write on the selected Elbot. */
+  reviewElbotHome(device: DeviceId): Promise<string>;
+  saveElbotHome(device: DeviceId, nonce: string): Promise<CommandRecord>;
   /** "Try the simulator": add and connect a simulated device (default model: Delta X 3). */
   startDemo(model?: string): Promise<DeviceInfo>;
 
@@ -510,6 +513,8 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   connectDevice: (id) => invoke("connect_device", { id }),
   disconnectDevice: (id) => invoke("disconnect_device", { id }),
   quickConnect: (link, profile) => invoke("quick_connect", { link, profile: profile ?? null }),
+  reviewElbotHome: (device) => invoke("review_elbot_home", { device }),
+  saveElbotHome: (device, nonce) => invoke("save_elbot_home", { device, nonce, confirmed: true }),
   startDemo: (model) => invoke("start_demo", { model: model ?? null }),
 
   sendCommand: (device, text) => invoke("send_command", { device, text }),

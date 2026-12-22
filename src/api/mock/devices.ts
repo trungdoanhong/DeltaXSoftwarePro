@@ -38,6 +38,8 @@ import type {
   SignalTable,
 } from "../types";
 import { stopAllPrograms } from "./programs/workers";
+import { engineerSession } from "./access";
+import { homeBlock, homePose } from "../elbotHome";
 import { toApiError } from "../errors";
 import { flangeAt, robotTurnStep, tipAt, toolStep, workStep } from "../armPose";
 import { lineAtFlange, lineOutOfFrame, stateAtTip, toolTip, withToolInUse } from "./devices/armTool";
@@ -259,6 +261,7 @@ function submit(device: DeviceId, text: string, origin: CommandOrigin, timeoutMs
   if (rt.hold) endHold(device, null);
   if (rt.follow) endFollow(device, null);
 
+  if (!system && pendingHome?.device === device) pendingHome = null;
   let resolve!: Job["resolve"];
   let reject!: Job["reject"];
   const done = new Promise<CommandRecord>((res, rej) => {
@@ -390,6 +393,7 @@ function halt(device: DeviceId, message: string, sendStop: boolean, origin: Comm
   const info = db.devices.get(device);
   const rt = runtime(device);
   if (!info || !rt.sim) return;
+  if (pendingHome?.device === device) pendingHome = null;
   const wasBusy = Boolean(rt.inFlight || rt.hold);
   if (rt.hold) endHold(device, null);
   if (rt.follow) endFollow(device, null);
@@ -670,6 +674,22 @@ function remove(id: DeviceId) {
 
 const READ_ONLY: DeviceAction["type"][] = ["queryPosition", "readInputs", "encoderRead"];
 
+let nextReview = 0;
+let pendingHome: { device: DeviceId; nonce: string; expires: number; pose: string; sim: Sim; session: number } | null = null;
+
+function reviewHome(device: DeviceId) {
+  const session = engineerSession();
+  const sim = guardManual(device);
+  const info = need(device);
+  const robot = info.state.robot;
+  if (!robot || info.config.profile !== "elbot") return fail("unsupported", "Select an Elbot");
+  const rt = runtime(device);
+  const block = homeBlock(info, robot);
+  if (block === "stopped") fail("stopped", "Elbot stop or drive fault");
+  if (block || rt.hold || rt.follow) fail("busy", "Elbot must be idle");
+  return { session, sim, pose: homePose(info, robot) };
+}
+
 /** Checks shared by typed actions and hold-to-jog (operator origin). */
 function guardManual(device: DeviceId, action?: DeviceAction): Sim {
   const info = need(device);
@@ -926,6 +946,27 @@ export const devicesMock: DevicesApi = {
       if (db.devices.has(added.config.id)) remove(added.config.id);
       throw e;
     }
+  },
+
+  async reviewElbotHome(device) {
+    pendingHome = null;
+    const check = reviewHome(device);
+    const nonce = String(++nextReview);
+    pendingHome = { ...check, device, nonce, expires: now() + 30_000 };
+    return nonce;
+  },
+
+  async saveElbotHome(device, nonce) {
+    const review = pendingHome;
+    pendingHome = null;
+    if (!review || nonce !== review.nonce || device !== review.device || now() >= review.expires) {
+      return fail("confirmRequired", "Review the Elbot pose again");
+    }
+    const current = reviewHome(device);
+    if (review.sim !== current.sim || review.session !== current.session || review.pose !== current.pose) {
+      return fail("confirmRequired", "Review the Elbot pose again");
+    }
+    return submit(device, "M209", MANUAL, undefined, true).done;
   },
 
   async startDemo(model) {
