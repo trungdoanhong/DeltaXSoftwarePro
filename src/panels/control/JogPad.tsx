@@ -13,7 +13,7 @@ import type { Axis, AxisRange } from "../../api/types";
 import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
 import { nearLimit } from "./armControl";
-import { sameTarget, type JogDirection, type JogTarget } from "./jog";
+import { jogLabel, sameTarget, type JogDirection, type JogTarget } from "./jog";
 import { jogPointerHandlers, type JogPointer } from "./jogPointer";
 import type { JogControls } from "./useJog";
 
@@ -38,7 +38,7 @@ function JogButton({ axis, direction, joint, jog, reason, className, children }:
   const pointer = useRef<JogPointer | null>(null);
   const target: JogTarget = joint != null ? { axis, direction, joint } : { axis, direction };
   const active = sameTarget(jog.pressed?.target, target);
-  const name = `${joint != null ? `J${joint}` : axis.toUpperCase()}${direction > 0 ? "+" : "−"}`;
+  const name = jogLabel(target);
   return (
     <button
       type="button"

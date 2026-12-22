@@ -6,6 +6,7 @@ import {
   isQuietJogError,
   isTypingTarget,
   jogKey,
+  jogLabel,
   jointStepLine,
   jointsLine,
   sameTarget,
@@ -39,6 +40,12 @@ function fakeBackend(overrides: Partial<JogBackend> = {}) {
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
+
+it("labels Cartesian, rotation and joint jogs with their signed direction", () => {
+  expect(jogLabel(X_PLUS)).toBe("X+");
+  expect(jogLabel({ axis: "w", direction: -1 })).toBe("W−");
+  expect(jogLabel({ axis: "x", joint: 6, direction: -1 })).toBe("J6−");
+});
 
 describe("JogPress", () => {
   it("a user-frame press never starts a firmware hold, even on a long press", async () => {

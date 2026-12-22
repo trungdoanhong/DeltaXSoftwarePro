@@ -19,6 +19,11 @@ export interface JogTarget {
   joint?: number;
 }
 
+/** Keep the direction shown in the 3D view identical to the pressed button. */
+export function jogLabel({ axis, joint, direction }: JogTarget): string {
+  return (joint == null ? axis.toUpperCase() : "J" + joint) + (direction > 0 ? "+" : "−");
+}
+
 /** Two targets are the same button. */
 export function sameTarget(a: JogTarget | null | undefined, b: JogTarget): boolean {
   return a != null && a.axis === b.axis && a.direction === b.direction && (a.joint ?? 0) === (b.joint ?? 0);

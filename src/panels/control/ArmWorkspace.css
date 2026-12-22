@@ -62,6 +62,20 @@
 .arm-side .ctl-jog-joints { grid-template-columns: minmax(0, 1fr); }
 .arm-scene .r3d { flex: 1; min-height: 0; }
 .arm-scene .r3d-stage { flex: 1; min-height: 140px; }
+/* Keep the viewport stable as a direction or a joint-limit warning appears. */
+.arm-scene-footer { min-height: var(--h-control-sm); }
+.arm-direction {
+  flex: none;
+  width: calc(3ch + 2 * var(--gap-sm));
+  justify-content: center;
+}
+.arm-direction:empty { visibility: hidden; }
+.arm-frame-label {
+  margin-inline-start: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .arm-legend b:first-child { color: var(--danger); }
 .arm-legend b:nth-child(2) { color: var(--success); }
 .arm-legend b:last-child { color: var(--accent); }

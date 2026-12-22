@@ -13,6 +13,7 @@ import { useApp } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import { CellSection } from "./CellSection";
 import { IoSection } from "./IoSection";
+import { jogLabel } from "./jog";
 import { JogPad, JointPad } from "./JogPad";
 import { ArmHealth } from "./ArmHealth";
 import { ArmTeaching, useTeaching } from "./ArmTeaching";
@@ -84,6 +85,9 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
   });
   const rootRef = useJogKeys(profile.axes, tab !== "jog" || joint || !!blocked, jog);
   const target = jog.pressed?.target;
+  const frameLabel = tab === "jog" && !joint
+    ? work?.name ?? t(tool ? "control.jog.frame.tool" : "control.jog.frame.base")
+    : t("control.jog.frame.base");
   const vars = useApp(s => s.vars);
   const points = useMemo(() => taughtPoints(vars), [vars]);
   const cell = useMemo(() => ({
@@ -130,10 +134,10 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
             jogDirection={joint ? null : target}
             jogBasis={joint || tab !== "jog" ? null : basis} trail={preview ? null : trail} playback={played} />
         </Suspense>
-        <div className="arm-bar">
+        <div className="arm-bar arm-scene-footer">
           <span className="arm-legend"><b>X</b> <b>Y</b> <b>Z</b></span>
-          {tab === "jog" && !joint ? work?.name ?? t(tool ? "control.jog.frame.tool" : "control.jog.frame.base") : t("control.jog.frame.base")}
-          {target && <strong className="chip accent">{target.joint ? "J" + target.joint : target.axis.toUpperCase()}{target.direction > 0 ? "+" : "−"}</strong>}
+          {tab === "jog" && <span className="arm-direction chip accent mono">{target && jogLabel(target)}</span>}
+          <span className="arm-frame-label" title={frameLabel}>{frameLabel}</span>
           {sample ? <span className="mono">X{sample.x.toFixed(1)} Y{sample.y.toFixed(1)} Z{sample.z.toFixed(1)}</span> :
             (warning || edge) && <button className="btn sm" onClick={() => select("health")}>{t("arm." + (warning ?? "edge"))}</button>}
         </div>
