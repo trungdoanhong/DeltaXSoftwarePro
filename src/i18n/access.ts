@@ -40,6 +40,7 @@ export const access: Dicts = {
     "access.unlock.title": "Engineer",
     "access.unlock.body": "Enter the engineer password to leave the operator screen.",
     "access.unlock.label": "Engineer password",
+    "access.unlock.defaultHint": "Default password {hint}",
     "access.unlock.wrong": "That is not the engineer password.",
     "access.unlock.forgot":
       "Forgotten? On the computer that runs the app, quit it, delete the file access.json in {path} and start it again: it then has no password.",
@@ -159,6 +160,7 @@ export const access: Dicts = {
     "access.unlock.title": "Kỹ sư",
     "access.unlock.body": "Nhập mật khẩu kỹ sư để thoát màn hình vận hành.",
     "access.unlock.label": "Mật khẩu kỹ sư",
+    "access.unlock.defaultHint": "Mật khẩu mặc định {hint}",
     "access.unlock.wrong": "Không đúng mật khẩu kỹ sư.",
     "access.unlock.forgot":
       "Quên mật khẩu? Trên máy tính chạy phần mềm, hãy thoát phần mềm, xoá tệp access.json trong {path} rồi mở lại: khi đó sẽ không còn mật khẩu.",

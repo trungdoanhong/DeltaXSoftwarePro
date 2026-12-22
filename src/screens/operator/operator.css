@@ -580,6 +580,11 @@
   font-size: 18px;
   letter-spacing: 0.1em;
 }
+.op-pin-input.is-password::placeholder {
+  color: var(--text-2);
+  font-size: 14px;
+  letter-spacing: normal;
+}
 .op-pin-input[aria-invalid="true"] {
   border-color: var(--danger);
 }

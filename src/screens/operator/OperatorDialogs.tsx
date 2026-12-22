@@ -118,6 +118,10 @@ export function ExitDialog({ open, hasPin, onClose }: { open: boolean; hasPin: b
   }
 
   const pin = by === "pin";
+  // Public installation hint only. Never use it to populate or submit the password.
+  const hint = by === "password" && status?.door === "remote"
+    ? import.meta.env.VITE_PUBLIC_ENGINEER_HINT
+    : undefined;
   return (
     <Dialog
       open={open && by !== "nothing"}
@@ -152,6 +156,7 @@ export function ExitDialog({ open, hasPin, onClose }: { open: boolean; hasPin: b
           id="op-pin-input"
           className={`op-pin-input${pin ? "" : " is-password"}`}
           type="password"
+          placeholder={hint ? t("access.unlock.defaultHint", { hint }) : undefined}
           inputMode={pin ? "numeric" : undefined}
           autoComplete={pin ? "off" : "current-password"}
           maxLength={pin ? 8 : 128}
