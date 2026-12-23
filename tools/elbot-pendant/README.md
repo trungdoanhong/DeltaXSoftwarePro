@@ -35,7 +35,8 @@ checks fail, stop and check the board and bundle. The full installer resets sett
    Use Settings → Scan Wi-Fi to change networks. A different SSID requires pairing again.
 5. From a paired Engineer browser,
    open Settings → Access → Show a code. Tap Pair and enter the six digits on the pendant.
-   Use Settings to switch languages or forget the connection. Remove the client under
+   Use Settings to switch languages. Hold Forget for two seconds and lift to erase Wi-Fi
+   and pairing. Remove the client under
    Settings → Access on the Pi as well if the pendant was lost or reset while offline.
 
 ## Check touch and BOOT
@@ -76,8 +77,9 @@ Do not use multiple control clients simultaneously.
 - Connect on Remote. Use Menu → Home & motors to Home, hold or release motors.
   Home moves the arm. It does not teach a new home. Check M463 if requested.
   Faults, unknown drive state or an untrusted pose block Jog. No automatic resume.
-  To release the motors, first support the arm against falling, tap Arm supported,
-  then hold Confirm for two seconds. Lift when prompted to send the request.
+  To release the motors, first support the arm against falling. Hold the red
+  Arm supported button for two seconds and lift when prompted. This gesture
+  acknowledges support and requests release in a single step.
   Releasing early or sliding off cancels. This requires the granted pairing and
   Engineer, a powered homed arm and a fresh one-use review. Recheck Home after
   re-enabling motors. If the outcome is uncertain, check Remote before continuing.
@@ -92,10 +94,11 @@ Do not use multiple control clients simultaneously.
   continuing. The timer measures touch duration. A dash marks missing or stale
   telemetry during Jog.
 - Enter Engineer for Teach, I/O writes, Home, motors, program execution and grid
-  creation. Check the selection and tap Confirm once. BOOT is not required.
-  Wait for the result before touching the screen again. A new touch before the
-  request is sent cancels confirmation. A refusal appears on the review screen.
-  Teach stores all six coordinates as P1–P16. I/O selects T0 D0–D7 or T1 D0–D1.
+  creation. Tap the action once and lift inside the button. Sliding off cancels.
+  Home and Run may move the robot immediately. Check the selection first and
+  wait for the result before touching the screen again. Teach stores all six
+  coordinates as P1–P16 and replaces the selected point if it already exists.
+  I/O selects T0 D0–D7 or T1 D0–D1. ON and OFF write the selected pin directly.
   Read M12 for the controller mode. Check the load and wiring before changing
   outputs. The display shows the last command, not a measured voltage. Inputs
   reads controller and tool pins. Device log shows the last six lines, newest first.
@@ -111,7 +114,7 @@ Do not use multiple control clients simultaneously.
 - Inspect the saved script, gripper polarity, starting pose, clearances and all
   cells before running. Menu → Programs selects a saved program. Dry run uses the
   twin with the current project. It cannot verify physical clearances. Run starts
-  the selected program on the Pi after confirmation. Losing Wi-Fi does not end it.
+  the selected program on the Pi when you lift your finger. Losing Wi-Fi does not end it.
   End after current command requests a graceful finish of that program and may
   leave the gripper on. Use the physical emergency stop for emergencies.
 

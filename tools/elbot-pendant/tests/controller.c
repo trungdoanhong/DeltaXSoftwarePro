@@ -117,7 +117,16 @@ int main(void) {
     io.pin=1;
     assert(!held(&io,(Contact){1,7},1));
     io.on = true;
+    // A direct tap is still tied to the displayed mode and the original
+    // contact. An interrupted tap or a changed bank must never write.
+    Intent wrong_bank=io;
+    wrong_bank.shown.mode=2;
+    assert(run(wrong_bank)==REFUSED && writes==1);
+    interrupt_review=true;
+    assert(run(io)==CANCELLED && writes==1);
+    interrupt_review=false;
     assert(run(io) == SENT && writes == 2);
+    assert(run(io)==REFUSED && writes==2);
     io = prepare(DIGITAL);
     io.pin=1;
     assert(io.shown.outputs[1] == 1);
