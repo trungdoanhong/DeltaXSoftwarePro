@@ -1,0 +1,49 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "cJSON.h"
+
+typedef enum { LOST, NO_ARM, NOT_CONNECTED, DRIVE, BUSY, NEED_HOME, NEED_DRIVES, READY } Condition;
+typedef struct {
+    Condition condition;
+    char id[65], fault[45], link[96], project[192];
+    bool simulated, position, has_d1;
+    bool joints_known;
+    double pose[6], joints[6];
+    int d1; // -1 = no acknowledged value
+    int mode;
+} Arm;
+
+typedef enum { JOG, DIGITAL, TEACH } Action;
+typedef struct {
+    Action action;
+    unsigned axis; // XYZ, WUV, J1..J6
+    int direction;
+    int speed;
+    int point;
+    bool on;
+    Arm shown;
+    int64_t pressed;
+    uint32_t gesture;
+} Intent;
+
+typedef struct {
+    int64_t seen;
+    uint32_t gesture;
+    bool boot;
+} Contact;
+
+typedef enum { SENT, REFUSED, UNCERTAIN, CANCELLED } Outcome;
+
+#define HOLD_LIMIT_MS 2000
+#define CONTACT_MS 85
+#define START_MS 300
+#define REFRESH_MS 650
+#define STALE_MS 1500
+// The transport consumes args. A successful JSON null is distinct from a failed call.
+typedef cJSON *(*Call)(const char *name, cJSON *args);
+typedef int64_t (*Clock)(void);
+typedef Contact (*Sample)(void);
+Arm inspect(Call call);
+bool held(const Intent *intent, Contact contact, int64_t now);
+Outcome perform(const Intent *intent, Call call, Clock clock_ms, Sample sample, void (*wait_ms)(int));

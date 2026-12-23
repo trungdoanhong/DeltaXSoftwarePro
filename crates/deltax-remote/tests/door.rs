@@ -944,3 +944,89 @@ async fn elbot_output_mode_is_read_back_and_bound_to_one_confirmed_bank_change()
     cell.door.shutdown().await;
     cell.engine.shutdown().await;
 }
+
+// Run via tools/elbot-pendant/tests/check.sh with the ESP-IDF cJSON sources.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires the host build of the ESP32 controller"]
+async fn pendant_controller() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    let cell = cell().await;
+    let arm = cell
+        .engine
+        .start_demo(Some("elbot".into()), manual())
+        .await
+        .unwrap();
+    let id = arm.config.id;
+    cell.engine
+        .access_set_password(None, Some("test engineer"), manual())
+        .unwrap();
+    let mut remote = Browser::new(&cell);
+    remote.pair(&cell, "Simulated pendant").await;
+    remote
+        .ok("access_unlock", json!({"password":"test engineer"}))
+        .await;
+    cell.engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .unwrap();
+    cell.engine
+        .device_action(
+            &id,
+            DeviceAction::MoveTo {
+                target: PositionTarget {
+                    x: Some(0.0),
+                    y: Some(700.0),
+                    z: Some(600.0),
+                    v: Some(0.0),
+                    ..Default::default()
+                },
+                relative: false,
+                motion: Some(MotionParams {
+                    feed: Some(300.0),
+                    accel: Some(3000.0),
+                    ..Default::default()
+                }),
+            },
+            manual(),
+        )
+        .await
+        .unwrap();
+    remote
+        .ok("send_command_wait", json!({"device":id, "text":"M463"}))
+        .await;
+    remote
+        .ok("send_command_wait", json!({"device":id, "text":"M12"}))
+        .await;
+    let mut child = Command::new(std::env::var("DX_TEST_PENDANT").unwrap())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+        let req: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let name = req["name"].as_str().unwrap();
+        assert!(matches!(
+            name,
+            "project_info"
+                | "cell_state"
+                | "list_devices"
+                | "jog_start"
+                | "jog_pulse"
+                | "jog_stop"
+                | "device_action"
+                | "set_var"
+        ));
+        let body = remote.ok(name, req["args"].clone()).await;
+        writeln!(stdin, "{body}").unwrap();
+    }
+    assert!(child.wait().unwrap().success());
+    assert_eq!(cell.engine.list_vars(Some("P1".into())).len(), 1);
+    let robot = cell.engine.get_device(&id).unwrap().state.robot.unwrap();
+    assert!(!robot.moving);
+    assert_eq!(robot.outputs[1].value, Some(0.0));
+    assert!(robot.homed == HomeState::Homed);
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}
