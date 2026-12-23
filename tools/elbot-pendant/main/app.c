@@ -22,7 +22,7 @@ typedef enum { BACK, SETUP, LANGUAGE, LINK, AUTH, MOVE, BANK, STORE, GROUP, FEED
                ENABLE_KEY, RELEASE_KEY, SUPPORTED, RUN_KEY, END_KEY, DRY_KEY, FIELD_KEY, SAVE_GRID, IN_KEY, READ_INPUTS } Key;
 static Page page, rendered;
 static Status s;
-static bool first_status = true, vi = false, dirty = true, pending, finger, boot_released;
+static bool first_status = true, vi = false, dirty = true, pending, finger;
 static unsigned group, speed = 20, waiting, touch_id;
 static int64_t last_draw, review_start;
 static unsigned taps;
@@ -41,7 +41,8 @@ static const char *jog_note(JogReason reason) {
         [JOG_STOP_UNKNOWN]=L_jogStopUnknown, [JOG_NETWORK]=L_jogNetwork,
         [JOG_DENIED]=L_jogDenied, [JOG_REMOTE]=L_jogRemote, [JOG_WORKSPACE]=L_jogRange,
         [JOG_BUSY]=L_jogBusy, [JOG_TAP]=L_jogTap, [JOG_TAP_WAIT]=L_pending,
-        [JOG_STEP]=L_pending, [JOG_STEP_DONE]=L_stepDone
+        [JOG_STEP]=L_pending, [JOG_STEP_DONE]=L_stepDone,
+        [TOUCH_CONFIRMED]=L_pending, [RELEASE_CONFIRMED]=L_pending
     };
     return words[vi][labels[reason]];
 }
@@ -61,6 +62,8 @@ static int64_t reveal_until;
 static lv_obj_t *key_labels[12], *mode_label;
 static lv_obj_t *entry, *line, *axis_value[3];
 static Intent reviewed;
+static Page review_parent;
+static int64_t confirm_start;
 static int pin, point=1, slot, field;
 static Grid grid={.rows=2,.cols=2,.dx=30,.dy=30,.lift=30,.pin=1,.feed=10};
 static bool points_loaded;
@@ -75,10 +78,10 @@ static const int conditions[] = {L_unknown,L_single,L_disconnected,L_drive,L_bus
 Contact current_contact(void) {
     unsigned g = atomic_load(&gesture);
     JogReason end = board_touch_end();
-    if (end) g = 0;
+    if (end && end!=TOUCH_CONFIRMED && end!=RELEASE_CONFIRMED) g = 0;
     unsigned t = atomic_load(&last_sample);
     int64_t now = now_ms();
-    return (Contact){now - (uint32_t)((uint32_t)now-t), g, boot_down(), end};
+    return (Contact){now - (uint32_t)((uint32_t)now-t), g, end};
 }
 
 void touch_sample(bool down, int x, int y) {
@@ -88,9 +91,9 @@ void touch_sample(bool down, int x, int y) {
     }
     if (page == TOUCH_TEST && finger && !down) test_ms = now_ms() - test_start;
     finger = down;
-    if (!down && !boot_down()) boot_released = true;
+    if (page==REVIEW) return; // The raw touch tracker validates each confirmation.
     if (!atomic_load(&gesture)) return;
-    if (!down || (page != JOG_PAGE && !boot_down()) || board_touch_end() ||
+    if (!down || board_touch_end() ||
         x < hit.x1 || y < hit.y1 || x > hit.x2 || y > hit.y2) {
         atomic_store(&gesture, 0);
     } else {
@@ -133,7 +136,6 @@ static bool can_review(void) {
 static void press(lv_event_t *event) {
     if (page == JOG_PAGE ? !jog_enabled() : !can_review()) return;
     if (pending || dirty || page != rendered || !finger) return;
-    if (page != JOG_PAGE && (!boot_released || !boot_down())) return;
     unsigned key = (uintptr_t)lv_event_get_user_data(event);
     Intent intent = {0};
     if (page == JOG_PAGE && key >= MINUS && key < PLUS+3) {
@@ -145,9 +147,10 @@ static void press(lv_event_t *event) {
     } else if (page == REVIEW && key == OK && now_ms()-review_start < 10000) {
         intent = reviewed;
     } else return;
-    boot_released = false;
     lv_obj_get_coords(lv_event_get_target_obj(event), &hit);
-    if (!board_begin_hold(&hit, intent.action != JOG)) {
+    TouchMode mode=intent.action==JOG ? TOUCH_JOG : intent.action==POWER_OFF ? TOUCH_RELEASE : TOUCH_REVIEW;
+    if (!board_begin_hold(&hit,mode)) {
+        if (page==REVIEW && line) lv_label_set_text(line,T(touchAgain));
         if (intent.action == JOG) jog_notice(JOG_REARM);
         return;
     }
@@ -160,6 +163,10 @@ static void press(lv_event_t *event) {
     intent.gesture = touch_id;
     atomic_store(&last_sample, (uint32_t)intent.pressed);
     atomic_store(&gesture, touch_id);
+    if (page==REVIEW) {
+        confirm_start=intent.pressed;
+        return;
+    }
     enqueue((Job){.kind=OPERATE, .intent=intent});
     if (!pending) {
         atomic_store(&gesture, 0);
@@ -212,7 +219,7 @@ static void review_action(Action action, bool on) {
                       .program=s.program,.grid=grid,.supported=page==SUPPORT && action==POWER_OFF};
     if (can_review()) {
         review_start=now_ms();
-        boot_released=false;
+        review_parent=page==SUPPORT ? MACHINE : page;
         go(REVIEW);
     }
 }
@@ -237,7 +244,7 @@ static void tap(lv_event_t *event) {
     if (pending || dirty || page != rendered) return;
     unsigned k = (uintptr_t)lv_event_get_user_data(event);
     switch (k) {
-        case BACK: go(page == TOUCH_TEST ? SETTINGS : page == PASSWORD && nets.count ? NETWORKS : DASH); break;
+        case BACK: go(page==REVIEW ? review_parent : page==SUPPORT ? MACHINE : page == TOUCH_TEST ? SETTINGS : page == PASSWORD && nets.count ? NETWORKS : DASH); break;
         case RESCAN: start_scan(); break;
         case MANUAL: go(SSID); break;
         case MORE: offset = offset+4 < nets.count ? offset+4 : 0; dirty = true; break;
@@ -288,7 +295,7 @@ static void tap(lv_event_t *event) {
         case HOME_KEY: review_action(GO_HOME,false); break;
         case ENABLE_KEY: review_action(POWER_ON,false); break;
         case RELEASE_KEY: if (enabled() && s.pendant_jog) { review_start=now_ms(); go(SUPPORT); } break;
-        case SUPPORTED: if(page==SUPPORT && !boot_down()) review_action(POWER_OFF,false); break;
+        case SUPPORTED: if(page==SUPPORT) review_action(POWER_OFF,false); break;
         case RUN_KEY: if (*s.program.id) review_action(RUN_JOB,false); break;
         case END_KEY:
             enqueue((Job){.kind=STOP_JOBS,.intent={.shown=s.arm,.program=page==PROGRAM_PAGE ? s.program : active}});
@@ -586,7 +593,7 @@ static void draw(void) {
         button(8,222,224,48,T(logs),LOG_KEY,PANEL,fresh());
     } else if (page==MACHINE) {
         bar(T(machine));
-        label(5,57,230,s.engineer ? words[vi][conditions[fresh()?s.arm.condition:LOST]] : T(unlock),MINT,true);
+        label(5,57,230,msg ? msg : s.engineer ? words[vi][conditions[fresh()?s.arm.condition:LOST]] : T(unlock),MINT,true);
         button(8,90,224,50,T(goHome),HOME_KEY,BLUE,s.engineer && fresh() && permitted(GO_HOME,&s.arm));
         button(8,151,224,50,T(enable),ENABLE_KEY,PANEL,s.engineer && fresh() && permitted(POWER_ON,&s.arm));
         button(8,221,224,50,T(release),RELEASE_KEY,DANGER,enabled() && s.pendant_jog && s.arm.motors==1);
@@ -690,9 +697,38 @@ static void draw(void) {
             label(5,54,230,reviewed.action==GO_HOME?T(goHome):reviewed.action==POWER_ON?T(enable):T(release),FG,true);
             label(8,85,224,reviewed.action==POWER_OFF?T(support):T(moveWarn),WARN,true);
         }
-        label(5,168,230,T(confirm),MINT,true);
+        line=label(5,168,230,reviewed.action==POWER_OFF ? T(holdRelease) : T(confirm),MINT,true);
         button(12,203,216,60,T(apply),OK,DANGER,can_review());
     }
+}
+
+static void confirm_touch(void) {
+    if (page!=REVIEW || rendered!=page || dirty || pending || !gesture || !line) return;
+    JogReason end=board_touch_end();
+    bool release=reviewed.action==POWER_OFF;
+    if (end==JOG_NONE || end==JOG_TAP_WAIT || finger) {
+        if (release && end==JOG_NONE) {
+            int64_t elapsed=now_ms()-confirm_start;
+            char note[64];
+            if (elapsed>=RELEASE_HOLD_MS) snprintf(note,sizeof note,"%s",T(liftRelease));
+            else snprintf(note,sizeof note,T(holdProgress),elapsed/1000.0);
+            if (strcmp(note,lv_label_get_text(line))) lv_label_set_text(line,note);
+        }
+        return;
+    }
+    if (end==(release ? RELEASE_CONFIRMED : TOUCH_CONFIRMED) && can_review()) {
+        reviewed.pressed=now_ms();
+        reviewed.gesture=gesture;
+        waiting=s.completed;
+        Job command={.kind=OPERATE,.intent=reviewed};
+        pending=submit(&command);
+        if (pending) {
+            lv_label_set_text(line,T(pending));
+            return;
+        }
+    }
+    gesture=0;
+    lv_label_set_text(line,release ? T(holdRelease) : T(touchAgain));
 }
 
 static void update(void) {
@@ -717,9 +753,15 @@ static void update(void) {
             active=reviewed.program;
             active_arm=reviewed.shown;
         }
-        if (page == REVIEW) go(DASH);
+        if (page==REVIEW) {
+            gesture=0;
+            if (next.result==SENT) go(reviewed.action==RUN_JOB || reviewed.action==MAKE_GRID ? DASH : review_parent);
+            else if (next.result==UNCERTAIN) go(DASH);
+            else if (reviewed.action==POWER_OFF) go(MACHINE);
+            else if (line) lv_label_set_text(line,next.result==CANCELLED ? T(cancelled) : T(refused));
+        }
         if (page == JOG_PAGE) atomic_store(&gesture, 0);
-        else dirty = true;
+        else if (page!=REVIEW) dirty = true;
     }
     s = next;
     if (!s.arm.running || changed) active=(Program){0};
@@ -731,7 +773,8 @@ static void update(void) {
         reveal_until = 0;
         show_text();
     }
-    if ((page == REVIEW || page==SUPPORT) && now_ms()-review_start > 10000) go(DASH);
+    if (!pending && (page==REVIEW || page==SUPPORT) && now_ms()-review_start >= 10000)
+        go(page==SUPPORT ? MACHINE : review_parent);
     // A fresh post-stop snapshot can still show the arm settling. Keep
     // the view briefly, without accepting another press until READY.
     bool settling = fresh() && s.arm.condition == BUSY && s.last == OPERATE &&
@@ -739,7 +782,7 @@ static void update(void) {
     if (!pending && page == JOG_PAGE && !jog_enabled() && !settling) go(DASH);
     if (!pending && ((!enabled() && (page==POINTS || page==SUPPORT || page==GRID_PAGE)) ||
                      (page==REVIEW && !can_review()))) go(DASH);
-    if (page != JOG_PAGE && gesture && !boot_down()) atomic_store(&gesture, 0);
+    confirm_touch();
     if (page == TOUCH_TEST && rendered == page && test_label) {
         char test[48], note[64];
         snprintf(test,sizeof test,T(testHold),(finger ? now_ms()-test_start : test_ms)/1000.0);

@@ -53,10 +53,9 @@ static void sample_task(void *arg) {
     for (;;) {
         // The interrupt catches quick taps. Poll as well for holds and releases.
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
-        bool boot = boot_down();
         bool ok = touch_read(read_report, buf);
         portENTER_CRITICAL(&touch_lock);
-        touch_feed(&state, ok ? buf : NULL, boot && boot_down(), tick());
+        touch_feed(&state, ok ? buf : NULL, tick());
         portEXIT_CRITICAL(&touch_lock);
     }
 }
@@ -67,9 +66,9 @@ void board_reset_view(void) {
     portEXIT_CRITICAL(&touch_lock);
 }
 
-bool board_begin_hold(const lv_area_t *area, bool require_boot) {
+bool board_begin_hold(const lv_area_t *area, TouchMode mode) {
     portENTER_CRITICAL(&touch_lock);
-    bool valid = touch_begin_hold(&state, area->x1, area->y1, area->x2, area->y2, require_boot, tick());
+    bool valid = touch_begin_hold(&state, area->x1, area->y1, area->x2, area->y2, mode, tick());
     portEXIT_CRITICAL(&touch_lock);
     return valid;
 }

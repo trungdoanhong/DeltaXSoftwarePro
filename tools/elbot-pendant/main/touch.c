@@ -18,9 +18,14 @@ static void cancel_hold(TouchState *t, JogReason why) {
 
 JogReason touch_end(const TouchState *t, uint32_t now) {
     if (t->end == JOG_TAP_WAIT) {
-        if (t->live.id || !t->up_seen || now-t->seen >= MAX_SAMPLE_GAP || now-t->up_since > 160)
+        uint32_t age=now-t->up_since;
+        if (t->live.id || !t->up_seen || now-t->seen >= MAX_SAMPLE_GAP ||
+            age > (t->mode==TOUCH_JOG ? 160 : 2100))
             return JOG_CANCEL;
-        return now-t->up_since >= REARM_MS ? JOG_STEP : JOG_TAP_WAIT;
+        if (age<REARM_MS) return JOG_TAP_WAIT;
+        if (t->mode==TOUCH_RELEASE) return RELEASE_CONFIRMED;
+        if (t->mode==TOUCH_REVIEW) return TOUCH_CONFIRMED;
+        return JOG_STEP;
     }
     if (!t->holding) return t->end ? t->end : JOG_CANCEL;
     return now - t->seen < MAX_SAMPLE_GAP ? JOG_NONE : JOG_SAMPLE_GAP;
@@ -39,11 +44,7 @@ void touch_reset_view(TouchState *t) {
 
 // One producer owns the CST816D. Queue only the first point of each contact so a
 // whole tap during a display flush survives, without a backlog of motion samples.
-void touch_feed(TouchState *t, const uint8_t *r, bool boot, uint32_t now) {
-    if (!boot) {
-        t->boot_held = false;
-        if (t->holding && t->require_boot) cancel_hold(t,JOG_CANCEL);
-    }
+void touch_feed(TouchState *t, const uint8_t *r, uint32_t now) {
     if (!r || now - t->seen >= MAX_SAMPLE_GAP) {
         if (t->end == JOG_TAP_WAIT) t->end = JOG_CANCEL;
         if (t->live.id && !t->interrupted) ++t->drops;
@@ -63,8 +64,14 @@ void touch_feed(TouchState *t, const uint8_t *r, bool boot, uint32_t now) {
     unsigned event = r[1] >> 6;
     if (r[0] == 0 || (r[0] == 1 && event == 1)) {
         uint32_t duration = now - t->live.started;
-        bool tap = t->holding && !t->require_boot && duration >= 45 && duration < JOG_PRESS_MS &&
-                   (!r[0] || (x >= t->left && x <= t->right && y >= t->top && y <= t->bottom));
+        bool inside_at_lift=!r[0] || (x>=t->left && x<=t->right && y>=t->top && y<=t->bottom);
+        bool tap=inside_at_lift && duration>=45 && duration<JOG_PRESS_MS;
+        if (t->mode!=TOUCH_JOG) {
+            // Only the original uninterrupted contact can confirm. A release
+            // command needs a deliberate hold as well as the support review.
+            unsigned minimum=t->mode==TOUCH_RELEASE ? RELEASE_HOLD_MS : 35;
+            tap=inside_at_lift && duration>=minimum && duration<5000;
+        }
         cancel_hold(t,tap ? JOG_TAP_WAIT : JOG_RELEASE);
         t->live.id = 0;
         if (!t->up_seen) t->up_since = now;
@@ -86,7 +93,6 @@ void touch_feed(TouchState *t, const uint8_t *r, bool boot, uint32_t now) {
         t->live = (TouchPoint){x, y, t->next_id, now};
         t->initial_x = x;
         t->initial_y = y;
-        t->boot_held = boot;
         t->eligible = !t->wait_up;
         if (t->count < CAPACITY) {
             t->queue[(t->first + t->count++) % CAPACITY] = t->live;
@@ -119,15 +125,15 @@ TouchPoint touch_next(TouchState *t, uint32_t now, bool *more) {
 }
 
 // Buffered taps are for the UI only. A command requires the original live
-// contact and fresh coordinates. Teach and I/O also require continuous BOOT.
-bool touch_begin_hold(TouchState *t, int left, int top, int right, int bottom, bool require_boot, uint32_t now) {
+// contact and fresh coordinates. Only a clean release can confirm a reviewed action.
+bool touch_begin_hold(TouchState *t, int left, int top, int right, int bottom, TouchMode mode, uint32_t now) {
     if (!t->displayed || t->displayed != t->live.id) return false;
     t->left = left;
     t->right = right;
     t->top = top;
     t->bottom = bottom;
-    t->require_boot = require_boot;
-    t->holding = t->eligible && (!require_boot || t->boot_held) && now - t->seen < MAX_SAMPLE_GAP && inside(t) &&
+    t->mode = mode;
+    t->holding = t->eligible && now - t->seen < MAX_SAMPLE_GAP && inside(t) &&
                  t->initial_x >= left && t->initial_x <= right &&
                  t->initial_y >= top && t->initial_y <= bottom;
     t->eligible = false;

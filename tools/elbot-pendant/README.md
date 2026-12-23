@@ -76,8 +76,9 @@ Do not use multiple control clients simultaneously.
 - Connect on Remote. Use Menu → Home & motors to Home, hold or release motors.
   Home moves the arm. It does not teach a new home. Check M463 if requested.
   Faults, unknown drive state or an untrusted pose block Jog. No automatic resume.
-  To release the motors, first support the arm against falling, confirm Arm supported
-  with BOOT up, then hold BOOT and Confirm. This requires the granted pairing and
+  To release the motors, first support the arm against falling, tap Arm supported,
+  then hold Confirm for two seconds. Lift when prompted to send the request.
+  Releasing early or sliding off cancels. This requires the granted pairing and
   Engineer, a powered homed arm and a fresh one-use review. Recheck Home after
   re-enabling motors. If the outcome is uncertain, check Remote before continuing.
 - Jog starts at 20 mm/s for XYZ and 5 degrees/s for WUV and J1–6. Tap the middle
@@ -91,7 +92,9 @@ Do not use multiple control clients simultaneously.
   continuing. The timer measures touch duration. A dash marks missing or stale
   telemetry during Jog.
 - Enter Engineer for Teach, I/O writes, Home, motors, program execution and grid
-  creation. Review the selection and hold BOOT with Confirm for each action.
+  creation. Check the selection and tap Confirm once. BOOT is not required.
+  Wait for the result before touching the screen again. A new touch before the
+  request is sent cancels confirmation. A refusal appears on the review screen.
   Teach stores all six coordinates as P1–P16. I/O selects T0 D0–D7 or T1 D0–D1.
   Read M12 for the controller mode. Check the load and wiring before changing
   outputs. The display shows the last command, not a measured voltage. Inputs

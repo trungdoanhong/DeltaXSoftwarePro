@@ -8,7 +8,8 @@
 #include <unistd.h>
 
 static int64_t time_ms = 1, release_ms = 480;
-static bool confirm, tap;
+static JogReason confirmation;
+static bool tap, interrupt_review;
 static JogReason reason;
 static int attempts, pulses, ends, writes;
 static int samples;
@@ -16,8 +17,9 @@ static JogSample live;
 static bool release_on_start, released, drop_pulse, drop_stop, no_reply, slow_inspection;
 static int64_t clock_ms(void) { return time_ms; }
 static Contact contact(void) {
+    if (confirmation) return (Contact){time_ms,7,confirmation};
     bool down = time_ms < release_ms && !released;
-    return (Contact){time_ms, down ? 7 : 0, confirm, down ? JOG_NONE : tap ? (time_ms < release_ms+35 ? JOG_TAP_WAIT : JOG_STEP) : JOG_RELEASE};
+    return (Contact){time_ms, down ? 7 : 0, down ? JOG_NONE : tap ? (time_ms < release_ms+35 ? JOG_TAP_WAIT : JOG_STEP) : JOG_RELEASE};
 }
 static void wait_ms(int ms) { usleep(ms * 1000); time_ms += ms; }
 
@@ -35,6 +37,7 @@ static cJSON *call(const char *name, cJSON *args) {
     assert(fgets(line, sizeof line, stdin));
     if (!strcmp(name, "jog_start") && release_on_start) released = true;
     if (!strcmp(name, "list_devices") && slow_inspection) time_ms += 205;
+    if (!strcmp(name, "list_devices") && interrupt_review) confirmation=JOG_CANCEL;
     if (!strcmp(name, "jog_stop") && drop_stop) return NULL;
     if ((!strcmp(name, "jog_pulse") && drop_pulse) || (!strcmp(name, "jog_start") && no_reply)) return NULL;
     cJSON *reply = cJSON_Parse(line);
@@ -55,7 +58,7 @@ static Intent prepare(Action a) {
 }
 
 static Outcome run(Intent i) {
-    confirm = i.action != JOG;
+    confirmation=i.action==JOG ? JOG_NONE : i.action==POWER_OFF ? RELEASE_CONFIRMED : TOUCH_CONFIRMED;
     return perform(&i, call, clock_ms, contact, wait_ms, &reason);
 }
 
@@ -66,16 +69,16 @@ int main(void) {
     assert(!jog_sample(old,7,900,&live));
     cJSON_Delete(old);
     Intent j = prepare(JOG);
-    assert(held(&j, (Contact){1,7,false}, 1));
-    assert(!held(&j, (Contact){1,6,true}, 1));
-    assert(!held(&j, (Contact){1,7,true}, CONTACT_MS+2));
-    assert(held(&j, (Contact){2001,7,true}, 2001));
-    assert(held(&j, (Contact){30000,7,true}, 30000));
-    assert(!held(&j, (Contact){30001,7,true}, 30001));
-    assert(held(&j, (Contact){8020,7,false}, 8020));
-    assert(!held(&j, (Contact){8020,0,true}, 8020));
-    assert(!held(&j, (Contact){8020,7,true}, 8120));
-    assert(!held(&j,(Contact){8020,7,false,JOG_TOUCH_IO},8020));
+    assert(held(&j, (Contact){1,7}, 1));
+    assert(!held(&j, (Contact){1,6}, 1));
+    assert(!held(&j, (Contact){1,7}, CONTACT_MS+2));
+    assert(held(&j, (Contact){2001,7}, 2001));
+    assert(held(&j, (Contact){30000,7}, 30000));
+    assert(!held(&j, (Contact){30001,7}, 30001));
+    assert(held(&j, (Contact){8020,7}, 8020));
+    assert(!held(&j, (Contact){8020,0}, 8020));
+    assert(!held(&j, (Contact){8020,7}, 8120));
+    assert(!held(&j,(Contact){8020,7,JOG_TOUCH_IO},8020));
     release_ms = 35;
     assert(run(j) == CANCELLED && attempts == 0 && reason == JOG_TAP);
     release_ms=100;
@@ -102,13 +105,17 @@ int main(void) {
     assert(reason == JOG_RELEASE);
     assert(point.shown.pose[2] < j.shown.pose[2] - 2);
     assert(samples > 5 && live.pose[2] < j.shown.pose[2] - 1);
-    assert(!held(&point,(Contact){1,7,false},1));
-    assert(!held(&point, (Contact){2001,7,true}, 2001));
+    assert(!held(&point,(Contact){1,7},1));
+    assert(held(&point,(Contact){1,7,TOUCH_CONFIRMED},130));
+    assert(!held(&point,(Contact){1,7,TOUCH_CONFIRMED},2001));
     point.point = 1;
+    interrupt_review=true;
+    assert(run(point)==CANCELLED && !writes);
+    interrupt_review=false;
     assert(run(point) == SENT);
     Intent io = prepare(DIGITAL);
     io.pin=1;
-    assert(!held(&io,(Contact){1,7,false},1));
+    assert(!held(&io,(Contact){1,7},1));
     io.on = true;
     assert(run(io) == SENT && writes == 2);
     io = prepare(DIGITAL);
@@ -243,6 +250,8 @@ int main(void) {
     Intent off=prepare(POWER_OFF);
     assert(run(off)==REFUSED);
     off.supported=true;
+    assert(!held(&off,(Contact){1,7,TOUCH_CONFIRMED},3));
+    assert(!held(&off,(Contact){1,8,RELEASE_CONFIRMED},3));
     assert(run(off)==SENT);
     usleep(250000);
     Intent on=off;

@@ -43,7 +43,6 @@ typedef struct {
 typedef struct {
     int64_t seen;
     uint32_t gesture;
-    bool boot;
     JogReason end;
 } Contact;
 

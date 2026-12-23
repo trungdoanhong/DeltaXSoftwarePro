@@ -109,9 +109,15 @@ Arm inspect(Call call) {
 }
 
 bool held(const Intent *i, Contact c, int64_t now) {
-    const int limit = i->action == JOG ? JOG_MAX_MS : CONFIRM_MS;
-    return (i->action == JOG || c.boot) && c.end == JOG_NONE && c.gesture == i->gesture && c.gesture != 0 && c.seen >= i->pressed &&
-        now >= c.seen && now - c.seen <= CONTACT_MS && now - i->pressed < limit;
+    if (!i->gesture || c.gesture!=i->gesture || now<i->pressed) return false;
+    if (i->action!=JOG) {
+        // A completed touch remains valid only for this request. A new
+        // contact or a lost sample revokes it before the HTTP body is sent.
+        JogReason required=i->action==POWER_OFF ? RELEASE_CONFIRMED : TOUCH_CONFIRMED;
+        return c.end==required && now-i->pressed<CONFIRM_MS;
+    }
+    return c.end == JOG_NONE && c.seen >= i->pressed && now >= c.seen &&
+           now-c.seen <= CONTACT_MS && now-i->pressed < JOG_MAX_MS;
 }
 
 static bool valid_sample(const Intent *i, Contact c, Clock clock_ms, JogReason *reason) {

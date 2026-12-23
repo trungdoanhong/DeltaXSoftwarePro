@@ -86,14 +86,11 @@ static cJSON *post(const char *path, cJSON *data, int timeout, bool needs_contac
             jog_error = c.end ? c.end : pulse ? JOG_CANCEL : JOG_START_LATE;
             // The finger can lift while opening the request. Abandon its
             // incomplete headers, but keep the pairing and send stop as usual.
-            if (executing && executing->action == JOG) {
-                cancelled_before_write = true;
-                disconnect();
-                explicit_bzero(body, len);
-                cJSON_free(body);
-                return NULL;
-            }
-            goto out;
+            cancelled_before_write = true;
+            disconnect();
+            explicit_bzero(body, len);
+            cJSON_free(body);
+            return NULL;
         }
     }
     if (esp_http_client_write(client, body, len) != len) goto out;
@@ -357,6 +354,7 @@ static Outcome handle(Job *j) {
         state.jog_reason = reason;
     }
     executing = NULL;
+    if (j->intent.action!=JOG && cancelled_before_write && !failed) result=CANCELLED;
     if (refused && !failed && result==UNCERTAIN && reason!=JOG_STOP_UNKNOWN) result=REFUSED;
     if (result == SENT && state.engineer) expires = now_ms() + 120000;
     if (result == UNCERTAIN) reset_session();
