@@ -7,24 +7,40 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.8] - 2026-12-23
+
+This beta adds stop-to-fill carton packing, automatic logo alignment and
+hands-on training for D600 and Elbot. The new packing cycles were tested
+on simulators. Validate your equipment, signals and taught positions
+before production use.
+
+**Compatibility.** Existing Pro projects keep their programs. Create a new
+project to use the new packing options. Import from Delta X Software 2 and
+the startup scan for its settings have been removed. Individual program
+files can still be opened.
+
+### Conveyor packing
+
 - Choose **Indexing** in **Pack into cartons** to stop the second conveyor
   for each carton and advance after the last lift. Try it with a simulated
   X Conveyor and logo alignment. Site projects support a PLC index request
   or an X Conveyor with separate stop feedback.
-
 - Align printed pouches in **Pack into cartons** on four-axis Delta X S
   D600 and D800 robots. New projects can turn W using a measured 360°
   direction and a reference angle. Try it with the marked practice pouches.
 
-- Removed project import from Delta X Software 2 and the startup scan for
-  old settings. Existing Pro projects and individual program files still open.
+### Elbot control and training
 
+- The [Elbot touch pendant](https://github.com/trungdoanhong/DeltaXSoftwarePro/tree/v1.0.0-beta.8/tools/elbot-pendant)
+  works through Remote. Review existing pairings before enabling Remote.
+  Paired operators can request Home. Jog, digital output, motor, teaching
+  and connection controls require additional permissions. Pendant firmware
+  is installed separately.
 - Learn Elbot pick and place and palletizing in ten Delta X Academy lessons.
   Replay the arm in 3D, teach a fixed pickup, fill a 2 × 4 tray, stack two
   layers and practise resuming a partly filled tray on the simulator.
 - Read Elbot joint angles and M463 from Diagnostics after a stop. Motion,
   I/O writes and Home configuration retain their existing restrictions.
-
 - Inspect Elbot X S drive status and settings in Console → Diagnostics
   while stopped or faulted. A rejected command stays in the input for
   review. Diagnostics never resends it.
@@ -37,17 +53,17 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   work frame, preview a path and copy its coordinates into a new program.
   Label pins in the project and inspect the last drive readings by joint.
 - Fixed absolute TCP steps when a previous command left Elbot in relative mode.
-
 - Elbot on the X S controller now has separate controller and flange I/O
   in Control. Read all inputs, switch digital outputs and set analog levels
   on P0 and P1 using 8-bit or 16-bit commands. Tested in simulation.
+
+### Delta X Academy and workspace
 
 - Vision Conveyor Packing adds 20 Academy lessons, a two-belt D600
   simulation and a practical exam. Configure the carton and belt speeds,
   inspect the print direction and create a separate simulator project.
 - Vision can identify the marked end of a rectangular colour blob.
   Tracked objects now expose Directed for full-turn measurements.
-
 - Delta X Academy 2.0 adds a five-chapter learning path, 3D playback,
   guided and independent practice, saved scores and seven recovery drills.
   Build a cycle in a separate D600 exam project and verify the positions
@@ -58,7 +74,6 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   3D, compares pickups and releases with the tray and suggests how to recover.
   Each lesson has a practical question. Retry keeps earned marks.
 - Weld, Paint and Print share a responsive inspector and preview layout.
-
 - New browser practice projects start without unrelated demo programs or points.
   The four-axis D600 preview reports the fitted wrist and simulated home height.
 - Practise camera-guided picking from a vibratory feeder with a simulated
@@ -66,7 +81,6 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
   The simulator refills after each group of three if more pockets remain.
   Dry runs keep the fitted axes of the simulated robot.
 - The 3D view now reads alpha from short and full CSS hex colours in packaged builds.
-
 - The operator screen waits for Home to finish and requires a fresh Home
   after a latched STOP even when initial homing is optional.
 - Plugins can declare bilingual search terms in `plugin.json`. Exact STOP
