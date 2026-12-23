@@ -7,6 +7,10 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Align printed pouches in **Pack into cartons** on four-axis Delta X S
+  D600 and D800 robots. New projects can turn W using a measured 360°
+  direction and a reference angle. Try it with the marked practice pouches.
+
 - Removed project import from Delta X Software 2 and the startup scan for
   old settings. Existing Pro projects and individual program files still open.
 

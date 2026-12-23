@@ -1,0 +1,348 @@
+{
+  "model": "delta-x-s-d800?axes=4",
+  "profile": "delta-x-s-d800",
+  "robot": "robot0",
+  "options": {
+    "extraAxes": 1,
+    "tableZ": -825
+  },
+  "practice": "belt",
+  "kinds": [],
+  "camera": {
+    "camera": "sim:belt",
+    "exposureUs": null,
+    "gain": null,
+    "simParts": {
+      "parts": [
+        {
+          "part": "pouch:40",
+          "share": 1
+        }
+      ],
+      "spacingMm": 75,
+      "count": 1,
+      "turned": true
+    }
+  },
+  "bag": 40,
+  "length": 112,
+  "width": 72,
+  "rows": 1,
+  "columns": 2,
+  "infeed": 30,
+  "outfeed": 28,
+  "site": {
+    "template": "pack",
+    "vars": [
+      {
+        "name": "Speed",
+        "value": {
+          "type": "number",
+          "value": 300
+        },
+        "persistent": true
+      },
+      {
+        "name": "Checked",
+        "value": {
+          "type": "number",
+          "value": 0
+        },
+        "persistent": true
+      },
+      {
+        "name": "LogoReference",
+        "value": {
+          "type": "number",
+          "value": 180
+        },
+        "persistent": true
+      },
+      {
+        "name": "Part",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 0,
+            "y": 0,
+            "z": -824
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BoxFirst",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -110,
+            "y": -190,
+            "z": -824
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BoxRowEnd",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -150,
+            "y": -190,
+            "z": -824
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BoxLastRow",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -110,
+            "y": -190,
+            "z": -824
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "Box",
+        "value": {
+          "type": "list",
+          "value": [
+            {
+              "type": "point3",
+              "value": {
+                "x": -110,
+                "y": -190,
+                "z": -824
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": -150,
+                "y": -190,
+                "z": -824
+              }
+            }
+          ]
+        },
+        "persistent": true
+      }
+    ],
+    "program": {
+      "name": "Pack into cartons",
+      "source": "; Takes parts off one belt and puts each into an empty place of a carton riding on a second belt, until Stop.\n; Parts come from the Vision job Belt; the cartons' places from the job Cartons, which the program Line fills.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then tick Checked under Taught points (#Checked = 1).\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then tick Checked under Taught points\")\n\n; In Vision, teach the pouch and its logo as a 360° Shape. Set #LogoReference to the robot angle measured with the pouch facing the desired way.\nassert(#abs(#LogoReference) <= 180, \"Enter a logo reference between -180 and 180 degrees.\")\nG93\nassert(#robot0.W != \"robot0.W\", \"Check the W axis and its reported position.\")\nG90\n#Lift = 30           ; mm above a spot while travelling\n#PartZ = #Part.Z     ; height of the tool on a part: the taught point Part (only its Z is used)\n#Made = 0\n\nG28                  ; home first\nWHILE 1\n    ; a part on the parts' belt (Y from -70 to 70) the robot can still reach in time\n    claimObject(\"Belt\", #P, \"robot0\", -1000, 1000, -70, 70)\n    IF #P.Found == 1\n        assert(#P.Directed == 1, \"No 360° direction. Check the logo and the Vision job.\")\n        #PickA = #P.A - #LogoReference\n        IF #PickA > 180\n            #PickA = #PickA - 360\n        ENDIF\n        IF #PickA < -180\n            #PickA = #PickA + 360\n        ENDIF\n        G01 W[#PickA] F[#Speed]\n        G93\n        assert(#abs(#robot0.W - #PickA) <= 0.1, \"Check the W axis and its reported position.\")\n        SYNC #P.Belt AT #P.Time ; follow it from where the picture saw it\n        G01 X[#P.X] Y[#P.Y] Z[#PartZ + #Lift] F[#Speed]\n        G01 Z[#PartZ]\n        M03 D0 W1            ; vacuum on\n        G04 P100\n        G01 Z[#PartZ + #Lift]\n        SYNC OFF             ; stop following the belt\n        completeObject(\"Belt\", #P.UID, \"robot0\")\n        G01 W0 F[#Speed]\n        G93\n        assert(#abs(#robot0.W - 0) <= 0.1, \"Check the W axis and its reported position.\")\n        ; an empty place in a carton (Y below -70), still in reach\n        claimObject(\"Cartons\", #S, \"robot0\", -1000, 1000, -1000, -70)\n        WHILE #S.Found == 0\n            delay(20)            ; no place yet: wait for the next carton\n            claimObject(\"Cartons\", #S, \"robot0\", -1000, 1000, -1000, -70)\n        ENDWHILE\n        SYNC #S.Belt AT #S.Time\n        G01 X[#S.X] Y[#S.Y] Z[#S.Z + #Lift] F[#Speed]\n        G01 Z[#S.Z]\n        M05 D0               ; vacuum off\n        G04 P100\n        G01 Z[#S.Z + #Lift]\n        SYNC OFF\n        completeObject(\"Cartons\", #S.UID, \"robot0\")\n        #Made = #Made + 1\n    ELSE\n        delay(20)            ; nothing new yet: look again in a moment\n    ENDIF\nENDWHILE\n"
+    },
+    "more": [
+      {
+        "name": "Line",
+        "source": "; The line of the packing cell: pictures of the parts' belt, and the cartons a sensor sees.\n; The app keeps each moment the sensor Box saw a carton and where the belt was then, whatever runs.\n; addCarton puts the places of the list #Box on the cartons' list from that moment.\n#Boxes = 0\n#Full = 0\n#Short = 0\nclearObjects(\"Cartons\") ; start afresh: no carton that passed while the line was stopped\nWHILE 1\n    captureAndDetect(\"Belt\") ; a picture of the parts' belt\n    waitSensor(\"Cartons\", #Seen, 300) ; did a carton pass the sensor? (waits 300 ms at most)\n    IF #Seen.Found == 1\n        addCarton(\"Cartons\", #Seen, #Box) ; its places, where the belt has carried them\n        #Boxes = #Boxes + 1\n    ENDIF\n    IF #Boxes > 0\n        #Full = #Cartons.Cartons.Full ; cartons that left with every place filled\n        #Short = #Cartons.Cartons.Short ; cartons that left with an empty place\n    ENDIF\nENDWHILE\n"
+      }
+    ],
+    "cartons": {
+      "job": "Cartons",
+      "list": "Cartons",
+      "speed": 40,
+      "signal": "Box",
+      "input": 8,
+      "every": 250,
+      "length": 100
+    },
+    "operator": {
+      "product": "Pack into cartons",
+      "values": [
+        {
+          "var": "Made",
+          "label": "Parts made",
+          "unit": "pcs"
+        },
+        {
+          "var": "Full",
+          "label": "Cartons full",
+          "unit": "cartons"
+        },
+        {
+          "var": "Short",
+          "label": "Cartons short",
+          "unit": "cartons"
+        }
+      ],
+      "inputs": [
+        {
+          "var": "Speed",
+          "label": "Speed",
+          "unit": "mm/s",
+          "min": 50,
+          "max": 500,
+          "step": 10
+        }
+      ],
+      "camera": null
+    },
+    "countVar": "Made"
+  },
+  "plan": {
+    "template": "pack",
+    "vars": [
+      {
+        "name": "Speed",
+        "value": {
+          "type": "number",
+          "value": 300
+        },
+        "persistent": true
+      },
+      {
+        "name": "Checked",
+        "value": {
+          "type": "number",
+          "value": 0
+        },
+        "persistent": true
+      },
+      {
+        "name": "PackingCapacity",
+        "value": {
+          "type": "number",
+          "value": 2
+        },
+        "persistent": true
+      },
+      {
+        "name": "LogoReference",
+        "value": {
+          "type": "number",
+          "value": 0
+        },
+        "persistent": true
+      },
+      {
+        "name": "Part",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 0,
+            "y": 0,
+            "z": -822
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BoxFirst",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -78,
+            "y": -150,
+            "z": -822
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BoxRowEnd",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -134,
+            "y": -150,
+            "z": -822
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BoxLastRow",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -78,
+            "y": -150,
+            "z": -822
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "Box",
+        "value": {
+          "type": "list",
+          "value": [
+            {
+              "type": "point3",
+              "value": {
+                "x": -78,
+                "y": -150,
+                "z": -822
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": -134,
+                "y": -150,
+                "z": -822
+              }
+            }
+          ]
+        },
+        "persistent": true
+      }
+    ],
+    "program": {
+      "name": "Pack into cartons",
+      "source": "assert(#robot0.Simulated == 1, \"This marked pouch setup requires a simulated robot.\")\n#Taken0 = #Practice.Taken\n#Released0 = #Practice.PutDown\n; Four-axis simulation. The white mark represents the logo and faces robot +X in the carton.\nassert(#abs(#LogoReference) <= 180, \"Enter a logo reference between -180 and 180 degrees.\")\nG93\nassert(#robot0.W != \"robot0.W\", \"Check the W axis and its reported position.\")\nG90\n#Lift = 30           ; mm above a spot while travelling\n#PartZ = #Part.Z     ; height of the tool on a part: the taught point Part (only its Z is used)\n#Made = 0\n\nG28                  ; home first\nWHILE 1\n    ; a part on the parts' belt (Y from -70 to 70) the robot can still reach in time\n    claimObject(\"Belt practice\", #P, \"robot0\", -1000, 15, -70, 70)\n    IF #P.Found == 1\n        assert(#P.Directed == 1, \"No 360° direction. Check the logo and the Vision job.\")\n        #PickA = #P.A - #LogoReference\n        IF #PickA > 180\n            #PickA = #PickA - 360\n        ENDIF\n        IF #PickA < -180\n            #PickA = #PickA + 360\n        ENDIF\n        G01 W[#PickA] F[#Speed]\n        G93\n        assert(#abs(#robot0.W - #PickA) <= 0.1, \"Check the W axis and its reported position.\")\n        SYNC #P.Belt AT #P.Time ; follow it from where the picture saw it\n        G01 X[#P.X] Y[#P.Y] Z[#PartZ + #Lift] F[#Speed]\n        G01 Z[#PartZ]\n        M03 D0 W1            ; vacuum on\n        G04 P100\n        G01 Z[#PartZ + #Lift]\n        SYNC OFF             ; stop following the belt\n        assert(#Practice.Taken == #Taken0 + #Made + 1, \"No part picked. Check XY and table height.\")\n        completeObject(\"Belt practice\", #P.UID, \"robot0\")\n        G01 W0 F[#Speed]\n        G93\n        assert(#abs(#robot0.W - 0) <= 0.1, \"Check the W axis and its reported position.\")\n        ; an empty place in a carton (Y below -70), still in reach\n        claimObject(\"Cartons\", #S, \"robot0\", -1000, 120, -1000, -70)\n        #Waits = 0\n        WHILE #S.Found == 0\n            #Waits = #Waits + 1\n            assert(#Waits < 1000, \"No free pocket. Check the carton sensor.\")\n            delay(20)            ; no place yet: wait for the next carton\n            claimObject(\"Cartons\", #S, \"robot0\", -1000, 120, -1000, -70)\n        ENDWHILE\n        SYNC #S.Belt AT #S.Time\n        G01 X[#S.X] Y[#S.Y] Z[#S.Z + #Lift] F[#Speed]\n        G01 Z[#S.Z]\n        M05 D0               ; vacuum off\n        G04 P100\n        G01 Z[#S.Z + #Lift]\n        SYNC OFF\n        assert(#Practice.PutDown == #Released0 + #Made + 1, \"Release not confirmed. Check the tool.\")\n        completeObject(\"Cartons\", #S.UID, \"robot0\")\n        #Made = #Made + 1\n    ELSE\n        delay(20)            ; nothing new yet: look again in a moment\n    ENDIF\nENDWHILE\n"
+    },
+    "more": [
+      {
+        "name": "Line",
+        "source": "; The line of the packing cell: pictures of the parts' belt, and the cartons a sensor sees.\n; The app keeps each moment the sensor Box saw a carton and where the belt was then, whatever runs.\n; addCarton puts the places of the list #Box on the cartons' list from that moment.\n#Boxes = 0\n#Full = 0\n#Short = 0\nclearObjects(\"Cartons\") ; start afresh: no carton that passed while the line was stopped\nWHILE 1\n    captureAndDetect(\"Belt practice\") ; a picture of the parts' belt\n    waitSensor(\"Cartons\", #Seen, 300) ; did a carton pass the sensor? (waits 300 ms at most)\n    IF #Seen.Found == 1\n        addCarton(\"Cartons\", #Seen, #Box) ; its places, where the belt has carried them\n        #Boxes = #Boxes + 1\n    ENDIF\n    IF #Boxes > 0\n        #Full = #Cartons.Cartons.Full ; cartons that left with every place filled\n        #Short = #Cartons.Cartons.Short ; cartons that left with an empty place\n    ENDIF\nENDWHILE\n"
+      }
+    ],
+    "cartons": {
+      "job": "Cartons",
+      "list": "Cartons",
+      "speed": 28,
+      "signal": "Box",
+      "input": 8,
+      "every": 250,
+      "length": 112
+    },
+    "operator": {
+      "product": "Pack into cartons",
+      "values": [
+        {
+          "var": "Made",
+          "label": "Parts made",
+          "unit": "pcs"
+        },
+        {
+          "var": "Full",
+          "label": "Cartons full",
+          "unit": "cartons"
+        },
+        {
+          "var": "Short",
+          "label": "Cartons short",
+          "unit": "cartons"
+        }
+      ],
+      "inputs": [
+        {
+          "var": "Speed",
+          "label": "Speed",
+          "unit": "mm/s",
+          "min": 50,
+          "max": 500,
+          "step": 10
+        }
+      ],
+      "camera": null
+    },
+    "countVar": "Made"
+  }
+}

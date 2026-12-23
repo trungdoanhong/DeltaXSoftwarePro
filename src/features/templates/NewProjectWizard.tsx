@@ -25,7 +25,7 @@ import { resumeGuide } from "../academy/progress";
 import { projectKey } from "../../workspace/tasks";
 import { TrayFields } from "./FeederTray";
 import { PackingFields } from "./PackingFields";
-import { standardPack } from "./packing";
+import { packingRig, standardPack } from "./packing";
 import { ModelSelect } from "../ui/ModelSelect";
 
 type Step = "what" | "ask" | "working" | "done";
@@ -67,9 +67,14 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
   const feeder = template === "feeder";
   const profile = robots.find((p) => p.id === (elbot ? "elbot" : feeder || packing ? FEEDER_PROFILE : model)) ?? null;
   const simulate = (feeder || !!packing || wantSim) && profile?.simulated === true;
-  const canPack = template === "pack" && profile?.id === FEEDER_PROFILE && simulate;
+  const canPack = template === "pack" && !!profile && !!packingRig(profile.id);
   // A previous selection must not follow a change of model, template or link.
-  const configured = canPack ? answers : { ...answers, packing: undefined };
+  const configured = {
+    ...answers,
+    packing: canPack && simulate ? answers.packing : undefined,
+    logoReference: canPack && !simulate ? answers.logoReference : undefined,
+  };
+  const align = !!configured.packing || configured.logoReference !== undefined;
   const nameProblem = projectNameProblem(name);
   const problem = answersProblem(template, configured, profile?.workspace ?? null);
   const practice = practiceOf(template);
@@ -285,12 +290,12 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
             <>
               <div className="field">
                 <label htmlFor="tp-robot">{t("templates.robot")}</label>
-                <ModelSelect id="tp-robot" profiles={robots} value={model} onChange={setModel} />
+                <ModelSelect id="tp-robot" profiles={robots} value={model} onChange={id => { setModel(id); set({ packing: undefined, logoReference: undefined }); }} />
                 <div className="tp-note">{t("templates.robot.hint")}</div>
               </div>
 
               <div className="tp-switch">
-                <Switch label={t("templates.sim")} checked={simulate} disabled={!profile?.simulated} onChange={setWantSim} />
+                <Switch label={t("templates.sim")} checked={simulate} disabled={!profile?.simulated} onChange={on => { setWantSim(on); set({ packing: undefined, logoReference: undefined }); }} />
                 <div>
                   <div className="tp-switch-label">{t("templates.sim")}</div>
                   <div className="tp-note">{t(!profile?.simulated ? "templates.sim.none" : simulate ? "templates.sim.on" : "templates.sim.off")}</div>
@@ -343,13 +348,24 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
             <div className="field">
               {canPack && <>
                 <div className="tp-switch">
-                  <Switch label={t("pack.title")} checked={!!answers.packing}
-                    onChange={on => set({ packing: on ? standardPack : undefined })}/>
-                  <div><div className="tp-switch-label">{t("pack.title")} · {t("pack.marked")}</div>
-                    <span className="tp-note">{t("templates.feeder.only")}</span></div>
+                  <Switch label={t("templates.pack.align")} checked={align}
+                    onChange={on => set({
+                      packing: on && simulate ? standardPack : undefined,
+                      logoReference: on && !simulate ? 0 : undefined,
+                    })}/>
+                  <div>
+                    <div className="tp-switch-label">{t("templates.pack.align")}</div>
+                    <div className="tp-note">{t(simulate ? "templates.pack.marked" : "templates.pack.axes")}</div>
+                  </div>
                 </div>
-                {answers.packing && <>
-                  <PackingFields value={answers.packing} change={packing => set({ packing })}/>
+                {configured.logoReference !== undefined && <>
+                  <label htmlFor="tp-logo">{t("templates.pack.reference")}</label>
+                  <NumberField id="tp-logo" label={t("templates.pack.reference")} unit="°" width="110px"
+                    value={configured.logoReference} min={-180} max={180} onChange={logoReference => set({ logoReference })}/>
+                  <div className="tp-note">{t("templates.pack.referenceHint")}</div>
+                </>}
+                {configured.packing && <>
+                  <PackingFields value={configured.packing} change={packing => set({ packing })}/>
                   <span className="tp-note">{t("pack.unit")}</span>
                 </>}
               </>}
@@ -398,6 +414,7 @@ function Summary({ made, model, template }: { made: CellMade; model: string; tem
   const madeItems = [
     sim ? t("templates.done.robot.sim", { model }) : t("templates.done.robot.none"),
     made.vision && t(made.vision.practice ? "templates.done.vision.practice" : "templates.done.vision.later", { job: `“${made.vision.job}”` }),
+    made.plan.vars.some(v => v.name === "LogoReference") && t(sim ? "templates.pack.marked" : "templates.pack.referenceHint"),
     made.plan.cartons && t(sim ? "templates.done.cartons.sim" : "templates.done.cartons.later", { job: `“${made.plan.cartons.job}”` }),
     t("templates.done.points", { names: made.points.join(", ") }),
     t("templates.done.program", { name: `“${made.plan.program.name}”` }),

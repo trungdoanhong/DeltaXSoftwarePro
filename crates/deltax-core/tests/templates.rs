@@ -3,7 +3,7 @@
 //! from the operator screen on simulated robots with the practice camera.
 //!
 //! The files in `fixtures/templates/` are the wizard's own plans (taught points, program,
-//! operator screen) for Delta X 3 or Delta X S D600 in English; the UI's tests keep them equal to
+//! operator screen) for Delta X 3 and Delta X S D600 / D800 in English; the UI's tests keep them equal to
 //! what it writes (`src/features/templates/plan.test.ts`).
 //!
 //! A sampler watches the simulated robot every millisecond: where the tool is when the
@@ -102,8 +102,12 @@ struct Cell {
 impl Cell {
     /// What `fillProject` of the wizard does, call by call.
     async fn make(template: &str) -> Cell {
-        let saved = saved(template);
-        let plan = saved["plan"].clone();
+        Self::from_plan(saved(template), "plan").await
+    }
+
+    async fn from_plan(saved: Value, variant: &str) -> Cell {
+        let template = text(&saved["model"], "model");
+        let plan = saved[variant].clone();
         let dir = tempfile::tempdir().expect("temp dir");
         let sims = Arc::new(KeepSims(Mutex::new(Vec::new())));
         std::fs::create_dir(dir.path().join("data")).unwrap();
@@ -125,7 +129,7 @@ impl Cell {
             .await
             .expect("project made");
 
-        let model = text(&saved["model"], "model").to_string();
+        let model = template.to_string();
         let robot = if let Some(profile) = saved["profile"].as_str() {
             let mut config = engine
                 .quick_connect(
@@ -164,6 +168,9 @@ impl Cell {
                     )
                     .unwrap();
                 let mut job = job;
+                if variant == "site" {
+                    job.name = "Belt".into();
+                }
                 job.belt.as_mut().unwrap().velocity = [saved["infeed"].as_f64().unwrap(), 0.];
                 job.parts.retain(|p| p.name == "Blue bar");
                 let pouch = &mut job.parts[0];
@@ -997,8 +1004,17 @@ async fn check_first_line(template: &str, expected: &str) {
 
 #[tokio::test(start_paused = true)]
 async fn directed_pouches_follow_both_belts_and_keep_the_print_forward() {
+    check_pouch_alignment("pouches", -702.).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn d800_four_axis_aligns_the_print_in_two_moving_cartons() {
+    check_pouch_alignment("pouchesD800", -822.).await;
+}
+
+async fn check_pouch_alignment(template: &str, height: f64) {
     let pacer = common::pace_plc();
-    let mut cell = Cell::make("pouches").await;
+    let mut cell = Cell::make(template).await;
     cell.home_and_run().await;
     cell.wait("two filled cartons", 95, |c| c.number("Full") >= 2.)
         .await;
@@ -1012,7 +1028,13 @@ async fn directed_pouches_follow_both_belts_and_keep_the_print_forward() {
     for (pick, place) in pairs {
         let (id, d) = pick.belt.unwrap();
         assert!(seen.insert(id) && d < 1.5);
+        assert!((pick.z - height).abs() < 1.);
+        assert!(pick.w.abs() <= 180. && place.w.abs() < 0.1);
         let angle = pick.direction.unwrap() + place.w - pick.w;
+        println!(
+            "{template} part {id}: input {:?}, W {} -> {}, residual {angle}",
+            pick.direction, pick.w, place.w
+        );
         assert!(
             angle.to_radians().cos() > 3_f64.to_radians().cos(),
             "print at {angle}"
@@ -1028,6 +1050,80 @@ async fn directed_pouches_follow_both_belts_and_keep_the_print_forward() {
         let carton = (edge / 250.).round();
         assert!((edge - carton * 250.).abs() < 2., "off-centre {edge}");
         assert!(pockets.insert((carton as i64, column)));
-        assert!((place.y + 150.).abs() < 1. && (place.z + 702.).abs() < 1.);
+        assert!((place.y + 150.).abs() < 1. && (place.z - height).abs() < 1.);
     }
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn d800_site_program_wraps_the_pick_angle_for_a_reversed_logo() {
+    let pacer = common::pace_plc();
+    let mut cell = Cell::from_plan(saved("pouchesD800"), "site").await;
+    cell.home_and_run().await;
+    cell.wait("four placements", 70, |c| c.number("Made") >= 4.)
+        .await;
+    let pairs = cell.stop().await;
+    pacer.abort();
+    assert!(pairs.len() >= 4);
+    let mut wrapped = false;
+    for (pick, place) in pairs {
+        let print = pick.direction.unwrap();
+        let residual = print + place.w - pick.w - 180.;
+        wrapped |= (print - 180. - pick.w).abs() > 350.;
+        assert!(pick.w.abs() <= 180. && place.w.abs() < 0.1);
+        assert!(
+            residual.to_radians().cos() > 3_f64.to_radians().cos(),
+            "direction {print}, pick {}, release {}",
+            pick.w,
+            place.w
+        );
+    }
+    assert!(wrapped, "exercise a turn across the angle boundary");
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn d800_refuses_an_undirected_pouch_before_vacuum() {
+    let pacer = common::pace_plc();
+    let mut cell = Cell::from_plan(saved("pouchesD800"), "site").await;
+    let mut job = cell
+        .engine
+        .vision_state()
+        .jobs
+        .into_iter()
+        .find(|j| j.name == "Belt")
+        .unwrap();
+    // An ordinary rectangle has an axis but no measured head or tail.
+    job.parts[0].shape = PartShape::Any;
+    cell.engine.vision_save_job(job, manual()).unwrap();
+    cell.home_and_run().await;
+    cell.wait("direction guard", 20, |c| {
+        c.worker().is_some_and(|w| w.error.is_some())
+    })
+    .await;
+    let error = cell.worker().unwrap().error.unwrap();
+    assert!(error.message.contains("No 360"), "{error:?}");
+    cell.stop().await;
+    pacer.abort();
+    assert!(cell.events.lock().unwrap().is_empty());
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn d800_requires_a_reported_w_before_the_first_claim() {
+    let mut setup = saved("pouchesD800");
+    setup["model"] = "delta-x-s-d800?axes=3".into();
+    setup["options"]["extraAxes"] = 0.into();
+    let mut cell = Cell::from_plan(setup, "site").await;
+    cell.home_and_run().await;
+    cell.wait("missing W", 5, |c| {
+        c.worker().is_some_and(|w| w.error.is_some())
+    })
+    .await;
+    let error = cell.worker().unwrap().error.unwrap();
+    assert!(error.message.contains("Check the W axis"), "{error:?}");
+    assert!(cell.engine.get_var("PickA").is_err());
+    cell.stop().await;
+    assert!(cell.events.lock().unwrap().is_empty());
+    cell.engine.shutdown().await;
 }

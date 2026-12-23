@@ -1,6 +1,14 @@
 import type { CameraSettings, VisionJob } from "../../api/types";
 import type { TraySpec } from "../paths/tray";
-import { FEEDER_TABLE_Z } from "./feeder";
+import { FEEDER_MODEL, FEEDER_PROFILE, FEEDER_TABLE_Z } from "./feeder";
+
+// Only these XS fixtures have a four-axis packing setup. The D800
+// practice surface sits inside its own workspace, below Z = -728 mm.
+export function packingRig(profile: string) {
+  if (profile === FEEDER_PROFILE) return { model: FEEDER_MODEL, tableZ: FEEDER_TABLE_Z };
+  if (profile === "delta-x-s-d800") return { model: `${profile}?axes=4`, tableZ: -825 };
+  return null;
+}
 
 // The dimensions are internal dimensions. At the rising edge the front
 // wall crosses X = -50 mm. Pocket offsets travel with this edge.
@@ -30,9 +38,9 @@ export function packingProblem(p: Packing) {
   return null;
 }
 
-export function packingGrid(p: Packing): TraySpec {
+export function packingGrid(p: Packing, z = packingZ): TraySpec {
   const dx = p.length / p.columns, dy = p.width / p.rows;
-  const first = { x: sensorX - dx / 2, y: cartonY + (p.width - dy) / 2, z: packingZ };
+  const first = { x: sensorX - dx / 2, y: cartonY + (p.width - dy) / 2, z };
   return { first, rowEnd: { ...first, x: first.x - dx * (p.columns - 1) },
     lastRow: { ...first, y: first.y - dy * (p.rows - 1) }, rows: p.rows, columns: p.columns, order: "rows" };
 }

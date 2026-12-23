@@ -3,7 +3,7 @@
 // robot. Like the path tools, a template only writes what the user could have made by
 // hand: points in "Taught points", a GScript program, the operator setup. Pure.
 // OWNER: ui-templates.
-import { boxPitch, packingGrid, packingProblem, packingZ, type Packing } from "./packing";
+import { boxPitch, packingGrid, packingProblem, packingRig, type Packing } from "./packing";
 import type { OperatorInput, OperatorValue, Point3, ToolInfo, VarValue, Workspace } from "../../api/types";
 import { pickPositions, vacuumLines, type BeltWindow } from "../../panels/program/examples";
 import { outOfReach, trayPoints, trayValue, type TraySpec } from "../paths/tray";
@@ -28,6 +28,8 @@ export function practiceOf(template: TemplateId): "table" | "belt" | null {
 export interface TemplateAnswers {
   feeder?: FeederTray;
   packing?: Packing;
+  /** Site setting. Practice pouches use a zero reference by default. */
+  logoReference?: number | null;
   /** Tray: rows, columns and the distance between two places, mm. */
   rows: number;
   columns: number;
@@ -44,6 +46,7 @@ export const MAX_TRAY_SIDE = 20;
 
 /** The robot a plan is written for. */
 export interface PlanRobot {
+  profile?: string;
   /** The word programs use for it (`robot0`). */
   id: string;
   workspace: Workspace | null;
@@ -164,6 +167,10 @@ export function traySpec(answers: TemplateAnswers, workspace: Workspace | null):
 
 /** Why the answers cannot be used, as an i18n key; null when they are fine. */
 export function answersProblem(template: TemplateId, answers: TemplateAnswers, workspace: Workspace | null): string | null {
+  const ref = answers.logoReference;
+  if (template === "pack" && ref !== undefined && (ref === null || !Number.isFinite(ref) || Math.abs(ref) > 180)) {
+    return "templates.pack.range";
+  }
   if (template === "pack" && answers.packing && packingProblem(answers.packing)) return "templates.pack.fit";
   if (template === "feeder" && !validFeederTray(answers.feeder ?? defaultTray)) return "guide.range";
   if (template === "tray") {
@@ -502,20 +509,40 @@ export function cartonSpec(workspace: Workspace | null): TraySpec {
   return { first, rowEnd: { x: front - 70, y, z: p.partZ }, lastRow: first, rows: 1, columns: 2, order: "rows" };
 }
 
-function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, pack?: Packing): Pick<CellPlan, "vars" | "program" | "more"> {
-  const p = pickPositions(robot.workspace);
+function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: TemplateAnswers): Pick<CellPlan, "vars" | "program" | "more"> {
   const vacuum = vacuumLines(robot.tools);
-  if (pack && packingProblem(pack)) throw new Error(t("templates.pack.fit"));
-  const spec = pack ? packingGrid(pack) : cartonSpec(robot.workspace);
+  const pack = answers.packing;
+  const directed = !!pack || answers.logoReference !== undefined;
+  const problem = answersProblem("pack", answers, robot.workspace);
+  if (problem) throw new Error(t(problem));
+  const rig = packingRig(robot.profile ?? "");
+  if (directed && !rig) throw new Error(t("templates.pack.axes"));
+  const spec = pack && rig ? packingGrid(pack, rig.tableZ + 3) : cartonSpec(robot.workspace);
+  // The logo reference is the reading with the print facing the desired direction.
+  // Pick with the difference, then unwind to zero after lift. Never turn inside SYNC.
+  const turn = (target: "#PickA" | "0") => [
+    `        G01 W${target === "0" ? target : `[${target}]`} F[#Speed]`,
+    "        G93",
+    `        assert(#abs(#${robot.id}.W - ${target}) <= 0.1, "${t("templates.pack.wrist")}")`,
+  ];
   const c = CARTONS;
   const owner = `"${robot.id}"`;
   const parts = `"${vision.job}"`;
   const cartons = `"${c.job}"`;
   const source = [
     ...(pack ? [
-      `assert(#${robot.id}.Simulated == 1, "${t("templates.feeder.only")}")`,
+      `assert(#${robot.id}.Simulated == 1, "${t("templates.pack.simOnly")}")`,
       "#Taken0 = #Practice.Taken", "#Released0 = #Practice.PutDown",
     ] : header(t, "pack", robot, [t("templates.pack.c2", { job: vision.job, cartons: c.job })])),
+    ...(directed ? [
+      `; ${t(pack ? "templates.pack.marked" : "templates.pack.referenceHint")}`,
+      `assert(#abs(#LogoReference) <= 180, "${t("templates.pack.range")}")`,
+      "G93",
+      // An unset GScript field reads as its own name. Explain a missing axis
+      // before any arithmetic (or motion) rather than showing a numeric error.
+      `assert(#${robot.id}.W != "${robot.id}.W", "${t("templates.pack.wrist")}")`,
+      "G90",
+    ] : []),
     line(`#Lift = ${LIFT}`, t("templates.program.lift")),
     line("#PartZ = #Part.Z", t("templates.program.partZ")),
     "#Made = 0",
@@ -525,7 +552,17 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, pack?: Pac
     `    ; ${t("templates.pack.part", { from: -PARTS_Y, to: PARTS_Y })}`,
     `    claimObject(${parts}, #P, ${owner}, -1000, ${pack ? 15 : 1000}, ${-PARTS_Y}, ${PARTS_Y})`,
     "    IF #P.Found == 1",
-    ...(pack ? [`        assert(#P.Directed == 1, "${t("templates.pack.direction")}")`, "        #PickA = #P.A", "        G01 W[#PickA] F[#Speed]"] : []),
+    ...(directed ? [
+      `        assert(#P.Directed == 1, "${t("templates.pack.direction")}")`,
+      "        #PickA = #P.A - #LogoReference",
+      "        IF #PickA > 180",
+      "            #PickA = #PickA - 360",
+      "        ENDIF",
+      "        IF #PickA < -180",
+      "            #PickA = #PickA + 360",
+      "        ENDIF",
+      ...turn("#PickA"),
+    ] : []),
     `        ${line("SYNC #P.Belt AT #P.Time", t("templates.belt.follow"))}`,
     "        G01 X[#P.X] Y[#P.Y] Z[#PartZ + #Lift] F[#Speed]",
     "        G01 Z[#PartZ]",
@@ -535,6 +572,7 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, pack?: Pac
     `        ${line("SYNC OFF", t("templates.belt.release"))}`,
     ...(pack ? [`        assert(#Practice.Taken == #Taken0 + #Made + 1, "${t("templates.feeder.miss")}")`] : []),
     `        completeObject(${parts}, #P.UID, ${owner})`,
+    ...(directed ? turn("0") : []),
     `        ; ${t("templates.pack.place", { below: -PARTS_Y })}`,
     `        claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, ${-PARTS_Y})`,
     ...(pack ? ["        #Waits = 0"] : []),
@@ -543,7 +581,6 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, pack?: Pac
     `            ${line("delay(20)", t("templates.pack.wait"))}`,
     `            claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, ${-PARTS_Y})`,
     "        ENDWHILE",
-    ...(pack ? ["        G01 W0 F[#Speed]"] : []),
     "        SYNC #S.Belt AT #S.Time",
     "        G01 X[#S.X] Y[#S.Y] Z[#S.Z + #Lift] F[#Speed]",
     "        G01 Z[#S.Z]",
@@ -586,7 +623,8 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, pack?: Pac
   return {
     vars: [
       ...(pack ? [{ name: "PackingCapacity", value: number(pack.rows * pack.columns), persistent: true }] : []),
-      { name: "Part", value: point(0, 0, pack ? packingZ : p.partZ), persistent: true },
+      ...(directed ? [{ name: "LogoReference", value: number(answers.logoReference ?? 0), persistent: true }] : []),
+      { name: "Part", value: point(0, 0, spec.first.z), persistent: true },
       { name: "BoxFirst", value: { type: "point3", value: spec.first }, persistent: true },
       { name: "BoxRowEnd", value: { type: "point3", value: spec.rowEnd }, persistent: true },
       { name: "BoxLastRow", value: { type: "point3", value: spec.lastRow }, persistent: true },
@@ -629,7 +667,7 @@ export function buildPlan(
         : template === "belt"
           ? beltPlan(t, robot, needVision())
           : template === "pack"
-            ? packPlan(t, robot, needVision(), answers.packing)
+            ? packPlan(t, robot, needVision(), answers)
             : trayPlan(t, robot, answers);
   const values: OperatorValue[] = [{ var: "Made", label: t("templates.operator.made"), unit: t("templates.operator.pieces") }];
   if (template === "feeder") values.push(

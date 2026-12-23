@@ -81,6 +81,25 @@ without a version bump.
 
 ## Vision Conveyor Packing
 
+- New project → Pack into cartons → Delta X S → 800 mm or 600 mm →
+  Rotate W to align the logo. The switch is off by default. Practice sets
+  up four axes, a marked pouch, two belts and the simulated carton sensor.
+  The white mark faces robot +X at release. Existing projects keep their scripts.
+- With simulation off, teach an asymmetric Shape including the logo in
+  Belt, calibrate it, and check that a half turn changes the angle by 180°.
+  Set #LogoReference to the robot-frame reading for a correctly oriented
+  pouch (−180° to 180°). The same detector and calibration must be used
+  for all picks. Recheck the reference after reteaching or recalibrating.
+  The template assumes a centred vacuum cup, rotary W in degrees with the
+  same positive direction as the measured angle, clearance for the turn
+  and a fixed carton heading. Confirm all of these on site before checking
+  the taught points. A 360° model alone cannot prove a good visual match.
+- The generated GScript checks the reported W, requires #P.Directed and
+  wraps the difference between #P.A and #LogoReference to ±180°. Both
+  turns and their position checks happen outside SYNC. The D800 fixture
+  exercises the practice and site programs with the simulator. No physical
+  robot or customer camera tested.
+
 - [20 lessons and a practical exam](d600-feeder/academy.md#vision-conveyor-packing)
   use a local two-carton timeline. Grading is independent of the desktop
   run. Score and last lesson use a separate course key on this computer.

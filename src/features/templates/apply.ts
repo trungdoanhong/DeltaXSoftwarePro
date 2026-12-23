@@ -2,11 +2,11 @@
 // none, the Vision job, the taught points, the program, the operator screen. Every step is
 // a call the user could have made by hand in the app.
 // OWNER: ui-templates.
-import { pouchCamera, pouchJob, packingProblem } from "./packing";
+import { pouchCamera, pouchJob, packingRig } from "./packing";
 import { api } from "../../api";
 import type { BeltSensor, DeviceInfo, ProfileInfo, VisionJob } from "../../api/types";
 import { beltMoves, beltWindow, emptyJob } from "../../panels/vision/model";
-import { FEEDER_MODEL, FEEDER_PROFILE, FEEDER_TABLE_Z, buildPlan, practiceOf, unnamedKinds, type CartonsPlan, type CellPlan, type CellTemplateId, type PlanVision, type TemplateAnswers } from "./plan";
+import { FEEDER_PROFILE, answersProblem, buildPlan, practiceOf, unnamedKinds, type CartonsPlan, type CellPlan, type CellTemplateId, type PlanVision, type TemplateAnswers } from "./plan";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -81,12 +81,17 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
   const { template, profile, simulate, answers } = choice;
   let robot: DeviceInfo | null = null;
   const packing = template === "pack" ? answers.packing : undefined;
-  if (packing && packingProblem(packing)) throw new Error(t("templates.pack.fit"));
+  const rig = packingRig(profile.id);
+  const problem = answersProblem(template, answers, profile.workspace);
+  if (problem) throw new Error(t(problem));
+  if (template === "pack" && (packing || answers.logoReference !== undefined)) {
+    if (!rig || simulate !== !!packing) throw new Error(t("templates.pack.axes"));
+  }
   if (template === "feeder" || packing) {
-    if (!simulate || profile.id !== FEEDER_PROFILE) throw new Error(t("templates.feeder.only"));
-    const sim = await api.quickConnect({ type: "simulated", model: FEEDER_MODEL }, FEEDER_PROFILE);
+    if (!simulate || !rig || (template === "feeder" && profile.id !== FEEDER_PROFILE)) throw new Error(t("templates.feeder.only"));
+    const sim = await api.quickConnect({ type: "simulated", model: rig.model }, profile.id);
     robot = await api.updateDevice({
-      ...sim.config, options: { ...sim.config.options, extraAxes: 1, tableZ: FEEDER_TABLE_Z },
+      ...sim.config, options: { ...sim.config.options, extraAxes: 1, tableZ: rig.tableZ },
     });
   } else if (simulate) {
     robot = await api.startDemo(profile.id);
@@ -111,7 +116,7 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
   const plan = buildPlan(
     template,
     t,
-    { id: robot?.config.id ?? FIRST_ROBOT, workspace: profile.workspace, tools: profile.tools },
+    { id: robot?.config.id ?? FIRST_ROBOT, profile: profile.id, workspace: profile.workspace, tools: profile.tools },
     answers,
     vision,
   );

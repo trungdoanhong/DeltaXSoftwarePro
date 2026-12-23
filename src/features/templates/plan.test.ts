@@ -1,4 +1,4 @@
-import { standardPack, pouchCamera } from "./packing";
+import { standardPack, pouchCamera, packingRig } from "./packing";
 import { describe, expect, it } from "vitest";
 import { mockProfiles } from "../../api/mock/devices/profiles";
 import { validateGScript } from "../../api/mock/programs/checker";
@@ -63,6 +63,7 @@ const visionFor = (template: CellTemplateId) => {
 };
 
 const d600 = { ...mockProfiles.find((p) => p.id === FEEDER_PROFILE)!, id: "robot0" };
+const d800 = { ...mockProfiles.find(p => p.id === "delta-x-s-d800")!, id: "robot0", profile: "delta-x-s-d800" };
 const robotFor = (template: CellTemplateId) => template === "feeder" ? d600 : deltaX3;
 
 /** The English plan for each template, as saved in `fixtures/templates/`. */
@@ -204,6 +205,34 @@ describe("app templates", () => {
     }
   });
 
+  it("keeps logo alignment opt-in and checks the directed pick and both wrist positions outside SYNC", () => {
+    const camera = { ...PRACTICE.belt, job: "Belt" };
+    for (const lang of languages) {
+      const make = (logoReference?: number) => buildPlan("pack", translator(lang), d800, { ...DEFAULT_ANSWERS, logoReference }, camera);
+      expect(make().program.source).not.toContain("G01 W");
+      const plan = make(175);
+      expect(plan.vars).toContainEqual({ name: "LogoReference", value: { type: "number", value: 175 }, persistent: true });
+      const { source } = plan.program;
+      expect(source).not.toContain("#Practice.");
+      expect(source).toContain("#Checked == 1");
+      const checks = [
+        "G93", '#robot0.W != "robot0.W"', "G28", "#P.Directed == 1",
+        "G01 W[#PickA]", "G93", "#robot0.W", "SYNC #P.Belt", "SYNC OFF",
+        "G01 W0", "G93", "#robot0.W", "SYNC #S.Belt",
+      ];
+      let offset = 0;
+      for (const check of checks) {
+        const at = source.indexOf(check, offset);
+        expect(at, check).toBeGreaterThanOrEqual(offset);
+        offset = at + check.length;
+      }
+      expect(validateGScript(source).diagnostics.filter(d => d.code !== "GS2920")).toEqual([]);
+      for (const ref of [-181, 181, NaN]) expect(() => make(ref)).toThrow();
+    }
+    expect(packingRig("delta-x-s-d400")).toBeNull();
+    expect(() => buildPlan("pack", translator("en"), deltaX3, { ...DEFAULT_ANSWERS, logoReference: 0 }, camera)).toThrow();
+  });
+
   it("are the plans that the core's tests set up and run", async () => {
     // `crates/deltax-core/tests/templates.rs` puts these plans into a project the way the
     // wizard does and runs them on the simulators. After changing what a template writes,
@@ -211,21 +240,29 @@ describe("app templates", () => {
     //   UPDATE_FIXTURES=1 npx vitest run src/features/templates/plan.test.ts
     const text = (template: CellTemplateId) => `${JSON.stringify(saved(template), null, 2)}\n`;
     const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-    const pouches = JSON.stringify({
-      model: FEEDER_MODEL, profile: FEEDER_PROFILE, robot: d600.id,
-      options: { extraAxes: 1, tableZ: FEEDER_TABLE_Z }, practice: "belt", kinds: [],
-      camera: pouchCamera("sim:belt", standardPack), ...standardPack,
-      plan: buildPlan("pack", translator("en"), d600, { ...DEFAULT_ANSWERS, packing: standardPack }, PRACTICE.belt),
-    }, null, 2) + "\n";
+    const pouches = (profile: string) => {
+      const rig = packingRig(profile)!;
+      const robot = { ...mockProfiles.find(p => p.id === profile)!, id: "robot0", profile };
+      return JSON.stringify({
+        model: rig.model, profile, robot: robot.id,
+        options: { extraAxes: 1, tableZ: rig.tableZ }, practice: "belt", kinds: [],
+        camera: pouchCamera("sim:belt", standardPack), ...standardPack,
+        // Exercise the actual non-practice program on the same simulator with a reversed reference.
+        site: profile === d800.profile ? buildPlan("pack", translator("en"), robot,
+          { ...DEFAULT_ANSWERS, logoReference: 180 }, { ...PRACTICE.belt, job: "Belt" }) : undefined,
+        plan: buildPlan("pack", translator("en"), robot, { ...DEFAULT_ANSWERS, packing: standardPack }, PRACTICE.belt),
+      }, null, 2) + "\n";
+    };
+    const examples = { pouches: pouches(FEEDER_PROFILE), pouchesD800: pouches(d800.profile) };
     if (env.UPDATE_FIXTURES) {
       // @ts-expect-error -- no Node type definitions in this project; this runs under vitest only
       const { writeFileSync } = await import("node:fs");
       const dir = new URL("../../../fixtures/templates/", import.meta.url);
-      writeFileSync(new URL("pouches.json", dir), pouches);
+      for (const [name, value] of Object.entries(examples)) writeFileSync(new URL(`${name}.json`, dir), value);
       for (const template of CELL_TEMPLATES) writeFileSync(new URL(`${template}.json`, dir), text(template));
       return;
     }
-    expect(fixtures["../../../fixtures/templates/pouches.json"]).toBe(pouches);
+    for (const [name, value] of Object.entries(examples)) expect(fixtures[`../../../fixtures/templates/${name}.json`]).toBe(value);
     for (const template of CELL_TEMPLATES) {
       expect(fixtures[`../../../fixtures/templates/${template}.json`], template).toBe(text(template));
     }
