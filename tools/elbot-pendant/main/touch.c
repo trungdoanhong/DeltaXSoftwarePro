@@ -17,6 +17,11 @@ static void cancel_hold(TouchState *t, JogReason why) {
 }
 
 JogReason touch_end(const TouchState *t, uint32_t now) {
+    if (t->end == JOG_TAP_WAIT) {
+        if (t->live.id || !t->up_seen || now-t->seen >= MAX_SAMPLE_GAP || now-t->up_since > 160)
+            return JOG_CANCEL;
+        return now-t->up_since >= REARM_MS ? JOG_STEP : JOG_TAP_WAIT;
+    }
     if (!t->holding) return t->end ? t->end : JOG_CANCEL;
     return now - t->seen < MAX_SAMPLE_GAP ? JOG_NONE : JOG_SAMPLE_GAP;
 }
@@ -27,6 +32,7 @@ static bool inside(const TouchState *t) {
 }
 
 void touch_reset_view(TouchState *t) {
+    t->end = JOG_CANCEL;
     t->count = t->displayed = 0;
     cancel_hold(t,JOG_CANCEL);
 }
@@ -39,6 +45,7 @@ void touch_feed(TouchState *t, const uint8_t *r, bool boot, uint32_t now) {
         if (t->holding && t->require_boot) cancel_hold(t,JOG_CANCEL);
     }
     if (!r || now - t->seen >= MAX_SAMPLE_GAP) {
+        if (t->end == JOG_TAP_WAIT) t->end = JOG_CANCEL;
         if (t->live.id && !t->interrupted) ++t->drops;
         t->interrupted = true;
         if (t->live.id) t->wait_up = true;
@@ -55,7 +62,10 @@ void touch_feed(TouchState *t, const uint8_t *r, bool boot, uint32_t now) {
     int y = ((r[3] & 15) << 8) | r[4];
     unsigned event = r[1] >> 6;
     if (r[0] == 0 || (r[0] == 1 && event == 1)) {
-        cancel_hold(t,JOG_RELEASE);
+        uint32_t duration = now - t->live.started;
+        bool tap = t->holding && !t->require_boot && duration >= 45 && duration < JOG_PRESS_MS &&
+                   (!r[0] || (x >= t->left && x <= t->right && y >= t->top && y <= t->bottom));
+        cancel_hold(t,tap ? JOG_TAP_WAIT : JOG_RELEASE);
         t->live.id = 0;
         if (!t->up_seen) t->up_since = now;
         t->up_seen = true;
@@ -63,6 +73,7 @@ void touch_feed(TouchState *t, const uint8_t *r, bool boot, uint32_t now) {
         return;
     }
     t->up_seen = false;
+    if (t->end == JOG_TAP_WAIT) t->end = JOG_CANCEL;
     if (r[0] != 1 || x >= 240 || y >= 284 || event == 3) {
         if (t->live.id) ++t->drops;
         cancel_hold(t,JOG_BAD_TOUCH);

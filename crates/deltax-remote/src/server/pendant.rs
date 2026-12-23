@@ -1,7 +1,8 @@
 //! An explicit local grant for one existing pairing, never a name or a client claim.
 use super::{arg, needs_engineer, reply, Door, PairedDevice};
 use deltax_core::{
-    Axis, CellMode, CommandOrigin, ConnectionState, HomeState, JogHoldRequest, LinkConfig, Result,
+    Axis, CellMode, CommandOrigin, ConnectionState, DeviceAction, HomeState, JogHoldRequest,
+    LinkConfig, Result,
 };
 use serde_json::{Map, Value};
 
@@ -77,6 +78,53 @@ impl Door {
             return Err(needs_engineer());
         }
         match name {
+            "pendant_step" => {
+                let req: JogHoldRequest = arg(&mut args, "request")?;
+                if !args.is_empty() || !self.pendant_ready(&req) {
+                    return Err(needs_engineer());
+                }
+                let by = f64::from(req.direction);
+                let origin = CommandOrigin::Api;
+                if let Some(j) = req.joint {
+                    // Only an absolute, one-degree target from the host's current
+                    // joint feedback. No raw line or angle comes from the client.
+                    let arm = self.engine.get_device(&req.device)?;
+                    let robot = arm
+                        .state
+                        .robot
+                        .filter(|r| r.absolute && r.position_trusted)
+                        .ok_or_else(needs_engineer)?;
+                    let index = usize::from(j - 1);
+                    let from = robot.joints.ok_or_else(needs_engineer)?[index];
+                    let to = from + by;
+                    // The Elbot protocol enforces the configured joint limits.
+                    if !to.is_finite() {
+                        return Err(needs_engineer());
+                    }
+                    let letter = b"XYZWUR"[index] as char;
+                    let line = format!(
+                        "G07 {letter}{to:.3} F{}",
+                        req.feed.ok_or_else(needs_engineer)?
+                    );
+                    let record = self
+                        .engine
+                        .send_command_wait(&req.device, &line, origin, None)
+                        .await?;
+                    if record.state != deltax_core::CommandState::Done {
+                        return Err(record.error.unwrap_or_else(needs_engineer));
+                    }
+                } else {
+                    let action = DeviceAction::Jog {
+                        axis: req.axis,
+                        distance: by,
+                        feed: req.feed,
+                    };
+                    self.engine
+                        .device_action(&req.device, action, origin)
+                        .await?;
+                }
+                Ok(Value::Bool(true))
+            }
             "jog_start" => {
                 let request = arg(&mut args, "request")?;
                 if !self.pendant_ready(&request) {

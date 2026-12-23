@@ -1,5 +1,6 @@
 """Owner-operated offline USB utility for the Waveshare ESP32-S3 Touch LCD 1.83."""
 import hashlib
+import io
 import os
 from pathlib import Path
 import sys
@@ -71,9 +72,41 @@ def install(esp, path, restore):
     print("Verified / Đã kiểm tra dữ liệu trên bo.")
 
 
+def update(esp, path):
+    # Require the original local backup for this chip, but never write the NVS
+    # partition, bootloader or partition table during an application update.
+    check(path.is_file() and path.stat().st_size == SIZE and path.with_suffix(".sha256").is_file(),
+          "No full backup for this chip.")
+    image = BUNDLE / "Elbot-Pendant.bin"
+    check(digest(image) == image.with_suffix(".sha256").read_text().strip(), "Firmware has changed.")
+    data = image.read_bytes()
+    start = 0x10000
+    app = data[start:]
+    check(app[:1] == b"\xe9" and 0 < len(app) <= 0x177000, "Unexpected application.")
+    table = data[0x8000:0x8C00]
+    check(esp.flash_md5sum(0x8000, len(table)) == hashlib.md5(table).hexdigest(),
+          "Different partition layout. No write.")
+    target = hashlib.md5(app).hexdigest()
+    if esp.flash_md5sum(start, len(app)) == target:
+        print("Already installed.")
+        return
+    old_size, old_md5 = (BUNDLE / "previous-app.txt").read_text().split()
+    check(0 < int(old_size) <= 0x177000 and esp.flash_md5sum(start, int(old_size)) == old_md5,
+          "Previous application does not match this update. No write.")
+    with io.BytesIO(app) as f:
+        f.name = "Elbot-Pendant-app.bin"
+        options = SimpleNamespace(force=False, compress=True, no_compress=False, no_stub=False,
+                                  addr_filename=[(start, f)], encrypt=False, encrypt_files=None,
+                                  ignore_flash_encryption_efuse_setting=False, erase_all=False,
+                                  flash_mode="keep", flash_size="keep", flash_freq="keep")
+        cmds.write_flash(esp, options)
+    check(esp.flash_md5sum(start, len(app)) == target, "Application verification failed.")
+    print("Verified application. Wi-Fi and pairing storage preserved.")
+
+
 def main(mode):
     os.umask(0o077)
-    check(mode in ("backup", "install", "restore"), "Unknown action")
+    check(mode in ("backup", "install", "restore", "update"), "Unknown action")
     port = select(list_ports.comports())
     print(f"USB: {port}  •  Waveshare ESP32-S3-Touch-LCD-1.83 only")
     print("Confirm the board label. This action resets the board. Do not select a robot controller.")
@@ -95,10 +128,12 @@ def main(mode):
     path = ARCHIVE / (identity + ".bin")
     if mode == "backup":
         backup(esp, path)
+    elif mode == "update":
+        update(esp, path)
     else:
         install(esp, path, mode == "restore")
     esp.hard_reset()
-    if mode == "install":
+    if mode in ("install", "update"):
         check_startup(esp._port)
 
 
@@ -110,12 +145,14 @@ def check_startup(port):
         port.timeout = 0.25
         while time.monotonic() < deadline:
             output = output[-4096:] + port.read(512)
-            if b"DX_PENDANT_UI_READY" in output and b"DX_WIFI_SCAN_OK_" in output:
+            if b"DX_PENDANT_UI_READY" in output and (b"DX_WIFI_SCAN_OK_" in output or b"DX_PENDANT_JOG_GRANTED" in output):
                 break
     except OSError:
         pass  # Some USB drivers re-enumerate on a hardware reset.
     print("UI ready" if b"DX_PENDANT_UI_READY" in output else "Check the display for startup.")
-    if b"DX_WIFI_SCAN_OK_NETWORKS" in output:
+    if b"DX_PENDANT_JOG_GRANTED" in output:
+        print("Orange Pi confirmed the Jog grant.")
+    elif b"DX_WIFI_SCAN_OK_NETWORKS" in output:
         print("Wi-Fi scan detected compatible networks.")
     elif b"DX_WIFI_SCAN_OK_EMPTY" in output:
         print("Wi-Fi scan complete. No compatible networks found.")

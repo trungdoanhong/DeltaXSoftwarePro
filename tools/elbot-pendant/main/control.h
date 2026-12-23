@@ -4,25 +4,37 @@
 #include "cJSON.h"
 #include "jog.h"
 
-typedef enum { LOST, NO_ARM, NOT_CONNECTED, DRIVE, BUSY, NEED_HOME, NEED_DRIVES, READY } Condition;
+typedef enum { LOST, NO_ARM, NOT_CONNECTED, DRIVE, BUSY, NEED_HOME, NEED_DRIVES, READY, RELEASED } Condition;
 typedef struct {
     Condition condition;
     char id[65], fault[45], link[96], project[192];
-    bool simulated, position, has_d1;
+    bool simulated, position, running;
     bool joints_known;
     double pose[6], joints[6];
-    int d1; // -1 = no acknowledged value
+    int8_t outputs[10], inputs[12]; // -2 absent, -1 unknown, 0 off, 1 on
+    int motors;
     int mode;
 } Arm;
 
-typedef enum { JOG, DIGITAL, TEACH } Action;
+typedef enum { JOG, DIGITAL, TEACH, GO_HOME, POWER_ON, POWER_OFF, RUN_JOB, MAKE_GRID } Action;
+typedef struct {
+    char id[97], name[81];
+    double revision;
+} Program;
+typedef struct {
+    int rows, cols, dx, dy, lift, pin, feed;
+    double points[2][6];
+} Grid;
 typedef struct {
     Action action;
     unsigned axis; // XYZ, WUV, J1..J6
     int direction;
     int speed;
     int point;
-    bool on;
+    int pin;
+    Program program;
+    Grid grid;
+    bool on, supported;
     Arm shown;
     int64_t pressed;
     uint32_t gesture;
@@ -48,7 +60,9 @@ typedef enum { SENT, REFUSED, UNCERTAIN, CANCELLED } Outcome;
 // Match the Remote safety rule for one hold. Never renew an expired lease.
 #define JOG_MAX_MS 30000
 #define CONFIRM_MS 2000
-#define JOG_PRESS_MS 65
+#define PENDANT_STEP "pendant_step"
+#define PENDANT_REVIEW_RELEASE "pendant_review_release"
+#define PENDANT_RELEASE "pendant_release"
 #define CONTACT_MS 85
 #define START_MS 300
 #define SAMPLE_MS 350
@@ -62,6 +76,11 @@ typedef cJSON *(*Call)(const char *name, cJSON *args);
 typedef int64_t (*Clock)(void);
 typedef Contact (*Sample)(void);
 Arm inspect(Call call);
+bool permitted(Action action, const Arm *arm);
+bool same_arm(const Arm *a, const Arm *b);
+bool grid_points(Call call, Grid *grid);
+bool grid_source(const Grid *grid, char *out, size_t size);
+bool program_at(Call call, unsigned index, Program *program, unsigned *count, bool *running);
 bool held(const Intent *intent, Contact contact, int64_t now);
 bool jog_sample(const cJSON *reply, uint32_t gesture, int64_t sent, JogSample *out);
 int jog_timeout(const char *name);

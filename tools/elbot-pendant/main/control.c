@@ -22,7 +22,18 @@ static bool empty(const cJSON *a) {
     return cJSON_IsArray(a) && cJSON_GetArraySize(a) == 0;
 }
 
+static void pins(int8_t *values, int count, cJSON *list) {
+    cJSON *pin;
+    cJSON_ArrayForEach(pin,list) {
+        double i = cJSON_GetNumberValue(field(pin,"index"));
+        if (!cJSON_IsFalse(field(pin,"analog")) || !(i>=0 && i<count && i==floor(i))) continue;
+        double v = cJSON_GetNumberValue(field(pin,"value"));
+        values[(int)i] = isfinite(v) ? v!=0 : -1;
+    }
+}
+
 static void decode(Arm *arm, cJSON *cell, cJSON *devices) {
+    arm->running = cJSON_GetArraySize(field(cell,"running"))>0;
     arm->condition = NO_ARM;
     cJSON *device = NULL, *d;
     cJSON_ArrayForEach(d, devices) {
@@ -53,18 +64,17 @@ static void decode(Arm *arm, cJSON *cell, cJSON *devices) {
         arm->position &= isfinite(arm->pose[i]);
     }
     arm->mode = eq(r, "outputMode", "pnp") ? 1 : eq(r, "outputMode", "npn") ? 2 : 0;
-    cJSON *pin;
-    cJSON_ArrayForEach(pin, field(r, "outputs")) {
-        if (cJSON_IsFalse(field(pin, "analog")) && cJSON_GetNumberValue(field(pin, "index")) == 1) {
-            arm->has_d1 = true;
-            if (cJSON_IsNumber(field(pin, "value"))) arm->d1 = !!cJSON_GetNumberValue(field(pin, "value"));
-        }
-    }
+    pins(arm->outputs,8,field(r,"outputs"));
+    pins(arm->outputs+8,2,field(r,"flangeOutputs"));
+    pins(arm->inputs,10,field(r,"inputs"));
+    pins(arm->inputs+10,2,field(r,"flangeInputs"));
+    arm->motors = cJSON_IsTrue(field(r,"motorsEnabled")) ? 1 :
+                  cJSON_IsFalse(field(r,"motorsEnabled")) ? 0 : -1;
     arm->condition = DRIVE;
     snprintf(arm->fault, sizeof arm->fault, "%.44s", str(drive, "fault"));
     if (!cJSON_IsNull(field(drive, "fault")) || !cJSON_IsFalse(field(drive, "estopPressed")) ||
         !cJSON_IsFalse(field(drive, "motionStop")) || !cJSON_IsFalse(field(r, "stopped")) ||
-        cJSON_IsFalse(field(r, "motorsEnabled")) || !cJSON_IsNull(field(cell, "fault")) ||
+        !cJSON_IsNull(field(cell, "fault")) ||
         !cJSON_IsFalse(field(q, "quarantined"))) return;
     bool valid = cJSON_GetArraySize(field(drive, "statusWords")) == 6;
     cJSON *word;
@@ -76,12 +86,15 @@ static void decode(Arm *arm, cJSON *cell, cJSON *devices) {
     if (!eq(cell, "mode", "ready") || !empty(field(cell, "running")) ||
         !empty(field(cell, "quarantined")) || !cJSON_IsFalse(field(r, "moving")) ||
         cJSON_GetNumberValue(field(q, "pending")) != 0 || !cJSON_IsNull(field(q, "inFlight"))) return;
-    if (!arm->position || !eq(r, "homed", "homed")) arm->condition = NEED_HOME;
+    if (arm->motors == 0) arm->condition = RELEASED;
+    else if (!arm->position || !eq(r, "homed", "homed")) arm->condition = NEED_HOME;
     else arm->condition = valid ? READY : NEED_DRIVES;
 }
 
 Arm inspect(Call call) {
-    Arm arm = {.d1 = -1};
+    Arm arm = {0};
+    memset(arm.outputs,-2,sizeof arm.outputs);
+    memset(arm.inputs,-2,sizeof arm.inputs);
     cJSON *project = call("project_info", cJSON_CreateObject());
     bool ok = copy(arm.project, sizeof arm.project, str(project, "path"));
     cJSON_Delete(project);
@@ -101,8 +114,7 @@ bool held(const Intent *i, Contact c, int64_t now) {
         now >= c.seen && now - c.seen <= CONTACT_MS && now - i->pressed < limit;
 }
 
-static bool contact_valid(const Intent *i, Sample sample, Clock clock_ms, JogReason *reason) {
-    Contact c = sample();
+static bool valid_sample(const Intent *i, Contact c, Clock clock_ms, JogReason *reason) {
     int64_t t = clock_ms();
     if (held(i,c,t)) return true;
     if (t - i->pressed >= JOG_MAX_MS) *reason = JOG_LIMIT;
@@ -121,6 +133,10 @@ static cJSON *lease_call(Call call, const char *name, double id) {
 }
 
 int jog_timeout(const char *name) {
+    if (!strcmp(name,"dry_run")) return 65000;
+    if (!strcmp(name,"device_action")) return 30000;
+    if (!strcmp(name,PENDANT_RELEASE)) return 3500;
+    if (!strcmp(name,PENDANT_STEP)) return 3000;
     if (!strcmp(name,"jog_stop")) return STOP_TIMEOUT_MS;
     return !strncmp(name,"jog_",4) ? PULSE_TIMEOUT_MS : 1200;
 }
@@ -147,23 +163,147 @@ static bool same_pose(const Arm *a, const Arm *b) {
     return true;
 }
 
+bool same_arm(const Arm *a, const Arm *b) {
+    return *a->id && *a->project && !strcmp(a->id,b->id) && !strcmp(a->project,b->project) &&
+           a->simulated == b->simulated && !strcmp(a->link,b->link);
+}
+
+bool permitted(Action action, const Arm *a) {
+    if (action==POWER_OFF) return a->condition==READY && a->motors==1;
+    if (action==POWER_ON) return a->condition==RELEASED;
+    if (action==GO_HOME) return a->condition==READY || a->condition==NEED_HOME || a->condition==NEED_DRIVES;
+    return a->condition==READY;
+}
+
+bool program_at(Call call, unsigned index, Program *program, unsigned *count, bool *running) {
+    *program = (Program){0};
+    *count = 0;
+    *running = false;
+    cJSON *list = call("list_programs",cJSON_CreateObject());
+    if (!cJSON_IsArray(list)) { cJSON_Delete(list); return false; }
+    *count = cJSON_GetArraySize(list);
+    cJSON *m = cJSON_GetArrayItem(list,index);
+    program->revision = cJSON_GetNumberValue(field(m,"revision"));
+    bool ok = copy(program->id,sizeof program->id,str(m,"id")) &&
+              copy(program->name,sizeof program->name,str(m,"name")) &&
+              isfinite(program->revision) && program->revision <= 9007199254740991.0;
+    cJSON_Delete(list);
+    if (!ok) { *program=(Program){0}; return false; }
+    cJSON *cell = call("cell_state",cJSON_CreateObject());
+    cJSON *id;
+    cJSON_ArrayForEach(id,field(cell,"running")) {
+        if (cJSON_IsString(id) && !strcmp(id->valuestring,program->id)) *running = true;
+    }
+    ok = cJSON_IsArray(field(cell,"running"));
+    cJSON_Delete(cell);
+    return ok;
+}
+
+bool grid_points(Call call, Grid *grid) {
+    for (int j=0; j<2; j++) {
+        const char *key = j ? "P2":"P1";
+        cJSON *a = cJSON_CreateObject();
+        cJSON_AddStringToObject(a,"prefix",key);
+        cJSON *list = call("list_vars",a), *entry;
+        bool found=false;
+        cJSON_ArrayForEach(entry,list) {
+            if (!eq(entry,"name",key) || !eq(field(entry,"value"),"type","point3")) continue;
+            cJSON *p = field(field(entry,"value"),"value");
+            found=true;
+            for (int k=0;k<6;k++) {
+                double v = cJSON_GetNumberValue(field(p,axes[k]));
+                found &= isfinite(v) && fabs(v)<10000;
+                grid->points[j][k]=v;
+            }
+        }
+        cJSON_Delete(list);
+        if (!found) return false;
+    }
+    return true;
+}
+
+// Generate one finite, editable GScript. Freeze the two reviewed six-axis
+// poses so re-teaching a point later cannot silently move this grid.
+bool grid_source(const Grid *g, char *out, size_t size) {
+    if (g->rows<1 || g->cols<1 || g->rows>10 || g->cols>10 ||
+        g->dx < -200 || g->dx>200 || g->dy < -200 || g->dy>200 ||
+        (g->cols>1 && !g->dx) || (g->rows>1 && !g->dy) ||
+        g->lift<5 || g->lift>150 || g->pin<0 || g->pin>9 ||
+        g->feed<1 || g->feed>20) return false;
+    for (int p=0;p<2;p++) for (int k=0;k<6;k++)
+        if (!isfinite(g->points[p][k]) || fabs(g->points[p][k])>=10000) return false;
+    const double *a=g->points[0], *b=g->points[1];
+    double high=fmax(a[2],b[2])+g->lift;
+    int n=snprintf(out,size,
+        "; Elbot | P1 pick, P2 place | Check approach and clearances in Dry run\n"
+        "; T%d D%d active high. Start with an empty, open gripper.\n"
+        "G90\nG01 Z%.3f F%d\n#PadRow = 0\nWHILE #PadRow < %d\n"
+        "  #PadCol = 0\n  WHILE #PadCol < %d\n"
+        "    G01 X%.3f Y%.3f Z%.3f W%.3f U%.3f V%.3f F%d\n"
+        "    G01 Z%.3f\n    M03 D%d W1 T%d\n    G04 P300\n    G01 Z%.3f\n"
+        "    G01 X[%.3f + #PadCol * %d] Y[%.3f + #PadRow * %d] Z%.3f W%.3f U%.3f V%.3f F%d\n"
+        "    G01 Z%.3f\n    M03 D%d W0 T%d\n    G04 P300\n    G01 Z%.3f\n"
+        "    #PadCol = #PadCol + 1\n  ENDWHILE\n  #PadRow = #PadRow + 1\nENDWHILE\n",
+        g->pin/8,g->pin%8,high,g->feed,g->rows,g->cols,
+        a[0],a[1],high,a[3],a[4],a[5],g->feed,
+        a[2],g->pin%8,g->pin/8,high,
+        b[0],g->dx,b[1],g->dy,high,b[3],b[4],b[5],g->feed,
+        b[2],g->pin%8,g->pin/8,high);
+    return n>0 && (size_t)n<size;
+}
+
+static bool same_program(Call call,const Intent *i) {
+    unsigned count;
+    bool running;
+    Program p;
+    return program_at(call,i->point,&p,&count,&running) && !running &&
+        !strcmp(p.id,i->program.id) && !strcmp(p.name,i->program.name) && p.revision==i->program.revision;
+}
+
+static bool prepare_grid(Call call,const Intent *i,cJSON *args) {
+    Grid g=i->grid;
+    char source[1152],name[64];
+    if (!grid_points(call,&g) || memcmp(i->grid.points,g.points,sizeof g.points) ||
+        !grid_source(&g,source,sizeof source) || i->shown.outputs[g.pin]==-2 ||
+        (g.pin<8 && !i->shown.mode)) return false;
+    cJSON *check=cJSON_CreateObject();
+    cJSON_AddStringToObject(check,"source",source);
+    cJSON *report=call("gscript_validate",check);
+    bool ok=cJSON_IsTrue(field(report,"ok"));
+    cJSON_Delete(report);
+    if (!ok) return false;
+    snprintf(name,sizeof name,"Pick Place %dx%d",g.rows,g.cols);
+    cJSON_AddStringToObject(args,"name",name);
+    cJSON_AddStringToObject(args,"source",source);
+    return true;
+}
+
 Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void (*wait_ms)(int),
                 JogReason *reason) {
     *reason = JOG_NOT_READY;
-    if (i->shown.condition != READY || !contact_valid(i, sample, clock_ms, reason)) return CANCELLED;
+    if (!permitted(i->action,&i->shown)) return CANCELLED;
+    bool step = false;
+    if (i->action != JOG && !valid_sample(i, sample(), clock_ms, reason)) return CANCELLED;
     Arm now = inspect(call);
-    if (now.condition != READY) return REFUSED;
+    if (!permitted(i->action,&now)) return REFUSED;
     *reason = JOG_CHANGED;
-    if (strcmp(now.project, i->shown.project) || strcmp(now.id, i->shown.id) ||
-        now.simulated != i->shown.simulated || strcmp(now.link, i->shown.link) || !same_pose(&i->shown, &now))
+    if (!same_arm(&now,&i->shown) || now.condition!=i->shown.condition ||
+        (i->shown.position && (!now.position || !same_pose(&i->shown,&now))))
         return REFUSED;
-    // A single tap or a contact that ended during preflight must not start motion.
-    while (i->action == JOG && clock_ms() - i->pressed < JOG_PRESS_MS) {
-        if (!contact_valid(i,sample,clock_ms,reason)) return CANCELLED;
+    // Only a clean short press followed by stable lift can request one step.
+    // Once continuous motion starts its release never enters this branch again.
+    while (i->action == JOG) {
+        Contact c = sample();
+        if (c.end == JOG_STEP) { step = true; break; }
+        if (clock_ms()-i->pressed > START_MS) { *reason=JOG_START_LATE; return CANCELLED; }
+        if (c.end != JOG_TAP_WAIT) {
+            if (!valid_sample(i,c,clock_ms,reason)) return CANCELLED;
+            if (clock_ms()-i->pressed >= JOG_PRESS_MS) break;
+        }
         wait_ms(5);
     }
-    if (!contact_valid(i,sample,clock_ms,reason)) return CANCELLED;
-    if (clock_ms() - i->pressed > START_MS) {
+    if (!step && !valid_sample(i,sample(),clock_ms,reason)) return CANCELLED;
+    if (clock_ms() - i->pressed > (i->action==JOG ? START_MS : CONFIRM_MS)) {
         *reason = JOG_START_LATE;
         return CANCELLED;
     }
@@ -172,7 +312,7 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
     if (i->action == JOG && i->axis < 12 && (i->direction == 1 || i->direction == -1) &&
         (i->speed == 1 || i->speed == 2 || i->speed == 5 ||
          (i->axis < 3 && (i->speed == 10 || i->speed == 20)))) {
-        op = "jog_start";
+        op = step ? PENDANT_STEP : "jog_start";
         cJSON *req = cJSON_AddObjectToObject(args, "request");
         cJSON_AddStringToObject(req, "device", now.id);
         cJSON_AddStringToObject(req, "axis", i->axis < 6 ? axes[i->axis] : "x");
@@ -180,18 +320,53 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
         cJSON_AddNumberToObject(req, "feed", i->speed);
         if (i->axis >= 6) cJSON_AddNumberToObject(req, "joint", i->axis - 5);
         cJSON_AddBoolToObject(req, "toolFrame", false);
-    } else if (i->action == DIGITAL && now.has_d1 && now.mode && i->shown.mode == now.mode &&
-               i->shown.d1 == now.d1 && now.d1 != (int)i->on) {
-        op = "device_action";
-        cJSON_AddStringToObject(args, "device", now.id);
-        cJSON *a = cJSON_AddObjectToObject(args, "action");
-        cJSON_AddStringToObject(a, "type", "setOutput");
-        cJSON_AddNumberToObject(a, "index", 1);
-        cJSON_AddBoolToObject(a, "analog", false);
-        cJSON_AddNumberToObject(a, "value", i->on ? 1 : 0);
-    } else if (i->action == TEACH && (i->point == 1 || i->point == 2)) {
+    } else if (i->action == DIGITAL && i->pin>=0 && i->pin<10 &&
+               (i->pin>=8 || (now.mode && i->shown.mode==now.mode)) &&
+               now.outputs[i->pin]!=-2 && i->shown.outputs[i->pin]==now.outputs[i->pin] &&
+               now.outputs[i->pin]!=(int)i->on) {
+        op="device_action";
+        cJSON_AddStringToObject(args,"device",now.id);
+        cJSON *a=cJSON_AddObjectToObject(args,"action");
+        cJSON_AddNumberToObject(a,"index",i->pin%8);
+        if (i->pin<8) {
+            cJSON_AddStringToObject(a,"type","setOutput");
+            cJSON_AddBoolToObject(a,"analog",false);
+            cJSON_AddNumberToObject(a,"value",i->on?1:0);
+        } else {
+            cJSON_AddStringToObject(a,"type","setFlangeOutput");
+            cJSON_AddBoolToObject(a,"on",i->on);
+        }
+    } else if (i->action == GO_HOME || i->action == POWER_ON) {
+        op="device_action";
+        cJSON_AddStringToObject(args,"device",now.id);
+        cJSON *a=cJSON_AddObjectToObject(args,"action");
+        cJSON_AddStringToObject(a,"type",i->action==GO_HOME?"home":"setMotors");
+        if (i->action==POWER_ON) cJSON_AddBoolToObject(a,"enabled",true);
+    } else if (i->action==POWER_OFF && i->supported) {
+        cJSON *review=cJSON_CreateObject();
+        cJSON_AddStringToObject(review,"device",now.id);
+        cJSON *nonce=call(PENDANT_REVIEW_RELEASE,review);
+        if (!cJSON_IsString(nonce) || strlen(nonce->valuestring)!=48) {
+            cJSON_Delete(nonce);
+            cJSON_Delete(args);
+            return REFUSED;
+        }
+        op=PENDANT_RELEASE;
+        cJSON_AddItemToObject(args,"nonce",nonce);
+        cJSON_AddStringToObject(args,"device",now.id);
+        cJSON_AddBoolToObject(args,"confirmed",true);
+        cJSON_AddBoolToObject(args,"supported",true);
+    } else if (i->action == RUN_JOB && same_program(call,i)) {
+        op="run_program";
+        cJSON_AddStringToObject(args,"id",i->program.id);
+        cJSON_AddStringToObject(cJSON_AddObjectToObject(args,"options"),"defaultDevice",now.id);
+    } else if (i->action == MAKE_GRID && now.mode==i->shown.mode && prepare_grid(call,i,args)) {
+        op="create_program";
+    } else if (i->action == TEACH && i->point>=1 && i->point<=16) {
         op = "set_var";
-        cJSON_AddStringToObject(args, "name", i->point == 1 ? "P1" : "P2");
+        char key[10];
+        snprintf(key,sizeof key,"P%d",i->point);
+        cJSON_AddStringToObject(args,"name",key);
         cJSON_AddBoolToObject(args, "persistent", true);
         cJSON *value = cJSON_AddObjectToObject(args, "value");
         cJSON_AddStringToObject(value, "type", "point3");
@@ -202,18 +377,31 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
         return REFUSED;
     }
     // No retries. A lost response could mean that the request was already applied.
-    if (!contact_valid(i,sample,clock_ms,reason)) { cJSON_Delete(args); return CANCELLED; }
+    if (step ? sample().end != JOG_STEP : !valid_sample(i,sample(),clock_ms,reason)) {
+        cJSON_Delete(args);
+        return CANCELLED;
+    }
     int64_t sent_at = clock_ms();
     *reason = JOG_START_UNKNOWN;
     cJSON *response = call(op, args);
     if (!response) return UNCERTAIN;
+    if (step) {
+        bool done = cJSON_IsTrue(response);
+        cJSON_Delete(response);
+        if (done) *reason = JOG_STEP_DONE;
+        return done ? SENT : UNCERTAIN;
+    }
     if (i->action != JOG) {
         bool ack = cJSON_IsNull(response);
-        if (i->action == DIGITAL) {
+        if (i->action == POWER_OFF) ack=eq(response,"device",now.id) && eq(response,"state","done") && eq(response,"text","M84");
+        else if (i->action == RUN_JOB) ack=eq(response,"program",i->program.id);
+        else if (i->action == MAKE_GRID) ack=*str(response,"id")!=0;
+        else if (i->action == DIGITAL || i->action==GO_HOME || i->action==POWER_ON) {
             cJSON *result = field(response, "device"), *records = field(response, "commands");
-            cJSON *record = cJSON_GetArrayItem(records, 0);
-            ack = eq(field(result, "config"), "id", now.id) && cJSON_GetArraySize(records) == 1 &&
-                eq(record, "state", "done") && eq(record, "device", now.id);
+            ack = eq(field(result,"config"),"id",now.id) && cJSON_GetArraySize(records)>0;
+            cJSON *record;
+            cJSON_ArrayForEach(record,records)
+                ack &= eq(record,"state","done") && eq(record,"device",now.id);
         }
         cJSON_Delete(response);
         return ack ? SENT : UNCERTAIN;
@@ -225,14 +413,14 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
     cJSON_Delete(response);
     if (!valid) return UNCERTAIN;
     bool ok = beat >= 250 && beat <= 500 && isfinite(max_ms) && max_ms > 0;
-    if (clock_ms() - i->pressed > START_MS) {
+    if (clock_ms() - sent_at > PULSE_TIMEOUT_MS) {
         *reason = JOG_START_LATE;
         ok = false;
     }
     // The first heartbeat deadline starts when the request goes on the wire,
     // not while inspecting the pose before a lease exists.
     int64_t last = sent_at;
-    while (ok && contact_valid(i,sample,clock_ms,reason)) {
+    while (ok && valid_sample(i,sample(),clock_ms,reason)) {
         int64_t t = clock_ms();
         if (t - i->pressed >= max_ms) { *reason = JOG_LIMIT; break; }
         if (t - last > 185) { *reason = JOG_PULSE_LATE; ok = false; break; }

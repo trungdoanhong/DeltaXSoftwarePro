@@ -967,6 +967,8 @@ async fn only_the_granted_pairing_can_jog_an_elbot_as_operator() {
         .unwrap();
     let request = json!({"request": {"device":arm.config.id,"axis":"x","direction":1,"feed":1}});
     assert_eq!(other.refused("jog_start", request.clone()).await.0, 403);
+    assert_eq!(other.refused("pendant_step", request.clone()).await.0, 403);
+    assert_eq!(pad.refused("pendant_step", request.clone()).await.0, 403);
     // No Home or drive sample yet.
     assert_eq!(pad.refused("jog_start", request.clone()).await.0, 403);
     for name in [
@@ -1105,14 +1107,52 @@ async fn pendant_controller() {
             "project_info"
                 | "cell_state"
                 | "list_devices"
+                | "pendant_review_release"
+                | "pendant_release"
+                | "gscript_validate"
+                | "list_programs"
+                | "list_vars"
+                | "create_program"
+                | "dry_run"
+                | "run_program"
+                | "finish_program"
+                | "log_query"
+                | "pendant_step"
                 | "jog_start"
                 | "jog_pulse"
                 | "jog_stop"
                 | "device_action"
                 | "set_var"
         ));
-        // Only the separate teach and I/O cases use the engineer browser.
-        let client = if matches!(name, "device_action" | "set_var") {
+        if name == "pendant_review_release" {
+            let target = json!({"device":id});
+            pad.refused(name, target.clone()).await;
+            remote.refused(name, target.clone()).await;
+            let engineer = cell
+                .door
+                .status()
+                .await
+                .devices
+                .into_iter()
+                .find(|d| d.name == "Simulated pendant")
+                .unwrap();
+            std::fs::write(cell.engine.data_dir().join("elbot-pendant.id"), engineer.id).unwrap();
+            let nonce = remote.ok(name, target).await;
+            let mut check = json!({"nonce":nonce,"supported":false,"confirmed":true,"device":id});
+            remote.refused("pendant_release", check.clone()).await;
+            check["supported"] = json!(true);
+            remote.refused("pendant_release", check).await;
+        }
+        let client = if !matches!(
+            name,
+            "project_info"
+                | "list_devices"
+                | "cell_state"
+                | "jog_start"
+                | "jog_stop"
+                | "jog_pulse"
+                | "pendant_step"
+        ) {
             &mut remote
         } else {
             &mut pad

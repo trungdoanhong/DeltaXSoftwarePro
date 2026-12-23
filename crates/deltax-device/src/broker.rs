@@ -323,6 +323,17 @@ impl Core {
             .as_ref()
             .ok_or_else(|| Error::invalid("No Elbot drive status"))?;
         use deltax_contract::ElbotOperation;
+        if operation == ElbotOperation::ReleaseMotors
+            && (robot.motors_enabled == Some(false)
+                || !robot.position_trusted
+                || robot.homed != deltax_contract::HomeState::Homed
+                || robot.position.is_none()
+                || drives.status_words.iter().any(Option::is_none))
+        {
+            return Err(Error::invalid(
+                "Review a homed, powered Elbot before releasing its motors",
+            ));
+        }
         if (operation == ElbotOperation::ResetDrive) != expected_fault.is_some() {
             return Err(Error::invalid("Wrong Elbot review"));
         }
@@ -373,7 +384,11 @@ impl Core {
             operation,
             origin: origin.clone(),
             // A read can reveal a changed pose without an intervening motion command.
-            pose: (operation == ElbotOperation::SaveHome).then_some(HomePose {
+            pose: matches!(
+                operation,
+                ElbotOperation::SaveHome | ElbotOperation::ReleaseMotors
+            )
+            .then_some(HomePose {
                 position: robot.position,
                 joints: robot.joints,
                 trusted: robot.position_trusted,

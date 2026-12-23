@@ -24,7 +24,7 @@ static int64_t join_deadline, retry;
 static Status state;
 static nvs_handle_t store;
 static char cookie[80], incoming[80], *payload;
-static bool unauthorized, failed;
+static bool unauthorized, failed, refused;
 static int64_t expires;
 static const Intent *executing;
 static JogReason jog_error;
@@ -57,11 +57,12 @@ static void disconnect(void) {
 }
 
 // Manual HTTP transaction: no redirects, authentication retries or command replay.
-static cJSON *post(const char *path, cJSON *data, int timeout, bool needs_contact, bool pulse) {
+static cJSON *post(const char *path, cJSON *data, int timeout, bool needs_contact, bool pulse, bool step) {
     char *body = cJSON_PrintUnformatted(data);
     cJSON_Delete(data);
     cJSON *result = NULL;
     incoming[0] = 0;
+    refused = false;
     if (!body || !linked || interrupted) goto out;
     if (!client) {
         esp_http_client_config_t cfg = {
@@ -80,8 +81,8 @@ static cJSON *post(const char *path, cJSON *data, int timeout, bool needs_contac
     // Recheck after opening the socket. A blocked connect must not start a late move.
     if (needs_contact) {
         Contact c = current_contact();
-        if (!executing || !held(executing,c,now_ms()) ||
-            (!pulse && now_ms()-executing->pressed > START_MS)) {
+        if (!executing || (step ? c.end != JOG_STEP : !held(executing,c,now_ms())) ||
+            (!pulse && executing->action == JOG && now_ms()-executing->pressed > START_MS)) {
             jog_error = c.end ? c.end : pulse ? JOG_CANCEL : JOG_START_LATE;
             // The finger can lift while opening the request. Abandon its
             // incomplete headers, but keep the pairing and send stop as usual.
@@ -105,6 +106,7 @@ static cJSON *post(const char *path, cJSON *data, int timeout, bool needs_contac
     payload[n] = 0;
     result = cJSON_ParseWithOpts(payload, NULL, true);
     if (code != 200) {
+        refused = code>=400 && code<500 && code!=401 && cJSON_IsObject(result);
         if (executing && executing->action == JOG) {
             const char *err = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(result,"code"));
             jog_error = code == 401 || code == 403 ? JOG_DENIED :
@@ -116,7 +118,7 @@ static cJSON *post(const char *path, cJSON *data, int timeout, bool needs_contac
     }
 out:
     if (body) { explicit_bzero(body, strlen(body)); cJSON_free(body); }
-    if (!result) { failed = true; disconnect(); }
+    if (!result && !refused) { failed = true; disconnect(); }
     return result;
 }
 
@@ -125,9 +127,11 @@ static cJSON *call(const char *name, cJSON *args) {
     cJSON_AddStringToObject(data, "name", name);
     cJSON_AddItemToObject(data, "args", args);
     bool pulse = !strcmp(name,"jog_pulse");
-    bool guarded = pulse || !strcmp(name,"jog_start") || !strcmp(name,"device_action") || !strcmp(name,"set_var");
+    bool guarded = pulse || !strcmp(name,"jog_start") || !strcmp(name,PENDANT_STEP) ||
+                   (!strcmp(name,"device_action") && executing) || !strcmp(name,"set_var") ||
+                   !strcmp(name,PENDANT_RELEASE) || !strcmp(name,"run_program") || !strcmp(name,"create_program");
     int64_t sent = now_ms();
-    cJSON *reply = post(DX_ORIGIN "/api/call", data, jog_timeout(name), guarded, pulse);
+    cJSON *reply = post(DX_ORIGIN "/api/call", data, jog_timeout(name), guarded, pulse, !strcmp(name,PENDANT_STEP));
     // Only pulse replies carry feedback. Never block a release on a separate poll.
     if (pulse && executing && jog_sample(reply,executing->gesture,sent,&state.sample))
         xQueueOverwrite(status_queue, &state);
@@ -208,7 +212,7 @@ static Outcome join(const Job *j) {
     if (!j->ssid[0] || strlen(j->secret) < 8 || strlen(j->secret) > 63) return REFUSED;
     // A pairing cookie belongs to a trusted network. Never send it on a new SSID.
     if (*cookie && strcmp(saved_ssid, j->ssid)) {
-        if (linked) cJSON_Delete(post(DX_ORIGIN "/api/forget", cJSON_CreateObject(), 1200, false, false));
+        if (linked) cJSON_Delete(post(DX_ORIGIN "/api/forget", cJSON_CreateObject(), 1200, false, false, false));
         remember("");
         failed = unauthorized = false;
     }
@@ -244,7 +248,7 @@ static Outcome handle(Job *j) {
         cJSON *args = cJSON_CreateObject();
         cJSON_AddStringToObject(args,"name","Elbot Touch 1.83");
         cJSON_AddStringToObject(args,"code",j->secret);
-        if (!role(post(DX_ORIGIN "/api/pair", args, 2800, false, false), "operator") || !incoming[0]) return REFUSED;
+        if (!role(post(DX_ORIGIN "/api/pair", args, 2800, false, false, false), "operator") || !incoming[0]) return REFUSED;
         remember(incoming);
         reset_session();
         return SENT;
@@ -261,13 +265,69 @@ static Outcome handle(Job *j) {
         reset_session();
         return SENT;
     }
+    if (!same_arm(&state.arm,&j->intent.shown)) return CANCELLED;
+    if (j->kind == STOP_JOBS) {
+        if (!state.engineer || now_ms()>=expires || !*j->intent.program.id) return REFUSED;
+        cJSON *a=cJSON_CreateObject();
+        cJSON_AddStringToObject(a,"id",j->intent.program.id);
+        cJSON *reply=call("finish_program",a);
+        bool ok=cJSON_IsNull(reply);
+        cJSON_Delete(reply);
+        return ok ? SENT : UNCERTAIN;
+    }
+    if (j->kind == PROGRAMS)
+        return program_at(call,j->intent.point,&state.program,&state.program_count,&state.program_running) ? SENT : REFUSED;
+    if (j->kind == LOGS) {
+        memset(state.log,0,sizeof state.log);
+        cJSON *a=cJSON_CreateObject(), *q=cJSON_AddObjectToObject(a,"query");
+        cJSON_AddStringToObject(q,"device",state.arm.id);
+        cJSON_AddNumberToObject(q,"limit",6);
+        cJSON *page=call("log_query",a);
+        cJSON *lines=cJSON_GetObjectItemCaseSensitive(page,"lines");
+        int n=cJSON_GetArraySize(lines);
+        for(int i=0;i<n && i<6;i++) {
+            cJSON *line=cJSON_GetArrayItem(lines,n-1-i);
+            const char *dir=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(line,"dir"));
+            const char *text=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(line,"text"));
+            if (dir && text) snprintf(state.log[i],sizeof state.log[i],"%.6s  %.57s",dir,text);
+        }
+        cJSON_Delete(page);
+        return n ? SENT : REFUSED;
+    }
     bool direct_jog = state.pendant_jog && j->kind == OPERATE && j->intent.action == JOG;
     if ((!direct_jog && (!state.engineer || now_ms() >= expires)) ||
         !state.updated || now_ms()-state.updated > STALE_MS) return CANCELLED;
+    if (j->kind==READ_POINTS) return grid_points(call,&state.grid) ? SENT : REFUSED;
+    if (j->kind==DRY_CHECK && *j->intent.program.id) {
+        cJSON *a=cJSON_CreateObject(), *q=cJSON_AddObjectToObject(a,"request");
+        cJSON_AddStringToObject(q,"device",state.arm.id);
+        cJSON_AddStringToObject(q,"program",j->intent.program.id);
+        cJSON_AddBoolToObject(q,"path",false);
+        cJSON *report=call("dry_run",a);
+        const char *verdict=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(report,"verdict"));
+        bool ok=verdict && !strcmp(verdict,"completed") &&
+            !cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(report,"collisions")) &&
+            !cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(report,"problems"));
+        cJSON_Delete(report);
+        return ok ? SENT : REFUSED;
+    }
+    if (j->kind==INPUTS && state.arm.condition==READY) {
+        cJSON *a=cJSON_CreateObject();
+        cJSON_AddStringToObject(a,"device",state.arm.id);
+        cJSON_AddStringToObject(cJSON_AddObjectToObject(a,"action"),"type","readInputs");
+        cJSON *report=call("device_action",a);
+        bool ok=cJSON_IsObject(report);
+        cJSON *records=cJSON_GetObjectItemCaseSensitive(report,"commands"), *entry;
+        ok &= cJSON_GetArraySize(records)>0;
+        cJSON_ArrayForEach(entry,records) {
+            const char *status=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry,"state"));
+            ok &= status && !strcmp(status,"done");
+        }
+        cJSON_Delete(report);
+        return ok ? SENT : REFUSED;
+    }
     bool drives = j->kind == DRIVES && state.arm.condition == NEED_DRIVES;
-    if ((drives || (j->kind == MODE && state.arm.condition == READY)) &&
-        !strcmp(state.arm.id, j->intent.shown.id) &&
-        !strcmp(state.arm.project, j->intent.shown.project) && !strcmp(state.arm.link, j->intent.shown.link)) {
+    if (drives || (j->kind == MODE && state.arm.condition == READY)) {
         cJSON *args = cJSON_CreateObject();
         cJSON_AddStringToObject(args, "device", state.arm.id);
         cJSON_AddStringToObject(args, "text", drives ? "M463" : "M12");
@@ -279,7 +339,8 @@ static Outcome handle(Job *j) {
         cJSON_Delete(read);
         return known ? SENT : REFUSED;
     }
-    if (j->kind != OPERATE || state.arm.condition != READY) return REFUSED;
+    if (j->kind != OPERATE || !permitted(j->intent.action,&state.arm) ||
+        (j->intent.action==POWER_OFF && !state.pendant_jog)) return REFUSED;
     executing = &j->intent;
     JogReason reason = JOG_NONE;
     jog_error = JOG_NONE;
@@ -296,6 +357,7 @@ static Outcome handle(Job *j) {
         state.jog_reason = reason;
     }
     executing = NULL;
+    if (refused && !failed && result==UNCERTAIN && reason!=JOG_STOP_UNKNOWN) result=REFUSED;
     if (result == SENT && state.engineer) expires = now_ms() + 120000;
     if (result == UNCERTAIN) reset_session();
     return result;
@@ -325,7 +387,7 @@ static void network(void *ignored) {
         if (have) {
             state.last = job.kind;
             if (job.kind == FORGET) {
-                if (linked && *cookie) cJSON_Delete(post(DX_ORIGIN "/api/forget", cJSON_CreateObject(), 1200, false, false));
+                if (linked && *cookie) cJSON_Delete(post(DX_ORIGIN "/api/forget", cJSON_CreateObject(), 1200, false, false, false));
                 remember("");
                 esp_wifi_disconnect();
                 esp_wifi_restore();
@@ -414,5 +476,5 @@ void network_init(void) {
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_start());
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
-    if (xTaskCreate(network, "remote", 16384, NULL, 5, NULL) != pdPASS) abort();
+    if (xTaskCreate(network, "remote", 24576, NULL, 5, NULL) != pdPASS) abort();
 }

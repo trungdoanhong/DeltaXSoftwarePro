@@ -2081,6 +2081,7 @@ impl Protocol for Robot {
         // Fixed operation, with the same preparation and stop checks as the local console.
         // The operator-only gate on raw lines remains in force for every remote caller.
         let line = match operation {
+            ElbotOperation::ReleaseMotors => "M84",
             ElbotOperation::SaveHome => "M209",
             ElbotOperation::ResetDrive => "M208",
             ElbotOperation::SetOutputMode(deltax_contract::ElbotOutputMode::Pnp) => "M11 P1",

@@ -1,6 +1,6 @@
 #pragma once
 #include "control.h"
-typedef enum { SET_WIFI, SCAN, PAIR, UNLOCK, LOCK, DRIVES, MODE, OPERATE, FORGET } Request;
+typedef enum { SET_WIFI, SCAN, PAIR, UNLOCK, LOCK, DRIVES, MODE, OPERATE, FORGET, PROGRAMS, LOGS, READ_POINTS, INPUTS, STOP_JOBS, DRY_CHECK } Request;
 typedef enum { WIFI_SETUP, CONNECTING, UNPAIRED, SYNC, PAIRED, JOIN_FAILED } Connection;
 #define AP_LIMIT 24
 typedef struct {
@@ -22,6 +22,11 @@ typedef struct {
     Connection connection;
     Arm arm;
     JogSample sample;
+    Program program;
+    unsigned program_count;
+    bool program_running;
+    Grid grid;
+    char log[6][66];
     bool engineer, pendant_jog, initialized;
     int64_t updated;
     unsigned completed;

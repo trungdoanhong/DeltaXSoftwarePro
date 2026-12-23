@@ -845,6 +845,25 @@ impl Engine {
             .review_elbot(device, ElbotOperation::ResetDrive, Some(fault), origin)
     }
 
+    pub fn review_elbot_release(&self, device: &str) -> Result<ElbotReview> {
+        self.devices.review_elbot(
+            device,
+            ElbotOperation::ReleaseMotors,
+            None,
+            CommandOrigin::Api,
+        )
+    }
+
+    pub async fn release_elbot(&self, review: ElbotReview) -> Result<CommandRecord> {
+        if review.operation() != ElbotOperation::ReleaseMotors {
+            return Err(Error::new(
+                ErrorCode::ConfirmRequired,
+                "Confirm motor release",
+            ));
+        }
+        self.devices.confirm_elbot(review, CommandOrigin::Api).await
+    }
+
     pub fn review_elbot_output_mode(
         &self,
         device: &str,

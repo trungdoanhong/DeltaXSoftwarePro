@@ -606,7 +606,14 @@ async fn answer(
     match name {
         "wait_until_ready" => Ok(Value::Null),
         "access_status" => reply(Ok(door.access(device))),
-        "review_elbot_home" | "review_elbot_drive_reset" | "review_elbot_output_mode" => {
+        "pendant_step" => door.pendant_call(device, name, args).await,
+        "review_elbot_home"
+        | "review_elbot_drive_reset"
+        | "review_elbot_output_mode"
+        | "pendant_review_release" => {
+            if name == "pendant_review_release" && !door.pendant_allowed(device) {
+                return Err(needs_engineer());
+            }
             let target: String = arg(&mut args, "device")?;
             let nonce = crate::store::random_hex(24)?;
             let mut engineers = door.engineers.lock();
@@ -617,6 +624,7 @@ async fn answer(
             session.elbot = None;
             let origin = deltax_core::CommandOrigin::Api;
             let review = match name {
+                "pendant_review_release" => door.engine.review_elbot_release(&target)?,
                 "review_elbot_drive_reset" => {
                     let fault: String = arg(&mut args, "fault")?;
                     door.engine
@@ -639,7 +647,7 @@ async fn answer(
             });
             Ok(Value::String(nonce))
         }
-        "save_elbot_home" | "reset_elbot_drive" | "set_elbot_output_mode" => {
+        "save_elbot_home" | "reset_elbot_drive" | "set_elbot_output_mode" | "pendant_release" => {
             use deltax_core::ElbotOperation;
             // Consume before awaiting the broker, including on refusal. No raw command
             // text, alternate device or client-supplied origin can enter this operation.
@@ -655,6 +663,15 @@ async fn answer(
             let nonce: String = arg(&mut args, "nonce")?;
             let confirmed: bool = arg(&mut args, "confirmed")?;
             let operation = match name {
+                "pendant_release" => {
+                    if !door.pendant_allowed(device) || !arg::<bool>(&mut args, "supported")? {
+                        return Err(Error::new(
+                            ErrorCode::ConfirmRequired,
+                            "Support the arm first",
+                        ));
+                    }
+                    ElbotOperation::ReleaseMotors
+                }
                 "set_elbot_output_mode" => ElbotOperation::SetOutputMode(arg(&mut args, "mode")?),
                 "reset_elbot_drive" => ElbotOperation::ResetDrive,
                 _ => ElbotOperation::SaveHome,
@@ -675,6 +692,9 @@ async fn answer(
                 })?;
             let origin = deltax_core::CommandOrigin::Api;
             match operation {
+                ElbotOperation::ReleaseMotors => {
+                    reply(door.engine.release_elbot(pending.review).await)
+                }
                 ElbotOperation::SetOutputMode(mode) => reply(
                     door.engine
                         .set_elbot_output_mode(pending.review, mode, origin)

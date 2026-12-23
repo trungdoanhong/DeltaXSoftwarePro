@@ -18,6 +18,7 @@ use std::sync::Arc;
 /// The only Elbot operations available through a one-use engineer confirmation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ElbotOperation {
+    ReleaseMotors,
     SaveHome,
     ResetDrive,
     SetOutputMode(crate::ElbotOutputMode),

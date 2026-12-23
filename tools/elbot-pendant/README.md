@@ -8,6 +8,14 @@ arm directly. Use a trusted, isolated 2.4 GHz WPA2 or WPA3 personal network. The
 uses plain HTTP. Wi-Fi credentials and the pairing cookie are stored in device flash.
 The Engineer password is entered on the device and is never saved as a setting.
 
+## Update this pendant on the Mac
+
+With the pendant idle, connect only the intended Waveshare. Open `4-Update.command`
+and type `UPDATE`. This option is packaged when a previous image is available. It
+requires the matching backed-up board, previous application and partition layout.
+It writes just the app and verifies it. Wi-Fi and pairing stay in place. If the
+checks fail, stop and check the board and bundle. The full installer resets settings.
+
 ## Install on this Mac
 
 1. Check the board label. Connect only the intended Espressif USB JTAG device with a data cable.
@@ -65,28 +73,44 @@ The Wi-Fi link, BOOT switch and touchscreen are ordinary controls, not safety de
 Network latency and controller braking mean the arm can continue moving after a release.
 Do not use multiple control clients simultaneously.
 
-- Connect and home using the normal Remote controls. If the drive sample is missing, tap
-  M463 while idle. Unknown or faulted drives, an untrusted pose, Auto and nonempty queues
-  prevent operation. Resolve faults on Remote. No automatic Home, fault clearing or resume.
-- Jog starts at 1 mm/s or 1 degree/s. Tap the middle header to cycle XYZ, WUV, J1–3 and
-  J4–6. Changing groups resets the speed to 1. Tap the speed header to cycle the
-  available speeds. The header turns red at 10 and 20 mm/s. Hold one direction.
-  Jog no longer requires BOOT. It can start after 65 ms of continuous touch and a
-  fresh pose check. The timer shows touch duration only. Release or slide out of
-  the button to end Jog. A contact gap, two consecutive failed touch reads, a lost
-  heartbeat or the 30-second limit also ends the hold. The pendant never restarts
-  automatically. Lift your finger for at least 35 ms before pressing again.
-  Check the reason above the direction buttons or on the dashboard after a disconnect.
-  “Stop unconfirmed!” means the pendant could not verify the stop request. Keep clear
-  and check the robot before continuing. During Jog the middle column shows the
-  latest coordinates or joint angles reported by Elbot. A dash means the reading
-  is missing or at least 350 ms old. Releasing requests a stop immediately. The
-  pendant waits for the reply before accepting a new hold.
-- Teach replaces P1 or P2 in the active project. Review all six values. I/O addresses
-  controller T0 D1 (OUT2) only. Read M12 first if the bank mode is unknown. Check wiring
-  and secure the load before either output change. Output values are command acknowledgments.
-  Both actions require a separate confirmation with BOOT held. Check Remote after an
-  uncertain result. The pendant never retries a write.
+- Connect on Remote. Use Menu → Home & motors to Home, hold or release motors.
+  Home moves the arm. It does not teach a new home. Check M463 if requested.
+  Faults, unknown drive state or an untrusted pose block Jog. No automatic resume.
+  To release the motors, first support the arm against falling, confirm Arm supported
+  with BOOT up, then hold BOOT and Confirm. This requires the granted pairing and
+  Engineer, a powered homed arm and a fresh one-use review. Recheck Home after
+  re-enabling motors. If the outcome is uncertain, check Remote before continuing.
+- Jog starts at 20 mm/s for XYZ and 5 degrees/s for WUV and J1–6. Tap the middle
+  header to cycle groups. Each change restores the group default. Tap the speed to
+  cycle lower rates. A clean tap of 45–239 ms followed by 35 ms of stable release
+  requests one 1 mm or 1 degree step. Let the step finish before tapping again.
+  A hold starts continuous Jog after 240 ms and a fresh check. No BOOT is required.
+  Release or slide off to request a stop. Interrupted contact, a lost heartbeat or
+  30 seconds also ends the hold. A hold never adds a step on release. Check the
+  reason above the buttons. “Stop unconfirmed!” requires checking the arm before
+  continuing. The timer measures touch duration. A dash marks missing or stale
+  telemetry during Jog.
+- Enter Engineer for Teach, I/O writes, Home, motors, program execution and grid
+  creation. Review the selection and hold BOOT with Confirm for each action.
+  Teach stores all six coordinates as P1–P16. I/O selects T0 D0–D7 or T1 D0–D1.
+  Read M12 for the controller mode. Check the load and wiring before changing
+  outputs. The display shows the last command, not a measured voltage. Inputs
+  reads controller and tool pins. Device log shows the last six lines, newest first.
+- Menu → Pick & Place uses P1 for every pick and P2 for the first placement.
+  Use the arrows and Next for rows and columns (1–10), signed X and Y pitch in mm
+  (up to 200), lift (5–150 mm), grip output and speed (1–20 mm/s). Defaults are
+  2 × 2, +30 mm on each axis, 30 mm lift, T0 D1, 10 mm/s. Save creates a separate
+  editable GScript with frozen poses. Recreate it if the points change. It first
+  moves vertically to the higher taught Z plus lift, fills columns along X before
+  advancing along Y and returns to the clearance height after each placement.
+  It assumes an empty open gripper, ON to grip, OFF to release and a 300 ms dwell.
+  It does not wait for part detection or verify grip.
+- Inspect the saved script, gripper polarity, starting pose, clearances and all
+  cells before running. Menu → Programs selects a saved program. Dry run uses the
+  twin with the current project. It cannot verify physical clearances. Run starts
+  the selected program on the Pi after confirmation. Losing Wi-Fi does not end it.
+  End after current command requests a graceful finish of that program and may
+  leave the gripper on. Use the physical emergency stop for emergencies.
 
 ## Build and test offline
 

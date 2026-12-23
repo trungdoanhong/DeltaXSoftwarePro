@@ -136,5 +136,21 @@ int main(void) {
     touch_feed(&s,up,true,start+3011);
     assert(!touch_holding(&s,start+3011));
     assert(!touch_next(&s,start+3011,&more).id && !more);
+    // Only a fresh, stable lift after a short Jog gesture may become a step.
+    for (int variant=0;variant<6;variant++) {
+        s=(TouchState){0};
+        sample(&s,down,0,5);
+        assert(touch_next(&s,5,&more).id && touch_begin_hold(&s,8,250,77,280,false,5));
+        for(uint32_t t=10;t<95;t+=5) sample(&s,down,0,t);
+        if (variant==1) sample(&s,drift,0,92);
+        if (variant==2) sample(&s,down,2,92);
+        if (variant==3) touch_reset_view(&s);
+        sample(&s,up,0,95);
+        if (!variant) assert(touch_end(&s,95)==JOG_TAP_WAIT);
+        if (variant==4) sample(&s,down,0,98);
+        for(uint32_t t=variant==5?120:100;t<=130;t+=5) sample(&s,up,0,t);
+        assert((touch_end(&s,130)==JOG_STEP)==(variant==0));
+        assert(touch_end(&s,160)!=JOG_STEP);
+    }
     puts("Touch-only Jog, I2C retry, release, drift, BOOT, lost samples and view changes passed");
 }

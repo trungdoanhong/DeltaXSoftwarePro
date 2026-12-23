@@ -53,6 +53,9 @@ pub(crate) enum Level {
 pub(crate) const SERVER: &[(&str, Level)] = &[
     ("wait_until_ready", Level::Read),
     ("access_status", Level::Read),
+    ("pendant_step", Level::Operate),
+    ("pendant_review_release", Level::Engineer),
+    ("pendant_release", Level::Engineer),
     ("review_elbot_home", Level::Engineer),
     ("save_elbot_home", Level::Engineer),
     ("review_elbot_drive_reset", Level::Engineer),
@@ -1126,6 +1129,15 @@ mod tests {
         // The browser also has session-specific calls, unavailable to Tauri.
         text.push_str(include_str!("../../../src/api/remote.ts"));
         let mut names = BTreeSet::new();
+        // Pendant-only calls are declared by its C client, not the web UI.
+        let header = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/elbot-pendant/main/control.h"
+        ))
+        .unwrap();
+        for line in header.lines().filter(|s| s.starts_with("#define PENDANT_")) {
+            names.insert(line.split('"').nth(1).unwrap().to_owned());
+        }
         let mut rest = text.as_str();
         while let Some(at) = rest.find("invoke") {
             rest = &rest[at + "invoke".len()..];
