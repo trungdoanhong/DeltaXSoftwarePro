@@ -97,13 +97,20 @@ Arm inspect(Call call) {
 
 bool held(const Intent *i, Contact c, int64_t now) {
     const int limit = i->action == JOG ? JOG_MAX_MS : CONFIRM_MS;
-    return c.boot && c.gesture == i->gesture && c.gesture != 0 && c.seen >= i->pressed &&
+    return (i->action == JOG || c.boot) && c.end == JOG_NONE && c.gesture == i->gesture && c.gesture != 0 && c.seen >= i->pressed &&
         now >= c.seen && now - c.seen <= CONTACT_MS && now - i->pressed < limit;
 }
 
-static bool contact_valid(const Intent *i, Sample sample, Clock clock_ms) {
+static bool contact_valid(const Intent *i, Sample sample, Clock clock_ms, JogReason *reason) {
     Contact c = sample();
-    return held(i, c, clock_ms());
+    int64_t t = clock_ms();
+    if (held(i,c,t)) return true;
+    if (t - i->pressed >= JOG_MAX_MS) *reason = JOG_LIMIT;
+    else if (c.end == JOG_RELEASE && t - i->pressed < JOG_PRESS_MS) *reason = JOG_TAP;
+    else if (c.end) *reason = c.end;
+    else if (t - c.seen > CONTACT_MS) *reason = JOG_SAMPLE_GAP;
+    else *reason = JOG_CANCEL;
+    return false;
 }
 
 static cJSON *lease_call(Call call, const char *name, double id) {
@@ -118,13 +125,26 @@ static bool same_pose(const Arm *a, const Arm *b) {
     return true;
 }
 
-Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void (*wait_ms)(int)) {
-    if (i->shown.condition != READY || !contact_valid(i, sample, clock_ms)) return CANCELLED;
+Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void (*wait_ms)(int),
+                JogReason *reason) {
+    *reason = JOG_NOT_READY;
+    if (i->shown.condition != READY || !contact_valid(i, sample, clock_ms, reason)) return CANCELLED;
     Arm now = inspect(call);
-    if (now.condition != READY || strcmp(now.project, i->shown.project) || strcmp(now.id, i->shown.id) ||
+    if (now.condition != READY) return REFUSED;
+    *reason = JOG_CHANGED;
+    if (strcmp(now.project, i->shown.project) || strcmp(now.id, i->shown.id) ||
         now.simulated != i->shown.simulated || strcmp(now.link, i->shown.link) || !same_pose(&i->shown, &now))
         return REFUSED;
-    if (!contact_valid(i, sample, clock_ms) || clock_ms() - i->pressed > START_MS) return CANCELLED;
+    // A single tap or a contact that ended during preflight must not start motion.
+    while (i->action == JOG && clock_ms() - i->pressed < JOG_PRESS_MS) {
+        if (!contact_valid(i,sample,clock_ms,reason)) return CANCELLED;
+        wait_ms(5);
+    }
+    if (!contact_valid(i,sample,clock_ms,reason)) return CANCELLED;
+    if (clock_ms() - i->pressed > START_MS) {
+        *reason = JOG_START_LATE;
+        return CANCELLED;
+    }
     cJSON *args = cJSON_CreateObject();
     const char *op;
     if (i->action == JOG && i->axis < 12 && (i->direction == 1 || i->direction == -1) &&
@@ -159,7 +179,9 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
         return REFUSED;
     }
     // No retries. A lost response could mean that the request was already applied.
-    if (!contact_valid(i, sample, clock_ms)) { cJSON_Delete(args); return CANCELLED; }
+    if (!contact_valid(i,sample,clock_ms,reason)) { cJSON_Delete(args); return CANCELLED; }
+    int64_t sent_at = clock_ms();
+    *reason = JOG_START_UNKNOWN;
     cJSON *response = call(op, args);
     if (!response) return UNCERTAIN;
     if (i->action != JOG) {
@@ -179,25 +201,33 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
     double max_ms = cJSON_GetNumberValue(field(response, "maxMs"));
     cJSON_Delete(response);
     if (!valid) return UNCERTAIN;
-    bool ok = beat >= 250 && beat <= 500 && isfinite(max_ms) && max_ms > 0 &&
-              clock_ms() - i->pressed <= START_MS;
-    int64_t last = i->pressed;
-    while (ok && contact_valid(i, sample, clock_ms)) {
+    bool ok = beat >= 250 && beat <= 500 && isfinite(max_ms) && max_ms > 0;
+    if (clock_ms() - i->pressed > START_MS) {
+        *reason = JOG_START_LATE;
+        ok = false;
+    }
+    // The first heartbeat deadline starts when the request goes on the wire,
+    // not while inspecting the pose before a lease exists.
+    int64_t last = sent_at;
+    while (ok && contact_valid(i,sample,clock_ms,reason)) {
         int64_t t = clock_ms();
-        // Honor an earlier Remote deadline too. Stop once and wait for a new press.
-        if (t - i->pressed >= max_ms) break;
-        if (t - last > 185) { ok = false; break; }
+        if (t - i->pressed >= max_ms) { *reason = JOG_LIMIT; break; }
+        if (t - last > 185) { *reason = JOG_PULSE_LATE; ok = false; break; }
         if (t - last >= 100) {
             last = t;
             cJSON *reply = lease_call(call, "jog_pulse", id);
             ok = cJSON_IsNull(reply);
+            if (!ok) *reason = JOG_PULSE_LOST;
             cJSON_Delete(reply);
         }
-        wait_ms(5);
+        if (ok) wait_ms(5);
     }
     // A release during jog_start must also end the lease. Never issue a global STOP.
     cJSON *stopped = lease_call(call, "jog_stop", id);
-    ok &= cJSON_IsNull(stopped);
+    if (!cJSON_IsNull(stopped)) {
+        *reason = JOG_STOP_UNKNOWN;
+        ok = false;
+    }
     cJSON_Delete(stopped);
     return ok ? SENT : UNCERTAIN;
 }

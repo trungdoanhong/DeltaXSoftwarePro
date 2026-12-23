@@ -3,6 +3,23 @@
 #define CAPACITY 4
 #define MAX_TAP_AGE 160
 #define MAX_SAMPLE_GAP 20
+#define REARM_MS 35
+
+// One immediate retry for an I2C transport failure only. A valid up event,
+// invalid point or slide must always be processed, never filtered away.
+bool touch_read(TouchRead read, uint8_t *report) {
+    return read(report) || read(report);
+}
+
+static void cancel_hold(TouchState *t, JogReason why) {
+    if (t->holding) t->end = why;
+    t->holding = t->eligible = false;
+}
+
+JogReason touch_end(const TouchState *t, uint32_t now) {
+    if (!t->holding) return t->end ? t->end : JOG_CANCEL;
+    return now - t->seen < MAX_SAMPLE_GAP ? JOG_NONE : JOG_SAMPLE_GAP;
+}
 
 static bool inside(const TouchState *t) {
     return t->live.x >= t->left && t->live.x <= t->right &&
@@ -11,26 +28,45 @@ static bool inside(const TouchState *t) {
 
 void touch_reset_view(TouchState *t) {
     t->count = t->displayed = 0;
-    t->eligible = t->holding = false;
+    cancel_hold(t,JOG_CANCEL);
 }
 
 // One producer owns the CST816D. Queue only the first point of each contact so a
 // whole tap during a display flush survives, without a backlog of motion samples.
 void touch_feed(TouchState *t, const uint8_t *r, bool boot, uint32_t now) {
-    if (!boot || !r || now - t->seen >= MAX_SAMPLE_GAP) {
-        t->holding = t->eligible = false;
+    if (!boot) {
+        t->boot_held = false;
+        if (t->holding && t->require_boot) cancel_hold(t,JOG_CANCEL);
     }
-    if (!r) {
-        // A short bus glitch must not type the same key twice. Holds already ended.
-        if (now - t->seen >= MAX_SAMPLE_GAP) t->live.id = 0;
-        return;
+    if (!r || now - t->seen >= MAX_SAMPLE_GAP) {
+        if (t->live.id && !t->interrupted) ++t->drops;
+        t->interrupted = true;
+        if (t->live.id) t->wait_up = true;
+        cancel_hold(t,r ? JOG_SAMPLE_GAP : JOG_TOUCH_IO);
+        t->up_seen = false;
+        if (!r) {
+            if (now - t->seen >= MAX_SAMPLE_GAP) t->live.id = 0;
+            return;
+        }
     }
+    t->interrupted = false;
     t->seen = now;
     int x = ((r[1] & 15) << 8) | r[2];
     int y = ((r[3] & 15) << 8) | r[4];
     unsigned event = r[1] >> 6;
-    if (r[0] != 1 || x >= 240 || y >= 284 || event == 1 || event == 3) {
-        t->holding = t->eligible = false;
+    if (r[0] == 0 || (r[0] == 1 && event == 1)) {
+        cancel_hold(t,JOG_RELEASE);
+        t->live.id = 0;
+        if (!t->up_seen) t->up_since = now;
+        t->up_seen = true;
+        if (now - t->up_since >= REARM_MS) t->wait_up = false;
+        return;
+    }
+    t->up_seen = false;
+    if (r[0] != 1 || x >= 240 || y >= 284 || event == 3) {
+        if (t->live.id) ++t->drops;
+        cancel_hold(t,JOG_BAD_TOUCH);
+        t->wait_up = true;
         t->live.id = 0;
         return;
     }
@@ -39,14 +75,15 @@ void touch_feed(TouchState *t, const uint8_t *r, bool boot, uint32_t now) {
         t->live = (TouchPoint){x, y, t->next_id, now};
         t->initial_x = x;
         t->initial_y = y;
-        t->eligible = boot;
+        t->boot_held = boot;
+        t->eligible = !t->wait_up;
         if (t->count < CAPACITY) {
             t->queue[(t->first + t->count++) % CAPACITY] = t->live;
         }
     } else {
         t->live.x = x;
         t->live.y = y;
-        if (t->holding && !inside(t)) t->holding = false;
+        if (t->holding && !inside(t)) cancel_hold(t,JOG_SLIDE);
     }
 }
 
@@ -71,20 +108,23 @@ TouchPoint touch_next(TouchState *t, uint32_t now, bool *more) {
 }
 
 // Buffered taps are for the UI only. A command requires the original live
-// contact with BOOT still held and a fresh sample inside the actual button.
-bool touch_begin_hold(TouchState *t, int left, int top, int right, int bottom, uint32_t now) {
+// contact and fresh coordinates. Teach and I/O also require continuous BOOT.
+bool touch_begin_hold(TouchState *t, int left, int top, int right, int bottom, bool require_boot, uint32_t now) {
     if (!t->displayed || t->displayed != t->live.id) return false;
     t->left = left;
     t->right = right;
     t->top = top;
     t->bottom = bottom;
-    t->holding = t->eligible && now - t->seen < MAX_SAMPLE_GAP && inside(t) &&
+    t->require_boot = require_boot;
+    t->holding = t->eligible && (!require_boot || t->boot_held) && now - t->seen < MAX_SAMPLE_GAP && inside(t) &&
                  t->initial_x >= left && t->initial_x <= right &&
                  t->initial_y >= top && t->initial_y <= bottom;
     t->eligible = false;
+    t->end = t->holding ? JOG_NONE : JOG_REARM;
+    t->wait_up = true;
     return t->holding;
 }
 
 bool touch_holding(const TouchState *t, uint32_t now) {
-    return t->holding && now - t->seen < MAX_SAMPLE_GAP;
+    return touch_end(t,now) == JOG_NONE;
 }

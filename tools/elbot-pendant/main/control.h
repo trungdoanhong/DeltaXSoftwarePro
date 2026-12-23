@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "cJSON.h"
+#include "jog.h"
 
 typedef enum { LOST, NO_ARM, NOT_CONNECTED, DRIVE, BUSY, NEED_HOME, NEED_DRIVES, READY } Condition;
 typedef struct {
@@ -31,6 +32,7 @@ typedef struct {
     int64_t seen;
     uint32_t gesture;
     bool boot;
+    JogReason end;
 } Contact;
 
 typedef enum { SENT, REFUSED, UNCERTAIN, CANCELLED } Outcome;
@@ -38,6 +40,7 @@ typedef enum { SENT, REFUSED, UNCERTAIN, CANCELLED } Outcome;
 // Match the Remote safety rule for one hold. Never renew an expired lease.
 #define JOG_MAX_MS 30000
 #define CONFIRM_MS 2000
+#define JOG_PRESS_MS 65
 #define CONTACT_MS 85
 #define START_MS 300
 #define REFRESH_MS 650
@@ -48,4 +51,5 @@ typedef int64_t (*Clock)(void);
 typedef Contact (*Sample)(void);
 Arm inspect(Call call);
 bool held(const Intent *intent, Contact contact, int64_t now);
-Outcome perform(const Intent *intent, Call call, Clock clock_ms, Sample sample, void (*wait_ms)(int));
+Outcome perform(const Intent *intent, Call call, Clock clock_ms, Sample sample, void (*wait_ms)(int),
+                JogReason *reason);

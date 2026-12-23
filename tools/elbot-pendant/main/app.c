@@ -25,7 +25,27 @@ static unsigned group, speed = 1, waiting, touch_id;
 static int64_t last_draw, review_start;
 static unsigned taps;
 static int64_t jog_start, test_start, test_ms;
-static bool at_limit;
+static unsigned test_drops;
+static JogReason last_jog;
+static int64_t reason_until;
+static const char *jog_note(JogReason reason) {
+    static const int labels[JOG_COUNT] = {
+        [JOG_NONE]=L_hold, [JOG_RELEASE]=L_jogLift, [JOG_SLIDE]=L_jogSlide,
+        [JOG_TOUCH_IO]=L_jogTouchIo, [JOG_SAMPLE_GAP]=L_jogGap, [JOG_BAD_TOUCH]=L_jogBadTouch,
+        [JOG_REARM]=L_jogRearm, [JOG_LIMIT]=L_limit, [JOG_CANCEL]=L_jogCancel,
+        [JOG_STALE]=L_jogStale, [JOG_CHANGED]=L_jogChanged, [JOG_NOT_READY]=L_jogNotReady,
+        [JOG_START_LATE]=L_jogLate, [JOG_START_UNKNOWN]=L_jogUnknown,
+        [JOG_PULSE_LATE]=L_jogPulseLate, [JOG_PULSE_LOST]=L_jogLost,
+        [JOG_STOP_UNKNOWN]=L_jogStopUnknown, [JOG_NETWORK]=L_jogNetwork,
+        [JOG_DENIED]=L_jogDenied, [JOG_REMOTE]=L_jogRemote, [JOG_WORKSPACE]=L_jogRange,
+        [JOG_BUSY]=L_jogBusy, [JOG_TAP]=L_jogTap
+    };
+    return words[vi][labels[reason]];
+}
+static void jog_notice(JogReason reason) {
+    last_jog = reason;
+    reason_until = now_ms() + 8000;
+}
 static lv_obj_t *test_label;
 static Arm drawn_arm;
 static bool drawn_fresh;
@@ -46,10 +66,11 @@ static const int conditions[] = {L_unknown,L_single,L_disconnected,L_drive,L_bus
 
 Contact current_contact(void) {
     unsigned g = atomic_load(&gesture);
-    if (g && !board_holding()) g = 0;
+    JogReason end = board_touch_end();
+    if (end) g = 0;
     unsigned t = atomic_load(&last_sample);
     int64_t now = now_ms();
-    return (Contact){now - (uint32_t)((uint32_t)now-t), g, boot_down()};
+    return (Contact){now - (uint32_t)((uint32_t)now-t), g, boot_down(), end};
 }
 
 void touch_sample(bool down, int x, int y) {
@@ -59,12 +80,10 @@ void touch_sample(bool down, int x, int y) {
     }
     if (page == TOUCH_TEST && finger && !down) test_ms = now_ms() - test_start;
     finger = down;
-    if (!down && !boot_down()) {
-        boot_released = true;
-        at_limit = false;
-    }
+    if (!down && !boot_down()) boot_released = true;
     if (!atomic_load(&gesture)) return;
-    if (!down || !boot_down() || !board_holding() || x < hit.x1 || y < hit.y1 || x > hit.x2 || y > hit.y2) {
+    if (!down || (page != JOG_PAGE && !boot_down()) || board_touch_end() ||
+        x < hit.x1 || y < hit.y1 || x > hit.x2 || y > hit.y2) {
         atomic_store(&gesture, 0);
     } else {
         atomic_store(&last_sample, (uint32_t)now_ms());
@@ -99,8 +118,8 @@ static void enqueue(Job job) {
 
 static void press(lv_event_t *event) {
     if (page == JOG_PAGE ? !jog_enabled() : !enabled()) return;
-    if (pending || dirty || page != rendered || !boot_released || !boot_down() || !finger)
-        return;
+    if (pending || dirty || page != rendered || !finger) return;
+    if (page != JOG_PAGE && (!boot_released || !boot_down())) return;
     unsigned key = (uintptr_t)lv_event_get_user_data(event);
     Intent intent = {0};
     if (page == JOG_PAGE && key >= MINUS) {
@@ -114,14 +133,24 @@ static void press(lv_event_t *event) {
     } else return;
     boot_released = false;
     lv_obj_get_coords(lv_event_get_target_obj(event), &hit);
-    if (!board_begin_hold(&hit)) return;
+    if (!board_begin_hold(&hit, intent.action != JOG)) {
+        if (intent.action == JOG) jog_notice(JOG_REARM);
+        return;
+    }
     intent.pressed = now_ms();
-    if (page == JOG_PAGE) jog_start = intent.pressed;
+    if (page == JOG_PAGE) {
+        jog_start = intent.pressed;
+        last_jog = JOG_NONE;
+    }
     if (!++touch_id) ++touch_id;
     intent.gesture = touch_id;
     atomic_store(&last_sample, (uint32_t)intent.pressed);
     atomic_store(&gesture, touch_id);
     enqueue((Job){.kind=OPERATE, .intent=intent});
+    if (!pending) {
+        atomic_store(&gesture, 0);
+        if (intent.action == JOG) jog_notice(JOG_BUSY);
+    }
 }
 
 static const char *form_title(void) {
@@ -175,7 +204,7 @@ static void tap(lv_event_t *event) {
             }
             break;
         case SETUP: go(SETTINGS); break;
-        case TEST_TOUCH: taps = test_ms = 0; go(TOUCH_TEST); break;
+        case TEST_TOUCH: test_drops = board_touch_drops(); taps = test_ms = 0; go(TOUCH_TEST); break;
         case COUNT_TAP: lv_label_set_text_fmt(line,T(taps),++taps); break;
         case LANGUAGE: vi = !vi; go(DASH); break;
         case LINK:
@@ -364,6 +393,7 @@ static void networks_view(void) {
 }
 static const char *message(void) {
     if (pending) return T(pending);
+    if (page == DASH && last_jog && now_ms() < reason_until) return jog_note(last_jog);
     if (s.completed && now_ms() - s.completed_at < 1700 && s.last != LOCK && s.last != SCAN && s.last != SET_WIFI) {
         const int keys[] = {L_sent,L_refused,L_uncertain,L_cancelled};
         return words[vi][keys[s.result]];
@@ -430,8 +460,9 @@ static void draw(void) {
         bar(T(touchTest));
         snprintf(buf,sizeof buf,T(taps),taps);
         line = label(8,57,224,buf,MINT,true);
-        test_label = label(6,87,228,"",MINT,true);
-        button(8,118,224,155,T(tapHere),COUNT_TAP,BLUE,true);
+        test_label = label(6,81,228,"",MINT,true);
+        entry = label(6,105,228,"",WARN,true);
+        button(8,132,224,141,T(tapHere),COUNT_TAP,BLUE,true);
     } else if (page == SETTINGS || page == ERASE) {
         bar(T(setup));
         if (page == SETTINGS) {
@@ -506,6 +537,8 @@ static void update(void) {
     }
     if (pending && next.completed != waiting) {
         pending = false;
+        if (next.jog_reason) jog_notice(next.jog_reason);
+        else last_jog = JOG_NONE;
         if (next.last == SCAN) scan_results(&nets);
         if (page == REVIEW) go(DASH);
         if (page == JOG_PAGE) atomic_store(&gesture, 0);
@@ -523,31 +556,31 @@ static void update(void) {
     if (page == REVIEW && now_ms()-review_start > 10000) go(DASH);
     if (!pending && page == JOG_PAGE && !jog_enabled()) go(DASH);
     if (!pending && !enabled() && (page == POINTS || page == REVIEW)) go(DASH);
-    if (gesture && !boot_down()) atomic_store(&gesture, 0);
+    if (page != JOG_PAGE && gesture && !boot_down()) atomic_store(&gesture, 0);
     if (page == TOUCH_TEST && rendered == page && test_label) {
         char test[48], note[64];
         snprintf(test,sizeof test,T(testHold),(finger ? now_ms()-test_start : test_ms)/1000.0);
         snprintf(note,sizeof note,"BOOT %s    %s",boot_down() ? "OK" : "—",test);
         if (strcmp(lv_label_get_text(test_label),note)) lv_label_set_text(test_label,note);
+        snprintf(note,sizeof note,T(jogTest),board_touch_drops()-test_drops);
+        if (strcmp(lv_label_get_text(entry),note)) lv_label_set_text(entry,note);
     }
     if (page == JOG_PAGE && rendered == page && line) {
         int64_t elapsed = now_ms() - jog_start;
         if (gesture && elapsed >= JOG_MAX_MS) {
             atomic_store(&gesture, 0);
-            at_limit = true;
+            jog_notice(JOG_LIMIT);
         }
-        const char *msg = message();
         char timer[64];
-        const char *note;
-        if (at_limit) note = T(limit);
-        else if (pending && gesture) {
+        const char *note = jog_note(last_jog);
+        if (pending && gesture) {
             snprintf(timer,sizeof timer,T(held),elapsed/1000.0);
             note = timer;
-        } else if (!boot_released || finger) note = T(release);
-        else if (pending) note = T(pending);
-        else if (msg && s.result != SENT) note = msg;
-        else note = boot_down() ? T(chooseDir) : T(hold);
-        if (strcmp(lv_label_get_text(line),note)) lv_label_set_text(line,note);
+        } else if (pending && !last_jog) note = T(pending);
+        if (strcmp(lv_label_get_text(line),note)) {
+            lv_label_set_text(line,note);
+            lv_obj_set_style_text_color(line,lv_color_hex(last_jog > JOG_RELEASE ? WARN : MINT),0);
+        }
         for (unsigned j = 0; j < 3; j++) {
             char number[20] = "";
             // The transport is busy pulsing the lease. Don't display a frozen pose.

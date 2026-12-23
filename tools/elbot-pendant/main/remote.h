@@ -25,6 +25,7 @@ typedef struct {
     int64_t updated;
     unsigned completed;
     Outcome result;
+    JogReason jog_reason;
     Request last;
     int64_t completed_at;
 } Status;

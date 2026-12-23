@@ -43,15 +43,20 @@ static void on_touch(void *task) {
     if (wake) portYIELD_FROM_ISR();
 }
 
-static void sample_task(void *arg) {
+static bool read_report(uint8_t *buf) {
     const uint8_t reg = 2;
+    return i2c_master_transmit_receive(touch, &reg, 1, buf, 5, 4) == ESP_OK;
+}
+
+static void sample_task(void *arg) {
     uint8_t buf[5];
     for (;;) {
         // The interrupt catches quick taps. Poll as well for holds and releases.
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(7));
-        bool ok = i2c_master_transmit_receive(touch, &reg, 1, buf, sizeof buf, 10) == ESP_OK;
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
+        bool boot = boot_down();
+        bool ok = touch_read(read_report, buf);
         portENTER_CRITICAL(&touch_lock);
-        touch_feed(&state, ok ? buf : NULL, boot_down(), tick());
+        touch_feed(&state, ok ? buf : NULL, boot && boot_down(), tick());
         portEXIT_CRITICAL(&touch_lock);
     }
 }
@@ -62,18 +67,25 @@ void board_reset_view(void) {
     portEXIT_CRITICAL(&touch_lock);
 }
 
-bool board_begin_hold(const lv_area_t *area) {
+bool board_begin_hold(const lv_area_t *area, bool require_boot) {
     portENTER_CRITICAL(&touch_lock);
-    bool valid = touch_begin_hold(&state, area->x1, area->y1, area->x2, area->y2, tick());
+    bool valid = touch_begin_hold(&state, area->x1, area->y1, area->x2, area->y2, require_boot, tick());
     portEXIT_CRITICAL(&touch_lock);
     return valid;
 }
 
-bool board_holding(void) {
+JogReason board_touch_end(void) {
     portENTER_CRITICAL(&touch_lock);
-    bool valid = touch_holding(&state, tick());
+    JogReason valid = touch_end(&state, tick());
     portEXIT_CRITICAL(&touch_lock);
     return valid;
+}
+
+unsigned board_touch_drops(void) {
+    portENTER_CRITICAL(&touch_lock);
+    unsigned drops = state.drops;
+    portEXIT_CRITICAL(&touch_lock);
+    return drops;
 }
 
 static void read_touch(lv_indev_t *dev, lv_indev_data_t *data) {

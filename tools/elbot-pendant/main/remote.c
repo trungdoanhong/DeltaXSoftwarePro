@@ -27,6 +27,7 @@ static char cookie[80], incoming[80], *payload;
 static bool unauthorized, failed;
 static int64_t expires;
 static const Intent *executing;
+static JogReason jog_error;
 static esp_http_client_handle_t client;
 
 static void wifi_event(void *ctx, esp_event_base_t base, int32_t event, void *data) {
@@ -79,17 +80,30 @@ static cJSON *post(const char *path, cJSON *data, int timeout, bool needs_contac
     if (needs_contact) {
         Contact c = current_contact();
         if (!executing || !held(executing,c,now_ms()) ||
-            (!pulse && now_ms()-executing->pressed > START_MS)) goto out;
+            (!pulse && now_ms()-executing->pressed > START_MS)) {
+            jog_error = c.end ? c.end : pulse ? JOG_CANCEL : JOG_START_LATE;
+            goto out;
+        }
     }
     if (esp_http_client_write(client, body, len) != len) goto out;
     int64_t size = esp_http_client_fetch_headers(client);
     int code = esp_http_client_get_status_code(client);
     if (code == 401) unauthorized = true;
-    if (size <= 0 || size >= CAP || code != 200) goto out;
+    if (size <= 0 || size >= CAP) goto out;
     int n = esp_http_client_read_response(client, payload, size);
     if (n != size || !esp_http_client_is_complete_data_received(client)) goto out;
     payload[n] = 0;
     result = cJSON_ParseWithOpts(payload, NULL, true);
+    if (code != 200) {
+        if (executing && executing->action == JOG) {
+            const char *err = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(result,"code"));
+            jog_error = code == 401 || code == 403 ? JOG_DENIED :
+                err && !strcmp(err,"outOfWorkspace") ? JOG_WORKSPACE :
+                err && !strcmp(err,"busy") ? JOG_BUSY : JOG_REMOTE;
+        }
+        cJSON_Delete(result);
+        result = NULL;
+    }
 out:
     if (body) { explicit_bzero(body, strlen(body)); cJSON_free(body); }
     if (!result) { failed = true; disconnect(); }
@@ -252,7 +266,17 @@ static Outcome handle(Job *j) {
     }
     if (j->kind != OPERATE || state.arm.condition != READY) return REFUSED;
     executing = &j->intent;
-    Outcome result = perform(&j->intent, call, now_ms, current_contact, sleep_ms);
+    JogReason reason = JOG_NONE;
+    jog_error = JOG_NONE;
+    Outcome result = perform(&j->intent, call, now_ms, current_contact, sleep_ms, &reason);
+    if (j->intent.action == JOG) {
+        if (reason != JOG_STOP_UNKNOWN) {
+            if (jog_error) reason = jog_error;
+            else if (!linked || interrupted || (failed && reason == JOG_NOT_READY))
+                reason = JOG_NETWORK;
+        }
+        state.jog_reason = reason;
+    }
     executing = NULL;
     if (result == SENT && state.engineer) expires = now_ms() + 120000;
     if (result == UNCERTAIN) reset_session();
@@ -288,6 +312,12 @@ static void network(void *ignored) {
                 esp_wifi_disconnect();
                 esp_wifi_restore();
                 esp_restart();
+            }
+            state.jog_reason = JOG_NONE;
+            if (job.kind == OPERATE && job.intent.action == JOG) {
+                state.jog_reason = !linked || interrupted ? JOG_NETWORK :
+                    !state.updated || now_ms()-state.updated > STALE_MS ? JOG_STALE :
+                    !state.engineer && !state.pendant_jog ? JOG_DENIED : JOG_NOT_READY;
             }
             state.result = handle(&job);
             explicit_bzero(&job, sizeof job);

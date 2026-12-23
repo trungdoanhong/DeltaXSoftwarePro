@@ -33,8 +33,9 @@ The Engineer password is entered on the device and is never saved as a setting.
 ## Check touch and BOOT
 
 Open Settings → Touch test. Hold the blue area for a few seconds. The timer should
-advance smoothly and the count should increase once on release. BOOT OK appears
-while the physical button is down. This page sends no control requests.
+advance smoothly and the tap count should increase once on release. Touch drops
+counts interrupted samples and invalid readings during a contact. BOOT OK indicates
+the physical button state. This page sends no control requests.
 
 ## Keypad
 
@@ -66,13 +67,15 @@ Do not use multiple control clients simultaneously.
   M463 while idle. Unknown or faulted drives, an untrusted pose, Auto and nonempty queues
   prevent operation. Resolve faults on Remote. No automatic Home, fault clearing or resume.
 - Jog starts at 1 mm/s or 1 degree/s. Tap the middle header to cycle XYZ, WUV, J1–3 and
-  J4–6, and the speed header to select 1, 2 or 5. Hold BOOT, wait for
-  BOOT OK, then hold a direction. The timer shows touch duration, not motion feedback.
-  Release either or slide out of the button to end that jog. Release both before starting
-  another. The pendant keeps one Jog active while both controls stay held, up to
-  Remote's 30-second limit. A lost contact or failed pulse ends the hold. The pendant
-  never restarts it automatically. Position values are hidden until the next fresh
-  reading after Jog. The timer does not bound the physical stopping distance.
+  J4–6, and the speed header to select 1, 2 or 5. Hold one direction on the screen.
+  Jog no longer requires BOOT. It can start after 65 ms of continuous touch and a
+  fresh pose check. The timer shows touch duration only. Release or slide out of
+  the button to end Jog. A contact gap, two consecutive failed touch reads, a lost
+  heartbeat or the 30-second limit also ends the hold. The pendant never restarts
+  automatically. Lift your finger for at least 35 ms before pressing again.
+  Check the reason above the direction buttons or on the dashboard after a disconnect.
+  “Stop unconfirmed!” means the pendant could not verify the stop request. Keep clear
+  and check the robot before continuing. Position values return after a fresh reading.
 - Teach replaces P1 or P2 in the active project. Review all six values. I/O addresses
   controller T0 D1 (OUT2) only. Read M12 first if the bank mode is unknown. Check wiring
   and secure the load before either output change. Output values are command acknowledgments.
