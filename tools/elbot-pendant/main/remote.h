@@ -27,7 +27,7 @@ typedef struct {
     bool program_running;
     Grid grid;
     char log[6][66];
-    bool engineer, pendant_jog, pendant_io, pendant_motors, pendant_teach, pendant_link, initialized;
+    bool engineer, pendant_jog, pendant_io, pendant_motors, pendant_teach, pendant_link, pendant_programs, initialized;
     int64_t updated;
     unsigned completed;
     Outcome result;

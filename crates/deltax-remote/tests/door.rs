@@ -1269,6 +1269,30 @@ async fn pendant_controller() {
     std::fs::remove_file(&teach_grant).unwrap();
     pad.refused("pendant_teach", teach.clone()).await;
     std::fs::write(&teach_grant, &paired.id).unwrap();
+    let programs = cell.engine.data_dir().join("elbot-pendant-programs.id");
+    assert!(pad
+        .ok("access_lock", json!({}))
+        .await
+        .get("pendantPrograms")
+        .is_none());
+    std::fs::write(&programs, &paired.id).unwrap();
+    let access = pad.ok("access_lock", json!({})).await;
+    assert_eq!(access["role"], "operator");
+    assert_eq!(access["pendantPrograms"], true);
+    assert!(other
+        .ok("access_lock", json!({}))
+        .await
+        .get("pendantPrograms")
+        .is_none());
+    for op in [
+        "run_program",
+        "finish_program",
+        "dry_run",
+        "create_program",
+        "save_program",
+    ] {
+        assert_eq!(pad.refused(op, json!({})).await.0, 403);
+    }
     let mut legacy_pulse = true;
     for line in BufReader::new(child.stdout.take().unwrap()).lines() {
         let req: Value = serde_json::from_str(&line.unwrap()).unwrap();
@@ -1284,13 +1308,14 @@ async fn pendant_controller() {
                 | "pendant_teach"
                 | "pendant_connect"
                 | "pendant_disconnect"
+                | "pendant_run"
+                | "pendant_finish"
+                | "pendant_dry_run"
                 | "gscript_validate"
                 | "list_programs"
                 | "list_vars"
                 | "create_program"
                 | "dry_run"
-                | "run_program"
-                | "finish_program"
                 | "log_query"
                 | "pendant_read_mode"
                 | "pendant_output"
@@ -1301,6 +1326,41 @@ async fn pendant_controller() {
                 | "device_action"
                 | "set_var"
         ));
+        if matches!(name, "pendant_run" | "pendant_dry_run" | "pendant_finish") {
+            let args = &req["args"];
+            other.refused(name, args.clone()).await;
+            std::fs::remove_file(&programs).unwrap();
+            pad.refused(name, args.clone()).await;
+            std::fs::write(&programs, &paired.id).unwrap();
+            for (key, value) in [
+                ("project", json!("stale")),
+                ("program", json!("other")),
+                ("source", json!("G28")),
+                ("fromLine", json!(3)),
+                ("options", json!({})),
+            ] {
+                let mut bad = args.clone();
+                bad[key] = value;
+                pad.refused(name, bad).await;
+            }
+            if name != "pendant_finish" {
+                for (key, value) in [
+                    ("device", json!("other")),
+                    ("title", json!("stale")),
+                    ("revision", json!(99999)),
+                ] {
+                    let mut bad = args.clone();
+                    bad[key] = value;
+                    pad.refused(name, bad).await;
+                }
+                assert!(cell.engine.cell_state().running.is_empty());
+            } else {
+                assert_eq!(
+                    cell.engine.cell_state().running,
+                    vec![args["program"].as_str().unwrap()]
+                );
+            }
+        }
         if name == "pendant_disconnect" {
             let robot = cell.engine.get_device(&id).unwrap().state.robot.unwrap();
             assert_eq!(robot.outputs[1].value, Some(0.0));
@@ -1380,6 +1440,9 @@ async fn pendant_controller() {
                 | "pendant_teach"
                 | "pendant_connect"
                 | "pendant_disconnect"
+                | "pendant_run"
+                | "pendant_finish"
+                | "pendant_dry_run"
                 | "jog_start"
                 | "jog_stop"
                 | "jog_pulse"

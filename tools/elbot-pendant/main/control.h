@@ -10,6 +10,7 @@ typedef struct {
     char id[65], fault[45], link[96], project[192];
     bool simulated, position, running, can_connect;
     uint32_t baud;
+    char running_id[97];
     bool joints_known;
     double pose[6], joints[6];
     int8_t outputs[10], inputs[12]; // -2 absent, -1 unknown, 0 off, 1 on
@@ -35,7 +36,7 @@ typedef struct {
     int pin;
     Program program;
     Grid grid;
-    bool on, supported, direct_io, direct_hold, direct_teach;
+    bool on, supported, direct_io, direct_hold, direct_teach, direct_run;
     Arm shown;
     int64_t pressed;
     uint32_t gesture;
@@ -60,6 +61,9 @@ typedef enum { SENT, REFUSED, UNCERTAIN, CANCELLED } Outcome;
 // Match the Remote safety rule for one hold. Never renew an expired lease.
 #define JOG_MAX_MS 30000
 #define CONFIRM_MS 2000
+#define PENDANT_RUN "pendant_run"
+#define PENDANT_DRY "pendant_dry_run"
+#define PENDANT_FINISH "pendant_finish"
 #define PENDANT_TEACH "pendant_teach"
 #define PENDANT_CONNECT "pendant_connect"
 #define PENDANT_DISCONNECT "pendant_disconnect"
@@ -86,6 +90,7 @@ bool permitted(Action action, const Arm *arm);
 bool same_arm(const Arm *a, const Arm *b);
 bool grid_points(Call call, Grid *grid);
 bool grid_source(const Grid *grid, char *out, size_t size);
+cJSON *program_args(const Arm *arm, const Program *program);
 bool program_at(Call call, unsigned index, Program *program, unsigned *count, bool *running);
 bool held(const Intent *intent, Contact contact, int64_t now);
 bool jog_sample(const cJSON *reply, uint32_t gesture, int64_t sent, JogSample *out);

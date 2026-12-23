@@ -89,6 +89,13 @@ public device ID as the Jog file. Protect them like the Jog file and reconnect
 the pendant. Removing either file revokes that Operator permission. These
 permissions do not grant access to arbitrary variables, ports or device setup.
 
+To grant saved program control, put the same paired device ID alone in
+`elbot-pendant-programs.id` alongside the Jog file. Restrict writes to the service
+owner and reconnect the pendant. Both files must match this pairing. This grants
+Dry run, Run and graceful finish in the active project. Review the saved programs
+before granting access. They can control other devices and outputs. Removing the
+grant prevents further Operator requests and does not end a running program.
+
 Manual drive queries still require Engineer. The pendant locks
 Engineer after two minutes without an accepted action and on loss of the session.
 Keep the hardware E-stop accessible.
@@ -127,7 +134,7 @@ Do not use multiple control clients simultaneously.
   with the arrows and tap Save. This persists all six coordinates in the
   current project and replaces an existing point in that slot. Operator Teach
   always uses the host pose and refuses to overwrite a different variable type.
-- Enter Engineer for program execution and grid creation. Tap the action once
+- Enter Engineer for grid creation. Tap the action once
   and lift inside the button. Sliding off cancels. Home and Run may move the
   robot immediately. Check the selection first and wait for the result before
   touching the screen again.
@@ -147,11 +154,15 @@ Do not use multiple control clients simultaneously.
   It assumes an empty open gripper, ON to grip, OFF to release and a 300 ms dwell.
   It does not wait for part detection or verify grip.
 - Inspect the saved script, gripper polarity, starting pose, clearances and all
-  cells before running. Menu → Programs selects a saved program. Dry run uses the
-  twin with the current project. It cannot verify physical clearances. Run starts
-  the selected program on the Pi when you lift your finger. Losing Wi-Fi does not end it.
-  End after current command requests a graceful finish of that program and may
-  leave the gripper on. Use the physical emergency stop for emergencies.
+  cells before running. With the program grant or Engineer, open Menu → Programs
+  and use the arrows to select a saved program. Tap Refresh after edits. Dry run
+  uses the twin and cannot verify physical clearances. Run starts the displayed
+  revision from the first line on the Pi. The program continues if Wi-Fi drops.
+  Tap Stop after this command on the dashboard or on the running program's page
+  to finish after the current command. The dashboard shows a single running
+  program again after reconnecting. This action does not send a robot stop or
+  release the motors. The gripper can stay on. Use the physical emergency stop
+  for emergencies.
 
 ## Build and test offline
 

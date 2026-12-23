@@ -2,7 +2,8 @@
 use super::{arg, needs_engineer, reply, Door, ElbotConfirmation, PairedDevice};
 use deltax_core::{
     Axis, CellMode, CommandOrigin, ConnectionState, DeviceAction, DeviceInfo, DeviceKind,
-    ElbotOutputMode, HomeState, JogHoldRequest, LinkConfig, Point3, Result, RobotState, VarValue,
+    ElbotOutputMode, HomeState, JogHoldRequest, LinkConfig, Point3, Result, RobotState, RunOptions,
+    VarValue,
 };
 use serde_json::{Map, Value};
 
@@ -23,6 +24,31 @@ impl Door {
         self.pendant_allowed(device)
             && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-motors.id"))
                 .is_ok_and(|id| id.trim() == device.id)
+    }
+
+    pub(super) fn pendant_programs_allowed(&self, device: &PairedDevice) -> bool {
+        self.pendant_allowed(device)
+            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-programs.id"))
+                .is_ok_and(|id| id.trim() == device.id)
+    }
+
+    // A finish request must work during motion and after edits to the saved text.
+    // Never route it through the robot stop or motor controls.
+    pub(super) fn pendant_finish(
+        &self,
+        device: &PairedDevice,
+        mut args: Map<String, Value>,
+    ) -> Result<Value> {
+        let project: String = arg(&mut args, "project")?;
+        let id: String = arg(&mut args, "program")?;
+        if !args.is_empty()
+            || !self.pendant_programs_allowed(device)
+            || self.engine.project_info().path != project
+            || !self.engine.cell_state().running.contains(&id)
+        {
+            return Err(needs_engineer());
+        }
+        reply(self.engine.finish_program(&id))
     }
 
     pub(super) fn pendant_teach_allowed(&self, device: &PairedDevice) -> bool {
@@ -107,6 +133,7 @@ impl Door {
         mut args: Map<String, Value>,
     ) -> Result<Value> {
         let allowed = match name {
+            "pendant_run" | "pendant_dry_run" => self.pendant_programs_allowed(device),
             "pendant_teach" => self.pendant_teach_allowed(device),
             "pendant_connect" | "pendant_disconnect" => self.pendant_link_allowed(device),
             _ => false,
@@ -129,6 +156,65 @@ impl Door {
         }
         let origin = CommandOrigin::Api;
         match name {
+            "pendant_run" | "pendant_dry_run" => {
+                use deltax_core::dry_run::{DryRunRequest, DryRunVerdict};
+                let id: String = arg(&mut args, "program")?;
+                let revision: u64 = arg(&mut args, "revision")?;
+                let title: String = arg(&mut args, "title")?;
+                let robot = self.ready_elbot(&target).ok_or_else(needs_engineer)?;
+                if !args.is_empty()
+                    || robot.tracking.is_some()
+                    || !self.engine.list_programs().iter().any(|p| {
+                        p.id == id
+                            && p.name == title
+                            && p.revision == revision
+                            && p.default_device.as_ref().is_none_or(|d| d == &target)
+                    })
+                {
+                    return Err(needs_engineer());
+                }
+                if name == "pendant_dry_run" {
+                    drop(_guard);
+                    let report = self
+                        .engine
+                        .dry_run(DryRunRequest {
+                            program: Some(id.clone()),
+                            device: Some(target),
+                            ..Default::default()
+                        })
+                        .await?;
+                    return Ok(Value::Bool(
+                        report.verdict == DryRunVerdict::Completed
+                            && report.collisions.is_empty()
+                            && report.problems.is_empty()
+                            && self.engine.project_info().path == project
+                            && self
+                                .engine
+                                .list_programs()
+                                .iter()
+                                .any(|p| p.id == id && p.revision == revision),
+                    ));
+                }
+                // Saved programs only, always from the beginning on the selected Elbot.
+                reply(
+                    crate::dispatch::blocking(&self.engine, move |engine| {
+                        if engine.project_info().path != project || engine.has_motion_lease(&target)
+                        {
+                            return Err(needs_engineer());
+                        }
+                        engine.run_program_revision(
+                            &id,
+                            RunOptions {
+                                default_device: Some(target),
+                                from_line: None,
+                            },
+                            Some(revision),
+                            origin,
+                        )
+                    })
+                    .await,
+                )
+            }
             "pendant_connect"
                 if args.is_empty() && arm.connection == ConnectionState::Disconnected =>
             {

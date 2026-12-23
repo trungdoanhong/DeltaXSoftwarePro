@@ -120,6 +120,18 @@ static bool fresh(void) {
 }
 static bool enabled(void) { return fresh() && s.engineer && s.arm.condition == READY; }
 
+static bool program_access(void) {
+    return fresh() && (s.engineer || s.pendant_programs);
+}
+
+static bool program_ready(void) {
+    return program_access() && s.arm.condition==READY && !s.arm.running;
+}
+
+static bool selected_running(void) {
+    return s.arm.running && (*s.arm.running_id ? !strcmp(s.program.id,s.arm.running_id) : s.program_running);
+}
+
 static bool teach_enabled(void) {
     return fresh() && (s.engineer || s.pendant_teach) && s.arm.condition==READY;
 }
@@ -167,7 +179,7 @@ static bool action_available(unsigned key) {
     if (key==SAVE_POINT) return page==POINTS && teach_enabled() && selected.point==point;
     if (key==ENABLE_KEY || key==RELEASE_KEY)
         return page==MACHINE && motor_enabled(key==ENABLE_KEY ? POWER_ON : POWER_OFF);
-    if (key!=HOME_KEY && key!=ON && key!=OFF && !s.engineer) return false;
+    if (key!=HOME_KEY && key!=ON && key!=OFF && key!=RUN_KEY && !s.engineer) return false;
     switch (key) {
         case ON: case OFF:
             return page==IO && io_enabled() && pin==selected.pin &&
@@ -176,7 +188,7 @@ static bool action_available(unsigned key) {
                    s.arm.outputs[pin]!=(int)(key==ON);
         case HOME_KEY: return page==MACHINE && permitted(GO_HOME,&s.arm);
         case RUN_KEY:
-            return page==PROGRAM_PAGE && enabled() && *s.program.id && slot<s.program_count &&
+            return page==PROGRAM_PAGE && program_ready() && *s.program.id && slot<s.program_count &&
                    (s.last!=DRY_CHECK || s.result==SENT) && !s.arm.running;
         case SAVE_GRID: return page==GRID_PAGE && points_loaded && enabled();
         default: return false;
@@ -339,9 +351,15 @@ static void tap(lv_event_t *event) {
         case FIELD_KEY: field=(field+1)%7; dirty=true; break;
         case IN_KEY: go(IN_PAGE); break;
         case READ_INPUTS: request_data(INPUTS); break;
-        case END_KEY:
-            enqueue((Job){.kind=STOP_JOBS,.intent={.shown=s.arm,.program=page==PROGRAM_PAGE ? s.program : active}});
+        case END_KEY: {
+            if (!program_access() || !s.arm.running || !same_arm(&drawn_arm,&s.arm)) break;
+            Program target=page==PROGRAM_PAGE ? s.program : active;
+            if (page==DASH && *drawn_arm.running_id)
+                strcpy(target.id,drawn_arm.running_id);
+            if (*target.id && (!*s.arm.running_id || !strcmp(target.id,s.arm.running_id)))
+                enqueue((Job){.kind=STOP_JOBS,.intent={.shown=s.arm,.program=target}});
             break;
+        }
         case DRY_KEY: request_data(DRY_CHECK); break;
         case STORE: if (teach_enabled()) go(POINTS); break;
         case DIAG:
@@ -512,6 +530,7 @@ static const char *message(void) {
     if (page == DASH && last_jog && now_ms() < reason_until) return jog_note(last_jog);
     if (s.completed && now_ms() - s.completed_at < 1700 && s.last != LOCK && s.last != SCAN && s.last != SET_WIFI) {
         const int keys[] = {L_sent,L_refused,L_uncertain,L_cancelled};
+        if (s.last==STOP_JOBS && s.result==SENT && s.arm.running) return T(finishing);
         return words[vi][keys[s.result]];
     }
     return NULL;
@@ -581,8 +600,13 @@ static void draw(void) {
         bool ok = teach_enabled();
         const char *status = words[vi][conditions[fresh() ? s.arm.condition : LOST]];
         label(8,49,224,msg ? msg : status,jog_enabled() ? MINT : WARN,true);
-        if (s.arm.running && *active.id && same_arm(&active_arm,&s.arm) && s.engineer)
-            button(8,87,224,56,T(finish),END_KEY,DANGER,true);
+        if (s.arm.running && program_access() && (*s.arm.running_id ||
+            (*active.id && same_arm(&active_arm,&s.arm)))) {
+            const char *title=*s.arm.running_id && strcmp(s.arm.running_id,active.id) ?
+                              s.arm.running_id : active.name;
+            clipped(74,title,FG);
+            button(8,100,224,52,T(finish),END_KEY,DANGER,true);
+        }
         else if (s.arm.fault[0]) label(9,85,222,s.arm.fault,WARN,true);
         else if (s.arm.condition==NOT_CONNECTED && s.pendant_link)
             button(8,84,224,60,T(armConnect),CONNECT_KEY,BLUE,link_enabled(ARM_CONNECT));
@@ -677,14 +701,14 @@ static void draw(void) {
         snprintf(buf,sizeof buf,"%d / %u",have?slot+1:0,s.program_count);
         selector(49,buf,s.program_count>1);
         clipped(102,have?s.program.name:pending?T(pending):T(none),FG);
-        snprintf(buf,sizeof buf,"r%.0f  %s",s.program.revision,s.arm.running ? T(running) : T(moveWarn));
+        snprintf(buf,sizeof buf,"r%.0f  %s",s.program.revision,selected_running() ? T(running) : T(moveWarn));
         bool check=s.last==DRY_CHECK;
         line=label(6,127,228,check ? (s.result==SENT?T(passed):T(failed)) : msg?msg:have?buf:"",WARN,true);
         button(8,156,108,46,T(refresh),PROGRAM_KEY,PANEL,fresh());
-        button(122,156,110,46,T(dry),DRY_KEY,PANEL,have && enabled());
+        button(122,156,110,46,T(dry),DRY_KEY,PANEL,have && program_ready());
         if (s.arm.running)
-            button(8,214,224,56,T(finish),END_KEY,DANGER,have && s.engineer && s.program_running);
-        else button(8,214,224,56,T(run),RUN_KEY,BLUE,have && enabled() &&
+            button(8,214,224,56,T(finish),END_KEY,DANGER,have && program_access() && selected_running());
+        else button(8,214,224,56,T(run),RUN_KEY,BLUE,have && program_ready() &&
                     (!check || s.result==SENT) && !(s.last==STOP_JOBS && msg));
     } else if (page==LOG_PAGE) {
         bar(T(logs));
@@ -749,7 +773,7 @@ static void update(void) {
     if (next.connection != s.connection || next.engineer != s.engineer ||
         next.pendant_jog != s.pendant_jog || next.pendant_io != s.pendant_io ||
         next.pendant_motors != s.pendant_motors || next.pendant_teach != s.pendant_teach ||
-        next.pendant_link != s.pendant_link || changed) {
+        next.pendant_link != s.pendant_link || next.pendant_programs != s.pendant_programs || changed) {
         if (page != SETTINGS && page != TOUCH_TEST && page != NETWORKS && page != SSID && page != PASSWORD)
             go(DASH);
     }

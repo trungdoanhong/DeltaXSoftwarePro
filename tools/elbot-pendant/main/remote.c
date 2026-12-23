@@ -126,7 +126,7 @@ static cJSON *call(const char *name, cJSON *args) {
     bool pulse = !strcmp(name,"jog_pulse");
     bool guarded = pulse || !strcmp(name,"jog_start") || !strcmp(name,PENDANT_STEP) ||
                    (!strcmp(name,"device_action") && executing) || !strcmp(name,"set_var") ||
-                   !strcmp(name,PENDANT_TEACH) || !strcmp(name,PENDANT_CONNECT) || !strcmp(name,PENDANT_DISCONNECT) ||
+                   !strcmp(name,PENDANT_RUN) || !strcmp(name,PENDANT_TEACH) || !strcmp(name,PENDANT_CONNECT) || !strcmp(name,PENDANT_DISCONNECT) ||
                    !strcmp(name,PENDANT_OUTPUT) || !strcmp(name,PENDANT_HOLD_MOTORS) ||
                    !strcmp(name,PENDANT_RELEASE) || !strcmp(name,"run_program") || !strcmp(name,"create_program");
     int64_t sent = now_ms();
@@ -157,7 +157,7 @@ static void reset_session(void) {
     state.pendant_jog = false;
     state.pendant_io = false;
     state.pendant_motors = false;
-    state.pendant_teach = state.pendant_link = false;
+    state.pendant_teach = state.pendant_link = state.pendant_programs = false;
     state.updated = 0;
     state.arm = (Arm){0};
     if (linked) state.connection = *cookie ? SYNC : UNPAIRED;
@@ -269,10 +269,13 @@ static Outcome handle(Job *j) {
     }
     if (!same_arm(&state.arm,&j->intent.shown)) return CANCELLED;
     if (j->kind == STOP_JOBS) {
-        if (!state.engineer || now_ms()>=expires || !*j->intent.program.id) return REFUSED;
+        if (!*j->intent.program.id || !state.arm.running) return REFUSED;
+        bool direct=state.pendant_programs;
+        if (!direct && (!state.engineer || now_ms()>=expires)) return REFUSED;
         cJSON *a=cJSON_CreateObject();
-        cJSON_AddStringToObject(a,"id",j->intent.program.id);
-        cJSON *reply=call("finish_program",a);
+        cJSON_AddStringToObject(a,direct?"program":"id",j->intent.program.id);
+        if (direct) cJSON_AddStringToObject(a,"project",state.arm.project);
+        cJSON *reply=call(direct?PENDANT_FINISH:"finish_program",a);
         bool ok=cJSON_IsNull(reply);
         cJSON_Delete(reply);
         return ok ? SENT : UNCERTAIN;
@@ -309,11 +312,21 @@ static Outcome handle(Job *j) {
     if (link_action && !state.pendant_link) return REFUSED;
     j->intent.direct_teach=state.pendant_teach && !state.engineer && j->kind==OPERATE && j->intent.action==TEACH;
     j->intent.direct_io=direct_io;
-    bool direct=direct_home || direct_jog || direct_io || direct_motor || link_action || j->intent.direct_teach;
+    bool program_action=state.pendant_programs &&
+        (j->kind==DRY_CHECK || (j->kind==OPERATE && j->intent.action==RUN_JOB));
+    j->intent.direct_run=program_action;
+    bool direct=direct_home || direct_jog || direct_io || direct_motor || link_action ||
+                j->intent.direct_teach || program_action;
     if ((!direct && (!state.engineer || now_ms() >= expires)) ||
         !state.updated || now_ms()-state.updated > STALE_MS) return CANCELLED;
     if (j->kind==READ_POINTS) return grid_points(call,&state.grid) ? SENT : REFUSED;
     if (j->kind==DRY_CHECK && *j->intent.program.id) {
+        if (program_action) {
+            cJSON *report=call(PENDANT_DRY,program_args(&state.arm,&j->intent.program));
+            bool passed=cJSON_IsTrue(report);
+            cJSON_Delete(report);
+            return passed ? SENT : REFUSED;
+        }
         cJSON *a=cJSON_CreateObject(), *q=cJSON_AddObjectToObject(a,"request");
         cJSON_AddStringToObject(q,"device",state.arm.id);
         cJSON_AddStringToObject(q,"program",j->intent.program.id);
@@ -445,6 +458,7 @@ static void network(void *ignored) {
                 bool motors = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantMotors"));
                 bool teach = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantTeach"));
                 bool link = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantLink"));
+                bool programs = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantPrograms"));
                 // role() consumes the response. Older servers omit the grant.
                 if (role(access, "operator")) {
                     state.pendant_jog = grant;
@@ -452,6 +466,8 @@ static void network(void *ignored) {
                     state.pendant_motors = grant && motors;
                     state.pendant_teach = grant && teach;
                     state.pendant_link = grant && link;
+                    state.pendant_programs = grant && programs;
+                    if (state.pendant_programs) puts("DX_PENDANT_PROGRAMS_GRANTED");
                     if (state.pendant_teach) puts("DX_PENDANT_TEACH_GRANTED");
                     if (state.pendant_link) puts("DX_PENDANT_LINK_GRANTED");
                     if (state.pendant_motors) puts("DX_PENDANT_MOTORS_GRANTED");

@@ -33,7 +33,12 @@ static void pins(int8_t *values, int count, cJSON *list) {
 }
 
 static void decode(Arm *arm, cJSON *cell, cJSON *devices) {
-    arm->running = cJSON_GetArraySize(field(cell,"running"))>0;
+    cJSON *running=field(cell,"running");
+    arm->running = cJSON_GetArraySize(running)>0;
+    if (cJSON_GetArraySize(running)==1) {
+        const char *id=cJSON_GetStringValue(cJSON_GetArrayItem(running,0));
+        if (id) copy(arm->running_id,sizeof arm->running_id,id);
+    }
     arm->condition = NO_ARM;
     cJSON *device = NULL, *d;
     cJSON_ArrayForEach(d, devices) {
@@ -151,7 +156,8 @@ static cJSON *lease_call(Call call, const char *name, double id) {
 int jog_timeout(const char *name) {
     if (!strcmp(name,PENDANT_CONNECT) || !strcmp(name,PENDANT_DISCONNECT)) return 30000;
     if (!strcmp(name,PENDANT_TEACH)) return 3500;
-    if (!strcmp(name,"dry_run")) return 65000;
+    if (!strcmp(name,"dry_run") || !strcmp(name,PENDANT_DRY)) return 65000;
+    if (!strcmp(name,PENDANT_RUN)) return 3500;
     if (!strcmp(name,"device_action") || !strcmp(name,PENDANT_OUTPUT) || !strcmp(name,PENDANT_HOLD_MOTORS)) return 30000;
     if (!strcmp(name,PENDANT_RELEASE)) return 3500;
     if (!strcmp(name,PENDANT_STEP)) return 3000;
@@ -194,6 +200,24 @@ bool permitted(Action action, const Arm *a) {
     if (action==POWER_ON) return a->condition==RELEASED;
     if (action==GO_HOME) return a->condition==READY || a->condition==NEED_HOME || a->condition==NEED_DRIVES;
     return a->condition==READY;
+}
+
+static void add_arm(cJSON *args,const Arm *arm) {
+    cJSON_AddStringToObject(args,"device",arm->id);
+    cJSON_AddStringToObject(args,"project",arm->project);
+    cJSON *link=cJSON_AddObjectToObject(args,"link");
+    cJSON_AddStringToObject(link,"type",arm->simulated?"simulated":"serial");
+    cJSON_AddStringToObject(link,arm->simulated?"model":"port",arm->link);
+    if (!arm->simulated) cJSON_AddNumberToObject(link,"baud",arm->baud);
+}
+
+cJSON *program_args(const Arm *arm, const Program *program) {
+    cJSON *args=cJSON_CreateObject();
+    add_arm(args,arm);
+    cJSON_AddStringToObject(args,"program",program->id);
+    cJSON_AddStringToObject(args,"title",program->name);
+    cJSON_AddNumberToObject(args,"revision",program->revision);
+    return args;
 }
 
 bool program_at(Call call, unsigned index, Program *program, unsigned *count, bool *running) {
@@ -332,12 +356,7 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
     const char *op;
     if (i->action==ARM_CONNECT || i->action==ARM_DISCONNECT ||
         (i->action==TEACH && i->direct_teach && i->point>=1 && i->point<=16)) {
-        cJSON_AddStringToObject(args,"device",now.id);
-        cJSON_AddStringToObject(args,"project",now.project);
-        cJSON *link=cJSON_AddObjectToObject(args,"link");
-        cJSON_AddStringToObject(link,"type",now.simulated?"simulated":"serial");
-        cJSON_AddStringToObject(link,now.simulated?"model":"port",now.link);
-        if (!now.simulated) cJSON_AddNumberToObject(link,"baud",now.baud);
+        add_arm(args,&now);
         if (i->action==TEACH) {
             op=PENDANT_TEACH;
             cJSON_AddNumberToObject(args,"point",i->point);
@@ -403,9 +422,15 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
         cJSON_AddBoolToObject(args,"confirmed",true);
         cJSON_AddBoolToObject(args,"supported",true);
     } else if (i->action == RUN_JOB && same_program(call,i)) {
-        op="run_program";
-        cJSON_AddStringToObject(args,"id",i->program.id);
-        cJSON_AddStringToObject(cJSON_AddObjectToObject(args,"options"),"defaultDevice",now.id);
+        if (i->direct_run) {
+            op=PENDANT_RUN;
+            cJSON_Delete(args);
+            args=program_args(&now,&i->program);
+        } else {
+            op="run_program";
+            cJSON_AddStringToObject(args,"id",i->program.id);
+            cJSON_AddStringToObject(cJSON_AddObjectToObject(args,"options"),"defaultDevice",now.id);
+        }
     } else if (i->action == MAKE_GRID && now.mode==i->shown.mode && prepare_grid(call,i,args)) {
         op="create_program";
     } else if (i->action == TEACH && i->point>=1 && i->point<=16) {

@@ -1172,10 +1172,24 @@ impl Engine {
         options: RunOptions,
         origin: CommandOrigin,
     ) -> Result<WorkerInfo> {
+        self.run_program_revision(id, options, None, origin)
+    }
+
+    /// Check the displayed revision on the same saved document passed to the worker.
+    pub fn run_program_revision(
+        &self,
+        id: &str,
+        options: RunOptions,
+        expected: Option<u64>,
+        origin: CommandOrigin,
+    ) -> Result<WorkerInfo> {
         self.ensure_control_allowed(&origin)?;
         // Nothing runs while the emergency stop is pressed or cannot be read.
         self.line.ensure_no_estop()?;
         let doc = self.project.program(id)?;
+        if expected.is_some_and(|revision| revision != doc.meta.revision) {
+            return Err(Error::invalid("Program changed. Refresh before running."));
+        }
         let default_device = options
             .default_device
             .or(doc.meta.default_device.clone())
