@@ -22,7 +22,18 @@
 .guide-actions:empty { display: none; }
 .guide-head strong { flex: 1; font-size: var(--font-size-lg); }
 .guide-head > svg, .guide summary { color: var(--accent); }
-.guide-open { align-self: flex-start; margin: var(--gap-sm); writing-mode: vertical-rl; }
+/* Size the collapsed tab to its contents so the label stays below the STOP bar. */
+.btn.guide-open {
+  flex: none;
+  flex-direction: column;
+  align-self: flex-start;
+  width: var(--h-control);
+  height: auto;
+  margin: var(--gap-sm);
+  padding: var(--gap-md) 0;
+}
+.guide-open span { writing-mode: vertical-rl; }
+.guide-open svg { color: var(--accent); }
 .guide-line { justify-content: space-between; color: var(--text-2); font-size: var(--font-size-sm); }
 .guide select { width: 100%; font-weight: 600; min-width: 0; text-overflow: ellipsis; }
 .guide progress { width: 100%; height: 4px; border: none; accent-color: var(--accent); }

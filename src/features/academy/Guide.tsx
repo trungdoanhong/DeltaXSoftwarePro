@@ -56,8 +56,9 @@ export function Guide({ session, step, device, packing, arm, ...props }: Props &
   const exam = useApp(s => !!s.vars.AcademyExam);
   const [home, setHome] = useState<"map" | "watch" | "exam">();
   const [revision, setRevision] = useState(0);
-  if (!step) return <button className="btn guide-open" onClick={() => arm ? resumeElbot(session) : resumeGuide(session)}>
-    <IconSchool size={16}/>{t("ac.title")}
+  if (!step) return <button className="btn guide-open" title={t("guide.resume")}
+    onClick={() => arm ? resumeElbot(session) : resumeGuide(session)}>
+    <IconSchool size={16} aria-hidden/><span>{t("ac.title")}</span>
   </button>;
   if (arm) return <Suspense fallback={<Spinner/>}><ElbotGuide key={session + "/" + step + "/" + revision}
     session={session} id={step} device={device} restart={() => setRevision(n => n + 1)}/></Suspense>;
