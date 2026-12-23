@@ -2,8 +2,10 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/controller" "$tmp/keypad"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/controller" "$tmp/keypad" "$tmp/touch"; rmdir "$tmp"' EXIT
 dir=tools/elbot-pendant
+cc -Wall -Werror -I"$dir/main" "$dir/main/touch.c" "$dir/tests/touch.c" -o "$tmp/touch"
+"$tmp/touch"
 cc -Wall -Werror -I"$dir/main" "$dir/main/keypad.c" "$dir/tests/keypad.c" -o "$tmp/keypad"
 "$tmp/keypad"
 json="${IDF_PATH:?Set IDF_PATH}/components/json/cJSON"

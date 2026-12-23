@@ -15,14 +15,21 @@
 #define WARN 0xffba61
 #define DANGER 0xa73928
 
-typedef enum { DASH, SETTINGS, NETWORKS, SSID, PASSWORD, CODE, LOGIN, JOG_PAGE, IO, POINTS, REVIEW, ERASE } Page;
+typedef enum { DASH, SETTINGS, TOUCH_TEST, NETWORKS, SSID, PASSWORD, CODE, LOGIN, JOG_PAGE, IO, POINTS, REVIEW, ERASE } Page;
 typedef enum { BACK, SETUP, LANGUAGE, LINK, AUTH, MOVE, BANK, STORE, GROUP, FEED,
-               DIAG, READ, ON, OFF, P1, P2, OK, CLEAR, ERASE_NOW, SUBMIT, RESCAN, MANUAL, MORE, INPUT, AP0, AP1, AP2, AP3, MINUS=30, PLUS=40 } Key;
+               DIAG, READ, ON, OFF, P1, P2, OK, CLEAR, ERASE_NOW, SUBMIT, RESCAN, MANUAL, MORE, INPUT, AP0, AP1, AP2, AP3, TEST_TOUCH, COUNT_TAP, MINUS=30, PLUS=40 } Key;
 static Page page, rendered;
 static Status s;
 static bool first_status = true, vi = false, dirty = true, pending, finger, boot_released;
 static unsigned group, speed = 1, waiting, touch_id;
 static int64_t last_draw, review_start;
+static unsigned taps;
+static int64_t jog_start, test_start, test_ms;
+static bool at_limit;
+static lv_obj_t *test_label;
+static Arm drawn_arm;
+static bool drawn_fresh;
+static const char *drawn_message;
 static char ssid[33];
 static Networks nets;
 static unsigned offset;
@@ -39,16 +46,25 @@ static const int conditions[] = {L_unknown,L_single,L_disconnected,L_drive,L_bus
 
 Contact current_contact(void) {
     unsigned g = atomic_load(&gesture);
+    if (g && !board_holding()) g = 0;
     unsigned t = atomic_load(&last_sample);
     int64_t now = now_ms();
     return (Contact){now - (uint32_t)((uint32_t)now-t), g, boot_down()};
 }
 
 void touch_sample(bool down, int x, int y) {
+    if (page == TOUCH_TEST && down && !finger) {
+        test_start = now_ms();
+        test_ms = 0;
+    }
+    if (page == TOUCH_TEST && finger && !down) test_ms = now_ms() - test_start;
     finger = down;
-    if (!down && !boot_down()) boot_released = true;
+    if (!down && !boot_down()) {
+        boot_released = true;
+        at_limit = false;
+    }
     if (!atomic_load(&gesture)) return;
-    if (!down || !boot_down() || x < hit.x1 || y < hit.y1 || x > hit.x2 || y > hit.y2) {
+    if (!down || !boot_down() || !board_holding() || x < hit.x1 || y < hit.y1 || x > hit.x2 || y > hit.y2) {
         atomic_store(&gesture, 0);
     } else {
         atomic_store(&last_sample, (uint32_t)now_ms());
@@ -74,7 +90,7 @@ static bool enabled(void) { return fresh() && s.engineer && s.arm.condition == R
 static void enqueue(Job job) {
     waiting = s.completed;
     pending = submit(&job);
-    dirty = true;
+    if (page != JOG_PAGE) dirty = true;
 }
 
 static void press(lv_event_t *event) {
@@ -93,7 +109,9 @@ static void press(lv_event_t *event) {
     } else return;
     boot_released = false;
     lv_obj_get_coords(lv_event_get_target_obj(event), &hit);
+    if (!board_begin_hold(&hit)) return;
     intent.pressed = now_ms();
+    if (page == JOG_PAGE) jog_start = intent.pressed;
     if (!++touch_id) ++touch_id;
     intent.gesture = touch_id;
     atomic_store(&last_sample, (uint32_t)intent.pressed);
@@ -141,7 +159,7 @@ static void tap(lv_event_t *event) {
     if (pending || dirty || page != rendered) return;
     unsigned k = (uintptr_t)lv_event_get_user_data(event);
     switch (k) {
-        case BACK: go(page == PASSWORD && nets.count ? NETWORKS : DASH); break;
+        case BACK: go(page == TOUCH_TEST ? SETTINGS : page == PASSWORD && nets.count ? NETWORKS : DASH); break;
         case RESCAN: start_scan(); break;
         case MANUAL: go(SSID); break;
         case MORE: offset = offset+4 < nets.count ? offset+4 : 0; dirty = true; break;
@@ -152,6 +170,8 @@ static void tap(lv_event_t *event) {
             }
             break;
         case SETUP: go(SETTINGS); break;
+        case TEST_TOUCH: taps = test_ms = 0; go(TOUCH_TEST); break;
+        case COUNT_TAP: lv_label_set_text_fmt(line,T(taps),++taps); break;
         case LANGUAGE: vi = !vi; go(DASH); break;
         case LINK:
             if (s.connection == UNPAIRED) go(CODE);
@@ -207,12 +227,16 @@ static lv_obj_t *button(int x, int y, int w, int h, const char *title, unsigned 
     lv_obj_t *text = lv_label_create(btn);
     lv_label_set_text(text,title);
     lv_obj_center(text);
-    if (key == INPUT) {
-        lv_obj_remove_flag(btn, LV_OBJ_FLAG_PRESS_LOCK);
-    } else if (key >= MINUS || key == OK) {
-        lv_obj_remove_flag(btn,LV_OBJ_FLAG_PRESS_LOCK);
+    // Keep the initial target even if a fingertip drifts across a key edge.
+    // Motion uses the unexpanded rectangle and independent raw hold checks.
+    lv_obj_add_flag(btn,LV_OBJ_FLAG_PRESS_LOCK);
+    if (key == INPUT || key == BACK || key == SETUP || key == MANUAL ||
+        key == MORE || key == RESCAN || (key >= AP0 && key <= AP3)) {
+        lv_obj_set_ext_click_area(btn,2);
+    }
+    if (key >= MINUS || key == OK) {
         lv_obj_add_event_cb(btn,press,LV_EVENT_PRESSED,(void *)(uintptr_t)key);
-    } else {
+    } else if (key != INPUT) {
         lv_obj_add_event_cb(btn,tap,LV_EVENT_CLICKED,(void *)(uintptr_t)key);
     }
     if (!allow || pending) lv_obj_add_state(btn, LV_STATE_DISABLED);
@@ -355,6 +379,7 @@ static void pose(const Arm *a, int y) {
 }
 
 static void draw(void) {
+    if (dirty) board_reset_view();
     dirty = false;
     rendered = page;
     last_draw = now_ms();
@@ -362,6 +387,9 @@ static void draw(void) {
     line = entry = NULL;
     char buf[64];
     const char *msg = message();
+    drawn_message = msg;
+    drawn_fresh = fresh();
+    drawn_arm = s.arm;
     if (page >= SSID && page <= LOGIN) { form(); return; }
     if (page == NETWORKS) { networks_view(); return; }
     if (page == DASH) {
@@ -393,15 +421,22 @@ static void draw(void) {
         button(122,160,110,54,T(teach),STORE,PANEL,ok);
         button(8,221,108,54,"I/O",BANK,PANEL,fresh());
         button(122,221,110,54,s.engineer ? T(lock) : T(unlock),AUTH,PANEL,fresh());
+    } else if (page == TOUCH_TEST) {
+        bar(T(touchTest));
+        snprintf(buf,sizeof buf,T(taps),taps);
+        line = label(8,57,224,buf,MINT,true);
+        test_label = label(6,87,228,"",MINT,true);
+        button(8,118,224,155,T(tapHere),COUNT_TAP,BLUE,true);
     } else if (page == SETTINGS || page == ERASE) {
         bar(T(setup));
-        label(5,62,230,"192.168.1.36 : 8787",MINT,true);
-        label(5,88,230,T(trusted),WARN,true);
         if (page == SETTINGS) {
-            button(10,119,220,46,T(scan),RESCAN,BLUE,true);
-            button(10,173,220,46,T(language),LANGUAGE,PANEL,true);
-            button(10,227,220,46,T(forget),CLEAR,PANEL,true);
+            button(10,54,220,49,T(scan),RESCAN,BLUE,true);
+            button(10,111,220,49,T(touchTest),TEST_TOUCH,PANEL,true);
+            button(10,168,220,49,T(language),LANGUAGE,PANEL,true);
+            button(10,225,220,49,T(forget),CLEAR,PANEL,true);
         } else {
+            label(5,62,230,"192.168.1.36 : 8787",MINT,true);
+            label(5,88,230,T(trusted),WARN,true);
             label(5,136,230,T(erase),FG,true);
             button(10,198,220,53,T(apply),ERASE_NOW,DANGER,true);
         }
@@ -413,12 +448,13 @@ static void draw(void) {
         button(162,7,70,38,buf,FEED,PANEL,true);
         line = label(4,50,232,T(hold),MINT,true);
         for (int k = 0; k < 3; k++) {
-            int y = 75 + 61*k, a = 3*group+k;
+            int y = 72 + 62*k, a = 3*group+k;
             snprintf(buf,sizeof buf,"%s  -",axis_names[a]);
-            button(8,y,70,55,buf,MINUS+k,BLUE,enabled());
+            button(4,y,82,58,buf,MINUS+k,BLUE,enabled());
             snprintf(buf,sizeof buf,"%s  +",axis_names[a]);
-            button(162,y,70,55,buf,PLUS+k,BLUE,enabled());
-            axis_value[k] = label(80,y+16,80,axis_names[a],FG,true);
+            button(154,y,82,58,buf,PLUS+k,BLUE,enabled());
+            axis_value[k] = label(86,y+19,68,axis_names[a],FG,true);
+            lv_label_set_long_mode(axis_value[k],LV_LABEL_LONG_CLIP);
         }
         label(2,257,236,T(window),WARN,true);
     } else if (page == IO) {
@@ -458,14 +494,15 @@ static void update(void) {
     bool changed = strcmp(s.arm.project,next.arm.project) || strcmp(s.arm.id,next.arm.id) ||
                    strcmp(s.arm.link,next.arm.link) || s.arm.simulated != next.arm.simulated;
     if (next.connection != s.connection || next.engineer != s.engineer || changed) {
-        if (page != SETTINGS && page != ERASE && page != NETWORKS && page != SSID && page != PASSWORD)
+        if (page != SETTINGS && page != TOUCH_TEST && page != ERASE && page != NETWORKS && page != SSID && page != PASSWORD)
             go(DASH);
     }
     if (pending && next.completed != waiting) {
         pending = false;
         if (next.last == SCAN) scan_results(&nets);
         if (page == REVIEW) go(DASH);
-        dirty = true;
+        if (page == JOG_PAGE) atomic_store(&gesture, 0);
+        else dirty = true;
     }
     s = next;
     if (first_status && s.initialized) {
@@ -479,10 +516,29 @@ static void update(void) {
     if (page == REVIEW && now_ms()-review_start > 10000) go(DASH);
     if (!pending && !enabled() && (page == JOG_PAGE || page == POINTS || page == REVIEW)) go(DASH);
     if (gesture && !boot_down()) atomic_store(&gesture, 0);
+    if (page == TOUCH_TEST && rendered == page && test_label) {
+        char test[48], note[64];
+        snprintf(test,sizeof test,T(testHold),(finger ? now_ms()-test_start : test_ms)/1000.0);
+        snprintf(note,sizeof note,"BOOT %s    %s",boot_down() ? "OK" : "—",test);
+        if (strcmp(lv_label_get_text(test_label),note)) lv_label_set_text(test_label,note);
+    }
     if (page == JOG_PAGE && rendered == page && line) {
+        int64_t elapsed = now_ms() - jog_start;
+        if (gesture && elapsed >= HOLD_LIMIT_MS) {
+            atomic_store(&gesture, 0);
+            at_limit = true;
+        }
         const char *msg = message();
-        const char *note = pending ? (gesture ? T(held) : T(pending)) :
-            !boot_released ? T(release) : msg && s.result != SENT ? msg : T(hold);
+        char timer[64];
+        const char *note;
+        if (at_limit) note = T(limit);
+        else if (pending && gesture) {
+            snprintf(timer,sizeof timer,T(held),elapsed/1000.0);
+            note = timer;
+        } else if (!boot_released || finger) note = T(release);
+        else if (pending) note = T(pending);
+        else if (msg && s.result != SENT) note = msg;
+        else note = boot_down() ? T(chooseDir) : T(hold);
         if (strcmp(lv_label_get_text(line),note)) lv_label_set_text(line,note);
         for (unsigned j = 0; j < 3; j++) {
             char number[20] = "";
@@ -492,7 +548,12 @@ static void update(void) {
             if (strcmp(lv_label_get_text(axis_value[j]),number)) lv_label_set_text(axis_value[j],number);
         }
     }
-    if (!finger && (dirty || ((page == DASH || page == POINTS || page == IO) && now_ms()-last_draw > 600))) draw();
+    bool periodic = (page == DASH || page == POINTS || page == IO) && now_ms()-last_draw > 600;
+    if (!finger && periodic && !dirty) {
+        last_draw = now_ms();
+        if (drawn_message != message() || drawn_fresh != fresh() ||
+            memcmp(&drawn_arm,&s.arm,sizeof drawn_arm)) draw();
+    } else if (!finger && dirty) draw();
 }
 
 void app_main(void) {
@@ -512,6 +573,6 @@ void app_main(void) {
             puts("DX_PENDANT_UI_READY");
             announced = true;
         }
-        sleep_ms(5);
+        sleep_ms(3);
     }
 }

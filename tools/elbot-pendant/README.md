@@ -30,6 +30,12 @@ The Engineer password is entered on the device and is never saved as a setting.
    Use Settings to switch languages or forget the connection. Remove the client under
    Settings → Access on the Pi as well if the pendant was lost or reset while offline.
 
+## Check touch and BOOT
+
+Open Settings → Touch test. Hold the blue area for a few seconds. The timer should
+advance smoothly and the count should increase once on release. BOOT OK appears
+while the physical button is down. This page sends no control requests.
+
 ## Keypad
 
 Tap a number repeatedly to cycle its letters. For example, tap 2 three times for c.
@@ -52,7 +58,8 @@ Do not use multiple control clients simultaneously.
   M463 while idle. Unknown or faulted drives, an untrusted pose, Auto and nonempty queues
   prevent operation. Resolve faults on Remote. No automatic Home, fault clearing or resume.
 - Jog starts at 1 mm/s or 1 degree/s. Tap the middle header to cycle XYZ, WUV, J1–3 and
-  J4–6, and the speed header to select 1, 2 or 5. Hold BOOT, then hold a direction.
+  J4–6, and the speed header to select 1, 2 or 5. Hold BOOT, wait for
+  BOOT OK, then hold a direction. The timer shows touch duration, not motion feedback.
   Release either or slide out of the button to end that jog. Release both before starting
   another. Each gesture is limited to two seconds of requests. Losing contact stops pulses.
   The server and robot have their own expiry delays. Never rely on the two seconds as

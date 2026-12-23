@@ -1,5 +1,7 @@
 // Waveshare ESP32-S3-Touch-LCD-1.83, ST7789P + CST816D. No UART use.
 #include "board.h"
+#include "touch.h"
+#include <stdio.h>
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "driver/i2c_master.h"
@@ -32,15 +34,57 @@ static void flush(lv_display_t *display, const lv_area_t *a, uint8_t *pixels) {
     lv_display_flush_ready(display);
 }
 
+static portMUX_TYPE touch_lock = portMUX_INITIALIZER_UNLOCKED;
+static TouchState state;
+
+static void on_touch(void *task) {
+    BaseType_t wake = pdFALSE;
+    vTaskNotifyGiveFromISR((TaskHandle_t)task, &wake);
+    if (wake) portYIELD_FROM_ISR();
+}
+
+static void sample_task(void *arg) {
+    const uint8_t reg = 2;
+    uint8_t buf[5];
+    for (;;) {
+        // The interrupt catches quick taps. Poll as well for holds and releases.
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(7));
+        bool ok = i2c_master_transmit_receive(touch, &reg, 1, buf, sizeof buf, 10) == ESP_OK;
+        portENTER_CRITICAL(&touch_lock);
+        touch_feed(&state, ok ? buf : NULL, boot_down(), tick());
+        portEXIT_CRITICAL(&touch_lock);
+    }
+}
+
+void board_reset_view(void) {
+    portENTER_CRITICAL(&touch_lock);
+    touch_reset_view(&state);
+    portEXIT_CRITICAL(&touch_lock);
+}
+
+bool board_begin_hold(const lv_area_t *area) {
+    portENTER_CRITICAL(&touch_lock);
+    bool valid = touch_begin_hold(&state, area->x1, area->y1, area->x2, area->y2, tick());
+    portEXIT_CRITICAL(&touch_lock);
+    return valid;
+}
+
+bool board_holding(void) {
+    portENTER_CRITICAL(&touch_lock);
+    bool valid = touch_holding(&state, tick());
+    portEXIT_CRITICAL(&touch_lock);
+    return valid;
+}
+
 static void read_touch(lv_indev_t *dev, lv_indev_data_t *data) {
-    uint8_t reg = 2, buf[5];
-    bool ok = i2c_master_transmit_receive(touch, &reg, 1, buf, sizeof buf, 10) == ESP_OK;
-    int x = ok ? ((buf[1] & 15) << 8) | buf[2] : -1;
-    int y = ok ? ((buf[3] & 15) << 8) | buf[4] : -1;
-    bool down = ok && buf[0] == 1 && x < 240 && y < 284 && (buf[1] >> 6) != 1;
-    touch_sample(down, x, y);
-    data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    if (down) data->point = (lv_point_t){x, y};
+    bool more;
+    portENTER_CRITICAL(&touch_lock);
+    TouchPoint pt = touch_next(&state, tick(), &more);
+    portEXIT_CRITICAL(&touch_lock);
+    touch_sample(pt.id != 0, pt.x, pt.y);
+    data->state = pt.id ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    if (pt.id) data->point = (lv_point_t){pt.x, pt.y};
+    data->continue_reading = more;
 }
 
 void board_init(void) {
@@ -61,9 +105,16 @@ void board_init(void) {
     ESP_ERROR_CHECK(i2c_new_master_bus(&buscfg, &bus));
     i2c_device_config_t tp = {.device_address = 0x15, .scl_speed_hz = 100000};
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &tp, &touch));
-    // Some CST816D revisions sleep between gestures. Failed samples count as touch release.
-    uint8_t awake[] = {0xfe, 1};
-    (void)i2c_master_transmit(touch, awake, sizeof awake, 20);
+    const uint8_t awake[] = {0xfe, 1};
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        uint8_t value = 0;
+        if (i2c_master_transmit(touch, awake, sizeof awake, 20) == ESP_OK &&
+            i2c_master_transmit_receive(touch, awake, 1, &value, 1, 20) == ESP_OK && value == 1) {
+            puts("DX_TOUCH_AWAKE");
+            break;
+        }
+        sleep_ms(20);
+    }
 
     done = xSemaphoreCreateBinary();
     const size_t bytes = 240 * 24 * sizeof(uint16_t);
@@ -91,6 +142,13 @@ void board_init(void) {
     lv_indev_t *input = lv_indev_create();
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(input, read_touch);
-    lv_timer_set_period(lv_indev_get_read_timer(input), 15);
+    lv_timer_set_period(lv_indev_get_read_timer(input), 5);
+    TaskHandle_t sampler;
+    gpio_config_t irq = {.pin_bit_mask = 1ULL << GPIO_NUM_13, .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE, .intr_type = GPIO_INTR_NEGEDGE};
+    ESP_ERROR_CHECK(gpio_config(&irq));
+    ESP_ERROR_CHECK(gpio_install_isr_service(0));
+    if (xTaskCreate(sample_task, "touch", 4096, NULL, 6, &sampler) != pdPASS) abort();
+    ESP_ERROR_CHECK(gpio_isr_handler_add(GPIO_NUM_13, on_touch, sampler));
     ESP_ERROR_CHECK(gpio_set_level(GPIO_NUM_40, 1));
 }
