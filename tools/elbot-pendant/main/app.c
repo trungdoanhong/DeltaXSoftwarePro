@@ -456,7 +456,8 @@ static void draw(void) {
             axis_value[k] = label(86,y+19,68,axis_names[a],FG,true);
             lv_label_set_long_mode(axis_value[k],LV_LABEL_LONG_CLIP);
         }
-        label(2,257,236,T(window),WARN,true);
+        snprintf(buf,sizeof buf,T(window),JOG_MAX_MS/1000);
+        label(2,257,236,buf,WARN,true);
     } else if (page == IO) {
         bar("T0  /  D1  •  OUT2");
         label(8,58,224,s.arm.mode == 1 ? "PNP  (+24 V)" : s.arm.mode == 2 ? "NPN  (0 V)" : T(mode),MINT,true);
@@ -524,7 +525,7 @@ static void update(void) {
     }
     if (page == JOG_PAGE && rendered == page && line) {
         int64_t elapsed = now_ms() - jog_start;
-        if (gesture && elapsed >= HOLD_LIMIT_MS) {
+        if (gesture && elapsed >= JOG_MAX_MS) {
             atomic_store(&gesture, 0);
             at_limit = true;
         }
@@ -542,7 +543,9 @@ static void update(void) {
         if (strcmp(lv_label_get_text(line),note)) lv_label_set_text(line,note);
         for (unsigned j = 0; j < 3; j++) {
             char number[20] = "";
-            if (group < 2 && s.arm.position) snprintf(number,sizeof number,"%.1f",s.arm.pose[3*group+j]);
+            // The transport is busy pulsing the lease. Don't display a frozen pose.
+            if (pending || !fresh()) strcpy(number,"—");
+            else if (group < 2 && s.arm.position) snprintf(number,sizeof number,"%.1f",s.arm.pose[3*group+j]);
             else if (group >= 2 && s.arm.joints_known) snprintf(number,sizeof number,"%.1f",s.arm.joints[3*(group-2)+j]);
             else snprintf(number,sizeof number,"%s",axis_names[3*group+j]);
             if (strcmp(lv_label_get_text(axis_value[j]),number)) lv_label_set_text(axis_value[j],number);

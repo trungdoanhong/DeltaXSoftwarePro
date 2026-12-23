@@ -64,7 +64,7 @@ int main(void) {
     assert(touch_next(&s,1201,&more).id);
     touch_feed(&s,down,true,1208);
     assert(!touch_begin_hold(&s,8,250,77,280,1209)); // No sliding into a command.
-    // The sensor can stay down past the independent two-second motion limit.
+    // A steady contact should survive a long hold without being counted twice.
     // Exercise wraparound and a display that only reads every 49 ms.
     s = (TouchState){0};
     uint32_t start = UINT32_MAX-1000;

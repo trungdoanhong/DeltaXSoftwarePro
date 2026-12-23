@@ -61,9 +61,10 @@ Do not use multiple control clients simultaneously.
   J4–6, and the speed header to select 1, 2 or 5. Hold BOOT, wait for
   BOOT OK, then hold a direction. The timer shows touch duration, not motion feedback.
   Release either or slide out of the button to end that jog. Release both before starting
-  another. Each gesture is limited to two seconds of requests. Losing contact stops pulses.
-  The server and robot have their own expiry delays. Never rely on the two seconds as
-  a physical travel bound.
+  another. The pendant keeps one Jog active while both controls stay held, up to
+  Remote's 30-second limit. A lost contact or failed pulse ends the hold. The pendant
+  never restarts it automatically. Position values are hidden until the next fresh
+  reading after Jog. The timer does not bound the physical stopping distance.
 - Teach replaces P1 or P2 in the active project. Review all six values. I/O addresses
   controller T0 D1 (OUT2) only. Read M12 first if the bank mode is unknown. Check wiring
   and secure the load before either output change. Output values are command acknowledgments.

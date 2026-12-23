@@ -35,7 +35,9 @@ typedef struct {
 
 typedef enum { SENT, REFUSED, UNCERTAIN, CANCELLED } Outcome;
 
-#define HOLD_LIMIT_MS 2000
+// Match the Remote safety rule for one hold. Never renew an expired lease.
+#define JOG_MAX_MS 30000
+#define CONFIRM_MS 2000
 #define CONTACT_MS 85
 #define START_MS 300
 #define REFRESH_MS 650

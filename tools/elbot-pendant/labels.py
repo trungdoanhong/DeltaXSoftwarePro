@@ -8,7 +8,7 @@ source, font, output = map(Path, sys.argv[1:])
 labels = json.loads(source.read_text())
 keys = list(labels["en"])
 assert keys == list(labels["vi"])
-alphabet = sorted(set("".join(map(chr, range(32, 127))) + "°" +
+alphabet = sorted(set("".join(map(chr, range(32, 127))) + "°—" +
                       "".join(text for lang in labels.values() for text in lang.values())))
 face = ImageFont.truetype(str(font), 15)
 bitmap, desc = [], ["{0}"]

@@ -96,8 +96,9 @@ Arm inspect(Call call) {
 }
 
 bool held(const Intent *i, Contact c, int64_t now) {
+    const int limit = i->action == JOG ? JOG_MAX_MS : CONFIRM_MS;
     return c.boot && c.gesture == i->gesture && c.gesture != 0 && c.seen >= i->pressed &&
-        now >= c.seen && now - c.seen <= CONTACT_MS && now - i->pressed < HOLD_LIMIT_MS;
+        now >= c.seen && now - c.seen <= CONTACT_MS && now - i->pressed < limit;
 }
 
 static bool contact_valid(const Intent *i, Sample sample, Clock clock_ms) {
@@ -175,12 +176,16 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
     double id = cJSON_GetNumberValue(field(response, "id"));
     bool valid = eq(response, "device", now.id) && id >= 1 && id <= 9007199254740991.0 && floor(id) == id;
     double beat = cJSON_GetNumberValue(field(response, "heartbeatMs"));
+    double max_ms = cJSON_GetNumberValue(field(response, "maxMs"));
     cJSON_Delete(response);
     if (!valid) return UNCERTAIN;
-    bool ok = beat >= 250 && beat <= 500 && clock_ms() - i->pressed <= START_MS;
+    bool ok = beat >= 250 && beat <= 500 && isfinite(max_ms) && max_ms > 0 &&
+              clock_ms() - i->pressed <= START_MS;
     int64_t last = i->pressed;
     while (ok && contact_valid(i, sample, clock_ms)) {
         int64_t t = clock_ms();
+        // Honor an earlier Remote deadline too. Stop once and wait for a new press.
+        if (t - i->pressed >= max_ms) break;
         if (t - last > 185) { ok = false; break; }
         if (t - last >= 100) {
             last = t;
