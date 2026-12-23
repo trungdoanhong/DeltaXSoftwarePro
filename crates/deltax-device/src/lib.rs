@@ -48,6 +48,7 @@ use async_trait::async_trait;
 pub use broker::ElbotReview;
 use broker::{Dev, Work};
 use deltax_contract::*;
+pub use jog::JogReadout;
 use shared::Shared;
 use std::sync::Arc;
 use tokio::task::JoinSet;
@@ -476,6 +477,11 @@ impl DeviceManager {
     /// Keep the hold alive. `notFound` when the lease expired or was stopped.
     pub fn jog_pulse(&self, lease: u64) -> Result<()> {
         self.shared.jog_pulse(lease)
+    }
+
+    /// Last firmware readout for this hold, without issuing another command.
+    pub fn jog_readout(&self, lease: u64) -> Option<JogReadout> {
+        self.shared.jog_readout(lease)
     }
 
     /// Stop the hold now (button released).

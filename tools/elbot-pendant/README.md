@@ -55,7 +55,9 @@ pairing on the host first. Never use a display name, password, cookie or pairing
 Keep this file writable only by the service owner. Reconnect the pendant to pick up
 the grant. Removing the file or unpairing revokes it. A new pairing needs a new grant.
 
-With the grant, a ready Elbot can be jogged directly at 1, 2 or 5 mm/s or degrees/s.
+With the grant, a ready Elbot can be jogged directly at 1, 2, 5, 10 or 20 mm/s on
+X, Y and Z. Rotations and joint jogs remain limited to 1, 2 or 5 degrees/s.
+The higher speeds and live readout require the updated Remote host.
 Teach, I/O changes and manual drive queries still require Engineer. The pendant locks
 Engineer after two minutes without an accepted action and on loss of the session.
 Keep the hardware E-stop accessible.
@@ -67,7 +69,8 @@ Do not use multiple control clients simultaneously.
   M463 while idle. Unknown or faulted drives, an untrusted pose, Auto and nonempty queues
   prevent operation. Resolve faults on Remote. No automatic Home, fault clearing or resume.
 - Jog starts at 1 mm/s or 1 degree/s. Tap the middle header to cycle XYZ, WUV, J1–3 and
-  J4–6, and the speed header to select 1, 2 or 5. Hold one direction on the screen.
+  J4–6. Changing groups resets the speed to 1. Tap the speed header to cycle the
+  available speeds. The header turns red at 10 and 20 mm/s. Hold one direction.
   Jog no longer requires BOOT. It can start after 65 ms of continuous touch and a
   fresh pose check. The timer shows touch duration only. Release or slide out of
   the button to end Jog. A contact gap, two consecutive failed touch reads, a lost
@@ -75,7 +78,10 @@ Do not use multiple control clients simultaneously.
   automatically. Lift your finger for at least 35 ms before pressing again.
   Check the reason above the direction buttons or on the dashboard after a disconnect.
   “Stop unconfirmed!” means the pendant could not verify the stop request. Keep clear
-  and check the robot before continuing. Position values return after a fresh reading.
+  and check the robot before continuing. During Jog the middle column shows the
+  latest coordinates or joint angles reported by Elbot. A dash means the reading
+  is missing or at least 350 ms old. Releasing requests a stop immediately. The
+  pendant waits for the reply before accepting a new hold.
 - Teach replaces P1 or P2 in the active project. Review all six values. I/O addresses
   controller T0 D1 (OUT2) only. Read M12 first if the bank mode is unknown. Check wiring
   and secure the load before either output change. Output values are command acknowledgments.

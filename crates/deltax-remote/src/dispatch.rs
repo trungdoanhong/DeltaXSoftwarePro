@@ -20,6 +20,22 @@ use std::sync::Arc;
 
 const ORIGIN: CommandOrigin = CommandOrigin::Api;
 
+// Older clients expect a JSON null. A pendant can opt in to the sample that
+// belongs to its own hold, without another round trip or serial query.
+pub(crate) fn pulse(engine: &Engine, lease: u64, args: &Map<String, Value>) -> Result<Value> {
+    engine.jog_pulse(lease)?;
+    if args.get("readout") == Some(&Value::Bool(true)) {
+        if let Some(sample) = engine.jog_readout(lease) {
+            return Ok(serde_json::json!({
+                "ageMs": sample.sampled.elapsed().as_millis(),
+                "position": sample.position,
+                "joints": sample.joints,
+            }));
+        }
+    }
+    Ok(Value::Null)
+}
+
 /// Who may make a call through the remote door.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Level {
@@ -456,8 +472,7 @@ pub(crate) async fn dispatch(
         }
         "jog_pulse" => {
             let lease: u64 = arg(&mut raw, "lease")?;
-            let done: Result<()> = { engine.jog_pulse(lease) };
-            reply(done)
+            pulse(engine, lease, &raw)
         }
         "jog_stop" => {
             let lease: u64 = arg(&mut raw, "lease")?;

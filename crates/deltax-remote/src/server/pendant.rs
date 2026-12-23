@@ -1,7 +1,7 @@
 //! An explicit local grant for one existing pairing, never a name or a client claim.
 use super::{arg, needs_engineer, reply, Door, PairedDevice};
 use deltax_core::{
-    CellMode, CommandOrigin, ConnectionState, HomeState, JogHoldRequest, LinkConfig, Result,
+    Axis, CellMode, CommandOrigin, ConnectionState, HomeState, JogHoldRequest, LinkConfig, Result,
 };
 use serde_json::{Map, Value};
 
@@ -15,7 +15,10 @@ impl Door {
     // the scope here as well: a paired client's HTTP request is not trusted input.
     fn pendant_ready(&self, req: &JogHoldRequest) -> bool {
         let cell = self.engine.cell_state();
-        if !matches!(req.feed, Some(1.0 | 2.0 | 5.0))
+        let linear = req.joint.is_none() && matches!(req.axis, Axis::X | Axis::Y | Axis::Z);
+        let allowed = matches!(req.feed, Some(1.0 | 2.0 | 5.0))
+            || (linear && matches!(req.feed, Some(10.0 | 20.0)));
+        if !allowed
             || !matches!(req.direction, -1 | 1)
             || req.tool_frame
             || !matches!(req.joint, None | Some(1..=6))
@@ -95,7 +98,7 @@ impl Door {
                     *current = None;
                     reply(self.engine.jog_stop(lease).await)
                 } else {
-                    reply(self.engine.jog_pulse(lease))
+                    crate::dispatch::pulse(&self.engine, lease, &args)
                 }
             }
             _ => Err(needs_engineer()),

@@ -1067,7 +1067,7 @@ async fn pendant_controller() {
     assert_eq!(access["pendantJog"], true);
     for (field, bad) in [
         ("device", json!("another")),
-        ("feed", json!(10)),
+        ("feed", json!(21)),
         ("direction", json!(0)),
         ("joint", json!(7)),
         ("toolFrame", json!(true)),
@@ -1079,12 +1079,24 @@ async fn pendant_controller() {
             403
         );
     }
+    for request in [
+        json!({"device":id,"axis":"w","direction":1,"feed":10}),
+        json!({"device":id,"axis":"v","direction":1,"feed":20}),
+        json!({"device":id,"axis":"x","joint":1,"direction":1,"feed":20}),
+        json!({"device":id,"axis":"z","direction":-1,"feed":20,"toolFrame":true}),
+    ] {
+        assert_eq!(
+            pad.refused("jog_start", json!({"request":request})).await.0,
+            403
+        );
+    }
     let mut child = Command::new(std::env::var("DX_TEST_PENDANT").unwrap())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
+    let mut legacy_pulse = true;
     for line in BufReader::new(child.stdout.take().unwrap()).lines() {
         let req: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let name = req["name"].as_str().unwrap();
@@ -1105,7 +1117,18 @@ async fn pendant_controller() {
         } else {
             &mut pad
         };
-        let body = client.ok(name, req["args"].clone()).await;
+        let mut args = req["args"].clone();
+        // Exercise the original null acknowledgement as well as live feedback.
+        let legacy = name == "jog_pulse" && legacy_pulse;
+        if legacy {
+            legacy_pulse = false;
+            assert_eq!(args["readout"], true);
+            args.as_object_mut().unwrap().remove("readout");
+        }
+        let body = client.ok(name, args).await;
+        if legacy {
+            assert!(body.is_null());
+        }
         writeln!(stdin, "{body}").unwrap();
     }
     assert!(child.wait().unwrap().success());

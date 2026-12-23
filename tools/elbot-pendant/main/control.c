@@ -116,7 +116,29 @@ static bool contact_valid(const Intent *i, Sample sample, Clock clock_ms, JogRea
 static cJSON *lease_call(Call call, const char *name, double id) {
     cJSON *a = cJSON_CreateObject();
     cJSON_AddNumberToObject(a, "lease", id);
+    if (!strcmp(name,"jog_pulse")) cJSON_AddBoolToObject(a,"readout",true);
     return call(name, a);
+}
+
+int jog_timeout(const char *name) {
+    if (!strcmp(name,"jog_stop")) return STOP_TIMEOUT_MS;
+    return !strncmp(name,"jog_",4) ? PULSE_TIMEOUT_MS : 1200;
+}
+
+bool jog_sample(const cJSON *reply, uint32_t gesture, int64_t sent, JogSample *out) {
+    double age = cJSON_GetNumberValue(field(reply,"ageMs"));
+    if (!isfinite(age) || age < 0 || age >= SAMPLE_MS) return false;
+    const cJSON *p = field(reply,"position"), *joints = field(reply,"joints");
+    JogSample sample = {.gesture=gesture, .sampled=sent-(int64_t)age,
+                        .joints_known=cJSON_IsArray(joints) && cJSON_GetArraySize(joints)==6};
+    for (int k = 0; k < 6; k++) {
+        sample.pose[k] = cJSON_GetNumberValue(field(p,axes[k]));
+        if (!isfinite(sample.pose[k])) return false;
+        sample.joints[k] = cJSON_GetNumberValue(cJSON_GetArrayItem(joints,k));
+        sample.joints_known &= isfinite(sample.joints[k]);
+    }
+    *out = sample;
+    return true;
 }
 
 static bool same_pose(const Arm *a, const Arm *b) {
@@ -148,7 +170,8 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
     cJSON *args = cJSON_CreateObject();
     const char *op;
     if (i->action == JOG && i->axis < 12 && (i->direction == 1 || i->direction == -1) &&
-        (i->speed == 1 || i->speed == 2 || i->speed == 5)) {
+        (i->speed == 1 || i->speed == 2 || i->speed == 5 ||
+         (i->axis < 3 && (i->speed == 10 || i->speed == 20)))) {
         op = "jog_start";
         cJSON *req = cJSON_AddObjectToObject(args, "request");
         cJSON_AddStringToObject(req, "device", now.id);
@@ -216,7 +239,8 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
         if (t - last >= 100) {
             last = t;
             cJSON *reply = lease_call(call, "jog_pulse", id);
-            ok = cJSON_IsNull(reply);
+            ok = cJSON_IsNull(reply) || (cJSON_IsObject(reply) &&
+                cJSON_IsNumber(field(reply,"ageMs")) && cJSON_IsObject(field(reply,"position")));
             if (!ok) *reason = JOG_PULSE_LOST;
             cJSON_Delete(reply);
         }

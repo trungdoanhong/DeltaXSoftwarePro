@@ -218,8 +218,19 @@ static void tap(lv_event_t *event) {
             break;
         case SUBMIT: send_form(); break;
         case MOVE: if (jog_enabled()) {group = 0; speed = 1; go(JOG_PAGE);} break;
-        case GROUP: group = (group + 1) % 4; go(JOG_PAGE); break;
-        case FEED: speed = speed == 1 ? 2 : speed == 2 ? 5 : 1; go(JOG_PAGE); break;
+        case GROUP:
+            group = (group + 1) % 4;
+            speed = 1;
+            go(JOG_PAGE);
+            break;
+        case FEED:
+            if (speed == 1) speed = 2;
+            else if (speed == 2) speed = 5;
+            else if (!group && speed == 5) speed = 10;
+            else if (!group && speed == 10) speed = 20;
+            else speed = 1;
+            go(JOG_PAGE);
+            break;
         case BANK: if (fresh()) go(IO); break;
         case STORE: if (enabled()) go(POINTS); break;
         case DIAG:
@@ -479,9 +490,9 @@ static void draw(void) {
     } else if (page == JOG_PAGE) {
         const char *groups[] = {T(xyz),T(rotate),"J1 - J3","J4 - J6"};
         button(8,7,55,38,T(back),BACK,PANEL,true);
-        button(69,7,87,38,groups[group],GROUP,PANEL,true);
+        button(69,7,77,38,groups[group],GROUP,PANEL,true);
         snprintf(buf,sizeof buf,"%u %s",speed,group ? "°/s" : "mm/s");
-        button(162,7,70,38,buf,FEED,PANEL,true);
+        button(152,7,80,38,buf,FEED,speed > 5 ? DANGER : PANEL,true);
         line = label(4,50,232,T(hold),MINT,true);
         for (int k = 0; k < 3; k++) {
             int y = 72 + 62*k, a = 3*group+k;
@@ -554,7 +565,11 @@ static void update(void) {
         show_text();
     }
     if (page == REVIEW && now_ms()-review_start > 10000) go(DASH);
-    if (!pending && page == JOG_PAGE && !jog_enabled()) go(DASH);
+    // A fresh post-stop snapshot can still show the arm settling. Keep
+    // the view briefly, without accepting another press until READY.
+    bool settling = fresh() && s.arm.condition == BUSY && s.last == OPERATE &&
+                    s.jog_reason && now_ms()-s.completed_at < STALE_MS;
+    if (!pending && page == JOG_PAGE && !jog_enabled() && !settling) go(DASH);
     if (!pending && !enabled() && (page == POINTS || page == REVIEW)) go(DASH);
     if (page != JOG_PAGE && gesture && !boot_down()) atomic_store(&gesture, 0);
     if (page == TOUCH_TEST && rendered == page && test_label) {
@@ -577,14 +592,21 @@ static void update(void) {
             snprintf(timer,sizeof timer,T(held),elapsed/1000.0);
             note = timer;
         } else if (pending && !last_jog) note = T(pending);
+        else if (!pending && settling) note = T(jogBusy);
         if (strcmp(lv_label_get_text(line),note)) {
             lv_label_set_text(line,note);
             lv_obj_set_style_text_color(line,lv_color_hex(last_jog > JOG_RELEASE ? WARN : MINT),0);
         }
         for (unsigned j = 0; j < 3; j++) {
             char number[20] = "";
-            // The transport is busy pulsing the lease. Don't display a frozen pose.
-            if (pending || !fresh()) strcpy(number,"—");
+            if (pending) {
+                int64_t age = now_ms() - s.sample.sampled;
+                if (s.sample.gesture != touch_id || age < 0 || age >= SAMPLE_MS)
+                    strcpy(number,"—");
+                else if (group < 2) snprintf(number,sizeof number,"%.1f",s.sample.pose[3*group+j]);
+                else if (s.sample.joints_known) snprintf(number,sizeof number,"%.1f",s.sample.joints[3*(group-2)+j]);
+                else strcpy(number,"—");
+            } else if (!fresh()) strcpy(number,"—");
             else if (group < 2 && s.arm.position) snprintf(number,sizeof number,"%.1f",s.arm.pose[3*group+j]);
             else if (group >= 2 && s.arm.joints_known) snprintf(number,sizeof number,"%.1f",s.arm.joints[3*(group-2)+j]);
             else snprintf(number,sizeof number,"%s",axis_names[3*group+j]);

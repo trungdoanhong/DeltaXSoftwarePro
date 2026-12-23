@@ -28,6 +28,7 @@ static bool unauthorized, failed;
 static int64_t expires;
 static const Intent *executing;
 static JogReason jog_error;
+static bool cancelled_before_write;
 static esp_http_client_handle_t client;
 
 static void wifi_event(void *ctx, esp_event_base_t base, int32_t event, void *data) {
@@ -82,6 +83,15 @@ static cJSON *post(const char *path, cJSON *data, int timeout, bool needs_contac
         if (!executing || !held(executing,c,now_ms()) ||
             (!pulse && now_ms()-executing->pressed > START_MS)) {
             jog_error = c.end ? c.end : pulse ? JOG_CANCEL : JOG_START_LATE;
+            // The finger can lift while opening the request. Abandon its
+            // incomplete headers, but keep the pairing and send stop as usual.
+            if (executing && executing->action == JOG) {
+                cancelled_before_write = true;
+                disconnect();
+                explicit_bzero(body, len);
+                cJSON_free(body);
+                return NULL;
+            }
             goto out;
         }
     }
@@ -116,7 +126,12 @@ static cJSON *call(const char *name, cJSON *args) {
     cJSON_AddItemToObject(data, "args", args);
     bool pulse = !strcmp(name,"jog_pulse");
     bool guarded = pulse || !strcmp(name,"jog_start") || !strcmp(name,"device_action") || !strcmp(name,"set_var");
-    return post(DX_ORIGIN "/api/call", data, !strncmp(name,"jog_",4) ? 170 : 1200, guarded, pulse);
+    int64_t sent = now_ms();
+    cJSON *reply = post(DX_ORIGIN "/api/call", data, jog_timeout(name), guarded, pulse);
+    // Only pulse replies carry feedback. Never block a release on a separate poll.
+    if (pulse && executing && jog_sample(reply,executing->gesture,sent,&state.sample))
+        xQueueOverwrite(status_queue, &state);
+    return reply;
 }
 
 static bool role(cJSON *data, const char *value) {
@@ -268,9 +283,12 @@ static Outcome handle(Job *j) {
     executing = &j->intent;
     JogReason reason = JOG_NONE;
     jog_error = JOG_NONE;
+    cancelled_before_write = false;
     Outcome result = perform(&j->intent, call, now_ms, current_contact, sleep_ms, &reason);
     if (j->intent.action == JOG) {
         if (reason != JOG_STOP_UNKNOWN) {
+            if (cancelled_before_write && !failed && linked && !interrupted)
+                result = CANCELLED;
             if (jog_error) reason = jog_error;
             else if (!linked || interrupted || (failed && reason == JOG_NOT_READY))
                 reason = JOG_NETWORK;
@@ -314,6 +332,7 @@ static void network(void *ignored) {
                 esp_restart();
             }
             state.jog_reason = JOG_NONE;
+            state.sample = (JogSample){0};
             if (job.kind == OPERATE && job.intent.action == JOG) {
                 state.jog_reason = !linked || interrupted ? JOG_NETWORK :
                     !state.updated || now_ms()-state.updated > STALE_MS ? JOG_STALE :

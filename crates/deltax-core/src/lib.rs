@@ -972,6 +972,11 @@ impl Engine {
         self.devices.jog_pulse(lease)
     }
 
+    /// Only reads position feedback already collected during a firmware jog.
+    pub fn jog_readout(&self, lease: u64) -> Option<deltax_device::JogReadout> {
+        self.devices.jog_readout(lease)
+    }
+
     pub async fn jog_stop(&self, lease: u64) -> Result<()> {
         self.devices.jog_stop(lease).await
     }

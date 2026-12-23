@@ -10,6 +10,8 @@ static int64_t time_ms = 1, release_ms = 480;
 static bool confirm;
 static JogReason reason;
 static int attempts, pulses, ends, writes;
+static int samples;
+static JogSample live;
 static bool release_on_start, released, drop_pulse, drop_stop, no_reply, slow_inspection;
 static int64_t clock_ms(void) { return time_ms; }
 static Contact contact(void) {
@@ -34,7 +36,12 @@ static cJSON *call(const char *name, cJSON *args) {
     if (!strcmp(name, "list_devices") && slow_inspection) time_ms += 205;
     if (!strcmp(name, "jog_stop") && drop_stop) return NULL;
     if ((!strcmp(name, "jog_pulse") && drop_pulse) || (!strcmp(name, "jog_start") && no_reply)) return NULL;
-    return cJSON_Parse(line);
+    cJSON *reply = cJSON_Parse(line);
+    if (!strcmp(name, "jog_pulse") && jog_sample(reply,7,time_ms,&live)) {
+        assert(live.gesture == 7 && live.joints_known && time_ms - live.sampled < SAMPLE_MS);
+        ++samples;
+    }
+    return reply;
 }
 
 static Intent prepare(Action a) {
@@ -52,6 +59,11 @@ static Outcome run(Intent i) {
 }
 
 int main(void) {
+    assert(jog_timeout("jog_start") == 170 && jog_timeout("jog_pulse") == 170);
+    assert(jog_timeout("jog_stop") > 500);
+    cJSON *old = cJSON_Parse("{\"ageMs\":550,\"position\":{\"x\":1,\"y\":2,\"z\":3,\"w\":4,\"u\":5,\"v\":6}}");
+    assert(!jog_sample(old,7,900,&live));
+    cJSON_Delete(old);
     Intent j = prepare(JOG);
     assert(held(&j, (Contact){1,7,false}, 1));
     assert(!held(&j, (Contact){1,6,true}, 1));
@@ -80,6 +92,7 @@ int main(void) {
     Intent point = prepare(TEACH);
     assert(reason == JOG_RELEASE);
     assert(point.shown.pose[2] < j.shown.pose[2] - 2);
+    assert(samples > 5 && live.pose[2] < j.shown.pose[2] - 1);
     assert(!held(&point,(Contact){1,7,false},1));
     assert(!held(&point, (Contact){2001,7,true}, 2001));
     point.point = 1;
@@ -120,6 +133,23 @@ int main(void) {
     release_ms = 200;
     drop_stop = true;
     assert(run(j) == UNCERTAIN && reason == JOG_STOP_UNKNOWN && attempts == 6 && ends == 5);
+    drop_stop = false;
+    j = prepare(JOG);
+    j.speed = 20;
+    j.axis = 3;
+    assert(run(j) == REFUSED && attempts == 6);
+    j.axis = 6;
+    assert(run(j) == REFUSED && attempts == 6);
+    j.axis = 2;
+    j.direction = -1;
+    release_ms = 860;
+    samples = 0;
+    assert(run(j) == SENT && reason == JOG_RELEASE && attempts == 7 && ends == 6);
+    assert(samples >= 3 && live.pose[2] < j.shown.pose[2] - 5);
+    fprintf(stderr,"20 mm/s, %d live samples: Z %.2f -> %.2f\n",samples,j.shown.pose[2],live.pose[2]);
+    j = prepare(JOG);
+    j.speed = 10;
+    assert(run(j) == SENT && reason == JOG_RELEASE && attempts == 8 && ends == 7);
     usleep(180000);
     assert(inspect(call).condition == READY);
     return 0;

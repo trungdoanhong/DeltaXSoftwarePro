@@ -25,7 +25,7 @@ use crate::tuning::{
 };
 use deltax_contract::{
     CommandOrigin, CommandState, DeviceAction, DeviceId, DeviceState, Error, ErrorCode,
-    FirmwareJog, JogHoldRequest, JogLease, LogDir, Result,
+    FirmwareJog, JogHoldRequest, JogLease, LogDir, Position, Result,
 };
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -35,11 +35,20 @@ use std::time::Duration;
 use tokio::sync::{watch, Notify};
 use tokio::time::{timeout, Instant};
 
+/// Last successful position and angle query on this firmware hold.
+#[derive(Clone, Copy)]
+pub struct JogReadout {
+    pub position: Position,
+    pub joints: Option<[f64; 6]>,
+    pub sampled: Instant,
+}
+
 /// One active hold.
 pub(crate) struct JogHold {
     id: u64,
     device: DeviceId,
     last_pulse: Mutex<Instant>,
+    readout: Mutex<Option<JogReadout>>,
     /// Set once: no further move is queued.
     ended: AtomicBool,
     stop: Notify,
@@ -180,6 +189,7 @@ impl Shared {
                 id: table.next_id,
                 device: request.device.clone(),
                 last_pulse: Mutex::new(Instant::now()),
+                readout: Mutex::new(None),
                 ended: AtomicBool::new(false),
                 stop: Notify::new(),
                 finished,
@@ -274,6 +284,7 @@ impl Shared {
                 id: table.next_id,
                 device: request.device.clone(),
                 last_pulse: Mutex::new(Instant::now()),
+                readout: Mutex::new(None),
                 ended: AtomicBool::new(false),
                 stop: Notify::new(),
                 finished,
@@ -353,6 +364,12 @@ impl Shared {
             .min(JOG_SEGMENT_MAX_MM)
             .max(min_step);
         (segment * 1000.0).round() / 1000.0
+    }
+
+    pub(crate) fn jog_readout(&self, lease: u64) -> Option<JogReadout> {
+        let hold = self.jogs.lock().holds.get(&lease).cloned()?;
+        let sample = *hold.readout.lock();
+        sample
     }
 
     pub(crate) fn jog_pulse(&self, lease: u64) -> Result<()> {
@@ -572,9 +589,22 @@ async fn run_firmware_hold(
                 true,
                 None,
             ) {
+                let mut ok = !looks.is_empty();
                 for look in looks {
-                    let _ = look.wait().await;
+                    ok &= matches!(look.wait().await, Ok(r) if r.state == CommandState::Done);
                 }
+                // Never give an old pose a fresh timestamp when a query failed.
+                let sample = dev.core.lock().state.robot.as_ref().and_then(|r| {
+                    if !ok || !r.position_trusted {
+                        return None;
+                    }
+                    Some(JogReadout {
+                        position: r.position?,
+                        joints: r.joints,
+                        sampled: looked,
+                    })
+                });
+                *hold.readout.lock() = sample;
             }
         }
     };

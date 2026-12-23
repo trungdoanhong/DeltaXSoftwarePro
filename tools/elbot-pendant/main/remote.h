@@ -21,6 +21,7 @@ typedef struct {
 typedef struct {
     Connection connection;
     Arm arm;
+    JogSample sample;
     bool engineer, pendant_jog, initialized;
     int64_t updated;
     unsigned completed;
