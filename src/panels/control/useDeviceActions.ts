@@ -1,5 +1,6 @@
 // Run typed device actions from the control panel: one place that reports rejected calls
 // and tells the buttons which action is still on its way. OWNER: ui-core.
+import { taskReporter } from "../../workspace/tasks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import type { DeviceAction, DeviceId } from "../../api/types";
@@ -24,9 +25,11 @@ export function useDeviceActions(device: DeviceId): DeviceActions {
   }, []);
 
   const call = useCallback(async (key: string, task: () => Promise<unknown>) => {
+    const record = taskReporter();
     setPending((p) => new Set(p).add(key));
     try {
       await task();
+      if (key === "ready" || key === "home") record(key, device);
       return true;
     } catch (e) {
       ui.toastError(e);
@@ -40,10 +43,15 @@ export function useDeviceActions(device: DeviceId): DeviceActions {
         });
       }
     }
-  }, []);
+  }, [device]);
 
   const run = useCallback(
-    (key: string, action: DeviceAction) => call(key, () => api.deviceAction(device, action)),
+    (key: string, action: DeviceAction) => call(key, async () => {
+      const record = taskReporter();
+      await api.deviceAction(device, action);
+      if (action.type === "readInputs") record("inputs", device);
+      if (action.type === "setOutput" && !action.analog) record(action.value ? "pinOn" : "pinOff", device + "/" + action.index);
+    }),
     [call, device],
   );
 

@@ -1,0 +1,545 @@
+[
+  {
+    "id": 7,
+    "source": "; Elbot Academy / simulator only\nassert(#robot0.Simulated == 1, \"Use an Elbot simulator\")\n#ElbotCount = 0\n#TravelZ = 400\nrobot0 G90\nrobot0 M05 D0\nrobot0 G07 X0 Y0 Z0 W0 U-90 R0 F30\nrobot0 Position\nrobot0 Angle\nrobot0 G01 X[#Pick.X] Y[#Pick.Y] Z[#TravelZ] W180 U0 V0 F200\nrobot0 G01 Z[#Pick.Z] F80\nrobot0 M03 D0 W1\nrobot0 G04 P300\nrobot0 G01 Z[#TravelZ] F80\nrobot0 G01 X[#Place.X] Y[#Place.Y] Z[#TravelZ] F200\nrobot0 G01 Z[#Place.Z] F80\nrobot0 M05 D0\nrobot0 G04 P300\nrobot0 G01 Z[#TravelZ] F80\n#ElbotCount = #ElbotCount + 1\nassert(#ElbotCount == 1, \"Incomplete batch\")\n",
+    "vars": {
+      "Pick": {
+        "type": "point3",
+        "value": {
+          "x": 0,
+          "y": 700,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "Place": {
+        "type": "point3",
+        "value": {
+          "x": 150,
+          "y": 600,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      }
+    },
+    "releases": [
+      {
+        "x": 150,
+        "y": 600,
+        "z": 300
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "source": "; Elbot Academy / simulator only\nassert(#robot0.Simulated == 1, \"Use an Elbot simulator\")\nassert(#Tray.Count == 8, \"Expected a 2 x 4 tray\")\n#ElbotCount = 0\n#TravelZ = 400\nrobot0 G90\nrobot0 M05 D0\nrobot0 G07 X0 Y0 Z0 W0 U-90 R0 F30\nrobot0 Position\nrobot0 Angle\nFOR EACH #Slot IN #Tray\n    robot0 G01 X[#Pick.X] Y[#Pick.Y] Z[#TravelZ] W180 U0 V0 F200\n    robot0 G01 Z[#Pick.Z] F80\n    robot0 M03 D0 W1\n    robot0 G04 P300\n    robot0 G01 Z[#TravelZ] F80\n    robot0 G01 X[#Slot_current_X] Y[#Slot_current_Y] Z[#TravelZ] F200\n    robot0 G01 Z[#Slot_current_Z] F80\n    robot0 M05 D0\n    robot0 G04 P300\n    robot0 G01 Z[#TravelZ] F80\n    #ElbotCount = #ElbotCount + 1\nENDFOR\nassert(#ElbotCount == 8, \"Incomplete batch\")\n",
+    "vars": {
+      "Pick": {
+        "type": "point3",
+        "value": {
+          "x": 0,
+          "y": 700,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "A": {
+        "type": "point3",
+        "value": {
+          "x": 150,
+          "y": 600,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "B": {
+        "type": "point3",
+        "value": {
+          "x": 300,
+          "y": 600,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "C": {
+        "type": "point3",
+        "value": {
+          "x": 150,
+          "y": 650,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "Tray": {
+        "type": "list",
+        "value": [
+          {
+            "type": "point3",
+            "value": {
+              "x": 150,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 200,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 250,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 300,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 150,
+              "y": 650,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 200,
+              "y": 650,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 250,
+              "y": 650,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 300,
+              "y": 650,
+              "z": 300
+            }
+          }
+        ]
+      }
+    },
+    "releases": [
+      {
+        "x": 150,
+        "y": 600,
+        "z": 300
+      },
+      {
+        "x": 200,
+        "y": 600,
+        "z": 300
+      },
+      {
+        "x": 250,
+        "y": 600,
+        "z": 300
+      },
+      {
+        "x": 300,
+        "y": 600,
+        "z": 300
+      },
+      {
+        "x": 150,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 200,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 250,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 300,
+        "y": 650,
+        "z": 300
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "source": "; Elbot Academy / simulator only\nassert(#robot0.Simulated == 1, \"Use an Elbot simulator\")\nassert(#Tray.Count == 8, \"Expected a 2 x 4 tray\")\n#ElbotCount = 0\n#TravelZ = 400\nrobot0 G90\nrobot0 M05 D0\nrobot0 G07 X0 Y0 Z0 W0 U-90 R0 F30\nrobot0 Position\nrobot0 Angle\nFOR #Layer = 0 TO 1\n    FOR EACH #Slot IN #Tray\n        robot0 G01 X[#Pick.X] Y[#Pick.Y] Z[#TravelZ] W180 U0 V0 F200\n        robot0 G01 Z[#Pick.Z] F80\n        robot0 M03 D0 W1\n        robot0 G04 P300\n        robot0 G01 Z[#TravelZ] F80\n        robot0 G01 X[#Slot_current_X] Y[#Slot_current_Y] Z[#TravelZ] F200\n        robot0 G01 Z[#Slot_current_Z + #Layer * 25] F80\n        robot0 M05 D0\n        robot0 G04 P300\n        robot0 G01 Z[#TravelZ] F80\n        #ElbotCount = #ElbotCount + 1\n    ENDFOR\nENDFOR\nassert(#ElbotCount == 16, \"Incomplete batch\")\n",
+    "vars": {
+      "Pick": {
+        "type": "point3",
+        "value": {
+          "x": 0,
+          "y": 700,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "A": {
+        "type": "point3",
+        "value": {
+          "x": 150,
+          "y": 600,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "B": {
+        "type": "point3",
+        "value": {
+          "x": 300,
+          "y": 600,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "C": {
+        "type": "point3",
+        "value": {
+          "x": 150,
+          "y": 650,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "Tray": {
+        "type": "list",
+        "value": [
+          {
+            "type": "point3",
+            "value": {
+              "x": 150,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 200,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 250,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 300,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 150,
+              "y": 650,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 200,
+              "y": 650,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 250,
+              "y": 650,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 300,
+              "y": 650,
+              "z": 300
+            }
+          }
+        ]
+      }
+    },
+    "releases": [
+      {
+        "x": 150,
+        "y": 600,
+        "z": 300
+      },
+      {
+        "x": 200,
+        "y": 600,
+        "z": 300
+      },
+      {
+        "x": 250,
+        "y": 600,
+        "z": 300
+      },
+      {
+        "x": 300,
+        "y": 600,
+        "z": 300
+      },
+      {
+        "x": 150,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 200,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 250,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 300,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 150,
+        "y": 600,
+        "z": 325
+      },
+      {
+        "x": 200,
+        "y": 600,
+        "z": 325
+      },
+      {
+        "x": 250,
+        "y": 600,
+        "z": 325
+      },
+      {
+        "x": 300,
+        "y": 600,
+        "z": 325
+      },
+      {
+        "x": 150,
+        "y": 650,
+        "z": 325
+      },
+      {
+        "x": 200,
+        "y": 650,
+        "z": 325
+      },
+      {
+        "x": 250,
+        "y": 650,
+        "z": 325
+      },
+      {
+        "x": 300,
+        "y": 650,
+        "z": 325
+      }
+    ]
+  },
+  {
+    "id": 10,
+    "source": "; Elbot Academy / simulator only\nassert(#robot0.Simulated == 1, \"Use an Elbot simulator\")\nassert(#Tray.Count == 8, \"Expected a 2 x 4 tray\")\nassert(#ElbotCount == 3, \"Reconcile the partial tray first\")\n#TravelZ = 400\nrobot0 G90\nrobot0 M05 D0\nrobot0 G07 X0 Y0 Z0 W0 U-90 R0 F30\nrobot0 Position\nrobot0 Angle\nFOR EACH #Slot IN #Tray\n    IF #Slot >= 3\n        robot0 G01 X[#Pick.X] Y[#Pick.Y] Z[#TravelZ] W180 U0 V0 F200\n        robot0 G01 Z[#Pick.Z] F80\n        robot0 M03 D0 W1\n        robot0 G04 P300\n        robot0 G01 Z[#TravelZ] F80\n        robot0 G01 X[#Slot_current_X] Y[#Slot_current_Y] Z[#TravelZ] F200\n        robot0 G01 Z[#Slot_current_Z] F80\n        robot0 M05 D0\n        robot0 G04 P300\n        robot0 G01 Z[#TravelZ] F80\n        #ElbotCount = #ElbotCount + 1\n    ENDIF\nENDFOR\nassert(#ElbotCount == 8, \"Incomplete batch\")\n",
+    "vars": {
+      "Pick": {
+        "type": "point3",
+        "value": {
+          "x": 0,
+          "y": 700,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "A": {
+        "type": "point3",
+        "value": {
+          "x": 150,
+          "y": 600,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "B": {
+        "type": "point3",
+        "value": {
+          "x": 300,
+          "y": 600,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "C": {
+        "type": "point3",
+        "value": {
+          "x": 150,
+          "y": 650,
+          "z": 300,
+          "w": 180,
+          "u": 0,
+          "v": 0
+        }
+      },
+      "Tray": {
+        "type": "list",
+        "value": [
+          {
+            "type": "point3",
+            "value": {
+              "x": 150,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 200,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 250,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 300,
+              "y": 600,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 150,
+              "y": 650,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 200,
+              "y": 650,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 250,
+              "y": 650,
+              "z": 300
+            }
+          },
+          {
+            "type": "point3",
+            "value": {
+              "x": 300,
+              "y": 650,
+              "z": 300
+            }
+          }
+        ]
+      }
+    },
+    "releases": [
+      {
+        "x": 300,
+        "y": 600,
+        "z": 300
+      },
+      {
+        "x": 150,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 200,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 250,
+        "y": 650,
+        "z": 300
+      },
+      {
+        "x": 300,
+        "y": 650,
+        "z": 300
+      }
+    ]
+  }
+]

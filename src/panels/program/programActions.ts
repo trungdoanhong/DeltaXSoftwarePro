@@ -1,6 +1,7 @@
 // What the Program panel does to programs: run, stop, create, rename, delete, import. Used
 // by the panel's buttons and by the command palette, so both behave the same.
 // OWNER: ui-program.
+import { runKey, taskReporter, useTask } from "../../workspace/tasks";
 import { api } from "../../api";
 import type { DeviceId, ProgramId, ProgramMeta, WorkerInfo } from "../../api/types";
 import { t } from "../../i18n";
@@ -105,7 +106,12 @@ export async function runProgram(id: ProgramId, request: RunRequest = {}): Promi
   }
   try {
     const defaultDevice: DeviceId | undefined = input.defaultDevice ? undefined : (input.activeDevice ?? undefined);
-    adoptWorker(await api.runProgram(id, { defaultDevice, fromLine: request.fromLine }));
+    const record = taskReporter();
+    const trial = useTask.getState().observer?.trial;
+    const reviewed = !request.fromLine && trial?.program === id && trial.source === session.getSnapshot().source;
+    const worker = await api.runProgram(id, { defaultDevice, fromLine: request.fromLine });
+    adoptWorker(worker);
+    record("runProof", reviewed ? runKey(worker) : "");
     return true;
   } catch (e) {
     ui.toastError(e);

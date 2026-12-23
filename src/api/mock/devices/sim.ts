@@ -447,25 +447,37 @@ export class RobotSim implements Sim {
     return (this.profile.joints?.length ?? 0) === 6;
   }
 
-  /** An arm's joint angles: the last ones it was moved to, else 0° at home, else unknown. */
+  /** An arm's joint angles: preserve known reference poses after a round trip without guessing inverse kinematics. */
   private joints(): number[] | null {
     if (!this.isArm() || !this.homed) return null;
     if (this.armJoints) return this.armJoints;
-    return this.known && this.atHome(this.known) ? [0, 0, 0, 0, 0, 0] : null;
+    if (!this.known) return null;
+    if (this.atHome(this.known)) return [0, 0, 0, 0, 0, 0];
+    const ready = this.profile.readyPose;
+    if (ready?.length === 6 && this.profile.family === "elbot") {
+      const p = elbotPose(ready);
+      const at = this.known;
+      if (Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z, halfTurn((at.w ?? 0) - p.w),
+        halfTurn((at.u ?? 0) - p.u), halfTurn((at.v ?? 0) - p.v)) < .01) return [...ready];
+    }
+    return null;
   }
 
   /** G07: every joint named goes to its angle, the others stay. */
   private jointMove(parsed: ParsedLine): SimStep {
     if (!this.isArm()) return reject("Unknown:Gcode!");
     const from = this.joints();
-    if (!from) return reject(NOT_HOMED_REPLY);
-    const to = [...from];
+    // Cartesian moves lose the mock's joint solution. A fully specified G07
+    // supplies a new one, but cannot establish a missing reference.
+    if (!from && (!this.homed || !this.trusted)) return reject(NOT_HOMED_REPLY);
+    const to: number[] = from ? [...from] : Array(6).fill(NaN);
     ["X", "Y", "Z", "W", "U", "R"].forEach((letter, k) => {
       const value = word(parsed, letter);
       if (value !== undefined) to[k] = value;
     });
+    if (!to.every(Number.isFinite)) return reject(NOT_HOMED_REPLY);
     if (!this.jointsWithin(to)) return reject("Unknown:DesiredPoint is outside the moving area!");
-    const turn = Math.max(...to.map((a, k) => Math.abs(a - from[k])));
+    const turn = from ? Math.max(...to.map((a, k) => Math.abs(a - from[k]))) : 90;
     this.moving = true;
     return {
       delayMs: Math.max(50, Math.min(4000, (turn / (word(parsed, "F") ?? 30)) * 1000)),
@@ -707,7 +719,7 @@ export class RobotSim implements Sim {
         case "M211": return say([counts("T")]);
         case "M212":
         case "M213": {
-          const q = this.armJoints ?? (this.atHome(this.pos) ? Array<number>(6).fill(0) : null);
+          const q = this.armJoints ?? this.joints() ?? (this.atHome(this.pos) ? Array<number>(6).fill(0) : null);
           return q ? say([counts("T", q)]) : reject(NOT_HOMED_REPLY);
         }
         case "M214": return say([counts("C")]);
@@ -743,7 +755,7 @@ export class RobotSim implements Sim {
       case "Angle": {
         if (this.isArm()) {
           // Reading the joint sensors does not establish a trusted Cartesian reference.
-          const q = this.armJoints ?? (this.atHome(this.pos) ? [0, 0, 0, 0, 0, 0] : null);
+          const q = this.armJoints ?? this.joints() ?? (this.atHome(this.pos) ? [0, 0, 0, 0, 0, 0] : null);
           this.armJoints = q;
           return q ? say([q.map((a) => `${a < 0 ? "-" : "+"}${Math.abs(a).toFixed(3)}`).join(",")]) : reject(NOT_HOMED_REPLY);
         }
@@ -1068,7 +1080,7 @@ export class RobotSim implements Sim {
         flangeInputs: this.flangeInputs.map((value, index) => ({ index, analog: false, value })),
         flangeOutputs: this.flangeOutputs.map((value, index) => ({ index, analog: false, value })),
         tracking: this.tracking ? { velocity: [...this.tracking] } : null,
-        // The mock works out an arm's joints only from moves by joint angles and from home.
+        // The mock works out an arm's joints only from joint moves and known reference poses.
         joints: this.armJoints ?? this.joints(),
       },
     };

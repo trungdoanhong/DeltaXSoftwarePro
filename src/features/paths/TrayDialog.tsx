@@ -1,5 +1,6 @@
 // Tray / pallet: choose three taught corners, give rows and columns, and get the list of
 // every place, with the loop or a whole program that visits them. OWNER: ui-paths.
+import { taskReporter } from "../../workspace/tasks";
 import { useId, useMemo, useState } from "react";
 import { IconAlertTriangle, IconCurrentLocation, IconInfoCircle } from "@tabler/icons-react";
 import { api } from "../../api";
@@ -103,7 +104,9 @@ export function TrayDialog() {
     if (problem || !spec || busy) return;
     setBusy(true);
     try {
+      const record = taskReporter();
       await api.setVar(listName, trayValue(places), true);
+      record("traySaved", listName);
       if (then === "insert") {
         if (programInsert.insertLine(trayLoop(t, text))) {
           openPanel("program");

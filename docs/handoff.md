@@ -5,6 +5,27 @@ for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
 Check the exact revision. The local main branch includes work after 1.0.0-beta.7
 without a version bump.
 
+## Elbot Academy
+
+- Start → Delta X Academy → Elbot → Guided creates a separate, single-arm
+  simulated project. Lessons 1–6 cover diagnostics, reference, jog, TCP, I/O
+  and six-coordinate teaching. Lessons 7–10 cover a fixed transfer, a
+  2 × 4 row-major tray, two 25 mm layers and a staged restart with three
+  occupied cells. The latter requires a stopped M463 reading, manual Home
+  and explicit reconciliation. No automatic Home, retry or hardware run.
+- The wizard seeds missing prerequisites for direct entry. Practice uses
+  the normal control panels, tray editor and visible GScript. Grades are
+  local per project. Transfers require the same reviewed source, correct
+  grip/release positions, a completed run and the expected count.
+- Tests in `src/features/academy/elbot` compare examples with
+  `fixtures/templates/elbot.json`. To refresh after a deliberate change,
+  run `UPDATE_FIXTURES=1 npx vitest run src/features/academy/elbot/course.test.ts`
+  then `UPDATE_FIXTURES=1 cargo test --offline -p deltax-core --test dry_run elbot_academy`
+  and rerun both without the environment flag. The latter records the
+  offline replays from the Elbot simulator. The browser mock approximates
+  travel and timing. Neither simulator senses actual pickup, pallet occupancy
+  or clearance in a physical cell. No hardware testing.
+
 ## Elbot Control Workspace
 
 - Desktop Console → Diagnostics sends a single read on demand. The Elbot

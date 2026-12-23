@@ -28,6 +28,9 @@ import { grade, restore, resumeGuide, save, type Mode } from "./progress";
 import { isActive } from "../../api/programState";
 import "./guide.css";
 
+import { practiceRobot } from "./elbot/course";
+import { resumeElbot } from "./elbot/session";
+const ElbotGuide = lazy(() => import("./elbot/ElbotGuide"));
 const AcademyHome = lazy(() => import("./AcademyHome"));
 
 interface Props { active?: string; setup(): void }
@@ -37,23 +40,27 @@ export function useGuideSession() {
   const project = useApp(s => s.project);
   const feeder = useApp(s => feederProject(s.vars));
   const devices = useDevices();
+  const arm = useApp(s => practiceRobot(devices, s.vars));
   const packing = useApp(s => numeric(s.vars.PackingCapacity) > 0) && devices.length === 2 &&
     devices.every(d => d.config.link.type === "simulated") && devices.some(d => d.config.profile === "modbus-io");
   const robot = feederRobot(packing ? devices.filter(d => d.config.profile !== "modbus-io") : devices);
   const session = project && projectKey(project);
   const step = useTask(s => s.observer?.key === session ? s.observer.step : undefined);
+  if (local && session && arm) return { session, device: arm.config.id, step, arm: true };
   return local && session && robot && (feeder || packing) ? { session, device: robot.config.id, step, packing } : null;
 }
 
-export function Guide({ session, step, device, packing, ...props }: Props & { packing?: boolean; session: string; step?: number; device: string }) {
+export function Guide({ session, step, device, packing, arm, ...props }: Props & { arm?: boolean; packing?: boolean; session: string; step?: number; device: string }) {
   const t = useT();
   const [pointers, setPointers] = useState(true);
   const exam = useApp(s => !!s.vars.AcademyExam);
   const [home, setHome] = useState<"map" | "watch" | "exam">();
   const [revision, setRevision] = useState(0);
-  if (!step) return <button className="btn guide-open" onClick={() => resumeGuide(session)}>
+  if (!step) return <button className="btn guide-open" onClick={() => arm ? resumeElbot(session) : resumeGuide(session)}>
     <IconSchool size={16}/>{t("ac.title")}
   </button>;
+  if (arm) return <Suspense fallback={<Spinner/>}><ElbotGuide key={session + "/" + step + "/" + revision}
+    session={session} id={step} device={device} restart={() => setRevision(n => n + 1)}/></Suspense>;
   if (packing) return <PackingGuide/>;
   if (exam) return <Exam key={session + revision} session={session} device={device} restart={() => setRevision(n => n + 1)}/>;
   return <>

@@ -7,6 +7,12 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Learn Elbot pick and place and palletizing in ten Delta X Academy lessons.
+  Replay the arm in 3D, teach a fixed pickup, fill a 2 × 4 tray, stack two
+  layers and practise resuming a partly filled tray on the simulator.
+- Read Elbot joint angles and M463 from Diagnostics after a stop. Motion,
+  I/O writes and Home configuration retain their existing restrictions.
+
 - Inspect Elbot X S drive status and settings in Console → Diagnostics
   while stopped or faulted. A rejected command stays in the input for
   review. Diagnostics never resends it.

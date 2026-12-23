@@ -3,6 +3,8 @@
 // devices → Connect → control in two clicks, the simulator and the network.
 // Nothing here selects or connects by itself: a newly plugged device just appears.
 // OWNER: ui-core.
+import { practiceRobot } from "../../features/academy/elbot/course";
+import { resumeElbot } from "../../features/academy/elbot/session";
 import {
   IconSchool,
   IconArrowRight,
@@ -103,6 +105,7 @@ export function StartScreen() {
   const project = useApp((s) => s.project);
   const appInfo = useApp((s) => s.appInfo);
   const offline = location.protocol === "file:";
+  const arm = useApp(s => practiceRobot(devices, s.vars));
   const feeder = useApp(s => feederProject(s.vars));
   const exam = useApp(s => !!s.vars.AcademyExam);
   const resume = !offline && feederRobot(devices) && feeder;
@@ -190,7 +193,12 @@ export function StartScreen() {
         <div className="start-body">
           <ProjectSection />
           {learning && allowed && !launch && <Suspense fallback={<Spinner/>}>
-            <AcademyHome session={resume && !exam && project ? projectKey(project) : undefined}
+            <AcademyHome elbotSession={arm && project ? projectKey(project) : undefined}
+              resumeArm={(id, mode) => {
+                if (!arm || !project) return;
+                resumeElbot(projectKey(project), id, mode);
+                ui.showWorkbench(arm.config.id);
+              }} session={resume && !exam && project ? projectKey(project) : undefined}
               close={() => setLearning(false)} exam={() => setLaunch({ id: 1, mode: "exam" })}
               start={(id, mode) => {
                 if (resume && !exam && project) {
@@ -207,6 +215,8 @@ export function StartScreen() {
               <h2>{t("ac.title")}</h2>
               <p className="muted">{t(allowed ? "ac.invite" : "ac.blocked")}</p>
             </div>
+            {arm && project && <button className="btn primary" disabled={!allowed}
+              onClick={() => { resumeElbot(projectKey(project)); ui.showWorkbench(arm.config.id); }}>{t("guide.resume")}</button>}
             {resume && <button className="btn primary" disabled={!allowed}
               onClick={() => { if (project) resumeGuide(projectKey(project)); ui.showWorkbench(devices[0].config.id); }}>{t("guide.resume")}</button>}
             <button type="button" className="btn" disabled={!allowed} onClick={() => setLearning(true)}>

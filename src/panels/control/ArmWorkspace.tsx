@@ -40,6 +40,7 @@ interface Props {
   showPoints: boolean;
   reason: string | null;
   readReason: string | null;
+  diagnosticReason: string | null;
   moveReason: string | null;
 }
 
@@ -54,7 +55,7 @@ function Choice({ label, values, value, change, unit }: {
 }
 
 export function ArmWorkspace({ device, profile, robot, settings, actions, position, home, effector, motion,
-  showPoints, reason, readReason, moveReason }: Props) {
+  showPoints, reason, readReason, diagnosticReason, moveReason }: Props) {
   const t = useT();
   const { id, options } = device.config;
   const connected = device.connection === "connected";
@@ -177,7 +178,7 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
         {tab === "teach" && <ArmTeaching model={teaching} robot={robot} actions={actions} moveReason={moveReason ?? (warning && t("arm." + warning))} />}
         {tab === "io" && <IoSection device={device} robot={robot} elbot={profile.family === "elbot"} reason={reason} readReason={readReason} actions={actions} />}
         {tab === "setup" && <>{effector}<CellSection device={device} robot={robot} arm /></>}
-        {tab === "health" && <ArmHealth device={device} profile={profile} robot={robot} actions={actions} reason={reason} readReason={readReason} />}
+        {tab === "health" && <ArmHealth device={device} profile={profile} robot={robot} actions={actions} reason={reason} readReason={diagnosticReason} />}
       </div>
     </div>
   </div>;

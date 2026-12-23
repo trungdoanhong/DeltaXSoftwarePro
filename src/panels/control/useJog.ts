@@ -75,6 +75,7 @@ export function useJog(
             });
           }
           const record = taskReporter();
+          const base = !arm?.workFrame && !latest.current.toolFrame;
           return api.deviceAction(dev, {
             ...(arm?.workFrame
               ? { type: "frameJog" as const, frame: arm.workFrame }
@@ -83,6 +84,7 @@ export function useJog(
             distance: t.direction * by,
             feed: latest.current.feed,
           }).then(result => {
+            if (base) record("baseStep", t.axis + (t.direction * by));
             record("jog", t.axis + (t.direction > 0 ? "+" : "-"));
             return result;
           });

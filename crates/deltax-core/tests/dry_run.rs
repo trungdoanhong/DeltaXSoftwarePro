@@ -802,3 +802,284 @@ async fn a_delta_robots_path_says_how_far_w_is_turned() {
     assert!(near(path.last().unwrap().w.unwrap(), 90.0), "{path:?}");
     engine.shutdown().await;
 }
+
+// The same guarded programs that the Academy puts in the editor. Check every
+// transition on the TCP path, then run the saved text on the simulated link.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn elbot_academy_transfers() {
+    let examples: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/templates/elbot.json")).unwrap();
+    for item in examples.as_array().unwrap() {
+        let dir = tempfile::tempdir().unwrap();
+        let sims = Arc::new(FastSims(Mutex::new(Vec::new())));
+        let engine = Engine::with_links(
+            dir.path().join("data"),
+            dir.path().join("projects"),
+            sims.clone(),
+        )
+        .await
+        .unwrap();
+        let mut config = engine
+            .start_demo(Some("elbot".into()), manual())
+            .await
+            .unwrap()
+            .config;
+        config.options.tool_length = Some(60.0);
+        config.options.end_effector = EndEffectorKind::Vacuum;
+        let id = engine.update_device(config, manual()).unwrap().config.id;
+        engine
+            .device_action(&id, DeviceAction::Home, manual())
+            .await
+            .unwrap();
+        let lesson = item["id"].as_u64().unwrap();
+        for (key, value) in item["vars"].as_object().unwrap() {
+            engine
+                .set_var(
+                    key,
+                    serde_json::from_value(value.clone()).unwrap(),
+                    true,
+                    manual(),
+                )
+                .unwrap();
+        }
+        let source = item["source"].as_str().unwrap();
+        if lesson == 10 {
+            engine.stop_device(&id, manual()).await.unwrap();
+            let state = engine
+                .send_command_wait(&id, "M463", manual(), None)
+                .await
+                .unwrap();
+            assert!(state.replies.iter().any(|s| s.contains("robot_stop=1")));
+            engine
+                .device_action(&id, DeviceAction::Home, manual())
+                .await
+                .unwrap();
+            engine
+                .set_var("ElbotCount", VarValue::Number(3.0), true, manual())
+                .unwrap();
+        }
+        let report = engine
+            .dry_run(DryRunRequest {
+                path: true,
+                path_points: Some(match lesson {
+                    7 => 150,
+                    8 => 420,
+                    10 => 300,
+                    _ => 800,
+                }),
+                ..text(source)
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            report.verdict,
+            DryRunVerdict::Completed,
+            "lesson {lesson}: {:?} {:?}",
+            report.error,
+            report.problems
+        );
+        assert!(report.collisions.is_empty());
+        let path = &robot(&report).path;
+        let last = path.last().unwrap();
+        assert!(near(last.z, 400.0));
+        assert_eq!(last.tool, Some(false));
+        let events: Vec<_> = path
+            .windows(2)
+            .filter(|p| p[1].tool != p[0].tool)
+            .map(|p| &p[1])
+            .collect();
+        let expected = item["releases"].as_array().unwrap();
+        assert_eq!(events.len(), 2 * expected.len());
+        for (pair, slot) in events.chunks_exact(2).zip(expected) {
+            assert_eq!(pair[0].tool, Some(true));
+            assert_eq!(pair[1].tool, Some(false));
+            for (p, goal) in [(pair[0], &item["vars"]["Pick"]["value"]), (pair[1], slot)] {
+                assert!(
+                    near(p.x, goal["x"].as_f64().unwrap())
+                        && near(p.y, goal["y"].as_f64().unwrap())
+                        && near(p.z, goal["z"].as_f64().unwrap()),
+                    "lesson {lesson}: {p:?} vs {goal}"
+                );
+            }
+        }
+        if std::env::var_os("UPDATE_FIXTURES").is_some() {
+            match lesson {
+                7 => {
+                    write_elbot_motion("transfer", path);
+                    let intro = engine.dry_run(DryRunRequest {
+                        path: true, path_points: Some(150),
+                        ..text("G90\nG07 X0 Y0 Z0 W0 U-90 R0 F30\nG04 P600\nG01 X5 F10\nG04 P400\nG01 X0\nG04 P500\nM03 D0 W1\nG04 P800\nM05 D0\nG04 P500\n")
+                    }).await.unwrap();
+                    assert_eq!(intro.verdict, DryRunVerdict::Completed);
+                    write_elbot_motion("intro", &robot(&intro).path);
+                }
+                8 => write_elbot_motion("tray", path),
+                9 => write_elbot_motion("stack", path),
+                10 => write_elbot_motion("recover", path),
+                _ => {}
+            }
+        }
+        let program = engine
+            .create_program("Academy", Some(source.to_string()), manual())
+            .unwrap();
+        engine
+            .run_program(
+                &program.id,
+                RunOptions {
+                    default_device: Some(id.clone()),
+                    from_line: None,
+                },
+                manual(),
+            )
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(40), async {
+            loop {
+                if let Some(run) = engine
+                    .list_workers()
+                    .into_iter()
+                    .find(|w| w.program == program.id && w.finished_at.is_some())
+                {
+                    assert_eq!(run.state, WorkerState::Completed, "{:?}", run.error);
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let snap = sims.0.lock().unwrap()[0].snapshot();
+        assert_eq!(snap["robot"]["outputsSwitchedOn"], expected.len());
+        let end = engine.get_device(&id).unwrap().state.robot.unwrap();
+        assert!(!end.end_effector.on);
+        assert_eq!(end.outputs[0].value, Some(0.0));
+        assert_eq!(
+            engine.get_var("ElbotCount").unwrap().value,
+            VarValue::Number(if lesson == 10 {
+                8.0
+            } else {
+                expected.len() as f64
+            })
+        );
+        if lesson == 10 {
+            let repeat = engine.dry_run(text(source)).await.unwrap();
+            assert_eq!(repeat.verdict, DryRunVerdict::Failed);
+            assert_eq!(robot(&repeat).travel_mm, 0.0);
+        }
+        engine.shutdown().await;
+    }
+}
+
+// Compact samples from the simulator, in ms and hundredths of a mm or degree.
+// The offline course replays them without opening a project or a connection.
+fn write_elbot_motion(name: &str, path: &[DryRunPoint]) {
+    let data: Vec<_> = path
+        .iter()
+        .map(|p| {
+            let round = |v: f64| (v * 100.0).round() as i32;
+            let mut sample = vec![
+                p.t_ms.unwrap() as i32,
+                round(p.x),
+                round(p.y),
+                round(p.z),
+                i32::from(p.tool.unwrap_or(false)),
+            ];
+            sample.extend(p.joints.unwrap().map(round));
+            serde_json::to_string(&sample).unwrap()
+        })
+        .collect();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/templates");
+    std::fs::write(
+        format!("{dir}/elbot-{name}.json"),
+        format!("[\n{}\n]\n", data.join(",\n")),
+    )
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn elbot_academy_controls() {
+    let dir = tempfile::tempdir().unwrap();
+    let sims = Arc::new(FastSims(Mutex::new(Vec::new())));
+    let engine = Engine::with_links(
+        dir.path().join("data"),
+        dir.path().join("projects"),
+        sims.clone(),
+    )
+    .await
+    .unwrap();
+    let mut config = engine
+        .start_demo(Some("elbot".into()), manual())
+        .await
+        .unwrap()
+        .config;
+    let id = config.id.clone();
+    config.options.end_effector = EndEffectorKind::Vacuum;
+    engine.update_device(config.clone(), manual()).unwrap();
+    let state = || engine.get_device(&id).unwrap().state.robot.unwrap();
+    let act = |action| engine.device_action(&id, action, manual());
+    for command in ["Angle", "M463"] {
+        let read = engine
+            .send_command_wait(&id, command, manual(), None)
+            .await
+            .unwrap();
+        assert!(read.error.is_none(), "{read:?}");
+    }
+    assert_eq!(state().joints, Some([0.; 6]));
+    assert!(state().drives.is_some());
+    act(DeviceAction::Home).await.unwrap();
+    let ready = "G07 X0 Y0 Z0 W0 U-90 R0 F30";
+    for (tool, height) in [(None, 760.), (Some(60.), 700.)] {
+        config.options.tool_length = tool;
+        engine.update_device(config.clone(), manual()).unwrap();
+        if state().homed != HomeState::Homed {
+            act(DeviceAction::Home).await.unwrap();
+        }
+        for command in [ready, "Position", "Angle"] {
+            let read = engine
+                .send_command_wait(&id, command, manual(), None)
+                .await
+                .unwrap();
+            assert!(read.error.is_none(), "{read:?}");
+        }
+        assert_eq!(state().joints, Some([0., 0., 0., 0., -90., 0.]));
+        assert!(
+            near(state().position.unwrap().z, height),
+            "{:?}",
+            state().position
+        );
+        for distance in [5., -5.] {
+            act(DeviceAction::Jog {
+                axis: Axis::X,
+                distance,
+                feed: Some(20.),
+            })
+            .await
+            .unwrap();
+            assert!(
+                near(state().position.unwrap().x, distance.max(0.)),
+                "{:?}",
+                state().position
+            );
+        }
+    }
+    sims.0.lock().unwrap()[0].set_input("I0", 1.).unwrap();
+    act(DeviceAction::ReadInputs).await.unwrap();
+    assert_eq!(state().inputs[0].value, Some(1.));
+    for value in [1., 0.] {
+        act(DeviceAction::SetOutput {
+            index: 0,
+            analog: false,
+            value,
+        })
+        .await
+        .unwrap();
+        assert_eq!(state().outputs[0].value, Some(value));
+    }
+    let examples: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/templates/elbot.json")).unwrap();
+    for name in ["Pick", "Place"] {
+        let value: VarValue = serde_json::from_value(examples[0]["vars"][name].clone()).unwrap();
+        engine.set_var(name, value.clone(), true, manual()).unwrap();
+        assert_eq!(engine.get_var(name).unwrap().value, value);
+    }
+    engine.shutdown().await;
+}

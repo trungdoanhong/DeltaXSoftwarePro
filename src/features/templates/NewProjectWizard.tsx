@@ -20,6 +20,7 @@ import { Switch } from "../ui/controls";
 import { fillProject, type CellMade } from "./apply";
 import { FEEDER_PROFILE, answersProblem, CARTONS, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
 import { defaultTray, type FeederTray } from "./feeder";
+import { createElbotLab, resumeElbot } from "../academy/elbot/session";
 import { resumeGuide } from "../academy/progress";
 import { projectKey } from "../../workspace/tasks";
 import { TrayFields } from "./FeederTray";
@@ -41,7 +42,8 @@ const ICONS: Record<TemplateId, ReactNode> = {
 
 const TEMPLATES: TemplateId[] = ["empty", ...CELL_TEMPLATES];
 
-export function NewProjectWizard({ onClose, initial = "empty", guided = false, tray, launch, packing }: {
+export function NewProjectWizard({ onClose, initial = "empty", guided = false, tray, launch, packing, elbot }: {
+  elbot?: boolean;
   packing?: TemplateAnswers["packing"];
   launch?: { id: number; mode: "guided" | "solo" | "exam" };
   onClose(): void; initial?: TemplateId; guided?: boolean; tray?: FeederTray;
@@ -53,7 +55,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
 
   const [step, setStep] = useState<Step>("what");
   const exam = guided && launch?.mode === "exam";
-  const [name, setName] = useState(packing ? "D600 Packing" : exam ? "D600 Exam" : guided ? "D600 Academy" : "");
+  const [name, setName] = useState(elbot ? "Elbot Academy" : packing ? "D600 Packing" : exam ? "D600 Exam" : guided ? "D600 Academy" : "");
   const [template, setTemplate] = useState<TemplateId>(initial);
   const [model, setModel] = useState(() => (robots.find((p) => p.simulated) ?? robots[0])?.id ?? "");
   const [wantSim, setWantSim] = useState(true);
@@ -63,7 +65,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
   const [failure, setFailure] = useState<string | null>(null);
 
   const feeder = template === "feeder";
-  const profile = robots.find((p) => p.id === (feeder || packing ? FEEDER_PROFILE : model)) ?? null;
+  const profile = robots.find((p) => p.id === (elbot ? "elbot" : feeder || packing ? FEEDER_PROFILE : model)) ?? null;
   const simulate = (feeder || !!packing || wantSim) && profile?.simulated === true;
   const canPack = template === "pack" && profile?.id === FEEDER_PROFILE && simulate;
   // A previous selection must not follow a change of model, template or link.
@@ -82,7 +84,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
 
   const create = async () => {
     if (nameProblem || problem) return;
-    if (guided && (!profile || !simulate || !(feeder || configured.packing))) return;
+    if (guided && (!profile || !simulate || !(elbot || feeder || configured.packing))) return;
     const current = useApp.getState();
     if ((guided || configured.packing) && (current.cell.running.length || current.cell.mode === "autoRunning" ||
       Object.values(current.devices).some(d => d.config.link.type !== "simulated" && d.connection !== "disconnected"))) {
@@ -99,6 +101,20 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
       // Shown next to the field: the user fixes the name and tries again.
       setNameError(isApiError(e) && e.code === "conflict" ? t("project.name.taken") : isApiError(e) ? t(`error.${e.code}`) : String(e));
       setStep("what");
+      return;
+    }
+    if (elbot && guided && launch) {
+      try {
+        const session = projectKey(created);
+        const sim = await createElbotLab(session, launch.id);
+        onClose();
+        if (!sim) return;
+        resumeElbot(session, launch.id, launch.mode === "solo" ? "solo" : "guided");
+        ui.showWorkbench(sim.config.id);
+      } catch (e) {
+        setFailure(isApiError(e) ? e.message : String(e));
+        setStep("done");
+      }
       return;
     }
     if (!cell || !profile) {
@@ -142,7 +158,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
           {t("common.cancel")}
         </button>
         <button type="button" className="btn primary" onClick={next} disabled={nameProblem !== null}>
-          {t(packing ? "pack.launch" : exam ? "learn.newExam" : guided ? "guide.create" : template === "empty" ? "project.new.create" : "templates.next")}
+          {t(elbot ? "armLab.create" : packing ? "pack.launch" : exam ? "learn.newExam" : guided ? "guide.create" : template === "empty" ? "project.new.create" : "templates.next")}
         </button>
       </>
     ) : step === "ask" ? (
@@ -221,7 +237,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
             {name !== "" && nameProblem && <div className="ws-field-error">{t(nameProblem)}</div>}
             {nameError && <div className="ws-field-error">{nameError}</div>}
           </div>
-          {guided ? <p className="tp-note">{t(packing ? "pack.intro" : exam ? "learn.examIntro" : "guide.intro")}</p> : <>
+          {guided ? <p className="tp-note">{t(elbot ? "armLab.intro" : packing ? "pack.intro" : exam ? "learn.examIntro" : "guide.intro")}</p> : <>
           <div className="tp-what" id="tp-what-label">
             {t("templates.what")}
           </div>

@@ -49,7 +49,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   const showPoints = useReveal(id, "points");
   const block = deviceBlock(device, cell);
   // After a stop the robot takes nothing but Home, which resumes it, and questions it answers
-  // without moving (its position).
+  // without moving (position and Elbot drive or angle reads).
   const ctlBlock = controlBlock(block, robot.stopped);
   const moveBlock = motionBlock(ctlBlock, robot.homed, settings.safety.requireHome);
   const reason = (b: string | null) => (b ? t(`control.block.${b}`) : null);
@@ -170,7 +170,8 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   if (arm) {
     return <ArmWorkspace device={device} profile={shown} robot={robot} settings={settings} actions={actions}
       position={position} home={home} effector={effector} motion={motion} showPoints={showPoints}
-      reason={blockReason} readReason={readReason} moveReason={moveReason} />;
+      reason={blockReason} readReason={readReason} moveReason={moveReason}
+      diagnosticReason={profile.family === "elbot" ? positionReason : readReason} />;
   }
   return (
     <div className="ctl-robot">

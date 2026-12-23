@@ -1,6 +1,6 @@
-import { taskReporter } from "../../workspace/tasks";
 // Program panel: the GScript editor with run / stop, problems and output.
 // OWNER: ui-program.
+import { taskReporter, trialReporter } from "../../workspace/tasks";
 import {
   IconAlertTriangle,
   IconBook2,
@@ -310,14 +310,18 @@ function ProgramView({ meta, editor }: ViewProps) {
     setBottom({ tab: "dryRun", open: true });
     setDry({ program, report: dryRuns.get(program) ?? null, running: true });
     const record = taskReporter();
+    const trial = trialReporter();
+    const source = session.getSnapshot().source;
+    trial(program, source);
     try {
       const report = await api.dryRun({
-        source: session.getSnapshot().source,
+        source,
         device: target ?? null,
         // The path too, for playing the run on the robot in 3D.
         path: true,
         pathPoints: 2000,
       });
+      trial(program, source, report);
       record("dry", report.verdict === "completed" && !report.collisions?.length ? program : "failed");
       dryRuns.set(program, report);
       setDry((now) => (now.program === program ? { program, report, running: false } : now));

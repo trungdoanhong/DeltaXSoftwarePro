@@ -1,3 +1,4 @@
+import { taskReporter } from "../../workspace/tasks";
 import { api } from "../../api";
 import type { DeviceInfo, ProfileInfo, RobotState } from "../../api/types";
 import { useT } from "../../i18n";
@@ -17,8 +18,11 @@ export function ArmHealth({ device, profile, robot, actions, reason, readReason 
   const drives = connected ? robot.drives : null;
   const reading = !!readReason || robot.moving || device.queue.inFlight != null || device.queue.pending > 0 || actions.isPending("drives");
   const read = (command: "M463" | "Angle") => actions.call("drives", async () => {
+    const done = taskReporter();
     const record = await api.sendCommandWait(device.config.id, command);
     if (record.error) throw record.error;
+    if (command === "Angle") done("anglesRead", device.config.id);
+    else done("driveRead", record.replies.some(s => /robot_stop=1\b/.test(s)) ? "stopped" : device.config.id);
   });
   return <>
     <div className="arm-bar">

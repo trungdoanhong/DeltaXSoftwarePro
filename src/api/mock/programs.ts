@@ -24,6 +24,7 @@ import { roleJob, selectProductBy } from "./operatorProducts";
 import { startList } from "./programs/startList";
 import { noteRunStarted } from "./production";
 import { validateGScript } from "./programs/checker";
+import { motionTrace } from "./programs/motionTrace";
 import { mockDryRun } from "./programs/dryRun";
 import { ScriptError } from "./programs/expr";
 import { referenceItems } from "./programs/reference";
@@ -318,6 +319,19 @@ export const programsMock: ProgramsApi = {
     }
     const robots = [...db.devices.values()].filter((d) => d.config.kind === "robot");
     const robot = robots.find((d) => d.config.id === device) ?? robots[0] ?? null;
+    if (robot?.config.profile === "elbot" && robot.config.link.type === "simulated" &&
+        db.devices.size === 1 && /^\s*robot\d+\s+G0?[01]\b/im.test(source)) {
+      const initial = new Map([...db.vars].map(([name, v]) => [name, v.value]));
+      for (const field of ["Connected", "Simulated"]) {
+        const name = robot.config.id + "." + field;
+        initial.set(name, deviceField(name)!);
+      }
+      const { lines, result, variables } = await motionTrace(source, robot, initial);
+      const report = mockDryRun(request, source, robot, lines);
+      if (report.verdict !== "completed") return report;
+      if ("error" in result) return { ...report, verdict: "failed", error: result.error };
+      return { ...report, variables };
+    }
     return mockDryRun(request, source, robot);
   },
 

@@ -9,10 +9,13 @@ import "./learn.css";
 import type { Packing } from "../templates/packing";
 import { NewProjectWizard } from "../templates/NewProjectWizard";
 
+const ElbotCourse = lazy(() => import("./elbot/ElbotCourse"));
 const PackingCourse = lazy(() => import("./PackingCourse"));
 const Demo = lazy(() => import("./Demo"));
 interface Props {
   session?: string;
+  elbotSession?: string;
+  resumeArm?(id: number, mode: Mode): void;
   initial?: number;
   watch?: boolean;
   start(id: number, mode: Mode): void;
@@ -20,11 +23,12 @@ interface Props {
   close(): void;
 }
 
-export default function AcademyHome({ session, initial, watch, start, exam, close }: Props) {
+export default function AcademyHome({ session, elbotSession, resumeArm, initial, watch, start, exam, close }: Props) {
   const t = useT();
   const progress = session ? restore(session) : undefined;
   const [id, select] = useState(initial ?? progress?.step ?? 1);
-  const [catalog, choose] = useState<"feeder" | "course">("feeder");
+  const [catalog, choose] = useState<"feeder" | "course" | "elbot">(elbotSession ? "elbot" : "feeder");
+  const [arm, launch] = useState<{ id: number; mode: Mode }>();
   const [packing, build] = useState<Packing>();
   const [playing, setPlaying] = useState(!!watch);
   const item = byId(id);
@@ -33,13 +37,16 @@ export default function AcademyHome({ session, initial, watch, start, exam, clos
   const total = course.reduce((sum, row) => sum + row.minutes, 0);
   const finished = progress?.done.length ?? 0;
   const review = course.filter(row => (progress?.results[row.id]?.mistakes ?? 0) > 0);
+  if (arm) return <NewProjectWizard elbot guided launch={arm} onClose={close}/>;
   if (packing) return <NewProjectWizard initial="pack" guided packing={packing} onClose={close}/>;
   return <Dialog open title={t("ac.title") + " 2.0"} width={1060} onClose={close} className="learn-home" flush>
     <div className="learn-bar learn-catalog">
-      {(["feeder","course"] as const).map(key => <button key={key} className={catalog === key ? "btn primary sm" : "btn sm"}
-        aria-pressed={catalog === key} onClick={() => choose(key)}>{t("pack." + key)}</button>)}
+      {(["feeder","course","elbot"] as const).map(key => <button key={key} className={catalog === key ? "btn primary sm" : "btn sm"}
+        aria-pressed={catalog === key} onClick={() => choose(key)}>{t(key === "elbot" ? "armLab.tab" : "pack." + key)}</button>)}
     </div>
-    {catalog === "course" ? <Suspense fallback={<Spinner/>}><PackingCourse create={build}/></Suspense> :
+    {catalog === "elbot" ? <Suspense fallback={<Spinner/>}><ElbotCourse session={elbotSession}
+      start={(id, mode) => elbotSession && resumeArm ? resumeArm(id, mode) : launch({ id, mode })}/></Suspense> :
+    catalog === "course" ? <Suspense fallback={<Spinner/>}><PackingCourse create={build}/></Suspense> :
     <div className="learn-shell">
       <nav className="scroll" aria-label={t("ac.course")}>
         <div className="learn-bar"><IconSchool size={18}/><strong>{t("learn.route")}</strong></div>

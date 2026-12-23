@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiError, CoreEvent, DeviceInfo, LinkConfig } from "../types";
+import type { ApiError, CoreEvent, DeviceInfo, LinkConfig, VarValue } from "../types";
 import { devicesMock as api, executeLine, mockDevTools } from "./devices";
 import { accessMock } from "./access";
 import { elbotDiagnostics } from "../elbotDiagnostics";
@@ -452,6 +452,20 @@ describe("manual control", () => {
     await expect(api.saveElbotHome(id, previous)).rejects.toMatchObject({ code: "confirmRequired" });
   });
 
+  it("recognizes the Elbot ready pose again after two opposite Cartesian jogs", async () => {
+    const { config } = await settle(api.startDemo("elbot"));
+    const id = config.id;
+    await settle(api.deviceAction(id, { type: "home" }));
+    await settle(api.sendCommandWait(id, "G07 X0 Y0 Z0 W0 U-90 R0 F30"), 10000);
+    const jog = (distance: number) => settle(api.deviceAction(id, { type: "jog", axis: "x", distance, feed: 20 }));
+    await jog(5);
+    expect(db.devices.get(id)?.state.robot?.joints).toBeNull();
+    await jog(-5);
+    expect(db.devices.get(id)?.state.robot?.joints).toEqual([0, 0, 0, 0, -90, 0]);
+    await settle(api.updateDevice({ ...config, options: { ...config.options, toolLength: 60 } }));
+    expect(db.devices.get(id)?.state.robot?.position?.z).toBeCloseTo(700);
+  });
+
   it("consumes one Elbot Home review and distrusts coordinates after M209", async () => {
     const id = (await settle(api.startDemo("elbot"))).config.id;
     const review = () => api.reviewElbotHome(id);
@@ -641,4 +655,45 @@ it("reads Elbot diagnostics on a stopped, faulted cell without admitting writes 
   expect(db.cell.mode).toBe("faulted");
   mockDevTools.fault(id);
   expect((await rejection(api.sendCommand(id, "M463"))).code).toBe("quarantined");
+});
+
+it("expands Elbot tray loops on an isolated copy with one suction pulse per placement", async () => {
+  const { programsMock } = await import("./programs");
+  const { default: exercises } = await import("../../../fixtures/templates/elbot.json");
+  const { config } = await settle(api.startDemo("elbot"));
+  await settle(api.deviceAction(config.id, { type: "home" }));
+  const original = new Map(db.vars);
+  try {
+    for (const example of exercises) {
+      for (const [name, value] of Object.entries(example.vars)) {
+        await programsMock.setVar(name, value as VarValue, true);
+      }
+      const request = { source: example.source, device: config.id, path: true };
+      if (example.id === 10) {
+        await settle(api.stopAll());
+        const status = await settle(api.sendCommandWait(config.id, "M463"));
+        expect(status.replies.join(" ")).toContain("robot_stop=1");
+        await settle(api.deviceAction(config.id, { type: "home" }));
+        expect((await settle(programsMock.dryRun(request))).verdict).toBe("failed");
+        await programsMock.setVar("ElbotCount", { type: "number", value: 3 }, true);
+      }
+      const before = new Map(db.vars);
+      const report = await settle(programsMock.dryRun(request));
+      expect(report.verdict, JSON.stringify(report.error)).toBe("completed");
+      expect(report.devices[0].robot?.toolOn).toBe(example.releases.length);
+      const path = report.devices[0].robot?.path ?? [];
+      const drops = path.filter((p, i) => !p.tool && path[i-1]?.tool);
+      expect(drops.map(({ x,y,z }) => [x,y,z])).toEqual(example.releases.map(({x,y,z}) => [x,y,z]));
+      expect(db.vars).toEqual(before);
+      const program = await programsMock.createProgram("Example " + example.id, example.source);
+      try {
+        await programsMock.runProgram(program.id, { defaultDevice: config.id });
+        await vi.advanceTimersByTimeAsync(300000);
+        const worker = db.workers.get(program.id);
+        expect(worker?.state, JSON.stringify(worker?.error)).toBe("completed");
+        expect(db.devices.get(config.id)?.state.robot?.outputs[0].value).toBe(0);
+        expect(db.vars.get("ElbotCount")?.value).toEqual({ type: "number", value: example.id === 10 ? 8 : example.releases.length });
+      } finally { await programsMock.deleteProgram(program.id); }
+    }
+  } finally { db.vars.clear(); for (const [k,v] of original) db.vars.set(k,v); }
 });

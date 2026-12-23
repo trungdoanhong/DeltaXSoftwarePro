@@ -1,6 +1,7 @@
 // Taught points: save where the robot is under a name, go back there, and add a move to it to
 // the open program in one click. Points are project variables (point3), so a program reads
 // them as #P1.X and re-teaching a point moves every line that uses it. OWNER: ui-core.
+import { taskReporter } from "../../workspace/tasks";
 import { IconEdit, IconPlus, IconArrowRight, IconMapPinPlus, IconRefresh, IconTextPlus, IconTrash } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { api } from "../../api";
@@ -47,7 +48,9 @@ export function PointsSection({ robot, arm = false, moveReason, actions, onAppen
   const save = async (target: string) => {
     if (!here) return;
     try {
+      const record = taskReporter();
       await api.setVar(target, here, true);
+      record("taught", target);
       setDraft("");
     } catch (e) {
       ui.toastError(e);

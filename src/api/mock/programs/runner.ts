@@ -60,6 +60,8 @@ export interface RunnerOptions {
   fromLine?: number | null;
   /** Pause before every executed statement, in ms. 0 runs flat out (tests). */
   stepDelayMs?: number;
+  /** Bound a motion preview and pass G04 through to its virtual clock. */
+  traceMotion?: boolean;
 }
 
 export type RunOutcome =
@@ -325,12 +327,14 @@ export class ToyRunner {
     this.setState("running");
     const pause = this.options.stepDelayMs ?? 0;
     this.steps++;
+    if (this.options.traceMotion && this.steps > 5000) throw new ScriptError("GSR1301", "Too many preview steps.");
     if (pause > 0) await this.wait(pause);
     else if (this.steps % 64 === 0) await this.wait(0);
   }
 
   /** Sleep that ends early when Stop is pressed. */
   private async wait(ms: number) {
+    if (this.options.traceMotion && ms > 0) throw new ScriptError("GSR1301", "Only G04 waits are supported in motion previews.");
     await new Promise<void>((resolve) => {
       const done = () => {
         clearTimeout(timer);
@@ -702,7 +706,7 @@ export class ToyRunner {
     }
     if (path) throw new ScriptError("GSR1502", "PATH END without PATH BEGIN.");
     const dwell = /^G0*4(?:\s|$)/i.test(line) ? /\bP\s*(-?\d+(?:\.\d+)?)/i.exec(line) : null;
-    if (dwell) {
+    if (dwell && !this.options.traceMotion) {
       this.setState("waitingForTimer");
       await this.wait(Math.max(0, Number(dwell[1])));
       return;

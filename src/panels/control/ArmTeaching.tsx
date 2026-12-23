@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { taskReporter } from "../../workspace/tasks";
 import { api } from "../../api";
 import type { DeviceInfo, RobotState } from "../../api/types";
 import { NumberField } from "../../components/NumberField";
@@ -85,7 +86,9 @@ function PoseEditor({ entry, close }: { entry: TaughtPoint; close: () => void })
     if (!valid) return;
     const [x, y, z, w, u, v] = draft.map(Number);
     try {
+      const report = taskReporter();
       await api.setVar(entry.name, { type: "point3", value: { x, y, z, w, u, v } }, true);
+      report("taught", entry.name);
       close();
     } catch (e) {
       ui.toastError(e);

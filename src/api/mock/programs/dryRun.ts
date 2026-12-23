@@ -15,6 +15,7 @@ import type {
   DryRunRequest,
   KeepOut,
 } from "../../types";
+import type { MotionLine } from "./motionTrace";
 import { validateGScript } from "./checker";
 
 const DEFAULT_SPEED = 200;
@@ -75,7 +76,7 @@ export function thinPath(points: DryRunPoint[], max: number): DryRunPoint[] {
 export function mockDryRun(request: DryRunRequest, source: string, robot: {
   config: Pick<DeviceInfo["config"], "id" | "name" | "profile"> & { options?: DeviceInfo["config"]["options"] };
   state: { robot?: { homed: string; position: { x: number; y: number; z: number } | null } | null };
-} | null): DryRunReport {
+} | null, trace?: MotionLine[]): DryRunReport {
   const started = performance.now();
   const checked = validateGScript(source);
   const diagnostics = checked.diagnostics;
@@ -136,10 +137,9 @@ export function mockDryRun(request: DryRunRequest, source: string, robot: {
   const values = new Map<string, number>();
   const limit = (request.maxSeconds ?? 300) * 1000;
 
-  const textLines = source.split("\n");
-  for (let i = 0; i < textLines.length; i++) {
-    const line = i + 1;
-    const text = textLines[i]
+  const commands = trace ?? source.split("\n").map((text, i) => ({ text, line: i + 1 }));
+  for (const { line, text: raw } of commands) {
+    const text = raw
       .replace(/;.*$/, "")
       .replace(/\[#([A-Za-z_][\w.]*)\]/g, (all, name: string) => String(values.get(name) ?? all))
       .trim();
