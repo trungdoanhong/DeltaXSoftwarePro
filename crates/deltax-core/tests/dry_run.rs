@@ -890,10 +890,10 @@ async fn elbot_academy_transfers() {
             .collect();
         let expected = item["releases"].as_array().unwrap();
         assert_eq!(events.len(), 2 * expected.len());
-        for (pair, slot) in events.chunks_exact(2).zip(expected) {
-            assert_eq!(pair[0].tool, Some(true));
-            assert_eq!(pair[1].tool, Some(false));
-            for (p, goal) in [(pair[0], &item["vars"]["Pick"]["value"]), (pair[1], slot)] {
+        for (&[pick, place], slot) in events.as_chunks::<2>().0.iter().zip(expected) {
+            assert_eq!(pick.tool, Some(true));
+            assert_eq!(place.tool, Some(false));
+            for (p, goal) in [(pick, &item["vars"]["Pick"]["value"]), (place, slot)] {
                 assert!(
                     near(p.x, goal["x"].as_f64().unwrap())
                         && near(p.y, goal["y"].as_f64().unwrap())
