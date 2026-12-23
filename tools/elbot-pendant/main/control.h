@@ -34,7 +34,7 @@ typedef struct {
     int pin;
     Program program;
     Grid grid;
-    bool on, supported;
+    bool on, supported, direct_io;
     Arm shown;
     int64_t pressed;
     uint32_t gesture;
@@ -59,6 +59,8 @@ typedef enum { SENT, REFUSED, UNCERTAIN, CANCELLED } Outcome;
 // Match the Remote safety rule for one hold. Never renew an expired lease.
 #define JOG_MAX_MS 30000
 #define CONFIRM_MS 2000
+#define PENDANT_READ_MODE "pendant_read_mode"
+#define PENDANT_OUTPUT "pendant_output"
 #define PENDANT_STEP "pendant_step"
 #define PENDANT_REVIEW_RELEASE "pendant_review_release"
 #define PENDANT_RELEASE "pendant_release"

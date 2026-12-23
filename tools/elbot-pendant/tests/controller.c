@@ -27,7 +27,7 @@ static cJSON *call(const char *name, cJSON *args) {
     if (!strcmp(name, "jog_start")) attempts++;
     if (!strcmp(name, "jog_stop")) ends++;
     if (!strcmp(name, "jog_pulse")) pulses++;
-    if (!strcmp(name, "set_var") || !strcmp(name, "device_action")) writes++;
+    if (!strcmp(name, "set_var") || !strcmp(name, "device_action") || !strcmp(name,PENDANT_OUTPUT)) writes++;
     char *text = cJSON_PrintUnformatted(args);
     printf("{\"name\":\"%s\",\"args\":%s}\n", name, text);
     fflush(stdout);
@@ -178,12 +178,19 @@ int main(void) {
     j.speed = 10;
     assert(run(j) == SENT && reason == JOG_RELEASE && attempts == 8 && ends == 7);
     usleep(180000);
-    for (int pin=7;pin<10;pin++) {
+    cJSON *mode_args=cJSON_CreateObject();
+    cJSON_AddStringToObject(mode_args,"device",j.shown.id);
+    cJSON *mode_report=call(PENDANT_READ_MODE,mode_args);
+    assert(!strcmp(cJSON_GetObjectItem(mode_report,"text")->valuestring,"M12"));
+    cJSON_Delete(mode_report);
+    // Run all ten writes as the granted Operator. D1 was previously
+    // written by the Engineer, so its previous value is already known.
+    for (int pin=0;pin<10;pin++) {
         io=prepare(DIGITAL);
-        io.pin=pin; io.on=true;
+        io.direct_io=true; io.pin=pin; io.on=true;
         assert(io.shown.outputs[pin]!=-2 && run(io)==SENT);
         io=prepare(DIGITAL);
-        io.pin=pin;
+        io.direct_io=true; io.pin=pin;
         assert(io.shown.outputs[pin]==1 && run(io)==SENT);
     }
     cJSON *read=cJSON_CreateObject();

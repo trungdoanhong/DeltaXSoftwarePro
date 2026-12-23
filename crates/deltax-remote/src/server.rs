@@ -606,6 +606,7 @@ async fn answer(
     match name {
         "wait_until_ready" => Ok(Value::Null),
         "access_status" => reply(Ok(door.access(device))),
+        "pendant_read_mode" | "pendant_output" => door.pendant_io(device, name, args).await,
         "pendant_step" => door.pendant_call(device, name, args).await,
         "review_elbot_home"
         | "review_elbot_drive_reset"
@@ -743,6 +744,9 @@ async fn answer(
             let mut status = reply(Ok(door.access(device)))?;
             if door.pendant_allowed(device) {
                 status["pendantJog"] = Value::Bool(true);
+                if door.pendant_io_allowed(device) {
+                    status["pendantIo"] = Value::Bool(true);
+                }
             }
             Ok(status)
         }

@@ -150,6 +150,8 @@ def check_startup(port):
     except OSError:
         pass  # Some USB drivers re-enumerate on a hardware reset.
     print("UI ready" if b"DX_PENDANT_UI_READY" in output else "Check the display for startup.")
+    if b"DX_PENDANT_IO_GRANTED" in output:
+        print("Orange Pi confirmed the digital output grant.")
     if b"DX_PENDANT_JOG_GRANTED" in output:
         print("Orange Pi confirmed the Jog grant.")
     elif b"DX_WIFI_SCAN_OK_NETWORKS" in output:

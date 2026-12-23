@@ -67,7 +67,16 @@ the grant. Removing the file or unpairing revokes it. A new pairing needs a new 
 With the grant, a ready Elbot can be jogged directly at 1, 2, 5, 10 or 20 mm/s on
 X, Y and Z. Rotations and joint jogs remain limited to 1, 2 or 5 degrees/s.
 The higher speeds and live readout require the updated Remote host.
-Teach, I/O changes and manual drive queries still require Engineer. The pendant locks
+
+To grant direct digital output control to the same Operator, put the same paired
+device ID alone in `elbot-pendant-io.id` in the host data directory. Protect it
+like the Jog file and reconnect the pendant. Both files must match this pairing.
+The host checks them on each request. Removing the I/O file revokes only this
+extra access. Unpairing revokes both grants. The I/O grant allows ON, OFF and
+Read M12 on a connected, homed and ready Elbot. Mode changes, analog outputs
+and arbitrary commands are outside the grant.
+
+Teach and manual drive queries still require Engineer. The pendant locks
 Engineer after two minutes without an accepted action and on loss of the session.
 Keep the hardware E-stop accessible.
 The Wi-Fi link, BOOT switch and touchscreen are ordinary controls, not safety devices.
@@ -93,15 +102,17 @@ Do not use multiple control clients simultaneously.
   reason above the buttons. “Stop unconfirmed!” requires checking the arm before
   continuing. The timer measures touch duration. A dash marks missing or stale
   telemetry during Jog.
-- Enter Engineer for Teach, I/O writes, Home, motors, program execution and grid
+- Enter Engineer for Teach, Home, motors, program execution and grid
   creation. Tap the action once and lift inside the button. Sliding off cancels.
   Home and Run may move the robot immediately. Check the selection first and
   wait for the result before touching the screen again. Teach stores all six
   coordinates as P1–P16 and replaces the selected point if it already exists.
-  I/O selects T0 D0–D7 or T1 D0–D1. ON and OFF write the selected pin directly.
-  Read M12 for the controller mode. Check the load and wiring before changing
-  outputs. The display shows the last command, not a measured voltage. Inputs
-  reads controller and tool pins. Device log shows the last six lines, newest first.
+- In I/O, select T0 D0–D7 or T1 D0–D1. Without the I/O grant, enter Engineer
+  to write outputs. If the T0 mode is unknown, tap Read M12 first. Check the
+  load and wiring before tapping ON or OFF. Each tap writes the selected pin
+  immediately. The display shows the last command, not a measured voltage.
+  Use Engineer to refresh Inputs for controller and tool pins.
+  Device log shows the last six lines, newest first.
 - Menu → Pick & Place uses P1 for every pick and P2 for the first placement.
   Use the arrows and Next for rows and columns (1–10), signed X and Y pitch in mm
   (up to 200), lift (5–150 mm), grip output and speed (1–20 mm/s). Defaults are

@@ -126,7 +126,7 @@ static cJSON *call(const char *name, cJSON *args) {
     bool pulse = !strcmp(name,"jog_pulse");
     bool guarded = pulse || !strcmp(name,"jog_start") || !strcmp(name,PENDANT_STEP) ||
                    (!strcmp(name,"device_action") && executing) || !strcmp(name,"set_var") ||
-                   !strcmp(name,PENDANT_RELEASE) || !strcmp(name,"run_program") || !strcmp(name,"create_program");
+                   !strcmp(name,PENDANT_OUTPUT) || !strcmp(name,PENDANT_RELEASE) || !strcmp(name,"run_program") || !strcmp(name,"create_program");
     int64_t sent = now_ms();
     cJSON *reply = post(DX_ORIGIN "/api/call", data, jog_timeout(name), guarded, pulse, !strcmp(name,PENDANT_STEP));
     // Only pulse replies carry feedback. Never block a release on a separate poll.
@@ -153,6 +153,7 @@ static void remember(const char *value) {
 static void reset_session(void) {
     state.engineer = false;
     state.pendant_jog = false;
+    state.pendant_io = false;
     state.updated = 0;
     state.arm = (Arm){0};
     if (linked) state.connection = *cookie ? SYNC : UNPAIRED;
@@ -292,7 +293,10 @@ static Outcome handle(Job *j) {
         return n ? SENT : REFUSED;
     }
     bool direct_jog = state.pendant_jog && j->kind == OPERATE && j->intent.action == JOG;
-    if ((!direct_jog && (!state.engineer || now_ms() >= expires)) ||
+    bool direct_io = state.pendant_io && !state.engineer &&
+                     (j->kind==MODE || (j->kind==OPERATE && j->intent.action==DIGITAL));
+    j->intent.direct_io=direct_io;
+    if ((!direct_jog && !direct_io && (!state.engineer || now_ms() >= expires)) ||
         !state.updated || now_ms()-state.updated > STALE_MS) return CANCELLED;
     if (j->kind==READ_POINTS) return grid_points(call,&state.grid) ? SENT : REFUSED;
     if (j->kind==DRY_CHECK && *j->intent.program.id) {
@@ -327,8 +331,8 @@ static Outcome handle(Job *j) {
     if (drives || (j->kind == MODE && state.arm.condition == READY)) {
         cJSON *args = cJSON_CreateObject();
         cJSON_AddStringToObject(args, "device", state.arm.id);
-        cJSON_AddStringToObject(args, "text", drives ? "M463" : "M12");
-        cJSON *read = call("send_command_wait", args);
+        if (!direct_io) cJSON_AddStringToObject(args, "text", drives ? "M463" : "M12");
+        cJSON *read = call(direct_io ? PENDANT_READ_MODE : "send_command_wait", args);
         cJSON *line = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(read, "replies"), 0);
         const char *s = cJSON_GetStringValue(line);
         bool known = s && (drives ? !strncmp(s, "MotorState:", 11) :
@@ -423,9 +427,12 @@ static void network(void *ignored) {
             if (state.connection == SYNC) {
                 cJSON *access = call("access_lock", cJSON_CreateObject());
                 bool grant = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantJog"));
+                bool io = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantIo"));
                 // role() consumes the response. Older servers omit the grant.
                 if (role(access, "operator")) {
                     state.pendant_jog = grant;
+                    state.pendant_io = grant && io;
+                    if (state.pendant_io) puts("DX_PENDANT_IO_GRANTED");
                     state.connection = PAIRED;
                     if (grant) puts("DX_PENDANT_JOG_GRANTED");
                 }

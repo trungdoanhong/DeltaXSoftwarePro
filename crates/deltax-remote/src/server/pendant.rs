@@ -1,8 +1,8 @@
 //! An explicit local grant for one existing pairing, never a name or a client claim.
 use super::{arg, needs_engineer, reply, Door, PairedDevice};
 use deltax_core::{
-    Axis, CellMode, CommandOrigin, ConnectionState, DeviceAction, HomeState, JogHoldRequest,
-    LinkConfig, Result,
+    Axis, CellMode, CommandOrigin, ConnectionState, DeviceAction, ElbotOutputMode, HomeState,
+    JogHoldRequest, LinkConfig, Result, RobotState,
 };
 use serde_json::{Map, Value};
 
@@ -12,10 +12,16 @@ impl Door {
             .is_ok_and(|id| id.trim() == device.id && self.store.is_paired(&device.id))
     }
 
+    // Enabling Jog alone never authorizes opening a gripper.
+    pub(super) fn pendant_io_allowed(&self, device: &PairedDevice) -> bool {
+        self.pendant_allowed(device)
+            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-io.id"))
+                .is_ok_and(|id| id.trim() == device.id)
+    }
+
     // The controller checks the selected arm again before sending a request. Enforce
     // the scope here as well: a paired client's HTTP request is not trusted input.
     fn pendant_ready(&self, req: &JogHoldRequest) -> bool {
-        let cell = self.engine.cell_state();
         let linear = req.joint.is_none() && matches!(req.axis, Axis::X | Axis::Y | Axis::Z);
         let allowed = matches!(req.feed, Some(1.0 | 2.0 | 5.0))
             || (linear && matches!(req.feed, Some(10.0 | 20.0)));
@@ -23,27 +29,31 @@ impl Door {
             || !matches!(req.direction, -1 | 1)
             || req.tool_frame
             || !matches!(req.joint, None | Some(1..=6))
-            || cell.mode != CellMode::Ready
+        {
+            return false;
+        }
+        self.ready_elbot(&req.device).is_some()
+    }
+
+    fn ready_elbot(&self, target: &str) -> Option<RobotState> {
+        let cell = self.engine.cell_state();
+        if cell.mode != CellMode::Ready
             || cell.fault.is_some()
             || !cell.running.is_empty()
             || !cell.quarantined.is_empty()
         {
-            return false;
+            return None;
         }
         let mut arms = self
             .engine
             .list_devices()
             .into_iter()
             .filter(|d| d.config.profile == "elbot");
-        let Some(arm) = arms.next() else { return false };
-        let Some(robot) = arm.state.robot else {
-            return false;
-        };
-        let Some(drives) = robot.drives else {
-            return false;
-        };
-        arms.next().is_none()
-            && arm.config.id == req.device
+        let arm = arms.next()?;
+        let robot = arm.state.robot?;
+        let drives = robot.drives.as_ref()?;
+        let ready = arms.next().is_none()
+            && arm.config.id == target
             && matches!(
                 arm.config.link,
                 LinkConfig::Serial { .. } | LinkConfig::Simulated { .. }
@@ -64,7 +74,78 @@ impl Door {
             && drives
                 .status_words
                 .iter()
-                .all(|w| w.is_some_and(|word| word & 8 == 0))
+                .all(|w| w.is_some_and(|word| word & 8 == 0));
+        ready.then_some(robot)
+    }
+
+    pub(super) async fn pendant_io(
+        &self,
+        device: &PairedDevice,
+        name: &str,
+        mut args: Map<String, Value>,
+    ) -> Result<Value> {
+        if !self.pendant_io_allowed(device) {
+            return Err(needs_engineer());
+        }
+        let target: String = arg(&mut args, "device")?;
+        let robot = self.ready_elbot(&target).ok_or_else(needs_engineer)?;
+        let origin = CommandOrigin::Api;
+        if name == "pendant_read_mode" && args.is_empty() {
+            return reply(
+                self.engine
+                    .send_command_wait(&target, "M12", origin, None)
+                    .await,
+            );
+        }
+        if name != "pendant_output" {
+            return Err(needs_engineer());
+        }
+
+        // Construct a single digital action from bounded fields. No command text,
+        // analog values, alternate devices or mode changes enter this API.
+        let bank: u8 = arg(&mut args, "bank")?;
+        let index: u8 = arg(&mut args, "index")?;
+        let on: bool = arg(&mut args, "on")?;
+        let previous: i8 = arg(&mut args, "previous")?;
+        let (pins, action) = match (bank, index) {
+            (0, 0..=7) => {
+                let mode: ElbotOutputMode = arg(&mut args, "mode")?;
+                if robot.output_mode != Some(mode) {
+                    return Err(needs_engineer());
+                }
+                (
+                    &robot.outputs,
+                    DeviceAction::SetOutput {
+                        index,
+                        analog: false,
+                        value: if on { 1.0 } else { 0.0 },
+                    },
+                )
+            }
+            (1, 0..=1) => (
+                &robot.flange_outputs,
+                DeviceAction::SetFlangeOutput { index, on },
+            ),
+            _ => return Err(needs_engineer()),
+        };
+        let pin = pins
+            .iter()
+            .find(|p| !p.analog && p.index == index)
+            .ok_or_else(needs_engineer)?;
+        let actual = match pin.value {
+            None => -1,
+            Some(0.0) => 0,
+            Some(1.0) => 1,
+            _ => return Err(needs_engineer()),
+        };
+        if !args.is_empty()
+            || actual != previous
+            || actual == i8::from(on)
+            || !self.pendant_io_allowed(device)
+        {
+            return Err(needs_engineer());
+        }
+        reply(self.engine.device_action(&target, action, origin).await)
     }
 
     pub(super) async fn pendant_call(

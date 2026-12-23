@@ -1063,10 +1063,56 @@ async fn pendant_controller() {
         .into_iter()
         .find(|d| d.name == "Operator pendant")
         .unwrap();
-    std::fs::write(cell.engine.data_dir().join("elbot-pendant.id"), paired.id).unwrap();
+    std::fs::write(cell.engine.data_dir().join("elbot-pendant.id"), &paired.id).unwrap();
     let access = pad.ok("access_lock", json!({})).await;
     assert_eq!(access["role"], "operator");
     assert_eq!(access["pendantJog"], true);
+    assert!(access.get("pendantIo").is_none());
+    let io_grant = cell.engine.data_dir().join("elbot-pendant-io.id");
+    let output = json!({"device":id,"bank":0,"index":1,"on":true,"previous":-1,"mode":"pnp"});
+    assert_eq!(pad.refused("pendant_output", output.clone()).await.0, 403);
+    pad.refused("pendant_read_mode", json!({"device":id})).await;
+    std::fs::write(&io_grant, &paired.id).unwrap();
+    let access = pad.ok("access_lock", json!({})).await;
+    assert_eq!(access["role"], "operator");
+    assert_eq!(access["pendantIo"], true);
+    let mut other = Browser::new(&cell);
+    other.pair(&cell, "Operator pendant").await;
+    other.refused("pendant_output", output.clone()).await;
+    other
+        .refused("pendant_read_mode", json!({"device":id}))
+        .await;
+    pad.refused("pendant_read_mode", json!({"device":id,"text":"M84"}))
+        .await;
+    pad.refused(
+        "device_action",
+        json!({"device":id,"action":{"type":"setOutput","index":1,"analog":false,"value":1}}),
+    )
+    .await;
+    pad.refused("send_command_wait", json!({"device":id,"text":"M03 D1 W1"}))
+        .await;
+    for (key, value) in [
+        ("index", json!(8)),
+        ("bank", json!(2)),
+        ("device", json!("different")),
+        ("analog", json!(true)),
+        ("mode", json!("npn")),
+        ("previous", json!(1)),
+        ("on", json!(2)),
+        ("text", json!("M84")),
+    ] {
+        let mut bad = output.clone();
+        bad[key] = value;
+        pad.refused("pendant_output", bad).await;
+    }
+    pad.refused(
+        "pendant_output",
+        json!({"device":id,"bank":1,"index":2,"previous":-1,"on":true}),
+    )
+    .await;
+    std::fs::remove_file(&io_grant).unwrap();
+    pad.refused("pendant_output", output).await;
+    std::fs::write(&io_grant, &paired.id).unwrap();
     for (field, bad) in [
         ("device", json!("another")),
         ("feed", json!(21)),
@@ -1117,6 +1163,8 @@ async fn pendant_controller() {
                 | "run_program"
                 | "finish_program"
                 | "log_query"
+                | "pendant_read_mode"
+                | "pendant_output"
                 | "pendant_step"
                 | "jog_start"
                 | "jog_pulse"
@@ -1124,6 +1172,14 @@ async fn pendant_controller() {
                 | "device_action"
                 | "set_var"
         ));
+        if name == "jog_pulse" && legacy_pulse {
+            pad.refused("pendant_read_mode", json!({"device":id})).await;
+            pad.refused(
+                "pendant_output",
+                json!({"device":id,"bank":0,"index":1,"previous":-1,"on":true,"mode":"pnp"}),
+            )
+            .await;
+        }
         if name == "pendant_review_release" {
             let target = json!({"device":id});
             pad.refused(name, target.clone()).await;
@@ -1151,6 +1207,8 @@ async fn pendant_controller() {
                 | "jog_start"
                 | "jog_stop"
                 | "jog_pulse"
+                | "pendant_read_mode"
+                | "pendant_output"
                 | "pendant_step"
         ) {
             &mut remote

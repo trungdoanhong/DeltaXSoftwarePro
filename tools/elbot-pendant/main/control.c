@@ -140,7 +140,7 @@ static cJSON *lease_call(Call call, const char *name, double id) {
 
 int jog_timeout(const char *name) {
     if (!strcmp(name,"dry_run")) return 65000;
-    if (!strcmp(name,"device_action")) return 30000;
+    if (!strcmp(name,"device_action") || !strcmp(name,PENDANT_OUTPUT)) return 30000;
     if (!strcmp(name,PENDANT_RELEASE)) return 3500;
     if (!strcmp(name,PENDANT_STEP)) return 3000;
     if (!strcmp(name,"jog_stop")) return STOP_TIMEOUT_MS;
@@ -330,17 +330,26 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
                (i->pin>=8 || (now.mode && i->shown.mode==now.mode)) &&
                now.outputs[i->pin]!=-2 && i->shown.outputs[i->pin]==now.outputs[i->pin] &&
                now.outputs[i->pin]!=(int)i->on) {
-        op="device_action";
         cJSON_AddStringToObject(args,"device",now.id);
-        cJSON *a=cJSON_AddObjectToObject(args,"action");
-        cJSON_AddNumberToObject(a,"index",i->pin%8);
-        if (i->pin<8) {
-            cJSON_AddStringToObject(a,"type","setOutput");
-            cJSON_AddBoolToObject(a,"analog",false);
-            cJSON_AddNumberToObject(a,"value",i->on?1:0);
+        if (i->direct_io) {
+            op=PENDANT_OUTPUT;
+            cJSON_AddNumberToObject(args,"bank",i->pin/8);
+            cJSON_AddNumberToObject(args,"index",i->pin%8);
+            cJSON_AddNumberToObject(args,"previous",now.outputs[i->pin]);
+            cJSON_AddBoolToObject(args,"on",i->on);
+            if (i->pin<8) cJSON_AddStringToObject(args,"mode",now.mode==1 ? "pnp" : "npn");
         } else {
-            cJSON_AddStringToObject(a,"type","setFlangeOutput");
-            cJSON_AddBoolToObject(a,"on",i->on);
+            op="device_action";
+            cJSON *a=cJSON_AddObjectToObject(args,"action");
+            cJSON_AddNumberToObject(a,"index",i->pin%8);
+            if (i->pin<8) {
+                cJSON_AddStringToObject(a,"type","setOutput");
+                cJSON_AddBoolToObject(a,"analog",false);
+                cJSON_AddNumberToObject(a,"value",i->on?1:0);
+            } else {
+                cJSON_AddStringToObject(a,"type","setFlangeOutput");
+                cJSON_AddBoolToObject(a,"on",i->on);
+            }
         }
     } else if (i->action == GO_HOME || i->action == POWER_ON) {
         op="device_action";

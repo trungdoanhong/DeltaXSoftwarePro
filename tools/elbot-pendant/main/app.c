@@ -120,6 +120,10 @@ static bool fresh(void) {
 }
 static bool enabled(void) { return fresh() && s.engineer && s.arm.condition == READY; }
 
+static bool io_enabled(void) {
+    return fresh() && (s.engineer || s.pendant_io) && s.arm.condition==READY;
+}
+
 static bool jog_enabled(void) {
     return fresh() && (s.engineer || s.pendant_jog) && s.arm.condition == READY;
 }
@@ -142,11 +146,12 @@ static bool direct_key(unsigned key) {
 // perform() independently reads the project, device and pose before writing.
 static bool action_available(unsigned key) {
     if (key==CLEAR) return page==SETTINGS;
-    if (!fresh() || !s.engineer || !drawn_fresh || !same_arm(&drawn_arm,&s.arm) ||
+    if (!fresh() || !drawn_fresh || !same_arm(&drawn_arm,&s.arm) ||
         s.arm.condition!=drawn_arm.condition) return false;
+    if (key!=ON && key!=OFF && !s.engineer) return false;
     switch (key) {
         case ON: case OFF:
-            return page==IO && enabled() && pin==selected.pin &&
+            return page==IO && io_enabled() && pin==selected.pin &&
                    (pin>=8 || (s.arm.mode && s.arm.mode==drawn_arm.mode)) &&
                    s.arm.outputs[pin]==drawn_arm.outputs[pin] && s.arm.outputs[pin]!=-2 &&
                    s.arm.outputs[pin]!=(int)(key==ON);
@@ -325,7 +330,7 @@ static void tap(lv_event_t *event) {
             if (fresh() && s.engineer && s.arm.condition == NEED_DRIVES)
                 enqueue((Job){.kind=DRIVES, .intent.shown=s.arm});
             break;
-        case READ: if (enabled()) enqueue((Job){.kind=MODE, .intent.shown=s.arm}); break;
+        case READ: if (io_enabled()) enqueue((Job){.kind=MODE, .intent.shown=s.arm}); break;
     }
 }
 
@@ -623,11 +628,11 @@ static void draw(void) {
         snprintf(buf,sizeof buf,"%s   •   %s",mode,value<0?"?":value?T(on):T(off));
         label(4,103,232,buf,MINT,true);
         line=label(4,128,232,msg ? msg : T(warning),WARN,true);
-        bool can=enabled() && (s.arm.mode || pin>=8) && value!=-2;
+        bool can=io_enabled() && (s.arm.mode || pin>=8) && value!=-2;
         // Keep both writes away from the dashboard I/O button.
         button(8,154,108,55,T(off),OFF,PANEL,can && value!=0);
         button(122,154,110,55,T(on),ON,BLUE,can && value!=1);
-        button(8,222,108,46,T(read),READ,PANEL,enabled() && pin<8);
+        button(8,222,108,46,T(read),READ,PANEL,io_enabled() && pin<8);
         button(122,222,110,46,T(inputs),IN_KEY,PANEL,true);
     } else if (page==IN_PAGE) {
         bar(T(inputs));
@@ -721,7 +726,7 @@ static void update(void) {
     bool changed = strcmp(s.arm.project,next.arm.project) || strcmp(s.arm.id,next.arm.id) ||
                    strcmp(s.arm.link,next.arm.link) || s.arm.simulated != next.arm.simulated;
     if (next.connection != s.connection || next.engineer != s.engineer ||
-        next.pendant_jog != s.pendant_jog || changed) {
+        next.pendant_jog != s.pendant_jog || next.pendant_io != s.pendant_io || changed) {
         if (page != SETTINGS && page != TOUCH_TEST && page != NETWORKS && page != SSID && page != PASSWORD)
             go(DASH);
     }

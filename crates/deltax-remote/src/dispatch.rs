@@ -54,6 +54,8 @@ pub(crate) const SERVER: &[(&str, Level)] = &[
     ("wait_until_ready", Level::Read),
     ("access_status", Level::Read),
     ("pendant_step", Level::Operate),
+    ("pendant_read_mode", Level::Operate),
+    ("pendant_output", Level::Operate),
     ("pendant_review_release", Level::Engineer),
     ("pendant_release", Level::Engineer),
     ("review_elbot_home", Level::Engineer),
