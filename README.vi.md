@@ -70,7 +70,7 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 
 **Dữ liệu tự lưu**
 - Một dự án là một thư mục gồm các file văn bản (thiết bị, chương trình, biến, bố cục), được
-  ghi ngay khi bạn thay đổi. Có thể nhập cấu hình từ Delta X Software 2.
+  ghi ngay khi bạn thay đổi.
 
 **Điều khiển bằng AI (MCP)**
 - Máy chủ MCP tích hợp (tuỳ chọn) cho trợ lý AI xem thiết bị, chương trình và nhật ký. AI chỉ

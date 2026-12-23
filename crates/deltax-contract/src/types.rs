@@ -71,8 +71,6 @@ pub struct Settings {
     /// Changed only through the dedicated `remote_*` calls, never through `set_settings`.
     pub remote: RemoteSettings,
     pub updates: UpdateSettings,
-    /// The first-run "import from Delta X Software" offer was answered.
-    pub legacy_import_offered: bool,
     /// The safety checklist shown before the first connection to a real device was
     /// confirmed.
     pub safety_intro_done: bool,
@@ -2628,56 +2626,4 @@ pub enum ProductionTable {
     Faults,
     /// The parts programs wrote down.
     Parts,
-}
-
-// ───────────────────────────── Legacy import ─────────────────────────────
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyProject {
-    pub name: String,
-    /// Human summaries of the devices found (`robot0 — COM5 @115200`).
-    pub devices: Vec<String>,
-    pub variable_count: u32,
-}
-
-/// What the importer found in a legacy Delta X Software data folder.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyScan {
-    pub found: bool,
-    /// The `settings.ini` that was read.
-    pub path: Option<String>,
-    pub projects: Vec<LegacyProject>,
-    pub notes: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyImportRequest {
-    /// `settings.ini` to read; `None` = the default legacy location.
-    pub path: Option<String>,
-    /// Legacy project name to import.
-    pub project: String,
-    /// Extra program files (`.gcode`, `.gscript`, `.nc`, `.dtgc`, `.txt`) to copy in.
-    pub program_files: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportItem {
-    /// `device`, `variable`, `program`, `setting`.
-    pub kind: String,
-    pub name: String,
-    /// What it became, or why it was skipped.
-    pub detail: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyImportReport {
-    /// The new project that was created and opened.
-    pub project: ProjectInfo,
-    pub imported: Vec<ImportItem>,
-    pub skipped: Vec<ImportItem>,
 }

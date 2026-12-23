@@ -7,6 +7,9 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Removed project import from Delta X Software 2 and the startup scan for
+  old settings. Existing Pro projects and individual program files still open.
+
 - Learn Elbot pick and place and palletizing in ten Delta X Academy lessons.
   Replay the arm in 3D, teach a fixed pickup, fill a 2 × 4 tray, stack two
   layers and practise resuming a partly filled tray on the simulator.

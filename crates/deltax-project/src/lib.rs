@@ -1,4 +1,4 @@
-//! User data: app settings, autosaved project folders, variables and the legacy importer.
+//! User data: app settings, autosaved project folders and variables.
 //!
 //! Nothing here needs a Save button: every change is written (debounced, atomic) to plain
 //! text files, and `flush` forces pending writes before exit or relaunch.
@@ -23,7 +23,6 @@
 
 mod bundle;
 mod fsio;
-pub mod legacy;
 mod project;
 mod recent;
 mod settings;

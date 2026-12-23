@@ -38,9 +38,6 @@ import type {
   FrameOptions,
   JogHoldRequest,
   JogLease,
-  LegacyImportReport,
-  LegacyImportRequest,
-  LegacyScan,
   LineSettings,
   LineSetup,
   LineStatus,
@@ -389,10 +386,6 @@ export interface Api {
   /** Move a folder camera `by` pictures on (back when negative), round from the last to the first. */
   visionStepFolder(camera: string, by: number): Promise<VisionState>;
 
-  // ── legacy import ──
-  importLegacyScan(path?: string): Promise<LegacyScan>;
-  importLegacy(request: LegacyImportRequest): Promise<LegacyImportReport>;
-
   // ── plugins (only at the computer that runs the app) ──
   pluginList(): Promise<PluginInfo[]>;
   /** Read a plugin file without installing it: what installing it would grant. */
@@ -650,9 +643,6 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   visionPracticePartTop: (id) => invoke("vision_practice_part_top", { id }),
   visionCameraTakeAddress: (camera) => invoke("vision_camera_take_address", { camera }),
   visionStepFolder: (camera, by) => invoke("vision_step_folder", { camera, by }),
-
-  importLegacyScan: (path) => invoke("import_legacy_scan", { path: path ?? null }),
-  importLegacy: (request) => invoke("import_legacy", { request }),
 
   pluginList: () => invoke("plugin_list"),
   pluginInspect: (path) => invoke("plugin_inspect", { path }),

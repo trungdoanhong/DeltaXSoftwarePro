@@ -1,6 +1,6 @@
 [package]
 name = "deltax-project"
-description = "Autosaved project folders, settings, variables and the legacy importer"
+description = "Autosaved project folders, settings and variables"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,7 +13,6 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
-dirs.workspace = true
 zip.workspace = true
 
 [dev-dependencies]

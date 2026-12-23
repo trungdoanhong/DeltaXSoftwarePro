@@ -60,9 +60,8 @@ quantity should now be six.
 
 ## 3. Inspect the motion and program
 
-After completion choose **Exit** (*Thoát*). Dismiss the legacy import suggestion
-with *Để sau* if present. Under **Control** (*Điều khiển*) verify the simulated
-device and the four readouts X, Y, Z, W. In this project only, with the single
+After completion choose **Exit** (*Thoát*). Under **Control** (*Điều khiển*) verify
+the simulated device and the four readouts X, Y, Z, W. In this project only, with the single
 feeder program selected, press **Run project** (*Chạy dự án*) once for another
 batch. Watch **Workspace** (*Vùng làm việc*) for the robot, **Vision** for the
 remaining bars and **Program** (*Chương trình*) for the executing line.

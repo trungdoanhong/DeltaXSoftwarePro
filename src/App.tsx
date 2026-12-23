@@ -7,7 +7,6 @@ import { Toasts } from "./components/Toasts";
 import { isRemoteOperator, useAccess } from "./features/access/accessStore";
 import { OfflineBanner } from "./features/access/OfflineBanner";
 import { PairScreen } from "./features/access/PairScreen";
-import { ImportWizard } from "./features/import/ImportWizard";
 import { CommandPalette } from "./features/palette/CommandPalette";
 import { SafetyIntro } from "./features/safety/SafetyIntro";
 import { SettingsModal } from "./features/settings/SettingsModal";
@@ -89,7 +88,6 @@ export function App() {
     <>
       <Main operatorOnly={false} />
       <SettingsModal />
-      <ImportWizard />
       <OperatorSetupDialog />
       <PathTools />
       <SafetyIntro />

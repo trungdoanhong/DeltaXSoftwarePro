@@ -1,4 +1,4 @@
-// Project operations shared by the project menu, the palette and the import wizard.
+// Project operations shared by the project menu and the palette.
 // OWNER: ui-workspace.
 
 import { create } from "zustand";

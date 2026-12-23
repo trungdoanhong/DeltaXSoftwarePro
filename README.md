@@ -68,7 +68,7 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 
 **Your work saves itself**
 - A project is a folder of plain text files (devices, programs, variables, layout), written
-  as you change things. Settings from Delta X Software 2 can be imported.
+  as you change things.
 
 **AI control (MCP)**
 - An optional built-in MCP server lets AI assistants see devices, programs and logs.

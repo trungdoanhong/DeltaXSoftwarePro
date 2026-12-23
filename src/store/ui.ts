@@ -38,7 +38,6 @@ export interface UiState {
   settingsOpen: boolean;
   settingsSection: SettingsSection;
   paletteOpen: boolean;
-  importOpen: boolean;
   /** The Add device dialog of the workbench (also opened from New project). */
   addDeviceOpen: boolean;
   /** The arms jogged in their tool's frame (the Control panel's switch; the 3D view draws the
@@ -55,7 +54,6 @@ export const useUi = create<UiState>(() => ({
   settingsOpen: false,
   settingsSection: "general",
   paletteOpen: false,
-  importOpen: false,
   addDeviceOpen: false,
   toolFrameJog: {},
   toasts: [],
@@ -102,8 +100,6 @@ export const ui = {
   openPalette: () => useUi.setState({ paletteOpen: true }),
   closePalette: () => useUi.setState({ paletteOpen: false }),
   togglePalette: () => useUi.setState((s) => ({ paletteOpen: !s.paletteOpen })),
-  openImport: () => useUi.setState({ importOpen: true }),
-  closeImport: () => useUi.setState({ importOpen: false }),
 
   toast(kind: ToastKind, text: string, detail?: string): number {
     // The same note again (a button pressed twice): count it on the one that shows.

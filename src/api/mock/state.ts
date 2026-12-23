@@ -44,7 +44,7 @@ export type ProjectKeys =
   | "appInfo" | "checkUpdate" | "installUpdate" | "getSettings" | "setSettings"
   | "mcpStatus" | "mcpSetEnabled" | "mcpSetAllowControl" | "mcpSetPort" | "mcpRegenerateToken" | "mcpTools"
   | "projectInfo" | "recentProjects" | "newProject" | "openProject" | "renameProject" | "exportProject"
-  | "getLayout" | "setLayout" | "importLegacyScan" | "importLegacy"
+  | "getLayout" | "setLayout"
   | "pickFiles" | "pickFolder" | "pickSaveFile" | "revealPath" | "openExternal";
 
 export type VisionKeys =
@@ -141,7 +141,6 @@ export function defaultSettings(): Settings {
     line: { plcDoor: false, plcPort: 1502, plcOnlyFrom: null },
     remote: { enabled: false, port: 8787 },
     updates: { autoCheck: true },
-    legacyImportOffered: false,
     safetyIntroDone: false,
     plugins: { developerMode: false },
   };

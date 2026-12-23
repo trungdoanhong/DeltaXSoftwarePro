@@ -46,7 +46,7 @@ pub use line::plc;
 use deltax_device::DeviceManager;
 pub use deltax_device::ElbotReview;
 use deltax_gscript::{RunRequest, RuntimeContext, WorkerPool};
-use deltax_project::{legacy, ProjectStore, SettingsStore};
+use deltax_project::{ProjectStore, SettingsStore};
 use deltax_protocol::ProfileRegistry;
 use deltax_vision::VisionService;
 use links::EngineLinks;
@@ -1962,32 +1962,6 @@ impl Engine {
 
     pub fn set_layout(&self, layout: serde_json::Value) -> Result<()> {
         self.project.set_layout(layout)
-    }
-
-    // ───────────────────────────── legacy import ─────────────────────────────
-
-    pub fn import_legacy_scan(&self, path: Option<String>) -> Result<LegacyScan> {
-        legacy::scan(path.as_deref().map(Path::new))
-    }
-
-    /// Import one legacy project into a new project and switch to it.
-    pub async fn import_legacy(
-        &self,
-        request: LegacyImportRequest,
-        origin: CommandOrigin,
-    ) -> Result<LegacyImportReport> {
-        self.ensure_control_allowed(&origin)?;
-        self.close_production().await;
-        let report = legacy::import(&self.project, &request)?;
-        self.devices.replace_all(self.project.devices()).await;
-        self.vision.open(Path::new(&self.project.info().path));
-        self.operator.open(Path::new(&self.project.info().path));
-        self.line.open(Path::new(&self.project.info().path));
-        self.line.look_again();
-        self.production
-            .open(Path::new(&self.project.info().path), now_ms());
-        self.scripts.forget_trackings();
-        Ok(report)
     }
 
     // ───────────────────────────── lifecycle ─────────────────────────────

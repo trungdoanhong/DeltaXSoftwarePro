@@ -37,7 +37,7 @@ crates/
   deltax-protocol/     sans-IO device dialects: profiles (data) + families (code), kinematics
   deltax-device/       sessions, command broker, cell supervisor, device log, hold-to-jog
   deltax-gscript/      GScript analyzer, reference, multi-worker runtime
-  deltax-project/      settings, autosaved project folder, variables, legacy importer
+  deltax-project/      settings, autosaved project folder, variables
   deltax-sim/          device simulators (independent of deltax-protocol) + `dxsim` binary
   deltax-vision/       cameras, part finding, camera → robot calibration, practice scene
   deltax-core/       ★ Engine facade: the only API the shell and MCP call

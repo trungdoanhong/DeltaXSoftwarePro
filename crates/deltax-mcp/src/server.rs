@@ -11,7 +11,7 @@
 //!
 //! A tool that is not listed as read or stop is a control tool, so a new tool is locked by
 //! default. There is deliberately no tool for the AI-control settings, the app settings,
-//! resetting a fault, switching projects or the legacy import.
+//! resetting a fault or switching projects.
 
 use crate::outputs::OutputTap;
 use crate::params::*;
@@ -2638,7 +2638,6 @@ mod tests {
             "reset_fault",
             "new_project",
             "open_project",
-            "import_legacy",
             "clear_log",
         ];
         for tool in tool_list() {

@@ -10,7 +10,7 @@ const sources = import.meta.glob(["./**/*.{ts,tsx}", "../screens/workbench/**/*.
   eager: true,
 }) as Record<string, string>;
 
-const PREFIX = "(?:wb|stop|project|dock|rail|device|fault|palette|settings|ai|about|update|import|safety|model)";
+const PREFIX = "(?:wb|stop|project|dock|rail|device|fault|palette|settings|ai|about|update|safety|model)";
 const KEY_LITERAL = new RegExp(`"(${PREFIX}\\.[A-Za-z0-9.]+)"`, "g");
 
 /** Keys built at run time: `t(\`ai.status.\${state}\`)` and friends. */
@@ -21,15 +21,14 @@ const DYNAMIC: Record<string, string[]> = {
   "device.modbus.parity.": ["none", "even", "odd"],
   "palette.language.": ["en", "vi"],
   "palette.theme.": ["light", "dark", "system"],
-  "import.kind.": ["device", "variable", "program", "setting"],
   "dock.panel.": ["control", "program", "console", "variables"],
 };
 /** Defined here for the other modules' palette actions. */
 const FOR_OTHERS = ["palette.group.device", "palette.group.program"];
 
-/** String literals that look like keys but are action ids, file names, plugin calls or permissions. */
+/** String literals that look like keys but are action ids, plugin calls or permissions. */
 function notKeys(): Set<string> {
-  const out = new Set<string>(["settings.ini", "project.info", "project.read"]);
+  const out = new Set<string>(["project.info", "project.read"]);
   for (const text of Object.values(sources)) {
     for (const m of text.matchAll(/\bid: "([^"]+)"/g)) out.add(m[1]);
   }

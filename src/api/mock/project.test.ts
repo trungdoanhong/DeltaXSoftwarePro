@@ -1,8 +1,8 @@
 // Mock project slice: settings persistence and validation, AI-control switches, projects,
-// per-project layout, legacy import. Runs in node: storage falls back to memory.
+// per-project layout. Runs in node: storage falls back to memory.
 import { describe, expect, it } from "vitest";
 import type { CoreEvent, Settings } from "../types";
-import { emitFakeAiActivity, projectMock, setLegacyInstalled } from "./project";
+import { emitFakeAiActivity, projectMock } from "./project";
 import { clientConfig, makeToken, statusFrom } from "./project/mcp";
 import { sanitizeSettings, settingsProblem } from "./project/settings";
 import { KEYS, readJson, writeJson } from "./project/storage";
@@ -28,6 +28,12 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 }
 
 describe("settings", () => {
+  it("keeps the operator's preferences when loading settings with the retired import flag", () => {
+    const defaults = defaultSettings();
+    const saved = { ...defaults, language: "vi", safety: { ...defaults.safety, autoProbePorts: false } };
+    expect(sanitizeSettings({ ...saved, legacyImportOffered: true }, defaults)).toEqual(saved);
+  });
+
   it("saves, persists and emits; mcp stays read-only", async () => {
     const before = await projectMock.getSettings();
     const next: Settings = {
@@ -208,54 +214,9 @@ describe("projects", () => {
   });
 });
 
-describe("legacy import", () => {
-  it("finds the old installation with two projects", async () => {
-    const scan = await projectMock.importLegacyScan();
-    expect(scan.found).toBe(true);
-    expect(scan.path).toMatch(/settings\.ini$/);
-    expect(scan.projects).toHaveLength(2);
-    expect(scan.projects[0].devices.length).toBeGreaterThan(0);
-  });
-
-  it("reports nothing when the old app was never installed, unless a file is chosen", async () => {
-    setLegacyInstalled(false);
-    expect(await projectMock.importLegacyScan()).toMatchObject({ found: false, path: null, projects: [] });
-    const picked = await projectMock.importLegacyScan("/somewhere/settings.ini");
-    expect(picked).toMatchObject({ found: true, path: "/somewhere/settings.ini" });
-    setLegacyInstalled(true);
-  });
-
-  it("imports into a new open project and says what was skipped", async () => {
-    const scan = await projectMock.importLegacyScan();
-    const events = await eventsOf(() =>
-      projectMock.importLegacy({
-        path: scan.path,
-        project: scan.projects[0].name,
-        programFiles: ["/old/pick.gcode", "/old/notes.docx"],
-      }),
-    );
-    const open = await projectMock.projectInfo();
-    expect(open.name).toBe(scan.projects[0].name);
-    expect(events.some((e) => e.kind === "project" && e.project.path === open.path)).toBe(true);
-
-    const again = await projectMock.importLegacy({ path: null, project: scan.projects[0].name, programFiles: ["/old/pick.gcode", "/old/notes.docx"] });
-    expect(again.project.path).not.toBe(open.path);
-    expect(again.imported.some((i) => i.kind === "device")).toBe(true);
-    expect(again.imported.some((i) => i.kind === "program" && i.name === "pick.gcode")).toBe(true);
-    expect(again.skipped.some((i) => i.kind === "program" && i.name === "notes.docx")).toBe(true);
-    expect(again.skipped.length).toBeGreaterThan(1);
-  });
-
-  it("rejects an unknown legacy project", async () => {
-    expect(await rejection(projectMock.importLegacy({ path: null, project: "nope", programFiles: [] }))).toMatchObject({
-      code: "notFound",
-    });
-  });
-});
-
 describe("native helpers", () => {
   it("returns fake paths instead of opening dialogs", async () => {
-    expect(await projectMock.pickFiles({ extensions: ["ini"] })).toEqual([expect.stringMatching(/settings\.ini$/)]);
+    expect(await projectMock.pickFiles({ extensions: ["dxproject"] })).toEqual([expect.stringMatching(/\.dxproject$/)]);
     expect(await projectMock.pickFiles({ extensions: ["gcode", "gscript"], multiple: true })).toHaveLength(2);
     expect(await projectMock.pickFiles({ extensions: ["gcode"] })).toHaveLength(1);
     expect(await projectMock.pickFolder()).toMatch(/^\/mock\//);

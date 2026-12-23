@@ -124,14 +124,6 @@ function registerShellActions() {
     run: revealProjectFolder,
   });
   registerAction({
-    id: "project.importLegacy",
-    titleKey: "palette.project.import",
-    groupKey: GROUP.project,
-    keywords: ["import", "legacy", "old", "settings.ini", "2.0", "nhập", "bản cũ"],
-    run: () => ui.openImport(),
-  });
-
-  registerAction({
     id: "view.robot3d",
     titleKey: "robot3d.label",
     groupKey: GROUP.panels,

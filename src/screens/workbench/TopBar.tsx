@@ -7,7 +7,6 @@ import {
   IconChevronDown,
   IconDeviceDesktop,
   IconFileExport,
-  IconFileImport,
   IconFileZip,
   IconFolder,
   IconFolderOpen,
@@ -165,8 +164,6 @@ function ProjectButton() {
           })),
         ]
       : []),
-    "separator",
-    { id: "import", label: t("project.menu.import"), icon: <IconFileImport size={15} />, onSelect: ui.openImport },
   ];
 
   return (

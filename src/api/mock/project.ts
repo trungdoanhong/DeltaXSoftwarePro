@@ -1,4 +1,4 @@
-// Mock backend slice: app info, settings, AI control, project, layout, legacy import,
+// Mock backend slice: app info, settings, AI control, project, layout,
 // native helpers. OWNER: ui-workspace.
 //
 // Settings, the AI-control switches and one layout per project live in `localStorage`, so a
@@ -6,7 +6,6 @@
 // Development helpers are attached to `window.__mock` (see the bottom of this file).
 
 import type { McpActivity, ProjectInfo, RecentProject, Settings } from "../types";
-import { fileName, LEGACY_DEFAULT_PATH, legacyImportItems, legacyScan } from "./project/legacy";
 import { makeToken, MOCK_TOOLS, nextFakeActivity, statusFrom, type McpStored } from "./project/mcp";
 import { LIMITS, sanitizeSettings, settingsProblem } from "./project/settings";
 import { KEYS, readJson, writeJson } from "./project/storage";
@@ -99,9 +98,9 @@ function switchTo(project: ProjectInfo): ProjectInfo {
   return project;
 }
 
-// ── legacy import ──
-
-let legacyInstalled = true;
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}
 
 // ── native helpers: fake paths instead of dialogs, so flows can be driven by tests ──
 
@@ -197,27 +196,6 @@ export const projectMock: ProjectApi = {
     writeJson(KEYS.layout(db.project.path), layout);
   },
 
-  importLegacyScan: async (path) => {
-    await delay(250);
-    // A file the operator picked always "contains" the fixture projects.
-    return legacyScan(path != null || legacyInstalled, path ?? LEGACY_DEFAULT_PATH);
-  },
-  importLegacy: async (request) => {
-    await delay(500);
-    const items = legacyImportItems(request.project, request.programFiles);
-    if (!items) fail("notFound", `the old settings have no project named "${request.project}"`);
-    let path = `${PROJECTS_DIR}/${request.project}`;
-    for (let n = 2; projects.has(path); n++) path = `${PROJECTS_DIR}/${request.project} ${n}`;
-    const project = switchTo({
-      name: fileName(path),
-      path,
-      isDefault: false,
-      createdAt: now(),
-      updatedAt: now(),
-    });
-    return { project, imported: items.imported, skipped: items.skipped };
-  },
-
   pickFiles: async (options) => {
     const extensions = options?.extensions ?? [];
     if (extensions.includes("dxproject")) return ["/mock/Downloads/Belt cell.dxproject"];
@@ -227,7 +205,6 @@ export const projectMock: ProjectApi = {
       const files = Object.keys(mockPluginFiles());
       return [files[pluginPick++ % files.length]];
     }
-    if (extensions.includes("ini")) return ["/mock/Backup/DeltaRobotSoftware/settings.ini"];
     const programs = ["/mock/Documents/Delta X programs/pick-place.gcode", "/mock/Documents/Delta X programs/palletize.gscript"];
     const wanted = extensions.length ? programs.filter((p) => extensions.some((e) => p.endsWith(`.${e}`))) : programs;
     return options?.multiple ? wanted : wanted.slice(0, 1);
@@ -256,17 +233,10 @@ export function emitFakeAiActivity(count = 1, everyMs = 700): McpActivity[] {
   return sent;
 }
 
-/** Pretend the legacy app is (not) installed in its default location. */
-export function setLegacyInstalled(installed: boolean) {
-  legacyInstalled = installed;
-}
-
 if (typeof window !== "undefined") {
   const host = window as unknown as { __mock?: Record<string, unknown> };
   host.__mock = Object.assign(host.__mock ?? {}, {
     /** `__mock.aiActivity(5)` — fake AI tool calls for the AI chip and the activity list. */
     aiActivity: emitFakeAiActivity,
-    /** `__mock.legacy(false)` — the first-run scan finds nothing. */
-    legacy: setLegacyInstalled,
   });
 }

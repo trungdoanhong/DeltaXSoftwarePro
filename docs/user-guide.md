@@ -39,12 +39,6 @@ simulated device behaves like the real one and nothing real moves. It is the bes
 learn the app and to try programs. To see a whole cell work, press **New project** and
 choose a template: it runs on a simulated robot a minute later.
 
-**Coming from Delta X Software 2?** Press **Import from Delta X Software** at the top of the
-start screen. The app finds the old settings on this computer, lists the old projects, and
-copies the one you choose into a new project: devices, variables and saved programs. It
-never changes the old app's files. Whatever it cannot bring over is listed with the reason
-(for example "no saved port: add it again in Devices").
-
 ---
 
 ## 2. Connecting a device
@@ -1941,9 +1935,8 @@ that circuit first, and give the app a spare contact of it so that the app knows
 
 - **Start screen**: the open project (what is in it, rename), **New project**, **Open
   folder…**, **Open project file…** and the other recent projects.
-- **Project menu** (top left of the workbench): the same, plus show the folder, save the
-  project as one file and import from Delta X Software. The arrow left of it goes back to
-  the start screen.
+- **Project menu** (top left of the workbench): the same, plus commands to show the
+  folder and save the project as one file. The arrow to the left returns to the start screen.
 - A project folder can be copied to another computer or kept in version control: it is plain
   text.
 - Variables marked *saved with the project* (the pin in the Variables panel) keep their value
@@ -2101,8 +2094,8 @@ Only at the computer that runs the app:
 
 - turning remote access on and off and changing its port;
 - the switches of AI control and of the PLC connection;
-- everything that opens a file dialog: importing and exporting projects and programs, saving
-  the production CSV, importing from Delta X Software;
+- file dialogs for opening and saving projects, importing and exporting programs, and
+  saving the production CSV;
 - updates;
 - the first engineer password (a browser can change an existing one).
 

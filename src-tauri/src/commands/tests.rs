@@ -1288,14 +1288,6 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         "notFound"
     );
 
-    // ── legacy import: an explicit path, never the real legacy settings of this machine ──
-    let ini = shell.path("no-such-settings.ini");
-    let _ = shell.call("import_legacy_scan", json!({ "path": ini }));
-    let _ = shell.call(
-        "import_legacy",
-        json!({ "request": { "path": ini, "project": "none", "programFiles": [] } }),
-    );
-
     // ── a phone tracked in space (stage 39): the link, its code, a picture without the sheet ──
     let link = shell.ok("phone_link_open", json!({}));
     let code = link["code"].as_str().expect("a code").to_string();

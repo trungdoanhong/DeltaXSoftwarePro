@@ -308,7 +308,6 @@ mod tests {
         wanted.jog.steps = vec![0.5, 2.0];
         wanted.jog.step = 2.0;
         wanted.jog.feed = 50.0;
-        wanted.legacy_import_offered = true;
         wanted.mcp = McpSettings {
             enabled: false,
             allow_control: false,
@@ -419,10 +418,10 @@ mod tests {
     #[test]
     fn old_and_newer_files_keep_loading() {
         let dir = tempfile::tempdir().unwrap();
-        // Only some fields, plus one this version does not know.
+        // Partial settings with a retired preference and a future option.
         fs::write(
             dir.path().join(SETTINGS_FILE),
-            r#"{ "theme": "dark", "jog": { "feed": 80 }, "futureOption": { "a": 1 } }"#,
+            r#"{ "theme": "dark", "jog": { "feed": 80 }, "legacyImportOffered": true, "futureOption": { "a": 1 } }"#,
         )
         .unwrap();
         let store = SettingsStore::load(dir.path(), Bus::new()).unwrap();

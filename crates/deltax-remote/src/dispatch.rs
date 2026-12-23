@@ -133,8 +133,6 @@ pub(crate) const LOCAL: &[&str] = &[
     "import_program",
     "export_project",
     "export_production",
-    "import_legacy_scan",
-    "import_legacy",
     // Plugins are installed and run only at the computer: their pages are not served
     // through the door.
     "plugin_list",

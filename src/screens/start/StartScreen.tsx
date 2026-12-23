@@ -9,7 +9,6 @@ import {
   IconSchool,
   IconArrowRight,
   IconDeviceDesktop,
-  IconFileImport,
   IconFileZip,
   IconFlask,
   IconFolder,
@@ -29,7 +28,6 @@ import { ErrorNote } from "../../components/ErrorNote";
 import { NumberField } from "../../components/NumberField";
 import { Spinner } from "../../components/Spinner";
 import { access } from "../../features/access/accessStore";
-import { ImportOffer } from "../../features/import/ImportWizard";
 import { openProjectFile, openProjectFromDisk, openRecentProject, projectUi } from "../../features/project/projectActions";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
@@ -169,16 +167,6 @@ export function StartScreen() {
           <button
             type="button"
             className="btn ghost"
-            aria-label={t("start.import")}
-            title={t("start.import")}
-            onClick={() => ui.openImport()}
-          >
-            <IconFileImport size={16} aria-hidden />
-            <span className="start-top-label">{t("start.import")}</span>
-          </button>
-          <button
-            type="button"
-            className="btn ghost"
             aria-label={t("common.settings")}
             title={t("common.settings")}
             onClick={() => ui.openSettings()}
@@ -225,7 +213,6 @@ export function StartScreen() {
           </section>}
 
           <main className="start-main">
-            <ImportOffer inline />
             <div className="start-heading">
               <div className="grow">
                 <h2>{t("start.devices.title")}</h2>

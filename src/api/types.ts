@@ -81,7 +81,6 @@ export interface Settings {
   /** Read-only here: changed through `remoteSetEnabled` / `remoteSetPort`. */
   remote: RemoteSettings;
   updates: UpdateSettings;
-  legacyImportOffered: boolean;
   /** The safety checklist before the first connection to a real device was confirmed. */
   safetyIntroDone: boolean;
   /** Read-only here: changed through `pluginSetDeveloperMode`. */
@@ -1294,39 +1293,6 @@ export interface PluginCommand {
 }
 
 export type ProductionTable = "runs" | "faults" | "parts";
-
-// ───────────── legacy import ─────────────
-
-export interface LegacyProject {
-  name: string;
-  devices: string[];
-  variableCount: number;
-}
-
-export interface LegacyScan {
-  found: boolean;
-  path: string | null;
-  projects: LegacyProject[];
-  notes: string[];
-}
-
-export interface LegacyImportRequest {
-  path: string | null;
-  project: string;
-  programFiles: string[];
-}
-
-export interface ImportItem {
-  kind: string;
-  name: string;
-  detail: string;
-}
-
-export interface LegacyImportReport {
-  project: ProjectInfo;
-  imported: ImportItem[];
-  skipped: ImportItem[];
-}
 
 // ───────────── vision ─────────────
 // All image coordinates are pixels of the raw camera image (origin top-left, u right,
