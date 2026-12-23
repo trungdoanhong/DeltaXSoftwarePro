@@ -148,7 +148,7 @@ static bool action_available(unsigned key) {
     if (key==CLEAR) return page==SETTINGS;
     if (!fresh() || !drawn_fresh || !same_arm(&drawn_arm,&s.arm) ||
         s.arm.condition!=drawn_arm.condition) return false;
-    if (key!=ON && key!=OFF && !s.engineer) return false;
+    if (key!=HOME_KEY && key!=ON && key!=OFF && !s.engineer) return false;
     switch (key) {
         case ON: case OFF:
             return page==IO && io_enabled() && pin==selected.pin &&
@@ -613,9 +613,9 @@ static void draw(void) {
         button(8,222,224,48,T(logs),LOG_KEY,PANEL,fresh());
     } else if (page==MACHINE) {
         bar(T(machine));
-        line=label(5,51,230,msg ? msg : s.engineer ? words[vi][conditions[fresh()?s.arm.condition:LOST]] : T(unlock),MINT,true);
+        line=label(5,51,230,msg ? msg : words[vi][conditions[fresh()?s.arm.condition:LOST]],MINT,true);
         label(4,77,232,T(moveWarn),WARN,true);
-        button(8,106,108,52,T(goHome),HOME_KEY,BLUE,s.engineer && fresh() && permitted(GO_HOME,&s.arm));
+        button(8,106,108,52,T(goHome),HOME_KEY,BLUE,fresh() && permitted(GO_HOME,&s.arm));
         button(122,106,110,52,T(enable),ENABLE_KEY,PANEL,s.engineer && fresh() && permitted(POWER_ON,&s.arm));
         label(6,165,228,T(support),WARN,true);
         button(8,211,224,62,T(supported),RELEASE_KEY,DANGER,s.pendant_jog && enabled() && permitted(POWER_OFF,&s.arm));

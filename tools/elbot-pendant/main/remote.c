@@ -292,11 +292,14 @@ static Outcome handle(Job *j) {
         cJSON_Delete(page);
         return n ? SENT : REFUSED;
     }
+    // Remote accepts Home for paired Operators. Motor power and saving a
+    // new home are separate operations and do not share this permission.
+    bool direct_home = j->kind == OPERATE && j->intent.action == GO_HOME;
     bool direct_jog = state.pendant_jog && j->kind == OPERATE && j->intent.action == JOG;
     bool direct_io = state.pendant_io && !state.engineer &&
                      (j->kind==MODE || (j->kind==OPERATE && j->intent.action==DIGITAL));
     j->intent.direct_io=direct_io;
-    if ((!direct_jog && !direct_io && (!state.engineer || now_ms() >= expires)) ||
+    if ((!direct_home && !direct_jog && !direct_io && (!state.engineer || now_ms() >= expires)) ||
         !state.updated || now_ms()-state.updated > STALE_MS) return CANCELLED;
     if (j->kind==READ_POINTS) return grid_points(call,&state.grid) ? SENT : REFUSED;
     if (j->kind==DRY_CHECK && *j->intent.program.id) {

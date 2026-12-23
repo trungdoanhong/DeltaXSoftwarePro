@@ -1021,10 +1021,21 @@ async fn pendant_controller() {
     remote
         .ok("access_unlock", json!({"password":"test engineer"}))
         .await;
-    cell.engine
-        .device_action(&id, DeviceAction::Home, manual())
-        .await
-        .unwrap();
+    let mut pad = Browser::new(&cell);
+    pad.pair(&cell, "Operator pendant").await;
+    assert_eq!(pad.ok("access_lock", json!({})).await["role"], "operator");
+    for enabled in [true, false] {
+        pad.refused(
+            "device_action",
+            json!({"device":id,"action":{"type":"setMotors","enabled":enabled}}),
+        )
+        .await;
+    }
+    pad.ok(
+        "device_action",
+        json!({"device":id,"action":{"type":"home"}}),
+    )
+    .await;
     cell.engine
         .device_action(
             &id,
@@ -1053,8 +1064,6 @@ async fn pendant_controller() {
     remote
         .ok("send_command_wait", json!({"device":id, "text":"M12"}))
         .await;
-    let mut pad = Browser::new(&cell);
-    pad.pair(&cell, "Operator pendant").await;
     let paired = cell
         .door
         .status()
@@ -1199,7 +1208,8 @@ async fn pendant_controller() {
             check["supported"] = json!(true);
             remote.refused("pendant_release", check).await;
         }
-        let client = if !matches!(
+        let home = name == "device_action" && req["args"]["action"]["type"] == "home";
+        let client = if matches!(
             name,
             "project_info"
                 | "list_devices"
@@ -1210,10 +1220,11 @@ async fn pendant_controller() {
                 | "pendant_read_mode"
                 | "pendant_output"
                 | "pendant_step"
-        ) {
-            &mut remote
-        } else {
+        ) || home
+        {
             &mut pad
+        } else {
+            &mut remote
         };
         let mut args = req["args"].clone();
         // Exercise the original null acknowledgement as well as live feedback.
@@ -1230,6 +1241,7 @@ async fn pendant_controller() {
         writeln!(stdin, "{body}").unwrap();
     }
     assert!(child.wait().unwrap().success());
+    assert_eq!(pad.ok("access_status", json!({})).await["role"], "operator");
     assert_eq!(cell.engine.list_vars(Some("P1".into())).len(), 1);
     let robot = cell.engine.get_device(&id).unwrap().state.robot.unwrap();
     assert!(!robot.moving);

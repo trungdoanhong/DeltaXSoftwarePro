@@ -83,8 +83,10 @@ The Wi-Fi link, BOOT switch and touchscreen are ordinary controls, not safety de
 Network latency and controller braking mean the arm can continue moving after a release.
 Do not use multiple control clients simultaneously.
 
-- Connect on Remote. Use Menu → Home & motors to Home, hold or release motors.
-  Home moves the arm. It does not teach a new home. Check M463 if requested.
+- Connect on Remote. A paired Operator can use Menu → Home & motors → Go Home.
+  Clear the path first. Lifting your finger inside the button starts Home
+  immediately. Sliding off cancels. Home moves the arm to its existing reference.
+  It does not save a new home. Check M463 if requested.
   Faults, unknown drive state or an untrusted pose block Jog. No automatic resume.
   To release the motors, first support the arm against falling. Hold the red
   Arm supported button for two seconds and lift when prompted. This gesture
@@ -102,7 +104,7 @@ Do not use multiple control clients simultaneously.
   reason above the buttons. “Stop unconfirmed!” requires checking the arm before
   continuing. The timer measures touch duration. A dash marks missing or stale
   telemetry during Jog.
-- Enter Engineer for Teach, Home, motors, program execution and grid
+- Enter Engineer for Teach, motor power, program execution and grid
   creation. Tap the action once and lift inside the button. Sliding off cancels.
   Home and Run may move the robot immediately. Check the selection first and
   wait for the result before touching the screen again. Teach stores all six
