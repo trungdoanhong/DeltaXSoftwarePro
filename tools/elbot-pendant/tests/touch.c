@@ -57,7 +57,43 @@ static void jog_without_boot(void) {
     assert(touch_begin_hold(&s,8,250,77,280,TOUCH_REVIEW,5));
 }
 
+static void login_during_refresh(void) {
+    TouchState s={0};
+    bool more;
+    uint8_t key[]={1,0,112,0,90};
+    uint8_t sign_in[]={1,0,148,1,5};
+    uint8_t lift[]={0,0,0,0,0};
+    touch_feed(&s,key,10);
+    touch_feed(&s,lift,20);
+    touch_reset_view(&s);
+    s.login=true;
+    assert(!touch_next(&s,25,&more).id);
+    for (int k=0;k<8;k++) {
+        key[2]=k%2 ? 192 : 112;
+        touch_feed(&s,key,30+70*k);
+        touch_feed(&s,lift,65+70*k);
+    }
+    touch_feed(&s,sign_in,590);
+    touch_feed(&s,lift,640);
+    for (int k=0;k<8;k++) {
+        TouchPoint p=touch_next(&s,920,&more);
+        assert(p.id && more && p.started==30+70*k && p.x==(k%2 ? 192 : 112));
+        assert(!touch_next(&s,920,&more).id);
+    }
+    // An old Sign in tap cannot be replayed. Navigating away clears any
+    // remaining password keys and restores the normal age limit.
+    assert(!touch_next(&s,920,&more).id);
+    touch_feed(&s,key,930);
+    touch_feed(&s,lift,970);
+    touch_reset_view(&s);
+    assert(!s.login && !touch_next(&s,975,&more).id);
+    touch_feed(&s,key,1000);
+    touch_feed(&s,lift,1040);
+    assert(!touch_next(&s,1320,&more).id);
+}
+
 int main(void) {
+    login_during_refresh();
     jog_without_boot();
     TouchState s = {0};
     bool more;

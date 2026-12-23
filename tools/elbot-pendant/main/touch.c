@@ -1,6 +1,8 @@
 #include "touch.h"
 
-#define CAPACITY 4
+#define DEFAULT_CAPACITY 4
+#define CAPACITY (sizeof t->queue / sizeof t->queue[0])
+#define LOGIN_KEY_AGE 1000
 #define MAX_TAP_AGE 160
 #define MAX_SAMPLE_GAP 20
 #define REARM_MS 35
@@ -38,6 +40,7 @@ static bool inside(const TouchState *t) {
 
 void touch_reset_view(TouchState *t) {
     t->end = JOG_CANCEL;
+    t->login = false;
     t->count = t->displayed = 0;
     cancel_hold(t,JOG_CANCEL);
 }
@@ -94,7 +97,7 @@ void touch_feed(TouchState *t, const uint8_t *r, uint32_t now) {
         t->initial_x = x;
         t->initial_y = y;
         t->eligible = !t->wait_up;
-        if (t->count < CAPACITY) {
+        if (t->count < (t->login ? CAPACITY : DEFAULT_CAPACITY)) {
             t->queue[(t->first + t->count++) % CAPACITY] = t->live;
         }
     } else {
@@ -116,7 +119,11 @@ TouchPoint touch_next(TouchState *t, uint32_t now, bool *more) {
         TouchPoint p = t->queue[t->first];
         t->first = (t->first + 1) % CAPACITY;
         --t->count;
-        if (now - p.started > MAX_TAP_AGE) continue;
+        // Only text keys can wait for the login screen to finish painting.
+        // Exclude the bottom row of actions, especially Sign in.
+        bool key=t->login && ((p.y>=66 && p.y<238) ||
+                             (p.y>=25 && p.y<65 && p.x>=175));
+        if (now - p.started > (key ? LOGIN_KEY_AGE : MAX_TAP_AGE)) continue;
         t->displayed = p.id;
         *more = t->live.id != p.id;
         return p;

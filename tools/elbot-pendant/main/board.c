@@ -60,9 +60,10 @@ static void sample_task(void *arg) {
     }
 }
 
-void board_reset_view(void) {
+void board_reset_view(bool login) {
     portENTER_CRITICAL(&touch_lock);
     touch_reset_view(&state);
+    state.login = login;
     portEXIT_CRITICAL(&touch_lock);
 }
 
@@ -92,7 +93,7 @@ static void read_touch(lv_indev_t *dev, lv_indev_data_t *data) {
     portENTER_CRITICAL(&touch_lock);
     TouchPoint pt = touch_next(&state, tick(), &more);
     portEXIT_CRITICAL(&touch_lock);
-    touch_sample(pt.id != 0, pt.x, pt.y);
+    touch_sample(pt.id != 0, pt.x, pt.y, pt.started);
     data->state = pt.id ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     if (pt.id) data->point = (lv_point_t){pt.x, pt.y};
     data->continue_reading = more;

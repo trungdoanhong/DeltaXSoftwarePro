@@ -9,7 +9,8 @@ typedef struct {
 } TouchPoint;
 
 typedef struct {
-    TouchPoint queue[4], live;
+    TouchPoint queue[12], live;
+    bool login;
     unsigned first, count;
     uint32_t next_id, displayed, seen;
     bool eligible, holding;

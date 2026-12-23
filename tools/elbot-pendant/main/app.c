@@ -58,7 +58,7 @@ static char ssid[33];
 static Networks nets;
 static unsigned offset;
 static Keypad pad;
-static int64_t reveal_until;
+static int64_t reveal_until, key_started;
 static lv_obj_t *key_labels[12], *mode_label;
 static lv_obj_t *entry, *line, *axis_value[3];
 static Intent reviewed;
@@ -84,7 +84,11 @@ Contact current_contact(void) {
     return (Contact){now - (uint32_t)((uint32_t)now-t), g, end};
 }
 
-void touch_sample(bool down, int x, int y) {
+void touch_sample(bool down, int x, int y, uint32_t started) {
+    if (page==LOGIN && down && !finger) {
+        int64_t now=now_ms();
+        key_started=now-(uint32_t)((uint32_t)now-started);
+    }
     if (page == TOUCH_TEST && down && !finger) {
         test_start = now_ms();
         test_ms = 0;
@@ -396,7 +400,9 @@ static void key_titles(void) {
 static void enter_key(lv_event_t *event) {
     if (pending || dirty || page != rendered) return;
     unsigned key = (uintptr_t)lv_event_get_user_data(event);
-    int64_t now = now_ms();
+    // Preserve physical multi-tap spacing even when several key events
+    // arrive together after an LCD transfer.
+    int64_t now = page==LOGIN ? key_started : now_ms();
     if (!keypad_press(&pad,key,now)) return;
     reveal_until = key < STAR ? now + TAP_MS : 0;
     if (key == HASH || key == STAR) key_titles();
@@ -424,7 +430,8 @@ static void form(void) {
         int x = i==12 ? 177 : 8+76*(i%3), y = i==12 ? 27 : 68+43*(i/3);
         lv_obj_t *b = button(x,y,i==12 ? 55 : 72,i==12 ? 36 : 39,
                              i==12 ? T(del) : "",INPUT, special ? 0x174662 : PANEL,true);
-        lv_obj_add_event_cb(b,enter_key,LV_EVENT_CLICKED,(void *)(uintptr_t)k);
+        lv_obj_add_event_cb(b,enter_key,page==LOGIN ? LV_EVENT_PRESSED : LV_EVENT_CLICKED,
+                            (void *)(uintptr_t)k);
         if (i<12) key_labels[i] = lv_obj_get_child(b,0);
     }
     key_titles();
@@ -502,7 +509,7 @@ static void clipped(int y,const char *text,uint32_t color) {
 }
 
 static void draw(void) {
-    if (dirty) board_reset_view();
+    if (dirty) board_reset_view(page==LOGIN);
     dirty = false;
     rendered = page;
     last_draw = now_ms();
@@ -513,7 +520,11 @@ static void draw(void) {
     drawn_message = msg;
     drawn_fresh = fresh();
     drawn_arm = s.arm;
-    if (page >= SSID && page <= LOGIN) { form(); return; }
+    if (page >= SSID && page <= LOGIN) {
+        form();
+        if (page==LOGIN) lv_refr_now(NULL);
+        return;
+    }
     if (page == NETWORKS) { networks_view(); return; }
     if (page == DASH) {
         bool paired = s.connection == PAIRED;
