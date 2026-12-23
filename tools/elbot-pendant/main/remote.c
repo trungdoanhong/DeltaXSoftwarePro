@@ -126,6 +126,7 @@ static cJSON *call(const char *name, cJSON *args) {
     bool pulse = !strcmp(name,"jog_pulse");
     bool guarded = pulse || !strcmp(name,"jog_start") || !strcmp(name,PENDANT_STEP) ||
                    (!strcmp(name,"device_action") && executing) || !strcmp(name,"set_var") ||
+                   !strcmp(name,PENDANT_TEACH) || !strcmp(name,PENDANT_CONNECT) || !strcmp(name,PENDANT_DISCONNECT) ||
                    !strcmp(name,PENDANT_OUTPUT) || !strcmp(name,PENDANT_HOLD_MOTORS) ||
                    !strcmp(name,PENDANT_RELEASE) || !strcmp(name,"run_program") || !strcmp(name,"create_program");
     int64_t sent = now_ms();
@@ -156,6 +157,7 @@ static void reset_session(void) {
     state.pendant_jog = false;
     state.pendant_io = false;
     state.pendant_motors = false;
+    state.pendant_teach = state.pendant_link = false;
     state.updated = 0;
     state.arm = (Arm){0};
     if (linked) state.connection = *cookie ? SYNC : UNPAIRED;
@@ -303,8 +305,12 @@ static Outcome handle(Job *j) {
     bool direct_motor = state.pendant_motors && !state.engineer && j->kind==OPERATE &&
                         (j->intent.action==POWER_ON || j->intent.action==POWER_OFF);
     j->intent.direct_hold=direct_motor && j->intent.action==POWER_ON;
+    bool link_action = j->kind==OPERATE && (j->intent.action==ARM_CONNECT || j->intent.action==ARM_DISCONNECT);
+    if (link_action && !state.pendant_link) return REFUSED;
+    j->intent.direct_teach=state.pendant_teach && !state.engineer && j->kind==OPERATE && j->intent.action==TEACH;
     j->intent.direct_io=direct_io;
-    if ((!direct_home && !direct_jog && !direct_io && !direct_motor && (!state.engineer || now_ms() >= expires)) ||
+    bool direct=direct_home || direct_jog || direct_io || direct_motor || link_action || j->intent.direct_teach;
+    if ((!direct && (!state.engineer || now_ms() >= expires)) ||
         !state.updated || now_ms()-state.updated > STALE_MS) return CANCELLED;
     if (j->kind==READ_POINTS) return grid_points(call,&state.grid) ? SENT : REFUSED;
     if (j->kind==DRY_CHECK && *j->intent.program.id) {
@@ -437,11 +443,17 @@ static void network(void *ignored) {
                 bool grant = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantJog"));
                 bool io = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantIo"));
                 bool motors = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantMotors"));
+                bool teach = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantTeach"));
+                bool link = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantLink"));
                 // role() consumes the response. Older servers omit the grant.
                 if (role(access, "operator")) {
                     state.pendant_jog = grant;
                     state.pendant_io = grant && io;
                     state.pendant_motors = grant && motors;
+                    state.pendant_teach = grant && teach;
+                    state.pendant_link = grant && link;
+                    if (state.pendant_teach) puts("DX_PENDANT_TEACH_GRANTED");
+                    if (state.pendant_link) puts("DX_PENDANT_LINK_GRANTED");
                     if (state.pendant_motors) puts("DX_PENDANT_MOTORS_GRANTED");
                     if (state.pendant_io) puts("DX_PENDANT_IO_GRANTED");
                     state.connection = PAIRED;

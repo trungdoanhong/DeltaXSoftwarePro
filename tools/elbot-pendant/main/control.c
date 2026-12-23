@@ -47,12 +47,21 @@ static void decode(Arm *arm, cJSON *cell, cJSON *devices) {
     arm->simulated = eq(link, "type", "simulated");
     if (eq(link, "type", "serial")) {
         if (!copy(arm->link, sizeof arm->link, str(link, "port"))) return;
+        double baud=cJSON_GetNumberValue(field(link,"baud"));
+        if (!(baud>0 && baud<=UINT32_MAX && baud==floor(baud))) return;
+        arm->baud=(uint32_t)baud;
     } else if (arm->simulated) {
         if (!copy(arm->link, sizeof arm->link, str(link, "model"))) return;
     } else return;
     arm->condition = NOT_CONNECTED;
-    if (!eq(device, "connection", "connected")) return;
     cJSON *q = field(device, "queue"), *r = field(field(device, "state"), "robot");
+    if (!eq(device, "connection", "connected")) {
+        arm->can_connect = eq(device,"connection","disconnected") && eq(cell,"mode","ready") &&
+            empty(field(cell,"running")) && empty(field(cell,"quarantined")) &&
+            cJSON_IsNull(field(cell,"fault")) && cJSON_IsFalse(field(q,"quarantined")) &&
+            cJSON_GetNumberValue(field(q,"pending"))==0 && cJSON_IsNull(field(q,"inFlight"));
+        return;
+    }
     cJSON *drive = field(r, "drives"), *p = field(r, "position");
     arm->position = cJSON_IsTrue(field(r, "positionTrusted"));
     cJSON *joints = field(r, "joints");
@@ -85,6 +94,7 @@ static void decode(Arm *arm, cJSON *cell, cJSON *devices) {
     arm->condition = BUSY;
     if (!eq(cell, "mode", "ready") || !empty(field(cell, "running")) ||
         !empty(field(cell, "quarantined")) || !cJSON_IsFalse(field(r, "moving")) ||
+        eq(r,"homed","homing") || cJSON_IsObject(field(r,"tracking")) ||
         cJSON_GetNumberValue(field(q, "pending")) != 0 || !cJSON_IsNull(field(q, "inFlight"))) return;
     if (arm->motors == 0) arm->condition = RELEASED;
     else if (!arm->position || !eq(r, "homed", "homed")) arm->condition = NEED_HOME;
@@ -139,6 +149,8 @@ static cJSON *lease_call(Call call, const char *name, double id) {
 }
 
 int jog_timeout(const char *name) {
+    if (!strcmp(name,PENDANT_CONNECT) || !strcmp(name,PENDANT_DISCONNECT)) return 30000;
+    if (!strcmp(name,PENDANT_TEACH)) return 3500;
     if (!strcmp(name,"dry_run")) return 65000;
     if (!strcmp(name,"device_action") || !strcmp(name,PENDANT_OUTPUT) || !strcmp(name,PENDANT_HOLD_MOTORS)) return 30000;
     if (!strcmp(name,PENDANT_RELEASE)) return 3500;
@@ -171,10 +183,13 @@ static bool same_pose(const Arm *a, const Arm *b) {
 
 bool same_arm(const Arm *a, const Arm *b) {
     return *a->id && *a->project && !strcmp(a->id,b->id) && !strcmp(a->project,b->project) &&
-           a->simulated == b->simulated && !strcmp(a->link,b->link);
+           a->simulated == b->simulated && a->baud == b->baud && !strcmp(a->link,b->link);
 }
 
 bool permitted(Action action, const Arm *a) {
+    if (action==ARM_CONNECT) return a->condition==NOT_CONNECTED && a->can_connect;
+    if (action==ARM_DISCONNECT) return !a->running && (a->condition==READY || a->condition==NEED_HOME ||
+        a->condition==NEED_DRIVES || a->condition==RELEASED);
     if (action==POWER_OFF) return a->condition==READY && a->motors==1;
     if (action==POWER_ON) return a->condition==RELEASED;
     if (action==GO_HOME) return a->condition==READY || a->condition==NEED_HOME || a->condition==NEED_DRIVES;
@@ -315,7 +330,20 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
     }
     cJSON *args = cJSON_CreateObject();
     const char *op;
-    if (i->action == JOG && i->axis < 12 && (i->direction == 1 || i->direction == -1) &&
+    if (i->action==ARM_CONNECT || i->action==ARM_DISCONNECT ||
+        (i->action==TEACH && i->direct_teach && i->point>=1 && i->point<=16)) {
+        cJSON_AddStringToObject(args,"device",now.id);
+        cJSON_AddStringToObject(args,"project",now.project);
+        cJSON *link=cJSON_AddObjectToObject(args,"link");
+        cJSON_AddStringToObject(link,"type",now.simulated?"simulated":"serial");
+        cJSON_AddStringToObject(link,now.simulated?"model":"port",now.link);
+        if (!now.simulated) cJSON_AddNumberToObject(link,"baud",now.baud);
+        if (i->action==TEACH) {
+            op=PENDANT_TEACH;
+            cJSON_AddNumberToObject(args,"point",i->point);
+            cJSON_AddItemToObject(args,"shown",cJSON_CreateDoubleArray(i->shown.pose,6));
+        } else op=i->action==ARM_CONNECT ? PENDANT_CONNECT : PENDANT_DISCONNECT;
+    } else if (i->action == JOG && i->axis < 12 && (i->direction == 1 || i->direction == -1) &&
         (i->speed == 1 || i->speed == 2 || i->speed == 5 ||
          (i->axis < 3 && (i->speed == 10 || i->speed == 20)))) {
         op = step ? PENDANT_STEP : "jog_start";
@@ -411,7 +439,8 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
     }
     if (i->action != JOG) {
         bool ack = cJSON_IsNull(response);
-        if (i->action == POWER_OFF) ack=eq(response,"device",now.id) && eq(response,"state","done") && eq(response,"text","M84");
+        if (i->action==ARM_CONNECT || i->action==ARM_DISCONNECT) ack=cJSON_IsTrue(response);
+        else if (i->action == POWER_OFF) ack=eq(response,"device",now.id) && eq(response,"state","done") && eq(response,"text","M84");
         else if (i->action == RUN_JOB) ack=eq(response,"program",i->program.id);
         else if (i->action == MAKE_GRID) ack=*str(response,"id")!=0;
         else if (i->action == DIGITAL || i->action==GO_HOME || i->action==POWER_ON) {

@@ -66,6 +66,15 @@ pub(crate) struct JogTable {
     pub(crate) follows: HashMap<u64, Arc<crate::follow::Follow>>,
 }
 
+impl crate::DeviceManager {
+    /// A quiet sample between two segments is still part of a hold or follow.
+    pub fn has_motion_lease(&self, device: &str) -> bool {
+        let table = self.shared.jogs.lock();
+        table.holds.values().any(|h| h.device == device)
+            || table.follows.values().any(|f| f.device == device)
+    }
+}
+
 impl JogHold {
     fn end(&self) {
         self.ended.store(true, Ordering::SeqCst);

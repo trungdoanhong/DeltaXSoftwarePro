@@ -996,6 +996,10 @@ impl Engine {
         self.devices.jog_readout(lease)
     }
 
+    pub fn has_motion_lease(&self, device: &str) -> bool {
+        self.devices.has_motion_lease(device)
+    }
+
     pub async fn jog_stop(&self, lease: u64) -> Result<()> {
         self.devices.jog_stop(lease).await
     }

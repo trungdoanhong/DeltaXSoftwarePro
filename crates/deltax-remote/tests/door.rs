@@ -1182,6 +1182,93 @@ async fn pendant_controller() {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
+    let teach_grant = cell.engine.data_dir().join("elbot-pendant-teach.id");
+    let link_grant = cell.engine.data_dir().join("elbot-pendant-link.id");
+    let endpoint =
+        json!({"device":id,"project":cell.engine.project_info().path,"link":arm.config.link});
+    let mut teach = endpoint.clone();
+    let p = cell
+        .engine
+        .get_device(&id)
+        .unwrap()
+        .state
+        .robot
+        .unwrap()
+        .position
+        .unwrap();
+    teach["point"] = json!(16);
+    teach["shown"] = json!([p.x + 0.01, p.y, p.z, p.w, p.u, p.v]);
+    pad.refused("pendant_teach", teach.clone()).await;
+    pad.refused("pendant_disconnect", endpoint.clone()).await;
+    std::fs::write(&teach_grant, &paired.id).unwrap();
+    pad.refused("pendant_disconnect", endpoint.clone()).await;
+    std::fs::write(&link_grant, &paired.id).unwrap();
+    let access = pad.ok("access_lock", json!({})).await;
+    assert_eq!(access["pendantTeach"], true);
+    assert_eq!(access["pendantLink"], true);
+    assert_eq!(access["role"], "operator");
+    for name in ["connect_device", "disconnect_device", "set_var"] {
+        assert_eq!(pad.refused(name, json!({"id":id})).await.0, 403);
+    }
+    other.refused("pendant_teach", teach.clone()).await;
+    other.refused("pendant_disconnect", endpoint.clone()).await;
+    for (key, value) in [
+        ("point", json!(0)),
+        ("point", json!(17)),
+        ("shown", json!([p.x + 1., p.y, p.z, p.w, p.u, p.v])),
+        ("value", json!("x")),
+    ] {
+        let mut bad = teach.clone();
+        bad[key] = value;
+        pad.refused("pendant_teach", bad).await;
+    }
+    for (key, value) in [
+        ("device", json!("wrong")),
+        ("project", json!("wrong")),
+        ("link", json!({"type":"simulated","model":"wrong"})),
+        ("extra", json!(true)),
+    ] {
+        let mut bad = endpoint.clone();
+        bad[key] = value;
+        pad.refused("pendant_disconnect", bad).await;
+    }
+    pad.ok("pendant_teach", teach.clone()).await;
+    let saved = cell.engine.get_var("P16").unwrap();
+    assert!(saved.persistent);
+    assert_eq!(
+        saved.value,
+        VarValue::Point3(Point3 {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            w: p.w,
+            u: p.u,
+            v: p.v
+        })
+    );
+    cell.engine
+        .set_var(
+            "P16",
+            VarValue::Point3(Point3::at(1., 2., 3.)),
+            true,
+            manual(),
+        )
+        .unwrap();
+    pad.ok("pendant_teach", teach.clone()).await;
+    assert_eq!(cell.engine.get_var("P16").unwrap().value, saved.value);
+    cell.engine
+        .set_var("P15", VarValue::Number(3.), true, manual())
+        .unwrap();
+    let mut conflict = teach.clone();
+    conflict["point"] = json!(15);
+    pad.refused("pendant_teach", conflict).await;
+    assert_eq!(
+        cell.engine.get_var("P15").unwrap().value,
+        VarValue::Number(3.)
+    );
+    std::fs::remove_file(&teach_grant).unwrap();
+    pad.refused("pendant_teach", teach.clone()).await;
+    std::fs::write(&teach_grant, &paired.id).unwrap();
     let mut legacy_pulse = true;
     for line in BufReader::new(child.stdout.take().unwrap()).lines() {
         let req: Value = serde_json::from_str(&line.unwrap()).unwrap();
@@ -1194,6 +1281,9 @@ async fn pendant_controller() {
                 | "pendant_review_release"
                 | "pendant_release"
                 | "pendant_hold_motors"
+                | "pendant_teach"
+                | "pendant_connect"
+                | "pendant_disconnect"
                 | "gscript_validate"
                 | "list_programs"
                 | "list_vars"
@@ -1211,7 +1301,19 @@ async fn pendant_controller() {
                 | "device_action"
                 | "set_var"
         ));
+        if name == "pendant_disconnect" {
+            let robot = cell.engine.get_device(&id).unwrap().state.robot.unwrap();
+            assert_eq!(robot.outputs[1].value, Some(0.0));
+        }
+        if name == "pendant_connect" {
+            other.refused(name, endpoint.clone()).await;
+            std::fs::remove_file(&link_grant).unwrap();
+            pad.refused(name, endpoint.clone()).await;
+            std::fs::write(&link_grant, &paired.id).unwrap();
+        }
         if name == "jog_pulse" && legacy_pulse {
+            pad.refused("pendant_disconnect", endpoint.clone()).await;
+            pad.refused("pendant_teach", teach.clone()).await;
             pad.refused("pendant_review_release", target.clone()).await;
             pad.refused("pendant_read_mode", json!({"device":id})).await;
             pad.refused(
@@ -1275,6 +1377,9 @@ async fn pendant_controller() {
                 | "pendant_review_release"
                 | "pendant_release"
                 | "pendant_hold_motors"
+                | "pendant_teach"
+                | "pendant_connect"
+                | "pendant_disconnect"
                 | "jog_start"
                 | "jog_stop"
                 | "jog_pulse"
@@ -1303,10 +1408,12 @@ async fn pendant_controller() {
     }
     assert!(child.wait().unwrap().success());
     assert_eq!(pad.ok("access_status", json!({})).await["role"], "operator");
-    assert_eq!(cell.engine.list_vars(Some("P1".into())).len(), 1);
+    for key in ["P1", "P2", "P16"] {
+        let point = cell.engine.get_var(key).unwrap();
+        assert!(point.persistent && matches!(point.value, VarValue::Point3(_)));
+    }
     let robot = cell.engine.get_device(&id).unwrap().state.robot.unwrap();
     assert!(!robot.moving);
-    assert_eq!(robot.outputs[1].value, Some(0.0));
     assert!(robot.homed == HomeState::Homed);
     cell.door.shutdown().await;
     cell.engine.shutdown().await;

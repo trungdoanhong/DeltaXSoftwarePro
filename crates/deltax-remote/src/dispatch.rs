@@ -54,6 +54,9 @@ pub(crate) const SERVER: &[(&str, Level)] = &[
     ("wait_until_ready", Level::Read),
     ("access_status", Level::Read),
     ("pendant_step", Level::Operate),
+    ("pendant_teach", Level::Operate),
+    ("pendant_connect", Level::Operate),
+    ("pendant_disconnect", Level::Operate),
     ("pendant_read_mode", Level::Operate),
     ("pendant_output", Level::Operate),
     ("pendant_hold_motors", Level::Operate),
@@ -319,7 +322,7 @@ fn task_failed(e: tokio::task::JoinError) -> Error {
 }
 
 /// Run a synchronous engine call on the blocking pool.
-async fn blocking<T, F>(engine: &Arc<Engine>, call: F) -> Result<T>
+pub(crate) async fn blocking<T, F>(engine: &Arc<Engine>, call: F) -> Result<T>
 where
     T: Send + 'static,
     F: FnOnce(&Engine) -> Result<T> + Send + 'static,

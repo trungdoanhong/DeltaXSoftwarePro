@@ -1,8 +1,8 @@
 //! An explicit local grant for one existing pairing, never a name or a client claim.
 use super::{arg, needs_engineer, reply, Door, ElbotConfirmation, PairedDevice};
 use deltax_core::{
-    Axis, CellMode, CommandOrigin, ConnectionState, DeviceAction, ElbotOutputMode, HomeState,
-    JogHoldRequest, LinkConfig, Result, RobotState,
+    Axis, CellMode, CommandOrigin, ConnectionState, DeviceAction, DeviceInfo, DeviceKind,
+    ElbotOutputMode, HomeState, JogHoldRequest, LinkConfig, Point3, Result, RobotState, VarValue,
 };
 use serde_json::{Map, Value};
 
@@ -25,6 +25,18 @@ impl Door {
                 .is_ok_and(|id| id.trim() == device.id)
     }
 
+    pub(super) fn pendant_teach_allowed(&self, device: &PairedDevice) -> bool {
+        self.pendant_allowed(device)
+            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-teach.id"))
+                .is_ok_and(|id| id.trim() == device.id)
+    }
+
+    pub(super) fn pendant_link_allowed(&self, device: &PairedDevice) -> bool {
+        self.pendant_allowed(device)
+            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-link.id"))
+                .is_ok_and(|id| id.trim() == device.id)
+    }
+
     // The controller checks the selected arm again before sending a request. Enforce
     // the scope here as well: a paired client's HTTP request is not trusted input.
     fn pendant_ready(&self, req: &JogHoldRequest) -> bool {
@@ -41,7 +53,7 @@ impl Door {
         self.ready_elbot(&req.device).is_some()
     }
 
-    fn idle_elbot(&self, target: &str) -> Option<RobotState> {
+    fn selected_elbot(&self, target: &str) -> Option<DeviceInfo> {
         let cell = self.engine.cell_state();
         if cell.mode != CellMode::Ready
             || cell.fault.is_some()
@@ -56,18 +68,24 @@ impl Door {
             .into_iter()
             .filter(|d| d.config.profile == "elbot");
         let arm = arms.next()?;
-        let robot = arm.state.robot?;
-        let drives = robot.drives.as_ref()?;
         let ready = arms.next().is_none()
             && arm.config.id == target
+            && arm.config.kind == DeviceKind::Robot
             && matches!(
                 arm.config.link,
                 LinkConfig::Serial { .. } | LinkConfig::Simulated { .. }
             )
-            && arm.connection == ConnectionState::Connected
             && !arm.queue.quarantined
             && arm.queue.in_flight.is_none()
-            && arm.queue.pending == 0
+            && arm.queue.pending == 0;
+        ready.then_some(arm)
+    }
+
+    fn idle_elbot(&self, target: &str) -> Option<RobotState> {
+        let arm = self.selected_elbot(target)?;
+        let robot = arm.state.robot?;
+        let drives = robot.drives.as_ref()?;
+        let ready = arm.connection == ConnectionState::Connected
             && robot.homed != HomeState::Homing
             && !robot.stopped
             && !robot.moving
@@ -80,6 +98,99 @@ impl Door {
                 .flatten()
                 .all(|word| word & 8 == 0);
         ready.then_some(robot)
+    }
+
+    pub(super) async fn pendant_robot(
+        &self,
+        device: &PairedDevice,
+        name: &str,
+        mut args: Map<String, Value>,
+    ) -> Result<Value> {
+        let allowed = match name {
+            "pendant_teach" => self.pendant_teach_allowed(device),
+            "pendant_connect" | "pendant_disconnect" => self.pendant_link_allowed(device),
+            _ => false,
+        };
+        if !allowed {
+            return Err(needs_engineer());
+        }
+        let target: String = arg(&mut args, "device")?;
+        let project: String = arg(&mut args, "project")?;
+        let link: LinkConfig = arg(&mut args, "link")?;
+        // Reject a stale screen after a project, adapter or simulator change.
+        // Only the stored configuration is ever opened, never a client-supplied link.
+        let _guard = self.pendant_hold.try_lock().map_err(|_| needs_engineer())?;
+        let arm = self.selected_elbot(&target).ok_or_else(needs_engineer)?;
+        if project != self.engine.project_info().path
+            || arm.config.link != link
+            || self.engine.has_motion_lease(&target)
+        {
+            return Err(needs_engineer());
+        }
+        let origin = CommandOrigin::Api;
+        match name {
+            "pendant_connect"
+                if args.is_empty() && arm.connection == ConnectionState::Disconnected =>
+            {
+                let info = self.engine.connect_device(&target, origin).await?;
+                Ok(Value::Bool(info.connection == ConnectionState::Connected))
+            }
+            "pendant_disconnect" if args.is_empty() => {
+                let robot = self.idle_elbot(&target).ok_or_else(needs_engineer)?;
+                if robot.tracking.is_some() {
+                    return Err(needs_engineer());
+                }
+                self.forget_motor_review(&device.id);
+                let info = self.engine.disconnect_device(&target, origin).await?;
+                Ok(Value::Bool(
+                    info.connection == ConnectionState::Disconnected,
+                ))
+            }
+            "pendant_teach" => {
+                let index: u8 = arg(&mut args, "point")?;
+                let shown: [f64; 6] = arg(&mut args, "shown")?;
+                if !(1..=16).contains(&index) || !args.is_empty() {
+                    return Err(needs_engineer());
+                }
+                let robot = self.ready_elbot(&target).ok_or_else(needs_engineer)?;
+                let p = robot.position.ok_or_else(needs_engineer)?;
+                let (Some(w), Some(u), Some(v)) = (p.w, p.u, p.v) else {
+                    return Err(needs_engineer());
+                };
+                let actual = [p.x, p.y, p.z, w, u, v];
+                if robot.tracking.is_some()
+                    || actual
+                        .into_iter()
+                        .zip(shown)
+                        .any(|(a, b)| !a.is_finite() || (a - b).abs() > 0.05)
+                {
+                    return Err(needs_engineer());
+                }
+                // Save all six measured axes, never the values supplied for comparison.
+                let point = VarValue::Point3(Point3 {
+                    x: p.x,
+                    y: p.y,
+                    z: p.z,
+                    w: p.w,
+                    u: p.u,
+                    v: p.v,
+                });
+                let key = format!("P{index}");
+                reply(
+                    crate::dispatch::blocking(&self.engine, move |engine| {
+                        let previous = engine.get_var(&key).ok().map(|v| v.value);
+                        if !matches!(previous, None | Some(VarValue::Point3(_)))
+                            || engine.project_info().path != project
+                        {
+                            return Err(needs_engineer());
+                        }
+                        engine.compare_and_set_var(&key, previous, point, true, origin)
+                    })
+                    .await,
+                )
+            }
+            _ => Err(needs_engineer()),
+        }
     }
 
     fn ready_elbot(&self, target: &str) -> Option<RobotState> {

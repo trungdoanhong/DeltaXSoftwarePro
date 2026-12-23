@@ -8,7 +8,8 @@ typedef enum { LOST, NO_ARM, NOT_CONNECTED, DRIVE, BUSY, NEED_HOME, NEED_DRIVES,
 typedef struct {
     Condition condition;
     char id[65], fault[45], link[96], project[192];
-    bool simulated, position, running;
+    bool simulated, position, running, can_connect;
+    uint32_t baud;
     bool joints_known;
     double pose[6], joints[6];
     int8_t outputs[10], inputs[12]; // -2 absent, -1 unknown, 0 off, 1 on
@@ -16,7 +17,7 @@ typedef struct {
     int mode;
 } Arm;
 
-typedef enum { JOG, DIGITAL, TEACH, GO_HOME, POWER_ON, POWER_OFF, RUN_JOB, MAKE_GRID } Action;
+typedef enum { JOG, DIGITAL, TEACH, GO_HOME, POWER_ON, POWER_OFF, RUN_JOB, MAKE_GRID, ARM_CONNECT, ARM_DISCONNECT } Action;
 typedef struct {
     char id[97], name[81];
     double revision;
@@ -34,7 +35,7 @@ typedef struct {
     int pin;
     Program program;
     Grid grid;
-    bool on, supported, direct_io, direct_hold;
+    bool on, supported, direct_io, direct_hold, direct_teach;
     Arm shown;
     int64_t pressed;
     uint32_t gesture;
@@ -59,6 +60,9 @@ typedef enum { SENT, REFUSED, UNCERTAIN, CANCELLED } Outcome;
 // Match the Remote safety rule for one hold. Never renew an expired lease.
 #define JOG_MAX_MS 30000
 #define CONFIRM_MS 2000
+#define PENDANT_TEACH "pendant_teach"
+#define PENDANT_CONNECT "pendant_connect"
+#define PENDANT_DISCONNECT "pendant_disconnect"
 #define PENDANT_READ_MODE "pendant_read_mode"
 #define PENDANT_OUTPUT "pendant_output"
 #define PENDANT_STEP "pendant_step"

@@ -27,7 +27,7 @@ static cJSON *call(const char *name, cJSON *args) {
     if (!strcmp(name, "jog_start")) attempts++;
     if (!strcmp(name, "jog_stop")) ends++;
     if (!strcmp(name, "jog_pulse")) pulses++;
-    if (!strcmp(name, "set_var") || !strcmp(name, "device_action") || !strcmp(name,PENDANT_OUTPUT)) writes++;
+    if (!strcmp(name, "set_var") || !strcmp(name,PENDANT_TEACH) || !strcmp(name, "device_action") || !strcmp(name,PENDANT_OUTPUT)) writes++;
     char *text = cJSON_PrintUnformatted(args);
     printf("{\"name\":\"%s\",\"args\":%s}\n", name, text);
     fflush(stdout);
@@ -109,6 +109,10 @@ int main(void) {
     assert(held(&point,(Contact){1,7,TOUCH_CONFIRMED},130));
     assert(!held(&point,(Contact){1,7,TOUCH_CONFIRMED},2001));
     point.point = 1;
+    point.direct_teach=true;
+    point.shown.pose[0]+=1;
+    assert(run(point)==REFUSED && !writes);
+    point.shown.pose[0]-=1;
     interrupt_review=true;
     assert(run(point)==CANCELLED && !writes);
     interrupt_review=false;
@@ -217,6 +221,7 @@ int main(void) {
     tap=false; release_ms=480;
     point=prepare(TEACH);
     point.point=2;
+    point.direct_teach=true;
     assert(run(point)==SENT);
     Intent matrix=prepare(MAKE_GRID);
     matrix.grid=(Grid){.rows=2,.cols=3,.dx=10,.dy=-10,.lift=15,.pin=1,.feed=20};
@@ -275,6 +280,15 @@ int main(void) {
     on.action=POWER_ON;
     on.direct_hold=true;
     assert(on.shown.condition==RELEASED && run(on)==SENT);
+    usleep(250000);
+    Intent link={.action=ARM_DISCONNECT,.shown=inspect(call),.gesture=7,.pressed=1};
+    assert(run(link)==SENT);
+    assert(run(link)==REFUSED);
+    link.shown=inspect(call);
+    assert(link.shown.condition==NOT_CONNECTED && link.shown.can_connect);
+    link.action=ARM_CONNECT;
+    assert(run(link)==SENT);
+    assert(run(link)==REFUSED);
     usleep(250000);
     on.shown=inspect(call);
     on.action=GO_HOME;

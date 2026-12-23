@@ -19,7 +19,7 @@ typedef enum { DASH, SETTINGS, TOUCH_TEST, NETWORKS, SSID, PASSWORD, CODE, LOGIN
 typedef enum { BACK, SETUP, LANGUAGE, LINK, AUTH, MOVE, BANK, STORE, GROUP, FEED,
                DIAG, READ, ON, OFF, SAVE_POINT, CLEAR, SUBMIT, RESCAN, MANUAL, MORE, INPUT, AP0, AP1, AP2, AP3, TEST_TOUCH, COUNT_TAP, MINUS=30, PLUS=40,
                MENU_KEY=50, ROBOT_KEY, PROGRAM_KEY, LOG_KEY, GRID_KEY, PREVIOUS, FOLLOWING, HOME_KEY,
-               ENABLE_KEY, RELEASE_KEY, RUN_KEY, END_KEY, DRY_KEY, FIELD_KEY, SAVE_GRID, IN_KEY, READ_INPUTS } Key;
+               ENABLE_KEY, RELEASE_KEY, RUN_KEY, END_KEY, DRY_KEY, FIELD_KEY, SAVE_GRID, IN_KEY, READ_INPUTS, CONNECT_KEY, DISCONNECT_KEY } Key;
 static Page page, rendered;
 static Status s;
 static bool first_status = true, vi = false, dirty = true, pending, finger;
@@ -120,6 +120,14 @@ static bool fresh(void) {
 }
 static bool enabled(void) { return fresh() && s.engineer && s.arm.condition == READY; }
 
+static bool teach_enabled(void) {
+    return fresh() && (s.engineer || s.pendant_teach) && s.arm.condition==READY;
+}
+
+static bool link_enabled(Action action) {
+    return fresh() && s.pendant_link && permitted(action,&s.arm);
+}
+
 static bool io_enabled(void) {
     return fresh() && (s.engineer || s.pendant_io) && s.arm.condition==READY;
 }
@@ -141,6 +149,7 @@ static void enqueue(Job job) {
 
 static bool direct_key(unsigned key) {
     switch (key) {
+        case CONNECT_KEY: case DISCONNECT_KEY:
         case ON: case OFF: case SAVE_POINT: case HOME_KEY: case ENABLE_KEY:
         case RELEASE_KEY: case RUN_KEY: case SAVE_GRID: case CLEAR: return true;
         default: return false;
@@ -153,6 +162,9 @@ static bool action_available(unsigned key) {
     if (key==CLEAR) return page==SETTINGS;
     if (!fresh() || !drawn_fresh || !same_arm(&drawn_arm,&s.arm) ||
         s.arm.condition!=drawn_arm.condition) return false;
+    if (key==CONNECT_KEY) return page==DASH && link_enabled(ARM_CONNECT);
+    if (key==DISCONNECT_KEY) return page==MENU_PAGE && link_enabled(ARM_DISCONNECT);
+    if (key==SAVE_POINT) return page==POINTS && teach_enabled() && selected.point==point;
     if (key==ENABLE_KEY || key==RELEASE_KEY)
         return page==MACHINE && motor_enabled(key==ENABLE_KEY ? POWER_ON : POWER_OFF);
     if (key!=HOME_KEY && key!=ON && key!=OFF && !s.engineer) return false;
@@ -162,7 +174,6 @@ static bool action_available(unsigned key) {
                    (pin>=8 || (s.arm.mode && s.arm.mode==drawn_arm.mode)) &&
                    s.arm.outputs[pin]==drawn_arm.outputs[pin] && s.arm.outputs[pin]!=-2 &&
                    s.arm.outputs[pin]!=(int)(key==ON);
-        case SAVE_POINT: return page==POINTS && enabled() && selected.point==point;
         case HOME_KEY: return page==MACHINE && permitted(GO_HOME,&s.arm);
         case RUN_KEY:
             return page==PROGRAM_PAGE && enabled() && *s.program.id && slot<s.program_count &&
@@ -186,6 +197,8 @@ static void press(lv_event_t *event) {
         if (!action_available(key)) return;
         switch (key) {
             case ON: case OFF: selected.action=DIGITAL; selected.on=key==ON; break;
+            case CONNECT_KEY: selected.action=ARM_CONNECT; break;
+            case DISCONNECT_KEY: selected.action=ARM_DISCONNECT; break;
             case SAVE_POINT: selected.action=TEACH; break;
             case HOME_KEY: selected.action=GO_HOME; break;
             case ENABLE_KEY: selected.action=POWER_ON; break;
@@ -330,7 +343,7 @@ static void tap(lv_event_t *event) {
             enqueue((Job){.kind=STOP_JOBS,.intent={.shown=s.arm,.program=page==PROGRAM_PAGE ? s.program : active}});
             break;
         case DRY_KEY: request_data(DRY_CHECK); break;
-        case STORE: if (enabled()) go(POINTS); break;
+        case STORE: if (teach_enabled()) go(POINTS); break;
         case DIAG:
             if (fresh() && s.engineer && s.arm.condition == NEED_DRIVES)
                 enqueue((Job){.kind=DRIVES, .intent.shown=s.arm});
@@ -565,12 +578,14 @@ static void draw(void) {
             } else button(12,197,216,66,T(scan),RESCAN,BLUE,true);
             return;
         }
-        bool ok = enabled();
+        bool ok = teach_enabled();
         const char *status = words[vi][conditions[fresh() ? s.arm.condition : LOST]];
         label(8,49,224,msg ? msg : status,jog_enabled() ? MINT : WARN,true);
         if (s.arm.running && *active.id && same_arm(&active_arm,&s.arm) && s.engineer)
             button(8,87,224,56,T(finish),END_KEY,DANGER,true);
         else if (s.arm.fault[0]) label(9,85,222,s.arm.fault,WARN,true);
+        else if (s.arm.condition==NOT_CONNECTED && s.pendant_link)
+            button(8,84,224,60,T(armConnect),CONNECT_KEY,BLUE,link_enabled(ARM_CONNECT));
         else pose(&s.arm,78);
         if (s.arm.condition == NEED_DRIVES)
             button(8,160,108,54,"M463",DIAG,BLUE,s.engineer && fresh());
@@ -612,10 +627,11 @@ static void draw(void) {
         label(2,257,236,buf,WARN,true);
     } else if (page==MENU_PAGE) {
         bar(T(menu));
-        button(8,54,224,48,T(machine),ROBOT_KEY,PANEL,fresh());
-        button(8,110,224,48,T(programs),PROGRAM_KEY,PANEL,fresh());
-        button(8,166,224,48,T(pick),GRID_KEY,BLUE,enabled());
-        button(8,222,224,48,T(logs),LOG_KEY,PANEL,fresh());
+        button(8,50,224,40,T(machine),ROBOT_KEY,PANEL,fresh());
+        button(8,96,224,40,T(programs),PROGRAM_KEY,PANEL,fresh());
+        button(8,142,224,40,T(pick),GRID_KEY,BLUE,enabled());
+        button(8,188,224,40,T(logs),LOG_KEY,PANEL,fresh());
+        button(8,234,224,42,pending ? T(pending) : T(armDisconnect),DISCONNECT_KEY,DANGER,link_enabled(ARM_DISCONNECT));
     } else if (page==MACHINE) {
         bar(T(machine));
         line=label(5,51,230,msg ? msg : words[vi][conditions[fresh()?s.arm.condition:LOST]],MINT,true);
@@ -654,7 +670,7 @@ static void draw(void) {
         selector(125,buf,true);
         line=label(4,177,232,msg?msg:T(savePoint),WARN,true);
         snprintf(buf,sizeof buf,"%s P%d",T(save),point);
-        button(8,205,224,62,buf,SAVE_POINT,BLUE,enabled());
+        button(8,205,224,62,buf,SAVE_POINT,BLUE,teach_enabled());
     } else if (page==PROGRAM_PAGE) {
         bar(T(programs));
         bool have=!pending && *s.program.id && s.program_count && slot<s.program_count;
@@ -732,7 +748,8 @@ static void update(void) {
                    strcmp(s.arm.link,next.arm.link) || s.arm.simulated != next.arm.simulated;
     if (next.connection != s.connection || next.engineer != s.engineer ||
         next.pendant_jog != s.pendant_jog || next.pendant_io != s.pendant_io ||
-        next.pendant_motors != s.pendant_motors || changed) {
+        next.pendant_motors != s.pendant_motors || next.pendant_teach != s.pendant_teach ||
+        next.pendant_link != s.pendant_link || changed) {
         if (page != SETTINGS && page != TOUCH_TEST && page != NETWORKS && page != SSID && page != PASSWORD)
             go(DASH);
     }
@@ -741,6 +758,7 @@ static void update(void) {
         if (next.jog_reason) jog_notice(next.jog_reason);
         else last_jog = JOG_NONE;
         if (next.last == SCAN) scan_results(&nets);
+        if (next.last==OPERATE && selected.action==ARM_DISCONNECT) go(DASH);
         if (next.last==READ_POINTS) {
             points_loaded=next.result==SENT;
             if (points_loaded) memcpy(grid.points,next.grid.points,sizeof grid.points);
@@ -768,7 +786,7 @@ static void update(void) {
     bool settling = fresh() && s.arm.condition == BUSY && s.last == OPERATE &&
                     s.jog_reason && now_ms()-s.completed_at < STALE_MS;
     if (!pending && page == JOG_PAGE && !jog_enabled() && !settling) go(DASH);
-    if (!pending && !enabled() && (page==POINTS || page==GRID_PAGE)) go(DASH);
+    if (!pending && ((page==POINTS && !teach_enabled()) || (page==GRID_PAGE && !enabled()))) go(DASH);
     finish_touch();
     if (page == TOUCH_TEST && rendered == page && test_label) {
         char test[48], note[64];

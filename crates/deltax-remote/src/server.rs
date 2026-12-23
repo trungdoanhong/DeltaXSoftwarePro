@@ -612,6 +612,9 @@ async fn answer(
         "access_status" => reply(Ok(door.access(device))),
         "pendant_read_mode" | "pendant_output" => door.pendant_io(device, name, args).await,
         "pendant_step" => door.pendant_call(device, name, args).await,
+        "pendant_teach" | "pendant_connect" | "pendant_disconnect" => {
+            door.pendant_robot(device, name, args).await
+        }
         "pendant_hold_motors" => door.pendant_motors(device, name, args).await,
         "pendant_review_release" | "pendant_release" if role != Role::Engineer => {
             door.pendant_motors(device, name, args).await
@@ -754,6 +757,12 @@ async fn answer(
             let mut status = reply(Ok(door.access(device)))?;
             if door.pendant_allowed(device) {
                 status["pendantJog"] = Value::Bool(true);
+                if door.pendant_teach_allowed(device) {
+                    status["pendantTeach"] = Value::Bool(true);
+                }
+                if door.pendant_link_allowed(device) {
+                    status["pendantLink"] = Value::Bool(true);
+                }
                 if door.pendant_io_allowed(device) {
                     status["pendantIo"] = Value::Bool(true);
                 }

@@ -83,14 +83,24 @@ current pairing. The I/O grant is independent. Removing the motor file blocks
 further Operator motor requests, including a pending release. Removing a grant
 does not change the physical motor state.
 
-Teach and manual drive queries still require Engineer. The pendant locks
+For direct Teach and Elbot link control, use `elbot-pendant-teach.id` and
+`elbot-pendant-link.id` respectively. Each optional file must contain the same
+public device ID as the Jog file. Protect them like the Jog file and reconnect
+the pendant. Removing either file revokes that Operator permission. These
+permissions do not grant access to arbitrary variables, ports or device setup.
+
+Manual drive queries still require Engineer. The pendant locks
 Engineer after two minutes without an accepted action and on loss of the session.
 Keep the hardware E-stop accessible.
 The Wi-Fi link, BOOT switch and touchscreen are ordinary controls, not safety devices.
 Network latency and controller braking mean the arm can continue moving after a release.
 Do not use multiple control clients simultaneously.
 
-- Connect on Remote. A paired Operator can use Menu → Home & motors → Go Home.
+- With the link grant, tap Connect Elbot on the dashboard when offline. Tap
+  Menu → Disconnect Elbot when idle and the arm and load are supported. The
+  pendant stays paired to the Pi. Both actions use the single Elbot already
+  configured in the current project. For faults or lost links, check Remote.
+- A paired Operator can use Menu → Home & motors → Go Home.
   Clear the path first. Lifting your finger inside the button starts Home
   immediately. Sliding off cancels. Home moves the arm to its existing reference.
   It does not save a new home. Check M463 if requested.
@@ -113,11 +123,14 @@ Do not use multiple control clients simultaneously.
   reason above the buttons. “Stop unconfirmed!” requires checking the arm before
   continuing. The timer measures touch duration. A dash marks missing or stale
   telemetry during Jog.
-- Enter Engineer for Teach, program execution and grid
-  creation. Tap the action once and lift inside the button. Sliding off cancels.
-  Home and Run may move the robot immediately. Check the selection first and
-  wait for the result before touching the screen again. Teach stores all six
-  coordinates as P1–P16 and replaces the selected point if it already exists.
+- With the Teach grant or Engineer, tap Teach on a ready arm, select P1–P16
+  with the arrows and tap Save. This persists all six coordinates in the
+  current project and replaces an existing point in that slot. Operator Teach
+  always uses the host pose and refuses to overwrite a different variable type.
+- Enter Engineer for program execution and grid creation. Tap the action once
+  and lift inside the button. Sliding off cancels. Home and Run may move the
+  robot immediately. Check the selection first and wait for the result before
+  touching the screen again.
 - In I/O, select T0 D0–D7 or T1 D0–D1. Without the I/O grant, enter Engineer
   to write outputs. If the T0 mode is unknown, tap Read M12 first. Check the
   load and wiring before tapping ON or OFF. Each tap writes the selected pin
