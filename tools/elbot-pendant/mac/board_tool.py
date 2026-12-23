@@ -3,6 +3,7 @@ import hashlib
 import os
 from pathlib import Path
 import sys
+import time
 from types import SimpleNamespace
 
 from esptool import cmds
@@ -97,6 +98,29 @@ def main(mode):
     else:
         install(esp, path, mode == "restore")
     esp.hard_reset()
+    if mode == "install":
+        check_startup(esp._port)
+
+
+def check_startup(port):
+    # Stay on the same validated USB handle. Only report fixed firmware markers.
+    output = b""
+    deadline = time.monotonic() + 14
+    try:
+        port.timeout = 0.25
+        while time.monotonic() < deadline:
+            output = output[-4096:] + port.read(512)
+            if b"DX_PENDANT_UI_READY" in output and b"DX_WIFI_SCAN_OK_" in output:
+                break
+    except OSError:
+        pass  # Some USB drivers re-enumerate on a hardware reset.
+    print("UI ready" if b"DX_PENDANT_UI_READY" in output else "Check the display for startup.")
+    if b"DX_WIFI_SCAN_OK_NETWORKS" in output:
+        print("Wi-Fi scan detected compatible networks.")
+    elif b"DX_WIFI_SCAN_OK_EMPTY" in output:
+        print("Wi-Fi scan complete. No compatible networks found.")
+    else:
+        print("Scan status unavailable over USB.")
 
 
 if __name__ == "__main__":

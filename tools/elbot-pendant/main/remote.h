@@ -1,7 +1,18 @@
 #pragma once
 #include "control.h"
-typedef enum { SET_WIFI, PAIR, UNLOCK, LOCK, DRIVES, MODE, OPERATE, FORGET } Request;
-typedef enum { WIFI_SETUP, CONNECTING, UNPAIRED, SYNC, PAIRED } Connection;
+typedef enum { SET_WIFI, SCAN, PAIR, UNLOCK, LOCK, DRIVES, MODE, OPERATE, FORGET } Request;
+typedef enum { WIFI_SETUP, CONNECTING, UNPAIRED, SYNC, PAIRED, JOIN_FAILED } Connection;
+#define AP_LIMIT 24
+typedef struct {
+    char ssid[33];
+    int8_t rssi;
+} AccessPoint;
+typedef struct {
+    unsigned count;
+    AccessPoint items[AP_LIMIT];
+} Networks;
+void scan_results(Networks *result);
+
 typedef struct {
     Request kind;
     Intent intent;
@@ -10,7 +21,7 @@ typedef struct {
 typedef struct {
     Connection connection;
     Arm arm;
-    bool engineer;
+    bool engineer, initialized;
     int64_t updated;
     unsigned completed;
     Outcome result;

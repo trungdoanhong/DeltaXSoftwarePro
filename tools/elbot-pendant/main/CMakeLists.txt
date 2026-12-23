@@ -1,5 +1,5 @@
 get_filename_component(lvgl_name "$ENV{LVGL_DIR}" NAME)
-idf_component_register(SRCS "app.c" "board.c" "remote.c" "control.c"
+idf_component_register(SRCS "keypad.c" "app.c" "board.c" "remote.c" "control.c"
   INCLUDE_DIRS "." REQUIRES ${lvgl_name} esp_lcd esp_driver_spi esp_driver_i2c esp_driver_gpio
   esp_wifi esp_netif esp_event esp_timer esp_http_client nvs_flash json)
 

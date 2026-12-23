@@ -4,7 +4,7 @@ This firmware uses the [Waveshare 1.83](https://docs.waveshare.com/ESP32-S3-Touc
 240 × 284 ST7789P display, CST816D touchscreen and BOOT button. It connects to the existing
 Delta X Software Pro Remote service at `192.168.1.36:8787`. It uses a single Elbot with the
 `elbot` profile and a serial or simulated link on that host. It does not connect to the
-arm directly. Use a trusted, isolated 2.4 GHz WPA2 personal network. The Remote protocol
+arm directly. Use a trusted, isolated 2.4 GHz WPA2 or WPA3 personal network. The Remote protocol
 uses plain HTTP. Wi-Fi credentials and the pairing cookie are stored in device flash.
 The Engineer password is entered on the device and is never saved as a setting.
 
@@ -22,10 +22,22 @@ The Engineer password is entered on the device and is never saved as a setting.
    the active configuration. Do not disconnect power until verification completes.
    Restart with BOOT released. To return to the saved image, open `3-Restore.command`
    and enter `RESTORE` on that same board. Restoring overwrites the whole flash.
-4. Enter your Wi-Fi name and password on the display. From a paired Engineer browser,
+4. The display starts in English. Choose your network after the first scan, or tap
+   Hidden to type its name. Enter the Wi-Fi password (8–63 characters), then tap Connect.
+   Use Settings → Scan Wi-Fi to change networks. A different SSID requires pairing again.
+5. From a paired Engineer browser,
    open Settings → Access → Show a code. Tap Pair and enter the six digits on the pendant.
    Use Settings to switch languages or forget the connection. Remove the client under
    Settings → Access on the Pi as well if the pendant was lost or reset while offline.
+
+## Keypad
+
+Tap a number repeatedly to cycle its letters. For example, tap 2 three times for c.
+Wait 0.85 seconds before entering another letter on the same key. A different key
+commits the previous letter immediately. Use # for abc, ABC and 123. Use * to select
+symbols and tap * again to return. 0 enters a space in letter mode. Del deletes one
+character. Pairing codes use direct digits. Password characters are briefly visible
+while being composed and then masked.
 
 ## Operation
 

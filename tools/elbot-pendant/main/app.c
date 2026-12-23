@@ -1,4 +1,5 @@
 #include "board.h"
+#include "keypad.h"
 #include "remote.h"
 #include "labels.h"
 #include <stdio.h>
@@ -14,15 +15,20 @@
 #define WARN 0xffba61
 #define DANGER 0xa73928
 
-typedef enum { DASH, SETTINGS, SSID, PASSWORD, CODE, LOGIN, JOG_PAGE, IO, POINTS, REVIEW, ERASE } Page;
+typedef enum { DASH, SETTINGS, NETWORKS, SSID, PASSWORD, CODE, LOGIN, JOG_PAGE, IO, POINTS, REVIEW, ERASE } Page;
 typedef enum { BACK, SETUP, LANGUAGE, LINK, AUTH, MOVE, BANK, STORE, GROUP, FEED,
-               DIAG, READ, ON, OFF, P1, P2, OK, CLEAR, ERASE_NOW, SUBMIT, MINUS=30, PLUS=40 } Key;
+               DIAG, READ, ON, OFF, P1, P2, OK, CLEAR, ERASE_NOW, SUBMIT, RESCAN, MANUAL, MORE, INPUT, AP0, AP1, AP2, AP3, MINUS=30, PLUS=40 } Key;
 static Page page, rendered;
 static Status s;
-static bool vi = true, dirty = true, pending, finger, boot_released;
+static bool first_status = true, vi = false, dirty = true, pending, finger, boot_released;
 static unsigned group, speed = 1, waiting, touch_id;
 static int64_t last_draw, review_start;
 static char ssid[33];
+static Networks nets;
+static unsigned offset;
+static Keypad pad;
+static int64_t reveal_until;
+static lv_obj_t *key_labels[12], *mode_label;
 static lv_obj_t *entry, *line, *axis_value[3];
 static Intent reviewed;
 static lv_area_t hit;
@@ -51,6 +57,11 @@ void touch_sample(bool down, int x, int y) {
 
 static void go(Page next) {
     atomic_store(&gesture, 0);
+    explicit_bzero(&pad,sizeof pad);
+    reveal_until = 0;
+    if (next >= SSID && next <= LOGIN) {
+        keypad_begin(&pad,next == SSID ? 32 : next == PASSWORD ? 63 : next == CODE ? 6 : 95, next == CODE);
+    }
     page = next;
     dirty = true;
 }
@@ -90,8 +101,19 @@ static void press(lv_event_t *event) {
     enqueue((Job){.kind=OPERATE, .intent=intent});
 }
 
+static const char *form_title(void) {
+    return page == SSID ? T(wifi) : page == PASSWORD ? ssid :
+           page == CODE ? T(pairCode) : T(engineer);
+}
+
+static void start_scan(void) {
+    offset = nets.count = 0;
+    go(NETWORKS);
+    enqueue((Job){.kind=SCAN});
+}
+
 static void send_form(void) {
-    const char *text = lv_textarea_get_text(entry);
+    const char *text = pad.text;
     size_t len = strlen(text);
     Job job = {0};
     if (page == SSID && len && len <= 32) {
@@ -106,11 +128,10 @@ static void send_form(void) {
     } else if (page == LOGIN && len && len < sizeof job.secret) {
         job.kind = UNLOCK;
     } else {
-        lv_label_set_text(line, T(invalid));
+        lv_label_set_text(line, page == PASSWORD ? T(short) : T(invalid));
         return;
     }
     strcpy(job.secret, text);
-    lv_textarea_set_text(entry, "");
     enqueue(job);
     explicit_bzero(&job, sizeof job);
     go(DASH);
@@ -120,10 +141,23 @@ static void tap(lv_event_t *event) {
     if (pending || dirty || page != rendered) return;
     unsigned k = (uintptr_t)lv_event_get_user_data(event);
     switch (k) {
-        case BACK: go(DASH); break;
+        case BACK: go(page == PASSWORD && nets.count ? NETWORKS : DASH); break;
+        case RESCAN: start_scan(); break;
+        case MANUAL: go(SSID); break;
+        case MORE: offset = offset+4 < nets.count ? offset+4 : 0; dirty = true; break;
+        case AP0: case AP1: case AP2: case AP3:
+            if (page == NETWORKS && offset+k-AP0 < nets.count) {
+                strcpy(ssid,nets.items[offset+k-AP0].ssid);
+                go(PASSWORD);
+            }
+            break;
         case SETUP: go(SETTINGS); break;
         case LANGUAGE: vi = !vi; go(DASH); break;
-        case LINK: go(s.connection == UNPAIRED ? CODE : SSID); break;
+        case LINK:
+            if (s.connection == UNPAIRED) go(CODE);
+            else if (s.connection == JOIN_FAILED && ssid[0]) go(PASSWORD);
+            else start_scan();
+            break;
         case AUTH:
             if (s.engineer) enqueue((Job){.kind=LOCK});
             else if (fresh()) go(LOGIN);
@@ -160,7 +194,7 @@ static lv_obj_t *label(int x, int y, int w, const char *text, uint32_t color, bo
     lv_label_set_text(obj, text);
     return obj;
 }
-static void button(int x, int y, int w, int h, const char *title, unsigned key, uint32_t color, bool allow) {
+static lv_obj_t *button(int x, int y, int w, int h, const char *title, unsigned key, uint32_t color, bool allow) {
     lv_obj_t *btn = lv_button_create(lv_screen_active());
     lv_obj_set_pos(btn,x,y);
     lv_obj_set_size(btn,w,h);
@@ -173,51 +207,135 @@ static void button(int x, int y, int w, int h, const char *title, unsigned key, 
     lv_obj_t *text = lv_label_create(btn);
     lv_label_set_text(text,title);
     lv_obj_center(text);
-    if (key >= MINUS || key == OK) {
+    if (key == INPUT) {
+        lv_obj_remove_flag(btn, LV_OBJ_FLAG_PRESS_LOCK);
+    } else if (key >= MINUS || key == OK) {
         lv_obj_remove_flag(btn,LV_OBJ_FLAG_PRESS_LOCK);
         lv_obj_add_event_cb(btn,press,LV_EVENT_PRESSED,(void *)(uintptr_t)key);
     } else {
         lv_obj_add_event_cb(btn,tap,LV_EVENT_CLICKED,(void *)(uintptr_t)key);
     }
     if (!allow || pending) lv_obj_add_state(btn, LV_STATE_DISABLED);
+    return btn;
 }
 static void bar(const char *title) {
     button(8,8,62,36,T(back),BACK,PANEL,true);
     label(77,15,157,title,MINT,true);
 }
 
-static void form(void) {
-    const char *title = page == SSID ? T(wifi) : page == PASSWORD ? T(password) :
-                        page == CODE ? T(code) : T(engineer);
-    line = label(7,6,225,title,MINT,true);
-    entry = lv_textarea_create(lv_screen_active());
-    lv_obj_set_pos(entry,7,32);
-    lv_obj_set_size(entry,226,38);
-    lv_obj_set_style_pad_all(entry,6,0);
-    lv_textarea_set_one_line(entry,true);
-    lv_textarea_set_max_length(entry,page == SSID ? 32 : page == PASSWORD ? 63 : page == CODE ? 6 : 95);
-    if (page == PASSWORD || page == LOGIN || page == CODE) {
-        lv_textarea_set_password_mode(entry,true);
-        lv_textarea_set_password_show_time(entry,0);
+
+static void show_text(void) {
+    // Only the candidate character is visible until the multi-tap window closes.
+    char shown[96];
+    unsigned len = pad.length, from = len > 14 ? len-14 : 0;
+    for (unsigned i=from; i<len; ++i) {
+        bool visible = page == SSID || page == CODE || (i+1 == len && now_ms() < reveal_until);
+        shown[i-from] = visible ? pad.text[i] : '*';
     }
-    if (page == CODE) lv_textarea_set_accepted_chars(entry,"0123456789");
-    lv_obj_t *kb = lv_keyboard_create(lv_screen_active());
-    lv_obj_set_size(kb,240,158);
-    lv_obj_align(kb,LV_ALIGN_TOP_LEFT,0,74);
-    lv_obj_set_style_text_font(kb,&lv_font_montserrat_14,LV_PART_ITEMS);
-    lv_obj_set_style_pad_column(kb,2,0);
-    lv_obj_set_style_pad_row(kb,3,0);
-    if (page == CODE) lv_keyboard_set_mode(kb,LV_KEYBOARD_MODE_NUMBER);
-    lv_keyboard_set_textarea(kb,entry);
-    lv_obj_add_event_cb(kb,tap,LV_EVENT_READY,(void *)(uintptr_t)SUBMIT);
-    lv_obj_add_event_cb(kb,tap,LV_EVENT_CANCEL,(void *)(uintptr_t)BACK);
-    button(8,238,98,38,T(cancel),BACK,PANEL,true);
-    button(112,238,120,38,page == SSID ? T(next) : T(apply),SUBMIT,BLUE,true);
+    shown[len-from] = 0;
+    lv_obj_set_style_text_color(entry,lv_color_hex(len ? FG : 0x9ab3cd),0);
+    lv_label_set_text(entry,len ? shown : page == PASSWORD ? T(password) : "_");
+    explicit_bzero(shown,sizeof shown);
 }
 
+static const unsigned layout[] = {1,2,3,4,5,6,7,8,9,STAR,0,HASH};
+
+static void key_titles(void) {
+    for (unsigned i=0; i<12; ++i) {
+        unsigned digit = layout[i];
+        char buf[24];
+        if (digit == HASH) strcpy(buf, pad.mode == LOWER ? "# ABC" : pad.mode == UPPER ? "# 123" : "# abc");
+        else if (digit == STAR) snprintf(buf,sizeof buf,"* %s", pad.mode != SYMBOL ? "@#!" :
+            pad.previous == UPPER ? "ABC" : pad.previous == NUMBER ? "123" : "abc");
+        else if (pad.mode == NUMBER) snprintf(buf,sizeof buf,"%u",digit);
+        else if (pad.mode == SYMBOL) snprintf(buf,sizeof buf,"%s",keypad_group(&pad,digit));
+        else if (digit == 0) snprintf(buf,sizeof buf,"0  %s",T(space));
+        else {
+            const char *keys = keypad_group(&pad,digit);
+            snprintf(buf,sizeof buf,"%u  %.*s",digit,(int)strlen(keys)-1,keys);
+        }
+        if (key_labels[i]) lv_label_set_text(key_labels[i],buf);
+    }
+    lv_label_set_text(mode_label,keypad_mode(&pad));
+}
+
+static void enter_key(lv_event_t *event) {
+    if (pending || dirty || page != rendered) return;
+    unsigned key = (uintptr_t)lv_event_get_user_data(event);
+    int64_t now = now_ms();
+    if (!keypad_press(&pad,key,now)) return;
+    reveal_until = key < STAR ? now + TAP_MS : 0;
+    if (key == HASH || key == STAR) key_titles();
+    lv_label_set_text(line,form_title());
+    show_text();
+}
+
+static void form(void) {
+    line = label(9,3,178,form_title(),MINT,false);
+    lv_label_set_long_mode(line, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(line,22);
+    mode_label = label(188,3,46,keypad_mode(&pad),WARN,true);
+    entry = label(8,27,164,"_",FG,false);
+    lv_obj_set_style_bg_color(entry,lv_color_hex(0x14253b),0);
+    lv_obj_set_style_bg_opa(entry,LV_OPA_COVER,0);
+    lv_obj_set_style_radius(entry,7,0);
+    lv_obj_set_style_pad_all(entry,7,0);
+    lv_obj_set_height(entry,36);
+    lv_label_set_long_mode(entry,LV_LABEL_LONG_CLIP);
+    show_text();
+    for (unsigned i=0;i<13;i++) {
+        unsigned k = i==12 ? ERASE_CHAR : layout[i];
+        bool special = k == STAR || k == HASH;
+        if (special && pad.numeric) { key_labels[i] = NULL; continue; }
+        int x = i==12 ? 177 : 8+76*(i%3), y = i==12 ? 27 : 68+43*(i/3);
+        lv_obj_t *b = button(x,y,i==12 ? 55 : 72,i==12 ? 36 : 39,
+                             i==12 ? T(del) : "",INPUT, special ? 0x174662 : PANEL,true);
+        lv_obj_add_event_cb(b,enter_key,LV_EVENT_CLICKED,(void *)(uintptr_t)k);
+        if (i<12) key_labels[i] = lv_obj_get_child(b,0);
+    }
+    key_titles();
+    button(8,241,91,38,T(cancel),BACK,PANEL,true);
+    button(104,241,128,38,page == SSID ? T(next) : page == PASSWORD ? T(connect) :
+           page == CODE ? T(pair) : T(signIn),SUBMIT,BLUE,true);
+}
+
+static void networks_view(void) {
+    bar(T(select));
+    if (pending) {
+        label(5,120,230,T(scanning),MINT,true);
+        return;
+    }
+    if (!nets.count) label(5,103,230,s.result == SENT ? T(noWifi) : T(failedScan),WARN,true);
+    unsigned pages = (nets.count+3)/4;
+    for (unsigned k=0;k<4 && offset+k<nets.count;k++) {
+        const AccessPoint *ap = &nets.items[offset+k];
+        int top = 49 + k*41;
+        lv_obj_t *b = button(8,top,224,37,ap->ssid,AP0+k,PANEL,true);
+        lv_obj_t *name = lv_obj_get_child(b,0);
+        lv_obj_set_size(name,174,22);
+        lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
+        lv_obj_align(name,LV_ALIGN_LEFT_MID,10,0);
+        int strength = ap->rssi > -57 ? 3 : ap->rssi > -72 ? 2 : 1;
+        for (int i=0;i<3;i++) {
+            lv_obj_t *meter=lv_obj_create(b);
+            lv_obj_remove_style_all(meter);
+            lv_obj_remove_flag(meter,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_size(meter,5,6+5*i);
+            lv_obj_align(meter,LV_ALIGN_BOTTOM_RIGHT,-27+8*i,-10);
+            lv_obj_set_style_bg_opa(meter,LV_OPA_COVER,0);
+            lv_obj_set_style_bg_color(meter,lv_color_hex(i<strength ? MINT : 0x455972),0);
+        }
+    }
+    label(3,212,234,s.connection==PAIRED ? T(change) : T(secured),WARN,true);
+    button(8,238,73,39,T(again),RESCAN,PANEL,true);
+    button(86,238,76,39,T(manual),MANUAL,PANEL,true);
+    char page_num[30];
+    snprintf(page_num,sizeof page_num,"%u/%u >",pages ? offset/4+1 : 0,pages);
+    button(167,238,65,39,page_num,MORE,BLUE,pages>1);
+}
 static const char *message(void) {
     if (pending) return T(pending);
-    if (s.completed && now_ms() - s.completed_at < 1700 && s.last != LOCK) {
+    if (s.completed && now_ms() - s.completed_at < 1700 && s.last != LOCK && s.last != SCAN && s.last != SET_WIFI) {
         const int keys[] = {L_sent,L_refused,L_uncertain,L_cancelled};
         return words[vi][keys[s.result]];
     }
@@ -245,18 +363,23 @@ static void draw(void) {
     char buf[64];
     const char *msg = message();
     if (page >= SSID && page <= LOGIN) { form(); return; }
+    if (page == NETWORKS) { networks_view(); return; }
     if (page == DASH) {
         bool paired = s.connection == PAIRED;
         label(12,15,132,paired && s.arm.simulated ? T(sim) : "ELBOT  /  S3", MINT,false);
         button(141,8,91,35,T(setup),SETUP,PANEL,true);
         if (!paired) {
-            const int labels[] = {L_wifi,L_link,L_unpaired,L_sync};
+            const int labels[] = {L_select,L_link,L_unpaired,L_sync,L_failedJoin};
             label(8,74,224,words[vi][labels[s.connection]],FG,true);
             label(8,103,224,"192.168.1.36 : 8787",MINT,true);
             label(6,134,228,T(trusted),WARN,true);
             label(4,165,232,msg ? msg : "",WARN,true);
-            if (s.connection == UNPAIRED || s.connection == WIFI_SETUP)
-                button(12,197,216,66,s.connection == UNPAIRED ? T(pair) : T(join),LINK,BLUE,true);
+            if (s.connection == JOIN_FAILED && ssid[0]) {
+                button(8,199,107,58,T(retry),LINK,BLUE,true);
+                button(121,199,111,58,T(scan),RESCAN,PANEL,true);
+            } else if (s.connection == UNPAIRED) {
+                button(12,197,216,66,T(pair),LINK,BLUE,true);
+            } else button(12,197,216,66,T(scan),RESCAN,BLUE,true);
             return;
         }
         bool ok = enabled();
@@ -275,8 +398,9 @@ static void draw(void) {
         label(5,62,230,"192.168.1.36 : 8787",MINT,true);
         label(5,88,230,T(trusted),WARN,true);
         if (page == SETTINGS) {
-            button(10,130,220,53,T(language),LANGUAGE,PANEL,true);
-            button(10,196,220,53,T(forget),CLEAR,PANEL,true);
+            button(10,119,220,46,T(scan),RESCAN,BLUE,true);
+            button(10,173,220,46,T(language),LANGUAGE,PANEL,true);
+            button(10,227,220,46,T(forget),CLEAR,PANEL,true);
         } else {
             label(5,136,230,T(erase),FG,true);
             button(10,198,220,53,T(apply),ERASE_NOW,DANGER,true);
@@ -334,14 +458,24 @@ static void update(void) {
     bool changed = strcmp(s.arm.project,next.arm.project) || strcmp(s.arm.id,next.arm.id) ||
                    strcmp(s.arm.link,next.arm.link) || s.arm.simulated != next.arm.simulated;
     if (next.connection != s.connection || next.engineer != s.engineer || changed) {
-        if (page != SETTINGS && page != ERASE) go(DASH);
+        if (page != SETTINGS && page != ERASE && page != NETWORKS && page != SSID && page != PASSWORD)
+            go(DASH);
     }
     if (pending && next.completed != waiting) {
         pending = false;
+        if (next.last == SCAN) scan_results(&nets);
         if (page == REVIEW) go(DASH);
         dirty = true;
     }
     s = next;
+    if (first_status && s.initialized) {
+        first_status = false;
+        if (s.connection == WIFI_SETUP && page == DASH && !pending) start_scan();
+    }
+    if (page >= SSID && page <= LOGIN && rendered == page && reveal_until && now_ms() >= reveal_until) {
+        reveal_until = 0;
+        show_text();
+    }
     if (page == REVIEW && now_ms()-review_start > 10000) go(DASH);
     if (!pending && !enabled() && (page == JOG_PAGE || page == POINTS || page == REVIEW)) go(DASH);
     if (gesture && !boot_down()) atomic_store(&gesture, 0);
@@ -370,9 +504,14 @@ void app_main(void) {
     lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_theme_default_init(lv_display_get_default(),lv_palette_main(LV_PALETTE_BLUE),
                           lv_palette_main(LV_PALETTE_CYAN),true,&ui_font);
+    bool announced = false;
     for (;;) {
         lv_timer_handler();
         update();
+        if (!announced && !first_status && now_ms() > 1200) {
+            puts("DX_PENDANT_UI_READY");
+            announced = true;
+        }
         sleep_ms(5);
     }
 }
