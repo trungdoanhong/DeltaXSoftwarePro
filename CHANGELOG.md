@@ -7,6 +7,11 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+- Choose **Indexing** in **Pack into cartons** to stop the second conveyor
+  for each carton and advance after the last lift. Try it with a simulated
+  X Conveyor and logo alignment. Site projects support a PLC index request
+  or an X Conveyor with separate stop feedback.
+
 - Align printed pouches in **Pack into cartons** on four-axis Delta X S
   D600 and D800 robots. New projects can turn W using a measured 360°
   direction and a reference angle. Try it with the marked practice pouches.

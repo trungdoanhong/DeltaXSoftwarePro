@@ -53,10 +53,15 @@ export function visionOf(job: VisionJob, kinds = job.parts.map((part) => ({ type
  * is an input of a simulated I/O module that practice cartons pass; for a real cell the
  * sensor is chosen later in Vision.
  */
-async function makeCartons(cartons: CartonsPlan, simulate: boolean): Promise<void> {
+async function makeCartons(cartons: CartonsPlan, simulate: boolean, indexing: CellPlan["indexing"], t: Translate): Promise<void> {
   let sensor: BeltSensor | null = null;
+  let conveyor: string | null = null;
   if (simulate) {
     const io = await api.startDemo("modbus-io");
+    if (indexing) {
+      conveyor = (await api.startDemo("x-conveyor")).config.id;
+      if (io.config.id !== indexing.io || conveyor !== indexing.conveyor) throw new Error(t("templates.index.devices"));
+    }
     await api.setDeviceSignals(io.config.id, {
       pollMs: 20,
       lowWordFirst: false,
@@ -71,7 +76,7 @@ async function makeCartons(cartons: CartonsPlan, simulate: boolean): Promise<voi
   const job = emptyJob(cartons.job);
   await api.visionSaveJob({
     ...job,
-    belt: { velocity: [cartons.speed, 0], encoder: null, conveyor: null, encoderScale: 1, sensor },
+    belt: { velocity: [cartons.speed, 0], encoder: null, conveyor, encoderScale: 1, sensor },
     output: { ...job.output, list: cartons.list, order: "firstToLeave" },
   });
 }
@@ -84,6 +89,9 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
   const rig = packingRig(profile.id);
   const problem = answersProblem(template, answers, profile.workspace);
   if (problem) throw new Error(t(problem));
+  if (template === "pack" && answers.indexing && (answers.indexing.drive === "practice") !== simulate) {
+    throw new Error(t("templates.index.devices"));
+  }
   if (template === "pack" && (packing || answers.logoReference !== undefined)) {
     if (!rig || simulate !== !!packing) throw new Error(t("templates.pack.axes"));
   }
@@ -127,7 +135,7 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
     await api.setVar("AcademyExam", { type: "number", value: 1 }, true);
     return { plan, robot, vision: { job: vision.job, practice: true }, points: [] };
   }
-  if (plan.cartons) await makeCartons(plan.cartons, simulate);
+  if (plan.cartons) await makeCartons(plan.cartons, simulate, plan.indexing, t);
 
   const program = await api.createProgram(plan.program.name, plan.program.source);
   if (robot) await api.setProgramDevice(program.id, robot.config.id);

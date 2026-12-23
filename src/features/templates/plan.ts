@@ -3,6 +3,7 @@
 // robot. Like the path tools, a template only writes what the user could have made by
 // hand: points in "Taught points", a GScript program, the operator setup. Pure.
 // OWNER: ui-templates.
+import { indexCycle, indexSettings, indexedGrid, indexingProblem, type Indexing } from "./indexing";
 import { boxPitch, packingGrid, packingProblem, packingRig, type Packing } from "./packing";
 import type { OperatorInput, OperatorValue, Point3, ToolInfo, VarValue, Workspace } from "../../api/types";
 import { pickPositions, vacuumLines, type BeltWindow } from "../../panels/program/examples";
@@ -28,6 +29,7 @@ export function practiceOf(template: TemplateId): "table" | "belt" | null {
 export interface TemplateAnswers {
   feeder?: FeederTray;
   packing?: Packing;
+  indexing?: Indexing;
   /** Site setting. Practice pouches use a zero reference by default. */
   logoReference?: number | null;
   /** Tray: rows, columns and the distance between two places, mm. */
@@ -103,6 +105,8 @@ export interface CellPlan {
   program: { name: string; source: string };
   /** Programs that run beside the robot's, on no device (the line: pictures, a sensor). */
   more: { name: string; source: string }[];
+  /** Only indexed practice needs a moving belt job for the virtual photoeye. */
+  indexing?: Indexing;
   /** The cartons' belt of a packing cell. */
   cartons: CartonsPlan | null;
   operator: {
@@ -172,6 +176,9 @@ export function answersProblem(template: TemplateId, answers: TemplateAnswers, w
     return "templates.pack.range";
   }
   if (template === "pack" && answers.packing && packingProblem(answers.packing)) return "templates.pack.fit";
+  if (template === "pack" && answers.indexing) {
+    return indexingProblem(indexSettings(answers.indexing, answers.packing), answers.packing);
+  }
   if (template === "feeder" && !validFeederTray(answers.feeder ?? defaultTray)) return "guide.range";
   if (template === "tray") {
     const whole = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_TRAY_SIDE;
@@ -509,7 +516,7 @@ export function cartonSpec(workspace: Workspace | null): TraySpec {
   return { first, rowEnd: { x: front - 70, y, z: p.partZ }, lastRow: first, rows: 1, columns: 2, order: "rows" };
 }
 
-function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: TemplateAnswers): Pick<CellPlan, "vars" | "program" | "more"> {
+function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: TemplateAnswers): Pick<CellPlan, "vars" | "program" | "more" | "indexing"> {
   const vacuum = vacuumLines(robot.tools);
   const pack = answers.packing;
   const directed = !!pack || answers.logoReference !== undefined;
@@ -517,7 +524,10 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
   if (problem) throw new Error(t(problem));
   const rig = packingRig(robot.profile ?? "");
   if (directed && !rig) throw new Error(t("templates.pack.axes"));
-  const spec = pack && rig ? packingGrid(pack, rig.tableZ + 3) : cartonSpec(robot.workspace);
+  const indexing = answers.indexing && indexSettings(answers.indexing, pack);
+  const base = cartonSpec(robot.workspace);
+  const spec = pack && rig ? packingGrid(pack, rig.tableZ + 3) : indexing ? indexedGrid(base, indexing) : base;
+  const cycle = indexing && indexCycle(t, indexing, robot.id);
   // The logo reference is the reading with the print facing the desired direction.
   // Pick with the difference, then unwind to zero after lift. Never turn inside SYNC.
   const turn = (target: "#PickA" | "0") => [
@@ -529,11 +539,16 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
   const owner = `"${robot.id}"`;
   const parts = `"${vision.job}"`;
   const cartons = `"${c.job}"`;
-  const source = [
+  const start = [
     ...(pack ? [
       `assert(#${robot.id}.Simulated == 1, "${t("templates.pack.simOnly")}")`,
       "#Taken0 = #Practice.Taken", "#Released0 = #Practice.PutDown",
+    ] : indexing ? [
+      `; ${t("templates.index.title")}`,
+      `assert(#Checked == 1 OR #${robot.id}.Simulated == 1, "${t("templates.program.assert")}")`,
     ] : header(t, "pack", robot, [t("templates.pack.c2", { job: vision.job, cartons: c.job })])),
+    // Address the same robot we checked even if the active device changed.
+    ...(cycle ? [`SELECT ${robot.id}`] : []),
     ...(directed ? [
       `; ${t(pack ? "templates.pack.marked" : "templates.pack.referenceHint")}`,
       `assert(#abs(#LogoReference) <= 180, "${t("templates.pack.range")}")`,
@@ -547,11 +562,15 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
     line("#PartZ = #Part.Z", t("templates.program.partZ")),
     "#Made = 0",
     "",
+    ...(cycle?.preflight ?? []),
+    ...(cycle && !directed ? ["G90"] : []),
     line("G28", t("templates.program.home")),
-    "WHILE 1",
+  ];
+  const claim = [
     `    ; ${t("templates.pack.part", { from: -PARTS_Y, to: PARTS_Y })}`,
     `    claimObject(${parts}, #P, ${owner}, -1000, ${pack ? 15 : 1000}, ${-PARTS_Y}, ${PARTS_Y})`,
-    "    IF #P.Found == 1",
+  ];
+  const pick = [
     ...(directed ? [
       `        assert(#P.Directed == 1, "${t("templates.pack.direction")}")`,
       "        #PickA = #P.A - #LogoReference",
@@ -566,6 +585,7 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
     `        ${line("SYNC #P.Belt AT #P.Time", t("templates.belt.follow"))}`,
     "        G01 X[#P.X] Y[#P.Y] Z[#PartZ + #Lift] F[#Speed]",
     "        G01 Z[#PartZ]",
+    ...(cycle ? [`        ${cycle.ready}`] : []),
     `        ${line(vacuum.on, t("templates.program.on"))}`,
     "        G04 P100",
     "        G01 Z[#PartZ + #Lift]",
@@ -573,32 +593,79 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
     ...(pack ? [`        assert(#Practice.Taken == #Taken0 + #Made + 1, "${t("templates.feeder.miss")}")`] : []),
     `        completeObject(${parts}, #P.UID, ${owner})`,
     ...(directed ? turn("0") : []),
-    `        ; ${t("templates.pack.place", { below: -PARTS_Y })}`,
-    `        claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, ${-PARTS_Y})`,
-    ...(pack ? ["        #Waits = 0"] : []),
-    "        WHILE #S.Found == 0",
-    ...(pack ? ["            #Waits = #Waits + 1", `            assert(#Waits < 1000, "${t("templates.pack.timeout")}")`] : []),
-    `            ${line("delay(20)", t("templates.pack.wait"))}`,
-    `            claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, ${-PARTS_Y})`,
-    "        ENDWHILE",
-    "        SYNC #S.Belt AT #S.Time",
-    "        G01 X[#S.X] Y[#S.Y] Z[#S.Z + #Lift] F[#Speed]",
-    "        G01 Z[#S.Z]",
-    `        ${line(vacuum.off, t("templates.program.off"))}`,
-    "        G04 P100",
-    "        G01 Z[#S.Z + #Lift]",
-    "        SYNC OFF",
-    ...(pack ? [`        assert(#Practice.PutDown == #Released0 + #Made + 1, "${t("templates.feeder.release")}")`] : []),
-    `        completeObject(${cartons}, #S.UID, ${owner})`,
-    "        #Made = #Made + 1",
-    "    ELSE",
-    `        ${line("delay(20)", t("templates.belt.again"))}`,
-    "    ENDIF",
+  ];
+  const released = pack ? [
+    `        assert(#Practice.PutDown == #Released0 + #Made + 1, "${t("templates.feeder.release")}")`,
+  ] : [];
+  const source = [
+    ...start,
+    "WHILE 1",
+    ...(cycle ? [
+      ...indent(cycle.advance, 4),
+      "    FOR EACH #Slot IN #Box",
+      "        WHILE 1",
+      `            ${cycle.ready}`,
+      ...indent(claim, 8),
+      "            IF #P.Found == 1",
+      "                BREAK",
+      "            ENDIF",
+      "            delay(20)",
+      "        ENDWHILE",
+      ...pick,
+      `        ${cycle.ready}`,
+      "        G01 X[#Slot_current_X] Y[#Slot_current_Y] Z[#Slot_current_Z + #Lift] F[#Speed]",
+      `        ${cycle.ready}`,
+      "        G01 Z[#Slot_current_Z]",
+      `        ${cycle.ready}`,
+      `        ${line(vacuum.off, t("templates.program.off"))}`,
+      "        G04 P100",
+      "        G01 Z[#Slot_current_Z + #Lift]",
+      "        G93",
+      `        ${cycle.lifted}`,
+      ...released,
+      `        ${cycle.ready}`,
+      "        #Made = #Made + 1",
+      "        #Filled = #Filled + 1",
+      "    ENDFOR",
+      "    #Full = #Full + 1",
+    ] : [
+      ...claim,
+      "    IF #P.Found == 1",
+      ...pick,
+      `        ; ${t("templates.pack.place", { below: -PARTS_Y })}`,
+      `        claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, ${-PARTS_Y})`,
+      ...(pack ? ["        #Waits = 0"] : []),
+      "        WHILE #S.Found == 0",
+      ...(pack ? ["            #Waits = #Waits + 1", `            assert(#Waits < 1000, "${t("templates.pack.timeout")}")`] : []),
+      `            ${line("delay(20)", t("templates.pack.wait"))}`,
+      `            claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, ${-PARTS_Y})`,
+      "        ENDWHILE",
+      "        SYNC #S.Belt AT #S.Time",
+      "        G01 X[#S.X] Y[#S.Y] Z[#S.Z + #Lift] F[#Speed]",
+      "        G01 Z[#S.Z]",
+      `        ${line(vacuum.off, t("templates.program.off"))}`,
+      "        G04 P100",
+      "        G01 Z[#S.Z + #Lift]",
+      "        SYNC OFF",
+      ...released,
+      `        completeObject(${cartons}, #S.UID, ${owner})`,
+      "        #Made = #Made + 1",
+      "    ELSE",
+      `        ${line("delay(20)", t("templates.belt.again"))}`,
+      "    ENDIF",
+    ]),
     "ENDWHILE",
     "",
   ].join("\n");
   const counts = `#${c.list}.Cartons`;
-  const lineSource = [
+  const lineSource = cycle ? [
+    `; ${t("templates.index.camera")}`,
+    "WHILE 1",
+    `    ${line(`captureAndDetect(${parts})`, t("templates.pack.line.look"))}`,
+    "    delay(200)",
+    "ENDWHILE",
+    "",
+  ].join("\n") : [
     `; ${t("templates.pack.line.c1")}`,
     `; ${t("templates.pack.line.c2", { signal: c.signal })}`,
     `; ${t("templates.pack.line.c3")}`,
@@ -622,7 +689,7 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
   ].join("\n");
   return {
     vars: [
-      ...(pack ? [{ name: "PackingCapacity", value: number(pack.rows * pack.columns), persistent: true }] : []),
+      ...(pack || indexing ? [{ name: "PackingCapacity", value: number(spec.rows * spec.columns), persistent: true }] : []),
       ...(directed ? [{ name: "LogoReference", value: number(answers.logoReference ?? 0), persistent: true }] : []),
       { name: "Part", value: point(0, 0, spec.first.z), persistent: true },
       { name: "BoxFirst", value: { type: "point3", value: spec.first }, persistent: true },
@@ -632,6 +699,7 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
     ],
     program: { name: t("templates.pack.program"), source },
     more: [{ name: t("templates.pack.line"), source: lineSource }],
+    indexing,
   };
 }
 
@@ -658,7 +726,7 @@ export function buildPlan(
     if (!vision) throw new Error(`the ${template} template needs a vision job`);
     return vision;
   };
-  const made: Pick<CellPlan, "vars" | "program"> & Partial<Pick<CellPlan, "more">> =
+  const made: Pick<CellPlan, "vars" | "program"> & Partial<Pick<CellPlan, "more" | "indexing">> =
     template === "feeder" ? feederPlan(t, robot, needVision(), answers.feeder) :
     template === "pickPlace"
       ? pickPlacePlan(t, robot)
@@ -678,8 +746,10 @@ export function buildPlan(
   if (template === "belt") values.push({ var: "Missed", label: t("templates.operator.missed"), unit: t("templates.operator.pieces") });
   if (template === "pack") {
     values.push({ var: "Full", label: t("templates.operator.full"), unit: t("templates.operator.cartons") });
-    values.push({ var: "Short", label: t("templates.operator.short"), unit: t("templates.operator.cartons") });
+    if (answers.indexing) values.push({ var: "Filled", label: t("templates.index.filled"), unit: t("templates.operator.pieces") });
+    else values.push({ var: "Short", label: t("templates.operator.short"), unit: t("templates.operator.cartons") });
   }
+  const indexing = made.indexing;
   const speed = template === "belt" || template === "pack" ? BELT_SPEED : SPEED;
   return {
     template,
@@ -692,8 +762,12 @@ export function buildPlan(
     ],
     program: made.program,
     more: made.more ?? [],
-    cartons: template !== "pack" ? null : answers.packing ? { ...CARTONS, speed: answers.packing.outfeed,
-      length: answers.packing.length, every: boxPitch } : CARTONS,
+    ...(indexing ? { indexing } : {}),
+    cartons: template !== "pack" || (indexing && indexing.drive !== "practice") ? null : {
+      ...CARTONS, signal: indexing?.present ?? CARTONS.signal,
+      speed: answers.packing?.outfeed ?? indexing?.speed ?? CARTONS.speed,
+      length: answers.packing?.length ?? CARTONS.length, every: boxPitch,
+    },
     operator: {
       product: t(`templates.${template}.product`),
       values,

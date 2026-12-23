@@ -18,12 +18,13 @@ import { projectNameProblem } from "../project/names";
 import { Dialog } from "../ui/Dialog";
 import { Switch } from "../ui/controls";
 import { fillProject, type CellMade } from "./apply";
-import { FEEDER_PROFILE, answersProblem, CARTONS, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
+import { FEEDER_PROFILE, answersProblem, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
 import { defaultTray, type FeederTray } from "./feeder";
 import { createElbotLab, resumeElbot } from "../academy/elbot/session";
 import { resumeGuide } from "../academy/progress";
 import { projectKey } from "../../workspace/tasks";
 import { TrayFields } from "./FeederTray";
+import { CartonMode } from "./CartonMode";
 import { PackingFields } from "./PackingFields";
 import { packingRig, standardPack } from "./packing";
 import { ModelSelect } from "../ui/ModelSelect";
@@ -71,6 +72,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
   // A previous selection must not follow a change of model, template or link.
   const configured = {
     ...answers,
+    indexing: template === "pack" && !guided ? answers.indexing : undefined,
     packing: canPack && simulate ? answers.packing : undefined,
     logoReference: canPack && !simulate ? answers.logoReference : undefined,
   };
@@ -91,7 +93,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
     if (nameProblem || problem) return;
     if (guided && (!profile || !simulate || !(elbot || feeder || configured.packing))) return;
     const current = useApp.getState();
-    if ((guided || configured.packing) && (current.cell.running.length || current.cell.mode === "autoRunning" ||
+    if ((guided || configured.packing || configured.indexing) && (current.cell.running.length || current.cell.mode === "autoRunning" ||
       Object.values(current.devices).some(d => d.config.link.type !== "simulated" && d.connection !== "disconnected"))) {
       setNameError(t("ac.blocked"));
       return;
@@ -254,7 +256,10 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
                 role="radio"
                 aria-checked={template === id}
                 className={`tp-card${template === id ? " is-chosen" : ""}`}
-                onClick={() => setTemplate(id)}
+                onClick={() => {
+                  if (id !== template) set({ packing: undefined, logoReference: undefined, indexing: undefined });
+                  setTemplate(id);
+                }}
                 onDoubleClick={next}
               >
                 <span className="tp-card-icon">{ICONS[id]}</span>
@@ -290,12 +295,12 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
             <>
               <div className="field">
                 <label htmlFor="tp-robot">{t("templates.robot")}</label>
-                <ModelSelect id="tp-robot" profiles={robots} value={model} onChange={id => { setModel(id); set({ packing: undefined, logoReference: undefined }); }} />
+                <ModelSelect id="tp-robot" profiles={robots} value={model} onChange={id => { setModel(id); set({ packing: undefined, logoReference: undefined, indexing: undefined }); }} />
                 <div className="tp-note">{t("templates.robot.hint")}</div>
               </div>
 
               <div className="tp-switch">
-                <Switch label={t("templates.sim")} checked={simulate} disabled={!profile?.simulated} onChange={on => { setWantSim(on); set({ packing: undefined, logoReference: undefined }); }} />
+                <Switch label={t("templates.sim")} checked={simulate} disabled={!profile?.simulated} onChange={on => { setWantSim(on); set({ packing: undefined, logoReference: undefined, indexing: undefined }); }} />
                 <div>
                   <div className="tp-switch-label">{t("templates.sim")}</div>
                   <div className="tp-note">{t(!profile?.simulated ? "templates.sim.none" : simulate ? "templates.sim.on" : "templates.sim.off")}</div>
@@ -369,15 +374,12 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
                   <span className="tp-note">{t("pack.unit")}</span>
                 </>}
               </>}
-              <span className="label">{t("templates.pack.cartons")}</span>
-              <div className="tp-note">{t("templates.pack.ask")}</div>
-              <div className="tp-note">
-                {simulate ? t("templates.pack.sim", { input: CARTONS.input, every: CARTONS.every }) : t("templates.pack.real")}
-              </div>
+              <CartonMode value={configured.indexing} simulate={simulate} packing={configured.packing}
+                change={indexing => set({ indexing })}/>
             </div>
           )}
 
-          {configured.packing && nameError && <div className="ws-field-error" role="alert">{nameError}</div>}
+          {(configured.packing || configured.indexing) && nameError && <div className="ws-field-error" role="alert">{nameError}</div>}
           {problem && (
             <div className="ws-field-error" role="alert">
               {t(problem)}
@@ -411,11 +413,13 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
 function Summary({ made, model, template }: { made: CellMade; model: string; template: TemplateId }) {
   const t = useT();
   const sim = made.robot !== null;
+  const index = made.plan.indexing;
+  const count = index ? index.rows * index.columns : 0;
   const madeItems = [
     sim ? t("templates.done.robot.sim", { model }) : t("templates.done.robot.none"),
     made.vision && t(made.vision.practice ? "templates.done.vision.practice" : "templates.done.vision.later", { job: `“${made.vision.job}”` }),
     made.plan.vars.some(v => v.name === "LogoReference") && t(sim ? "templates.pack.marked" : "templates.pack.referenceHint"),
-    made.plan.cartons && t(sim ? "templates.done.cartons.sim" : "templates.done.cartons.later", { job: `“${made.plan.cartons.job}”` }),
+    index ? t("templates.index.done", { n: count }) : made.plan.cartons && t(sim ? "templates.done.cartons.sim" : "templates.done.cartons.later", { job: `“${made.plan.cartons.job}”` }),
     t("templates.done.points", { names: made.points.join(", ") }),
     t("templates.done.program", { name: `“${made.plan.program.name}”` }),
     ...made.plan.more.map((more) => t("templates.done.more", { name: `“${more.name}”` })),
@@ -428,7 +432,11 @@ function Summary({ made, model, template }: { made: CellMade; model: string; tem
         t("templates.done.real.teach"),
         template === "tray" && t("templates.done.real.tray"),
         made.vision && t("templates.done.real.vision"),
-        made.plan.cartons && t("templates.done.real.cartons"),
+        index && t("templates.index.mapping", {
+          present: `${index.io}.${index.present}`, stopped: `${index.io}.${index.stopped}`,
+          drive: index.drive === "plc" ? `${index.io}.${index.advance}` : index.conveyor,
+        }),
+        index ? t("templates.index.teach", { rows: index.rows, columns: index.columns }) : made.plan.cartons && t("templates.done.real.cartons"),
         t("templates.done.real.check"),
       ].filter((item): item is string => Boolean(item));
   return (

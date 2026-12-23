@@ -71,7 +71,6 @@ const MISTAKES: Record<string, string> = {
 const KEYWORD_SET = new Set<string>(KEYWORDS);
 const MID_LINE_ONLY = new Set(["THEN", "TO", "STEP", "IN", "EACH", ...WORD_OPERATORS]);
 const TEXT_COMMAND_SET = new Set(TEXT_COMMANDS.map((c) => c.toUpperCase()));
-const SELECT_TARGET = /^SELECT\s+(robot|conveyor|encoder|slider|device)\d+\b/i;
 
 function nearestKeyword(word: string): string | null {
   if (word.length < 4) return null;
@@ -320,7 +319,7 @@ export function validateGScript(source: string): ValidateResult {
     } else if (eWord === "BREAK" || eWord === "CONTINUE") {
       if (!insideLoop()) eError("GS1312", `${eWord} can only be used inside FOR or WHILE.`);
     } else if (eWord === "SELECT") {
-      if (!SELECT_TARGET.test(effective)) eError("GS1801", "SELECT requires a concrete device such as robot0.");
+      if (!DEVICE_PREFIX.test(effective.split(/\s+/)[1] ?? "")) eError("GS1801", "SELECT requires a concrete device such as robot0.");
     }
 
     const call = parseCall(effective, (key) => findPrimitive(key) !== undefined);

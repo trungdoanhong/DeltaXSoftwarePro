@@ -81,6 +81,32 @@ without a version bump.
 
 ## Vision Conveyor Packing
 
+- **Indexing (2026-12-23).** In New project → Pack into cartons choose
+  Carton conveyor mode → Indexing. Continuous remains the default.
+  Select Delta X S → 800 mm, simulation and logo alignment for the
+  four-axis practice run. The virtual photoeye follows the travel of
+  a simulated X Conveyor. The first carton arrives after 250 mm.
+  Belt 1 keeps moving during changes, so some pouches can pass by.
+- The Line program captures belt 1. The packing program owns belt 2,
+  requires a clear sensor and a new arrival, then fills the stationary
+  `#Box` list. `#Filled` counts places in the current carton, `#Full`
+  counts completed cartons and `#Made` counts releases after lift.
+  Rebuild Box in Tray / pallet after teaching the stopped carton.
+  The site program reads named inputs directly. It needs no Cartons
+  tracking job. Start with the station empty and both interlocks and
+  feedback checked. Reconcile the carton and tool manually after a stop.
+- Site inputs are active-high carton presence and independent stopped
+  feedback. The latter must drop during advance and return after arrival.
+  Set the timeout per belt transition. For direct drive, configure the
+  X Conveyor in velocity mode with site acceleration before use. For PLC,
+  a 100 ms pulse requests one locally interlocked index. The PLC must ignore
+  a held request, enforce its own timeout and handle loss of communication.
+  The template checks signals at program steps. It cannot replace continuous
+  hardware interlocks or verify grip on a physical pouch.
+- `fixtures/templates/indexedD800.json` covers practice and both site
+  scripts in `deltax-core/tests/templates.rs`. D800, X Conveyor and
+  Modbus I/O were simulated. No customer controller or hardware tested.
+
 - New project → Pack into cartons → Delta X S → 800 mm or 600 mm →
   Rotate W to align the logo. The switch is off by default. Practice sets
   up four axes, a marked pouch, two belts and the simulated carton sensor.

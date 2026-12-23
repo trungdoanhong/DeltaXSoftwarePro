@@ -1,3 +1,4 @@
+import { indexingDefaults } from "./indexing";
 import { standardPack, pouchCamera, packingRig } from "./packing";
 import { describe, expect, it } from "vitest";
 import { mockProfiles } from "../../api/mock/devices/profiles";
@@ -233,6 +234,59 @@ describe("app templates", () => {
     expect(() => buildPlan("pack", translator("en"), deltaX3, { ...DEFAULT_ANSWERS, logoReference: 0 }, camera)).toThrow();
   });
 
+  it("indexes a stationary list with one drive owner and no carton tracking", () => {
+    for (const language of languages) {
+      const t = translator(language);
+      for (const drive of ["practice", "conveyor", "plc"] as const) {
+        const indexing = { ...indexingDefaults(drive === "practice"), drive, rows: 2, columns: 3, timeout: 12 };
+        const plan = buildPlan("pack", t, d800, { ...DEFAULT_ANSWERS, indexing }, PRACTICE.belt);
+        const source = plan.program.source;
+        expect(source).toContain("#Checked == 1");
+        expect(source).toContain("#Box.Count == 6");
+        expect(source).toContain("waitUntil(#io0.Box == 0, 12000");
+        expect(source).not.toContain("SYNC #S");
+        expect(source).not.toContain("G01 W");
+        expect(source).toMatch(/SELECT robot0[\s\S]*G28[\s\S]*waitUntil\(#io0.Box == 1[\s\S]*claimObject/);
+        expect(source).toMatch(/G01 Z\[#Slot_current_Z \+ #Lift\]\s+G93\s+assert\(#abs\(#robot0.Z[\s\S]*#Full = #Full \+ 1/);
+        const box = plan.vars.find(v => v.name === "Box")!;
+        expect(listPoints(box.value)).toHaveLength(6);
+        expect(plan.more[0].source).toContain("captureAndDetect");
+        expect(plan.more[0].source).not.toMatch(/M311|Advance|addCarton|waitSensor/);
+        expect(!!plan.cartons).toBe(drive === "practice");
+        expect(source.includes("io0 Advance=1")).toBe(drive === "plc");
+        expect(source.includes("conveyor0 M311 28")).toBe(drive !== "plc");
+        expect(source.includes("#io0.Stopped")).toBe(drive !== "practice");
+        for (const program of [plan.program, ...plan.more]) {
+          expect(validateGScript(program.source).diagnostics.filter(d => d.code !== "GS2920")).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("uses a single carton geometry for marked practice and validates site signal names before generation", () => {
+    const t = translator("en");
+    const plan = buildPlan("pack", t, d800, { ...DEFAULT_ANSWERS, indexing: indexingDefaults(true),
+      packing: { ...standardPack, outfeed: 20, rows: 2, columns: 3, length: 168 } }, PRACTICE.belt);
+    expect(plan.program.source).toContain("conveyor0 M311 20");
+    expect(plan.program.source).toContain("#Box.Count == 6");
+    expect(plan.cartons?.speed).toBe(20);
+    expect(plan.indexing).toMatchObject({ rows: 2, columns: 3, speed: 20 });
+    const site = indexingDefaults(false);
+    for (const patch of [{ timeout: 0 }, { timeout: 301 }, { speed: 0, drive: "conveyor" as const },
+      { columns: 0 }, { rows: 1.5 }, { io: "robot0" }, { advance: "Advance=1" },
+      { stopped: "bOx" }, { present: "Simulated" }, { present: "Box\nG28" }]) {
+      expect(() => buildPlan("pack", t, d800, { ...DEFAULT_ANSWERS,
+        indexing: { ...site, ...patch } }, PRACTICE.belt)).toThrow();
+    }
+    const custom = buildPlan("pack", t, d800, { ...DEFAULT_ANSWERS, logoReference: 12,
+      indexing: { ...site, drive: "conveyor", io: "io2", conveyor: "conveyor1", speed: 60,
+        present: "Carton", stopped: "AtRest" } }, PRACTICE.belt);
+    expect(custom.program.source).toContain("conveyor1 M311 60");
+    expect(custom.program.source).toContain("#io2.Carton == 1 AND #io2.AtRest == 1");
+    expect(custom.program.source).toContain("G01 W0");
+  });
+
+
   it("are the plans that the core's tests set up and run", async () => {
     // `crates/deltax-core/tests/templates.rs` puts these plans into a project the way the
     // wizard does and runs them on the simulators. After changing what a template writes,
@@ -240,20 +294,26 @@ describe("app templates", () => {
     //   UPDATE_FIXTURES=1 npx vitest run src/features/templates/plan.test.ts
     const text = (template: CellTemplateId) => `${JSON.stringify(saved(template), null, 2)}\n`;
     const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-    const pouches = (profile: string) => {
+    const pouches = (profile: string, indexed = false) => {
       const rig = packingRig(profile)!;
       const robot = { ...mockProfiles.find(p => p.id === profile)!, id: "robot0", profile };
+      const station = (drive: "plc" | "conveyor") => buildPlan("pack", translator("en"), robot,
+        { ...DEFAULT_ANSWERS, logoReference: 0, indexing: { ...indexingDefaults(false), drive, timeout: 2 } },
+        { ...PRACTICE.belt, job: "Belt" });
       return JSON.stringify({
         model: rig.model, profile, robot: robot.id,
         options: { extraAxes: 1, tableZ: rig.tableZ }, practice: "belt", kinds: [],
         camera: pouchCamera("sim:belt", standardPack), ...standardPack,
-        // Exercise the actual non-practice program on the same simulator with a reversed reference.
-        site: profile === d800.profile ? buildPlan("pack", translator("en"), robot,
+        // Run the site programs on the same simulator with independent PLC inputs.
+        direct: indexed ? station("conveyor") : undefined,
+        site: indexed ? station("plc") : profile === d800.profile ? buildPlan("pack", translator("en"), robot,
           { ...DEFAULT_ANSWERS, logoReference: 180 }, { ...PRACTICE.belt, job: "Belt" }) : undefined,
-        plan: buildPlan("pack", translator("en"), robot, { ...DEFAULT_ANSWERS, packing: standardPack }, PRACTICE.belt),
+        plan: buildPlan("pack", translator("en"), robot, { ...DEFAULT_ANSWERS, packing: standardPack,
+          indexing: indexed ? indexingDefaults(true) : undefined }, PRACTICE.belt),
       }, null, 2) + "\n";
     };
-    const examples = { pouches: pouches(FEEDER_PROFILE), pouchesD800: pouches(d800.profile) };
+    const examples = { pouches: pouches(FEEDER_PROFILE), pouchesD800: pouches(d800.profile),
+      indexedD800: pouches(d800.profile, true) };
     if (env.UPDATE_FIXTURES) {
       // @ts-expect-error -- no Node type definitions in this project; this runs under vitest only
       const { writeFileSync } = await import("node:fs");

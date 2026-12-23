@@ -25,7 +25,11 @@ fn manual() -> CommandOrigin {
     CommandOrigin::Manual
 }
 
-struct KeepSims(Mutex<Vec<Simulator>>);
+#[derive(Default)]
+struct KeepSims {
+    motion: Mutex<Vec<Simulator>>,
+    io: Mutex<Option<Arc<dyn SimulatedDevice>>>,
+}
 
 #[async_trait]
 impl LinkOpener for KeepSims {
@@ -34,11 +38,13 @@ impl LinkOpener for KeepSims {
             return Err(Error::unsupported("only simulators here"));
         };
         if model == deltax_link::modbus::SIMULATED_MODEL {
-            return Ok(deltax_link::modbus::open_simulated());
+            let link = deltax_link::modbus::open_simulated();
+            *self.io.lock().unwrap() = link.simulated.clone();
+            return Ok(link);
         }
         let sim = Simulator::spawn(model, SimOptions::default())?;
         let link = sim.connect();
-        self.0.lock().unwrap().push(sim);
+        self.motion.lock().unwrap().push(sim);
         Ok(link)
     }
 }
@@ -83,6 +89,7 @@ struct ToolEvent {
     belt: Option<(u64, f64)>,
     direction: Option<f64>,
     seconds: f64,
+    outfeed: Option<(f64, bool)>,
 }
 
 /// A cell made from a template, with a simulated robot.
@@ -93,6 +100,8 @@ struct Cell {
     /// The programs that run beside it (the line of a packing cell).
     more: Vec<ProgramId>,
     plan: Value,
+    drive: Option<Simulator>,
+    sims: Arc<KeepSims>,
     events: Arc<Mutex<Vec<ToolEvent>>>,
     done: Arc<AtomicBool>,
     sampler: Option<tokio::task::JoinHandle<()>>,
@@ -109,7 +118,7 @@ impl Cell {
         let template = text(&saved["model"], "model");
         let plan = saved[variant].clone();
         let dir = tempfile::tempdir().expect("temp dir");
-        let sims = Arc::new(KeepSims(Mutex::new(Vec::new())));
+        let sims = Arc::new(KeepSims::default());
         std::fs::create_dir(dir.path().join("data")).unwrap();
         std::fs::write(
             dir.path().join("data/settings.json"),
@@ -168,7 +177,7 @@ impl Cell {
                     )
                     .unwrap();
                 let mut job = job;
-                if variant == "site" {
+                if variant == "site" || variant == "direct" {
                     job.name = "Belt".into();
                 }
                 job.belt.as_mut().unwrap().velocity = [saved["infeed"].as_f64().unwrap(), 0.];
@@ -227,6 +236,19 @@ impl Cell {
                 .expect("I/O module connects")
                 .config
                 .id;
+            let conveyor = if plan["indexing"]["drive"] == "practice" {
+                let id = engine
+                    .start_demo(Some("x-conveyor".into()), manual())
+                    .await
+                    .unwrap()
+                    .config
+                    .id;
+                assert_eq!(plan["indexing"]["conveyor"], id);
+                assert_eq!(plan["indexing"]["io"], io);
+                Some(id)
+            } else {
+                None
+            };
             let signal = text(&cartons["signal"], "signal");
             engine
                 .set_device_signals(
@@ -253,6 +275,7 @@ impl Cell {
                         name: text(&cartons["job"], "job").to_string(),
                         belt: Some(Belt {
                             velocity: [number("speed"), 0.0],
+                            conveyor,
                             encoder_scale: 1.0,
                             sensor: Some(BeltSensor {
                                 signal: format!("{io}.{signal}"),
@@ -359,11 +382,13 @@ impl Cell {
             .expect("production setup");
 
         // Watch the tool.
-        let sim = sims.0.lock().unwrap()[0].clone();
+        let sim = sims.motion.lock().unwrap()[0].clone();
+        let drive = sims.motion.lock().unwrap().get(1).cloned();
         let events = Arc::new(Mutex::new(Vec::new()));
         let done = Arc::new(AtomicBool::new(false));
         let on_belt = saved["practice"] == "belt";
         let sampler = {
+            let drive = drive.clone();
             let (events, done, engine) = (events.clone(), done.clone(), engine.clone());
             tokio::spawn(async move {
                 let mut was_on = false;
@@ -396,6 +421,13 @@ impl Cell {
                             belt: belt.map(|b| (b.0, b.1)),
                             direction: belt.map(|b| b.2),
                             seconds: epoch.elapsed().as_secs_f64(),
+                            outfeed: drive.as_ref().map(|d| {
+                                let v = d.snapshot();
+                                (
+                                    v["position"].as_f64().unwrap(),
+                                    v["moving"].as_bool().unwrap(),
+                                )
+                            }),
                         });
                         was_on = on;
                     }
@@ -410,6 +442,8 @@ impl Cell {
             program: program.id,
             more,
             plan,
+            drive,
+            sims,
             events,
             done,
             sampler: Some(sampler),
@@ -1125,5 +1159,204 @@ async fn d800_requires_a_reported_w_before_the_first_claim() {
     assert!(cell.engine.get_var("PickA").is_err());
     cell.stop().await;
     assert!(cell.events.lock().unwrap().is_empty());
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn d800_indexing_fills_two_stopped_cartons_and_aligns_the_logo() {
+    let pacer = common::pace_plc();
+    let mut cell = Cell::make("indexedD800").await;
+    cell.home_and_run().await;
+    cell.wait("two indexed cartons", 90, |c| c.number("Full") >= 2.)
+        .await;
+    let pairs = cell.stop().await;
+    pacer.abort();
+    assert_eq!(pairs.len(), 4);
+    assert_eq!(cell.number("Made"), 4.);
+    assert_eq!(cell.number("Practice.Missed"), 0.);
+    let mut seen = std::collections::HashSet::new();
+    let mut last = 0.;
+    for (n, (pick, place)) in pairs.into_iter().enumerate() {
+        let (id, d) = pick.belt.unwrap();
+        assert!(seen.insert(id) && d < 1.5);
+        let residual = pick.direction.unwrap() + place.w - pick.w;
+        assert!(residual.to_radians().cos() > 3_f64.to_radians().cos());
+        assert!(place.w.abs() < 0.1);
+        let (position, moving) = pick.outfeed.unwrap();
+        println!(
+            "indexed part {id}: W {} -> {}, belt 2 at {position} mm, slot ({}, {})",
+            pick.w, place.w, place.x, place.y
+        );
+        assert!(!moving);
+        assert_eq!(place.outfeed, pick.outfeed);
+        let name = if n % 2 == 0 {
+            assert!((position - last - 250.).abs() < 5.);
+            "BoxFirst"
+        } else {
+            assert_eq!(position, last);
+            "BoxRowEnd"
+        };
+        assert!(at(&place, &point(&cell.plan, name), 1.), "{place:?}");
+        last = position;
+    }
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn d800_indexing_missing_carton_times_out_and_stops_before_pickup() {
+    let pacer = common::pace_plc();
+    let mut fixture = saved("indexedD800");
+    fixture["plan"]["cartons"]["every"] = Value::from(5000);
+    let mut cell = Cell::from_plan(fixture, "plan").await;
+    cell.home_and_run().await;
+    cell.wait("carton timeout", 45, |c| {
+        c.worker().is_some_and(|w| w.error.is_some())
+    })
+    .await;
+    let error = cell.worker().unwrap().error.unwrap();
+    assert!(error.message.contains("No new carton"), "{error:?}");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let belt = cell.drive.as_ref().unwrap().snapshot();
+    assert_eq!(belt["moving"], false, "{belt}");
+    assert!(belt["position"].as_f64().unwrap() > 500.);
+    cell.stop().await;
+    pacer.abort();
+    assert!(cell.events.lock().unwrap().is_empty());
+    cell.engine.shutdown().await;
+}
+
+// Supply real signal names to the site script, using a simulated PLC. The test
+// controls the two feedback bits independently of the advance request.
+async fn site_station(variant: &str) -> (Cell, Arc<dyn SimulatedDevice>) {
+    let cell = Cell::from_plan(saved("indexedD800"), variant).await;
+    let io = cell
+        .engine
+        .start_demo(Some("modbus-io".into()), manual())
+        .await
+        .unwrap();
+    let signal = |name: &str, area, address| SignalDef {
+        name: name.into(),
+        area,
+        address,
+        data: SignalData::U16,
+        scale: None,
+    };
+    cell.engine
+        .set_device_signals(
+            &io.config.id,
+            SignalTable {
+                poll_ms: 20,
+                low_word_first: false,
+                signals: vec![
+                    signal("Box", SignalArea::DiscreteInput, 8),
+                    signal("Stopped", SignalArea::DiscreteInput, 9),
+                    signal("Advance", SignalArea::Coil, 0),
+                ],
+            },
+            manual(),
+        )
+        .await
+        .unwrap();
+    let plc = cell.sims.io.lock().unwrap().clone().unwrap();
+    plc.set_input("DI9", 1.).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    (cell, plc)
+}
+
+async fn plc_station() -> (Cell, Arc<dyn SimulatedDevice>) {
+    let (cell, plc) = site_station("site").await;
+    cell.home_and_run().await;
+    cell.wait("advance pulse", 8, |_| plc.snapshot()["coilsOn"][0] == 0)
+        .await;
+    plc.set_input("DI9", 0.).unwrap();
+    cell.wait("pulse released", 1, |_| {
+        plc.snapshot()["coilsOn"].as_array().unwrap().is_empty()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    plc.set_input("DI8", 1.).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(cell.events.lock().unwrap().is_empty());
+    (cell, plc)
+}
+
+#[tokio::test(start_paused = true)]
+async fn d800_indexing_plc_requires_stop_feedback_before_any_pick() {
+    let pacer = common::pace_plc();
+    let (mut cell, _plc) = plc_station().await;
+    cell.wait("stop feedback timeout", 5, |c| {
+        c.worker().is_some_and(|w| w.error.is_some())
+    })
+    .await;
+    let error = cell.worker().unwrap().error.unwrap();
+    assert!(error.message.contains("confirm a stop"), "{error:?}");
+    cell.stop().await;
+    pacer.abort();
+    assert!(cell.events.lock().unwrap().is_empty());
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn d800_indexing_plc_requires_old_carton_to_clear_after_last_lift() {
+    let pacer = common::pace_plc();
+    let (mut cell, plc) = plc_station().await;
+    plc.set_input("DI9", 1.).unwrap();
+    cell.wait("second pulse", 25, |_| plc.snapshot()["coilsOn"][0] == 0)
+        .await;
+    assert_eq!(cell.number("Full"), 1.);
+    assert_eq!(cell.number("Made"), 2.);
+    plc.set_input("DI9", 0.).unwrap();
+    cell.wait("stuck sensor", 5, |c| {
+        c.worker().is_some_and(|w| w.error.is_some())
+    })
+    .await;
+    let error = cell.worker().unwrap().error.unwrap();
+    assert!(error.message.contains("did not clear"), "{error:?}");
+    let pairs = cell.stop().await;
+    pacer.abort();
+    assert_eq!(pairs.len(), 2);
+    for ((_, place), name) in pairs.iter().zip(["BoxFirst", "BoxRowEnd"]) {
+        assert!(at(place, &point(&cell.plan, name), 1.));
+    }
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn d800_indexing_direct_drive_stops_at_the_sensor_and_checks_for_a_lost_carton() {
+    let pacer = common::pace_plc();
+    let (mut cell, io) = site_station("direct").await;
+    let conveyor = cell
+        .engine
+        .start_demo(Some("x-conveyor".into()), manual())
+        .await
+        .unwrap();
+    cell.engine
+        .send_command_wait(&conveyor.config.id, "M310 2", manual(), None)
+        .await
+        .unwrap();
+    let drive = cell.sims.motion.lock().unwrap()[1].clone();
+    cell.home_and_run().await;
+    cell.wait("belt 2 moving", 8, |_| drive.snapshot()["moving"] == true)
+        .await;
+    io.set_input("DI9", 0.).unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    io.set_input("DI8", 1.).unwrap();
+    cell.wait("belt 2 stopped", 2, |_| drive.snapshot()["moving"] == false)
+        .await;
+    assert!(cell.events.lock().unwrap().is_empty());
+    io.set_input("DI9", 1.).unwrap();
+    cell.wait("first placement", 20, |c| c.number("Made") == 1.)
+        .await;
+    io.set_input("DI8", 0.).unwrap();
+    cell.wait("missing carton", 6, |c| {
+        c.worker().is_some_and(|w| w.error.is_some())
+    })
+    .await;
+    let error = cell.worker().unwrap().error.unwrap();
+    assert!(error.message.contains("Carton missing"), "{error:?}");
+    assert_eq!(drive.snapshot()["moving"], false);
+    assert_eq!(cell.number("Full"), 0.);
+    cell.stop().await;
+    pacer.abort();
     cell.engine.shutdown().await;
 }
