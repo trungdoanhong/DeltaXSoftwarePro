@@ -87,6 +87,10 @@ static bool fresh(void) {
 }
 static bool enabled(void) { return fresh() && s.engineer && s.arm.condition == READY; }
 
+static bool jog_enabled(void) {
+    return fresh() && (s.engineer || s.pendant_jog) && s.arm.condition == READY;
+}
+
 static void enqueue(Job job) {
     waiting = s.completed;
     pending = submit(&job);
@@ -94,7 +98,8 @@ static void enqueue(Job job) {
 }
 
 static void press(lv_event_t *event) {
-    if (!enabled() || pending || dirty || page != rendered || !boot_released || !boot_down() || !finger)
+    if (page == JOG_PAGE ? !jog_enabled() : !enabled()) return;
+    if (pending || dirty || page != rendered || !boot_released || !boot_down() || !finger)
         return;
     unsigned key = (uintptr_t)lv_event_get_user_data(event);
     Intent intent = {0};
@@ -183,7 +188,7 @@ static void tap(lv_event_t *event) {
             else if (fresh()) go(LOGIN);
             break;
         case SUBMIT: send_form(); break;
-        case MOVE: if (enabled()) {group = 0; speed = 1; go(JOG_PAGE);} break;
+        case MOVE: if (jog_enabled()) {group = 0; speed = 1; go(JOG_PAGE);} break;
         case GROUP: group = (group + 1) % 4; go(JOG_PAGE); break;
         case FEED: speed = speed == 1 ? 2 : speed == 2 ? 5 : 1; go(JOG_PAGE); break;
         case BANK: if (fresh()) go(IO); break;
@@ -412,12 +417,12 @@ static void draw(void) {
         }
         bool ok = enabled();
         const char *status = words[vi][conditions[fresh() ? s.arm.condition : LOST]];
-        label(8,49,224,msg ? msg : status,ok ? MINT : WARN,true);
+        label(8,49,224,msg ? msg : status,jog_enabled() ? MINT : WARN,true);
         if (s.arm.fault[0]) label(9,85,222,s.arm.fault,WARN,true);
         else pose(&s.arm,78);
         if (s.arm.condition == NEED_DRIVES)
             button(8,160,108,54,"M463",DIAG,BLUE,s.engineer && fresh());
-        else button(8,160,108,54,T(jog),MOVE,BLUE,ok);
+        else button(8,160,108,54,T(jog),MOVE,BLUE,jog_enabled());
         button(122,160,110,54,T(teach),STORE,PANEL,ok);
         button(8,221,108,54,"I/O",BANK,PANEL,fresh());
         button(122,221,110,54,s.engineer ? T(lock) : T(unlock),AUTH,PANEL,fresh());
@@ -450,9 +455,9 @@ static void draw(void) {
         for (int k = 0; k < 3; k++) {
             int y = 72 + 62*k, a = 3*group+k;
             snprintf(buf,sizeof buf,"%s  -",axis_names[a]);
-            button(4,y,82,58,buf,MINUS+k,BLUE,enabled());
+            button(4,y,82,58,buf,MINUS+k,BLUE,jog_enabled());
             snprintf(buf,sizeof buf,"%s  +",axis_names[a]);
-            button(154,y,82,58,buf,PLUS+k,BLUE,enabled());
+            button(154,y,82,58,buf,PLUS+k,BLUE,jog_enabled());
             axis_value[k] = label(86,y+19,68,axis_names[a],FG,true);
             lv_label_set_long_mode(axis_value[k],LV_LABEL_LONG_CLIP);
         }
@@ -494,7 +499,8 @@ static void update(void) {
     Status next = latest();
     bool changed = strcmp(s.arm.project,next.arm.project) || strcmp(s.arm.id,next.arm.id) ||
                    strcmp(s.arm.link,next.arm.link) || s.arm.simulated != next.arm.simulated;
-    if (next.connection != s.connection || next.engineer != s.engineer || changed) {
+    if (next.connection != s.connection || next.engineer != s.engineer ||
+        next.pendant_jog != s.pendant_jog || changed) {
         if (page != SETTINGS && page != TOUCH_TEST && page != ERASE && page != NETWORKS && page != SSID && page != PASSWORD)
             go(DASH);
     }
@@ -515,7 +521,8 @@ static void update(void) {
         show_text();
     }
     if (page == REVIEW && now_ms()-review_start > 10000) go(DASH);
-    if (!pending && !enabled() && (page == JOG_PAGE || page == POINTS || page == REVIEW)) go(DASH);
+    if (!pending && page == JOG_PAGE && !jog_enabled()) go(DASH);
+    if (!pending && !enabled() && (page == POINTS || page == REVIEW)) go(DASH);
     if (gesture && !boot_down()) atomic_store(&gesture, 0);
     if (page == TOUCH_TEST && rendered == page && test_label) {
         char test[48], note[64];

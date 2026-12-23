@@ -945,6 +945,59 @@ async fn elbot_output_mode_is_read_back_and_bound_to_one_confirmed_bank_change()
     cell.engine.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_the_granted_pairing_can_jog_an_elbot_as_operator() {
+    let cell = cell().await;
+    let mut pad = Browser::new(&cell);
+    pad.pair(&cell, "Elbot Touch 1.83").await;
+    let id = cell.door.status().await.devices[0].id.clone();
+    let mut other = Browser::new(&cell);
+    other.pair(&cell, "Elbot Touch 1.83").await;
+    let grant = cell.engine.data_dir().join("elbot-pendant.id");
+    assert!(pad.ok("access_lock", json!({})).await["pendantJog"].is_null());
+    std::fs::write(&grant, &id).unwrap();
+    let access = pad.ok("access_lock", json!({})).await;
+    assert_eq!(access["role"], "operator");
+    assert_eq!(access["pendantJog"], true);
+    assert!(other.ok("access_lock", json!({})).await["pendantJog"].is_null());
+    let arm = cell
+        .engine
+        .start_demo(Some("elbot".into()), manual())
+        .await
+        .unwrap();
+    let request = json!({"request": {"device":arm.config.id,"axis":"x","direction":1,"feed":1}});
+    assert_eq!(other.refused("jog_start", request.clone()).await.0, 403);
+    // No Home or drive sample yet.
+    assert_eq!(pad.refused("jog_start", request.clone()).await.0, 403);
+    for name in [
+        "send_command_wait",
+        "save_elbot_home",
+        "reset_elbot_drive",
+        "set_var",
+        "set_elbot_output_mode",
+    ] {
+        assert_eq!(pad.refused(name, json!({})).await.0, 403);
+    }
+    assert_eq!(
+        pad.refused("device_action", json!({"action":{"type":"setOutput"}}))
+            .await
+            .0,
+        403
+    );
+    for name in ["jog_pulse", "jog_stop"] {
+        assert_eq!(pad.refused(name, json!({"lease":1})).await.0, 403);
+    }
+    std::fs::remove_file(&grant).unwrap();
+    assert!(pad.ok("access_lock", json!({})).await["pendantJog"].is_null());
+    std::fs::write(&grant, &id).unwrap();
+    cell.door.remove_device(&id).await.unwrap();
+    assert_eq!(pad.call("access_lock", json!({})).await.0, 401);
+    pad.pair(&cell, "Elbot Touch 1.83").await;
+    assert!(pad.ok("access_lock", json!({})).await["pendantJog"].is_null());
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}
+
 // Run via tools/elbot-pendant/tests/check.sh with the ESP-IDF cJSON sources.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires the host build of the ESP32 controller"]
@@ -998,6 +1051,34 @@ async fn pendant_controller() {
     remote
         .ok("send_command_wait", json!({"device":id, "text":"M12"}))
         .await;
+    let mut pad = Browser::new(&cell);
+    pad.pair(&cell, "Operator pendant").await;
+    let paired = cell
+        .door
+        .status()
+        .await
+        .devices
+        .into_iter()
+        .find(|d| d.name == "Operator pendant")
+        .unwrap();
+    std::fs::write(cell.engine.data_dir().join("elbot-pendant.id"), paired.id).unwrap();
+    let access = pad.ok("access_lock", json!({})).await;
+    assert_eq!(access["role"], "operator");
+    assert_eq!(access["pendantJog"], true);
+    for (field, bad) in [
+        ("device", json!("another")),
+        ("feed", json!(10)),
+        ("direction", json!(0)),
+        ("joint", json!(7)),
+        ("toolFrame", json!(true)),
+    ] {
+        let mut request = json!({"device":id,"axis":"x","direction":1,"feed":1});
+        request[field] = bad;
+        assert_eq!(
+            pad.refused("jog_start", json!({"request":request})).await.0,
+            403
+        );
+    }
     let mut child = Command::new(std::env::var("DX_TEST_PENDANT").unwrap())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1018,7 +1099,13 @@ async fn pendant_controller() {
                 | "device_action"
                 | "set_var"
         ));
-        let body = remote.ok(name, req["args"].clone()).await;
+        // Only the separate teach and I/O cases use the engineer browser.
+        let client = if matches!(name, "device_action" | "set_var") {
+            &mut remote
+        } else {
+            &mut pad
+        };
+        let body = client.ok(name, req["args"].clone()).await;
         writeln!(stdin, "{body}").unwrap();
     }
     assert!(child.wait().unwrap().success());

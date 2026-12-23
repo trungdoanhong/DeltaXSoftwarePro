@@ -122,6 +122,7 @@ static void remember(const char *value) {
 
 static void reset_session(void) {
     state.engineer = false;
+    state.pendant_jog = false;
     state.updated = 0;
     state.arm = (Arm){0};
     if (linked) state.connection = *cookie ? SYNC : UNPAIRED;
@@ -231,7 +232,9 @@ static Outcome handle(Job *j) {
         reset_session();
         return SENT;
     }
-    if (!state.engineer || now_ms() >= expires || now_ms()-state.updated > STALE_MS) return CANCELLED;
+    bool direct_jog = state.pendant_jog && j->kind == OPERATE && j->intent.action == JOG;
+    if ((!direct_jog && (!state.engineer || now_ms() >= expires)) ||
+        !state.updated || now_ms()-state.updated > STALE_MS) return CANCELLED;
     bool drives = j->kind == DRIVES && state.arm.condition == NEED_DRIVES;
     if ((drives || (j->kind == MODE && state.arm.condition == READY)) &&
         !strcmp(state.arm.id, j->intent.shown.id) &&
@@ -251,7 +254,7 @@ static Outcome handle(Job *j) {
     executing = &j->intent;
     Outcome result = perform(&j->intent, call, now_ms, current_contact, sleep_ms);
     executing = NULL;
-    if (result == SENT) expires = now_ms() + 120000;
+    if (result == SENT && state.engineer) expires = now_ms() + 120000;
     if (result == UNCERTAIN) reset_session();
     return result;
 }
@@ -308,8 +311,16 @@ static void network(void *ignored) {
             reset_session();
         }
         if (linked && *cookie && now_ms() >= next && !failed) {
-            if (state.connection == SYNC && role(call("access_lock", cJSON_CreateObject()), "operator"))
-                state.connection = PAIRED;
+            if (state.connection == SYNC) {
+                cJSON *access = call("access_lock", cJSON_CreateObject());
+                bool grant = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantJog"));
+                // role() consumes the response. Older servers omit the grant.
+                if (role(access, "operator")) {
+                    state.pendant_jog = grant;
+                    state.connection = PAIRED;
+                    if (grant) puts("DX_PENDANT_JOG_GRANTED");
+                }
+            }
             if (state.connection == PAIRED) {
                 state.arm = inspect(call);
                 if (state.arm.condition == LOST) failed = true;

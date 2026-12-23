@@ -25,6 +25,8 @@
 //! What it does not do: encrypt. Anyone who can listen on the network can read the traffic,
 //! the password included. The door is for a network you trust, not for the internet.
 
+mod pendant;
+
 use crate::dispatch::{self, arg, reply, Level};
 use crate::store::Store;
 use crate::{Asset, Assets};
@@ -85,6 +87,8 @@ pub(crate) struct Door {
     pub headless: bool,
     /// Paired browser id → authenticated engineer session.
     engineers: Mutex<HashMap<String, EngineerSession>>,
+    /// Only a locally granted pairing may pulse or end its own operator Jog.
+    pendant_hold: tokio::sync::Mutex<Option<(String, u64)>>,
     /// The code this process made, to show it again while it waits.
     shown: Mutex<Option<PairingCode>>,
     /// The port the door listens on, while it does.
@@ -101,6 +105,7 @@ impl Door {
             assets,
             headless,
             engineers: Mutex::new(HashMap::new()),
+            pendant_hold: tokio::sync::Mutex::new(None),
             shown: Mutex::new(None),
             listening: Mutex::new(None),
             last_error: Mutex::new(None),
@@ -580,7 +585,12 @@ async fn answer(
     let role = door.role_of(device);
     match level {
         Level::Local => return Err(only_at_the_computer()),
-        Level::Engineer if role != Role::Engineer => return Err(needs_engineer()),
+        Level::Engineer if role != Role::Engineer => {
+            if matches!(name, "jog_start" | "jog_pulse" | "jog_stop") {
+                return door.pendant_call(device, name, args).await;
+            }
+            return Err(needs_engineer());
+        }
         // An operator homes the robots from the operator screen, and nothing else.
         Level::Operate if name == "device_action" && role != Role::Engineer => {
             let kind = args
@@ -710,7 +720,11 @@ async fn answer(
         }
         "access_lock" => {
             door.engineers.lock().remove(&device.id);
-            reply(Ok(door.access(device)))
+            let mut status = reply(Ok(door.access(device)))?;
+            if door.pendant_allowed(device) {
+                status["pendantJog"] = Value::Bool(true);
+            }
+            Ok(status)
         }
         "access_set_password" => {
             let current: Option<String> = arg(&mut args, "current")?;

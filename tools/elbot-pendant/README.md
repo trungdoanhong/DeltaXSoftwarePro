@@ -48,8 +48,16 @@ while being composed and then masked.
 ## Operation
 
 Start with a simulated Elbot on an isolated test system. Pairing grants Operator access.
-Unlock Engineer on the pendant to enable controls. The pendant locks after two minutes
-without an accepted action and on loss of the session. Keep the hardware E-stop accessible.
+A host administrator can allow Jog for one existing pairing by putting its public
+paired device ID alone in `elbot-pendant.id` in the host data directory. Verify the
+pairing on the host first. Never use a display name, password, cookie or pairing code.
+Keep this file writable only by the service owner. Reconnect the pendant to pick up
+the grant. Removing the file or unpairing revokes it. A new pairing needs a new grant.
+
+With the grant, a ready Elbot can be jogged directly at 1, 2 or 5 mm/s or degrees/s.
+Teach, I/O changes and manual drive queries still require Engineer. The pendant locks
+Engineer after two minutes without an accepted action and on loss of the session.
+Keep the hardware E-stop accessible.
 The Wi-Fi link, BOOT switch and touchscreen are ordinary controls, not safety devices.
 Network latency and controller braking mean the arm can continue moving after a release.
 Do not use multiple control clients simultaneously.
