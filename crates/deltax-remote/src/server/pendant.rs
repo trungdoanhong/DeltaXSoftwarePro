@@ -1,5 +1,5 @@
 //! An explicit local grant for one existing pairing, never a name or a client claim.
-use super::{arg, needs_engineer, reply, Door, PairedDevice};
+use super::{arg, needs_engineer, reply, Door, ElbotConfirmation, PairedDevice};
 use deltax_core::{
     Axis, CellMode, CommandOrigin, ConnectionState, DeviceAction, ElbotOutputMode, HomeState,
     JogHoldRequest, LinkConfig, Result, RobotState,
@@ -19,6 +19,12 @@ impl Door {
                 .is_ok_and(|id| id.trim() == device.id)
     }
 
+    pub(super) fn pendant_motors_allowed(&self, device: &PairedDevice) -> bool {
+        self.pendant_allowed(device)
+            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-motors.id"))
+                .is_ok_and(|id| id.trim() == device.id)
+    }
+
     // The controller checks the selected arm again before sending a request. Enforce
     // the scope here as well: a paired client's HTTP request is not trusted input.
     fn pendant_ready(&self, req: &JogHoldRequest) -> bool {
@@ -35,7 +41,7 @@ impl Door {
         self.ready_elbot(&req.device).is_some()
     }
 
-    fn ready_elbot(&self, target: &str) -> Option<RobotState> {
+    fn idle_elbot(&self, target: &str) -> Option<RobotState> {
         let cell = self.engine.cell_state();
         if cell.mode != CellMode::Ready
             || cell.fault.is_some()
@@ -62,20 +68,103 @@ impl Door {
             && !arm.queue.quarantined
             && arm.queue.in_flight.is_none()
             && arm.queue.pending == 0
-            && robot.homed == HomeState::Homed
-            && robot.position_trusted
-            && robot.position.is_some()
+            && robot.homed != HomeState::Homing
             && !robot.stopped
             && !robot.moving
-            && robot.motors_enabled != Some(false)
             && drives.fault.is_none()
             && !drives.estop_pressed
             && !drives.motion_stop
             && drives
                 .status_words
                 .iter()
-                .all(|w| w.is_some_and(|word| word & 8 == 0));
+                .flatten()
+                .all(|word| word & 8 == 0);
         ready.then_some(robot)
+    }
+
+    fn ready_elbot(&self, target: &str) -> Option<RobotState> {
+        self.idle_elbot(target).filter(|robot| {
+            robot.homed == HomeState::Homed
+                && robot.position_trusted
+                && robot.position.is_some()
+                && robot.motors_enabled != Some(false)
+                && robot
+                    .drives
+                    .as_ref()
+                    .is_some_and(|d| d.status_words.iter().all(Option::is_some))
+        })
+    }
+
+    pub(super) fn forget_motor_review(&self, id: &str) -> Option<ElbotConfirmation> {
+        let mut slot = self.motor_review.lock();
+        if slot.as_ref().is_some_and(|(owner, _)| owner == id) {
+            return slot.take().map(|(_, pending)| pending);
+        }
+        None
+    }
+
+    pub(super) async fn pendant_motors(
+        &self,
+        device: &PairedDevice,
+        name: &str,
+        mut args: Map<String, Value>,
+    ) -> Result<Value> {
+        // Consume even malformed or denied attempts, only for this pairing.
+        let pending = self.forget_motor_review(&device.id);
+        if !self.pendant_motors_allowed(device) {
+            return Err(needs_engineer());
+        }
+        let target: String = arg(&mut args, "device")?;
+        if name == "pendant_hold_motors" {
+            // Release clears the pose and drive samples. Only a known released,
+            // idle arm may be powered here. Home and Jog keep their own checks.
+            let arm = self.idle_elbot(&target).ok_or_else(needs_engineer)?;
+            if !args.is_empty() || arm.motors_enabled != Some(false) || arm.tracking.is_some() {
+                return Err(needs_engineer());
+            }
+            return reply(
+                self.engine
+                    .device_action(
+                        &target,
+                        DeviceAction::SetMotors { enabled: true },
+                        CommandOrigin::Api,
+                    )
+                    .await,
+            );
+        }
+        let arm = self.ready_elbot(&target).ok_or_else(needs_engineer)?;
+        if arm.motors_enabled != Some(true) || arm.tracking.is_some() {
+            return Err(needs_engineer());
+        }
+        match name {
+            "pendant_review_release" if args.is_empty() => {
+                let nonce = crate::store::random_hex(24)?;
+                let review = self.engine.review_elbot_release(&target)?;
+                *self.motor_review.lock() = Some((
+                    device.id.clone(),
+                    ElbotConfirmation {
+                        nonce: nonce.clone(),
+                        device: target,
+                        review,
+                    },
+                ));
+                Ok(Value::String(nonce))
+            }
+            "pendant_release" => {
+                let pending = pending.ok_or_else(needs_engineer)?;
+                if pending.device != target
+                    || pending.nonce != arg::<String>(&mut args, "nonce")?
+                    || !arg::<bool>(&mut args, "supported")?
+                    || !arg::<bool>(&mut args, "confirmed")?
+                    || !args.is_empty()
+                    || !self.pendant_motors_allowed(device)
+                {
+                    return Err(needs_engineer());
+                }
+                reply(self.engine.release_elbot(pending.review).await)
+            }
+            _ => Err(needs_engineer()),
+        }
     }
 
     pub(super) async fn pendant_io(

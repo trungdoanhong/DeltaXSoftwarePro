@@ -140,7 +140,7 @@ static cJSON *lease_call(Call call, const char *name, double id) {
 
 int jog_timeout(const char *name) {
     if (!strcmp(name,"dry_run")) return 65000;
-    if (!strcmp(name,"device_action") || !strcmp(name,PENDANT_OUTPUT)) return 30000;
+    if (!strcmp(name,"device_action") || !strcmp(name,PENDANT_OUTPUT) || !strcmp(name,PENDANT_HOLD_MOTORS)) return 30000;
     if (!strcmp(name,PENDANT_RELEASE)) return 3500;
     if (!strcmp(name,PENDANT_STEP)) return 3000;
     if (!strcmp(name,"jog_stop")) return STOP_TIMEOUT_MS;
@@ -351,6 +351,9 @@ Outcome perform(const Intent *i, Call call, Clock clock_ms, Sample sample, void 
                 cJSON_AddBoolToObject(a,"on",i->on);
             }
         }
+    } else if (i->action==POWER_ON && i->direct_hold) {
+        op=PENDANT_HOLD_MOTORS;
+        cJSON_AddStringToObject(args,"device",now.id);
     } else if (i->action == GO_HOME || i->action == POWER_ON) {
         op="device_action";
         cJSON_AddStringToObject(args,"device",now.id);

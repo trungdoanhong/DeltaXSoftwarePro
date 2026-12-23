@@ -89,6 +89,8 @@ pub(crate) struct Door {
     engineers: Mutex<HashMap<String, EngineerSession>>,
     /// Only a locally granted pairing may pulse or end its own operator Jog.
     pendant_hold: tokio::sync::Mutex<Option<(String, u64)>>,
+    /// An Operator's one-use release review never creates an Engineer session.
+    motor_review: Mutex<Option<(String, ElbotConfirmation)>>,
     /// The code this process made, to show it again while it waits.
     shown: Mutex<Option<PairingCode>>,
     /// The port the door listens on, while it does.
@@ -106,6 +108,7 @@ impl Door {
             headless,
             engineers: Mutex::new(HashMap::new()),
             pendant_hold: tokio::sync::Mutex::new(None),
+            motor_review: Mutex::new(None),
             shown: Mutex::new(None),
             listening: Mutex::new(None),
             last_error: Mutex::new(None),
@@ -162,6 +165,7 @@ impl Door {
     pub fn remove_device(&self, id: &str) -> Result<RemoteStatus> {
         self.store.remove_device(id)?;
         self.engineers.lock().remove(id);
+        self.forget_motor_review(id);
         Ok(self.status(true))
     }
 
@@ -608,6 +612,10 @@ async fn answer(
         "access_status" => reply(Ok(door.access(device))),
         "pendant_read_mode" | "pendant_output" => door.pendant_io(device, name, args).await,
         "pendant_step" => door.pendant_call(device, name, args).await,
+        "pendant_hold_motors" => door.pendant_motors(device, name, args).await,
+        "pendant_review_release" | "pendant_release" if role != Role::Engineer => {
+            door.pendant_motors(device, name, args).await
+        }
         "review_elbot_home"
         | "review_elbot_drive_reset"
         | "review_elbot_output_mode"
@@ -729,6 +737,7 @@ async fn answer(
                     "That is not the engineer password.",
                 ));
             }
+            door.forget_motor_review(&device.id);
             door.engineers.lock().insert(
                 device.id.clone(),
                 EngineerSession {
@@ -741,11 +750,15 @@ async fn answer(
         }
         "access_lock" => {
             door.engineers.lock().remove(&device.id);
+            door.forget_motor_review(&device.id);
             let mut status = reply(Ok(door.access(device)))?;
             if door.pendant_allowed(device) {
                 status["pendantJog"] = Value::Bool(true);
                 if door.pendant_io_allowed(device) {
                     status["pendantIo"] = Value::Bool(true);
+                }
+                if door.pendant_motors_allowed(device) {
+                    status["pendantMotors"] = Value::Bool(true);
                 }
             }
             Ok(status)

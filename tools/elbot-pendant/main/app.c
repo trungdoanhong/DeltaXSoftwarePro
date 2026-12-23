@@ -124,6 +124,11 @@ static bool io_enabled(void) {
     return fresh() && (s.engineer || s.pendant_io) && s.arm.condition==READY;
 }
 
+static bool motor_enabled(Action action) {
+    return fresh() && (s.engineer || s.pendant_motors) &&
+           (action!=POWER_OFF || s.pendant_jog) && permitted(action,&s.arm);
+}
+
 static bool jog_enabled(void) {
     return fresh() && (s.engineer || s.pendant_jog) && s.arm.condition == READY;
 }
@@ -148,6 +153,8 @@ static bool action_available(unsigned key) {
     if (key==CLEAR) return page==SETTINGS;
     if (!fresh() || !drawn_fresh || !same_arm(&drawn_arm,&s.arm) ||
         s.arm.condition!=drawn_arm.condition) return false;
+    if (key==ENABLE_KEY || key==RELEASE_KEY)
+        return page==MACHINE && motor_enabled(key==ENABLE_KEY ? POWER_ON : POWER_OFF);
     if (key!=HOME_KEY && key!=ON && key!=OFF && !s.engineer) return false;
     switch (key) {
         case ON: case OFF:
@@ -157,8 +164,6 @@ static bool action_available(unsigned key) {
                    s.arm.outputs[pin]!=(int)(key==ON);
         case SAVE_POINT: return page==POINTS && enabled() && selected.point==point;
         case HOME_KEY: return page==MACHINE && permitted(GO_HOME,&s.arm);
-        case ENABLE_KEY: return page==MACHINE && permitted(POWER_ON,&s.arm);
-        case RELEASE_KEY: return page==MACHINE && s.pendant_jog && permitted(POWER_OFF,&s.arm);
         case RUN_KEY:
             return page==PROGRAM_PAGE && enabled() && *s.program.id && slot<s.program_count &&
                    (s.last!=DRY_CHECK || s.result==SENT) && !s.arm.running;
@@ -616,9 +621,9 @@ static void draw(void) {
         line=label(5,51,230,msg ? msg : words[vi][conditions[fresh()?s.arm.condition:LOST]],MINT,true);
         label(4,77,232,T(moveWarn),WARN,true);
         button(8,106,108,52,T(goHome),HOME_KEY,BLUE,fresh() && permitted(GO_HOME,&s.arm));
-        button(122,106,110,52,T(enable),ENABLE_KEY,PANEL,s.engineer && fresh() && permitted(POWER_ON,&s.arm));
+        button(122,106,110,52,T(enable),ENABLE_KEY,PANEL,motor_enabled(POWER_ON));
         label(6,165,228,T(support),WARN,true);
-        button(8,211,224,62,T(supported),RELEASE_KEY,DANGER,s.pendant_jog && enabled() && permitted(POWER_OFF,&s.arm));
+        button(8,211,224,62,T(supported),RELEASE_KEY,DANGER,motor_enabled(POWER_OFF));
     } else if (page==IO) {
         bar(T(outputs));
         snprintf(buf,sizeof buf,"T%d / D%d",pin/8,pin%8);
@@ -726,7 +731,8 @@ static void update(void) {
     bool changed = strcmp(s.arm.project,next.arm.project) || strcmp(s.arm.id,next.arm.id) ||
                    strcmp(s.arm.link,next.arm.link) || s.arm.simulated != next.arm.simulated;
     if (next.connection != s.connection || next.engineer != s.engineer ||
-        next.pendant_jog != s.pendant_jog || next.pendant_io != s.pendant_io || changed) {
+        next.pendant_jog != s.pendant_jog || next.pendant_io != s.pendant_io ||
+        next.pendant_motors != s.pendant_motors || changed) {
         if (page != SETTINGS && page != TOUCH_TEST && page != NETWORKS && page != SSID && page != PASSWORD)
             go(DASH);
     }

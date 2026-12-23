@@ -273,6 +273,7 @@ int main(void) {
     Intent on=off;
     on.shown=inspect(call);
     on.action=POWER_ON;
+    on.direct_hold=true;
     assert(on.shown.condition==RELEASED && run(on)==SENT);
     usleep(250000);
     on.shown=inspect(call);

@@ -34,7 +34,7 @@ typedef struct {
     int pin;
     Program program;
     Grid grid;
-    bool on, supported, direct_io;
+    bool on, supported, direct_io, direct_hold;
     Arm shown;
     int64_t pressed;
     uint32_t gesture;
@@ -62,6 +62,7 @@ typedef enum { SENT, REFUSED, UNCERTAIN, CANCELLED } Outcome;
 #define PENDANT_READ_MODE "pendant_read_mode"
 #define PENDANT_OUTPUT "pendant_output"
 #define PENDANT_STEP "pendant_step"
+#define PENDANT_HOLD_MOTORS "pendant_hold_motors"
 #define PENDANT_REVIEW_RELEASE "pendant_review_release"
 #define PENDANT_RELEASE "pendant_release"
 #define CONTACT_MS 85

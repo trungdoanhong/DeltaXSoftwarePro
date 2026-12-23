@@ -1085,8 +1085,37 @@ async fn pendant_controller() {
     let access = pad.ok("access_lock", json!({})).await;
     assert_eq!(access["role"], "operator");
     assert_eq!(access["pendantIo"], true);
+    assert!(access.get("pendantMotors").is_none());
+    let motors = cell.engine.data_dir().join("elbot-pendant-motors.id");
+    let target = json!({"device":id});
+    pad.refused("pendant_review_release", target.clone()).await;
+    pad.refused("pendant_hold_motors", target.clone()).await;
+    std::fs::write(&motors, &paired.id).unwrap();
+    let access = pad.ok("access_lock", json!({})).await;
+    assert_eq!(access["role"], "operator");
+    assert_eq!(access["pendantMotors"], true);
+    pad.refused("pendant_hold_motors", target.clone()).await;
+    pad.refused("send_command_wait", json!({"device":id,"text":"M84"}))
+        .await;
+    pad.refused(
+        "device_action",
+        json!({"device":id,"action":{"type":"setMotors","enabled":false}}),
+    )
+    .await;
     let mut other = Browser::new(&cell);
     other.pair(&cell, "Operator pendant").await;
+    assert!(other
+        .ok("access_lock", json!({}))
+        .await
+        .get("pendantMotors")
+        .is_none());
+    other
+        .refused("pendant_review_release", target.clone())
+        .await;
+    pad.refused("pendant_review_release", json!({"device":id,"text":"M84"}))
+        .await;
+    pad.refused("pendant_review_release", json!({"device":"wrong"}))
+        .await;
     other.refused("pendant_output", output.clone()).await;
     other
         .refused("pendant_read_mode", json!({"device":id}))
@@ -1164,6 +1193,7 @@ async fn pendant_controller() {
                 | "list_devices"
                 | "pendant_review_release"
                 | "pendant_release"
+                | "pendant_hold_motors"
                 | "gscript_validate"
                 | "list_programs"
                 | "list_vars"
@@ -1182,6 +1212,7 @@ async fn pendant_controller() {
                 | "set_var"
         ));
         if name == "jog_pulse" && legacy_pulse {
+            pad.refused("pendant_review_release", target.clone()).await;
             pad.refused("pendant_read_mode", json!({"device":id})).await;
             pad.refused(
                 "pendant_output",
@@ -1190,8 +1221,6 @@ async fn pendant_controller() {
             .await;
         }
         if name == "pendant_review_release" {
-            let target = json!({"device":id});
-            pad.refused(name, target.clone()).await;
             remote.refused(name, target.clone()).await;
             let engineer = cell
                 .door
@@ -1202,11 +1231,40 @@ async fn pendant_controller() {
                 .find(|d| d.name == "Simulated pendant")
                 .unwrap();
             std::fs::write(cell.engine.data_dir().join("elbot-pendant.id"), engineer.id).unwrap();
-            let nonce = remote.ok(name, target).await;
+            let nonce = remote.ok(name, target.clone()).await;
             let mut check = json!({"nonce":nonce,"supported":false,"confirmed":true,"device":id});
             remote.refused("pendant_release", check.clone()).await;
             check["supported"] = json!(true);
             remote.refused("pendant_release", check).await;
+            std::fs::write(cell.engine.data_dir().join("elbot-pendant.id"), &paired.id).unwrap();
+            let release = "pendant_release";
+            for field in ["supported", "confirmed", "extra", "lock", "revoke"] {
+                let nonce = pad.ok(name, target.clone()).await;
+                let valid = json!({"nonce":nonce,"supported":true,"confirmed":true,"device":id});
+                let mut invalid = valid.clone();
+                match field {
+                    "lock" => {
+                        pad.ok("access_lock", json!({})).await;
+                    }
+                    "revoke" => std::fs::remove_file(&motors).unwrap(),
+                    _ => invalid[field] = json!(false),
+                }
+                pad.refused(release, invalid).await;
+                std::fs::write(&motors, &paired.id).unwrap();
+                pad.refused(release, valid).await;
+            }
+        }
+        if name == "pendant_release" {
+            other.refused(name, req["args"].clone()).await;
+        }
+        if name == "pendant_hold_motors" {
+            other.refused(name, target.clone()).await;
+            pad.refused(name, json!({"device":id,"enabled":false}))
+                .await;
+            pad.refused(name, json!({"device":"wrong"})).await;
+            std::fs::remove_file(&motors).unwrap();
+            pad.refused(name, target.clone()).await;
+            std::fs::write(&motors, &paired.id).unwrap();
         }
         let home = name == "device_action" && req["args"]["action"]["type"] == "home";
         let client = if matches!(
@@ -1214,6 +1272,9 @@ async fn pendant_controller() {
             "project_info"
                 | "list_devices"
                 | "cell_state"
+                | "pendant_review_release"
+                | "pendant_release"
+                | "pendant_hold_motors"
                 | "jog_start"
                 | "jog_stop"
                 | "jog_pulse"

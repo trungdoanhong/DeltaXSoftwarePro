@@ -126,7 +126,8 @@ static cJSON *call(const char *name, cJSON *args) {
     bool pulse = !strcmp(name,"jog_pulse");
     bool guarded = pulse || !strcmp(name,"jog_start") || !strcmp(name,PENDANT_STEP) ||
                    (!strcmp(name,"device_action") && executing) || !strcmp(name,"set_var") ||
-                   !strcmp(name,PENDANT_OUTPUT) || !strcmp(name,PENDANT_RELEASE) || !strcmp(name,"run_program") || !strcmp(name,"create_program");
+                   !strcmp(name,PENDANT_OUTPUT) || !strcmp(name,PENDANT_HOLD_MOTORS) ||
+                   !strcmp(name,PENDANT_RELEASE) || !strcmp(name,"run_program") || !strcmp(name,"create_program");
     int64_t sent = now_ms();
     cJSON *reply = post(DX_ORIGIN "/api/call", data, jog_timeout(name), guarded, pulse, !strcmp(name,PENDANT_STEP));
     // Only pulse replies carry feedback. Never block a release on a separate poll.
@@ -154,6 +155,7 @@ static void reset_session(void) {
     state.engineer = false;
     state.pendant_jog = false;
     state.pendant_io = false;
+    state.pendant_motors = false;
     state.updated = 0;
     state.arm = (Arm){0};
     if (linked) state.connection = *cookie ? SYNC : UNPAIRED;
@@ -298,8 +300,11 @@ static Outcome handle(Job *j) {
     bool direct_jog = state.pendant_jog && j->kind == OPERATE && j->intent.action == JOG;
     bool direct_io = state.pendant_io && !state.engineer &&
                      (j->kind==MODE || (j->kind==OPERATE && j->intent.action==DIGITAL));
+    bool direct_motor = state.pendant_motors && !state.engineer && j->kind==OPERATE &&
+                        (j->intent.action==POWER_ON || j->intent.action==POWER_OFF);
+    j->intent.direct_hold=direct_motor && j->intent.action==POWER_ON;
     j->intent.direct_io=direct_io;
-    if ((!direct_home && !direct_jog && !direct_io && (!state.engineer || now_ms() >= expires)) ||
+    if ((!direct_home && !direct_jog && !direct_io && !direct_motor && (!state.engineer || now_ms() >= expires)) ||
         !state.updated || now_ms()-state.updated > STALE_MS) return CANCELLED;
     if (j->kind==READ_POINTS) return grid_points(call,&state.grid) ? SENT : REFUSED;
     if (j->kind==DRY_CHECK && *j->intent.program.id) {
@@ -431,10 +436,13 @@ static void network(void *ignored) {
                 cJSON *access = call("access_lock", cJSON_CreateObject());
                 bool grant = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantJog"));
                 bool io = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantIo"));
+                bool motors = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(access, "pendantMotors"));
                 // role() consumes the response. Older servers omit the grant.
                 if (role(access, "operator")) {
                     state.pendant_jog = grant;
                     state.pendant_io = grant && io;
+                    state.pendant_motors = grant && motors;
+                    if (state.pendant_motors) puts("DX_PENDANT_MOTORS_GRANTED");
                     if (state.pendant_io) puts("DX_PENDANT_IO_GRANTED");
                     state.connection = PAIRED;
                     if (grant) puts("DX_PENDANT_JOG_GRANTED");

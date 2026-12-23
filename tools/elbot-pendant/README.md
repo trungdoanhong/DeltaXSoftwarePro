@@ -76,6 +76,13 @@ extra access. Unpairing revokes both grants. The I/O grant allows ON, OFF and
 Read M12 on a connected, homed and ready Elbot. Mode changes, analog outputs
 and arbitrary commands are outside the grant.
 
+To allow motor control without Engineer, place that same device ID alone in
+`elbot-pendant-motors.id` next to the Jog file, writable only by the service
+owner. Reconnect the pendant. Both the Jog and motor files must match the
+current pairing. The I/O grant is independent. Removing the motor file blocks
+further Operator motor requests, including a pending release. Removing a grant
+does not change the physical motor state.
+
 Teach and manual drive queries still require Engineer. The pendant locks
 Engineer after two minutes without an accepted action and on loss of the session.
 Keep the hardware E-stop accessible.
@@ -91,9 +98,11 @@ Do not use multiple control clients simultaneously.
   To release the motors, first support the arm against falling. Hold the red
   Arm supported button for two seconds and lift when prompted. This gesture
   acknowledges support and requests release in a single step.
-  Releasing early or sliding off cancels. This requires the granted pairing and
-  Engineer, a powered homed arm and a fresh one-use review. Recheck Home after
-  re-enabling motors. If the outcome is uncertain, check Remote before continuing.
+  Releasing early or sliding off cancels. Release requires the motor grant or
+  Engineer with the Jog grant, an idle powered homed arm, known drive status
+  and a fresh one-use review. While the arm is supported and the motors are
+  released, tap Hold motors once to power them with the motor grant or Engineer.
+  Check Home again. If the outcome is uncertain, check Remote before continuing.
 - Jog starts at 20 mm/s for XYZ and 5 degrees/s for WUV and J1–6. Tap the middle
   header to cycle groups. Each change restores the group default. Tap the speed to
   cycle lower rates. A clean tap of 45–239 ms followed by 35 ms of stable release
@@ -104,7 +113,7 @@ Do not use multiple control clients simultaneously.
   reason above the buttons. “Stop unconfirmed!” requires checking the arm before
   continuing. The timer measures touch duration. A dash marks missing or stale
   telemetry during Jog.
-- Enter Engineer for Teach, motor power, program execution and grid
+- Enter Engineer for Teach, program execution and grid
   creation. Tap the action once and lift inside the button. Sliding off cancels.
   Home and Run may move the robot immediately. Check the selection first and
   wait for the result before touching the screen again. Teach stores all six
