@@ -1,9 +1,116 @@
-# Engineering handoff · 2026-12-22
+# Engineering handoff · 2026-12-25
 
-Start at [Contributing](../CONTRIBUTING.md). Use the [roadmap status](roadmap.md#status)
-for stage scope and the [changelog](../CHANGELOG.md) for release boundaries.
-Check the exact revision. The local main branch includes work after 1.0.0-beta.7
-without a version bump.
+## Start here
+
+Read the [project rules](../AGENTS.md) and [contributor guide](../CONTRIBUTING.md).
+Use the [module map](engineering/modules.md) to find the owner of a change,
+the [roadmap](roadmap.md#status) for scope and the [changelog](../CHANGELOG.md)
+for release notes. The owner chooses the next task. Keep new commits local
+unless the owner explicitly authorizes a push.
+
+| Snapshot at handoff | What it contains |
+| --- | --- |
+| Published [1.0.0-beta.8](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/tag/v1.0.0-beta.8) | GitHub Latest on 2026-12-23. Tag `v1.0.0-beta.8` and remote `main` both resolved to `8a4f761` at handoff. |
+| Local application code | `c050e5f` and `14e0b65` follow the tag on local `main`. Both still report beta.8. A fresh clone of GitHub misses these changes and this handoff update. |
+| Local Dev bundle | On 2026-12-25 the plist in `bundles/Delta X Software Pro Dev.app` still reported beta.7. Check the binary and build provenance before attributing behaviour to a revision. |
+| Plugin source | Weld 0.4.5, Paint 0.1.2 and Print 0.1.2 in their manifests. Installed copies and store versions need separate verification. |
+
+Continue in the existing checkout to retain local work. Run `git status -sb`,
+`git log --oneline v1.0.0-beta.8..HEAD` and `git diff --stat origin/main..HEAD`
+to refresh the comparison. Keep the local launch configuration, untracked media,
+app data, plugin installations and backups intact. The dated checks below record
+individual sessions. This snapshot supersedes their branch and release status.
+
+## Local changes after beta.8
+
+- **Elbot pendant, `c050e5f`.** [Menu → Programs](../tools/elbot-pendant/README.md)
+  adds saved-program Dry run, Run and Stop after this command. The Operator path
+  requires a live pairing with matching Jog and program grants. See
+  [Remote policy](../crates/deltax-remote/src/dispatch.rs) and the
+  [pendant handlers](../crates/deltax-remote/src/server/pendant.rs).
+  Run and Dry run check the active project, selected Elbot and saved revision.
+  Run starts from line one. A saved program can affect other devices. Wi-Fi loss or
+  removing a grant leaves a running program active. Graceful finish targets
+  the running program even after edits and can leave the gripper energized.
+  It is distinct from STOP. Pendant firmware is distributed separately.
+- **Remote Console, `14e0b65`.** A remote Engineer reviewing an Elbot drive
+  fault with M208 gets a responsive dialog with Cancel focused and a visible
+  STOP action. The review is single-use. M209 saves a Home reference and
+  keeps its separate review. Follow [Console](../src/panels/console/ConsolePanel.tsx)
+  → [ElbotReview](../src/features/elbot/ElbotReview.tsx) →
+  [Dialog](../src/features/ui/Dialog.tsx). For a layout retest, use an isolated
+  Remote session with a simulated fault, a short dock and a narrow viewport.
+  Check focus, cancellation, STOP, stale reviews and single confirmation.
+
+### Reproduce the checks
+
+Use the [offline setup](engineering/setup.md) and [Elbot lab](engineering/elbot-lab.md).
+From the repository root, `npm run handover` covers links, architecture,
+type checking and selected Elbot tests. It excludes the dedicated Remote and
+pendant checks below. The last command needs an existing ESP-IDF 5.5.2
+`IDF_PATH` with cJSON. It builds a host test and uses loopback simulation.
+It does not flash a board.
+
+```sh
+npm test -- src/features/elbot/confirmation.test.ts src/panels/console/logView.test.ts src/api/mock/devices.test.ts
+cargo test --locked --offline -p deltax-remote --test door
+sh tools/elbot-pendant/tests/check.sh
+```
+
+On 2026-12-25 at `14e0b65`, 55 frontend tests and 12 Remote tests passed
+on macOS, including single-use drive reset and Home reviews. The host script
+passed the touch and keypad checks and ran the one normally ignored pendant
+controller test successfully against the simulated Elbot. TypeScript,
+architecture, version and documentation checks passed. This targeted run
+did not verify the dialog visually, rerun the full release suite, flash an
+ESP32 or exercise physical equipment.
+
+## Beta.8 release and distribution
+
+- For the conveyor and logo options create a **new** Pack into cartons project.
+  Existing Pro projects keep their scripts. The old Delta X Software 2 project
+  importer and startup scan were removed. Individual program files still open.
+  See [packing](#vision-conveyor-packing), [Elbot](#elbot-control-workspace)
+  and [Academy](#delta-x-academy-and-shared-workspaces) below.
+- At the release revision, 1,189 frontend tests and 1,283 Rust tests passed
+  locally. Four Rust tests were ignored by default, including the pendant test
+  which passed separately. [CI](https://github.com/trungdoanhong/DeltaXSoftwarePro/actions/runs/51297421204)
+  and [packaging](https://github.com/trungdoanhong/DeltaXSoftwarePro/actions/runs/51307938626)
+  passed on macOS, Windows and Linux. These runs predate the two local changes.
+- **Unresolved timing issue.** The first macOS CI run of
+  `a_packing_cell_puts_good_parts_into_cartons_on_a_second_belt` in
+  [cells.rs](../crates/deltax-core/tests/cells.rs) measured 4.91 mm error on
+  both placements in one moving carton. Three local repeats and the macOS CI
+  rerun passed unchanged. The cause is unconfirmed. Preserve the 1.5 mm
+  limit. If it recurs, compare PLC sample times, simulated travel and the
+  sensor edge before changing tracking. The nine D800 simulator tests passed.
+  Reproduce those with `cargo test --locked --offline -p deltax-core --test templates d800_`.
+- Checked 12 release assets, five updater signatures, public download links,
+  the [update feed](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/latest/download/latest.json)
+  and the universal Mac binary's version, architectures and ad hoc signature.
+  Windows had no publisher certificate. A full installed update and restart,
+  Windows/Linux GUI installation and physical acceptance remain unverified.
+
+### Customer download page
+
+The [Download page](https://www.deltaxrobot.com/p/download.html#dx-software-pro)
+is managed in **Blogger → Delta X → Pages → Download → HTML view**. Its
+script lives in Blogger, separate from this repository and the phone pages
+on `gh-pages`. The desktop updater reads the signed package information in
+`latest.json`. The website independently queries the public
+[Latest release API](https://api.github.com/repos/trungdoanhong/DeltaXSoftwarePro/releases/latest)
+on page load. Follow the [release procedure](release.md) so both see the
+same public Latest release with the pre-release flag cleared.
+
+The Pro section fills the version, release notes and three download buttons.
+For `v<version>` the uploaded filenames start with `Delta.X.Software.Pro_<version>_`
+and end in `x64-setup.exe`, `universal.dmg` or `amd64.AppImage`. Only matching
+GitHub asset URLs are used. While loading or on API failure the links open
+GitHub Latest. A missing installer keeps that fallback for its button.
+After a release, compare the public page with GitHub Assets and check the
+feed separately. Revisit Blogger if the repository or filenames change.
+The live page matched beta.8. Browser preview covered desktop and phone
+widths. A future version, missing files and API failures used simulated data.
 
 ## Elbot Academy
 
@@ -139,8 +246,8 @@ without a version bump.
   marked preset unless an encoder supplies travel.
 - The core integration test reads the wrist at both vacuum edges and
   checks placement against moving pocket centres and the original print
-  direction. The practice pieces are rigid. No arbitrary logo recognition,
-  physical conveyor commissioning, packaged installation or release.
+  direction. The practice pieces are rigid. This test covers neither arbitrary
+  logo recognition nor physical conveyor commissioning.
 - Completed the 20 lessons in the Vietnamese browser mock. Also checked
   the small English layout and the New project path with an undersized
   carton. The browser preview cannot execute the tracking primitives.
@@ -186,8 +293,8 @@ without a version bump.
   tray, dry run isolation and TCP refusal. The reopened tray test checks
   each bar position and angle. In the browser mock checked the 3D replay,
   calibration and classification mistakes, an independent pass, all seven
-  incidents and a six-part practical exam (100/100). No physical tests, packaged
-  desktop installation or release.
+  incidents and a six-part practical exam (100/100). This exercise did not
+  cover physical tests or desktop installation.
 
 ## D600 feeder exercise
 
@@ -227,7 +334,7 @@ without a version bump.
 - Escape requests STOP during key capture in the app, including the operator screen.
   Use the close button to dismiss a dialog without sending STOP. The plugin frame
   still relies on its SDK forwarding the key. A sent request does not confirm a
-  physical halt. Installed beta.7 copies do not include these local changes.
+  physical halt. These changes shipped in beta.8.
 - Playwright on the Vite mock with simulated Elbot, English/light and Vietnamese/dark.
   Checked Control and 3D, Program and Variables, Vision, plugin search and Weld
   replay at desktop sizes, then compact navigation at 390 and 768 px with touch
@@ -257,15 +364,16 @@ without a version bump.
 - Browser mock checked English at desktop width and Vietnamese in dark mode
   at 375 px. The A4 pair showed two 184 mm grids. A size change cleared the
   review. Both blocked views refused confirmation and Esc triggered STOP.
-- Scope was local. No clean OS installation, Windows, Linux, hosted CI, packaged
-  installer, live camera or physical robot was tested in this handover.
+- The original onboarding exercise was local. It did not cover a clean OS
+  installation, Windows, Linux, hosted CI, the packaged installer, a live
+  camera or a physical robot.
   The next team member should repeat the [setup](engineering/setup.md) on
   their own machine and send the maintainer a local review using the template.
 
 ## The repository
 
-- `main` includes stages 29, 32 (b)–(d), 33 to 37, 38 and 39 for the
-  1.0.0-beta.6 release. Weld remains simulation-only.
+- Beta.6 included work on stages 29, 32 (b)–(d), 33 to 37, 38 and 39.
+  Weld remains simulation-only.
 - On 2026-12-15 the owner confirmed the right to distribute the ELBOT-S5
   model used in the app and Weld (`shared/robot3d/models/elbot.glb`, built
   by `scripts/models/build_urdf.py`).
@@ -304,13 +412,13 @@ Clippy 1.96 and 1.100 with warnings denied, type checks, 1,079 frontend tests,
 the UI build, version check and Weld, Paint, Print and starter packages passed.
 Cargo still reports third-party macOS warnings and a manifest warning about
 `tracing` in `deltax-gscript`. Vite reports chunk size and mock import warnings.
-The local packages in `bundles/` are Weld 0.4.4, Paint 0.1.1 and Print 0.1.1.
+The packages at that check were Weld 0.4.4, Paint 0.1.1 and Print 0.1.1.
 The Dev build and all three plugins were installed locally on 2026-12-14.
 No store publication or hardware trial.
 
 ## Local Vision Home Recovery work after beta.6
 
-The simulator review and print picker are on local main. The estimator receives a
+The simulator review and print picker shipped in beta.7. The estimator receives a
 surveyed rig. Its independent test uses different optics and mounts. Core tests
 read the PDF and SVG grid geometry on every run. For a separate raster check,
 `VISION_HOME_PRINTS` writes pages to an existing folder and `VISION_HOME_RASTERS`
@@ -360,6 +468,9 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
   default).
 
 ## Delta X Weld
+
+- The [shared workspace checks](#delta-x-academy-and-shared-workspaces) cover
+  0.4.5. The following results belong to earlier builds.
 
 - 2026-12-14, 0.4.4. Installed the packaged plugin in an isolated Rust core
   with automatic port probing off. The 200 mm example on simulated Elbot
@@ -419,6 +530,12 @@ between holds on hardware. The browser tests used a stand-in camera, WebXR and p
 
 ## What is owed on hardware (the owner runs it, never you)
 
+Use the [hardware checklist](hardware-checklist.md). The owner still needs to
+verify Elbot X S drive replies, I/O levels, Home reference behaviour and
+pendant controls at the machine. The D600 feeder and D800 packing scenarios
+used simulated equipment. Camera calibration, print direction, vacuum,
+carton detection, stop feedback and PLC interlocks need site validation.
+
 Pending validation includes a session on the real Elbot (stages
 34, 35, 37, 39: EBUF, firmware ARC, PATH with the gun, the follow), the phone on a real
 Android (WebXR drift, the overlay) and a real iPhone (the sheet), two machines on one
@@ -452,14 +569,19 @@ Historical observations only. Recheck the installed build before relying on it.
   (`dxDev.phone({ connected: true })`, then `hold`, `spray`, `at`, `turn`). Changing
   `plugins/devhost/` needs `npm run plugins`, which rebuilds `plugins/starter/dev/host.js`
   (a test compares them).
-- **Real core**: `target/debug/deltax-pro serve --data-dir <scratch> --port 8899 --ui dist`
-  with `settings.json` `{ "safety": { "autoProbePorts": false } }`; pair with
-  `deltax-pro remote pair --data-dir <scratch>`. The remote door refuses every plugin command
+- **Headless core.** Use a fresh directory on an isolated test system with no
+  hardware attached. Before launching, write `{"safety":{"autoProbePorts":false}}`
+  to `<scratch>/settings.json`. The server listens on the network. Use
+  `target/debug/deltax-pro serve --data-dir <scratch> --port 8899 --ui dist`
+  and pair only with `target/debug/deltax-pro remote pair --data-dir <scratch>`.
+  The remote door refuses every plugin command
   ("only at the computer"), so plugins are checked in the mock or the stand-in. Check 3D, jog
   and arm-pose changes on the real core with the simulated robot, not only the mock: the
   mock hid two bugs before. Arm math lives in `shared/robot3d/armPose.ts`, re-exported by `src/api/armPose.ts`.
-- **A throwaway real app window** needs the owner's app closed (one instance per Tauri id);
-  the GUI ignores `--data-dir`: run it with `HOME=<scratch>/apphome` and the settings above.
+- **Native desktop.** The GUI ignores `--data-dir`. Both Mac builds share
+  one Tauri identifier. Wait for the owner to quit the running app. Use a
+  [separate test account](engineering/setup.md) without hardware and disable
+  automatic probing in its app settings file before launch.
 - Plugin fixtures: `UPDATE_FIXTURES=1 npx vitest run plugins/<name>` writes
   `fixtures/plugins/*.gscript`; the core's tests (`crates/deltax-core/tests/plugin_*.rs`) try
   them on the simulated robots.
