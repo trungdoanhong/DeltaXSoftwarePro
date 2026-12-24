@@ -19,3 +19,85 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+
+/* The Console may be docked in a very short or narrow panel. */
+.elbot-drive-review .ws-dialog-head {
+  padding-block: var(--gap-sm);
+}
+.elbot-drive-review .ws-dialog-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.elbot-drive-review .ws-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: var(--font-size-lg);
+}
+.elbot-drive-review .ws-dialog-body > * {
+  flex: none;
+}
+.elbot-drive-review code,
+.elbot-drive-review label {
+  padding: var(--gap-md);
+  border-radius: var(--radius);
+}
+.elbot-drive-review code {
+  background: var(--danger-bg);
+  border-inline-start: 3px solid var(--danger);
+  white-space: pre-wrap;
+}
+.elbot-drive-review label {
+  display: flex;
+  gap: var(--gap-md);
+  align-items: center;
+  background: var(--bg-sunken);
+  cursor: pointer;
+}
+.elbot-drive-review input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.elbot-drive-review .btn,
+.elbot-drive-review .ws-icon-btn {
+  min-height: 44px;
+  min-width: 44px;
+  height: auto;
+  white-space: normal;
+}
+.elbot-drive-review .btn.danger {
+  color: var(--bg-elev);
+}
+.elbot-drive-review .kbd {
+  color: inherit;
+  border-color: currentColor;
+}
+.elbot-drive-review .ws-dialog-foot {
+  flex-wrap: wrap;
+}
+.elbot-drive-review .ws-dialog-foot .btn {
+  min-width: min(100%, 96px);
+  max-width: 100%;
+}
+@media (max-width: 400px) {
+  .elbot-drive-review .ws-dialog-foot .btn {
+    flex: 1 1 100%;
+  }
+}
+@media (max-height: 420px) {
+  .elbot-drive-review .ws-dialog-head,
+  .elbot-drive-review .ws-dialog-foot,
+  .elbot-drive-review .ws-dialog-body,
+  .elbot-drive-review code,
+  .elbot-drive-review label {
+    padding-block: var(--gap-xs);
+  }
+  .elbot-drive-review .ws-dialog-body {
+    gap: var(--gap-xs);
+    line-height: 1.3;
+  }
+}

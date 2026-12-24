@@ -12,6 +12,8 @@ export interface DialogProps {
   open: boolean;
   title: ReactNode;
   onClose(): void;
+  /** Keep STOP reachable on touch screens during a device review. */
+  onStop?(): void;
   children: ReactNode;
   footer?: ReactNode;
   /** CSS width in px (clamped to the viewport). Default 460. */
@@ -31,14 +33,21 @@ const stack: object[] = [];
 const FOCUSABLE =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-function StopHint() {
+function StopHint({ onStop }: Pick<DialogProps, "onStop">) {
   const t = useT();
   const active = useApp((s) => s.cell.running.length > 0 || Object.values(s.devices).some((d) => d.connection === "connected"));
   if (!active) return null;
+  if (onStop) {
+    return (
+      <button type="button" className="btn danger" aria-keyshortcuts="Escape" onClick={onStop}>
+        <span className="kbd">Esc</span> {t("common.stopAll")}
+      </button>
+    );
+  }
   return <span className="ws-esc"><span className="kbd">Esc</span> {t("common.stopAll")}</span>;
 }
 
-export function Dialog({ open, title, onClose, children, footer, width = 460, className, flush, busy, strict }: DialogProps) {
+export function Dialog({ open, title, onClose, onStop, children, footer, width = 460, className, flush, busy, strict }: DialogProps) {
   const t = useT();
   const titleId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -117,7 +126,7 @@ export function Dialog({ open, title, onClose, children, footer, width = 460, cl
           <h2 className="ws-dialog-title" id={titleId}>
             {title}
           </h2>
-          <StopHint />
+          <StopHint onStop={onStop} />
           <button
             type="button"
             className="ws-icon-btn"

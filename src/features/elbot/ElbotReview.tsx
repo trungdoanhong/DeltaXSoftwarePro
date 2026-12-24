@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, elbotCalibration, toApiError, type DeviceId } from "../../api";
 import { useT } from "../../i18n";
+import { stopEverything } from "../stop/stop";
+import { Dialog } from "../ui/Dialog";
 import { driveResetConfirmed, homeConfirmed } from "./confirmation";
 import { ui } from "../../store/ui";
 import "./ElbotReview.css";
@@ -25,7 +27,7 @@ export function ElbotReview({ device, name, fault, faultLabel, close, saving, on
   const begin = useCallback(async () =>
     reset ? elbotCalibration?.reviewDrive(device, fault) : api.reviewElbotHome(device),
   [device, fault, reset]);
-  const { ready, checked, setChecked, cancel, consume } = useElbotConfirmation(begin, close, expired);
+  const { ready, checked, setChecked, cancel, consume } = useElbotConfirmation(begin, close, expired, reset);
 
   const save = async () => {
     const token = consume();
@@ -50,8 +52,8 @@ export function ElbotReview({ device, name, fault, faultLabel, close, saving, on
     }
   };
 
-  return (
-    <section className="con-home" aria-label={label}>
+  const content = (
+    <>
       <strong>{t(reset ? "console.drive.title" : "console.elbot.title", { name, id: device })}</strong>
       {reset ? <code>{faultLabel}</code> : null}
       <div>{t(reset ? "console.drive.warning" : "confirm.homeReference")}</div>
@@ -59,18 +61,38 @@ export function ElbotReview({ device, name, fault, faultLabel, close, saving, on
         <input type="checkbox" checked={checked} disabled={!ready} onChange={(e) => setChecked(e.target.checked)} />
         {t(reset ? "console.drive.check" : "console.elbot.check")}
       </label>
-      <div className="con-home-actions">
-        <button className="btn" type="button" ref={cancel} onClick={close}>{t("common.cancel")}</button>
-        <button className="btn danger" type="button" disabled={!ready || !checked} onClick={save}>
-          {label}
-        </button>
-      </div>
+    </>
+  );
+  const actions = (
+    <>
+      <button className="btn" type="button" ref={cancel} data-autofocus={reset || undefined} onClick={close}>
+        {t("common.cancel")}
+      </button>
+      <button className="btn danger" type="button" disabled={!ready || !checked} onClick={save}>
+        {label}
+      </button>
+    </>
+  );
+  if (reset) {
+    return (
+      <Dialog
+        open strict width={580} className="elbot-drive-review" title={label}
+        onClose={close} onStop={() => { close(); void stopEverything(); }} footer={actions}
+      >
+        {content}
+      </Dialog>
+    );
+  }
+  return (
+    <section className="con-home" aria-label={label}>
+      {content}
+      <div className="con-home-actions">{actions}</div>
     </section>
   );
 }
 
 /** One review per visible, focused panel. Consume before the first await. */
-export function useElbotConfirmation(begin: () => Promise<string | undefined>, close: () => void, expired: string) {
+export function useElbotConfirmation(begin: () => Promise<string | undefined>, close: () => void, expired: string, inDialog = false) {
   const nonce = useRef<string | null>(null);
   const [ready, setReady] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -89,11 +111,14 @@ export function useElbotConfirmation(begin: () => Promise<string | undefined>, c
       if (event.key !== "Escape" || event.repeat) return;
       dismiss();
     };
+    // Dialog handles Escape and initial focus for modal reviews.
+    if (!inDialog) {
+      window.addEventListener("keydown", escape, true);
+      cancel.current?.focus();
+    }
     // A backgrounded review must not offer a stale confirmation on return.
-    window.addEventListener("keydown", escape, true);
     window.addEventListener("blur", dismiss);
     document.addEventListener("visibilitychange", dismiss);
-    cancel.current?.focus();
     const timer = window.setTimeout(() => {
       dismiss();
       ui.toast("warning", expired);
@@ -121,7 +146,7 @@ export function useElbotConfirmation(begin: () => Promise<string | undefined>, c
       window.removeEventListener("blur", dismiss);
       document.removeEventListener("visibilitychange", dismiss);
     };
-  }, [begin, close, expired]);
+  }, [begin, close, expired, inDialog]);
 
   const consume = () => {
     if (!checked || !nonce.current) return null;
