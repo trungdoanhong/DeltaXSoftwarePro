@@ -103,6 +103,8 @@ struct Cell {
     drive: Option<Simulator>,
     sims: Arc<KeepSims>,
     events: Arc<Mutex<Vec<ToolEvent>>>,
+    /// The lowest the tool was seen between the parts' belt and the cartons (robot Y).
+    crossing: Arc<Mutex<f64>>,
     done: Arc<AtomicBool>,
     sampler: Option<tokio::task::JoinHandle<()>>,
     _dir: tempfile::TempDir,
@@ -183,8 +185,13 @@ impl Cell {
                 job.belt.as_mut().unwrap().velocity = [saved["infeed"].as_f64().unwrap(), 0.];
                 job.parts.retain(|p| p.name == "Blue bar");
                 let pouch = &mut job.parts[0];
-                pouch.shape = PartShape::Marked;
-                pouch.name = "Marked pouch".into();
+                if saved["edges"] == true {
+                    pouch.shape = PartShape::Any;
+                    pouch.name = "Pouch".into();
+                } else {
+                    pouch.shape = PartShape::Marked;
+                    pouch.name = "Marked pouch".into();
+                }
                 pouch.tolerance = 0.12;
                 let l = saved["bag"].as_f64().unwrap();
                 pouch.length = l * 4.;
@@ -385,15 +392,24 @@ impl Cell {
         let sim = sims.motion.lock().unwrap()[0].clone();
         let drive = sims.motion.lock().unwrap().get(1).cloned();
         let events = Arc::new(Mutex::new(Vec::new()));
+        let crossing = Arc::new(Mutex::new(f64::INFINITY));
         let done = Arc::new(AtomicBool::new(false));
         let on_belt = saved["practice"] == "belt";
         let sampler = {
             let drive = drive.clone();
+            let crossing = crossing.clone();
             let (events, done, engine) = (events.clone(), done.clone(), engine.clone());
             tokio::spawn(async move {
                 let mut was_on = false;
                 while !done.load(Ordering::Relaxed) {
                     let snap = sim.snapshot();
+                    let axis = |k: &str| snap["position"][k].as_f64();
+                    if let (Some(y), Some(z)) = (axis("y"), axis("z")) {
+                        if (-95.0..-75.0).contains(&y) {
+                            let mut lowest = crossing.lock().unwrap();
+                            *lowest = lowest.min(z);
+                        }
+                    }
                     let on = snap["outputs"]["tool"]
                         .as_bool()
                         .or_else(|| snap["outputs"]["digital"][0].as_bool())
@@ -445,6 +461,7 @@ impl Cell {
             drive,
             sims,
             events,
+            crossing,
             done,
             sampler: Some(sampler),
             _dir: dir,
@@ -949,6 +966,45 @@ async fn packing_puts_each_part_into_a_place_of_a_carton_the_sensor_saw() {
     cell.engine.shutdown().await;
 }
 
+/// The same cell with a rim to clear. The robot crosses above it and waits low over the
+/// belt, between the two taught corners of the pick area.
+#[tokio::test(start_paused = true)]
+async fn packing_over_a_rim_crosses_above_it_and_waits_low_over_the_belt() {
+    const DEPTH: f64 = 15.;
+    let mut plan = saved("pack");
+    let vars = plan["plan"]["vars"].as_array_mut().unwrap();
+    let depth = vars.iter_mut().find(|v| v["name"] == "CartonDepth");
+    depth.unwrap()["value"]["value"] = DEPTH.into();
+    let pacer = common::pace_plc();
+    let mut cell = Cell::from_plan(plan, "plan").await;
+    cell.home_and_run().await;
+    cell.wait("four parts packed", 90, |c| c.number("Made") >= 4.0)
+        .await;
+    let pairs = cell.stop().await;
+    pacer.abort();
+    let first = point(&cell.plan, "BoxFirst");
+    assert!(pairs.len() >= 4, "{pairs:?}");
+    // The practice world's own report. The sampler may ask for the nearest part just after
+    // the taken one has left the belt, and would measure to the next.
+    let practice = cell.journal().await.practice.expect("a run on simulators");
+    assert_eq!(practice.missed, 0, "{practice:?}");
+    assert!(practice.taken >= pairs.len() as u64, "{practice:?}");
+    assert!(
+        practice.offset_mm.is_some_and(|mm| mm < 0.5),
+        "{practice:?}"
+    );
+    for (_, placed) in &pairs {
+        assert!((placed.y - first.y).abs() < 0.5, "{placed:?}");
+        assert!((placed.z - first.z).abs() < 0.05, "{placed:?}");
+    }
+    let (rim, lowest) = (first.z + DEPTH, *cell.crossing.lock().unwrap());
+    assert!(
+        (rim + 29.5..rim + 50.).contains(&lowest),
+        "crossed at {lowest}, the rim is at {rim}"
+    );
+    cell.engine.shutdown().await;
+}
+
 /// A robot that is not a simulator (here: a simulator behind a TCP port, which the app
 /// cannot tell from a real one) does not move until the positions are checked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1199,6 +1255,43 @@ async fn d800_indexing_fills_two_stopped_cartons_and_aligns_the_logo() {
         assert!(at(&place, &point(&cell.plan, name), 1.), "{place:?}");
         last = position;
     }
+    cell.engine.shutdown().await;
+}
+
+/// Plain rectangles, no print to read: straight to within half a turn, two layers deep, and
+/// always carried over the rim of a carton deeper than the usual lift.
+#[tokio::test(start_paused = true)]
+async fn d800_indexing_stacks_two_layers_of_straight_pouches_over_the_rim() {
+    let pacer = common::pace_plc();
+    let mut cell = Cell::make("layersD800").await;
+    cell.home_and_run().await;
+    cell.wait("one carton of two layers", 90, |c| c.number("Full") >= 1.)
+        .await;
+    let pairs = cell.stop().await;
+    pacer.abort();
+    assert_eq!(cell.number("Practice.Missed"), 0.);
+    let names = ["BoxFirst", "BoxRowEnd", "BoxFirst", "BoxRowEnd"];
+    assert!(pairs.len() >= names.len(), "{pairs:?}");
+    let mut askew = false;
+    for (n, ((pick, place), name)) in pairs.iter().zip(names).enumerate() {
+        let taken = pick.direction.unwrap();
+        // Either end may lead, so a half turn is as good as none.
+        let residual = (taken + place.w - pick.w).to_radians().sin().abs();
+        println!("layer {}: {taken} deg, W {}, {place:?}", n / 2, pick.w);
+        assert!(residual < 3_f64.to_radians().sin(), "askew by {residual}");
+        assert!(pick.w.abs() <= 90.1 && place.w.abs() < 0.1, "{pick:?}");
+        askew |= taken.to_radians().sin().abs() > 0.2;
+        let mut spot = point(&cell.plan, name);
+        spot.z += 10. * (n / 2) as f64;
+        assert!(at(place, &spot, 1.), "{place:?} is not {spot:?}");
+    }
+    assert!(askew, "the practice pouches came straight already");
+    let rim = point(&cell.plan, "BoxFirst").z + 40.;
+    let lowest = *cell.crossing.lock().unwrap();
+    assert!(
+        (rim + 29.5..rim + 60.).contains(&lowest),
+        "crossed at {lowest}, the rim is at {rim}"
+    );
     cell.engine.shutdown().await;
 }
 

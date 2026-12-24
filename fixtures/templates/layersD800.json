@@ -1,0 +1,232 @@
+{
+  "model": "delta-x-s-d800?axes=4",
+  "profile": "delta-x-s-d800",
+  "robot": "robot0",
+  "options": {
+    "extraAxes": 1,
+    "tableZ": -825
+  },
+  "practice": "belt",
+  "kinds": [],
+  "camera": {
+    "camera": "sim:belt",
+    "exposureUs": null,
+    "gain": null,
+    "simParts": {
+      "parts": [
+        {
+          "part": "pouch:40",
+          "share": 1
+        }
+      ],
+      "spacingMm": 75,
+      "count": 1,
+      "turned": true
+    }
+  },
+  "bag": 40,
+  "length": 112,
+  "width": 72,
+  "rows": 1,
+  "columns": 2,
+  "infeed": 30,
+  "outfeed": 28,
+  "edges": true,
+  "plan": {
+    "template": "pack",
+    "vars": [
+      {
+        "name": "Speed",
+        "value": {
+          "type": "number",
+          "value": 300
+        },
+        "persistent": true
+      },
+      {
+        "name": "Checked",
+        "value": {
+          "type": "number",
+          "value": 0
+        },
+        "persistent": true
+      },
+      {
+        "name": "PackingCapacity",
+        "value": {
+          "type": "number",
+          "value": 4
+        },
+        "persistent": true
+      },
+      {
+        "name": "CartonDepth",
+        "value": {
+          "type": "number",
+          "value": 40
+        },
+        "persistent": true
+      },
+      {
+        "name": "Layers",
+        "value": {
+          "type": "number",
+          "value": 2
+        },
+        "persistent": true
+      },
+      {
+        "name": "PartThickness",
+        "value": {
+          "type": "number",
+          "value": 10
+        },
+        "persistent": true
+      },
+      {
+        "name": "PouchAngle",
+        "value": {
+          "type": "number",
+          "value": 0
+        },
+        "persistent": true
+      },
+      {
+        "name": "Part",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 0,
+            "y": 0,
+            "z": -822
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BoxFirst",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -78,
+            "y": -150,
+            "z": -822
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BoxRowEnd",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -134,
+            "y": -150,
+            "z": -822
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BoxLastRow",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -78,
+            "y": -150,
+            "z": -822
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "Box",
+        "value": {
+          "type": "list",
+          "value": [
+            {
+              "type": "point3",
+              "value": {
+                "x": -78,
+                "y": -150,
+                "z": -822
+              }
+            },
+            {
+              "type": "point3",
+              "value": {
+                "x": -134,
+                "y": -150,
+                "z": -822
+              }
+            }
+          ]
+        },
+        "persistent": true
+      }
+    ],
+    "program": {
+      "name": "Pack into cartons",
+      "source": "assert(#robot0.Simulated == 1, \"This practice setup requires a simulated robot.\")\n#Taken0 = #Practice.Taken\n#Released0 = #Practice.PutDown\nSELECT robot0\n; Straighten each part by its edges. #PouchAngle is the robot angle of its long side in the carton.\nassert(#abs(#PouchAngle) <= 90, \"Enter an angle between -90 and 90 degrees for the long side.\")\nG93\nassert(#robot0.W != \"robot0.W\", \"Check the W axis and its reported position.\")\nG90\n#Lift = 30           ; mm above a spot while travelling\n#PartZ = #Part.Z     ; height of the tool on a part: the taught point Part (only its Z is used)\n; Every crossing is made above the carton rim and the belt. #Box holds the places of the bottom layer.\nassert(#CartonDepth >= 0 AND #Layers >= 1 AND (#Layers == 1 OR #Layers * #PartThickness <= #CartonDepth), \"Check CartonDepth, Layers and PartThickness. The layers must fit in the carton.\")\n#TravelZ = #max(#PartZ, #Box.0.Z + #CartonDepth) + #Lift\nassert(#TravelZ <= -728, \"The robot cannot rise clear of the carton rim. Check BoxFirst, the Box list and CartonDepth.\")\n#Made = 0\n\nassert(#robot0.Simulated == 1 AND #io0.Simulated == #robot0.Simulated AND #conveyor0.Simulated == #robot0.Simulated, \"Check the robot, I/O and drive connections. Do not mix simulated and physical devices.\")\nassert(#robot0.Connected == 1 AND #io0.Connected == 1 AND #conveyor0.Connected == 1, \"Check the robot, I/O and drive connections. Do not mix simulated and physical devices.\")\nassert(#Box.Count == 2, \"Rebuild the Box list with the configured number of pockets.\")\nconveyor0 M310 2\nconveyor0 M315 A500\nconveyor0 M311 0\nSELECT robot0\ndelay(200)\nassert(#conveyor0.Running == 0, \"Belt 2 did not confirm a stop.\")\n#Full = 0\n#Filled = 0\nG28                  ; home first\nWHILE 1\n    ; Advance one carton. Require a clear sensor before the next arrival.\n    assert(#Box.Count == 2, \"Rebuild the Box list with the configured number of pockets.\")\n    assert(#robot0.Connected == 1 AND #io0.Connected == 1 AND #conveyor0.Connected == 1 AND #conveyor0.Running == 0, \"Belt 2 did not confirm a stop.\")\n    conveyor0 M311 28\n    waitUntil(#io0.Box == 0, 30000, 20, \"The previous carton did not clear the sensor.\")\n    waitUntil(#io0.Box == 1, 30000, 20, \"No new carton at the sensor within the timeout.\")\n    conveyor0 M311 0\n    waitUntil(#conveyor0.Running == 0, 30000, 20, \"Belt 2 did not confirm a stop.\")\n    delay(156)\n    assert(#robot0.Connected == 1 AND #io0.Connected == 1 AND #conveyor0.Connected == 1 AND #io0.Box == 1 AND #conveyor0.Running == 0, \"Carton missing or belt 2 no longer stopped. Inspect the station before restarting.\")\n    SELECT robot0\n    #Filled = 0\n    FOR #Layer = 0 TO (#Layers - 1)\n        FOR EACH #Slot IN #Box\n            #SlotZ = #Slot_current_Z + #Layer * #PartThickness ; each layer lies higher\n            ; cross above the rim, then wait low over the belt: a short pick keeps the part in reach\n            IF #TravelZ > #PartZ + #Lift\n                G01 X0 Y0 Z[#TravelZ] F[#Speed]\n                G01 Z[#PartZ + #Lift]\n            ENDIF\n            #Idle = 0\n            WHILE 1\n                assert(#robot0.Connected == 1 AND #io0.Connected == 1 AND #conveyor0.Connected == 1 AND #io0.Box == 1 AND #conveyor0.Running == 0, \"Carton missing or belt 2 no longer stopped. Inspect the station before restarting.\")\n                ; a part on the practice belt the robot can still reach in time\n                claimObject(\"Belt practice\", #P, \"robot0\", -1000, 15, -70, 70)\n                IF #P.Found == 1\n                    BREAK\n                ENDIF\n                #Idle = #Idle + 1\n                IF #Idle == 500\n                    logMessage(\"No part to pick for a while. Check that the practice belt runs and the Vision job Belt practice finds its parts.\")\n                ENDIF\n                delay(20)\n            ENDWHILE\n            assert(#P.AngleKnown == 1, \"No edge direction. Teach a rectangular part in the Vision job.\")\n            #PickA = #P.A - #PouchAngle\n            IF #PickA > 90\n                #PickA = #PickA - 180\n            ENDIF\n            IF #PickA < -90\n                #PickA = #PickA + 180\n            ENDIF\n            G01 W[#PickA] F[#Speed]\n            G93\n            assert(#abs(#robot0.W - #PickA) <= 0.1, \"Check the W axis and its reported position.\")\n            SYNC #P.Belt AT #P.Time ; follow it from where the picture saw it\n            G01 X[#P.X] Y[#P.Y] Z[#PartZ + #Lift] F[#Speed]\n            G01 Z[#PartZ]\n            assert(#robot0.Connected == 1 AND #io0.Connected == 1 AND #conveyor0.Connected == 1 AND #io0.Box == 1 AND #conveyor0.Running == 0, \"Carton missing or belt 2 no longer stopped. Inspect the station before restarting.\")\n            M03 D0 W1            ; vacuum on\n            G04 P100\n            G01 Z[#PartZ + #Lift]\n            SYNC OFF             ; stop following the belt\n            G01 Z[#TravelZ]      ; straight up, clear of the rim\n            assert(#Practice.Taken == #Taken0 + #Made + 1, \"No part picked. Check XY and table height.\")\n            completeObject(\"Belt practice\", #P.UID, \"robot0\")\n            G01 W0 F[#Speed]\n            G93\n            assert(#abs(#robot0.W - 0) <= 0.1, \"Check the W axis and its reported position.\")\n            assert(#robot0.Connected == 1 AND #io0.Connected == 1 AND #conveyor0.Connected == 1 AND #io0.Box == 1 AND #conveyor0.Running == 0, \"Carton missing or belt 2 no longer stopped. Inspect the station before restarting.\")\n            G01 X[#Slot_current_X] Y[#Slot_current_Y] Z[#TravelZ] F[#Speed]\n            assert(#robot0.Connected == 1 AND #io0.Connected == 1 AND #conveyor0.Connected == 1 AND #io0.Box == 1 AND #conveyor0.Running == 0, \"Carton missing or belt 2 no longer stopped. Inspect the station before restarting.\")\n            G01 Z[#SlotZ]\n            assert(#robot0.Connected == 1 AND #io0.Connected == 1 AND #conveyor0.Connected == 1 AND #io0.Box == 1 AND #conveyor0.Running == 0, \"Carton missing or belt 2 no longer stopped. Inspect the station before restarting.\")\n            M05 D0               ; vacuum off\n            G04 P100\n            G01 Z[#TravelZ]\n            G93\n            assert(#abs(#robot0.Z - #TravelZ) <= 0.1, \"Check the reported lift height before advancing belt 2.\")\n            assert(#Practice.PutDown == #Released0 + #Made + 1, \"Release not confirmed. Check the tool.\")\n            assert(#robot0.Connected == 1 AND #io0.Connected == 1 AND #conveyor0.Connected == 1 AND #io0.Box == 1 AND #conveyor0.Running == 0, \"Carton missing or belt 2 no longer stopped. Inspect the station before restarting.\")\n            #Made = #Made + 1\n            #Filled = #Filled + 1\n        ENDFOR\n    ENDFOR\n    #Full = #Full + 1\nENDWHILE\n"
+    },
+    "more": [
+      {
+        "name": "Line",
+        "source": "; Track belt 1 continuously. The packing program controls belt 2.\nWHILE 1\n    captureAndDetect(\"Belt practice\") ; a picture of the parts' belt\n    delay(200)\nENDWHILE\n"
+      }
+    ],
+    "indexing": {
+      "drive": "practice",
+      "io": "io0",
+      "conveyor": "conveyor0",
+      "present": "Box",
+      "stopped": "Stopped",
+      "advance": "Advance",
+      "speed": 28,
+      "timeout": 30,
+      "rows": 1,
+      "columns": 2
+    },
+    "cartons": {
+      "job": "Cartons",
+      "list": "Cartons",
+      "speed": 28,
+      "signal": "Box",
+      "input": 8,
+      "every": 250,
+      "length": 112
+    },
+    "operator": {
+      "product": "Pack into cartons",
+      "values": [
+        {
+          "var": "Made",
+          "label": "Parts made",
+          "unit": "pcs"
+        },
+        {
+          "var": "Full",
+          "label": "Cartons full",
+          "unit": "cartons"
+        },
+        {
+          "var": "Filled",
+          "label": "In this carton",
+          "unit": "pcs"
+        }
+      ],
+      "inputs": [
+        {
+          "var": "Speed",
+          "label": "Speed",
+          "unit": "mm/s",
+          "min": 50,
+          "max": 500,
+          "step": 10
+        }
+      ],
+      "camera": null
+    },
+    "countVar": "Made"
+  }
+}

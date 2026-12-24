@@ -87,12 +87,12 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
   let robot: DeviceInfo | null = null;
   const packing = template === "pack" ? answers.packing : undefined;
   const rig = packingRig(profile.id);
-  const problem = answersProblem(template, answers, profile.workspace);
+  const problem = answersProblem(template, answers, profile.workspace, profile.geometry);
   if (problem) throw new Error(t(problem));
   if (template === "pack" && answers.indexing && (answers.indexing.drive === "practice") !== simulate) {
     throw new Error(t("templates.index.devices"));
   }
-  if (template === "pack" && (packing || answers.logoReference !== undefined)) {
+  if (template === "pack" && (packing || answers.logoReference !== undefined || answers.pouchAngle !== undefined)) {
     if (!rig || simulate !== !!packing) throw new Error(t("templates.pack.axes"));
   }
   if (template === "feeder" || packing) {
@@ -112,7 +112,7 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
       let job = await api.visionPractice(practice === "belt");
       if (packing && job.camera) {
         await api.visionSetCameraSettings(pouchCamera(job.camera, packing));
-        job = await api.visionSaveJob(pouchJob(job, packing));
+        job = await api.visionSaveJob(pouchJob(job, packing, answers.pouchAngle === undefined));
       }
       vision = visionOf(job);
     } else {
@@ -124,7 +124,7 @@ export async function fillProject(choice: CellChoice, t: Translate): Promise<Cel
   const plan = buildPlan(
     template,
     t,
-    { id: robot?.config.id ?? FIRST_ROBOT, profile: profile.id, workspace: profile.workspace, tools: profile.tools },
+    { id: robot?.config.id ?? FIRST_ROBOT, profile: profile.id, workspace: profile.workspace, geometry: profile.geometry, tools: profile.tools },
     answers,
     vision,
   );

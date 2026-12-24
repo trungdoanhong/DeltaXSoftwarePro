@@ -1,8 +1,31 @@
 import { NumberField } from "../../components/NumberField";
 import { useT } from "../../i18n";
+import { CLEARANCE, MAX_DEPTH, MAX_LAYERS, MAX_THICKNESS, type Carton } from "./carton";
 import { indexingDefaults, type Indexing } from "./indexing";
 import { packFields, type Packing } from "./packing";
 import { CARTONS } from "./plan";
+
+/** The size of a carton: what the robot must clear, and how many layers it fills. */
+export function CartonSize({ value, indexed, change }: { value: Carton; indexed: boolean; change(value: Carton): void }) {
+  const t = useT();
+  const field = (key: "depth" | "layers" | "thickness", min: number, max: number, unit?: string) => {
+    const label = t("templates.carton." + key);
+    return <label>{label}
+      <NumberField label={label} width="100%" min={min} max={max} unit={unit} integer={key === "layers"} value={value[key]}
+        onChange={n => change({ ...value, [key]: n })}/>
+    </label>;
+  };
+  return <>
+    <span className="label">{t("templates.carton.title")}</span>
+    <div className="pack-fields">
+      {field("depth", 0, MAX_DEPTH, "mm")}
+      {indexed && field("layers", 1, MAX_LAYERS)}
+      {indexed && value.layers !== 1 && field("thickness", 0.1, MAX_THICKNESS, "mm")}
+    </div>
+    <div className="tp-note">{t("templates.carton.hint", { n: CLEARANCE })}</div>
+    {!indexed && <div className="tp-note">{t("templates.carton.indexed")}</div>}
+  </>;
+}
 
 export function CartonMode({ value, simulate, packing, change }: {
   value?: Indexing;

@@ -18,7 +18,7 @@ import { Dialog } from "../ui/Dialog";
 import { Segmented } from "../ui/controls";
 import { usePathRobot } from "./pathRobot";
 import { pathsUi } from "./pathsUi";
-import { MAX_PLACES, MAX_SIDE, outOfReach, parseCount, pitch, trayLoop, trayPoints, trayProblem, trayProgram, trayValue, type TrayOrder, type TraySpec } from "./tray";
+import { MAX_PLACES, MAX_SIDE, outOfReach, parseCount, pitch, trayLoop, trayPoints, trayProblem, trayProgram, trayStart, trayValue, type TrayOrder, type TraySpec } from "./tray";
 import "./paths.css";
 
 type Corner = "first" | "rowEnd" | "lastRow";
@@ -32,16 +32,18 @@ export function TrayDialog() {
   const points = useMemo(() => taughtPoints(vars), [vars]);
   const ids = useId();
 
-  // Corners taught one after the other are usually the first three points.
+  // A tray the project already has is made again. Otherwise, corners taught one after the
+  // other are usually the first three points.
+  const [start] = useState(() => trayStart(vars));
   const [corners, setCorners] = useState<Record<Corner, string>>(() => ({
-    first: points[0]?.name ?? "",
-    rowEnd: points[1]?.name ?? "",
-    lastRow: points[2]?.name ?? "",
+    first: start?.first ?? points[0]?.name ?? "",
+    rowEnd: start?.rowEnd ?? points[1]?.name ?? "",
+    lastRow: start?.lastRow ?? points[2]?.name ?? "",
   }));
-  const [rows, setRows] = useState("4");
-  const [columns, setColumns] = useState("6");
-  const [order, setOrder] = useState<TrayOrder>("rows");
-  const [name, setName] = useState("Tray");
+  const [rows, setRows] = useState(String(start?.rows ?? 4));
+  const [columns, setColumns] = useState(String(start?.columns ?? 6));
+  const [order, setOrder] = useState<TrayOrder>(start?.order ?? "rows");
+  const [name, setName] = useState(start?.list ?? "Tray");
   const [lift, setLift] = useState("20");
   const [busy, setBusy] = useState(false);
 
@@ -80,6 +82,9 @@ export function TrayDialog() {
   const spacing = spec ? pitch(spec) : null;
   const unreachable = outOfReach(places, robot.workspace, liftValue ?? 0);
   const replaces = isValidName(listName) && Object.prototype.hasOwnProperty.call(vars, listName);
+
+  // The programs of this tray already read the list: saving it is all that is left to do.
+  const again = start !== null && listName === start.list;
 
   const text = { list: listName, rows: rowCount ?? 0, columns: columnCount ?? 0, lift: liftValue ?? 0 };
 
@@ -141,7 +146,7 @@ export function TrayDialog() {
           <button type="button" className="btn" onClick={pathsUi.close} disabled={busy}>
             {t("common.cancel")}
           </button>
-          <button type="button" className="btn" onClick={() => void save("list")} disabled={busy || problem !== null}>
+          <button type="button" className={again ? "btn primary" : "btn"} onClick={() => void save("list")} disabled={busy || problem !== null}>
             {t("paths.tray.save")}
           </button>
           <button
@@ -153,7 +158,7 @@ export function TrayDialog() {
           >
             {t("paths.tray.insert")}
           </button>
-          <button type="button" className="btn primary" onClick={() => void save("program")} disabled={busy || problem !== null}>
+          <button type="button" className={again ? "btn" : "btn primary"} onClick={() => void save("program")} disabled={busy || problem !== null}>
             {t("paths.tray.program")}
           </button>
         </>

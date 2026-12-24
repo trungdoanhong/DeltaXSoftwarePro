@@ -24,12 +24,44 @@
         "persistent": true
       },
       {
+        "name": "CartonDepth",
+        "value": {
+          "type": "number",
+          "value": 0
+        },
+        "persistent": true
+      },
+      {
         "name": "Part",
         "value": {
           "type": "point3",
           "value": {
             "x": 0,
             "y": 0,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BeltFrom",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": -145,
+            "y": -70,
+            "z": -387
+          }
+        },
+        "persistent": true
+      },
+      {
+        "name": "BeltTo",
+        "value": {
+          "type": "point3",
+          "value": {
+            "x": 145,
+            "y": 70,
             "z": -387
           }
         },
@@ -99,7 +131,7 @@
     ],
     "program": {
       "name": "Pack into cartons",
-      "source": "; Takes parts off one belt and puts each into an empty place of a carton riding on a second belt, until Stop.\n; Parts come from the Vision job Belt practice; the cartons' places from the job Cartons, which the program Line fills.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then tick Checked under Taught points (#Checked = 1).\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then tick Checked under Taught points\")\n\n#Lift = 30           ; mm above a spot while travelling\n#PartZ = #Part.Z     ; height of the tool on a part: the taught point Part (only its Z is used)\n#Made = 0\n\nG28                  ; home first\nWHILE 1\n    ; a part on the parts' belt (Y from -70 to 70) the robot can still reach in time\n    claimObject(\"Belt practice\", #P, \"robot0\", -1000, 1000, -70, 70)\n    IF #P.Found == 1\n        SYNC #P.Belt AT #P.Time ; follow it from where the picture saw it\n        G01 X[#P.X] Y[#P.Y] Z[#PartZ + #Lift] F[#Speed]\n        G01 Z[#PartZ]\n        M03 D4               ; vacuum on\n        G04 P100\n        G01 Z[#PartZ + #Lift]\n        SYNC OFF             ; stop following the belt\n        completeObject(\"Belt practice\", #P.UID, \"robot0\")\n        ; an empty place in a carton (Y below -70), still in reach\n        claimObject(\"Cartons\", #S, \"robot0\", -1000, 1000, -1000, -70)\n        WHILE #S.Found == 0\n            delay(20)            ; no place yet: wait for the next carton\n            claimObject(\"Cartons\", #S, \"robot0\", -1000, 1000, -1000, -70)\n        ENDWHILE\n        SYNC #S.Belt AT #S.Time\n        G01 X[#S.X] Y[#S.Y] Z[#S.Z + #Lift] F[#Speed]\n        G01 Z[#S.Z]\n        M05                  ; vacuum off\n        G04 P100\n        G01 Z[#S.Z + #Lift]\n        SYNC OFF\n        completeObject(\"Cartons\", #S.UID, \"robot0\")\n        #Made = #Made + 1\n    ELSE\n        delay(20)            ; nothing new yet: look again in a moment\n    ENDIF\nENDWHILE\n"
+      "source": "; Takes parts off one belt and puts each into an empty place of a carton riding on a second belt, until Stop.\n; Parts come from the Vision job Belt practice; the cartons' places from the job Cartons, which the program Line fills.\n; On a simulated robot it runs as it is.\n; On a real robot it stops here: teach the points again on your machine, then tick Checked under Taught points (#Checked = 1).\nassert(#Checked == 1 OR #robot0.Simulated == 1, \"Check the positions on your robot first, then tick Checked under Taught points\")\n\n#Lift = 30           ; mm above a spot while travelling\n#PartZ = #Part.Z     ; height of the tool on a part: the taught point Part (only its Z is used)\n; Every crossing is made above the carton rim and the belt. #Box holds the places of the bottom layer.\nassert(#CartonDepth >= 0, \"CartonDepth cannot be negative.\")\n#TravelZ = #max(#PartZ, #Box.0.Z + #CartonDepth) + #Lift\nassert(#TravelZ <= -339, \"The robot cannot rise clear of the carton rim. Check BoxFirst, the Box list and CartonDepth.\")\n#Made = 0\n\nG28                  ; home first\n; cross above the rim, then wait low over the belt: a short pick keeps the part in reach\nIF #TravelZ > #PartZ + #Lift\n    G01 X[(#BeltFrom.X + #BeltTo.X) / 2] Y[(#BeltFrom.Y + #BeltTo.Y) / 2] Z[#TravelZ] F[#Speed]\n    G01 Z[#PartZ + #Lift]\nENDIF\n#Idle = 0\nWHILE 1\n    ; a part between BeltFrom and BeltTo the robot can still reach in time\n    claimObject(\"Belt practice\", #P, \"robot0\", #BeltFrom.X, #BeltTo.X, #BeltFrom.Y, #BeltTo.Y)\n    IF #P.Found == 1\n        #Idle = 0\n        SYNC #P.Belt AT #P.Time ; follow it from where the picture saw it\n        G01 X[#P.X] Y[#P.Y] Z[#PartZ + #Lift] F[#Speed]\n        G01 Z[#PartZ]\n        M03 D4               ; vacuum on\n        G04 P100\n        G01 Z[#PartZ + #Lift]\n        SYNC OFF             ; stop following the belt\n        G01 Z[#TravelZ]      ; straight up, clear of the rim\n        completeObject(\"Belt practice\", #P.UID, \"robot0\")\n        ; an empty place in a carton, still in reach\n        claimObject(\"Cartons\", #S, \"robot0\", -1000, 1000, -1000, 1000)\n        WHILE #S.Found == 0\n            delay(20)            ; no place yet: wait for the next carton\n            claimObject(\"Cartons\", #S, \"robot0\", -1000, 1000, -1000, 1000)\n        ENDWHILE\n        SYNC #S.Belt AT #S.Time\n        G01 X[#S.X] Y[#S.Y] Z[#TravelZ] F[#Speed]\n        G01 Z[#S.Z]\n        M05                  ; vacuum off\n        G04 P100\n        G01 Z[#TravelZ]\n        SYNC OFF\n        completeObject(\"Cartons\", #S.UID, \"robot0\")\n        #Made = #Made + 1\n        ; cross above the rim, then wait low over the belt: a short pick keeps the part in reach\n        IF #TravelZ > #PartZ + #Lift\n            G01 X[(#BeltFrom.X + #BeltTo.X) / 2] Y[(#BeltFrom.Y + #BeltTo.Y) / 2] Z[#TravelZ] F[#Speed]\n            G01 Z[#PartZ + #Lift]\n        ENDIF\n    ELSE\n        #Idle = #Idle + 1\n        IF #Idle == 500\n            logMessage(\"No part to pick for a while. If parts are coming, check BeltFrom, BeltTo, the belt speed and the Vision job Belt practice.\")\n        ENDIF\n        delay(20)            ; nothing new yet: look again in a moment\n    ENDIF\nENDWHILE\n"
     },
     "more": [
       {

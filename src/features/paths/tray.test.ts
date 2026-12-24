@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { validateGScript } from "../../api/mock/programs/checker";
 import { paths } from "../../i18n/paths";
 import { program } from "../../i18n/program";
-import { listPoints, outOfReach, parseCount, pitch, trayLoop, trayPoints, trayProblem, trayProgram, trayValue, type TraySpec } from "./tray";
+import { listPoints, outOfReach, parseCount, pitch, trayLoop, trayGrid, trayPoints, trayProblem, trayProgram, trayStart, trayValue, type TraySpec } from "./tray";
 
 const translator = (lang: "en" | "vi") => (key: string, vars?: Record<string, string | number>) => {
   let text = paths[lang][key] ?? program[lang][key];
@@ -99,6 +99,56 @@ describe("tray places", () => {
     expect(listPoints(value)).toHaveLength(24);
     expect(listPoints({ type: "number", value: 1 })).toBeNull();
     expect(listPoints({ type: "list", value: [{ type: "number", value: 1 }] })).toBeNull();
+  });
+});
+
+describe("the tray a project already has", () => {
+  const vars = (spec: TraySpec, list = "Box", places = trayPoints(spec)) => {
+    const point = (value: TraySpec["first"]) => ({ type: "point3" as const, value });
+    const entries = {
+      Part: point({ x: 0, y: 0, z: -300 }), BeltFrom: point({ x: -9, y: 1, z: 0 }), BeltTo: point({ x: 9, y: 5, z: 0 }),
+      [`${list}First`]: point(spec.first), [`${list}RowEnd`]: point(spec.rowEnd), [`${list}LastRow`]: point(spec.lastRow),
+      [list]: trayValue(places),
+    };
+    return Object.fromEntries(Object.entries(entries).map(([name, value]) => [name, { name, value, persistent: true, updatedMs: 0 }])) as unknown as Parameters<typeof trayStart>[0];
+  };
+
+  it("reads the grid and the order back from the list", () => {
+    for (const [rows, columns] of [[4, 6], [2, 3], [3, 2], [2, 2], [5, 4], [1, 6]]) {
+      for (const order of rows > 1 ? (["rows", "snake"] as const) : (["rows"] as const)) {
+        expect(trayGrid(trayPoints({ ...tray, rows, columns, order })), `${rows} × ${columns} ${order}`).toEqual({ rows, columns, order });
+      }
+    }
+    expect(trayGrid([])).toBeNull();
+    expect(trayGrid([tray.first, tray.rowEnd, { x: 3, y: 7, z: -380 }])).toBeNull();
+  });
+
+  it("puts every corner where its name says, not in the order of the alphabet", () => {
+    expect(trayStart(vars({ ...tray, rows: 2, columns: 3 }))).toEqual({
+      list: "Box", first: "BoxFirst", rowEnd: "BoxRowEnd", lastRow: "BoxLastRow", rows: 2, columns: 3, order: "rows",
+    });
+  });
+
+  it("keeps the grid when the corners were taught again and the list is old", () => {
+    const old = trayPoints({ ...tray, rows: 2, columns: 3 });
+    const moved = { ...tray, first: { x: 10, y: 12, z: -400 }, rowEnd: { x: 90, y: 14, z: -400 }, lastRow: { x: 9, y: -40, z: -401 } };
+    expect(trayStart(vars(moved, "Box", old))).toMatchObject({ rows: 2, columns: 3 });
+  });
+
+  it("tells one column from one row by the corners", () => {
+    const row = { ...tray, rows: 1, columns: 2, lastRow: tray.first };
+    const column = { ...tray, rows: 2, columns: 1, rowEnd: tray.first };
+    expect(trayStart(vars(row))).toMatchObject({ rows: 1, columns: 2 });
+    expect(trayStart(vars(column))).toMatchObject({ rows: 2, columns: 1 });
+  });
+
+  it("finds nothing when a corner or the list is missing", () => {
+    const all = vars(tray);
+    for (const gone of ["Box", "BoxFirst", "BoxRowEnd", "BoxLastRow"]) {
+      const { [gone]: _, ...rest } = all;
+      expect(trayStart(rest), gone).toBeNull();
+    }
+    expect(trayStart({})).toBeNull();
   });
 });
 

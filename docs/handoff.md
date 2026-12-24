@@ -11,7 +11,7 @@ unless the owner explicitly authorizes a push.
 | Snapshot at handoff | What it contains |
 | --- | --- |
 | Published [1.0.0-beta.8](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/tag/v1.0.0-beta.8) | GitHub Latest on 2026-12-23. Tag `v1.0.0-beta.8` and remote `main` both resolved to `8a4f761` at handoff. |
-| Local application code | `c050e5f` and `14e0b65` follow the tag on local `main`. Both still report beta.8. A fresh clone of GitHub misses these changes and this handoff update. |
+| Local application code | `c050e5f`, `14e0b65` and the packing wizard change below follow the tag on local `main`. All still report beta.8. A fresh clone of GitHub misses these changes and this handoff update. |
 | Local Dev bundle | On 2026-12-25 the plist in `bundles/Delta X Software Pro Dev.app` still reported beta.7. Check the binary and build provenance before attributing behaviour to a revision. |
 | Plugin source | Weld 0.4.5, Paint 0.1.2 and Print 0.1.2 in their manifests. Installed copies and store versions need separate verification. |
 
@@ -41,6 +41,20 @@ individual sessions. This snapshot supersedes their branch and release status.
   [Dialog](../src/features/ui/Dialog.tsx). For a layout retest, use an isolated
   Remote session with a simulated fault, a short dock and a narrow viewport.
   Check focus, cancellation, STOP, stale reviews and single confirmation.
+
+- **Pack into cartons wizard.** Asked by the owner for a D800 four-axis cell that
+  puts plain rectangular pouches into cartons on a PLC-indexed belt. `pouchAngle`
+  turns by the edges (180°), next to `logoReference` (360°).
+  [carton.ts](../src/features/templates/carton.ts) holds depth, layers and
+  thickness. Every program now crosses at `#TravelZ`, above the rim and the belt.
+  Over a deep carton it waits low between BeltFrom and BeltTo, because a claim
+  only promises 0.5 s in reach (`PICK_S` in
+  [tracks.rs](../crates/deltax-core/src/tracks.rs)). `travelTop` limits that
+  height by the arms, not by the workspace's `zMax`: a D800 reaches the top
+  everywhere, a D600 loses 22 mm and a Delta X 3 or 2 about 40 mm. With
+  Continuous cartons the tool is inside a moving carton for longer the deeper it
+  is: that limit is told in the wizard, not checked. Layers need Indexing. Grip
+  detection, larger grids and a user guide were left out. Not tried on hardware.
 
 ### Reproduce the checks
 

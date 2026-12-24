@@ -109,6 +109,6 @@ export function indexCycle(t: Translate, i: Indexing, robot: string) {
     `SELECT ${robot}`,
     "#Filled = 0",
   ];
-  const lifted = guard(`#abs(#${robot}.Z - #Slot_current_Z - #Lift) <= 0.1`, "lift");
+  const lifted = guard(`#abs(#${robot}.Z - #TravelZ) <= 0.1`, "lift");
   return { preflight, advance, ready, lifted };
 }

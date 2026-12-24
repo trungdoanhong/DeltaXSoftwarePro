@@ -1,6 +1,6 @@
 // A tray (pallet): three taught corners, rows and columns give every place as a list of
 // points a program walks with FOR EACH. Pure. OWNER: ui-paths.
-import type { Point3, VarValue, Workspace } from "../../api/types";
+import type { Point3, VarEntry, VarValue, Workspace } from "../../api/types";
 import { inside } from "../../panels/workspace/geometry";
 
 /** `rows`: every row from its first place. `snake`: every other row backwards (shorter moves). */
@@ -114,6 +114,60 @@ export function pitch(spec: TraySpec): { column: number | null; row: number | nu
     column: spec.columns > 1 ? norm(sub(spec.rowEnd, spec.first)) / (spec.columns - 1) : null,
     row: spec.rows > 1 ? norm(sub(spec.lastRow, spec.first)) / (spec.rows - 1) : null,
   };
+}
+
+/** Points this close are the same place: a list keeps 0.001 mm. */
+const SAME = 0.01;
+
+/** The rows, columns and order a list of places was made with; null when it is no tray. */
+export function trayGrid(points: readonly Point3[]): Pick<TraySpec, "rows" | "columns" | "order"> | null {
+  const n = points.length;
+  if (n === 0 || n > MAX_PLACES) return null;
+  for (let columns = Math.min(n, MAX_SIDE); columns >= 1; columns--) {
+    if (n % columns !== 0 || n / columns > MAX_SIDE) continue;
+    const rows = n / columns;
+    for (const order of ["rows", "snake"] as const) {
+      // Back and forth, an even number of rows ends at the first column.
+      const lastRow = order === "snake" && rows % 2 === 0 ? points[n - 1] : points[(rows - 1) * columns];
+      const made = trayPoints({ first: points[0], rowEnd: points[columns - 1], lastRow, rows, columns, order });
+      if (made.length === n && made.every((p, i) => norm(sub(p, points[i])) < SAME)) return { rows, columns, order };
+    }
+  }
+  return null;
+}
+
+export interface TrayStart extends Pick<TraySpec, "rows" | "columns" | "order"> {
+  /** The list the corners belong to, without `#`. */
+  list: string;
+  /** Names of the three taught corners. */
+  first: string;
+  rowEnd: string;
+  lastRow: string;
+}
+
+/**
+ * The tray this project already has: three taught points named after its list, the way the
+ * templates name them (`BoxFirst`, `BoxRowEnd`, `BoxLastRow` for `Box`), and the grid of the
+ * list as it is now. Null when there is none.
+ */
+export function trayStart(vars: Record<string, VarEntry>): TrayStart | null {
+  const corner = (name: string) => {
+    const value = Object.prototype.hasOwnProperty.call(vars, name) ? vars[name].value : null;
+    return value?.type === "point3" ? value.value : null;
+  };
+  for (const name of Object.keys(vars).sort()) {
+    const list = /^(.+)First$/.exec(name)?.[1];
+    if (!list || !Object.prototype.hasOwnProperty.call(vars, list)) continue;
+    const names = { first: name, rowEnd: `${list}RowEnd`, lastRow: `${list}LastRow` };
+    const [first, rowEnd, lastRow] = [corner(names.first), corner(names.rowEnd), corner(names.lastRow)];
+    const points = listPoints(vars[list].value);
+    const grid = points && trayGrid(points);
+    if (!first || !rowEnd || !lastRow || !grid) continue;
+    // Places on one line are a row or a column: the corners tell which was meant.
+    const column = grid.rows === 1 && norm(sub(rowEnd, first)) < norm(sub(lastRow, first));
+    return { list, ...names, ...grid, ...(column ? { rows: grid.columns, columns: 1 } : {}) };
+  }
+  return null;
 }
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;

@@ -50,10 +50,11 @@ export function pouchCamera(camera: string, p: Packing): CameraSettings {
     simParts: { parts: [{ part: "pouch:" + p.bag, share: 1 }], spacingMm: supplyPitch, count: 1, turned: true } };
 }
 
-export function pouchJob(job: VisionJob, p: Packing): VisionJob {
+/** `marked`: read the direction from the white mark. Otherwise only the edges count. */
+export function pouchJob(job: VisionJob, p: Packing, marked = true): VisionJob {
   const blue = job.parts.find(part => part.name === "Blue bar");
   if (!blue || !job.belt || packingProblem(p)) throw new Error("Invalid practice belt");
   return { ...job, belt: { ...job.belt, velocity: [p.infeed, 0] },
-    parts: [{ ...blue, name: "Marked pouch", shape: "marked", tolerance: 0.12,
+    parts: [{ ...blue, name: marked ? "Marked pouch" : "Pouch", shape: marked ? "marked" : "any", tolerance: 0.12,
       length: p.bag * 4, width: p.bag * 2, sizeMm: [p.bag / 2, p.bag] }] };
 }

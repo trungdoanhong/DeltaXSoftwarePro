@@ -7,6 +7,22 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Conveyor packing
+
+These options apply to new **Pack into cartons** projects. Existing projects
+keep their programs. The new cycles were tested on simulators only.
+
+- Straighten plain rectangular parts with axis W on four-axis Delta X S D600
+  and D800 robots. No logo or printed mark is needed. Either end may lead.
+- Enter the inside depth of the carton. The robot crosses the rim with 30 mm
+  to spare and stops at the start when its workspace leaves no room for that.
+- Fill several layers in **Indexing** mode. Teach the bottom layer only.
+- Teach **BeltFrom** and **BeltTo**, two opposite corners of the area to pick
+  from, in either order. A message appears when no part arrives there for a
+  while.
+- **Tray / pallet** opens with the taught corners, name, rows and columns of the
+  tray the project already has. Saving the list again is now the main button.
+
 ## [1.0.0-beta.8] - 2026-12-23
 
 This beta adds stop-to-fill carton packing, automatic logo alignment and

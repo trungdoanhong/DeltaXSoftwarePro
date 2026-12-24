@@ -4,8 +4,9 @@
 // hand: points in "Taught points", a GScript program, the operator setup. Pure.
 // OWNER: ui-templates.
 import { indexCycle, indexSettings, indexedGrid, indexingProblem, type Indexing } from "./indexing";
+import { CLEARANCE, cartonDefaults, cartonProblem, floorZ, travelTop, type Carton } from "./carton";
 import { boxPitch, packingGrid, packingProblem, packingRig, type Packing } from "./packing";
-import type { OperatorInput, OperatorValue, Point3, ToolInfo, VarValue, Workspace } from "../../api/types";
+import type { OperatorInput, OperatorValue, Point3, RobotGeometry, ToolInfo, VarValue, Workspace } from "../../api/types";
 import { pickPositions, vacuumLines, type BeltWindow } from "../../panels/program/examples";
 import { outOfReach, trayPoints, trayValue, type TraySpec } from "../paths/tray";
 
@@ -32,6 +33,14 @@ export interface TemplateAnswers {
   indexing?: Indexing;
   /** Site setting. Practice pouches use a zero reference by default. */
   logoReference?: number | null;
+  /**
+   * Straighten a part by its edges: the robot angle of its long side in the carton, −90 to
+   * 90. A plain rectangle looks the same after half a turn, so either end may lead. With
+   * `packing` the practice pouches are found without their mark.
+   */
+  pouchAngle?: number | null;
+  /** The carton's depth and layers. Left out: a flat tray with one layer. */
+  carton?: Carton;
   /** Tray: rows, columns and the distance between two places, mm. */
   rows: number;
   columns: number;
@@ -52,6 +61,8 @@ export interface PlanRobot {
   /** The word programs use for it (`robot0`). */
   id: string;
   workspace: Workspace | null;
+  /** Its arms, when they are known: near the top of the workspace they reach less far. */
+  geometry?: RobotGeometry | null;
   tools: readonly ToolInfo[];
 }
 
@@ -122,7 +133,7 @@ export interface CellPlan {
 }
 
 /** How far above a spot the robot travels, mm. */
-const LIFT = 30;
+const LIFT = CLEARANCE;
 
 const round5 = (value: number) => Math.round(value / 5) * 5;
 const point = (x: number, y: number, z: number): VarValue => ({ type: "point3", value: { x, y, z } });
@@ -170,14 +181,20 @@ export function traySpec(answers: TemplateAnswers, workspace: Workspace | null):
 }
 
 /** Why the answers cannot be used, as an i18n key; null when they are fine. */
-export function answersProblem(template: TemplateId, answers: TemplateAnswers, workspace: Workspace | null): string | null {
+export function answersProblem(template: TemplateId, answers: TemplateAnswers, workspace: Workspace | null, geometry?: RobotGeometry | null): string | null {
   const ref = answers.logoReference;
   if (template === "pack" && ref !== undefined && (ref === null || !Number.isFinite(ref) || Math.abs(ref) > 180)) {
     return "templates.pack.range";
   }
+  const angle = answers.pouchAngle;
+  if (template === "pack" && angle !== undefined && (angle === null || !Number.isFinite(angle) || Math.abs(angle) > 90 || ref !== undefined)) {
+    return "templates.pack.angleRange";
+  }
   if (template === "pack" && answers.packing && packingProblem(answers.packing)) return "templates.pack.fit";
-  if (template === "pack" && answers.indexing) {
-    return indexingProblem(indexSettings(answers.indexing, answers.packing), answers.packing);
+  if (template === "pack") {
+    const indexing = answers.indexing && indexingProblem(indexSettings(answers.indexing, answers.packing), answers.packing);
+    if (indexing) return indexing;
+    return cartonProblem(answers.carton ?? cartonDefaults(true), !!answers.indexing, pickPositions(workspace).partZ, workspace, geometry);
   }
   if (template === "feeder" && !validFeederTray(answers.feeder ?? defaultTray)) return "guide.range";
   if (template === "tray") {
@@ -507,29 +524,47 @@ const PARTS_Y = 70;
  * the belt, on the cartons' belt beside the parts' belt. The sensor stands upstream of the
  * robot, so a carton's places are within reach from the moment it is seen.
  */
-export function cartonSpec(workspace: Workspace | null): TraySpec {
-  const p = pickPositions(workspace);
+export function cartonSpec(workspace: Workspace | null, carton = cartonDefaults(true), geometry?: RobotGeometry | null): TraySpec {
+  const z = floorZ(pickPositions(workspace).partZ, carton, workspace, geometry);
   const radius = workspace?.radius ?? 0;
   const y = -round5(radius * 0.6);
   const front = -round5(radius * 0.25);
-  const first = { x: front - 30, y, z: p.partZ };
-  return { first, rowEnd: { x: front - 70, y, z: p.partZ }, lastRow: first, rows: 1, columns: 2, order: "rows" };
+  const first = { x: front - 30, y, z };
+  return { first, rowEnd: { x: front - 70, y, z }, lastRow: first, rows: 1, columns: 2, order: "rows" };
+}
+
+/**
+ * Two opposite corners of the part of belt 1 the robot may pick from, until they are taught:
+ * across the practice belt, and along it as far as the robot reaches.
+ */
+export function beltCorners(workspace: Workspace | null): [Point3, Point3] {
+  const { partZ: z } = pickPositions(workspace);
+  const y = PARTS_Y;
+  const x = Math.floor((Math.sqrt(Math.max(0, (workspace?.radius ?? 0) ** 2 - y * y)) * 0.95) / 5) * 5;
+  return [{ x: -x, y: -y, z }, { x, y, z }];
 }
 
 function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: TemplateAnswers): Pick<CellPlan, "vars" | "program" | "more" | "indexing"> {
   const vacuum = vacuumLines(robot.tools);
   const pack = answers.packing;
-  const directed = !!pack || answers.logoReference !== undefined;
-  const problem = answersProblem("pack", answers, robot.workspace);
+  // How the wrist turns a part: by its printed end (360°), by its edges (180°) or not at all.
+  const edges = answers.pouchAngle !== undefined;
+  const directed = !edges && (!!pack || answers.logoReference !== undefined);
+  const turned = edges || directed;
+  const carton = answers.carton ?? cartonDefaults(true);
+  const problem = answersProblem("pack", answers, robot.workspace, robot.geometry);
   if (problem) throw new Error(t(problem));
   const rig = packingRig(robot.profile ?? "");
-  if (directed && !rig) throw new Error(t("templates.pack.axes"));
+  if (turned && !rig) throw new Error(t("templates.pack.axes"));
   const indexing = answers.indexing && indexSettings(answers.indexing, pack);
-  const base = cartonSpec(robot.workspace);
+  const base = cartonSpec(robot.workspace, carton, robot.geometry);
+  const [beltFrom, beltTo] = beltCorners(robot.workspace);
   const spec = pack && rig ? packingGrid(pack, rig.tableZ + 3) : indexing ? indexedGrid(base, indexing) : base;
   const cycle = indexing && indexCycle(t, indexing, robot.id);
-  // The logo reference is the reading with the print facing the desired direction.
+  // The reference is the reading with the part lying the way it should in the carton.
   // Pick with the difference, then unwind to zero after lift. Never turn inside SYNC.
+  const reference = edges ? "#PouchAngle" : "#LogoReference";
+  const half = edges ? 90 : 180;
   const turn = (target: "#PickA" | "0") => [
     `        G01 W${target === "0" ? target : `[${target}]`} F[#Speed]`,
     "        G93",
@@ -549,9 +584,9 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
     ] : header(t, "pack", robot, [t("templates.pack.c2", { job: vision.job, cartons: c.job })])),
     // Address the same robot we checked even if the active device changed.
     ...(cycle ? [`SELECT ${robot.id}`] : []),
-    ...(directed ? [
-      `; ${t(pack ? "templates.pack.marked" : "templates.pack.referenceHint")}`,
-      `assert(#abs(#LogoReference) <= 180, "${t("templates.pack.range")}")`,
+    ...(turned ? [
+      `; ${t(edges ? "templates.pack.edges.c" : pack ? "templates.pack.marked" : "templates.pack.referenceHint")}`,
+      `assert(#abs(${reference}) <= ${half}, "${t(edges ? "templates.pack.angleRange" : "templates.pack.range")}")`,
       "G93",
       // An unset GScript field reads as its own name. Explain a missing axis
       // before any arithmetic (or motion) rather than showing a numeric error.
@@ -560,25 +595,49 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
     ] : []),
     line(`#Lift = ${LIFT}`, t("templates.program.lift")),
     line("#PartZ = #Part.Z", t("templates.program.partZ")),
+    `; ${t("templates.carton.c")}`,
+    cycle ? `assert(#CartonDepth >= 0 AND #Layers >= 1 AND (#Layers == 1 OR #Layers * #PartThickness <= #CartonDepth), "${t("templates.carton.check")}")`
+      : `assert(#CartonDepth >= 0, "${t("templates.carton.checkDepth")}")`,
+    "#TravelZ = #max(#PartZ, #Box.0.Z + #CartonDepth) + #Lift",
+    ...(robot.workspace ? [`assert(#TravelZ <= ${travelTop(robot.workspace, robot.geometry)}, "${t("templates.carton.high")}")`] : []),
     "#Made = 0",
     "",
     ...(cycle?.preflight ?? []),
-    ...(cycle && !directed ? ["G90"] : []),
+    ...(cycle && !turned ? ["G90"] : []),
     line("G28", t("templates.program.home")),
   ];
   const claim = [
-    `    ; ${t("templates.pack.part", { from: -PARTS_Y, to: PARTS_Y })}`,
-    `    claimObject(${parts}, #P, ${owner}, -1000, ${pack ? 15 : 1000}, ${-PARTS_Y}, ${PARTS_Y})`,
+    `    ; ${t(pack ? "templates.pack.part.practice" : "templates.pack.part")}`,
+    `    claimObject(${parts}, #P, ${owner}, ${pack ? `-1000, 15, ${-PARTS_Y}, ${PARTS_Y}` : "#BeltFrom.X, #BeltTo.X, #BeltFrom.Y, #BeltTo.Y"})`,
+  ];
+  // Nothing in the area is normal between parts. Say it once when it lasts, about 10 s: the
+  // area, the belt's speed or the job may be wrong, and the robot just stands there.
+  const idle = [
+    "#Idle = #Idle + 1",
+    "IF #Idle == 500",
+    `    logMessage("${t(pack ? "templates.pack.idle.practice" : "templates.pack.idle", { job: vision.job })}")`,
+    "ENDIF",
+  ];
+  // Over a deep carton the robot travels far above the belt. Going all the way down and up
+  // while it follows a part could take longer than the part stays in reach.
+  const low = [
+    `; ${t("templates.carton.low")}`,
+    "IF #TravelZ > #PartZ + #Lift",
+    pack ? "    G01 X0 Y0 Z[#TravelZ] F[#Speed]"
+      : "    G01 X[(#BeltFrom.X + #BeltTo.X) / 2] Y[(#BeltFrom.Y + #BeltTo.Y) / 2] Z[#TravelZ] F[#Speed]",
+    "    G01 Z[#PartZ + #Lift]",
+    "ENDIF",
   ];
   const pick = [
-    ...(directed ? [
-      `        assert(#P.Directed == 1, "${t("templates.pack.direction")}")`,
-      "        #PickA = #P.A - #LogoReference",
-      "        IF #PickA > 180",
-      "            #PickA = #PickA - 360",
+    ...(turned ? [
+      edges ? `        assert(#P.AngleKnown == 1, "${t("templates.pack.noEdges")}")`
+        : `        assert(#P.Directed == 1, "${t("templates.pack.direction")}")`,
+      `        #PickA = #P.A - ${reference}`,
+      `        IF #PickA > ${half}`,
+      `            #PickA = #PickA - ${2 * half}`,
       "        ENDIF",
-      "        IF #PickA < -180",
-      "            #PickA = #PickA + 360",
+      `        IF #PickA < -${half}`,
+      `            #PickA = #PickA + ${2 * half}`,
       "        ENDIF",
       ...turn("#PickA"),
     ] : []),
@@ -590,67 +649,80 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
     "        G04 P100",
     "        G01 Z[#PartZ + #Lift]",
     `        ${line("SYNC OFF", t("templates.belt.release"))}`,
+    `        ${line("G01 Z[#TravelZ]", t("templates.carton.up"))}`,
     ...(pack ? [`        assert(#Practice.Taken == #Taken0 + #Made + 1, "${t("templates.feeder.miss")}")`] : []),
     `        completeObject(${parts}, #P.UID, ${owner})`,
-    ...(directed ? turn("0") : []),
+    ...(turned ? turn("0") : []),
   ];
   const released = pack ? [
     `        assert(#Practice.PutDown == #Released0 + #Made + 1, "${t("templates.feeder.release")}")`,
   ] : [];
   const source = [
     ...start,
+    ...(cycle ? [] : [...low, "#Idle = 0"]),
     "WHILE 1",
     ...(cycle ? [
       ...indent(cycle.advance, 4),
-      "    FOR EACH #Slot IN #Box",
-      "        WHILE 1",
-      `            ${cycle.ready}`,
-      ...indent(claim, 8),
-      "            IF #P.Found == 1",
-      "                BREAK",
-      "            ENDIF",
-      "            delay(20)",
-      "        ENDWHILE",
-      ...pick,
-      `        ${cycle.ready}`,
-      "        G01 X[#Slot_current_X] Y[#Slot_current_Y] Z[#Slot_current_Z + #Lift] F[#Speed]",
-      `        ${cycle.ready}`,
-      "        G01 Z[#Slot_current_Z]",
-      `        ${cycle.ready}`,
-      `        ${line(vacuum.off, t("templates.program.off"))}`,
-      "        G04 P100",
-      "        G01 Z[#Slot_current_Z + #Lift]",
-      "        G93",
-      `        ${cycle.lifted}`,
-      ...released,
-      `        ${cycle.ready}`,
-      "        #Made = #Made + 1",
-      "        #Filled = #Filled + 1",
+      "    FOR #Layer = 0 TO (#Layers - 1)",
+      ...indent([
+        "    FOR EACH #Slot IN #Box",
+        `        ${line("#SlotZ = #Slot_current_Z + #Layer * #PartThickness", t("templates.carton.layer"))}`,
+        ...indent(low, 8),
+        "        #Idle = 0",
+        "        WHILE 1",
+        `            ${cycle.ready}`,
+        ...indent(claim, 8),
+        "            IF #P.Found == 1",
+        "                BREAK",
+        "            ENDIF",
+        ...indent(idle, 12),
+        "            delay(20)",
+        "        ENDWHILE",
+        ...pick,
+        `        ${cycle.ready}`,
+        "        G01 X[#Slot_current_X] Y[#Slot_current_Y] Z[#TravelZ] F[#Speed]",
+        `        ${cycle.ready}`,
+        "        G01 Z[#SlotZ]",
+        `        ${cycle.ready}`,
+        `        ${line(vacuum.off, t("templates.program.off"))}`,
+        "        G04 P100",
+        "        G01 Z[#TravelZ]",
+        "        G93",
+        `        ${cycle.lifted}`,
+        ...released,
+        `        ${cycle.ready}`,
+        "        #Made = #Made + 1",
+        "        #Filled = #Filled + 1",
+        "    ENDFOR",
+      ], 4),
       "    ENDFOR",
       "    #Full = #Full + 1",
     ] : [
       ...claim,
       "    IF #P.Found == 1",
+      "        #Idle = 0",
       ...pick,
-      `        ; ${t("templates.pack.place", { below: -PARTS_Y })}`,
-      `        claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, ${-PARTS_Y})`,
+      `        ; ${t("templates.pack.place")}`,
+      `        claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, 1000)`,
       ...(pack ? ["        #Waits = 0"] : []),
       "        WHILE #S.Found == 0",
       ...(pack ? ["            #Waits = #Waits + 1", `            assert(#Waits < 1000, "${t("templates.pack.timeout")}")`] : []),
       `            ${line("delay(20)", t("templates.pack.wait"))}`,
-      `            claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, ${-PARTS_Y})`,
+      `            claimObject(${cartons}, #S, ${owner}, -1000, ${pack ? 120 : 1000}, -1000, 1000)`,
       "        ENDWHILE",
       "        SYNC #S.Belt AT #S.Time",
-      "        G01 X[#S.X] Y[#S.Y] Z[#S.Z + #Lift] F[#Speed]",
+      "        G01 X[#S.X] Y[#S.Y] Z[#TravelZ] F[#Speed]",
       "        G01 Z[#S.Z]",
       `        ${line(vacuum.off, t("templates.program.off"))}`,
       "        G04 P100",
-      "        G01 Z[#S.Z + #Lift]",
+      "        G01 Z[#TravelZ]",
       "        SYNC OFF",
       ...released,
       `        completeObject(${cartons}, #S.UID, ${owner})`,
       "        #Made = #Made + 1",
+      ...indent(low, 8),
       "    ELSE",
+      ...indent(idle, 8),
       `        ${line("delay(20)", t("templates.belt.again"))}`,
       "    ENDIF",
     ]),
@@ -689,9 +761,20 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
   ].join("\n");
   return {
     vars: [
-      ...(pack || indexing ? [{ name: "PackingCapacity", value: number(spec.rows * spec.columns), persistent: true }] : []),
+      ...(pack || indexing ? [{ name: "PackingCapacity", value: number(spec.rows * spec.columns * (indexing ? carton.layers ?? 1 : 1)), persistent: true }] : []),
+      { name: "CartonDepth", value: number(carton.depth ?? 0), persistent: true },
+      ...(indexing ? [
+        { name: "Layers", value: number(carton.layers ?? 1), persistent: true },
+        { name: "PartThickness", value: number(carton.thickness ?? 0), persistent: true },
+      ] : []),
+      ...(edges ? [{ name: "PouchAngle", value: number(answers.pouchAngle ?? 0), persistent: true }] : []),
       ...(directed ? [{ name: "LogoReference", value: number(answers.logoReference ?? 0), persistent: true }] : []),
-      { name: "Part", value: point(0, 0, spec.first.z), persistent: true },
+      // The height of a pick. The practice belt is where the carton stands on the simulator.
+      { name: "Part", value: point(0, 0, carton.practice ? spec.first.z : pickPositions(robot.workspace).partZ), persistent: true },
+      ...(pack ? [] : [
+        { name: "BeltFrom", value: { type: "point3" as const, value: beltFrom }, persistent: true },
+        { name: "BeltTo", value: { type: "point3" as const, value: beltTo }, persistent: true },
+      ]),
       { name: "BoxFirst", value: { type: "point3", value: spec.first }, persistent: true },
       { name: "BoxRowEnd", value: { type: "point3", value: spec.rowEnd }, persistent: true },
       { name: "BoxLastRow", value: { type: "point3", value: spec.lastRow }, persistent: true },

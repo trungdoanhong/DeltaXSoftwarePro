@@ -24,7 +24,8 @@ import { createElbotLab, resumeElbot } from "../academy/elbot/session";
 import { resumeGuide } from "../academy/progress";
 import { projectKey } from "../../workspace/tasks";
 import { TrayFields } from "./FeederTray";
-import { CartonMode } from "./CartonMode";
+import { CartonMode, CartonSize } from "./CartonMode";
+import { CLEARANCE, cartonDefaults } from "./carton";
 import { PackingFields } from "./PackingFields";
 import { packingRig, standardPack } from "./packing";
 import { ModelSelect } from "../ui/ModelSelect";
@@ -75,10 +76,14 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
     indexing: template === "pack" && !guided ? answers.indexing : undefined,
     packing: canPack && simulate ? answers.packing : undefined,
     logoReference: canPack && !simulate ? answers.logoReference : undefined,
+    pouchAngle: canPack && !guided ? answers.pouchAngle : undefined,
+    carton: template === "pack" && !guided ? { ...(answers.carton ?? cartonDefaults(simulate)), ...(answers.indexing ? {} : { layers: 1 }) } : undefined,
   };
-  const align = !!configured.packing || configured.logoReference !== undefined;
+  const turn = configured.pouchAngle !== undefined ? "edges" : configured.packing || configured.logoReference !== undefined ? "logo" : "none";
+  /** Answers that belong to one model, template or link. */
+  const forget = { packing: undefined, logoReference: undefined, pouchAngle: undefined, indexing: undefined, carton: undefined };
   const nameProblem = projectNameProblem(name);
-  const problem = answersProblem(template, configured, profile?.workspace ?? null);
+  const problem = answersProblem(template, configured, profile?.workspace ?? null, profile?.geometry);
   const practice = practiceOf(template);
 
   useEffect(() => setNameError(null), [name]);
@@ -257,7 +262,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
                 aria-checked={template === id}
                 className={`tp-card${template === id ? " is-chosen" : ""}`}
                 onClick={() => {
-                  if (id !== template) set({ packing: undefined, logoReference: undefined, indexing: undefined });
+                  if (id !== template) set(forget);
                   setTemplate(id);
                 }}
                 onDoubleClick={next}
@@ -295,12 +300,12 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
             <>
               <div className="field">
                 <label htmlFor="tp-robot">{t("templates.robot")}</label>
-                <ModelSelect id="tp-robot" profiles={robots} value={model} onChange={id => { setModel(id); set({ packing: undefined, logoReference: undefined, indexing: undefined }); }} />
+                <ModelSelect id="tp-robot" profiles={robots} value={model} onChange={id => { setModel(id); set(forget); }} />
                 <div className="tp-note">{t("templates.robot.hint")}</div>
               </div>
 
               <div className="tp-switch">
-                <Switch label={t("templates.sim")} checked={simulate} disabled={!profile?.simulated} onChange={on => { setWantSim(on); set({ packing: undefined, logoReference: undefined, indexing: undefined }); }} />
+                <Switch label={t("templates.sim")} checked={simulate} disabled={!profile?.simulated} onChange={on => { setWantSim(on); set(forget); }} />
                 <div>
                   <div className="tp-switch-label">{t("templates.sim")}</div>
                   <div className="tp-note">{t(!profile?.simulated ? "templates.sim.none" : simulate ? "templates.sim.on" : "templates.sim.off")}</div>
@@ -352,17 +357,28 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
           {template === "pack" && (
             <div className="field">
               {canPack && <>
-                <div className="tp-switch">
-                  <Switch label={t("templates.pack.align")} checked={align}
-                    onChange={on => set({
-                      packing: on && simulate ? standardPack : undefined,
-                      logoReference: on && !simulate ? 0 : undefined,
-                    })}/>
-                  <div>
-                    <div className="tp-switch-label">{t("templates.pack.align")}</div>
-                    <div className="tp-note">{t(simulate ? "templates.pack.marked" : "templates.pack.axes")}</div>
-                  </div>
-                </div>
+                <label htmlFor="tp-turn">{t("templates.pack.turn")}</label>
+                <select id="tp-turn" className="input" value={turn} onChange={e => {
+                  const next = e.target.value;
+                  set({
+                    packing: next !== "none" && simulate ? configured.packing ?? standardPack : undefined,
+                    logoReference: next === "logo" && !simulate ? 0 : undefined,
+                    pouchAngle: next === "edges" ? 0 : undefined,
+                  });
+                }}>
+                  <option value="none">{t("templates.pack.turn.none")}</option>
+                  <option value="edges">{t("templates.pack.turn.edges")}</option>
+                  <option value="logo">{t("templates.pack.align")}</option>
+                </select>
+                <div className="tp-note">{t(turn === "none" ? "templates.pack.turn.noneHint" : turn === "edges" ? "templates.pack.turn.edgesHint"
+                  : simulate ? "templates.pack.marked" : "templates.pack.axes")}</div>
+                {turn === "edges" && <div className="tp-note">{t("templates.pack.axes")}</div>}
+                {configured.pouchAngle !== undefined && <>
+                  <label htmlFor="tp-angle">{t("templates.pack.angle")}</label>
+                  <NumberField id="tp-angle" label={t("templates.pack.angle")} unit="°" width="110px"
+                    value={configured.pouchAngle} min={-90} max={90} onChange={pouchAngle => set({ pouchAngle })}/>
+                  <div className="tp-note">{t("templates.pack.angleHint")}</div>
+                </>}
                 {configured.logoReference !== undefined && <>
                   <label htmlFor="tp-logo">{t("templates.pack.reference")}</label>
                   <NumberField id="tp-logo" label={t("templates.pack.reference")} unit="°" width="110px"
@@ -376,11 +392,12 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
               </>}
               <CartonMode value={configured.indexing} simulate={simulate} packing={configured.packing}
                 change={indexing => set({ indexing })}/>
+              {configured.carton && <CartonSize value={configured.carton} indexed={!!configured.indexing} change={carton => set({ carton })}/>}
             </div>
           )}
 
           {(configured.packing || configured.indexing) && nameError && <div className="ws-field-error" role="alert">{nameError}</div>}
-          {problem && (
+          {problem === "templates.carton.need" ? <div className="tp-note" role="status">{t(problem)}</div> : problem && (
             <div className="ws-field-error" role="alert">
               {t(problem)}
             </div>
@@ -414,10 +431,18 @@ function Summary({ made, model, template }: { made: CellMade; model: string; tem
   const t = useT();
   const sim = made.robot !== null;
   const index = made.plan.indexing;
-  const count = index ? index.rows * index.columns : 0;
+  const saved = (name: string) => {
+    const value = made.plan.vars.find(v => v.name === name)?.value;
+    return value?.type === "number" ? value.value : null;
+  };
+  const depth = saved("CartonDepth");
+  const carton = depth === null ? null : { depth, layers: saved("Layers") ?? 1 };
+  const count = index ? index.rows * index.columns * (carton?.layers ?? 1) : 0;
   const madeItems = [
     sim ? t("templates.done.robot.sim", { model }) : t("templates.done.robot.none"),
     made.vision && t(made.vision.practice ? "templates.done.vision.practice" : "templates.done.vision.later", { job: `“${made.vision.job}”` }),
+    saved("PouchAngle") !== null && t("templates.pack.edges.done", { angle: saved("PouchAngle")! }),
+    carton && carton.depth > 0 && t("templates.carton.done", { ...carton, n: CLEARANCE }),
     made.plan.vars.some(v => v.name === "LogoReference") && t(sim ? "templates.pack.marked" : "templates.pack.referenceHint"),
     index ? t("templates.index.done", { n: count }) : made.plan.cartons && t(sim ? "templates.done.cartons.sim" : "templates.done.cartons.later", { job: `“${made.plan.cartons.job}”` }),
     t("templates.done.points", { names: made.points.join(", ") }),
@@ -431,7 +456,8 @@ function Summary({ made, model, template }: { made: CellMade; model: string; tem
         t("templates.done.real.connect"),
         t("templates.done.real.teach"),
         template === "tray" && t("templates.done.real.tray"),
-        made.vision && t("templates.done.real.vision"),
+        made.points.includes("BeltFrom") && t("templates.done.real.beltArea"),
+        made.vision && t(template === "sort" ? "templates.done.real.vision" : "templates.done.real.visionBelt"),
         index && t("templates.index.mapping", {
           present: `${index.io}.${index.present}`, stopped: `${index.io}.${index.stopped}`,
           drive: index.drive === "plc" ? `${index.io}.${index.advance}` : index.conveyor,

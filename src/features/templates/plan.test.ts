@@ -1,3 +1,5 @@
+import { armAngles, platformAt } from "../../../shared/robot3d/rig";
+import { cartonDefaults, travelTop, type Carton } from "./carton";
 import { indexingDefaults } from "./indexing";
 import { standardPack, pouchCamera, packingRig } from "./packing";
 import { describe, expect, it } from "vitest";
@@ -38,6 +40,7 @@ const translator = (lang: (typeof languages)[number]) => (key: string, vars?: Re
 const deltaX3: PlanRobot = {
   id: "robot0",
   workspace: { radius: 170, zMin: -518, zMax: -300, w: null, u: null, v: null },
+  geometry: { f: 290, e: 105, rf: 120, re: 340, zOffset: 68, thetaMin: -35.5, thetaMax: 90 },
   tools: [{ kind: "vacuum", on: "M03 D4", onValue: null, off: "M05", level: null }],
 };
 
@@ -113,7 +116,7 @@ describe("app templates", () => {
   });
 
   it("keep double quotes out of the texts placed inside programs", () => {
-    const inPrograms = /^templates\.(program\.|(pickPlace|sort|belt|tray|pack)\.(c\d|look|again|choose|place|from|to|wait|follow|release|put|full|part)$|pack\.line\.)|^templates\.(kind|feeder\..+)$/;
+    const inPrograms = /^templates\.(program\.|(pickPlace|sort|belt|tray|pack)\.(c\d|look|again|choose|place|from|to|wait|follow|release|put|full|part|idle|noEdges|angleRange|edges\.c|idle\.practice)$|carton\.(c|check|checkDepth|up|layer|low|high)$|pack\.line\.)|^templates\.(kind|feeder\..+)$/;
     for (const lang of languages) {
       for (const [key, text] of Object.entries(templates[lang])) {
         if (inPrograms.test(key)) expect(text, `${lang} ${key}`).not.toMatch(/"/);
@@ -247,7 +250,7 @@ describe("app templates", () => {
         expect(source).not.toContain("SYNC #S");
         expect(source).not.toContain("G01 W");
         expect(source).toMatch(/SELECT robot0[\s\S]*G28[\s\S]*waitUntil\(#io0.Box == 1[\s\S]*claimObject/);
-        expect(source).toMatch(/G01 Z\[#Slot_current_Z \+ #Lift\]\s+G93\s+assert\(#abs\(#robot0.Z[\s\S]*#Full = #Full \+ 1/);
+        expect(source).toMatch(/G01 Z\[#TravelZ\]\s+G93\s+assert\(#abs\(#robot0.Z - #TravelZ\)[\s\S]*#Full = #Full \+ 1/);
         const box = plan.vars.find(v => v.name === "Box")!;
         expect(listPoints(box.value)).toHaveLength(6);
         expect(plan.more[0].source).toContain("captureAndDetect");
@@ -287,6 +290,106 @@ describe("app templates", () => {
   });
 
 
+  it("straightens a plain rectangle by its edges, never by a printed end", () => {
+    const camera = { ...PRACTICE.belt, job: "Belt" };
+    for (const lang of languages) {
+      const make = (pouchAngle?: number | null) => buildPlan("pack", translator(lang), d800, { ...DEFAULT_ANSWERS, pouchAngle }, camera);
+      const plan = make(90);
+      const { source } = plan.program;
+      expect(plan.vars).toContainEqual({ name: "PouchAngle", value: { type: "number", value: 90 }, persistent: true });
+      expect(source).not.toMatch(/Directed|LogoReference/);
+      expect(source).toMatch(/#P\.AngleKnown == 1[\s\S]*#PickA = #P\.A - #PouchAngle[\s\S]*#PickA > 90[\s\S]*- 180[\s\S]*#PickA < -90[\s\S]*\+ 180[\s\S]*G01 W\[#PickA\][\s\S]*SYNC #P\.Belt[\s\S]*SYNC OFF[\s\S]*G01 W0/);
+      expect(validateGScript(source).diagnostics.filter(d => d.code !== "GS2920")).toEqual([]);
+      for (const bad of [-91, 91, NaN, null]) expect(() => make(bad)).toThrow();
+    }
+    expect(answersProblem("pack", { ...DEFAULT_ANSWERS, pouchAngle: 0, logoReference: 0 }, d800.workspace)).toBe("templates.pack.angleRange");
+    expect(() => buildPlan("pack", translator("en"), deltaX3, { ...DEFAULT_ANSWERS, pouchAngle: 0 }, camera)).toThrow();
+  });
+
+  it("crosses above the rim of the carton and never at a height of its own", () => {
+    for (const lang of languages) {
+      for (const indexing of [undefined, indexingDefaults(false)]) {
+        const carton: Carton = { practice: false, depth: 120, layers: 1, thickness: 10 };
+        const plan = buildPlan("pack", translator(lang), d800, { ...DEFAULT_ANSWERS, indexing, carton }, PRACTICE.belt);
+        const { source } = plan.program;
+        expect(plan.vars).toContainEqual({ name: "CartonDepth", value: { type: "number", value: 120 }, persistent: true });
+        expect(source).toContain("#TravelZ = #max(#PartZ, #Box.0.Z + #CartonDepth) + #Lift");
+        expect(source).toContain(`assert(#TravelZ <= ${d800.workspace!.zMax}, `);
+        // Every move across, belt to carton and back, is at the travel height. Only the short
+        // way to a part is lower, and it starts from a wait over the belt.
+        const across = source.split("\n").filter(l => /G01 X\[/.test(l));
+        const toPart = across.filter(l => l.includes("X[#P.X]"));
+        expect(toPart).toEqual([expect.stringContaining("Z[#PartZ + #Lift]")]);
+        for (const move of across.filter(l => !toPart.includes(l))) expect(move).toContain("Z[#TravelZ]");
+        const wait = /IF #TravelZ > #PartZ \+ #Lift\s+G01 X\[\(#BeltFrom\.X \+ #BeltTo\.X\) \/ 2\] Y\[\(#BeltFrom\.Y \+ #BeltTo\.Y\) \/ 2\] Z\[#TravelZ\][^\n]*\s+G01 Z\[#PartZ \+ #Lift\]\s+ENDIF/g;
+        expect(source.match(wait)).toHaveLength(indexing ? 1 : 2);
+        // Following the belt never takes the climb over the rim along.
+        expect(source).toMatch(/M03[^\n]*\s+G04 P100\s+G01 Z\[#PartZ \+ #Lift\]\s+SYNC OFF[^\n]*\s+G01 Z\[#TravelZ\]/);
+        // The placeholder leaves room to rise clear of the rim.
+        const box = listPoints(plan.vars.find(v => v.name === "Box")!.value)!;
+        for (const place of box) expect(inside(d800.workspace!, place.x, place.y, place.z + 120 + 30)).toBe(true);
+      }
+    }
+  });
+
+  it("knows how high a robot can travel everywhere it reaches", () => {
+    const deltas = mockProfiles.filter(p => p.geometry && p.workspace);
+    expect(deltas.length).toBeGreaterThanOrEqual(5);
+    for (const { id, geometry, workspace } of deltas) {
+      const top = travelTop(workspace!, geometry);
+      for (let r = 0; r <= workspace!.radius; r += workspace!.radius / 25) {
+        for (let a = 0; a < 360; a += 7) {
+          const at = { x: r * Math.cos(a * Math.PI / 180), y: r * Math.sin(a * Math.PI / 180), z: top };
+          const angles = armAngles(geometry!, platformAt(at, geometry!.zOffset));
+          expect(Math.min(...angles!), `${id} ${r} ${a}`).toBeGreaterThan(geometry!.thetaMin! - 0.3);
+        }
+      }
+      // The flat practice carton of every model stays below it.
+      expect(answersProblem("pack", DEFAULT_ANSWERS, workspace!, geometry), id).toBeNull();
+    }
+    const top = (id: string) => { const p = mockProfiles.find(p => p.id === id)!; return travelTop(p.workspace!, p.geometry); };
+    expect(top("delta-x-s-d800")).toBe(d800.workspace!.zMax);
+    expect(top("delta-x-3")).toBeLessThan(deltaX3.workspace!.zMax - 30);
+    // The simulator refused this one on its way up: Z-317 is inside the workspace, not in reach.
+    expect(answersProblem("pack", { ...DEFAULT_ANSWERS, carton: { ...cartonDefaults(true), depth: 40 } }, deltaX3.workspace, deltaX3.geometry)).toBe("templates.carton.reach");
+    expect(travelTop(deltaX3.workspace!)).toBe(deltaX3.workspace!.zMax);
+  });
+
+  it("asks for the depth of a real carton and refuses one the robot cannot clear or fill", () => {
+    const check = (patch: Partial<Carton>, indexed = true, practice = false) => answersProblem("pack", { ...DEFAULT_ANSWERS,
+      indexing: indexed ? indexingDefaults(practice) : undefined, carton: { ...cartonDefaults(practice), ...patch } }, d800.workspace);
+    expect(check({})).toBe("templates.carton.need");
+    expect(check({}, true, true)).toBeNull();
+    expect(check({ depth: 0 })).toBeNull();
+    expect(check({ depth: 150, layers: 10, thickness: 15 })).toBeNull();
+    expect(check({ depth: 149, layers: 10, thickness: 15 })).toBe("templates.carton.stack");
+    expect(check({ depth: 150, layers: 2 }, false)).toBe("templates.carton.indexed");
+    for (const bad of [{ depth: -1 }, { depth: 501 }, { depth: 100, layers: 0 }, { depth: 100, layers: 1.5 }, { depth: 100, layers: null },
+      { depth: 100, layers: 2, thickness: 0 }, { depth: 100, layers: 2, thickness: null }]) expect(check(bad)).toBe("templates.carton.range");
+    // 240 mm of vertical travel. The practice cartons cannot be lowered to make room.
+    expect(check({ depth: 200 })).toBeNull();
+    expect(check({ depth: 230 })).toBe("templates.carton.reach");
+    expect(check({ depth: 60 }, true, true)).toBeNull();
+    expect(check({ depth: 80 }, true, true)).toBe("templates.carton.reach");
+  });
+
+  it("stacks layers on a carton that stands still and picks between two taught corners", () => {
+    const plan = buildPlan("pack", translator("en"), d800, { ...DEFAULT_ANSWERS, indexing: { ...indexingDefaults(false), rows: 2, columns: 3 },
+      carton: { practice: false, depth: 100, layers: 4, thickness: 12 } }, PRACTICE.belt);
+    const { source } = plan.program;
+    const value = (name: string) => plan.vars.find(v => v.name === name)?.value;
+    expect(value("Layers")).toEqual({ type: "number", value: 4 });
+    expect(value("PartThickness")).toEqual({ type: "number", value: 12 });
+    expect(value("PackingCapacity")).toEqual({ type: "number", value: 24 });
+    // The list keeps one layer: teaching three corners stays enough.
+    expect(listPoints(value("Box")!)).toHaveLength(6);
+    expect(source).toMatch(/FOR #Layer = 0 TO \(#Layers - 1\)[\s\S]*FOR EACH #Slot IN #Box[\s\S]*#SlotZ = #Slot_current_Z \+ #Layer \* #PartThickness[\s\S]*G01 Z\[#SlotZ\]/);
+    expect(source).toContain('claimObject("Belt practice", #P, "robot0", #BeltFrom.X, #BeltTo.X, #BeltFrom.Y, #BeltTo.Y)');
+    expect(source).toMatch(/IF #Idle == 500\s+logMessage\("/);
+    const moving = buildPlan("pack", translator("en"), d800, DEFAULT_ANSWERS, PRACTICE.belt);
+    expect(moving.vars.some(v => v.name === "Layers")).toBe(false);
+  });
+
   it("are the plans that the core's tests set up and run", async () => {
     // `crates/deltax-core/tests/templates.rs` puts these plans into a project the way the
     // wizard does and runs them on the simulators. After changing what a template writes,
@@ -312,8 +415,20 @@ describe("app templates", () => {
           indexing: indexed ? indexingDefaults(true) : undefined }, PRACTICE.belt),
       }, null, 2) + "\n";
     };
+    // Plain pouches in two layers. The rim is higher than the usual lift above a place.
+    const layers = () => {
+      const rig = packingRig(d800.profile)!;
+      const indexing = indexingDefaults(true);
+      return JSON.stringify({
+        model: rig.model, profile: d800.profile, robot: d800.id,
+        options: { extraAxes: 1, tableZ: rig.tableZ }, practice: "belt", kinds: [],
+        camera: pouchCamera("sim:belt", standardPack), ...standardPack, edges: true,
+        plan: buildPlan("pack", translator("en"), d800, { ...DEFAULT_ANSWERS, packing: standardPack, pouchAngle: 0, indexing,
+          carton: { practice: true, depth: 40, layers: 2, thickness: 10 } }, PRACTICE.belt),
+      }, null, 2) + "\n";
+    };
     const examples = { pouches: pouches(FEEDER_PROFILE), pouchesD800: pouches(d800.profile),
-      indexedD800: pouches(d800.profile, true) };
+      indexedD800: pouches(d800.profile, true), layersD800: layers() };
     if (env.UPDATE_FIXTURES) {
       // @ts-expect-error -- no Node type definitions in this project; this runs under vitest only
       const { writeFileSync } = await import("node:fs");
