@@ -12,7 +12,7 @@ unless the owner explicitly authorizes a push.
 | --- | --- |
 | Published [1.0.0-beta.8](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/tag/v1.0.0-beta.8) | GitHub Latest on 2026-12-23. Tag `v1.0.0-beta.8` and remote `main` both resolved to `8a4f761` at handoff. |
 | Local application code | `c050e5f`, `14e0b65`, the packing wizard change, its guide and the consolidation below follow the tag on local `main`. All still report beta.8. A fresh clone of GitHub misses these changes and this handoff update. |
-| Local Dev bundle | Rebuilt offline from `387902e` on 2026-12-25; reports beta.8 and holds the cell guide. Verified the ad hoc signature, version and embedded frontend. Its window was not opened. The two copies it replaced are beside it, marked `2026-12-25 10h11, before cell guide` (built from `71d755a`) and `2026-12-25 07h36, before carton rim` (beta.7). |
+| Local Dev bundle | Rebuilt offline from `ec5b82c` on 2026-12-26; reports beta.8 and holds the consolidation. Verified the ad hoc signature, version and embedded frontend, and that it serves its interface without a window from an empty data folder. Its window was not opened. The copy it replaced is beside it, marked `2026-12-26 06h57, before consolidation` (built from `387902e`). |
 | Plugin source | Weld 0.4.5, Paint 0.1.2 and Print 0.1.2 in their manifests. Installed copies and store versions need separate verification. |
 
 Continue in the existing checkout to retain local work. Run `git status -sb`,
