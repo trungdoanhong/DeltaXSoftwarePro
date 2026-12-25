@@ -3,6 +3,7 @@
 // itself when a project opens: the operator presses the button.
 // OWNER: ui-workspace.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { diagnosticText } from "../../i18n/diagnosticsVi";
 import { ErrorNote } from "../../components/ErrorNote";
 import {
   IconArrowDown,
@@ -44,7 +45,7 @@ export function RunProjectButton() {
       const line = w.error?.line ?? w.line;
       const text =
         line !== null ? t("wb.run.failedAt", { name: p.name, line }) : t("wb.run.failed", { name: p.name });
-      ui.toast("error", w.error?.message ? `${text} ${w.error.message}` : text, w.error?.code);
+      ui.toast("error", w.error ? `${text} ${diagnosticText(w.error)}` : text, w.error?.code);
       return;
     }
     if (!list.some((p) => isActive(workers[p.id]?.state))) startedAt.current = null;

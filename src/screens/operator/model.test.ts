@@ -181,7 +181,7 @@ describe("the phase of the operator screen", () => {
     } as WorkerInfo;
     const view = operatorView(input({ workers: { round: failed } }));
     expect(view.phase).toBe("ready");
-    expect(view.failure).toMatchObject({ program: { id: "round" }, line: 11, message: "No device is chosen for this line." });
+    expect(view.failure).toMatchObject({ program: { id: "round" }, line: 11, error: { message: "No device is chosen for this line." } });
     // Running again clears it; a program of another product does not count.
     expect(operatorView(input({ workers: { round: worker("round", "running") } })).failure).toBeNull();
     expect(operatorView(input({ workers: { square: { ...failed, program: "square" } } })).failure).toBeNull();

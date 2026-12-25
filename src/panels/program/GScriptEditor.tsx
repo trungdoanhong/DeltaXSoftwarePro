@@ -3,6 +3,7 @@
 // diagnostics, the running line and the failing line.
 // OWNER: ui-program.
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
+import { diagnosticText } from "../../i18n/diagnosticsVi";
 import { defaultKeymap, history, historyField, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
 import { lintGutter, lintKeymap, setDiagnostics, type Diagnostic as CmDiagnostic } from "@codemirror/lint";
@@ -185,7 +186,7 @@ function toCmDiagnostics(doc: Text, diagnostics: readonly Diagnostic[]): CmDiagn
       to = line.from + line.text.trimEnd().length;
       if (to < from) to = from;
     }
-    out.push({ from, to, severity: diagnostic.severity, message: diagnostic.message, source: diagnostic.code });
+    out.push({ from, to, severity: diagnostic.severity, message: diagnosticText(diagnostic), source: diagnostic.code });
   }
   return out.sort((a, b) => a.from - b.from || a.to - b.to);
 }

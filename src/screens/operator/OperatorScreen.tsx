@@ -4,6 +4,7 @@ import { runKey, taskReporter } from "../../workspace/tasks";
 // same place always. What else it shows is the engineer's choice (OperatorSetupDialog).
 // OWNER: ui-operator.
 import { useEffect, useMemo, useState } from "react";
+import { diagnosticText } from "../../i18n/diagnosticsVi";
 import {
   IconAlertTriangle,
   IconHome,
@@ -192,7 +193,7 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
   const cell = useApp((s) => s.cell);
   const product = view.product?.name;
   if (failed && view.failure) {
-    const { program, line, message } = view.failure;
+    const { program, line, error } = view.failure;
     const where = line !== null ? t("op.band.failedAt", { program: program.name, line }) : t("op.band.failed", { program: program.name });
     const next = view.phase === "needsHome" ? t("op.band.failedHome") : view.phase === "ready" ? t("op.band.failedRun") : "";
     return (
@@ -200,9 +201,9 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
         <IconAlertTriangle size={18} aria-hidden />
         <span>
           {where} <strong>{t("op.band.failedTell")}</strong> {next}
-          {message && (
+          {error && (
             <span className="op-band-details">
-              {t("op.band.details")}: {message}
+              {t("op.band.details")}: {diagnosticText(error)}
             </span>
           )}
         </span>

@@ -10,6 +10,7 @@ import {
   IconInfoCircle,
   IconPlayerPlayFilled,
 } from "@tabler/icons-react";
+import { diagnosticText } from "../../i18n/diagnosticsVi";
 import type { DeviceId, DryRunCollision, DryRunReport, ProgramId } from "../../api/types";
 import { Spinner } from "../../components/Spinner";
 import { playbackOf } from "../../features/dryview/model";
@@ -111,7 +112,7 @@ export function DryRunPane({ report, running, program, programName, onJump }: Pr
       {report.error ? (
         <div className="pg-dry-row bad">
           <IconCircleX size={15} className="pg-problem-icon error" aria-hidden />
-          <span className="pg-dry-text">{report.error.message}</span>
+          <span className="pg-dry-text">{diagnosticText(report.error)}</span>
           <span className="pg-problem-code">{report.error.code}</span>
           <LineButton line={report.error.line} onJump={onJump} />
         </div>

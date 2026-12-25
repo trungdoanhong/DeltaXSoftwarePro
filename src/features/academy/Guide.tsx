@@ -1,5 +1,6 @@
 import { IconSchool, IconFocus2, IconCircleCheck } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { diagnosticText } from "../../i18n/diagnosticsVi";
 import { programsHoldCell } from "../../api/motionReadiness";
 import { isTauri } from "../../api";
 import { useT } from "../../i18n";
@@ -243,7 +244,7 @@ function Lesson({ session, id, device, active, setup, pointers, toggle, restart,
     {(!passed || batch.current || !isBatch(skill)) &&
       <LessonFigure cells={proof.cells} id={id} robot={state} batch={batch} next={next} busy={busy}/>}
     {blocked && <p className="guide-alert" role="status">{t(connected ? "guide.stopHelp" : "guide.connect")}</p>}
-    {failed && <p className="guide-alert" role="alert">{t("guide.error")} {worker.error?.message}</p>}
+    {failed && <p className="guide-alert" role="alert">{t("guide.error")} {worker.error && diagnosticText(worker.error)}</p>}
     {(!solo || sample) && practice && !blocked && !locked && hint.help &&
       <p role="status" className="guide-alert">{t("guide." + hint.help, { names: missing })}</p>}
     {(practice || blocked) && !busy && <div className="guide-actions">

@@ -8,6 +8,7 @@ import { parseNumber } from "../../components/format";
 import { faultShown, referenceBlock } from "../../api/motionReadiness";
 import { isActive, startList } from "../../api/programState";
 import type {
+  Diagnostic,
   CellState,
   DeviceId,
   DeviceInfo,
@@ -62,7 +63,7 @@ export interface OperatorView {
    * The program of the last Run that stopped on an error, while nothing runs: the operator
    * must see that the Run ended, and why, until the next Run. Null otherwise.
    */
-  failure: { program: ProgramMeta; line: number | null; message: string } | null;
+  failure: { program: ProgramMeta; line: number | null; error: Diagnostic | null } | null;
   /** What is not set up yet (phase `notSetUp`), each once. */
   problems: SetupProblem[];
 }
@@ -181,7 +182,7 @@ export function setupProblems(input: {
       const job = role ? input.jobs.find((j) => j.id === role.job) : input.jobs.find((j) => j.name === name);
       if (job && !job.camera) add({ kind: "noCamera", job: job.name });
     }
-    for (const device of unchecked(source, meta.defaultDevice ?? (programDevice(input.devices)?.config.id ?? null), meta.checkedOn, input.devices)) {
+    for (const device of unchecked(source, meta.defaultDevice ?? programDevice(input.devices)?.config.id ?? null, meta.checkedOn, input.devices)) {
       add({ kind: "notChecked", program: meta.name || meta.id, robot: device.config.name });
     }
   }
@@ -198,7 +199,7 @@ function lastFailure(list: ProgramMeta[], workers: Record<ProgramId, WorkerInfo>
   }
   if (!found) return null;
   const { program, worker } = found;
-  return { program, line: worker.error?.line ?? worker.line, message: worker.error?.message ?? "" };
+  return { program, line: worker.error?.line ?? worker.line, error: worker.error };
 }
 
 /** A variable's value as the operator reads it: numbers grouped, units appended. */

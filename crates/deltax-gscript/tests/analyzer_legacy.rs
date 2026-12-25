@@ -364,59 +364,61 @@ fn requires_final_top_level_subprogram_return() {
 
 // ───────────── Not in the legacy suite: codes, positions and robustness ─────────────
 
+/// A mistake for each code of the program's structure.
+const STRUCTURAL: &[(&str, &str)] = &[
+    ("G01 X(1\n", "GS1001"),
+    ("G01 X1)\n", "GS1002"),
+    ("#A = \"open\n", "GS1003"),
+    ("IF 1\n", "GS1004"),
+    ("N10 G01\nN10 G02\n", "GS1101"),
+    ("IF\nENDIF\n", "GS1201"),
+    ("ELSE\n", "GS1202"),
+    ("IF 1\nELSE\nELSE\nENDIF\n", "GS1203"),
+    ("IF 1\nELSE\nELIF 2\nENDIF\n", "GS1204"),
+    ("ENDIF\n", "GS1205"),
+    ("IF 1\nELIF\nENDIF\n", "GS1206"),
+    ("FOR #i\nENDFOR\n", "GS1301"),
+    ("ENDFOR\n", "GS1302"),
+    ("WHILE\nENDWHILE\n", "GS1310"),
+    ("ENDWHILE\n", "GS1311"),
+    ("BREAK\n", "GS1312"),
+    ("SWITCH\nENDSWITCH\n", "GS1320"),
+    ("CASE 1\n", "GS1321"),
+    ("SWITCH 1\nCASE\nENDSWITCH\n", "GS1322"),
+    ("SWITCH 1\nDEFAULT\nCASE 1\nENDSWITCH\n", "GS1323"),
+    ("DEFAULT\n", "GS1324"),
+    ("SWITCH 1\nDEFAULT\nDEFAULT\nENDSWITCH\n", "GS1325"),
+    ("ENDSWITCH\n", "GS1326"),
+    ("FUNCTION 1x()\nENDFUNCTION\n", "GS1401"),
+    (
+        "FUNCTION F()\nENDFUNCTION\nFUNCTION f()\nENDFUNCTION\n",
+        "GS1402",
+    ),
+    (
+        "FUNCTION F()\nFUNCTION G()\nENDFUNCTION\nENDFUNCTION\n",
+        "GS1403",
+    ),
+    ("ENDFUNCTION\n", "GS1404"),
+    ("LOCAL #a = 1\n", "GS1410"),
+    ("FUNCTION F()\nLOCAL #a.b = 1\nENDFUNCTION\n", "GS1411"),
+    ("LABEL 1\n", "GS1501"),
+    ("LABEL A\nLABEL a\n", "GS1502"),
+    ("JUMP\n", "GS1503"),
+    ("JUMP NOWHERE\n", "GS1504"),
+    ("GOTO start\n", "GS1601"),
+    ("GOTO 5\n", "GS1602"),
+    ("O100\nM99\nO100\nM99\n", "GS1701"),
+    ("M98 P300\n", "GS1702"),
+    ("M98\n", "GS1703"),
+    ("O100\nG01 X1\n", "GS1704"),
+    ("SELECT robot\n", "GS1801"),
+    ("robot G01 X1\n", "GS1802"),
+    ("#A =\n", "GS1901"),
+];
+
 #[test]
 fn every_structural_code_is_reported_for_its_mistake() {
-    let rows: &[(&str, &str)] = &[
-        ("G01 X(1\n", "GS1001"),
-        ("G01 X1)\n", "GS1002"),
-        ("#A = \"open\n", "GS1003"),
-        ("IF 1\n", "GS1004"),
-        ("N10 G01\nN10 G02\n", "GS1101"),
-        ("IF\nENDIF\n", "GS1201"),
-        ("ELSE\n", "GS1202"),
-        ("IF 1\nELSE\nELSE\nENDIF\n", "GS1203"),
-        ("IF 1\nELSE\nELIF 2\nENDIF\n", "GS1204"),
-        ("ENDIF\n", "GS1205"),
-        ("IF 1\nELIF\nENDIF\n", "GS1206"),
-        ("FOR #i\nENDFOR\n", "GS1301"),
-        ("ENDFOR\n", "GS1302"),
-        ("WHILE\nENDWHILE\n", "GS1310"),
-        ("ENDWHILE\n", "GS1311"),
-        ("BREAK\n", "GS1312"),
-        ("SWITCH\nENDSWITCH\n", "GS1320"),
-        ("CASE 1\n", "GS1321"),
-        ("SWITCH 1\nCASE\nENDSWITCH\n", "GS1322"),
-        ("SWITCH 1\nDEFAULT\nCASE 1\nENDSWITCH\n", "GS1323"),
-        ("DEFAULT\n", "GS1324"),
-        ("SWITCH 1\nDEFAULT\nDEFAULT\nENDSWITCH\n", "GS1325"),
-        ("ENDSWITCH\n", "GS1326"),
-        ("FUNCTION 1x()\nENDFUNCTION\n", "GS1401"),
-        (
-            "FUNCTION F()\nENDFUNCTION\nFUNCTION f()\nENDFUNCTION\n",
-            "GS1402",
-        ),
-        (
-            "FUNCTION F()\nFUNCTION G()\nENDFUNCTION\nENDFUNCTION\n",
-            "GS1403",
-        ),
-        ("ENDFUNCTION\n", "GS1404"),
-        ("LOCAL #a = 1\n", "GS1410"),
-        ("FUNCTION F()\nLOCAL #a.b = 1\nENDFUNCTION\n", "GS1411"),
-        ("LABEL 1\n", "GS1501"),
-        ("LABEL A\nLABEL a\n", "GS1502"),
-        ("JUMP\n", "GS1503"),
-        ("JUMP NOWHERE\n", "GS1504"),
-        ("GOTO start\n", "GS1601"),
-        ("GOTO 5\n", "GS1602"),
-        ("O100\nM99\nO100\nM99\n", "GS1701"),
-        ("M98 P300\n", "GS1702"),
-        ("M98\n", "GS1703"),
-        ("O100\nG01 X1\n", "GS1704"),
-        ("SELECT robot\n", "GS1801"),
-        ("robot G01 X1\n", "GS1802"),
-        ("#A =\n", "GS1901"),
-    ];
-    for (source, code) in rows {
+    for (source, code) in STRUCTURAL {
         let found = errors(source);
         assert!(
             found.iter().any(|d| d.code == *code),
@@ -444,19 +446,21 @@ fn inline_if_chains_are_limited() {
     assert_eq!(codes(&format!("N10 {}", chain(9))), vec!["GS1207"]);
 }
 
+/// What runs, but is worth a word.
+const WARNED: &[(&str, &str)] = &[
+    ("", "GS2001"),
+    ("; only a comment\n", "GS2001"),
+    ("N20 G01 X1\nN10 G01 X2\n", "GS2101"),
+    ("#Objects.1.IsPicked = 1\n", "GS2901"),
+    ("M98 PsyncConveyor\n", "GS2902"),
+    ("M98 PcaptureAndDetect(0)\n", "GS2903"),
+    ("#N = #cloudPointGetCount()\n", "GS2903"),
+    ("#A = #GetObjectInArea(0, X_MIN=-1, X_MAX=1)\n", "GS2903"),
+];
+
 #[test]
 fn warnings_do_not_block_a_program() {
-    let rows: &[(&str, &str)] = &[
-        ("", "GS2001"),
-        ("; only a comment\n", "GS2001"),
-        ("N20 G01 X1\nN10 G01 X2\n", "GS2101"),
-        ("#Objects.1.IsPicked = 1\n", "GS2901"),
-        ("M98 PsyncConveyor\n", "GS2902"),
-        ("M98 PcaptureAndDetect(0)\n", "GS2903"),
-        ("#N = #cloudPointGetCount()\n", "GS2903"),
-        ("#A = #GetObjectInArea(0, X_MIN=-1, X_MAX=1)\n", "GS2903"),
-    ];
-    for (source, code) in rows {
+    for (source, code) in WARNED {
         let result = analyze(source);
         assert!(
             result.ok,
@@ -605,4 +609,62 @@ fn random_bytes_never_panic() {
     assert_eq!(codes(&long), vec!["GS1207"]);
     let wide = "N1 G01 X1\n".repeat(20_000);
     assert!(analyze(&wide).diagnostics.len() >= 19_999);
+}
+
+/// The codes the two tables above do not reach.
+const OTHERS: &[(&str, &str)] = &[
+    ("IF 1 THEN IF 1 THEN IF 1 THEN IF 1 THEN IF 1 THEN IF 1 THEN IF 1 THEN IF 1 THEN IF 1 THEN #A = 1\n", "GS1207"),
+    ("FUNCTION F(x)\nRETURN 1\nENDFUNCTION\n#A = #F(1) + 1\n", "GS1412"),
+    ("FUNCTION F(x)\nRETURN 1\nENDFUNCTION\nF(1, 2)\n", "GS1413"),
+    ("IF 1\nLABEL In\nENDIF\nJUMP In\n", "GS1603"),
+    ("Work(1\n", "GS1921"),
+    ("Work(1)\n", "GS1922"),
+    ("PickPart(1)\nOPickPart\nM99\n", "GS1923"),
+];
+
+/// The app shows these sentences in Vietnamese (`src/i18n/diagnosticsVi.ts`). It picks the names
+/// and numbers out of the English ones, so a changed wording must reach its test:
+/// `UPDATE_FIXTURES=1 cargo test -p deltax-gscript --test analyzer_legacy` writes the list again.
+#[test]
+fn the_app_knows_every_message() {
+    let mut lines = std::collections::BTreeSet::new();
+    let mut add = |source: &str| {
+        for d in diagnostics(source) {
+            lines.insert(format!("{}\t{}", d.code, d.message));
+        }
+    };
+    for (source, code) in STRUCTURAL.iter().chain(WARNED).chain(OTHERS) {
+        assert_has(source, &[code]);
+        add(source);
+    }
+    // One argument too many for each built-in command.
+    for item in deltax_gscript::reference() {
+        if item.category == deltax_contract::ReferenceCategory::Primitive {
+            let name = item.signature.split('(').next().unwrap_or("");
+            add(&format!("{name}({})\n", ["0"; 20].join(", ")));
+        }
+    }
+    let told: Vec<&str> = lines.iter().filter_map(|l| l.split('\t').next()).collect();
+    for source in [
+        include_str!("../src/analyzer.rs"),
+        include_str!("../src/syntax.rs"),
+    ] {
+        for (at, _) in source.match_indices("\"GS") {
+            let code = &source[at + 1..at + 7];
+            assert!(told.contains(&code), "no program here gets {code}");
+        }
+    }
+    let text = lines.into_iter().collect::<Vec<_>>().join("\n") + "\n";
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/gscript/diagnostics.txt"
+    );
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::write(path, &text).unwrap();
+    }
+    let known = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    assert_eq!(
+        known, text,
+        "run with UPDATE_FIXTURES=1, then src/i18n/diagnosticsVi.ts"
+    );
 }

@@ -1,6 +1,7 @@
 // The problems the checker found, errors first. Click one to go to its line.
 // OWNER: ui-program.
 import { IconAlertTriangle, IconCircleCheck, IconCircleX, IconInfoCircle } from "@tabler/icons-react";
+import { diagnosticText } from "../../i18n/diagnosticsVi";
 import { useMemo } from "react";
 import type { Diagnostic } from "../../api/types";
 import { useT } from "../../i18n";
@@ -38,7 +39,7 @@ export function ProblemsList({ diagnostics, pending, onJump }: Props) {
             <SeverityIcon severity={d.severity} />
             <span className="pg-problem-text">
               <span className="pg-sr-only">{t(`program.severity.${d.severity}`)}: </span>
-              {d.message}
+              {diagnosticText(d)}
             </span>
             <span className="pg-problem-code">{d.code}</span>
             <span className="pg-problem-line">{t("program.lineShort", { n: d.line })}</span>

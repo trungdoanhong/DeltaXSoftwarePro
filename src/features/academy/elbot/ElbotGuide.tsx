@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
+import { diagnosticText } from "../../../i18n/diagnosticsVi";
 import { programsHoldCell } from "../../../api/motionReadiness";
 import { useT } from "../../../i18n";
 import { newProgramWith, setProgramDevice } from "../../../panels/program/programActions";
@@ -133,7 +134,7 @@ export default function ElbotGuide({ session, id, device, restart }: Props) {
       {!solo && next >= 0 && <div className="guide-current"><strong>{next+1}/{ev.tasks.length}</strong> {text(String(next+1))}</div>}
       {!solo && <TaskSteps labels={ev.tasks.map((_, i) => text(String(i+1)))} done={ev.tasks}/>}
       {problem && <p role="status" className="guide-alert">{t("armLab." + problem)}</p>}
-      {worker?.error && <p role="alert" className="guide-alert">{worker.error.message}</p>}
+      {worker?.error && <p role="alert" className="guide-alert">{t("error.scriptFault")} {diagnosticText(worker.error)}</p>}
       {!solo && <p>{text("hint")}</p>}
       {id === 10 && ev.recovering && !ev.reset && <div className="guide-quiz"><label>{t("armLab.occupied")}
         <input className="input" type="number" min={0} max={8} value={occupied}

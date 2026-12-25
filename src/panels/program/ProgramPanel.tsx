@@ -1,6 +1,7 @@
 // Program panel: the GScript editor with run / stop, problems and output.
 // OWNER: ui-program.
 import { taskReporter, trialReporter } from "../../workspace/tasks";
+import { diagnosticText } from "../../i18n/diagnosticsVi";
 import {
   IconAlertTriangle,
   IconBook2,
@@ -532,7 +533,7 @@ function ProgramView({ meta, editor }: ViewProps) {
           <IconAlertTriangle size={15} aria-hidden />
           <span className="pg-banner-text selectable">
             {t(worker?.state === "faulted" ? "program.faultedAt" : "program.failedAt", { n: failure.line })}{" "}
-            {failure.message}
+            {diagnosticText(failure)}
             <span className="pg-banner-code"> {failure.code}</span>
           </span>
           <button type="button" className="btn sm" onClick={() => editor.current?.jumpToFailure()}>

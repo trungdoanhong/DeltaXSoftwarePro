@@ -1,0 +1,98 @@
+GS1001	Unclosed delimiter.
+GS1002	Unmatched closing delimiter.
+GS1003	Unterminated string literal.
+GS1004	IF block is not closed.
+GS1101	Duplicate program line N10.
+GS1201	IF has no condition.
+GS1202	ELSE is not inside an IF block.
+GS1203	An IF block can contain only one ELSE.
+GS1204	ELIF cannot appear after ELSE.
+GS1205	ENDIF has no matching IF.
+GS1206	ELIF has no condition.
+GS1207	IF ... THEN is chained more than 8 times on one line.
+GS1301	FOR syntax is incomplete.
+GS1302	ENDFOR has no matching FOR.
+GS1310	WHILE has no condition.
+GS1311	ENDWHILE has no matching WHILE.
+GS1312	BREAK can only be used inside FOR or WHILE.
+GS1320	SWITCH requires a value.
+GS1321	CASE is not inside a SWITCH block.
+GS1322	CASE requires a value.
+GS1323	CASE cannot appear after DEFAULT.
+GS1324	DEFAULT is not inside a SWITCH block.
+GS1325	A SWITCH block can contain only one DEFAULT.
+GS1326	ENDSWITCH has no matching SWITCH.
+GS1401	FUNCTION requires a valid name.
+GS1402	Duplicate function 'F'.
+GS1403	Nested FUNCTION definitions are not supported.
+GS1404	ENDFUNCTION has no matching FUNCTION.
+GS1410	LOCAL can only be declared inside FUNCTION.
+GS1411	LOCAL requires a simple variable name.
+GS1412	Function F cannot be called inside an expression. Call it on a line of its own, as #Result = #F(...), then use #Result.
+GS1413	Function F expects 1 argument(s), received 2.
+GS1501	LABEL requires a valid name.
+GS1502	Duplicate label 'A'.
+GS1503	JUMP requires a label name.
+GS1504	Undefined label 'NOWHERE'.
+GS1601	GOTO requires a numeric N target.
+GS1602	GOTO target N5 does not exist.
+GS1603	Jump crosses a conditional, loop, function, or subprogram scope.
+GS1701	Duplicate subprogram O100.
+GS1702	Undefined M98 macro or subprogram '300'.
+GS1703	M98 requires a macro or subprogram target.
+GS1704	Subprogram definition has no final top-level M99.
+GS1801	SELECT requires a concrete device such as robot0.
+GS1802	Invalid device target 'robot'.
+GS1901	Variable assignment has no value.
+GS1910	claimObject expects 7 to 10 non-empty arguments; found 20.
+GS1911	completeObject expects 3 to 3 non-empty arguments; found 20.
+GS1911	releaseObject expects 3 to 3 non-empty arguments; found 20.
+GS1911	removeObject expects 3 to 3 non-empty arguments; found 20.
+GS1912	delay expects 1 to 1 non-empty arguments; found 20.
+GS1912	syncDelay expects 2 to 2 non-empty arguments; found 20.
+GS1913	send expects 2 to 4 non-empty arguments; found 20.
+GS1913	sendGcode expects 2 to 4 non-empty arguments; found 20.
+GS1914	assert expects 1 to 2 non-empty arguments; found 20.
+GS1915	captureAndDetect expects 0 to 1 non-empty arguments; found 20.
+GS1915	updateTracking expects 0 to 1 non-empty arguments; found 20.
+GS1916	waitUntil expects 2 to 4 non-empty arguments; found 20.
+GS1917	addObject expects 8 to 8 non-empty arguments; found 20.
+GS1917	captureCamera expects 0 to 0 non-empty arguments; found 20.
+GS1917	clearObjects expects 1 to 1 non-empty arguments; found 20.
+GS1917	deleteFirstObject expects 0 to 0 non-empty arguments; found 20.
+GS1917	deleteObject expects 1 to 1 non-empty arguments; found 20.
+GS1917	logMessage expects 1 to 1 non-empty arguments; found 20.
+GS1917	objectsInArea expects 6 to 8 non-empty arguments; found 20.
+GS1917	pauseCamera expects 0 to 0 non-empty arguments; found 20.
+GS1917	resumeCamera expects 0 to 0 non-empty arguments; found 20.
+GS1917	setObjectOffset expects 6 to 7 non-empty arguments; found 20.
+GS1917	stopSyncConveyor expects 0 to 0 non-empty arguments; found 20.
+GS1917	syncConveyor expects 0 to 0 non-empty arguments; found 20.
+GS1918	addCarton expects 3 to 4 non-empty arguments; found 20.
+GS1918	waitSensor expects 2 to 3 non-empty arguments; found 20.
+GS1921	Malformed call to Work. Use name(arguments).
+GS1922	Unknown function or subprogram 'Work'.
+GS1923	Subprogram 'PickPart' does not accept arguments. Use FUNCTION for parameters.
+GS2001	The program contains no executable lines.
+GS2101	Program line numbers are not increasing.
+GS2901	Directly changing IsPicked bypasses ownership semantics.
+GS2902	stopSyncConveyor is a legacy flag and has no effect.
+GS2902	syncConveyor is a legacy flag and has no effect.
+GS2903	This program uses cloud mapping or tracking functions that are not available in this version. It will stop with an error when it reaches them.
+GS2903	addCarton is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	addObject is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	captureAndDetect is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	captureCamera is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	claimObject is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	clearObjects is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	completeObject is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	deleteFirstObject is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	deleteObject is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	objectsInArea is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	pauseCamera is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	releaseObject is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	removeObject is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	resumeCamera is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	setObjectOffset is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	updateTracking is not available in this version. The program will stop with an error when it reaches this line.
+GS2903	waitSensor is not available in this version. The program will stop with an error when it reaches this line.
