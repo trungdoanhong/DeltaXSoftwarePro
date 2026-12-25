@@ -80,7 +80,11 @@ describe("the carton packing guide", () => {
   // first sentences for a long message.
   it.each(languages)("names only what the app shows (%s)", (language) => {
     const shown = dictionaries.flatMap((dictionary) => Object.values(dictionary[language]));
-    const whole = new Set(shown);
+    // A text with a blank for a name ("Checked on {device}") is shown with a name in it.
+    const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const filled = shown.filter((text) => /\{\w+\}/.test(text) && text.replace(/\{\w+\}/g, "").trim().length > 5)
+      .map((text) => new RegExp(`^${text.split(/\{\w+\}/).map(plain).join(".+")}$`));
+    const whole = { has: (name: string) => shown.includes(name) || filled.some((text) => text.test(name)) };
     const unknown = parts(language, "strong").filter((name) =>
       !whole.has(name) && !(name.endsWith(".") && shown.some((text) => text.startsWith(name))));
     expect(unknown).toEqual([]);

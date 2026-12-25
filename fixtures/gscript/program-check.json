@@ -1,0 +1,12 @@
+[
+  { "name": "no guard", "source": "G28\nG01 X0", "check": "none", "ids": [], "names": [] },
+  { "name": "a variable of that name, no guard", "source": "#Checked = 1\nG28", "check": "none", "ids": [], "names": ["Checked"] },
+  { "name": "a guard in a comment", "source": "; assert(#Checked == 1)\nG28", "check": "none", "ids": [], "names": [] },
+  { "name": "a part's own field", "source": "assert(#VisionItems.P.Checked == 1, \"x\")", "check": "none", "ids": [], "names": ["VisionItems.P.Checked"] },
+  { "name": "the plain guard", "source": "G28\nassert(#Checked == 1, \"check; first\")", "check": "asked", "ids": [], "names": ["Checked"] },
+  { "name": "free on a simulator", "source": "assert(#Checked == 1 OR #robot0.Simulated == 1, \"check\")\nconveyor0 M311 5", "check": "asked", "ids": ["conveyor0"], "names": ["Checked", "robot0.Simulated"] },
+  { "name": "an old program, not checked", "source": "#Checked = 0 ; not yet\nassert(#Checked == 1, \"check\")", "check": "asked", "ids": [], "names": ["Checked"] },
+  { "name": "an old program, checked in its text", "source": "#Checked = 0\n#Checked = 1   ; done\nM98 Passert(#Checked == 1, \"c\")", "check": "opened", "ids": [], "names": ["Checked"] },
+  { "name": "set below the guard", "source": "assert(#Checked == 1, \"check\")\n#Checked = 1", "check": "asked", "ids": [], "names": ["Checked"] },
+  { "name": "points and devices", "source": "SELECT Robot1\nMOVE Home\nG01 X[#Place.X] Y[#Row_1.Y] ; #No robot9", "check": "none", "ids": ["robot1"], "names": ["Home", "Place.X", "Row_1.Y"] }
+]

@@ -234,6 +234,8 @@ export interface Api {
   /** Rejects with `conflict` when `expectedRevision` is stale. */
   saveProgram(id: ProgramId, source: string, expectedRevision?: number): Promise<ProgramMeta>;
   setProgramDevice(id: ProgramId, device: DeviceId | null): Promise<ProgramMeta>;
+  /** A person says that the program, as it is at `revision`, was checked on the machine. */
+  setProgramCheck(id: ProgramId, checked: boolean, device: DeviceId | null, revision: number): Promise<ProgramMeta>;
   renameProgram(id: ProgramId, name: string): Promise<ProgramMeta>;
   deleteProgram(id: ProgramId): Promise<void>;
   listWorkers(): Promise<WorkerInfo[]>;
@@ -555,6 +557,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   saveProgram: (id, source, expectedRevision) =>
     invoke("save_program", { id, source, expectedRevision: expectedRevision ?? null }),
   setProgramDevice: (id, device) => invoke("set_program_device", { id, device }),
+  setProgramCheck: (id, checked, device, revision) => invoke("set_program_check", { id, checked, device, revision }),
   renameProgram: (id, name) => invoke("rename_program", { id, name }),
   deleteProgram: (id) => invoke("delete_program", { id }),
   listWorkers: () => invoke("list_workers"),

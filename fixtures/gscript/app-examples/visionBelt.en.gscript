@@ -1,47 +1,46 @@
 ; Pick from a moving belt: each picture lists only new parts, each is picked when it rides into reach.
 ; It asks the Vision job Belt practice, which knows the belt speed. SYNC … AT follows a part from the moment of its picture.
 ; The heights and the place spot are only a starting point. Check them for YOUR robot and table,
-; then change the next line to #Checked = 1.
-#Checked = 0
+; then tick Checked next to Run.
 
-#Place.X = 0                 ; where the parts go, outside the picture
-#Place.Y = -100
-#From = -60                  ; a part is picked once it rides to X = #From …
-#To = 40                     ; … and left once it is past #To: too late
-#SafeZ = -344                ; travel height, mm
-#PartZ = -387                ; height of the part, mm
-#Speed = 200                 ; speed along the part, mm/s
-#Parts = 6                   ; stop after this many parts
+#Example_Place.X = 0         ; where the parts go, outside the picture
+#Example_Place.Y = -100
+#Example_From = -60          ; a part is picked once it rides to X = #Example_From …
+#Example_To = 40             ; … and left once it is past #Example_To: too late
+#Example_SafeZ = -344        ; travel height, mm
+#Example_PartZ = -387        ; height of the part, mm
+#Example_Speed = 200         ; speed along the part, mm/s
+#Example_Parts = 6           ; stop after this many parts
 
-assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
+assert(#Checked == 1, "Check the positions first, then tick Checked next to Run")
 
 G28                          ; home first
-G01 Z[#SafeZ] F[#Speed]      ; up to the travel height
-#Picked = 0
-#Missed = 0
-WHILE #Picked < #Parts
+G01 Z[#Example_SafeZ] F[#Example_Speed] ; up to the travel height
+#Example_Picked = 0
+#Example_Missed = 0
+WHILE #Example_Picked < #Example_Parts
     ; take a picture: only parts not listed before
     detect("Belt practice", "BeltParts")
-    FOR #I = 0 TO (#VisionLists.BeltParts.Count - 1)
-        readDetection("BeltParts", #I, "P")
+    FOR #Example_I = 0 TO (#VisionLists.BeltParts.Count - 1)
+        readDetection("BeltParts", #Example_I, "P")
         IF #VisionItems.P.Pass == 0 THEN CONTINUE ; A part that failed a check stays where it is
         ; wait until the part rides into the pick window
-        waitForPart("P", "X", #From, #To)
+        waitForPart("P", "X", #Example_From, #Example_To)
         IF #VisionItems.P.Missed == 1
-            #Missed = #Missed + 1
+            #Example_Missed = #Example_Missed + 1
         ELSE
             ; follow it from where the picture saw it
             SYNC #VisionItems.P.Belt AT #VisionItems.P.Time
-            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#SafeZ] F[#Speed] ; over the part
-            G01 Z[#PartZ]    ; down to the part
+            G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] Z[#Example_SafeZ] F[#Example_Speed] ; over the part
+            G01 Z[#Example_PartZ] ; down to the part
             M03 D4                       ; vacuum on
             G04 P100         ; wait 100 ms
-            G01 Z[#SafeZ]    ; back up to the travel height
+            G01 Z[#Example_SafeZ] ; back up to the travel height
             SYNC OFF                     ; stop following the belt
             ; place
-            G01 X[#Place.X] Y[#Place.Y] F[#Speed] ; over the place spot
+            G01 X[#Example_Place.X] Y[#Example_Place.Y] F[#Example_Speed] ; over the place spot
             M05                          ; vacuum off
-            #Picked = #Picked + 1
+            #Example_Picked = #Example_Picked + 1
         ENDIF
     ENDFOR
     IF #VisionLists.BeltParts.Count == 0

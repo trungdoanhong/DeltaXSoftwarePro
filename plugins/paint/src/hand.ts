@@ -5,7 +5,7 @@
 // path with the gun on (`PATH BEGIN … OUT … PATH END`) at the hand's own speed; between
 // strokes the gun backs off along its own axis.
 
-import type { Robot } from "../../sdk";
+import { own, robotPrefix, type Robot } from "../../sdk";
 import { checkLine, comment, num, outWords, PATH_MOVES, PATH_SECONDS, readyLine, type Gun } from "./common";
 
 export type V3 = [number, number, number];
@@ -292,7 +292,7 @@ export function handProgram(rec: Recording, hand: Hand, gun: Gun, robot: Robot, 
   const push = (...l: string[]) => lines.push(...l);
   push(comment(words.title(strokes.length, num(Math.round(total)), when)));
   if (trial) push(comment(words.trial));
-  push(comment(words.check), "#Checked = 0", "");
+  push(comment(words.check), "");
   push(`#Pace = ${num(hand.pace)} ${comment(words.pace)}`);
   push(`#Lift = ${num(hand.lift)} ${comment(strokes.some((s) => s.poses[0].turn) ? words.lift : words.liftUp)}`);
   push(`#Travel = ${num(hand.travel)} ${comment(words.travel)}`);
@@ -317,7 +317,7 @@ export function handProgram(rec: Recording, hand: Hand, gun: Gun, robot: Robot, 
   });
   if (rec.frame) push("useFrame()");
   push("", comment(words.away));
-  return lines.join("\n") + "\n";
+  return own(robotPrefix("Paint", robot.id), lines.join("\n") + "\n");
 }
 
 /** A recording as kept with the page's settings: each sample `[t, x, y, z, s]` or `[t, x, y, z, s, w, u, v]`, s 1 while Spray was held. */

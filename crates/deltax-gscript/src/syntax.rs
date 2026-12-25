@@ -386,7 +386,7 @@ pub static PRIMITIVES: [Primitive; 26] = [
         2,
         false,
         Core,
-        "Stop the program with the message when the condition is false.",
+        "Stop the program with the message when the condition is false. #Checked in it is this program's own check: a person ticks it next to Run.",
         "M98 Passert(#SafeZ > #PickZ, \"Unsafe Z configuration\")"
     ),
     primitive!(

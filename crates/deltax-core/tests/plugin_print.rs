@@ -62,7 +62,7 @@ fn near(a: f64, b: f64) -> bool {
 
 /// What a `#Name = value` line at the top of the program sets.
 fn header(source: &str, name: &str) -> f64 {
-    let start = format!("#{name} = ");
+    let start = format!("#Print_{name} = ");
     let line = source
         .lines()
         .find(|l| l.starts_with(&start))
@@ -79,7 +79,7 @@ fn header(source: &str, name: &str) -> f64 {
 fn extruded(source: &str) -> f64 {
     source
         .lines()
-        .filter_map(|l| l.strip_prefix("#E0 = #E0 + "))
+        .filter_map(|l| l.strip_prefix("#Print_E0 = #Print_E0 + "))
         .map(|l| l.split(' ').next().unwrap().parse::<f64>().unwrap())
         .sum()
 }
@@ -199,7 +199,7 @@ fn position(run: &Run) -> Position {
 /// Every layer done, and the tool left above the part, `clearance` over its top.
 fn ended(run: &Run, source: &str, top: f64, z_max: f64) {
     let layers = header(source, "Layers");
-    assert_eq!(number(&run.engine, "Layer"), Some(layers));
+    assert_eq!(number(&run.engine, "Print_Layer"), Some(layers));
     let p = position(run);
     let want = (header(source, "BedZ") + top + header(source, "Clearance")).min(z_max);
     assert!(near(p.z, want), "{p:?}, want Z {want}");
@@ -214,7 +214,7 @@ async fn a_clay_vase_spirals_up_on_the_simulated_delta_x_s_with_its_auger_on_w()
     // The auger turned as far as the program says, and nothing pulled it back.
     let e = extruded(&source);
     assert!(e > 20.0, "{e}");
-    assert!(near(number(&run.engine, "E0").unwrap(), e));
+    assert!(near(number(&run.engine, "Print_E0").unwrap(), e));
     let w = position(&run).w.expect("W");
     assert!(near(w, e), "W {w}, want {e}");
     run.engine.shutdown().await;
@@ -238,7 +238,7 @@ async fn a_plastic_box_is_printed_by_the_printer_head_of_the_simulated_delta_x_2
     ended(&run, &source, 0.85, -235.0);
     // The filament went in as far as the program says, less the last pull back.
     let e = extruded(&source);
-    assert!(near(number(&run.engine, "E0").unwrap(), e));
+    assert!(near(number(&run.engine, "Print_E0").unwrap(), e));
     let w = position(&run).w.expect("W");
     assert!(
         near(w, e - header(&source, "Retract")),

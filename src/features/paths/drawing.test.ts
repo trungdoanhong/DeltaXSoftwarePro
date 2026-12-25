@@ -130,10 +130,10 @@ describe("drawing program", () => {
     const strokes = logo();
     const source = drawingProgram(translator("en"), strokes, options);
     const lines = source.split("\n");
-    expect(lines.indexOf("#Checked = 0")).toBeLessThan(lines.findIndex((l) => l.startsWith("assert(#Checked == 1")));
+    expect(lines.findIndex((l) => l.startsWith("assert(#Checked == 1"))).toBeLessThan(lines.findIndex((l) => l.startsWith("G28")));
     expect(lines.findIndex((l) => l.startsWith("assert("))).toBeLessThan(lines.findIndex((l) => l.startsWith("G28")));
-    expect(lines.filter((l) => l === "G01 Z[#DrawZ] F[#DrawF]")).toHaveLength(strokes.length);
-    expect(lines.filter((l) => l === "G01 Z[#TravelZ] F[#TravelF]")).toHaveLength(strokes.length);
+    expect(lines.filter((l) => l === "G01 Z[#Draw_DrawZ] F[#Draw_DrawF]")).toHaveLength(strokes.length);
+    expect(lines.filter((l) => l === "G01 Z[#Draw_TravelZ] F[#Draw_TravelF]")).toHaveLength(strokes.length);
     expect(source).not.toContain("M03");
     expect(source).not.toContain("SYNC");
     expect(lines.length).toBeLessThan(MAX_POINTS);
@@ -160,15 +160,15 @@ describe("drawing program", () => {
     const lines = source.split("\n").map((l) => l.split(";")[0].trim());
     expect(lines.filter((l) => l === "M03 D4")).toHaveLength(strokes.length);
     expect(lines.filter((l) => l === "M05")).toHaveLength(strokes.length);
-    const sync = lines.indexOf("SYNC (#Belt.X, #Belt.Y, 0)");
+    const sync = lines.indexOf("SYNC (#Draw_Belt.X, #Draw_Belt.Y, 0)");
     const off = lines.indexOf("SYNC OFF");
     expect(sync).toBeGreaterThan(lines.findIndex((l) => l.startsWith("G28")));
-    expect(sync).toBeLessThan(lines.indexOf("G01 Z[#DrawZ] F[#DrawF]"));
+    expect(sync).toBeLessThan(lines.indexOf("G01 Z[#Draw_DrawZ] F[#Draw_DrawF]"));
     expect(off).toBeGreaterThan(lines.lastIndexOf("M05"));
     // The tool goes on only when it is down, and off before it lifts.
     lines.forEach((l, i) => {
-      if (l === "M03 D4") expect(lines[i - 1]).toBe("G01 Z[#DrawZ] F[#DrawF]");
-      if (l === "M05") expect(lines[i + 1]).toBe("G01 Z[#TravelZ] F[#TravelF]");
+      if (l === "M03 D4") expect(lines[i - 1]).toBe("G01 Z[#Draw_DrawZ] F[#Draw_DrawF]");
+      if (l === "M05") expect(lines[i + 1]).toBe("G01 Z[#Draw_TravelZ] F[#Draw_TravelF]");
     });
   });
 

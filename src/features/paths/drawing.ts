@@ -1,6 +1,7 @@
 // From a drawing file to a program: read the file, check the strokes against the robot's
 // reach, and write the GScript that draws them (pen, glue, laser), on a table or on a
 // moving belt. Pure. OWNER: ui-paths.
+import { own, robotPrefix } from "../../api/gscriptText";
 import type { Workspace } from "../../api/types";
 import { parseDxf } from "./dxf";
 import { strokeLength, type Drawing, type Pt } from "./geometry";
@@ -99,6 +100,8 @@ export interface DrawOptions {
   penChange?: { x: number; y: number } | null;
   /** The program runs as it is on this simulated robot (`#<id>.Simulated`). */
   simulator?: string | null;
+  /** The robot it is written for, when it is known. */
+  robot?: string | null;
 }
 
 export interface Surface {
@@ -158,7 +161,7 @@ export function coord(value: number): string {
 /**
  * The program that draws `strokes`. Heights and speeds are variables at the top, so they
  * are changed in one place; like every example that moves a robot it stops at its first
- * lines until the user has checked them and set `#Checked = 1`.
+ * lines until the user has checked them and ticked **Checked** next to Run.
  */
 export function drawingProgram(t: Translate, strokes: readonly Pt[][], options: DrawOptions): string {
   const stats = drawingStats(strokes);
@@ -170,7 +173,6 @@ export function drawingProgram(t: Translate, strokes: readonly Pt[][], options: 
     `; ${t("paths.draw.code.title", { source: options.source, strokes: stats.strokes, mm: Math.round(stats.drawn) })}`,
     `; ${t("paths.draw.code.c1")}`,
     `; ${t("paths.draw.code.c2")}`,
-    "#Checked = 0",
     "",
     line(`#DrawZ = ${coord(options.drawZ)}`, t(tilted ? "paths.draw.code.drawZAt" : "paths.draw.code.drawZ", tilted ? { x: coord(tilted.x0), y: coord(tilted.y0) } : undefined)),
     line(`#TravelZ = ${coord(options.travelZ)}`, t("paths.draw.code.travelZ")),
@@ -236,5 +238,5 @@ export function drawingProgram(t: Translate, strokes: readonly Pt[][], options: 
   }
   out.push(line("M205 S20", t("paths.draw.code.joinBack")));
   out.push(`logMessage("${t("paths.draw.code.done")}")`, "");
-  return out.join("\n");
+  return own(robotPrefix("Draw", options.robot ?? options.simulator), out.join("\n"));
 }

@@ -57,7 +57,7 @@ const VI: &[(ReferenceCategory, &str, &str)] = &[
     // ── commands ──
     (P, "send", "Gửi một lệnh tới một thiết bị, chờ lệnh xong và có thể lưu câu trả lời."),
     (P, "sendGcode", "Giống send: gửi một dòng G-code tới một thiết bị và chờ lệnh xong."),
-    (P, "assert", "Dừng chương trình với thông báo đã cho khi điều kiện sai."),
+    (P, "assert", "Dừng chương trình với thông báo đã cho khi điều kiện sai. #Checked trong đó là dấu kiểm của riêng chương trình này: một người đánh dấu nó cạnh nút Chạy."),
     (P, "waitUntil", "Chờ tới khi điều kiện đúng; dừng chương trình nếu hết thời gian chờ trước."),
     (P, "updateTracking", "Ghi lại các biến danh sách theo chỗ các vật đang nằm lúc này (#<list>.0.X … và #<list>.Time). Giữa hai lần chụp, các vật vẫn đi theo băng tải dù có gọi lệnh này hay không."),
     (P, "captureAndDetect", "Chụp một ảnh bằng một tác vụ thị giác và cập nhật bảng các vật của nó: mỗi vật có một số (UID) giữ nguyên khi băng tải chở nó đi, và có thể được nhận (claim) khi hai ảnh liên tiếp đều thấy nó. Bảng hiện ra thành #<list>.Count, #<list>.0.X, .Y, .A, .UID, .Type, .State … (tên danh sách của tác vụ) và #Tracking.<n>.State, .LastCommittedFrameId …. Chạy nó trong một vòng lặp, ở một chương trình duy nhất. Tác vụ đặt chụp sau mỗi bao nhiêu mm băng tải sẽ chờ băng chạy đủ quãng đó; tác vụ đặt chụp khi cảm biến báo sẽ lấy mọi ảnh từ lần gọi trước (chờ tối đa 0,2 s để có một ảnh). Ảnh chụp đúng lúc encoder của băng tải không báo vị trí (báo trễ) bị bỏ qua và được đếm ở #Tracking.<n>.FramesSkipped; chương trình chỉ dừng khi encoder ngừng báo hẳn. t là một tác vụ thị giác: tên của nó trong ngoặc kép, hoặc số thứ tự (0 là tác vụ đầu tiên trong bảng Vision)."),

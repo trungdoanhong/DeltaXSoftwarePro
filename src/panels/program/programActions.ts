@@ -34,7 +34,7 @@ export function gateDevices(): GateDevice[] {
   return deviceOrder
     .map((id) => devices[id])
     .filter(Boolean)
-    .map((device) => ({ id: device.config.id, name: device.config.name, connected: device.connection === "connected" }));
+    .map((device) => ({ id: device.config.id, name: device.config.name, connected: device.connection === "connected", config: device.config }));
 }
 
 /** Everything the run gate looks at, read from the stores right now. */
@@ -53,6 +53,7 @@ export function gateInput(id: ProgramId): GateInput | null {
     defaultDevice: meta.defaultDevice,
     activeDevice: useUi.getState().activeDevice,
     devices: gateDevices(),
+    checkedOn: meta.checkedOn,
   };
 }
 
@@ -63,6 +64,7 @@ export function blockText(block: RunBlock): string {
       return t(block.count === 1 ? "program.blocked.error" : "program.blocked.errors", { n: block.count, line: block.line });
     case "deviceMissing":
     case "deviceOffline":
+    case "notChecked":
       return t(`program.blocked.${block.reason}`, { device: block.device });
     default:
       return t(`program.blocked.${block.reason}`);
@@ -152,6 +154,7 @@ function exampleRobot(): ExampleRobot | null {
   return {
     workspace: device.config.options.workspace ?? profile?.workspace ?? null,
     tools: profile?.tools ?? [],
+    id: device.config.id,
   };
 }
 
@@ -250,6 +253,17 @@ export async function deleteProgram(id: ProgramId): Promise<void> {
 export async function setProgramDevice(id: ProgramId, device: DeviceId | null): Promise<void> {
   try {
     adopt(await api.setProgramDevice(id, device));
+  } catch (e) {
+    ui.toastError(e);
+  }
+}
+
+/** Someone says that the program was checked on the machine, or takes that back. */
+export async function setProgramChecked(id: ProgramId, checked: boolean, device: DeviceId | null): Promise<void> {
+  try {
+    await peekSession(id)?.flush();
+    const { meta } = await api.getProgram(id);
+    adopt(await api.setProgramCheck(id, checked, device, meta.revision));
   } catch (e) {
     ui.toastError(e);
   }

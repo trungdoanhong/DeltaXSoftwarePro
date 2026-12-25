@@ -2,7 +2,7 @@
 // stand-off, each pass a move with the gun on (`G01 … OUT D2 S50 E0`): it starts and ends past
 // the edges, so the gun is at its speed over the face and goes on and off off it.
 
-import type { Robot } from "../../sdk";
+import { own, robotPrefix, type Robot } from "../../sdk";
 import { checkLine, comment, num, outWords, readyLine, type Gun } from "./common";
 
 export interface Face {
@@ -125,7 +125,7 @@ export function sprayProgram(face: Face, gun: Gun, tool: string | null, robot: R
   const push = (...l: string[]) => lines.push(...l);
   push(comment(words.title(num(face.length), num(face.width), all.length, face.coats)));
   if (trial) push(comment(words.trial));
-  push(comment(words.check), "#Checked = 0", "");
+  push(comment(words.check), "");
   push(`#Standoff = ${num(face.standoff)} ${comment(words.standoff)}`);
   push(`#Clear = ${num(face.clear)} ${comment(words.clear)}`);
   push(`#Speed = ${num(face.speed)} ${comment(words.speed)}`);
@@ -148,5 +148,5 @@ export function sprayProgram(face: Face, gun: Gun, tool: string | null, robot: R
     push(`G01 X${num(p.to[0])} Y${num(p.to[1])} F[#Speed] A${num(face.accel)} ${outWords(gun)} ${comment(words.pass(i + 1))}`);
   });
   push(`G01 Z[#Standoff + #Clear] F[#Travel] ${comment(words.away)}`, "useFrame()");
-  return lines.join("\n") + "\n";
+  return own(robotPrefix("Paint", robot.id), lines.join("\n") + "\n");
 }

@@ -6,7 +6,7 @@
 
 import { familyOf, plainId, readInputLine, readyLine, signalOff, toRobot, type Family, type Placement, type Signal, type ToolLines, type V3 } from "./cell";
 import { firstLayer, layer, placeOrder, stack, stats, type Design, type Place } from "./pattern";
-import type { Robot, WorkFrame } from "../../sdk";
+import { own, type Robot, type WorkFrame } from "../../sdk";
 
 export type SourceKind = "fixed" | "vision";
 
@@ -112,7 +112,8 @@ export interface ProgramWords {
   trial: string;
 }
 
-export const varPrefix = (job: Job) => `Pallet${job.key}_`;
+const ownPrefix = (job: Job) => `Pallet${job.key}`;
+export const varPrefix = (job: Job) => `${ownPrefix(job)}_`;
 export const countVar = (job: Job) => `${varPrefix(job)}Done`;
 
 const num = (v: number) => {
@@ -172,7 +173,7 @@ export function palletProgram(job: Job, robot: Robot, words: ProgramWords, trial
 
   push(`; ${words.title(job.name, d.layers, s.perLayer, s.boxes)}`);
   if (trial) push(`; ${words.trial}`);
-  push(`; ${words.check}`, "#Checked = 0", "");
+  push(`; ${words.check}`, "");
   push(`; ${words.pallet}`);
   push(note(`#BoxH = ${num(d.box.height)}`, words.boxH));
   push(note(`#PerLayer = ${s.perLayer}`, words.perLayer));
@@ -300,7 +301,7 @@ export function palletProgram(job: Job, robot: Robot, words: ProgramWords, trial
   // Pick.
   loop.push("", `; ${words.pick}`);
   if (job.source.kind === "vision" && !trial) {
-    loop.push(`; ${words.vision}`, "#Seen = 0", "WHILE #Seen == 0", `    captureAndDetect("${job.source.job}")`, `    readDetection("${job.source.list}", 0, "Box")`, "    #Seen = #VisionItems.Box.Found", `    IF #Seen == 0 THEN logMessage("${words.visionNone}")`, "    IF #Seen == 0 THEN delay(500)", "ENDWHILE");
+    loop.push(`; ${words.vision}`, "#Seen = 0", "WHILE #Seen == 0", `    detect("${job.source.job}", "${job.source.list}")`, `    readDetection("${job.source.list}", 0, "Box")`, "    IF #VisionItems.Box.Found == 1 THEN #Seen = #VisionItems.Box.Pass", `    IF #Seen == 0 THEN logMessage("${words.visionNone}")`, "    IF #Seen == 0 THEN delay(500)", "ENDWHILE");
     loop.push(`#PX = #VisionItems.Box.X`, `#PY = #VisionItems.Box.Y`);
     if (pickTurn) loop.push(`#PT = #PickTurn + #VisionItems.Box.A`);
   } else {
@@ -359,5 +360,5 @@ export function palletProgram(job: Job, robot: Robot, words: ProgramWords, trial
     [p.x, p.y, p.top + m.approach],
     [p.x, p.y, Math.max(m.clear, p.top + m.approach)],
   ]);
-  return { source: out.join("\n") + "\n", boxes: s.boxes, places };
+  return { source: own(ownPrefix(job), out.join("\n") + "\n"), boxes: s.boxes, places };
 }

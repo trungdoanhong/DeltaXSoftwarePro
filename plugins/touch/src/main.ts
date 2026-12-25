@@ -182,6 +182,7 @@ async function create(steps: Step[], title: string, name: string, loops: number,
       tray: settings.tray,
       // On a simulated robot the program runs without the check.
       simulator: r.simulated ? r.id : null,
+      robot: r.id,
       park: project.points.some((p) => p.name === PARK) ? PARK : null,
     },
     r.workspace?.zMax ?? null,

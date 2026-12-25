@@ -1,97 +1,96 @@
 ; Delta X Touch: a script of 10 steps on Phone A.
-; Check the heights, the push and the speeds on your machine with a pen that has a spring tip, then change #Checked = 0 to #Checked = 1.
-#Checked = 0
+; Check the heights, the push and the speeds on your machine with a pen that has a spring tip, then tick Checked next to Run.
 
-#Hover = 5             ; mm above the screen between touches
-#Press = 0.3           ; mm the pen is pushed into the screen: no more than its spring tip gives
-#Lift = 1.5            ; mm the pen lifts between the two taps of a double tap
-#Speed = 150           ; mm/s between touches
-#TouchSpeed = 30       ; mm/s going down to the screen and up
-#TapMs = 60            ; ms a tap stays down
-#GapMs = 80            ; ms between the two taps of a double tap
-#Loops = 1             ; times the whole script runs
-#SafeZ = -373.5        ; height the tool travels at
+#Touch_Hover = 5       ; mm above the screen between touches
+#Touch_Press = 0.3     ; mm the pen is pushed into the screen: no more than its spring tip gives
+#Touch_Lift = 1.5      ; mm the pen lifts between the two taps of a double tap
+#Touch_Speed = 150     ; mm/s between touches
+#Touch_TouchSpeed = 30 ; mm/s going down to the screen and up
+#Touch_TapMs = 60      ; ms a tap stays down
+#Touch_GapMs = 80      ; ms between the two taps of a double tap
+#Touch_Loops = 1       ; times the whole script runs
+#Touch_SafeZ = -373.5  ; height the tool travels at
 
 ; The screen (1080 x 2400 pixels) on the robot, mm: its top left corner (A), top right (B) and bottom left (C)
-#W = 1080
-#H = 2400
-#AX = -35
-#AY = 75
-#AZ = -400
-#BX = 35
-#BY = 75
-#BZ = -399
-#CX = -35
-#CY = -75
-#CZ = -401
+#Touch_W = 1080
+#Touch_H = 2400
+#Touch_AX = -35
+#Touch_AY = 75
+#Touch_AZ = -400
+#Touch_BX = 35
+#Touch_BY = 75
+#Touch_BZ = -399
+#Touch_CX = -35
+#Touch_CY = -75
+#Touch_CZ = -401
 
-#TrayCols = 2          ; devices in a row
-#TrayRows = 1          ; rows of devices
+#Touch_TrayCols = 2    ; devices in a row
+#Touch_TrayRows = 1    ; rows of devices
 ; From one device to the next in a row, mm
-#ColDX = 80
-#ColDY = 0
-#ColDZ = 0.5
+#Touch_ColDX = 80
+#Touch_ColDY = 0
+#Touch_ColDZ = 0.5
 ; From one row of devices to the next, mm
-#RowDX = 0
-#RowDY = 0
-#RowDZ = 0
+#Touch_RowDX = 0
+#Touch_RowDY = 0
+#Touch_RowDZ = 0
 
 ; The device being tested, as a shift from the first one
-#DevX = 0
-#DevY = 0
-#DevZ = 0
-#High = 1
+#Touch_DevX = 0
+#Touch_DevY = 0
+#Touch_DevZ = 0
+#Touch_High = 1
 
-assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the heights, the push and the speeds first, then set #Checked = 1")
-assert(#Press >= 0 AND #Press <= 1, "The push is too deep for a screen: at most 1 mm, with a spring tip")
-assert(#Hover >= 2, "The hover is too low: at least 2 mm")
-assert(#SafeZ >= -398.5 + #Hover, "SafeZ is not above the screen: raise it")
+assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the heights, the push and the speeds first, then tick Checked next to Run")
+assert(#Touch_Press >= 0 AND #Touch_Press <= 1, "The push is too deep for a screen: at most 1 mm, with a spring tip")
+assert(#Touch_Hover >= 2, "The hover is too low: at least 2 mm")
+assert(#Touch_SafeZ >= -398.5 + #Touch_Hover, "SafeZ is not above the screen: raise it")
 
-; A pixel of the screen as a place on the robot: #TX, #TY, #TZ
+; A pixel of the screen as a place on the robot: #Touch_TX, #Touch_TY, #Touch_TZ
 FUNCTION Spot(px, py)
-    #TX = #AX + (#BX - #AX) * #px / #W + (#CX - #AX) * #py / #H + #DevX
-    #TY = #AY + (#BY - #AY) * #px / #W + (#CY - #AY) * #py / #H + #DevY
-    #TZ = #AZ + (#BZ - #AZ) * #px / #W + (#CZ - #AZ) * #py / #H + #DevZ
+    #Touch_TX = #Touch_AX + (#Touch_BX - #Touch_AX) * #px / #Touch_W + (#Touch_CX - #Touch_AX) * #py / #Touch_H + #Touch_DevX
+    #Touch_TY = #Touch_AY + (#Touch_BY - #Touch_AY) * #px / #Touch_W + (#Touch_CY - #Touch_AY) * #py / #Touch_H + #Touch_DevY
+    #Touch_TZ = #Touch_AZ + (#Touch_BZ - #Touch_AZ) * #px / #Touch_W + (#Touch_CZ - #Touch_AZ) * #py / #Touch_H + #Touch_DevZ
 ENDFUNCTION
 
 ; Go over a pixel; after travelling high, come over it at that height first
 FUNCTION Over(px, py)
     Spot(#px, #py)
-    IF #High == 1
-        G01 X[#TX] Y[#TY] Z[#SafeZ] F[#Speed]
-        #High = 0
+    IF #Touch_High == 1
+        G01 X[#Touch_TX] Y[#Touch_TY] Z[#Touch_SafeZ] F[#Touch_Speed]
+        #Touch_High = 0
     ENDIF
-    G01 X[#TX] Y[#TY] Z[#TZ + #Hover] F[#Speed]
+    G01 X[#Touch_TX] Y[#Touch_TY] Z[#Touch_TZ + #Touch_Hover] F[#Touch_Speed]
 ENDFUNCTION
 
 FUNCTION Away()
-    G01 Z[#SafeZ] F[#Speed]
-    #High = 1
+    G01 Z[#Touch_SafeZ] F[#Touch_Speed]
+    #Touch_High = 1
 ENDFUNCTION
 
 FUNCTION Down()
-    G01 Z[#TZ - #Press] F[#TouchSpeed]
+    G01 Z[#Touch_TZ - #Touch_Press] F[#Touch_TouchSpeed]
 ENDFUNCTION
 
 FUNCTION Up()
-    G01 Z[#TZ + #Hover] F[#TouchSpeed]
+    G01 Z[#Touch_TZ + #Touch_Hover] F[#Touch_TouchSpeed]
 ENDFUNCTION
 
 FUNCTION Tap(px, py)
     Over(#px, #py)
     Down()
-    G04 P[#TapMs]
+    G04 P[#Touch_TapMs]
     Up()
 ENDFUNCTION
 
 FUNCTION DoubleTap(px, py)
     Over(#px, #py)
     Down()
-    G04 P[#TapMs]
-    G01 Z[#TZ + #Lift] F[#TouchSpeed]
-    G04 P[#GapMs]
+    G04 P[#Touch_TapMs]
+    G01 Z[#Touch_TZ + #Touch_Lift] F[#Touch_TouchSpeed]
+    G04 P[#Touch_GapMs]
     Down()
-    G04 P[#TapMs]
+    G04 P[#Touch_TapMs]
     Up()
 ENDFUNCTION
 
@@ -103,13 +102,13 @@ FUNCTION LongPress(px, py, ms)
 ENDFUNCTION
 
 FUNCTION Slide(qx, qy, ms)
-    LOCAL #fromX = #TX
-    LOCAL #fromY = #TY
-    LOCAL #fromZ = #TZ
+    LOCAL #fromX = #Touch_TX
+    LOCAL #fromY = #Touch_TY
+    LOCAL #fromZ = #Touch_TZ
     Spot(#qx, #qy)
-    LOCAL #far = #sqrt((#TX - #fromX) ^ 2 + (#TY - #fromY) ^ 2 + (#TZ - #fromZ) ^ 2)
+    LOCAL #far = #sqrt((#Touch_TX - #fromX) ^ 2 + (#Touch_TY - #fromY) ^ 2 + (#Touch_TZ - #fromZ) ^ 2)
     LOCAL #feed = #round(#max(1, #far * 1000 / #max(1, #ms)))
-    G01 X[#TX] Y[#TY] Z[#TZ - #Press] F[#feed]
+    G01 X[#Touch_TX] Y[#Touch_TY] Z[#Touch_TZ - #Touch_Press] F[#feed]
 ENDFUNCTION
 
 FUNCTION Swipe(px, py, qx, qy, ms)
@@ -124,19 +123,19 @@ FUNCTION Drag(px, py, qx, qy, hold, ms)
     Down()
     G04 P[#hold]
     Slide(#qx, #qy, #ms)
-    G04 P[#TapMs]
+    G04 P[#Touch_TapMs]
     Up()
 ENDFUNCTION
 
 G28                    ; home first
 Away()
-FOR #Loop = 1 TO #Loops
-    FOR #TrayRow = 0 TO (#TrayRows - 1)
-        FOR #TrayCol = 0 TO (#TrayCols - 1)
+FOR #Touch_Loop = 1 TO #Touch_Loops
+    FOR #Touch_TrayRow = 0 TO (#Touch_TrayRows - 1)
+        FOR #Touch_TrayCol = 0 TO (#Touch_TrayCols - 1)
             ; the next device
-            #DevX = #TrayCol * #ColDX + #TrayRow * #RowDX
-            #DevY = #TrayCol * #ColDY + #TrayRow * #RowDY
-            #DevZ = #TrayCol * #ColDZ + #TrayRow * #RowDZ
+            #Touch_DevX = #Touch_TrayCol * #Touch_ColDX + #Touch_TrayRow * #Touch_RowDX
+            #Touch_DevY = #Touch_TrayCol * #Touch_ColDY + #Touch_TrayRow * #Touch_RowDY
+            #Touch_DevZ = #Touch_TrayCol * #Touch_ColDZ + #Touch_TrayRow * #Touch_RowDZ
             Away()
             Tap(540, 1200)
             DoubleTap(200, 400)
@@ -149,7 +148,7 @@ FOR #Loop = 1 TO #Loops
             Tap(807, 1700)
             Tap(540, 2180)
             Tap(113, 1860)
-            FOR #Again8 = 1 TO 2
+            FOR #Touch_Again8 = 1 TO 2
                 Tap(100, 100)
             ENDFOR
         ENDFOR

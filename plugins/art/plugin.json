@@ -1,7 +1,7 @@
 {
   "id": "com.deltaxrobot.art",
-  "version": "0.1.0",
-  "sdk": 1,
+  "version": "0.1.1",
+  "sdk": 4,
   "name": { "en": "Delta X Art", "vi": "Delta X Art" },
   "description": {
     "en": "Turns a robot with a pen into a drawing machine: patterns, a photo turned into lines or an SVG, on paper taught by three corners, with one pen or several.",

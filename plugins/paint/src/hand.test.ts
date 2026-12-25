@@ -124,12 +124,12 @@ describe("painting taught by hand", () => {
     const rec = recording();
     const text = handProgram(rec, HAND, GUN, elbot, handWords("en"), "2026-12-13 09:30");
     expect(text.match(/^PATH BEGIN /gm)).toHaveLength(2);
-    expect(text).toMatch(/^PATH BEGIN F\[\d+(\.\d+)? \* #Pace \/ 100\] OUT D0 S50 E0$/m);
+    expect(text).toMatch(/^PATH BEGIN F\[\d+(\.\d+)? \* #Paint_Pace \/ 100\] OUT D0 S50 E0$/m);
     expect(text).toContain('useTool("Gun")');
-    expect(text).toContain("#Checked = 0");
+    expect(text).not.toMatch(/#Checked = /);
     expect(text).toContain("G07 X0 Y0 Z0 W0 U-90 R0");
     // Straight down: backing off is up, Z + #Lift, before and after each stroke.
-    expect(text).toMatch(/^G01 X-?\d+(\.\d+)? Y\d+(\.\d+)? Z\[\d+(\.\d+)? \+ #Lift\] W180 U0 V-?\d+(\.\d+)? F\[#Travel\]$/m);
+    expect(text).toMatch(/^G01 X-?\d+(\.\d+)? Y\d+(\.\d+)? Z\[\d+(\.\d+)? \+ #Paint_Lift\] W180 U0 V-?\d+(\.\d+)? F\[#Paint_Travel\]$/m);
     // Every turn is written in (−180, 180].
     for (const m of text.matchAll(/ W(-?\d+(?:\.\d+)?)/g)) expect(Math.abs(Number(m[1]))).toBeLessThanOrEqual(180);
     // No F inside a path, and every move of a path is a G01 with all six words.

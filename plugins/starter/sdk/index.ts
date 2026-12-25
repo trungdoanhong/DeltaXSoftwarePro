@@ -20,7 +20,9 @@
 
 export { numberField, usePluginStyles, tabList, tabPanel, bindTabs } from "./ui";
 
-export const SDK = 3;
+export { own, assignedNames, namesIn, robotPrefix } from "./gscript";
+
+export const SDK = 4;
 const DX = "plugin/1";
 
 export type Pt = [number, number];
@@ -183,6 +185,8 @@ export interface DrawingRequest {
   penChange?: { x: number; y: number } | null;
   /** Let the program run as it is on this robot when it is a simulator. */
   simulator?: string | null;
+  /** The robot it is written for: names its variables, so that two robots do not share them. */
+  robot?: string | null;
   /** Reorder the strokes of each pen for short moves (default true), starting at `from`. */
   order?: boolean;
   from?: Pt;

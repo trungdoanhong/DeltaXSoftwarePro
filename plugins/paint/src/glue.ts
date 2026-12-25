@@ -2,7 +2,7 @@
 // work frame (a jig) or on the robot's own table, each laid as one path with the gun on
 // (`PATH BEGIN F20 OUT D2 … PATH END`): the arm goes round it without stopping at its points.
 
-import type { Robot } from "../../sdk";
+import { own, robotPrefix, type Robot } from "../../sdk";
 import { checkLine, comment, num, outWords, readyLine, PATH_MOVES, PATH_SECONDS, type Gun } from "./common";
 
 export type Pt = [number, number];
@@ -166,7 +166,7 @@ export function glueProgram(bead: Bead, gun: Gun, tool: string | null, robot: Ro
   const push = (...l: string[]) => lines.push(...l);
   push(comment(words.title(bead.file || "?", strokes.length, num(Math.round(total)))));
   if (trial) push(comment(words.trial));
-  push(comment(words.check), "#Checked = 0", "");
+  push(comment(words.check), "");
   push(`#Top = ${num(bead.top)} ${comment(words.top)}`);
   push(`#Gap = ${num(bead.gap)} ${comment(words.gap)}`);
   push(`#Clear = ${num(bead.clear)} ${comment(words.clear)}`);
@@ -193,5 +193,5 @@ export function glueProgram(bead: Bead, gun: Gun, tool: string | null, robot: Ro
   });
   push("", comment(words.away));
   if (bead.frame) push("useFrame()");
-  return lines.join("\n") + "\n";
+  return own(robotPrefix("Paint", robot.id), lines.join("\n") + "\n");
 }

@@ -2,7 +2,8 @@
 // Run button and the check made when Run is pressed are the same code.
 // OWNER: ui-program.
 import { isActive } from "../../api/programState";
-import type { CellMode, Diagnostic, WorkerState } from "../../api/types";
+import { unchecked } from "../../api/programCheck";
+import type { CellMode, DeviceConfig, Diagnostic, WorkerState } from "../../api/types";
 import type { SaveStatus } from "./docSession";
 import { tokenizeLine } from "./gscriptTokens";
 export { isActive };
@@ -58,6 +59,7 @@ export interface GateDevice {
   id: string;
   name: string;
   connected: boolean;
+  config?: DeviceConfig;
 }
 
 export interface GateInput {
@@ -71,6 +73,8 @@ export interface GateInput {
   /** The device selected in the app. */
   activeDevice: string | null;
   devices: readonly GateDevice[];
+  /** The real devices a person checked the saved program on. */
+  checkedOn?: readonly string[];
 }
 
 export type RunBlock =
@@ -84,7 +88,8 @@ export type RunBlock =
   | { reason: "noDevice" }
   | { reason: "chooseDevice" }
   | { reason: "deviceMissing"; device: string }
-  | { reason: "deviceOffline"; device: string };
+  | { reason: "deviceOffline"; device: string }
+  | { reason: "notChecked"; device: string };
 
 function findNamed(word: string, devices: readonly GateDevice[]): GateDevice | undefined {
   const wanted = word.toLowerCase();
@@ -126,5 +131,11 @@ export function runBlock(input: GateInput): RunBlock | null {
     // A name that matches nothing is left to the core (it may mean "the first robot").
     if (device && !device.connected) return { reason: "deviceOffline", device: device.name };
   }
+  const [open] = unchecked(input.source, targetDevice(input), input.checkedOn, withConfig(input.devices));
+  if (open) return { reason: "notChecked", device: open.name };
   return null;
+}
+
+function withConfig(devices: readonly GateDevice[]) {
+  return devices.flatMap((d) => (d.config ? [{ ...d, config: d.config }] : []));
 }

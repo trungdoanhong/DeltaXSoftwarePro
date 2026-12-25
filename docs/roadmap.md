@@ -230,8 +230,8 @@ What stage 5 decided, for the stage after it:
   existing commands (a simulated device, taught points, one visible GScript program, the
   operator screen, the part counter), and adds no command to the core.
 - A program made for a cell that was never checked on a real machine begins with
-  `assert(#Checked == 1 OR #robot0.Simulated == 1, …)`: it runs on a simulator and stops at
-  its first line on a real robot. `Simulated` is a field of every device.
+  `assert(#Checked == 1 OR #robot0.Simulated == 1, …)`: it runs on a simulator and, on a real
+  robot, is not started until a person has ticked Checked next to Run. `Simulated` is a field of every device.
 - A new template needs its saved plan in `fixtures/templates/` and a run in
   `crates/deltax-core/tests/templates.rs`: the cell is built the way the wizard builds it
   and run from the operator screen on the simulators.

@@ -185,13 +185,13 @@ describe("the drawing program of a plugin", () => {
       // Runs as written on the simulated robot, needs the check on a real one.
       expect(lines).toContain('assert(#Checked == 1 OR #robot0.Simulated == 1, "' + translator(lang)("program.example.pick.assert") + '")');
       // One wait for the second pen, after the first pen's strokes, over the near left corner of the sheet.
-      expect(lines.filter((l) => l === "#PenReady = 0")).toHaveLength(1);
-      const wait = lines.indexOf("#PenReady = 0");
-      expect(lines[wait - 1]).toMatch(/^G01 X-40 Y-30 F\[#TravelF\]/);
-      expect(lines.slice(wait + 1, wait + 5)).toEqual([expect.stringMatching(/^logMessage\(".*Red.*#PenReady = 1/), "WHILE #PenReady == 0", "    delay(200)", "ENDWHILE"]);
+      expect(lines.filter((l) => l === "#Draw_PenReady = 0")).toHaveLength(1);
+      const wait = lines.indexOf("#Draw_PenReady = 0");
+      expect(lines[wait - 1]).toMatch(/^G01 X-40 Y-30 F\[#Draw_TravelF\]/);
+      expect(lines.slice(wait + 1, wait + 5)).toEqual([expect.stringMatching(/^logMessage\(".*Red.*#Draw_PenReady = 1/), "WHILE #Draw_PenReady == 0", "    delay(200)", "ENDWHILE"]);
       // Every pen-down follows the tilt.
-      expect(lines.some((l) => /Z\[#DrawZ [+-] \d/.test(l))).toBe(true);
-      expect(lines.filter((l) => l.endsWith("F[#DrawF]")).every((l) => /^G01 Z\[#DrawZ( [+-] [\d.]+)?\] F\[#DrawF\]$/.test(l))).toBe(true);
+      expect(lines.some((l) => /Z\[#Draw_DrawZ [+-] \d/.test(l))).toBe(true);
+      expect(lines.filter((l) => l.endsWith("F[#Draw_DrawF]")).every((l) => /^G01 Z\[#Draw_DrawZ( [+-] [\d.]+)?\] F\[#Draw_DrawF\]$/.test(l))).toBe(true);
       expect(result.reach).toEqual({ outside: 0, height: false });
     }
   });

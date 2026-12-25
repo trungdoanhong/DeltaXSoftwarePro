@@ -1,7 +1,7 @@
 {
   "id": "com.example.square",
   "version": "0.1.0",
-  "sdk": 1,
+  "sdk": 4,
   "name": { "en": "Square path", "vi": "Đường vuông" },
   "description": {
     "en": "Writes a program that traces a square at a height you choose, centred where you taught it. The example plugin of the starter kit: change it into your own.",

@@ -264,7 +264,7 @@ describe("− and + on a value", () => {
 describe("what Run needs that is not set up", () => {
   const real = (id: string) => ({ ...robot(id), config: { id, name: id.toUpperCase(), link: { type: "serial", port: "COM3", baud: 115200 } } }) as unknown as DeviceInfo;
   const sim = (id: string) => ({ ...robot(id), config: { id, name: id.toUpperCase(), link: { type: "simulated", model: "x3" } } }) as unknown as DeviceInfo;
-  const num = (name: string, value: number) => ({ name, value: { type: "number" as const, value }, persistent: true, updatedAt: 0 });
+  const of = (...sources: string[]) => sources.map((source) => ({ meta: { id: "p", name: "P", defaultDevice: null } as unknown as ProgramMeta, source }));
   const guarded = 'assert(#Checked == 1 OR #robot0.Simulated == 1, "Check first")\nG28';
 
   it("reads the jobs a program looks with, not the ones in comments", () => {
@@ -278,25 +278,24 @@ describe("what Run needs that is not set up", () => {
       { id: "j3", name: "Boxes", camera: null },
     ];
     const product = { id: "p", name: "P", programs: [], code: "", jobs: [{ role: "Top camera", job: "j3" }] };
-    expect(setupProblems({ sources: ['detect("Parts")\ndetect("Lids")'], jobs, product: null, vars: {}, devices: [] })).toEqual([
+    expect(setupProblems({ programs: of('detect("Parts")\ndetect("Lids")'), jobs, product: null, devices: [] })).toEqual([
       { kind: "noCamera", job: "Parts" },
     ]);
-    expect(setupProblems({ sources: ['detect("Top camera")', 'detect("Top camera")'], jobs, product, vars: {}, devices: [] })).toEqual([
+    expect(setupProblems({ programs: of('detect("Top camera")', 'detect("Top camera")'), jobs, product, devices: [] })).toEqual([
       { kind: "noCamera", job: "Boxes" },
     ]);
   });
 
-  it("asks for the check on a real robot only, until #Checked is 1", () => {
-    const base = { sources: [guarded], jobs: [], product: null };
-    expect(setupProblems({ ...base, vars: {}, devices: [sim("robot0")] })).toEqual([]);
-    expect(setupProblems({ ...base, vars: { Checked: num("Checked", 0) }, devices: [real("robot0")] })).toEqual([
-      { kind: "notChecked", robot: "ROBOT0" },
-    ]);
-    expect(setupProblems({ ...base, vars: { Checked: num("Checked", 1) }, devices: [real("robot0")] })).toEqual([]);
-    // Older templates set it in the program itself, above the guard.
-    const older = { ...base, vars: { Checked: num("Checked", 1) }, devices: [real("robot0")] };
-    expect(setupProblems({ ...older, sources: ["#Checked = 0\n" + guarded] })).toHaveLength(1);
-    expect(setupProblems({ ...older, sources: ["#Checked = 1 ; done\n" + guarded] })).toEqual([]);
+  it("asks for the check of each program on a real robot only", () => {
+    const meta = (checkedOn?: string[]) => ({ id: "pick", name: "Pick", defaultDevice: null, checkedOn }) as unknown as ProgramMeta;
+    const ask = (source: string, device: DeviceInfo, checkedOn?: string[]) =>
+      setupProblems({ programs: [{ meta: meta(checkedOn), source }], jobs: [], product: null, devices: [device] });
+    expect(ask(guarded, sim("robot0"))).toEqual([]);
+    expect(ask(guarded, real("robot0"))).toEqual([{ kind: "notChecked", program: "Pick", robot: "ROBOT0" }]);
+    expect(ask(guarded, real("robot0"), ["robot0"])).toEqual([]);
+    // Older programs answer in their own text, above the guard.
+    expect(ask("#Checked = 0\n" + guarded, real("robot0"))).toHaveLength(1);
+    expect(ask("#Checked = 1 ; done\n" + guarded, real("robot0"))).toEqual([]);
   });
 
   it("keeps Run back while something is not set up", () => {

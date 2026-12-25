@@ -165,10 +165,10 @@ describe("tray program text", () => {
 
   it("walks the list and stops until it is checked", () => {
     const source = trayProgram(translator("en"), text);
-    expect(source).toContain("#Checked = 0");
+    expect(source).not.toMatch(/#Checked = /);
     expect(source).toContain('assert(#Checked == 1, "');
-    expect(source).toContain("FOR EACH #Place IN #Tray");
-    expect(source).toContain("G01 X[#Place_current_X] Y[#Place_current_Y] Z[#Place_current_Z + #Lift] F[#Speed]");
+    expect(source).toContain("FOR EACH #Tray_Place IN #Tray");
+    expect(source).toContain("G01 X[#Tray_Place_current_X] Y[#Tray_Place_current_Y] Z[#Tray_Place_current_Z + #Tray_Lift] F[#Tray_Speed]");
     expect(source.indexOf("G28")).toBeLessThan(source.indexOf("FOR EACH"));
     // The loop alone carries no speed of its own: it goes into a program that has one.
     expect(trayLoop(translator("en"), text)).not.toContain("F[");

@@ -202,27 +202,31 @@ A program is GScript text (`GSCRIPT.md`): G-code commands for the robot, plus va
 
 ```gscript
 ; <What it does, in the user's language>
-; <Check the heights and speeds on your machine, then change #Checked = 0 to #Checked = 1.>
-#Checked = 0
+; <Check the heights and speeds on your machine, then tick Checked next to Run.>
 
-#WorkZ = -400          ; <height of the work>
-#SafeZ = -350          ; <height between moves>
-#Speed = 100           ; mm/s
+#Square_WorkZ = -400   ; <height of the work>
+#Square_SafeZ = -350   ; <height between moves>
+#Square_Speed = 100    ; mm/s
 
-assert(#Checked == 1 OR #robot0.Simulated == 1, "<Check … first, then set #Checked = 1>")
+assert(#Checked == 1 OR #robot0.Simulated == 1, "<Check … first, then tick Checked next to Run>")
 
 G28                    ; <home first>
-G01 X-30 Y-30 Z[#SafeZ] F[#Speed]
-G01 Z[#WorkZ]
+G01 X-30 Y-30 Z[#Square_SafeZ] F[#Square_Speed]
+G01 Z[#Square_WorkZ]
 ...
-G01 Z[#SafeZ]
+G01 Z[#Square_SafeZ]
 ```
 
-- **It stops until checked.** `#Checked = 0` and the `assert` stop it at its first lines
-  until the user has read it and changed the line to `#Checked = 1`. On a simulated robot
+- **It waits until checked.** Because of the `assert` the app does not start it on a real robot
+  until a person ticked *Checked* next to Run (needs `"sdk": 4`). The tick belongs to that
+  program and its text; never write `#Checked = …` yourself. On a simulated robot
   (`#<robot id>.Simulated == 1`) it runs as it is, so it can be tried at once. Put the
   `OR #<id>.Simulated == 1` only for the robot it is saved for, and only when that id is a
   plain name (letters, digits, `_`).
+- **Its variables carry its name.** Variables belong to the whole project: two programs that
+  both write `#Speed` change each other. Write the text with short names and finish with
+  `own("Square", text)` of the SDK, which turns `#Speed` into `#Square_Speed`. Names it only
+  reads (a taught point, a list) stay as they are.
 - **The right tool lines for the robot.** Selecting and switching a vacuum cup, a gripper or
   a pen differ from one robot to another: take them from *End effectors* in `GSCRIPT.md`
   for the robot's `model` (Delta X 3 vacuum: `M360 E0`, then `M03 D4` on and `M05` off;

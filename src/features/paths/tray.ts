@@ -1,5 +1,6 @@
 // A tray (pallet): three taught corners, rows and columns give every place as a list of
 // points a program walks with FOR EACH. Pure. OWNER: ui-paths.
+import { own, robotPrefix } from "../../api/gscriptText";
 import type { Point3, VarEntry, VarValue, Workspace } from "../../api/types";
 import { inside } from "../../panels/workspace/geometry";
 
@@ -185,8 +186,12 @@ function line(code: string, comment?: string): string {
   return comment ? `${code.padEnd(20)} ; ${comment}` : code;
 }
 
-/** The loop that visits every place: lines to put into a program. `feed` ends its first move. */
-export function trayLoop(t: Translate, text: TrayText, feed = ""): string {
+/** The loop that visits every place: lines to put into a program. */
+export function trayLoop(t: Translate, text: TrayText): string {
+  return own("Tray", loopLines(t, text));
+}
+
+function loopLines(t: Translate, text: TrayText, feed = ""): string {
   const { list } = text;
   return [
     `; ${t("paths.tray.code.title", { list, rows: text.rows, columns: text.columns, n: text.rows * text.columns })}`,
@@ -202,14 +207,12 @@ export function trayLoop(t: Translate, text: TrayText, feed = ""): string {
 
 /**
  * A whole program around the loop. Like every example that moves a robot it stops at its
- * first lines until the user has checked the places and set `#Checked = 1`.
+ * first lines until the user has checked the places and ticked **Checked** next to Run.
  */
-export function trayProgram(t: Translate, text: TrayText): string {
-  return [
+export function trayProgram(t: Translate, text: TrayText, robot?: string): string {
+  return own(robotPrefix("Tray", robot), [
     `; ${t("paths.tray.code.c1", { list: text.list })}`,
     `; ${t("paths.tray.code.c2")}`,
-    `; ${t("paths.tray.code.c3")}`,
-    "#Checked = 0",
     "",
     line("#Speed = 100", t("program.example.pick.speed")),
     "",
@@ -217,9 +220,9 @@ export function trayProgram(t: Translate, text: TrayText): string {
     "",
     line("G28", t("program.example.pick.home")),
     "",
-    trayLoop(t, text, " F[#Speed]"),
+    loopLines(t, text, " F[#Speed]"),
     "",
     `logMessage("${t("paths.tray.code.done")}")`,
     "",
-  ].join("\n");
+  ].join("\n"));
 }

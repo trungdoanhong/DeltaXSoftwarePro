@@ -253,6 +253,17 @@ pub trait VarStore: Send + Sync {
     fn get(&self, name: &str) -> Option<VarValue>;
     /// Create or replace. `persistent` = saved with the project.
     fn set(&self, name: &str, value: VarValue, persistent: bool) -> Result<()>;
+    /// [`Self::set`] by the running program `program`: a taught point it moves is no longer
+    /// where the other programs that use it were checked.
+    fn set_from(
+        &self,
+        _program: &str,
+        name: &str,
+        value: VarValue,
+        persistent: bool,
+    ) -> Result<()> {
+        self.set(name, value, persistent)
+    }
     /// Replace only when the current value equals `expected` (`None` = must not exist).
     /// Fails with `conflict` otherwise.
     fn compare_and_set(

@@ -50,6 +50,19 @@ Tested on simulators only.
 
 Tested on simulators only.
 
+- **Each program has a check of its own.** Tick **Checked on** (the robot's name) under the
+  toolbar of the Program panel. Before, `#Checked` was one variable for the whole project:
+  checking one program opened the guard of all the others. The tick goes when the program, a
+  point it uses or the robot's tools change. An unchecked program is not started on a real
+  robot, also not from the operator screen or a PLC. Programs that were checked before keep
+  their check; a `.dxproject` file opened on a cell asks again.
+- The programs the app and its plugins write name their variables after themselves
+  (`#Tray_Speed`), so two of them in one project no longer change each other. Programs you have
+  keep their names.
+- A loop named like a taught point wrote over that point. Such a program now does not start and
+  says why. A point has one value: writing `#Pick.X` moves the point `Pick`.
+- **Pallet** no longer picks up a part that failed its check.
+- Plugins that write programs need this version of the app (plugin calls 4).
 - **A program that ends early stops every belt and slider it started**, also after an error
   in Vision. Before, only the device it commanded last was stopped, so a belt could keep
   running. Outputs stay as they are.

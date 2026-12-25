@@ -620,7 +620,7 @@ fn files_are_plain_text_that_reads_and_diffs_well() {
     assert_eq!(
         read("programs/programs.json"),
         format!(
-            "{{\n  \"pick-place\": {{\n    \"name\": \"Pick & Place\",\n    \"defaultDevice\": \"robot0\",\n    \"revision\": 2,\n    \"updatedAt\": {}\n  }}\n}}\n",
+            "{{\n  \"pick-place\": {{\n    \"name\": \"Pick & Place\",\n    \"defaultDevice\": \"robot0\",\n    \"revision\": 2,\n    \"updatedAt\": {},\n    \"check\": null\n  }}\n}}\n",
             program.updated_at
         )
     );

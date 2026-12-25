@@ -1,7 +1,7 @@
 {
   "id": "com.deltaxrobot.pallet",
-  "version": "0.1.0",
-  "sdk": 2,
+  "version": "0.1.1",
+  "sdk": 4,
   "name": { "en": "Delta X Pallet", "vi": "Delta X Pallet" },
   "description": {
     "en": "Palletizing and machine tending for the Elbot (boxes into trays on a Delta X robot too). Design the pallet, the box and the layers (column, interlocked, pinwheel or by hand), place it by a work frame, pick from a fixed place or Vision. The page shows the stack in 3D, writes the GScript, keeps the count over a restart and tries a whole pallet on the simulated twin.",

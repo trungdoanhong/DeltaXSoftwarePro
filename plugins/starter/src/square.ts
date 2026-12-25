@@ -1,7 +1,7 @@
 // The square path and its program. Pure: no page, no app, so it is easy to test
 // (`square.test.ts`). Keep the logic of your plugin in files like this one.
 
-import type { Workspace } from "../sdk";
+import { own, robotPrefix, type Workspace } from "../sdk";
 
 export interface SquareSettings {
   /** Side of the square, mm. */
@@ -63,7 +63,7 @@ export interface ProgramTexts {
 /**
  * The GScript program that traces the square. Heights and speed are variables at the top,
  * so the user changes them in one place. Like every program the app writes, it stops at its
- * first lines until the user has checked them and changed `#Checked = 0` to `#Checked = 1`,
+ * first lines until the user has checked them and ticked **Checked** next to Run,
  * except on a simulated robot (`#<robot>.Simulated`), where it runs as it is.
  */
 export function squareProgram(s: SquareSettings, t: ProgramTexts, robotId: string | null): string {
@@ -73,7 +73,6 @@ export function squareProgram(s: SquareSettings, t: ProgramTexts, robotId: strin
   const lines = [
     `; ${t.title}`,
     `; ${t.check}`,
-    "#Checked = 0",
     "",
     `#WorkZ = ${mm(s.z)}          ; ${t.workZ}`,
     `#SafeZ = ${mm(s.z + s.lift)}          ; ${t.safeZ}`,
@@ -89,5 +88,5 @@ export function squareProgram(s: SquareSettings, t: ProgramTexts, robotId: strin
     for (const [x, y] of [...rest, first]) lines.push(`G01 X${mm(x)} Y${mm(y)}`);
   }
   lines.push("G01 Z[#SafeZ]", "");
-  return lines.join("\n");
+  return own(robotPrefix("Square", robotId), lines.join("\n"));
 }

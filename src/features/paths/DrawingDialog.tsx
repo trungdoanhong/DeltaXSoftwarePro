@@ -147,7 +147,9 @@ export function DrawingDialog() {
     if (!ready || !file || busy) return;
     setBusy(true);
     try {
-      const source = drawingProgram(t, strokes, {
+      let source = "";
+      const write = (robot?: string) => (source = drawingProgram(t, strokes, {
+        robot,
         source: file.name.replace(/[\r\n;]/g, " "),
         drawZ: numbers.drawZ!,
         travelZ,
@@ -155,8 +157,8 @@ export function DrawingDialog() {
         travelSpeed: numbers.travelSpeed!,
         tool: tool === "switch" ? lines : null,
         belt: belt ? { x: numbers.beltX!, y: numbers.beltY! } : null,
-      });
-      const made = await newProgramWith(baseName(file.name) || t("paths.draw.programName"), () => source);
+      }));
+      const made = await newProgramWith(baseName(file.name) || t("paths.draw.programName"), (robot) => write(robot?.id));
       if (!made) return;
       openPanel("program");
       ui.toast("success", t("paths.draw.created", { name: made.name || made.id, n: source.split("\n").length }));

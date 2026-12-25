@@ -38,6 +38,7 @@ import type {
   SignalTable,
 } from "../types";
 import { interlockNow } from "./interlock";
+import { forgetChecks } from "./programs/checks";
 import { stopAllPrograms } from "./programs/workers";
 import { engineerSession } from "./access";
 import { isElbotDiagnostic } from "../elbotDiagnostics";
@@ -926,11 +927,14 @@ export const devicesMock: DevicesApi = {
     } catch (e) {
       return fail("invalidArgument", (e as Error).message);
     }
+    const same = (key: "tools" | "frames") => JSON.stringify(options[key] ?? []) === JSON.stringify(info.config.options[key] ?? []);
+    if (retyped || !same("tools") || !same("frames")) forgetChecks((_, on) => on.includes(config.id));
     return publish(config.id, { config: { ...config, name, kind: profile.kind, options } });
   },
 
   async removeDevice(id) {
     remove(id);
+    forgetChecks((_, on) => on.includes(id));
   },
 
   connectDevice: (id) => connect(id),

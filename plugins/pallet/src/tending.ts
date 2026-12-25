@@ -4,7 +4,7 @@
 // the tray and whether a part is in the machine are project variables kept over a restart.
 
 import { familyOf, plainId, readInputLine, readyLine, signalOff, TOOL_LINES, type Family, type Signal, type ToolLines } from "./cell";
-import type { Robot } from "../../sdk";
+import { own, type Robot } from "../../sdk";
 
 /** An output: of the robot (D<n>), a bit of the PLC door, or none. */
 export interface Output {
@@ -157,7 +157,8 @@ const indent = (lines: string[]) => lines.map((l) => (l ? "    " + l : l));
 export function tendingProgram(t: Tending, robot: Robot, words: TendingWords, trial = false): string {
   const family = familyOf(robot);
   const id = robot.id;
-  const p = `Tend${t.key}_`;
+  const prefix = `Tend${t.key}`;
+  const p = `${prefix}_`;
   const slot = trial ? `${p}TrySlot` : `${p}Slot`;
   const inMachine = trial ? `${p}TryIn` : `${p}InMachine`;
   const parts = t.tray.columns * t.tray.rows;
@@ -173,7 +174,7 @@ export function tendingProgram(t: Tending, robot: Robot, words: TendingWords, tr
 
   out.push(`; ${words.title(t.name, parts)}`);
   if (trial) out.push(`; ${words.trial}`);
-  out.push(`; ${words.check}`, "#Checked = 0", "");
+  out.push(`; ${words.check}`, "");
   out.push(note(`#Columns = ${t.tray.columns}`, words.tray), `#Rows = ${t.tray.rows}`, `#PitchX = ${num(t.tray.pitchX)}`, `#PitchY = ${num(t.tray.pitchY)}`);
   if (!t.backToSlot) out.push(note(`#OutColumns = ${t.out.columns}`, words.out), `#OutPitchX = ${num(t.out.pitchX)}`, `#OutPitchY = ${num(t.out.pitchY)}`);
   out.push(note(`#InX = ${num(t.approach[0])}`, words.load), `#InY = ${num(t.approach[1])}`, `#InZ = ${num(t.approach[2])}`);
@@ -235,5 +236,6 @@ export function tendingProgram(t: Tending, robot: Robot, words: TendingWords, tr
   loop.push(`; ${words.startCycle}`, set(t.start, true), "G04 P[#StartMs]", set(t.start, false));
   loop.push(`; ${words.done}`);
   out.push(...indent(loop.filter((l) => l !== "")), "ENDWHILE");
-  return out.filter((l, i, all) => !(l === "" && all[i - 1] === "")).join("\n") + "\n";
+  const lines = out.filter((l, i, all) => !(l === "" && all[i - 1] === ""));
+  return own(prefix, lines.join("\n") + "\n");
 }

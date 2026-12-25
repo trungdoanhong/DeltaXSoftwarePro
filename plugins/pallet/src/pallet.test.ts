@@ -182,21 +182,21 @@ describe("the palletizing program", () => {
     const w = palletProgram(j, elbot, programWords("en"));
     const src = w.source;
     expect(countVar(j)).toBe("PalletA_Done");
-    expect(src).toContain('assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then set #Checked = 1")');
+    expect(src).toContain('assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then tick Checked next to Run")');
     expect(src).toMatch(/G07 [^\n]+\nPosition\nAngle\nuseTool\("Gripper"\)/);
     expect(src).toContain('useFrame("Pallet")');
-    expect(src).toContain("#Box = #PalletA_Done");
-    expect(src).toContain("#PalletA_Done = #Box + 1");
+    expect(src).toContain("#PalletA_Box = #PalletA_Done");
+    expect(src).toContain("#PalletA_Done = #PalletA_Box + 1");
     expect(src).toContain("WHILE #robot0.I0 == 0");
     expect(src).toContain("#PLC.Out2 = 1");
-    expect(src).toContain("WHILE #PalletA_Done >= #Total");
+    expect(src).toContain("WHILE #PalletA_Done >= #PalletA_Total");
     // Both layers in the table, the second turned half a turn.
     const [a, b] = tables(j.design);
     expect(a.length).toBeGreaterThanOrEqual(5);
     expect(src).toContain(`CASE ${a.length - 1}`);
-    expect(src).toContain("IF #Layer % 2 == 0");
+    expect(src).toContain("IF #PalletA_Layer % 2 == 0");
     expect(b[0]).not.toEqual(a[0]);
-    expect(src).toContain("G01 X[#X] Y[#Y] Z[#Z]" + " W180 U0 V[#PlaceTurn + #T] F[#Slow]");
+    expect(src).toContain("G01 X[#PalletA_X] Y[#PalletA_Y] Z[#PalletA_Z]" + " W180 U0 V[#PalletA_PlaceTurn + #PalletA_T] F[#PalletA_Slow]");
     // Each place, its approach and the clear height over it, on 3 layers.
     expect(w.places).toHaveLength(3 * 3 * a.length);
     // The trial: no waits, from 0, ends when full.
@@ -219,9 +219,9 @@ describe("the palletizing program", () => {
     });
     const src = palletProgram(j, x3, programWords("vi")).source;
     expect(src).toContain("M360 E0");
-    expect(src).toContain("#RX = #PalX + #X * #cos(#PalTurn) - #Y * #sin(#PalTurn)");
-    expect(src).toContain('captureAndDetect("Belt")');
-    expect(src).toContain("W[#PlaceTurn + #PalTurn + #T]");
+    expect(src).toContain("#PalletA_RX = #PalletA_PalX + #PalletA_X * #cos(#PalletA_PalTurn) - #PalletA_Y * #sin(#PalletA_PalTurn)");
+    expect(src).toContain('detect("Belt", ');
+    expect(src).toContain("W[#PalletA_PlaceTurn + #PalletA_PalTurn + #PalletA_T]");
     expect(src).not.toContain("useFrame");
     expect(src).toContain("; Delta X Pallet: Cartons, 2 lớp");
   });

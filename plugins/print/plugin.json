@@ -1,7 +1,7 @@
 {
   "id": "com.deltaxrobot.print",
-  "version": "0.1.2",
-  "sdk": 1,
+  "version": "0.1.3",
+  "sdk": 4,
   "name": { "en": "Delta X Print", "vi": "Delta X Print" },
   "description": {
     "en": "3D printing with paste on any Delta X robot: clay, porcelain, cream, chocolate, mortar, plastic. A vessel, an STL or a drawing becomes a spiral or level layers, laid by the robot's own tool (a valve, a pump's level, or an extruder axis), with texture, rounded corners, and the process's own steps (wait, lift on a slider, the operator). The page writes the GScript; you read it and run it.",

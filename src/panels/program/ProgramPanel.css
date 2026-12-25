@@ -232,6 +232,18 @@
   font-size: var(--font-size-xs);
   opacity: 0.75;
 }
+.pg-check {
+  align-items: flex-start;
+  cursor: pointer;
+}
+.pg-check input {
+  margin: 2px 0 0;
+}
+.pg-check small {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
 .pg-banner.bad {
   background: var(--danger-bg);
   color: var(--danger);

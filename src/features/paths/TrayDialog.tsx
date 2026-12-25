@@ -118,7 +118,7 @@ export function TrayDialog() {
           ui.toast("success", t("paths.tray.inserted"), `#${listName}`);
         } else ui.toast("warning", t("paths.tray.saved", { name: listName, n: places.length }), t("paths.tray.insert.none"));
       } else if (then === "program") {
-        const made = await newProgramWith(t("paths.tray.programName"), () => trayProgram(t, text));
+        const made = await newProgramWith(t("paths.tray.programName"), (robot) => trayProgram(t, text, robot?.id));
         if (!made) return;
         openPanel("program");
         ui.toast("success", t("paths.tray.saved", { name: listName, n: places.length }));

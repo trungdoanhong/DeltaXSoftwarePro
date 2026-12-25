@@ -43,7 +43,7 @@ export const operator: Dicts = {
     "op.band.details": "Details",
     "op.band.notSetUp": "Not ready to run: {what}. Tell the engineer.",
     "op.band.notSetUp.noCamera": "the camera job “{job}” has no camera yet",
-    "op.band.notSetUp.notChecked": "the positions have not been checked on {robot} yet",
+    "op.band.notSetUp.notChecked": "“{program}” has not been checked on {robot} yet",
 
     // ── actions ──
     "op.product": "Product",
@@ -190,7 +190,7 @@ export const operator: Dicts = {
     "op.band.details": "Chi tiết",
     "op.band.notSetUp": "Chưa chạy được: {what}. Báo kỹ sư.",
     "op.band.notSetUp.noCamera": "job camera “{job}” chưa có camera",
-    "op.band.notSetUp.notChecked": "các vị trí chưa được kiểm trên {robot}",
+    "op.band.notSetUp.notChecked": "“{program}” chưa được kiểm trên {robot}",
 
     "op.product": "Sản phẩm",
     "op.run": "Chạy",

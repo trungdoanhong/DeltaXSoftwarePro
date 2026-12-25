@@ -483,6 +483,7 @@ mod tests {
 
     fn program(id: &str) -> ProgramMeta {
         ProgramMeta {
+            checked_on: Vec::new(),
             id: id.into(),
             name: id.into(),
             file: format!("{id}.gscript"),

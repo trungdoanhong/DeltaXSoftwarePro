@@ -4,6 +4,8 @@
 //! The files in `fixtures/paths/` are the tools' own output for the sample drawings there;
 //! the UI's tests keep them equal to what it writes (`src/features/paths/drawing.test.ts`).
 
+mod common;
+
 use deltax_core::*;
 use deltax_sim::{SimOptions, Simulator};
 use std::sync::Arc;
@@ -95,6 +97,10 @@ impl Bench {
             .engine
             .create_program(name, Some(source.to_string()), manual())
             .expect("program saved");
+        if source.contains("#Checked") {
+            common::refused_until_checked(&self.engine, &program.id, &self.robot);
+            common::tick(&self.engine, &program.id, &self.robot);
+        }
         self.engine
             .run_program(
                 &program.id,
@@ -136,11 +142,6 @@ fn last_point(source: &str) -> (f64, f64) {
     (x.parse().expect("X number"), y.parse().expect("Y number"))
 }
 
-fn checked(source: &str) -> String {
-    assert!(source.contains("\n#Checked = 0\n"));
-    source.replacen("#Checked = 0", "#Checked = 1", 1)
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_4_by_6_tray_made_by_the_app_is_visited_place_by_place() {
     let bench = bench().await;
@@ -155,16 +156,11 @@ async fn a_4_by_6_tray_made_by_the_app_is_visited_place_by_place() {
         .set_var("Tray", places.clone(), true, manual())
         .expect("list stored");
 
-    // As written it stops at its own check before anything moves.
     let source = fixture("tray.gscript");
-    let ended = bench.run("Tray as written", &source).await;
-    assert_eq!(ended.state, WorkerState::Failed, "{:?}", ended.error);
-    assert_ne!(bench.state().homed, HomeState::Homed);
-
-    // Checked: it homes and goes to all 24 places. A counter stands where the user's own
+    // It homes and goes to all 24 places. A counter stands where the user's own
     // pick or place lines go.
-    let counting = checked(&source)
-        .replacen("#Checked = 1", "#Checked = 1\n#Visited = 0\n#Lowest = 0", 1)
+    let counting = source
+        .replacen("\nG28", "\n#Visited = 0\n#Lowest = 0\nG28", 1)
         .replace(
             "    ; the tool is at the place: pick or put the part here",
             "    #Visited = #Visited + 1\n    #Lowest = #min(#Lowest, #robot0.Z)",
@@ -173,7 +169,7 @@ async fn a_4_by_6_tray_made_by_the_app_is_visited_place_by_place() {
     let ended = bench.run("Tray", &counting).await;
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
     assert_eq!(bench.number("Visited"), 24.0);
-    assert_eq!(bench.number("Place"), 23.0);
+    assert_eq!(bench.number("Tray_Place"), 23.0);
     // It went down to the places, and ends lifted above the last one: back and forth, the
     // fourth row ends at its first column.
     assert!(
@@ -217,14 +213,9 @@ async fn a_4_by_6_tray_made_by_the_app_is_visited_place_by_place() {
 async fn drawings_made_by_the_app_are_drawn_on_the_simulated_robot() {
     let bench = bench().await;
 
-    // The SVG logo, as written: stopped by its own check, the robot is not even homed.
+    // The SVG logo: every stroke is drawn; it ends lifted above the last point.
     let source = fixture("logo.gscript");
-    let ended = bench.run("Logo as written", &source).await;
-    assert_eq!(ended.state, WorkerState::Failed, "{:?}", ended.error);
-    assert_ne!(bench.state().homed, HomeState::Homed);
-
-    // Checked: every stroke is drawn; it ends lifted above the last point.
-    let ended = bench.run("Logo", &checked(&source)).await;
+    let ended = bench.run("Logo", &source).await;
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
     let (x, y) = last_point(&source);
     let end = bench.position();
@@ -236,7 +227,7 @@ async fn drawings_made_by_the_app_are_drawn_on_the_simulated_robot() {
 
     // The DXF plate, with Vietnamese comments.
     let source = fixture("plate.gscript");
-    let ended = bench.run("Plate", &checked(&source)).await;
+    let ended = bench.run("Plate", &source).await;
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
     let (x, y) = last_point(&source);
     let end = bench.position();
@@ -251,7 +242,7 @@ async fn drawings_made_by_the_app_are_drawn_on_the_simulated_robot() {
 async fn a_drawing_on_a_moving_belt_follows_it_and_lets_go() {
     let bench = bench().await;
     let source = fixture("logo-glue-belt.gscript");
-    let ended = bench.run("Glue on the belt", &checked(&source)).await;
+    let ended = bench.run("Glue on the belt", &source).await;
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
     let state = bench.state();
     assert!(state.tracking.is_none(), "{:?}", state.tracking);

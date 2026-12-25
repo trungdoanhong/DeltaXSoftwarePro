@@ -171,10 +171,10 @@ describe("the program", () => {
 
   it("stops until checked, except on a simulator, and never pushes deep", () => {
     const lines = touchProgram(request()).split("\n");
-    expect(lines).toContain("#Checked = 0");
+    expect(lines.some((l) => l.startsWith("#Checked ="))).toBe(false);
     expect(lines.some((l) => l.startsWith('assert(#Checked == 1 OR #robot0.Simulated == 1, "'))).toBe(true);
-    expect(lines.some((l) => l.startsWith('assert(#Press >= 0 AND #Press <= 1, "'))).toBe(true);
-    expect(lines.indexOf("#Checked = 0")).toBeLessThan(lines.findIndex((l) => l.startsWith("G28")));
+    expect(lines.some((l) => l.startsWith('assert(#Touch_Press >= 0 AND #Touch_Press <= 1, "'))).toBe(true);
+    expect(lines.findIndex((l) => l.startsWith("assert(#Checked == 1"))).toBeLessThan(lines.findIndex((l) => l.startsWith("G28")));
     const real = touchProgram(request({ simulator: null }));
     expect(real).toContain('assert(#Checked == 1, "');
     expect(touchProgram(request({ simulator: "robot-0" }))).toContain('assert(#Checked == 1, "');
@@ -183,12 +183,12 @@ describe("the program", () => {
 
   it("keeps the steps in the screen's pixels", () => {
     const source = touchProgram(request());
-    for (const line of ["Tap(540, 1200)", "DoubleTap(200, 400)", "LongPress(800, 600, 300)", "Swipe(540, 1800, 540, 600, 300)", "Drag(200, 2000, 900, 2000, 200, 400)", "G04 P50", "FOR #Again8 = 1 TO 2", "ENDFOR"]) {
+    for (const line of ["Tap(540, 1200)", "DoubleTap(200, 400)", "LongPress(800, 600, 300)", "Swipe(540, 1800, 540, 600, 300)", "Drag(200, 2000, 900, 2000, 200, 400)", "G04 P50", "FOR #Touch_Again8 = 1 TO 2", "ENDFOR"]) {
       expect(source.split("\n").map((l) => l.trim())).toContain(line);
     }
     // "hi a": four taps on the keys.
     expect(source).toContain(`; type: "hi a"`);
-    expect(source).toContain("#AX = -35\n#AY = 75\n#AZ = -400");
+    expect(source).toContain("#Touch_AX = -35\n#Touch_AY = 75\n#Touch_AZ = -400");
     expect(source.trimEnd().split("\n").slice(-2)[0]).toBe("Away()");
   });
 

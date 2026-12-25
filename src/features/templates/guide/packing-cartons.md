@@ -239,7 +239,7 @@ After teaching the three corners, save the places again:
 
 > Every time you teach a corner of the carton again, save the `Box` list again. The program uses the list, not the three corner points.
 
-The arrow button **Go** sends the robot straight to a point. It does not avoid the carton walls, so for a point in the carton, jog above that place first and then go down. Try every point at a low speed. When all of them are right, tick **These positions were checked on the real robot**.
+The arrow button **Go** sends the robot straight to a point. It does not avoid the carton walls, so for a point in the carton, jog above that place first and then go down. Try every point at a low speed. When all of them are right, open **Program** and tick **Checked on Delta X S** under the toolbar; your robot's own name stands there. Teaching a point or saving the list again takes the tick away, because the program then goes somewhere else.
 
 ## First run
 

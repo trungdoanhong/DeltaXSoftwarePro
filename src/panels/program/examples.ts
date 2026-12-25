@@ -2,6 +2,7 @@
 // translated; the code is not. Those that move a robot never run as inserted: they stop
 // at its first line until the user has checked the positions for their own machine.
 // OWNER: ui-program.
+import { own, robotPrefix } from "../../api/gscriptText";
 import type { ToolInfo, Workspace } from "../../api/types";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -24,6 +25,7 @@ export interface Example {
 export interface ExampleRobot {
   workspace: Workspace | null;
   tools: readonly ToolInfo[];
+  id?: string;
 }
 
 export const EXAMPLES: Example[] = [
@@ -41,7 +43,7 @@ function line(code: string, comment?: string): string {
 }
 
 function countExample(t: Translate): string {
-  return [
+  return own(robotPrefix("Example", null), [
     `; ${t("program.example.count.c1")}`,
     `; ${t("program.example.count.c2")}`,
     "#Tray.Rows = 3",
@@ -65,7 +67,7 @@ function countExample(t: Translate): string {
     `    logMessage("${t("program.example.count.some")}")`,
     "ENDIF",
     "",
-  ].join("\n");
+  ].join("\n"));
 }
 
 /** Whole numbers well inside a robot's reach, or zeros when the robot is not known. */
@@ -88,11 +90,10 @@ export function vacuumLines(tools: readonly ToolInfo[]): { on: string; off: stri
 function pickExample(t: Translate, robot: ExampleRobot | null): string {
   const p = pickPositions(robot?.workspace ?? null);
   const vacuum = vacuumLines(robot?.tools ?? []);
-  return [
+  return own(robotPrefix("Example", robot?.id), [
     `; ${t("program.example.pick.c1")}`,
     `; ${t("program.example.pick.c2")}`,
     `; ${t("program.example.pick.c3")}`,
-    "#Checked = 0",
     "",
     `#Pick.X = ${-p.x}`,
     "#Pick.Y = 0",
@@ -123,7 +124,7 @@ function pickExample(t: Translate, robot: ExampleRobot | null): string {
     "",
     `logMessage("${t("program.example.pick.done")}")`,
     "",
-  ].join("\n");
+  ].join("\n"));
 }
 
 /**
@@ -133,12 +134,11 @@ function pickExample(t: Translate, robot: ExampleRobot | null): string {
  */
 function smoothExample(t: Translate, robot: ExampleRobot | null): string {
   const p = pickPositions(robot?.workspace ?? null);
-  return [
+  return own(robotPrefix("Example", robot?.id), [
     `; ${t("program.example.smooth.c1")}`,
     `; ${t("program.example.smooth.c2")}`,
     `; ${t("program.example.smooth.c3")}`,
     `; ${t("program.example.smooth.c4")}`,
-    "#Checked = 0",
     "",
     line(`#Path.R = ${p.x}`, t("program.example.smooth.radius")),
     line(`#Path.Wave = ${Math.round(p.x / 4)}`, t("program.example.smooth.wave")),
@@ -179,7 +179,7 @@ function smoothExample(t: Translate, robot: ExampleRobot | null): string {
     "M205 S20",
     `logMessage("${t("program.example.smooth.done")}")`,
     "",
-  ].join("\n");
+  ].join("\n"));
 }
 
 /**
@@ -190,12 +190,11 @@ function smoothExample(t: Translate, robot: ExampleRobot | null): string {
 function glueExample(t: Translate, robot: ExampleRobot | null): string {
   const p = pickPositions(robot?.workspace ?? null);
   const valve = vacuumLines(robot?.tools ?? []);
-  return [
+  return own(robotPrefix("Example", robot?.id), [
     `; ${t("program.example.glue.c1")}`,
     `; ${t("program.example.glue.c2")}`,
     `; ${t("program.example.glue.c3")}`,
     `; ${t("program.example.glue.c4")}`,
-    "#Checked = 0",
     "",
     line("#Belt.X = 0", t("program.example.glue.beltX")),
     line("#Belt.Y = 20", t("program.example.glue.beltY")),
@@ -227,7 +226,7 @@ function glueExample(t: Translate, robot: ExampleRobot | null): string {
     "",
     `logMessage("${t("program.example.glue.done")}")`,
     "",
-  ].join("\n");
+  ].join("\n"));
 }
 
 /** Which Vision job a pick program asks, and the list it reads. */
@@ -248,12 +247,11 @@ export function visionExample(t: Translate, robot: ExampleRobot | null, source: 
   const vacuum = vacuumLines(robot?.tools ?? []);
   const radius = robot?.workspace?.radius ?? 0;
   const list = source.list;
-  return [
+  return own(robotPrefix("Example", robot?.id), [
     `; ${t("program.example.vision.c1")}`,
     `; ${t("program.example.vision.c2", { job: source.job })}`,
     `; ${t("program.example.vision.c3")}`,
     `; ${t("program.example.vision.c4")}`,
-    "#Checked = 0",
     "",
     line("#Place.X = 0", t("program.example.vision.place")),
     `#Place.Y = ${-Math.round((radius * 0.6) / 5) * 5}`,
@@ -289,7 +287,7 @@ export function visionExample(t: Translate, robot: ExampleRobot | null, source: 
     "",
     `logMessage("${t("program.example.vision.done")}")`,
     "",
-  ].join("\n");
+  ].join("\n"));
 }
 
 /** A pick window on a belt: parts are picked from `from` to `to` along robot `axis`. */
@@ -321,12 +319,11 @@ export function visionBeltExample(
   const vacuum = vacuumLines(robot?.tools ?? []);
   const radius = robot?.workspace?.radius ?? 0;
   const { list, window: w } = source;
-  return [
+  return own(robotPrefix("Example", robot?.id), [
     `; ${t("program.example.visionBelt.c1")}`,
     `; ${t("program.example.visionBelt.c2", { job: source.job })}`,
     `; ${t("program.example.vision.c3")}`,
     `; ${t("program.example.vision.c4")}`,
-    "#Checked = 0",
     "",
     line("#Place.X = 0", t("program.example.vision.place")),
     `#Place.Y = ${-Math.round((radius * 0.6) / 5) * 5}`,
@@ -375,7 +372,7 @@ export function visionBeltExample(
     "",
     `logMessage("${t("program.example.visionBelt.done")}")`,
     "",
-  ].join("\n");
+  ].join("\n"));
 }
 
 /**
@@ -387,12 +384,11 @@ export function visionBinExample(t: Translate, robot: ExampleRobot | null, sourc
   const vacuum = vacuumLines(robot?.tools ?? []);
   const radius = robot?.workspace?.radius ?? 0;
   const list = source.list;
-  return [
+  return own(robotPrefix("Example", robot?.id), [
     `; ${t("program.example.visionBin.c1")}`,
     `; ${t("program.example.visionBin.c2", { job: source.job })}`,
     `; ${t("program.example.vision.c3")}`,
     `; ${t("program.example.vision.c4")}`,
-    "#Checked = 0",
     "",
     line("#Place.X = 0", t("program.example.visionBin.place")),
     `#Place.Y = ${-Math.round((radius * 0.8) / 5) * 5}`,
@@ -428,7 +424,7 @@ export function visionBinExample(t: Translate, robot: ExampleRobot | null, sourc
     "",
     `logMessage("${t("program.example.visionBin.done")}")`,
     "",
-  ].join("\n");
+  ].join("\n"));
 }
 
 /** The text of an example, with comments in the current language, written for `robot`. */

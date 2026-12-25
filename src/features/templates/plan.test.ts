@@ -153,7 +153,7 @@ describe("app templates", () => {
       }
       expect(code[0]).toMatch(/^assert\(#Checked == 1 OR #robot0\.Simulated == 1, "/);
       // A project variable the Control panel ticks, not a line the program would reset.
-      expect(plan.vars.find((v) => v.name === "Checked")).toEqual({ name: "Checked", value: { type: "number", value: 0 }, persistent: true });
+      expect(plan.vars.some((v) => v.name === "Checked")).toBe(false);
     }
   });
 

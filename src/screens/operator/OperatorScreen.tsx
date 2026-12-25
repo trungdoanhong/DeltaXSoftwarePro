@@ -25,6 +25,7 @@ import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { ui } from "../../store/ui";
 import { ResetFaultDialog } from "../workbench/FaultBanner";
+import type { ProgramDoc } from "../../api/types";
 import { elapsed, operatorView, runList, setupProblems, type OperatorView, type Phase, type SetupProblem } from "./model";
 import { access } from "../../features/access/accessStore";
 import { useTouch } from "../../features/touch/touchStore";
@@ -64,19 +65,18 @@ const SETUP_EVERY = 4000;
  */
 function useSetupProblems(setup: ReturnType<typeof useApp.getState>["operator"]): SetupProblem[] | null {
   const programs = useApp((s) => s.programs);
-  const vars = useApp((s) => s.vars);
   const devices = useDevices();
   const { list, product } = useMemo(() => runList(setup, programs), [setup, programs]);
   // Read again when a program of the list is saved.
   const key = list.map((p) => `${p.id}@${p.revision}`).join(",");
-  const [sources, setSources] = useState<string[] | null>(null);
+  const [docs, setDocs] = useState<ProgramDoc[] | null>(null);
   const [jobs, setJobs] = useState<{ id: string; name: string; camera: string | null }[] | null>(null);
 
   useEffect(() => {
     let stopped = false;
-    Promise.all(list.map((p) => api.getProgram(p.id).then((doc) => doc.source)))
-      .then((all) => !stopped && setSources(all))
-      .catch(() => !stopped && setSources([]));
+    Promise.all(list.map((p) => api.getProgram(p.id)))
+      .then((all) => !stopped && setDocs(all))
+      .catch(() => !stopped && setDocs([]));
     return () => {
       stopped = true;
     };
@@ -99,8 +99,10 @@ function useSetupProblems(setup: ReturnType<typeof useApp.getState>["operator"])
   }, []);
 
   return useMemo(
-    () => (sources && jobs ? setupProblems({ sources, jobs, product, vars, devices }) : null),
-    [sources, jobs, product, vars, devices],
+    () => (docs && jobs
+        ? setupProblems({ programs: docs.map((d) => ({ ...d, meta: programs[d.meta.id] ?? d.meta })), jobs, product, devices })
+        : null),
+    [docs, programs, jobs, product, devices],
   );
 }
 
@@ -242,7 +244,7 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
       text = t("op.band.notSetUp", {
         what: view.problems
           .map((p) =>
-            p.kind === "noCamera" ? t("op.band.notSetUp.noCamera", { job: p.job }) : t("op.band.notSetUp.notChecked", { robot: p.robot }),
+            p.kind === "noCamera" ? t("op.band.notSetUp.noCamera", { job: p.job }) : t("op.band.notSetUp.notChecked", { program: p.program, robot: p.robot }),
           )
           .join("; "),
       });

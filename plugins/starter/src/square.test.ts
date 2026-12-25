@@ -39,9 +39,9 @@ describe("the square path", () => {
 
   it("writes a program that stops until checked, except on a simulator", () => {
     const real = squareProgram(DEFAULTS, texts, null).split("\n");
-    expect(real).toContain("#Checked = 0");
+    expect(real.some((l) => l.startsWith("#Checked ="))).toBe(false);
     expect(real).toContain('assert(#Checked == 1, "Check first")');
-    expect(real.indexOf("#Checked = 0")).toBeLessThan(real.findIndex((l) => l.startsWith("G28")));
+    expect(real.indexOf('assert(#Checked == 1, "Check first")')).toBeLessThan(real.findIndex((l) => l.startsWith("G28")));
     const sim = squareProgram(DEFAULTS, texts, "robot0");
     expect(sim).toContain('assert(#Checked == 1 OR #robot0.Simulated == 1, "Check first")');
     // An id that is not a plain name has no variables: the check stays.
@@ -50,8 +50,8 @@ describe("the square path", () => {
 
   it("goes down only over the square and comes back up", () => {
     const lines = squareProgram({ ...DEFAULTS, laps: 2 }, texts, null).trim().split("\n");
-    expect(lines.filter((l) => l === "G01 Z[#WorkZ]")).toHaveLength(1);
-    expect(lines.at(-1)).toBe("G01 Z[#SafeZ]");
+    expect(lines.filter((l) => l === "G01 Z[#Square_WorkZ]")).toHaveLength(1);
+    expect(lines.at(-1)).toBe("G01 Z[#Square_SafeZ]");
     expect(lines.filter((l) => /^G01 X-?\d+ Y-?\d+$/.test(l))).toHaveLength(8);
   });
 });

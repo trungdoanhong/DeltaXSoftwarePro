@@ -932,7 +932,7 @@ claimObject("Bin", #P, "robot0", -100, 100, -100, 100)
 
 `M98 Passert(condition[, message])`
 
-Stop the program with the message when the condition is false.
+Stop the program with the message when the condition is false. #Checked in it is this program's own check: a person ticks it next to Run.
 
 ```gscript
 M98 Passert(#SafeZ > #PickZ, "Unsafe Z configuration")

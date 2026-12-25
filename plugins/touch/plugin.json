@@ -1,7 +1,7 @@
 {
   "id": "com.deltaxrobot.touch",
-  "version": "0.1.0",
-  "sdk": 1,
+  "version": "0.1.1",
+  "sdk": 4,
   "name": { "en": "Delta X Touch", "vi": "Delta X Touch" },
   "description": {
     "en": "Turns a robot with a touch pen into a finger for testing phones and touch screens: taps, swipes and typing laid out on a screenshot, accuracy, line and endurance tests, camera checks, and a report from the phone's touch log.",

@@ -45,14 +45,6 @@
         "persistent": true
       },
       {
-        "name": "Checked",
-        "value": {
-          "type": "number",
-          "value": 0
-        },
-        "persistent": true
-      },
-      {
         "name": "PackingCapacity",
         "value": {
           "type": "number",

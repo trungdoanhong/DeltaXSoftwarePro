@@ -35,6 +35,7 @@ import {
 } from "react";
 import { api } from "../../api";
 import type { DryRunReport, ProgramId, ProgramMeta, ReferenceItem, WorkerInfo } from "../../api/types";
+import { realDevices, textCheck } from "../../api/programCheck";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
@@ -62,6 +63,7 @@ import {
   programName,
   renameProgram,
   runProgram,
+  setProgramChecked,
   setProgramDevice,
   stopProgram,
 } from "./programActions";
@@ -184,7 +186,7 @@ function ProgramView({ meta, editor }: ViewProps) {
       deviceOrder
         .map((id) => devicesById[id])
         .filter(Boolean)
-        .map((d) => ({ id: d.config.id, name: d.config.name, connected: d.connection === "connected" })),
+        .map((d) => ({ id: d.config.id, name: d.config.name, connected: d.connection === "connected", config: d.config })),
     [devicesById, deviceOrder],
   );
   const target = meta.defaultDevice ?? activeDevice;
@@ -217,9 +219,16 @@ function ProgramView({ meta, editor }: ViewProps) {
         defaultDevice: meta.defaultDevice,
         activeDevice,
         devices,
+        checkedOn: meta.checkedOn,
       }),
-    [snapshot.status, snapshot.source, snapshot.diagnostics, worker?.state, cellMode, meta.defaultDevice, activeDevice, devices],
+    [snapshot.status, snapshot.source, snapshot.diagnostics, worker?.state, cellMode, meta.defaultDevice, activeDevice, devices, meta.checkedOn],
   );
+  // The real devices a program that asks for it has to be checked on.
+  const toCheck = useMemo(
+    () => (textCheck(snapshot.source) === "asked" ? realDevices(snapshot.source, target, Object.values(devicesById)) : []),
+    [snapshot.source, target, devicesById],
+  );
+  const wasChecked = toCheck.every((d) => meta.checkedOn?.includes(d.config.id));
 
   // ── editor wiring ──
 
@@ -404,7 +413,7 @@ function ProgramView({ meta, editor }: ViewProps) {
     ? (dryHere.report.collisions?.length ?? 0) + (dryHere.report.verdict === "completed" ? 0 : 1)
     : 0;
   const blank = snapshot.status !== "loading" && snapshot.status !== "failed" && snapshot.source.trim() === "";
-  const showBlock = block && !running && !blank && block.reason !== "running" && block.reason !== "conflict" && block.reason !== "loading";
+  const showBlock = block && !running && !blank && block.reason !== "running" && block.reason !== "conflict" && block.reason !== "loading" && block.reason !== "notChecked";
   const deviceMissing = meta.defaultDevice !== null && !devicesById[meta.defaultDevice];
   const activeName = activeDevice ? devicesById[activeDevice]?.config.name : undefined;
 
@@ -541,6 +550,19 @@ function ProgramView({ meta, editor }: ViewProps) {
             <IconX size={14} />
           </button>
         </div>
+      ) : null}
+      {toCheck.length > 0 && !running && snapshot.status !== "loading" ? (
+        <label className="pg-banner quiet pg-check" title={t("program.check.hint")}>
+          <input
+            type="checkbox"
+            checked={wasChecked}
+            onChange={(e) => void setProgramChecked(meta.id, e.target.checked, target)}
+          />
+          <span className="pg-banner-text">
+            {t("program.check.label", { device: toCheck.map((d) => d.config.name).join(", ") })}
+            {wasChecked ? null : <small>{t("program.check.hint")}</small>}
+          </span>
+        </label>
       ) : null}
       {showBlock ? (
         block.reason === "errors" ? (

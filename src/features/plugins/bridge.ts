@@ -212,6 +212,7 @@ function program(params: Record<string, unknown>, t: Translate) {
     layers,
     penChange,
     simulator,
+    robot: typeof params.robot === "string" ? params.robot : null,
   });
   const stats = drawingStats(strokes);
   const lift = Math.abs(travelZ - drawZ);

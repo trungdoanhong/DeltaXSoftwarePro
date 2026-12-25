@@ -5,6 +5,8 @@
 // checker, a realistic reference list and a toy runner that walks a program with delays,
 // reports the running line, writes variables and sends device lines through the devices
 // slice. Helpers live in ./programs/.
+import { realDevices, textCheck, unchecked } from "../programCheck";
+import { isPlace, pointMoved } from "./programs/checks";
 import { hasCode } from "../errors";
 import type {
   DeviceId,
@@ -122,8 +124,19 @@ function announceVar(name: string) {
   }, 40);
 }
 
-function writeVar(name: string, value: VarValue, persistent?: boolean) {
+/** A point has one value: a coordinate written alone is written into it. */
+function writeVar(typed: string, given: VarValue, given2?: boolean, writer: ProgramId | null = null) {
+  let [name, value, persistent] = [typed, given, given2];
+  const dot = typed.lastIndexOf(".");
+  const parent = dot > 0 ? db.vars.get(typed.slice(0, dot)) : undefined;
+  const axis = typed.slice(dot + 1).toLowerCase();
+  if (parent && given.type === "number" && (parent.value.type === "point3" || parent.value.type === "point2") && axis in (parent.value.value as object)) {
+    name = parent.name;
+    value = { ...parent.value, value: { ...parent.value.value, [axis]: given.value } } as VarValue;
+    persistent = parent.persistent;
+  }
   const existing = db.vars.get(name);
+  if ((isPlace(value) || isPlace(existing?.value)) && JSON.stringify(existing?.value) !== JSON.stringify(value)) pointMoved(name, writer);
   db.vars.set(name, { name, value, persistent: persistent ?? existing?.persistent ?? false, updatedAt: now() });
   announceVar(name);
 }
@@ -252,14 +265,47 @@ function fallbackDevice(): DeviceId | null {
   return (all.find((d) => d.config.kind === "robot") ?? all[0])?.config.id ?? null;
 }
 
+/** Why a program that asks for a check may not run on `target` yet, like the core. */
+function notChecked(doc: ProgramDoc, target: DeviceId | null): string | null {
+  const open = unchecked(doc.source, target, doc.meta.checkedOn, [...db.devices.values()]);
+  if (!open.length) return null;
+  const on = open.map((d) => d.config.name).join(", ");
+  return `“${doc.meta.name}” has not been checked on ${on} yet. Check its points, heights and speeds on the machine, then tick Checked next to Run in the Program panel`;
+}
+
+/** What stops a list of programs from starting together, all at once (Run project, the operator's Run). */
+export function refuseList(list: readonly ProgramMeta[], what: string) {
+  const problems: string[] = [];
+  let open = 0;
+  for (const meta of list) {
+    if (runs.has(meta.id)) problems.push(`“${meta.name}” is running`);
+    const missing = notChecked(needProgram(meta.id), meta.defaultDevice ?? fallbackDevice());
+    if (missing) {
+      problems.push(missing);
+      open++;
+    }
+    const device = meta.defaultDevice ? db.devices.get(meta.defaultDevice) : undefined;
+    if (meta.defaultDevice && !device) problems.push(`“${meta.name}” is set to a device the project no longer has`);
+    if (device && device.connection !== "connected") {
+      const line = `${device.config.name} is not connected`;
+      if (!problems.includes(line)) problems.push(line);
+    }
+  }
+  if (!problems.length) return;
+  const code = problems.some((p) => p.endsWith("is running")) ? "busy" : problems.length === open ? "confirmRequired" : "notConnected";
+  fail(code, `${what} did not start: ${problems.join("; ")}.`);
+}
+
 function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number | null): WorkerInfo {
   const id = doc.meta.id;
   const startedAt = now();
   const commanded = new Set<DeviceId>();
+  // A program that asks for a check starts only with it, and nothing it writes answers for another.
+  const guarded = textCheck(doc.source) !== "none";
   const runner = new ToyRunner(
     doc.source,
     {
-      getVar: (name) => db.vars.get(name)?.value ?? deviceField(name),
+      getVar: (name) => (name === "Checked" && guarded ? { type: "number", value: 1 } : (db.vars.get(name)?.value ?? deviceField(name))),
       // A role of the products (operator setup) means the chosen product's job.
       practiceFeed: (keepTray) => {
         checkFeederCamera(roleJob("Practice"));
@@ -268,7 +314,9 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
       detect: async (job, list) => mockDetect(roleJob(job) ?? job, list),
       selectProduct: (key) => selectProductBy(key),
       useArm: (what, name) => useArm(defaultDevice, what, name),
-      setVar: (name, value) => writeVar(name, value),
+      setVar: (name, value) => {
+        if (!(guarded && name === "Checked")) writeVar(name, value, undefined, id);
+      },
       varNames: () => db.vars.keys(),
       output: (level, line, text) => output(id, level, line, text),
       state: (state, line) => {
@@ -384,7 +432,15 @@ export const programsMock: ProgramsApi = {
       fail("conflict", `program "${id}" is at revision ${doc.meta.revision}, not ${expectedRevision}`);
     }
     if (source === doc.source) return doc.meta;
-    return store({ meta: { ...doc.meta, revision: doc.meta.revision + 1, updatedAt: now() }, source });
+    return store({ meta: { ...doc.meta, checkedOn: undefined, revision: doc.meta.revision + 1, updatedAt: now() }, source });
+  },
+
+  async setProgramCheck(id, checked, device, revision) {
+    const doc = needProgram(id);
+    if (doc.meta.revision !== revision) fail("conflict", `program ${id} was changed meanwhile: look at it again before you say that it is checked`);
+    const on = realDevices(doc.source, device ?? doc.meta.defaultDevice ?? fallbackDevice(), [...db.devices.values()]).map((d) => d.config.id);
+    if (checked && !on.length) fail("invalidArgument", "This program moves no real device: there is nothing to check on a simulator.");
+    return store({ ...doc, meta: { ...doc.meta, checkedOn: checked ? on : undefined } });
   },
 
   async setProgramDevice(id, device) {
@@ -429,7 +485,10 @@ export const programsMock: ProgramsApi = {
     const check = validateGScript(doc.source);
     const blocking = check.diagnostics.find((d) => d.severity === "error");
     if (blocking) fail("scriptInvalid", `line ${blocking.line}: ${blocking.message} [${blocking.code}]`);
-    return start(doc, options?.defaultDevice ?? doc.meta.defaultDevice ?? fallbackDevice(), options?.fromLine ?? null);
+    const target = options?.defaultDevice ?? doc.meta.defaultDevice ?? fallbackDevice();
+    const missing = notChecked(doc, target);
+    if (missing) fail("confirmRequired", `${missing}.`);
+    return start(doc, target, options?.fromLine ?? null);
   },
 
   async finishProgram(id) {
@@ -465,22 +524,7 @@ export const programsMock: ProgramsApi = {
   async runProject() {
     const list = startList();
     if (!list.length) fail("invalidArgument", "No program is set to start with Run project yet: choose them first.");
-    const problems: string[] = [];
-    for (const meta of list) {
-      if (runs.has(meta.id)) problems.push(`“${meta.name}” is running`);
-      const device = meta.defaultDevice ? db.devices.get(meta.defaultDevice) : undefined;
-      if (meta.defaultDevice && !device) problems.push(`“${meta.name}” is set to a device the project no longer has`);
-      if (device && device.connection !== "connected") {
-        const line = `${device.config.name} is not connected`;
-        if (!problems.includes(line)) problems.push(line);
-      }
-    }
-    if (problems.length) {
-      fail(
-        problems.some((p) => p.endsWith("is running")) ? "busy" : "notConnected",
-        `Run project did not start: ${problems.join("; ")}.`,
-      );
-    }
+    refuseList(list, "Run project");
     const started: WorkerInfo[] = [];
     for (const meta of list) started.push(await programsMock.runProgram(meta.id));
     noteRunStarted(null, list.map((p) => p.id), "app");
@@ -500,7 +544,10 @@ export const programsMock: ProgramsApi = {
   },
 
   async deleteVar(name) {
-    if (!db.vars.delete(name)) fail("notFound", `there is no variable "${name}"`);
+    const old = db.vars.get(name);
+    if (!old) return fail("notFound", `there is no variable "${name}"`);
+    db.vars.delete(name);
+    if (isPlace(old.value)) pointMoved(name, null);
     changedVars.delete(name);
     emit({ kind: "vars", changed: [], removed: [name] });
   },

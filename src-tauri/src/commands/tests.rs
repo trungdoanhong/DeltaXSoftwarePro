@@ -725,6 +725,14 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         "set_program_device",
         json!({ "id": program_id, "device": null }),
     );
+    // A simulated robot only: there is nothing to check.
+    assert_eq!(
+        shell.rejected(
+            "set_program_check",
+            json!({ "id": program_id, "checked": true, "device": null, "revision": 2 }),
+        ),
+        "invalidArgument"
+    );
     let renamed = shell.ok(
         "rename_program",
         json!({ "id": program_id, "name": "Pick and place" }),

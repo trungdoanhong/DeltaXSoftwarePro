@@ -176,7 +176,7 @@ export const templates: Dicts = {
     "templates.done.real.beltArea": "BeltFrom and BeltTo are two opposite corners of the first belt. The robot picks only between them. Their height does not matter.",
     "templates.done.real.visionBelt": "Set up the Vision job: camera, calibration, parts, then in Output the speed or the encoder of the belt.",
     "templates.done.real.cartons": "Choose the cartons' sensor in Vision (job Cartons, step Output), then teach a carton's places again as the list Box: Tray / pallet…, with a carton whose front stands at the sensor.",
-    "templates.done.real.check": "Under Taught points, tick “These positions were checked on the real robot”, then run at a low speed with nothing that can break under the tool.",
+    "templates.done.real.check": "Open the program and tick “Checked on …” under Run, then run at a low speed with nothing that can break under the tool.",
     "templates.done.operator.open": "Open the operator screen",
     "templates.done.workbench.open": "Open the main window",
     "templates.done.connect": "Connect the robot",
@@ -201,8 +201,8 @@ export const templates: Dicts = {
 
     // ── comments shared by the programs ──
     "templates.program.sim": "On a simulated robot it runs as it is.",
-    "templates.program.real": "On a real robot it stops here: teach the points again on your machine, then tick Checked under Taught points (#Checked = 1).",
-    "templates.program.assert": "Check the positions on your robot first, then tick Checked under Taught points",
+    "templates.program.real": "On a real robot it stops here: teach the points again on your machine, then tick Checked next to Run.",
+    "templates.program.assert": "Check the positions on your robot first, then tick Checked next to Run",
     "templates.program.lift": "mm above a spot while travelling",
     "templates.program.failed": "a part that failed a check stays where it is",
     "templates.program.partZ": "height of the tool on a part: the taught point Part (only its Z is used)",
@@ -440,7 +440,7 @@ export const templates: Dicts = {
     "templates.done.real.beltArea": "BeltFrom và BeltTo là hai góc đối diện trên băng tải thứ nhất. Robot chỉ gắp trong khoảng giữa chúng. Độ cao của hai điểm này không quan trọng.",
     "templates.done.real.visionBelt": "Cài đặt tác vụ Vision: camera, hiệu chuẩn, các vật, rồi ở bước Đầu ra nhập tốc độ hoặc encoder của băng tải.",
     "templates.done.real.cartons": "Chọn cảm biến của băng tải thùng trong Vision (tác vụ Cartons, bước Đầu ra), rồi dạy lại các ô của một thùng thành danh sách Box: Khay / pallet…, với một thùng có mép trước đứng ở cảm biến.",
-    "templates.done.real.check": "Trong Điểm đã dạy, đánh dấu “Đã kiểm các vị trí này trên robot thật”, rồi chạy ở tốc độ thấp, dưới đầu công tác không có gì dễ vỡ.",
+    "templates.done.real.check": "Mở chương trình, đánh dấu “Đã kiểm trên …” dưới nút Chạy, rồi chạy ở tốc độ thấp, dưới đầu công tác không có gì dễ vỡ.",
     "templates.done.operator.open": "Mở màn hình vận hành",
     "templates.done.workbench.open": "Mở cửa sổ chính",
     "templates.done.connect": "Kết nối robot",
@@ -465,8 +465,8 @@ export const templates: Dicts = {
 
     // ── comments shared by the programs ──
     "templates.program.sim": "Trên robot giả lập, chương trình chạy được ngay.",
-    "templates.program.real": "Trên robot thật, chương trình dừng ở đây: dạy lại các điểm trên máy của bạn, rồi đánh dấu Đã kiểm trong Điểm đã dạy (#Checked = 1).",
-    "templates.program.assert": "Hãy kiểm tra các vị trí trên robot của bạn trước, rồi đánh dấu Đã kiểm trong Điểm đã dạy",
+    "templates.program.real": "Trên robot thật, chương trình dừng ở đây: dạy lại các điểm trên máy của bạn, rồi đánh dấu Đã kiểm cạnh nút Chạy.",
+    "templates.program.assert": "Hãy kiểm tra các vị trí trên robot của bạn trước, rồi đánh dấu Đã kiểm cạnh nút Chạy",
     "templates.program.lift": "mm phía trên một vị trí khi di chuyển",
     "templates.program.failed": "vật không đạt kiểm tra thì để nguyên",
     "templates.program.partZ": "độ cao của đầu công tác khi chạm vật: điểm dạy Part (chỉ dùng Z)",

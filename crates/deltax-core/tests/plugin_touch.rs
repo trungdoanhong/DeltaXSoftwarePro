@@ -99,13 +99,13 @@ async fn delta_x_touch_runs_its_script_on_two_devices_of_the_simulated_robot() {
     // What it writes, with counters where the pen goes down: how often, how low, and how
     // far to the right (the second device is 80 mm that way).
     let written = fixture();
-    assert!(written.contains("#TrayCols = 2"));
-    let down = "FUNCTION Down()\n    G01 Z[#TZ - #Press] F[#TouchSpeed]\n";
+    assert!(written.contains("#Touch_TrayCols = 2"));
+    let down = "FUNCTION Down()\n    G01 Z[#Touch_TZ - #Touch_Press] F[#Touch_TouchSpeed]\n";
     assert!(written.contains(down));
     let source = written
         .replacen(
-            "\n#Checked = 0\n",
-            "\n#Checked = 0\n#Downs = 0\n#Lowest = 0\n#Rightmost = 0\n",
+            "\nassert(#Checked",
+            "\n#Downs = 0\n#Lowest = 0\n#Rightmost = 0\nassert(#Checked",
             1,
         )
         .replacen(

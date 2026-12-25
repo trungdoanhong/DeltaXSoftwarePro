@@ -1,7 +1,7 @@
 {
   "id": "com.deltaxrobot.paint",
-  "version": "0.1.2",
-  "sdk": 3,
+  "version": "0.1.3",
+  "sdk": 4,
   "name": {
     "en": "Delta X Paint",
     "vi": "Delta X Paint"

@@ -4,6 +4,8 @@
 //! These are the tests that tell us the pieces written by different people fit together:
 //! link ↔ protocol ↔ broker ↔ cell ↔ script runtime ↔ project store.
 
+mod common;
+
 use deltax_core::*;
 use deltax_sim::{Fault, SimOptions, Simulator};
 use std::sync::Arc;
@@ -365,37 +367,25 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
         .expect("count starts");
     let ended = worker_finished(engine, &count.id).await;
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
-    assert_eq!(number(engine, "Tray.Count"), 12.0);
+    assert_eq!(number(engine, "Example_Tray.Count"), 12.0);
 
     // Pick and place, as inserted: it stops at its own check before anything moves.
     let (_sim, link) = serve("delta-x-3").await;
     let id = connect_robot(engine, link).await.config.id;
     let source = app_example("pick.en.gscript");
     let pick = engine
-        .create_program("Pick", Some(source.clone()), CommandOrigin::Manual)
+        .create_program("Pick", Some(source), CommandOrigin::Manual)
         .expect("program saved");
     let on_robot = RunOptions {
         default_device: Some(id.clone()),
         from_line: None,
     };
-    engine
-        .run_program(&pick.id, on_robot.clone(), CommandOrigin::Manual)
-        .expect("pick starts");
-    let ended = worker_finished(engine, &pick.id).await;
-    assert_eq!(ended.state, WorkerState::Failed, "{:?}", ended.error);
+    common::refused_until_checked(engine, &pick.id, &id);
     assert!(!is_homed(&engine.get_device(&id).expect("device")));
     assert_eq!(engine.cell_state().mode, CellMode::Ready);
 
     // Once the user has confirmed the positions it homes, picks and places on a Delta X 3.
-    assert!(source.contains("#Checked = 0"));
-    engine
-        .save_program(
-            &pick.id,
-            &source.replace("#Checked = 0", "#Checked = 1"),
-            None,
-            CommandOrigin::Manual,
-        )
-        .expect("program saved");
+    common::tick(engine, &pick.id, &id);
     engine
         .run_program(&pick.id, on_robot, CommandOrigin::Manual)
         .expect("pick starts again");
@@ -408,10 +398,11 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
     );
 
     // The smooth-path example, once checked, runs its wave there and back and ends where it began.
-    let source = app_example("smooth.en.gscript").replace("#Checked = 0", "#Checked = 1");
+    let source = app_example("smooth.en.gscript");
     let smooth = engine
         .create_program("Smooth", Some(source), CommandOrigin::Manual)
         .expect("program saved");
+    common::tick(engine, &smooth.id, &id);
     engine
         .run_program(
             &smooth.id,
@@ -432,10 +423,11 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
 
     // Glue on a moving belt, once checked: it follows the belt, glues the rectangle on the
     // part and lets the robot go again.
-    let source = app_example("glue.en.gscript").replace("#Checked = 0", "#Checked = 1");
+    let source = app_example("glue.en.gscript");
     let glue = engine
         .create_program("Glue", Some(source), CommandOrigin::Manual)
         .expect("program saved");
+    common::tick(engine, &glue.id, &id);
     engine
         .run_program(
             &glue.id,
@@ -468,10 +460,11 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
     engine
         .vision_practice(false, CommandOrigin::Manual)
         .expect("practice job");
-    let source = app_example("vision.en.gscript").replace("#Checked = 0", "#Checked = 1");
+    let source = app_example("vision.en.gscript");
     let vision = engine
         .create_program("Vision", Some(source), CommandOrigin::Manual)
         .expect("program saved");
+    common::tick(engine, &vision.id, &id);
     engine
         .run_program(
             &vision.id,
@@ -484,7 +477,7 @@ async fn the_examples_offered_in_the_app_are_valid_and_run() {
         .expect("vision starts");
     let ended = worker_finished(engine, &vision.id).await;
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
-    assert_eq!(number(engine, "Count"), 11.0);
+    assert_eq!(number(engine, "Example_Count"), 11.0);
     let end = position(&engine.get_device(&id).expect("device"));
     assert!(
         near(end.x, 0.0) && near(end.y, -100.0) && near(end.z, -344.0),

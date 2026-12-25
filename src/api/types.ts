@@ -994,6 +994,8 @@ export interface ProgramMeta {
   defaultDevice: DeviceId | null;
   /** Place in the start list of Run project (1 first); absent: not started by it. */
   startOrder?: number;
+  /** The real devices a person checked it on, as it is now; absent: none. */
+  checkedOn?: DeviceId[];
   revision: number;
   updatedAt: number;
 }

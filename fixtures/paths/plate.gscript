@@ -1,28 +1,27 @@
 ; Bản vẽ từ plate.dxf: 5 nét, 278 mm
 ; Tạo bằng Vẽ từ SVG / DXF. Độ cao và tốc độ đặt một lần ở dưới; các điểm tính bằng milimét của robot.
-; Hãy kiểm tra các độ cao trên máy của bạn, rồi đặt #Checked = 1.
-#Checked = 0
+; Hãy kiểm tra các độ cao trên máy của bạn, rồi đánh dấu Đã kiểm cạnh nút Chạy.
 
-#DrawZ = -387        ; độ cao đầu công cụ khi vẽ
-#TravelZ = -377      ; độ cao giữa các nét
-#DrawF = 40          ; mm/s khi vẽ
-#TravelF = 120       ; mm/s giữa các nét
-#JoinF = 20          ; mm/s giữ lại ở mỗi điểm của nét: cao hơn thì mượt hơn, góc kém sắc hơn
+#Draw_DrawZ = -387   ; độ cao đầu công cụ khi vẽ
+#Draw_TravelZ = -377 ; độ cao giữa các nét
+#Draw_DrawF = 40     ; mm/s khi vẽ
+#Draw_TravelF = 120  ; mm/s giữa các nét
+#Draw_JoinF = 20     ; mm/s giữ lại ở mỗi điểm của nét: cao hơn thì mượt hơn, góc kém sắc hơn
 
-assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đặt #Checked = 1")
+assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đánh dấu Đã kiểm cạnh nút Chạy")
 
 G28                  ; về gốc trước
-M205 S[#JoinF]       ; không dừng ở từng điểm
-G01 X0 Y-48 Z[#TravelZ] F[#TravelF]
+M205 S[#Draw_JoinF]  ; không dừng ở từng điểm
+G01 X0 Y-48 Z[#Draw_TravelZ] F[#Draw_TravelF]
 
 ; nét 1 trên 5
-G01 Z[#DrawZ] F[#DrawF]
+G01 Z[#Draw_DrawZ] F[#Draw_DrawF]
 G01 X10 Y-48
-G01 Z[#TravelZ] F[#TravelF]
+G01 Z[#Draw_TravelZ] F[#Draw_TravelF]
 
 ; nét 2 trên 5
-G01 X10 Y-48 F[#TravelF]
-G01 Z[#DrawZ] F[#DrawF]
+G01 X10 Y-48 F[#Draw_TravelF]
+G01 Z[#Draw_DrawZ] F[#Draw_DrawF]
 G01 X13.11 Y-47.37
 G01 X15.66 Y-45.66
 G01 X17.37 Y-43.11
@@ -31,17 +30,17 @@ G01 X17.37 Y-36.89
 G01 X15.66 Y-34.34
 G01 X13.11 Y-32.63
 G01 X10 Y-32
-G01 Z[#TravelZ] F[#TravelF]
+G01 Z[#Draw_TravelZ] F[#Draw_TravelF]
 
 ; nét 3 trên 5
-G01 X10 Y-32 F[#TravelF]
-G01 Z[#DrawZ] F[#DrawF]
+G01 X10 Y-32 F[#Draw_TravelF]
+G01 Z[#Draw_DrawZ] F[#Draw_DrawF]
 G01 X0 Y-32
-G01 Z[#TravelZ] F[#TravelF]
+G01 Z[#Draw_TravelZ] F[#Draw_TravelF]
 
 ; nét 4 trên 5
-G01 X-9 Y-40 F[#TravelF]
-G01 Z[#DrawZ] F[#DrawF]
+G01 X-9 Y-40 F[#Draw_TravelF]
+G01 Z[#Draw_DrawZ] F[#Draw_DrawF]
 G01 X-9.47 Y-37.66
 G01 X-10.76 Y-35.76
 G01 X-12.66 Y-34.47
@@ -58,11 +57,11 @@ G01 X-12.66 Y-45.53
 G01 X-10.76 Y-44.24
 G01 X-9.47 Y-42.34
 G01 X-9 Y-40
-G01 Z[#TravelZ] F[#TravelF]
+G01 Z[#Draw_TravelZ] F[#Draw_TravelF]
 
 ; nét 5 trên 5
-G01 X-30 Y-60 F[#TravelF]
-G01 Z[#DrawZ] F[#DrawF]
+G01 X-30 Y-60 F[#Draw_TravelF]
+G01 Z[#Draw_DrawZ] F[#Draw_DrawF]
 G01 X30 Y-60
 G01 X30 Y-30
 G01 X29.49 Y-26.84
@@ -72,7 +71,7 @@ G01 X23.16 Y-20.51
 G01 X20 Y-20
 G01 X-30 Y-20
 G01 X-30 Y-60
-G01 Z[#TravelZ] F[#TravelF]
+G01 Z[#Draw_TravelZ] F[#Draw_TravelF]
 
 M205 S20             ; trở lại tốc độ đầu/cuối thường dùng
 logMessage("Đã vẽ xong")

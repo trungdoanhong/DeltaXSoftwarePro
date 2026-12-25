@@ -21,6 +21,7 @@ pub mod ports;
 pub mod protocol;
 pub mod signal_lines;
 pub mod types;
+pub mod vars;
 pub mod vision;
 
 pub use error::{Error, ErrorCode, Result};

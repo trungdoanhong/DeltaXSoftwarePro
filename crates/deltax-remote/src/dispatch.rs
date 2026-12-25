@@ -228,6 +228,7 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "create_program",
     "save_program",
     "set_program_device",
+    "set_program_check",
     "rename_program",
     "delete_program",
     "list_workers",
@@ -637,6 +638,19 @@ pub(crate) async fn dispatch(
             let device: Option<DeviceId> = arg(&mut raw, "device")?;
             let done: Result<ProgramMeta> =
                 { blocking(engine, move |e| e.set_program_device(&id, device, ORIGIN)).await };
+            reply(done)
+        }
+        "set_program_check" => {
+            let id: ProgramId = arg(&mut raw, "id")?;
+            let checked: bool = arg(&mut raw, "checked")?;
+            let device: Option<DeviceId> = arg(&mut raw, "device")?;
+            let revision: u64 = arg(&mut raw, "revision")?;
+            let done: Result<ProgramMeta> = {
+                blocking(engine, move |e| {
+                    e.set_program_check(&id, checked, device, revision, ORIGIN)
+                })
+                .await
+            };
             reply(done)
         }
         "rename_program" => {

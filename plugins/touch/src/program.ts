@@ -4,6 +4,7 @@
 // touch it. Heights, speeds and times are variables at the top. The program stops at its
 // first lines until the user has checked it, except on a simulated robot. Pure.
 
+import { own, robotPrefix } from "../../sdk";
 import { mm, toRobot, type P3, type Px, type Screen } from "./screen";
 import { stepPixels, type Keyboard, type Step } from "./steps";
 
@@ -108,6 +109,8 @@ export interface TouchRequest {
   tray: Tray;
   /** Let the program run unchecked on this robot when it is a simulator (a plain name). */
   simulator: string | null;
+  /** The robot it is written for, when it is known. */
+  robot?: string | null;
   /** The taught point the tool waits at while the camera looks, when there is one. */
   park: string | null;
 }
@@ -322,7 +325,7 @@ export function touchProgram(request: TouchRequest, zMax: number | null = null):
   const devices = Math.max(1, tray.cols) * Math.max(1, tray.rows);
   const counts = request.steps.some((step) => step.kind === "check" && step.onFail === "count");
   const checks = request.steps.some((step) => step.kind === "check");
-  const out: string[] = [`; ${t.title}`, `; ${t.check}`, "#Checked = 0", ""];
+  const out: string[] = [`; ${t.title}`, `; ${t.check}`, ""];
   out.push(pad(`#Hover = ${mm(m.hover)}`, t.hover), pad(`#Press = ${mm(m.press)}`, t.press), pad(`#Lift = ${mm(m.lift)}`, t.lift));
   // Speeds are whole numbers: some robots take no decimals in F.
   out.push(pad(`#Speed = ${Math.round(m.speed)}`, t.speed), pad(`#TouchSpeed = ${Math.round(m.touchSpeed)}`, t.touchSpeed));
@@ -384,5 +387,5 @@ export function touchProgram(request: TouchRequest, zMax: number | null = null):
   out.push("Away()");
   if (counts) out.push(`logMessage("${quote(t.doneFails)}")`, "logMessage(#Fails)");
   else out.push(`logMessage("${quote(t.done)}")`);
-  return out.join("\n") + "\n";
+  return own(robotPrefix("Touch", request.robot ?? request.simulator), out.join("\n") + "\n");
 }

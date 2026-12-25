@@ -241,8 +241,8 @@ phones and touch screens.
   felt without a touch, pass or fail.
 
 The program keeps the steps in the screen's pixels (`Tap(540, 1200)`) and the screen's
-corners as variables, so a taught screen can be corrected in the program. It stops at
-`#Checked` until the heights are checked, pushes at most 1 mm into the screen and travels
+corners as variables, so a taught screen can be corrected in the program. It waits
+until someone ticks Checked next to Run, pushes at most 1 mm into the screen and travels
 above every device. `crates/deltax-core/tests/plugin_touch.rs` runs
 `fixtures/plugins/touch-script.gscript` (written by the plugin's tests) on the simulated
 robot.
@@ -283,8 +283,9 @@ user combines, so that a new material or machine is a new recipe, not a new plug
   steps: wait, wait for an input, set a variable, a message, wait for the operator
   (`#Ready`), lift the robot on a slider (the bed is then that much lower), or GScript.
 
-The program is plain GScript the user reads: the settings as variables at the top (`#BedZ`,
-`#Speed`, `#Flow`, `#SpeedScale`…, which a hook may change between layers), `#Checked`,
+The program is plain GScript the user reads: the settings as variables at the top (`#Print_BedZ`,
+`#Print_Speed`, `#Print_Flow`, `#Print_SpeedScale`…; a hook writes `#Speed` and means the
+same one), the check,
 `G28`, then each layer with its moves. With an axis, `W` is `#E0 + e * #Flow` along each
 layer, so the flow can be changed while printing; steps too short for the robot or its axis
 are merged. A recipe (everything but the robot and the place) is copied out as text and read
@@ -317,7 +318,7 @@ Delta X robot too). Two pages:
 The picture is the pallet from above (numbered in the order the boxes go down, the start
 corner, the frame's axes, where the robot stands) or in 3D (drag to turn, a slider for the
 layers shown, the next box from the count). The program is plain GScript: the settings at
-the top, `#Checked`, `G28`, the Ready pose on an arm, then a loop that works out the box's
+the top, the check, `G28`, the Ready pose on an arm, then a loop that works out the box's
 layer and place from the count, with a `SWITCH` table of each layer's places; on an arm the
 tool swings round the robot's base between the pick and the pallet (a straight line across
 it leaves the arm's reach). The count (`Pallet<key>_Done`) is a project variable: a program
@@ -367,7 +368,7 @@ The gun is an output of the arm (D0, the tool output, by default; or one on the 
 switched by the arm's output watch (stage 35 (d)) with its delays before and after. The
 picture is the drawing or the face seen in its frame: the strokes in order, numbered, the
 moves between them dashed; the face, what each pass covers, the passes and the turns. The
-program is plain GScript: the settings at the top, `#Checked`, the tool by `useTool`, the
+program is plain GScript: the settings at the top, the check, the tool by `useTool`, the
 Ready pose, the frame by `useFrame`. *Try* plays it on the robot's simulated twin in the 3D
 view, the trail drawn where the gun was on. `crates/deltax-core/tests/plugin_paint.rs` tries
 the fixtures written by the plugin tests on the simulated Elbot, including hand recordings

@@ -1,29 +1,28 @@
 ; Delta X Pallet: tending the machine from a tray of 3 parts (Lathe).
 ; For a try on the simulated twin: no waits, from an empty pallet, until it is full.
-; Check the heights, the speeds and the pallet on your machine, then change #Checked = 0 to #Checked = 1.
-#Checked = 0
+; Check the heights, the speeds and the pallet on your machine, then tick Checked next to Run.
 
-#Columns = 3            ; the tray of raw parts (from the taught first part)
-#Rows = 1
-#PitchX = 60
-#PitchY = 60
-#InX = 0                ; the way into the chuck, off the chuck point, mm
-#InY = -200
-#InZ = 0
+#TendA_Columns = 3      ; the tray of raw parts (from the taught first part)
+#TendA_Rows = 1
+#TendA_PitchX = 60
+#TendA_PitchY = 60
+#TendA_InX = 0          ; the way into the chuck, off the chuck point, mm
+#TendA_InY = -200
+#TendA_InZ = 0
 
 ; Moves
-#TravelZ = 900          ; robot Z to travel at
-#Speed = 250            ; mm/s
-#Slow = 40              ; mm/s for the last part down and the first part up
-#GripMs = 400           ; ms to grip
-#ReleaseMs = 400        ; ms to let go
-#ChuckMs = 800          ; ms for the chuck (or the door) to move
-#StartMs = 500          ; ms the cycle start is held
+#TendA_TravelZ = 900    ; robot Z to travel at
+#TendA_Speed = 250      ; mm/s
+#TendA_Slow = 40        ; mm/s for the last part down and the first part up
+#TendA_GripMs = 400     ; ms to grip
+#TendA_ReleaseMs = 400  ; ms to let go
+#TendA_ChuckMs = 800    ; ms for the chuck (or the door) to move
+#TendA_StartMs = 500    ; ms the cycle start is held
 
-assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then set #Checked = 1")
+assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then tick Checked next to Run")
 #TendA_TrySlot = 0
 #TendA_TryIn = 0
-assert(#TendA_TrySlot >= 0 AND #TendA_TrySlot <= #Columns * #Rows AND (#TendA_TryIn == 0 OR #TendA_TryIn == 1), "The slot or the part in the machine is out of range: set them again")
+assert(#TendA_TrySlot >= 0 AND #TendA_TrySlot <= #TendA_Columns * #TendA_Rows AND (#TendA_TryIn == 0 OR #TendA_TryIn == 1), "The slot or the part in the machine is out of range: set them again")
 
 G28                     ; home first
 G07 X0 Y0 Z0 W0 U-90 R0 ; the Ready pose: the tool straight down
@@ -35,62 +34,62 @@ WHILE 1 == 1
     M05 D1
     IF #TendA_TryIn == 1
         ; take the finished part out and put it away
-        G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#TravelZ] W180 U0 V0 F[#Speed]
-        G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#PalletChuck.Z + #InZ] W180 U0 V0 F[#Speed]
-        G01 X[#PalletChuck.X] Y[#PalletChuck.Y] Z[#PalletChuck.Z] W180 U0 V0 F[#Slow]
+        G01 X[#PalletChuck.X + #TendA_InX] Y[#PalletChuck.Y + #TendA_InY] Z[#TendA_TravelZ] W180 U0 V0 F[#TendA_Speed]
+        G01 X[#PalletChuck.X + #TendA_InX] Y[#PalletChuck.Y + #TendA_InY] Z[#PalletChuck.Z + #TendA_InZ] W180 U0 V0 F[#TendA_Speed]
+        G01 X[#PalletChuck.X] Y[#PalletChuck.Y] Z[#PalletChuck.Z] W180 U0 V0 F[#TendA_Slow]
         M03 D0 W1
-        G04 P[#GripMs]
+        G04 P[#TendA_GripMs]
         M03 D4 W1
-        G04 P[#ChuckMs]
+        G04 P[#TendA_ChuckMs]
         M05 D4
-        G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#PalletChuck.Z + #InZ] W180 U0 V0 F[#Slow]
-        G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#TravelZ] W180 U0 V0 F[#Speed]
-        #Col = (#TendA_TrySlot - 1) % #Columns
-        #Row = #floor((#TendA_TrySlot - 1) / #Columns)
-        #SX = #PalletRaw.X + #Col * #PitchX
-        #SY = #PalletRaw.Y + #Row * #PitchY
-        #SZ = #PalletRaw.Z
-        G01 X[#SX] Y[#SY] Z[#TravelZ] W180 U0 V0 F[#Speed]
-        G01 X[#SX] Y[#SY] Z[#SZ] W180 U0 V0 F[#Slow]
+        G01 X[#PalletChuck.X + #TendA_InX] Y[#PalletChuck.Y + #TendA_InY] Z[#PalletChuck.Z + #TendA_InZ] W180 U0 V0 F[#TendA_Slow]
+        G01 X[#PalletChuck.X + #TendA_InX] Y[#PalletChuck.Y + #TendA_InY] Z[#TendA_TravelZ] W180 U0 V0 F[#TendA_Speed]
+        #TendA_Col = (#TendA_TrySlot - 1) % #TendA_Columns
+        #TendA_Row = #floor((#TendA_TrySlot - 1) / #TendA_Columns)
+        #TendA_SX = #PalletRaw.X + #TendA_Col * #TendA_PitchX
+        #TendA_SY = #PalletRaw.Y + #TendA_Row * #TendA_PitchY
+        #TendA_SZ = #PalletRaw.Z
+        G01 X[#TendA_SX] Y[#TendA_SY] Z[#TendA_TravelZ] W180 U0 V0 F[#TendA_Speed]
+        G01 X[#TendA_SX] Y[#TendA_SY] Z[#TendA_SZ] W180 U0 V0 F[#TendA_Slow]
         M05 D0
-        G04 P[#ReleaseMs]
-        G01 X[#SX] Y[#SY] Z[#TravelZ] W180 U0 V0 F[#Slow]
+        G04 P[#TendA_ReleaseMs]
+        G01 X[#TendA_SX] Y[#TendA_SY] Z[#TendA_TravelZ] W180 U0 V0 F[#TendA_Slow]
         #TendA_TryIn = 0
     ENDIF
-    IF #TendA_TrySlot >= #Columns * #Rows
+    IF #TendA_TrySlot >= #TendA_Columns * #TendA_Rows
         logMessage("The tray is done: put a new one and set the slot to 0")
         BREAK
     ENDIF
     ; take a raw part
-    #Col = #TendA_TrySlot % #Columns
-    #Row = #floor(#TendA_TrySlot / #Columns)
-    #SX = #PalletRaw.X + #Col * #PitchX
-    #SY = #PalletRaw.Y + #Row * #PitchY
-    #SZ = #PalletRaw.Z
-    G01 X[#SX] Y[#SY] Z[#TravelZ] W180 U0 V0 F[#Speed]
-    G01 X[#SX] Y[#SY] Z[#SZ] W180 U0 V0 F[#Slow]
+    #TendA_Col = #TendA_TrySlot % #TendA_Columns
+    #TendA_Row = #floor(#TendA_TrySlot / #TendA_Columns)
+    #TendA_SX = #PalletRaw.X + #TendA_Col * #TendA_PitchX
+    #TendA_SY = #PalletRaw.Y + #TendA_Row * #TendA_PitchY
+    #TendA_SZ = #PalletRaw.Z
+    G01 X[#TendA_SX] Y[#TendA_SY] Z[#TendA_TravelZ] W180 U0 V0 F[#TendA_Speed]
+    G01 X[#TendA_SX] Y[#TendA_SY] Z[#TendA_SZ] W180 U0 V0 F[#TendA_Slow]
     M03 D0 W1
-    G04 P[#GripMs]
-    G01 X[#SX] Y[#SY] Z[#TravelZ] W180 U0 V0 F[#Slow]
+    G04 P[#TendA_GripMs]
+    G01 X[#TendA_SX] Y[#TendA_SY] Z[#TendA_TravelZ] W180 U0 V0 F[#TendA_Slow]
     ; put it in the chuck
-    G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#TravelZ] W180 U0 V0 F[#Speed]
-    G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#PalletChuck.Z + #InZ] W180 U0 V0 F[#Speed]
-    G01 X[#PalletChuck.X] Y[#PalletChuck.Y] Z[#PalletChuck.Z] W180 U0 V0 F[#Slow]
+    G01 X[#PalletChuck.X + #TendA_InX] Y[#PalletChuck.Y + #TendA_InY] Z[#TendA_TravelZ] W180 U0 V0 F[#TendA_Speed]
+    G01 X[#PalletChuck.X + #TendA_InX] Y[#PalletChuck.Y + #TendA_InY] Z[#PalletChuck.Z + #TendA_InZ] W180 U0 V0 F[#TendA_Speed]
+    G01 X[#PalletChuck.X] Y[#PalletChuck.Y] Z[#PalletChuck.Z] W180 U0 V0 F[#TendA_Slow]
     M03 D3 W1
-    G04 P[#ChuckMs]
+    G04 P[#TendA_ChuckMs]
     M05 D3
     M05 D0
-    G04 P[#ReleaseMs]
-    G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#PalletChuck.Z + #InZ] W180 U0 V0 F[#Slow]
-    G01 X[#PalletChuck.X + #InX] Y[#PalletChuck.Y + #InY] Z[#TravelZ] W180 U0 V0 F[#Speed]
+    G04 P[#TendA_ReleaseMs]
+    G01 X[#PalletChuck.X + #TendA_InX] Y[#PalletChuck.Y + #TendA_InY] Z[#PalletChuck.Z + #TendA_InZ] W180 U0 V0 F[#TendA_Slow]
+    G01 X[#PalletChuck.X + #TendA_InX] Y[#PalletChuck.Y + #TendA_InY] Z[#TendA_TravelZ] W180 U0 V0 F[#TendA_Speed]
     #TendA_TrySlot = #TendA_TrySlot + 1
     #TendA_TryIn = 1
     M03 D2 W1
-    G04 P[#ChuckMs]
+    G04 P[#TendA_ChuckMs]
     M05 D2
     ; start the cycle
     M03 D5 W1
-    G04 P[#StartMs]
+    G04 P[#TendA_StartMs]
     M05 D5
     ; the machine works; the next pass waits for it
 ENDWHILE

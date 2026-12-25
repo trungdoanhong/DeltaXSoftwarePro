@@ -46,7 +46,7 @@ pub use line::plc;
 
 use deltax_device::DeviceManager;
 pub use deltax_device::ElbotReview;
-use deltax_gscript::{RunRequest, RuntimeContext, WorkerPool};
+use deltax_gscript::{RunRequest, RuntimeContext, TextCheck, WorkerPool};
 use deltax_project::{ProjectStore, SettingsStore};
 use deltax_protocol::ProfileRegistry;
 use deltax_vision::VisionService;
@@ -235,6 +235,7 @@ impl Engine {
             }));
         }
         engine.plugin_helpers_sync();
+        engine.move_old_check(true);
         Ok(engine)
     }
 
@@ -546,14 +547,28 @@ impl Engine {
         config.options.check_cell()?;
         // A named tool in use is the tip everything reads.
         config.options = config.options.with_tool_in_use()?;
+        let before = self.devices.device(&config.id).ok().map(|d| d.config);
         let info = self.devices.update(config)?;
         self.persist_devices()?;
+        // Another machine, or other tools and frames, than the programs were checked with.
+        // Which tool is in use now is the programs' own business.
+        let now = &info.config;
+        let other = before.is_some_and(|b| {
+            b.profile != now.profile
+                || b.options.tools != now.options.tools
+                || b.options.frames != now.options.frames
+        });
+        if other {
+            self.project.forget_checks(|_, on| on.contains(&now.id));
+        }
         Ok(info)
     }
 
     pub async fn remove_device(&self, id: &str, origin: CommandOrigin) -> Result<()> {
         self.ensure_control_allowed(&origin)?;
         self.devices.remove(id).await?;
+        self.project
+            .forget_checks(|_, on| on.iter().any(|d| d == id));
         self.persist_devices()
     }
 
@@ -1206,6 +1221,7 @@ impl Engine {
             .default_device
             .or(doc.meta.default_device.clone())
             .or_else(|| self.fallback_device());
+        let checked = self.check_for_run(&doc, default_device.as_deref())?;
         // A program may read `#Tracking.0.State` or a list's `.Count` before its first
         // tracking command: they are there from its first line.
         self.scripts.show_trackings();
@@ -1215,7 +1231,137 @@ impl Engine {
             revision: doc.meta.revision,
             default_device,
             from_line: options.from_line,
+            checked,
         })
+    }
+
+    /// The real devices program text `source` moves when it runs on `target`: that device,
+    /// every one the text names, and the belt or slider its M31x and M32x lines go to.
+    fn real_devices(&self, source: &str, target: Option<&str>) -> Vec<DeviceConfig> {
+        let named = deltax_gscript::named_devices(source);
+        self.devices
+            .configs()
+            .into_iter()
+            .filter(|c| !matches!(c.link, LinkConfig::Simulated { .. }))
+            .filter(|c| match c.kind {
+                DeviceKind::Encoder => false,
+                DeviceKind::Conveyor if named.conveyors => true,
+                DeviceKind::Slider if named.sliders => true,
+                _ => target == Some(c.id.as_str()) || named.ids.contains(&c.id),
+            })
+            .collect()
+    }
+
+    /// What `#Checked` answers in a run of `doc` on `target`; `None` when the program does
+    /// not ask for a check. Refused while it asks and a real device it moves was not among
+    /// those a person checked it on, so that nothing has moved yet.
+    fn check_for_run(&self, doc: &ProgramDoc, target: Option<&str>) -> Result<Option<bool>> {
+        match deltax_gscript::text_check(&doc.source) {
+            TextCheck::None => return Ok(None),
+            TextCheck::Opened => return Ok(Some(true)),
+            TextCheck::Asked => {}
+        }
+        let open: Vec<String> = self
+            .real_devices(&doc.source, target)
+            .into_iter()
+            .filter(|c| !doc.meta.checked_on.contains(&c.id))
+            .map(|c| c.name)
+            .collect();
+        if open.is_empty() {
+            return Ok(Some(true));
+        }
+        Err(Error::new(
+            ErrorCode::ConfirmRequired,
+            format!(
+                "“{}” has not been checked on {} yet. Check its points, heights and speeds on the machine, then tick Checked next to Run in the Program panel.",
+                doc.meta.name,
+                open.join(", ")
+            ),
+        ))
+    }
+
+    /// Someone at the app says that program `id`, as it is at `revision`, was checked on the
+    /// real devices it moves (`checked`), or takes that back. `device` is the one it would
+    /// run on. Holds until its text, a taught point it uses, or one of those devices changes.
+    pub fn set_program_check(
+        &self,
+        id: &str,
+        checked: bool,
+        device: Option<DeviceId>,
+        revision: u64,
+        origin: CommandOrigin,
+    ) -> Result<ProgramMeta> {
+        Self::ensure_in_app(&origin, "say that a program was checked on the machine")?;
+        let doc = self.project.program(id)?;
+        let target = device
+            .or(doc.meta.default_device.clone())
+            .or_else(|| self.fallback_device());
+        let devices: Vec<DeviceId> = match checked {
+            true => self
+                .real_devices(&doc.source, target.as_deref())
+                .into_iter()
+                .map(|c| c.id)
+                .collect(),
+            false => Vec::new(),
+        };
+        if checked && devices.is_empty() {
+            return Err(Error::invalid(
+                "This program moves no real device: there is nothing to check on a simulator.",
+            ));
+        }
+        let names = deltax_gscript::variables_named(&doc.source);
+        self.project
+            .set_program_check(id, devices, names.into_iter().collect(), revision)
+    }
+
+    /// Until 1.0.0-beta.8 one variable, `#Checked`, answered for every program of a project.
+    /// Where only a person can have set it, the programs it answered for count as checked;
+    /// where one of the programs sets it too, nobody knows whose answer it was, and each is
+    /// asked about once.
+    fn move_old_check(&self, trust: bool) {
+        let old = self.project.take_programs_without_check();
+        if old.is_empty() {
+            return;
+        }
+        let docs: Vec<ProgramDoc> = self
+            .project
+            .programs()
+            .iter()
+            .filter_map(|p| self.project.program(&p.id).ok())
+            .collect();
+        let answered = matches!(self.project.get("Checked"), Some(v) if v.as_number() == Some(1.0));
+        let by_a_person = !docs.iter().any(|d| deltax_gscript::sets_check(&d.source));
+        let mut free = true;
+        for doc in &docs {
+            let asks = deltax_gscript::text_check(&doc.source);
+            let names = deltax_gscript::variables_named(&doc.source);
+            free &= asks != TextCheck::None || !names.contains("Checked");
+            if !(trust && answered && by_a_person && asks == TextCheck::Asked) {
+                continue;
+            }
+            let target = doc
+                .meta
+                .default_device
+                .clone()
+                .or_else(|| self.fallback_device());
+            let devices: Vec<DeviceId> = self
+                .real_devices(&doc.source, target.as_deref())
+                .into_iter()
+                .map(|c| c.id)
+                .collect();
+            let kept = self.project.set_program_check(
+                &doc.meta.id,
+                devices,
+                names.into_iter().collect(),
+                doc.meta.revision,
+            );
+            if let Err(e) = kept {
+                tracing::warn!(program = %doc.meta.id, error = %e.message, "its old check was not kept");
+            }
+        }
+        if free {
+            self.project.remove("Checked");
+        }
     }
 
     fn fallback_device(&self) -> Option<DeviceId> {
@@ -1285,6 +1431,7 @@ impl Engine {
     ) -> Result<Vec<WorkerInfo>> {
         let devices = self.devices.devices();
         let mut problems = Vec::new();
+        let mut unchecked = 0;
         for program in list {
             if self
                 .workers
@@ -1292,6 +1439,18 @@ impl Engine {
                 .is_some_and(|w| w.state.is_active())
             {
                 problems.push(format!("“{}” is running", program.name));
+            }
+            let target = program
+                .default_device
+                .clone()
+                .or_else(|| self.fallback_device());
+            let check = self
+                .project
+                .program(&program.id)
+                .and_then(|doc| self.check_for_run(&doc, target.as_deref()));
+            if let Err(e) = check {
+                unchecked += usize::from(e.code == ErrorCode::ConfirmRequired);
+                problems.push(e.message.trim_end_matches('.').to_string());
             }
             if let Some(id) = &program.default_device {
                 match devices.iter().find(|d| d.config.id == *id) {
@@ -1312,6 +1471,8 @@ impl Engine {
         if !problems.is_empty() {
             let code = if problems.iter().any(|p| p.ends_with("is running")) {
                 ErrorCode::Busy
+            } else if problems.len() == unchecked {
+                ErrorCode::ConfirmRequired
             } else {
                 ErrorCode::NotConnected
             };
@@ -1928,10 +2089,22 @@ impl Engine {
     }
 
     pub fn get_var(&self, name: &str) -> Result<VarEntry> {
-        self.project
-            .list(Some(name))
-            .into_iter()
-            .find(|v| v.name == name)
+        let listed = self
+            .project
+            .list(Some(name.split('.').next().unwrap_or(name)));
+        let listed = listed.into_iter().map(|v| (v.name.clone(), v)).collect();
+        // A coordinate of a point is there too, with the point.
+        let coordinate = || {
+            vars::point_of(&listed, name).map(|(point, value)| VarEntry {
+                name: name.to_string(),
+                value: VarValue::Number(value),
+                ..point.clone()
+            })
+        };
+        listed
+            .get(name)
+            .cloned()
+            .or_else(coordinate)
             .ok_or_else(|| Error::not_found(format!("variable {name}")))
     }
 
@@ -2036,6 +2209,11 @@ impl Engine {
         self.close_production().await;
         let info = self.project.open(&folder)?;
         self.open_parts(Path::new(&info.path)).await;
+        if is_file {
+            // Checked on another computer, on other machines.
+            self.project.forget_checks(|_, _| true);
+        }
+        self.move_old_check(!is_file);
         Ok(info)
     }
 

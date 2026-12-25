@@ -220,6 +220,13 @@ changes, so it is a read tool and needs no "Allow AI control".
   in, distance, time moving, an optional path; the X2/X3 simulators count tool switches
   themselves (`toolSwitchedOn`), so a switch shorter than a sample counts. Device lines and
   errors, the program's output and the changed variables come from the twin's bus and store.
+- **A program's check** belongs to one program and its text: `deltax-gscript/src/check.rs` says
+  whether a text asks for it (`assert(#Checked == 1 …)`), `programs/programs.json` keeps who was
+  ticked (`check`: hash of the text, devices), `Engine::check_for_run` refuses a start on a real
+  device without it, and the run itself reads `#Checked` from its own answer
+  (`RunRequest::checked`), never from a variable. `VarStore::set_from` names the program that
+  writes; `deltax_contract::vars` is the one rule for what a write does to a point. Only a person
+  at the app can tick (`set_program_check`).
 - **Collisions** are checked against what the project describes, nothing else: each robot's
   `DeviceOptions::table_z` and `keep_out` boxes (robot mm; dry runs only, never sent to the
   robot, refused by `check_cell` when they cannot be) and the bins of vision jobs whose camera

@@ -70,7 +70,7 @@ mục 7.
 | A13 | Console, gõ `G01 X50 Y0 Z-300 F30`, rồi `G02 X-50 Y0 I-50 J0` | Nửa vòng tròn bán kính 50. Ghi lại đầu công tác đi vòng qua phía **Y dương** hay **Y âm** (mâu thuẫn số 2 giữa các tài liệu) | |
 | A14 | Console, gõ `G01 X-50 Y0 Z-300 F25` khi robot đang ở X50 (quãng 100 mm, lý thuyết 4 s) | Ghi thời gian giữa dòng gửi và dòng `Ok` trong Console (mâu thuẫn số 3: `Ok` tới sớm hay khi chạy xong) | |
 | A15 | **Taught points**: lưu `P1`, đi chỗ khác, lưu `P2`; bấm → ở `P1`; bấm **Add to program** | Robot về đúng `P1`; chương trình có thêm dòng `G01 X[#P1.X] …` | |
-| A16 | Chương trình: chạy ví dụ *Counting loop* (không chuyển động). Rồi mở *Smooth path*: xem các toạ độ ở đầu ví dụ có hợp với robot không, đặt `#Checked = 1`, chạy với không có gì bên dưới | Dòng đang chạy được tô sáng; chạy hết không lỗi. Khi `#Checked` còn là 0, ví dụ dừng ngay ở dòng `assert`. *Smooth path* lần hai mượt hơn lần một | |
+| A16 | Chương trình: chạy ví dụ *Counting loop* (không chuyển động). Rồi mở *Smooth path*: xem các toạ độ ở đầu ví dụ có hợp với robot không, đánh dấu **Đã kiểm trên …** dưới thanh công cụ, chạy với không có gì bên dưới | Dòng đang chạy được tô sáng; chạy hết không lỗi. Khi chưa đánh dấu, bấm Chạy chỉ hiện câu báo chưa kiểm, robot đứng yên. Sửa một số trong ví dụ thì dấu mất. *Smooth path* lần hai mượt hơn lần một | |
 | A17 | Đang chạy *Smooth path*, bấm **Stop** của chương trình (`Shift+F5`) | Chương trình dừng; không có Fault. Ghi lại robot dừng ở đâu | |
 | A18 | Robot **đứng yên**, không chương trình nào chạy: rút cáp USB | App báo mất kết nối. Cắm lại, **Reconnect**, rồi **Home** | |
 | A19 | Thoát app khi đang kết nối, mở lại | Thiết bị và chương trình còn nguyên; robot phải Home lại mới đi | |
@@ -90,7 +90,7 @@ Không thử `M500`, `M501`, `M502` (mâu thuẫn số 1): chúng ghi đè cài 
 | B6b | Cùng kiểu đó với một **bàn cờ thường** in ra (ví dụ 10 × 7 ô), để **Count the corners in the picture** bật, chỉ nhập cạnh ô, **Find the board**. Thử thêm: bàn cờ nằm lệch một góc ảnh, có vật khác trên bàn, một phần bàn cờ ra ngoài ảnh | Dòng kết quả ghi đúng số góc trong (9 × 6); các chấm nằm đúng góc ô. Bàn bị cắt: ra bàn nhỏ hơn, chấm vẫn đúng góc. **Chưa từng thử với ảnh bàn cờ thật**: ghi lại lần nào app nhận nhầm hoặc không thấy | |
 | B7 | Tiếp B6: cho robot chạm 2 góc xa nhau của tờ, thêm điểm thứ 3 làm điểm kiểm | **Board scale** gần 1.000. Ghi sai số điểm kiểm | |
 | B8 | Bước **Output**: **Take a picture and list the parts**. Jog robot tới đúng tâm 2–3 vật, so toạ độ robot với bảng | Chênh dưới 1 mm. Ghi các cặp số | |
-| B9 | Bước **Run**: **Create a pick program**. Sửa các độ cao cho robot của bạn nhưng để Z gắp **cao hơn vật 20 mm**, đầu hút tắt; đặt `#Checked = 1`; chạy | Đầu công tác dừng đúng phía trên từng vật. Robot phải ra khỏi ảnh trước mỗi lần `detect` | |
+| B9 | Bước **Run**: **Create a pick program**. Sửa các độ cao cho robot của bạn nhưng để Z gắp **cao hơn vật 20 mm**, đầu hút tắt; đánh dấu **Đã kiểm trên …**; chạy | Đầu công tác dừng đúng phía trên từng vật. Robot phải ra khỏi ảnh trước mỗi lần `detect` | |
 | B10 | Hạ Z gắp xuống mặt vật, bật đầu hút, chạy lại | Gắp và thả được mọi vật. Ghi số vật gắp trượt | |
 
 ### Camera công nghiệp (GigE hoặc USB3 Vision)
@@ -140,7 +140,7 @@ Làm sau khi B và C đều đạt.
 |---|---|---|---|
 | D1 | Vision, bước **Output**: tick **The parts ride on a conveyor**. Cho băng tải chạy tốc độ làm việc với vài vật, robot ngoài ảnh, bấm **Measure with the camera** | Vận tốc đo được khớp với số đo ở C2 (trong khoảng 2 %); dòng kết quả cho biết bám được mấy vật | |
 | D2 | **Use this velocity**; chọn encoder ở **Belt position from**, nhập scale từ C5 | Ghi lại các giá trị | |
-| D3 | Mở ví dụ *Glue on a moving belt*: sửa `#Belt.X`, `#Belt.Y` theo vận tốc đo ở D1, xem các toạ độ và độ cao có hợp với robot không, đặt `#Checked = 1`. Chạy với keo tắt, không có gì trên băng tải, băng tải 20 mm/s | Bảng điều khiển hiện "Following 20 mm/s"; đầu công tác vẽ hình chữ nhật trong lúc trôi theo băng tải; hết chương trình thì thôi bám | |
+| D3 | Mở ví dụ *Glue on a moving belt*: sửa `#Example_Belt.X`, `#Example_Belt.Y` theo vận tốc đo ở D1, xem các toạ độ và độ cao có hợp với robot không, đánh dấu **Đã kiểm trên …**. Chạy với keo tắt, không có gì trên băng tải, băng tải 20 mm/s | Bảng điều khiển hiện "Following 20 mm/s"; đầu công tác vẽ hình chữ nhật trong lúc trôi theo băng tải; hết chương trình thì thôi bám | |
 | D4 | **Create a pick program** cho việc băng tải. Z gắp cao hơn vật 20 mm, đầu hút tắt, băng tải 20 mm/s | Đầu công tác xuống đúng phía trên từng vật và đi theo nó. Ghi độ lệch nhìn thấy (mm, sớm hay trễ) | |
 | D5 | Hạ Z, bật đầu hút | Ghi số vật gắp được / tổng số | |
 | D6 | Có encoder: đang chạy, đổi tốc độ băng tải (20 → 30 mm/s), rồi dừng hẳn băng tải vài giây | Robot vẫn xuống đúng vật | |
@@ -191,7 +191,7 @@ Cần một bản build cho hệ đó: build từ mã nguồn trên máy đó (`
 | G2 | Cắm robot | Thẻ thiết bị hiện với tên cổng (Windows: `COM…`). Windows có thể cần driver USB-serial của bo mạch; Linux thường cần quyền mở cổng serial (nhóm `dialout`) | |
 | G3 | A1, A2, A3 | Như trên macOS | |
 | G4 | B1 (camera USB) | Hình trực tiếp. **Camera chưa từng được thử trên Windows và Linux** | |
-| G5 | **Try the simulator** → Start, mở ví dụ *Pick and place*, đặt `#Checked = 1`, chạy | Chạy hết không lỗi | |
+| G5 | **Try the simulator** → Start, mở ví dụ *Pick and place*, chạy | Chạy hết không lỗi | |
 
 ## H. Bản phát hành trên macOS
 

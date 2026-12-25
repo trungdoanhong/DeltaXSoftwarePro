@@ -536,12 +536,17 @@ impl VarStore for MemoryVars {
     }
 
     fn set(&self, name: &str, value: VarValue, persistent: bool) -> Result<()> {
-        self.entries.lock().insert(
-            name.to_string(),
+        let mut entries = self.entries.lock();
+        let write = vars::plan_write(&entries, name, value, persistent)?;
+        for name in &write.removed {
+            entries.remove(name);
+        }
+        entries.insert(
+            write.name.clone(),
             VarEntry {
-                name: name.to_string(),
-                value,
-                persistent,
+                name: write.name,
+                value: write.value,
+                persistent: write.persistent,
                 updated_at: now_ms(),
             },
         );
@@ -704,6 +709,7 @@ impl Rig {
             revision: 1,
             default_device: None,
             from_line: None,
+            checked: None,
         }
     }
 

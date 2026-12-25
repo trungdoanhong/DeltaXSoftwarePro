@@ -7,6 +7,8 @@
 //! The engine, the vision job, the robot protocol and the simulator are the real ones; time
 //! is tokio's paused clock, which the simulator and the belt both run on.
 
+mod common;
+
 use async_trait::async_trait;
 use deltax_core::*;
 use deltax_sim::{SimOptions, Simulator};
@@ -55,7 +57,7 @@ fn number(engine: &Engine, name: &str) -> f64 {
 /// Run the app's belt example (English) on `robot` and measure every pick: the parts picked
 /// (each stay at the bottom) and the largest tool-to-part distance there.
 async fn run_example(engine: &Arc<Engine>, robot: &DeviceInfo, sim: Simulator) -> (Vec<u64>, f64) {
-    let source = belt_example("en").replace("#Checked = 0", "#Checked = 1");
+    let source = belt_example("en");
     // Tool height, and the nearest part on the belt at that moment with its distance. The
     // parts are looked up at once: a belt run by an encoder is known only for a while.
     let samples = Arc::new(Mutex::new(Vec::<(f64, u64, f64)>::new()));
@@ -84,6 +86,9 @@ async fn run_example(engine: &Arc<Engine>, robot: &DeviceInfo, sim: Simulator) -
     let program = engine
         .create_program("Belt", Some(source), CommandOrigin::Manual)
         .expect("program saved");
+    if !matches!(robot.config.link, LinkConfig::Simulated { .. }) {
+        common::tick(engine, &program.id, &robot.config.id);
+    }
     engine
         .run_program(
             &program.id,
@@ -116,8 +121,8 @@ async fn run_example(engine: &Arc<Engine>, robot: &DeviceInfo, sim: Simulator) -
     done.store(true, Ordering::Relaxed);
     sampler.await.expect("sampler");
     assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
-    assert_eq!(number(engine, "Picked"), 6.0);
-    let part_z = number(engine, "PartZ");
+    assert_eq!(number(engine, "Example_Picked"), 6.0);
+    let part_z = number(engine, "Example_PartZ");
 
     // Every stay at the bottom is one pick, over one part, never the same part twice.
     let samples = samples.lock().unwrap().clone();

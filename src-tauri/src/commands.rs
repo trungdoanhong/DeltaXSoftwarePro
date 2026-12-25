@@ -711,6 +711,21 @@ pub async fn set_program_device(
     blocking(&engine, move |e| e.set_program_device(&id, device, MANUAL)).await
 }
 
+/// A person says that a program was checked on the machine, or takes that back.
+#[tauri::command]
+pub async fn set_program_check(
+    engine: Eng<'_>,
+    id: ProgramId,
+    checked: bool,
+    device: Option<DeviceId>,
+    revision: u64,
+) -> Cmd<ProgramMeta> {
+    blocking(&engine, move |e| {
+        e.set_program_check(&id, checked, device, revision, MANUAL)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn rename_program(engine: Eng<'_>, id: ProgramId, name: String) -> Cmd<ProgramMeta> {
     blocking(&engine, move |e| e.rename_program(&id, &name, MANUAL)).await
@@ -1427,6 +1442,7 @@ registered![
     import_program,
     save_program,
     set_program_device,
+    set_program_check,
     rename_program,
     delete_program,
     list_workers,

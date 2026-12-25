@@ -481,11 +481,11 @@ function trayPlan(t: Translate, robot: PlanRobot, answers: TemplateAnswers): Pic
     "#Made = 0",
     "",
     line("G28", t("templates.program.home")),
-    "FOR EACH #Place IN #Tray",
+    "FOR EACH #TrayPlace IN #Tray",
     `    ; ${t("templates.program.pick")}`,
     ...indent(visit("Pick.", vacuum.on, t("templates.program.on"), " F[#Speed]"), 4),
     `    ; ${t("templates.tray.put")}`,
-    ...indent(visit("Place_current_", vacuum.off, t("templates.program.off")), 4),
+    ...indent(visit("TrayPlace_current_", vacuum.off, t("templates.program.off")), 4),
     "    #Made = #Made + 1",
     "ENDFOR",
     "",
@@ -838,11 +838,8 @@ export function buildPlan(
   const speed = template === "belt" || template === "pack" ? BELT_SPEED : SPEED;
   return {
     template,
-    // `#Checked` is a project variable, not a line of the program: the Control panel ticks it
-    // (Taught points) once the positions were checked on the real robot.
     vars: [
       { name: "Speed", value: number(speed.start), persistent: true },
-      ...(template === "feeder" ? [] : [{ name: "Checked", value: number(0), persistent: true }]),
       ...made.vars,
     ],
     program: made.program,

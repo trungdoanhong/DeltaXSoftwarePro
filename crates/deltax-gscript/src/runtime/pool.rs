@@ -5,6 +5,7 @@ use super::started::Started;
 use super::{Reporter, Signal};
 use crate::analyzer::analyze_with;
 use crate::halt::Halt;
+use crate::points;
 use crate::program::compile;
 use crate::{RunRequest, RuntimeContext};
 use deltax_contract::*;
@@ -118,6 +119,7 @@ impl Pool {
             revision,
             default_device,
             from_line,
+            checked,
         } = request;
         let (signal_tx, signal_rx) = watch::channel(Signal::None);
         let (done_tx, done_rx) = watch::channel(false);
@@ -181,6 +183,24 @@ impl Pool {
             return Err(Error::new(ErrorCode::ScriptInvalid, message));
         }
 
+        let compiled = Arc::new(compile(&source, &extensions));
+        let start_line = from_line.map_or(0, |line| line.saturating_sub(1) as usize);
+        let stored = self.ctx.vars.list(None);
+        let stored = stored.into_iter().map(|e| (e.name.clone(), e)).collect();
+        if let Some((line, message)) = points::trouble(&compiled, start_line, &stored) {
+            reporter.output(OutputLevel::Error, Some(line), message.clone());
+            reporter.finish(
+                WorkerState::Failed,
+                Some(line),
+                Some(diagnostic("GSR1008", line, message.clone())),
+            );
+            let _ = done_tx.send(true);
+            return Err(Error::new(
+                ErrorCode::ScriptInvalid,
+                format!("Line {line}: {message}"),
+            ));
+        }
+
         if let Err(error) = self.ctx.cell.begin_auto(&program) {
             let message = format!("The program was not started: {}", error.message);
             reporter.output(OutputLevel::Error, None, message.clone());
@@ -198,8 +218,6 @@ impl Pool {
             program: program.clone(),
         };
 
-        let compiled = Arc::new(compile(&source, &extensions));
-        let start_line = from_line.map_or(0, |line| line.saturating_sub(1) as usize);
         let interp = Interp::new(
             self.ctx.clone(),
             compiled,
@@ -208,7 +226,8 @@ impl Pool {
             signal_rx,
             reporter.clone(),
             entry.started.clone(),
-        );
+        )
+        .with_check(checked);
         reporter.set_state(WorkerState::Running);
         let snapshot = reporter.snapshot();
 

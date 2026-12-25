@@ -599,11 +599,8 @@ pub(crate) fn row(part: &FoundPart) -> BTreeMap<String, VarValue> {
 }
 
 impl VisionExtension {
-    /// Replace a whole variable tree (fields stored one by one earlier must not show through).
+    /// Replace a whole variable tree.
     pub(crate) fn put(&self, name: &str, value: VarValue) -> Result<()> {
-        for stale in self.vars.list(Some(&format!("{name}."))) {
-            self.vars.remove(&stale.name);
-        }
         self.vars.set(name, value, false)
     }
 

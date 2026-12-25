@@ -1008,8 +1008,8 @@ async fn packing_over_a_rim_crosses_above_it_and_waits_low_over_the_belt() {
 /// A robot that is not a simulator (here: a simulator behind a TCP port, which the app
 /// cannot tell from a real one) does not move until the positions are checked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_real_robot_stops_at_the_first_line_until_the_positions_are_checked() {
-    check_first_line("pickPlace", "Check the positions on your robot first").await;
+async fn a_real_robot_waits_until_someone_checked_the_program() {
+    check_first_line("pickPlace", "has not been checked on").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1051,16 +1051,11 @@ async fn check_first_line(template: &str, expected: &str) {
             .set_var(text(&var["name"], "name"), value, true, manual())
             .expect("variable saved");
     }
-    if template == "feeder" {
-        engine
-            .set_var("Checked", VarValue::Number(1.0), true, manual())
-            .expect("positions checked");
-    }
     let program = engine
         .create_program("Pick and place", Some(source.to_string()), manual())
         .expect("program saved");
-    engine
-        .run_program(
+    let run = || {
+        engine.run_program(
             &program.id,
             RunOptions {
                 default_device: Some(robot.config.id.clone()),
@@ -1068,7 +1063,17 @@ async fn check_first_line(template: &str, expected: &str) {
             },
             manual(),
         )
-        .expect("program starts");
+    };
+    if template != "feeder" {
+        // It is not even started before someone has checked it on this robot.
+        let refused = run().expect_err("not checked yet");
+        assert_eq!(refused.code, ErrorCode::ConfirmRequired);
+        assert!(refused.message.contains(expected), "{}", refused.message);
+        assert_eq!(sim.snapshot()["homed"], false);
+        engine.shutdown().await;
+        return;
+    }
+    run().expect("program starts");
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     let ended = loop {
         let done = engine

@@ -5,6 +5,7 @@
 // layers. The program stops at its first lines until the user has checked it, except on a
 // simulated robot. Pure.
 
+import { assignedNames, own, robotPrefix } from "../../sdk";
 import { DIALECTS, type Family, type Placement } from "./machine";
 import { beadArea, type Material } from "./material";
 import { hookRuns, liftBefore, liftDevices, stepLines, type Hook, type StepTexts } from "./process";
@@ -165,7 +166,7 @@ export function printProgram(job: PrintJob): Printed {
   };
   const stats: Stats = { layers: layers.length, lines: 0, bytes: 0, seconds: 0, volume: 0, printed: 0, travelled: 0 };
 
-  const out: string[] = [`; ${t.title}`, `; ${t.check}`, "#Checked = 0", ""];
+  const out: string[] = [`; ${t.title}`, `; ${t.check}`, ""];
   out.push(pad(`#BedZ = ${mm(p.bedZ)}`, t.bedZ));
   out.push(`; ${t.centre}: X ${mm(p.x)}, Y ${mm(p.y)}`);
   out.push(pad(`#Speed = ${Math.max(1, Math.round(m.speed))}`, t.speed), pad(`#FirstSpeed = ${Math.max(1, Math.round(m.firstSpeed))}`, t.firstSpeed));
@@ -317,7 +318,17 @@ export function printProgram(job: PrintJob): Printed {
   if (layers.length) {
     reach.top = Math.max(robotZ(p.clearance, 1), ...layers.map((l, i) => robotZ(l.z + m.hop, i + 1)), robotZ(endZ, layers.length));
   }
-  const source = out.join("\n") + "\n";
+  // The names in the lines the user wrote (the tool's, the hooks') are theirs, for another
+  // program perhaps. One that is also ours, like #Speed, means ours and takes the new name.
+  const written = new Set(
+    [
+      ...Object.values(job.tool.lines),
+      ...job.hooks.flatMap((h) => h.steps.flatMap((s) => (s.kind === "set" || s.kind === "gscript" ? stepLines(s, d, robot, t) : []))),
+    ].flatMap((text) => (text ?? "").split("\n").map((line) => line.trim())),
+  );
+  const ours = assignedNames(out.filter((line) => !line.split("\n").some((l) => written.has(l.trim()))).join("\n"));
+  const theirs = [...assignedNames([...written].join("\n"))].filter((name) => !ours.has(name));
+  const source = own(robotPrefix("Print", robot), out.join("\n") + "\n", theirs);
   stats.lines = out.length;
   stats.bytes = new TextEncoder().encode(source).length;
   return { source, stats, reach };

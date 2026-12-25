@@ -4,7 +4,7 @@
 import type { DetectorRun } from "./types";
 
 /** Version of the calls a plugin page may make (`PLUGIN_SDK`). */
-export const PLUGIN_SDK = 3;
+export const PLUGIN_SDK = 4;
 /** `format` of a `.dxplugin` file. */
 export const PLUGIN_FILE_FORMAT = "dxplugin/1";
 /** Extension of a plugin file, without the dot. */

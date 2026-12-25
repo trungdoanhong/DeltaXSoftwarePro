@@ -16,7 +16,7 @@ use crate::fsio::{self, JsonFile};
 use crate::recent::RecentList;
 use deltax_contract::*;
 use parking_lot::{Condvar, Mutex, MutexGuard};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -99,6 +99,48 @@ impl Dirty {
     }
 }
 
+/// A person has checked a program on its real devices.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct ProgramCheck {
+    /// SHA-256 of the text that was checked: another text is another program.
+    text: String,
+    devices: Vec<DeviceId>,
+    /// The variables the text names: a point among them that moves takes the check back.
+    #[serde(default)]
+    names: Vec<String>,
+}
+
+impl ProgramCheck {
+    /// The program goes by the variable `name` (or a coordinate or an item of it).
+    fn names(&self, name: &str) -> bool {
+        self.names.iter().any(|n| {
+            n.strip_prefix(name)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        })
+    }
+}
+
+fn text_id(source: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(source.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Who writes a variable, for the checks of the programs that go by it.
+#[derive(Clone, Copy)]
+enum Writer<'a> {
+    /// A person, a plugin, an AI assistant: every program that goes by a moved point has to
+    /// be checked again.
+    Anyone,
+    /// A running program: it was checked with what it does itself.
+    Program(&'a str),
+    /// The operator, a value the engineer lets them change: that is part of the check.
+    Allowed,
+}
+
 /// What `programs/programs.json` remembers about one program.
 #[derive(Clone, Debug, PartialEq)]
 struct ProgramRecord {
@@ -113,6 +155,9 @@ struct ProgramRecord {
     imported_from: Option<String>,
     /// Anything the user should know about how the text was stored.
     note: Option<String>,
+    check: Option<ProgramCheck>,
+    /// The entry was written before programs had a check of their own (1.0.0-beta.8).
+    no_check_yet: bool,
 }
 
 impl ProgramRecord {
@@ -125,6 +170,8 @@ impl ProgramRecord {
             updated_at: now,
             imported_from: None,
             note: None,
+            check: None,
+            no_check_yet: false,
         }
     }
 
@@ -135,6 +182,10 @@ impl ProgramRecord {
             file: program_file_name(id),
             default_device: self.default_device.clone(),
             start_order: self.start_order,
+            checked_on: self
+                .check
+                .as_ref()
+                .map_or_else(Vec::new, |c| c.devices.clone()),
             revision: self.revision,
             updated_at: self.updated_at,
         }
@@ -272,6 +323,8 @@ struct ProgramOut<'a> {
     imported_from: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<&'a str>,
+    /// Written always: an entry without it is from before.
+    check: Option<&'a ProgramCheck>,
 }
 
 enum Action {
@@ -356,6 +409,7 @@ fn build_jobs(st: &State, dirty: Dirty) -> Result<Vec<Job>> {
                         updated_at: record.updated_at,
                         imported_from: record.imported_from.as_deref(),
                         note: record.note.as_deref(),
+                        check: record.check.as_ref(),
                     },
                 )
             })
@@ -478,7 +532,8 @@ fn load_project(dir: &Path) -> Result<Loaded> {
 
     fsio::sweep_temp_files(dir);
     let devices = load_devices(&dir.join(DEVICES_FILE));
-    let vars = load_variables(&dir.join(VARIABLES_FILE));
+    let mut vars = load_variables(&dir.join(VARIABLES_FILE));
+    vars::merge_same_values(&mut vars);
     let layout = load_layout(&dir.join(LAYOUT_FILE));
     let programs = load_programs(dir, now, &mut dirty);
 
@@ -603,6 +658,10 @@ fn record_from_value(id: &str, value: &Value) -> ProgramRecord {
         updated_at: value.get("updatedAt").and_then(Value::as_u64).unwrap_or(0),
         imported_from: text("importedFrom"),
         note: text("note"),
+        check: value
+            .get("check")
+            .and_then(|c| serde_json::from_value(c.clone()).ok()),
+        no_check_yet: value.get("check").is_none(),
     }
 }
 
@@ -672,10 +731,17 @@ fn load_programs(dir: &Path, now: u64, dirty: &mut Dirty) -> BTreeMap<ProgramId,
             odd.push((stem, path));
             continue;
         }
-        let record = index.remove(&stem).unwrap_or_else(|| {
+        let mut record = index.remove(&stem).unwrap_or_else(|| {
             dirty.programs = true;
             ProgramRecord::new(&stem, modified_ms(&path).unwrap_or(now))
         });
+        // A text changed outside the app is not the one that was checked.
+        if record.check.as_ref().is_some_and(|check| {
+            read_program_text(&path).map_or(true, |text| text_id(&text) != check.text)
+        }) {
+            record.check = None;
+            dirty.programs = true;
+        }
         programs.insert(stem, record);
     }
     // Files whose name is not a valid id (capitals, spaces, accents…) get one.
@@ -1027,6 +1093,7 @@ impl Shared {
         expected: Option<Option<&VarValue>>,
         value: VarValue,
         persistent: bool,
+        writer: Writer,
     ) -> Result<()> {
         let name = normalize_var_name(name)?;
         if persistent && !is_finite_value(&value) {
@@ -1036,17 +1103,12 @@ impl Shared {
         }
         let save = {
             let mut st = self.state.lock();
-            let current = st.vars.get(&name);
+            let write = vars::plan_write(&st.vars, &name, value, persistent)?;
             if let Some(expected) = expected {
-                let matches = match (current, expected) {
-                    (None, None) => true,
-                    (Some(current), Some(expected)) => current.value == *expected,
-                    _ => false,
-                };
-                if !matches {
+                if write.current.as_ref() != expected {
                     return Err(Error::new(
                         ErrorCode::Conflict,
-                        match current {
+                        match write.current {
                             Some(_) => {
                                 format!("variable {name} no longer holds the expected value")
                             }
@@ -1055,28 +1117,72 @@ impl Shared {
                     ));
                 }
             }
-            if current.is_some_and(|c| c.value == value && c.persistent == persistent) {
-                return Ok(());
+            let mut save = false;
+            for name in &write.removed {
+                if let Some(entry) = st.vars.remove(name) {
+                    save |= entry.persistent;
+                    self.var_changed(&mut st, name, None);
+                }
             }
-            let was_persistent = current.is_some_and(|c| c.persistent);
-            let entry = VarEntry {
-                name: name.clone(),
-                value,
-                persistent,
-                updated_at: now_ms(),
-            };
-            st.vars.insert(name.clone(), entry.clone());
-            let save = persistent || was_persistent;
+            let current = st.vars.get(&write.name);
+            let same =
+                current.is_some_and(|c| c.value == write.value && c.persistent == write.persistent);
+            if !same {
+                save |= write.persistent || current.is_some_and(|c| c.persistent);
+                if write.moves_a_place(&st.vars) {
+                    self.point_moved(&mut st, &write.name, writer);
+                }
+                let entry = VarEntry {
+                    name: write.name.clone(),
+                    value: write.value,
+                    persistent: write.persistent,
+                    updated_at: now_ms(),
+                };
+                st.vars.insert(write.name.clone(), entry.clone());
+                self.var_changed(&mut st, &write.name, Some(entry));
+            }
             if save {
                 st.dirty.variables = true;
             }
-            self.var_changed(&mut st, &name, Some(entry));
             save
         };
         if save {
             self.schedule_files();
         }
         Ok(())
+    }
+
+    /// A saved point or list of places is another one now: who goes there was checked for
+    /// the old one.
+    fn point_moved(&self, st: &mut State, name: &str, writer: Writer) {
+        let own = match writer {
+            Writer::Allowed => return,
+            Writer::Program(id) => Some(id),
+            Writer::Anyone => None,
+        };
+        self.drop_checks(st, |id, check| Some(id) != own && check.names(name));
+    }
+
+    fn drop_checks(&self, st: &mut State, gone: impl Fn(&str, &ProgramCheck) -> bool) -> bool {
+        let mut any = false;
+        for (id, record) in st.programs.iter_mut() {
+            if record.check.as_ref().is_some_and(|check| gone(id, check)) {
+                record.check = None;
+                any = true;
+                self.bus.emit(CoreEvent::Program {
+                    program: record.meta(id),
+                });
+            }
+        }
+        st.dirty.programs |= any;
+        any
+    }
+
+    fn forget_checks(&self, gone: impl Fn(&str, &ProgramCheck) -> bool) {
+        let any = self.drop_checks(&mut self.state.lock(), gone);
+        if any {
+            self.schedule_files();
+        }
     }
 }
 
@@ -1364,7 +1470,90 @@ impl ProjectStore {
             (program_path(&st.dir, id), record.meta(id))
         };
         let source = read_program_text(&path).map_err(|e| fsio::io_error(&path, e))?;
+        let changed = !meta.checked_on.is_empty() && {
+            let st = shared.state.lock();
+            let check = st.programs.get(id).and_then(|r| r.check.as_ref());
+            check.is_some_and(|c| c.text != text_id(&source))
+        };
+        if changed {
+            shared.forget_checks(|of, _| of == id);
+            let mut meta = meta;
+            meta.checked_on.clear();
+            return Ok(ProgramDoc { meta, source });
+        }
         Ok(ProgramDoc { meta, source })
+    }
+
+    /// Remember that a person checked program `id`, as it is at `revision`, on `devices`;
+    /// `names` are the variables its text goes by. No devices: it is not checked. Emits
+    /// `program`.
+    pub fn set_program_check(
+        &self,
+        id: &str,
+        devices: Vec<DeviceId>,
+        names: Vec<String>,
+        revision: u64,
+    ) -> Result<ProgramMeta> {
+        let doc = self.program(id)?;
+        if doc.meta.revision != revision {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                format!("program {id} was changed meanwhile: look at it again before you say that it is checked"),
+            ));
+        }
+        let shared = &self.shared;
+        let meta = {
+            let mut st = shared.state.lock();
+            let record = st
+                .programs
+                .get_mut(id)
+                .filter(|r| r.revision == revision)
+                .ok_or_else(|| Error::not_found(format!("program {id}")))?;
+            record.no_check_yet = false;
+            record.check = (!devices.is_empty()).then(|| ProgramCheck {
+                text: text_id(&doc.source),
+                devices,
+                names,
+            });
+            let meta = record.meta(id);
+            st.dirty.programs = true;
+            shared.bus.emit(CoreEvent::Program {
+                program: meta.clone(),
+            });
+            meta
+        };
+        shared.schedule_files();
+        Ok(meta)
+    }
+
+    /// Take back the checks `gone` picks by program and devices.
+    pub fn forget_checks(&self, gone: impl Fn(&str, &[DeviceId]) -> bool) {
+        self.shared
+            .forget_checks(|id, check| gone(id, &check.devices));
+    }
+
+    /// Programs saved before a program had a check of its own; the next save writes them the
+    /// new way. Empty from then on.
+    pub fn take_programs_without_check(&self) -> Vec<ProgramId> {
+        let mut st = self.shared.state.lock();
+        let old: Vec<ProgramId> = st
+            .programs
+            .iter_mut()
+            .filter_map(|(id, r)| std::mem::take(&mut r.no_check_yet).then(|| id.clone()))
+            .collect();
+        if !old.is_empty() {
+            st.dirty.programs = true;
+            drop(st);
+            self.shared.schedule_files();
+        }
+        old
+    }
+
+    /// [`VarStore::set`] for a value the engineer lets the operator change: no program has to
+    /// be checked again for it.
+    pub fn set_allowed(&self, name: &str, value: VarValue, persistent: bool) -> Result<()> {
+        self.shared
+            .set_var(name, None, value, persistent, Writer::Allowed)
     }
 
     /// Create `programs/<slug>.gscript`. The id is a file-safe slug of `name`, made unique.
@@ -1489,6 +1678,7 @@ impl ProjectStore {
                 .ok_or_else(|| Error::not_found(format!("program {id}")))?;
             record.revision += 1;
             record.updated_at = now;
+            record.check = None;
             let meta = record.meta(id);
             st.touch(now);
             st.dirty.programs = true;
@@ -1730,7 +1920,13 @@ impl VarStore for ProjectStore {
     }
 
     fn set(&self, name: &str, value: VarValue, persistent: bool) -> Result<()> {
-        self.shared.set_var(name, None, value, persistent)
+        self.shared
+            .set_var(name, None, value, persistent, Writer::Anyone)
+    }
+
+    fn set_from(&self, program: &str, name: &str, value: VarValue, persistent: bool) -> Result<()> {
+        self.shared
+            .set_var(name, None, value, persistent, Writer::Program(program))
     }
 
     fn compare_and_set(
@@ -1740,7 +1936,8 @@ impl VarStore for ProjectStore {
         value: VarValue,
         persistent: bool,
     ) -> Result<()> {
-        self.shared.set_var(name, Some(expected), value, persistent)
+        self.shared
+            .set_var(name, Some(expected), value, persistent, Writer::Anyone)
     }
 
     fn remove(&self, name: &str) -> bool {
@@ -1755,6 +1952,9 @@ impl VarStore for ProjectStore {
             };
             if entry.persistent {
                 st.dirty.variables = true;
+                if entry.value.is_place() {
+                    shared.point_moved(&mut st, &name, Writer::Anyone);
+                }
             }
             shared.var_changed(&mut st, &name, None);
             entry.persistent

@@ -239,7 +239,7 @@ Sau khi dạy ba điểm góc, lưu lại các ô:
 
 > Mỗi lần dạy lại một điểm góc của thùng, hãy lưu lại danh sách `Box`. Chương trình dùng danh sách, không dùng ba điểm góc.
 
-Nút mũi tên **Đi tới** đưa robot thẳng tới điểm, không tránh vách thùng. Với điểm trong thùng, hãy jog lên phía trên ô đó trước rồi mới hạ xuống. Thử từng điểm ở tốc độ thấp. Khi tất cả đều đúng, đánh dấu **Đã kiểm các vị trí này trên robot thật**.
+Nút mũi tên **Đi tới** đưa robot thẳng tới điểm, không tránh vách thùng. Với điểm trong thùng, hãy jog lên phía trên ô đó trước rồi mới hạ xuống. Thử từng điểm ở tốc độ thấp. Khi tất cả đều đúng, mở **Chương trình** và đánh dấu **Đã kiểm trên Delta X S** dưới thanh công cụ; ở đó là tên robot của bạn. Dạy lại một điểm hoặc lưu lại danh sách sẽ bỏ dấu, vì khi đó chương trình đi tới chỗ khác.
 
 ## Chạy lần đầu
 

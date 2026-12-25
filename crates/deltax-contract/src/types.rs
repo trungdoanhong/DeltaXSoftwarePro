@@ -1951,6 +1951,10 @@ pub struct ProgramMeta {
     /// have one, in this order. `None`: not started by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_order: Option<u32>,
+    /// The devices a person has checked this program on, for the text it has now
+    /// (`Engine::set_program_check`). Only a program that asks for it needs one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checked_on: Vec<DeviceId>,
     /// Incremented on every saved change.
     pub revision: u64,
     pub updated_at: u64,

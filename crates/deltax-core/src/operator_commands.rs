@@ -260,6 +260,8 @@ impl Engine {
         })?;
         operator::check_input(&input, value)?;
         let persistent = self.get_var(var).map(|v| v.persistent).unwrap_or(true);
-        self.project.set(var, VarValue::Number(value), persistent)
+        // The engineer chose the value and its limits when they checked the programs.
+        self.project
+            .set_allowed(var, VarValue::Number(value), persistent)
     }
 }

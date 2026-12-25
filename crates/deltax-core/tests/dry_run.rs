@@ -122,19 +122,9 @@ async fn a_program_is_played_on_a_twin_from_where_the_robot_stands() {
     let programs = engine.list_programs().len();
     let seq = newest_log_seq(&engine);
 
-    // The example as it is: its first check stops it, on its line.
-    let report = engine.dry_run(text(&pick_example())).await.unwrap();
-    assert_eq!(report.verdict, DryRunVerdict::Failed, "{report:?}");
-    let error = report.error.as_ref().unwrap();
-    assert!(error.message.contains("Check the positions"), "{error:?}");
-    assert_eq!(error.line, Some(14));
-    assert_eq!(robot(&report).travel_mm, 0.0);
-
-    // Checked: it picks and places. The source has no G28 of its own any more, so it starts
-    // where the robot stands.
-    let checked = pick_example()
-        .replace("#Checked = 0", "#Checked = 1")
-        .replace("G28                          ; home first\n", "");
+    // A twin needs no check by a person: the example picks and places as it is. The source has
+    // no G28 of its own any more, so it starts where the robot stands.
+    let checked = pick_example().replace("G28                          ; home first\n", "");
     let report = engine
         .dry_run(DryRunRequest {
             path: true,
@@ -185,13 +175,13 @@ async fn a_program_is_played_on_a_twin_from_where_the_robot_stands() {
     let place = report
         .variables
         .iter()
-        .find(|v| v.name == "Place.X")
+        .find(|v| v.name == "Example_Place.X")
         .expect("a variable the run made");
     assert_eq!(place.before, None);
     assert_eq!(place.after, VarValue::Number(60.0));
 
     // The app is as it was: no variable, no program, no line sent, the robot where it stood.
-    assert!(engine.get_var("Place.X").is_err());
+    assert!(engine.get_var("Example_Place.X").is_err());
     assert_eq!(engine.list_programs().len(), programs);
     assert_eq!(newest_log_seq(&engine), seq);
     let p = robot_position(&engine, &id);
@@ -325,9 +315,7 @@ async fn the_twin_sees_with_practice_cameras_only() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/gscript/app-examples/vision.en.gscript"
     );
-    let program = std::fs::read_to_string(path)
-        .unwrap()
-        .replace("#Checked = 0", "#Checked = 1");
+    let program = std::fs::read_to_string(path).unwrap();
     let mut job = engine.vision_practice(false, manual()).unwrap();
 
     // The practice camera draws the table under the twin's robot: every part is moved.
@@ -336,7 +324,7 @@ async fn the_twin_sees_with_practice_cameras_only() {
     let count = report
         .variables
         .iter()
-        .find(|v| v.name == "Count")
+        .find(|v| v.name == "Example_Count")
         .map(|v| v.after.clone())
         .and_then(|v| v.as_number())
         .expect("the parts counted");
@@ -348,7 +336,7 @@ async fn the_twin_sees_with_practice_cameras_only() {
         report.notes
     );
     // The app's own practice table still has every part.
-    assert!(engine.get_var("Count").is_err());
+    assert!(engine.get_var("Example_Count").is_err());
 
     // A real camera takes no picture in a dry run.
     job.camera = Some("usb:0".into());

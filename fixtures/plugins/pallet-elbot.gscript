@@ -1,31 +1,30 @@
 ; Delta X Pallet: Cartons, 3 layers of 6 boxes, 18 boxes.
 ; For a try on the simulated twin: no waits, from an empty pallet, until it is full.
-; Check the heights, the speeds and the pallet on your machine, then change #Checked = 0 to #Checked = 1.
-#Checked = 0
+; Check the heights, the speeds and the pallet on your machine, then tick Checked next to Run.
 
 ; The pallet
-#BoxH = 200             ; box height, mm
-#PerLayer = 6           ; boxes a layer
-#Layers = 3             ; layers
-#Total = 18             ; boxes on a full pallet
+#PalletA_BoxH = 200     ; box height, mm
+#PalletA_PerLayer = 6   ; boxes a layer
+#PalletA_Layers = 3     ; layers
+#PalletA_Total = 18     ; boxes on a full pallet
 ; Positions on the pallet are in work frame "Pallet": X along it, Y across it, Z up from its boards.
-#OverX = 0              ; robot X Y over the middle of the pallet (from the frame when the program was written)
-#OverY = 650
+#PalletA_OverX = 0      ; robot X Y over the middle of the pallet (from the frame when the program was written)
+#PalletA_OverY = 650
 
 ; Moves
-#Approach = 100         ; mm above a place: the last part straight down, slowly
-#ClearZ = 750           ; mm above the boards to travel over the pallet
-#TravelZ = 850          ; robot Z to rise to after a pick
-#Speed = 300            ; mm/s
-#Slow = 60              ; mm/s for the last part down and the first part up
-#PickTurn = 0           ; tool turn at the pick, degrees
-#PlaceTurn = 0          ; tool turn added on the pallet, degrees
-#GripMs = 300           ; ms to grip
-#ReleaseMs = 300        ; ms to let go
+#PalletA_Approach = 100 ; mm above a place: the last part straight down, slowly
+#PalletA_ClearZ = 750   ; mm above the boards to travel over the pallet
+#PalletA_TravelZ = 850  ; robot Z to rise to after a pick
+#PalletA_Speed = 300    ; mm/s
+#PalletA_Slow = 60      ; mm/s for the last part down and the first part up
+#PalletA_PickTurn = 0   ; tool turn at the pick, degrees
+#PalletA_PlaceTurn = 0  ; tool turn added on the pallet, degrees
+#PalletA_GripMs = 300   ; ms to grip
+#PalletA_ReleaseMs = 300 ; ms to let go
 
-assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then set #Checked = 1")
+assert(#Checked == 1 OR #robot0.Simulated == 1, "Check the program first, then tick Checked next to Run")
 #PalletA_Try = 0
-assert(#PalletA_Try >= 0 AND #PalletA_Try <= #Total, "The box count is out of range: set it from 0 to the boxes of a full pallet")
+assert(#PalletA_Try >= 0 AND #PalletA_Try <= #PalletA_Total, "The box count is out of range: set it from 0 to the boxes of a full pallet")
 ; #PalletPick: where the tool's tip grips a box at the pick.
 
 ; Swing: from (x0, y0) round the robot's base to the side of (x1, y1), at the height the tool is
@@ -40,9 +39,9 @@ FUNCTION Swing(x0, y0, x1, y1, v)
         #turn = #turn + 360
     ENDIF
     IF #turn > 5
-        G03 X[#r * #cos(#a)] Y[#r * #sin(#a)] I[0 - #x0] J[0 - #y0] W180 U0 V[#v] F[#Speed]
+        G03 X[#r * #cos(#a)] Y[#r * #sin(#a)] I[0 - #x0] J[0 - #y0] W180 U0 V[#v] F[#PalletA_Speed]
     ELIF #turn < -5
-        G02 X[#r * #cos(#a)] Y[#r * #sin(#a)] I[0 - #x0] J[0 - #y0] W180 U0 V[#v] F[#Speed]
+        G02 X[#r * #cos(#a)] Y[#r * #sin(#a)] I[0 - #x0] J[0 - #y0] W180 U0 V[#v] F[#PalletA_Speed]
     ENDIF
 ENDFUNCTION
 
@@ -54,98 +53,98 @@ useTool("Gripper")
 #PalletA_Full = 0
 
 WHILE 1 == 1
-    IF #PalletA_Try >= #Total
+    IF #PalletA_Try >= #PalletA_Total
         BREAK
     ENDIF
 
     ; where the next box goes (pallet mm, T: turned)
-    #Box = #PalletA_Try
-    #Layer = #floor(#Box / #PerLayer)
-    #K = #Box - #Layer * #PerLayer
-    #Z = (#Layer + 1) * #BoxH
-    IF #Layer % 2 == 0
+    #PalletA_Box = #PalletA_Try
+    #PalletA_Layer = #floor(#PalletA_Box / #PalletA_PerLayer)
+    #PalletA_K = #PalletA_Box - #PalletA_Layer * #PalletA_PerLayer
+    #PalletA_Z = (#PalletA_Layer + 1) * #PalletA_BoxH
+    IF #PalletA_Layer % 2 == 0
         ; first layer, and every other one
-        SWITCH #K
+        SWITCH #PalletA_K
         CASE 0
-            #X = 1050
-            #Y = 550
-            #T = 90
+            #PalletA_X = 1050
+            #PalletA_Y = 550
+            #PalletA_T = 90
         CASE 1
-            #X = 750
-            #Y = 550
-            #T = 90
+            #PalletA_X = 750
+            #PalletA_Y = 550
+            #PalletA_T = 90
         CASE 2
-            #X = 450
-            #Y = 550
-            #T = 90
+            #PalletA_X = 450
+            #PalletA_Y = 550
+            #PalletA_T = 90
         CASE 3
-            #X = 150
-            #Y = 550
-            #T = 90
+            #PalletA_X = 150
+            #PalletA_Y = 550
+            #PalletA_T = 90
         CASE 4
-            #X = 750
-            #Y = 150
-            #T = 0
+            #PalletA_X = 750
+            #PalletA_Y = 150
+            #PalletA_T = 0
         CASE 5
-            #X = 250
-            #Y = 150
-            #T = 0
+            #PalletA_X = 250
+            #PalletA_Y = 150
+            #PalletA_T = 0
         ENDSWITCH
     ELSE
         ; the layers between
-        SWITCH #K
+        SWITCH #PalletA_K
         CASE 0
-            #X = 950
-            #Y = 650
-            #T = 0
+            #PalletA_X = 950
+            #PalletA_Y = 650
+            #PalletA_T = 0
         CASE 1
-            #X = 450
-            #Y = 650
-            #T = 0
+            #PalletA_X = 450
+            #PalletA_Y = 650
+            #PalletA_T = 0
         CASE 2
-            #X = 1050
-            #Y = 250
-            #T = 90
+            #PalletA_X = 1050
+            #PalletA_Y = 250
+            #PalletA_T = 90
         CASE 3
-            #X = 750
-            #Y = 250
-            #T = 90
+            #PalletA_X = 750
+            #PalletA_Y = 250
+            #PalletA_T = 90
         CASE 4
-            #X = 450
-            #Y = 250
-            #T = 90
+            #PalletA_X = 450
+            #PalletA_Y = 250
+            #PalletA_T = 90
         CASE 5
-            #X = 150
-            #Y = 250
-            #T = 90
+            #PalletA_X = 150
+            #PalletA_Y = 250
+            #PalletA_T = 90
         ENDSWITCH
     ENDIF
 
     ; pick
-    #PX = #PalletPick.X
-    #PY = #PalletPick.Y
-    #PT = #PickTurn
+    #PalletA_PX = #PalletPick.X
+    #PalletA_PY = #PalletPick.Y
+    #PalletA_PT = #PalletA_PickTurn
     useFrame()
-    Swing(#robot0.X, #robot0.Y, #PX, #PY, #PT)
-    G01 X[#PX] Y[#PY] Z[#TravelZ] W180 U0 V[#PT] F[#Speed]
-    G01 X[#PX] Y[#PY] Z[#PalletPick.Z + #Approach] W180 U0 V[#PT] F[#Speed]
-    G01 X[#PX] Y[#PY] Z[#PalletPick.Z] W180 U0 V[#PT] F[#Slow]
+    Swing(#robot0.X, #robot0.Y, #PalletA_PX, #PalletA_PY, #PalletA_PT)
+    G01 X[#PalletA_PX] Y[#PalletA_PY] Z[#PalletA_TravelZ] W180 U0 V[#PalletA_PT] F[#PalletA_Speed]
+    G01 X[#PalletA_PX] Y[#PalletA_PY] Z[#PalletPick.Z + #PalletA_Approach] W180 U0 V[#PalletA_PT] F[#PalletA_Speed]
+    G01 X[#PalletA_PX] Y[#PalletA_PY] Z[#PalletPick.Z] W180 U0 V[#PalletA_PT] F[#PalletA_Slow]
     M03 D0 W1
-    G04 P[#GripMs]
-    G01 X[#PX] Y[#PY] Z[#PalletPick.Z + #Approach] W180 U0 V[#PT] F[#Slow]
-    G01 X[#PX] Y[#PY] Z[#TravelZ] W180 U0 V[#PT] F[#Speed]
+    G04 P[#PalletA_GripMs]
+    G01 X[#PalletA_PX] Y[#PalletA_PY] Z[#PalletPick.Z + #PalletA_Approach] W180 U0 V[#PalletA_PT] F[#PalletA_Slow]
+    G01 X[#PalletA_PX] Y[#PalletA_PY] Z[#PalletA_TravelZ] W180 U0 V[#PalletA_PT] F[#PalletA_Speed]
 
     ; put it down
-    Swing(#PX, #PY, #OverX, #OverY, #PT)
+    Swing(#PalletA_PX, #PalletA_PY, #PalletA_OverX, #PalletA_OverY, #PalletA_PT)
     useFrame("Pallet")
-    G01 X[#X] Y[#Y] Z[#ClearZ] W180 U0 V[#PlaceTurn + #T] F[#Speed]
-    G01 X[#X] Y[#Y] Z[#Z + #Approach] W180 U0 V[#PlaceTurn + #T] F[#Speed]
-    G01 X[#X] Y[#Y] Z[#Z] W180 U0 V[#PlaceTurn + #T] F[#Slow]
+    G01 X[#PalletA_X] Y[#PalletA_Y] Z[#PalletA_ClearZ] W180 U0 V[#PalletA_PlaceTurn + #PalletA_T] F[#PalletA_Speed]
+    G01 X[#PalletA_X] Y[#PalletA_Y] Z[#PalletA_Z + #PalletA_Approach] W180 U0 V[#PalletA_PlaceTurn + #PalletA_T] F[#PalletA_Speed]
+    G01 X[#PalletA_X] Y[#PalletA_Y] Z[#PalletA_Z] W180 U0 V[#PalletA_PlaceTurn + #PalletA_T] F[#PalletA_Slow]
     M05 D0
-    G04 P[#ReleaseMs]
-    G01 X[#X] Y[#Y] Z[#Z + #Approach] W180 U0 V[#PlaceTurn + #T] F[#Slow]
-    G01 X[#X] Y[#Y] Z[#ClearZ] W180 U0 V[#PlaceTurn + #T] F[#Speed]
-    #PalletA_Try = #Box + 1 ; one more on the pallet
+    G04 P[#PalletA_ReleaseMs]
+    G01 X[#PalletA_X] Y[#PalletA_Y] Z[#PalletA_Z + #PalletA_Approach] W180 U0 V[#PalletA_PlaceTurn + #PalletA_T] F[#PalletA_Slow]
+    G01 X[#PalletA_X] Y[#PalletA_Y] Z[#PalletA_ClearZ] W180 U0 V[#PalletA_PlaceTurn + #PalletA_T] F[#PalletA_Speed]
+    #PalletA_Try = #PalletA_Box + 1 ; one more on the pallet
 ENDWHILE
 useFrame()
-G01 Z[#TravelZ] F[#Speed]
+G01 Z[#PalletA_TravelZ] F[#PalletA_Speed]

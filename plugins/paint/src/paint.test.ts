@@ -100,7 +100,7 @@ describe("painting a face", () => {
     expect(src).toContain("W180 U0 V0");
     const on = src.split("\n").filter((l) => l.includes(outWords(GUN)));
     expect(on).toHaveLength(7);
-    expect(on[0]).toMatch(/^G01 X340 Y0 F\[#Speed\] A1000 OUT D0 S50 E0 ; pass 1$/);
+    expect(on[0]).toMatch(/^G01 X340 Y0 F\[#Paint_Speed\] A1000 OUT D0 S50 E0 ; pass 1$/);
     expect(src).toContain('assert(#Checked == 1 OR #robot0.Simulated == 1, "');
     expect(src.trim().endsWith("useFrame()")).toBe(true);
   });
@@ -160,7 +160,7 @@ describe("glue along a drawing", () => {
     const b = await bead();
     const src = glueProgram(b, GUN, "Gun", elbot, glueWords("en"));
     const strokes = placed(b).length;
-    expect(src.split("\n").filter((l) => l.startsWith("PATH BEGIN F[#Speed] OUT D0 S50 E0"))).toHaveLength(strokes);
+    expect(src.split("\n").filter((l) => l.startsWith("PATH BEGIN F[#Paint_Speed] OUT D0 S50 E0"))).toHaveLength(strokes);
     expect(src.split("\n").filter((l) => l === "PATH END")).toHaveLength(strokes);
     expect(src).toContain('useFrame("Jig")');
     expect(src.match(/W180 U0 V0/g)).toHaveLength(1);

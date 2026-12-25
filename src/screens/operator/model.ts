@@ -2,6 +2,7 @@
 // phase of the cell, the one next step, and why Run is not offered yet. Pure, so it is tested
 // without a screen. OWNER: ui-operator.
 
+import { unchecked } from "../../api/programCheck";
 import { referenceBlock } from "../../api/motionReadiness";
 import { isActive, startList } from "../../api/programState";
 import type {
@@ -13,7 +14,6 @@ import type {
   OperatorSetup,
   ProgramId,
   ProgramMeta,
-  VarEntry,
   VarValue,
   VisionJob,
   WorkerInfo,
@@ -37,10 +37,10 @@ export type Phase = "fault" | "locked" | "stopping" | "running" | "notConnected"
 /**
  * Something Run's programs need that is not set up, found before Run is pressed:
  * - `noCamera`: a Vision job they look with has no camera;
- * - `notChecked`: a program made for the simulator guards a real robot with `#Checked`, and
- *   nobody has said yet that its positions were checked on the machine.
+ * - `notChecked`: a program asks to be checked on the machine (`assert(#Checked == 1, …)`), and
+ *   nobody has said yet that it was, for a real device it moves.
  */
-export type SetupProblem = { kind: "noCamera"; job: string } | { kind: "notChecked"; robot: string };
+export type SetupProblem = { kind: "noCamera"; job: string } | { kind: "notChecked"; program: string; robot: string };
 
 export interface OperatorView {
   phase: Phase;
@@ -162,40 +162,32 @@ export function detectNames(source: string): string[] {
   return names;
 }
 
-/** `assert(#Checked == 1 OR #robot0.Simulated == 1, …)`: the robot a program guards this way. */
-const CHECK_GUARD = /assert\s*\(\s*#Checked\s*==\s*1\s+OR\s+#(\w+)\.Simulated\s*==\s*1/i;
+/** Like the core: a program without a device goes to the first robot, else the first device. */
+function firstRobot(devices: DeviceInfo[]): string | null {
+  return (devices.find((d) => d.config.kind === "robot") ?? devices[0])?.config.id ?? null;
+}
 
 /** What Run's programs need that is not set up yet, each once, in the order found. */
 export function setupProblems(input: {
-  /** The source of each program Run starts, in order. */
-  sources: string[];
+  /** Each program Run starts, in order. */
+  programs: { meta: ProgramMeta; source: string }[];
   jobs: Pick<VisionJob, "id" | "name" | "camera">[];
   product: OperatorProduct | null;
-  vars: Record<string, VarEntry>;
   devices: DeviceInfo[];
 }): SetupProblem[] {
   const problems: SetupProblem[] = [];
   const add = (p: SetupProblem) => {
     if (!problems.some((q) => JSON.stringify(q) === JSON.stringify(p))) problems.push(p);
   };
-  for (const source of input.sources) {
+  for (const { meta, source } of input.programs) {
     for (const name of detectNames(source)) {
       // A product names the job of a role; otherwise the name is the job's own.
       const role = input.product?.jobs.find((j) => j.role === name);
       const job = role ? input.jobs.find((j) => j.id === role.job) : input.jobs.find((j) => j.name === name);
       if (job && !job.camera) add({ kind: "noCamera", job: job.name });
     }
-    const guard = CHECK_GUARD.exec(source);
-    if (guard) {
-      const device = input.devices.find((d) => d.config.id === guard[1]);
-      if (device && device.config.link.type !== "simulated") {
-        // The program may set it itself (older templates wrote `#Checked = 0` above the guard).
-        const head = source.slice(0, guard.index);
-        const set = [...head.matchAll(/^\s*#Checked\s*=\s*(-?\d+(?:\.\d+)?)\s*(?:;.*)?$/gim)].pop();
-        const entry = input.vars.Checked ?? Object.values(input.vars).find((v) => v.name.toLowerCase() === "checked");
-        const value = set ? Number(set[1]) : entry?.value.type === "number" ? entry.value.value : entry?.value.type === "bool" ? Number(entry.value.value) : 0;
-        if (value !== 1) add({ kind: "notChecked", robot: device.config.name });
-      }
+    for (const device of unchecked(source, meta.defaultDevice ?? firstRobot(input.devices), meta.checkedOn, input.devices)) {
+      add({ kind: "notChecked", program: meta.name || meta.id, robot: device.config.name });
     }
   }
   return problems;

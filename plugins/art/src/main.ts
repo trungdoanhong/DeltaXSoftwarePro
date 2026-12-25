@@ -169,6 +169,7 @@ async function compute() {
       surface: h.surface,
       penChange: penSpot(p),
       simulator: r?.simulated ? r.id : null,
+      robot: r?.id ?? null,
       from: paperCorners(p)[0],
       workspace: r?.workspace ?? null,
     });

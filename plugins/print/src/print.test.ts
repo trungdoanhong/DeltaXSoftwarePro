@@ -175,7 +175,7 @@ describe("the program", () => {
   it("moves an extruder axis with the path on a Delta X S, and homes after preparing a Delta X 2", () => {
     const clay = build({ recipe: preset("clay", "Vase"), placement: { ...PLACEMENT, bedZ: -745 }, robot: xs, mesh: null, strokes: null, texts: en });
     expect(clay.problems).toEqual([]);
-    expect(clay.printed!.source).toMatch(/W\[#E0 \+ [\d.]+ \* #Flow\] F\[#F\]/);
+    expect(clay.printed!.source).toMatch(/W\[#Print_E0 \+ [\d.]+ \* #Print_Flow\] F\[#Print_F\]/);
     const pla = build({ recipe: preset("pla", "Box"), placement: { ...PLACEMENT, bedZ: -445 }, robot: x2, mesh: null, strokes: null, texts: en });
     expect(pla.problems).toEqual([]);
     const s = pla.printed!.source;
@@ -224,6 +224,18 @@ describe("hooks", () => {
     expect(lines).toContain("#BedZ = #BedZ - 50");
   });
 
+  it("keep the names the user's steps write, and mean ours where a name is ours", () => {
+    const tp = plan(vesselForm({ ...VESSEL, height: 3 }), { ...STRATEGY, kind: "layers", walls: 1, bottom: 0 }, { width: 2, layer: 1, first: 1, firstFlow: 1 }, []);
+    const hook: Hook = {
+      at: "layerEnd", every: 1, from: 1, enabled: true,
+      steps: [{ kind: "set", name: "TellTheOther", value: "1" }, { kind: "set", name: "SpeedScale", value: "0.5" }, { kind: "gscript", text: "#PLC.Out3 = 1" }],
+    };
+    const { source } = printProgram({ texts: en({ n: 3, h: "3" }), toolpath: tp, material: MATERIALS.cream, tool: TOOL, family: "xs", robot: "robot0", simulated: false, placement: PLACEMENT, hooks: [hook], workspace: null });
+    expect(source).toMatch(/^#TellTheOther = 1$/m);
+    expect(source).toMatch(/^#Print_SpeedScale = 0.5$/m);
+    expect(source).toMatch(/^#PLC.Out3 = 1$/m);
+  });
+
   it("wait for an input the robot's way", () => {
     const lines = stepLines({ kind: "input", pin: 1, value: 1, timeout: 30 }, DIALECTS.x3, "robot0", en({ n: 1, h: "1" }));
     expect(lines).toContain("M07 I1");
@@ -235,7 +247,7 @@ describe("hooks", () => {
     const wait: Hook = { at: "layerEnd", every: 5, from: 5, enabled: true, steps: [{ kind: "wait", seconds: 10 }] };
     const plain = build({ recipe: r, placement: { ...PLACEMENT, bedZ: -745 }, robot: xs, mesh: null, strokes: null, texts: en });
     const waiting = build({ recipe: { ...r, hooks: [wait] }, placement: { ...PLACEMENT, bedZ: -745 }, robot: xs, mesh: null, strokes: null, texts: en });
-    const travels = (s: string) => s.split("\n").filter((l) => /F\[#Travel\]/.test(l)).length;
+    const travels = (s: string) => s.split("\n").filter((l) => /F\[#Print_Travel\]/.test(l)).length;
     expect(travels(waiting.printed!.source)).toBeGreaterThan(travels(plain.printed!.source));
     expect(waiting.printed!.source).toContain("G04 P10000");
   });
@@ -287,6 +299,6 @@ describe("fixtures", () => {
     const tp = plan(vesselForm({ ...VESSEL, height: 3 }), { ...STRATEGY, kind: "layers", walls: 1, bottom: 0 }, { width: 2, layer: 1, first: 1, firstFlow: 1 }, []);
     const out = printProgram({ texts: en({ n: 3, h: "3" }), toolpath: tp, material: MATERIALS.cream, tool: TOOL, family: "xs", robot: "robot0", simulated: false, placement: PLACEMENT, hooks: [], workspace: null });
     expect(out.reach.outside).toBe(0);
-    expect(out.source).toContain("G01 Z[#BedZ + ");
+    expect(out.source).toContain("G01 Z[#Print_BedZ + ");
   });
 });

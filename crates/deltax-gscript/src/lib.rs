@@ -10,8 +10,10 @@
 //! tree per line) and interpreted line by line.
 
 mod analyzer;
+mod check;
 mod expr;
 mod halt;
+mod points;
 mod program;
 mod reference;
 mod runtime;
@@ -20,6 +22,8 @@ mod value;
 
 use deltax_contract::*;
 use std::sync::Arc;
+
+pub use check::{named_devices, sets_check, text_check, variables_named, NamedDevices, TextCheck};
 
 /// Check a program. `ok` is false when a diagnostic of severity `Error` exists.
 ///
@@ -66,6 +70,10 @@ pub struct RunRequest {
     pub default_device: Option<DeviceId>,
     /// 1-based line to start at (with a fresh scope) instead of the first line.
     pub from_line: Option<u32>,
+    /// The answer to `#Checked` in this run, for a program that asks for it ([`text_check`]):
+    /// its own, which no other program can give and which it cannot set. `None`: `#Checked`
+    /// is an ordinary variable.
+    pub checked: Option<bool>,
 }
 
 /// Runs programs: one worker (a tokio task) per running program.

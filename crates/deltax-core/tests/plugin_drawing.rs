@@ -61,14 +61,17 @@ fn near(a: f64, b: f64) -> bool {
 fn pen_downs(source: &str) -> Vec<f64> {
     let draw_z: f64 = source
         .lines()
-        .find_map(|l| l.strip_prefix("#DrawZ = "))
+        .find_map(|l| l.strip_prefix("#Draw_DrawZ = "))
         .and_then(|rest| rest.split_whitespace().next())
         .expect("#DrawZ")
         .parse()
         .expect("a number");
     source
         .lines()
-        .filter_map(|l| l.strip_prefix("G01 Z[#DrawZ")?.strip_suffix("] F[#DrawF]"))
+        .filter_map(|l| {
+            l.strip_prefix("G01 Z[#Draw_DrawZ")?
+                .strip_suffix("] F[#Draw_DrawF]")
+        })
         .map(|rest| {
             let rest = rest.replace(' ', "");
             if rest.is_empty() {
@@ -124,11 +127,11 @@ async fn delta_x_art_draws_two_pens_on_the_simulated_robot() {
     assert_eq!(downs.len(), 48);
     let lowest = downs.iter().copied().fold(f64::INFINITY, f64::min);
     let source = written
-        .replacen("#Checked = 0", "#Checked = 0\n#Downs = 0\n#Lowest = 0", 1)
+        .replacen("\nassert(", "\n#Downs = 0\n#Lowest = 0\nassert(", 1)
         .lines()
         .flat_map(|l| {
             let mut out = vec![l.to_string()];
-            if l.ends_with("F[#DrawF]") {
+            if l.ends_with("F[#Draw_DrawF]") {
                 out.push("#Downs = #Downs + 1".into());
                 out.push("#Lowest = #min(#Lowest, #robot0.Z)".into());
             }
@@ -174,7 +177,7 @@ async fn delta_x_art_draws_two_pens_on_the_simulated_robot() {
 
     // The first pen draws, then the robot waits over the near left corner of the sheet.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while number(&engine, "PenReady") != Some(0.0) {
+    while number(&engine, "Draw_PenReady") != Some(0.0) {
         assert!(worker().state.is_active(), "{:?}", worker().error);
         assert!(tokio::time::Instant::now() < deadline, "no pen change");
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -198,7 +201,7 @@ async fn delta_x_art_draws_two_pens_on_the_simulated_robot() {
 
     // The person puts in the second pen and says so.
     engine
-        .set_var("PenReady", VarValue::Number(1.0), false, manual())
+        .set_var("Draw_PenReady", VarValue::Number(1.0), false, manual())
         .unwrap();
     loop {
         let w = worker();

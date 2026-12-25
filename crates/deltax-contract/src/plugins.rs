@@ -28,8 +28,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Version of the calls a plugin page may make. A plugin written for a newer one is refused
-/// with "update the app"; the app keeps answering older ones.
-pub const PLUGIN_SDK: u32 = 3;
+/// with "update the app"; the app keeps answering older ones. 4: a program the plugin writes
+/// is checked with the tick next to Run, no longer by a line in its text.
+pub const PLUGIN_SDK: u32 = 4;
 /// `format` of a `.dxplugin` file.
 pub const PLUGIN_FILE_FORMAT: &str = "dxplugin/1";
 /// Extension of a plugin file, without the dot.

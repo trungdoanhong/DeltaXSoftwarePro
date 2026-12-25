@@ -12,6 +12,8 @@
 //!
 //! The plugin's tests keep them equal to what it writes (`plugins/pallet/src/pallet.test.ts`).
 
+mod common;
+
 use deltax_core::*;
 use deltax_sim::{SimOptions, Simulator};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -111,9 +113,7 @@ fn tip(sim: &Simulator) -> ([f64; 3], bool) {
 
 /// Runs the fixture as a program and gives the tip each time the gripper let go.
 async fn run(engine: &Engine, sim: &Simulator, id: &str, name: &str) -> Vec<[f64; 3]> {
-    // The engineer has read it and checked it: the robot is on TCP, not the app's own
-    // simulator, so the program's #Checked guard holds until this line is changed.
-    let source = fixture(name).replacen("\n#Checked = 0\n", "\n#Checked = 1\n", 1);
+    let source = fixture(name);
     let checked = engine.gscript_validate(&source);
     assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
     let program = engine
@@ -136,6 +136,7 @@ async fn run(engine: &Engine, sim: &Simulator, id: &str, name: &str) -> Vec<[f64
             released
         })
     };
+    common::tick(engine, &program.id, id);
     engine
         .run_program(
             &program.id,

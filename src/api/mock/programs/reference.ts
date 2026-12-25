@@ -55,7 +55,7 @@ export const PRIMITIVES: PrimitiveSpec[] = [
     "Same as send. Kept for older programs.",
     'sendGcode(robot0, "G28")'),
   primitive("assert", "assert(condition[, message])", 1, 2, "GS1914",
-    "Stop the program with the message when the condition is not true. Use it to check things before the robot moves.",
+    "Stop the program with the message when the condition is not true. Use it to check things before the robot moves. #Checked in it is this program's own check: a person ticks it next to Run.",
     'assert(#Count > 0, "Nothing to pick")'),
   primitive("waitUntil", "waitUntil(condition, timeoutMs[, pollMs[, message]])", 2, 4, "GS1916",
     "Wait until the condition becomes true. The program stops with the message if it takes longer than the timeout.",

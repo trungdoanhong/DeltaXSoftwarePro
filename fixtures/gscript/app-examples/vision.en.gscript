@@ -1,39 +1,38 @@
 ; Pick what the camera sees: one picture, then every part found goes to the place spot.
 ; It asks the Vision job Practice. Open the Vision panel to make or change it.
 ; The heights and the place spot are only a starting point. Check them for YOUR robot and table,
-; then change the next line to #Checked = 1.
-#Checked = 0
+; then tick Checked next to Run.
 
-#Place.X = 0                 ; where the parts go, outside the picture
-#Place.Y = -100
-#SafeZ = -344                ; travel height, mm
-#PartZ = -387                ; height of the part, mm
-#Speed = 100                 ; mm/s
+#Example_Place.X = 0         ; where the parts go, outside the picture
+#Example_Place.Y = -100
+#Example_SafeZ = -344        ; travel height, mm
+#Example_PartZ = -387        ; height of the part, mm
+#Example_Speed = 100         ; mm/s
 
-assert(#Checked == 1, "Check the positions first, then set #Checked = 1")
+assert(#Checked == 1, "Check the positions first, then tick Checked next to Run")
 
 G28                          ; home first
-G01 Z[#SafeZ] F[#Speed]      ; up to the travel height
+G01 Z[#Example_SafeZ] F[#Example_Speed] ; up to the travel height
 
 ; take one picture and count the parts
 detect("Practice", "Parts")
-#Count = #VisionLists.Parts.Count
+#Example_Count = #VisionLists.Parts.Count
 
-FOR #I = 0 TO (#Count - 1)
-    readDetection("Parts", #I, "P")
+FOR #Example_I = 0 TO (#Example_Count - 1)
+    readDetection("Parts", #Example_I, "P")
     IF #VisionItems.P.Pass == 0 THEN CONTINUE ; A part that failed a check stays where it is
     ; pick
     G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] ; over the part
-    G01 Z[#PartZ]            ; down to the part
+    G01 Z[#Example_PartZ]    ; down to the part
     M03 D4                       ; vacuum on
     G04 P300                 ; wait 300 ms
-    G01 Z[#SafeZ]            ; back up to the travel height
+    G01 Z[#Example_SafeZ]    ; back up to the travel height
     ; place
-    G01 X[#Place.X] Y[#Place.Y] ; over the place spot
-    G01 Z[#PartZ]            ; down to the part
+    G01 X[#Example_Place.X] Y[#Example_Place.Y] ; over the place spot
+    G01 Z[#Example_PartZ]    ; down to the part
     M05                          ; vacuum off
     G04 P300                 ; wait 300 ms
-    G01 Z[#SafeZ]            ; back up to the travel height
+    G01 Z[#Example_SafeZ]    ; back up to the travel height
 ENDFOR
 
 logMessage("Every part the camera saw was moved")

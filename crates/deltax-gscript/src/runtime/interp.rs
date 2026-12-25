@@ -13,13 +13,15 @@ use crate::value::*;
 use crate::RuntimeContext;
 use async_trait::async_trait;
 use deltax_contract::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 
+/// The variable a program asks a check with.
+const CHECKED: &str = "Checked";
 /// Statements run back to back before the interpreter lets other tasks run.
 const SLICE_STATEMENTS: u32 = 64;
 const SLICE_TIME: Duration = Duration::from_millis(5);
@@ -173,6 +175,10 @@ pub(crate) struct Interp {
     id: ProgramId,
     signal: watch::Receiver<Signal>,
     reporter: Arc<Reporter>,
+    /// `#Checked` in this run ([`crate::RunRequest::checked`]).
+    check: Option<bool>,
+    /// Points this run has said it changed.
+    told: HashSet<String>,
     pc: usize,
     /// Index of the line being executed.
     line: usize,
@@ -535,6 +541,8 @@ impl Interp {
     ) -> Self {
         Interp {
             ctx,
+            check: None,
+            told: HashSet::new(),
             program,
             id: started.program().clone(),
             signal,
@@ -638,7 +646,16 @@ impl Interp {
 
     // ───────────────────────────── Variables ─────────────────────────────
 
+    /// The run's own answer to `#Checked`, for a program that asks for it.
+    pub fn with_check(mut self, check: Option<bool>) -> Self {
+        self.check = check;
+        self
+    }
+
     fn read_value(&self, full: &str) -> Option<VarValue> {
+        if let (CHECKED, Some(checked)) = (full, self.check) {
+            return Some(VarValue::Number(f64::from(u8::from(checked))));
+        }
         if let Some((head, field)) = full.split_once('.') {
             if is_device_token(head) {
                 if let Ok(info) = self.ctx.devices.device(&head.to_ascii_lowercase()) {
@@ -761,14 +778,11 @@ impl Interp {
     }
 
     fn store(&self, name: &str, value: VarValue, persistent: bool) -> Res<()> {
-        // A structured value is a whole snapshot: fields stored one by one under the same
-        // name earlier must not show through it.
-        if matches!(value, VarValue::Map(_) | VarValue::List(_)) {
-            for stale in self.ctx.vars.list(Some(&format!("{name}."))) {
-                self.ctx.vars.remove(&stale.name);
-            }
+        if self.check.is_some() && name == CHECKED {
+            return Ok(());
         }
-        self.ctx.vars.set(name, value, persistent).map_err(|error| {
+        let stored = self.ctx.vars.set_from(&self.id, name, value, persistent);
+        stored.map_err(|error| {
             Halt::Error(format!(
                 "Variable '{name}' could not be stored: {}",
                 error.message
@@ -790,7 +804,55 @@ impl Interp {
                 return Ok(());
             }
         }
+        self.release_point(name, &value);
         self.store(name, value, true)
+    }
+
+    /// The counter of a loop: a taught point is never one.
+    fn count(&mut self, name: &str, value: VarValue) -> Res<()> {
+        let name = name.trim().trim_start_matches('#').trim();
+        let frame = self.call_stack.last_mut();
+        if let Some(slot) = frame.and_then(|f| f.locals.get_mut(name)) {
+            *slot = value;
+            return Ok(());
+        }
+        self.store(name, value, true)
+    }
+
+    /// A program may move a point, or give its name to something else, in so many words. It
+    /// is said once a run: other programs go to that point.
+    fn release_point(&mut self, name: &str, value: &VarValue) {
+        let whole = name.rsplit_once('.').map(|(point, _)| point);
+        let stored = |name: &str| {
+            let value = self.ctx.vars.get(name)?;
+            matches!(value, VarValue::Point3(_)).then_some(value)
+        };
+        let (point, before, now) = match (stored(name), whole.and_then(|p| Some((p, stored(p)?)))) {
+            (Some(before), _) if !matches!(value, VarValue::Point3(_)) => {
+                self.ctx.vars.remove(name);
+                let now = format!("is replaced by {} here", value.describe());
+                (name, before, now)
+            }
+            (None, Some((point, before))) => {
+                let axis = &name[point.len() + 1..];
+                let new = parse_number(&to_text(value));
+                match (before.axis(axis), new) {
+                    (Some(old), Some(new)) if (old - new).abs() > 0.0005 => {
+                        let now = format!("now has {}{new}", axis.to_ascii_uppercase());
+                        (point, before, now)
+                    }
+                    _ => return,
+                }
+            }
+            _ => return,
+        };
+        if self.told.insert(point.to_string()) {
+            self.reporter.output(
+                OutputLevel::Warning,
+                Some(self.pc as u32 + 1),
+                format!("The point {point} ({}) {now}.", before.describe()),
+            );
+        }
     }
 
     /// Like [`Self::save`] but a project variable is kept only for this session.
@@ -806,6 +868,7 @@ impl Interp {
                 return Ok(());
             }
         }
+        self.release_point(name, &value);
         self.store(name, value, false)
     }
 
@@ -1301,7 +1364,7 @@ impl Interp {
             switch_depth: self.switch_stack.len(),
             nesting: self.next_nesting,
         });
-        self.save(counter, from_result(&format_single(start)))?;
+        self.count(counter, from_result(&format_single(start)))?;
         self.pc += 1;
         Ok(())
     }
@@ -1319,7 +1382,7 @@ impl Interp {
             return Ok(());
         };
         let (counter, list, index, start) = (counter.clone(), list.clone(), *index, top.start);
-        self.save(&counter, VarValue::Number(index as f64))?;
+        self.count(&counter, VarValue::Number(index as f64))?;
         for field in ["X", "Y", "Z", "W", "L", "A"] {
             let value = self.lookup(&format!("{list}.{index}.{field}"));
             self.save(&format!("{counter}_current_{field}"), from_result(&value))?;
@@ -1353,7 +1416,7 @@ impl Interp {
                 };
                 if again {
                     let counter = counter.clone();
-                    self.save(&counter, from_result(&format_single(next)))?;
+                    self.count(&counter, from_result(&format_single(next)))?;
                     self.pc = start + 1;
                 } else {
                     self.for_stack.pop();

@@ -235,6 +235,27 @@ ENDFOR
   project variables. Robots that share the parts of one belt: see *Several robots on one
   belt* in section 9.
 
+### Checking a program before it runs
+
+A program with the line `assert(#Checked == 1, "…")` has to be checked on the machine first.
+The programs the app and its plugins write all have it. The app does not start such a program
+on a real robot until someone has ticked **Checked on** (the robot's name) under the toolbar of
+the Program panel; the operator screen and a PLC are told so too.
+
+- The tick belongs to that program and to that robot, not to the project: checking the tray
+  program says nothing about another one.
+- It goes away when what was checked is no longer what runs: the text is changed, a point or a
+  list the program uses is taught again, the robot's model, tools or frames are changed, or the
+  project is opened from a `.dxproject` file.
+- A simulated robot needs no tick when the line also says `OR #robot0.Simulated == 1`. A dry
+  run never needs one.
+- `#Checked` cannot be answered from the Variables panel or by another program. A program from
+  before this version with `#Checked = 1` in its text stays as it is until its text is changed.
+
+**Names.** Variables belong to the whole project, so two programs that both write `#Speed`
+change each other. The programs the app writes give their own variables a name in front:
+`#Tray_Speed`, `#Draw_DrawZ`. Do the same in yours when several programs share a project.
+
 ### Moving smoothly through many points
 
 A Delta X robot plans each move on its own: it speeds up from the **start/end speed**
@@ -354,26 +375,27 @@ The loop the app writes:
 
 ```gcode
 ; Tray #Tray: 4 rows x 6 columns = 24 places
-#Lift = 20           ; mm above a place while travelling
-FOR EACH #Place IN #Tray
-    G01 X[#Place_current_X] Y[#Place_current_Y] Z[#Place_current_Z + #Lift] F[#Speed]
-    G01 Z[#Place_current_Z]
+#Tray_Lift = 20      ; mm above a place while travelling
+FOR EACH #Tray_Place IN #Tray
+    G01 X[#Tray_Place_current_X] Y[#Tray_Place_current_Y] Z[#Tray_Place_current_Z + #Tray_Lift] F[#Tray_Speed]
+    G01 Z[#Tray_Place_current_Z]
     ; the tool is at the place: pick or put the part here
-    G01 Z[#Place_current_Z + #Lift]
+    G01 Z[#Tray_Place_current_Z + #Tray_Lift]
 ENDFOR
 ```
 
 - The tray may be tilted or turned: the places follow the three corners, in X, Y and Z.
-- `FOR EACH #Place IN #Tray` sets `#Place` to the number of the place, counted from 0, and
-  `#Place_current_X`, `_Y`, `_Z` to its position.
+- `FOR EACH #Tray_Place IN #Tray` sets `#Tray_Place` to the number of the place, counted from
+  0, and `#Tray_Place_current_X`, `_Y`, `_Z` to its position. A loop cannot have the
+  name of a taught point: the program does not start and says so.
 - To read one place by its number, use a counter: `#Tray.#N.X` is the X of place `#N`
   (`#Tray.0.X` is the first, `#Tray.Count` is how many there are). This is how a program
   continues a tray that is half full: keep the next number in a project variable.
 - The list is a copy of the corners at the time you made it. **When the tray moves, teach
   the corners again and make the list again** under the same name; the programs stay as
   they are.
-- A new program starts with `#Checked = 0` and stops at once with a message. Check the
-  places and the lift on your machine, then set `#Checked = 1`.
+- A new program waits until you have checked it. Check the places and the lift on your
+  machine, then tick **Checked on** (see *Checking a program before it runs*).
 
 ### Drawing from an SVG or DXF file
 
@@ -397,10 +419,10 @@ drawing into a program of straight moves: for a pen, a glue valve or a laser.
 6. Press **Make the program**.
 
 The program is plain GScript you can read and change. The heights and speeds are variables
-at its top (`#DrawZ`, `#TravelZ`, `#DrawF`, `#TravelF`), so you change them in one place.
+at its top (`#Draw_DrawZ`, `#Draw_TravelZ`, `#Draw_DrawF`, `#Draw_TravelF`), so you change them in one place.
 It lowers the start/end speed (`M205`) for the drawing so the robot does not stop at every
 point, and puts the usual value back at the end (see *Moving smoothly through many points*).
-Like the tray program it starts with `#Checked = 0`.
+Like the tray program it waits until you have ticked **Checked on**.
 
 **On a moving belt:** tick **The part moves on a belt** and give the belt speed along X and
 Y. The program then draws inside `SYNC (…)` … `SYNC OFF`, so the drawing lands on the moving
@@ -1050,9 +1072,8 @@ ENDFOR
   stops there with the reason.
 
 **Create a pick program** writes a complete program for the job: it picks every part and
-puts it at one place. Like the other examples that move a robot, it stops at its first
-line until you have checked the heights and the place spot for your robot and set
-`#Checked = 1`. The same program is offered with the examples as **Pick what the camera
+puts it at one place. Like the other examples that move a robot, it waits until you
+have checked the heights and the place spot for your robot and ticked **Checked on**. The same program is offered with the examples as **Pick what the camera
 sees**.
 
 Good to know:
@@ -1404,7 +1425,7 @@ a leaning part.
 **5. Run.** Move sideways only above the walls, come down above the part's top first, then
 onto it, and take a new picture after each pick, as the pile changes. **Create a pick program**
 writes this for the job, shortened here; the vacuum lines are those of your robot's tool, and
-it waits until you have checked its heights and set `#Checked = 1`:
+it waits until you have checked its heights and ticked **Checked on**:
 
 ```
 #Place.X = 0
@@ -2022,9 +2043,9 @@ ride past. A part that is already past the pick window when the robot is ready (
 one after Home, usually) is counted as missed, not picked.
 
 **Checking positions on a physical cell.** This applies only to templates that offer
-hardware mode. They create a persistent variable `Checked` set to zero and guard their
-motion program with `#Checked == 1 OR #robot0.Simulated == 1`. The feeder instead
-requires simulation regardless of `Checked`.
+hardware mode. Their program begins with
+`assert(#Checked == 1 OR #robot0.Simulated == 1, …)`: it runs on a simulator and waits for
+your check on a real robot. The feeder instead requires simulation whatever was checked.
 
 1. Teach every point again on your machine (Taught points, the ↻ button of each). For a
    tray, teach the three corners, then make the list again with **Tray / pallet…** under
@@ -2032,9 +2053,8 @@ requires simulation regardless of `Checked`.
 2. For a camera template, set up the Vision job: camera, calibration, parts (see
    [Vision](#9-vision-picking-what-a-camera-sees)). In *Sort with a camera*, the kinds are
    told apart by `#VisionItems.P.Type`: the number of each taught part.
-3. Only after checking the positions on the machine, confirm **These positions were
-   checked on the real robot** under **Control → Taught points**. This updates the
-   project variable. Leave the program guard intact.
+3. Only after checking the positions on the machine, tick **Checked on** in the Program
+   panel. Leave the `assert` line as it is.
 
 ---
 

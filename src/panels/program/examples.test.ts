@@ -34,7 +34,8 @@ const savedExamples = import.meta.glob<string>("../../../fixtures/gscript/app-ex
 });
 
 async function run(source: string, extra: Partial<RunnerHost> = {}) {
-  const vars = new Map<string, VarValue>();
+  // The app starts a program that asks for a check only once it has one.
+  const vars = new Map<string, VarValue>([["Checked", { type: "number", value: 1 }]]);
   const output: { level: OutputLevel; text: string }[] = [];
   const sent: string[] = [];
   const host: RunnerHost = {
@@ -52,6 +53,9 @@ async function run(source: string, extra: Partial<RunnerHost> = {}) {
   const result = await new ToyRunner(source, host, { stepDelayMs: 0 }).run();
   return { result, vars, output, sent };
 }
+
+/** Run as if nobody had ticked the program: its own `assert` stops it. */
+const notChecked: Partial<RunnerHost> = { getVar: () => undefined };
 
 describe("example programs", () => {
   it("have a name and a hint in both languages", () => {
@@ -122,20 +126,20 @@ describe("example programs", () => {
     const { result, vars, output, sent } = await run(source);
     expect(result).toEqual({ outcome: "completed" });
     expect(sent).toEqual([]);
-    expect(vars.get("Tray.Count")).toEqual({ type: "number", value: 12 });
+    expect(vars.get("Example_Tray.Count")).toEqual({ type: "number", value: 12 });
     expect(output.filter((entry) => entry.level === "print")).toHaveLength(4);
   });
 
-  it("the pick-and-place example stops before it sends anything", async () => {
+  it("the pick-and-place example stops before it sends anything until it was checked", async () => {
     for (const lang of languages) {
-      const { result, sent } = await run(exampleSource("pick", translator(lang), robot));
+      const { result, sent } = await run(exampleSource("pick", translator(lang), robot), notChecked);
       expect(result.outcome).toBe("failed");
       expect(sent).toEqual([]);
     }
   });
 
   it("the pick-and-place example moves once the user confirmed the positions", async () => {
-    const source = exampleSource("pick", translator("en"), robot).replace("#Checked = 0", "#Checked = 1");
+    const source = exampleSource("pick", translator("en"), robot);
     const { result, sent } = await run(source);
     expect(result).toEqual({ outcome: "completed" });
     expect(sent[0]).toBe("G28");
@@ -149,14 +153,14 @@ describe("example programs", () => {
 describe("the smooth-path example", () => {
   it("stops before it sends anything until the wave is checked", async () => {
     for (const lang of languages) {
-      const { result, sent } = await run(exampleSource("smooth", translator(lang), robot));
+      const { result, sent } = await run(exampleSource("smooth", translator(lang), robot), notChecked);
       expect(result.outcome).toBe("failed");
       expect(sent).toEqual([]);
     }
   });
 
   it("runs the wave twice through many short steps once checked", async () => {
-    const source = exampleSource("smooth", translator("en"), robot).replace("#Checked = 0", "#Checked = 1");
+    const source = exampleSource("smooth", translator("en"), robot);
     const { result, sent } = await run(source);
     expect(result).toEqual({ outcome: "completed" });
     expect(sent.every((text) => !/[#[\]]/.test(text))).toBe(true);
@@ -197,14 +201,14 @@ describe("the smooth-path example", () => {
 describe("the glue-on-a-belt example", () => {
   it("stops before it sends anything until the shape is checked", async () => {
     for (const lang of languages) {
-      const { result, sent } = await run(exampleSource("glue", translator(lang), robot));
+      const { result, sent } = await run(exampleSource("glue", translator(lang), robot), notChecked);
       expect(result.outcome).toBe("failed");
       expect(sent).toEqual([]);
     }
   });
 
   it("follows the belt while it glues, then lets the robot go", async () => {
-    const source = exampleSource("glue", translator("en"), robot).replace("#Checked = 0", "#Checked = 1");
+    const source = exampleSource("glue", translator("en"), robot);
     const { result, sent } = await run(source);
     expect(result).toEqual({ outcome: "completed" });
     expect(sent.every((text) => !/[#[\]]/.test(text))).toBe(true);
@@ -276,7 +280,7 @@ describe("the pick-what-the-camera-sees example", () => {
   it("stops before it takes a picture or sends anything until the positions are checked", async () => {
     await visionMock.visionPractice();
     for (const lang of languages) {
-      const { result, sent, vars } = await run(exampleSource("vision", translator(lang), robot), camera);
+      const { result, sent, vars } = await run(exampleSource("vision", translator(lang), robot), { ...camera, ...notChecked });
       expect(result.outcome).toBe("failed");
       expect(sent).toEqual([]);
       expect(vars.has("VisionLists.Parts")).toBe(false);
@@ -287,11 +291,10 @@ describe("the pick-what-the-camera-sees example", () => {
     await visionMock.visionPractice();
     // Without the pauses that let the vacuum grip: 22 of them would take seconds.
     const source = exampleSource("vision", translator("en"), robot)
-      .replace("#Checked = 0", "#Checked = 1")
       .replaceAll("G04 P300", "G04 P0");
     const { result, sent, vars } = await run(source, camera);
     expect(result).toEqual({ outcome: "completed" });
-    expect(vars.get("Count")).toEqual({ type: "number", value: 11 });
+    expect(vars.get("Example_Count")).toEqual({ type: "number", value: 11 });
     expect(sent.every((text) => !/[#[\]]/.test(text))).toBe(true);
     expect(sent.filter((text) => text === "M03")).toHaveLength(11);
     expect(sent.filter((text) => text === "M05")).toHaveLength(11);
@@ -312,13 +315,13 @@ describe("the pick-what-the-camera-sees example", () => {
   it("asks the job and list it was written for", () => {
     const source = visionExample(translator("en"), robot, { job: "Bolts", list: "Found" });
     expect(source).toContain('detect("Bolts", "Found")');
-    expect(source).toContain("#Count = #VisionLists.Found.Count");
-    expect(source).toContain('readDetection("Found", #I, "P")');
+    expect(source).toContain("#Example_Count = #VisionLists.Found.Count");
+    expect(source).toContain('readDetection("Found", #Example_I, "P")');
     expect(validateGScript(source).diagnostics).toEqual([]);
   });
 
   it("fails with the reason when the job does not exist", async () => {
-    const source = visionExample(translator("en"), robot, { job: "Nowhere", list: "Parts" }).replace("#Checked = 0", "#Checked = 1");
+    const source = visionExample(translator("en"), robot, { job: "Nowhere", list: "Parts" });
     const { result, sent } = await run(source, camera);
     expect(result.outcome).toBe("failed");
     expect(sent).not.toContain("M03");
@@ -348,7 +351,7 @@ describe("the pick-from-a-moving-belt example", () => {
 
   it("stops before it takes a picture or sends anything until the positions are checked", async () => {
     for (const lang of languages) {
-      const { result, sent } = await run(exampleSource("visionBelt", translator(lang), robot), beltCamera());
+      const { result, sent } = await run(exampleSource("visionBelt", translator(lang), robot), { ...beltCamera(), ...notChecked });
       expect(result.outcome).toBe("failed");
       expect(sent).toEqual([]);
     }
@@ -356,11 +359,10 @@ describe("the pick-from-a-moving-belt example", () => {
 
   it("follows each part from the moment of its picture and lets go before placing it", async () => {
     const source = exampleSource("visionBelt", translator("en"), robot)
-      .replace("#Checked = 0", "#Checked = 1")
-      .replace("#Parts = 6", "#Parts = 2");
+      .replace("#Example_Parts = 6", "#Example_Parts = 2");
     const { result, sent, vars } = await run(source, beltCamera());
     expect(result).toEqual({ outcome: "completed" });
-    expect(vars.get("Picked")).toEqual({ type: "number", value: 2 });
+    expect(vars.get("Example_Picked")).toEqual({ type: "number", value: 2 });
     const syncs = sent.filter((text) => text.startsWith("SYNC"));
     expect(syncs).toHaveLength(4);
     expect(syncs[0]).toMatch(/^SYNC \(30, 0, 0\) AT \d+\.\d{4}$/);
@@ -380,8 +382,8 @@ describe("the pick-from-a-moving-belt example", () => {
       window: { axis: "Y", from: 80, to: -30 },
     });
     expect(source).toContain('detect("Line 2", "OnBelt")');
-    expect(source).toContain("#From = 80");
-    expect(source).toContain('waitForPart("P", "Y", #From, #To)');
+    expect(source).toContain("#Example_From = 80");
+    expect(source).toContain('waitForPart("P", "Y", #Example_From, #Example_To)');
     expect(validateGScript(source).diagnostics).toEqual([]);
   });
 });
@@ -414,7 +416,7 @@ describe("the pick-from-a-bin example", () => {
     for (const lang of languages) {
       const source = visionBinExample(translator(lang), robot, { job: "Bin practice", list: "Bin", safeZ: -320 });
       expect(validateGScript(source).diagnostics).toEqual([]);
-      const { result, sent } = await run(source, binCamera());
+      const { result, sent } = await run(source, { ...binCamera(), ...notChecked });
       expect(result.outcome).toBe("failed");
       expect(sent).toEqual([]);
     }
@@ -422,11 +424,10 @@ describe("the pick-from-a-bin example", () => {
 
   it("takes a new picture for each part, comes down above its top, then onto it, and back over the walls", async () => {
     const source = visionBinExample(translator("en"), robot, { job: "Bin practice", list: "Bin", safeZ: -320 })
-      .replace("#Checked = 0", "#Checked = 1")
       .replaceAll("G04 P300", "G04 P0");
     const { result, sent, vars } = await run(source, binCamera());
     expect(result).toEqual({ outcome: "completed" });
-    expect(vars.get("Picked")).toEqual({ type: "number", value: 3 });
+    expect(vars.get("Example_Picked")).toEqual({ type: "number", value: 3 });
     expect(sent.filter((text) => text === "M03")).toHaveLength(3);
     // Over the first box, 20 mm above its top, onto it, then back up above the walls.
     const over = sent.indexOf("G01 X12 Y-8");

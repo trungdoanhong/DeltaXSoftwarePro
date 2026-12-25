@@ -12,7 +12,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The plugin calls this kit's SDK knows (`sdk/index.ts`). */
-export const SDK = 3;
+export const SDK = 4;
 export const PERMISSIONS = [
   "project.read",
   "points.write",

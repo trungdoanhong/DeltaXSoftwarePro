@@ -35,7 +35,7 @@ export type DeviceKeys =
 export type ProgramKeys =
   | "gscriptValidate" | "dryRun" | "gscriptReference"
   | "listPrograms" | "getProgram" | "createProgram" | "importProgram" | "saveProgram"
-  | "setProgramDevice" | "renameProgram" | "deleteProgram"
+  | "setProgramCheck" | "setProgramDevice" | "renameProgram" | "deleteProgram"
   | "listWorkers" | "runProgram" | "finishProgram" | "stopProgram" | "stopAllPrograms"
   | "projectStartList" | "setProjectStartList" | "runProject"
   | "listVars" | "setVar" | "deleteVar";

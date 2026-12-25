@@ -88,3 +88,13 @@ commanded and stops what still runs, whatever ended it, a crash of the
 interpreter included. A program that reaches its last line leaves its belt
 running, since start-up programs do that on purpose. An idle robot is not
 stopped, which would ask for a needless Home, and outputs do not change.
+
+### 10 · The check belongs to the program
+
+`#Checked` was a variable of the project, so ticking the tray program opened
+the guard of every other one, and any program could write it. A person now
+ticks one program for one robot, and the tick goes when its text, a point it
+goes to or the robot's setup changes. A variable that two programs write is
+still shared on purpose, because programs coordinate that way; what the app
+and its plugins write takes a name of its own in front. The cost is one more
+tick after each edit of such a program.

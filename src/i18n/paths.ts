@@ -65,7 +65,6 @@ export const paths: Dicts = {
     "paths.tray.code.here": "the tool is at the place: pick or put the part here",
     "paths.tray.code.c1": "Goes to every place of the tray #{list}, one after the other.",
     "paths.tray.code.c2": "The list was made with Tray / pallet from three taught corners: make it again when the tray moves.",
-    "paths.tray.code.c3": "Check the places and the lift on your machine, then set #Checked = 1.",
     "paths.tray.code.done": "Tray done",
 
     // ── drawing: the dialog ──
@@ -134,7 +133,7 @@ export const paths: Dicts = {
     // ── drawing: the program text ──
     "paths.draw.code.title": "Drawing from {source}: {strokes} strokes, {mm} mm",
     "paths.draw.code.c1": "Made with Draw from SVG / DXF. Heights and speeds are set once, below; the points are in robot millimetres.",
-    "paths.draw.code.c2": "Check the heights on your machine, then set #Checked = 1.",
+    "paths.draw.code.c2": "Check the heights on your machine, then tick Checked next to Run.",
     "paths.draw.code.drawZ": "height of the tool tip while it draws",
     "paths.draw.code.travelZ": "height between strokes",
     "paths.draw.code.drawF": "mm/s while drawing",
@@ -227,7 +226,6 @@ export const paths: Dicts = {
     "paths.tray.code.here": "đầu công cụ đang ở vị trí: gắp hoặc đặt chi tiết ở đây",
     "paths.tray.code.c1": "Đi lần lượt tới mọi vị trí của khay #{list}.",
     "paths.tray.code.c2": "Danh sách được tạo bằng Khay / pallet từ ba góc đã dạy: hãy tạo lại khi khay bị xê dịch.",
-    "paths.tray.code.c3": "Hãy kiểm tra các vị trí và độ nhấc trên máy của bạn, rồi đặt #Checked = 1.",
     "paths.tray.code.done": "Đã xong khay",
 
     // ── drawing: the dialog ──
@@ -296,7 +294,7 @@ export const paths: Dicts = {
     // ── drawing: the program text ──
     "paths.draw.code.title": "Bản vẽ từ {source}: {strokes} nét, {mm} mm",
     "paths.draw.code.c1": "Tạo bằng Vẽ từ SVG / DXF. Độ cao và tốc độ đặt một lần ở dưới; các điểm tính bằng milimét của robot.",
-    "paths.draw.code.c2": "Hãy kiểm tra các độ cao trên máy của bạn, rồi đặt #Checked = 1.",
+    "paths.draw.code.c2": "Hãy kiểm tra các độ cao trên máy của bạn, rồi đánh dấu Đã kiểm cạnh nút Chạy.",
     "paths.draw.code.drawZ": "độ cao đầu công cụ khi vẽ",
     "paths.draw.code.travelZ": "độ cao giữa các nét",
     "paths.draw.code.drawF": "mm/s khi vẽ",

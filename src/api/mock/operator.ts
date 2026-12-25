@@ -1,7 +1,7 @@
 // Operator commands use the same product selection and jobs as the script runner.
 import { checkedSetup, inputProblem, load, running, runList, save, select, view } from "./operatorProducts";
 import { noteRunStarted, noteStop } from "./production";
-import { programsMock } from "./programs";
+import { programsMock, refuseList } from "./programs";
 import { db, fail, type OperatorApi } from "./state";
 
 export const operatorMock: OperatorApi = {
@@ -32,19 +32,7 @@ export const operatorMock: OperatorApi = {
   async operatorRun() {
     const { list, what } = runList();
     if (list.length === 0) fail("invalidArgument", "Nothing is set to run yet: the engineer chooses the programs first.");
-    const problems: string[] = [];
-    for (const meta of list) {
-      if (running(meta.id)) problems.push(`“${meta.name}” is running`);
-      const device = meta.defaultDevice ? db.devices.get(meta.defaultDevice) : undefined;
-      if (meta.defaultDevice && !device) problems.push(`“${meta.name}” is set to a device the project no longer has`);
-      if (device && device.connection !== "connected") {
-        const line = `${device.config.name} is not connected`;
-        if (!problems.includes(line)) problems.push(line);
-      }
-    }
-    if (problems.length) {
-      fail(problems.some((p) => p.endsWith("is running")) ? "busy" : "notConnected", `${what} did not start: ${problems.join("; ")}.`);
-    }
+    refuseList(list, what);
     const started = [];
     for (const meta of list) started.push(await programsMock.runProgram(meta.id));
     const { setup } = load();
