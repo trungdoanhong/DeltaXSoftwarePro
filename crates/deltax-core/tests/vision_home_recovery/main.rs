@@ -241,24 +241,9 @@ async fn desktop_views_read_only_a_connected_simulated_arm() {
             } else {
                 assert!(obs.candidates.is_empty());
             }
-            // Optional compact replay for the browser mock, with original sensor coordinates.
-            if let Some(dir) = std::env::var_os("VISION_HOME_FIXTURES") {
-                use base64::{engine::general_purpose::STANDARD, Engine as _};
-                use deltax_vision::frame::Frame;
-                let mut obs = obs;
-                let jpeg = STANDARD.decode(&obs.jpeg).unwrap();
-                obs.jpeg = STANDARD.encode(
-                    Frame::decode(&jpeg)
-                        .unwrap()
-                        .scaled_down(576)
-                        .to_jpeg(75)
-                        .unwrap(),
-                );
-                for xy in obs.boards.iter_mut().flatten() {
-                    *xy = xy.map(|v| (v * 10.).round() / 10.);
-                }
-                let path = std::path::PathBuf::from(dir).join(format!("{prefix}{view:?}.json"));
-                std::fs::write(path, serde_json::to_vec(&obs).unwrap()).unwrap();
+            // The browser mock replays these; Live is the straight pose there.
+            if view != HomeView::Live {
+                check_replay(&format!("{prefix}{view:?}"), obs);
             }
         }
     }
@@ -424,4 +409,51 @@ async fn true_size_prints_for_each_simulated_mount() {
     request.paper = A3;
     assert!(engine.export_home_board(&id, request, out, Manual).is_err());
     assert_eq!(std::fs::read_to_string(out).unwrap(), "keep");
+}
+
+/// The browser mock's replays are recordings of the simulator: they must still say what it does.
+/// `UPDATE_FIXTURES=1` records them again, compact and with the original sensor coordinates.
+fn check_replay(name: &str, mut obs: deltax_core::HomeObservation) {
+    let file = format!(
+        "{}/../../src/api/mock/vision/home/{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let jpeg = STANDARD.decode(&obs.jpeg).unwrap();
+        obs.jpeg = STANDARD.encode(
+            deltax_vision::frame::Frame::decode(&jpeg)
+                .unwrap()
+                .scaled_down(576)
+                .to_jpeg(75)
+                .unwrap(),
+        );
+        for xy in obs.boards.iter_mut().flatten() {
+            *xy = xy.map(|v| (v * 10.).round() / 10.);
+        }
+        std::fs::write(&file, serde_json::to_vec(&obs).unwrap()).unwrap();
+        return;
+    }
+    let kept: deltax_core::HomeObservation =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    // The picture itself is not compared: its encoding differs between computers.
+    let same = kept.quality == obs.quality
+        && kept.boards.len() == obs.boards.len()
+        && kept.boards.iter().zip(&obs.boards).all(|(a, b)| {
+            a.len() == b.len()
+                && a.iter()
+                    .flatten()
+                    .zip(b.iter().flatten())
+                    .all(|(p, q)| (p - q).abs() <= 0.5)
+        })
+        && kept.candidates.len() == obs.candidates.len()
+        && kept
+            .candidates
+            .iter()
+            .all(|q| obs.candidates.iter().any(|p| max_error(*p, *q) <= 0.5));
+    assert!(
+        same,
+        "{name}.json is out of date: run UPDATE_FIXTURES=1 cargo test -p deltax-core \
+         --test vision_home_recovery"
+    );
 }

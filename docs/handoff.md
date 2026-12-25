@@ -448,8 +448,8 @@ read the PDF and SVG grid geometry on every run. For a separate raster check,
 `VISION_HOME_PRINTS` writes pages to an existing folder and `VISION_HOME_RASTERS`
 reads the corresponding `<filename>.png` images on the next run.
 
-`VISION_HOME_FIXTURES` exports the default and two-board A4 replays for
-`src/api/mock/vision/home/`. The browser uses the straight pose for Live.
+The same test compares the default and two-board A4 replays in
+`src/api/mock/vision/home/` on every run; `UPDATE_FIXTURES=1` records them again. The browser uses the straight pose for Live.
 Custom sizes require the desktop simulator. No physical camera or robot was
 tested. See [Vision](../ARCHITECTURE.md#vision) for module boundaries.
 

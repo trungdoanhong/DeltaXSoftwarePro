@@ -912,22 +912,20 @@ async fn elbot_academy_transfers() {
                 );
             }
         }
-        if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            match lesson {
-                7 => {
-                    write_elbot_motion("transfer", path);
-                    let intro = engine.dry_run(DryRunRequest {
-                        path: true, path_points: Some(150),
-                        ..text("G90\nG07 X0 Y0 Z0 W0 U-90 R0 F30\nG04 P600\nG01 X5 F10\nG04 P400\nG01 X0\nG04 P500\nM03 D0 W1\nG04 P800\nM05 D0\nG04 P500\n")
-                    }).await.unwrap();
-                    assert_eq!(intro.verdict, DryRunVerdict::Completed);
-                    write_elbot_motion("intro", &robot(&intro).path);
-                }
-                8 => write_elbot_motion("tray", path),
-                9 => write_elbot_motion("stack", path),
-                10 => write_elbot_motion("recover", path),
-                _ => {}
+        match lesson {
+            7 => {
+                check_elbot_motion("transfer", path);
+                let intro = engine.dry_run(DryRunRequest {
+                    path: true, path_points: Some(150),
+                    ..text("G90\nG07 X0 Y0 Z0 W0 U-90 R0 F30\nG04 P600\nG01 X5 F10\nG04 P400\nG01 X0\nG04 P500\nM03 D0 W1\nG04 P800\nM05 D0\nG04 P500\n")
+                }).await.unwrap();
+                assert_eq!(intro.verdict, DryRunVerdict::Completed);
+                check_elbot_motion("intro", &robot(&intro).path);
             }
+            8 => check_elbot_motion("tray", path),
+            9 => check_elbot_motion("stack", path),
+            10 => check_elbot_motion("recover", path),
+            _ => {}
         }
         let program = engine
             .create_program("Academy", Some(source.to_string()), manual())
@@ -981,28 +979,112 @@ async fn elbot_academy_transfers() {
 
 // Compact samples from the simulator, in ms and hundredths of a mm or degree.
 // The offline course replays them without opening a project or a connection.
-fn write_elbot_motion(name: &str, path: &[DryRunPoint]) {
-    let data: Vec<_> = path
+/// The motions the Academy replays are recordings of the simulator: they must still be what it
+/// does. Rounding and timing differ a little between computers, so they are compared, not read
+/// byte for byte. `UPDATE_FIXTURES=1` records them again.
+fn check_elbot_motion(name: &str, path: &[DryRunPoint]) {
+    // Time in ms, X Y Z, the tool, then J1 to J6; positions and angles in hundredths.
+    let samples: Vec<Vec<f64>> = path
         .iter()
         .map(|p| {
-            let round = |v: f64| (v * 100.0).round() as i32;
+            let round = |v: f64| (v * 100.0).round();
             let mut sample = vec![
-                p.t_ms.unwrap() as i32,
+                p.t_ms.unwrap() as f64,
                 round(p.x),
                 round(p.y),
                 round(p.z),
-                i32::from(p.tool.unwrap_or(false)),
+                f64::from(u8::from(p.tool.unwrap_or(false))),
             ];
             sample.extend(p.joints.unwrap().map(round));
-            serde_json::to_string(&sample).unwrap()
+            sample
         })
         .collect();
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/templates");
-    std::fs::write(
-        format!("{dir}/elbot-{name}.json"),
-        format!("[\n{}\n]\n", data.join(",\n")),
-    )
-    .unwrap();
+    let file = format!(
+        "{}/../../fixtures/templates/elbot-{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        let rows: Vec<_> = samples
+            .iter()
+            .map(|sample| {
+                let whole: Vec<i64> = sample.iter().map(|v| *v as i64).collect();
+                serde_json::to_string(&whole).unwrap()
+            })
+            .collect();
+        std::fs::write(&file, format!("[\n{}\n]\n", rows.join(",\n"))).unwrap();
+        return;
+    }
+    let kept: Vec<Vec<f64>> =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    if let Err(why) = same_motion(&kept, &samples) {
+        panic!(
+            "elbot-{name}.json is out of date ({why}): run UPDATE_FIXTURES=1 cargo test \
+             -p deltax-core --test dry_run elbot_academy_transfers"
+        );
+    }
+}
+
+/// Each kept sample against the new motion at the same part of its time.
+fn same_motion(kept: &[Vec<f64>], new: &[Vec<f64>]) -> std::result::Result<(), String> {
+    const TIME: f64 = 0.02;
+    const MM: f64 = 5.0;
+    const DEGREES: f64 = 2.0;
+    let switches = |path: &[Vec<f64>]| path.windows(2).filter(|p| p[0][4] != p[1][4]).count();
+    if switches(kept) != switches(new) {
+        return Err(format!(
+            "the tool switches {} times, not {}",
+            switches(new),
+            switches(kept)
+        ));
+    }
+    let end = |path: &[Vec<f64>]| path.last().map_or(0.0, |p| p[0]);
+    if (end(kept) - end(new)).abs() > TIME * end(kept) {
+        return Err(format!("it takes {} ms, not {}", end(new), end(kept)));
+    }
+    for old in kept {
+        let t = old[0] * end(new) / end(kept);
+        let after = new.partition_point(|p| p[0] < t).clamp(1, new.len() - 1);
+        let (a, b) = (&new[after - 1], &new[after]);
+        let part = ((t - a[0]) / (b[0] - a[0]).max(1.0)).clamp(0.0, 1.0);
+        let off = |i: usize| (a[i] + (b[i] - a[i]) * part - old[i]).abs() / 100.0;
+        if (1..4).any(|i| off(i) > MM) || (5..11).any(|i| off(i) > DEGREES) {
+            return Err(format!("it is elsewhere at {} ms", old[0]));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_recording_that_moved_is_noticed() {
+    let kept: Vec<Vec<f64>> = (0..50)
+        .map(|i| {
+            let i = f64::from(i);
+            vec![
+                i * 100.0,
+                i * 50.0,
+                0.0,
+                40000.0,
+                0.0,
+                i * 10.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ]
+        })
+        .collect();
+    assert_eq!(same_motion(&kept, &kept), Ok(()));
+    let mut moved = kept.clone();
+    moved[20][3] += 1000.0;
+    assert!(same_motion(&moved, &kept)
+        .unwrap_err()
+        .contains("elsewhere at 2000"));
+    let mut switched = kept.clone();
+    switched[20][4] = 1.0;
+    assert!(same_motion(&switched, &kept)
+        .unwrap_err()
+        .contains("switches"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

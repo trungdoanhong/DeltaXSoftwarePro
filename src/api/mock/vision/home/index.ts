@@ -19,7 +19,7 @@ function checkSimulator(id: string, squares: HomeSquares) {
   }
 }
 
-// Exported by the core test with VISION_HOME_FIXTURES.
+// Recorded by the core test vision_home_recovery, which also compares them on every run.
 export async function replay(view: HomeView, squares: HomeSquares) {
   const normal = squares.base === spec.maxSquare.base && squares.wrist === spec.maxSquare.wrist;
   const small = squares.base === maxSquare("base", "A4") && squares.wrist === maxSquare("wrist", "A4");
