@@ -112,6 +112,7 @@ Stage 6 is not only at the end: the test session of every stage collects part of
 | Engineering handover (maintenance) | **Checked locally 2026-12-16.** [Contributor workflow](../CONTRIBUTING.md), clean setup, module responsibilities, decision records, review template and [Elbot lab](engineering/elbot-lab.md). Local macOS clone and simulator verification only. See [results and gaps](handoff.md#engineering-handover-verification). |
 | UX modernization (maintenance) | **Checked locally 2026-12-21.** Application-wide Esc, post-stop guidance, shared type and contrast, task-aware panels, bilingual task and plugin search, and compact touch navigation. [Verification and limits](handoff.md#workbench-ux-verification). |
 | Architecture consolidation (maintenance) | **Checked locally 2026-12-21.** Shared motion and program state, smaller engine and UI modules, panel and plugin metadata, and CI dependency checks. [Verification and limits](handoff.md#architecture-verification). |
+| One place for each rule (maintenance) | **Checked locally 2026-12-26, simulators only.** Emergency stop, program checks and names, parts on a belt, rights, shared controls and words, the Vision set-up, and tests that compare the interface with the core. [What changed and limits](handoff.md#consolidation-2026-12-26). |
 
 What stage 1 decided, for the stages after it:
 

@@ -1,4 +1,4 @@
-# Engineering handoff · 2026-12-25
+# Engineering handoff · 2026-12-26
 
 ## Start here
 
@@ -11,7 +11,7 @@ unless the owner explicitly authorizes a push.
 | Snapshot at handoff | What it contains |
 | --- | --- |
 | Published [1.0.0-beta.8](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/tag/v1.0.0-beta.8) | GitHub Latest on 2026-12-23. Tag `v1.0.0-beta.8` and remote `main` both resolved to `8a4f761` at handoff. |
-| Local application code | `c050e5f`, `14e0b65`, the packing wizard change and its guide below follow the tag on local `main`. All still report beta.8. A fresh clone of GitHub misses these changes and this handoff update. |
+| Local application code | `c050e5f`, `14e0b65`, the packing wizard change, its guide and the consolidation below follow the tag on local `main`. All still report beta.8. A fresh clone of GitHub misses these changes and this handoff update. |
 | Local Dev bundle | Rebuilt offline from `387902e` on 2026-12-25; reports beta.8 and holds the cell guide. Verified the ad hoc signature, version and embedded frontend. Its window was not opened. The two copies it replaced are beside it, marked `2026-12-25 10h11, before cell guide` (built from `71d755a`) and `2026-12-25 07h36, before carton rim` (beta.7). |
 | Plugin source | Weld 0.4.5, Paint 0.1.2 and Print 0.1.2 in their manifests. Installed copies and store versions need separate verification. |
 
@@ -20,6 +20,38 @@ Continue in the existing checkout to retain local work. Run `git status -sb`,
 to refresh the comparison. Keep the local launch configuration, untracked media,
 app data, plugin installations and backups intact. The dated checks below record
 individual sessions. This snapshot supersedes their branch and release status.
+
+## Consolidation, 2026-12-26
+
+The owner asked whether the design holds together, then to fix what the answer named.
+`git log 5de798a..HEAD` has one commit for each group, with its reason. The
+[changelog](../CHANGELOG.md) says what users notice and the
+[decisions](engineering/decisions.md) 07 to 14 say why. Nothing is pushed.
+
+- **One place for each rule.** Who may do what:
+  [policy.rs](../crates/deltax-core/src/policy.rs). Whether anything may move:
+  [motionReadiness.ts](../src/api/motionReadiness.ts) and the core's gate. The Vision
+  set-up: [vision.ts](../src/store/vision.ts). Settings:
+  [settingsStore.ts](../src/features/settings/settingsStore.ts). Words:
+  [glossary.ts](../src/i18n/glossary.ts). Shared controls: [components](../src/components/).
+- **Tests hold them.** `npm run check` runs everything CI runs. The contract test reads the
+  Rust source, the preview's routing, reach, commands and AI tools are compared with the
+  core, and [layers.mjs](../scripts/layers.mjs) fixes the order of the folders.
+- **Saved projects behave differently in four ways.** An emergency-stop signal that is not
+  read stops all motion. Each program has a check of its own. `claimObject` gives good
+  parts only. A program whose loop is named like a taught point does not start.
+- **Checked** on this Mac: 1,307 interface tests and the Rust workspace (105 test programs;
+  one test expected no remark about a second robot, was corrected and passed alone), Clippy
+  1.100.0, the interface build, documentation and architecture checks, and the pendant's host
+  test. On the real core without a window, with simulated Delta X 3, Delta X 2, Elbot and
+  X Conveyor: pairing, Home, reach at Home, a joint step in relative mode, the question
+  before M208, a point's robot, and the belt stopped by a program that ended early. On the
+  mock: two robots and one point, the M208 question, the safety checklist, in both languages.
+- **Not checked:** any real machine, the installed app's own window, Windows and Linux. Plugin
+  packages and the pendant's firmware were not published or flashed.
+- **Left as it is:** 30 old folder-order exceptions; a calibration does not remember its robot;
+  dialogs do not list where a device or job is used; two programs that each call `detect` on
+  one belt still both get a part; run-time errors of a program are told in English.
 
 ## Local changes after beta.8
 
