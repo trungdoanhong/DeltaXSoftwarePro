@@ -392,6 +392,20 @@ export const beltMoves = (belt: Belt | null | undefined): belt is Belt =>
   !!belt && Math.hypot(belt.velocity[0], belt.velocity[1]) > 0;
 
 /**
+ * Another job on a moving belt whose belt is set otherwise than this one's, and how: when both
+ * watch one belt, a part is known as one only if both follow it alike.
+ */
+export function otherBelt(job: VisionJob, jobs: VisionJob[]): VisionJob | null {
+  const { belt } = job;
+  if (!beltMoves(belt)) return null;
+  const follow = (b: Belt) => (b.encoder ? `enc:${b.encoder}` : b.conveyor ? `conv:${b.conveyor}` : "");
+  const same = (b: Belt) =>
+    follow(b) === follow(belt) &&
+    (follow(b) ? b.encoderScale === belt.encoderScale : Math.abs(Math.hypot(...b.velocity) - Math.hypot(...belt.velocity)) < 0.05);
+  return jobs.find((j) => j.id !== job.id && j.camera && beltMoves(j.belt) && !same(j.belt)) ?? null;
+}
+
+/**
  * The robot axis a belt carries the parts along (the larger part of its velocity), which way,
  * and a pick window on it: from where a part is waited for, to where it is too late. The
  * window is a starting point the user changes for their cell.
@@ -408,13 +422,18 @@ export function usageLines(job: VisionJob): string[] {
   const list = job.output.list;
   if (beltMoves(job.belt)) {
     const w = beltWindow(job.belt);
-    return [
-      detectLine(job),
-      `readDetection("${list}", 0, "P")`,
+    const follow = [
       `waitForPart("P", "${w.axis}", ${w.from}, ${w.to})`,
       "SYNC #VisionItems.P.Belt AT #VisionItems.P.Time",
       "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
       "SYNC OFF",
+    ];
+    return [
+      detectLine(job),
+      `readDetection("${list}", 0, "P")`,
+      ...(hasChecks(job.parts)
+        ? ['logPart("P")', "IF #VisionItems.P.Pass == 1", ...follow.map((l) => `    ${l}`), "ENDIF"]
+        : follow),
     ];
   }
   const lines = [detectLine(job), `#Count = #VisionLists.${list}.Count`, `readDetection("${list}", 0, "P")`];

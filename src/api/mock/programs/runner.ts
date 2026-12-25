@@ -1004,7 +1004,7 @@ function detectionRow(part: FoundPart): VarValue {
     value: {
       Type: num(part.part),
       Label: text(part.name),
-      Confidence: num(part.confidence ?? 1),
+      Confidence: num(part.score),
       X: num(part.x ?? 0),
       Y: num(part.y ?? 0),
       W: num(part.widthMm ?? 0),
@@ -1012,8 +1012,15 @@ function detectionRow(part: FoundPart): VarValue {
       U: num(part.u),
       V: num(part.v),
       AngleKnown: num(part.angleRobot == null ? 0 : 1),
+      Directed: num(part.angleRobot != null && part.anglePeriod === 360 ? 1 : 0),
       A: num(part.angleRobot ?? 0),
       Ignored: num(0),
+      // What its checks said: a part with nothing to check passes.
+      Pass: num(part.pass === false ? 0 : 1),
+      Checked: num(part.pass == null ? 0 : 1),
+      Failed: text((part.checks ?? []).filter((c) => c.fail).map((c) => c.name).join(", ")),
+      ...(part.kind ? { Kind: text(part.kind), KindScore: num(part.kindScore ?? 0) } : {}),
+      ...(part.text ? { Text: text(part.text), Code: text(part.code ?? "") } : {}),
       // A part found in a bin: the height of its top.
       ...(part.z == null ? {} : { Z: num(part.z) }),
     },

@@ -610,6 +610,13 @@ variables. `crates/deltax-core/tests/tracking_belt.rs` runs two simulated robots
 practice belt, and the legacy sorting, moving-pick and list examples with only the cell's
 values replaced in a copy.
 
+A track carries the whole `FoundPart`, so a claim says what `detect` says, and `Area::which`
+leaves the parts that failed a check out unless the program asks for them. Jobs that watch one
+belt keep a table each. Before every question the asked table is given what robots hold or
+took off through the others (`taken_elsewhere`), carried to now and brought into its
+coordinates, and leaves out a part lying in the same place. `readDetection(…, "own")` turns a
+list's row with the plane the claims use.
+
 **A belt's sensor and its cartons.** A belt job may name a sensor (`Belt::sensor`, a
 `device.signal`). The device broker stamps each input's change as its line comes in
 (`input_changes`, before any event about it goes out), and `Engine::watch_sensors` hands each

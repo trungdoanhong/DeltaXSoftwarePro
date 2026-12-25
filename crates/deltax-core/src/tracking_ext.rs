@@ -3,7 +3,7 @@
 //! ```text
 //! captureAndDetect(t)                     takes a picture with vision job t and brings the
 //!                                          table of its parts up to date
-//! claimObject(t, #P, "owner", x0, x1, y0, y1[, type[, leaseMs]])
+//! claimObject(t, #P, "owner", x0, x1, y0, y1[, type[, leaseMs[, which]]])
 //!                                          gives one part inside the area to "owner":
 //!                                          #P.Found, .UID, .X, .Y, .A, .Time, .Belt …
 //! completeObject(t, #P.UID, "owner")      it was picked
@@ -17,7 +17,8 @@
 //! `t` is a vision job: its name in quotes, or its number (0 is the first job in the Vision
 //! panel), which is how programs of Delta X Software 2 say it. One program takes the
 //! pictures; any number of programs (one per robot) claim parts from the same table, and no
-//! two of them ever get the same part. The table also shows as variables, as in the old
+//! two of them ever get the same part, also when their jobs are two and watch one belt. A part
+//! that failed a check is only given to who asks for it (`which`). The table also shows as variables, as in the old
 //! app: `#<list>.Count`, `#<list>.0.X` … (the job's list name) and `#Tracking.<n>.State` ….
 //!
 //! Positions are where the part is at the moment of the command (`.Time`, device clock), in
@@ -28,9 +29,9 @@
 //! when the camera's input line fires (`captureAndDetect` takes in every picture the line
 //! fired since its last call, each where the belt had the parts at that moment).
 
-use crate::tracks::{Area, CartonEnd, Plane, Reach, Sighted, Table, Track, View};
+use crate::tracks::{Area, CartonEnd, Plane, Reach, Sighted, Table, Taken, Track, View, Which};
 use crate::vision_ext::{
-    belt_value, blocking, moment, number, number_of, sim_tool, text, BeltRide, Ride,
+    belt_value, blocking, moment, number, number_of, row, sim_tool, text, BeltRide, Ride,
     VisionExtension,
 };
 use deltax_contract::*;
@@ -77,6 +78,10 @@ const TRAVEL_WAIT_AT_MOST: Duration = Duration::from_secs(1);
 const MAX_SENSOR_HITS: usize = 64;
 /// How long the list of the jobs' sensors is used before it is looked up again, s.
 const SENSOR_SETUP_AGE_S: f64 = 0.5;
+
+/// Two jobs' belts whose directions are at least this alike (the cosine between them) may be
+/// one belt.
+const SAME_WAY: f64 = 0.9;
 
 /// One moment a belt's sensor switched.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -165,12 +170,17 @@ pub(crate) struct Trackings {
     sensor_jobs: Option<(f64, Vec<SensorJob>)>,
 }
 
-fn entry<'a>(all: &'a mut Trackings, source: &Source, ride: &Option<BeltRide>) -> &'a mut Entry {
-    let entry = all.tables.entry(source.key()).or_default();
-    let belt = match ride {
+/// How a belt is followed, as one word: another word is another belt, or another speed.
+fn belt_word(ride: &Option<BeltRide>) -> String {
+    match ride {
         Some(ride) => format!("{:.6?} {:?}", ride.direction, ride.ride),
         None => String::new(),
-    };
+    }
+}
+
+fn entry<'a>(all: &'a mut Trackings, source: &Source, ride: &Option<BeltRide>) -> &'a mut Entry {
+    let entry = all.tables.entry(source.key()).or_default();
+    let belt = belt_word(ride);
     if entry.belt != belt {
         // Positions on another belt (or at another speed) mean nothing on this one.
         if !entry.belt.is_empty() || ride.is_some() {
@@ -200,6 +210,7 @@ fn sighted(part: &FoundPart) -> Option<Sighted> {
         angle: part.angle_robot,
         directed: part.angle_period == Some(360.),
         confidence: part.score,
+        part: part.clone(),
     })
 }
 
@@ -224,6 +235,21 @@ fn kind_of(value: Option<&VarValue>) -> Option<u32> {
         .map(|n| n.round() as u32)
 }
 
+/// The last word of `claimObject` and `objectsInArea`: which parts are asked for.
+fn which_of(command: &str, value: Option<&VarValue>) -> Result<Which> {
+    let Some(word) = text(value) else {
+        return Ok(Which::Good);
+    };
+    match word.trim().to_ascii_lowercase().as_str() {
+        "good" => Ok(Which::Good),
+        "failed" => Ok(Which::Failed),
+        "any" => Ok(Which::Any),
+        _ => Err(Error::invalid(format!(
+            "{command}: \"{word}\" is not \"good\", \"failed\" or \"any\"."
+        ))),
+    }
+}
+
 fn uid_of(value: Option<&VarValue>) -> Option<u64> {
     number_of(value)
         .filter(|n| *n >= 0.0)
@@ -243,7 +269,16 @@ fn fields(
     let [x, y] = plane.map_or([x, y], |p| p.apply([x, y]));
     let turned = plane.map_or(0.0, |p| p.degrees());
     let wall = wall_ms();
-    let mut map = BTreeMap::new();
+    // Everything `detect` says of a part, so that a program reads the same fields whichever
+    // way it got it; what the table knows better replaces it below.
+    let mut map = row(&track.part);
+    for name in ["Kind", "Text", "Code"] {
+        map.entry(name.to_string())
+            .or_insert_with(|| VarValue::Text(String::new()));
+    }
+    if let Some(lean) = track.part.lean {
+        map.insert("Lean".to_string(), number(fold_degrees(lean + turned)));
+    }
     let mut put = |name: &str, value: VarValue| {
         map.insert(name.to_string(), value);
     };
@@ -290,6 +325,12 @@ fn nothing(status: &str, frame_id: u64) -> BTreeMap<String, VarValue> {
     let mut put = |name: &str, value: VarValue| {
         map.insert(name.to_string(), value);
     };
+    for name in ["Failed", "Kind", "Text", "Code"] {
+        put(name, VarValue::Text(String::new()));
+    }
+    for name in ["Pass", "Checked", "U", "V", "Ignored"] {
+        put(name, VarValue::Number(0.0));
+    }
     put("Found", flag(false));
     put("Directed", flag(false));
     put("AngleKnown", flag(false));
@@ -309,7 +350,7 @@ fn nothing(status: &str, frame_id: u64) -> BTreeMap<String, VarValue> {
 }
 
 /// An angle brought back to (−180, 180] degrees.
-fn fold_degrees(a: f64) -> f64 {
+pub(crate) fn fold_degrees(a: f64) -> f64 {
     let a = a % 360.0;
     if a > 180.0 {
         a - 360.0
@@ -621,20 +662,7 @@ impl VisionExtension {
                 .configs()
                 .into_iter()
                 .find(|c| c.kind == DeviceKind::Robot)?;
-            let mut cameras: Vec<String> = self
-                .vision
-                .jobs()
-                .into_iter()
-                .filter_map(|j| j.camera)
-                .filter(|c| !c.is_empty())
-                .collect();
-            cameras.sort_unstable();
-            cameras.dedup();
-            let calibrations: Vec<Vec<Calibration>> = cameras
-                .iter()
-                .map(|c| self.vision.calibrations(c))
-                .collect();
-            return plane_through_cameras(&calibrations, &first.id, robot);
+            return plane_through_cameras(&self.every_calibration(), &first.id, robot);
         };
         let all = self.vision.calibrations(camera);
         let is = |c: &Calibration| {
@@ -647,6 +675,121 @@ impl VisionExtension {
             return None;
         }
         plane_between(first, all.iter().find(|c| is(c))?)
+    }
+
+    /// The robot whose coordinates the parts of `job` come in.
+    pub(crate) fn job_robot(&self, job: &str) -> Option<String> {
+        let source = self
+            .tracking_source(Some(&VarValue::Text(job.to_string())))
+            .ok()?;
+        self.table_robot(&source)
+    }
+
+    /// From the coordinates the parts of `job` come in to those of `robot`: `None` when they
+    /// are the same, an error when the app does not know how the two stand.
+    pub(crate) fn plane_to(&self, job: &str, robot: &str) -> Result<Option<Plane>> {
+        let source = self.tracking_source(Some(&VarValue::Text(job.to_string())))?;
+        let same = self
+            .table_robot(&source)
+            .is_none_or(|own| own.eq_ignore_ascii_case(robot));
+        if same {
+            return Ok(None);
+        }
+        self.robot_plane(&source, Some(robot))
+            .map(Some)
+            .ok_or_else(|| {
+                Error::invalid(format!(
+                    "The camera of vision job \"{job}\" is not calibrated with {robot}: calibrate it with that robot too (Vision, step Calibration)."
+                ))
+            })
+    }
+
+    /// The calibrations of every camera a job uses, each camera's first one first.
+    fn every_calibration(&self) -> Vec<Vec<Calibration>> {
+        let mut cameras: Vec<String> = self
+            .vision
+            .jobs()
+            .into_iter()
+            .filter_map(|j| j.camera)
+            .filter(|c| !c.is_empty())
+            .collect();
+        cameras.sort_unstable();
+        cameras.dedup();
+        cameras
+            .iter()
+            .map(|c| self.vision.calibrations(c))
+            .collect()
+    }
+
+    /// What robots hold or took off `source`'s belt through the other jobs that watch it, in
+    /// `source`'s coordinates, where the belt has it now. Two jobs are taken to watch one belt
+    /// when their belts run the same way; a part is then known by its place, so nothing has
+    /// to be set. A job whose place against this one is not known counts as another belt.
+    fn taken_elsewhere(
+        &self,
+        all: &Trackings,
+        source: &Source,
+        ride: &Option<BeltRide>,
+        now: f64,
+    ) -> Vec<Taken> {
+        let (Source::Job { id: own, .. }, Some(ride)) = (source, ride) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut calibrations = None;
+        let mut mine = None;
+        for (index, job) in self.vision.jobs().into_iter().enumerate() {
+            let seen = job.camera.as_deref().is_some_and(|c| !c.is_empty());
+            if job.id == *own || !seen || job.belt.is_none() {
+                continue;
+            }
+            let other = Source::Job {
+                id: job.id,
+                name: job.name,
+                index,
+                list: job.output.list,
+            };
+            let Some(entry) = all.tables.get(&other.key()) else {
+                continue;
+            };
+            let Some(its) = self.ride_of(&other).ok().flatten() else {
+                continue;
+            };
+            let Ok(travel) = self.travel(&its, now) else {
+                continue;
+            };
+            let its = Some(its);
+            if entry.belt != belt_word(&its) {
+                continue;
+            }
+            let taken = entry.table.taken(travel, now);
+            if taken.is_empty() {
+                continue;
+            }
+            let mine = mine.get_or_insert_with(|| self.table_robot(source));
+            let plane = match (self.table_robot(&other), mine.as_deref()) {
+                (Some(from), Some(to)) if !from.eq_ignore_ascii_case(to) => {
+                    let known = calibrations.get_or_insert_with(|| self.every_calibration());
+                    match plane_through_cameras(known, &from, to) {
+                        Some(plane) => Some(plane),
+                        None => continue,
+                    }
+                }
+                _ => None,
+            };
+            let way = entry.table.direction();
+            let way = plane.map_or(way, |p| p.turn(way));
+            let own_way = ride.direction;
+            let along = way[0] * own_way[0] + way[1] * own_way[1];
+            if along < SAME_WAY * way[0].hypot(way[1]) * own_way[0].hypot(own_way[1]) {
+                continue;
+            }
+            out.extend(taken.into_iter().map(|t| Taken {
+                at: plane.map_or(t.at, |p| p.apply(t.at)),
+                ..t
+            }));
+        }
+        out
     }
 
     /// The robot a table's coordinates are in: the one of the first calibration of the job's
@@ -1129,7 +1272,9 @@ impl VisionExtension {
         if !program.is_empty() {
             all.current.insert(program.to_string(), source.clone());
         }
+        let elsewhere = self.taken_elsewhere(&all, source, &ride, now);
         let entry = entry(&mut all, source, &ride);
+        entry.table.elsewhere = elsewhere;
         let (status, travel) = self.health(entry, &ride, now);
         if let Some(travel) = travel {
             entry.table.leave(travel);
@@ -1195,7 +1340,8 @@ impl VisionExtension {
             let travel = ride.as_ref().and_then(|r| self.travel(r, now).ok());
             let plane = self.robot_plane(&source, robot);
             let turn = |v: [f64; 2]| plane.map_or(v, |p| p.turn(v));
-            let table = &entry.table;
+            let mut table = entry.table.clone();
+            table.elsewhere = self.taken_elsewhere(&all, &source, &ride, now);
             let objects = table
                 .all()
                 .map(|track| {
@@ -1213,7 +1359,11 @@ impl VisionExtension {
                         angle: fold_degrees(
                             track.pick_angle() + plane.map_or(0.0, |p| p.degrees()),
                         ),
-                        state: track.state().to_string(),
+                        state: match travel {
+                            Some(travel) if table.taken_elsewhere(track, travel) => "PICKED",
+                            _ => track.state(),
+                        }
+                        .to_string(),
                         owner: track.owner.clone(),
                     }
                 })
@@ -1416,7 +1566,7 @@ impl VisionExtension {
         }
     }
 
-    /// `claimObject(t, #result, owner, minX, maxX, minY, maxY[, type[, leaseMs]])`.
+    /// `claimObject(t, #result, owner, minX, maxX, minY, maxY[, type[, leaseMs[, which]]])`.
     fn claim(&self, program: &str, robot: Option<&str>, args: &[VarValue]) -> Result<VarValue> {
         let usage = "claimObject needs a vision job, a result, an owner and an area: claimObject(0, #P, \"robot0\", -100, 100, -60, 60)";
         let source = self.tracking_source(args.first())?;
@@ -1434,6 +1584,7 @@ impl VisionExtension {
             y: [bounds[2], bounds[3]],
             to_robot: plane,
             reach: None,
+            which: which_of("claimObject", args.get(9))?,
         };
         let robot_reach = robot.and_then(|r| self.robot_reach(r));
         let kind = kind_of(args.get(7));
@@ -1478,6 +1629,7 @@ impl VisionExtension {
             map.insert("Belt".to_string(), belt_value(velocity));
             map.insert("Travel".to_string(), number(travel.unwrap_or(0.0)));
             map.insert("Job".to_string(), VarValue::Text(job.clone()));
+            map.insert("JobName".to_string(), VarValue::Text(job.clone()));
             VarValue::Map(map)
         })
     }
@@ -1519,7 +1671,7 @@ impl VisionExtension {
         }
     }
 
-    /// `objectsInArea(t, #result, minX, maxX, minY, maxY[, type])` and the older
+    /// `objectsInArea(t, #result, minX, maxX, minY, maxY[, type[, which]])` and the older
     /// `#GetObjectInArea(t, X_MIN=…, X_MAX=…)`: the parts a program could claim there. It
     /// reserves nothing.
     fn in_area(
@@ -1564,6 +1716,7 @@ impl VisionExtension {
                 y: [bounds[2], bounds[3]],
                 to_robot: plane,
                 reach: None,
+                which: which_of("objectsInArea", args.get(7))?,
             };
             (area, kind_of(args.get(6)))
         };
@@ -1621,6 +1774,7 @@ impl VisionExtension {
             angle: Some(angle),
             directed: false,
             confidence: 1.0,
+            ..Sighted::default()
         };
         let added = self.with_table(program, &source, |table, _, travel, _, now| {
             travel.map(|travel| table.add(&part, z, travel, now))
@@ -1749,8 +1903,8 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
         ),
         item(
             "claimObject",
-            "claimObject(t, #result, \"owner\", minX, maxX, minY, maxY[, type[, leaseMs]])",
-            &format!("Give one part inside the area to an owner (one name per robot): the part furthest along the belt that nobody holds. #result.Found is 1 when there is one, with .UID, .X, .Y, .A, .Directed (1 for a measured 360-degree direction), .Type, .Time (now) and .Belt (the belt velocity): SYNC #result.Belt AT #result.Time follows it. Two programs never get the same part. The claim lasts leaseMs (30 s when not given); asking again renews it. #result.Status says why nothing is given (VISION_STALE: no picture for 2 s). type -1 or left out: any kind. On a moving belt a part the robot would not get to and take before it leaves its reach (from where its tool is, its speed and the belt's) is left for a robot further on, so the area can be the robot's whole reach. {T}"),
+            "claimObject(t, #result, \"owner\", minX, maxX, minY, maxY[, type[, leaseMs[, which]]])",
+            &format!("Give one part inside the area to an owner (one name per robot): the part furthest along the belt that nobody holds. #result.Found is 1 when there is one, with .UID, .X, .Y, .A, .Directed (1 for a measured 360-degree direction), .Type, .Time (now) and .Belt (the belt velocity): SYNC #result.Belt AT #result.Time follows it. Two programs never get the same part. The claim lasts leaseMs (30 s when not given); asking again renews it. #result.Status says why nothing is given (VISION_STALE: no picture for 2 s). type -1 or left out: any kind. On a moving belt a part the robot would not get to and take before it leaves its reach (from where its tool is, its speed and the belt's) is left for a robot further on, so the area can be the robot's whole reach. which: \"good\" (default) gives parts that passed or have no checks, \"failed\" the others, \"any\" both. {T}"),
             "claimObject(\"Belt practice\", #P, \"robot0\", -60, 40, -70, 70)\nIF #P.Found == 1\n    SYNC #P.Belt AT #P.Time\n    G01 X[#P.X] Y[#P.Y] Z-300\n    SYNC OFF\n    completeObject(\"Belt practice\", #P.UID, \"robot0\")\nENDIF",
         ),
         item(
@@ -1773,8 +1927,8 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
         ),
         item(
             "objectsInArea",
-            "objectsInArea(t, #result, minX, maxX, minY, maxY[, type])",
-            "List the parts inside an area that could be claimed now: #result.Count, #result.0.UID, .X, .Y …. It reserves nothing; use claimObject to take one.",
+            "objectsInArea(t, #result, minX, maxX, minY, maxY[, type[, which]])",
+            "List the parts inside an area that could be claimed now: #result.Count, #result.0.UID, .X, .Y …. It reserves nothing; use claimObject to take one. which: \"good\" (default) gives parts that passed or have no checks, \"failed\" the others, \"any\" both.",
             "objectsInArea(0, #Zone, -100, 100, -60, 60)\nlogMessage(#Zone.Count)",
         ),
         item(
@@ -1908,6 +2062,7 @@ mod tests {
             y: [-30.0, -10.0],
             to_robot: Some(plane),
             reach: None,
+            which: Which::Good,
         };
         assert!(area.holds_for_test([10.0, 20.0]));
         assert!(!area.holds_for_test([-10.0, 20.0]));

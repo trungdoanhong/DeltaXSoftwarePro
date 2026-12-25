@@ -296,7 +296,7 @@ fn check_more_cameras(job: &mut VisionJob) -> Result<()> {
     }
     if job.belt.is_some() {
         return Err(Error::invalid(
-            "A job on a belt follows the pictures of one camera: make one job for each camera.",
+            "A job on a belt follows the pictures of one camera: make one job for each camera. Give both the same encoder or belt speed: a part both cameras see is then handed out once.",
         ));
     }
     if job.bin.is_some() || job.more_cameras.iter().any(|c| is_depth_camera(c)) {

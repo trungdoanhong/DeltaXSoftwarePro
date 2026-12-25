@@ -745,8 +745,10 @@ table wider than its picture, calibrated with the robot at Z −340.
 
 **Several robots on one camera.** Choose the other robot in the **Robot** list and touch the
 marks again with it. On a belt, **Use the marks of …** copies the marks clicked for the
-first robot, so only the touches are new. Programs then get the parts in the coordinates of
-the robot they move (see *Several robots on one belt*).
+first robot, so only the touches are new. `claimObject` then gives the parts in the
+coordinates of the robot the program moves (see *Several robots on one belt*). A list made
+by `detect` stays in the coordinates of the first robot calibrated: ask for the program's own
+robot with `readDetection("Parts", #I, "P", "own")`.
 
 The result also shows the **board scale**: robot mm per board mm. It should be 1.000; far from
 it means the square size typed is wrong or the print was scaled. With this calibration part
@@ -877,6 +879,12 @@ logPart("P")                             ; write the part in the production jour
 
 `Checked` is 1 when the part has checks. A check's name becomes its variable name: letters
 and digits are kept, anything else becomes `_`.
+
+`detect` lists the failed parts too, so the program looks at `Pass`: the programs the app
+writes leave a failed part where it is. `claimObject` and `objectsInArea` never give a failed
+part unless they are asked: a robot that takes the rejects off a belt asks with the last word
+`"failed"`: `claimObject("Belt", #R, "rejects", -100, 100, -80, 80, -1, 30000, "failed")`.
+On a belt one failed picture is enough to fail a part; three good ones in a row clear it.
 
 The camera list has **Practice checks**: nine metal plates, four good and five each with one
 fault (no hole, a small hole, short, scratched, no mark). **Try checking parts** sets up a
@@ -1033,8 +1041,10 @@ ENDFOR
   found by its shape, the direction of the part itself, −180° to 180° when it looks
   different every way round), `Type` (the
   part's number), `Label` (its name), `W` and `L` (short and long side, mm), `Confidence`
-  (0–1, how sure an external detector is; 1 for parts the app finds itself). `Found` is 0
-  when there is no part with that index. A checked part also has `Pass`, `Failed` and
+  (0–1, how sure the app or the detector is: how well the size or the outline fits). `Found`
+  is 0 when there is no part with that index. With a fourth word, `"own"`, the position is in
+  the coordinates of the robot the program moves instead of the camera's first robot; the
+  program stops with the reason when the camera is not calibrated with that robot. A checked part also has `Pass`, `Failed` and
   `Checks.<name>` (see *Checking parts* above).
 - If the job does not exist, the camera gives no picture or is not calibrated, the program
   stops there with the reason.
@@ -1192,11 +1202,14 @@ ENDWHILE
   (`#P0`, `#P1`).
 - **`t`, the first argument**, says which vision job: its name in quotes, or its number (0 is
   the first job in the Vision panel).
-- **`claimObject(t, #result, "owner", minX, maxX, minY, maxY[, type[, leaseMs]])`** gives the
+- **`claimObject(t, #result, "owner", minX, maxX, minY, maxY[, type[, leaseMs[, which]]])`** gives the
   owner one part inside the area: the one furthest along the belt that nobody holds.
   `#result.Found` is 1 when there is one, with `.UID`, `.X`, `.Y`, `.A`, `.Type`, `.Time`
   (now) and `.Belt` (the belt velocity). A part can be claimed once two pictures in a row
-  have shown it. The claim lasts 30 seconds (or `leaseMs`); asking again renews it.
+  have shown it. The claim lasts 30 seconds (or `leaseMs`); asking again renews it. A part that failed a
+  check is not given: `which` is `"good"` (the parts that passed, or have no checks) unless
+  you write `"failed"` or `"any"`. The result also says everything `detect` says of a part
+  (`.Pass`, `.Failed`, `.Checks`, `.Kind`, `.Text` …).
 - **`completeObject(t, uid, "owner")`** says the part was picked. **`releaseObject`** gives it
   back for another robot to take; **`removeObject`** also takes it out of the list. The
   program stops with an error if the owner does not hold the part any more (its claim ran
@@ -1211,7 +1224,10 @@ ENDWHILE
   the robot the program moves, and give `X`, `Y`, `A` and `Belt` in them too, however that
   robot stands or is turned. Without a calibration for a robot, the coordinates of the first
   calibrated robot are used.
-- **To look without claiming:** `objectsInArea(t, #Zone, minX, maxX, minY, maxY[, type])`
+- **Two cameras over one belt** are two jobs. A part both see is handed out once: the app
+  knows it by where the belt has carried it, so give both jobs the same encoder (or the same
+  belt speed) and calibrate both cameras with one robot in common.
+- **To look without claiming:** `objectsInArea(t, #Zone, minX, maxX, minY, maxY[, type[, which]])`
   gives `#Zone.Count` and `#Zone.0.UID`, `.X`, `.Y` …. The whole table shows in the Variables
   list as `#<list>.Count`, `#<list>.0.X` … (the job's list name), and its health as
   `#Tracking.<n>.State`.

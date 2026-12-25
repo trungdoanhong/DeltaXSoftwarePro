@@ -646,7 +646,7 @@ export function VisionPanel(_props: PanelProps) {
               <p className="vis-note">{t("vision.picture.none")}</p>
             )
           ) : step === "output" ? (
-            <OutputStep job={job} revision={vision.revision} saveJob={saveJob} beltWay={calibration?.fit?.belt ?? null} />
+            <OutputStep job={job} jobs={jobs} revision={vision.revision} saveJob={saveJob} beltWay={calibration?.fit?.belt ?? null} />
           ) : (
             <RunStep job={job} states={states} goTo={goTo} />
           )}

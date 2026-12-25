@@ -1949,9 +1949,9 @@ export interface FoundPart {
   angle: number | null;
   /** The angle repeats every this many degrees (360: front and back differ); absent: 180. */
   anglePeriod?: number | null;
+  /** 0–1, how sure the finder is: how well the size or the outline fits, or what the
+   * external detector or the text reader says; 1 for a code. */
   score: number;
-  /** 0–1: how sure the external detector is; 1 for parts the app finds itself. */
-  confidence?: number;
   /** Set when it must not be picked. */
   unclear: Unclear | null;
   /** Robot coordinates, mm; null while the camera is not calibrated. */

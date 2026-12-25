@@ -368,7 +368,7 @@ pub(super) fn out_of_reach(
                 })
                 .unwrap_or(-1),
             label: Some(part.name.clone()),
-            confidence: part.confidence,
+            confidence: part.score,
             u: part.u,
             v: part.v,
             width: part.width,

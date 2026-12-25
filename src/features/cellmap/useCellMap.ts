@@ -222,7 +222,7 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
   // was read in this run (when the view saw the run start; else every part read counts).
   const run = useRef({ running, startedAt: 0 });
   if (running !== run.current.running) run.current = { running, startedAt: running ? Date.now() : 0 };
-  const targets = fixed && running ? targetsOf(vars, clock, limit, run.current.startedAt === 0 ? 0 : run.current.startedAt - lead - 500) : [];
+  const targets = fixed && running ? targetsOf(vars, clock, limit, run.current.startedAt === 0 ? 0 : run.current.startedAt - lead - 500, robot) : [];
 
   // Riding parts are drawn again ten times a second; the age of a still picture each second.
   const riding = (found?.lists.some((l) => l.moving && l.shown > 0) ?? false) || (targets.length > 0 && (found?.lists.some((l) => l.moving) ?? false));

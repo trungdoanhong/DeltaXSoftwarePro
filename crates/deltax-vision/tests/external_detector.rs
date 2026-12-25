@@ -306,7 +306,7 @@ fn a_detector_finds_the_parts_and_the_app_places_them_in_robot_coordinates() {
             .find(|p| (p.x.unwrap() - item.x).hypot(p.y.unwrap() - item.y) < 1.0)
             .unwrap_or_else(|| panic!("{} at ({}, {}) not found", item.kind, item.x, item.y));
         assert_eq!(found.name, item.kind);
-        assert!((found.confidence - 0.9).abs() < 1e-9);
+        assert!((found.score - 0.9).abs() < 1e-9);
         if let Shape::Bar(l, w) = item.shape {
             if l > w {
                 let error = fold(found.angle_robot.unwrap() - item.angle);

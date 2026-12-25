@@ -45,6 +45,7 @@ import {
   stepStates,
   toFramePoint,
   turnOf,
+  otherBelt,
   usageLines,
   withDetector,
   NEW_DETECTOR,
@@ -381,8 +382,31 @@ describe("vision on a belt", () => {
       "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
       "SYNC OFF",
     ]);
+    // Parts that are checked: a failed one is not followed.
+    const checks = [{ id: 1, name: "Length", kind: { type: "length" as const }, min: 10, max: null, enabled: true }];
+    const checked = usageLines({ ...job, parts: [{ ...part(), checks }] });
+    expect(checked[3]).toBe("IF #VisionItems.P.Pass == 1");
+    expect(checked[checked.length - 1]).toBe("ENDIF");
     // A belt that does not move yet reads like a table.
     expect(usageLines({ ...job, belt: { velocity: [0, 0] as [number, number], encoder: null, encoderScale: 1 } })[1]).toBe("#Count = #VisionLists.Parts.Count");
+  });
+});
+
+describe("two jobs on one belt", () => {
+  const on = (id: string, belt: Partial<VisionJob["belt"]>) => ({
+    ...emptyJob(id), id, camera: "sim:belt", belt: { velocity: [30, 0] as [number, number], encoder: null, encoderScale: 1, ...belt },
+  });
+
+  it("names the job whose belt is followed otherwise", () => {
+    const job = on("a", {});
+    // The direction may differ: another robot's coordinates.
+    expect(otherBelt(job, [job, on("b", { velocity: [0, 30] })])).toBeNull();
+    expect(otherBelt(job, [job, on("b", { velocity: [28, 0] })])?.id).toBe("b");
+    expect(otherBelt(job, [job, on("b", { encoder: "enc1" })])?.id).toBe("b");
+    expect(otherBelt(on("a", { encoder: "enc1" }), [on("b", { encoder: "enc1", velocity: [10, 0] })])).toBeNull();
+    // A belt with no speed yet, and a table, say nothing.
+    expect(otherBelt(job, [on("b", { velocity: [0, 0] }), { ...on("c", {}), belt: null }])).toBeNull();
+    expect(otherBelt({ ...job, belt: null }, [on("b", {})])).toBeNull();
   });
 });
 

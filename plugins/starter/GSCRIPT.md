@@ -963,9 +963,9 @@ captureCamera
 
 ### claimObject
 
-`claimObject(t, #result, "owner", minX, maxX, minY, maxY[, type[, leaseMs]])`
+`claimObject(t, #result, "owner", minX, maxX, minY, maxY[, type[, leaseMs[, which]]])`
 
-Give one part inside the area to an owner (one name per robot): the part furthest along the belt that nobody holds. #result.Found is 1 when there is one, with .UID, .X, .Y, .A, .Directed (1 for a measured 360-degree direction), .Type, .Time (now) and .Belt (the belt velocity): SYNC #result.Belt AT #result.Time follows it. Two programs never get the same part. The claim lasts leaseMs (30 s when not given); asking again renews it. #result.Status says why nothing is given (VISION_STALE: no picture for 2 s). type -1 or left out: any kind. On a moving belt a part the robot would not get to and take before it leaves its reach (from where its tool is, its speed and the belt's) is left for a robot further on, so the area can be the robot's whole reach. t is a vision job: its name in quotes, or its number (0 is the first job in the Vision panel).
+Give one part inside the area to an owner (one name per robot): the part furthest along the belt that nobody holds. #result.Found is 1 when there is one, with .UID, .X, .Y, .A, .Directed (1 for a measured 360-degree direction), .Type, .Time (now) and .Belt (the belt velocity): SYNC #result.Belt AT #result.Time follows it. Two programs never get the same part. The claim lasts leaseMs (30 s when not given); asking again renews it. #result.Status says why nothing is given (VISION_STALE: no picture for 2 s). type -1 or left out: any kind. On a moving belt a part the robot would not get to and take before it leaves its reach (from where its tool is, its speed and the belt's) is left for a robot further on, so the area can be the robot's whole reach. which: "good" (default) gives parts that passed or have no checks, "failed" the others, "any" both. t is a vision job: its name in quotes, or its number (0 is the first job in the Vision panel).
 
 ```gscript
 claimObject("Belt practice", #P, "robot0", -60, 40, -70, 70)
@@ -1061,9 +1061,9 @@ logPart("P")
 
 ### objectsInArea
 
-`objectsInArea(t, #result, minX, maxX, minY, maxY[, type])`
+`objectsInArea(t, #result, minX, maxX, minY, maxY[, type[, which]])`
 
-List the parts inside an area that could be claimed now: #result.Count, #result.0.UID, .X, .Y …. It reserves nothing; use claimObject to take one.
+List the parts inside an area that could be claimed now: #result.Count, #result.0.UID, .X, .Y …. It reserves nothing; use claimObject to take one. which: "good" (default) gives parts that passed or have no checks, "failed" the others, "any" both.
 
 ```gscript
 objectsInArea(0, #Zone, -100, 100, -60, 60)
@@ -1094,9 +1094,9 @@ detect("Practice", "Parts")
 
 ### readDetection
 
-`readDetection("list", index, "item")`
+`readDetection("list", index, "item"[, "own"])`
 
-Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label, .Confidence (and .Z, the top of a part in a bin; .Time, .Belt on a conveyor).
+Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label, .Confidence (and .Z, the top of a part in a bin; .Time, .Belt on a conveyor). Positions are in the coordinates of the robot the camera was first calibrated with; when another robot takes the parts, add "own": they are then in the coordinates of the robot the program moves (calibrate the camera with it too).
 
 ```gscript
 readDetection("Parts", #i, "P")

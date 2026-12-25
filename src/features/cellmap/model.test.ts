@@ -186,6 +186,10 @@ describe("the part a program is going for", () => {
     ]);
     // What an earlier run left behind is not a part this run is going for.
     expect(targetsOf(vars, { now: 3_000, encoders: {} }, 510, 2_500).map((target) => target.item)).toEqual(["T"]);
+    // Read in the coordinates of another robot than the one drawn.
+    const own = { p: entry("VisionItems.P", map({ Found: num(1), X: num(5), Y: num(6), Robot: { type: "text", value: "robot1" } })) };
+    expect(targetsOf(own, { now: 0, encoders: {} }, 510, 0, "robot0")).toEqual([]);
+    expect(targetsOf(own, { now: 0, encoders: {} }, 510, 0, "robot1")).toHaveLength(1);
   });
 });
 

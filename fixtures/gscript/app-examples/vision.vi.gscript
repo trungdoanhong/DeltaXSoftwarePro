@@ -21,6 +21,7 @@ detect("Practice", "Parts")
 
 FOR #I = 0 TO (#Count - 1)
     readDetection("Parts", #I, "P")
+    IF #VisionItems.P.Pass == 0 THEN CONTINUE ; Vật không đạt kiểm tra thì để nguyên
     ; gắp
     G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] ; tới trên vật
     G01 Z[#PartZ]            ; hạ xuống vật

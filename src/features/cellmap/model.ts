@@ -249,9 +249,10 @@ export interface CellTarget {
 /**
  * The parts programs are going for (`#VisionItems.<item>`, read with `readDetection`). A part
  * on a belt counts once `waitForPart` has said where it is; it is then carried on from there.
- * `since` is when the programs running now started, on the core's clock (0 when not known).
+ * `since` is when the programs running now started, on the core's clock (0 when not known);
+ * `robot` is the one whose coordinates are drawn.
  */
-export function targetsOf(vars: Record<string, VarEntry>, clock: Clock, limit: number, since = 0): CellTarget[] {
+export function targetsOf(vars: Record<string, VarEntry>, clock: Clock, limit: number, since = 0, robot?: string): CellTarget[] {
   const out: CellTarget[] = [];
   for (const entry of Object.values(vars)) {
     if (!entry.name.startsWith("VisionItems.") || entry.value.type !== "map") continue;
@@ -259,6 +260,8 @@ export function targetsOf(vars: Record<string, VarEntry>, clock: Clock, limit: n
     if (entry.updatedAt < since) continue;
     const fields = entry.value.value;
     if (num(fields.Found) !== 1) continue;
+    // Read in another robot's coordinates: its place here is not known from them.
+    if (robot && str(fields.Robot) && str(fields.Robot) !== robot) continue;
     const [x, y] = [num(fields.X), num(fields.Y)];
     if (x === null || y === null) continue;
     const velocity = xyOf(fields.Belt);

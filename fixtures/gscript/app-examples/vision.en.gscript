@@ -21,6 +21,7 @@ detect("Practice", "Parts")
 
 FOR #I = 0 TO (#Count - 1)
     readDetection("Parts", #I, "P")
+    IF #VisionItems.P.Pass == 0 THEN CONTINUE ; A part that failed a check stays where it is
     ; pick
     G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y] ; over the part
     G01 Z[#PartZ]            ; down to the part

@@ -24,6 +24,7 @@ WHILE #Picked < #Parts
     detect("Belt practice", "BeltParts")
     FOR #I = 0 TO (#VisionLists.BeltParts.Count - 1)
         readDetection("BeltParts", #I, "P")
+        IF #VisionItems.P.Pass == 0 THEN CONTINUE ; Vật không đạt kiểm tra thì để nguyên
         ; chờ vật chạy vào vùng gắp
         waitForPart("P", "X", #From, #To)
         IF #VisionItems.P.Missed == 1

@@ -116,7 +116,7 @@ ngoài. Không trộn trong một job: hai cách tìm cùng một vật sẽ tra
   dò nhầm: để sau.)
 - Hai Part trong một job không được dùng cùng một loại của đầu dò.
 - Vật chạm mép vùng: "unclear", như với vật tìm theo màu.
-- `#VisionItems.P` thêm `.Confidence` (0–1; vật tìm theo màu có 1). `.Label` vẫn là tên Part;
+- `#VisionItems.P` thêm `.Confidence` (0–1; vật app tự tìm có điểm khớp của nó). `.Label` vẫn là tên Part;
   `.Type`, `.X`, `.Y`, `.A`, `.W`, `.L`, `.Time`, `.Belt` giữ nguyên.
 
 ## 6. Giao diện (bước Parts)

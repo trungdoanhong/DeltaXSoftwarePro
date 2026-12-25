@@ -1259,10 +1259,6 @@ fn one() -> f64 {
     1.0
 }
 
-fn full() -> f64 {
-    1.0
-}
-
 /// Why a blob that looks like a part is not given to programs.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -1310,11 +1306,9 @@ pub struct FoundPart {
     /// quarter. The angle is then in (−period / 2, period / 2]. `None`: 180, an axis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub angle_period: Option<f64>,
-    /// 0–1: how well the size fits.
+    /// 0–1, how sure the finder is: how well the size or the outline fits, or what the
+    /// external detector or the text reader says; 1 for a code.
     pub score: f64,
-    /// 0–1: how sure the external detector is. 1 for parts the app finds itself.
-    #[serde(default = "full")]
-    pub confidence: f64,
     /// Set when it must not be picked.
     #[serde(default)]
     pub unclear: Option<Unclear>,

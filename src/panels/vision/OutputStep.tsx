@@ -13,7 +13,7 @@ import { useApp, useDevices } from "../../store/app";
 import { hasChecks } from "./checks";
 import { CommitNumber, CommitText } from "./fields";
 import { addRound, averageVelocity, type MeasureTotal, NO_TOTAL, roundRange, STILL_MM_S, uneven } from "./beltMeasure";
-import { beltMoves, hasTriggerLine, LIST_NAME } from "./model";
+import { beltMoves, hasTriggerLine, LIST_NAME, otherBelt } from "./model";
 
 const ORDERS: PickOrder[] = ["nearestRobot", "byX", "byY", "largest"];
 /** A new belt: the user gives its speed. */
@@ -21,6 +21,8 @@ const STILL_BELT: Belt = { velocity: [0, 0], encoder: null, encoderScale: 1 };
 
 interface Props {
   job: VisionJob;
+  /** Every job of the project: another one may watch the same belt. */
+  jobs?: VisionJob[];
   /** Changes when the job or its calibration was saved: an old test says nothing then. */
   revision: number;
   /** The belt's way the calibration measured (robot coordinates), when it did. */
@@ -28,7 +30,7 @@ interface Props {
   saveJob: (job: VisionJob) => void;
 }
 
-export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
+export function OutputStep({ job, jobs = [], revision, saveJob, beltWay = null }: Props) {
   const t = useT();
   const output = job.output;
   const [busy, setBusy] = useState(false);
@@ -39,6 +41,12 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
   const encoders = devices.filter((d) => d.state.encoder || d.config.kind === "encoder");
   // Conveyors the app runs: without an encoder, the belt is followed from the speeds it gives.
   const conveyors = devices.filter((d) => d.config.kind === "conveyor");
+  const other = otherBelt(job, jobs);
+  const rides = (belt: Belt) => {
+    const id = belt.encoder || belt.conveyor;
+    if (id) return devices.find((d) => d.config.id === id)?.config.name ?? id;
+    return `${round2(Math.hypot(belt.velocity[0], belt.velocity[1]))} mm/s`;
+  };
   const saveBelt = (belt: Belt) => saveJob({ ...job, belt });
   // The calibration gives the direction: only the speed is typed.
   const wayLength = beltWay ? Math.hypot(beltWay[0], beltWay[1]) : 0;
@@ -143,6 +151,9 @@ export function OutputStep({ job, revision, saveJob, beltWay = null }: Props) {
             <p className={beltMoves(job.belt) ? "vis-note" : "vis-note warn"}>
               {beltMoves(job.belt) ? t("vision.output.belt.hint") : t("vision.output.belt.still")}
             </p>
+            {other?.belt ? (
+              <p className="vis-note">{t("vision.output.belt.other", { name: other.name, value: rides(other.belt) })}</p>
+            ) : null}
             <MeasureBelt job={job} way={way} onUse={(velocity) => saveBelt({ ...job.belt!, velocity })} />
             <div className="row vis-wrap">
               <label className="small" htmlFor="vis-encoder">

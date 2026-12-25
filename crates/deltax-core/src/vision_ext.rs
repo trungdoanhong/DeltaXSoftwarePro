@@ -394,8 +394,8 @@ pub(crate) fn reference() -> Vec<ReferenceItem> {
             summary_vi: None,
             name: "readDetection".into(),
             category: ReferenceCategory::Primitive,
-            signature: "readDetection(\"list\", index, \"item\")".into(),
-            summary: "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label, .Confidence (and .Z, the top of a part in a bin; .Time, .Belt on a conveyor).".into(),
+            signature: "readDetection(\"list\", index, \"item\"[, \"own\"])".into(),
+            summary: "Copy part number index (from 0) of a detect list to #VisionItems.<item>: .Found is 1 when there is such a part, then .X, .Y, .A, .W, .L, .Type, .Label, .Confidence (and .Z, the top of a part in a bin; .Time, .Belt on a conveyor). Positions are in the coordinates of the robot the camera was first calibrated with; when another robot takes the parts, add \"own\": they are then in the coordinates of the robot the program moves (calibrate the camera with it too).".into(),
             example: Some("readDetection(\"Parts\", #i, \"P\")\nG01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]".into()),
             profile: None,
         },
@@ -524,11 +524,12 @@ fn only_new(
     (fresh, known)
 }
 
-fn row(part: &FoundPart) -> VarValue {
+/// Everything a picture said of a part, as programs read it.
+pub(crate) fn row(part: &FoundPart) -> BTreeMap<String, VarValue> {
     let mut map = BTreeMap::new();
     map.insert("Type".to_string(), VarValue::Number(part.part as f64));
     map.insert("Label".to_string(), VarValue::Text(part.name.clone()));
-    map.insert("Confidence".to_string(), number(part.confidence));
+    map.insert("Confidence".to_string(), number(part.score));
     map.insert("X".to_string(), number(part.x.unwrap_or(0.0)));
     map.insert("Y".to_string(), number(part.y.unwrap_or(0.0)));
     // A part in a bin: the robot Z of its top.
@@ -548,6 +549,11 @@ fn row(part: &FoundPart) -> VarValue {
     map.insert(
         "AngleKnown".to_string(),
         VarValue::Number(known as u8 as f64),
+    );
+    let directed = known && part.angle_period == Some(360.0);
+    map.insert(
+        "Directed".to_string(),
+        VarValue::Number(directed as u8 as f64),
     );
     map.insert("A".to_string(), number(part.angle_robot.unwrap_or(0.0)));
     map.insert("Ignored".to_string(), VarValue::Number(0.0));
@@ -589,7 +595,7 @@ fn row(part: &FoundPart) -> VarValue {
         let kind = part.code.map(|k| k.name()).unwrap_or_default();
         map.insert("Code".to_string(), VarValue::Text(kind.to_string()));
     }
-    VarValue::Map(map)
+    map
 }
 
 impl VisionExtension {
@@ -849,10 +855,12 @@ impl VisionExtension {
                     "Ambiguous".to_string(),
                     VarValue::Number(detection.unclear as f64),
                 );
+                let robot = self.job_robot(&found.name);
                 for (index, part) in detection.parts.iter().enumerate() {
-                    let VarValue::Map(mut fields) = row(part) else {
-                        unreachable!("a row is a map")
-                    };
+                    let mut fields = row(part);
+                    if let Some(robot) = &robot {
+                        fields.insert("Robot".to_string(), VarValue::Text(robot.clone()));
+                    }
                     fields.insert("Time".to_string(), moment(time));
                     fields.insert("FrameId".to_string(), frame.clone());
                     fields.insert("JobName".to_string(), VarValue::Text(found.name.clone()));
@@ -876,9 +884,21 @@ impl VisionExtension {
         }
     }
 
-    fn read_detection(&self, args: &[VarValue]) -> Result<VarValue> {
+    /// `readDetection("list", index, "item"[, "own"])`: one row of a list, in the coordinates
+    /// the list is in (the camera's first robot), or with "own" in those of `robot`, the one
+    /// the program moves.
+    fn read_detection(&self, robot: Option<&str>, args: &[VarValue]) -> Result<VarValue> {
         let usage =
             "readDetection needs a list, a number and a name: readDetection(\"Parts\", #i, \"P\")";
+        let own = match text(args.get(3)) {
+            None => false,
+            Some(word) if word.trim().eq_ignore_ascii_case("own") => true,
+            Some(word) => {
+                return Err(Error::invalid(format!(
+                    "readDetection: \"{word}\" is not \"own\" (the coordinates of the robot this program moves)."
+                )))
+            }
+        };
         let list = text(args.first()).ok_or_else(|| Error::invalid(usage))?;
         let index = match args.get(1) {
             Some(VarValue::Number(n)) if n.is_finite() && *n >= 0.0 => n.round() as usize,
@@ -900,6 +920,9 @@ impl VisionExtension {
             Some(VarValue::Map(map)) => {
                 let mut map = map;
                 map.insert("Found".to_string(), VarValue::Number(1.0));
+                if own {
+                    self.to_own(&mut map, robot)?;
+                }
                 map
             }
             _ => BTreeMap::from([("Found".to_string(), VarValue::Number(0.0))]),
@@ -907,6 +930,34 @@ impl VisionExtension {
         map.insert("Index".to_string(), VarValue::Number(index as f64));
         self.put(&format!("VisionItems.{item}"), VarValue::Map(map))?;
         Ok(VarValue::Null)
+    }
+
+    /// Turn a row of a list into the coordinates of `robot`.
+    fn to_own(&self, row: &mut BTreeMap<String, VarValue>, robot: Option<&str>) -> Result<()> {
+        let robot = robot.ok_or_else(|| {
+            Error::invalid("readDetection(…, \"own\"): this program moves no robot. Choose one with SELECT, or as the program's device.")
+        })?;
+        let job = text(row.get("JobName")).unwrap_or_default();
+        if let Some(plane) = self.plane_to(&job, robot)? {
+            let at = |row: &BTreeMap<String, VarValue>, name| number_of(row.get(name));
+            if let (Some(x), Some(y)) = (at(row, "X"), at(row, "Y")) {
+                let [x, y] = plane.apply([x, y]);
+                row.insert("X".to_string(), number(x));
+                row.insert("Y".to_string(), number(y));
+            }
+            for name in ["A", "Lean"] {
+                let known = name != "A" || at(row, "AngleKnown") == Some(1.0);
+                if let Some(angle) = at(row, name).filter(|_| known) {
+                    let turned = crate::tracking_ext::fold_degrees(angle + plane.degrees());
+                    row.insert(name.to_string(), number(turned));
+                }
+            }
+            if let Some(VarValue::Point3(v)) = row.get("Belt") {
+                row.insert("Belt".to_string(), belt_value(plane.turn([v.x, v.y])));
+            }
+        }
+        row.insert("Robot".to_string(), VarValue::Text(robot.to_string()));
+        Ok(())
     }
 
     /// `logPart("P")`: write the part down in the journal of the run `program` belongs to.
@@ -1051,7 +1102,15 @@ impl VisionExtension {
         let job = text(fields.get("Job")).ok_or_else(not_on_belt)?;
         let found = self.vision.job(&job)?;
         let belt = found.belt.clone().ok_or_else(not_on_belt)?;
-        let belt = BeltRide::of(&job, &belt)?.carried(self.belt_way(&found));
+        let mut belt = BeltRide::of(&job, &belt)?.carried(self.belt_way(&found));
+        // A part read in another robot's coordinates rides the way that robot sees the belt.
+        let plane = match text(fields.get("Robot")) {
+            Some(robot) => self.plane_to(&found.name, &robot)?,
+            None => None,
+        };
+        if let Some(plane) = plane {
+            belt.direction = plane.turn(belt.direction);
+        }
         let start = [
             number_of(fields.get("X")).unwrap_or(0.0),
             number_of(fields.get("Y")).unwrap_or(0.0),
@@ -1216,7 +1275,7 @@ impl VisionExtension {
                 Ok(VarValue::Number(3.0))
             }
             "detect" => self.detect(program, args).await,
-            "readdetection" => self.read_detection(args),
+            "readdetection" => self.read_detection(robot, args),
             "waitforpart" => self.wait_for_part(args).await,
             "logpart" => self.log_part(program, args).await,
             "selectproduct" => self.select_product(args),

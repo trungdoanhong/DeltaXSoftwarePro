@@ -997,7 +997,6 @@ fn make(
         angle: Some(image_angle),
         angle_period: Some(180.0),
         score,
-        confidence: 1.0,
         unclear,
         x: Some(x),
         y: Some(y),

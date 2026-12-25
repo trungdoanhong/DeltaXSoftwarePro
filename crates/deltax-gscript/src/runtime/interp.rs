@@ -2380,6 +2380,9 @@ impl Interp {
                 values.extend(bounds.iter().map(|b| number(*b)));
                 values.push(number(filter as f64));
                 values.push(number(lease as f64));
+                if let Some(which) = arguments.get(9) {
+                    values.push(VarValue::Text(self.text_argument(which).await?));
+                }
                 result = Some(name);
             }
             "releaseobject" | "completeobject" | "removeobject" => {
@@ -2420,6 +2423,9 @@ impl Interp {
                 values.push(VarValue::Text(name.clone()));
                 values.extend(bounds.iter().map(|b| number(*b)));
                 values.push(number(filter as f64));
+                if let Some(which) = arguments.get(7) {
+                    values.push(VarValue::Text(self.text_argument(which).await?));
+                }
                 result = Some(name);
             }
             "setobjectoffset" => {

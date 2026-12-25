@@ -16,6 +16,8 @@
 //! - On a table whose parts lie still, a part that was picked is taken out at once, so the
 //!   next picture decides again what lies there.
 
+use deltax_contract::FoundPart;
+
 /// Pictures in a row a new part must be on before programs may take it.
 pub(crate) const CONFIRM_AFTER: u32 = 2;
 /// Pictures a confirmed part may be missing from, where the camera should see it.
@@ -42,6 +44,53 @@ pub(crate) const START_S: f64 = 0.15;
 /// A robot's feed when the app does not know it, mm/s.
 pub(crate) const USUAL_FEED: f64 = 300.0;
 
+/// Which parts a program asks for, by what the checks of the vision job said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum Which {
+    /// Those that passed, or have nothing to check.
+    #[default]
+    Good,
+    /// Those that failed a check: a robot that takes the rejects off.
+    Failed,
+    Any,
+}
+
+impl Which {
+    fn takes(self, pass: Option<bool>) -> bool {
+        match self {
+            Which::Good => pass != Some(false),
+            Which::Failed => pass == Some(false),
+            Which::Any => true,
+        }
+    }
+}
+
+/// A part a robot holds or took off, that another job on the same belt knows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Taken {
+    /// Where it is now, in the coordinates of the table that is asked.
+    pub at: [f64; 2],
+    /// Short and long side, mm (0: not known).
+    pub width: f64,
+    pub length: f64,
+}
+
+impl Taken {
+    /// `track`, now at `p`, is this part: two parts do not lie on one place.
+    fn is(&self, track: &Track, p: [f64; 2]) -> bool {
+        let known = |v: f64| if v > 0.0 { v } else { f64::INFINITY };
+        let side = known(self.width).min(known(track.width));
+        let near = if side.is_finite() {
+            SAME_PLACE_MM.max(0.5 * side)
+        } else {
+            SAME_PLACE_MM
+        };
+        let (a, b) = (self.length, track.length);
+        let alike = a <= 0.0 || b <= 0.0 || (a - b).abs() < a.max(b) / 3.0;
+        alike && (self.at[0] - p[0]).hypot(self.at[1] - p[1]) <= near
+    }
+}
+
 /// One part on one picture, in the coordinates of the job's calibration (mm).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct Sighted {
@@ -57,6 +106,8 @@ pub(crate) struct Sighted {
     pub directed: bool,
     /// 0–1.
     pub confidence: f64,
+    /// Everything the picture said of it: its checks, kind, text, code.
+    pub part: FoundPart,
 }
 
 /// From the table's coordinates (those of the robot of the camera's first calibration) to
@@ -101,6 +152,8 @@ pub(crate) struct Area {
     /// The asking robot, when the app knows where it is and how far it reaches: a part that
     /// will have left its reach by the time it gets there is not in the area.
     pub reach: Option<Reach>,
+    /// Good parts, rejects, or both.
+    pub which: Which,
 }
 
 /// Where a robot is, how fast it goes and how far it reaches, in its own coordinates.
@@ -144,6 +197,7 @@ impl Area {
             y: [f64::NEG_INFINITY, f64::INFINITY],
             to_robot: None,
             reach: None,
+            which: Which::Good,
         }
     }
 
@@ -226,6 +280,10 @@ pub(crate) struct Track {
     pub seen_at: f64,
     /// The carton it is a place of (`addCarton`).
     pub carton: Option<u64>,
+    /// What the pictures said of it. A held part keeps what it was claimed with.
+    pub part: FoundPart,
+    /// Pictures in a row that it did not fail a check on.
+    passed: u32,
 }
 
 impl Track {
@@ -277,6 +335,9 @@ pub(crate) struct Table {
     next_carton: u64,
     /// What became of the cartons so far.
     pub carton_count: CartonCount,
+    /// What robots hold or took off this belt through another job, now: those parts are not
+    /// handed out again. Set by the caller before each question.
+    pub elsewhere: Vec<Taken>,
 }
 
 /// A carton on a belt: places put on the list together (`addCarton`).
@@ -325,6 +386,7 @@ impl Default for Table {
             cartons: Vec::new(),
             next_carton: 1,
             carton_count: CartonCount::default(),
+            elsewhere: Vec::new(),
         }
     }
 }
@@ -448,7 +510,8 @@ impl Table {
         for (sighting, index) in seen.iter().zip(&track_of) {
             let Some(index) = *index else { continue };
             let track = &mut self.tracks[index];
-            track.at = [sighting.x, sighting.y, track.at[2]];
+            let z = sighting.part.z.unwrap_or(track.at[2]);
+            track.at = [sighting.x, sighting.y, z];
             track.travel = travel;
             (track.width, track.length) = (sighting.width, sighting.length);
             track.confidence = sighting.confidence;
@@ -474,6 +537,17 @@ impl Table {
                     track.candidate = None;
                 } else {
                     track.candidate = Some((sighting.kind, count));
+                }
+            }
+            // One picture is enough to fail a part; a part that failed is good again after
+            // several in a row say so (a shadow, a reflection).
+            if track.owner.is_none() {
+                let failed = sighting.part.pass == Some(false);
+                track.passed = if failed { 0 } else { track.passed + 1 };
+                let good_again =
+                    track.part.pass != Some(false) || track.passed >= KIND_CHANGE_AFTER;
+                if failed || (sighting.kind == track.kind && good_again) {
+                    track.part = sighting.part.clone();
                 }
             }
         }
@@ -512,7 +586,8 @@ impl Table {
             if picked_already {
                 continue;
             }
-            fresh.push(self.new_track(sighting, 0.0, travel, now, 1));
+            let z = sighting.part.z.unwrap_or(0.0);
+            fresh.push(self.new_track(sighting, z, travel, now, 1));
         }
 
         let mut index = 0;
@@ -561,6 +636,8 @@ impl Table {
             candidate: None,
             seen_at: now,
             carton: None,
+            part: seen.part.clone(),
+            passed: u32::from(seen.part.pass != Some(false)),
         }
     }
 
@@ -642,11 +719,36 @@ impl Table {
         self.cartons.len()
     }
 
+    /// The parts robots hold or took off, where the belt has them now: what another job that
+    /// sees the same belt must not hand out. Never the places of a carton.
+    pub fn taken(&self, travel: f64, now: f64) -> Vec<Taken> {
+        self.tracks
+            .iter()
+            .filter(|t| t.carton.is_none())
+            .filter(|t| t.picked || (t.owner.is_some() && t.lease_until > now))
+            .map(|t| Taken {
+                at: self.position(t, travel),
+                width: t.width,
+                length: t.length,
+            })
+            .collect()
+    }
+
+    /// A robot holds or took this part through another job.
+    pub fn taken_elsewhere(&self, track: &Track, travel: f64) -> bool {
+        let p = self.position(track, travel);
+        track.owner.is_none()
+            && track.carton.is_none()
+            && self.elsewhere.iter().any(|taken| taken.is(track, p))
+    }
+
     fn eligible(&self, track: &Track, area: &Area, kind: Option<u32>, travel: f64) -> bool {
         let [x, y, _] = self.pick_point(track, Some(travel));
         track.confirmed
             && !track.picked
             && area.holds([x, y])
+            && area.which.takes(track.part.pass)
+            && !self.taken_elsewhere(track, travel)
             && kind.is_none_or(|k| track.kind == k)
     }
 
@@ -799,6 +901,7 @@ mod tests {
             angle: None,
             directed: false,
             confidence: 0.9,
+            part: FoundPart::default(),
         }
     }
 
@@ -824,6 +927,7 @@ mod tests {
         y: [-1000.0, 1000.0],
         to_robot: None,
         reach: None,
+        which: Which::Good,
     };
 
     #[test]
@@ -936,6 +1040,7 @@ mod tests {
             y: [-60.0, 60.0],
             to_robot: None,
             reach: None,
+            which: Which::Good,
         };
         assert!(table.claim("c", &narrow, Some(1), 30.0, 0.0, 1.0).is_none());
         // The belt carries part 1 into the area: now it is c's.
@@ -1091,6 +1196,7 @@ mod tests {
                 x,
                 y,
                 confidence: 1.0,
+                part: FoundPart::default(),
                 ..Sighted::default()
             },
             -300.0,
@@ -1163,5 +1269,102 @@ mod tests {
         };
         assert!(behind.keeps([50.0, 0.0]));
         assert!(!behind.keeps([110.0, 0.0]));
+    }
+
+    fn checked(x: f64, pass: bool) -> Sighted {
+        Sighted {
+            part: FoundPart {
+                pass: Some(pass),
+                ..FoundPart::default()
+            },
+            ..disc(0, x, 0.0)
+        }
+    }
+
+    fn only(which: Which) -> Area {
+        Area { which, ..ALL }
+    }
+
+    #[test]
+    fn a_part_that_failed_is_only_given_to_who_asks_for_it() {
+        let mut table = Table::default();
+        table.set_direction([1.0, 0.0]);
+        for _ in 0..CONFIRM_AFTER {
+            table.observe(&[checked(50.0, false), checked(0.0, true)], 0.0, 0.0, None);
+        }
+        let xs = |parts: Vec<Track>| parts.iter().map(|t| t.at[0]).collect::<Vec<_>>();
+        assert_eq!(xs(table.in_area(&ALL, None, 0.0, 0.0)), [0.0]);
+        assert_eq!(
+            xs(table.in_area(&only(Which::Failed), None, 0.0, 0.0)),
+            [50.0]
+        );
+        assert_eq!(table.in_area(&only(Which::Any), None, 0.0, 0.0).len(), 2);
+        // The failed one is further along, and still not given.
+        let good = table.claim("a", &ALL, None, 30.0, 0.0, 0.0).unwrap();
+        assert_eq!(good.at[0], 0.0);
+        assert!(table.claim("b", &ALL, None, 30.0, 0.0, 0.0).is_none());
+        let reject = table
+            .claim("b", &only(Which::Failed), None, 30.0, 0.0, 0.0)
+            .unwrap();
+        assert_eq!(reject.part.pass, Some(false));
+    }
+
+    #[test]
+    fn one_failed_picture_fails_a_part_until_three_in_a_row_pass_it() {
+        let mut table = Table::default();
+        let look = |table: &mut Table, pass| table.observe(&[checked(0.0, pass)], 0.0, 0.0, None);
+        let given = |table: &mut Table| table.in_area(&ALL, None, 0.0, 0.0).len();
+        look(&mut table, true);
+        look(&mut table, true);
+        assert_eq!(given(&mut table), 1);
+        look(&mut table, false);
+        look(&mut table, true);
+        look(&mut table, true);
+        assert_eq!(given(&mut table), 0);
+        look(&mut table, true);
+        assert_eq!(given(&mut table), 1);
+        // Whoever holds it keeps the verdict it was given with.
+        let held = table.claim("a", &ALL, None, 30.0, 0.0, 0.0).unwrap();
+        look(&mut table, false);
+        assert_eq!(table.find(held.uid).unwrap().part.pass, Some(true));
+    }
+
+    #[test]
+    fn a_part_taken_through_another_job_is_not_given() {
+        let mut table = Table::default();
+        table.set_direction([1.0, 0.0]);
+        for _ in 0..CONFIRM_AFTER {
+            table.observe(&[disc(0, 0.0, 0.0), disc(0, 60.0, 0.0)], 0.0, 0.0, None);
+        }
+        let taken = |x: f64, length: f64| Taken {
+            at: [x, 0.0],
+            width: 20.0,
+            length,
+        };
+        // The belt has run 10 mm: the first part is at 10.
+        for (elsewhere, left) in [
+            (taken(10.0, 20.0), 1),
+            // Half a part away is still that part; further is another one.
+            (taken(19.0, 20.0), 1),
+            (taken(25.0, 20.0), 2),
+            // Another size is another part.
+            (taken(10.0, 80.0), 2),
+        ] {
+            table.elsewhere = vec![elsewhere];
+            assert_eq!(
+                table.in_area(&ALL, None, 10.0, 0.0).len(),
+                left,
+                "{elsewhere:?}"
+            );
+        }
+        // What this table says of its own: held and picked parts, where the belt has them.
+        table.elsewhere.clear();
+        let held = table.claim("a", &ALL, None, 30.0, 10.0, 0.0).unwrap();
+        assert_eq!(table.taken(10.0, 0.0), [taken(70.0, 20.0)]);
+        table.complete(held.uid, "a", false, 0.0);
+        assert_eq!(table.taken(30.0, 0.0), [taken(90.0, 20.0)]);
+        // A claim that ran out is no longer held.
+        table.claim("a", &ALL, None, 5.0, 10.0, 0.0).unwrap();
+        assert_eq!(table.taken(10.0, 6.0).len(), 1);
     }
 }

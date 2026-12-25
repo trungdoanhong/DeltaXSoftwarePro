@@ -135,7 +135,7 @@ export function Picture(props: Props) {
               {f.boxCentre ? <path className="vis-pick" d={cross([f.u, f.v])} /> : null}
               {confidence ? (
                 <text x={u - f.length / 2} y={labelY(box)} fontSize={text}>
-                  {percent(f.confidence ?? 1)}
+                  {percent(f.score)}
                 </text>
               ) : null}
               {f.checks?.map((c) => <CheckMark key={c.check} result={c} zoom={zoom} />)}

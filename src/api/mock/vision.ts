@@ -619,7 +619,6 @@ function detected(job: VisionJob, at: number): { found: FoundPart[]; ignored: Ig
       name: part.name,
       ...box,
       score: confidence,
-      confidence,
       unclear: cut(item) ? "atEdge" : null,
       x: null,
       y: null,
@@ -1098,7 +1097,7 @@ function saveJob(input: VisionJob): VisionJob {
   // Other cameras: each once, not its own, only for parts that stay put.
   const more = [...new Set((job.moreCameras ?? []).map((c) => c.trim()).filter((c) => c && c !== job.camera))];
   if (more.length > 3) fail("invalidArgument", "A job takes at most 3 more cameras.");
-  if (more.length && job.belt) fail("invalidArgument", "A job on a belt follows the pictures of one camera: make one job for each camera.");
+  if (more.length && job.belt) fail("invalidArgument", "A job on a belt follows the pictures of one camera: make one job for each camera. Give both the same encoder or belt speed: a part both cameras see is then handed out once.");
   if (more.length && (job.bin || more.some(isDepthCamera)))
     fail("invalidArgument", "Picking from a bin uses one depth camera: more cameras are for pictures.");
   if (more.length) job.moreCameras = more;

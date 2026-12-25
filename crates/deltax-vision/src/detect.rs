@@ -434,7 +434,6 @@ fn code_part(
         angle: Some(angle),
         angle_period: Some(360.0),
         score: 1.0,
-        confidence: 1.0,
         text: Some(code.text.clone()),
         code: Some(code.kind),
         corners: Some(corners),
@@ -472,7 +471,6 @@ fn text_part(
     let mut found = code_part(part, &as_code, window, mapping);
     found.code = None;
     found.score = line.score;
-    found.confidence = line.score;
     found
 }
 

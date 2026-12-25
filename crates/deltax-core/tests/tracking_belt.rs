@@ -366,6 +366,236 @@ async fn two_robots_share_the_parts_of_one_belt() {
     engine.shutdown().await;
 }
 
+/// The practice belt with a second job on it, and parts that all fail a check when asked.
+async fn two_jobs(engine: &Engine, failing: bool) {
+    // A fast belt: more parts in fewer pictures.
+    let fast = CameraSettings {
+        camera: vision::SIM_BELT_CAMERA.into(),
+        sim_speed: Some(120.0),
+        ..CameraSettings::default()
+    };
+    engine
+        .vision_set_camera_settings(fast, CommandOrigin::Manual)
+        .unwrap();
+    let mut job = engine
+        .vision_practice(true, CommandOrigin::Manual)
+        .expect("belt practice job");
+    if failing {
+        for part in &mut job.parts {
+            part.checks = vec![PartCheck {
+                id: 1,
+                name: "Long".into(),
+                kind: CheckKind::Length,
+                min: Some(900.0),
+                max: None,
+                enabled: true,
+            }];
+        }
+        job = engine.vision_save_job(job, CommandOrigin::Manual).unwrap();
+    }
+    job.id = String::new();
+    job.name = "Second".into();
+    job.output.list = "SecondParts".into();
+    engine.vision_save_job(job, CommandOrigin::Manual).unwrap();
+}
+
+/// A part that fails its check is not handed to a robot, unless the program asks for the
+/// failed ones; and what a claim gives says everything `detect` says.
+#[tokio::test(start_paused = true)]
+async fn a_part_that_fails_its_check_rides_past_unless_asked_for() {
+    let (_dir, _sims, engine) = engine_with_sims().await;
+    two_jobs(&engine, true).await;
+    let source = "#n = 0
+WHILE #n < 15
+    captureAndDetect(\"Belt practice\")
+    claimObject(\"Belt practice\", #P, \"robot0\", -300, 300, -300, 300)
+    IF #P.Found == 1 THEN #Handed = 1
+    delay(50)
+    #n = #n + 1
+ENDWHILE
+objectsInArea(\"Belt practice\", #Good, -300, 300, -300, 300)
+objectsInArea(\"Belt practice\", #Failed, -300, 300, -300, 300, -1, \"failed\")
+claimObject(\"Belt practice\", #P, \"robot0\", -300, 300, -300, 300, -1, 30000, \"failed\")
+detect(\"Second\", \"Seen\")
+";
+    let checked = engine.gscript_validate(source);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    run_to_end(&engine, "Look and claim", source).await;
+    assert!(engine.get_var("Handed").is_err(), "a failed part was given");
+    assert_eq!(number(&engine, "Good.Count"), 0.0);
+    assert!(number(&engine, "Failed.Count") >= 1.0);
+    assert_eq!(number(&engine, "P.Found"), 1.0);
+    assert_eq!(number(&engine, "P.Pass"), 0.0);
+    assert_eq!(text(&engine, "P.Failed"), "Long");
+    let (VarValue::Map(claimed), VarValue::Map(seen)) =
+        (value(&engine, "P"), value(&engine, "VisionLists.Seen.0"))
+    else {
+        panic!("both are maps")
+    };
+    for field in seen.keys() {
+        assert!(claimed.contains_key(field), "a claim does not say .{field}");
+    }
+    // Confidence means one thing: how sure the finder is.
+    for part in [&seen, &claimed] {
+        let sure = part["Confidence"].as_number().unwrap();
+        assert!(sure > 0.5 && sure < 1.0, "{sure}");
+    }
+
+    // Another word is refused, saying which there are.
+    let wrong = "claimObject(\"Belt practice\", #P, \"b\", 0, 1, 0, 1, -1, 30000, \"bad\")\n";
+    let program = start(&engine, "Wrong", wrong.into(), None);
+    let info = ended(&engine, &[&program], 10).await.remove(0);
+    assert!(info
+        .error
+        .unwrap()
+        .message
+        .contains("\"failed\" or \"any\""));
+    engine.shutdown().await;
+}
+
+/// Two jobs that watch one belt know its parts under two numbers: each part is still handed
+/// out once, while a robot holds it and after it was picked.
+#[tokio::test(start_paused = true)]
+async fn two_jobs_on_one_belt_give_a_part_once() {
+    let (_dir, _sims, engine) = engine_with_sims().await;
+    two_jobs(&engine, false).await;
+    // Robot 0 claims through one job, robot 1 through the other. `Travel` taken off X gives
+    // a number that stays with the part.
+    let mut events = engine.subscribe();
+    run_to_end(
+        &engine,
+        "Two jobs",
+        "#n = 0
+WHILE #n < 50
+    captureAndDetect(\"Belt practice\")
+    captureAndDetect(\"Second\")
+    claimObject(\"Belt practice\", #P, \"robot0\", -300, 300, -300, 300)
+    claimObject(\"Second\", #Q, \"robot1\", -300, 300, -300, 300)
+    IF #P.Found == 1
+        logMessage(#P.X - #P.Travel)
+        completeObject(\"Belt practice\", #P.UID, \"robot0\")
+    ENDIF
+    IF #Q.Found == 1
+        logMessage(#Q.X - #Q.Travel)
+        completeObject(\"Second\", #Q.UID, \"robot1\")
+    ENDIF
+    delay(50)
+    #n = #n + 1
+ENDWHILE
+",
+    )
+    .await;
+    let mut parts: Vec<f64> = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let CoreEvent::WorkerOutput { output } = event {
+            parts.extend(output.text.trim().parse::<f64>().ok());
+        }
+    }
+    assert!(parts.len() >= 4, "{parts:?}");
+    for (i, a) in parts.iter().enumerate() {
+        for b in &parts[i + 1..] {
+            assert!((a - b).abs() > 5.0, "one part twice: {parts:?}");
+        }
+    }
+    engine.shutdown().await;
+}
+
+/// Two robots on one camera, the second turned half round and 400 mm away: `readDetection`
+/// gives the coordinates of the camera's first robot, as it always did, and with "own" those
+/// of the robot the program moves; `waitForPart` then follows the part in them.
+#[tokio::test(start_paused = true)]
+async fn a_part_is_read_in_the_coordinates_of_the_robot_that_takes_it() {
+    let (_dir, _sims, engine) = engine_with_sims().await;
+    let job = engine
+        .vision_practice(true, CommandOrigin::Manual)
+        .expect("belt practice job");
+    let camera = job.camera.clone().unwrap();
+    let mut robots = Vec::new();
+    for _ in 0..3 {
+        let robot = engine
+            .start_demo(Some("delta-x-3".into()), CommandOrigin::Manual)
+            .await
+            .expect("robot connects");
+        robots.push(robot.config.id);
+    }
+    let setups = engine.vision_state().setups;
+    let first = setups
+        .iter()
+        .find(|s| s.camera == camera)
+        .map(|s| s.calibration.clone())
+        .expect("the practice belt is calibrated");
+    for (n, robot) in robots.iter().take(2).enumerate() {
+        let mut calibration = Calibration {
+            points: first.points.clone(),
+            robot: Some(robot.clone()),
+            image_size: first.image_size,
+            ..Calibration::default()
+        };
+        if n == 1 {
+            for point in &mut calibration.points {
+                point.robot = [400.0 - point.robot[0], -point.robot[1]];
+            }
+        }
+        engine
+            .vision_set_calibration(&camera, calibration, CommandOrigin::Manual)
+            .expect("calibrated");
+    }
+    let source = "detect(\"Belt practice\", \"Seen\")
+WHILE #VisionLists.Seen.Count == 0
+    delay(100)
+    detect(\"Belt practice\", \"Seen\")
+ENDWHILE
+readDetection(\"Seen\", 0, \"First\")
+readDetection(\"Seen\", 0, \"Own\", \"own\")
+#Seen0 = #VisionItems.Own.X
+#From = #Seen0 - 20
+waitForPart(\"Own\", \"X\", #From)
+";
+    let mine = |robot: usize| RunOptions {
+        default_device: Some(robots[robot].clone()),
+        from_line: None,
+    };
+    let run = |name: &str, robot: usize| {
+        let program = engine
+            .create_program(name, Some(source.into()), CommandOrigin::Manual)
+            .unwrap();
+        engine
+            .run_program(&program.id, mine(robot), CommandOrigin::Manual)
+            .unwrap();
+        program.id
+    };
+    let second = run("Second", 1);
+    let info = ended(&engine, &[&second], 60).await.remove(0);
+    assert_eq!(info.state, WorkerState::Completed, "{:?}", info.error);
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 0.1, "{a} is not {b}");
+    near(
+        number(&engine, "Seen0"),
+        400.0 - number(&engine, "VisionItems.First.X"),
+    );
+    // The belt runs along +X for the first robot, so along -X for the second.
+    near(
+        number(&engine, "VisionItems.Own.X"),
+        number(&engine, "From"),
+    );
+    near(
+        number(&engine, "VisionItems.Own.Y"),
+        -number(&engine, "VisionItems.First.Y"),
+    );
+    let VarValue::Point3(belt) = value(&engine, "VisionItems.Own.Belt") else {
+        panic!("a velocity")
+    };
+    assert!(belt.x < -1.0, "{belt:?}");
+    assert_eq!(text(&engine, "VisionItems.Own.Robot"), robots[1]);
+    assert_eq!(text(&engine, "VisionItems.First.Robot"), robots[0]);
+
+    // The third robot was never calibrated: no wrong place, but the reason.
+    let third = run("Third", 2);
+    let info = ended(&engine, &[&third], 60).await.remove(0);
+    let why = info.error.expect("stops").message;
+    assert!(why.contains("is not calibrated with"), "{why}");
+    engine.shutdown().await;
+}
+
 /// `multi-robot-sorting` of Delta X Software 2 on two Delta X 2: one program takes the
 /// pictures, robot0 takes one kind and robot1 another, each through its own frame. Their
 /// moves ending in `SYNC` are ordinary moves that meet the part.

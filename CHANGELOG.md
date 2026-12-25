@@ -28,6 +28,24 @@ keep their programs. The new cycles were tested on simulators only.
 - **Tray / pallet** opens with the taught corners, name, rows and columns of the
   tray the project already has. Saving the list again is now the main button.
 
+### Vision on a belt
+
+Tested on simulators only.
+
+- **A part that failed a check is no longer handed to a robot.** `claimObject` and
+  `objectsInArea` give parts that passed or have no checks; add `"failed"` or `"any"` as the
+  last word to ask for the others. New programs that use `detect` leave failed parts where
+  they are. A `detect` program saved before needs a line after `readDetection`:
+  `IF #VisionItems.P.Pass == 0 THEN CONTINUE`.
+- Two Vision jobs that watch one belt hand out each part once. The Output step says when their
+  belts are set differently.
+- What `claimObject` gives now has the same fields as a `detect` list: the checks, kind, text
+  and code.
+- `readDetection("Parts", #I, "P", "own")` gives a part in the coordinates of the robot the
+  program moves, for several robots on one camera.
+- **Confidence** means one thing: how sure the finder is of a part. A program that compared it
+  with 1 for parts found by colour must be changed.
+
 ### Programs
 
 Tested on simulators only.

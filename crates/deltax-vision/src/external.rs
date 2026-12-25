@@ -509,7 +509,6 @@ pub fn to_found(
                 length,
                 angle,
                 score: object.confidence,
-                confidence: object.confidence,
                 unclear: cut_by_edge(object, sent).then_some(Unclear::AtEdge),
                 ..Default::default()
             }),
@@ -593,7 +592,7 @@ mod tests {
         assert_eq!((bar.length, bar.width), (80.0, 20.0));
         assert!((bar.angle.unwrap() - -30.0).abs() < 1e-9);
         assert_eq!((bar.part, bar.name.as_str()), (4, "Bottle"));
-        assert_eq!(bar.confidence, 0.8);
+        assert_eq!(bar.score, 0.8);
         assert!(bar.unclear.is_none());
         // An axis-aligned box (YOLO) taller than wide: its long side is vertical.
         let tall = found(object(10.0, 40.0, 0.0));
