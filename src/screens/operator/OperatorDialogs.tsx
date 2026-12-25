@@ -92,6 +92,7 @@ export function ExitDialog({ open, hasPin, onClose }: { open: boolean; hasPin: b
     } catch (e) {
       // A wrong password is said in the dialog; anything else (too many tries) as a message.
       if (hasCode(e, "permissionDenied")) setWrong(true);
+      else if (hasCode(e, "busy")) ui.toast("warning", t("access.tries"));
       else ui.toastError(e);
     } finally {
       setSecret("");

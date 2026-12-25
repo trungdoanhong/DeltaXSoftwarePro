@@ -188,7 +188,7 @@ export const templates: Dicts = {
     "cellGuide.back": "Back",
     "cellGuide.next": "Next",
     "cellGuide.failed": "The guide could not be opened. Close this panel and open it again.",
-    "templates.failed": "The project was created, but not everything in it: {message}",
+    "templates.failed": "The project was created, but not everything in it.",
 
     // ── the operator screen a template makes ──
     "templates.operator.made": "Parts made",
@@ -452,7 +452,7 @@ export const templates: Dicts = {
     "cellGuide.back": "Trước",
     "cellGuide.next": "Tiếp",
     "cellGuide.failed": "Không mở được hướng dẫn. Đóng bảng này rồi mở lại.",
-    "templates.failed": "Dự án đã được tạo, nhưng chưa đủ mọi thứ bên trong: {message}",
+    "templates.failed": "Dự án đã được tạo, nhưng chưa đủ mọi thứ bên trong.",
 
     // ── the operator screen a template makes ──
     "templates.operator.made": "Số vật đã làm",

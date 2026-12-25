@@ -230,7 +230,7 @@ fn allowed() -> Result<()> {
     match rx.recv_timeout(Duration::from_secs(60)) {
         Ok(true) => Ok(()),
         _ => Err(Error::new(
-            ErrorCode::PermissionDenied,
+            ErrorCode::SystemDenied,
             "This app is not allowed to use the camera. Allow it in the system's privacy settings for the camera, then try again.",
         )),
     }

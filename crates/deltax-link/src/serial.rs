@@ -307,7 +307,7 @@ fn open_error(e: &serialport::Error, port: &str) -> Error {
     let message = match code {
         ErrorCode::PortBusy => format!("{port} is in use by another program ({detail})"),
         ErrorCode::NotFound => format!("serial port {port} was not found ({detail})"),
-        ErrorCode::PermissionDenied => format!("no permission to open {port} ({detail})"),
+        ErrorCode::SystemDenied => format!("no permission to open {port} ({detail})"),
         ErrorCode::InvalidArgument => {
             format!("{port} cannot be opened with these settings ({detail})")
         }
@@ -342,7 +342,7 @@ fn classify_open_error(
         || has("permission denied")
         || has("not permitted")
     {
-        return ErrorCode::PermissionDenied;
+        return ErrorCode::SystemDenied;
     }
     if matches!(kind, Kind::Io(IoKind::NotFound))
         || has("no such")
@@ -619,11 +619,11 @@ mod tests {
                 "Permission denied",
                 true
             ),
-            ErrorCode::PermissionDenied
+            ErrorCode::SystemDenied
         );
         assert_eq!(
             code(Kind::Unknown, "Operation not permitted", true),
-            ErrorCode::PermissionDenied
+            ErrorCode::SystemDenied
         );
         assert_eq!(
             code(Kind::InvalidInput, "Invalid argument", true),

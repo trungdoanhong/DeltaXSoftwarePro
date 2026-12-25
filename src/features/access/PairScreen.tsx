@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { IconBackspace, IconDeviceMobile, IconRobot } from "@tabler/icons-react";
 import { remoteSession } from "../../api";
-import { hasCode, toApiError } from "../../api/errors";
+import { hasCode } from "../../api/errors";
 import { setLanguage, t } from "../../i18n";
 import { ui } from "../../store/ui";
 import { access } from "./accessStore";
@@ -76,7 +76,7 @@ export function PairScreen() {
     } catch (e) {
       setCode("");
       if (hasCode(e, "permissionDenied")) setError(t("access.pair.wrong"));
-      else if (hasCode(e, "busy") || hasCode(e, "invalidArgument")) setError(toApiError(e).message);
+      else if (hasCode(e, "busy")) setError(t("access.pair.full"));
       else ui.toastError(e);
     } finally {
       setBusy(false);

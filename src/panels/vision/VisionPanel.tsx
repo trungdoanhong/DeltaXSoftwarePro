@@ -548,7 +548,7 @@ export function VisionPanel(_props: PanelProps) {
           {picture.error ? (
             <>
               <ErrorNote error={picture.error} actions={<Retry onClick={picture.shoot} />} />
-              {picture.error.code === "permissionDenied" ? <p className="vis-note warn">{t("vision.picture.permission")}</p> : null}
+              {picture.error.code === "systemDenied" ? <p className="vis-note warn">{t("vision.picture.permission")}</p> : null}
             </>
           ) : null}
         </section>

@@ -3,6 +3,7 @@
 // the addresses to type, pairing a browser with a code, and the browsers that are paired.
 // OWNER: ui-access.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { errorText } from "../../components/format";
 import { IconAlertTriangle, IconDeviceMobile, IconKey, IconShieldLock, IconTrash } from "@tabler/icons-react";
 import { api, remoteSession } from "../../api";
 import { hasCode, toApiError } from "../../api/errors";
@@ -64,7 +65,13 @@ function PasswordGroup() {
       ui.toast("success", t(password === null ? "access.password.removed" : hasPassword ? "access.password.changed" : "access.password.saved"));
       return true;
     } catch (e) {
-      setError(hasCode(e, "permissionDenied") ? t("access.password.wrongCurrent") : toApiError(e).message);
+      setError(
+        hasCode(e, "permissionDenied")
+          ? t("access.password.wrongCurrent")
+          : hasCode(e, "busy")
+            ? t("access.tries")
+            : errorText(toApiError(e), t),
+      );
       return false;
     } finally {
       setBusy(false);

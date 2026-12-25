@@ -105,17 +105,11 @@
 }
 .tp-failed {
   display: flex;
-  align-items: flex-start;
-  gap: var(--gap-sm);
-  padding: var(--gap-sm) var(--gap-md);
-  border-radius: var(--radius);
-  background: var(--danger-bg);
-  color: var(--danger);
-  line-height: 1.45;
+  flex-direction: column;
+  gap: var(--gap-xs);
 }
-.tp-failed svg {
-  flex: none;
-  margin-top: 2px;
+.tp-failed p {
+  margin: 0;
 }
 .tp-list-title {
   margin-top: var(--gap-sm);

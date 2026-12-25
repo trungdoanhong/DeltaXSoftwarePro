@@ -5,7 +5,7 @@ import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { ApiError, Belt, BeltSensor, Detection, PickOrder, PictureTrigger, VisionJob } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
-import { formatCoord } from "../../components/format";
+import { formatCoord, errorText } from "../../components/format";
 import { useT } from "../../i18n";
 import { knownSignals } from "../../features/line/signals";
 import { taskReporter } from "../../workspace/tasks";
@@ -472,7 +472,7 @@ function MeasureBelt({
         </>
       ) : null}
       {running && error ? (
-        <span className="small muted">{t("vision.output.measure.last", { message: error.message })}</span>
+        <span className="small muted">{t("vision.output.measure.last", { message: errorText(error, t) })}</span>
       ) : null}
       {!running && error && !velocity ? <ErrorNote error={error} /> : null}
       {lastStill ? <p className="vis-note warn">{t("vision.output.measure.still")}</p> : null}

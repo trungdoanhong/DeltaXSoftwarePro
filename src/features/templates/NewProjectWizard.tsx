@@ -3,9 +3,11 @@
 // screen — so a newcomer runs something before writing a line.
 // OWNER: ui-templates.
 import "./templates.css";
+import type { ApiError } from "../../api/types";
+import { ErrorNote } from "../../components/ErrorNote";
 import { errorText } from "../../components/format";
 import { DeviceIcon } from "../../components/DeviceIcon";
-import { IconAlertTriangle, IconArrowsRightLeft, IconCamera, IconCheck, IconFile, IconGridDots, IconPackage, IconRotateClockwise } from "@tabler/icons-react";
+import { IconArrowsRightLeft, IconCamera, IconCheck, IconFile, IconGridDots, IconPackage, IconRotateClockwise } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../api";
 import { hasCode, toApiError } from "../../api/errors";
@@ -67,7 +69,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
   const [answers, setAnswers] = useState<TemplateAnswers>({ ...DEFAULT_ANSWERS, packing, feeder: tray ?? defaultTray });
   const [nameError, setNameError] = useState<string | null>(null);
   const [made, setMade] = useState<CellMade | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ApiError | null>(null);
 
   const feeder = template === "feeder";
   const profile = robots.find((p) => p.id === (elbot ? "elbot" : feeder || packing ? FEEDER_PROFILE : model)) ?? null;
@@ -127,7 +129,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
         resumeElbot(session, launch.id, launch.mode === "solo" ? "solo" : "guided");
         ui.showWorkbench(sim.config.id);
       } catch (e) {
-        setFailure(errorText(toApiError(e), t));
+        setFailure(toApiError(e));
         setStep("done");
       }
       return;
@@ -150,7 +152,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
         return;
       }
     } catch (e) {
-      setFailure(errorText(toApiError(e), t));
+      setFailure(toApiError(e));
     }
     // No event tells of a changed operator screen: whoever changes it puts it in the store.
     useApp.setState({ operator: await api.operatorSetup().catch(() => useApp.getState().operator) });
@@ -432,8 +434,8 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
         <div className="tp-done">
           {failure && (
             <div className="tp-failed" role="alert">
-              <IconAlertTriangle size={16} aria-hidden />
-              <span className="selectable">{t("templates.failed", { message: failure })}</span>
+              <p>{t("templates.failed")}</p>
+              <ErrorNote error={failure} />
             </div>
           )}
           {made && <Summary made={made} model={profile?.name ?? model} template={template} />}

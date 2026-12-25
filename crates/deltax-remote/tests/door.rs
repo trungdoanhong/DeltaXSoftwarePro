@@ -433,8 +433,15 @@ async fn an_operator_on_a_phone_runs_and_stops_the_cell() {
     }
     assert!(!running());
 
-    // The journal says which door it was.
-    let report = cell.engine.production_report(0, now_ms() + 1000);
+    // The journal says which door it was. It is written just after the worker ends.
+    let report = || cell.engine.production_report(0, now_ms() + 1000);
+    for _ in 0..100 {
+        if report().runs.iter().all(|run| run.ended_at.is_some()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let report = report();
     assert_eq!(report.runs.len(), 1);
     assert_eq!(report.runs[0].door, Door::Remote);
     assert_eq!(report.runs[0].ended_by, Some(Door::Remote));

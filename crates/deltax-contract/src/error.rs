@@ -10,7 +10,10 @@ pub enum ErrorCode {
     // -- links
     /// The serial port is open in another program.
     PortBusy,
+    /// The app refuses it: this person, plugin or AI has no right to do that.
     PermissionDenied,
+    /// The computer refuses it: a port, camera or file the app may not open.
+    SystemDenied,
     /// Port, device, program, variable, project… does not exist.
     NotFound,
     /// No reply within the time limit. For a motion command the outcome is unknown.
@@ -105,7 +108,7 @@ impl From<std::io::Error> for Error {
         use std::io::ErrorKind as K;
         let code = match e.kind() {
             K::NotFound => ErrorCode::NotFound,
-            K::PermissionDenied => ErrorCode::PermissionDenied,
+            K::PermissionDenied => ErrorCode::SystemDenied,
             K::TimedOut => ErrorCode::Timeout,
             K::BrokenPipe | K::ConnectionReset | K::ConnectionAborted | K::UnexpectedEof => {
                 ErrorCode::Disconnected

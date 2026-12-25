@@ -1,7 +1,7 @@
 // The parts of the operator screen the engineer chooses: values, settings the operator may
 // change, a camera picture, messages from the programs, and the devices. OWNER: ui-operator.
 import { useEffect, useRef, useState } from "react";
-import { parseNumber } from "../../components/format";
+import { parseNumber, errorText } from "../../components/format";
 import { IconMinus, IconPlus } from "@tabler/icons-react";
 import { referenceBlock } from "../../api/motionReadiness";
 import { api } from "../../api";
@@ -124,7 +124,7 @@ function InputRow({ input }: { input: OperatorInput }) {
       setError(null);
       ui.toast("success", t("op.input.saved", { name, value: `${value}${input.unit ? ` ${input.unit}` : ""}` }));
     } catch (e) {
-      setError(toApiError(e).message);
+      setError(errorText(toApiError(e), t));
     } finally {
       setBusy(false);
     }
@@ -240,7 +240,7 @@ export function CameraCard({ job }: { job: string }) {
         setError(null);
       } catch (e) {
         if (stopped) return;
-        setError(toApiError(e).message);
+        setError(errorText(toApiError(e), t));
       }
       timer = setTimeout(tick, CAMERA_PAUSE);
     };

@@ -48,7 +48,7 @@ import { workspace } from "./workspace";
 export type Dict = Record<string, string>;
 export type Dicts = Record<Language, Dict>;
 
-const dicts: Dicts = {
+export const dicts: Dicts = {
   en: { ...academy.en, ...elbotAcademy.en, ...guide.en, ...packing.en, ...shared.en, ...core.en, ...program.en, ...workspace.en, ...vision.en, ...operator.en, ...production.en, ...line.en, ...paths.en, ...cellmap.en, ...robot3d.en, ...dryview.en, ...access.en, ...templates.en, ...plugins.en, ...touch.en, ...phone.en },
   vi: { ...academy.vi, ...elbotAcademy.vi, ...guide.vi, ...packing.vi, ...shared.vi, ...core.vi, ...program.vi, ...workspace.vi, ...vision.vi, ...operator.vi, ...production.vi, ...line.vi, ...paths.vi, ...cellmap.vi, ...robot3d.vi, ...dryview.vi, ...access.vi, ...templates.vi, ...plugins.vi, ...touch.vi, ...phone.vi },
 };

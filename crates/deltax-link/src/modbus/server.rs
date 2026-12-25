@@ -128,7 +128,7 @@ fn bind_error(e: &std::io::Error, port: u16) -> Error {
             format!("port {port} is already used by another program"),
         ),
         std::io::ErrorKind::PermissionDenied => Error::new(
-            ErrorCode::Io,
+            ErrorCode::SystemDenied,
             format!("this computer does not let the app listen on port {port}: ports under 1024 need administrator rights; choose another port (1502)"),
         ),
         _ => Error::new(ErrorCode::Io, format!("cannot listen on port {port}: {e}")),

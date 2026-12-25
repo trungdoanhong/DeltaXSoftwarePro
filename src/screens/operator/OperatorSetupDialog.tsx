@@ -1,5 +1,6 @@
 import { taskReporter } from "../../workspace/tasks";
 import { parseNumber } from "../../components/format";
+import { ErrorNote } from "../../components/ErrorNote";
 // The engineer's side of the operator screen: what it shows, which products it offers, which
 // values the operator may change (within limits), the camera and start-up.
 // Saved with the project by the core, which checks everything again. OWNER: ui-operator.
@@ -8,7 +9,7 @@ import { create } from "zustand";
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { OperatorProduct, OperatorSetup, OperatorValue, ProgramMeta, VisionJob } from "../../api/types";
+import type { ApiError, OperatorProduct, OperatorSetup, OperatorValue, ProgramMeta, VisionJob } from "../../api/types";
 import { access } from "../../features/access/accessStore";
 import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
@@ -127,7 +128,7 @@ export function OperatorSetupDialog() {
   const [draft, setDraft] = useState<Draft>(() => toDraft(EMPTY));
   const [jobs, setJobs] = useState<VisionJob[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | ApiError | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -171,7 +172,7 @@ export function OperatorSetupDialog() {
       operatorSetupUi.close();
       if (andOpen) void access.enterOperator();
     } catch (e) {
-      setError(toApiError(e).message);
+      setError(toApiError(e));
     } finally {
       setBusy(false);
     }
@@ -187,11 +188,13 @@ export function OperatorSetupDialog() {
       width={720}
       footer={
         <>
-          {error && (
+          {typeof error === "string" ? (
             <span className="ws-field-error ops-foot-error" role="alert">
               {error}
             </span>
-          )}
+          ) : error ? (
+            <ErrorNote error={error} />
+          ) : null}
           <button type="button" className="btn" onClick={operatorSetupUi.close} disabled={busy}>
             {t("common.cancel")}
           </button>
@@ -468,7 +471,7 @@ function Products({
 function PinSection({ hasPin }: { hasPin: boolean }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
 
   const removePin = async () => {
     setBusy(true);
@@ -477,7 +480,7 @@ function PinSection({ hasPin }: { hasPin: boolean }) {
       useApp.setState({ operator: await api.setOperatorPin(null) });
       ui.toast("success", t("access.pin.removed"));
     } catch (e) {
-      setError(toApiError(e).message);
+      setError(toApiError(e));
     } finally {
       setBusy(false);
     }
@@ -509,11 +512,7 @@ function PinSection({ hasPin }: { hasPin: boolean }) {
           </div>
         </>
       )}
-      {error && (
-        <div className="ws-field-error" role="alert">
-          {error}
-        </div>
-      )}
+      {error && <ErrorNote error={error} />}
     </section>
   );
 }

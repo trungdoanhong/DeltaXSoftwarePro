@@ -1040,7 +1040,7 @@ impl Shared {
     fn save_to_leave(&self) -> Result<()> {
         self.emit_pending_var_events();
         match self.write_pending_locked() {
-            Err(e) if !matches!(e.code, ErrorCode::NotFound | ErrorCode::PermissionDenied) => {
+            Err(e) if !matches!(e.code, ErrorCode::NotFound | ErrorCode::SystemDenied) => {
                 Err(Error::new(
                     e.code,
                     format!(

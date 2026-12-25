@@ -14,6 +14,7 @@ export type CommandId = number;
 export type ErrorCode =
   | "portBusy"
   | "permissionDenied"
+  | "systemDenied"
   | "notFound"
   | "timeout"
   | "disconnected"

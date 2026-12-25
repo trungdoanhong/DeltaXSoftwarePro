@@ -3,6 +3,7 @@
 // itself when a project opens: the operator presses the button.
 // OWNER: ui-workspace.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ErrorNote } from "../../components/ErrorNote";
 import {
   IconArrowDown,
   IconArrowUp,
@@ -286,7 +287,7 @@ export function StartListDialog({ onClose, onRun }: { onClose(): void; onRun?: (
         </ol>
       )}
       <p className="ws-hint">{t("wb.run.choose.deviceHint")}</p>
-      {error && <p className="ws-field-error">{error.message}</p>}
+      {error && <ErrorNote error={error} />}
     </Dialog>
   );
 }

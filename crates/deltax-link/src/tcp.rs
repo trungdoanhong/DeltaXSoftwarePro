@@ -226,7 +226,7 @@ fn connect_error(e: &std::io::Error, target: &str) -> Error {
             format!("{target} cannot be reached from this computer ({e})"),
         ),
         IoKind::PermissionDenied => Error::new(
-            ErrorCode::PermissionDenied,
+            ErrorCode::SystemDenied,
             format!("no permission to connect to {target} ({e})"),
         ),
         IoKind::InvalidInput => Error::invalid(format!("{target} is not a valid address ({e})")),

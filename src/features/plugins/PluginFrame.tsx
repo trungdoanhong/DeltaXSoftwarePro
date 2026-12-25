@@ -7,6 +7,8 @@
 // OWNER: ui-plugins.
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { toApiError } from "../../api/errors";
+import { ErrorNote } from "../../components/ErrorNote";
 import { previewCore, type Preview } from "./remotePreview";
 import { sourceReady } from "./replay";
 import { api } from "../../api";
@@ -99,7 +101,7 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
   const t = useT();
   const frame = useRef<HTMLIFrameElement>(null);
   const [source, setSource] = useState<PluginFrameSource | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<ApiError | null>(null);
   const language = useApp((s) => s.settings?.language ?? "en");
   const themeKey = useThemeKey();
   const touch = useTouch((s) => s.active);
@@ -113,7 +115,7 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
     setFailed(null);
     (preview ? preview.load() : api.pluginFrame(id)).then(
       (next) => live && setSource(next),
-      (e) => live && setFailed(typeof e?.message === "string" ? e.message : String(e)),
+      (e) => live && setFailed(toApiError(e)),
     );
     return () => {
       live = false;
@@ -284,7 +286,7 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
     return () => window.clearTimeout(timer);
   }, [projectKey]);
 
-  if (failed) return <div className="plg-frame-note muted">{failed}</div>;
+  if (failed) return <ErrorNote error={failed} />;
   if (!source) return <div className="plg-frame-note muted">{t("plugins.frame.loading")}</div>;
   const page = (
     <iframe

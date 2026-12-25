@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { IconAlertTriangle, IconExternalLink, IconRosetteDiscountCheck } from "@tabler/icons-react";
+import { ErrorNote } from "../../components/ErrorNote";
 import type { StorePlugin } from "../../api/types";
 import { onCoreEvent } from "../../store/events";
 import { loadStore, useStore } from "./catalog";
@@ -63,7 +64,8 @@ export function Store({ onInstall }: { onInstall(id: string): void }) {
     return onCoreEvent("plugins", () => void loadStore(false));
   }, []);
   const time = (ms: number) => new Date(ms).toLocaleString(lang === "vi" ? "vi-VN" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
-  if (!view) return <div className="plg-frame-note muted">{failed ?? t("plugins.store.loading")}</div>;
+  if (!view && failed) return <ErrorNote error={failed} />;
+  if (!view) return <div className="plg-frame-note muted">{t("plugins.store.loading")}</div>;
   if (!view.configured) return <div className="plg-frame-note muted">{t("plugins.store.notSetUp")}</div>;
   return (
     <>

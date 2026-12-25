@@ -2,6 +2,7 @@
 // with the device in the project; a connected device reads the new table at once.
 // OWNER: ui-line.
 import { useId, useState } from "react";
+import { ErrorNote } from "../../components/ErrorNote";
 import { IconInfoCircle, IconPlus, IconTrash } from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
@@ -247,11 +248,7 @@ export function SignalsDialog({ device, onClose }: { device: DeviceInfo; onClose
         <IconInfoCircle size={16} aria-hidden />
         <div>{t("signals.addressNote")}</div>
       </div>
-      {error && (
-        <div className="ws-field-error" role="alert">
-          {error.message}
-        </div>
-      )}
+      {error && <ErrorNote error={error} />}
     </Dialog>
   );
 }

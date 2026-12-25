@@ -4,6 +4,7 @@
 // OWNER: ui-plugins.
 
 import { useState } from "react";
+import { ErrorNote } from "../../components/ErrorNote";
 import { IconBan, IconCode, IconExternalLink, IconPackageImport, IconPlugConnected, IconRefresh } from "@tabler/icons-react";
 import { isRemoteDoor } from "../../api/remote";
 import { PLUGIN_FILE_EXTENSION, type PluginInfo, type PluginPreview } from "../../api/types";
@@ -227,7 +228,7 @@ function Manager() {
       <p className="small muted plg-lead">{t(tab === "installed" ? "plugins.lead" : "plugins.store.lead")}</p>
       {tab === "installed" ? (
         <>
-          {failed && <div className="plg-frame-note muted">{failed}</div>}
+          {failed && <ErrorNote error={failed} />}
           {list && list.length === 0 && (
             <div className="plg-empty">
               <IconPlugConnected size={32} stroke={1.4} aria-hidden />
