@@ -38,7 +38,7 @@ individual sessions. This snapshot supersedes their branch and release status.
   STOP action. The review is single-use. M209 saves a Home reference and
   keeps its separate review. Follow [Console](../src/panels/console/ConsolePanel.tsx)
   → [ElbotReview](../src/features/elbot/ElbotReview.tsx) →
-  [Dialog](../src/features/ui/Dialog.tsx). For a layout retest, use an isolated
+  [Dialog](../src/components/Dialog.tsx). For a layout retest, use an isolated
   Remote session with a simulated fault, a short dock and a narrow viewport.
   Check focus, cancellation, STOP, stale reviews and single confirmation.
 

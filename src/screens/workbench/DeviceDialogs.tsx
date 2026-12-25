@@ -5,8 +5,8 @@ import { IconAlertTriangle, IconInfoCircle } from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { ApiError, DeviceInfo, LinkConfig, Parity } from "../../api/types";
-import { Segmented } from "../../features/ui/controls";
-import { Dialog } from "../../features/ui/Dialog";
+import { Segmented } from "../../components/Switch";
+import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { useApp, useProfile } from "../../store/app";
 import { ui } from "../../store/ui";
@@ -21,7 +21,7 @@ import {
   parseUnit,
   simulatorSizes,
 } from "./deviceForm";
-import { ModelSelect } from "../../features/ui/ModelSelect";
+import { ModelSelect } from "../../components/ModelSelect";
 
 function errorText(t: (key: string) => string, error: ApiError): string {
   const key = `error.${error.code}`;

@@ -15,8 +15,8 @@ import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { access } from "../access/accessStore";
 import { projectNameProblem } from "../project/names";
-import { Dialog } from "../ui/Dialog";
-import { Switch } from "../ui/controls";
+import { Dialog } from "../../components/Dialog";
+import { Switch } from "../../components/Switch";
 import { fillProject, type CellMade } from "./apply";
 import { FEEDER_PROFILE, answersProblem, CELL_TEMPLATES, DEFAULT_ANSWERS, MAX_KINDS, MAX_TRAY_SIDE, MIN_KINDS, practiceOf, type TemplateAnswers, type TemplateId } from "./plan";
 import { defaultTray, type FeederTray } from "./feeder";
@@ -29,7 +29,7 @@ import { CLEARANCE, cartonDefaults } from "./carton";
 import { PackingFields } from "./PackingFields";
 import { packingRig, standardPack } from "./packing";
 import { GUIDE_STEP, openCellGuide } from "./guideStore";
-import { ModelSelect } from "../ui/ModelSelect";
+import { ModelSelect } from "../../components/ModelSelect";
 
 type Step = "what" | "ask" | "working" | "done";
 

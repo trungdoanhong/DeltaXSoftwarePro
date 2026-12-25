@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { IconAlertTriangle, IconCode, IconRosetteDiscountCheck } from "@tabler/icons-react";
 import type { PluginInfo, PluginPreview } from "../../api/types";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { openPlugin, refreshPlugins } from "./catalog";
 import { Icon, Permissions } from "./PluginDetails";
 import { api } from "../../api";

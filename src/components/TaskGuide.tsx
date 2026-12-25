@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { IconArrowLeft, IconArrowRight, IconEye, IconEyeOff, IconRefresh, IconSchool, IconX } from "@tabler/icons-react";
-import { useT } from "../../i18n";
+import { useT } from "../i18n";
 
 interface Props {
   title: string;

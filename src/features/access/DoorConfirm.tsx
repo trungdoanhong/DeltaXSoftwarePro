@@ -6,7 +6,7 @@ import { api } from "../../api";
 import type { RemoteStatus } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 
 interface Props {
   open: boolean;

@@ -8,7 +8,7 @@ import { api } from "../../api";
 import type { CameraSettings, PracticeLayout, PracticePart, VisionState } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
-import { Dialog } from "../../features/ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { NumberField } from "../../components/NumberField";
 import { CommitNumber } from "./fields";
 import {
@@ -36,7 +36,7 @@ import {
   type SimpleShape,
   type Unit,
 } from "./partFile";
-import { Segmented } from "../../features/ui/controls";
+import { Segmented } from "../../components/Switch";
 
 /** The parts as the practice cameras see them from above, by id and size. */
 const tops = new Map<string, string>();

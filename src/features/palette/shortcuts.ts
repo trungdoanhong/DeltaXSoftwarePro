@@ -2,7 +2,7 @@
 // OWNER: ui-workspace.
 
 import { ui, useUi } from "../../store/ui";
-import { isModKey } from "../ui/platform";
+import { isModKey } from "../../components/platform";
 
 export function installGlobalShortcuts(): () => void {
   // Capture phase: Ctrl/Cmd+K and Ctrl/Cmd+, work wherever the focus is, editors included.

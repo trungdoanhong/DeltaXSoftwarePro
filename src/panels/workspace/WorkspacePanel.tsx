@@ -54,7 +54,7 @@ import { robot3dUi, useRobot3dStore } from "../../features/robot3d/robot3dStore"
 import { toolTipOf } from "../../api/armPose";
 import { trailUi, useTcpTrail } from "../../features/robot3d/trailStore";
 import { pathsUi, usePathsUi } from "../../features/paths/pathsUi";
-import { Menu, type MenuEntry } from "../../features/ui/Menu";
+import { Menu, type MenuEntry } from "../../components/Menu";
 import { useT } from "../../i18n";
 import { useApp, useDevices, useProfile } from "../../store/app";
 import { programInsert } from "../../store/programInsert";

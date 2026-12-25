@@ -2,7 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { IconPencil } from "@tabler/icons-react";
 import { api } from "../../api";
 import type { DeviceInfo, IoPoint } from "../../api/types";
-import { Dialog } from "../../features/ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { pinAddress, updateLabels, type IoBank } from "./ioBank";

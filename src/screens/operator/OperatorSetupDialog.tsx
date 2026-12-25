@@ -9,7 +9,7 @@ import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { OperatorProduct, OperatorSetup, OperatorValue, ProgramMeta, VisionJob } from "../../api/types";
 import { access } from "../../features/access/accessStore";
-import { Dialog } from "../../features/ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";

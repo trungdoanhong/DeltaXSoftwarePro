@@ -3,7 +3,7 @@ import { IconActivity } from "@tabler/icons-react";
 import { api, toApiError, type DeviceInfo } from "../../api";
 import { elbotDiagnostics, type ElbotDiagnostic } from "../../api/elbotDiagnostics";
 import { errorText } from "../../components/format";
-import { Dialog } from "../../features/ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 

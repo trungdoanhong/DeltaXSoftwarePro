@@ -6,7 +6,7 @@ import { referenceBlock } from "../../api/motionReadiness";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { DeviceInfo, OperatorInput, OperatorValue, ProgramId, VisionFrame, VisionJob, WorkerOutput } from "../../api/types";
-import { clockTime } from "../../features/ui/platform";
+import { clockTime } from "../../components/platform";
 import { getLanguage, useT } from "../../i18n";
 import { outputBuffer } from "../../store/buffers";
 import { useApp } from "../../store/app";

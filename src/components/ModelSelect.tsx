@@ -2,8 +2,8 @@
 // several sizes (Delta X S: 400, 600 or 800 mm). The value is always a profile id.
 // OWNER: ui-workspace.
 import { useMemo, type ReactNode } from "react";
-import type { ProfileInfo } from "../../api/types";
-import { useT } from "../../i18n";
+import type { ProfileInfo } from "../api/types";
+import { useT } from "../i18n";
 import { choiceOf, modelPicks, profileFor, type ModelChoice } from "./modelPicks";
 import "./ui.css";
 

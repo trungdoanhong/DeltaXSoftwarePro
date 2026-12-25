@@ -17,7 +17,7 @@ import { pathsUi } from "../paths/pathsUi";
 import { openProjectFromDisk, projectUi, revealProjectFolder } from "../project/projectActions";
 import { patchSettings } from "../settings/settingsStore";
 import { STOP_SHORTCUT, stopEverything } from "../stop/stop";
-import { modShortcut } from "../ui/platform";
+import { modShortcut } from "../../components/platform";
 
 const GROUP = {
   safety: "palette.group.safety",

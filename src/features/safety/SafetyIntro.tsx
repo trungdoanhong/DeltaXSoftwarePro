@@ -9,7 +9,7 @@ import { setConnectGate, type ConnectTarget } from "../../api/connectGate";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { patchSettings } from "../settings/settingsStore";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { checkFeed } from "../settings/validate";
 import "./SafetyIntro.css";
 

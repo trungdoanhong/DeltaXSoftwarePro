@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, elbotCalibration, toApiError, type DeviceId } from "../../api";
 import { useT } from "../../i18n";
 import { stopEverything } from "../stop/stop";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { driveResetConfirmed, homeConfirmed } from "./confirmation";
 import { ui } from "../../store/ui";
 import "./ElbotReview.css";

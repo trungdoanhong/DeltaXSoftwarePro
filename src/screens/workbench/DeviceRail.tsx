@@ -20,7 +20,7 @@ import {
 import { api } from "../../api";
 import type { DeviceInfo } from "../../api/types";
 import { errorText } from "../../components/format";
-import { Menu, type MenuEntry } from "../../features/ui/Menu";
+import { Menu, type MenuEntry } from "../../components/Menu";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { simulatorSizes } from "./deviceForm";

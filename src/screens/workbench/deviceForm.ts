@@ -1,7 +1,7 @@
 // Pure checks for the device dialogs (network address, port number, device name, model).
 // OWNER: ui-workspace.
 import type { DeviceConfig, ProfileInfo } from "../../api/types";
-import { modelPicks } from "../../features/ui/modelPicks";
+import { modelPicks } from "../../components/modelPicks";
 
 export const BAUD_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 250000, 500000, 921600];
 

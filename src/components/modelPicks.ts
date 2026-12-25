@@ -1,7 +1,7 @@
 // The device models offered in a model picker: the sizes of one robot (Delta X S D400, D600,
 // D800) are one choice with a size beside it, not three lines that differ by their last word.
 // OWNER: ui-workspace.
-import type { ProfileInfo } from "../../api/types";
+import type { ProfileInfo } from "../api/types";
 
 export interface ModelSize {
   /** The profile of this size. */

@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { IconCheck, IconCopy } from "@tabler/icons-react";
 import { useT } from "../../i18n";
-import { copyText } from "../ui/platform";
+import { copyText } from "../../components/platform";
 import { formatNumber, type Checked } from "./validate";
 
 export function Group({ title, children }: { title: string; children: ReactNode }) {

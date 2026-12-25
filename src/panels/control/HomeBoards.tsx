@@ -1,7 +1,7 @@
 import { IconDownload } from "@tabler/icons-react";
 import { useState } from "react";
 import { api, isTauri, type DeviceId, type HomeBoard, type HomePaper, type HomePrint } from "../../api";
-import { Dialog } from "../../features/ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import rig from "../../../shared/vision/elbot-rig.png";

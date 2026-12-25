@@ -5,7 +5,7 @@ import { api } from "../../api";
 import { hasCode } from "../../api/errors";
 import type { DeviceInfo } from "../../api/types";
 import { access, leaveBy, useAccess } from "../../features/access/accessStore";
-import { Dialog } from "../../features/ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";

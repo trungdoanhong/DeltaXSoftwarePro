@@ -13,7 +13,7 @@ import { describeLink, shortPort } from "../../components/format";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { defaultProfileChoice, type Card } from "./cards";
-import { ModelSelect } from "../../features/ui/ModelSelect";
+import { ModelSelect } from "../../components/ModelSelect";
 
 interface Props {
   card: Card;

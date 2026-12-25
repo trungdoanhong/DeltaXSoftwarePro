@@ -12,11 +12,11 @@ import { useT } from "../../i18n";
 import { ui, useUi } from "../../store/ui";
 import { listActions, type Action } from "../../workspace/actions";
 import { ProjectDialogs } from "../project/ProjectDialogs";
-import { modShortcut } from "../ui/platform";
+import { modShortcut } from "../../components/platform";
 import { syncPanelActions } from "./actions";
 import { filterAndRank, groupRanked } from "./match";
 import { installGlobalShortcuts } from "./shortcuts";
-import "../ui/ui.css";
+import "../../components/ui.css";
 import "./palette.css";
 
 const SAFETY_GROUP = "palette.group.safety";

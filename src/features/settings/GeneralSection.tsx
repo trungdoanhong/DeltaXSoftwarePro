@@ -6,7 +6,7 @@ import type { JogSettings, Language, Settings, Theme } from "../../api/types";
 import { useT } from "../../i18n";
 import type { TouchChoice } from "../touch/model";
 import { touch, useTouch } from "../touch/touchStore";
-import { Segmented, Switch } from "../ui/controls";
+import { Segmented, Switch } from "../../components/Switch";
 import { LIMITS } from "./limits";
 import { Group, NumberField, problemText, Row } from "./parts";
 import { patchSettings } from "./settingsStore";

@@ -8,7 +8,7 @@ import { api } from "../../api";
 import type { MeasureStat, ProductionPart, ProductionQuality } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { when, type Period } from "./model";
 
 /** Parts shown in the table (the CSV has them all). */

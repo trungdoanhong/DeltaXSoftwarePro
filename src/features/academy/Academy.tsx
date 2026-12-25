@@ -8,7 +8,7 @@ import { validFeederTray } from "../templates/feeder";
 import { NewProjectWizard } from "../templates/NewProjectWizard";
 import { buildPlan, DEFAULT_ANSWERS, FEEDER_PROFILE } from "../templates/plan";
 import { axes, objectives, sample, update, type View } from "./lab";
-import { TaskSteps } from "../ui/TaskSteps";
+import { TaskSteps } from "../../components/TaskSteps";
 import { lessons, readProgress } from "./course";
 import { Camera, Practice } from "./Practice";
 import { Station } from "./Station";

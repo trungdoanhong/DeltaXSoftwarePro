@@ -11,7 +11,7 @@ import { observeTask, projectKey, runKey, setTaskScene, taskReporter, useTask } 
 import { visionOf } from "../templates/apply";
 import { feederRobot } from "../templates/feeder";
 import { cycleOrder, feederSections } from "../templates/plan";
-import { TaskSteps } from "../ui/TaskSteps";
+import { TaskSteps } from "../../components/TaskSteps";
 import { assessExam, batchState } from "./course";
 import { Assembly } from "./Exercises";
 import { restore, save } from "./progress";

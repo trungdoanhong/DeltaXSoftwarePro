@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProfileInfo } from "../../api/types";
+import type { ProfileInfo } from "../api/types";
 import { choiceOf, modelPicks, profileFor } from "./modelPicks";
 
 const profile = (id: string, name: string, family: string, kind: ProfileInfo["kind"] = "robot") =>

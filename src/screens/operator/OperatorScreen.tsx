@@ -20,7 +20,7 @@ import { PracticeCard, ProductionCard } from "../../features/production/Producti
 import { FileProblems } from "../../features/project/FileProblems";
 import { useProduction } from "../../features/production/useProduction";
 import { stopEverything, useStop } from "../../features/stop/stop";
-import { clockTime } from "../../features/ui/platform";
+import { clockTime } from "../../components/platform";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { ui } from "../../store/ui";

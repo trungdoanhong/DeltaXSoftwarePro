@@ -4,7 +4,7 @@ import { shared } from "../i18n/shared";
 import { workspace } from "../i18n/workspace";
 
 /** Source of every non-test file this module owns, by path. */
-const sources = import.meta.glob(["./**/*.{ts,tsx}", "../screens/workbench/**/*.{ts,tsx}", "!**/*.test.ts"], {
+const sources = import.meta.glob(["./**/*.{ts,tsx}", "../components/**/*.{ts,tsx}", "../screens/workbench/**/*.{ts,tsx}", "!**/*.test.ts"], {
   query: "?raw",
   import: "default",
   eager: true,

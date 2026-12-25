@@ -8,8 +8,8 @@ import { api } from "../../api";
 import { isDeclined } from "../../api/connectGate";
 import { toApiError } from "../../api/errors";
 import type { ApiError, DetectedDevice, DeviceInfo, LinkConfig, ProfileInfo } from "../../api/types";
-import { Segmented } from "../../features/ui/controls";
-import { Dialog } from "../../features/ui/Dialog";
+import { Segmented } from "../../components/Switch";
+import { Dialog } from "../../components/Dialog";
 import { shortPort } from "../../components/format";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
@@ -17,8 +17,8 @@ import { ui } from "../../store/ui";
 import { Modbus, TextDevice, type WayProps } from "./AddLineDevice";
 import { hostProblem, parseTcpPort } from "./deviceForm";
 import { KIND_ICON } from "./deviceText";
-import { ModelSelect } from "../../features/ui/ModelSelect";
-import { modelPicks } from "../../features/ui/modelPicks";
+import { ModelSelect } from "../../components/ModelSelect";
+import { modelPicks } from "../../components/modelPicks";
 
 type Way = "detected" | "network" | "plc" | "text" | "simulator";
 

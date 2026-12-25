@@ -4,8 +4,8 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconX } from "@tabler/icons-react";
-import { useApp } from "../../store/app";
-import { useT } from "../../i18n";
+import { useApp } from "../store/app";
+import { useT } from "../i18n";
 import "./ui.css";
 
 export interface DialogProps {

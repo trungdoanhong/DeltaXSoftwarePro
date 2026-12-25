@@ -6,7 +6,7 @@ import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { ProductionSetup } from "../../api/types";
 import { errorText } from "../../components/format";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";

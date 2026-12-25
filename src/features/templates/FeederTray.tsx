@@ -5,7 +5,7 @@ import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { ui } from "../../store/ui";
 import { trayValue } from "../paths/tray";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { feederProject, feederRobot, feederSlots, readFeederTray, trayFields, trayRanges, validFeederTray, type FeederTray } from "./feeder";
 import "./templates.css";
 

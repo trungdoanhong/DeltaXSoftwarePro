@@ -4,8 +4,8 @@
 import { IconAlertTriangle } from "@tabler/icons-react";
 import type { DeviceGrant, PairedDevice } from "../../api/types";
 import { useT } from "../../i18n";
-import { Switch } from "../ui/controls";
-import { Dialog } from "../ui/Dialog";
+import { Switch } from "../../components/Switch";
+import { Dialog } from "../../components/Dialog";
 import { DEVICE_GRANTS, withGrant } from "./model";
 
 interface Props {

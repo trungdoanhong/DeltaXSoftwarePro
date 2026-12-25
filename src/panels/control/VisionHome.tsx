@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { api, hasCode, isTauri, type DeviceInfo, type HomeObservation, type HomeView, type ProfileInfo } from "../../api";
 import { Spinner } from "../../components/Spinner";
 import { formatCoord } from "../../components/format";
-import { Dialog } from "../../features/ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { useReveal } from "./navigation";
 import { HomeBoards } from "./HomeBoards";

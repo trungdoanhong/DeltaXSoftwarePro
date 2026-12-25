@@ -4,7 +4,7 @@
 import { IconShieldExclamation } from "@tabler/icons-react";
 import type { SafetySettings, Settings } from "../../api/types";
 import { useT } from "../../i18n";
-import { Switch } from "../ui/controls";
+import { Switch } from "../../components/Switch";
 import { Group, NumberField, Row } from "./parts";
 import { patchSettings } from "./settingsStore";
 import { checkCommandTimeout, checkFeed, checkMotionTimeout, formatDuration, secondsToMs } from "./validate";

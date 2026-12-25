@@ -8,7 +8,7 @@ import { toApiError } from "../../api/errors";
 import type { ApiError, DeviceInfo, SignalArea, SignalData } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import {
   AREAS,
   MAX_SIGNALS,

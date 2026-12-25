@@ -7,7 +7,7 @@ import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui, useUi, type SettingsSection } from "../../store/ui";
 import { AccessSection } from "../access/AccessSection";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { AboutSection } from "./AboutSection";
 import { AiSection } from "./AiSection";
 import { GeneralSection } from "./GeneralSection";

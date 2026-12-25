@@ -41,7 +41,7 @@ import { projectKey } from "../../workspace/tasks";
 import { NewProjectWizard } from "../../features/templates/NewProjectWizard";
 import { feederProject, feederRobot } from "../../features/templates/feeder";
 import { useAccess } from "../../features/access/accessStore";
-import { ModelSelect } from "../../features/ui/ModelSelect";
+import { ModelSelect } from "../../components/ModelSelect";
 
 /** Runs connect-like tasks, remembering per key whether one is running and how it failed. */
 function useTasks() {

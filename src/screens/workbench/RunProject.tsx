@@ -14,7 +14,7 @@ import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import { isActive, startList } from "../../api/programState";
 import type { ApiError, DeviceId, ProgramId } from "../../api/types";
-import { Dialog } from "../../features/ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { ui } from "../../store/ui";

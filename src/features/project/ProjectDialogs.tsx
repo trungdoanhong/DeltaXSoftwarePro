@@ -6,7 +6,7 @@ import { api } from "../../api";
 import { isApiError } from "../../api/errors";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { NewProjectWizard } from "../templates/NewProjectWizard";
 import { projectNameProblem } from "./names";
 import { projectUi, useProjectUi } from "./projectActions";

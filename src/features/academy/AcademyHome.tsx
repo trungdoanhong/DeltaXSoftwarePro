@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { IconCheck, IconChevronRight, IconPlayerPlay, IconSchool, IconTarget } from "@tabler/icons-react";
 import { useT } from "../../i18n";
 import { Spinner } from "../../components/Spinner";
-import { Dialog } from "../ui/Dialog";
+import { Dialog } from "../../components/Dialog";
 import { byId, chapters, course } from "./curriculum";
 import { restore, type Mode } from "./progress";
 import "./learn.css";
